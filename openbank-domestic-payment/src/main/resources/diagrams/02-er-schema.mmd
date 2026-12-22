@@ -49,6 +49,24 @@ erDiagram
         INTEGER attempt_count
         TIMESTAMPTZ sent_at
         TIMESTAMPTZ created_at
+        UUID consumed_approval_id
     }
 
+    domestic_operator_approvals {
+        UUID id PK
+        TEXT action
+        TEXT resource_id
+        TEXT maker_id
+        VARCHAR maker_actor_kind
+        VARCHAR status
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ expires_at
+        TEXT decided_by
+        TIMESTAMPTZ decided_at
+        TIMESTAMPTZ claimed_at
+        VARCHAR request_fingerprint
+        VARCHAR summary
+    }
+
+    domestic_operator_approvals |o..o| domestic_payment_outbox : "spent on, no FK"
     domestic_payments ||--o{ domestic_payment_outbox : "emits events"

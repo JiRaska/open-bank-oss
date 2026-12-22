@@ -14,12 +14,12 @@
   "summary": {
     "key-exchange": {
       "compliant": 0,
-      "interim-ok": 35,
-      "gap": 90,
+      "interim-ok": 38,
+      "gap": 94,
       "unknown-default": 80
     },
     "at-rest": {
-      "compliant": 98,
+      "compliant": 100,
       "interim-ok": 0,
       "gap": 0,
       "unknown-default": 0
@@ -27,7 +27,7 @@
     "integrity-hash": {
       "compliant": 0,
       "interim-ok": 0,
-      "gap": 51,
+      "gap": 52,
       "unknown-default": 0
     }
   },
@@ -273,6 +273,22 @@
       }
     },
     {
+      "id": "cert-manager-certificate:openbank-infra%2Fgitops%2Fcomponents%2Fbilling%2Fbilling-transaction-client-tls.yaml:billing%2Fbilling-transaction-client-tls",
+      "category": "key-exchange",
+      "kind": "cert-manager-certificate",
+      "file": "openbank-infra/gitops/components/billing/billing-transaction-client-tls.yaml",
+      "subject": "billing/billing-transaction-client-tls",
+      "algorithm": "ECDSA-256",
+      "cnsaStatus": "gap",
+      "basis": "declared privateKey; below CNSA 1.0 (P-384 / RSA-3072) and not ML-DSA-87",
+      "acknowledged": {
+        "reason": "Every internal and edge Certificate is ECDSA P-256. cert-manager has no ML-DSA key type, and P-384 (the CNSA 1.0 interim) has not been decided. Handshake authentication only, so harvest-now-decrypt-later does not apply.",
+        "owner": "platform-security",
+        "issue": "#18710",
+        "reviewAfter": "2027-06-30"
+      }
+    },
+    {
       "id": "cert-manager-certificate:openbank-infra%2Fgitops%2Fcomponents%2Fcampaign%2Fcampaign-service-internal-tls.yaml:campaign%2Fcampaign-service-internal-tls",
       "category": "key-exchange",
       "kind": "cert-manager-certificate",
@@ -438,6 +454,54 @@
       "kind": "cert-manager-certificate",
       "file": "openbank-infra/gitops/components/delegation/mcp-read-https.yaml",
       "subject": "delegation/delegation-mcp-server-tls",
+      "algorithm": "ECDSA-256",
+      "cnsaStatus": "gap",
+      "basis": "declared privateKey; below CNSA 1.0 (P-384 / RSA-3072) and not ML-DSA-87",
+      "acknowledged": {
+        "reason": "Every internal and edge Certificate is ECDSA P-256. cert-manager has no ML-DSA key type, and P-384 (the CNSA 1.0 interim) has not been decided. Handshake authentication only, so harvest-now-decrypt-later does not apply.",
+        "owner": "platform-security",
+        "issue": "#18710",
+        "reviewAfter": "2027-06-30"
+      }
+    },
+    {
+      "id": "cert-manager-certificate:openbank-infra%2Fgitops%2Fcomponents%2Fdeveloper-memory-edge%2Fhttproute.yaml:developer-memory%2Fdeveloper-memory-edge-tls",
+      "category": "key-exchange",
+      "kind": "cert-manager-certificate",
+      "file": "openbank-infra/gitops/components/developer-memory-edge/httproute.yaml",
+      "subject": "developer-memory/developer-memory-edge-tls",
+      "algorithm": "ECDSA-256",
+      "cnsaStatus": "gap",
+      "basis": "declared privateKey; below CNSA 1.0 (P-384 / RSA-3072) and not ML-DSA-87",
+      "acknowledged": {
+        "reason": "Every internal and edge Certificate is ECDSA P-256. cert-manager has no ML-DSA key type, and P-384 (the CNSA 1.0 interim) has not been decided. Handshake authentication only, so harvest-now-decrypt-later does not apply.",
+        "owner": "platform-security",
+        "issue": "#18710",
+        "reviewAfter": "2027-06-30"
+      }
+    },
+    {
+      "id": "cert-manager-certificate:openbank-infra%2Fgitops%2Fcomponents%2Fdeveloper-memory-edge%2Fhttproute.yaml:developer-memory%2Fdeveloper-memory-registry-edge-tls",
+      "category": "key-exchange",
+      "kind": "cert-manager-certificate",
+      "file": "openbank-infra/gitops/components/developer-memory-edge/httproute.yaml",
+      "subject": "developer-memory/developer-memory-registry-edge-tls",
+      "algorithm": "ECDSA-256",
+      "cnsaStatus": "gap",
+      "basis": "declared privateKey; below CNSA 1.0 (P-384 / RSA-3072) and not ML-DSA-87",
+      "acknowledged": {
+        "reason": "Every internal and edge Certificate is ECDSA P-256. cert-manager has no ML-DSA key type, and P-384 (the CNSA 1.0 interim) has not been decided. Handshake authentication only, so harvest-now-decrypt-later does not apply.",
+        "owner": "platform-security",
+        "issue": "#18710",
+        "reviewAfter": "2027-06-30"
+      }
+    },
+    {
+      "id": "cert-manager-certificate:openbank-infra%2Fgitops%2Fcomponents%2Fdeveloper-portal%2Fhttproute.yaml:developer-portal%2Fdeveloper-portal-edge-tls",
+      "category": "key-exchange",
+      "kind": "cert-manager-certificate",
+      "file": "openbank-infra/gitops/components/developer-portal/httproute.yaml",
+      "subject": "developer-portal/developer-portal-edge-tls",
       "algorithm": "ECDSA-256",
       "cnsaStatus": "gap",
       "basis": "declared privateKey; below CNSA 1.0 (P-384 / RSA-3072) and not ML-DSA-87",
@@ -1297,6 +1361,22 @@
       }
     },
     {
+      "id": "cert-manager-certificate:openbank-infra%2Fgitops%2Fcomponents%2Fsandbox-posture-edge%2Fhttproute.yaml:sandbox-posture-poc%2Fposture-sso-edge-tls",
+      "category": "key-exchange",
+      "kind": "cert-manager-certificate",
+      "file": "openbank-infra/gitops/components/sandbox-posture-edge/httproute.yaml",
+      "subject": "sandbox-posture-poc/posture-sso-edge-tls",
+      "algorithm": "ECDSA-256",
+      "cnsaStatus": "gap",
+      "basis": "declared privateKey; below CNSA 1.0 (P-384 / RSA-3072) and not ML-DSA-87",
+      "acknowledged": {
+        "reason": "Every internal and edge Certificate is ECDSA P-256. cert-manager has no ML-DSA key type, and P-384 (the CNSA 1.0 interim) has not been decided. Handshake authentication only, so harvest-now-decrypt-later does not apply.",
+        "owner": "platform-security",
+        "issue": "#18710",
+        "reviewAfter": "2027-06-30"
+      }
+    },
+    {
       "id": "cert-manager-certificate:openbank-infra%2Fgitops%2Fcomponents%2Fsandbox-synthetic-transfer%2Fledger-client-certificate.yaml:observability%2Fjourney-synthetic-transfer-ledger-client",
       "category": "key-exchange",
       "kind": "cert-manager-certificate",
@@ -1644,6 +1724,17 @@
       "acknowledged": null
     },
     {
+      "id": "jvm-default-named-groups:openbank-infra%2Fdocker%2Fgolden-runtime%2FDockerfile:temurin-25",
+      "category": "key-exchange",
+      "kind": "jvm-default-named-groups",
+      "file": "openbank-infra/docker/golden-runtime/Dockerfile",
+      "subject": "temurin-25",
+      "algorithm": "X25519MLKEM768 first, then x25519/secp256r1/...",
+      "cnsaStatus": "interim-ok",
+      "basis": "JDK default named groups (measured on Temurin 25.0.5); no service pins jdk.tls.namedGroups",
+      "acknowledged": null
+    },
+    {
       "id": "jvm-default-named-groups:openbank-infra%2Fdocker%2Fkeycloak%2FDockerfile:temurin-25",
       "category": "key-exchange",
       "kind": "jvm-default-named-groups",
@@ -1863,15 +1954,10 @@
       "kind": "openbao-listener",
       "file": "openbank-infra/gitops/apps/openbao.yaml",
       "subject": "[::]:8200",
-      "algorithm": "plaintext",
-      "cnsaStatus": "gap",
-      "basis": "tls_disable — no key exchange on this listener",
-      "acknowledged": {
-        "reason": "Listener 8200 is plaintext inside the cluster (ESO and rotation jobs). The TLS listener 8203 exists for clients that refuse http. Moving the remaining clients is tracked in the issue.",
-        "owner": "platform-security",
-        "issue": "#18710",
-        "reviewAfter": "2027-03-31"
-      }
+      "algorithm": "TLS (min tls13), X25519MLKEM768, X25519, CurveP256",
+      "cnsaStatus": "interim-ok",
+      "basis": "tls_key_exchange_preferences: hybrid ML-KEM group first; classical fallbacks",
+      "acknowledged": null
     },
     {
       "id": "openbao-listener:openbank-infra%2Fgitops%2Fapps%2Fopenbao.yaml:%5B%3A%3A%5D%3A8203",
@@ -1879,15 +1965,10 @@
       "kind": "openbao-listener",
       "file": "openbank-infra/gitops/apps/openbao.yaml",
       "subject": "[::]:8203",
-      "algorithm": "TLS (min tls12)",
-      "cnsaStatus": "unknown-default",
-      "basis": "groups come from the OpenBao binary's Go crypto/tls defaults; version not pinned here",
-      "acknowledged": {
-        "reason": "TLS listener 8203 leaves group selection to OpenBao's Go crypto/tls defaults. Not pinned in the repo and not yet measured live.",
-        "owner": "platform-security",
-        "issue": "#18710",
-        "reviewAfter": "2027-03-31"
-      }
+      "algorithm": "TLS (min tls13), X25519MLKEM768, X25519, CurveP256",
+      "cnsaStatus": "interim-ok",
+      "basis": "tls_key_exchange_preferences: hybrid ML-KEM group first; classical fallbacks",
+      "acknowledged": null
     },
     {
       "id": "postgres-server:openbank-infra%2Fgitops%2Fcomponents%2Faccounts%2Fpostgres.yaml:accounts%2Faccounts-db",
@@ -3122,6 +3203,22 @@
       }
     },
     {
+      "id": "postgres-server:openbank-infra%2Fgitops%2Fcomponents%2Fvuln-intel-watcher%2Fpostgres.yaml:vuln-intel-watcher%2Fvulnintel-db",
+      "category": "key-exchange",
+      "kind": "postgres-server",
+      "file": "openbank-infra/gitops/components/vuln-intel-watcher/postgres.yaml",
+      "subject": "vuln-intel-watcher/vulnintel-db",
+      "algorithm": "server default groups",
+      "cnsaStatus": "unknown-default",
+      "basis": "no ssl_groups/ssl_ecdh_curve: the Postgres build's default list decides",
+      "acknowledged": {
+        "reason": "No CNPG cluster sets ssl_groups or ssl_ecdh_curve, so the server build's default group list decides. Not yet measured live.",
+        "owner": "platform-security",
+        "issue": "#18710",
+        "reviewAfter": "2027-03-31"
+      }
+    },
+    {
       "id": "postgres-server:openbank-infra%2Fgitops%2Fcomponents%2Fwealth%2Fpostgres.yaml:wealth%2Fwealth-db",
       "category": "key-exchange",
       "kind": "postgres-server",
@@ -4040,11 +4137,11 @@
       "acknowledged": null
     },
     {
-      "id": "ebs-volume:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Fmain.tf:StorageClass%40993",
+      "id": "ebs-volume:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Fmain.tf:StorageClass%401002",
       "category": "at-rest",
       "kind": "ebs-volume",
       "file": "openbank-infra/aws/envs/sandbox-platform/main.tf",
-      "subject": "StorageClass@993",
+      "subject": "StorageClass@1002",
       "algorithm": "EBS AES-256-XTS",
       "cnsaStatus": "compliant",
       "basis": "EBS CSI StorageClass parameters.encrypted",
@@ -4161,11 +4258,33 @@
       "acknowledged": null
     },
     {
+      "id": "s3-bucket-sse:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Fprowler.tf:prowler_reports",
+      "category": "at-rest",
+      "kind": "s3-bucket-sse",
+      "file": "openbank-infra/aws/envs/sandbox-platform/prowler.tf",
+      "subject": "prowler_reports",
+      "algorithm": "AES256",
+      "cnsaStatus": "compliant",
+      "basis": "explicit SSE configuration",
+      "acknowledged": null
+    },
+    {
       "id": "s3-bucket-sse:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Ftest-evidence-store.tf:test_evidence",
       "category": "at-rest",
       "kind": "s3-bucket-sse",
       "file": "openbank-infra/aws/envs/sandbox-platform/test-evidence-store.tf",
       "subject": "test_evidence",
+      "algorithm": "AES256",
+      "cnsaStatus": "compliant",
+      "basis": "explicit SSE configuration",
+      "acknowledged": null
+    },
+    {
+      "id": "s3-bucket-sse:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Fvuln-findings.tf:vuln_findings",
+      "category": "at-rest",
+      "kind": "s3-bucket-sse",
+      "file": "openbank-infra/aws/envs/sandbox-platform/vuln-findings.tf",
+      "subject": "vuln_findings",
       "algorithm": "AES256",
       "cnsaStatus": "compliant",
       "basis": "explicit SSE configuration",
@@ -4507,7 +4626,7 @@
       "kind": "hash-usage",
       "file": "openbank-ledger-service",
       "subject": "SHA-256",
-      "algorithm": "SHA-256 in 8 file(s)",
+      "algorithm": "SHA-256 in 9 file(s)",
       "cnsaStatus": "gap",
       "basis": "CNSA 2.0 hashing is SHA-384/512; listed only, never gated",
       "acknowledged": null
@@ -4518,7 +4637,7 @@
       "kind": "hash-usage",
       "file": "openbank-legal-process-service",
       "subject": "SHA-256",
-      "algorithm": "SHA-256 in 8 file(s)",
+      "algorithm": "SHA-256 in 9 file(s)",
       "cnsaStatus": "gap",
       "basis": "CNSA 2.0 hashing is SHA-384/512; listed only, never gated",
       "acknowledged": null
@@ -4595,7 +4714,7 @@
       "kind": "hash-usage",
       "file": "openbank-party-service",
       "subject": "SHA-256",
-      "algorithm": "SHA-256 in 2 file(s)",
+      "algorithm": "SHA-256 in 3 file(s)",
       "cnsaStatus": "gap",
       "basis": "CNSA 2.0 hashing is SHA-384/512; listed only, never gated",
       "acknowledged": null
@@ -4738,7 +4857,7 @@
       "kind": "hash-usage",
       "file": "openbank-tax-reporting-service",
       "subject": "SHA-256",
-      "algorithm": "SHA-256 in 4 file(s)",
+      "algorithm": "SHA-256 in 5 file(s)",
       "cnsaStatus": "gap",
       "basis": "CNSA 2.0 hashing is SHA-384/512; listed only, never gated",
       "acknowledged": null
@@ -4772,6 +4891,17 @@
       "file": "openbank-vop-service",
       "subject": "SHA-256",
       "algorithm": "SHA-256 in 1 file(s)",
+      "cnsaStatus": "gap",
+      "basis": "CNSA 2.0 hashing is SHA-384/512; listed only, never gated",
+      "acknowledged": null
+    },
+    {
+      "id": "hash-usage:openbank-vuln-intel-watcher:SHA-256",
+      "category": "integrity-hash",
+      "kind": "hash-usage",
+      "file": "openbank-vuln-intel-watcher",
+      "subject": "SHA-256",
+      "algorithm": "SHA-256 in 2 file(s)",
       "cnsaStatus": "gap",
       "basis": "CNSA 2.0 hashing is SHA-384/512; listed only, never gated",
       "acknowledged": null

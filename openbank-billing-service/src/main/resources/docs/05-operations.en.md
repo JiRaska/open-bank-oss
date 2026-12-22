@@ -1,5 +1,9 @@
 # 05 — Operations
 
+## Container image
+
+The container image is assembled by `.github/workflows/Dockerfile.deploy`, which starts `FROM openbank-golden-runtime:local`: Temurin 25 jlink with CDS on `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, no shell, no apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe sits at `/opt/openbank/health`. This document describes the recipe in this worktree; it does not establish cluster deployment of that base (ADR-0410).
+
 ## Fee-assessment warnings
 
 Warnings for unavailable revision terms, failed pin-store operations, failed catalog lookup, and
@@ -148,8 +152,25 @@ Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.str
 ## Telemetry export settings
 
 The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.
+
 ## Billing close participation
 
 The scheduler counts reports confirmed by Ledger, including previously
 confirmed reports with unchanged evidence. Reports that Ledger does not
 confirm count as failures and leave workflow liveness unchanged.
+
+### Typed ledger fee routing
+
+New fee intents use the dedicated ledger route only when
+`OPENBANK_BILLING_RECORD_ONLY_ENABLED` is enabled. Enable it after every dispatcher supports
+the typed route. The intent pins the route as it is queued.
+Existing intents retain their saved route, including retries after a lost response. A
+typed receipt and its record-only command commit together. A typed reversal keeps its
+original ledger journal ID and route even after new typed charges are disabled. Keep a
+typed-capable dispatcher available until pending commands and reversible typed fees are handled.
+The dispatcher restores the synthetic marker from the durable outbox entry for each ledger and
+record-only HTTP call. Ordinary queued entries do not inherit a previous entry's marker.
+A typed reversal inherits the confirmed charge's synthetic classification, including after
+the charge's outbox entry expires.
+
+Before enabling new typed intents, deploy Ledger’s dedicated billing route and confirm that the verified Billing machine can reach it. The Billing workload declares the Transaction Service mTLS listener, a private-CA client certificate, the reloadable trust configuration and the generated ingress edge. After the certificate is ready, activate `QUARKUS_PROFILE=prod,billing-record-only-transport` in the Billing rollout while the feature flag is still off. Check that `transaction.record` admits the intended verified identity from Billing. Validate charge, reversal and replay through the sandbox before changing `OPENBANK_BILLING_RECORD_ONLY_ENABLED`. The code and migration rollout leaves the flag off.

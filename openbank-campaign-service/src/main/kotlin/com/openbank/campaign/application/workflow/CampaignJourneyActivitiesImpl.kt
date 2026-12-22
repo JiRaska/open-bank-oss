@@ -32,12 +32,9 @@ import com.openbank.libs.contact.ContactGateDecision
 import com.openbank.libs.contact.ContactPolicyGate
 import com.openbank.libs.contact.MarketingCallSite
 import com.openbank.libs.domain.identifiers.Ids
-import io.quarkus.vertx.VertxContextSupport
-import io.smallrye.mutiny.coroutines.asUni
+import com.openbank.libs.vertx.runOnSafeVertxContext
 import jakarta.enterprise.context.ApplicationScoped
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.nio.charset.StandardCharsets
 import java.time.Instant
@@ -228,14 +225,7 @@ open class CampaignJourneyActivitiesImpl(
         // deduplication key and app placement reference still name the same logical step.
         val sendId = logicalSendId(context.campaignId, context.partyId, context.stepOrder)
         if (dryRun) {
-            sendLog.record(
-                sendId,
-                context.campaignId,
-                context.partyId,
-                context.stepOrder,
-                SendOutcome.DRY_RUN,
-                delivery.channel,
-            )
+            recordHandoff(sendId, context, SendOutcome.DRY_RUN, delivery.channel)
             // DRY_RUN gets its own outcome value and never shares one with HANDED_OFF. This branch
             // returns SENT and writes a send-log row while nothing leaves the process, and the flag
             // it depends on defaults to TRUE — so a counter that folded the two together would
@@ -261,15 +251,10 @@ open class CampaignJourneyActivitiesImpl(
             } else {
                 notificationSend.requestDelivery(context.partyId, delivery, sendId)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            sendLog.record(
-                sendId,
-                context.campaignId,
-                context.partyId,
-                context.stepOrder,
-                SendOutcome.FAILED,
-                delivery.channel,
-            )
+            recordHandoff(sendId, context, SendOutcome.FAILED, delivery.channel)
             if (sendLog.wasHandedOff(sendId)) {
                 // A correlated delivery outcome can arrive before the request call returns. That
                 // provider evidence proves acceptance despite this later transport exception.
@@ -279,20 +264,20 @@ open class CampaignJourneyActivitiesImpl(
             metrics.sendAttempted(delivery.channel, SendHandoffOutcome.FAILED)
             throw e
         }
-        sendLog.record(
-            sendId,
-            context.campaignId,
-            context.partyId,
-            context.stepOrder,
-            SendOutcome.SENT,
-            delivery.channel,
-        )
+        recordHandoff(sendId, context, SendOutcome.SENT, delivery.channel)
         // Recorded after the transport returned, so the counter can never claim a hand-off that did
         // not happen. `handed_off`, not `delivered`: this service holds no delivery credentials
         // (ADR-0200 D3), so delivery is not a fact it is in any position to assert.
         metrics.sendAttempted(delivery.channel, SendHandoffOutcome.HANDED_OFF)
         return StepOutcome.SENT
     }
+
+    private suspend fun recordHandoff(
+        sendId: UUID,
+        context: StepDeliveryContext,
+        outcome: SendOutcome,
+        channel: Channel,
+    ) = sendLog.record(sendId, context.campaignId, context.partyId, context.stepOrder, outcome, channel)
 
     private suspend fun reserveNotificationHandoff(sendId: UUID, context: StepDeliveryContext, channel: Channel) {
         if (channel != Channel.BANNER) {
@@ -392,12 +377,12 @@ open class CampaignJourneyActivitiesImpl(
      * thread that carries NO Vert.x context — a bare `runBlocking` around a reactive Panache call
      * throws `HR000068 No current Vertx context found`, which would fail every activity in this
      * class and deliver nothing (same shape as the @Scheduled sweep in #2148/#2187). Bridge
-     * through [VertxContextSupport] instead, exactly as `DomesticPaymentActivitiesImpl.vtx` does
-     * — safe here precisely because an activity thread is never an event loop. `internal open` so
-     * tests can substitute a plain `runBlocking` (the FxActivitiesImplTest seam).
+     * through [runOnSafeVertxContext] instead — safe here precisely because an activity thread is
+     * never an event loop — which also keeps every continuation on the safe context after an
+     * awaited REST or Kafka call that another thread completed (#18759). `internal open` so tests
+     * can substitute a plain `runBlocking` (the FxActivitiesImplTest seam).
      */
-    internal open fun <T> runBlockingOnWorker(block: suspend () -> T): T =
-        VertxContextSupport.subscribeAndAwait { CoroutineScope(Dispatchers.Unconfined).async { block() }.asUni() }
+    internal open fun <T> runBlockingOnWorker(block: suspend () -> T): T = runOnSafeVertxContext(block)
 
     companion object {
         /** ADR-0198 D4: marketing consent is channel-specific, never one service-wide setting. */

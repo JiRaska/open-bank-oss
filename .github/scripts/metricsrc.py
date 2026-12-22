@@ -38,6 +38,15 @@ COMMENT_RE = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
 LITERAL_RE = re.compile(r'"(openbank[._][A-Za-z0-9._]*)"')
 METRIC_RE = re.compile(r"\b(openbank[_:][a-zA-Z0-9_:]*)\b")
 
+# Limit shell provenance to the deployed ConfigMap and to the exact printf format
+# that emits both the Prometheus type declaration and its matching sample.
+CLAMAV_METRICS_SOURCE = "openbank-infra/gitops/components/party/clamav-health.yaml"
+SHELL_SAMPLE_RE = re.compile(
+    r"^[ \t]*printf[ \t]+'# TYPE (openbank_[A-Za-z0-9_]+) (?:gauge|counter)\\n"
+    r"""\1 %s\\n'[ \t]+"\$[A-Za-z_][A-Za-z0-9_]*"[ \t]*$""",
+    re.MULTILINE,
+)
+
 # Suffixes the Prometheus registry appends; stripped from BOTH sides before comparing.
 SUFFIXES = ("_total", "_bucket", "_count", "_sum", "_max", "_seconds")
 
@@ -79,6 +88,20 @@ def metrics_in(expr: str) -> set[str]:
     return {m for m in METRIC_RE.findall(expr) if m not in PROMQL_KW}
 
 
+def clamav_shell_metrics() -> set[str]:
+    path = REPO / CLAMAV_METRICS_SOURCE
+    if not path.is_file():
+        return set()
+    config = gatelib.load_yaml(path)
+    if not isinstance(config, dict) or config.get("kind") != "ConfigMap":
+        return set()
+    metadata, data = config.get("metadata"), config.get("data")
+    if not isinstance(metadata, dict) or metadata.get("name") != "clamav-health" or metadata.get("namespace") != "party":
+        return set()
+    script = data.get("metrics-server.sh") if isinstance(data, dict) else None
+    return set(SHELL_SAMPLE_RE.findall(script)) if isinstance(script, str) else set()
+
+
 def emitted_names() -> set[str]:
     """Canonical metric names instrumented by service source.
 
@@ -91,7 +114,7 @@ def emitted_names() -> set[str]:
     transient git worktrees under .claude/worktrees, and walking those costs minutes while adding
     nothing (they are copies of the same sources).
     """
-    out: set[str] = set()
+    out = {canonical(name) for name in clamav_shell_metrics()}
     for svc in sorted(REPO.glob("openbank-*")):
         src = svc / "src" / "main"
         if not src.is_dir():
@@ -129,6 +152,14 @@ def self_check() -> list[str]:
     if "openbank_llm_requests" not in {canonical(m) for m in
                                        metrics_in("sum(rate(openbank_llm_requests_total[5m]))")}:
         problems.append("metrics_in() missed a plain openbank_* counter")
+    metric = "openbank_clamav_signature_fresh"
+    sample = r"""printf '# TYPE openbank_clamav_signature_fresh gauge\nopenbank_clamav_signature_fresh %s\n' "$fresh" """
+    if SHELL_SAMPLE_RE.findall(sample) != [metric]:
+        problems.append("shell emitter with type declaration and sample was missed")
+    for value in ("# " + sample, sample.split(r"\n", 1)[0] + r"\n'",
+                  sample.replace("fresh %s", "other %s"), "# HELP " + metric):
+        if SHELL_SAMPLE_RE.search(value):
+            problems.append("comment, declaration without sample, or mismatched shell metric was counted")
     if not emitted_names():
         problems.append("emitted_names() found nothing -- the source scan is broken")
     return problems

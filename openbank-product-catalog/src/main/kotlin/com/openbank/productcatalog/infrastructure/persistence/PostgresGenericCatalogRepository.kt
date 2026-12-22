@@ -145,6 +145,10 @@ class PostgresGenericCatalogRepository(
             query.resultList
         }.map { rows -> rows.map { it.toDomain() } }.awaitSuspending()
 
+    override suspend fun listOfferingsDeclaring(capability: String, country: String): List<ProductOffering> =
+        sessions.withSession { it.offeringsDeclaring(capability, country) }
+            .map { rows -> rows.map { it.toDomain() } }.awaitSuspending()
+
     /**
      * An offering has at most one open draft (V11 `uq_catalog_revisions_single_draft`). The check
      * runs under the offering lock so a double-submitted create answers 409 instead of leaving two

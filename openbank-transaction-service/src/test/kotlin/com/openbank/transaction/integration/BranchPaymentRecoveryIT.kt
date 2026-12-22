@@ -416,6 +416,8 @@ class BranchPaymentRecoveryIT {
     @ValueSource(booleans = [false, true])
     fun `worker recovery reuses persisted branch route without another client request`(synthetic: Boolean) {
         val seeded = seedPendingTransfer(synthetic)
+        val source = requireNotNull(seeded.sourceAccountId)
+        if (synthetic) LedgerWireMockResource.stubSyntheticCoverSuccess(source, seeded.id)
         val branchPath = if (synthetic) {
             "/api/v1/journals/branch-payments/synthetic"
         } else {
@@ -432,6 +434,7 @@ class BranchPaymentRecoveryIT {
                 ),
         )
         assertThat(newWorkflow(seeded.id).execute(seeded.id)).isEqualTo(SagaState.COMPLETED)
+        LedgerWireMockResource.verifyScopedCoverRequest(source, seeded.id, synthetic)
         val reloaded = onVertxContext { transactionRepository.findById(seeded.id) }!!
         assertThat(reloaded.status).isEqualTo(TransactionStatus.COMPLETED)
         assertThat(reloaded.sourceBookingContext).isEqualTo(seeded.sourceBookingContext)

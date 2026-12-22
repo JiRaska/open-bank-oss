@@ -118,6 +118,17 @@ catalog_named_service_readers := {
 	"service-account-openbank-lending",
 }
 
+# ADR-0341: Interest polls Catalog events and rereads the published revision and its offering.
+# Keep the existing named Interest grant on catalog.read alone; it has no passport or write use.
+allowed_reasons contains "service-interest-catalog-read" if {
+    input.principal.type == "HUMAN"
+    input.principal.service_account == true
+    machine_named("service-account-openbank-interest")
+    "ROLE_API" in input.principal.roles
+    "CATALOG_SCOPE_READ" in input.principal.roles
+    input.action == "catalog.read"
+}
+
 # ADR-0383 U7 markets.* MCP read tools. mcp-service reads passport grants (list, get) and dry-runs
 # admission (POST /api/v2/passport-grants/simulate, action catalog.read; it writes nothing) as its
 # OWN m2m client openbank-mcp, over the catalog's mTLS 8443 listener. Named by identity, never by

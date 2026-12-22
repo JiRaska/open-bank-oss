@@ -242,3 +242,15 @@ production profile.
   `infrastructure/clickhouse/*` + `reconcile`/`worm`/`proposal` ClickHouse readers (F2/F3/F4/F5),
   `infrastructure/erasure/VaultCryptoErasure` (F6), `infrastructure/schema/ApicurioSchemaCatalogSource`
   + `SchemaCatalogSource` port (F7) — all `@Alternative @Priority(100)`, build-time gated, JDK-HttpClient
+
+## Amendment (2026-12-18): F8 readiness gate replaced by alerts
+
+F8's original control made `IngestHealthCheck` (`@Readiness`) go DOWN on ingest lag or dead-letter
+count. That control was removed (#19268). The lag it read is the age of the last ingested event
+(`now - occurredAt`), not a backlog: a replayed or late event took the only replica out of readiness
+until a restart, and a sink that stopped consuming kept its last small value and stayed Ready. The
+dead-letter count is a per-process counter that never decreases. F8 is now met by the gauges
+(`ingest_lag_seconds`, `last_ingest_epoch_ms`, `dead_letter_total`, unchanged) plus two alerts:
+`AnalyticsSinkConsumerBacklog` (consumer-group lag that never reaches zero) and
+`AnalyticsSinkQuarantinedRecords` (an increase of the dead-letter gauge). Readiness no longer
+depends on either. The text above describes the control as first built.

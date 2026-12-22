@@ -8,9 +8,16 @@
 #                  HINT:   Must be superuser to create this extension.
 #   as superuser:  CREATE EXTENSION
 #
-# pgvector 0.8.1 IS bundled in that image, so nothing needs to be installed — only created, by
+# pgvector is bundled in the image, so nothing needs to be installed — only created, by
 # someone with the rights. This is the operator: it reconciles the Database object over its own
 # superuser connection.
+#
+# VERSION PIN. An empty `version` makes CREATE EXTENSION take the image default, and CNPG then
+# never runs ALTER EXTENSION UPDATE. Measured 2026-12-20: live catalog is still 0.8.1, the
+# current 18.6 image default is 0.8.6, and the 18.7 system-trixie image this wave pins defaults
+# to 1.0.0 and ships the 0.8.1→1.0.0 upgrade scripts. COPILOT_SEMANTIC_RETRIEVAL_ENABLED is
+# true, so the catalog must match the library that image loads. Pin 1.0.0 in the same change as
+# the image bump: CNPG retries ALTER EXTENSION UPDATE until that library is present.
 #
 # The failure this prevents is the invisible kind. Without this resource the copilot's V3 migration
 # fails at its first statement, Flyway aborts, and the pod crashloops on a schema error that reads
@@ -35,4 +42,5 @@ spec:
   databaseReclaimPolicy: retain
   extensions:
     - name: vector
+      version: "1.0.0"
       ensure: present

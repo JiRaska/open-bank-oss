@@ -2,11 +2,29 @@
 # SPDX-License-Identifier: Apache-2.0
 """Run k6 and retain the evaluated threshold summary."""
 import argparse
+import hashlib
 import json
 import os
 import re
 import subprocess
 from pathlib import Path
+
+
+HTTPS_ORIGIN = re.compile(r"https://(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?")
+
+
+def matches_reviewed_origin(origin, pin_path):
+    if not HTTPS_ORIGIN.fullmatch(origin):
+        return False
+    try:
+        # A local worktree override is not the reviewed digest committed with the workflow.
+        pin = subprocess.check_output(
+            ['git', '--no-replace-objects', 'show', f'HEAD:{pin_path}'],
+            stderr=subprocess.DEVNULL,
+        ).removesuffix(b'\n')
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return re.fullmatch(rb'[a-f0-9]{64}', pin) is not None and hashlib.sha256(origin.encode()).hexdigest().encode() == pin
 
 
 def main():
@@ -18,9 +36,13 @@ def main():
     parser.add_argument('--required-fixtures', default='')
     parser.add_argument('--pass-env', action='append', default=[])
     parser.add_argument('--target-env', action='append', default=[])
+    parser.add_argument('--target-origin-pin', type=Path, help='repository-relative SHA-256 pin at HEAD')
     args = parser.parse_args()
     fixtures = args.required_fixtures.split()
     targets = args.target_env or ['BASE_URL']
+    if args.target_origin_pin is not None and (len(targets) != 1 or args.target_origin_pin.is_absolute()
+                                               or '..' in args.target_origin_pin.parts):
+        parser.error('an origin pin requires one target and a repository-relative path')
     names = list(dict.fromkeys([*targets, 'PERF_READ_TOKEN', *fixtures, *args.pass_env]))
     if any(not re.fullmatch(r'[A-Z][A-Z0-9_]*', name) for name in names):
         parser.error('environment names must be literal uppercase identifiers')
@@ -40,6 +62,11 @@ def main():
     summary = Path(args.summary)
     # Do not classify a retained result from an earlier execution as this run's evidence.
     summary.unlink(missing_ok=True)
+    if args.target_origin_pin is not None and not matches_reviewed_origin(
+        os.environ[targets[0]], args.target_origin_pin.as_posix(),
+    ):
+        print('::error::Approved HTTPS origin pin is absent, invalid or does not match; baseline not run.')
+        return 1
     command = ['docker', 'run', '--rm', '--user', f'{os.getuid()}:{os.getgid()}']
     for name in names:
         command += ['--env', name]

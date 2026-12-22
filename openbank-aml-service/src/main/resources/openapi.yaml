@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: AML Service API
-  version: 1.8.0
+  version: 1.9.0
   description: >-
     Anti-Money Laundering screening case lifecycle — submit, review, and decide AML cases.
   license:
@@ -1077,12 +1077,19 @@ components:
       properties:
         filingReference:
           type: string
-          description: The reference under which the officer filed the report outside this system.
+          description: >-
+            The FAÚ submission/registration number under which the officer filed the report outside
+            this system. Must not be blank.
         filedAt:
           type: string
           format: date-time
+          description: When the report was submitted to FAÚ (not server time). Must not be in the future or before approval.
         outcomeCode:
           type: string
+        receiptSha256:
+          type: string
+          pattern: '^[0-9a-fA-F]{64}$'
+          description: Optional hex SHA-256 of the FAÚ filing receipt document.
 
     WithdrawReportRequest:
       type: object
@@ -1140,6 +1147,10 @@ components:
           type: string
           format: date-time
           nullable: true
+        filingReceiptSha256:
+          type: string
+          nullable: true
+          description: Lower-case hex SHA-256 of the FAÚ filing receipt, when one was recorded.
         withdrawnBy:
           type: string
           nullable: true

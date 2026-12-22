@@ -6,6 +6,7 @@ package com.openbank.analytics.infrastructure.sink
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.analytics.application.port.out.AnalyticsSink
+import com.openbank.analytics.application.port.out.WarehouseRejectedException
 import com.openbank.libs.analytics.AnalyticsEnvelope
 import com.openbank.libs.analytics.AnalyticsIntegrity
 import com.openbank.libs.analytics.AnalyticsProjections
@@ -136,9 +137,7 @@ open class ClickHouseAnalyticsSink : AnalyticsSink {
             .build()
         val response = http.send(request, HttpResponse.BodyHandlers.ofString())
         if (response.statusCode() !in 200..299) {
-            throw IllegalStateException(
-                "ClickHouse insert failed: HTTP ${response.statusCode()} ${response.body().take(500)}",
-            )
+            throw WarehouseRejectedException.of(response)
         }
     }
 

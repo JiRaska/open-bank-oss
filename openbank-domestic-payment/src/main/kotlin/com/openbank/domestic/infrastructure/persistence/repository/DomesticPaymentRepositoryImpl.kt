@@ -236,6 +236,15 @@ class DomesticPaymentRepositoryImpl(private val outboxRepository: DomesticPaymen
     override suspend fun update(payment: DomesticPayment, outboxMessage: OutboxMessage): DomesticPayment =
         writeLifecycle(payment, listOf(outboxMessage))
 
+    override suspend fun rejectUndispatched(payment: DomesticPayment, outboxMessage: OutboxMessage): DomesticPayment =
+        writeLifecycle(payment, listOf(outboxMessage), onlyUndispatched = true)
+
+    override suspend fun updateUnderApproval(
+        payment: DomesticPayment,
+        outboxMessage: OutboxMessage,
+        consumedApprovalId: UUID,
+    ): DomesticPayment = writeLifecycle(payment, listOf(outboxMessage), consumedApprovalId = consumedApprovalId)
+
     override suspend fun transition(payment: DomesticPayment, events: List<OutboxMessage>): DomesticPayment =
         writeLifecycle(payment, events)
 
@@ -363,6 +372,8 @@ class DomesticPaymentRepositoryImpl(private val outboxRepository: DomesticPaymen
         outboxMessages: List<OutboxMessage>,
         acceptedBooking: Boolean = false,
         provenTransactionId: UUID? = null,
+        consumedApprovalId: UUID? = null,
+        onlyUndispatched: Boolean = false,
     ): DomesticPayment = Panache.withTransaction {
         Panache.getSession().flatMap { session ->
             session.createQuery(
@@ -376,6 +387,10 @@ class DomesticPaymentRepositoryImpl(private val outboxRepository: DomesticPaymen
                     check(payment.aggregateRevision == entity.aggregateRevision + 1) {
                         "Stale domestic payment revision ${payment.aggregateRevision}; " +
                             "current revision is ${entity.aggregateRevision}"
+                    }
+                    // The claim does not bump the revision, so the check above cannot see it (#19345).
+                    check(!onlyUndispatched || entity.schemeDispatchedAt == null) {
+                        "Scheme dispatch of domestic payment ${payment.id} was claimed since it was evaluated"
                     }
                     // A hold's review and decision are written without a revision bump (by the decision
                     // consumer and by a request for the next review), so a write that ends a hold also
@@ -410,7 +425,10 @@ class DomesticPaymentRepositoryImpl(private val outboxRepository: DomesticPaymen
                 // One after another on the one session; every row is part of this transaction.
                 .flatMap {
                     outboxMessages.fold(Uni.createFrom().voidItem()) { written, message ->
-                        written.flatMap { outboxRepository.persistWithinCurrentTransaction(message).replaceWithVoid() }
+                        written.flatMap {
+                            outboxRepository.persistWithinCurrentTransaction(message, consumedApprovalId)
+                                .replaceWithVoid()
+                        }
                     }.replaceWith(payment)
                 }
         }
@@ -424,11 +442,13 @@ class DomesticPaymentRepositoryImpl(private val outboxRepository: DomesticPaymen
         Panache.withTransaction {
             // `and schemeDispatchedAt is null` is the guard, not decoration: without it this is a
             // read-then-write and two concurrent attempts both submit (#4218). The row count is the
-            // verdict — 1 means this caller claimed it, 0 means someone else already had it.
+            // verdict — 1 means this caller claimed it, 0 means someone else already had it, or the
+            // payment left VALIDATED after this caller read it (#19345).
             update(
-                "schemeDispatchedAt = ?1 where paymentId = ?2 and schemeDispatchedAt is null",
+                "schemeDispatchedAt = ?1 where paymentId = ?2 and schemeDispatchedAt is null and status = ?3",
                 dispatchedAt,
                 paymentId,
+                DomesticPaymentStatus.VALIDATED.name,
             )
         }.awaitSuspending() == 1
 

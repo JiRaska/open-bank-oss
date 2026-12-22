@@ -27,7 +27,7 @@ sealed interface CatalogRead<out T> {
 }
 
 /**
- * The two product-catalog reads account opening makes, under the shared `read` resilience profile
+ * The product-catalog reads account opening makes, under the shared `read` resilience profile
  * (ADR-0321 D1). Both are idempotent GETs, so the retry is safe; a 4xx is a deliberate answer and is
  * RETURNED (not thrown) so the retry and the circuit breaker only ever see real faults — a product
  * that does not exist must not trip the breaker for every other product.
@@ -79,6 +79,28 @@ class ResilientProductCatalogReads {
             productId.toString(),
             effectiveAt.toString(),
         ).awaitSuspending()
+    }
+
+    @ResilienceProfile(ResilienceProfiles.READ)
+    @Timeout(ResilienceProfiles.Read.TIMEOUT_MS)
+    @Retry(
+        maxRetries = ResilienceProfiles.Read.MAX_RETRIES,
+        delay = ResilienceProfiles.Read.DELAY_MS,
+        jitter = ResilienceProfiles.Read.JITTER_MS,
+        retryOn = [Exception::class],
+    )
+    @CircuitBreaker(
+        requestVolumeThreshold = ResilienceProfiles.Read.CB_REQUEST_VOLUME_THRESHOLD,
+        failureRatio = ResilienceProfiles.Read.CB_FAILURE_RATIO,
+        delay = ResilienceProfiles.Read.CB_DELAY_MS,
+        successThreshold = ResilienceProfiles.Read.CB_SUCCESS_THRESHOLD,
+    )
+    suspend fun qualifyingOfferings(
+        capability: String,
+        country: String,
+        effectiveAt: Instant,
+    ): CatalogRead<List<CatalogQualifyingOfferingResponse>> = read {
+        revisions.qualifyingOfferings(capability, country, effectiveAt.toString()).awaitSuspending()
     }
 
     private inline fun <T> read(call: () -> T): CatalogRead<T> = try {

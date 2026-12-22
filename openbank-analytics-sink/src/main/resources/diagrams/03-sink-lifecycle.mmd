@@ -9,7 +9,7 @@ stateDiagram-v2
         AdapterInit --> HealthProbeReady : ClickHouse / Kafka / schema catalogue bound\n(or offline no-ops if unconfigured)
     }
 
-    Booting --> Consuming : readiness probe GREEN\n(IngestFreshness lag within threshold)
+    Booting --> Consuming : readiness probe GREEN\n(application running)
 
     state Consuming {
         [*] --> AwaitingEvent
@@ -52,13 +52,13 @@ stateDiagram-v2
     Consuming --> OperatorFlows : operator REST call (8134)\nauthenticated via Keycloak
 
     state DegradedMode {
-        [*] --> HighDlqRate : DLQ counter above threshold
-        [*] --> IngestLag : consumer lag exceeds SLO
-        HighDlqRate --> Unhealthy : IngestHealthCheck readiness FAIL
-        IngestLag --> Unhealthy : IngestHealthCheck readiness FAIL
+        [*] --> HighDlqRate : quarantine gauge climbing
+        [*] --> IngestLag : consumer-group lag never reaches zero
+        HighDlqRate --> Reported : metrics and DLQ topic alerts
+        IngestLag --> Reported : AnalyticsSinkConsumerBacklog alert
     }
 
-    Consuming --> DegradedMode : freshness check detects lag or DLQ spike
+    Consuming --> DegradedMode : alert on consumer-group lag or DLQ growth
     DegradedMode --> Consuming : lag clears / DLQ drained by operator replay
 
     Consuming --> [*] : graceful shutdown (pod eviction / scale-to-zero)

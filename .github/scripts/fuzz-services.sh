@@ -155,8 +155,26 @@ set -uo pipefail
 # Extracted so it can be exercised directly: `fuzz-services.sh --self-test` feeds it one log that
 # MUST be called a crash and one that MUST NOT be, and checks what it prints. A diagnostic nobody
 # has run against a known-positive is decoration.
+# What Gradle prints when an upstream repository refuses or drops a download. Deliberately NOT the
+# bare "Could not resolve": a coordinate that does not exist prints that too, and it is a real
+# defect in the change, not weather.
+# Gradle prints a timeout or a reset on the line AFTER `Could not GET`, so that line alone counts.
+# The status line alone does not count: an application can log the same words about its own feed.
+DEP_FETCH_FAILURE="Could not (GET|HEAD) '"
+DEP_FETCH_CAUSE="${DEP_FETCH_FAILURE}|Received status code [0-9]+ from server"
+
 classify_boot_failure () {
   local svc="$1" label="$2" BOOTLOG="$3" waited="$4"
+  # A dependency the build could not download also prints BUILD FAILED, but the application never
+  # started, so it says nothing about the service. Measured on run 50277635464: lending-service was
+  # reported as "a finding about the service" for an HTTP 429 from Maven Central.
+  # A start failure always wins: once the application ran, the download is not the story.
+  if ! grep -aqE 'Failed to start (application|quarkus)|FATAL: ' "${BOOTLOG}" 2>/dev/null \
+    && grep -aqE "${DEP_FETCH_FAILURE}" "${BOOTLOG}" 2>/dev/null; then
+    echo "::error::[${svc}] DEPENDENCY DOWNLOAD FAILED before boot (${label}) — HARNESS ERROR, the application was never started; nothing here is a finding about the service"
+    grep -aE "${DEP_FETCH_CAUSE}" "${BOOTLOG}" 2>/dev/null | head -3 || true
+    return
+  fi
   local CRASH
   CRASH="$(grep -aE 'Failed to start (application|quarkus)|FATAL: |BUILD FAILED' "${BOOTLOG}" 2>/dev/null | head -3 || true)"
   if [ -n "${CRASH}" ]; then
@@ -183,6 +201,19 @@ classify_boot_failure () {
   fi
 }
 
+
+# Every quarkus.oidc-client issuer in an application.yaml, as system-property names: the default
+# client and each NAMED one (`oidc-client: m2m: auth-server-url:`). Overriding only the default left
+# the named clients on the absent Keycloak, so delegation and card-processing answered 5xx for a
+# token the harness failed to provide (run 50277635464, #16341).
+oidc_client_issuer_properties () {
+  awk '
+    /^  oidc-client:/            { inblock = 1; print "quarkus.oidc-client.auth-server-url"; next }
+    inblock && /^ ? ?[^ #]/      { inblock = 0 }
+    inblock && /^    [^ #][^:]*:/ { name = $1; sub(/:$/, "", name); gsub(/"/, "", name) }
+    inblock && /^      auth-server-url:/ { print "quarkus.oidc-client." name ".auth-server-url" }
+  ' "$1"
+}
 
 # Content-negotiation probe for issue #17597; each request must produce an HTTP response.
 cneg_probe () {
@@ -215,6 +246,43 @@ cneg_probe () {
 # MUST NOT be called a crash — that misattribution is what #6492 was. Control 3 asserts the
 # quarkusDev command line still carries the dev-services switch, since the classifier being
 # correct about a pull is worth nothing if the pull is still happening.
+FUZZ_SERVICES_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+FUZZ_RUNNER_OS="$(uname -s)"
+
+start_isolated_process () {
+  local marker="$1"; shift
+  if [ "$FUZZ_RUNNER_OS" = "Linux" ]; then
+    # The child subreaper adopts owned descendants even if Gradle forks a new session.
+    exec python3 "$FUZZ_SERVICES_DIR/fuzz-process-supervisor.py" "$marker" "$@"
+  fi
+  # The non-Linux local self-test exercises the existing process-group fallback.
+  exec python3 -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' "$@"
+}
+
+stop_isolated_process () {
+  local pid="$1" marker="$2" rc=0
+  if [ "$FUZZ_RUNNER_OS" = "Linux" ]; then
+    # A private per-pass marker avoids signalling even a supervisor PID that may by now be gone.
+    : > "$marker" || return 1
+    wait "$pid" || rc=$?
+    [ "$rc" -eq 0 ] || [ "$rc" -eq 1 ]
+    return
+  fi
+  kill -TERM -- "-$pid" 2>/dev/null || true
+  for _ in $(seq 1 40); do
+    if ! kill -0 -- "-$pid" 2>/dev/null; then break; fi
+    sleep 0.25
+  done
+  kill -KILL -- "-$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+}
+
+http_listener_responds () {
+  local code
+  code="$(curl --noproxy '*' -s --max-time 1 -o /dev/null -w '%{http_code}' "$1/q/health" || true)"
+  [[ "$code" =~ ^[1-5][0-9][0-9]$ ]]
+}
+
 if [ "${1:-}" = "--self-test" ]; then
   ST_TMP="$(mktemp -d)"; ST_RC=0
   cat > "${ST_TMP}/crash.log" <<'EOF'
@@ -247,6 +315,83 @@ EOF
     *"dev services should be OFF"*) ;;
     *) echo "SELF-TEST FAIL 2c: the image pull was not named as the environmental cause"; ST_RC=1 ;;
   esac
+  # Controls 2d-2f: a refused download is the harness's problem; a coordinate that does not exist is
+  # a defect in the change and must still be reported as one.
+  cat > "${ST_TMP}/fetch.log" <<'EOF'
+Could not determine the dependencies of task ':svc:quarkusGenerateDevAppModel'.
+         > Could not GET 'https://repo.maven.apache.org/maven2/org/mvnpm/marked/maven-metadata.xml'.
+            > Received status code 429 from server: Too Many Requests
+BUILD FAILED in 27s
+EOF
+  cat > "${ST_TMP}/missing.log" <<'EOF'
+   > Could not find com.example:no-such-artifact:1.0.0.
+BUILD FAILED in 9s
+EOF
+  case "$(classify_boot_failure svc-fetch "authz ON" "${ST_TMP}/fetch.log" 180 2>&1)" in
+    *"finding about the service, not"*) echo "SELF-TEST FAIL 2d: an upstream 429 was blamed on the service"; ST_RC=1 ;;
+    *"DEPENDENCY DOWNLOAD FAILED"*"status code 429"*) ;;
+    *) echo "SELF-TEST FAIL 2e: an upstream 429 was not named as the cause"; ST_RC=1 ;;
+  esac
+  case "$(classify_boot_failure svc-missing "authz ON" "${ST_TMP}/missing.log" 180 2>&1)" in
+    *"CRASHED during boot"*) ;;
+    *) echo "SELF-TEST FAIL 2f: a non-existent dependency was excused as a download failure"; ST_RC=1 ;;
+  esac
+  # Controls 2h-2i: the cause on its own line, and an application crash next to an unrelated 503.
+  cat > "${ST_TMP}/fetch-timeout.log" <<'EOF'
+   > Could not GET 'https://repo.maven.apache.org/maven2/a/b/1/b-1.pom'.
+      > Read timed out
+BUILD FAILED in 40s
+EOF
+  cat > "${ST_TMP}/crash-503.log" <<'EOF'
+ERROR [com.openbank.Feed] Received status code 503 from server
+ERROR [io.quarkus.runtime.Application] Failed to start application: SRCFG00014
+EOF
+  case "$(classify_boot_failure svc-slow "authz ON" "${ST_TMP}/fetch-timeout.log" 180 2>&1)" in
+    *"DEPENDENCY DOWNLOAD FAILED"*) ;;
+    *) echo "SELF-TEST FAIL 2h: a timed-out download was blamed on the service"; ST_RC=1 ;;
+  esac
+  case "$(classify_boot_failure svc-crash "authz ON" "${ST_TMP}/crash-503.log" 180 2>&1)" in
+    *"CRASHED during boot"*) ;;
+    *) echo "SELF-TEST FAIL 2i: an application crash was excused as a download failure"; ST_RC=1 ;;
+  esac
+  # Control 2j: a database refusal next to an unrelated 503. 2k: the 503 with no crash line at all.
+  cat > "${ST_TMP}/fatal-503.log" <<'EOF'
+FATAL: password authentication failed for user "x"
+   > Could not GET 'https://repo.maven.apache.org/maven2/a/b/1/b-1.pom'.
+ERROR [com.openbank.Feed] Received status code 503 from server
+BUILD FAILED in 40s
+EOF
+  printf '%s\n' 'ERROR [com.openbank.Feed] Received status code 503 from server' 'BUILD FAILED in 40s' \
+    > "${ST_TMP}/feed-503.log"
+  case "$(classify_boot_failure svc-fatal "authz ON" "${ST_TMP}/fatal-503.log" 180 2>&1)" in
+    *"CRASHED during boot"*) ;;
+    *) echo "SELF-TEST FAIL 2j: a FATAL database refusal was excused as a download failure"; ST_RC=1 ;;
+  esac
+  case "$(classify_boot_failure svc-feed "authz ON" "${ST_TMP}/feed-503.log" 180 2>&1)" in
+    *"CRASHED during boot"*) ;;
+    *) echo "SELF-TEST FAIL 2k: the application's own 503 was taken for a download failure"; ST_RC=1 ;;
+  esac
+  # Control 2g: named OIDC clients are found, and a key outside the block is not.
+  cat > "${ST_TMP}/app.yaml" <<'EOF'
+quarkus:
+  oidc:
+    auth-server-url: http://localhost:8080/realms/openbank
+  oidc-client:
+    auth-server-url: http://localhost:8080/realms/openbank
+    # a comment
+    grant:
+      type: client
+    m2m:
+      client-id: x
+      auth-server-url: http://localhost:8080/realms/openbank
+  other:
+    nested:
+      auth-server-url: http://localhost:8080/realms/openbank
+EOF
+  if [ "$(oidc_client_issuer_properties "${ST_TMP}/app.yaml" | tr '\n' ' ')" != \
+       "quarkus.oidc-client.auth-server-url quarkus.oidc-client.m2m.auth-server-url " ]; then
+    echo "SELF-TEST FAIL 2g: named oidc-client issuers were not derived from application.yaml"; ST_RC=1
+  fi
   # Anchored to the CONTINUED command-line form, not the bare string: the string also occurs in
   # this file's header and in this very check, so an unanchored grep matches itself and the
   # control can never fail. (It could not, until it was falsified — measured, not assumed.)
@@ -392,9 +537,14 @@ assert dispatch("/api/v1/audit/evidence/synthetic-aggregate", port=8114)[0] == 4
 assert dispatch("/api/v1/audit/evidence/synthetic-aggregate/extra")[0] == 404
 assert dispatch("/api/v1/audit/evidence/synthetic-aggregate", "POST")[0] == 404
 assert dispatch("/unrelated")[0] == 404
+assert dispatch("/api/v1/parties/p1/acting-for", port=8081) == (200, b"[]")
+assert dispatch("/api/v1/parties/p1/acting-for", port=8100)[0] == 404
+assert dispatch("/api/v1/parties/p1/acting-for", "POST", port=8081)[0] == 404
+assert dispatch("/api/v1/parties/p1", port=8081)[0] == 404
+assert dispatch("/api/v1/parties/p1/mandates", port=8081)[0] == 404
 PY
   then
-    echo "SELF-TEST FAIL 7: audit evidence stub contract or 404 boundaries regressed"
+    echo "SELF-TEST FAIL 7: a cross-service stub contract (audit evidence, acting-for) or 404 boundary regressed"
     ST_RC=1
   fi
   rm -rf "${ST_TMP}"
@@ -409,14 +559,49 @@ PY
     echo "SELF-TEST FAIL 8: content-negotiation probe did not distinguish HTTP success, 5xx (incl. 5xx ONLY under /api/v1) and transport failure"
     ST_RC=1
   fi
-  [ "${ST_RC}" = 0 ] && echo "self-test OK (8 controls)" || echo "self-test FAILED"
+  # A child which creates its own session on Linux escapes the old killpg cleanup.
+  # The unrelated process remains outside the supervisor's ownership in both modes.
+  ST_TMP="$(mktemp -d)"
+  sleep 30 & ST_UNRELATED=$!
+  start_isolated_process "${ST_TMP}/stop" python3 -c '
+import subprocess, sys
+subprocess.run(
+    [sys.executable, "-u", "-m", "http.server", "0", "--bind", "127.0.0.1"],
+    check=True, start_new_session=(sys.platform == "linux"),
+)
+' > "${ST_TMP}/listener.log" 2>&1 & ST_OWNED=$!
+  ST_PORT=""
+  for _ in $(seq 1 40); do
+    ST_PORT="$(sed -nE 's/.* port ([0-9]+) .*/\1/p' "${ST_TMP}/listener.log" | head -1)"
+    if [ -n "$ST_PORT" ] && http_listener_responds "http://127.0.0.1:$ST_PORT"; then break; fi
+    sleep 0.25
+  done
+  if [ -z "$ST_PORT" ] || ! http_listener_responds "http://127.0.0.1:$ST_PORT"; then
+    echo "SELF-TEST FAIL 9a: isolated child did not serve HTTP"
+    ST_RC=1
+  fi
+  if ! stop_isolated_process "$ST_OWNED" "${ST_TMP}/stop"; then
+    echo "SELF-TEST FAIL 9b: the supervisor failed cleanup"
+    ST_RC=1
+  fi
+  if [ -n "$ST_PORT" ] && http_listener_responds "http://127.0.0.1:$ST_PORT"; then
+    echo "SELF-TEST FAIL 9b: the isolated child was left listening"
+    ST_RC=1
+  fi
+  if ! kill -0 "$ST_UNRELATED" 2>/dev/null; then
+    echo "SELF-TEST FAIL 9c: a process outside the session was stopped"
+    ST_RC=1
+  fi
+  kill "$ST_UNRELATED" 2>/dev/null || true
+  wait "$ST_UNRELATED" 2>/dev/null || true
+  rm -rf "${ST_TMP}"
+  [ "${ST_RC}" = 0 ] && echo "self-test OK" || echo "self-test FAILED"
   exit "${ST_RC}"
 fi
 
 # Schemathesis exposes one extension-module slot through SCHEMATHESIS_HOOKS. Do not
 # silently replace a caller-provided hook; this harness needs the slot for response
 # isolation and does not yet support composing multiple modules.
-FUZZ_SERVICES_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 if [ -n "${SCHEMATHESIS_HOOKS:-}" ]; then
   echo "::error::SCHEMATHESIS_HOOKS is already set; fuzz-services cannot safely compose hooks"
   exit 2
@@ -424,6 +609,22 @@ fi
 
 mkdir -p fuzz-reports
 OVERALL=0
+DEV_PID=""
+DEV_CONTROL_DIR=""
+
+cleanup_dev_pass () {
+  local rc=0
+  [ -n "$DEV_PID" ] || return 0
+  stop_isolated_process "$DEV_PID" "$DEV_CONTROL_DIR/stop" || rc=$?
+  rm -rf "$DEV_CONTROL_DIR"
+  DEV_PID=""
+  DEV_CONTROL_DIR=""
+  return "$rc"
+}
+
+trap 'cleanup_dev_pass || true' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 for svc in $SERVICES; do
   APP_YAML="${svc}/src/main/resources/application.yaml"
@@ -519,7 +720,9 @@ for svc in $SERVICES; do
   if grep -qE '^  oidc-client:' "$APP_YAML"; then
     echo "==> [${svc}] config declares oidc-client — stubbing the token issuer on 18099 (outbound M2M mint)"
     STUB_PORTS="$(printf '%s\n18099\n' ${STUB_PORTS} | sort -un)"
-    OIDC_FLAGS+=("-Dquarkus.oidc-client.auth-server-url=http://127.0.0.1:18099/realms/openbank")
+    while IFS= read -r prop; do
+      OIDC_FLAGS+=("-D${prop}=http://127.0.0.1:18099/realms/openbank")
+    done < <(oidc_client_issuer_properties "$APP_YAML")
   fi
   # OPA allow-stub on 8181, derived like Redis and oidc-client above: a top-level `opa:` block
   # means the service wires AuthorizeInterceptor against the sidecar default
@@ -562,6 +765,7 @@ from urllib.parse import parse_qs, urlsplit
 OPA_PORT = int(os.environ.get("FUZZ_OPA_STUB_PORT", "8181"))
 AUDIT_EVIDENCE_STUB_PORT = int(os.environ.get("FUZZ_AUDIT_EVIDENCE_STUB_PORT", "8113"))
 TPP_DENIAL_PORT = int(os.environ.get("FUZZ_TPP_DENIAL_PORT", "0"))
+PARTY_STUB_PORT = int(os.environ.get("FUZZ_PARTY_STUB_PORT", "8081"))
 
 
 class Absent(http.server.BaseHTTPRequestHandler):
@@ -663,6 +867,14 @@ class Absent(http.server.BaseHTTPRequestHandler):
             }).encode()
             self._answer(200, body)
             return
+        # party-service answers 200 with an empty list for a person it does not know, never 404, so
+        # delegation-service rightly treats a 404 here as "could not be read" and answers 503.
+        parts = urlsplit(self.path).path.split("/")
+        if (self.server.server_address[1] == PARTY_STUB_PORT and self.command == "GET"
+                and len(parts) == 6 and parts[:4] == ["", "api", "v1", "parties"]
+                and parts[4] and parts[5] == "acting-for"):
+            self._answer(200, b"[]")
+            return
         self._answer(404, b'{"status":404,"title":"absent (fuzz cross-service stub)"}')
 
     do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = do_HEAD = do_OPTIONS = _absent
@@ -719,12 +931,25 @@ STUBEOF
   echo "==> [${svc}] compiling (outside the readiness budget)"
   BUILD_START=$SECONDS
   BUILD_LOG="fuzz-reports/${svc}-build.log"
-  ./gradlew ":${svc}:quarkusGenerateCode" ":${svc}:classes" \
-    --console=plain --quiet > "${BUILD_LOG}" 2>&1
-  BUILD_RC=$?
+  # quarkusGenerateDevAppModel resolves the dev-mode classpath here, where a refused download can be
+  # retried. Left to quarkusDev it ran inside the boot, and one 429 ended the service's whole run.
+  for attempt in 1 2 3; do
+    ./gradlew ":${svc}:quarkusGenerateCode" ":${svc}:classes" ":${svc}:quarkusGenerateDevAppModel" \
+      --console=plain --quiet > "${BUILD_LOG}" 2>&1
+    BUILD_RC=$?
+    [ "$BUILD_RC" = "0" ] && break
+    # Only an upstream refusal is retried; a compile error fails at once.
+    if [ "$attempt" = "3" ] || ! grep -aqE "${DEP_FETCH_FAILURE}" "${BUILD_LOG}"; then break; fi
+    echo "::warning::[${svc}] upstream repository refused a download (attempt ${attempt}/3); retrying"
+    sleep $((attempt * 45))
+  done
   echo "==> [${svc}] compiled in $((SECONDS - BUILD_START))s (gradle exit ${BUILD_RC})"
   if [ "$BUILD_RC" != "0" ]; then
-    echo "::error::[${svc}] COMPILE FAILED (gradle exit ${BUILD_RC}) — this is a build error, NOT a boot failure; see ${svc}-build.log artifact"
+    if grep -aqE "${DEP_FETCH_FAILURE}" "${BUILD_LOG}"; then
+      echo "::error::[${svc}] DEPENDENCY DOWNLOAD FAILED (gradle exit ${BUILD_RC}) — HARNESS ERROR, the service was never built; nothing here is a finding about it"
+    else
+      echo "::error::[${svc}] COMPILE FAILED (gradle exit ${BUILD_RC}) — this is a build error, NOT a boot failure; see ${svc}-build.log artifact"
+    fi
     tail -50 "${BUILD_LOG}" || true
     OVERALL=1
     docker rm -f fuzz-pg >/dev/null 2>&1 || true
@@ -737,6 +962,11 @@ STUBEOF
     local label="$1"; shift
     local logsuffix="$1"; shift
 
+    if http_listener_responds "http://localhost:${PORT}"; then
+      echo "::error::[${svc}] ${label}: HARNESS ERROR — the service port is already answering before this pass"
+      OVERALL=1
+      return
+    fi
     echo "==> [${svc}] starting quarkusDev (${label})"
     # FORCE the credentials this job actually created the container with, rather than trusting
     # the service to pick them up from an env var. The fleet convention is
@@ -746,7 +976,12 @@ STUBEOF
     # Flyway died on `FATAL: password authentication failed for user "openbank_settlement"` after
     # a 237s compile (run 32289597634). System properties sit above application.yaml in SmallRye's
     # ordinal chain, so they win over any `${...:default}` expression whatever it is spelled.
-    ./gradlew ":${svc}:quarkusDev" \
+    if ! DEV_CONTROL_DIR="$(mktemp -d)"; then
+      echo "::error::[${svc}] ${label}: HARNESS ERROR — could not create the pass control directory"
+      OVERALL=1
+      return
+    fi
+    start_isolated_process "$DEV_CONTROL_DIR/stop" ./gradlew ":${svc}:quarkusDev" --no-daemon \
       -Dquarkus.datasource.jdbc.url="jdbc:postgresql://localhost:5432/${DB}" \
       -Dquarkus.datasource.username="${DBUSER}" \
       -Dquarkus.datasource.password="${POSTGRES_PASSWORD}" \
@@ -757,16 +992,16 @@ STUBEOF
       > "fuzz-reports/${svc}-boot${logsuffix}.log" 2>&1 &
     DEV_PID=$!
 
-    # Readiness = the main HTTP socket answers anything (000 = conn refused). The wait
-    # deliberately does NOT use $DEV_PID as a liveness proxy: `./gradlew` is a launcher that hands
-    # the build to the Gradle daemon and can exit while quarkusDev keeps running under it —
-    # `kill -0 $DEV_PID || break` aborted the wait on a service booting perfectly well (run
-    # 32284304038: openbank-domestic-payment logged `Listening on: http://localhost:8116` ~34s
-    # into a 180s budget and the job still reported a boot failure).
+    # Readiness requires the new boot log and an answering socket. An old
+    # pass may still serve briefly after TERM; its reply cannot start this pass.
     local UP=0 WAITED=0
     for _ in $(seq 1 90); do
-      code="$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${PORT}/q/health" || true)"
-      if [ "$code" != "000" ]; then UP=1; break; fi
+      if grep -Fq 'FUZZ PROCESS SUPERVISOR ERROR:' "fuzz-reports/${svc}-boot${logsuffix}.log"; then break; fi
+      if grep -Fq 'Listening on:' "fuzz-reports/${svc}-boot${logsuffix}.log" &&
+         http_listener_responds "http://localhost:${PORT}"; then
+        UP=1
+        break
+      fi
       WAITED=$((WAITED + 2))
       sleep 2
     done
@@ -778,7 +1013,11 @@ STUBEOF
       # still working — its log ends mid-progress, its ERROR grep prints nothing, and the fix is
       # time or one less container. Classify from the LOG, never from $DEV_PID (see the wait
       # comment above for why the PID is not a liveness proxy).
-      classify_boot_failure "${svc}" "${label}" "fuzz-reports/${svc}-boot${logsuffix}.log" "${WAITED}"
+      if grep -Fq 'FUZZ PROCESS SUPERVISOR ERROR:' "fuzz-reports/${svc}-boot${logsuffix}.log"; then
+        echo "::error::[${svc}] ${label}: HARNESS ERROR — failed to supervise the service process"
+      else
+        classify_boot_failure "${svc}" "${label}" "fuzz-reports/${svc}-boot${logsuffix}.log" "${WAITED}"
+      fi
       OVERALL=1
     else
       echo "==> [${svc}] answered after ${WAITED}s (${label}); fuzzing http://localhost:${PORT}"
@@ -790,6 +1029,13 @@ STUBEOF
       # reference each, because every exclusion is a hole in the coverage this lane exists to
       # prove. An entry with neither is a finding waiting to be hidden.
       EXCLUDE_FLAGS=()
+      # v1 refreshSanctionsList downloads and imports a whole external list INSIDE the request (its
+      # frozen v1 contract, #14780), so it outlives the 5s request timeout whenever the feed is
+      # reachable, and there is no handler answer to judge. Authz-OFF pass only: the authz-ON pass
+      # still proves it rejects an anonymous caller. The v2 sibling (202, queued) stays fuzzed. #16341
+      if [ "$svc" = "openbank-sanctions-service" ] && [ "$logsuffix" = "-authz-off" ]; then
+        EXCLUDE_FLAGS+=(--exclude-operation-id refreshSanctionsList)
+      fi
       # refreshAllSanctionsLists used to be excluded here (external-feed fan-out > request
       # window); #9048 made refresh-all answer 202 immediately, so it is fuzzable again.
       # schemathesis 4.x CLI (bumped from 3.39.16 to close 6 Dependabot alerts on transitive
@@ -860,10 +1106,14 @@ OPSJSON
       fi
     fi
 
-    # Stop this pass's JVM before the next one re-binds the dev port.
-    kill "$DEV_PID" 2>/dev/null || true
-    pkill -f "quarkusDev" 2>/dev/null || true
-    sleep 3
+    if ! cleanup_dev_pass; then
+      echo "::error::[${svc}] ${label}: HARNESS ERROR — failed to stop the owned process tree"
+      OVERALL=1
+    fi
+    if http_listener_responds "http://localhost:${PORT}"; then
+      echo "::error::[${svc}] ${label}: HARNESS ERROR — socket still answers after cleanup"
+      OVERALL=1
+    fi
   }
 
   run_pass "authz ON" ""

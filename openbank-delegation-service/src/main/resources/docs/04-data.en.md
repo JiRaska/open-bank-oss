@@ -34,6 +34,11 @@ service asks the service that OWNS the resource whether the grantor really owns 
 fail-closed in both failing directions: `NOT_OWNED` refuses, and so does `UNVERIFIABLE` — a lookup
 that could not be performed is not permission.
 
+A 404 from the owning service is a definite answer, not a failed lookup: an unknown resource is
+`NOT_OWNED`, and an unknown principal in party-service is `DENIED`. Any other error status, a timeout
+or a refused connection is `UNVERIFIABLE`. Decide by the HTTP status: the REST client throws the same
+exception type for every error status, never `NotFoundException` (#19315).
+
 | resource type | asked of | status |
 |---|---|---|
 | `ACCOUNT`, `SAVINGS_GOAL` | account-service (a savings goal is keyed on its owning account, ADR-0153) | resolved |

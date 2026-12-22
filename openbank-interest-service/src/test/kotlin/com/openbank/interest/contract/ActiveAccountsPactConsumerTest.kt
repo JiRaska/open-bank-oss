@@ -79,6 +79,7 @@ class ActiveAccountsPactConsumerTest {
                 // real pagination instead of example values). Pinning a cursor the provider does
                 // not send fails provider verification — the value is an example, not a contract.
                 o.`object`("pagination") { p ->
+                    p.integerType("limit", PAGE_LIMIT)
                     p.booleanType("hasNextPage", false)
                 }
             }.build(),
@@ -124,9 +125,9 @@ class ActiveAccountsPactConsumerTest {
         // contract exists for.
         assertThat(page.data).isNotEmpty()
         assertThat(page.data!!.first().accountType).isNotBlank()
-        // The pinned example is the provider's real first-page answer: hasNextPage false (bound
-        // to the generated `hasMore` via the facade alias) and no nextCursor — the run must stop.
-        assertThat(page.pagination?.hasMore).isFalse()
+        // The provider state fits on one page, so the run must stop here.
+        assertThat(page.pagination?.limit).isEqualTo(PAGE_LIMIT)
+        assertThat(page.pagination?.hasNextPage).isFalse()
         assertThat(page.pagination?.nextCursor).isNull()
     }
 

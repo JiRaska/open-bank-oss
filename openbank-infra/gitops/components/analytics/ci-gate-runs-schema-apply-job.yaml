@@ -51,7 +51,7 @@ spec:
           # curl is sufficient: ClickHouse's HTTP interface accepts a raw SQL script as the
           # POST body on /?database=... — no clickhouse-client binary needed, one fewer image
           # to pin and patch.
-          image: docker.io/curlimages/curl:8.19.0
+          image: docker.io/curlimages/curl:8.24.0
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -59,7 +59,7 @@ spec:
               drop: ["ALL"]
           env:
             - name: REPLAY_PLAN_SHA256
-              value: "f50797322c98abb43a3af73a0d6114b9843d9a7105a01ebf3a1a66ff048179f8"
+              value: "b470bf479c040d6fd87c6d409d252eddc2efdbdf7779fc08628e8a71db37d3c4"
             - name: CLICKHOUSE_URL
               value: http://clickhouse.analytics.svc:8123
             - name: CLICKHOUSE_USER
@@ -74,9 +74,9 @@ spec:
             - -c
             - |
               set -euo pipefail
-              # Build-time replay selection keeps only final authoritative views, after all
-              # table/column/index prerequisites. Each generated key is exactly ONE statement;
-              # runtime must not split quoted SQL differently from the generator.
+              # Build-time replay selection keeps final authoritative views after table/index
+              # prerequisites, followed by allowlisted idempotent reconciliation statements.
+              # Each generated key is exactly ONE statement; runtime never reparses SQL.
               export LC_ALL=C
               snapshot="$(mktemp -d /tmp/replay-plan.XXXXXX)"
               for f in /sql/plan/*.sql; do

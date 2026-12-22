@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: Apache-2.0
+# Behavioural tests for openbank-vuln-posture-alerts (ADR-0408 D3). Each must-fire case has a
+# must-NOT-fire control: a healthy operator with reports silences both alerts, and an
+# operator that is up with an empty inventory fires only the inventory alert. Falsified by
+# replacing the inventory term with `count(up) > 0` (the empty-inventory case goes red).
+evaluation_interval: 1m
+rule_files:
+- prometheus-rules-vuln-posture.yaml
+tests:
+# Healthy: operator up, reports present. Nothing fires.
+- input_series:
+  - series: up{job="trivy-operator"}
+    values: 1x200
+  - series: trivy_image_vulnerabilities{namespace="ledger",severity="High"}
+    values: 3x200
+  interval: 1m
+  alert_rule_test:
+  - eval_time: 180m
+    alertname: VulnPostureStale
+    exp_alerts: []
+  - eval_time: 180m
+    alertname: VulnPostureInventoryEmpty
+    exp_alerts: []
+# Operator absent: stale fires after 30m, not before.
+- input_series:
+  - series: trivy_image_vulnerabilities{namespace="ledger",severity="High"}
+    values: 3x200
+  interval: 1m
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: VulnPostureStale
+    exp_alerts: []
+  - eval_time: 40m
+    alertname: VulnPostureStale
+    exp_alerts:
+    - exp_labels: {severity: warning, job: trivy-operator}
+      exp_annotations:
+        runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/adr/0408-live-vulnerability-posture.md
+        summary: "Vulnerability posture is stale: Trivy Operator not scraped for 30m"
+        description: "The admin-ui badge shows 'CVE data stale' or 'CVEs unknown' instead of counts. Check the trivy-operator Argo application and `kubectl -n trivy-system get pods`. New CVEs in running images are not being detected while this fires."
+# Operator up, no reports at all: inventory alert fires after 2h; stale stays silent.
+- input_series:
+  - series: up{job="trivy-operator"}
+    values: 1x200
+  interval: 1m
+  alert_rule_test:
+  - eval_time: 150m
+    alertname: VulnPostureStale
+    exp_alerts: []
+  - eval_time: 150m
+    alertname: VulnPostureInventoryEmpty
+    exp_alerts:
+    - exp_labels: {severity: warning}
+      exp_annotations:
+        runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/adr/0408-live-vulnerability-posture.md
+        absence: "covered-by:VulnPostureStale"
+        summary: "Trivy Operator is up but has produced no vulnerability report for 2h"
+        description: "Scan jobs are failing. Check `kubectl -n trivy-system get pods` for ErrImageNeverPull or OOMKilled scan jobs. A Kyverno mutation that rewrites a scan pod's image ref can make it scan another image than the one that runs."

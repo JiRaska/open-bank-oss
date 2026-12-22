@@ -61,14 +61,14 @@ echo
 
 echo "[1/3] vault kv patch (merge — zachová SLACK_WEBHOOK_URL)..."
 kubectl -n vault exec -i openbao-0 -- \
-  env VAULT_TOKEN="$VAULT_TOKEN" VAULT_ADDR=http://127.0.0.1:8200 \
+  env VAULT_TOKEN="$VAULT_TOKEN" VAULT_ADDR=https://127.0.0.1:8200 VAULT_CACERT=/openbao/tls/ca.crt \
   vault kv patch openbank/notification-service \
     APNS_KEY_ID="$KEY_ID" APNS_TEAM_ID="$TEAM_ID" APNS_PRIVATE_KEY="$P8_B64" >/dev/null
 echo "      OK"
 
 echo "[2/3] ověřuji klíče v KV (jen názvy, ne hodnoty)..."
 kubectl -n vault exec -i openbao-0 -- \
-  env VAULT_TOKEN="$VAULT_TOKEN" VAULT_ADDR=http://127.0.0.1:8200 \
+  env VAULT_TOKEN="$VAULT_TOKEN" VAULT_ADDR=https://127.0.0.1:8200 VAULT_CACERT=/openbao/tls/ca.crt \
   vault kv get -format=json openbank/notification-service \
   | grep -oE '"(APNS_KEY_ID|APNS_TEAM_ID|APNS_PRIVATE_KEY|SLACK_WEBHOOK_URL)"' | sort -u | sed 's/^/      /'
 

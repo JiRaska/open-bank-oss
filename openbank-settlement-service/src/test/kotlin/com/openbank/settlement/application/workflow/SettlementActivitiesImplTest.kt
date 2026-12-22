@@ -22,6 +22,7 @@ import io.mockk.coVerify
 import io.mockk.coVerifyOrder
 import io.mockk.mockk
 import io.temporal.failure.ApplicationFailure
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -193,6 +194,20 @@ class SettlementActivitiesImplTest {
             assertThat(e.result).isEqualTo(AuditResult.FAILURE)
             assertThat(e.payload["status"]).isEqualTo("REVERSAL_FAILED")
         })
+    }
+
+    @Test
+    fun `a cancelled reversal or journal lookup records no outcome and is rethrown`() {
+        val id = UUID.randomUUID()
+        coEvery { reverseCreditPort.reverseCredit(id) } throws CancellationException("worker is stopping")
+        coEvery { ledgerJournalLookupPort.countJournalsForSettlement(id) } throws
+            CancellationException("worker is stopping")
+
+        assertThatThrownBy { activities.reverseCredit(id) }.isInstanceOf(CancellationException::class.java)
+        assertThatThrownBy { activities.reverseBookToLedger(id) }.isInstanceOf(CancellationException::class.java)
+
+        coVerify(exactly = 0) { settlementRepository.updateStatus(id, any()) }
+        coVerify(exactly = 0) { auditPublisher.publish(any()) }
     }
 
     @Test

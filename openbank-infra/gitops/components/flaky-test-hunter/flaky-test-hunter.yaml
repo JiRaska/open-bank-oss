@@ -27,7 +27,7 @@ spec:
         app.kubernetes.io/part-of: flaky-test-hunter
       annotations:
         # Generated with the bundle: subPath mounts require a pod rollout on policy changes.
-        openbank.tech/policy-checksum: "a67dcb4157212850"
+        openbank.tech/policy-checksum: "d902dc3fe0fa09e8"
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -76,7 +76,7 @@ spec:
         - name: flaky-test-hunter
           # Pending first CI build (ADR-0168 initial PR) — build-push-service.sh publishes the
           # real sandbox-<sha> tag on merge; ArgoCD will not sync a healthy pod until then.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-flaky-test-hunter:sandbox-4056ca9c@sha256:0a0913d358c62ca750842796e44a86665bcd641cfa9c77076d7871b6d6c3022b
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-flaky-test-hunter:sandbox-d3692f82@sha256:f3c65f77fe962cd9384c0f28855c157cb77eae8428cb4f1101fbcd038f8db32a
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -199,7 +199,7 @@ spec:
             periodSeconds: 30
         # The PR-path gate queries this pod's agents-only policy bundle over localhost:8181.
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run

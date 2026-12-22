@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: sca-service
     app.kubernetes.io/part-of: sca
   annotations:
-    openbank.tech/policy-checksum: "e77916d7fe48c8e3"
+    openbank.tech/policy-checksum: "850488f31f0ed41a"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -922,6 +922,97 @@ data:
     		role_only_write_reason(r)
     	}
     }
+
+    # ---------------------------------------------------------------------------------------
+    # JIT admin elevation into legal roles (ADR-0406, rules.yaml: admin_elevation). A service's
+    # augmentor elevates a human ADMIN from a SERVER-SIDE record and libs-runtime forwards that record
+    # as `attributes.admin_elevation_*` (never from a header or a token claim). These are VETOES on top
+    # of whatever reason would allow the elevated roles; none of them ever grants anything:
+    #  - a machine principal can never act under an elevation;
+    #  - missing or malformed policy data or elevation attributes deny elevated application actions;
+    #  - an expired elevation is refused, whatever the service cached;
+    #  - an action in admin_elevation.excluded_actions (tipping-off / AML surfaces, open question in
+    #    the ADR) is refused even when elevated;
+    #  - a READ elevation reaches only admin_elevation.read_actions (fail closed: an unlisted action
+    #    counts as a write), plus the five lifecycle actions so the admin can always END it.
+    # ---------------------------------------------------------------------------------------
+    # Keep in sync with the @Authorize actions declared by AdminElevationResource.
+    admin_elevation_lifecycle_actions := {
+    	"legal.admin-elevation.config.inspect",
+    	"legal.admin-elevation.current.inspect",
+    	"legal.admin-elevation.request",
+    	"legal.admin-elevation.end",
+    	"legal.admin-elevation.approve",
+    }
+
+    admin_elevated if {
+    	some key in object.keys(input.attributes)
+    	startswith(key, "admin_elevation_")
+    }
+
+    valid_elevation_list(values, pattern) if {
+    	is_array(values)
+    	count(values) > 0
+    	every value in values {
+    		is_string(value)
+    		regex.match(pattern, value)
+    	}
+    }
+
+    admin_elevation_config_valid if {
+    	config := data.rules.admin_elevation
+    	valid_elevation_list(config.elevatable_roles, "^ROLE_LEGAL_(INTAKE|OFFICER|APPROVER|COUNSEL|SUPERVISOR)$")
+    	valid_elevation_list(config.read_actions, "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$")
+    	valid_elevation_list(config.excluded_actions, "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$")
+    	"legal.court-notification.unmatched.read" in config.excluded_actions
+    }
+
+    admin_elevation_live if {
+    	attrs := input.attributes
+    	is_string(attrs.admin_elevation_id)
+    	trim_space(attrs.admin_elevation_id) != ""
+    	attrs.admin_elevation_access in {"READ", "WRITE"}
+    	is_number(attrs.admin_elevation_expires_at)
+    	time.now_ns() / 1000000000 < attrs.admin_elevation_expires_at
+    	is_array(attrs.admin_elevation_roles)
+    	count(attrs.admin_elevation_roles) > 0
+    	every role in attrs.admin_elevation_roles {
+    		role in data.rules.admin_elevation.elevatable_roles
+    		role in input.principal.roles
+    	}
+    	input.principal.type == "HUMAN"
+    	"ROLE_ADMIN" in input.principal.roles
+    }
+
+    prohibited if {
+    	admin_elevated
+    	principal_is_machine
+    }
+
+    prohibited if {
+    	admin_elevated
+    	not input.action in admin_elevation_lifecycle_actions
+    	not admin_elevation_config_valid
+    }
+
+    prohibited if {
+    	admin_elevated
+    	not input.action in admin_elevation_lifecycle_actions
+    	not admin_elevation_live
+    }
+
+    prohibited if {
+    	admin_elevated
+    	not input.action in admin_elevation_lifecycle_actions
+    	input.action in data.rules.admin_elevation.excluded_actions
+    }
+
+    prohibited if {
+    	admin_elevated
+    	input.attributes.admin_elevation_access == "READ"
+    	not input.action in admin_elevation_lifecycle_actions
+    	not input.action in data.rules.admin_elevation.read_actions
+    }
   sca_rest_ext.rego: |
     # SPDX-License-Identifier: Apache-2.0
     # Sca-service REST extension (ADR-0034 Phase 5, issue #266).
@@ -936,7 +1027,8 @@ data:
     #   scaChallenge.consume  — spend an approved challenge (ADR-0021 settlement gate)
     #   device.enroll         — enrol a device credential (#partyId)
     #   device.list           — list a party's device credentials (#partyId)
-    #   device.revoke         — revoke a credential and cancel its unconsumed approvals (#partyId)
+    #   device.revoke         — revoke a credential and cancel its unconsumed approvals (#partyId);
+    #                           staff and the verified customer edge only
     #
     # Base rest.rego already grants: operator-read-any / compliance-read-any for
     # *.read + *.list, party-self-service for device.list when the JWT sub equals
@@ -947,13 +1039,28 @@ data:
 
     import rego.v1
 
-    # An owner can request revocation of their own credential. The ordinary money-path
-    # four-eyes obligation still applies; this grant is not an exemption from approval.
-    allowed_reasons contains "device-self-revocation" if {
-    	input.principal.type == "HUMAN"
-    	"ROLE_CUSTOMER" in input.principal.roles
-    	input.action == "device.revoke"
-    	input.principal.id == input.resource.id
+    # Who may revoke a device (#19204): staff, and the customer edge relaying a customer's own request.
+    # Base edge-service-notification grants the edge; this veto keeps every other machine out, and an edge
+    # name without the PEP's verified marker with it (machine_named alone still accepts an unmarked name).
+    # An input without the service_account marker counts as a machine, so a missing marker refuses.
+    # Customer tokens get no reason at all: they are issued by a realm sca-service does not trust.
+    prohibited if {
+        input.action == "device.revoke"
+        principal_is_machine
+        not verified_customer_edge
+    }
+
+    # The edge call waits for no staff checker, for this action only: sca-service takes nothing from the
+    # edge but the customer's device-signed DEVICE_REVOCATION challenge and spends it in the revocation's
+    # transaction. Kept here rather than in rules.yaml four_eyes.exemptions, which matches the bare id.
+    four_eyes_exempt if {
+        input.action == "device.revoke"
+        verified_customer_edge
+    }
+
+    verified_customer_edge if {
+        input.principal.service_account == true
+        machine_named("service-account-openbank-edge")
     }
 
     # Operators and admins may perform ANY SCA challenge lifecycle operation — the ops
@@ -1686,6 +1793,30 @@ data:
         - tier: execute
           resources:
           - '*'
+    - id: vuln-intel-watcher
+      enabled: true
+      data_scope:
+        public_web:
+          hosts:
+          - api.osv.dev
+      tools:
+        allow:
+        - tier: read
+          resources:
+          - prometheus
+        - tier: read
+          resources:
+          - read.public_web
+        - tier: write_proposal
+          resources:
+          - draft.ticket
+        deny:
+        - tier: write
+          resources:
+          - '*'
+        - tier: execute
+          resources:
+          - '*'
     - id: card-dispute-evidence-agent
       enabled: false
       data_scope: {}
@@ -2370,6 +2501,41 @@ data:
         # approves), so the four eyes already happened upstream; a second human gate here would park
         # every approved release. Dedicated client (openbank-balance), no human-reachable flow.
         ledger.restriction.revoke: [service-account-openbank-balance]
+
+    admin_elevation:
+      gate: admin-elevation-prod-disabled
+      ci_producer: ".github/scripts/check-admin-elevation-prod-disabled.py"
+      ttl_minutes: 60
+      # Every gitops manifest allowed to set the flag true. Anything else enabling it fails the gate.
+      sandbox_manifests:
+        - openbank-infra/gitops/components/legal-process/legal-process-service.yaml
+      # The only roles an elevation may carry; anything else on the record (legal:restricted above all)
+      # makes every elevated request a deny. Mirrors ELEVATABLE_ROLES in legal-process.
+      elevatable_roles:
+        - ROLE_LEGAL_INTAKE
+        - ROLE_LEGAL_OFFICER
+        - ROLE_LEGAL_APPROVER
+        - ROLE_LEGAL_COUNSEL
+        - ROLE_LEGAL_SUPERVISOR
+      # A READ elevation reaches only these actions; anything unlisted counts as a write (fail closed).
+      read_actions:
+        - legal.inbox.runs.inspect
+        - legal.inbox.browse
+        - legal.inbox.receipt.inspect
+        - legal.inbox.evidence.download
+        - legal.reply.browse
+        - legal.reply.inspect
+        - legal.reply.attachment.download
+        - legal.court-notification.browse
+        - legal.court-notification.inspect
+        - legal.case.browse
+        - legal.case.inspect
+        - legal.case.timeline.inspect
+        - account.protected.read
+      # Refused even under an elevation: tipping-off and AML surfaces. OPEN QUESTION for the owner
+      # (ADR-0406 "Open questions"): keep excluded, or admit under a separate, stricter elevation.
+      excluded_actions:
+        - legal.court-notification.unmatched.read
 
     step_up:
       gate: step-up-actions

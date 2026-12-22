@@ -25,7 +25,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-interest-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "a74b537ac7ff5137"
+        openbank.tech/policy-checksum: "eb71cb09701d4ae4"
     spec:
       # ADR-0352: a dedicated ServiceAccount so OpenBao's kubernetes-auth role binds to THIS
       # workload, not to every pod running as `default` in the namespace.
@@ -39,7 +39,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: interest-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-interest-service:sandbox-76c9ac4c@sha256:2467717524d776002a2afbc9e533a31a38141a2e29a67e022beae216a2668bbe
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-interest-service:sandbox-cb0029e8@sha256:5b33450a3d98759a0b9a00afd3cec8c3857ba6ce675ed94aa7bcaf9dedc34d80
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8125}
@@ -89,8 +89,8 @@ spec:
             # `verify`. Declared here so gen-network-policies.py derives the interest -> vault:8203 edge.
             # MODE=openbao verifies through interest's verify-only role (runbook 0027); the application
             # default `disabled` compares nothing and counts verification_disabled.
-            # OpenBao's TLS listener (8203, private CA openbank-ca); 8200 stays plaintext for
-            # ESO and the in-namespace jobs. Same interest-internal-tls CA, mounted at /mnt/openbao-tls.
+            # OpenBao's TLS listener (8203, private CA openbank-ca); since #18710 phase 2 8200 is TLS
+            # too. Same interest-internal-tls CA, mounted at /mnt/openbao-tls.
             - name: INTEREST_PRODUCT_SHADOW_VERIFICATION_MODE
               value: openbao
             - name: INTEREST_PRODUCT_SHADOW_VERIFICATION_OPENBAO_ADDRESS
@@ -209,7 +209,7 @@ spec:
         # data.openbank.rest.allow for all @Authorize-annotated endpoints in interest-service
         # (interest.*). Bundle mounted from interest-opa-bundle ConfigMap (gen-interest-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run

@@ -60,7 +60,7 @@ class DeclineReviewIT {
     class IntakeProfile : QuarkusTestProfile {
         override fun getConfigOverrides(): Map<String, String> = mapOf(
             "lending.intake.enabled" to "true",
-            "lending.intake.caller-principal" to "service-account-openbank-customer-edge",
+            "lending.intake.caller-principal" to "service-account-openbank-edge",
             "lending.intake.nominal-annual-rate" to "0.05",
         )
 
@@ -81,7 +81,7 @@ class DeclineReviewIT {
     private lateinit var successor: String
 
     private companion object {
-        const val EDGE = "service-account-openbank-customer-edge"
+        const val EDGE = "service-account-openbank-edge"
         const val PARTY_A = "a0a0a0a0-0000-0000-0000-00000000000a"
         const val PARTY_B = "b0b0b0b0-0000-0000-0000-00000000000b"
         const val PARTY_C = "c0c0c0c0-0000-0000-0000-00000000000c"
@@ -142,9 +142,13 @@ class DeclineReviewIT {
         }
     }
 
-    private fun customerRequest(party: String, applicationId: String) = Given {
+    private fun customerRequest(
+        party: String,
+        applicationId: String,
+        idempotencyKey: String = UUID.randomUUID().toString(),
+    ) = Given {
         header("X-Customer-Party-Id", party)
-        header("Idempotency-Key", UUID.randomUUID().toString())
+        header("Idempotency-Key", idempotencyKey)
     } When {
         post("/api/v1/lending/intake/applications/$applicationId/decline-review")
     }
@@ -205,24 +209,32 @@ class DeclineReviewIT {
     @OidcSecurity(
         claims = [
             Claim(key = "sub", value = "wire-it-customer-edge-subject"),
-            Claim(key = "azp", value = "openbank-customer-edge"),
+            Claim(key = "azp", value = "openbank-edge"),
             Claim(key = "preferred_username", value = EDGE),
         ],
     )
     fun `3 - the customer asks - a repeat is the same review - a stranger and a human decline are refused`() {
-        confirmedReview = customerRequest(PARTY_A, confirmedApp) Then {
+        val requestKey = UUID.randomUUID().toString()
+        confirmedReview = customerRequest(PARTY_A, confirmedApp, requestKey) Then {
             statusCode(201)
             body("status", equalTo("REQUESTED"))
             body("applicationId", equalTo(confirmedApp))
         } Extract { path<String>("id") }
 
+        customerRequest(PARTY_A, confirmedApp, requestKey) Then {
+            statusCode(201)
+            header("X-Idempotency-Replayed", "true")
+            body("id", equalTo(confirmedReview))
+            body("status", equalTo("REQUESTED"))
+            body("applicationId", equalTo(confirmedApp))
+        }
         customerRequest(PARTY_A, confirmedApp) Then {
             statusCode(200)
             body("id", equalTo(confirmedReview))
         }
         assertThat(outboxCount("credit.decline_review.requested", confirmedApp)).isEqualTo(1)
 
-        customerRequest(PARTY_B, confirmedApp) Then { statusCode(404) }
+        customerRequest(PARTY_B, confirmedApp, requestKey) Then { statusCode(404) }
 
         // The engine-only guard: a decline a person made is never looped back.
         customerRequest(PARTY_C, humanDeclinedApp) Then {
@@ -333,7 +345,7 @@ class DeclineReviewIT {
     @OidcSecurity(
         claims = [
             Claim(key = "sub", value = "wire-it-customer-edge-subject"),
-            Claim(key = "azp", value = "openbank-customer-edge"),
+            Claim(key = "azp", value = "openbank-edge"),
             Claim(key = "preferred_username", value = EDGE),
         ],
     )

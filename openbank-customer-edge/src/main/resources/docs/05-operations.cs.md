@@ -13,7 +13,7 @@
 openbank-infra/scripts/build-push-service.sh customer-edge
 ```
 
-Image staví `.github/workflows/Dockerfile.deploy` z fast-jaru sestaveného na hostu — runtime base `eclipse-temurin:25-jre` (glibc, #3354), non-root uživatel `openbank`, `-XX:+UseZGC`, port 8128. `openbank-customer-edge/Dockerfile` nic nestaví (#3016); pipeline z něj čte jedinou věc, řádek `EXPOSE`.
+Image staví `.github/workflows/Dockerfile.deploy` z fast-jaru sestaveného na hostu — runtime base `openbank-golden-runtime` (Temurin 25 jlink + CDS na distroless/cc, glibc, #3354; ADR-0410), non-root uživatel `openbank` (uid 100 / gid 101), `-XX:+UseZGC`, port 8128. `openbank-customer-edge/Dockerfile` nic nestaví (#3016); pipeline z něj čte jedinou věc, řádek `EXPOSE`.
 
 ## Endpointy
 
@@ -105,7 +105,7 @@ Každý vlastní čítač Micrometeru se registruje s předponou `openbank.` (CI
 
 ## Identifikátory analytických událostí
 
-Události onboardingového trychtýře, zpětné vazby a úvěrového trychtýře nyní nesou `eventId` (UUIDv7) vygenerované producentem. Vzniká jednou pro každou událost a je serializováno do jediného odesílaného těla, takže opakované odeslání na úrovni brokeru nese stejné id. Je to deduplikační klíč analytics-sinku: bronze deduplikuje podle `(aggregate_type, aggregate_id, event_id)`, takže opakované doručení už nezapíše druhý řádek. Pole je v AsyncAPI kontraktu událostí volitelné a aditivní (verze 1.1.0). Opakování HTTP požadavku na straně klienta je nová událost s novým id. Auditní událost zatím id nenese.
+Události onboardingového trychtýře, zpětné vazby a úvěrového trychtýře nyní nesou `eventId` (UUIDv7) vygenerované producentem. Vzniká jednou pro každou událost a je serializováno do jediného odesílaného těla, takže opakované odeslání na úrovni brokeru nese stejné id. Je to deduplikační klíč analytics-sinku: bronze deduplikuje podle `(aggregate_type, aggregate_id, event_id)`, takže opakované doručení už nezapíše druhý řádek. Pole je v AsyncAPI kontraktu událostí volitelné a aditivní (verze 1.1.0). Opakování HTTP požadavku na straně klienta je nová událost s novým id. Zákaznická auditní událost nese `eventId` vygenerované producentem také (audit-service ho používá jako id záznamu); je to ploché tělo popsané schématem `AuditEvent` (verze kontraktu 1.3.0).
 
 ## Deploy / release
 
@@ -119,7 +119,7 @@ Události onboardingového trychtýře, zpětné vazby a úvěrového trychtýř
 |---|---|
 | Kotlin | dle `libs.versions.toml` (fleet-wide) |
 | Quarkus | 3.x (RESTEasy Reactive, OIDC, SmallRye Health/OpenAPI, config-yaml) |
-| JDK runtime | 25 (Eclipse Temurin, ZGC) |
+| JDK runtime | 25 (Temurin jlink on openbank-golden-runtime, ZGC) |
 | HTTP klient (odchozí) | JDK `java.net.http.HttpClient` (HTTP/1.1) |
 
 Přesně připnuté verze jsou za běhu v payloadu `/api/v1/info`.
@@ -195,7 +195,7 @@ Customer Edge načte pravidlo z Party pro aktivní fyzickou osobu. Platné indiv
 
 ## Příchozí OIDC bez client-id
 
-Příchozí blok `quarkus.oidc` (JWT zákazníků z realmu zákazníků) neuvádí `client-id`. Client-id způsobí, že Quarkus introspekuje jako tento klient každý token, který nelze ověřit proti JWKS, a bez `credentials.secret` odpoví Keycloak `401 invalid_client`. Tokeny zákazníků jsou podepsané JWT ověřované lokálně proti JWKS a připnutému issueru, identita klienta není potřeba. Proměnná `OIDC_CLIENT_ID` už neexistuje. Kontrola: CI gate `oidc-inbound-introspection-secret`.
+Příchozí blok `quarkus.oidc` (JWT zákazníků z realmu zákazníků) neuvádí `client-id`. Client-id způsobí, že Quarkus introspekuje jako tento klient každý token, který nelze ověřit proti JWKS, a bez `credentials.secret` odpoví Keycloak `401 invalid_client`. Tokeny zákazníků jsou podepsané JWT ověřované lokálně proti JWKS a připnutému issueru, identita klienta není potřeba. Tenant navíc vyžaduje `aud=openbank-edge`: klienti `openbank-app` a `openbank-synthetic-retail` dostávají tuto audience z existujících audience mapperů realmu `openbank-customers`. Přihlášení pomocí passkey před vrácením zákaznického tokenu provede výměnu zpět na klienta `openbank-app`. Pokud je platně podepsaný token odmítnut s 401, ověř jeho issuer a audience a zkontroluj odpovídající client scope nebo mapper realmu; kvůli chybějícímu mapperu nerozšiřuj povolené audience. Proměnná `OIDC_CLIENT_ID` už neexistuje. Kontrola: CI gate `oidc-inbound-introspection-secret`.
 
 ## Identita auditní události
 

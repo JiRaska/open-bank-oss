@@ -1,15 +1,6 @@
 quarkus:
   application:
     name: openbank-analytics-sink
-    # PRE-EXISTING ISSUE, out of scope for this fix (Refs #686): this repo's convention is to
-    # NEVER set quarkus.application.version explicitly — it should derive from version.txt at
-    # build time via the Quarkus Gradle plugin (enforced fleet-wide for released components by
-    # check-app-version-override.sh). This service has no version.txt yet (not a released
-    # component — see build.gradle.kts `version = "0.1.0-SNAPSHOT"`), so there is nothing to
-    # derive from; deleting this line now would leave the value undefined rather than fix
-    # anything. Resolve this when the service is registered as a released component
-    # (release-please-config.json + .release-please-manifest.json) by deleting this key.
-    version: 0.1.0
   http:
     port: 8134
     cors:
@@ -106,6 +97,16 @@ mp:
         failure-strategy: dead-letter-queue
         dead-letter-queue:
           topic: openbank.dlq.analytics-sink.analytics-events-in
+          # Park the original producer bytes, not a JSON-quoted String. `value.deserializer` further
+          # down is a DOTTED leaf, which SmallRye's YAML source registers quoted, so the connector
+          # never reads it and the DLQ producer's serializer is picked by the connector rather than
+          # stated here; the stored value then came out as a JSON string (`"{\"eventId\":...}"`)
+          # and a byte-for-byte replay republished a string, not an event. Explicit and NESTED.
+          # Proven against a real broker by AnalyticsEventsDlqIT.
+          key:
+            serializer: org.apache.kafka.common.serialization.StringSerializer
+          value:
+            serializer: org.apache.kafka.common.serialization.StringSerializer
         connector: smallrye-kafka
         client.id: analytics-sink-${quarkus.uuid}
         # Same domain-event topics the audit service ingests. The analytics layer is fed
@@ -169,8 +170,6 @@ mp:
         # Same ConfigMap/mount/env-var structure as onboarding-service
         # (openbank-infra/gitops/components/onboarding/onboarding-service-msg-override.yaml)
         # and the other services in the #686 sweep. Change either value THERE, not here.
-        # (Separately: this service still has no version.txt and is absent from
-        # release-please-config.json — it is deployed, but not a released component.)
         # Do NOT set these via
         # MP_MESSAGING_INCOMING_ANALYTICS_EVENTS_IN_* env vars — SmallRye's env-var
         # reverse-mapping is ambiguous for hyphenated channel names like
@@ -325,10 +324,6 @@ openbank:
         secret-key: ${ANALYTICS_WORM_S3_SECRET_KEY:}
         # Retention applied per sealed anchor; must be >= the bronze minimum (10y) it protects.
         retention-years: ${ANALYTICS_WORM_S3_RETENTION_YEARS:10}
-    health:
-      # Readiness goes DOWN above these thresholds (F8 / DORA RPO). Lag = now - event.occurredAt.
-      max-lag-seconds: ${ANALYTICS_MAX_LAG_SECONDS:900}
-      max-dead-letters: ${ANALYTICS_MAX_DEAD_LETTERS:100}
     residency:
       # Data residency guard checked at startup (F9 / GDPR Art. 44). Boot aborts if region not allowed.
       # eu-north-1 is the estate region decided by ADR-0175 §Decision 1 (NOT by any README — §Decision 2

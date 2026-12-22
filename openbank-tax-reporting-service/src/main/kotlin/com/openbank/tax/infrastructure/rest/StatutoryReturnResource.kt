@@ -10,6 +10,7 @@ import com.openbank.tax.application.port.out.ReturnDataPort
 import com.openbank.tax.application.port.out.ReturnDataUnavailableException
 import com.openbank.tax.application.port.out.ReturnWireRendererPort
 import com.openbank.tax.application.usecase.ReturnBreach
+import com.openbank.tax.application.usecase.StatutoryReturnHistoryService
 import com.openbank.tax.application.usecase.StatutoryReturnNotFoundException
 import com.openbank.tax.application.usecase.StatutoryReturnService
 import com.openbank.tax.domain.model.TaxConflictException
@@ -62,6 +63,7 @@ class StatutoryReturnResource(
     private val service: StatutoryReturnService,
     private val dataPort: ReturnDataPort,
     private val renderer: ReturnWireRendererPort,
+    private val register: StatutoryReturnHistoryService,
 ) {
     @Inject
     lateinit var identity: SecurityIdentity
@@ -69,8 +71,11 @@ class StatutoryReturnResource(
     @GET
     @RolesAllowed(Roles.API, Roles.AUDITOR, Roles.VIEWER, Roles.OPERATOR, Roles.ADMIN)
     @Authorize(action = "tax.statutory-return.inspect")
-    @Operation(summary = "List return revisions, newest period first")
-    suspend fun list(): Response = Response.ok(service.list().map { it.toResponse() }).build()
+    @Operation(
+        summary = "List return revisions, newest period first (DEPRECATED — use GET /history)",
+        deprecated = true,
+    )
+    suspend fun list(): Response = Response.ok(register.all().map { it.toResponse() }).build()
 
     @GET
     @Path("/catalogues")

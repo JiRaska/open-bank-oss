@@ -172,3 +172,48 @@ data:
     PARTITION BY toYYYYMM(deployed_at)
     TTL toDateTime(deployed_at) + INTERVAL 13 MONTH
     SETTINGS index_granularity = 8192;
+
+    -- Write one versioned row per service and customer-facing production rollout.
+    -- The designated release controller supplies the immutable artifact digest and rollout reference.
+    -- The change manifest supplies commits and their original commit timestamps.
+    -- The incident register supplies classification and the impairment and verified restoration times.
+    -- Publish NULL until classification is closed, including when a source is unavailable.
+    -- Use a higher evidence_version to reconcile a deployment as more evidence arrives.
+    -- Current sandbox Argo and Pact collectors deliberately do not write here.
+    CREATE TABLE IF NOT EXISTS openbank_analytics.production_delivery_evidence
+    (
+        service LowCardinality(String),
+        deployment_id String,
+        artifact_digest String,
+        rollout_evidence_ref String,
+        exposed_at DateTime64(3, 'UTC'),
+        healthy_at Nullable(DateTime64(3, 'UTC')),
+        change_timestamps Array(Tuple(commit_sha String, committed_at DateTime64(3, 'UTC'))),
+        changes_complete Bool,
+        failed Nullable(Bool),
+        rework Nullable(Bool),
+        incident_evidence_ref String,
+        rework_evidence_ref String,
+        impaired_at Nullable(DateTime64(3, 'UTC')),
+        recovered_at Nullable(DateTime64(3, 'UTC')),
+        evidence_version UInt64,
+        CONSTRAINT production_rollout_identity CHECK service != '' AND deployment_id != '' AND
+            match(artifact_digest, '^sha256:[0-9a-f]{64}$') AND rollout_evidence_ref != '' AND evidence_version > 0,
+        CONSTRAINT production_rollout_timing CHECK isNull(healthy_at) OR healthy_at >= exposed_at,
+        CONSTRAINT production_change_manifest CHECK arrayAll(
+            entry -> match(entry.1, '^[0-9a-f]{40,64}$') AND entry.2 <= exposed_at, change_timestamps),
+        CONSTRAINT production_failure_evidence CHECK ifNull(failed, false) = false OR incident_evidence_ref != '',
+        CONSTRAINT production_rework_evidence CHECK ifNull(rework, false) = false OR rework_evidence_ref != '',
+        CONSTRAINT production_impact_timing CHECK isNull(impaired_at) OR impaired_at >= exposed_at,
+        CONSTRAINT production_recovery_timing CHECK isNull(recovered_at) OR
+            (ifNull(failed, false) = true AND isNotNull(impaired_at) AND recovered_at >= impaired_at)
+    )
+    ENGINE = ReplacingMergeTree(evidence_version)
+    ORDER BY (service, deployment_id)
+    TTL toDateTime(exposed_at) + INTERVAL 13 MONTH
+    SETTINGS index_granularity = 8192;
+
+    -- CREATE IF NOT EXISTS does not change an already-created table. Keep this
+    -- narrow reconciliation so both first replay and existing deployments converge.
+    ALTER TABLE openbank_analytics.production_delivery_evidence
+        MODIFY TTL toDateTime(exposed_at) + INTERVAL 13 MONTH;

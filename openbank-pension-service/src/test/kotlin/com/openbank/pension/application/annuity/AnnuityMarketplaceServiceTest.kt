@@ -4,6 +4,7 @@
 
 package com.openbank.pension.application.annuity
 
+import com.openbank.pension.application.exit.AnnuityPaymentUnresolvedException
 import com.openbank.pension.application.exit.AnnuityPlacement
 import com.openbank.pension.application.exit.AnnuityStepPendingException
 import com.openbank.pension.application.exit.ExitForbiddenException
@@ -11,6 +12,7 @@ import com.openbank.pension.application.exit.InstructionStatus
 import com.openbank.pension.application.exit.PaymentInstruction
 import com.openbank.pension.application.exit.PaymentInstructionRepository
 import com.openbank.pension.application.exit.PaymentOrder
+import com.openbank.pension.application.exit.PaymentRailNotConfiguredException
 import com.openbank.pension.application.exit.PayoutPaymentPort
 import com.openbank.pension.application.exit.PayoutRequestRepository
 import com.openbank.pension.application.exit.ScaOperation
@@ -43,6 +45,7 @@ import com.openbank.pension.domain.pack.JurisdictionPackRegistry
 import com.openbank.pension.infrastructure.pack.JurisdictionPackLoader
 import com.openbank.pension.testsupport.ContractFixtures
 import com.openbank.pension.testsupport.ProviderFixtures
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
@@ -209,6 +212,162 @@ class AnnuityMarketplaceServiceTest {
         }
 
     @Test
+    fun `a cancelled premium payment is not a rejection - the application stands and a retry completes it`(): Unit =
+        runBlocking {
+            val w = world()
+            w.select("alpha")
+            w.payments.cancel = true
+            assertThatThrownBy { runBlocking { w.service.place(w.inPayment(), w.contract) } }
+                .isInstanceOf(CancellationException::class.java)
+            assertThat(w.adapter.cancelled).isEmpty()
+            assertThat(w.purchases.rows.getValue(w.payout.id).status).isEqualTo(AnnuityPurchaseStatus.APPLIED)
+
+            w.payments.cancel = false
+            assertThat(w.service.place(w.inPayment(), w.contract)).isInstanceOf(AnnuityPlacement.Issued::class.java)
+            assertThat(w.payments.orders.map { it.idempotencyKey }.distinct()).hasSize(1)
+        }
+
+    // ---- premium paid, outcome not recorded (#19354) ----
+
+    @Test
+    fun `a premium that was paid but not recorded is neither cancelled nor compensated, even for a disabled partner`() {
+        for (disabled in listOf(false, true)) {
+            runBlocking {
+                val w = world()
+                w.select("alpha")
+                w.instructions.failingWrites = 1
+                assertThatThrownBy { runBlocking { w.service.place(w.inPayment(), w.contract) } }
+                    .isExactlyInstanceOf(AnnuityPaymentUnresolvedException::class.java)
+                if (disabled) w.providers.save(w.providers.rows.getValue("alpha").disable(clock.instant()))
+
+                assertThat(w.service.place(w.inPayment(), w.contract)).isInstanceOf(AnnuityPlacement.Issued::class.java)
+                assertThat(w.payments.orders).hasSize(2)
+                assertThat(w.payments.orders.distinct()).describedAs("the same instruction, so one payment").hasSize(1)
+                assertThat(w.adapter.cancelled).isEmpty()
+                assertThat(w.fund.subscribed).isEmpty()
+            }
+        }
+    }
+
+    @Test
+    fun `a refusal on a retry proves nothing about the attempt before it`(): Unit = runBlocking {
+        val w = world()
+        w.select("alpha")
+        w.instructions.failingWrites = 1
+        assertThatThrownBy { runBlocking { w.service.place(w.inPayment(), w.contract) } }
+            .isExactlyInstanceOf(AnnuityPaymentUnresolvedException::class.java)
+
+        w.payments.reject = true
+        assertThatThrownBy { runBlocking { w.service.place(w.inPayment(), w.contract) } }
+            .isExactlyInstanceOf(AnnuityPaymentUnresolvedException::class.java)
+            .hasMessageContaining("is not recorded")
+        assertThat(w.purchases.rows.getValue(w.payout.id).status).isEqualTo(AnnuityPurchaseStatus.APPLIED)
+        assertThat(w.adapter.cancelled).isEmpty()
+        assertThat(w.fund.subscribed).isEmpty()
+    }
+
+    /** Nothing was claimed, so the next attempt decides afresh instead of meeting an undecided payment for ever. */
+    @Test
+    fun `a refusal that could not be stored is stored by the next attempt, then cancelled and compensated`(): Unit =
+        runBlocking {
+            val w = world()
+            w.select("alpha")
+            w.payments.reject = true
+            w.instructions.failingClaims = 1
+            assertThatThrownBy { runBlocking { w.service.place(w.inPayment(), w.contract) } }
+                .isExactlyInstanceOf(AnnuityPaymentUnresolvedException::class.java)
+            assertThat(w.instructions.rows).isEmpty()
+            assertThat(w.adapter.cancelled).isEmpty()
+            assertThat(w.fund.subscribed).isEmpty()
+
+            assertThat(w.service.place(w.inPayment(), w.contract)).isEqualTo(AnnuityPlacement.ReturnedToContract)
+            assertThat(w.instructions.rows.values.single().status).isEqualTo(InstructionStatus.REFUSED)
+            assertThat(w.payments.orders).isEmpty()
+            assertThat(w.fund.subscribed).containsExactly(premium)
+        }
+
+    @Test
+    fun `a missing payout setting decides nothing - once it is set the premium is paid once`(): Unit = runBlocking {
+        val w = world()
+        w.select("alpha")
+        w.payments.unconfigured = true
+        assertThatThrownBy { runBlocking { w.service.place(w.inPayment(), w.contract) } }
+            .isExactlyInstanceOf(PaymentRailNotConfiguredException::class.java)
+        assertThat(w.instructions.rows).isEmpty()
+        assertThat(w.purchases.rows.getValue(w.payout.id).status).isEqualTo(AnnuityPurchaseStatus.APPLIED)
+
+        w.payments.unconfigured = false
+        assertThat(w.service.place(w.inPayment(), w.contract)).isInstanceOf(AnnuityPlacement.Issued::class.java)
+        assertThat(w.payments.orders).hasSize(1)
+        assertThat(w.adapter.cancelled).isEmpty()
+        assertThat(w.fund.subscribed).isEmpty()
+    }
+
+    @Test
+    fun `a payout setting lost after the claim leaves the payment undecided until it is back`(): Unit = runBlocking {
+        val w = world()
+        w.select("alpha")
+        w.instructions.failingWrites = 1
+        assertThatThrownBy { runBlocking { w.service.place(w.inPayment(), w.contract) } }
+            .isExactlyInstanceOf(AnnuityPaymentUnresolvedException::class.java)
+        w.payments.unconfigured = true
+        assertThatThrownBy { runBlocking { w.service.place(w.inPayment(), w.contract) } }
+            .isExactlyInstanceOf(PaymentRailNotConfiguredException::class.java)
+        assertThat(w.instructions.rows.values.single().status).isEqualTo(InstructionStatus.PENDING)
+        assertThat(w.adapter.cancelled).isEmpty()
+
+        w.payments.unconfigured = false
+        assertThat(w.service.place(w.inPayment(), w.contract)).isInstanceOf(AnnuityPlacement.Issued::class.java)
+        assertThat(w.payments.orders.distinct()).hasSize(1)
+        assertThat(w.fund.subscribed).isEmpty()
+    }
+
+    @Test
+    fun `a refused premium stays refused - a retry goes on cancelling and never pays it`(): Unit = runBlocking {
+        val w = world()
+        w.select("alpha")
+        w.payments.reject = true
+        w.adapter.cancelFails = true
+        assertThatThrownBy { runBlocking { w.service.place(w.inPayment(), w.contract) } }
+            .isExactlyInstanceOf(AnnuityStepPendingException::class.java)
+            .hasMessageContaining("503")
+
+        w.payments.reject = false
+        w.adapter.cancelFails = false
+        assertThat(w.service.place(w.inPayment(), w.contract)).isEqualTo(AnnuityPlacement.ReturnedToContract)
+        assertThat(w.payments.orders).isEmpty()
+        assertThat(w.adapter.cancelled).containsExactly(PartnerCancellationReason.PREMIUM_NOT_SENT)
+        assertThat(w.fund.subscribed).containsExactly(premium)
+    }
+
+    @Test
+    fun `a partner disabled before any premium instruction still cancels the application`(): Unit = runBlocking {
+        val w = world()
+        w.select("alpha")
+        val live = requireNotNull(w.providers.rows.getValue("alpha").live(LocalDate.now(clock)))
+        w.purchases.save(w.purchases.rows.getValue(w.payout.id).markApplied("APP-1", live, clock.instant()))
+        w.providers.save(w.providers.rows.getValue("alpha").disable(clock.instant()))
+
+        assertThat(w.service.place(w.inPayment(), w.contract)).isEqualTo(AnnuityPlacement.ReturnedToContract)
+        assertThat(w.payments.orders).isEmpty()
+        assertThat(w.adapter.cancelled).containsExactly(PartnerCancellationReason.PREMIUM_NOT_SENT)
+    }
+
+    @Test
+    fun `a client refund that was paid but not recorded is repeated with its own key`(): Unit = runBlocking {
+        val w = world(destination = RefusedPremiumDestination.CLIENT)
+        w.select("alpha")
+        w.adapter.behaviour["alpha"] = Behaviour(refuseApplication = true)
+        w.instructions.failingWrites = 1
+        assertThatThrownBy { runBlocking { w.service.place(w.inPayment(), w.contract) } }
+            .isExactlyInstanceOf(AnnuityPaymentUnresolvedException::class.java)
+
+        assertThat(w.service.place(w.inPayment(), w.contract))
+            .isInstanceOf(AnnuityPlacement.ReturnedToClient::class.java)
+        assertThat(w.payments.orders.distinct()).hasSize(1)
+    }
+
+    @Test
     fun `a refusal after the premium waits for the refund, then pays the client when the pack says so`(): Unit =
         runBlocking {
             val w = world(destination = RefusedPremiumDestination.CLIENT)
@@ -312,6 +471,7 @@ class AnnuityMarketplaceServiceTest {
         val payments: Payments,
         val sca: Sca,
         val fund: Fund,
+        val instructions: Instructions,
     ) {
         /** A maker proposes new terms (another premium IBAN) and requests approval; nobody approves yet. */
         suspend fun proposeEdit(id: String) {
@@ -363,18 +523,21 @@ class AnnuityMarketplaceServiceTest {
         }
     }
 
+    private fun packsReturningTo(destination: RefusedPremiumDestination) = JurisdictionPackRegistry(
+        JurisdictionPackLoader.loadAll().map { pack ->
+            val exit = pack.exit
+            val annuity = exit?.annuity
+            if (exit != null && annuity != null) {
+                pack.copy(exit = exit.copy(annuity = annuity.copy(refusedPremiumDestination = destination)))
+            } else {
+                pack
+            }
+        },
+    )
+
     private fun world(destination: RefusedPremiumDestination = RefusedPremiumDestination.CONTRACT): World =
         runBlocking {
-            val packs = JurisdictionPackLoader.loadAll().map { pack ->
-                val exit = pack.exit
-                val annuity = exit?.annuity
-                if (exit != null && annuity != null) {
-                    pack.copy(exit = exit.copy(annuity = annuity.copy(refusedPremiumDestination = destination)))
-                } else {
-                    pack
-                }
-            }
-            val registry = JurisdictionPackRegistry(packs)
+            val registry = packsReturningTo(destination)
             val repo = Contracts()
             val contracts =
                 PensionContractService(
@@ -411,19 +574,20 @@ class AnnuityMarketplaceServiceTest {
             val payments = Payments()
             val sca = Sca()
             val fund = Fund()
+            val instructions = Instructions()
             val catalog = object : AnnuityAdapterCatalog {
                 override fun adapterFor(kind: String) = adapter.takeIf { kind == it.kind }
                 override fun kinds() = setOf(adapter.kind)
             }
             val service = AnnuityMarketplaceService(
                 contracts,
-                AnnuityStores(purchases, providers, payouts, Instructions()),
+                AnnuityStores(purchases, providers, payouts, instructions),
                 AnnuityRails(catalog, sca, payments, fund),
                 registry,
                 clock,
                 Duration.ofSeconds(1),
             )
-            World(service, contract, payout, adapter, providers, purchases, payouts, payments, sca, fund)
+            World(service, contract, payout, adapter, providers, purchases, payouts, payments, sca, fund, instructions)
         }
 
     private fun terms(jurisdictions: Set<String>, premiumIban: String = PARTNER_IBAN) = AnnuityProviderTerms(
@@ -449,6 +613,7 @@ class AnnuityMarketplaceServiceTest {
         val quoted = CopyOnWriteArrayList<String>()
         val applications = ConcurrentHashMap<String, String>()
         val cancelled = CopyOnWriteArrayList<PartnerCancellationReason>()
+        var cancelFails = false
 
         private fun b(p: ApprovedPartner) = behaviour[p.partnerId] ?: Behaviour()
 
@@ -507,6 +672,7 @@ class AnnuityMarketplaceServiceTest {
             reason: PartnerCancellationReason,
             idempotencyKey: String,
         ): PartnerPolicyStatus {
+            check(!cancelFails) { "partner answered HTTP 503" }
             cancelled += reason
             return PartnerPolicyStatus(applicationRef, PartnerPolicyState.CANCELLED, refundRef = "RF")
         }
@@ -538,9 +704,18 @@ class AnnuityMarketplaceServiceTest {
 
     class Instructions : PaymentInstructionRepository {
         val rows = ConcurrentHashMap<String, PaymentInstruction>()
-        override suspend fun recordIfAbsent(instruction: PaymentInstruction) =
-            rows.putIfAbsent(instruction.idempotencyKey, instruction) ?: instruction
+
+        /** Claims that fail before anything is stored. */
+        var failingClaims = 0
+        override suspend fun recordIfAbsent(instruction: PaymentInstruction): PaymentInstruction {
+            check(failingClaims-- <= 0) { "no safe context" }
+            return rows.putIfAbsent(instruction.idempotencyKey, instruction) ?: instruction
+        }
+
+        /** Writes of a payment reference that fail, as Hibernate does without a safe Vert.x context. */
+        var failingWrites = 0
         override suspend fun markSent(idempotencyKey: String, paymentRef: String) {
+            check(failingWrites-- <= 0) { "no safe context" }
             rows.computeIfPresent(idempotencyKey) { _, i ->
                 i.copy(status = InstructionStatus.SENT, paymentRef = paymentRef)
             }
@@ -551,10 +726,31 @@ class AnnuityMarketplaceServiceTest {
     class Payments : PayoutPaymentPort {
         val orders = CopyOnWriteArrayList<PaymentOrder>()
         var reject = false
+
+        /** The order reaches the rail and the call is then cancelled, so its outcome is unknown. */
+        var cancel = false
+
+        /** The deployment has no payout account. */
+        var unconfigured = false
         override suspend fun pay(order: PaymentOrder): String {
-            check(!reject) { "creditor account closed" }
+            requireConfigured()
+            check(!reject) { REJECTION }
             orders += order
+            if (cancel) throw CancellationException("cancelled")
             return "PAY-${orders.size}"
+        }
+
+        override fun refusal(order: PaymentOrder): String? {
+            requireConfigured()
+            return REJECTION.takeIf { reject }
+        }
+
+        private fun requireConfigured() {
+            if (unconfigured) throw PaymentRailNotConfiguredException("account-id is missing")
+        }
+
+        private companion object {
+            const val REJECTION = "creditor account closed"
         }
     }
 

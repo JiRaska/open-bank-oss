@@ -105,7 +105,6 @@ BASELINE: dict[str, str] = {
     "openbank-context-service": "needs-realm-mapper",
     "openbank-control-liveness-sentinel": "needs-realm-mapper",
     "openbank-copilot-service": "needs-realm-mapper",
-    "openbank-customer-edge": "realm-aud-exists",
     "openbank-delegation-service": "needs-realm-mapper",
     "openbank-devops-agent": "needs-realm-mapper",
     "openbank-dispute-service": "needs-realm-mapper",

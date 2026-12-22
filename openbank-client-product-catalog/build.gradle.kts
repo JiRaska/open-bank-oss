@@ -93,6 +93,7 @@ openApiGenerate {
                 "CatalogValidationProblem",
                 "MarketContext",
                 "Offering",
+                "QualifyingOffering",
                 "OfferingLegalTerms",
                 "LegalPriceRule",
                 "JurisdictionLegalTerms",
