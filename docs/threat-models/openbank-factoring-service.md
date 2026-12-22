@@ -19,7 +19,7 @@ Synthetic factoring facilities, debtor limits, receivables, cash allocations and
 - Only a human `ROLE_OPERATOR` or `ROLE_ADMIN` may retry a deterministic `FAILED` operation. The idempotent command preserves operation, transaction, journal and idempotency identities, writes `ACCOUNTING_RETRY_REQUESTED` with the actor and emits no direct accounting HTTP call. PENDING/POSTED/RECORDED retry attempts conflict; replaying RECORDED funding/allocation emits no new Temporal signal.
 - Dedicated `openbank-factoring` client credentials are held only in a Kubernetes Secret. The caller may create/read ledger journals and record CREDIT/DEBIT projections, never reverse journals. Synthetic classification requires a verified allowlisted service-account identity, not an untrusted header alone.
 - The AI intake endpoint returns an offline abstention. It neither reads documents nor changes domain state; a future model output is untrusted input requiring provenance, malware scanning and human acceptance.
-- Kubernetes uses non-root containers, read-only root filesystems, explicit resources, health probes and a ClusterIP without public Ingress. NetworkPolicy allows only same-namespace application traffic and management scraping.
+- Kubernetes uses non-root containers, read-only root filesystems, explicit resources, health probes and a ClusterIP without public Ingress. The generated ingress NetworkPolicy admits same-namespace pods, namespace `admin-ui` on TCP 8160, namespace `observability` on TCP 8085, and namespace `security-scanner` on TCP 8085.
 
 ## STRIDE
 
