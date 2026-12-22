@@ -1,0 +1,85 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Runs the edge WAF policies from gitops in the pinned Envoy and Composer images. Kubernetes
+# accepts a policy whose rules do not compile, and only the proxy finds out, so a manifest
+# check cannot replace this. Weekly it also asks whether a newer WAF module was released.
+name: Edge WAF smoke
+
+on:
+  pull_request:
+    paths:
+      - "openbank-infra/gitops/components/envoy-gateway/**"
+      - "openbank-infra/gitops/components/**/*waf*"
+      - "openbank-infra/gitops/apps/envoy-gateway.yaml"
+      - "openbank-infra/gitops/apps/alloy.yaml"
+      - "openbank-infra/tests/edge-waf/**"
+      - ".github/scripts/check-edge-waf-module-version.py"
+      - ".github/workflows/edge-waf-smoke.yml"
+  schedule:
+    - cron: "35 6 * * 1"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: edge-waf-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: edge WAF policies in the real proxy
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install PyYAML
+        run: bash .github/scripts/install-pyyaml-hash-pinned.sh
+      - name: Attack, false-positive, cost and log-privacy checks
+        run: python3 openbank-infra/tests/edge-waf/run.py
+      - name: Self-test the version comparison
+        run: python3 .github/scripts/check-edge-waf-module-version.py --selftest
+
+  module-version:
+    name: newer WAF module release
+    if: github.event_name != 'pull_request' && vars.SCHEDULES_PAUSED != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Compare the pin with the registry
+        run: |
+          set +e
+          python3 .github/scripts/check-edge-waf-module-version.py > "$RUNNER_TEMP/version.txt"
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/version.txt"
+          if [ "$code" = 0 ]; then
+            python3 .github/scripts/watch_outcome.py CLEAN "$(cat "$RUNNER_TEMP/version.txt")"
+            exit 0
+          elif [ "$code" != 10 ]; then
+            python3 .github/scripts/watch_outcome.py UNREADABLE "$(cat "$RUNNER_TEMP/version.txt")"
+            exit 1
+          fi
+          body="$RUNNER_TEMP/body.md"
+          {
+            echo "A newer release of the edge WAF module (engine and rule set) is available."
+            echo
+            cat "$RUNNER_TEMP/version.txt"
+            echo
+            echo "Upgrade steps: \`docs/runbooks/edge-waf.md\`, section \"Upgrade the module\"."
+          } > "$body"
+          status="$RUNNER_TEMP/status"
+          issue=$(bash .github/scripts/resolve-tracking-issue.sh --title "Edge WAF module: newer release available" \
+            --create-body-file "$body" --create-label tech-debt --status-file "$status")
+          if [ "$(cat "$status")" = "existing" ]; then
+            gh issue edit "$issue" -R "$GH_REPO" --body-file "$body"
+          fi
+          python3 .github/scripts/watch_outcome.py FOUND "$(cat "$RUNNER_TEMP/version.txt")"

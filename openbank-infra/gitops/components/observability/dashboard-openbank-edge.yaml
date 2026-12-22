@@ -616,19 +616,261 @@ data:
           ]
         },
         {
-          "type": "text",
-          "title": "Edge-process metrics \u2014 enablement note",
+          "type": "timeseries",
+          "title": "Edge responses by class (all hosts)",
+          "description": "What clients received from the shared Envoy proxy, including failures that never reached a pod.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
           "gridPos": {
             "x": 12,
             "y": 21,
             "w": 12,
             "h": 8
           },
-          "options": {
-            "mode": "markdown",
-            "content": "Panels above measure the **customer-facing backend services** the edge fronts (live span-metrics).\n\nThe **`customer-edge` process itself** currently exposes only infra metrics (CPU/mem/pod) and emits **no app-level request spans or `http_server_requests`** \u2014 so edge-local RED (per-route rate/latency at the edge, rate-limiting, PSD2/TPP, consent) isn't sourced yet.\n\n**Follow-up to add it:** instrument the edge with Micrometer/OTel HTTP server metrics (or enable the OTel agent) so `customer-edge` shows up in `traces_spanmetrics_*` / `http_server_requests_*`, then a dedicated edge-RED row can be added here."
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "expr": "sum by (envoy_response_code_class) (rate(envoy_http_downstream_rq_xx{envoy_http_conn_manager_prefix=\"https-10443\"}[5m]))",
+              "legendFormat": "{{envoy_response_code_class}}xx",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "color": {
+                "mode": "palette-classic"
+              },
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 10,
+                "spanNulls": false
+              }
+            },
+            "overrides": []
           },
-          "datasource": null
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi"
+            }
+          }
+        },
+        {
+          "type": "row",
+          "title": "Web application firewall (Coraza + OWASP CRS)",
+          "gridPos": {
+            "h": 1,
+            "w": 24,
+            "x": 0,
+            "y": 29
+          },
+          "collapsed": false,
+          "panels": []
+        },
+        {
+          "type": "timeseries",
+          "title": "Rule matches by route (1h)",
+          "description": "Requests that matched a rule. On a detection-only host nothing is blocked; a rule that matches normal traffic here needs an exclusion before that host is switched to blocking.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 30,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "expr": "topk(15, sum by (authority, rule_id) (increase(envoy_dynamicmodulescustom_waf_rule_matched[1h])) > 0)",
+              "legendFormat": "{{authority}} {{rule_id}}",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "color": {
+                "mode": "palette-classic"
+              },
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 10,
+                "spanNulls": false
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi"
+            }
+          }
+        },
+        {
+          "type": "timeseries",
+          "title": "Blocked requests by route (1h)",
+          "description": "Only hosts in blocking mode can appear here.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 30,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "expr": "sum by (authority) (increase(envoy_dynamicmodulescustom_waf_tx_blocked[1h]))",
+              "legendFormat": "{{authority}}",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "color": {
+                "mode": "palette-classic"
+              },
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 10,
+                "spanNulls": false
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi"
+            }
+          }
+        },
+        {
+          "type": "timeseries",
+          "title": "WAF time per request (mean)",
+          "description": "Worker time spent in the WAF for one request, in microseconds. The proxy is shared by every public host.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 38,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "expr": "sum(rate(envoy_dynamicmodulescustom_waf_tx_duration_sum[15m])) / sum(rate(envoy_dynamicmodulescustom_waf_tx_duration_count[15m]))",
+              "legendFormat": "mean",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "\u00b5s",
+              "color": {
+                "mode": "palette-classic"
+              },
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 10,
+                "spanNulls": false
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi"
+            }
+          }
+        },
+        {
+          "type": "timeseries",
+          "title": "Edge proxy CPU per replica",
+          "description": "One full core is the limit of each proxy.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 38,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "expr": "max by (pod) (rate(container_cpu_usage_seconds_total{namespace=\"envoy-gateway-system\",container=\"envoy\"}[5m]))",
+              "legendFormat": "{{pod}}",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "color": {
+                "mode": "palette-classic"
+              },
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 10,
+                "spanNulls": false
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom"
+            },
+            "tooltip": {
+              "mode": "multi"
+            }
+          }
         }
       ]
     }
