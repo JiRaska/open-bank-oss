@@ -698,4 +698,8 @@ therefore admits the `platform` namespace, the same namespace-selector shape alr
 for `customer-edge`. This is a reachability change only. `get_payment_confirmation` stays
 refused at the MCP gate because no charter holds `query.payment_confirmation.readonly`,
 and sepa-payment still grants `service-account-openbank-mcp` nothing. No new credential,
-role, endpoint, or write path. Rollback: revert the URL and regenerate the NetworkPolicy.
+role, endpoint, or write path. **Residual risk:** sepa-payment has no private-CA mTLS
+listener, so this hop is in-cluster plaintext HTTP, the same shape as the existing
+`customer-edge` caller. The new edge is declared as V9.1 debt in
+`.github/asvs-l3-baseline.txt`. Retiring it means adding an 8443 client-auth listener and
+moving this URL onto it. Rollback: revert the URL and regenerate the NetworkPolicy.

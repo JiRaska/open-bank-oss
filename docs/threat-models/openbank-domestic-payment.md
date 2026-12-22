@@ -1394,9 +1394,12 @@ covers the check before submission, and `PaymentAdmissionJourneyIT` reads its co
 ## 2026-12-22 — MCP payment-confirmation URL opens a platform ingress peer
 
 `mcp-service` now declares `QUARKUS_REST_CLIENT_DOMESTIC_PAYMENT_SERVICE_URL` as
-`http://domestic-payment.payments.svc:8116`. The derived `domestic-payment-ingress-allow-list`
-therefore admits the `platform` namespace, the same namespace-selector shape already used
-for `customer-edge`. This is a reachability change only. `get_payment_confirmation` stays
-refused at the MCP gate because no charter holds `query.payment_confirmation.readonly`,
-and domestic-payment still grants `service-account-openbank-mcp` nothing. No new credential,
-role, endpoint, or write path. Rollback: revert the URL and regenerate the NetworkPolicy.
+`https://domestic-payment.payments.svc:8443` and names the `domestic-payment-authority`
+TLS bucket. The client presents `mcp-service-internal-tls`, already mounted for the
+product-catalog hop, and trusts the fleet CA. The derived `domestic-payment-ingress-allow-list`
+therefore admits the `platform` namespace on 8443, not on the HTTP port 8116. A client
+certificate authenticates the transport only: domestic-payment still requires the bearer,
+and it grants `service-account-openbank-mcp` nothing. `get_payment_confirmation` stays
+refused at the MCP gate because no charter holds `query.payment_confirmation.readonly`.
+No new role, endpoint, or write path. Rollback: revert the URL, the TLS bucket and the
+env name, then regenerate the NetworkPolicy.

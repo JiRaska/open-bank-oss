@@ -287,8 +287,13 @@ spec:
               value: http://statement-service.statements.svc:8136
             - name: QUARKUS_REST_CLIENT_SEPA_PAYMENT_SERVICE_URL
               value: http://sepa-payment.payments.svc:8115
+            # domestic-payment serves a parallel private-CA listener on 8443 (client auth
+            # REQUIRED). statement-service and sepa-payment have no such listener yet, so
+            # those two hops stay on HTTP and are declared V9.1 debt.
             - name: QUARKUS_REST_CLIENT_DOMESTIC_PAYMENT_SERVICE_URL
-              value: http://domestic-payment.payments.svc:8116
+              value: https://domestic-payment.payments.svc:8443
+            - name: MCP_DOMESTIC_TLS_CONFIGURATION
+              value: domestic-payment-authority
             # markets.* read tools: product-catalog passport-grant reads + simulate (no write), over the
             # catalog's private-CA mTLS listener (8443, client auth REQUIRED), authenticating with
             # mcp-service-internal-tls (/mnt/internal-tls, the `product-catalog-authority` TLS bucket in
