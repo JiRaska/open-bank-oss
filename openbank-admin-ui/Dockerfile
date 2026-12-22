@@ -18,7 +18,7 @@
 # Stage 1a: Collect docs trees into a single bundle/ directory.
 # Lightweight alpine, no node, just shell + cp.
 # ──────────────────────────────────────────────────────────────────────
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS docs-collector
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS docs-collector
 WORKDIR /collect
 COPY . /repo
 RUN set -e; \
@@ -42,7 +42,7 @@ RUN set -e; \
 # Re-uses the root .dockerignore exception added for SBOM coverage:
 #   !openbank-*/build/reports/bom.json
 # ──────────────────────────────────────────────────────────────────────
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS sbom-collector
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS sbom-collector
 WORKDIR /collect
 COPY . /repo
 RUN set -e; \
@@ -69,7 +69,7 @@ RUN set -e; \
 # catalog work for ALL services regardless of deploy state, with no external
 # GitHub dependency. Mirrors the docs/sbom collectors above.
 # ──────────────────────────────────────────────────────────────────────
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS openapi-collector
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS openapi-collector
 WORKDIR /collect
 COPY . /repo
 RUN set -e; \
@@ -98,7 +98,7 @@ RUN set -e; \
 # Communication Studio: openbank-libs/ is .dockerignore'd out of the runtime fs, so without this
 # copy /communication renders "registry not available" in the image while looking correct in local
 # dev, where the repo tree is one level up.
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS governance-collector
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS governance-collector
 WORKDIR /collect
 COPY . /repo
 RUN set -e; \
@@ -122,7 +122,7 @@ RUN set -e; \
 # (read-only) at /docs/flags (ADR-0067). Mirrors the collectors above; the loader
 # (src/lib/governance/flags.ts) parses the ConfigMap YAML + embedded flags.json.
 # ──────────────────────────────────────────────────────────────────────
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS flags-collector
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS flags-collector
 WORKDIR /collect
 COPY . /repo
 RUN set -e; \
@@ -146,7 +146,7 @@ RUN set -e; \
 # Release notes are derived from these same files. Re-uses the root .dockerignore
 # exception (!openbank-*/CHANGELOG.md). Mirrors the docs/sbom/openapi collectors.
 # ──────────────────────────────────────────────────────────────────────
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS changelog-collector
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS changelog-collector
 WORKDIR /collect
 COPY . /repo
 RUN set -e; \
@@ -182,7 +182,7 @@ RUN set -e; \
 # Staged as its own collector rather than widening the build COPY: the image context stays the
 # admin-ui directory plus explicitly named bundles, which is what every other input here does.
 # ──────────────────────────────────────────────────────────────────────
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS origination-collector
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS origination-collector
 WORKDIR /collect
 COPY . /repo
 RUN set -e; \
@@ -202,7 +202,7 @@ RUN set -e; \
 # (substrate tofu, finops EKS lifecycle table, and the GitOps YAML for image/chart pins), staged at
 # their repo-relative paths. Only these are copied; the rest of openbank-infra stays out of the image.
 # ──────────────────────────────────────────────────────────────────────
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS platform-versions-collector
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS platform-versions-collector
 COPY . /repo
 RUN set -e; \
     mkdir -p /pv-src/openbank-infra/aws/envs/sandbox-substrate /pv-src/openbank-infra/aws/finops; \
@@ -218,7 +218,7 @@ RUN set -e; \
 # schema, the PassportMode enum, and the derived ADR index. Exactly these files, at their
 # repo-relative paths; `test -s` fails the build here rather than shipping an empty /docs/markets.
 # ──────────────────────────────────────────────────────────────────────
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS markets-collector
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS markets-collector
 COPY . /repo
 RUN set -e; \
     cd /repo; \
@@ -236,7 +236,7 @@ RUN set -e; \
     for n in 0152 0337 0352 0380; do ls /markets-src/docs/adr/$n-*.md >/dev/null || { echo "ERROR: ADR-$n missing (markets grounding)" >&2; exit 1; }; done; \
     find /markets-src -type f | sort
 
-FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS deps
+FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS deps
 WORKDIR /app
 COPY openbank-admin-ui/package.json openbank-admin-ui/package-lock.json* ./
 # Resilient install: the registry/network can flake (ECONNRESET mid-download) and a bare
@@ -261,7 +261,7 @@ RUN npm config set fetch-retries 5 \
 # copy into the arm64 runtime stage. Running on the native arch avoids
 # QEMU overhead (~10× slower) and SIGILL crashes on x86 hosts.
 # ──────────────────────────────────────────────────────────────────────
-FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS build
+FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build
 WORKDIR /app
 
 # BuildInfo — passed in via docker-compose build args, stamped into the bundle.
@@ -336,7 +336,7 @@ RUN echo "maps before prune: $(find .next/static -name '*.map' | wc -l)" \
 # ──────────────────────────────────────────────────────────────────────
 # Stage 4: Runtime image — minimal surface, non-root.
 # ──────────────────────────────────────────────────────────────────────
-FROM node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS runtime
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
@@ -348,7 +348,15 @@ ENV BUILD_VERSION=$BUILD_VERSION \
     BUILD_GIT_SHA=$BUILD_GIT_SHA \
     BUILD_DATE=$BUILD_DATE
 
-RUN addgroup -S openbank && adduser -S openbank -G openbank
+# The standalone Next.js server only needs Node. The base image's unused package
+# manager embeds tar and other installation-time libraries. Keep the build stages
+# intact and remove those tools from the final image rather than shipping them.
+RUN rm -rf /usr/local/lib/node_modules/npm /opt/yarn-* \
+ && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/yarn /usr/local/bin/yarnpkg \
+ && test ! -d /usr/local/lib/node_modules/npm \
+ && ! command -v npm && ! command -v npx && ! command -v yarn \
+ && node --version \
+ && addgroup -S openbank && adduser -S openbank -G openbank
 
 COPY --from=build /app/public ./public
 COPY --from=build /app/.next/standalone ./

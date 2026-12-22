@@ -1,5 +1,5 @@
 # VEX triage lifecycle (ADR-0030 D1) — the loop that keeps VEX documents from
-# being produced-but-never-triaged. Weekly:
+# being produced-but-never-triaged. Hourly full sweep:
 #
 #   1. vex-inventory.py aggregates the OpenVEX docs on every component's latest
 #      release; CVEs still `under_investigation` form the triage queue.
@@ -7,16 +7,23 @@
 #      (labels: vex-triage + severity:<level> from api.osv.dev). The ISSUE'S
 #      CREATION DATE is the SLA clock — no committed state.
 #   3. An open triage issue older than rules.yaml vuln_management.sla_days for
-#      its severity FAILS this job — the weekly red run is the escalation
+#      its severity FAILS this job — the failed run is the escalation
 #      (same forcing-function pattern as gate graduation, ADR-0144).
 #   4. Issues whose CVE left the queue (overlay verdict landed / dep bumped)
 #      are commented and auto-closed.
 #
-# Hourly (ADR-0408 D2): `--kev-only` re-reads the CISA KEV catalogue and escalates
+# Every 15 minutes (ADR-0408 D2): `--kev-only` re-reads the CISA KEV catalogue and escalates
 # any open triage issue whose CVE became actively exploited to severity:critical,
 # so a new KEV entry reaches the critical SLA within the hour, not next Monday.
-# Only step 2b runs hourly; steps 1, 3 and 4 stay weekly. An unreadable catalogue
+# The full sweep executes hourly; KEV escalation runs between sweeps. An unreadable catalogue
 # fails the hourly run, since "escalated nothing" must not mean "read nothing".
+#
+# S3b: when repository variable VULN_FINDINGS_READER_ROLE_ARN is set, the job
+# assumes that GitHub OIDC role, downloads the in-cluster findings export, and
+# feeds it to vex-triage.py. CI still has no cluster credentials. The only writer
+# of that object is the vuln-findings ServiceAccount. Until the variable is set,
+# the job keeps the release-VEX behaviour and says so; it does not pretend the
+# runtime queue was empty.
 #
 # Triage verdict = maintainer edit to openbank-libs/governance/vex/
 # <component>.openvex.json; build-release-evidence.sh folds it into the next
@@ -25,8 +32,12 @@ name: VEX triage
 
 on:
   schedule:
-    - cron: "0 7 * * 1"   # weekly Monday 07:00 UTC, after the Dependabot 06:00 wave
-    - cron: "23 * * * *"  # hourly KEV delta (ADR-0408 D2); off the top of the hour
+    - cron: "35 * * * *"  # hourly full triage, after the 25-minute runtime export
+    - cron: "5,20,50 * * * *"  # KEV escalation between full sweeps
+  workflow_run:
+    workflows: ["Runtime digest rescan"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       dry_run:
@@ -34,36 +45,74 @@ on:
         type: boolean
         default: false
       kev_only:
-        description: "Run only the KEV escalation (what the hourly schedule runs)"
+        description: "Run only the KEV escalation (what the interim schedule runs)"
         type: boolean
         default: false
 
 permissions:
   contents: read
 
-# The hourly and weekly runs both write issue labels; never let two overlap.
+# The interim and full runs both write issue labels; never let two overlap.
 concurrency:
   group: vex-triage
   cancel-in-progress: false
 
 jobs:
   vex-triage:
+    # Accept only completion of the reviewed same-repository main workflow. A
+    # partial scan may publish useful evidence before reporting failure; this
+    # KEV-only trigger reads the existing bounded/fresh primary export as usual.
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure')))
     name: VEX triage lifecycle
     # Public repo ⇒ hosted runners are free; no cluster access needed (FinOps: hosted-first).
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The first runtime queue is a few hundred issues, each with an OSV and EPSS
+    # lookup. A timed-out run is resumable because an existing title is skipped,
+    # but 45 minutes is tight for that first pass.
+    timeout-minutes: 90
     permissions:
       contents: read
       issues: write
+      id-token: write  # GitHub OIDC → read-only role on the runtime findings export
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Self-test the runtime findings parser
+        run: |
+          python3 .github/scripts/runtime_findings.py --self-test
+          python3 .github/scripts/test-vex-runtime-triage.py
+
+      - name: Configure AWS credentials for the runtime findings export
+        if: vars.VULN_FINDINGS_READER_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.VULN_FINDINGS_READER_ROLE_ARN }}
+          aws-region: eu-north-1
+          unset-current-credentials: true
+
+      - name: Download the runtime findings export
+        if: vars.VULN_FINDINGS_READER_ROLE_ARN != ''
+        run: |
+          set -euo pipefail
+          aws s3api get-object --range bytes=0-10000000 \
+            --bucket openbank-sandbox-vuln-findings \
+            --key runtime/vuln-findings.json.gz \
+            /tmp/vuln-findings.json.gz
+          echo "OPENBANK_VULN_FINDINGS=/tmp/vuln-findings.json.gz" >> "$GITHUB_ENV"
+          echo "RUNTIME_FINDINGS_REQUIRED=true" >> "$GITHUB_ENV"
 
       - name: Run triage lifecycle
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          KEV_ONLY: ${{ (github.event.schedule == '23 * * * *' || inputs.kev_only == true) && 'true' || 'false' }}
+          RUNTIME_TRIAGE_HMAC_KEY: ${{ secrets.RUNTIME_TRIAGE_HMAC_KEY }}
+          KEV_ONLY: ${{ (github.event.schedule == '5,20,50 * * * *' || github.event_name == 'workflow_run' || inputs.kev_only == true) && 'true' || 'false' }}
           DRY_RUN: ${{ inputs.dry_run == true && 'true' || 'false' }}
         run: |
           set -euo pipefail
@@ -71,3 +120,11 @@ jobs:
           if [ "$KEV_ONLY" = true ]; then args+=(--kev-only); fi
           if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
           python3 .github/scripts/vex-triage.py "${args[@]}"
+
+      - name: Record aggregate awareness-to-verified duration
+        if: always() && (github.event.schedule == '35 * * * *' || github.event_name == 'workflow_dispatch')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          python3 .github/scripts/vex-triage.py --verified-summary >> "$GITHUB_STEP_SUMMARY"

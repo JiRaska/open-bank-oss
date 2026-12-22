@@ -576,6 +576,18 @@ gates:
       python3 .github/scripts/standing-critical-digest.py --self-test
       python3 openbank-infra/scripts/alert_digest_readonly_test.py
 
+  - id: runtime-digest-rescan-evidence
+    selftest_exempt: "is-a-test-suite — the run executes the exact registry digest and coverage regression suite"
+    name: "exact running image rescan resolves verified OCI manifests and preserves coverage evidence"
+    group: lint
+    mode: enforced
+    budget_seconds: 15
+    min_subjects: 6
+    rationale: "An artifact digest or a verified OCI index child is the immutable image identity. A tag or workload key cannot establish scan coverage, and an ambiguous platform or failed scan must leave closure unverified."
+    review_after: "2027-03-20"
+    run: |
+      python3 openbank-infra/scripts/runtime_digest_rescan_test.py
+
   - id: yamllint
     selftest_exempt: "third-party — yamllint's own test suite is not ours to run"
     name: "yamllint"
@@ -858,7 +870,7 @@ gates:
     review_after: "2027-04-30"
     selftest: python3 .github/scripts/check-deploy-pin-branch.py --self-test
     selftest_expect: pass
-    selftest_inputs: [".github/scripts/check-deploy-pin-branch.py", "openbank-infra/gitops/components/admin-ui/", "openbank-infra/gitops/components/aml/", "openbank-infra/gitops/components/ledger/", "openbank-infra/gitops/components/pension-fund/", ".github/scripts/check-deploy-holds.py", "openbank-libs/governance/rules.yaml"]
+    selftest_inputs: [".github/scripts/check-deploy-pin-branch.py", ".github/scripts/platform-direct-pin.py", ".github/scripts/platform-direct-pin-policy.json", "openbank-infra/gitops/components/admin-ui/", "openbank-infra/gitops/components/aml/", "openbank-infra/gitops/components/ledger/", "openbank-infra/gitops/components/pension-fund/", ".github/scripts/check-deploy-holds.py", "openbank-libs/governance/rules.yaml"]
     run: bash .github/scripts/check-deploy-pin-branch-live.sh
 
   # Issue #3345 / ADR-0237: every domain @Scheduled job registers the ADR-0160
@@ -1307,7 +1319,7 @@ gates:
     group: gitops
     mode: enforced
     budget_seconds: 30   # 7.6s in CI
-    selftest_inputs: ["openbank-infra/scripts/gen-network-policies.py"]
+    selftest_inputs: ["openbank-infra/scripts/gen-network-policies.py", "openbank-infra/scripts/network-policy-owners.json"]
     selftest: python3 openbank-infra/scripts/gen-network-policies.py --self-test
     selftest_expect: pass
     run: |
@@ -1345,7 +1357,7 @@ gates:
     review_after: "2027-03-04"
     selftest: python3 .github/scripts/check-netpol-coverage.py --self-test
     selftest_expect: pass
-    selftest_inputs: [".github/scripts/check-netpol-coverage.py"]
+    selftest_inputs: [".github/scripts/check-netpol-coverage.py", "openbank-infra/scripts/network-policy-owners.json"]
     run: |
       python3 .github/scripts/check-netpol-coverage.py --root . --enforce
 
@@ -8979,6 +8991,41 @@ gates:
     run: |
       python3 .github/scripts/check-vex-resolved-version.py
 
+  - id: vex-product-ids
+    name: "a new or edited VEX statement names its product purl and timestamp (#12175, enforced)"
+    group: supplychain
+    mode: enforced
+    when: pull_request
+    needs_base: required
+    rationale: >-
+      Most overlays omit products, and Trivy ignores a VEX statement that does not name
+      the scanned product. Historical statements stay as they are. A statement this PR
+      adds or changes must carry a resolved product purl and an RFC 3339 timestamp, so a
+      new verdict cannot be invisible to the scanner.
+    review_after: "2027-03-19"
+    # No min_subjects: most pull requests change no overlay. The gate prints SUBJECTS=.
+    selftest: python3 .github/scripts/check-vex-product-ids.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-vex-product-ids.py"]
+    budget_seconds: 20  # git diff of the overlay directory plus JSON compare
+    run: |
+      python3 .github/scripts/check-vex-product-ids.py --base "${PR_DIFF_BASE}"
+
+  - id: runtime-findings-parser
+    selftest_exempt: "is-a-test-suite — the run is the parser self-test; a second invocation is the same signal"
+    name: "the runtime findings export parser rejects a stale, empty or unreadable file (ADR-0408 S3b, enforced)"
+    group: supplychain
+    mode: enforced
+    rationale: >-
+      vex-triage opens SLA issues from the runtime inventory. A parser that accepts a
+      stale or empty export would close those issues or report a silent zero. The
+      self-test feeds both the usable file and the cases the parser must reject.
+    review_after: "2027-03-19"
+    budget_seconds: 15  # self-test only; a few gzip fixtures
+    run: |
+      python3 .github/scripts/runtime_findings.py --self-test
+      python3 .github/scripts/test-vex-runtime-triage.py
+
   # ADR-0254. incluster-hostname-resolution shipped advisory with a "these six findings are
   # all benign" note; three were live (settlement-service and onboarding-service dialling
   # hostnames that resolve in no namespace). The note was never re-checked. Every mode:
@@ -9323,7 +9370,11 @@ gates:
       - ".github/scripts/shard-verification-modules.py"
       - ".github/workflows/admin-ui-deploy.yml"
       - ".github/workflows/admin-ui-repin.yml"
+      - ".github/workflows/platform-repin.yml"
       - ".github/scripts/publish-deploy-pin.py"
+      - ".github/scripts/check-deploy-pin-branch.py"
+      - ".github/scripts/platform-direct-pin.py"
+      - ".github/scripts/platform-direct-pin-policy.json"
       - ".github/workflows/auto-deploy.yml"
       - ".github/workflows/platform-images.yml"
     selftest: |

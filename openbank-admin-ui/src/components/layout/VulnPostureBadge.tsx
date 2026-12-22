@@ -10,12 +10,12 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
-import { ShieldAlert, ShieldCheck, ShieldQuestion } from 'lucide-react'
+import { Globe, ShieldQuestion, AlertTriangle } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import type { PostureSummary } from '@/lib/security/vulnPosture'
-import { VulnZoneBar, zoneBarView } from '@/components/security/VulnZones'
+import styles from './Header.module.css'
+import { zoneBarView } from '@/components/security/VulnZones'
 import type { ZoneSummary } from '@/lib/security/vulnZones'
-import styles from '@/components/security/VulnZones.module.css'
 
 const REFRESH_MS = 5 * 60 * 1000
 
@@ -29,7 +29,7 @@ export type BadgeView =
 type Counted = {
   critical: number; high: number; medium: number; unrated: number; kev: number | null; observedAt: string | null
   coverage: { running: number; scanned: number } | null
-  /** Per-zone split; null = zones unknown, so only the estate totals are shown. */
+  /** Per-zone split; null = zones unknown, public exposure unknown. */
   zones?: ZoneSummary | null
 }
 
@@ -81,11 +81,13 @@ export function VulnPostureBadge({ canOpenDetail }: { canOpenDetail: boolean }) 
 
   if (view.kind === 'loading') return null
 
-  // Where the zones do not fit, the totals take their place: a narrow screen never drops a number.
-  const zoneSplit = (view.kind === 'ok' || view.kind === 'partial') && view.zones ? { summary: view.zones, observedAt: view.observedAt } : null
+  const publicZone = (view.kind === 'ok' || view.kind === 'partial')
+    ? view.zones?.zones.find(z => z.id === 'internet') : undefined
+  const incomplete = !!publicZone && (publicZone.fullScanComplete !== true || publicZone.scanned < publicZone.running
+    || view.kind === 'partial' || !!(view.kind === 'ok' && view.zones?.unplaced?.running))
 
   const base: React.CSSProperties = {
-    display: 'inline-flex', alignItems: 'center', gap: 4, marginRight: 6,
+    display: 'inline-flex', flexShrink: 0, whiteSpace: 'nowrap', alignItems: 'center', gap: 4, marginRight: 6,
     fontFamily: 'JetBrains Mono, ui-monospace, monospace', fontSize: 10,
     padding: '2px 6px', borderRadius: 10, border: '1px solid var(--border)',
     background: 'var(--surface-3)', color: 'var(--text-secondary)', textDecoration: 'none',
@@ -93,45 +95,35 @@ export function VulnPostureBadge({ canOpenDetail }: { canOpenDetail: boolean }) 
 
   let body: React.ReactNode
   let title: string
-  if (view.kind === 'ok' || view.kind === 'partial') {
-    // partial: counts are a lower bound, so every number carries a ≥ and the tooltip says why.
-    const ge = view.kind === 'partial' ? '≥' : ''
-    const worst = view.critical > 0 ? 'var(--danger, #dc2626)' : view.high > 0 ? 'var(--warning, #d97706)' : view.unrated > 0 ? 'var(--text-secondary)' : 'var(--success, #16a34a)'
-    const Icon = view.critical + view.high > 0 ? ShieldAlert : view.unrated > 0 ? ShieldQuestion : ShieldCheck
+  if (publicZone && publicZone.scanned > 0) {
+    const ge = incomplete ? '≥' : ''
+    const { critical, high, medium } = publicZone.counts
     body = <>
-      <Icon size={12} color={worst} aria-hidden="true" />
-      <span style={chip('rgba(220,38,38,.12)', 'var(--danger, #dc2626)')}>C {ge}{view.critical}</span>
-      <span style={chip('rgba(217,119,6,.12)', 'var(--warning, #d97706)')}>H {ge}{view.high}</span>
-      <span style={chip('rgba(100,116,139,.12)', 'var(--text-secondary)')}>M {ge}{view.medium}</span>
-      {view.kev !== null && view.kev > 0 && <span style={chip('transparent', 'var(--text-primary)')}>KEV {ge}{view.kev}</span>}
-      {view.unrated > 0 && <span style={chip('transparent', 'var(--text-secondary)')}>? {ge}{view.unrated}</span>}
+      <Globe size={12} aria-hidden="true" />
+      {t('Veřejné', 'Public')}
+      <span style={chip('rgba(220,38,38,.12)', 'var(--danger, #dc2626)')}>C {ge}{critical}</span>
+      <span className={styles.publicVulnHigh} style={chip('rgba(217,119,6,.12)', 'var(--warning, #d97706)')}>H {ge}{high}</span>
+      {publicZone.kev !== null && publicZone.kev > 0 && <span>KEV</span>}
+      {(incomplete || publicZone.kev === null || publicZone.unrated > 0) && <AlertTriangle size={12} aria-hidden="true" />}
     </>
     title = t(
-      `Zranitelnosti v běžících image: ${ge}${view.critical} kritických, ${ge}${view.high} vysokých, ${ge}${view.medium} středních`
-        + (view.kev === null ? '; katalog KEV nedostupný' : `; KEV ${ge}${view.kev}: opravit přednostně`),
-      `Vulnerabilities in running images: ${ge}${view.critical} critical, ${ge}${view.high} high, ${ge}${view.medium} medium`
-        + (view.kev === null ? '; KEV catalogue unavailable' : `; KEV ${ge}${view.kev}: fix first`),
-    ) + (view.unrated > 0 ? `\n${t('Bez závažnosti', 'Unrated')}: ${ge}${view.unrated}` : '')
-      + (view.observedAt ? `\n${t('Sken', 'Scan')}: ${view.observedAt}` : '')
-      + (view.kind === 'partial' && view.coverage
-        ? `\n${t('Neúplné pokrytí', 'Incomplete coverage')}: ${view.coverage.scanned}/${view.coverage.running} ${t('kontejnerů naskenováno, počty jsou spodní mez', 'containers scanned, counts are a lower bound')}`
-        : '')
+      `Veřejné: ${ge}${critical} kritických, ${ge}${high} vysokých, ${ge}${medium} středních; KEV ${publicZone.kev ?? '?'}; bez závažnosti ${publicZone.unrated}`,
+      `Public: ${ge}${critical} critical, ${ge}${high} high, ${ge}${medium} medium; KEV ${publicZone.kev ?? '?'}; unrated ${publicZone.unrated}`,
+    ) + (incomplete ? `\n${t('Neúplné pokrytí nebo nezařazené workloady', 'Incomplete coverage or unplaced workloads')}` : '')
+      + (view.kind === 'ok' || view.kind === 'partial' ? `\n${t('Sken', 'Scan')}: ${view.observedAt ?? '?'}` : '')
   } else if (view.kind === 'stale') {
-    body = <><ShieldQuestion size={12} aria-hidden="true" />{t('CVE data zastaralá', 'CVE data stale')}</>
+    body = <><ShieldQuestion size={12} aria-hidden="true" />{t('Veřejné: zastaralé', 'Public: stale')}</>
     title = t('Inventář zranitelností není čerstvý', 'Vulnerability inventory is not fresh')
       + ` (${view.reason})` + (view.observedAt ? `\n${t('Poslední sken', 'Last scan')}: ${view.observedAt}` : '')
   } else {
-    body = <><ShieldQuestion size={12} aria-hidden="true" />{t('CVE neznámé', 'CVEs unknown')}</>
-    title = t('Stav zranitelností není k dispozici', 'Vulnerability posture unavailable') + ` (${view.reason})`
+    body = <><ShieldQuestion size={12} aria-hidden="true" />{t('Veřejné: neznámé', 'Public: unknown')}</>
+    title = t('Stav zranitelností není k dispozici', 'Vulnerability posture unavailable') + (view.kind === 'unknown' ? ` (${view.reason})` : '')
   }
 
   // No aria-label: the visible text is the accessible name (WCAG 2.5.3 label-in-name), and
   // `title` supplies the full sentence as the accessible description.
-  const common = { 'data-testid': 'vuln-posture-badge', 'data-state': view.kind, title, style: base }
-  const totals = canOpenDetail
-    ? <Link href="/security/vulnerabilities" {...common}>{body}</Link>
+  const common = { className: styles.publicVulnBadge, 'data-testid': 'vuln-posture-badge', 'data-state': view.kind, title, style: base }
+  return canOpenDetail
+    ? <Link href="/security/vulnerabilities?zone=internet" {...common}>{body}</Link>
     : <span role="status" {...common}>{body}</span>
-  return zoneSplit
-    ? <><span className={styles.wide}><VulnZoneBar {...zoneSplit} canOpenDetail={canOpenDetail} /></span><span className={styles.narrow}>{totals}</span></>
-    : totals
 }

@@ -233,6 +233,8 @@ be signed off and signed with `git commit -s -S`.
 If you discover a security vulnerability, **do not open a public issue**. Please report it through GitHub
 Security Advisories or by emailing the maintainers — see [SECURITY.md](SECURITY.md) for details.
 
+See [Vulnerability management and runtime security](docs/security/runtime-security.md) for the attack surface, layered controls and Golden Runtime security release strategy.
+
 ---
 
 ## Regulatory Compliance References

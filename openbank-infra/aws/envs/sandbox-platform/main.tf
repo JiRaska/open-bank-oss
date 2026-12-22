@@ -1229,6 +1229,32 @@ resource "helm_release" "keda_http_add_on" {
 #        --from-literal=github_app_installation_id=<inst_id> \
 #        --from-file=github_app_private_key=<path-to-pem>
 # ---------------------------------------------------------------------------
+# ARC CRDs, applied BEFORE the controller. Helm installs a chart's crds/
+# directory on first install only and never upgrades it, so a chart-only bump
+# leaves the cluster on the previous version's CRDs while the new controller
+# expects the new schema. These are the CRDs the 0.15.1 controller chart
+# ships, vendored so the plan shows exactly what changes. Each file is the
+# chart object stored as one JSON document: JSON is valid YAML, kubectl
+# applies it, and the pretty-printed chart YAML is 43749 lines, which a
+# releasing PR cannot carry under rules.yaml pr_span_limits.max_changed_lines.
+# The JSON keeps a space after ':' and ',' so the yamllint commas/colons
+# rules accept the flow style.
+# Server-side apply with force_conflicts takes field ownership from Helm's
+# original install without deleting the CRD — a CRD delete would cascade to
+# every runner set.
+# prevent_destroy guards that same cascade.
+resource "kubectl_manifest" "arc_crd" {
+  for_each = fileset("${path.module}/arc-crds/${var.arc_controller_version}", "*.yaml")
+
+  yaml_body         = file("${path.module}/arc-crds/${var.arc_controller_version}/${each.value}")
+  server_side_apply = true
+  force_conflicts   = true
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
 resource "helm_release" "arc_controller" {
   name             = "arc"
   namespace        = "arc-systems"
@@ -1236,4 +1262,13 @@ resource "helm_release" "arc_controller" {
   repository       = "oci://ghcr.io/actions/actions-runner-controller-charts"
   chart            = "gha-runner-scale-set-controller"
   version          = var.arc_controller_version
+
+  depends_on = [kubectl_manifest.arc_crd]
+
+  lifecycle {
+    precondition {
+      condition     = length(fileset("${path.module}/arc-crds/${var.arc_controller_version}", "*.yaml")) > 0
+      error_message = "No vendored CRDs in arc-crds/${var.arc_controller_version}/ — vendor the controller chart crds/ with the version bump."
+    }
+  }
 }

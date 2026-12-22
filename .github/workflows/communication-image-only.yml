@@ -222,6 +222,10 @@ jobs:
             --driver docker-container >/dev/null 2>&1 || \
             docker buildx use ob-deploy-builder
 
+          GOLDEN_OCI="${RUNNER_TEMP}/ob-golden-oci"
+          bash "${GITHUB_WORKSPACE}/.github/scripts/build-golden-runtime.sh" \
+            --platform linux/arm64 --oci-dir "$GOLDEN_OCI"
+
           push_one() {
             local svc="$1"
             local metadata="${RUNNER_TEMP}/buildx-metadata-${svc}.json"
@@ -283,7 +287,7 @@ jobs:
             bash "${GITHUB_WORKSPACE}/.github/scripts/ensure-ecr-repository.sh" "${svc}" \
               2>&1 | sed "s/^/[${svc}] /" || return 1
 
-            # ldd every bundled linux .so inside the real runtime base before pushing (#3354).
+            # Resolve every bundled linux .so with the ELF loader inside the runtime base (#3354).
             # No-op for a service shipping none. Reasoning is in the script header, not here
             # — prose in a run: block costs the whole workflow (#3135).
             python3 "${GITHUB_WORKSPACE}/.github/scripts/verify-image-native-libs.py" \
@@ -294,6 +298,7 @@ jobs:
               --platform linux/arm64 \
               --provenance=false \
               --sbom=false \
+              --build-context "openbank-golden-runtime:local=oci-layout://${GOLDEN_OCI}/runtime" \
               --metadata-file "$metadata" \
               -t "${image}" \
               --push \

@@ -65,5 +65,78 @@ else
 fi
 rm -f "$calls" "$fake"
 
+# Custom scan receipts must match both the newly signed predicate and its exact digest. A
+# previously valid attestation is not a success for this run's different scan receipt.
+receipt_dir="$(mktemp -d)"
+receipt="$receipt_dir/receipt.json"
+receipt_bin="$receipt_dir/cosign"
+export SCAN_STUB_CALLS="$receipt_dir/calls" SCAN_STUB_ENVELOPE="$receipt_dir/envelope.json"
+export COSIGN_VERIFY_RETRY_SECONDS=0
+subject="$(printf 'a%.0s' {1..64})"
+receipt_type="https://open-bank.tech/attestations/vulnerability-scan/v1"
+jq -n --arg digest "sha256:${subject}" --arg type "$receipt_type" \
+  '{schemaVersion:1,predicateType:$type,imageDigest:$digest,gate:{status:"passed",severity:"CRITICAL",ignoreUnfixed:true},
+    reportSha256:("b"*64),sourceSha:("c"*40),runId:1,runNumber:2,attempt:1}' > "$receipt"
+cat > "$receipt_bin" <<'STUBEOF'
+#!/usr/bin/env bash
+printf '%s\n' "$1" >> "$SCAN_STUB_CALLS"
+case "$1" in
+  attest) [ "${SCAN_STUB_FAIL_ATTEST:-0}" = 0 ] ;;
+  verify-attestation) cat "$SCAN_STUB_ENVELOPE" ;;
+  *) exit 1 ;;
+esac
+STUBEOF
+chmod +x "$receipt_bin"
+STUB='{"schemaVersion":2,"config":{},"layers":[]}'
+scan_envelope() {
+  local raw_subject="$1" raw_type="$2" run="$3"
+  jq -n --slurpfile predicate "$receipt" --arg digest "$raw_subject" --arg type "$raw_type" --argjson run "$run" \
+    '{payload:({predicate:($predicate[0] | .runId=$run),predicateType:$type,subject:[{digest:{sha256:$digest}}]}|tojson|@base64)}' \
+    > "$SCAN_STUB_ENVELOPE"
+}
+scan_envelope "$subject" "$receipt_type" 1
+if cosign_attest_platform_scan "registry.example/img@sha256:${subject}" "$receipt" "$receipt_bin"; then
+  echo "ok   scan receipt attests and verifies the exact current predicate"
+else
+  echo "FAIL exact scan receipt rejected"; fail=1
+fi
+for mismatch in old-predicate wrong-subject wrong-type; do
+  case "$mismatch" in
+    old-predicate) scan_envelope "$subject" "$receipt_type" 99 ;;
+    wrong-subject) scan_envelope "$(printf 'd%.0s' {1..64})" "$receipt_type" 1 ;;
+    wrong-type) scan_envelope "$subject" 'https://example.invalid/other' 1 ;;
+  esac
+  if cosign_attest_platform_scan "registry.example/img@sha256:${subject}" "$receipt" "$receipt_bin" >/dev/null 2>&1; then
+    echo "FAIL scan attestation accepted $mismatch"; fail=1
+  else
+    echo "ok   scan attestation refused $mismatch"
+  fi
+done
+: > "$SCAN_STUB_CALLS"
+export SCAN_STUB_FAIL_ATTEST=1
+if cosign_attest_platform_scan "registry.example/img@sha256:${subject}" "$receipt" "$receipt_bin" >/dev/null 2>&1 \
+   || grep -q '^verify-attestation$' "$SCAN_STUB_CALLS"; then
+  echo "FAIL failed scan signing was treated as successful"; fail=1
+else
+  echo "ok   failed scan signing stops before verification"
+fi
+unset SCAN_STUB_FAIL_ATTEST
+: > "$SCAN_STUB_CALLS"
+if cosign_attest_platform_scan "registry.example/img:latest" "$receipt" "$receipt_bin" >/dev/null 2>&1 \
+   || [ -s "$SCAN_STUB_CALLS" ]; then
+  echo "FAIL tag-only scan receipt reached cosign"; fail=1
+else
+  echo "ok   tag-only scan receipt refused before signing"
+fi
+STUB='{"schemaVersion":2,"manifests":[]}'
+if cosign_attest_platform_scan "registry.example/img@sha256:${subject}" "$receipt" "$receipt_bin" >/dev/null 2>&1 \
+   || [ -s "$SCAN_STUB_CALLS" ]; then
+  echo "FAIL index scan receipt reached cosign"; fail=1
+else
+  echo "ok   index scan receipt refused before signing"
+fi
+rm -f "$receipt" "$receipt_bin" "$SCAN_STUB_CALLS" "$SCAN_STUB_ENVELOPE"
+rmdir "$receipt_dir"
+
 if [ "$fail" -ne 0 ]; then echo "self-test: FAIL"; exit 1; fi
 echo "self-test: PASS"

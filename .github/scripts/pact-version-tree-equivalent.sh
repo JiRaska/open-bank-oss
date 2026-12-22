@@ -26,6 +26,8 @@
 #   * `<svc>/build/quarkus-app`      — the output of `:<svc>:quarkusBuild`
 #   * `<svc>/build/reports/bom.json` — the output of `:<svc>:cyclonedxBom`
 #   * `.github/workflows/Dockerfile.deploy` — copied in verbatim as the Dockerfile
+#   * `openbank-infra/docker/golden-runtime/` and `.github/scripts/build-golden-runtime.sh`
+#     — shared runtime image inputs
 #   * an `EXPOSE` line grepped out of `<svc>/Dockerfile`
 # The workflow also supplies augmentation-time build inputs (including ANALYTICS_SINK_TYPE and
 # AGENT_SVID_NONCE_STORE); those values are compared separately below.
@@ -40,13 +42,13 @@
 #
 # WHY THESE PATHS ARE KNOWN-IRRELEVANT
 #   openbank-infra/  gitops manifests + terraform. Not a Gradle module (absent from
-#                    settings.gradle.kts) and not copied into any image, so it cannot change the
+#                    settings.gradle.kts); except the golden runtime inputs above, it cannot change the
 #                    artifact. It is also the one tree that moves on EVERY deploy, so counting it
 #                    would make equivalence essentially unreachable — but the reason it is
 #                    excluded is that it is not a build input, not that excluding it is
 #                    convenient. Runtime CONFIG has never been within can-i-deploy's scope on any
 #                    path, push included; this does not narrow the gate.
-#   .github/         CI definitions. Dockerfile.deploy is in scope; augmentation-time build
+#   .github/         CI definitions. Dockerfile.deploy and the runtime builder are in scope; augmentation-time build
 #                    properties in auto-deploy.yml are compared separately. Other workflow
 #                    orchestration edits do not change those properties.
 #   docs/ pacts/ perf/ fuzz/ scripts/ LICENSES/ .security/ .devcontainer/ .clusterfuzzlite/
@@ -112,10 +114,10 @@ IGNORED_DIR_RE='^(docs|pacts|perf|fuzz|scripts|LICENSES|openbank-contracts|openb
 
 # The Dockerfile is copied into every image. Workflow build properties are compared separately
 # below so unrelated orchestration edits do not strand older Pact versions.
-GITHUB_IN_SCOPE=(.github/workflows/Dockerfile.deploy)
+GITHUB_IN_SCOPE=(.github/workflows/Dockerfile.deploy .github/scripts/build-golden-runtime.sh)
 
 # Non-module directories that ARE build inputs for every module.
-GLOBAL_IN_SCOPE_DIRS=(gradle config build-logic)
+GLOBAL_IN_SCOPE_DIRS=(gradle config build-logic openbank-infra/docker/golden-runtime)
 
 # Which subpaths of a DEPENDENCY module are compile inputs. Not a new opinion: this is the repo's
 # own definition, from libs-change-dependents.sh (`^<module>/(src/main|build.gradle.kts)` plus the
@@ -538,11 +540,20 @@ selftest() {
   # 6. The Dockerfile that is copied into the image.
   local s6; s6="$(_commit .github/workflows/Dockerfile.deploy changed)"
   _expect "Dockerfile.deploy changed" DIFFERENT svc-a "$s5" "$s6"
+  local runtime_recipe runtime_builder runtime_probe runtime_unrelated
+  runtime_recipe="$(_commit openbank-infra/docker/golden-runtime/Dockerfile changed)"
+  _expect "golden runtime Dockerfile changed" DIFFERENT svc-a "$s6" "$runtime_recipe"
+  runtime_builder="$(_commit .github/scripts/build-golden-runtime.sh changed)"
+  _expect "golden runtime builder changed" DIFFERENT svc-a "$runtime_recipe" "$runtime_builder"
+  runtime_probe="$(_commit openbank-infra/docker/golden-runtime/HealthProbe.java changed)"
+  _expect "golden runtime probe changed" DIFFERENT svc-a "$runtime_builder" "$runtime_probe"
+  runtime_unrelated="$(_commit openbank-infra/docker/golden-runtime-backup/Dockerfile changed)"
+  _expect "unrelated infrastructure changed" EQUIVALENT svc-a "$runtime_probe" "$runtime_unrelated"
   local s6b
   s6b="$(cd "$tmp" && printf 'env:\n  ANALYTICS_SINK_TYPE: clickhouse\n  AGENT_SVID_NONCE_STORE: redis\n  OTHER_SETTING: two\n' > .github/workflows/auto-deploy.yml \
       && git add .github/workflows/auto-deploy.yml && git commit -qm 'workflow orchestration changed' \
       && git rev-parse HEAD)"
-  _expect "unrelated auto-deploy orchestration changed" EQUIVALENT svc-a "$s6" "$s6b"
+  _expect "unrelated auto-deploy orchestration changed" EQUIVALENT svc-a "$runtime_unrelated" "$s6b"
   local s6c
   s6c="$(cd "$tmp" && printf 'env:\n  ANALYTICS_SINK_TYPE: clickhouse\n  AGENT_SVID_NONCE_STORE: memory\n  OTHER_SETTING: two\n' > .github/workflows/auto-deploy.yml \
       && git add .github/workflows/auto-deploy.yml && git commit -qm 'augmentation input changed' \

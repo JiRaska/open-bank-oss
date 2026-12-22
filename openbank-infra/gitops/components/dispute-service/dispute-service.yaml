@@ -36,7 +36,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: dispute-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-dispute-service:sandbox-13ce5f0e@sha256:87e7ed7912318d739051e9ca7347aaea91c2dca5332db92e666a2e3182e2b79b
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-dispute-service:sandbox-d3692f82@sha256:ac3ea3b29f0594c22d033983b45bc605d3794a1cc2d1452786351eaf1de93bff
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8135}

@@ -14,6 +14,7 @@ describe('PostgreSQL platform lifecycle', () => {
   it('shows every distinct GitOps image pin, including the minority version', () => {
     const pins = postgresPins(derivePlatformVersions(repo).components.postgres)
     expect(pins).toEqual(expect.arrayContaining([
+      expect.objectContaining({ version: '18.7' }),
       expect.objectContaining({ version: '18.6' }),
       expect.objectContaining({ version: '18.1' }),
     ]))
