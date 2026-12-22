@@ -281,6 +281,14 @@ spec:
               value: http://transaction-service.payments.svc:8102
             - name: QUARKUS_REST_CLIENT_CONSENT_SERVICE_URL
               value: http://consent-service.consent.svc:8106
+            # get_statement / get_payment_confirmation stay charter-gated, but the clients are
+            # wired. Without these URLs a granted call would hit localhost inside the MCP pod.
+            - name: QUARKUS_REST_CLIENT_STATEMENT_SERVICE_URL
+              value: http://statement-service.statements.svc:8136
+            - name: QUARKUS_REST_CLIENT_SEPA_PAYMENT_SERVICE_URL
+              value: http://sepa-payment.payments.svc:8115
+            - name: QUARKUS_REST_CLIENT_DOMESTIC_PAYMENT_SERVICE_URL
+              value: http://domestic-payment.payments.svc:8116
             # markets.* read tools: product-catalog passport-grant reads + simulate (no write), over the
             # catalog's private-CA mTLS listener (8443, client auth REQUIRED), authenticating with
             # mcp-service-internal-tls (/mnt/internal-tls, the `product-catalog-authority` TLS bucket in

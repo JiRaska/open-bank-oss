@@ -1390,3 +1390,13 @@ clients through 401, 429, 500, 503, malformed answers, a dropped connection, a t
 `SettlementAdapterTest` covers both in-house scopes and the counted outcomes. `SubmitSchemePayeeCheckTest`
 covers the check before submission, and `PaymentAdmissionJourneyIT` reads its columns from the real database.
 `DomesticBookingClockIT` runs the claim and the rejection in both orders against the real database.
+
+## 2026-12-22 — MCP payment-confirmation URL opens a platform ingress peer
+
+`mcp-service` now declares `QUARKUS_REST_CLIENT_DOMESTIC_PAYMENT_SERVICE_URL` as
+`http://domestic-payment.payments.svc:8116`. The derived `domestic-payment-ingress-allow-list`
+therefore admits the `platform` namespace, the same namespace-selector shape already used
+for `customer-edge`. This is a reachability change only. `get_payment_confirmation` stays
+refused at the MCP gate because no charter holds `query.payment_confirmation.readonly`,
+and domestic-payment still grants `service-account-openbank-mcp` nothing. No new credential,
+role, endpoint, or write path. Rollback: revert the URL and regenerate the NetworkPolicy.

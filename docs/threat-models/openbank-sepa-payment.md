@@ -689,3 +689,13 @@ Residual risk: the per-client connection cap that NGINX applied (`limit-connecti
 
 The new egress policy of `factoring-service` names the `payments` namespace, but only for the
 `transaction-service` pods on 8443. It opens no path to this service, whose own ingress policy is unchanged.
+
+## 2026-12-22 — MCP payment-confirmation URL opens a platform ingress peer
+
+`mcp-service` now declares `QUARKUS_REST_CLIENT_SEPA_PAYMENT_SERVICE_URL` as
+`http://sepa-payment.payments.svc:8115`. The derived `sepa-payment-ingress-allow-list`
+therefore admits the `platform` namespace, the same namespace-selector shape already used
+for `customer-edge`. This is a reachability change only. `get_payment_confirmation` stays
+refused at the MCP gate because no charter holds `query.payment_confirmation.readonly`,
+and sepa-payment still grants `service-account-openbank-mcp` nothing. No new credential,
+role, endpoint, or write path. Rollback: revert the URL and regenerate the NetworkPolicy.
