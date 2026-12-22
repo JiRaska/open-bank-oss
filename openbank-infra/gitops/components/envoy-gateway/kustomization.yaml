@@ -13,3 +13,4 @@ resources:
   - api-edge-tls.yaml
   - edge-gateway-client-ca.yaml
   - edge-backend-client-tls.yaml
+  - waf-baseline.yaml
