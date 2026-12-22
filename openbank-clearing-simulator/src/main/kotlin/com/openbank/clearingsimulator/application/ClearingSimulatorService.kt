@@ -106,10 +106,13 @@ class ClearingSimulatorService {
      */
     fun clear(pacs008Xml: String, now: Instant = Instant.now(clock)): ClearingResult {
         val received = parseWith(pacs008Xml, pacs008Validator) { reader.read(it) }
-            ?: return ClearingResult(rejectInvalid(now), settled = false, creditNotificationXml = null)
+        // Max35Text admits whitespace, but the parsed message identity is trimmed before it is echoed.
+        if (received == null || received.messageId.isBlank()) {
+            return ClearingResult(rejectInvalid(now), settled = false, creditNotificationXml = null)
+        }
 
         val decision = engine.decide(received)
-        val statusReport = buildStatusReport(received.endToEndId, received.transactionId, decision, now)
+        val statusReport = buildStatusReport(received, decision, now)
         val notification = if (decision.settled) buildNotification(received, now) else null
         return ClearingResult(statusReport, decision.settled, notification)
     }
@@ -203,20 +206,17 @@ class ClearingSimulatorService {
         return validated(pacs002Builder.build(report), pacs002Validator, "pacs.002")
     }
 
-    private fun buildStatusReport(
-        endToEndId: String,
-        transactionId: String?,
-        decision: SchemeDecision,
-        now: Instant,
-    ): String {
+    private fun buildStatusReport(received: ReceivedCreditTransfer, decision: SchemeDecision, now: Instant): String {
         val report = PaymentStatusReport(
-            messageId = id("SIM-STS-", endToEndId),
+            messageId = id("SIM-STS-", received.endToEndId),
             creationDateTime = now.atUtc(),
-            originalEndToEndId = endToEndId,
-            originalTransactionId = transactionId,
+            originalEndToEndId = received.endToEndId,
+            originalTransactionId = received.transactionId,
             status = decision.status,
             reasonCode = decision.reason?.code,
             additionalInfo = decision.reason?.description,
+            originalMessageId = received.messageId,
+            originalMessageNameId = PACS_008_NAME,
         )
         return validated(pacs002Builder.build(report), pacs002Validator, "pacs.002")
     }
@@ -252,6 +252,7 @@ class ClearingSimulatorService {
 
     private companion object {
         const val MAX_35 = 35
+        const val PACS_008_NAME = "pacs.008.001.08"
         const val PACS_009_NAME = "pacs.009.001.08"
         const val DEFAULT_FI_SETTLEMENT_LAG_SECONDS = 30L
         const val RETURN_ID_SUFFIX_LEN = 8

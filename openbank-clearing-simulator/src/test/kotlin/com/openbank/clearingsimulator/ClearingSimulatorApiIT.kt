@@ -6,6 +6,8 @@ package com.openbank.clearingsimulator
 
 import com.openbank.libs.iso20022.ChargeBearer
 import com.openbank.libs.iso20022.CreditTransferInstruction
+import com.openbank.libs.iso20022.Iso20022ValidationResult
+import com.openbank.libs.iso20022.Iso20022Validator
 import com.openbank.libs.iso20022.Pacs008Builder
 import com.openbank.libs.iso20022.SettlementMethod
 import io.quarkus.test.junit.QuarkusTest
@@ -76,6 +78,30 @@ class ClearingSimulatorApiIT {
 
         assertThat(body).contains("urn:iso:std:iso:20022:tech:xsd:pacs.002.001.10")
         assertThat(body).contains("<TxSts>ACSC</TxSts>")
+        assertThat(body).contains("<OrgnlMsgId>OB-MSG-0001</OrgnlMsgId>")
+        assertThat(body).contains("<OrgnlMsgNmId>pacs.008.001.08</OrgnlMsgNmId>")
+    }
+
+    @Test
+    @TestSecurity(user = "rail", roles = ["ROLE_API"])
+    fun `submitting an XSD valid blank message id returns FF01 without original references`() {
+        val xml = pacs008Xml("12.34").replace("OB-MSG-0001", " \t ")
+        assertThat(Iso20022Validator.forSchema(Pacs008Builder.SCHEMA_RESOURCE).validate(xml))
+            .isEqualTo(Iso20022ValidationResult.Valid)
+
+        val body = (
+            Given {
+                contentType("application/xml")
+                body(xml)
+            } When {
+                post("/api/v1/clearing/credit-transfers")
+            } Then {
+                statusCode(200)
+            }
+            ).extract().body().asString()
+
+        assertThat(body).contains("<TxSts>RJCT</TxSts>", "<Cd>FF01</Cd>")
+            .doesNotContain("<OrgnlGrpInf>", "<OrgnlEndToEndId>", "<OrgnlTxId>")
     }
 
     @Test
