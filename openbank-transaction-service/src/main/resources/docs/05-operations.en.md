@@ -11,8 +11,10 @@ CI is path-scoped (only changed services build). The domain layer has **zero** f
 
 ### Image
 
-- **fast-jar only** — the Dockerfile COPYs `quarkus-app/`. Never `uber-jar` (leaves `quarkus-app/` empty → crashloop).
+- **fast-jar only** — `Dockerfile.deploy` COPYs `quarkus-app/` onto the golden runtime. Never `uber-jar` (leaves `quarkus-app/` empty → crashloop).
 - **Host-side build, not in-Docker Gradle.** Generic build: `openbank-infra/scripts/build-push-service.sh transaction-service`.
+
+The container image is assembled by `.github/workflows/Dockerfile.deploy`, which starts `FROM openbank-golden-runtime:local`: Temurin 25 jlink with CDS on `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, no shell, no apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe sits at `/opt/openbank/health`. This document describes the recipe in this worktree; it does not establish cluster deployment of that base (ADR-0410).
 
 ## Configuration (key env)
 

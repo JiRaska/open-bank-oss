@@ -1,6 +1,8 @@
 # OpenBank Local Development Environment
 # Usage: make up | make down | make logs | make ps
 # Requirements: Docker Desktop >= 4.x, docker-compose v2, 16GB RAM recommended
+# Quarkus services use the owned golden runtime. Build it before compose:
+#   bash .github/scripts/build-golden-runtime.sh
 
 services:
 
@@ -462,7 +464,7 @@ services:
     networks:
       - openbank-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8085/q/health/ready || exit 1"]
+      test: ["CMD", "java", "-cp", "/opt/openbank/health", "HealthProbe", "http://127.0.0.1:8085/q/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -521,7 +523,7 @@ services:
     networks:
       - openbank-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8085/q/health/ready || exit 1"]
+      test: ["CMD", "java", "-cp", "/opt/openbank/health", "HealthProbe", "http://127.0.0.1:8085/q/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -577,7 +579,7 @@ services:
     networks:
       - openbank-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8113/q/health/ready || exit 1"]
+      test: ["CMD", "java", "-cp", "/opt/openbank/health", "HealthProbe", "http://127.0.0.1:8113/q/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -648,7 +650,7 @@ services:
     # Probe liveness, not readiness: readiness is intentionally lag-gated (F8 / DORA RPO),
     # so on a cold start replaying history it stays DOWN until caught up — that is healthy.
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8085/q/health/live || exit 1"]
+      test: ["CMD", "java", "-cp", "/opt/openbank/health", "HealthProbe", "http://127.0.0.1:8085/q/health/live"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -708,7 +710,7 @@ services:
     networks:
       - openbank-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8103/q/health/ready || exit 1"]
+      test: ["CMD", "java", "-cp", "/opt/openbank/health", "HealthProbe", "http://127.0.0.1:8103/q/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -766,7 +768,7 @@ services:
     networks:
       - openbank-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8085/q/health/ready || exit 1"]
+      test: ["CMD", "java", "-cp", "/opt/openbank/health", "HealthProbe", "http://127.0.0.1:8085/q/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -818,7 +820,7 @@ services:
     networks:
       - openbank-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8124/q/health/ready || exit 1"]
+      test: ["CMD", "java", "-cp", "/opt/openbank/health", "HealthProbe", "http://127.0.0.1:8124/q/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -875,7 +877,7 @@ services:
     networks:
       - openbank-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8085/q/health/ready || exit 1"]
+      test: ["CMD", "java", "-cp", "/opt/openbank/health", "HealthProbe", "http://127.0.0.1:8085/q/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -925,7 +927,7 @@ services:
     networks:
       - openbank-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8135/q/health/ready || exit 1"]
+      test: ["CMD", "java", "-cp", "/opt/openbank/health", "HealthProbe", "http://127.0.0.1:8135/q/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -985,7 +987,7 @@ services:
     networks:
       - openbank-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8085/q/health/ready || exit 1"]
+      test: ["CMD", "java", "-cp", "/opt/openbank/health", "HealthProbe", "http://127.0.0.1:8085/q/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -1041,7 +1043,7 @@ services:
     networks:
       - openbank-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8085/q/health/ready || exit 1"]
+      test: ["CMD", "java", "-cp", "/opt/openbank/health", "HealthProbe", "http://127.0.0.1:8085/q/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -1102,7 +1104,7 @@ services:
       # 90s → 300s because under memory pressure JVM startup can take 3-5 min
       # (observed 298 s after OOM cascade thrashing); 90 s caused false unhealthy
       # and restart loops that never recovered.
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8085/q/health/ready || exit 1"]
+      test: ["CMD", "java", "-cp", "/opt/openbank/health", "HealthProbe", "http://127.0.0.1:8085/q/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -1162,7 +1164,7 @@ services:
     networks:
       - openbank-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8085/q/health/ready || exit 1"]
+      test: ["CMD", "java", "-cp", "/opt/openbank/health", "HealthProbe", "http://127.0.0.1:8085/q/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -1219,7 +1221,7 @@ services:
     networks:
       - openbank-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8112/q/health/ready || exit 1"]
+      test: ["CMD", "java", "-cp", "/opt/openbank/health", "HealthProbe", "http://127.0.0.1:8112/q/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -1275,7 +1277,7 @@ services:
     networks:
       - openbank-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8111/q/health/ready || exit 1"]
+      test: ["CMD", "java", "-cp", "/opt/openbank/health", "HealthProbe", "http://127.0.0.1:8111/q/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -1331,7 +1333,7 @@ services:
     networks:
       - openbank-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8105/q/health/ready || exit 1"]
+      test: ["CMD", "java", "-cp", "/opt/openbank/health", "HealthProbe", "http://127.0.0.1:8105/q/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -1388,7 +1390,7 @@ services:
     networks:
       - openbank-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8085/q/health/ready || exit 1"]
+      test: ["CMD", "java", "-cp", "/opt/openbank/health", "HealthProbe", "http://127.0.0.1:8085/q/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -1441,7 +1443,7 @@ services:
     networks:
       - openbank-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8085/q/health/ready || exit 1"]
+      test: ["CMD", "java", "-cp", "/opt/openbank/health", "HealthProbe", "http://127.0.0.1:8085/q/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -1501,7 +1503,7 @@ services:
     networks:
       - openbank-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8085/q/health/ready || exit 1"]
+      test: ["CMD", "java", "-cp", "/opt/openbank/health", "HealthProbe", "http://127.0.0.1:8085/q/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -1572,7 +1574,7 @@ services:
     networks:
       - openbank-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8085/q/health/ready || exit 1"]
+      test: ["CMD", "java", "-cp", "/opt/openbank/health", "HealthProbe", "http://127.0.0.1:8085/q/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -1633,7 +1635,7 @@ services:
     networks:
       - openbank-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8085/q/health/ready || exit 1"]
+      test: ["CMD", "java", "-cp", "/opt/openbank/health", "HealthProbe", "http://127.0.0.1:8085/q/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -1688,7 +1690,7 @@ services:
     networks:
       - openbank-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8107/q/health/ready || exit 1"]
+      test: ["CMD", "java", "-cp", "/opt/openbank/health", "HealthProbe", "http://127.0.0.1:8107/q/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -1744,7 +1746,7 @@ services:
     networks:
       - openbank-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8109/q/health/ready || exit 1"]
+      test: ["CMD", "java", "-cp", "/opt/openbank/health", "HealthProbe", "http://127.0.0.1:8109/q/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -1796,7 +1798,7 @@ services:
     networks:
       - openbank-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8085/q/health/ready || exit 1"]
+      test: ["CMD", "java", "-cp", "/opt/openbank/health", "HealthProbe", "http://127.0.0.1:8085/q/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -1844,7 +1846,7 @@ services:
     networks:
       - openbank-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8085/q/health/ready || exit 1"]
+      test: ["CMD", "java", "-cp", "/opt/openbank/health", "HealthProbe", "http://127.0.0.1:8085/q/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -1892,7 +1894,7 @@ services:
     networks:
       - openbank-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8085/q/health/ready || exit 1"]
+      test: ["CMD", "java", "-cp", "/opt/openbank/health", "HealthProbe", "http://127.0.0.1:8085/q/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -1941,7 +1943,7 @@ services:
     networks:
       - openbank-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8085/q/health/ready || exit 1"]
+      test: ["CMD", "java", "-cp", "/opt/openbank/health", "HealthProbe", "http://127.0.0.1:8085/q/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -1995,7 +1997,7 @@ services:
     networks:
       - openbank-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8085/q/health/ready || exit 1"]
+      test: ["CMD", "java", "-cp", "/opt/openbank/health", "HealthProbe", "http://127.0.0.1:8085/q/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -2028,7 +2030,7 @@ services:
     networks:
       - openbank-net
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8104/q/health/ready || exit 1"]
+      test: ["CMD", "java", "-cp", "/opt/openbank/health", "HealthProbe", "http://127.0.0.1:8104/q/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 5

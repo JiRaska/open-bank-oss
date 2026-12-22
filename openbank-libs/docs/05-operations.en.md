@@ -29,6 +29,8 @@ Every service built on `openbank-libs-runtime` warms the JVM before it reports r
 
 Why: in the sandbox every slow request over 48h was the first request after a pod start (1–2 s vs 17–60 ms). Measured first-request median with the warm-up: 967 ms vs 2622 ms without.
 
+The reactive pool warm-up resolves `Pool.query` and `Query.execute` through constant public API names. This permits native-image reflection analysis while keeping the SQL client optional for services without a reactive pool.
+
 Config: `openbank.warmup.enabled` (default true, off in `%test`), `openbank.warmup.max-duration`, `openbank.warmup.json-iterations`, `openbank.warmup.http-iterations`, `openbank.warmup.protected-path`. Each step logs `warm-up step <name>: <ms>`; a step failure is logged and does not stop the others.
 
 ## Safe XML and outbound TLS

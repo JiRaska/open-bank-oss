@@ -2,9 +2,10 @@
 
 **Component:** in-cluster PII anonymizer used after the analyzer; our own digest-pinned, scanned
 and signed rebuild of Presidio anonymizer 2.2.362 (`openbank-infra/docker/presidio-anonymizer`).
-**Manifests:** `openbank-infra/gitops/components/ai-platform/presidio.yaml`,
+**Manifests:** `openbank-infra/gitops/components/presidio-anonymizer/deployment.yaml`,
+`openbank-infra/gitops/components/ai-platform/presidio.yaml`,
 `network-policies.yaml`, `presidio-internal-tls`
-**ADRs:** ADR-0031 (AI guardrails), ADR-0175 (prompt handling), ADR-0030 (threat-model discipline)
+**ADRs:** ADR-0031 (AI guardrails), ADR-0175 (prompt handling), ADR-0030 (threat-model discipline), ADR-0358 (protected sandbox image pins)
 **Review cadence:** on any change to the TLS listener, the ingress allow-list, anonymizer
 operators, or a Presidio upgrade.
 
@@ -53,5 +54,8 @@ handling of the masked prompt.
 ## 5. Verification
 
 - Image: `platform-images.yml` rebuild, scan, sign and attest on changes under `openbank-infra/docker/presidio-anonymizer`.
+- Delivery: the dedicated Application starts dormant during ownership transfer; the shared
+  Certificate, Services, disruption budgets and ingress policies stay with the reviewed
+  LiteLLM Application. Automatic image promotion requires the separate verified activation.
 - Runtime: HTTPS on 3000 with `presidio-internal-tls`.
 - Network: the generated ingress allow-list is the reachability surface.

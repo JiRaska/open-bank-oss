@@ -118,7 +118,7 @@ function ContainerAnatomy({ anatomy, lang }: { anatomy: Topology['imageAnatomy']
           {anatomy.steps.map(st => {
             const m = STATUS[st.status]
             const on = open === st.id
-            const discarded = st.id === 'build'
+            const discarded = Boolean(anatomy.multiStage) && st.id === 'build'
             return (
               <button key={st.id} onClick={() => setOpen(st.id)} type="button"
                 aria-expanded={on} aria-controls={on ? `cluster-anatomy-panel-${st.id}` : undefined} style={{

@@ -14,7 +14,7 @@
 
 # Container image (single-stage; the recipe is .github/workflows/Dockerfile.deploy)
 #   build: host-side, ./gradlew build -Dquarkus.package.jar.type=fast-jar
-#   runtime: eclipse-temurin:25-jre (glibc, #3354), non-root user, -XX:+UseZGC
+#   runtime: openbank-golden-runtime (Temurin 25 jlink + CDS on distroless/cc, glibc, #3354; ADR-0410), non-root user (uid 100 / gid 101), -XX:+UseZGC
 ```
 
 > Build uses the host-side Gradle build, fast-jar packaging (`-Dquarkus.package.jar.type=fast-jar`), per the repo GitOps rules — never in-Docker Gradle, never uber-jar.

@@ -1603,12 +1603,12 @@
       "pq": null
     },
     {
-      "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fapicurio%2Fregistry.yaml:Deployment%2Fapicurio-registry%20%2F%20registry:default",
+      "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fapicurio-runtime%2Fdeployments.yaml:Deployment%2Fapicurio-registry%20%2F%20registry:default",
       "kind": "verifier-pin",
       "realm": null,
       "signer": "bank",
       "exposure": "internal",
-      "file": "openbank-infra/gitops/components/apicurio/registry.yaml",
+      "file": "openbank-infra/gitops/components/apicurio-runtime/deployments.yaml",
       "subject": "Deployment/apicurio-registry / registry (env)",
       "algorithm": "ES256",
       "implicit": false,

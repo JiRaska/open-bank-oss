@@ -9,11 +9,11 @@
 # Dev mód (live reload; OIDC vypnuté v %dev)
 ./gradlew :openbank-onboarding-service:quarkusDev
 
-# Docker image (multi-stage; fast-jar, JDK 25 Temurin, ZGC)
+# Docker image (golden runtime; fast-jar, JDK 25 Temurin, ZGC)
 openbank-infra/scripts/build-push-service.sh onboarding-service
 ```
 
-Image staví `.github/workflows/Dockerfile.deploy` z fast-jaru sestaveného na hostu a běží na `eclipse-temurin:25-jre` (glibc, #3354) jako non-root uživatel `openbank`, entrypoint `java -XX:+UseZGC … -jar /app/quarkus-run.jar`, port 8130. `openbank-onboarding-service/Dockerfile` nic nestaví (#3016) — `docker build` proti němu selže, kontext neobsahuje `quarkus-app/`; pipeline z něj čte jen `EXPOSE`.
+Image staví `.github/workflows/Dockerfile.deploy` z fast-jaru sestaveného na hostu a běží na `openbank-golden-runtime` (Temurin 25 jlink + CDS na distroless/cc, glibc, #3354; ADR-0410) jako non-root uživatel `openbank` (uid 100 / gid 101), entrypoint `java -XX:+UseZGC … -jar /app/quarkus-run.jar`, port 8130. `openbank-onboarding-service/Dockerfile` nic nestaví (#3016) — `docker build` proti němu selže, kontext neobsahuje `quarkus-app/`; pipeline z něj čte jen `EXPOSE`.
 
 ## Endpointy
 
@@ -95,7 +95,7 @@ V payloadu `/api/v1/info`:
 |---|---|
 | Kotlin | 2.x (toolchain projektu) |
 | Quarkus | 3.x (`enforcedPlatform(libs.quarkus.bom)`) |
-| JDK runtime | 25 (Eclipse Temurin, ZGC) |
+| JDK runtime | 25 (Temurin jlink on openbank-golden-runtime, ZGC) |
 | PostgreSQL | 16 |
 | Perzistence | Hibernate Reactive + Panache (reaktivní PG klient) |
 | Messaging | SmallRye Reactive Messaging (Kafka) |
