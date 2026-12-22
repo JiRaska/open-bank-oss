@@ -48,7 +48,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: campaign-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-campaign-service:sandbox-d3692f82@sha256:3e50774c5e2af603f0c4cb43ce09b8df0cb18b476970c7deb4875677f8f88d0b
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-campaign-service:sandbox-858d7725@sha256:e115c5c54808a023a099d47e970b0d816db3bce223f49f72ad1c653ad6934dc5
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
