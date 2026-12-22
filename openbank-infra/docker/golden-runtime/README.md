@@ -19,10 +19,21 @@ resolution is repeatable; generated CDS and font caches may still vary.
 
 The golden runtime workflow scans daily. Every normal invocation of
 `build-golden-runtime.sh`, including local image publication and CI producers,
-checks the signed snapshot deadlines before starting Docker. Before the security or updates metadata expires, choose a
-new verified Debian snapshot timestamp, advance both source URLs and all three
-InRelease hashes in one reviewed PR, then require the existing arm64 and amd64
-runtime, license, native-library and vulnerability checks to pass.
+checks the signed snapshot deadlines before starting Docker, and expired metadata
+stops the build.
+
+`golden-runtime-snapshot.yml` runs daily. When the earliest deadline is three days
+away or less, it opens a PR that advances both source URLs and all three InRelease
+hashes. It keeps an open refresh PR unchanged while that PR's own pins are fresh.
+The PR is not armed for auto-merge: merging it rebuilds and deploys every service on
+this runtime. Merge it before the deadline, once the arm64 and amd64 runtime,
+license, native-library and vulnerability checks pass.
+
+To advance the pins by hand:
+
+```
+python3 openbank-infra/docker/golden-runtime/advance-debian-snapshot.py --force
+```
 
 For explicit local archival reconstruction with expired metadata, export to a
 new directory without loading normal deployment tags:

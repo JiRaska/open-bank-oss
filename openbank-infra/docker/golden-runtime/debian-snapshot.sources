@@ -1,13 +1,13 @@
 # Review and advance both archive timestamps and corresponding InRelease hashes together.
 Types: deb
-URIs: https://snapshot.debian.org/archive/debian/20261220T000000Z/
+URIs: https://snapshot.debian.org/archive/debian/20261222T000000Z/
 Suites: trixie trixie-updates
 Components: main
 Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
 Check-Valid-Until: no
 
 Types: deb
-URIs: https://snapshot.debian.org/archive/debian-security/20261220T000000Z/
+URIs: https://snapshot.debian.org/archive/debian-security/20261222T000000Z/
 Suites: trixie-security
 Components: main
 Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg

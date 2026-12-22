@@ -13,6 +13,7 @@ from hashlib import sha256
 from pathlib import Path
 import re
 import sys
+from time import sleep as wait
 from urllib.request import urlopen
 
 LOCK = Path(__file__).with_name("debian-snapshot.sha256")
@@ -22,6 +23,7 @@ PIN_RE = re.compile(
     r"(\d{8}T\d{6}Z)_dists_(trixie(?:-updates|-security)?)_InRelease"
 )
 MAX_RELEASE_BYTES = 1_000_000
+FETCH_ATTEMPTS = 4
 
 
 def pins(text):
@@ -60,6 +62,27 @@ def refresh_deadline(data, suite, digest, snapshot, now, allow_expired=False):
     if now >= deadline and not allow_expired:
         raise ValueError(f"{suite}: archived signed metadata expired {deadline.isoformat()}; refresh snapshot pins")
     return deadline
+
+
+def fetch(suite, archive, timestamp, opener=urlopen, sleep=wait):
+    """Read one signed release file. Every image build depends on this read, so retry it."""
+    url = f"https://snapshot.debian.org/archive/{archive}/{timestamp}/dists/{suite}/InRelease"
+    for attempt in range(1, FETCH_ATTEMPTS + 1):
+        try:
+            with opener(url, timeout=30) as response:
+                data = response.read(MAX_RELEASE_BYTES + 1)
+            break
+        except OSError:
+            if attempt == FETCH_ATTEMPTS:
+                raise
+            sleep(5 * attempt)
+    if len(data) > MAX_RELEASE_BYTES:
+        raise ValueError(f"{suite}: release metadata exceeds size cap")
+    return data
+
+
+def snapshot_time(timestamp):
+    return datetime.strptime(timestamp, "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
 
 
 def self_test():
@@ -109,13 +132,8 @@ def self_test():
 def main(allow_expired=False):
     now = datetime.now(timezone.utc)
     for suite, (digest, archive, timestamp) in pins(LOCK.read_text()).items():
-        snapshot = datetime.strptime(timestamp, "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
-        url = f"https://snapshot.debian.org/archive/{archive}/{timestamp}/dists/{suite}/InRelease"
-        with urlopen(url, timeout=30) as response:
-            data = response.read(MAX_RELEASE_BYTES + 1)
-        if len(data) > MAX_RELEASE_BYTES:
-            raise ValueError(f"{suite}: release metadata exceeds size cap")
-        deadline = refresh_deadline(data, suite, digest, snapshot, now, allow_expired=allow_expired)
+        data = fetch(suite, archive, timestamp)
+        deadline = refresh_deadline(data, suite, digest, snapshot_time(timestamp), now, allow_expired=allow_expired)
         print(f"{suite}: {timestamp}; refresh deadline {deadline.isoformat() if deadline else 'not declared'}")
     if allow_expired:
         print("Historical rebuild: signed release identity and hashes checked; expiry may be past.")

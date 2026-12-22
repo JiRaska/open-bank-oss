@@ -51,6 +51,7 @@ jobs:
         run: |
           python3 openbank-infra/docker/golden-runtime/check-debian-snapshot-freshness.py --self-test
           python3 openbank-infra/docker/golden-runtime/test-build-snapshot-freshness.py
+          python3 openbank-infra/docker/golden-runtime/test-advance-debian-snapshot.py
 
       - name: Build golden runtime
         run: |
