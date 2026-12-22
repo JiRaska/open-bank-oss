@@ -3224,7 +3224,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: clearing-simulator
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-clearing-simulator:sandbox-b87ba47e@sha256:ed17b0c16cb3df759a342dfee3cb5ace7068f26fa0e2edf214130631d71cbaad
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-clearing-simulator:sandbox-d3692f82@sha256:1d8345109ded1992b945446cd96bb3dba368e979647ceddbad62a5e984f28f9c
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
