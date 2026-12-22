@@ -1,21 +1,21 @@
 {
   "component": "presidio-analyzer",
-  "digest": "sha256:2584b8df1aa338df30e43deea5305773164f7ab0d39b6cde048d6938ee4dc4f7",
+  "digest": "sha256:9bd269137ba25334fb877028c60e9b417120f60b2039ede8abfd7dce2bada1ee",
   "image": "265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-presidio-analyzer",
-  "image_source_sha": "69012d31044bba294366edce040e9ce87b47f7ac",
-  "manifest_sha": "53047800fe0a56b9383d9363e9808985646e2852",
+  "image_source_sha": "befeb832d68ab4c23195b12e74125f919a0685fd",
+  "manifest_sha": "befeb832d68ab4c23195b12e74125f919a0685fd",
   "platform": {
     "generation": [
-      856,
+      874,
       1
     ],
     "high_water": [
-      856,
+      874,
       1
     ],
     "rollback_scan": null,
-    "scan_receipt_sha256": null
+    "scan_receipt_sha256": "c9f7bfddd379a43f623146756b9be19ec5301aa54339b66ecbdf4111954de1d3"
   },
   "rollback": false,
-  "tag": "2.2.362-69012d31044b-r50765464640-1-n856"
+  "tag": "2.2.362-befeb832d68a-r50980111283-1-n874"
 }
