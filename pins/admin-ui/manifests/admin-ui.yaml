@@ -124,6 +124,12 @@ spec:
             # Adding a service *inside* an existing namespace is fully automatic.
             - name: OPENBANK_NAMESPACES
               value: accounts,payments,compliance,legal-process,identity,open-banking,platform,ledger,balances,audit,sanctions,security-scanner,onboarding,party,sca,statements,customer-edge,kyc,notifications,aml,consent,dispute,fraud,fx,interest,pid,psd2,documents,campaign,anacredit,billing,finrep,lending,sdd,tpp-registry,delegation,engagement,referral,kyb,communication,wealth,context,risk,loyalty,incentive,treasury,pricing,pension,pension-fund,tax-reporting,analytics,authz-policy-auditor,control-liveness-sentinel,devops-agent,docs-truth-agent,finops-agent,flaky-test-hunter,governance-auditor,release-steward,ledger-pension-co,fetch-broker,factoring
+            - name: OPENBANK_OPTIONAL_NAMESPACES
+              valueFrom:
+                configMapKeyRef:
+                  name: admin-ui-resilience-discovery
+                  key: namespaces
+                  optional: true
             - name: REFERRAL_SERVICE_URL
               value: https://referral-service.referral.svc:8443
             # The referral-ca Secret is issued by openbank-ca, so its ca.crt is the root that also
