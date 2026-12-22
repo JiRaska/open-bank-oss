@@ -812,6 +812,28 @@
       "realm": null,
       "signer": "unknown",
       "exposure": "internal",
+      "file": "openbank-interest-service/src/main/kotlin/com/openbank/interest/infrastructure/persistence/entity/ProductShadowEntities.kt",
+      "id": "code-signer:openbank-interest-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Finterest%2Finfrastructure%2Fpersistence%2Fentity%2FProductShadowEntities.kt",
+      "kind": "code-signer",
+      "subject": "openbank-interest-service: ProductShadowEntities.kt",
+      "algorithm": "ML-DSA",
+      "implicit": false,
+      "family": "ML-DSA",
+      "exception": null,
+      "pqStatus": "dual",
+      "pq": {
+        "counterparty": null,
+        "reviewDate": "",
+        "reason": "ADR-0403 D5: stores the ML-DSA-87 half (ml_dsa_key_id, ml_dsa_signature) of a dual-signed product IR revision with interest's immutable local copy; verifies through ConsumerIrSignatureVerifier, signs nothing.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": "openbank-interest-service/src/main/kotlin/com/openbank/interest/infrastructure/shadow/ProductShadowWiring.kt"
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
       "file": "openbank-legal-process-service/src/main/kotlin/com/openbank/legalprocess/isds/IsdsSignatureVerifier.kt",
       "id": "code-signer:openbank-legal-process-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flegalprocess%2Fisds%2FIsdsSignatureVerifier.kt",
       "kind": "code-signer",
@@ -956,7 +978,7 @@
       "pq": {
         "counterparty": null,
         "reviewDate": "",
-        "reason": "ADR-0403 D5: IR revision signatures gain an ML-DSA-87 half (OpenBao Transit mldsa-87, pure, 4627 bytes) over the same envelope, self-verified against a configured public key before persisting. product-catalog emits it behind openbank.catalog.ir-signing.format, default classical. Consumers enforce the half through ConsumerIrSignatureVerifier, which wraps DualIrSignatureVerifier (key marker, cutover).",
+        "reason": "ADR-0403 D5: IR revision signatures gain an ML-DSA-87 half (OpenBao Transit mldsa-87, pure, 4627 bytes) over the same envelope, self-verified against a configured public key before persisting. product-catalog emits it behind openbank.catalog.ir-signing.format, default classical. Enforced by account-service and interest-service through ConsumerIrSignatureVerifier, which wraps DualIrSignatureVerifier (key marker, cutover); billing-service still verifies the classical half only (#18533).",
         "owner": "platform-security",
         "issue": "#18533",
         "evidence": "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/productrevision/OpenBaoTransitIrSigner.kt"
@@ -1296,6 +1318,28 @@
       "realm": null,
       "signer": "unknown",
       "exposure": "internal",
+      "file": "openbank-product-catalog/src/main/kotlin/com/openbank/productcatalog/infrastructure/signing/CountryPackSignatureVerifier.kt",
+      "id": "code-signer:openbank-product-catalog%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fproductcatalog%2Finfrastructure%2Fsigning%2FCountryPackSignatureVerifier.kt",
+      "kind": "code-signer",
+      "subject": "openbank-product-catalog: CountryPackSignatureVerifier.kt",
+      "algorithm": "EdDSA",
+      "implicit": false,
+      "family": "EdDSA",
+      "exception": null,
+      "pqStatus": "pending-dual",
+      "pq": {
+        "counterparty": null,
+        "reviewDate": "2027-06-30",
+        "reason": "ADR-0394 D7: verifies bank-owned country packs signed by the publish-path key; the Ed25519 verifier moves to dual signatures with the governed signing machinery's ML-DSA rollout.",
+        "owner": "platform-security",
+        "issue": "#18533",
+        "evidence": null
+      }
+    },
+    {
+      "realm": null,
+      "signer": "unknown",
+      "exposure": "internal",
       "file": "openbank-products/src/main/kotlin/com/openbank/products/cli/Obp.kt",
       "id": "code-signer:openbank-products%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fproducts%2Fcli%2FObp.kt",
       "kind": "code-signer",
@@ -1581,12 +1625,12 @@
       "pq": null
     },
     {
-      "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fapicurio%2Fregistry.yaml:Deployment%2Fapicurio-registry%20%2F%20registry:default",
+      "id": "verifier:openbank-infra%2Fgitops%2Fcomponents%2Fapicurio-runtime%2Fdeployments.yaml:Deployment%2Fapicurio-registry%20%2F%20registry:default",
       "kind": "verifier-pin",
       "realm": null,
       "signer": "bank",
       "exposure": "internal",
-      "file": "openbank-infra/gitops/components/apicurio/registry.yaml",
+      "file": "openbank-infra/gitops/components/apicurio-runtime/deployments.yaml",
       "subject": "Deployment/apicurio-registry / registry (env)",
       "algorithm": "ES256",
       "implicit": false,

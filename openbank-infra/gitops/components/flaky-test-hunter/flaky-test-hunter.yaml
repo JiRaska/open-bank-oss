@@ -76,7 +76,7 @@ spec:
         - name: flaky-test-hunter
           # Pending first CI build (ADR-0168 initial PR) — build-push-service.sh publishes the
           # real sandbox-<sha> tag on merge; ArgoCD will not sync a healthy pod until then.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-flaky-test-hunter:sandbox-d27bab90@sha256:97fee09978180bf12ecd6ad02019d9e4e5e0b770d1e5e4063cb4e7f6165b8e0a
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-flaky-test-hunter:sandbox-d3692f82@sha256:f3c65f77fe962cd9384c0f28855c157cb77eae8428cb4f1101fbcd038f8db32a
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -199,7 +199,7 @@ spec:
             periodSeconds: 30
         # The PR-path gate queries this pod's agents-only policy bundle over localhost:8181.
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run

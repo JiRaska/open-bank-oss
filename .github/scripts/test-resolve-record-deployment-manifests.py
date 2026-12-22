@@ -35,10 +35,14 @@ def fixture_scripts(bin_dir: pathlib.Path) -> None:
     # The environment substitution is deliberately explicit to keep the fake broker offline.
     (bin_dir / "curl").write_text("""#!/usr/bin/env python3
 import json, os, sys
-if '-w' in sys.argv:
-    print('200' if os.environ.get('EXACT') == '1' else '404', end='')
+url = sys.argv[-1]
+frame = '\\nbroker-http-status:%s'
+if url.endswith('/integrations'):
+    print('{"_embedded":{"integrations":[{"consumer":{"name":"openbank-a"},"provider":{"name":"openbank-b"}}]}}' + frame % '200', end='')
+elif '/versions/' in url:
+    print(frame % ('200' if os.environ.get('EXACT') == '1' else '404'), end='')
 else:
-    print(json.dumps({'number': os.environ['PUBLISHED_SHA']}))
+    print(json.dumps({'number': os.environ['PUBLISHED_SHA']}) + frame % '200', end='')
 """)
     (bin_dir / "gh").write_text("""#!/usr/bin/env python3
 import base64, json, os, subprocess, sys
@@ -202,8 +206,13 @@ def check_recording_caller(fixture: pathlib.Path) -> list[str]:
     write(fixture, f"{scripts}/record-deployment-selection.sh",
           (ROOT / scripts / "record-deployment-selection.sh").read_text())
     write(fixture, f"{scripts}/resolve-record-deployment-version.sh", '''
+echo "${BROKER_ATTEMPTS:-unset}/${BROKER_TIMEOUT:-unset}" >> attempts.log
 if [ "$1" = missing ]; then
     echo none
+elif [ "$1" = contractfree ]; then
+    echo nocontract
+elif [ "$1" = unreadable ]; then
+    echo unreadable:http-503
 else
     printf 'exact:%s\\n' "$2"
 fi
@@ -222,9 +231,20 @@ with open("recorded.jsonl", "a") as log:
                  "--broker-username", "fixture", "--broker-password", "fixture"]]
     errors = []
     log = fixture / "recorded.jsonl"
-    for pairs, expected_rc in ((f"missing:sandbox-{missing_tag} valid:sandbox-{valid_tag}", 1),
-                               (f"valid:sandbox-{valid_tag}", 0)):
+    # #19403: a contract-free service is neither recorded nor a failure; an unreadable broker is a
+    # failure; neither stops the valid service from being recorded.
+    full, degraded = "3/20", "1/10"
+    for pairs, expected_rc, expected_attempts in (
+            (f"missing:sandbox-{missing_tag} valid:sandbox-{valid_tag}", 1, [full, full]),
+            (f"contractfree:sandbox-{missing_tag} valid:sandbox-{valid_tag}", 0, [full, full]),
+            # After an unreadable broker answer the rest get ONE attempt and a short timeout.
+            (f"unreadable:sandbox-{missing_tag} valid:sandbox-{valid_tag}", 1, [full, degraded]),
+            # ...and a readable answer restores the normal budget for the next service.
+            (f"unreadable:sandbox-{missing_tag} valid:sandbox-{valid_tag} contractfree:sandbox-{missing_tag}", 1,
+             [full, degraded, full]),
+            (f"valid:sandbox-{valid_tag}", 0, [full])):
         log.unlink(missing_ok=True)
+        (fixture / "attempts.log").unlink(missing_ok=True)
         setup = f'''
 CLI=./broker
 PAIRS=({pairs})
@@ -237,6 +257,9 @@ PACT_BROKER_PASSWORD=fixture
         result = run(["bash", "-euo", "pipefail", "-c", setup + body], fixture, check=False)
         calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
         batch_failed = "one or more record-deployments failed" in result.stdout
+        attempts = (fixture / "attempts.log").read_text().split() if (fixture / "attempts.log").exists() else []
+        if attempts != expected_attempts:
+            errors.append(f"recording caller ({pairs}): resolver retry budget {attempts!r}, expected {expected_attempts!r}")
         if result.returncode != expected_rc or calls != expected or batch_failed != bool(expected_rc):
             errors.append(f"recording caller ({pairs}): expected exit {expected_rc} and only the valid "
                           f"record, got exit {result.returncode}, calls={calls!r}, "
@@ -268,6 +291,7 @@ def main() -> int:
             ("auto-deploy-only", ".github/workflows/auto-deploy.yml", "deliberate CI exclusion", False),
             ("nondependency-gradle-build", "openbank-fx-service/build.gradle.kts", "independent module", False),
             ("nondependency-gradle-main", "openbank-fx-service/src/main/Fx.kt", "independent module source", False),
+            ("other-runtime-directory", "openbank-infra/docker/golden-runtime-backup/Dockerfile", "unrelated", False),
             ("config-outside-build", "openbank-infra/gitops/another.yaml", "infra", False),
         ]
         for name, path, content, _mode in safe_specs:
@@ -292,6 +316,9 @@ def main() -> int:
             ("build-logic", "build-logic/build.gradle.kts", "build logic", False),
             ("root-build", "build.gradle.kts", "root build", False),
             ("runtime-recipe", ".github/workflows/Dockerfile.deploy", "canonical recipe", False),
+            ("golden-runtime-recipe", "openbank-infra/docker/golden-runtime/Dockerfile", "golden recipe", False),
+            ("golden-runtime-probe", "openbank-infra/docker/golden-runtime/HealthProbe.java", "golden probe", False),
+            ("golden-runtime-builder", ".github/scripts/build-golden-runtime.sh", "golden builder", False),
             ("unknown-path", "new-unknown-dir/file.txt", "unclassified top-level path", False),
             ("release-plus-shared", f"{SERVICE}/version.txt", "release metadata", False),
             ("mode-change", "openbank-libs-runtime/src/main/Runtime.kt", "mode change", True),

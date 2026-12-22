@@ -14,6 +14,8 @@ docker compose build account-service
 docker compose up -d account-service
 ```
 
+The container image is assembled by `.github/workflows/Dockerfile.deploy`, which starts `FROM openbank-golden-runtime:local`: Temurin 25 jlink with CDS on `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, no shell, no apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe sits at `/opt/openbank/health`. This document describes the recipe in this worktree; it does not establish cluster deployment of that base (ADR-0410).
+
 ## Endpoints
 
 | Path | Port | Purpose |
@@ -122,7 +124,9 @@ only). It never runs inside an opening, so it cannot block, delay or fail one. A
 no row, so only allowed openings are compared. `openbank.account.product-ir.decision-mode` is `shadow` by
 default; an unknown value fails the boot.
 
-ADR-0403 D5 (#18533): `openbank.account.product-shadow.verification.accepted-key-ids` lists every classical key id a revision may be signed under (absent: `key-id` only); a signature under any other id fails verification. `dual-required-key-ids` names the key marker (the dual format's fresh `product-ir-publish-v2`): a revision signed under it must carry an ML-DSA-87 half that verifies locally under a key from `ml-dsa-trusted-keys` (`keyId:base64`, the public key of OpenBao Transit key `product-ir-publish-ml-dsa`), otherwise it is `verification_failed`. A dual-required id without a trusted key is a configuration error. The half is kept with the local copy (columns `ml_dsa_key_id`, `ml_dsa_signature`). Configure all three in every consumer before product-catalog switches to the `dual` format.
+ADR-0403 D5 (#18533): `openbank.account.product-shadow.verification.accepted-key-ids` lists every classical key id a revision may be signed under (absent: `key-id` only); a signature under any other id fails verification. `dual-required-key-ids` names the key marker (the dual format's fresh `product-ir-publish-v2`): a revision signed under it must carry an ML-DSA-87 half that verifies locally under a key from `ml-dsa-trusted-keys` (`keyId:base64`, the public key of OpenBao Transit key `product-ir-publish-ml-dsa`), otherwise it is `verification_failed`. The only ids that may verify without the half are the ones in `legacy-key-ids` (default `product-ir-publish`); never list the v2 key there. The service refuses to boot, in every mode, when an accepted id (`key-id` included) is neither dual-required nor legacy, when an id is both, when a dual-required id has no trusted key, or when trusted keys are configured and no id is dual-required. Once a dual revision of a product is stored locally, a later revision of it without the half is refused, also after a restart. The half is kept with the local copy (columns `ml_dsa_key_id`, `ml_dsa_signature`). Configure all three in every consumer before product-catalog switches to the `dual` format.
+
+**Do not return product-catalog from `dual` to `classical`.** Every later revision of a product that already has a dual one is then signed without a half and is refused here, permanently and by design. Roll a bad dual revision forward with another dual one. Dropping the V46 columns on a rollback is just as final: the local copy is immutable and is read before the catalog, so a dual-required revision without its stored half is refused and never fetched again (the rollback note inside V46 says "until re-fetched", which is wrong; an applied migration is not edited).
 
 `decision-mode: ir` (built, off everywhere): the verified `onOpen` hook decides an opening before anything
 is written (before the passport intent too), on the pin instant, and refuses where it cannot decide; the
@@ -164,7 +168,7 @@ Auto-generated from `libs.versions.toml` at build, available in the `/api/v1/inf
 |---|---|
 | Kotlin | 2.3.20 |
 | Quarkus | 3.33.2 LTS |
-| JDK runtime | 25 (Eclipse Temurin) |
+| JDK runtime | 25 (Temurin jlink on openbank-golden-runtime) |
 | Gradle | 9.5.1 |
 | PostgreSQL driver | 42.7.x |
 | Kafka client | 3.7.x |

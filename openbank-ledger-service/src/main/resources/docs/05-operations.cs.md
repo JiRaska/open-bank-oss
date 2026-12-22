@@ -16,6 +16,8 @@
 openbank-infra/scripts/build-push-service.sh ledger-service
 ```
 
+Kontejnerový image skládá `.github/workflows/Dockerfile.deploy`, které startuje `FROM openbank-golden-runtime:local`: Temurin 25 jlink s CDS na `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, bez shellu, bez apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe je v `/opt/openbank/health`. Tento dokument popisuje recept v tomto worktree; nenasvědčuje nasazení této báze v clusteru (ADR-0410).
+
 Build používá convention plugin `openbank.quarkus-service` (ADR-0049 D1). Kover floor je vynucen na **40 %** řádků (`koverVerify` napojeno na `check`); money-path cíl je 70 %. Provider-side Pact verifikace běží proti sdílenému adresáři `pacts/` (ADR-0063).
 
 Pro přehrání dvou přesných interakcí zápisu žurnálu ze služby Transaction spusťte
@@ -26,6 +28,18 @@ snapshot Pactu workeru. Test používá dočasné instance PostgreSQL, Redpanda 
 obě cesty zápisu a jejich uloženou syntetickou klasifikaci a kontroluje odmítnutí
 neověřeného požadavku na syntetický žurnál. Identita Transaction platí pouze v testovací
 fixture. Úloha nezveřejňuje výsledky ověření do Pact Brokeru.
+
+Za běhu má klient `openbank-transaction` metodou omezený relay syntetické klasifikace na
+`POST /api/v1/journals/synthetic` a `POST /api/v1/journals/booked`; běžná cesta zápisu
+žurnálu tuto klasifikaci pro tohoto klienta nepřebírá. Pro jiné volající mohou existovat další
+úzce omezené relaye. Syntetická cesta zachovává `ROLE_API` nebo `ROLE_OPERATOR` a `ledger.create`;
+cesta booked zachovává `ROLE_API`, `ledger.create` a kontrolu identity workloadu Transaction.
+Tento relay je ve výchozím stavu vypnutý. Jeho zapnutí přes
+`OPENBANK_SYNTHETIC_TRANSFER_RELAY_ENABLED` vyžaduje také přesnou dvojici
+`OPENBANK_SYNTHETIC_TRANSFER_SOURCE_ACCOUNT_ID` a `OPENBANK_SYNTHETIC_TRANSFER_TARGET_ACCOUNT_ID`.
+Syntetický žurnál smí obsahovat pouze tyto dva účty, jeden debit a jeden kredit a částku
+0,01 CZK v původní i základní měně. Běžné zaúčtování (`synthetic: false`, bez hlavičky taintu) zůstává
+beze změny.
 
 ## Endpointy
 
@@ -59,6 +73,7 @@ Toto pravidlo listeneru samo nezapíná vynucování OPA. `AUTHZ_ENFORCE` má v 
 | `FX_SERVICE_URL` | `http://localhost:8119` | REST base fx-service (kurzy ČNB) |
 | `BUILD_TIME` / `GIT_COMMIT` | `unknown` | build metadata pro `/api/v1/info` |
 | `openbank.ledger.partition.*` | viz níže | knoby životního cyklu partitionů |
+| `OPENBANK_LEDGER_FACTORING_BINDINGS` | nenastaveno (zápisy factoringu dostanou 503) | dvojice `STRANA:účet`, které smí factoring účtovat, oddělené čárkou |
 
 Knoby partitionů (`application.yaml`): `future-years: 2`, `retention-years: 10`, `drop-enabled: false`, `dry-run: true`. Přepnutí `drop-enabled`/`dry-run` je vědomá, archivovaná operátorská akce — DROP je fyzicky destruktivní.
 
@@ -116,7 +131,7 @@ Denní běh automatizuje `FxRevaluationScheduler`. Opakování pro obchodní den
 |---|---|
 | Kotlin | 2.3.20 |
 | Quarkus | 3.33.2 LTS |
-| JDK runtime | 25 (Eclipse Temurin) |
+| JDK runtime | 25 (Temurin jlink on openbank-golden-runtime) |
 | PostgreSQL | 16 |
 | Jackson | 2.17.2 |
 | Hibernate Reactive (Panache) | přes Quarkus BOM |
@@ -137,6 +152,29 @@ Broker ověření FINREP odvozuje reportovaný měsíc z požadavků vybraného 
 původ. Bez potvrzení důvěryhodné identity služba vrátí HTTP 403 před zaúčtováním. Použití stejného
 idempotency klíče pro různé klasifikace původu vrací HTTP 409. Starší verze ledgeru syntetický
 endpoint neobsluhuje, takže požadavek workeru selže před zaúčtováním.
+
+## Účty pro zápisy factoringu
+
+Zápisy ověřeného klienta `openbank-factoring` jsou přijaty, jen když jsou označené jako syntetické
+a každý řádek se `subAccountId` odpovídá dvojici v `openbank.ledger.factoring-bindings`
+(`CREDIT:<prodávající>,DEBIT:<dlužník>`). Řádky hlavní knihy, které `subAccountId` nemají, se
+nekontrolují. Ostatních volajících se to netýká. V obou následujících případech se nic nezaúčtuje:
+
+- **503, lze opakovat:** nastavení chybí, je prázdné nebo chybné. Hledejte při startu podu ERROR
+  s názvem `openbank.ledger.factoring-bindings`; vypíše chybné položky a jediná z nich zastaví všechny
+  zápisy factoringu. Opravte hodnotu v Gitu a restartujte pody, protože se čte při startu. Factoring
+  požadavek opakuje sám, i u zápisu, který už byl zaúčtován.
+- **403, konečné:** zápis neodpovídá platnému nastavení nebo není označený jako syntetický. Porovnejte
+  hodnotu s účty v konfiguraci factoringu a s odpovídajícím nastavením transaction-service a ověřte, že
+  klient je v `OPENBANK_SYNTHETIC_TRUSTED_PRINCIPALS`. Odmítnuté operace je pak potřeba obnovit ve
+  factoringu.
+
+Konečnou odpověď 403 dostane i opakovaný požadavek na zápis, který už je zaúčtovaný, a to ve dvou
+případech: jeho dvojice byla po zaúčtování odebrána nebo změněna, nebo klient chybí v seznamu důvěryhodných
+identit. Uložený zápis zůstává, ale factoring operaci eviduje jako odmítnutou a je potřeba ji tam obnovit.
+
+**Než dvojici odeberete nebo změníte, ověřte, že ve factoringu nečeká žádná účetní operace.** Hodnotu
+nastavte ve stejném nasazení jako image, který ji čte.
 
 ## Sdílené výchozí konfigurace
 

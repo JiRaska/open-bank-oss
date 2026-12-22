@@ -6,6 +6,18 @@ NON-PRODUCTION scheme/clearing counterparty (ADR-0104 D2).
 
 The committed `src/main/resources/openapi.yaml` defines the API contract. Read `/q/openapi` on the running service for the exact paths, request bodies, responses, and contract version of its image.
 
+## Customer credit transfers (pacs.008)
+
+`POST /api/v1/clearing/credit-transfers` returns a pacs.002 status report. For a valid, parsed
+pacs.008, both settlement (`ACSC`) and rejection (`RJCT`) identify the submitted message in
+`OrgnlGrpInf/OrgnlMsgId`, with `OrgnlMsgNmId=pacs.008.001.08`. `OrgnlEndToEndId` echoes the
+original transaction reference, which can be shared by different transfers. Match the original
+message identity as well as the transaction reference before acting on the status.
+
+An invalid or unparseable pacs.008 receives `RJCT` with reason `FF01` and no original references:
+that response does not establish which transfer was rejected. Upgrade and verify the simulator
+before enabling callers that require the original message identity in every correlated answer.
+
 ## Bank-own credit transfers (pacs.009)
 
 `POST /api/v1/clearing/fi-credit-transfers/{route}` accepts a bank-own financial-institution credit

@@ -29,6 +29,19 @@ const { readFileSync } = await vi.importActual<typeof import('fs')>('fs')
 const script = parseAllDocuments(readFileSync('../openbank-infra/gitops/components/infra-vuln-scanner/vuln-findings.yaml', 'utf8'))
   .map(d => d.toJS()).find(d => d.metadata.name === 'vuln-findings-script').data['build.py'] as string
 const build = (items: unknown[]) => execFileSync('python3', ['-c', `${script.split('if __name__')[0]}\nprint(json.dumps(build(json.load(sys.stdin), "")))`], { input: JSON.stringify(items), stdio: ['pipe', 'pipe', 'ignore'] }).toString()
+it('requires exact running image digests for complete closure evidence', () => {
+  const sha = `sha256:${'1'.repeat(64)}`
+  const differentSha = `sha256:${'2'.repeat(64)}`
+  const pod = (imageID: string) => ({ metadata: { namespace: 'a' }, status: {
+    containerStatuses: [{ state: { running: {} }, imageID }],
+  } })
+  const coverage = (pods: unknown[]) => JSON.parse(execFileSync('python3', ['-c',
+    `${script.split('if __name__')[0]}\npods, images = json.load(sys.stdin)\nprint(json.dumps(digest_coverage(pods, images)))`],
+  { input: JSON.stringify([pods, [{ image: ['r', 'i', 'same-tag', sha], reportUpdatedAt: '2026-12-18T15:00:00Z' }]]) }).toString())
+  expect(coverage([pod(`r/i@${sha}`)])).toEqual({ running: 1, scanned: 1, unknownDigest: 0, complete: true, oldestReportAt: '2026-12-18T15:00:00Z' })
+  expect(coverage([pod(`r/i@${differentSha}`), pod('r/i:same-tag')])).toEqual({ running: 2, scanned: 0, unknownDigest: 1, complete: false, oldestReportAt: null })
+  expect(coverage([]).complete).toBe(false)
+})
 const built = JSON.parse(build([report]))
 const file = (at = NOW) => gzipSync(JSON.stringify({ ...built, generatedAt: new Date(at).toISOString() }))
 
@@ -41,9 +54,32 @@ it('shares one read for five minutes and carries the title', async () => {
   const calls = promQuery.mock.calls.length
   expect(a).toBe(b)
   expect(a.summary).toMatchObject({ state: 'ok', counts: { critical: 1, high: 1 }, unrated: 1 })
-  expect(a.findings.map(f => [f.vulnId, f.title])).toEqual([['CVE-2', null], ['CVE-1', 'A title']])
+  expect(a.findings.map(f => [f.vulnId, f.title, f.unrated ?? false, f.kev])).toEqual([['CVE-2', null, false, false], ['CVE-1', 'A title', false, false], ['CVE-3', null, true, false]])
   expect(await readPosture(NOW + 299_000)).toBe(a)
   expect(promQuery.mock.calls.length).toBe(calls)
+})
+
+it('shares positive retirement evidence across counts and detailed findings while retaining a standalone pod', async () => {
+  const retiredReport = {
+    metadata: { namespace: 'a', labels: { ...report.metadata.labels,
+      'trivy-operator.resource.kind': 'ReplicaSet', 'trivy-operator.resource.name': 'retired' } },
+    report: { ...report.report, vulnerabilities: [cve('CVE-RETIRED', 'CRITICAL')] },
+  }
+  const combined = JSON.parse(build([report, retiredReport]))
+  readFile.mockImplementation(async (path: string) => {
+    if (path.endsWith('vuln-findings.json.gz')) return gzipSync(JSON.stringify({ ...combined, generatedAt: new Date(NOW).toISOString() }))
+    throw new Error('ENOENT')
+  })
+  promQuery.mockImplementation(async (query: string) => {
+    if (query.startsWith('kube_pod_owner')) return [sample({ namespace: 'a', pod: 'other-pod',
+      owner_kind: 'ReplicaSet', owner_name: 'other', owner_is_controller: 'true' })]
+    if (query.includes('kube_replicaset_status_replicas')) return [sample({ namespace: 'a', replicaset: 'retired' }, 0)]
+    return answer(query)
+  })
+  const { readPosture } = await import('@/lib/security/vulnPostureSource')
+  const observed = await readPosture(NOW)
+  expect(observed.summary).toMatchObject({ state: 'ok', counts: { critical: 1, high: 1 } })
+  expect(observed.findings.map(f => f.vulnId)).toEqual(['CVE-2', 'CVE-1', 'CVE-3'])
 })
 
 it('serves the earlier read while a new one runs, and only for a while', async () => {
@@ -74,6 +110,15 @@ it('keeps apart images with different findings and refuses an empty or nameless 
   const json = { ...JSON.parse(build([report, report, other])), generatedAt: new Date(NOW).toISOString() }
   expect(json.images).toHaveLength(2)
   const read = parseFindingsFile(gzipSync(JSON.stringify(json)), NOW)!
+  expect(read.digestCoverage).toBeNull()
+  expect(read.exactScanCoverage).toBeNull()
+  const exactScanCoverage = { running: 2, scanned: 2, unknownIdentity: 0, complete: true, cacheAvailable: true,
+    oldestReportAt: new Date(NOW - 1000).toISOString(), oldestDatabaseUpdatedAt: new Date(NOW - 2000).toISOString() }
+  expect(parseFindingsFile(gzipSync(JSON.stringify({ ...json, exactScanCoverage })), NOW)?.exactScanCoverage).toEqual(exactScanCoverage)
+  expect(parseFindingsFile(gzipSync(JSON.stringify({ ...json, exactScanCoverage: { ...exactScanCoverage, scanned: 1 } })), NOW)?.exactScanCoverage).toBeNull()
+  expect(parseFindingsFile(gzipSync(JSON.stringify({ ...json, exactScanCoverage: { ...exactScanCoverage, cacheAvailable: false } })), NOW)?.exactScanCoverage).toBeNull()
+  expect(parseFindingsFile(gzipSync(JSON.stringify({ ...json, digestCoverage: { running: 3, scanned: 1, unknownDigest: 1, complete: false } })), NOW)?.digestCoverage).toEqual({ running: 3, scanned: 1, unknownDigest: 1, complete: false })
+  expect(parseFindingsFile(gzipSync(JSON.stringify({ ...json, digestCoverage: { running: 3, scanned: 1, unknownDigest: 1, complete: true } })), NOW)?.digestCoverage).toBeNull()
   expect(read.rated.map(r => `${r.metric.namespace} ${r.metric.image_repository} ${r.metric.vuln_id} ${r.metric.severity}`))
     .toEqual(['a i CVE-1 High', 'a i CVE-1 High', 'b other CVE-1 High', 'b other CVE-9 Critical'])
   expect(() => build([])).toThrow()
@@ -117,7 +162,7 @@ it('takes what is public from the zone map, not from the older impact index', as
     const { readPosture } = await import('@/lib/security/vulnPostureSource')
     return (await readPosture(NOW)).findings.map(f => f.impact?.exposed)
   }
-  expect(await readWith('internet')).toEqual([true, true])
-  expect(await readWith('vault')).toEqual([false, false])
-  expect(await readWith(null)).toEqual([true, true])
+  expect(await readWith('internet')).toEqual([true, true, true])
+  expect(await readWith('vault')).toEqual([false, false, false])
+  expect(await readWith(null)).toEqual([true, true, true])
 })

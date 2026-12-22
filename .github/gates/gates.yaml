@@ -240,6 +240,26 @@ gates:
     run: |
       python3 -I .github/scripts/check-dependency-bump-verification.py --base "${PR_DIFF_BASE}"
 
+  # A hijacked release has no CVE, so neither dependency-review nor the image scans can refuse it.
+  # This asks OSV about the packages a PR adds to any lockfile, and nothing when it adds none, so
+  # an OSV outage can only hold up PRs that change dependencies. It exits 2 when OSV cannot be
+  # read. Whole-tree re-checks run daily in malicious-package-watch.yml.
+  - id: dependency-intake
+    name: "No known-malicious package enters a lockfile; Dependabot waits before new versions (ADR-0409, #19302, enforced)"
+    group: supplychain
+    mode: enforced
+    when: pull_request
+    needs_base: required
+    rationale: "Dependabot patch bumps for npm and gradle merge without a human, and a hijacked release carries no CVE or severity for dependency-review to match. The OSV malicious-package feed lists such versions; every live lookup also asks about a known-malicious control version, so an empty answer cannot read as clean."
+    review_after: "2027-06-18"
+    budget_seconds: 90
+    min_subjects: 3000   # 6907 locked packages on 2026-12-18
+    selftest_inputs: [".github/scripts/check-malicious-packages.py"]
+    selftest: python3 -I .github/scripts/check-malicious-packages.py --self-test
+    selftest_expect: pass
+    run: |
+      python3 -I .github/scripts/check-malicious-packages.py --base "${PR_DIFF_BASE}"
+
   - id: test-intelligence-ecosystem
     name: "Test Intelligence producer/runtime/projection contract (ADR-0273, enforced)"
     group: kotlin
@@ -556,6 +576,18 @@ gates:
       python3 .github/scripts/standing-critical-digest.py --self-test
       python3 openbank-infra/scripts/alert_digest_readonly_test.py
 
+  - id: runtime-digest-rescan-evidence
+    selftest_exempt: "is-a-test-suite — the run executes the exact registry digest and coverage regression suite"
+    name: "exact running image rescan resolves verified OCI manifests and preserves coverage evidence"
+    group: lint
+    mode: enforced
+    budget_seconds: 15
+    min_subjects: 6
+    rationale: "An artifact digest or a verified OCI index child is the immutable image identity. A tag or workload key cannot establish scan coverage, and an ambiguous platform or failed scan must leave closure unverified."
+    review_after: "2027-03-20"
+    run: |
+      python3 openbank-infra/scripts/runtime_digest_rescan_test.py
+
   - id: yamllint
     selftest_exempt: "third-party — yamllint's own test suite is not ours to run"
     name: "yamllint"
@@ -816,8 +848,9 @@ gates:
       python3 .github/scripts/check-deploy-holds.py --self-test
       python3 .github/scripts/test-conjunctive-holds.py
       python3 .github/scripts/test-deploy-hold-preparation.py
+      python3 openbank-transaction-service/deploy/test_retained_worker.py
     selftest_expect: pass
-    selftest_inputs: [".github/scripts/check-deploy-holds.py", ".github/scripts/merge-deploy-holds.py", ".github/scripts/test-conjunctive-holds.py", ".github/scripts/test-deploy-hold-preparation.py", "openbank-libs/governance/rules.yaml", "openbank-infra/gitops/components/payments/payments-services.yaml", "openbank-transaction-service/deploy/render-retained-worker.py"]
+    selftest_inputs: [".github/scripts/check-deploy-holds.py", ".github/scripts/merge-deploy-holds.py", ".github/scripts/test-conjunctive-holds.py", ".github/scripts/test-deploy-hold-preparation.py", "openbank-libs/governance/rules.yaml", "openbank-infra/gitops/components/payments/payments-services.yaml", "openbank-transaction-service/deploy/render-retained-worker.py", "openbank-transaction-service/deploy/test_retained_worker.py", "openbank-infra/gitops/components/payments/transaction-temporal-workers.yaml", "openbank-infra/gitops/components/observability/podmonitor-openbank-services.yaml", "openbank-transaction-service/src/main/resources/docs/temporal-worker-versioning.en.md"]
     run: python3 .github/scripts/check-deploy-holds.py --root . --enforce-live-strict
 
   # ADR-0358: image pins live on the bot-owned deploy/sandbox branch. The branch carries no
@@ -837,7 +870,7 @@ gates:
     review_after: "2027-04-30"
     selftest: python3 .github/scripts/check-deploy-pin-branch.py --self-test
     selftest_expect: pass
-    selftest_inputs: [".github/scripts/check-deploy-pin-branch.py", "openbank-infra/gitops/components/admin-ui/", "openbank-infra/gitops/components/aml/", "openbank-infra/gitops/components/ledger/", "openbank-infra/gitops/components/pension-fund/", ".github/scripts/check-deploy-holds.py", "openbank-libs/governance/rules.yaml"]
+    selftest_inputs: [".github/scripts/check-deploy-pin-branch.py", ".github/scripts/platform-direct-pin.py", ".github/scripts/platform-direct-pin-policy.json", "openbank-infra/gitops/components/admin-ui/", "openbank-infra/gitops/components/aml/", "openbank-infra/gitops/components/ledger/", "openbank-infra/gitops/components/pension-fund/", ".github/scripts/check-deploy-holds.py", "openbank-libs/governance/rules.yaml"]
     run: bash .github/scripts/check-deploy-pin-branch-live.sh
 
   # Issue #3345 / ADR-0237: every domain @Scheduled job registers the ADR-0160
@@ -1286,7 +1319,7 @@ gates:
     group: gitops
     mode: enforced
     budget_seconds: 30   # 7.6s in CI
-    selftest_inputs: ["openbank-infra/scripts/gen-network-policies.py"]
+    selftest_inputs: ["openbank-infra/scripts/gen-network-policies.py", "openbank-infra/scripts/network-policy-owners.json"]
     selftest: python3 openbank-infra/scripts/gen-network-policies.py --self-test
     selftest_expect: pass
     run: |
@@ -1324,7 +1357,7 @@ gates:
     review_after: "2027-03-04"
     selftest: python3 .github/scripts/check-netpol-coverage.py --self-test
     selftest_expect: pass
-    selftest_inputs: [".github/scripts/check-netpol-coverage.py"]
+    selftest_inputs: [".github/scripts/check-netpol-coverage.py", "openbank-infra/scripts/network-policy-owners.json"]
     run: |
       python3 .github/scripts/check-netpol-coverage.py --root . --enforce
 
@@ -4994,7 +5027,7 @@ gates:
       PR-scope reconstruction. They prove rejection of revoked, foreign, after-merge,
       incomplete and unavailable evidence, old backend capability, and incorrect read-back.
     budget_seconds: 60
-    min_subjects: 48
+    min_subjects: 53
     rationale: >-
       A successful App merge must preserve the actual executor separately from the human
       authorizer. A green record with a fabricated HUMAN actor or unverified authorization
@@ -6705,7 +6738,7 @@ gates:
     min_subjects: 150   # 235 panel queries across 27 dashboards today (2026-08-19)
     rationale: "A panel over a metric nothing emits renders 'No data', which is indistinguishable from a metric that is merely quiet — so nobody opening the dashboard can tell it is broken."
     review_after: "2027-02-19"
-    selftest_inputs: [".github/scripts/check-dashboard-metric-emitted.py"]
+    selftest_inputs: [".github/scripts/check-dashboard-metric-emitted.py", ".github/scripts/metricsrc.py", "openbank-infra/gitops/components/party/clamav-health.yaml"]
     selftest: |
       python3 .github/scripts/check-dashboard-metric-emitted.py --selftest
     selftest_expect: pass
@@ -6766,7 +6799,7 @@ gates:
     min_subjects: 80   # 115 alert rules in gitops PrometheusRule CRs today (2026-08-19)
     rationale: "A critical money-path alert that cannot fire reads exactly like a healthy one; nothing in Prometheus, promtool or Alertmanager distinguishes them."
     review_after: "2027-02-19"
-    selftest_inputs: [".github/scripts/check-alert-metric-emitted.py"]
+    selftest_inputs: [".github/scripts/check-alert-metric-emitted.py", ".github/scripts/metricsrc.py", "openbank-infra/gitops/components/party/clamav-health.yaml"]
     selftest: |
       python3 .github/scripts/check-alert-metric-emitted.py --selftest
     selftest_expect: pass
@@ -8977,6 +9010,41 @@ gates:
     run: |
       python3 .github/scripts/check-vex-resolved-version.py
 
+  - id: vex-product-ids
+    name: "a new or edited VEX statement names its product purl and timestamp (#12175, enforced)"
+    group: supplychain
+    mode: enforced
+    when: pull_request
+    needs_base: required
+    rationale: >-
+      Most overlays omit products, and Trivy ignores a VEX statement that does not name
+      the scanned product. Historical statements stay as they are. A statement this PR
+      adds or changes must carry a resolved product purl and an RFC 3339 timestamp, so a
+      new verdict cannot be invisible to the scanner.
+    review_after: "2027-03-19"
+    # No min_subjects: most pull requests change no overlay. The gate prints SUBJECTS=.
+    selftest: python3 .github/scripts/check-vex-product-ids.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-vex-product-ids.py"]
+    budget_seconds: 20  # git diff of the overlay directory plus JSON compare
+    run: |
+      python3 .github/scripts/check-vex-product-ids.py --base "${PR_DIFF_BASE}"
+
+  - id: runtime-findings-parser
+    selftest_exempt: "is-a-test-suite — the run is the parser self-test; a second invocation is the same signal"
+    name: "the runtime findings export parser rejects a stale, empty or unreadable file (ADR-0408 S3b, enforced)"
+    group: supplychain
+    mode: enforced
+    rationale: >-
+      vex-triage opens SLA issues from the runtime inventory. A parser that accepts a
+      stale or empty export would close those issues or report a silent zero. The
+      self-test feeds both the usable file and the cases the parser must reject.
+    review_after: "2027-03-19"
+    budget_seconds: 15  # self-test only; a few gzip fixtures
+    run: |
+      python3 .github/scripts/runtime_findings.py --self-test
+      python3 .github/scripts/test-vex-runtime-triage.py
+
   # ADR-0254. incluster-hostname-resolution shipped advisory with a "these six findings are
   # all benign" note; three were live (settlement-service and onboarding-service dialling
   # hostnames that resolve in no namespace). The note was never re-checked. Every mode:
@@ -9321,7 +9389,11 @@ gates:
       - ".github/scripts/shard-verification-modules.py"
       - ".github/workflows/admin-ui-deploy.yml"
       - ".github/workflows/admin-ui-repin.yml"
+      - ".github/workflows/platform-repin.yml"
       - ".github/scripts/publish-deploy-pin.py"
+      - ".github/scripts/check-deploy-pin-branch.py"
+      - ".github/scripts/platform-direct-pin.py"
+      - ".github/scripts/platform-direct-pin-policy.json"
       - ".github/workflows/auto-deploy.yml"
       - ".github/workflows/platform-images.yml"
     selftest: |

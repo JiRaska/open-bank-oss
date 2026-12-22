@@ -13,7 +13,9 @@ JAVA_HOME=$(/usr/libexec/java_home -v 25) ./gradlew :openbank-anacredit-service:
 JAVA_HOME=$(/usr/libexec/java_home -v 25) ./gradlew :openbank-anacredit-service:test --offline
 ```
 
-Image builds use **fast-jar** (`-Dquarkus.package.jar.type=fast-jar`); the runtime stage COPYs `quarkus-app/`. Generic build: `openbank-infra/scripts/build-push-service.sh anacredit-service`.
+The container image is assembled by `.github/workflows/Dockerfile.deploy`, which starts `FROM openbank-golden-runtime:local`: Temurin 25 jlink with CDS on `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, no shell, no apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe sits at `/opt/openbank/health`. This document describes the recipe in this worktree; it does not establish cluster deployment of that base (ADR-0410).
+
+Image builds use **fast-jar** (`-Dquarkus.package.jar.type=fast-jar`); Dockerfile.deploy COPYs `quarkus-app/` onto the golden runtime. Generic build: `openbank-infra/scripts/build-push-service.sh anacredit-service`.
 
 ## Endpoints
 
@@ -98,7 +100,7 @@ The resource requires one of `ROLE_OPERATOR / ROLE_ADMIN / ROLE_AUDITOR / ROLE_C
 |---|---|
 | Kotlin | 2.x (platform `libs.versions.toml`) |
 | Quarkus | 3.x (enforced BOM) |
-| JDK runtime | 25 (Eclipse Temurin) |
+| JDK runtime | 25 (Temurin jlink on openbank-golden-runtime) |
 | Jackson | via Quarkus BOM (`jackson-module-kotlin`, `jackson-datatype-jsr310`) |
 
 Exact pinned versions are auto-generated from `libs.versions.toml` at build and surfaced in the `/api/v1/info` payload.

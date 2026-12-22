@@ -28,6 +28,8 @@ published semantics. Owners name the modules and enums that currently declare ea
 | `INCENTIVE_CONFLICT` | `CONFLICT` | false | The incentive request conflicts with the current state | openbank-incentive-service.IncentiveErrorCode |
 | `INCENTIVE_NOT_FOUND` | `NOT_FOUND` | false | The incentive resource does not exist | openbank-incentive-service.IncentiveErrorCode |
 | `INTERNAL_ERROR` | `INTERNAL` | false | An unexpected error occurred | openbank-libs-domain.PlatformErrorCode |
+| `MALWARE_DETECTED` | `RULE_VIOLATION` | false | Document rejected by malware scanning | openbank-party-service.DocumentScanError |
+| `MALWARE_SCAN_UNAVAILABLE` | `UNAVAILABLE` | true | Document malware scanning is temporarily unavailable | openbank-party-service.DocumentScanError |
 | `MANDATE_CHANGED` | `CONFLICT` | false | The spending mandate changed concurrently | openbank-delegation-service.McpMandateErrorCode |
 | `MANDATE_CHECK_UNAVAILABLE` | `UNAVAILABLE` | true | Spending mandate check unavailable | openbank-delegation-service.McpMandateErrorCode |
 | `MANDATE_WIDENING_REQUIRES_SCA` | `FORBIDDEN` | false | This mandate change requires strong customer authentication | openbank-delegation-service.McpMandateErrorCode |

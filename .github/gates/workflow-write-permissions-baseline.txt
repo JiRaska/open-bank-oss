@@ -55,6 +55,10 @@ dependency-submission.yml|job:raise-issue|issues
 deception-drill.yml|job:drill|id-token
 # Opens/refreshes one tracking issue on a CT/CAA finding or an unverifiable CT source (#16292).
 ct-caa-watch.yml|job:watch|issues
+# Opens or refreshes one tracking issue when a newer WAF module release exists.
+edge-waf-smoke.yml|job:module-version|issues
+# Opens/refreshes one tracking issue when a locked package is listed as malicious (ADR-0409).
+malicious-package-watch.yml|job:scan|issues
 # Opens/refreshes one tracking issue when GitHub /meta API CIDRs drift from the watcher egress allowlist (ADR-0387 D7).
 github-api-cidrs-drift.yml|job:drift|issues
 # Opens/refreshes one tracking issue per class when a CI credential or apt pin needs action (#15483).
@@ -92,6 +96,8 @@ ops-heartbeat.yml|job:watch|issues
 pact-verification-reconcile.yml|job:reconcile|actions
 perf-gate.yml|job:raise-issue|issues
 platform-images.yml|job:build|id-token
+platform-images.yml|job:direct-pin|id-token
+platform-repin.yml|job:repin|id-token
 platform-tofu.yml|job:apply|id-token
 platform-tofu.yml|job:infracost|pull-requests
 platform-tofu.yml|job:plan|id-token
@@ -313,9 +319,7 @@ upstream-unblock-watch.yml|job:watch|issues
 verification-metadata-drift.yml|job:raise-issue|issues
 verify-provider.yml|job:verify|id-token
 verify-release-evidence.yml|job:verify|id-token
-vex-hotfix.yml|job:vex-hotfix|contents
-vex-hotfix.yml|job:vex-hotfix|issues
-vex-hotfix.yml|job:vex-hotfix|pull-requests
+vex-triage.yml|job:vex-triage|id-token
 vex-triage.yml|job:vex-triage|issues
 test-evidence-reconcile.yml|job:reconcile|id-token
 merge-train-stall-watch.yml|job:watch|issues
@@ -516,3 +520,6 @@ services-ci.yml|job:publish_build_other_openbank_transaction_service|id-token
 services-ci.yml|job:publish_build_other_openbank_treasury_service|id-token
 services-ci.yml|job:publish_build_other_openbank_vop_service|id-token
 services-ci.yml|job:publish_build_other_openbank_wealth_service|id-token
+
+# ADR-0408 exact rescan: workflow-pinned OIDC, bank ECR pull and one restricted scan-cache object only.
+runtime-digest-rescan.yml|job:exact-rescan|id-token

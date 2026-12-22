@@ -11,7 +11,7 @@ Práh pokrytí (kover): LINE ≥ 40 (money-path baseline; ratchet-only, cíl 70)
 
 ## Build image a deploy
 
-- **fast-jar, build na hostu** (CLAUDE.md GitOps pravidla). Image skládá `.github/workflows/Dockerfile.deploy`: kopíruje `quarkus-app/` do runtime base `eclipse-temurin:25-jre` (glibc, #3354) a běží jako non-root uživatel `openbank` s `-XX:+UseZGC`. `openbank-sca-service/Dockerfile` nic nestaví (#3016) — pipeline z něj čte jedinou věc, `EXPOSE 8110`.
+- **fast-jar, build na hostu** (CLAUDE.md GitOps pravidla). Image skládá `.github/workflows/Dockerfile.deploy`: kopíruje `quarkus-app/` do runtime base `openbank-golden-runtime` (Temurin 25 jlink + CDS na distroless/cc, glibc, #3354; ADR-0410) a běží jako non-root uživatel `openbank` (uid 100 / gid 101) s `-XX:+UseZGC`. `openbank-sca-service/Dockerfile` nic nestaví (#3016) — pipeline z něj čte jedinou věc, `EXPOSE 8110`.
 - Generický build: `openbank-infra/scripts/build-push-service.sh sca-service`.
 - **Flyway**: `migrate-at-start: true` s 10 connect-retries. Pokud kdy dojde k checksum mismatch na živé DB, dočasně nastav `QUARKUS_FLYWAY_REPAIR_AT_START=true`, pak odeber po ustálení (nikdy nepřepisuj aplikovanou migraci).
 
@@ -72,7 +72,7 @@ _Toto jsou cílové návrhové SLO pro produkčně tvarované nasazení — v je
 ## Runbooky
 
 ### Outbox se nevyprazdňuje
-Symptomy: události `DEVICE_ENROLLED` nedorazí do `openbank.sca.challenge.event`; řádky `sca_outbox` zaseknuté mimo `SENT`.
+Symptomy: události `DEVICE_ENROLLED` nedorazí do `openbank.sca.events`; řádky `sca_outbox` zaseknuté mimo `SENT`.
 1. Zkontroluj konektivitu Kafky a kanál `sca-events-out`; circuit breaker dispatcheru může být otevřený (volume 10, failure ratio 0,5).
 2. Prohlédni `last_error` u zaseknutých řádků. Přechodné chyby se opakují (max 2, jitter); trvalá selhání vyžadují opravu downstreamu.
 3. Dispatcher polyká chyby scheduleru dle návrhu (scheduler nikdy nespadne) — spoléhej na metriky/logy, ne na restart podu.
@@ -90,7 +90,7 @@ Od tohoto vydání `POST /parties/{partyId}/devices` vrací `422` pro stranu, kt
 Podepisovaný payload výzvy `APPROVAL` má vlastní kanonický tvar: `id|decision|APPROVAL|approvalRequestId|payloadSha256`, u platby navíc `|amount|currency|creditorIban` (částka jako desetinné číslo se dvěma desetinnými místy, měna velkými písmeny, IBAN velkými písmeny bez mezer, hash malými písmeny).
 
 ### Redis nedostupný
-Selže OTP store, idempotence a store rozhodnutí. Výzvy nelze spolehlivě vytvářet/ověřovat; ber jako tvrdý výpadek závislosti a postupuj dle platformového Redis runbooku. Žádná trvalá data se neztratí (Postgres drží záznam výzvy).
+Selže OTP store a idempotence. Výzvy nelze spolehlivě vytvářet/ověřovat; ber jako tvrdý výpadek závislosti a postupuj dle platformového Redis runbooku. Žádná trvalá data se neztratí (Postgres drží záznamy výzev i podepsaná rozhodnutí zařízení).
 
 ### Flyway checksum mismatch při startu
 Nastav `QUARKUS_FLYWAY_REPAIR_AT_START=true` v gitops env, nech pod nastartovat, pak odeber. Nikdy needituj aplikovanou migraci.

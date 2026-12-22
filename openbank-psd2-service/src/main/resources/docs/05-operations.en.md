@@ -13,7 +13,7 @@
 ./gradlew detekt ktlintCheck koverVerify build
 ```
 
-The Dockerfile is a multi-stage build on `eclipse-temurin:25` (JDK build stage, JRE runtime stage), copies the `quarkus-app/` fast-jar layout, runs as a non-root `openbank` user, and starts with `-XX:+UseZGC`. It `EXPOSE`s `8107`.
+The image is assembled by `.github/workflows/Dockerfile.deploy` from a host-side fast-jar: it copies the `quarkus-app/` layout into the `openbank-golden-runtime` base (Temurin 25 jlink + CDS on distroless/cc, glibc; ADR-0410), runs as a non-root `openbank` user (uid 100 / gid 101), and starts with `-XX:+UseZGC`. It `EXPOSE`s `8107`.
 
 ## Endpoints
 

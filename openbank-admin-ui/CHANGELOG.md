@@ -1,5 +1,93 @@
 # Changelog
 
+## [6.4.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.9...admin-ui-v6.4.0) (2026-12-22)
+
+
+### Features
+
+* **infra:** alert on the live edge and bound its WAF ([#20148](https://github.com/JiRaska/open-bank-oss/issues/20148)) ([4ad1033](https://github.com/JiRaska/open-bank-oss/commit/4ad1033c0c30909e71e37d14cc010348c8529369))
+
+## [6.3.9](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.8...admin-ui-v6.3.9) (2026-12-22)
+
+
+### Bug Fixes
+
+* **admin-ui:** require positive vulnerability retirement evidence ([#20031](https://github.com/JiRaska/open-bank-oss/issues/20031)) ([1616bfe](https://github.com/JiRaska/open-bank-oss/commit/1616bfe78dd169096e80df4811e5ba59a0deb14a))
+
+## [6.3.8](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.7...admin-ui-v6.3.8) (2026-12-22)
+
+
+### Bug Fixes
+
+* **admin-ui:** drop nested parse5 CVE via hast-util-raw 9.2.2 ([#20133](https://github.com/JiRaska/open-bank-oss/issues/20133)) ([9122277](https://github.com/JiRaska/open-bank-oss/commit/9122277611f5cf8229f10f6ab88e260b506e9736))
+* **admin-ui:** drop vulnerability findings for workloads with no pod ([#19597](https://github.com/JiRaska/open-bank-oss/issues/19597)) ([72e0762](https://github.com/JiRaska/open-bank-oss/commit/72e0762f5f9b306df1031af03a81f1d2db5c6449))
+
+
+### Security
+
+* **infra:** pin Argo CD to v3.6.7 ([#19547](https://github.com/JiRaska/open-bank-oss/issues/19547)) ([749daa9](https://github.com/JiRaska/open-bank-oss/commit/749daa9ceb7c5d6d2255d6b4a79e99d7732a112c))
+
+## [6.3.7](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.6...admin-ui-v6.3.7) (2026-12-21)
+
+
+### Security
+
+* **admin-ui:** remove unused package managers from runtime ([#20103](https://github.com/JiRaska/open-bank-oss/issues/20103)) ([2ad4389](https://github.com/JiRaska/open-bank-oss/commit/2ad4389cfb5474c60604cb536f6b1fc7683eb54c))
+* **infra:** isolate Apicurio registry deployment for protected pin handoff ([#20043](https://github.com/JiRaska/open-bank-oss/issues/20043)) ([c62c652](https://github.com/JiRaska/open-bank-oss/commit/c62c652852275b53c6734c4dcba26d7f0d6f9016))
+
+## [6.3.6](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.5...admin-ui-v6.3.6) (2026-12-21)
+
+
+### Bug Fixes
+
+* **admin-ui:** preserve CVE bounds until full runtime scan coverage ([#19746](https://github.com/JiRaska/open-bank-oss/issues/19746)) ([5dcc6df](https://github.com/JiRaska/open-bank-oss/commit/5dcc6df5a050e4533c176dd7c0c6a2bb42043c95))
+* **admin-ui:** recognize rebuilt Pyrra runtime images ([#19742](https://github.com/JiRaska/open-bank-oss/issues/19742)) ([a3cc9fa](https://github.com/JiRaska/open-bank-oss/commit/a3cc9fa392e1ac455c9a318d1b372621d924d012))
+
+## [6.3.5](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.4...admin-ui-v6.3.5) (2026-12-21)
+
+
+### Bug Fixes
+
+* **admin-ui:** separate full image scan from operator coverage ([#19643](https://github.com/JiRaska/open-bank-oss/issues/19643)) ([b2de476](https://github.com/JiRaska/open-bank-oss/commit/b2de4761e46bc22fa99aa8abf3e051e93a501eea)), closes [#19611](https://github.com/JiRaska/open-bank-oss/issues/19611)
+
+## [6.3.4](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.3...admin-ui-v6.3.4) (2026-12-21)
+
+
+### Bug Fixes
+
+* **admin-ui:** show measured vulnerability remediation times ([#19625](https://github.com/JiRaska/open-bank-oss/issues/19625)) ([3826801](https://github.com/JiRaska/open-bank-oss/commit/3826801437d574f1f1dd9dd2073c86620c5a2923))
+
+## [6.3.3](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.2...admin-ui-v6.3.3) (2026-12-20)
+
+
+### Bug Fixes
+
+* **admin-ui:** prioritize public vulnerability exposure ([#19612](https://github.com/JiRaska/open-bank-oss/issues/19612)) ([d345743](https://github.com/JiRaska/open-bank-oss/commit/d345743a963aeee41a2d2439151f227b2e857c6d))
+
+## [6.3.2](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.1...admin-ui-v6.3.2) (2026-12-20)
+
+
+### Bug Fixes
+
+* **admin-ui:** read rebuilt Apicurio pins and every PostgreSQL version ([#19603](https://github.com/JiRaska/open-bank-oss/issues/19603)) ([f8a03da](https://github.com/JiRaska/open-bank-oss/commit/f8a03da7e0d08f9f9d47a64bfafd8453ac78bd02))
+
+## [6.3.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.0...admin-ui-v6.3.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **gitops:** adopt the remaining nginx edge hosts without moving DNS ([#19461](https://github.com/JiRaska/open-bank-oss/issues/19461)) ([8b56b34](https://github.com/JiRaska/open-bank-oss/commit/8b56b3474074a22eeb42ed7287af38f734ee0330))
+
+## [6.3.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.2.0...admin-ui-v6.3.0) (2026-12-19)
+
+
+### Features
+
+* **admin-ui:** show private sandbox scan reports in the console ([#19381](https://github.com/JiRaska/open-bank-oss/issues/19381)) ([8426078](https://github.com/JiRaska/open-bank-oss/commit/84260789146dc7a57da21de2b7b28e1fba36d8b2))
+* **admin-ui:** show vulnerability findings on access-boundary doors ([#19468](https://github.com/JiRaska/open-bank-oss/issues/19468)) ([d30b030](https://github.com/JiRaska/open-bank-oss/commit/d30b030e1a9836d337c7b4f330bc40ba798c0402))
+* **interest:** accept the v2 product IR key and refuse unclassified IR keys at boot ([#19441](https://github.com/JiRaska/open-bank-oss/issues/19441)) ([51ceec0](https://github.com/JiRaska/open-bank-oss/commit/51ceec00fd2eb97c268bc2c418c5a986095a9bab))
+* **party:** scan uploaded documents for malware ([#19041](https://github.com/JiRaska/open-bank-oss/issues/19041)) ([17cc1b0](https://github.com/JiRaska/open-bank-oss/commit/17cc1b0ff361b2d2f137b03d38d55171f4e124c5))
+
 ## [6.2.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.1.0...admin-ui-v6.2.0) (2026-12-19)
 
 

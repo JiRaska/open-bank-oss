@@ -14,7 +14,7 @@
 
 # Kontejnerový image (jednofázový; recept je .github/workflows/Dockerfile.deploy)
 #   build: hostem, ./gradlew build -Dquarkus.package.jar.type=fast-jar
-#   runtime: eclipse-temurin:25-jre (glibc, #3354), non-root uživatel, -XX:+UseZGC
+#   runtime: openbank-golden-runtime (Temurin 25 jlink + CDS na distroless/cc, glibc, #3354; ADR-0410), non-root uživatel (uid 100 / gid 101), -XX:+UseZGC
 ```
 
 > Build používá host-side Gradle build, fast-jar packaging (`-Dquarkus.package.jar.type=fast-jar`) dle GitOps pravidel repa — nikdy in-Docker Gradle, nikdy uber-jar.

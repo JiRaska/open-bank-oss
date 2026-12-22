@@ -17,7 +17,7 @@ Tuto dokumentaci publikuje sama služba na management endpointu `/q/openbank/doc
 
 ## TL;DR
 
-- **Tech stack:** Kotlin / Quarkus 3.x / JDK (build 20, runtime 25 Temurin) / PostgreSQL 16 / Hibernate Reactive (Panache) — reaktivní PG klient
+- **Tech stack:** Kotlin / Quarkus 3.x / JDK (build 20, runtime 25 Temurin jlink na `openbank-golden-runtime`) / PostgreSQL 16 / Hibernate Reactive (Panache) — reaktivní PG klient
 - **Port:** 8117 (aplikace), 8085 (management `/q`)
 - **Perzistence:** vyhrazená databáze `openbank_aml`, Flyway migrace V1..V5 (deklarovaná datová doména `compliance`, logický název schématu `aml_schema`)
 - **Outbox:** `aml_outbox` → Kafka topic `openbank.aml.events` (ADR-0050 regulatory-grade dispatch)

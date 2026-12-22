@@ -109,3 +109,35 @@ test_mcp_mandate_routes_require_the_first_party_app_session if {
 		}
 	}
 }
+
+test_protected_account_admits_the_first_party_app_session if {
+	every client in {"openbank-app", "openbank-edge-webauthn"} {
+		rest.allow with input as connect_input("customer.protectedAccount.read", {"token_azp": client, "token_act": false})
+	}
+}
+
+test_protected_account_denies_other_clients_and_delegated_tokens if {
+	every attrs in [
+		{"token_azp": "third-party-assistant", "token_act": false},
+		{"token_azp": "openbank-synthetic-retail", "token_act": false},
+		{"token_azp": "openbank-app", "token_act": true},
+		{"token_azp": "openbank-edge-webauthn", "token_act": true},
+		{},
+	] {
+		not rest.allow with input as connect_input("customer.protectedAccount.read", attrs)
+	}
+}
+
+test_protected_account_denies_staff_and_service_accounts if {
+	every principal in [
+		{"id": "operator-1", "type": "HUMAN", "roles": ["ROLE_OPERATOR"]},
+		{"id": "admin-1", "type": "HUMAN", "roles": ["ROLE_ADMIN"]},
+		{"id": "service-account-openbank-edge", "type": "HUMAN", "roles": ["ROLE_API", "ROLE_OPERATOR"]},
+	] {
+		not rest.allow with input as {
+			"action": "customer.protectedAccount.read",
+			"principal": principal,
+			"attributes": {"token_azp": "openbank-app", "token_act": false},
+		}
+	}
+}

@@ -6,6 +6,7 @@ package com.openbank.productcatalog.infrastructure.rest
 
 import com.openbank.productcatalog.application.CatalogConflictException
 import com.openbank.productcatalog.application.CatalogForbiddenException
+import com.openbank.productcatalog.infrastructure.persistence.CountryPackRuntimeGuard
 import io.quarkus.security.identity.SecurityIdentity
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.vertx.mutiny.sqlclient.Pool
@@ -23,7 +24,11 @@ import java.util.UUID
 @Path("/api/v2/internal/passport-account-admissions")
 @Consumes(MediaType.APPLICATION_JSON)
 @RolesAllowed("ROLE_API")
-class PassportAccountAdmissionResource(private val pool: Pool, private val identity: SecurityIdentity) {
+class PassportAccountAdmissionResource(
+    private val pool: Pool,
+    private val countryPackGuard: CountryPackRuntimeGuard,
+    private val identity: SecurityIdentity,
+) {
     @POST
     suspend fun admit(request: PassportAccountAdmissionRequest): Response {
         requireAccountClient(request)
@@ -36,17 +41,31 @@ class PassportAccountAdmissionResource(private val pool: Pool, private val ident
                 "branch accounts require the isolated integration runtime until B2 launch approval",
             )
         }
-        val receipt = pool.preparedQuery("SELECT admit_passport_account($1, $2, $3, $4, $5, $6)")
-            .execute(
-                Tuple.of(
-                    request.grantId,
-                    request.operation,
-                    request.operationId,
-                    request.partyId,
-                    request.revisionId,
-                    request.binding,
-                ),
-            ).awaitSuspending().first().getOffsetDateTime(0)
+        val arguments = Tuple.of(
+            request.grantId,
+            request.operation,
+            request.operationId,
+            request.partyId,
+            request.revisionId,
+            request.binding,
+        )
+        val receipt = pool.withTransaction { connection ->
+            connection.preparedQuery(CONSUMED_RECEIPT).execute(arguments).chain { consumed ->
+                if (consumed.first().getBoolean(0)) {
+                    connection.preparedQuery("SELECT admit_passport_account($1, $2, $3, $4, $5, $6)")
+                        .execute(arguments).map { it.first().getOffsetDateTime(0) }
+                } else {
+                    countryPackGuard.verifyGrant(connection, request.grantId).chain { verified ->
+                        if (!verified) {
+                            io.smallrye.mutiny.Uni.createFrom().nullItem()
+                        } else {
+                            connection.preparedQuery("SELECT admit_passport_account($1, $2, $3, $4, $5, $6)")
+                                .execute(arguments).map { it.first().getOffsetDateTime(0) }
+                        }
+                    }
+                }
+            }
+        }.awaitSuspending()
         if (receipt == null) throw CatalogConflictException("passport account admission refused")
         return Response.noContent().build()
     }

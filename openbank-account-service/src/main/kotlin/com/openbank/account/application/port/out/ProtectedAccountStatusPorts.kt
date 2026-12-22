@@ -18,6 +18,8 @@ data class ProtectionCandidate(
     val accountId: UUID?,
     val establishedOn: LocalDate?,
     val createdAt: Instant,
+    /** A withdrawal was recorded and is neither confirmed nor declined. */
+    val withdrawalPending: Boolean = false,
 )
 
 /** Read-only view over protected-account requests for the per-account / per-party status read. */

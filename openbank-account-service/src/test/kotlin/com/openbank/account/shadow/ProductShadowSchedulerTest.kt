@@ -111,7 +111,13 @@ class ProductShadowSchedulerTest {
 
     private fun wiring(mode: String, secret: String? = null, caFile: String? = null) = ProductShadowWiring(
         mode,
-        IrVerificationKeys("product-ir-publish", Optional.empty(), Optional.empty(), Optional.empty()),
+        IrVerificationKeys(
+            "product-ir-publish",
+            Optional.empty(),
+            Optional.empty(),
+            Optional.empty(),
+            Optional.of("product-ir-publish"),
+        ),
         Optional.ofNullable(secret),
         "https://openbao.invalid:8203",
         "account-ir-verify",
