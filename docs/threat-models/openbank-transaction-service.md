@@ -884,18 +884,34 @@ The public API host is now served only through the shared Envoy Gateway HTTPRout
 
 Residual risk: the per-client connection cap that NGINX applied (`limit-connections`) has no Envoy Gateway equivalent, so only the per-client request rate limit remains at the edge. Rollback is a revert of the change, which restores the Ingress and the policy peer; it does not by itself restore DNS.
 
+## 2026-12-18 — Admit the factoring namespace on the network path
+
+The `transaction-service` ingress policy admits the `factoring` namespace on both application ports: the
+private-CA mTLS listener (8443) and plain HTTP (8102). The manifest in Git uses 8443; the running sandbox
+pods still use 8102. The caller is the sandbox factoring proof of concept `openbank-factoring-service`,
+which is in this tree and records transactions without moving balances.
+
+Network access grants no action. The caller must present its own Keycloak identity (`openbank-factoring`), and OPA
+decides. `transaction_rest_ext.rego` already grants that identity `transaction.record`. This slice
+keeps `openbank-factoring-service` off `rules.yaml: money_path_services`.
+
+Residual risk: the policy admits every pod in that namespace, not only `factoring-service`, and 8102 stays open to it, as
+for the other callers. Rollback is a revert.
+
 ## 2026-12-18 — Factoring joins the record-only producers (sandbox)
 
 **What changed.** `RecordOnlyProducer.FACTORING` (client `openbank-factoring`, types `CREDIT` and
 `DEBIT`), the V30 CHECK that admits it, the OPA producer set, and an ingress peer for the caller's
 pods. Transaction's own identity gains `ledger.read` at the Ledger, because the journal
-read-back is made with it. Factoring has no component in this tree: its ingress peer is declared in
-`gen-network-policies.py: OUT_OF_TREE_CALLERS`, and the realm template declares its client (`ROLE_API`
-only, no interactive login).
+read-back is made with it. Factoring is in this tree as `openbank-factoring-service`.
+`gen-network-policies.py` admits the `factoring` namespace from that in-tree workload, and
+`OUT_OF_TREE_CALLERS` is empty. The realm template declares its client (`ROLE_API`
+only, no interactive login). The workload reads the client secret through
+`factoring-service-m2m-oidc` in namespace `factoring`.
 
 | Threat | Scenario | Mitigation / residual |
 |---|---|---|
-| **S**poofing | Another caller records as factoring | Same two gates as the other producers: `machine_named` in OPA and the verified client id in code. The realm template states the intended client. Its workload is not in this tree, so how that workload receives the secret is not reviewable here. |
+| **S**poofing | Another caller records as factoring | Same two gates as the other producers: `machine_named` in OPA and the verified client id in code. The realm template states the intended client. The in-tree workload reads `OIDC_M2M_CLIENT_SECRET` from `factoring-service-m2m-oidc`. |
 | **T**ampering | Factoring records a posting of another producer | The journal's `origin.submitter` must be `service-account-openbank-factoring`; a journal without origin is refused always, unlike interest and billing, whatever `require-journal-origin` says (`RecordOnlyProducer.syntheticOnly`). |
 | **T**ampering | Factoring records a real posting | The Ledger must mark the journal synthetic; otherwise a terminal 422 `ledger_mismatch` and nothing is written. |
 | **T**ampering | Factoring records against an account outside its use | `openbank.transaction.record-only.factoring-bindings` is a closed set of (account, type) pairs, checked before the ledger is read: `CREDIT` on the synthetic seller account, `DEBIT` on the synthetic debtor account. Without a pair, or with one malformed pair, every new factoring record gets a retryable 503 (`producer_not_configured`), nothing is written, and the other producers go on; with valid pairs any other pair is a terminal 422 `type_not_allowed`. The pairs are configuration in `payments-services.yaml`, reviewed in Git (`RecordOnlyTransactionJournalOriginTest`). |
@@ -903,5 +919,5 @@ only, no interactive login).
 | **T**ampering | The label contradicts the direction (`CREDIT` on a debit line) | For factoring `type` must equal `side`, else a terminal 422 `type_not_allowed`; `side` is then verified against the journal line. |
 | **T**ampering | The other lines of the journal | Out of scope here. This service checks the customer-pocket line only: a real journal also has general-ledger lines, which the Ledger owns. Rules for them belong to the account binding that follows in ledger-service. |
 | **R**epudiation | Factoring facts pass for real customer money movements | The row and its event take the synthetic marker from the Ledger, never from the request, and a factoring row is always synthetic. |
-| **E**oP | The network peer opens more than it needs | The peer is the factoring workload's pods, on the plain API port only. Authorization stays per operation. |
+| **E**oP | The network peer opens more than it needs | The peer is the `factoring` namespace, on 8102 and 8443. Authorization stays per operation. |
 | **D**enial of service | A binary that predates `FACTORING` reads such a row | It refuses the unknown producer (`strictPersisted`), so reads that include the row fail. Every transaction-service pod must run this change wherever such rows can exist; do not roll back to an image without it. V30 is final; its rollback comment does not cover this case. |

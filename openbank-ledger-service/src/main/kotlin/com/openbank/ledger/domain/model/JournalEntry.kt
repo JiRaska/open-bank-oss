@@ -34,6 +34,8 @@ data class JournalEntry(
     val origin: JournalOrigin? = null,
     val bookingAttribution: JournalBookingAttribution? = null,
     val branchBookId: UUID? = null,
+    /** Transient write-context marker; only the dedicated Factoring ingress sets this. */
+    val factoringPosting: Boolean = false,
 ) {
     init {
         requireValid(lines.size >= 2) { "Journal entry must have at least 2 lines" }

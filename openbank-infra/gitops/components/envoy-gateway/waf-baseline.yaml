@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+#
+# WAF baseline for the shared edge: Coraza with the OWASP Core Rule Set in DETECTION-ONLY mode
+# on every HTTPS listener that is not exempted below. It blocks nothing. It shows which rules
+# real traffic matches, which is what a host needs before it can be switched to blocking
+# (docs/runbooks/edge-waf.md, "Promote a host to blocking").
+#
+# COST. No new pod and no change to requests or limits: the module is already loaded in the
+# proxy. Rules run on worker threads that every public host shares, so inspection is bounded:
+#   - URL and headers only. Bodies are not read; inspecting one JSON body costs about ten
+#     times the rest of the request, and the services validate bodies against typed models;
+#   - no cookies, which are long, opaque and private;
+#   - an oversized URL or header is recorded (10010, 10011) and then skipped, never matched.
+#
+# A policy attached to an HTTPRoute replaces this one for that route.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyExtensionPolicy
+metadata:
+  name: edge-waf-baseline
+  namespace: envoy-gateway-system
+  annotations:
+    # One "<listener>: <reason>" per line. check-edge-waf-coverage.py fails on a listener that
+    # is neither targeted below nor listed here.
+    open-bank.tech/waf-exempt-listeners: |
+      https-developer-portal: blocking policy developer-portal/developer-portal-waf covers its only route
+      https-glitchtip: machine error ingest, about 95% of edge requests, with stack traces that match attack rules by design
+spec:
+  targetRefs:
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: edge, sectionName: https-pact-broker}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: edge, sectionName: https-pricing}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: edge, sectionName: https-langfuse}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: edge, sectionName: https-copilot}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: edge, sectionName: https-mcp}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: edge, sectionName: https-rum}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: edge, sectionName: https-ci-metrics}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: edge, sectionName: https-customer-edge}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: edge, sectionName: https-admin}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: edge, sectionName: https-keycloak}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: edge, sectionName: https-api}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: edge, sectionName: https-memory}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: edge, sectionName: https-registry}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: edge, sectionName: https-posture-sandbox}
+  dynamicModule:
+    - name: composer
+      filterName: coraza-waf
+      config:
+        crs_version: lts
+        # Rule IDs only; no request value reaches a metric or the access log. route_name, not
+        # the default :authority, because a client chooses :authority.
+        metrics:
+          authority_label: route_name
+          rule_matches: true
+        metadata:
+          matched_rules: true
+        directives:
+          - Include @coraza.conf
+          - SecRuleEngine DetectionOnly
+          - SecRequestBodyAccess Off
+          - SecResponseBodyAccess Off
+          - SecArgumentsLimit 100
+          # Local rules use IDs below 100000; CRS owns 900000-999999, and a duplicate ID makes
+          # Envoy reject the whole config.
+          - 'SecRule REQUEST_URI_RAW "@gt 2048" "id:10010,phase:1,t:none,t:length,log,pass,msg:''URL over the inspection limit'',ctl:ruleEngine=Off"'
+          - 'SecRule REQUEST_HEADERS|!REQUEST_HEADERS:Cookie "@gt 8192" "id:10011,phase:1,t:none,t:length,log,pass,msg:''Header over the inspection limit'',ctl:ruleEngine=Off"'
+          - 'SecAction "id:10012,phase:1,t:none,nolog,pass,ctl:ruleRemoveTargetByTag=OWASP_CRS;REQUEST_COOKIES,ctl:ruleRemoveTargetByTag=OWASP_CRS;REQUEST_COOKIES_NAMES"'
+          - SecAction "id:900000,phase:1,nolog,pass,t:none,setvar:tx.blocking_paranoia_level=1"
+          # The APIs use PUT, PATCH and DELETE, which CRS refuses by default.
+          - 'SecAction "id:900200,phase:1,nolog,pass,t:none,setvar:''tx.allowed_methods=GET HEAD POST OPTIONS PUT PATCH DELETE''"'
+          - Include @crs-setup.conf
+          - Include @owasp_crs/*.conf

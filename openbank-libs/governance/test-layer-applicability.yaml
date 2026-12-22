@@ -64,6 +64,8 @@ layers:
     exclude:
       - component: openbank-swift-service
         reason: Bank-to-bank MT103 leg; the customer journey enters through transaction-service.
+      - component: openbank-factoring-service
+        reason: Sandbox staff API on synthetic data; no customer or TPP surface. FactoringFullE2eTest drives its HTTP flow.
       - component: openbank-vop-service
         reason: Payee-name check inside the payment journeys; no surface of its own.
       - component: openbank-clearing-service
@@ -147,6 +149,8 @@ layers:
         reason: Per-request scoring decision; no time-driven process to sweep.
       - component: openbank-sanctions-service
         reason: Per-request screening decision; no time-driven process to sweep.
+      - component: openbank-factoring-service
+        reason: Accounting follows staff requests; no sweep advances a receivable on its own.
       - component: openbank-vop-service
         reason: Per-request payee-name check; no time-driven process to sweep.
       - component: openbank-psd2-service

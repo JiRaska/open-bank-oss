@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: Apache-2.0
+package openbank.rest_test
+
+import data.openbank.rest
+import rego.v1
+
+human(id, role) := {"type": "HUMAN", "id": id, "roles": [role], "service_account": false}
+
+test_operator_may_make_and_viewer_may_read if {
+	rest.allow with input as {"principal": human("maker", "ROLE_OPERATOR"), "action": "factoring.submit"}
+	rest.allow with input as {"principal": human("viewer", "ROLE_VIEWER"), "action": "factoring.aging"}
+}
+
+test_checker_may_approve_and_operator_may_not if {
+	rest.allow with input as {"principal": human("checker", "ROLE_CREDIT_RISK"), "action": "factoring.approve"}
+	not rest.allow with input as {"principal": human("maker", "ROLE_OPERATOR"), "action": "factoring.approve"}
+}
+
+test_viewer_and_checker_cannot_write_as_maker if {
+	not rest.allow with input as {"principal": human("viewer", "ROLE_VIEWER"), "action": "factoring.fund"}
+	not rest.allow with input as {"principal": human("checker", "ROLE_CREDIT_RISK"), "action": "factoring.submit"}
+}
+
+test_receipt_read_grant_does_not_allow_cash_write if {
+	rest.allow with input as {"principal": human("viewer", "ROLE_VIEWER"), "action": "factoring.receiptRead"}
+	not rest.allow with input as {"principal": human("viewer", "ROLE_VIEWER"), "action": "factoring.receiveCash"}
+}
+
+test_accounting_retry_is_operator_only if {
+	rest.allow with input as {"principal": human("operator", "ROLE_OPERATOR"), "action": "factoring.retryAccounting"}
+	rest.allow with input as {"principal": human("admin", "ROLE_ADMIN"), "action": "factoring.retryAccounting"}
+	not rest.allow with input as {"principal": human("viewer", "ROLE_VIEWER"), "action": "factoring.retryAccounting"}
+	not rest.allow with input as {"principal": human("checker", "ROLE_CREDIT_RISK"), "action": "factoring.retryAccounting"}
+	machine := {"type": "HUMAN", "id": "service-account-openbank-factoring", "roles": ["ROLE_OPERATOR"], "service_account": true}
+	not rest.allow with input as {"principal": machine, "action": "factoring.retryAccounting"}
+}
+
+test_machine_and_missing_flag_denied if {
+	machine := {"type": "HUMAN", "id": "service-account-openbank-services", "roles": ["ROLE_OPERATOR", "ROLE_ADMIN"], "service_account": true}
+	not rest.allow with input as {"principal": machine, "action": "factoring.fund"}
+	missing_flag := {"type": "HUMAN", "id": "lookalike", "roles": ["ROLE_OPERATOR"]}
+	not rest.allow with input as {"principal": missing_flag, "action": "factoring.submit"}
+}
