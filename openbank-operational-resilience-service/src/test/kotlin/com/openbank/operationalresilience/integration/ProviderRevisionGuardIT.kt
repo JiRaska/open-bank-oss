@@ -145,6 +145,55 @@ class ProviderRevisionGuardIT {
         }
     }
 
+    @Test
+    fun `repeatable read overlapping provider revisions cannot both commit`() {
+        val provider = UUID.randomUUID()
+        val start = Instant.parse("2026-01-01T00:00:00Z")
+        dataSource.connection.use { setup ->
+            setup.createStatement().use { sql ->
+                sql.executeUpdate("INSERT INTO resilience_providers (id, created_at) VALUES ('$provider', now())")
+            }
+        }
+        val started = CountDownLatch(1)
+        val failure = AtomicReference<Throwable>()
+        dataSource.connection.use { first ->
+            first.transactionIsolation = java.sql.Connection.TRANSACTION_REPEATABLE_READ
+            first.autoCommit = false
+            first.createStatement().use { sql -> sql.executeUpdate(revisionInsert(provider, 1, start, null)) }
+            val blocked = Thread {
+                try {
+                    dataSource.connection.use { second ->
+                        second.transactionIsolation = java.sql.Connection.TRANSACTION_REPEATABLE_READ
+                        second.autoCommit = false
+                        started.countDown()
+                        second.createStatement().use { sql ->
+                            sql.executeUpdate(revisionInsert(provider, 2, start.plusSeconds(1), null))
+                        }
+                        second.commit()
+                    }
+                } catch (error: Throwable) {
+                    failure.set(error)
+                }
+            }
+            blocked.start()
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            Thread.sleep(300)
+            first.commit()
+            blocked.join(5_000)
+        }
+        assertTrue(generateSequence(failure.get()) { it.cause }.any { it is SQLException })
+        dataSource.connection.use { check ->
+            check.createStatement().use { sql ->
+                sql.executeQuery(
+                    "SELECT count(*) FROM resilience_provider_revisions WHERE provider_id = '$provider'",
+                ).use { rows ->
+                    rows.next()
+                    assertEquals(1, rows.getInt(1))
+                }
+            }
+        }
+    }
+
     private fun seedCommittedRevision(): UUID {
         val provider = UUID.randomUUID()
         val start = Instant.parse("2026-01-01T00:00:00Z")

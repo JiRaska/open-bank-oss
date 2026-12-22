@@ -132,8 +132,14 @@ BEGIN
     IF TG_OP <> 'INSERT' THEN
         RAISE EXCEPTION 'provider revisions are immutable';
     END IF;
-    -- Serialize revision writes for one provider so the overlap check cannot race.
-    PERFORM 1 FROM resilience_providers WHERE id = NEW.provider_id FOR UPDATE;
+    -- Serialize revision writes for one provider. Updating the provider row also
+    -- makes a REPEATABLE READ waiter fail instead of checking a stale snapshot.
+    UPDATE resilience_providers
+       SET row_version = row_version + 1
+     WHERE id = NEW.provider_id;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'provider revision requires an existing provider';
+    END IF;
     IF EXISTS (
         SELECT 1
         FROM resilience_provider_revisions existing
