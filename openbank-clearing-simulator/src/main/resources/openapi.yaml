@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: Clearing Simulator API
-  version: 1.2.0
+  version: 1.2.1
   description: >-
     NON-PRODUCTION scheme/clearing counterparty (ADR-0104 D2). Receives a real ISO 20022
     pacs.008 credit transfer, validates it against the XSD, decides settle/reject
@@ -35,7 +35,11 @@ paths:
               type: string
       responses:
         '200':
-          description: ISO 20022 pacs.002.001.10 payment status report (ACSC settle / RJCT reject).
+          description: >-
+            ISO 20022 pacs.002.001.10 payment status report (ACSC settle / RJCT reject).
+            For a parsed credit transfer, OrgnlGrpInf/OrgnlMsgId identifies the submitted pacs.008
+            message and OrgnlEndToEndId preserves its transaction reference. A message that cannot
+            be parsed is rejected without those references.
           content:
             application/xml:
               schema:
