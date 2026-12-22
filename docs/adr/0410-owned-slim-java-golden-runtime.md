@@ -29,7 +29,7 @@ The input images and source tarballs are pinned by digest or checksum in the rec
 
 The native-library gate `.github/scripts/verify-image-native-libs.py` invokes the ELF loader inside the actual deploy image, checks the image operating system and architecture, and requires resolution of dependencies bundled by each service. The gate does not require shell access.
 
-Scan HIGH and MEDIUM findings, including unfixed findings. The current CI gate fails on detected HIGH or CRITICAL findings, including unfixed findings, unless `.github/golden-runtime.trivyignore.yaml` records an expiring statement for a finding the shipped runtime cannot reach. The full scan report still prints every finding. Java findings need their own inventory and verification because the OS scanner alone does not establish JVM vulnerability status. Track the upstream Java CPU cadence and Expat releases.
+Scan HIGH and MEDIUM findings, including unfixed findings. The current CI gate fails on detected HIGH or CRITICAL findings, including unfixed findings. Java findings need their own inventory and verification because the OS scanner alone does not establish JVM vulnerability status. Track the upstream Java CPU cadence and Expat releases.
 
 ### Compatibility and evaluation
 

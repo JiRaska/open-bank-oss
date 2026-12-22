@@ -13,7 +13,6 @@ on:
       - ".github/scripts/build-golden-runtime.sh"
       - ".github/workflows/Dockerfile.deploy"
       - ".github/workflows/golden-runtime.yml"
-      - ".github/golden-runtime.trivyignore.yaml"
   push:
     branches: [main]
     paths:
@@ -21,7 +20,6 @@ on:
       - ".github/scripts/build-golden-runtime.sh"
       - ".github/workflows/Dockerfile.deploy"
       - ".github/workflows/golden-runtime.yml"
-      - ".github/golden-runtime.trivyignore.yaml"
   schedule:
     - cron: "17 4 * * *"   # daily rebuild: ADR-0410 freshness; path filters never fire on a quiet day
   workflow_dispatch: {}
@@ -95,12 +93,9 @@ jobs:
       - name: Scan golden runtime
         run: |
           set -euo pipefail
-          # The gate honours an expiring, statement-backed exception. The full report
-          # below does not, so a waived finding stays visible until Debian ships a fix.
           trivy image openbank-golden-runtime:local \
             --scanners vuln \
             --severity CRITICAL,HIGH \
-            --ignorefile .github/golden-runtime.trivyignore.yaml \
             --exit-code 1
           trivy image openbank-golden-runtime:local \
             --scanners vuln \
