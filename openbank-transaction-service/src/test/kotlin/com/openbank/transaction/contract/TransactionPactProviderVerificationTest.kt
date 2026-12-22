@@ -134,17 +134,11 @@ class TransactionPactProviderVerificationTest {
         if (context?.interaction?.providerStates?.any { it.name == BILLING_RECORD_ONLY_STATE } == true) {
             testIdentityAssociation.setTestIdentity(BillingRecordOnlyPactFixture.identity())
         }
-        if (context?.interaction?.providerStates?.any { it.name == FACTORING_RECORD_ONLY_STATE } == true) {
-            testIdentityAssociation.setTestIdentity(FactoringRecordOnlyPactFixture.identity())
-        }
         context?.verifyInteraction()
     }
 
     @State(BILLING_RECORD_ONLY_STATE)
     fun statePostedBillingFeeJournal() = BillingRecordOnlyPactFixture.postedJournal()
-
-    @State(FACTORING_RECORD_ONLY_STATE)
-    fun statePostedFactoringFundingJournal() = FactoringRecordOnlyPactFixture.postedJournal()
 
     /**
      * Serves the negative-auth interactions of the interest, sdd, sepa-payment and swift pacts.

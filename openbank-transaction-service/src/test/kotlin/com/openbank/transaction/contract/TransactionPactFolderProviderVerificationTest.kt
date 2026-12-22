@@ -144,17 +144,11 @@ class TransactionPactFolderProviderVerificationTest {
         if (context?.interaction?.providerStates?.any { it.name == BILLING_RECORD_ONLY_STATE } == true) {
             testIdentityAssociation.setTestIdentity(BillingRecordOnlyPactFixture.identity())
         }
-        if (context?.interaction?.providerStates?.any { it.name == FACTORING_RECORD_ONLY_STATE } == true) {
-            testIdentityAssociation.setTestIdentity(FactoringRecordOnlyPactFixture.identity())
-        }
         context?.verifyInteraction()
     }
 
     @State(BILLING_RECORD_ONLY_STATE)
     fun statePostedBillingFeeJournal() = BillingRecordOnlyPactFixture.postedJournal()
-
-    @State(FACTORING_RECORD_ONLY_STATE)
-    fun statePostedFactoringFundingJournal() = FactoringRecordOnlyPactFixture.postedJournal()
 
     @State("the transaction service is available")
     fun stateServiceAvailable() {
