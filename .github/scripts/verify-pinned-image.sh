@@ -21,8 +21,11 @@ digest="${3:?digest required}"
 [[ "$tag" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$ ]] || { echo "::error::invalid tag '${tag}'"; exit 1; }
 
 repository="${repo_ref#*/}"
-ecr_digest="$(aws ecr describe-images --repository-name "$repository" \
-  --image-ids imageTag="$tag" --query 'imageDetails[0].imageDigest' --output text)"
+# The existing build role has BatchGetImage on the reviewed image repositories, not
+# DescribeImages. Resolve the tag using the same read verb needed to pull a manifest;
+# absent tags yield None/empty or an error and must fail closed.
+ecr_digest="$(aws ecr batch-get-image --repository-name "$repository" \
+  --image-ids imageTag="$tag" --query 'images[0].imageId.imageDigest' --output text)"
 if [ "$ecr_digest" != "$digest" ]; then
   echo "::error::ECR ${repository}:${tag} is ${ecr_digest}, not ${digest}; refusing to pin it"
   exit 1

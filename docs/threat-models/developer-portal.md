@@ -22,7 +22,7 @@
 | **Injection / OWASP Top-10 probing** | **Coraza + OWASP CRS** (blocking) on the Envoy HTTPRoute; the nginx rollback Ingress still runs ModSecurity + CRS. No server-side code, no DB, no query processing in the pod (static files only) → no SQLi/SSRF/RCE sink. |
 | **XSS** | Strict same-origin **CSP** (`script-src 'self'`, no inline script, no external CDN); `nosniff`; content is author-controlled static HTML. |
 | **Clickjacking** | `X-Frame-Options: DENY` + CSP `frame-ancestors 'none'`. |
-| **Repudiation** | Nginx ModSecurity JSON audit to stdout today. After cutover, Coraza matched-rule logs go through the WAF logger and Envoy access logs record the 403; do not point Coraza `SecAuditLog` at `/dev/stdout` on the shared proxy (Composer: that writer can split Envoy access-log lines). |
+| **Repudiation** | The Envoy access log records the 403 and the IDs of the matched rules (`waf_rules`). The module's own match log also contains the matched text, which can be personal data, so Alloy drops it before storage; do not point Coraza `SecAuditLog` at `/dev/stdout` on the shared proxy (Composer: that writer can split Envoy access-log lines). |
 | **Information disclosure** | No secrets in the image or pod (verified: zero-secret); `server_tokens off`; only the already-public spec + docs are served. |
 | **DoS** | Per-client **rate limiting** + connection caps at the ingress; 2 replicas; tiny resource footprint. Volumetric DDoS beyond the ingress is a known gap (no CDN/edge-DDoS in the cloud-agnostic posture — accepted for sandbox; revisit for production per ADR-0027). |
 | **Elevation / cluster pivot** | Restricted PSS, non-root (uid 101), `allowPrivilegeEscalation: false`, all caps dropped, seccomp RuntimeDefault; **egress NetworkPolicy = DNS only** (no path to internal services); dedicated namespace. |
@@ -34,7 +34,7 @@ NLB address returned GET 200 and SQLi/XSS 403 before the pending annotation move
 from the HTTPRoute to the nginx Ingress. The Ingress stays as the rollback and still
 runs ModSecurity. The route maps rate limit, body cap, timeout and response headers.
 Envoy has no native ModSecurity. The replacement is Coraza via Composer, inspecting
-request bodies up to 1MiB as nginx does. The module is mounted and allow-listed on
+request bodies up to 8KiB and refusing larger ones. The module is mounted and allow-listed on
 the shared proxy, then attached only to this HTTPRoute (`waf-extension.yaml`).
 
 ## Residual risk / follow-ups

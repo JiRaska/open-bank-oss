@@ -437,6 +437,13 @@ select_modules() {
         openbank-libs/governance/*|pacts/*.json) continue ;;
         # Verified by the verification-metadata shards (see the global-input check above).
         gradle/verification-metadata.xml) continue ;;
+        # Helm pin integrity and values are validated independently in GitOps CI.
+        # Keep every literal reader and all other unknown/global inputs in scope.
+        ci/artifacts.lock)
+          if python3 -I .github/scripts/check-artifact-lock.py --helm-updates-only "$DIFF_BASE"; then
+            echo "Decision: artifact lock updates only existing Helm pins."
+            continue
+          fi ;;
         # Same owned trees as the push path: readers are derived, never the full fleet.
         openbank-infra/*|openbank-contracts/*|docs/*|LICENSES/*) continue ;;
         openbank-*/*)
@@ -510,7 +517,7 @@ self_test() {
   mkdir -p "$repo/.github/scripts" "$repo/openbank-a-service/src" "$repo/openbank-b-service/src" "$repo/docs" \
            "$repo/openbank-c-service/src/test/kotlin"
   # Keep the fixture repository small while running the real selector helpers.
-  (cd "$root/.github/scripts" && cp coverage-floor-only-diff.py derive-fleet-scanning-test-modules.py \
+  (cd "$root/.github/scripts" && cp check-artifact-lock.py coverage-floor-only-diff.py derive-fleet-scanning-test-modules.py \
     filter-lib-test-only-paths.py gitops-image-pin-only.py library_dependency_graph.py \
     runtime_resource_inputs.py service-ci-library-dependents.py service-ci-pact-modules.sh \
     owner-export-ownership.py \
@@ -522,6 +529,11 @@ self_test() {
   printf '%s\n' 'val r = File("..").listFiles()!!.filter { it.name.startsWith("openbank-") }' > "$repo/openbank-c-service/src/test/kotlin/Scan.kt"
   mkdir -p "$repo/gradle"; : > "$repo/gradle/verification-metadata.xml"; : > "$repo/gradle/libs.versions.toml"
   : > "$repo/.gitleaks.toml"; : > "$repo/.dockerignore"
+  mkdir -p "$repo/ci"
+  cat > "$repo/ci/artifacts.lock" <<'LOCK'
+{"schema":1,"artifacts":[{"name":"helm-chart/example","kind":"helm-chart","version":"1.0.0","repo":"https://example.invalid/","platforms":{"any":{"url":"https://example.invalid/chart.tgz","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}},{"name":"gradle-distribution","kind":"binary-archive","version":"9.9.4","platforms":{"any":{"url":"https://example.invalid/gradle.zip","sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}}]}
+LOCK
+
   # The owner-export manifest lives on the base: a branch that edits it is unattributable.
   mkdir -p "$repo/scripts/statements/owner-export"
   printf '%s\n' '{"consumers": ["openbank-a-service"], "paths": {"README.md": {"producers": []},' \
@@ -766,7 +778,31 @@ self_test() {
   echo y >> "$repo/.gitleaks.toml"; sg_do commit -q -am glr || return 1
   expect pr-gitleaks-builds-its-literal-path-reader "openbank-b-service " "$(run pull_request)"
   expect push-gitleaks-builds-its-literal-path-reader "openbank-b-service " "$(run push)"
-  echo "SUBJECTS=68  # scenarios exercised"
+  pr_from_base pr-helm-lock || return 1
+  python3 -c 'from pathlib import Path; p=Path("'$repo'/ci/artifacts.lock"); p.write_text(p.read_text().replace("1.0.0", "2.0.0"))' || return 1
+  sg_do commit -q -am helm-update || return 1
+  expect pr-helm-lock-builds-no-gradle-module "" "$(run pull_request)"
+  expect push-helm-lock-keeps-fleet "openbank-a-service openbank-b-service openbank-c-service " "$(run push)"
+  echo x >> "$repo/openbank-a-service/src/A.kt"; sg_do commit -q -am mixed-source || return 1
+  expect pr-helm-lock-and-source-builds-source "openbank-a-service openbank-c-service " "$(run pull_request)"
+  python3 -c 'from pathlib import Path; p=Path("'$repo'/ci/artifacts.lock"); p.write_text(p.read_text().replace("9.9.4", "9.9.5"))' || return 1
+  sg_do commit -q -am mixed-lock || return 1
+  expect pr-mixed-helm-and-gradle-lock-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run pull_request)"
+  pr_from_base pr-malformed-helm-lock || return 1
+  echo invalid > "$repo/ci/artifacts.lock"; sg_do commit -q -am malformed || return 1
+  expect pr-malformed-lock-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run pull_request)"
+  pr_from_base pr-helm-lock-unknown-path || return 1
+  python3 -c 'from pathlib import Path; p=Path("'$repo'/ci/artifacts.lock"); p.write_text(p.read_text().replace("1.0.0", "2.0.0"))' || return 1
+  echo x > "$repo/unknown-input"; sg_do add unknown-input && sg_do commit -q -am unknown-input || return 1
+  expect pr-helm-lock-and-unknown-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run pull_request)"
+  sg_do checkout -q main || return 1
+  printf '%s\n' 'val lock = File("../ci/artifacts.lock").readText()' > "$repo/openbank-b-service/src/test/kotlin/Lock.kt"
+  sg_do add openbank-b-service/src/test/kotlin/Lock.kt && sg_do commit -q -m lock-reader || return 1
+  sg_do fetch -q origin main && sg_do checkout -q -b pr-helm-lock-reader || return 1
+  python3 -c 'from pathlib import Path; p=Path("'$repo'/ci/artifacts.lock"); p.write_text(p.read_text().replace("1.0.0", "2.0.0"))' || return 1
+  sg_do commit -q -am helm-update || return 1
+  expect pr-helm-lock-preserves-literal-reader "openbank-b-service " "$(run pull_request)"
+  echo "SUBJECTS=75  # scenarios exercised"
   return $rc
 }
 

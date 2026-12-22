@@ -116,6 +116,7 @@ dependencies {
 
     implementation(project(":openbank-libs"))
 
+    testImplementation(testFixtures(project(":openbank-libs-market")))
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.mockk)

@@ -67,6 +67,11 @@ class LedgerResourceFactoringBindingsTest {
             it.inject("callerIdentity", caller)
             it.inject("factoringBindings", bindings)
             it.inject("taintContext", SyntheticTaintContext())
+            // Production default: Transaction relay stays off until the fixture pair is enabled.
+            it.inject(
+                "syntheticTransferJournalScope",
+                SyntheticTransferJournalScope(false, Optional.empty(), Optional.empty()),
+            )
         }
     }
 

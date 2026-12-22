@@ -39,6 +39,7 @@ import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.security.Roles
 import com.openbank.libs.web.SYNTHETIC_TAINT_PROPERTY
 import com.openbank.libs.web.SyntheticTaintContext
+import com.openbank.libs.web.SyntheticTaintRelay
 import jakarta.annotation.security.RolesAllowed
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.DefaultValue
@@ -99,6 +100,9 @@ class LedgerResource(
      */
     @jakarta.inject.Inject
     private lateinit var taintContext: SyntheticTaintContext
+
+    @jakarta.inject.Inject
+    private lateinit var syntheticTransferJournalScope: SyntheticTransferJournalScope
 
     @GET
     @RolesAllowed(Roles.API, Roles.AUDITOR, Roles.VIEWER, Roles.OPERATOR, Roles.ADMIN)
@@ -224,6 +228,7 @@ class LedgerResource(
 
     @POST
     @Path("/synthetic")
+    @SyntheticTaintRelay("openbank-transaction", enabledProperty = "openbank.synthetic-transfer.relay-enabled")
     @RolesAllowed(Roles.API, Roles.OPERATOR)
     @Authorize(action = "ledger.create", resource = "")
     @Operation(summary = "Post a journal that requires an authenticated synthetic origin")
@@ -232,6 +237,7 @@ class LedgerResource(
         @Context requestContext: ContainerRequestContext,
     ): Response {
         if (!isSynthetic(requestContext)) throw ForbiddenException("Synthetic journal requires a trusted origin")
+        syntheticTransferJournalScope.requireRelayedJournal(callerIdentity, request)
         return bookJournal(request, synthetic = true)
     }
 
@@ -258,6 +264,7 @@ class LedgerResource(
 
     @POST
     @Path("/booked")
+    @SyntheticTaintRelay("openbank-transaction", enabledProperty = "openbank.synthetic-transfer.relay-enabled")
     @RolesAllowed(Roles.API)
     @Authorize(action = "ledger.create", resource = "")
     @Operation(summary = "Post an attributed journal from the transaction workload")
@@ -275,6 +282,7 @@ class LedgerResource(
         val synthetic = isSynthetic(requestContext)
         val suppliedOrigin = requireNotNull(request.synthetic) { "synthetic is required" }
         if (suppliedOrigin != synthetic) throw ForbiddenException("Journal origin does not match the trusted origin")
+        if (synthetic) syntheticTransferJournalScope.requireRelayedJournal(callerIdentity, request.journal)
         return bookJournal(request.journal, synthetic, request.booking.toDomain())
     }
 

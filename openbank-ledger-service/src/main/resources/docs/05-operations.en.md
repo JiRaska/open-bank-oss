@@ -16,6 +16,8 @@
 openbank-infra/scripts/build-push-service.sh ledger-service
 ```
 
+The container image is assembled by `.github/workflows/Dockerfile.deploy`, which starts `FROM openbank-golden-runtime:local`: Temurin 25 jlink with CDS on `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, no shell, no apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe sits at `/opt/openbank/health`. This document describes the recipe in this worktree; it does not establish cluster deployment of that base (ADR-0410).
+
 The build uses the `openbank.quarkus-service` convention plugin (ADR-0049 D1). Kover floor is enforced at **40%** lines (`koverVerify` wired into `check`); money-path target is 70%. Provider-side Pact verification runs against the shared `pacts/` dir (ADR-0063).
 
 To replay the two exact Transaction journal interactions, run
@@ -26,6 +28,17 @@ The test uses disposable PostgreSQL, Redpanda and Valkey. It verifies both journ
 and their stored synthetic classification, and checks that an unauthenticated synthetic request
 is rejected. The scoped Transaction identity applies only to the fixture. The task does not
 publish verification results to Pact Broker.
+
+At runtime, `openbank-transaction` has a method-scoped synthetic taint relay on
+`POST /api/v1/journals/synthetic` and `POST /api/v1/journals/booked`; the ordinary journal route
+does not relay it for this client. Other narrowly scoped relays may exist for other callers.
+The synthetic route retains `ROLE_API` or `ROLE_OPERATOR` and `ledger.create`; the booked route
+retains `ROLE_API`, `ledger.create`, and its Transaction workload identity check.
+This relay is off by default. Enabling `OPENBANK_SYNTHETIC_TRANSFER_RELAY_ENABLED` also requires
+the exact `OPENBANK_SYNTHETIC_TRANSFER_SOURCE_ACCOUNT_ID` and
+`OPENBANK_SYNTHETIC_TRANSFER_TARGET_ACCOUNT_ID` pair. A relayed synthetic journal is accepted only
+with those two accounts, one debit and one credit, and 0.01 CZK in both native and base amounts.
+Ordinary booked journals (`synthetic: false`, no taint header) are unaffected.
 
 The standard Gradle `test` task caps its JVM heap at 3 GiB, with a 2 GiB cap for specialized test tasks.
 
@@ -127,7 +140,7 @@ With `openbank.ledger.period-lock.mode=enforce` every refusal increments `openba
 |---|---|
 | Kotlin | 2.3.20 |
 | Quarkus | 3.33.2 LTS |
-| JDK runtime | 25 (Eclipse Temurin) |
+| JDK runtime | 25 (Temurin jlink on openbank-golden-runtime) |
 | PostgreSQL | 16 |
 | Jackson | 2.17.2 |
 | Hibernate Reactive (Panache) | via Quarkus BOM |

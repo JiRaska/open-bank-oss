@@ -69,6 +69,10 @@ PIN_KEYS = {"component", "manifest_sha", "image_source_sha", "image", "tag", "di
 # Component -> the image it is allowed to pin, where declared rather than derived.
 PINNABLE = {"admin-ui": "265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-admin-ui"}
 REGISTRY = PINNABLE["admin-ui"].rsplit("/", 1)[0]
+_platform_spec = importlib.util.spec_from_file_location("platform_direct_pin", Path(__file__).with_name("platform-direct-pin.py"))
+platform = importlib.util.module_from_spec(_platform_spec)
+_platform_spec.loader.exec_module(platform)
+
 # Image references are attributed by PARSING the manifests (YAML documents, JSON), never by
 # matching `image:` lines: a flow-style mapping, a JSON file or an initContainer would hide a
 # second image from a line regex. Fail closed: if the raw bytes mention the registry more often
@@ -457,6 +461,26 @@ def pinnable_image(component, files):
     if component in PINNABLE:
         return PINNABLE[component]
     image = derived_image(files)
+    if component in platform.COMPONENTS:
+        config = platform.COMPONENTS[component]
+        if image != f"{REGISTRY}/{config['image']}":
+            raise PinError(f"{component}: reviewed platform policy allows exactly {config['image']}")
+        identities = []
+        for entry in files.values():
+            for doc in yaml.load_all(entry.decode(), Loader=StrictLoader):
+                if doc is None:
+                    continue
+                if not isinstance(doc, dict):
+                    raise PinError(f"{component}: platform component contains a non-object manifest")
+                identity = doc.get("metadata", {})
+                if doc.get("kind") != "Deployment" or identity.get("namespace") != config["namespace"]:
+                    raise PinError(f"{component}: platform component contains an unapproved resource")
+                if not any(FLEET_REF.fullmatch(ref) and FLEET_REF.fullmatch(ref).group(1) == image
+                           for _, ref in _doc_images(doc)):
+                    raise PinError(f"{component}: reviewed Deployment has no target image")
+                identities.append(identity.get("name"))
+        if sorted(identities) != sorted(config["workloads"]):
+            raise PinError(f"{component}: platform workloads differ from reviewed policy")
     if image is None:
         raise PinError(f"{component} is not a pinnable component: its manifests on main do not "
                        f"reference exactly one {REGISTRY}/openbank-* image (declared: {sorted(PINNABLE)})")
@@ -468,7 +492,7 @@ def service_of(image):
     return image.rsplit("/", 1)[1]
 
 
-def render(root, component, manifest_sha, image_source_sha, tag, digest, rollback=False):
+def render(root, component, manifest_sha, image_source_sha, tag, digest, rollback=False, platform_metadata=None):
     """{relative path under pins/<component>/: bytes} for one pin."""
     if not COMPONENT.fullmatch(component):
         raise PinError(f"{component!r} is not a valid component name")
@@ -481,6 +505,8 @@ def render(root, component, manifest_sha, image_source_sha, tag, digest, rollbac
     image = pinnable_image(component, files)
     pin = {"component": component, "manifest_sha": manifest_sha, "image_source_sha": image_source_sha,
            "image": image, "tag": tag, "digest": digest, "rollback": bool(rollback)}
+    if component in platform.COMPONENTS:
+        pin["platform"] = platform_metadata
     validate_pin(pin, component, image)
     out = {f"manifests/{n}": data for n, data in files.items()}
     out["kustomization.yaml"] = kustomization(files, image, tag, digest).encode()
@@ -492,8 +518,9 @@ def validate_pin(pin, component, image=None):
     """Shape check. `image` is the image the component may pin at pin["manifest_sha"]; render()
     passes it, and a full check re-derives it there (an image naming no manifest is rejected
     by the byte comparison against render())."""
-    if not isinstance(pin, dict) or set(pin) != PIN_KEYS:
-        raise PinError(f"{component}: pin.json must have exactly {sorted(PIN_KEYS)}")
+    keys = PIN_KEYS | ({"platform"} if component in platform.COMPONENTS else set())
+    if not isinstance(pin, dict) or set(pin) != keys:
+        raise PinError(f"{component}: pin.json must have exactly {sorted(keys)}")
     if pin["component"] != component:
         raise PinError(f"{component}: pin.json names component {pin['component']!r}")
     for key in ("manifest_sha", "image_source_sha"):
@@ -509,6 +536,11 @@ def validate_pin(pin, component, image=None):
         raise PinError(f"{component}: digest missing or not sha256:<64 hex> ({pin['digest']!r})")
     if not isinstance(pin["rollback"], bool):
         raise PinError(f"{component}: rollback must be a boolean")
+    if component in platform.COMPONENTS:
+        try:
+            platform.validate(pin["platform"], pin["tag"], pin["image_source_sha"])
+        except ValueError as error:
+            raise PinError(str(error)) from error
 
 
 def read_pin(root, rev, component):
@@ -835,7 +867,81 @@ def is_ancestor(root, older, newer):
     return result.returncode == 0
 
 
-def check_commit(root, commit, parent, main_rev):
+def platform_seed_identity(root, rev, component):
+    """The seed may only retain the single exact image pair in reviewed main."""
+    files = component_files(root, rev, component)
+    image = pinnable_image(component, files)
+    ref = re.compile(re.escape(image) + r":([A-Za-z0-9._-]+)@(sha256:[0-9a-f]{64})")
+    matches = set()
+    for name, data in files.items():
+        for declared in parse_images(name, data):
+            if not _mentions_registry(declared):
+                continue
+            match = ref.fullmatch(declared)
+            if match is None:
+                raise PinError(f"{component}: platform seed requires every target image to be digest pinned")
+            matches.add(match.groups())
+    if len(matches) != 1:
+        raise PinError(f"{component}: platform seed requires one exact digest pin on main")
+    tag, digest = next(iter(matches))
+    match = platform.TAG.fullmatch(tag)
+    if match is None:
+        raise PinError(f"{component}: platform seed tag has no verified source identity")
+    source = git(root, "rev-parse", "--verify", f"{match['source']}^{{commit}}").strip()
+    if not SHA.fullmatch(source) or not is_ancestor(root, source, rev):
+        raise PinError(f"{component}: seed image source is not on reviewed main")
+    return source, tag, digest
+
+
+def platform_active(root, rev, component):
+    """The reviewed dedicated App must explicitly render the active deploy lane."""
+    targets = {f"{PINS_DIR}/{component}", f"{COMPONENTS_DIR}/{component}"}
+    docs = application_docs(root, rev)
+    apps = [doc for _, doc in docs if doc.get("kind") == "Application"
+            and normalise_path((doc.get("spec", {}).get("source") or {}).get("path")) in targets]
+    sources = [src for _, doc in docs for src, _ in _source_dicts(doc.get("spec") or {})
+               if normalise_path(src.get("path")) in targets]
+    if len(apps) != 1 or len(sources) != 1:
+        return False
+    app = apps[0]
+    config = platform.COMPONENTS[component]
+    source = app["spec"]["source"]
+    return (app.get("metadata", {}).get("name") == config["application"]
+            and app["spec"].get("destination", {}).get("namespace") == config["namespace"]
+            and app["spec"].get("destination", {}).get("server") == "https://kubernetes.default.svc"
+            and normalise_path(source.get("path")) == f"{PINS_DIR}/{component}"
+            and source.get("targetRevision") == "deploy/sandbox"
+            and normalise_repo(source.get("repoURL")) == THIS_REPO
+            and isinstance(app["spec"].get("syncPolicy", {}).get("automated"), dict)
+            and app["spec"]["syncPolicy"]["automated"].get("enabled", True) is True)
+
+
+def check_platform_transition(root, component, pin, old, parent, main_rev, enforce_current):
+    if component not in platform.COMPONENTS:
+        return
+    try:
+        if enforce_current and (old is None or pin["digest"] != old["digest"]):
+            if pin["manifest_sha"] != git(root, "rev-parse", main_rev).strip():
+                raise PinError(f"{component}: a new platform image must use exact current reviewed main")
+        seed = platform_seed_identity(root, pin["manifest_sha"], component) if old is None else None
+        historical = bool(old and pin["rollback"] and was_pinned_before(root, parent, component, pin))
+        policy = json.loads(git(root, "show", f"{pin['manifest_sha']}:{platform.POLICY_PATH}"))[component]
+        active = bool(old and old["digest"] != pin["digest"] and policy.get("enabled") is True
+                      and platform_active(root, pin["manifest_sha"], component))
+        platform.transition(old, pin, seed, historical, active, policy["approved_version"])
+        if old is not None and not pin["rollback"] and pin["digest"] != old["digest"]:
+            context = policy["context"]
+            if git(root, "diff", "--name-only", pin["image_source_sha"], pin["manifest_sha"], "--", context).strip():
+                raise PinError(f"{component}: current Docker context differs from candidate source")
+            recipe = git(root, "show", f"{pin['manifest_sha']}:{context}/Dockerfile")
+            if not re.search(r"^ARG " + re.escape(policy["version_arg"]) + "="
+                             + re.escape(policy["approved_version"]) + r"$", recipe, re.M):
+                raise PinError(f"{component}: approved runtime version differs from reviewed Dockerfile")
+    except ValueError as error:
+        raise PinError(f"{component}: {error}") from error
+
+
+def check_commit(root, commit, parent, main_rev, enforce_current=True):
     """Raise PinError unless deploy-branch `commit` (child of `parent`, or None for the root
     commit) satisfies the ADR-0358 contract. Returns the components it changed."""
     if parent:
@@ -860,7 +966,7 @@ def check_commit(root, commit, parent, main_rev):
                            f"the component and is not a bot action")
         validate_pin(pin, component)
         expected = render(root, component, pin["manifest_sha"], pin["image_source_sha"],
-                          pin["tag"], pin["digest"], pin["rollback"])
+                          pin["tag"], pin["digest"], pin["rollback"], pin.get("platform"))
         actual = {}
         for line in git(root, "ls-tree", "-r", commit, f"{PINS_DIR}/{component}/").splitlines():
             path = line.split("\t", 1)[1]
@@ -890,6 +996,7 @@ def check_commit(root, commit, parent, main_rev):
                                f"({old['image_source_sha'][:12]} -> {pin['image_source_sha'][:12]}); "
                                f"an older build may not overwrite a newer pin")
         tip_contract(root, component, pin, old, main_rev)
+        check_platform_transition(root, component, pin, old, parent, main_rev, enforce_current)
         image_changed = old is None or (old["tag"], old["digest"]) != (pin["tag"], pin["digest"])
         check_hold(component, pin, holds, image_changed)
     return components
@@ -902,6 +1009,10 @@ def was_pinned_before(root, rev, component, pin):
     for old_rev in git(root, "rev-list", "--first-parent", rev, "--", path).split():
         old = read_pin(root, old_rev, component)
         if old and (old.get("image_source_sha"), old.get("tag"), old.get("digest")) == want:
+            if component in platform.COMPONENTS:
+                before, target = old.get("platform", {}), pin.get("platform", {})
+                if any(before.get(key) != target.get(key) for key in ("generation", "scan_receipt_sha256")):
+                    continue
             return True
     return False
 
@@ -923,7 +1034,7 @@ def check_state(root, rev, main_rev):
             raise PinError(f"{component}: pin.json missing at {rev[:12]}")
         validate_pin(pin, component)
         expected = render(root, component, pin["manifest_sha"], pin["image_source_sha"],
-                          pin["tag"], pin["digest"], pin["rollback"])
+                          pin["tag"], pin["digest"], pin["rollback"], pin.get("platform"))
         prefix = f"{PINS_DIR}/{component}/"
         actual = {line.split("\t", 1)[1][len(prefix):]: git(root, "show", f"{rev}:{line.split(chr(9), 1)[1]}", text=False)
                   for line in git(root, "ls-tree", "-r", rev, prefix).splitlines()}
@@ -955,7 +1066,7 @@ def check_range(root, base, head, main_rev):
         parents = git(root, "rev-list", "--parents", "-n", "1", rev).split()[1:]
         if len(parents) > 1:
             raise PinError(f"{rev[:12]} is a merge commit; deploy/sandbox is linear")
-        components = check_commit(root, rev, parents[0] if parents else None, main_rev)
+        components = check_commit(root, rev, parents[0] if parents else None, main_rev, enforce_current=False)
         print(f"OK {rev[:12]} pins {', '.join(components) or '(nothing)'}")
     return len(revs)
 
@@ -1659,6 +1770,7 @@ def main(argv=None):
     r.add_argument("--tag", required=True)
     r.add_argument("--digest", required=True)
     r.add_argument("--rollback", action="store_true")
+    r.add_argument("--platform-metadata", type=Path, help="platform pin metadata JSON, where applicable")
     r.add_argument("--out", required=True, help="directory that becomes pins/<component>/")
     r.add_argument("--json", help="also write {path: base64} for the GraphQL commit here")
     c = sub.add_parser("check", help="verify deploy-branch commits in BASE..HEAD")
@@ -1679,7 +1791,8 @@ def main(argv=None):
     try:
         if args.cmd == "render":
             files = render(args.root, args.component, args.manifest_sha, args.image_source_sha,
-                           args.tag, args.digest, args.rollback)
+                           args.tag, args.digest, args.rollback,
+                           json.loads(args.platform_metadata.read_text()) if args.platform_metadata else None)
             out = Path(args.out)
             for path, data in files.items():
                 (out / path).parent.mkdir(parents=True, exist_ok=True)

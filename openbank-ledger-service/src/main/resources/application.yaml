@@ -134,6 +134,9 @@ authz:
     enforce: "${AUTHZ_FOUR_EYES_ENFORCE:false}"
 
 openbank:
+  synthetic-transfer:
+    # Method-scoped Transaction relay stays off until an exact fixture account pair is configured.
+    relay-enabled: "${OPENBANK_SYNTHETIC_TRANSFER_RELAY_ENABLED:false}"
   # Four-eyes ApprovalStore (ADR-0155): BUILD-time switch for libs-runtime's
   # RedisApprovalStoreProducer, which replaced this service's own ApprovalConfig. Removing it
   # removes the ApprovalStore bean, and with it four-eyes.

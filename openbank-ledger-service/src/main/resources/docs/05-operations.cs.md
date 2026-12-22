@@ -16,6 +16,8 @@
 openbank-infra/scripts/build-push-service.sh ledger-service
 ```
 
+Kontejnerový image skládá `.github/workflows/Dockerfile.deploy`, které startuje `FROM openbank-golden-runtime:local`: Temurin 25 jlink s CDS na `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, bez shellu, bez apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe je v `/opt/openbank/health`. Tento dokument popisuje recept v tomto worktree; nenasvědčuje nasazení této báze v clusteru (ADR-0410).
+
 Build používá convention plugin `openbank.quarkus-service` (ADR-0049 D1). Kover floor je vynucen na **40 %** řádků (`koverVerify` napojeno na `check`); money-path cíl je 70 %. Provider-side Pact verifikace běží proti sdílenému adresáři `pacts/` (ADR-0063).
 
 Pro přehrání dvou přesných interakcí zápisu žurnálu ze služby Transaction spusťte
@@ -26,6 +28,18 @@ snapshot Pactu workeru. Test používá dočasné instance PostgreSQL, Redpanda 
 obě cesty zápisu a jejich uloženou syntetickou klasifikaci a kontroluje odmítnutí
 neověřeného požadavku na syntetický žurnál. Identita Transaction platí pouze v testovací
 fixture. Úloha nezveřejňuje výsledky ověření do Pact Brokeru.
+
+Za běhu má klient `openbank-transaction` metodou omezený relay syntetické klasifikace na
+`POST /api/v1/journals/synthetic` a `POST /api/v1/journals/booked`; běžná cesta zápisu
+žurnálu tuto klasifikaci pro tohoto klienta nepřebírá. Pro jiné volající mohou existovat další
+úzce omezené relaye. Syntetická cesta zachovává `ROLE_API` nebo `ROLE_OPERATOR` a `ledger.create`;
+cesta booked zachovává `ROLE_API`, `ledger.create` a kontrolu identity workloadu Transaction.
+Tento relay je ve výchozím stavu vypnutý. Jeho zapnutí přes
+`OPENBANK_SYNTHETIC_TRANSFER_RELAY_ENABLED` vyžaduje také přesnou dvojici
+`OPENBANK_SYNTHETIC_TRANSFER_SOURCE_ACCOUNT_ID` a `OPENBANK_SYNTHETIC_TRANSFER_TARGET_ACCOUNT_ID`.
+Syntetický žurnál smí obsahovat pouze tyto dva účty, jeden debit a jeden kredit a částku
+0,01 CZK v původní i základní měně. Běžné zaúčtování (`synthetic: false`, bez hlavičky taintu) zůstává
+beze změny.
 
 ## Endpointy
 
@@ -117,7 +131,7 @@ Denní běh automatizuje `FxRevaluationScheduler`. Opakování pro obchodní den
 |---|---|
 | Kotlin | 2.3.20 |
 | Quarkus | 3.33.2 LTS |
-| JDK runtime | 25 (Eclipse Temurin) |
+| JDK runtime | 25 (Temurin jlink on openbank-golden-runtime) |
 | PostgreSQL | 16 |
 | Jackson | 2.17.2 |
 | Hibernate Reactive (Panache) | přes Quarkus BOM |

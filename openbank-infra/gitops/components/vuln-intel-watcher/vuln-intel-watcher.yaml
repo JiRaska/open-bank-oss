@@ -61,7 +61,7 @@ spec:
         - name: vuln-intel-watcher
           # Not built yet: a first-registration placeholder (fleet-attestation-placeholders.txt);
           # auto-deploy re-pins this line to sandbox-<sha>@sha256 once the image exists.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-vuln-intel-watcher:sandbox-d27bab90@sha256:152746576627a53770ae07428ff790c32eedd1b887ee650e9cbcc25219a1c850
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-vuln-intel-watcher:sandbox-8f526af3@sha256:bade6531a5377a82b0cab84a8db05f5b564a3df88f66e524b0660039b12be9ff
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

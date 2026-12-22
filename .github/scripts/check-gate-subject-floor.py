@@ -79,6 +79,7 @@ NO_CORPUS = {
     "pact-version-tree-equivalence-unit-test",
     "record-deployment-version-resolver",
     "runtime-conformance-comparators",
+    "runtime-findings-parser",
     "standing-critical-digest-guards",
     "supersede-deploy-prs-ancestry",
 

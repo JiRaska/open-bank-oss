@@ -140,6 +140,20 @@ class SupplyChainTest(unittest.TestCase):
             with self.subTest(mutation=mutation):
                 self.assertIn(message, guard.findings(path.name, doc))
 
+    def test_platform_pin_writers_require_main_only_environment(self):
+        for file, job_name in (("platform-images.yml", "direct-pin"), ("platform-repin.yml", "repin")):
+            original = yaml.safe_load((guard.ROOT / ".github/workflows" / file).read_text())
+            self.assertFalse(guard.findings(file, original))
+            for mutation in ("environment", "guard"):
+                doc = copy.deepcopy(original)
+                job = doc["jobs"][job_name]
+                if mutation == "environment":
+                    job.pop("environment")
+                else:
+                    job["steps"].pop(0)
+                with self.subTest(file=file, mutation=mutation):
+                    self.assertTrue(guard.findings(file, doc))
+
     def test_publish_older_pin_is_a_distinct_outcome(self):
         import os
         import tempfile
@@ -245,12 +259,31 @@ class SupplyChainTest(unittest.TestCase):
                     context.mkdir(parents=True)
                     (context / 'Dockerfile').write_text(f"ARG {entry['version_arg']}=1.2.3\n")
                 output = fixture / 'output'
+                fixture_env = {**{key: value for key, value in os.environ.items() if not key.startswith('GIT_')},
+                               'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull}
+                before = ''
+                if event in ('push', 'pull_request'):
+                    workflow_file = fixture / '.github/workflows/platform-images.yml'
+                    workflow_file.parent.mkdir(parents=True)
+                    workflow_file.write_text('old workflow')
+                    def git(*args):
+                        return subprocess.check_output(['git', '-C', str(fixture), '-c', 'core.hooksPath=/dev/null',
+                                                        '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.com',
+                                                        '-c', 'commit.gpgsign=false', *args], env=fixture_env, text=True).strip()
+                    git('init', '-q')
+                    git('add', '.github/workflows/platform-images.yml')
+                    git('commit', '-qm', 'base')
+                    before = git('rev-parse', 'HEAD')
+                    workflow_file.write_text('new workflow')
+                    git('add', '.github/workflows/platform-images.yml')
+                    git('commit', '-qm', 'workflow only')
                 result = subprocess.run(['bash', '-c', plan], cwd=fixture, capture_output=True,
-                                        text=True, env={**os.environ, 'EVENT': event,
-                                                        'INPUT_IMAGE': image,
+                                        text=True, env={**fixture_env, 'EVENT': event,
+                                                        'INPUT_IMAGE': image, 'BEFORE': before, 'PR_BASE': before,
                                                         'GITHUB_SHA': 'a' * 40,
                                                         'GITHUB_RUN_ID': str(run_id),
                                                         'GITHUB_RUN_ATTEMPT': str(attempt),
+                                                        'GITHUB_RUN_NUMBER': str(run_id),
                                                         'GITHUB_OUTPUT': str(output)})
                 if result.returncode:
                     return result, []
@@ -260,7 +293,7 @@ class SupplyChainTest(unittest.TestCase):
         first, images = select('repository_dispatch', 'pyrra', 1, 1)
         self.assertEqual(first.returncode, 0, first.stderr)
         self.assertEqual([image['name'] for image in images], ['pyrra'])
-        self.assertTrue(images[0]['tag'].endswith('-aaaaaaaaaaaa-r1-1'))
+        self.assertTrue(images[0]['tag'].endswith('-aaaaaaaaaaaa-r1-1-n1'))
         retry, retry_images = select('repository_dispatch', 'pyrra', 1, 2)
         self.assertEqual(retry.returncode, 0, retry.stderr)
         self.assertNotEqual(images[0]['tag'], retry_images[0]['tag'])
@@ -273,6 +306,74 @@ class SupplyChainTest(unittest.TestCase):
         self.assertEqual(scheduled.returncode, 0, scheduled.stderr)
         self.assertTrue(scheduled_images)
         self.assertTrue(all(image['refresh'] for image in scheduled_images))
+        pushed, pushed_images = select('push', '', 5, 1)
+        self.assertEqual(pushed.returncode, 0, pushed.stderr)
+        self.assertEqual(pushed_images, [])
+        pr, pr_images = select('pull_request', '', 6, 1)
+        self.assertEqual(pr.returncode, 0, pr.stderr)
+        self.assertEqual(len(pr_images), len(catalog))
+
+    def test_platform_direct_selection_supports_independent_reviewed_components(self):
+        workflow = yaml.safe_load((guard.ROOT / '.github/workflows/platform-images.yml').read_text())
+        script = next(step['run'] for step in workflow['jobs']['direct-pin']['steps'] if step.get('id') == 'active')
+        policy = json.loads((guard.ROOT / '.github/scripts/platform-direct-pin-policy.json').read_text())
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            config = root / '.github/scripts/platform-direct-pin-policy.json'
+            config.parent.mkdir(parents=True)
+            apps = root / 'openbank-infra/gitops/apps'; apps.mkdir(parents=True)
+            for component, entry in policy.items():
+                entry['enabled'] = component != 'presidio-anonymizer'
+                app = apps / f"{entry['application']}.yaml"
+                path = 'wrong' if component == 'apicurio-runtime' else component
+                app.write_text(f'    targetRevision: deploy/sandbox\n    path: pins/{path}\n')
+            config.write_text(json.dumps(policy))
+            output = root / 'output'
+            matrix = [{'repo': entry['image']} for entry in policy.values()]
+            result = subprocess.run(['bash', '-c', script], cwd=root, capture_output=True, text=True,
+                                    env={**os.environ, 'BUILD_MATRIX': json.dumps(matrix), 'GITHUB_OUTPUT': str(output)})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            lines = dict(line.split('=', 1) for line in output.read_text().splitlines())
+            self.assertEqual(lines['active'], 'true')
+            self.assertEqual(set(lines['components'].split()), {'pyrra', 'presidio-analyzer'})
+
+    def test_direct_pin_uses_build_name_and_isolates_failed_artifacts(self):
+        workflow = yaml.safe_load((guard.ROOT / '.github/workflows/platform-images.yml').read_text())
+        script = next(step['run'] for step in workflow['jobs']['direct-pin']['steps']
+                      if step.get('name') == 'Verify and write the protected platform pin')
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            config = root / '.github/scripts/platform-direct-pin-policy.json'
+            config.parent.mkdir(parents=True)
+            config.write_text(json.dumps({
+                'first': {'image': 'repo-first'},
+                'second-runtime': {'image': 'repo-second'},
+                'third': {'image': 'repo-third'},
+            }))
+            artifacts = root / 'platform-direct-pin'
+            artifacts.mkdir()
+            (artifacts / 'first.json').write_text('{"repo":"unexpected"}')
+            (artifacts / 'second.json').write_text(json.dumps({
+                'repo': 'repo-second', 'tag': 'version', 'digest': 'sha256:example',
+                'scanReceiptSha256': 'receipt',
+            }))
+            writer = root / 'deploy-pin-venv/bin/python'
+            writer.parent.mkdir(parents=True)
+            writer.write_text('#!/bin/bash\nprintf "%s\\n" "$*" >> "$RUNNER_TEMP/writes"\n')
+            writer.chmod(0o755)
+            matrix = [{'name': name, 'repo': f'repo-{name}'} for name in ('first', 'second', 'third')]
+            result = subprocess.run(['bash', '-c', script], cwd=root, capture_output=True, text=True,
+                                    env={**os.environ, 'RUNNER_TEMP': str(root),
+                                         'COMPONENTS': 'first second-runtime third',
+                                         'BUILD_MATRIX': json.dumps(matrix), 'GITHUB_SHA': 'source',
+                                         'GITHUB_SERVER_URL': 'https://github.com',
+                                         'GITHUB_REPOSITORY': 'owner/repo', 'GITHUB_RUN_ID': '123'})
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn('invalid successful candidate artifact for first', result.stdout)
+            self.assertIn('missing successful candidate artifact for third', result.stdout)
+            writes = (root / 'writes').read_text().splitlines()
+            self.assertEqual(len(writes), 1)
+            self.assertIn('--component second-runtime', writes[0])
 
     def test_platform_image_tag_follows_scan_and_attestation(self):
         workflow = yaml.safe_load((guard.ROOT / '.github/workflows/platform-images.yml').read_text())
@@ -302,17 +403,26 @@ class SupplyChainTest(unittest.TestCase):
             tag = by_name['Tag attested image']['run']
             if 'push-by-digest=true' not in push or re.search(r'(^|\s)-t\s+', push):
                 errors.append('build must push an untagged digest')
-            if not scan or '--exit-code 1' not in scan[-1] or '|| true' in scan[-1]:
-                errors.append('critical vulnerability scan must stop the release')
-            if not attest or not attest[-1].startswith('cosign_sign_and_attest ') or '|| true' in attest[-1]:
-                errors.append('failed signing or attestation must stop the release')
+            gate = next((i for i, line in enumerate(scan) if '--exit-code 1' in line and '|| true' not in line), -1)
+            receipt = next((i for i, line in enumerate(scan) if line.startswith('python3 .github/scripts/platform-scan-receipt.py ')), -1)
+            if not scan or scan[0] != 'set -euo pipefail' or gate < 0 or receipt <= gate:
+                errors.append('critical vulnerability scan must stop the release before receipt creation')
+            signing = next((i for i, line in enumerate(attest) if line.startswith('cosign_sign_and_attest ') and '|| true' not in line), -1)
+            scan_signing = next((i for i, line in enumerate(attest) if line.startswith('cosign_attest_platform_scan ') and '|| true' not in line), -1)
+            if not attest or attest[0] != 'set -euo pipefail' or signing < 0 or scan_signing <= signing:
+                errors.append('failed signing, attestation or scan receipt verification must stop the release')
+            if 'scanReceiptSha256' not in by_name['Record result']['run']:
+                errors.append('the promotion artifact must carry the signed scan receipt hash')
+            promotion = next(step for step in doc['jobs']['gitops-pr']['steps'] if step.get('id') == 'gitops_pr')
+            if 'steps.rewrite.outputs.summary' not in promotion['with']['commit-message']:
+                errors.append('the signed promotion commit must bind the scan receipt hash, not only the PR body')
             if '--prefer-index=false' not in tag or '[ "$got" = "$DIGEST" ]' not in tag:
                 errors.append('tag must preserve and verify the attested digest')
             return errors
 
         self.assertEqual(defects(workflow), [])
         for mutation in ('early-tag', 'tagged-build', 'scan-bypass', 'attest-bypass',
-                         'index-wrap', 'no-digest-check'):
+                         'scan-receipt-bypass', 'scan-receipt-no-hash', 'scan-receipt-pr-body-only', 'index-wrap', 'no-digest-check'):
             doc = copy.deepcopy(workflow)
             steps = doc['jobs']['build']['steps']
             named = {step.get('name'): step for step in steps}
@@ -327,7 +437,16 @@ class SupplyChainTest(unittest.TestCase):
                     named['Trivy image scan (gate fixable CRITICAL, report HIGH)']['run'].replace(
                         '--exit-code 1', '--exit-code 0'))
             elif mutation == 'attest-bypass':
-                named['Sign + attest (cosign + KMS, shared lib)']['run'] += '\necho attestation skipped'
+                named['Sign + attest (cosign + KMS, shared lib)']['run'] = (
+                    named['Sign + attest (cosign + KMS, shared lib)']['run'].replace('set -euo pipefail', 'set -uo pipefail') + '\necho attestation skipped')
+            elif mutation == 'scan-receipt-bypass':
+                named['Sign + attest (cosign + KMS, shared lib)']['run'] = (
+                    named['Sign + attest (cosign + KMS, shared lib)']['run'].replace('cosign_attest_platform_scan', 'echo skip'))
+            elif mutation == 'scan-receipt-no-hash':
+                named['Record result']['run'] = named['Record result']['run'].replace('scanReceiptSha256', 'skipped')
+            elif mutation == 'scan-receipt-pr-body-only':
+                promotion = next(step for step in doc['jobs']['gitops-pr']['steps'] if step.get('id') == 'gitops_pr')
+                promotion['with']['commit-message'] = 'chore(gitops): pin image'
             elif mutation == 'index-wrap':
                 named['Tag attested image']['run'] = named['Tag attested image']['run'].replace(
                     '--prefer-index=false', '')

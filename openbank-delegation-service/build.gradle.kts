@@ -19,6 +19,15 @@ tasks.test {
     // class exhausted the hosted build timeout, so reuse workers for small serial batches.
     maxParallelForks = 1
     forkEvery = 8
+    // No test uses a Dev Services container: PostgresTestResource starts the databases and the
+    // channels are in-memory or bound to PostgresRedpandaTestResource. Those resources do set this
+    // key, but too late: Quarkus starts Dev Services before any test resource, so every boot also
+    // started an unused Kafka broker, whose start script is what fails with "Text file busy".
+    systemProperty("quarkus.devservices.enabled", "false")
+    // The shutdown drain never reaches idle in these tests and always waits its full 10 s, once per
+    // application restart (34 restarts, 340 s of one CI run). Nothing here needs the drain:
+    // ShutdownQuiescerTest in openbank-libs-runtime covers it. Production keeps the default.
+    systemProperty("openbank.shutdown.quiesce.timeout", "PT0S")
     // The @PactFolder provider replays read ../pacts at test time, but Gradle did not know it:
     // a PR that changed ONLY a committed pact got this task FROM-CACHE with main's results, so
     // the new interactions were never replayed (#16650, measured on #18013). Declaring the

@@ -106,6 +106,13 @@ describe('parsers', () => {
     }
   })
 
+  it('recognizes the rebuilt Pyrra runtime repository with version and digest-only identities', () => {
+    const digest = 'a'.repeat(64)
+    expect(parseImageVersion('pyrra', 'registry.example/openbank-pyrra:v0.10.2-deadbeef-r123-1@sha256:' + digest)).toBe('0.10.2')
+    expect(parseImageVersion('pyrra', 'registry.example/openbank-pyrra@sha256:' + digest)).toBe('sha256:' + digest)
+    expect(parseImageVersion('pyrra', 'registry.example/other-openbank-pyrra:v0.10.2@sha256:' + digest)).toBeNull()
+  })
+
   it('preserves the full digest identity when a known component image has no parseable version tag', () => {
     const digest = 'a'.repeat(64)
     expect(parseImageVersion('kafka-ui', `ghcr.io/kafbat/kafka-ui@sha256:${digest}`)).toBe(`sha256:${digest}`)

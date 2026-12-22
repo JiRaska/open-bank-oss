@@ -4,6 +4,10 @@
 
 package com.openbank.productcatalog.infrastructure
 
+import com.openbank.libs.api.error.ApiError
+import com.openbank.libs.api.error.FieldError
+import com.openbank.libs.warmup.StartupWarmup
+import com.openbank.libs.web.ServiceInfo
 import com.openbank.productcatalog.domain.CardConfig
 import com.openbank.productcatalog.domain.CardNetwork
 import com.openbank.productcatalog.domain.CardTier
@@ -29,7 +33,8 @@ import io.quarkus.runtime.annotations.RegisterForReflection
 
 /**
  * Native-image registration for the JSONB persistence graph and the catalog-pack manifest
- * (`RevisionApprovalPolicy`, read by `CatalogPackSeeder` at startup). This framework concern deliberately
+ * (`RevisionApprovalPolicy`, read by `CatalogPackSeeder` at startup), shared HTTP envelopes and
+ * the startup warmup payload. This framework concern deliberately
  * lives outside the domain (ADR-0002); JVM Jackson does not need it, native deserialization does.
  */
 @RegisterForReflection(
@@ -55,6 +60,10 @@ import io.quarkus.runtime.annotations.RegisterForReflection
         EligibilitySegment::class,
         RevisionApprovalPolicy::class,
         ApprovalRoleSpec::class,
+        ServiceInfo::class,
+        ApiError::class,
+        FieldError::class,
+        StartupWarmup.WarmupPayload::class,
     ],
 )
 class ProductReflectionRegistration

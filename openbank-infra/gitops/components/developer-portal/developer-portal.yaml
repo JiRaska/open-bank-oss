@@ -1,6 +1,6 @@
 # OpenBank Developer Portal — public PSD2/XS2A documentation (ADR-0093). Static nginx, no
 # backend, no secrets, no DB: a TPP-facing read-only surface. The hard public edge lives on the
-# Ingress (TLS + ModSecurity/OWASP CRS WAF + rate limit + headers); the pod just serves files.
+# Gateway route (TLS + Coraza/OWASP CRS WAF + rate limit + headers); the pod just serves files.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

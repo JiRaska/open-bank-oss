@@ -54,7 +54,7 @@ software that an organisation with the appropriate banking licence may deploy.
 |---|---|---|
 | `openbank-admin-ui` | Next.js 16 / React 19 / TypeScript | Bank operator console — KYC, ledger, service catalog, observability |
 | `openbank-customer-edge` | Quarkus / Kotlin (BFF) | Mobile app backend-for-frontend; OPA enforce mode for authz |
-| `openbank-developer-portal` | Static site | PSD2 XS2A API explorer with WAF/ModSecurity (developer.open-bank.tech) |
+| `openbank-developer-portal` | Static site | PSD2 XS2A API explorer with a Coraza WAF (developer.open-bank.tech) |
 
 ### Core banking services
 

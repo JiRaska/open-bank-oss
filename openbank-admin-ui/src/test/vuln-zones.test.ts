@@ -17,7 +17,10 @@ const VEX = { fleet: {}, components: {} }
 const inputs = {
   vulnerabilityRows: [vuln('CVE-1', 'ReplicaSet', 'web-5d9f7c8b6d'), vuln('CVE-1', 'Pod', 'a-db-1', 'High'), vuln('CVE-2', 'ReplicaSet', 'new-5d9f7c8b6d')],
   runningContainers: [box('web-5d9f7c8b6d-x'), box('a-db-1'), box('new-5d9f7c8b6d-x')],
-  podOwners: ['web', 'new'].map(n => ({ value: 1, metric: { namespace: 'a', pod: `${n}-5d9f7c8b6d-x`, owner_is_controller: 'true', owner_kind: 'ReplicaSet', owner_name: `${n}-5d9f7c8b6d` } })),
+  podOwners: [
+    ...['web', 'new'].map(n => ({ value: 1, metric: { namespace: 'a', pod: `${n}-5d9f7c8b6d-x`, owner_is_controller: 'true', owner_kind: 'ReplicaSet', owner_name: `${n}-5d9f7c8b6d` } })),
+    { value: 1, metric: { namespace: 'a', pod: 'a-db-1', owner_is_controller: 'true', owner_kind: 'Cluster', owner_name: 'a-db' } },
+  ],
   reportKeys: [{ value: 1, metric: { namespace: 'a', resource_kind: 'ReplicaSet', resource_name: 'web-5d9f7c8b6d', container_name: 'c' } }],
   cronJobJobs: [],
 }
@@ -34,6 +37,9 @@ describe('vulnerability zones', () => {
     expect(z.internet).toMatchObject({ counts: { critical: 1, high: 0 }, kev: 1, running: 1, scanned: 1 })
     expect(z.vault).toMatchObject({ counts: { critical: 0, high: 1 }, kev: 1, running: 1, scanned: 0 })
     expect(s.unplaced).toMatchObject({ id: 'unplaced', counts: { critical: 1 }, running: 1, scanned: 0 })
+    const stale = summariseZones({ ...inputs, retiredReplicaSets: [{ metric: { namespace: 'a', replicaset: 'gone-5d9f7c8b6d' }, value: 0 }], vulnerabilityRows: [...inputs.vulnerabilityRows, vuln('CVE-OLD', 'ReplicaSet', 'gone-5d9f7c8b6d')] }, VEX, new Set(['CVE-1']), ix)!
+    expect(stale.unplaced).toMatchObject({ counts: { critical: 1 } })
+    expect(stale.zones.find(z => z.id === 'internet')!.counts.critical).toBe(1)
   })
   it('an unreadable KEV catalogue is null, not zero; no index is no zones', () => {
     expect(summariseZones(inputs, VEX, null, ix)!.zones.every(z => z.kev === null)).toBe(true)
@@ -49,8 +55,10 @@ describe('vulnerability zones', () => {
     expect(zonesOfFinding(f.find(x => x.vulnId === 'CVE-2')!, ix)).toEqual(['unplaced'])
   })
   it('zero findings is clean only after a complete scan', () => {
-    const z = (running: number, scanned: number): ZonePosture => ({ id: 'staff', counts: { critical: 0, high: 0, medium: 0 }, kev: 0, bundled: 0, unrated: 0, running, scanned })
+    const z = (running: number, scanned: number): ZonePosture => ({ id: 'staff', counts: { critical: 0, high: 0, medium: 0 }, kev: 0, bundled: 0, unrated: 0, running, scanned, fullScanComplete: true })
     expect(zoneState({ ...z(3, 3), unrated: 4 })).toBe('unrated')
+    expect(zoneState({ ...z(3, 3), fullScanComplete: false })).toBe('unchecked')
+    expect(zoneState({ ...z(3, 3), fullScanComplete: undefined })).toBe('unchecked')
     expect([zoneState(z(3, 3)), zoneState(z(3, 2)), zoneState(z(0, 0))]).toEqual(['clean', 'unchecked', 'unchecked'])
   })
   it('counts as bundled only what every copy was measured as not loaded, and never KEV', () => {

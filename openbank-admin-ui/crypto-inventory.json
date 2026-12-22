@@ -14,12 +14,12 @@
   "summary": {
     "key-exchange": {
       "compliant": 0,
-      "interim-ok": 37,
+      "interim-ok": 38,
       "gap": 94,
       "unknown-default": 80
     },
     "at-rest": {
-      "compliant": 99,
+      "compliant": 100,
       "interim-ok": 0,
       "gap": 0,
       "unknown-default": 0
@@ -1717,6 +1717,17 @@
       "category": "key-exchange",
       "kind": "jvm-default-named-groups",
       "file": "openbank-incentive-service/Dockerfile",
+      "subject": "temurin-25",
+      "algorithm": "X25519MLKEM768 first, then x25519/secp256r1/...",
+      "cnsaStatus": "interim-ok",
+      "basis": "JDK default named groups (measured on Temurin 25.0.5); no service pins jdk.tls.namedGroups",
+      "acknowledged": null
+    },
+    {
+      "id": "jvm-default-named-groups:openbank-infra%2Fdocker%2Fgolden-runtime%2FDockerfile:temurin-25",
+      "category": "key-exchange",
+      "kind": "jvm-default-named-groups",
+      "file": "openbank-infra/docker/golden-runtime/Dockerfile",
       "subject": "temurin-25",
       "algorithm": "X25519MLKEM768 first, then x25519/secp256r1/...",
       "cnsaStatus": "interim-ok",
@@ -4126,11 +4137,11 @@
       "acknowledged": null
     },
     {
-      "id": "ebs-volume:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Fmain.tf:StorageClass%40993",
+      "id": "ebs-volume:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Fmain.tf:StorageClass%401002",
       "category": "at-rest",
       "kind": "ebs-volume",
       "file": "openbank-infra/aws/envs/sandbox-platform/main.tf",
-      "subject": "StorageClass@993",
+      "subject": "StorageClass@1002",
       "algorithm": "EBS AES-256-XTS",
       "cnsaStatus": "compliant",
       "basis": "EBS CSI StorageClass parameters.encrypted",
@@ -4263,6 +4274,17 @@
       "kind": "s3-bucket-sse",
       "file": "openbank-infra/aws/envs/sandbox-platform/test-evidence-store.tf",
       "subject": "test_evidence",
+      "algorithm": "AES256",
+      "cnsaStatus": "compliant",
+      "basis": "explicit SSE configuration",
+      "acknowledged": null
+    },
+    {
+      "id": "s3-bucket-sse:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Fvuln-findings.tf:vuln_findings",
+      "category": "at-rest",
+      "kind": "s3-bucket-sse",
+      "file": "openbank-infra/aws/envs/sandbox-platform/vuln-findings.tf",
+      "subject": "vuln_findings",
       "algorithm": "AES256",
       "cnsaStatus": "compliant",
       "basis": "explicit SSE configuration",
@@ -4736,7 +4758,7 @@
       "kind": "hash-usage",
       "file": "openbank-product-catalog",
       "subject": "SHA-256",
-      "algorithm": "SHA-256 in 8 file(s)",
+      "algorithm": "SHA-256 in 9 file(s)",
       "cnsaStatus": "gap",
       "basis": "CNSA 2.0 hashing is SHA-384/512; listed only, never gated",
       "acknowledged": null
