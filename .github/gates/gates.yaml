@@ -240,6 +240,26 @@ gates:
     run: |
       python3 -I .github/scripts/check-dependency-bump-verification.py --base "${PR_DIFF_BASE}"
 
+  # A hijacked release has no CVE, so neither dependency-review nor the image scans can refuse it.
+  # This asks OSV about the packages a PR adds to any lockfile, and nothing when it adds none, so
+  # an OSV outage can only hold up PRs that change dependencies. It exits 2 when OSV cannot be
+  # read. Whole-tree re-checks run daily in malicious-package-watch.yml.
+  - id: dependency-intake
+    name: "No known-malicious package enters a lockfile; Dependabot waits before new versions (ADR-0409, #19302, enforced)"
+    group: supplychain
+    mode: enforced
+    when: pull_request
+    needs_base: required
+    rationale: "Dependabot patch bumps for npm and gradle merge without a human, and a hijacked release carries no CVE or severity for dependency-review to match. The OSV malicious-package feed lists such versions; every live lookup also asks about a known-malicious control version, so an empty answer cannot read as clean."
+    review_after: "2027-06-18"
+    budget_seconds: 90
+    min_subjects: 3000   # 6907 locked packages on 2026-12-18
+    selftest_inputs: [".github/scripts/check-malicious-packages.py"]
+    selftest: python3 -I .github/scripts/check-malicious-packages.py --self-test
+    selftest_expect: pass
+    run: |
+      python3 -I .github/scripts/check-malicious-packages.py --base "${PR_DIFF_BASE}"
+
   - id: test-intelligence-ecosystem
     name: "Test Intelligence producer/runtime/projection contract (ADR-0273, enforced)"
     group: kotlin
@@ -392,7 +412,9 @@ gates:
     min_subjects: 50
     review_after: "2027-03-02"
     rationale: "run-gates.py can enforce a wall-time ceiling and a subject floor per gate, but only where the manifest declares them; measured on the ci_gate_runs warehouse only 18 of 197 gates declare a budget, so 179 gates can slow down without limit and nothing objects. Ratcheting the undeclared count means a new gate arrives declared, and the tail is paid down deliberately."
-    selftest: python3 .github/scripts/check-gate-observability-declarations.py --self-test
+    selftest: |
+      python3 .github/scripts/check-gate-observability-declarations.py --self-test &&
+      python3 .github/scripts/derive-gate-runtime-measurements.py --self-test
     selftest_expect: pass
     selftest_inputs: [".github/scripts/check-gate-observability-declarations.py", ".github/scripts/derive-gate-runtime-measurements.py", ".github/gates/gate-runtime-measurements.json"]
     run: |
@@ -553,6 +575,18 @@ gates:
     run: |
       python3 .github/scripts/standing-critical-digest.py --self-test
       python3 openbank-infra/scripts/alert_digest_readonly_test.py
+
+  - id: runtime-digest-rescan-evidence
+    selftest_exempt: "is-a-test-suite — the run executes the exact registry digest and coverage regression suite"
+    name: "exact running image rescan resolves verified OCI manifests and preserves coverage evidence"
+    group: lint
+    mode: enforced
+    budget_seconds: 15
+    min_subjects: 6
+    rationale: "An artifact digest or a verified OCI index child is the immutable image identity. A tag or workload key cannot establish scan coverage, and an ambiguous platform or failed scan must leave closure unverified."
+    review_after: "2027-03-20"
+    run: |
+      python3 openbank-infra/scripts/runtime_digest_rescan_test.py
 
   - id: yamllint
     selftest_exempt: "third-party — yamllint's own test suite is not ours to run"
@@ -814,8 +848,9 @@ gates:
       python3 .github/scripts/check-deploy-holds.py --self-test
       python3 .github/scripts/test-conjunctive-holds.py
       python3 .github/scripts/test-deploy-hold-preparation.py
+      python3 openbank-transaction-service/deploy/test_retained_worker.py
     selftest_expect: pass
-    selftest_inputs: [".github/scripts/check-deploy-holds.py", ".github/scripts/merge-deploy-holds.py", ".github/scripts/test-conjunctive-holds.py", ".github/scripts/test-deploy-hold-preparation.py", "openbank-libs/governance/rules.yaml", "openbank-infra/gitops/components/payments/payments-services.yaml", "openbank-transaction-service/deploy/render-retained-worker.py"]
+    selftest_inputs: [".github/scripts/check-deploy-holds.py", ".github/scripts/merge-deploy-holds.py", ".github/scripts/test-conjunctive-holds.py", ".github/scripts/test-deploy-hold-preparation.py", "openbank-libs/governance/rules.yaml", "openbank-infra/gitops/components/payments/payments-services.yaml", "openbank-transaction-service/deploy/render-retained-worker.py", "openbank-transaction-service/deploy/test_retained_worker.py", "openbank-infra/gitops/components/payments/transaction-temporal-workers.yaml", "openbank-infra/gitops/components/observability/podmonitor-openbank-services.yaml", "openbank-transaction-service/src/main/resources/docs/temporal-worker-versioning.en.md"]
     run: python3 .github/scripts/check-deploy-holds.py --root . --enforce-live-strict
 
   # ADR-0358: image pins live on the bot-owned deploy/sandbox branch. The branch carries no
@@ -835,7 +870,7 @@ gates:
     review_after: "2027-04-30"
     selftest: python3 .github/scripts/check-deploy-pin-branch.py --self-test
     selftest_expect: pass
-    selftest_inputs: [".github/scripts/check-deploy-pin-branch.py", "openbank-infra/gitops/components/admin-ui/", "openbank-infra/gitops/components/aml/", "openbank-infra/gitops/components/ledger/", "openbank-infra/gitops/components/pension-fund/", ".github/scripts/check-deploy-holds.py", "openbank-libs/governance/rules.yaml"]
+    selftest_inputs: [".github/scripts/check-deploy-pin-branch.py", ".github/scripts/platform-direct-pin.py", ".github/scripts/platform-direct-pin-policy.json", "openbank-infra/gitops/components/admin-ui/", "openbank-infra/gitops/components/aml/", "openbank-infra/gitops/components/ledger/", "openbank-infra/gitops/components/pension-fund/", ".github/scripts/check-deploy-holds.py", "openbank-libs/governance/rules.yaml"]
     run: bash .github/scripts/check-deploy-pin-branch-live.sh
 
   # Issue #3345 / ADR-0237: every domain @Scheduled job registers the ADR-0160
@@ -1201,7 +1236,7 @@ gates:
     name: "no gitops RBAC grant may read a Secret holding a cert-manager private key (enforced)"
     group: gitops
     mode: enforced
-    budget_seconds: 20
+    budget_seconds: 22   # 22 = ceil(1.5 x p95) per gate-runtime-measurements.json 2026-12-18
     rationale: >-
       RBAC cannot narrow a grant to one field, so anything that may get a Certificate's Secret to copy
       its public ca.crt also reads tls.key. The first draft of the edge gateway's dedicated
@@ -1284,7 +1319,7 @@ gates:
     group: gitops
     mode: enforced
     budget_seconds: 30   # 7.6s in CI
-    selftest_inputs: ["openbank-infra/scripts/gen-network-policies.py"]
+    selftest_inputs: ["openbank-infra/scripts/gen-network-policies.py", "openbank-infra/scripts/network-policy-owners.json"]
     selftest: python3 openbank-infra/scripts/gen-network-policies.py --self-test
     selftest_expect: pass
     run: |
@@ -1322,7 +1357,7 @@ gates:
     review_after: "2027-03-04"
     selftest: python3 .github/scripts/check-netpol-coverage.py --self-test
     selftest_expect: pass
-    selftest_inputs: [".github/scripts/check-netpol-coverage.py"]
+    selftest_inputs: [".github/scripts/check-netpol-coverage.py", "openbank-infra/scripts/network-policy-owners.json"]
     run: |
       python3 .github/scripts/check-netpol-coverage.py --root . --enforce
 
@@ -1471,6 +1506,7 @@ gates:
       - "openbank-transaction-service/"
       - "openbank-treasury-service/"
       - "openbank-vop-service/"
+      - "openbank-vuln-intel-watcher/"
       - "openbank-wealth-service/"
     selftest: |
       python3 .github/scripts/check-readiness-collectors-agree.py --self-test
@@ -1713,6 +1749,7 @@ gates:
       - "openbank-infra/gitops/components/argo-rollouts/analysis-template.yaml"
       - "openbank-infra/gitops/components/argo-rollouts/strict-analysis-template.yaml"
       - "openbank-infra/tests/canary/check.py"
+      - "openbank-infra/tests/canary/native_pilot_preflight.py"
       - "openbank-infra/tests/canary/legacy-analysis-baseline.yaml"
       - "openbank-infra/tests/canary/evaluate.go"
       - "openbank-infra/tests/canary/go.mod"
@@ -1822,7 +1859,7 @@ gates:
   - id: alert-absence-coverage
     name: "critical/warning alerts declare what happens when their series vanish (#18145, enforced)"
     group: gitops
-    budget_seconds: 24
+    budget_seconds: 37   # 37 = ceil(1.5 x p95) per gate-runtime-measurements.json 2026-12-18
     mode: enforced
     rationale: >-
       321 critical/warning alerts on 2026-12-04, 35 covered against absence. A scrape break, a
@@ -1847,7 +1884,7 @@ gates:
   - id: alert-rule-hygiene
     name: "new alert rules carry for:, runbook and (statistical) a backtest (enforced)"
     group: gitops
-    budget_seconds: 24   # 24 = ceil(1.5 x p95) per gate-runtime-measurements.json 2026-11-18
+    budget_seconds: 41   # 41 = ceil(1.5 x p95) per gate-runtime-measurements.json 2026-12-18
     mode: enforced
     rationale: >-
       TrafficDropAnomaly, SpanLatencyTrendAnomaly and NodeDiskWillFillIn4h fired 16, 18 and 66
@@ -1985,10 +2022,13 @@ gates:
     # 2026-09-02) — exactly the wrong way round, since main is the lane that must re-prove the
     # gate unconditionally. `selftest_inputs` below is the same input set (check-loki-rules.py's
     # own RULE_INPUTS) driven by the shared mechanism, which runs off a pull request always.
-    selftest: python3 .github/scripts/check-loki-rules.py --self-test
+    selftest: |
+      python3 -m unittest discover -s .github/scripts/tests -p test_check_loki_rules.py &&
+        python3 .github/scripts/check-loki-rules.py --self-test
     # NARROWED, and measured both ways rather than reasoned about. The self-test's load-test
-    # half builds its OWN synthetic rule files (`good`/`bad` inside self_test()); the only repo
-    # file it reads is apps/loki.yaml, via check_ruler_wiring(). So the rule ConfigMaps under
+    # half builds its OWN synthetic rule files (`good`/`bad` inside self_test()); both suites
+    # use apps/loki.yaml for wiring, and the offline suite also reads the Python test file.
+    # So the rule ConfigMaps under
     # gitops/components are an input to the GATE, not to its falsification, and listing them
     # charged this 101s self-test to the 62% of pull requests that touch that tree for entirely
     # unrelated reasons -- every admin-ui and gitops deploy PR. Proven by experiment: corrupting
@@ -1998,6 +2038,7 @@ gates:
     selftest_inputs:
       - "openbank-infra/gitops/apps/loki.yaml"
       - ".github/scripts/check-loki-rules.py"
+      - ".github/scripts/tests/test_check_loki_rules.py"
     run: |
       # $BASE_REF is exported by the shard in ci.yml. A ${{ }} expression cannot appear in
       # this file: nothing expands it outside the workflow, so bash sees the literal text
@@ -2190,6 +2231,10 @@ gates:
     selftest_expect: pass
     needs_base: optional
     run: |
+      # Restore-only identities have no CNPG barmanObjectStore, so the association checker below
+      # cannot see them. Exercise their IAM and Pod Identity declarations in this enforced gate.
+      python3 -m unittest openbank-infra/scripts/check_developer_memory_backup_declarations_test.py -v
+
       # --base adds the SAME-DIFF rule: a PR may not add a cluster's barmanObjectStore AND its
       # pod-identity association together. GitOps deploys the Cluster minutes after merge, the
       # association exists only after `tofu apply`, and Pod Identity injects credentials at pod
@@ -2250,6 +2295,10 @@ gates:
       PostgresNoRecoveryPoint (mcp-synthetic-keycloak-db paged critical for 4 days with the
       annotation present). Re-verified 2026-12-01: self-test passes with the new cases, the real tree is clean (76 subjects), and
       run against origin/main's rules file the gate fails on exactly that cluster.
+      2026-12-17 — fourth rule (vuln-intel-watcher): a kill-switch-gated exemption
+      (KILL_SWITCH_GATED_EXEMPTIONS) holds only while the agent's Deployment sets its kill
+      switch to the literal "false". Self-test covers enabled, env absent and Deployment
+      absent; flipping vuln-intel-watcher's ENABLED to "true" in the real tree exits 1.
     min_subjects: 50
     selftest_inputs: ["openbank-infra/scripts/check-cnpg-backup-declared.py"]
     selftest: python3 openbank-infra/scripts/check-cnpg-backup-declared.py --self-test
@@ -2657,6 +2706,7 @@ gates:
       python3 .github/scripts/test-updater-global-run.py
       python3 .github/scripts/test-updater-global-slot.py
       python3 .github/scripts/test-k6-advisory-baseline.py
+      node --test perf/k6/owned-transaction-read.test.cjs
       COMPARE_K6_BASELINE_SCRIPT=.github/scripts/compare-k6-baseline.py python3 .github/scripts/test_compare_k6_baseline.py
       python3 .github/scripts/test-ui-required-build.py
       python3 .github/scripts/test-dr-network-policy-generation.py
@@ -2720,7 +2770,7 @@ gates:
     name: "governance-script unit tests"
     group: supplychain
     mode: enforced
-    budget_seconds: 187   # a real test suite; 187 = ceil(1.5 x p95) per gate-runtime-measurements.json 2026-11-18
+    budget_seconds: 234   # a real test suite; 234 = ceil(1.5 x p95) per gate-runtime-measurements.json 2026-12-18
     run: |
       python3 -m unittest discover -s openbank-infra/scripts -p '*_test.py' -v
       python3 -m unittest discover -s openbank-infra/tests -p 'test_*.py' -v
@@ -2728,6 +2778,8 @@ gates:
       python3 -m unittest discover -s .github/scripts -p '*_test.py' -v
       python3 -m unittest discover -s .github/scripts/tests -p 'test_*.py' -v
       python3 -m unittest discover -s perf/tests -p 'test_*.py' -v
+      node --test perf/tests/k6-fixture-handoff.test.mjs
+      node --test perf/tests/k6-customer-edge-write-mode.test.mjs
       bash .github/scripts/tests/test-resolve-historical-service-ref.sh
       bash .github/scripts/tests/test-checkout-provider-ref-shallow.sh
       python3 .github/scripts/test-admin-ui-delivery-baseline.py
@@ -2891,13 +2943,24 @@ gates:
     name: "offline audit-anchor verifier self-test (ADR-0031 D5)"
     group: security
     mode: enforced
-    min_subjects: 31   # 13 verifier cases + 18 live-wrapper/deployment regression tests
+    min_subjects: 62   # 23 verifier cases + 39 live-path tests (14 drive the workflow's own steps with curl/aws mocked)
+    budget_seconds: 120   # includes the hash-pinned venv install of the ML-DSA backend
     rationale: "The offline anchor verifier is the only D5 control an auditor can run without trusting the bank, and nothing in CI can exercise it against production data; its rejection paths would otherwise be code that has never run, so a tool whose only observed behaviour is VERIFIED would read as tamper-evidence while being decoration — and the party it misleads is a regulator rather than a developer."
     review_after: "2027-02-21"
+    # ADR-0403 D5: the dual-anchor cases FAIL without an ML-DSA backend, so the gate provisions
+    # the same hash-pinned requirements the live workflow uses (system site-packages kept for
+    # PyYAML; the venv's pinned cryptography shadows the system copy).
     run: |
-      offline="$(python3 .github/scripts/verify-audit-anchors.py --self-test)"
+      venv="${RUNNER_TEMP:-/tmp}/anchor-verifier-venv"
+      log="${RUNNER_TEMP:-/tmp}/anchor-verifier-install.log"
+      rm -rf "$venv"
+      python3 -m venv --system-site-packages "$venv" >"$log" 2>&1 \
+        && "$venv/bin/python" -m pip install --quiet --require-hashes --only-binary=:all: \
+          -r .github/workflows/requirements/audit-anchor-verifier.txt >>"$log" 2>&1 \
+        || { echo "::error::ML-DSA backend install failed — pip said:"; cat "$log"; exit 1; }
+      offline="$("$venv/bin/python" .github/scripts/verify-audit-anchors.py --self-test)"
       printf '%s\n' "$offline"
-      live="$(python3 .github/scripts/test-audit-anchor-attestation.py)"
+      live="$("$venv/bin/python" .github/scripts/test-audit-anchor-attestation.py)"
       printf '%s\n' "$live"
       offline_n="$(printf '%s\n' "$offline" | sed -n 's/^SUBJECTS=\([0-9][0-9]*\).*/\1/p' | tail -1)"
       live_n="$(printf '%s\n' "$live" | sed -n 's/^SUBJECTS=\([0-9][0-9]*\).*/\1/p' | tail -1)"
@@ -3655,7 +3718,7 @@ gates:
     review_after: "2027-05-18"
     selftest: python3 .github/scripts/check-public-web-fetch.py --self-test
     selftest_expect: pass
-    selftest_inputs: [".github/scripts/check-public-web-fetch.py"]
+    selftest_inputs: [".github/scripts/check-public-web-fetch.py", ".github/scripts/gen-github-api-cidrs.py"]
     run: |
       python3 .github/scripts/check-public-web-fetch.py
 
@@ -4198,6 +4261,7 @@ gates:
       python3 .github/scripts/merge-train.py --self-test-shard 0/4
       python3 .github/scripts/test-merge-train-owner-approval.py
       python3 .github/scripts/test-merge-train-close-linked-issues.py
+      python3 .github/scripts/test-merge-train-trusted-source.py
       python3 .github/scripts/e2e/merge-train-gates-yaml.test.py
     selftest_expect: pass
     # The synthetic self-test's own inputs only (#17006). The cases that read the REAL tree (every
@@ -4214,6 +4278,7 @@ gates:
       - .github/scripts/test-merge-train-main-red-freshness.py
       - .github/scripts/test-merge-train-owner-approval.py
       - .github/scripts/test-merge-train-close-linked-issues.py
+      - .github/scripts/test-merge-train-trusted-source.py
       - .github/scripts/e2e/merge-train-gates-yaml.test.py
       - .github/scripts/check-security-checklist.py
       - .github/scripts/regen-derived.sh
@@ -4715,6 +4780,34 @@ gates:
     selftest_expect: pass
     selftest_inputs: [".github/scripts/check-step-up-actions.py"]
 
+  # JIT admin elevation into the legal roles (ADR-0406 D5). Defence in depth: any file mentioning
+  # the flag or the sandbox label must be on the gate's allowlist, and configuration files are
+  # pinned to exact text. The authoritative control is the service's refusal to boot outside the
+  # sandbox.
+  - id: admin-elevation-prod-disabled
+    name: "admin legal elevation is off outside the declared sandbox manifests (ADR-0406, enforced)"
+    group: registry
+    mode: enforced
+    rationale: "An ADMIN able to take over legal roles in production would bypass ADR-0397 D5 for every customer; the runtime refusal to boot is the control, and this gate makes any change to the flag or label visible in review."
+    review_after: "2027-06-30"
+    verified: >-
+      The repository and 59 self-test cases passed on 2026-12-18. Every bypass found in review is a
+      must-flag case. Removing the allowlist check, the pins, the outside-the-pin check, the
+      symlink check, the env patch check, the escape and NUL handling, the stale-entry check, the
+      infra pin requirement, the runtime control check or the sandbox manifest cross-check turns the
+      matching cases red.
+    budget_seconds: 20
+    min_subjects: 11                     # allowlisted files mentioning the flag or the label
+    run: |
+      python3 .github/scripts/check-admin-elevation-prod-disabled.py
+    selftest: python3 .github/scripts/check-admin-elevation-prod-disabled.py --self-test
+    selftest_expect: pass
+    selftest_inputs:
+      - ".github/scripts/check-admin-elevation-prod-disabled.py"
+      - "openbank-infra/gitops/components/legal-process/legal-process-service.yaml"
+      - "openbank-legal-process-service/src/main/resources/application.yaml"
+      - "openbank-legal-process-service/src/main/kotlin/com/openbank/legalprocess/elevation/AdminElevationSettings.kt"
+
   # Admin-ui IAOps governance snapshot drift (ADR-0029 D3 / ADR-0031).
   # openbank-admin-ui/ai-governance-snapshot.json is DERIVED from curated rollout prose
   # plus machine-checkable repo facts (agents.yaml, prompt-registry coverage, evals
@@ -4818,7 +4911,7 @@ gates:
   - id: signing-algorithm-inventory-drift
     name: "signing-algorithm inventory is derived from realm templates + gitops OIDC pins (ADR-0391, enforced)"
     group: registry
-    budget_seconds: 40   # green CI run 48571569519 on head d3be3636 measured 24.9s (self-test + gitops + service-config + code-signer scan); budget = ~1.5x
+    budget_seconds: 41   # 41 = ceil(1.5 x p95) per gate-runtime-measurements.json 2026-12-18
     mode: enforced
     min_subjects: 80   # inventory rows: realm defaults/keys, client overrides, every verifier pin
     rationale: "The admin UI's RSA-vs-EC view must be what the tree configures, not a hand-kept list; a stale derived file would show an RS256 client that was removed, or hide one that was added."
@@ -4915,7 +5008,7 @@ gates:
       PR-scope reconstruction. They prove rejection of revoked, foreign, after-merge,
       incomplete and unavailable evidence, old backend capability, and incorrect read-back.
     budget_seconds: 60
-    min_subjects: 48
+    min_subjects: 53
     rationale: >-
       A successful App merge must preserve the actual executor separately from the human
       authorizer. A green record with a fabricated HUMAN actor or unverified authorization
@@ -6462,7 +6555,7 @@ gates:
     selftest_exempt: "is-a-test-suite"
     rationale: "The detect step's logic moved out of services-ci.yml to get headroom under workflow-run-step-size; the self-test keeps the extracted selector falsifiable."
     review_after: "2027-04-23"
-    budget_seconds: 25   # 25 = ceil(1.5 x p95) per gate-runtime-measurements.json 2026-11-18
+    budget_seconds: 40   # 40 = ceil(1.5 x p95) per gate-runtime-measurements.json 2026-12-18
     min_subjects: 4
     run: |
       bash .github/scripts/service-ci-select-modules.sh --self-test
@@ -6482,6 +6575,54 @@ gates:
     min_subjects: 40
     run: |
       python3 .github/scripts/test-service-ci-path-selection.py
+
+  - id: owner-export-manifest-coverage
+    name: "Owner-export: every tracked file is attributable by owners.json (enforced)"
+    group: gitops
+    mode: enforced
+    rationale: "owners.json is the only source Services CI uses to map owner-export paths to their producer and consumer modules; a tracked file it cannot attribute would make every PR touching it build the full fleet, and a duplicated key would silently drop an owner."
+    review_after: "2027-06-18"
+    budget_seconds: 10
+    min_subjects: 5
+    selftest_inputs: [".github/scripts/owner-export-ownership.py"]
+    selftest: python3 .github/scripts/owner-export-ownership.py --self-test
+    selftest_expect: pass
+    run: |
+      files=$(git ls-files scripts/statements/owner-export | grep -vx 'scripts/statements/owner-export/owners.json')
+      python3 .github/scripts/owner-export-ownership.py --map <<< "$files" >/dev/null
+      echo "SUBJECTS=$(grep -c . <<< "$files")"
+
+  - id: owner-export-postgres-fixtures
+    name: "Owner-export PostgreSQL fixtures run against the real migrations (enforced)"
+    group: gitops
+    mode: enforced
+    selftest_exempt: >-
+      is-a-test-suite — each test_*.py IS the test. It executes the tracked read-only extracts in
+      a network-less PostgreSQL container over the billing, interest and statement migrations and
+      the historical backfill planner; falsified by breaking an extract's column scope or digest,
+      which its own refusal checks assert.
+    rationale: "The fixtures read migrations under three services, the historical planner and its tests; a path-filtered workflow missed those inputs and could not be required, so it runs here on every PR."
+    review_after: "2027-06-18"
+    budget_seconds: 120   # 13 s measured locally 2026-12-18, plus one pinned image pull
+    min_subjects: 1
+    run: |
+      # The fixtures run with --pull=never, so pull the pinned images they name themselves.
+      images=$(grep -ohE 'postgres@sha256:[0-9a-f]{64}' scripts/statements/owner-export/test_*.py | sort -u)
+      [ -n "$images" ] || { echo "no pinned PostgreSQL image found in the fixtures" >&2; exit 1; }
+      for image in $images; do
+        for attempt in 1 2 3; do
+          docker pull --quiet "$image" >/dev/null && break
+          [ "$attempt" = 3 ] && { echo "cannot pull $image" >&2; exit 1; }
+          sleep $((attempt * 15))
+        done
+      done
+      count=0
+      for fixture in scripts/statements/owner-export/test_*.py; do
+        [ -e "$fixture" ] || continue
+        python3 -I "$fixture"
+        count=$((count + 1))
+      done
+      echo "SUBJECTS=$count"
 
   - id: gitops-image-pin-only
     name: "Services CI: image-pin-only GitOps diffs are inert, everything else relevant (enforced)"
@@ -6578,7 +6719,7 @@ gates:
     min_subjects: 150   # 235 panel queries across 27 dashboards today (2026-08-19)
     rationale: "A panel over a metric nothing emits renders 'No data', which is indistinguishable from a metric that is merely quiet — so nobody opening the dashboard can tell it is broken."
     review_after: "2027-02-19"
-    selftest_inputs: [".github/scripts/check-dashboard-metric-emitted.py"]
+    selftest_inputs: [".github/scripts/check-dashboard-metric-emitted.py", ".github/scripts/metricsrc.py", "openbank-infra/gitops/components/party/clamav-health.yaml"]
     selftest: |
       python3 .github/scripts/check-dashboard-metric-emitted.py --selftest
     selftest_expect: pass
@@ -6639,7 +6780,7 @@ gates:
     min_subjects: 80   # 115 alert rules in gitops PrometheusRule CRs today (2026-08-19)
     rationale: "A critical money-path alert that cannot fire reads exactly like a healthy one; nothing in Prometheus, promtool or Alertmanager distinguishes them."
     review_after: "2027-02-19"
-    selftest_inputs: [".github/scripts/check-alert-metric-emitted.py"]
+    selftest_inputs: [".github/scripts/check-alert-metric-emitted.py", ".github/scripts/metricsrc.py", "openbank-infra/gitops/components/party/clamav-health.yaml"]
     selftest: |
       python3 .github/scripts/check-alert-metric-emitted.py --selftest
     selftest_expect: pass
@@ -6740,7 +6881,7 @@ gates:
   - id: kafka-deployment-wiring
     name: "Kafka-using service has KAFKA_BOOTSTRAP_SERVERS wired in its Deployment (issue #4701, enforced)"
     group: data
-    budget_seconds: 24
+    budget_seconds: 25   # 25 = ceil(1.5 x p95) per gate-runtime-measurements.json 2026-12-18
     mode: enforced
     rationale: "A service whose outbox producer reads KAFKA_BOOTSTRAP_SERVERS falls through to SmallRye's bare localhost:9092 default when its Deployment omits the env var — the pod stays Ready and only the reactive-messaging channel's own readiness probe (or a hand-read log) shows the outbox dispatcher parking every event DEAD after retry exhaustion (#4701)."
     review_after: "2027-02-19"
@@ -8850,6 +8991,41 @@ gates:
     run: |
       python3 .github/scripts/check-vex-resolved-version.py
 
+  - id: vex-product-ids
+    name: "a new or edited VEX statement names its product purl and timestamp (#12175, enforced)"
+    group: supplychain
+    mode: enforced
+    when: pull_request
+    needs_base: required
+    rationale: >-
+      Most overlays omit products, and Trivy ignores a VEX statement that does not name
+      the scanned product. Historical statements stay as they are. A statement this PR
+      adds or changes must carry a resolved product purl and an RFC 3339 timestamp, so a
+      new verdict cannot be invisible to the scanner.
+    review_after: "2027-03-19"
+    # No min_subjects: most pull requests change no overlay. The gate prints SUBJECTS=.
+    selftest: python3 .github/scripts/check-vex-product-ids.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-vex-product-ids.py"]
+    budget_seconds: 20  # git diff of the overlay directory plus JSON compare
+    run: |
+      python3 .github/scripts/check-vex-product-ids.py --base "${PR_DIFF_BASE}"
+
+  - id: runtime-findings-parser
+    selftest_exempt: "is-a-test-suite — the run is the parser self-test; a second invocation is the same signal"
+    name: "the runtime findings export parser rejects a stale, empty or unreadable file (ADR-0408 S3b, enforced)"
+    group: supplychain
+    mode: enforced
+    rationale: >-
+      vex-triage opens SLA issues from the runtime inventory. A parser that accepts a
+      stale or empty export would close those issues or report a silent zero. The
+      self-test feeds both the usable file and the cases the parser must reject.
+    review_after: "2027-03-19"
+    budget_seconds: 15  # self-test only; a few gzip fixtures
+    run: |
+      python3 .github/scripts/runtime_findings.py --self-test
+      python3 .github/scripts/test-vex-runtime-triage.py
+
   # ADR-0254. incluster-hostname-resolution shipped advisory with a "these six findings are
   # all benign" note; three were live (settlement-service and onboarding-service dialling
   # hostnames that resolve in no namespace). The note was never re-checked. Every mode:
@@ -8937,7 +9113,7 @@ gates:
     name: "every incoming channel dead-letters into an explicit topic it may write (#5745, enforced)"
     group: gitops
     mode: enforced
-    rationale: "The #5698 sweep's rethrows depend on a DLQ that existed on 4 of 44 channels; each of the three ways to mis-wire one is silent at boot and invisible until a consumer wedges in production."
+    rationale: "The #5698 sweep's rethrows depend on a DLQ that existed on 4 of 44 channels; each of the three ways to mis-wire one is silent at boot and invisible until a consumer wedges in production. Requirement 7 (2026-12-18): a DLQ channel needs an explicit nested dead-letter-queue.value.serializer, or the parked value can be JSON-encoded a second time (analytics-events-in: 104 of 104 records); pre-existing channels are a shrink-only baseline (KNOWN_NO_VALUE_SERIALIZER) tracked by #19272."
     review_after: "2027-02-19"
     selftest: python3 .github/scripts/check-incoming-dlq-wiring.py --self-test
     selftest_expect: pass
@@ -9194,7 +9370,11 @@ gates:
       - ".github/scripts/shard-verification-modules.py"
       - ".github/workflows/admin-ui-deploy.yml"
       - ".github/workflows/admin-ui-repin.yml"
+      - ".github/workflows/platform-repin.yml"
       - ".github/scripts/publish-deploy-pin.py"
+      - ".github/scripts/check-deploy-pin-branch.py"
+      - ".github/scripts/platform-direct-pin.py"
+      - ".github/scripts/platform-direct-pin-policy.json"
       - ".github/workflows/auto-deploy.yml"
       - ".github/workflows/platform-images.yml"
     selftest: |
@@ -9292,15 +9472,15 @@ gates:
 
   # ADR-0352 §5, §11, §12: the DSL is sugar and the committed IR JSON is the artifact. Every
   # authoring path must yield the same canonical bytes: the static half here holds that each
-  # committed ir/<name>.json has a DSL product of that name and that both JVM halves exist, are not
-  # disabled and cover their set — ReferenceProductsTest (DSL == committed IR) and, since phase 5a,
-  # ProductIrAuthoringParityTest (obp CLI == MCP product_compile, byte for byte). The Studio form
-  # surface (phase 6) is not on main and is printed PENDING on every run.
+  # committed ir/<name>.json has a DSL product of that name and that the three JVM suites exist, stay
+  # enabled and cover the reference set — ReferenceProductsTest (DSL == committed IR),
+  # ProductIrAuthoringParityTest (obp CLI == MCP), and IrLintContractTest (Studio JSON editor's
+  # catalog lint endpoint == committed IR). Draft-from-form authoring is reported as pending.
   - id: product-ir-authoring-parity
-    name: "committed product IR equals the DSL, and the CLI and MCP surfaces compile it to the same bytes (ADR-0352, advisory)"
+    name: "product IR canonical parity across DSL, CLI, MCP and Studio JSON lint (ADR-0352, advisory)"
     group: kotlin
     mode: advisory
-    rationale: "A hash on origin/main is what the catalog may publish (ADR-0352 §7); if two authoring surfaces yield two hashes for one product, the review approved neither. The JVM halves are tests; this half keeps their scope equal to the committed files and the registered surfaces."
+    rationale: "A hash on origin/main is what the catalog may publish (ADR-0352 §7); if two authoring surfaces yield two hashes for one product, the review approved neither. The JVM tests assert runtime parity. This check keeps their scope equal to the committed files and registered surfaces."
     review_after: "2027-03-31"
     verified: "2026-10-29 — 3 committed reference IRs each have a DSL product and both parity tests. STATIC half: 23 --self-test cases (a missing, disabled, one-sided, comment-only or status-blind surface test each red). Surface half covers lint/compile/simulate/explain plus invalid-IR and unknown-rule failures on RAW bytes and isError==non-zero exit; proven red by perturbing the MCP handler in place (EUR->CZK bytes: 3/3 red; failures not flagged isError: 3/3 red), green on revert. Studio form surface PENDING (no draft-from-form path on main)"
     budget_seconds: 10

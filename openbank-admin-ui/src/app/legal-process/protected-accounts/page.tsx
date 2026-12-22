@@ -2,10 +2,11 @@
 
 'use client'
 
-// Protected-account requests (o.s.ř. §304c; account-service ProtectedAccountResource). account-service
-// offers no list endpoint, so a request is opened by its id or recorded here. Each action is shown
-// only to the role the endpoint admits and hidden from the identity the service would refuse as
-// maker (proposer, court-notice recorder, withdrawal recorder) — a hint; the service enforces it.
+// Protected-account requests (o.s.ř. §304c; account-service ProtectedAccountResource). Front-line
+// staff intentionally open a request by its id or record it here rather than browse the legal queue.
+// Each action is shown only to the role the endpoint admits and hidden from the identity the service
+// would refuse as maker (proposer, court-notice recorder, withdrawal recorder) — a hint; the service
+// enforces it.
 
 import { useState } from 'react'
 import Link from 'next/link'
@@ -17,6 +18,8 @@ import { DataUnavailable } from '@/components/feedback/DataUnavailable'
 import { PageHeader, StatusBadge } from '@/components/ui'
 import { postJson, protectedActions, refusalText, protectedFailureText, type ProtectedAction } from '@/lib/legal/ui'
 import { protectedRequestSchema, type ProtectedRequest } from '@/lib/legal/types'
+import { ClientDocuments } from '@/components/legal/ClientDocuments'
+import { ClientDocumentHandOver } from '@/components/legal/ClientDocumentHandOver'
 
 const base = '/api/legal-protected-accounts'
 
@@ -29,6 +32,7 @@ export default function ProtectedAccountsPage() {
   const [request, setRequest] = useState<ProtectedRequest | null>(null)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const [handedOver, setHandedOver] = useState(0)
   const [form, setForm] = useState({ partyId: '', debtorLegalName: '', requestedOn: '', enforcedAccountId: '', declared: false })
   const [reason, setReason] = useState('')
   const [documentReference, setDocumentReference] = useState('')
@@ -215,6 +219,9 @@ export default function ProtectedAccountsPage() {
         {actions.filter(a => a !== 'court-notice').map(a => <button key={a} className={a.endsWith('approve') || a === 'proposal' ? 'btn btn-primary' : 'btn btn-secondary'} disabled={busy || ((a === 'proposal/reject' || a === 'withdrawal') && !reason.trim())
           || (a === 'withdrawal' && !documentReference.trim())} onClick={() => void run(a)}>{label[a]}</button>)}
       </div>
+      <ClientDocuments requestId={request.id} refreshKey={handedOver} />
+      {/* Keyed: a picked file must never carry over to another debtor's request. */}
+      <ClientDocumentHandOver key={request.id} requestId={request.id} onHandedOver={() => setHandedOver(n => n + 1)} />
     </section>}
   </>
 }

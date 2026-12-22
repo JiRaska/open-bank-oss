@@ -42,8 +42,9 @@ private const val UNPROCESSABLE_ENTITY = 422
  * §38d withholding-tax filing (ADR-0180).
  *
  * Reads are open to auditor/viewer/operator/admin — a tax return is exactly the artefact an auditor
- * needs to see. Both state changes are operator-only and four-eyes separated: whoever assembled a
- * period may not also record it as filed.
+ * needs to see. Every state change is operator-only and four-eyes separated: whoever assembled a
+ * period may neither approve it (403) nor record it as filed, and filing requires a prior approval
+ * (409 NOT_APPROVED otherwise).
  *
  * `@RolesAllowed` is the coarse gate; `@Authorize` adds the OPA decision
  * (openbank-infra/gitops/components/tax-reporting/tax_reporting_rest_ext.rego), which is where a
@@ -100,12 +101,25 @@ class TaxFilingResource(private val taxFilingService: TaxFilingService, private 
     }
 
     @POST
+    @Path("/{period}/approve")
+    @RolesAllowed(Roles.OPERATOR)
+    @Authorize(action = "tax.filing.approve", resource = "#period")
+    @Operation(
+        summary = "Approve the assembled figures, attesting their content hash " +
+            "(ASSEMBLED → APPROVED; maker-checker, the assembler may not approve)",
+    )
+    suspend fun approve(@PathParam("period") period: String): Response {
+        val record = taxFilingService.approve(parsePeriod(period), by = actingPrincipal())
+        return Response.ok(record.toResponse()).build()
+    }
+
+    @POST
     @Path("/{period}/filed")
     @RolesAllowed(Roles.OPERATOR)
     @Authorize(action = "tax.filing.file", resource = "#period")
     @Operation(
-        summary = "Record that the assembled return was submitted, with its FÚ/EPO reference " +
-            "(ASSEMBLED → FILED; four-eyes, the assembler may not file)",
+        summary = "Record that the approved return was submitted, with its FÚ/EPO reference " +
+            "(APPROVED → FILED; 409 NOT_APPROVED from ASSEMBLED; the assembler may not file)",
     )
     suspend fun markFiled(@PathParam("period") period: String, request: MarkFiledRequest): Response {
         val record = taxFilingService.markFiled(parsePeriod(period), request.reference, by = actingPrincipal())
@@ -166,6 +180,9 @@ data class TaxFilingResponse(
     val dueDate: String,
     val assembledAt: String?,
     val assembledBy: String?,
+    val approvedAt: String?,
+    val approvedBy: String?,
+    val approvedHash: String?,
     val filedAt: String?,
     val filedBy: String?,
     val filingReference: String?,
@@ -192,6 +209,9 @@ private fun TaxFilingRecord.toResponse() = TaxFilingResponse(
     dueDate = dueDate.toString(),
     assembledAt = assembledAt?.toString(),
     assembledBy = assembledBy,
+    approvedAt = approvedAt?.toString(),
+    approvedBy = approvedBy,
+    approvedHash = approvedHash,
     filedAt = filedAt?.toString(),
     filedBy = filedBy,
     filingReference = filingReference,
@@ -221,7 +241,12 @@ class TaxFilingNotFoundExceptionMapper : ExceptionMapper<TaxFilingNotFoundExcept
 @Provider
 class TaxConflictExceptionMapper : ExceptionMapper<TaxConflictException> {
     override fun toResponse(exception: TaxConflictException): Response = Response.status(CONFLICT)
-        .entity(mapOf("error" to (exception.message ?: "Conflict")))
+        .entity(
+            buildMap {
+                put("error", exception.message ?: "Conflict")
+                exception.code?.let { put("code", it) }
+            },
+        )
         .type(MediaType.APPLICATION_JSON)
         .build()
 }

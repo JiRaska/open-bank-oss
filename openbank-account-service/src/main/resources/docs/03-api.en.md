@@ -146,6 +146,8 @@ Unified via `openbank-libs.api.ApiError`:
 | 401 | `unauthorized` | missing / invalid token |
 | 403 | `forbidden` | role missing for the endpoint |
 | 404 | `account-not-found` | ID does not exist |
+| 404 | `PROTECTION_ACCOUNT_NOT_FOUND` | protected-account status of an unknown account |
+| 404 | `PROTECTION_PARTY_NOT_FOUND` | protected-account status of an unknown party |
 | 409 | `idempotency-key-mismatch` | replay with a different body |
 | 409 | `account-already-closed` | close has already happened |
 | 422 | `account-frozen` | mutation on a frozen account |
@@ -182,6 +184,10 @@ Under `/api/*` the bearer mechanism is the only accepted authentication on both 
 
 ## Account list cursor pagination
 
+The party list, search and ACTIVE sweep return the effective page size as `pagination.limit`.
+When `pagination.hasNextPage` is true, pass the opaque `pagination.nextCursor` unchanged as the
+next request's `cursor`. The last page has `hasNextPage: false` and omits `nextCursor`.
+
 `GET /api/v1/accounts?partyId=...` returns a party's accounts ordered by account type first (current, then savings, then other types) and by id within a type. The cursor is still the opaque encoding of the last returned account id. To continue a page the service reads that account back, restricted to the same party, takes its account type, and returns the rows that sort strictly after it in that same ordering. Comparing the id alone would skip savings accounts whose id is lower than the last current account's id. A cursor that is malformed, names no account, or names an account owned by a different party is rejected with `400`, so a cursor cannot be used to probe another party's accounts.
 
 **Customer scope (list and search).** A customer-acting caller (edge client `azp`) may list only its own party: `partyId` must equal `X-Customer-Party-Id`, otherwise `404` and nothing is read; without the header the answer is `404`. `GET /api/v1/accounts/search` is scoped to the caller's party inside the repository query, so the rows, `hasNextPage` and the cursor all derive from the caller's own accounts. Staff and machine callers are unscoped, as before.
@@ -201,3 +207,35 @@ Whether a call is made for a customer is decided by the verified caller (libs `C
 by the header's presence: customer-edge's own service-account without the header gets the same 404.
 Staff and machine callers without the header keep the reach their OPA grant decides. The
 `/authorizations/effective` read answers 404 the same way, also for an account with no owner entry.
+
+## Protected-account status (API 1.39.0)
+
+Two reads report whether a Czech protected account (o.s.ř. §304c) is established:
+
+| Read | Who may call it |
+|---|---|
+| `GET /api/v1/accounts/{accountId}/protection` | Signed-in staff with one of the roles operator, supervisor, compliance, auditor, or one of the four legal roles. No machine. |
+| `GET /api/v1/parties/{partyId}/protection` | The same staff, and one machine: customer-edge's own client, for the customer channel. |
+
+Everyone else gets 403, including admin, viewer, every other machine and a person who holds only
+`ROLE_API`. customer-edge has no access to any other protected-account operation. It checks that the
+customer asks about their own party; account-service does not repeat that check.
+
+The party read reports the established request if there is one, otherwise the newest request still in
+progress, otherwise no request. A withdrawn request is not reported.
+
+| Field | Meaning |
+|---|---|
+| `protected` | `true` only when the reported request is `ESTABLISHED`. |
+| `requestId`, `status` | The reported request; both are null when there is none. |
+| `designatedAccountId`, `designatedAt` | The protected account and the date it was established; null until then. |
+| `protectedAmount`, `remaining` | Not modelled yet, always null. |
+| `withdrawalPending` | Party read only. `true` when a withdrawal of the reported request was recorded and awaits confirmation by a second identity. It does not say who recorded it or why. |
+
+An unknown account answers 404 with the code `PROTECTION_ACCOUNT_NOT_FOUND`. A party with neither an
+account nor a protected-account request here answers 404 with `PROTECTION_PARTY_NOT_FOUND`. Any other
+answer outside 2xx, including a 404 without these codes, means the status is unknown. The caller must
+not present it as protection or as its absence.
+
+A party merge leaves a request in progress on the retired party, so the read for the surviving party
+does not report it (#19284).

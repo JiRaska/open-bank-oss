@@ -207,6 +207,18 @@ client attributes. An existing realm skips startup import, so apply the same att
 the disaster-recovery import through [runbook 0009](../../../../docs/runbooks/0009-keycloak-realm-import-reconcile.md).
 To roll back the running client, remove the attribute so it inherits the realm theme.
 
+## Developer Memory login theme
+
+The `developer-memory-console` client selects `developer-memory`, which shows the
+Galaxy of Memories artwork and uses Keycloak's standard login templates. Run
+`bash gen-theme-configmap.sh` after updating the theme sources.
+
+After the reviewed GitOps change syncs and Keycloak is ready, set
+`attributes.login_theme=developer-memory` on the existing console client in the
+staff realm, preserving its other attributes. Reconcile the disaster-recovery
+import using [runbook 0009](../../../../docs/runbooks/0009-keycloak-realm-import-reconcile.md).
+Remove the client attribute to restore the shared realm theme.
+
 ## Relocated prose
 
 The five comments removed from `customers-realm-template.json`, by path.
@@ -360,6 +372,37 @@ mints that user a real session via RFC 8693 token-exchange scoped to the `openba
 audience (impersonation + a token-exchange fine-grained-authz permission on
 `openbank-app`). Kept separate from `customer-edge-admin`, whose blast radius is
 deliberately narrower (`party_id` attribute writes only).
+
+Both accounts' `realm-management` roles are declared twice on purpose: under `users`
+(what the account holds) and under `clientScopeMappings` (what its token may carry, since
+both clients have `fullScopeAllowed: false`). Without either half a cold-started realm
+answers 403 on every Admin REST call. `check-realm-user-role-parity.py` fails the drift job
+when an account of a declared client holds a role live and the template omits the account.
+
+### `clients[realm-management]` (customers realm)
+
+Keycloak creates this client itself. The template declares it only to carry the permissions
+behind the passkey token exchange. For a token with the `openbank-app` audience Keycloak checks
+two, and either one alone answers `Client not allowed to exchange`:
+
+- `admin-impersonating.permission.users`: who may act for a customer;
+- `token-exchange.permission.client.<id>`: who may request a token for `openbank-app`.
+
+The first alone also admits an exchange to the requesting client itself. Both name one policy,
+`edge-webauthn-tx`, which admits `openbank-edge-webauthn` only. Keycloak looks the permissions up
+by these exact names, and `<id>` is the `id` of `openbank-app`, which is why that client has a
+fixed one in the template. It differs from an already running realm's id.
+
+Declaring the client changes how Keycloak imports it:
+
+- **Roles:** `roles.client.realm-management` has to list the built-in roles and the composites of
+  `realm-admin`, or `realm-admin` loses the roles the `users` section references. After a Keycloak
+  upgrade compare the list with a realm created without a template.
+- **Service account:** the import gives the client a service account, whatever the template says.
+  It holds only `uma_protection` and the default roles.
+- **Scopes:** both resources list every scope Keycloak manages. With fewer, the admin API answers
+  400 when an operator opens the permissions. The users permission view still reports
+  `enabled: false` until someone enables it there; the exchange works either way.
 
 ## MCP connect (ADR-0385 D3, #16672) — REQUIRED owner apply step
 

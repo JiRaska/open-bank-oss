@@ -41,7 +41,7 @@ spec:
     # applied (selfMonitoring removed in 9.x, SingleBinary renamed Monolithic in 12.x).
     repoURL: https://grafana-community.github.io/helm-charts
     chart: loki
-    targetRevision: 18.13.7   # Loki app v3.7.8 (latest 3.x; TSDB v13 unchanged)
+    targetRevision: 18.13.7   # chart stays; image pin below is Loki 3.7.11
     helm:
       releaseName: loki
       valuesObject:
@@ -61,7 +61,8 @@ spec:
           # infra card reads a clean '3.3.2' from gitops instead of the binary's ugly
           # branch-build self-report ('release-3.3.x-...' from /status/buildinfo).
           image:
-            tag: "3.7.8"
+            tag: "3.7.11"
+            digest: sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
           auth_enabled: false
           # The community chart defaults `abort_if_cluster_join_fails: true`. With ONE
           # replica there is no peer to join: the headless loki-memberlist Service has
@@ -271,6 +272,8 @@ spec:
         sidecar:
           image:
             repository: kiwigrid/k8s-sidecar
+            tag: 2.14.7
+            digest: sha256:2118cbf17b7d50ee948b66e0f38b3ccb867ea6293fa7142bf654cdf06faddd53
           # Watch for ConfigMaps labelled loki_rule=1 and drop them into the ruler's local
           # directory, so a log-based alert is a reviewed file in git like every PrometheusRule.
           rules:

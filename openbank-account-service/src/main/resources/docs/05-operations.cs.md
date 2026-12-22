@@ -14,6 +14,8 @@ docker compose build account-service
 docker compose up -d account-service
 ```
 
+Kontejnerový image skládá `.github/workflows/Dockerfile.deploy`, které startuje `FROM openbank-golden-runtime:local`: Temurin 25 jlink s CDS na `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, bez shellu, bez apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe je v `/opt/openbank/health`. Tento dokument popisuje recept v tomto worktree; nenasvědčuje nasazení této báze v clusteru (ADR-0410).
+
 ## Endpointy
 
 | Path | Port | Účel |
@@ -120,6 +122,10 @@ publikačního podpisu (`openbank.account.product-shadow.verification.mode`: vý
 shodit. Odmítnuté otevření nezapíše řádek, porovnávají se tedy jen povolená otevření.
 `openbank.account.product-ir.decision-mode` je výchozí `shadow`; neznámá hodnota zastaví start.
 
+ADR-0403 D5 (#18533): `openbank.account.product-shadow.verification.accepted-key-ids` vyjmenuje všechny klasické klíče, kterými smí být revize podepsána (bez nastavení jen `key-id`); podpis jiným klíčem ověřením neprojde. `dual-required-key-ids` určuje značkový klíč (nový `product-ir-publish-v2` duálního formátu): revize podepsaná tímto klíčem musí nést ML-DSA-87 polovinu, která se lokálně ověří klíčem z `ml-dsa-trusted-keys` (`keyId:base64`, veřejný klíč Transit klíče OpenBao `product-ir-publish-ml-dsa`), jinak je výsledkem `verification_failed`. Bez poloviny smí projít jen klíče z `legacy-key-ids` (výchozí `product-ir-publish`); klíč v2 tam nikdy neuvádějte. Služba odmítne start v každém režimu, když přijímaný klíč (včetně `key-id`) není ani značkový, ani legacy, když je obojí, když značkový klíč nemá důvěryhodný klíč, nebo když jsou nastavené důvěryhodné klíče a žádný klíč není značkový. Jakmile je lokálně uložena duální revize produktu, pozdější revize bez poloviny je odmítnuta, i po restartu. Polovina se ukládá s lokální kopií (sloupce `ml_dsa_key_id`, `ml_dsa_signature`). Všechny tři hodnoty nastavte u každého konzumenta dřív, než product-catalog přepne na formát `dual`.
+
+**Nevracejte product-catalog z `dual` na `classical`.** Každá další revize produktu, který už duální revizi má, je pak podepsána bez poloviny a služba ji trvale a záměrně odmítá. Chybnou duální revizi nahraďte další duální. Stejně nevratné je zahození sloupců z V46 při rollbacku: lokální kopie je neměnná a čte se před katalogem, takže revize se značkovým klíčem bez uložené poloviny je odmítnuta a už se znovu nenačte (poznámka k rollbacku uvnitř V46 tvrdí „until re-fetched“, což neplatí; aplikovaná migrace se nemění).
+
 `decision-mode: ir` (hotové, nikde zapnuté): ověřený hook `onOpen` rozhodne otevření dříve, než se cokoli
 zapíše (i před passport intentem), k okamžiku pinu, a odmítne, kde rozhodnout nedokáže; původní cesta nikdy
 nerozhoduje místo něj. Start selže pro `ir` s `verification.mode=disabled` nebo s ověřovatelem, který nejde
@@ -160,7 +166,7 @@ Auto-generated z `libs.versions.toml` při buildu, dostupné v `/api/v1/info` pa
 |---|---|
 | Kotlin | 2.3.20 |
 | Quarkus | 3.33.2 LTS |
-| JDK runtime | 25 (Eclipse Temurin) |
+| JDK runtime | 25 (Temurin jlink on openbank-golden-runtime) |
 | Gradle | 9.5.1 |
 | PostgreSQL driver | 42.7.x |
 | Kafka client | 3.7.x |

@@ -10,13 +10,12 @@
 ./gradlew :openbank-domestic-payment:detekt :openbank-domestic-payment:ktlintCheck \
           :openbank-domestic-payment:koverVerify :openbank-domestic-payment:build
 
-# Docker (multi-stage; build stage JDK 20, runtime JRE 25 alpine, ZGC)
-docker build -f openbank-domestic-payment/Dockerfile -t openbank-domestic-payment .
-# nebo generický helper:
+# Image (golden runtime; Temurin 25 jlink + CDS na distroless/cc, ZGC)
+# Per-service Dockerfile je deklarativní stub; produkce používá Dockerfile.deploy.
 openbank-infra/scripts/build-push-service.sh openbank-domestic-payment
 ```
 
-> Vždy fast-jar (`-Dquarkus.package.jar.type=fast-jar`) a build na hostu — Dockerfile i build-push helper to už dělají. Runtime stage běží jako non-root uživatel `openbank`.
+> Vždy fast-jar (`-Dquarkus.package.jar.type=fast-jar`) a build na hostu — `Dockerfile.deploy` kopíruje `quarkus-app/` na `openbank-golden-runtime:local`. Image golden runtime běží jako uid 100 / gid 101 (`openbank`).
 
 ## Endpointy
 
@@ -83,11 +82,34 @@ Tyto hodiny se liší od vytvoření platby, clearingu, refundů i původního g
 
 ### Nevyřešené výsledky interního zaúčtování
 
-`openbank_payment_unsettled_total{rail="DOMESTIC_CZK",outcome="..."}` počítá neúspěšné pokusy vůči transaction-service. Název v Micrometeru je `openbank.payment.unsettled`. Povolené výsledky jsou `mismatch`, `failed-replay`, `conflict`, `unexpected-status` a `transport-error`; všech pět řad se registruje s nulou před prvním pokusem. Opakované pokusy se počítají samostatně, nejde o počet unikátních plateb. Zrušení coroutine ani úspěšná odpovídající reakce čítač nezvyšují. `failed-replay` označuje dekódovanou odpověď FAILED, nikoli důkaz, že tento požadavek byl replay. Metrika používá label `DOMESTIC_CZK`; požadavek na transakci nadále obsahuje `rail=DOMESTIC` a `instructionType=ONE_OFF`.
+`openbank_payment_unsettled_total{rail="DOMESTIC_CZK",outcome="..."}` počítá neúspěšné pokusy o zaúčtování. Název v Micrometeru je `openbank.payment.unsettled`. Povolené výsledky jsou `mismatch`, `failed-replay`, `conflict`, `unexpected-status` a `transport-error` pro volání transaction-service a `payee-lookup-unavailable` a `payee-unresolved` pro nedohledaného příjemce interního převodu; všech sedm řad se registruje s nulou před prvním pokusem. Opakované pokusy se počítají samostatně, nejde o počet unikátních plateb. Zrušení coroutine ani úspěšná odpovídající reakce čítač nezvyšují. `failed-replay` označuje dekódovanou odpověď FAILED, nikoli důkaz, že tento požadavek byl replay. Metrika používá label `DOMESTIC_CZK`; požadavek na transakci nadále obsahuje `rail=DOMESTIC` a `instructionType=ONE_OFF`.
 
 Zaúčtování vyžaduje HTTP 201, transakci COMPLETED s identifikátorem a shodu typu, identit účtů, částky, měny, railu a typu instrukce s odeslanými údaji. Neúspěšný či nejistý pokus neposune platbu ze SENT_TO_CLEARING do SETTLED. Existující resilience vůči provideru a politika Temporal activity mohou pokus opakovat; čítač tyto politiky nemění ani znovu nezapočítává vnější obalení výjimky. Při šetření zachovejte `domestic-settlement-<paymentId>`: 409 ani nejistá odpověď nedokazují, že zaúčtování neproběhlo. Před nápravnou akcí ověřte výsledek schváleným reconciliation nástrojem; neměňte klíč ani nepoužívejte nový booking POST jako vyhledávání.
 
 Samotný čítač pokusů nedokládá trvalé stáří ani reconciliation. Samostatné hodiny výše přidávají částečné trvalé pokrytí, nikoli veřejné vyhledání transakce podle idempotentního klíče nebo recovery endpoint; alarm stáří je níže. Existující gauge uvízlých plateb zůstává beze změny a tyto chybějící záruky nedokládá. Nulový čítač ani úspěšný lokální build nedokazují dokončenou reconciliation nebo připravenost nasazení.
+
+### Interní převod s nedohledaným příjemcem
+
+Interní převod (`OWN_ACCOUNTS`, `INTERNAL_CLIENT`) se zaúčtuje s účtem příjemce, nebo vůbec. Na tento účet se služba ptá account-service dvakrát.
+
+**Před odesláním do schématu.** Pokud account-service odpoví, že účet nevede (404 s kódem `ACCOUNT_NOT_FOUND`), nebo údaje neoznačují platné české číslo účtu, platba skončí v `REJECTED` s důvodem `INVALID_ACCOUNT_NUMBER`. Nic se neodešle ani nezaúčtuje, hodiny bookingu se neotevřou a zákazník dostane oznámení. Pokud account-service neodpoví, platba se nezamítne; pokračuje dál a settlement se zeptá znovu.
+
+**Při settlementu**, dřív než se o zaúčtování požádá:
+
+| Odpověď | Započtený výsledek | Co se stane |
+|---|---|---|
+| Účet nalezen | žádný | Jedno zaúčtování: plátci se částka odepíše, příjemci připíše. |
+| Jakákoli jiná chyba včetně 404 bez tohoto kódu, odmítnuté nebo přerušené spojení, nečitelná odpověď | `payee-lookup-unavailable` | Tento pokus o zaúčtování nežádá. Temporal se ptá znovu s rostoucími pauzami, nejvýše 5 minut, až 7 dní. Jakmile account-service odpoví, platba se dokončí sama. |
+| Žádná odpověď v 8sekundovém limitu jednoho pokusu | žádný (pokus se zruší) | Tento pokus o zaúčtování nežádá. Hned následují dva další pokusy, potom opakuje Temporal jako výše. |
+| 404 `ACCOUNT_NOT_FOUND` nebo údaje, které neoznačují platné české číslo účtu | `payee-unresolved` | Tento pokus o zaúčtování nežádá. Běží stejná opakování, uspějí ale jen tehdy, když účet vznikne. |
+
+Výsledek popisuje jeden pokus. Dřívější pokus nebo pod starší verze mohl zaúčtovat pod stejným klíčem, takže pohyb peněz ukáže jen dohledání `domestic-settlement-<paymentId>` v transaction-service. Dokud není nic zaúčtováno, plátci se nic neodepsalo a transaction-service nedrží žádnou blokaci: platba zůstává `SENT_TO_CLEARING` a plátce může peníze dál utratit. `DomesticPaymentBookingUnsettled` se spustí po 1 h v obou případech bez ohledu na label výsledku.
+
+U `payee-unresolved` postupujte podle části „In-house payment whose payee is not resolved“ v runbooku 0032. Popisuje, jak platbu najít, ověřit zaúčtování, potvrdit, že účet neexistuje, a po souhlasu financí platbu zamítnout: `PATCH /{id}/status` s tělem `{"targetStatus":"REJECTED","rejectReason":"INVALID_ACCOUNT_NUMBER"}` (`rejectReason` je povinný; role `ROLE_OPERATOR`, `ROLE_ADMIN`, `ROLE_PAYMENTS`). Rozběhnutý pokus může zaúčtovat i po změně stavu, proto po skončení workflow ověřte zaúčtování znovu. Hodiny bookingu zůstanou po zamítnutí otevřené. Odepsání neúčtujte ručně.
+
+Pokud dohledání ukáže zaúčtování bez příjemce, platbu nezamítejte. Runbook ho stornuje a platbu ukončí jako `RETURNED`; příjemci zaplatí jen nová platba. Platba, která už je `SETTLED`, nemá žádný další přechod a eskaluje se.
+
+Externí převod se na příjemce nikdy neptá. Jeho odepsání nemá interního příjemce.
 
 ### Platby uvíznuté v RECEIVED
 
@@ -192,6 +214,8 @@ Oprávnění, limity, AML riziko destinace a ověření příjemce na této plat
 
 Kontrola, která **nemůže odpovědět** (timeout, nedostupná závislost, dotaz na účet bez `standing`), platbu nikdy nepustí. Platba je ihned `HELD` a posuzuje se znovu každých 15 minut, nejvýše pětkrát. Pokud kontrola odpoví a platbu pustí, platba pokračuje bez zásahu člověka. Pokud neodpoví ani po pátém pokusu, stane se z pozdržení případ.
 
+Jedno posouzení má celkový časový rozpočet 30 sekund (`openbank.domestic.admission.budget`). Když vyprší během dotazu na některou kontrolu, pozdržení zapíše tentýž pokus aktivity: aktivity této služby se po každém volání jiné služby vracejí na svůj Vert.x kontext, takže pozdní odpověď ani timeout nezabrání zápisu, který po nich následuje. Platba, která po timeoutu kontroly zůstane ve stavu `RECEIVED`, je proto závada, ne očekávané čekání.
+
 **Pozdržení, které potřebuje člověka**, zapíše událost `PAYMENT_HELD` ve stejné transakci jako přechod do `HELD`. aml-service z ní otevře právě jeden případ (kód `PAYMENT_HELD`, idempotency klíč `payment-hold:domestic:<paymentId>`). Platební cesta pro pozdržení nevolá žádný endpoint případů. Rozhodnutí o tomto případu pozdržení ukončí: `CLEARED` platbu uvolní, `BLOCKED` ji zamítne jako `AML_HOLD`, jiný stav nechává platbu čekat. Uvolnění nejprve znovu vyhodnotí celý řetězec. Platba se odešle jen tehdy, když každá kontrola odpoví a žádná ji neodmítne: platba, jejíž účet byl během pozdržení zmrazen nebo u které screening nově najde shodu, se zamítne místo odeslání, a dokud některá kontrola stále nemůže odpovědět, platba zůstává `HELD`. Rozhodnutí o případu se vztahuje přesně na důkazy, které případ viděl (`hold_case_reasons` na řádku platby: krok, důvod a otisk důkazů dané kontroly). Stejný důvod s jinými důkazy, například shoda s jinou položkou seznamu, pokryt není, a shoda, která svou položku seznamu neuvádí, není pokryta nikdy. Nenahrazuje kontrolu, která nikdy neodpověděla, takže výpadek, který z plateb udělal případy, je nemůže odeslat bez screeningu; a pokud kontrola při uvolnění ohlásí něco, na co se případ neptal, platba zůstává `HELD` a vyžádá se další posouzení jako samostatný případ (`hold_review`, klíč případu `payment-hold:domestic:<paymentId>:<n>`), ve stejných 48 hodinách. Pozdržení se zamítne 48 hodin od prvního pozdržení platby, pokud nebylo do té doby uvolněno; rozhodnutí, které přijde později, se odmítne, a rozhodnutí přijaté, ale do té doby neprovedené, se neprovede. Běh si toho všimne do 15 minut. Rozhodnutí přichází kanálem `fraud-hold-resolution-in` (env `DOMESTIC_FRAUD_HOLD_RESOLUTION_CONSUMER_ENABLED`), který musí být zapnutý vždy, když je zapnutý řetězec, jinak každé pozdržení skončí vypršením. Zapnutý musí být i kanál `payment-held-in` v aml-service (env `AML_PAYMENT_HELD_CONSUMER_ENABLED`), jinak se neotevře žádný případ.
 
 Před změnou stavu schválené platby na `VALIDATED` načte platební služba z account-service disponibilní zůstatek účtu plátce v měně platby. Při nedostatku prostředků platbu odmítne s důvodem `INSUFFICIENT_FUNDS` ještě před odesláním do platebního schématu. Pokud použitelný zůstatek nezíská, platba zůstává `HELD` a kontrola se opakuje do uplynutí původní lhůty. Kontrola čte stav zůstatku v okamžiku uvolnění.
@@ -226,3 +250,144 @@ se nový certifikát použije do hodiny, bez restartu. Gate `tls-certificate-rel
 žádná taková konfigurace nevypadla.
 
 Kontrola krytí držené platby čte zůstatek kapsy v měně platby ze služby Account. Chybějící kapsa ani odpověď pro jiný účet či měnu platbu neuvolní. Před touto změnou klienta nasaďte čtení zůstatku podle měny ve službě Account.
+
+## Pilot trvalého schvalování v PostgreSQL
+
+Nasazení ve výchozím stavu ukládá schválení operátorů do Redis. Pilotní obraz může při sestavení zvolit PostgreSQL pomocí `openbank.approval.store=postgres`. Aditivní migrace V26 se provede i při použití Redis.
+
+Před přepnutím úložiště pozastavte požadavky podléhající schválení a vyčkejte, až doběhne zpracování rozpracovaných požadavků včetně čerpání schválení. Doložte výsledek všech dosud neuzavřených operací a ponechte zápisy pozastavené až do konce přepnutí. Vyčerpané schválení dokládá čerpání oprávnění. Výsledek operace ověřte samostatně v příslušné platbě a outboxu.
+
+Z autorizovaného souhrnného čtení autoritativního zdrojového úložiště doložte, že Domestic Payment nemá žádné platné čekající ani schválené a dosud nevyčerpané žádosti. Samostatně ověřte zdrojovou databázi, jmenný prostor a pokrytí všech procesů, které mohou zapisovat. Fronta Redis zobrazuje pouze čekající schválení. Rozhodnutí schvalovatele odstraní záznam z této fronty a nastaví novou 24hodinovou platnost v Redis. Záznamy ve starším formátu bez ověřeného přiřazení, neznámá platnost nebo neúplné čtení brání potvrzení vyprázdnění.
+
+Pokud úplný souhrn nelze získat, vyčkejte nejdelší ověřenou dobu platnosti všech relevantních formátů záznamů v Redis. Lhůtu počítejte od posledního založení nebo rozhodnutí schvalovatele, po němž mohlo zůstat platné schválení. Výchozí platnost čekajícího schválení i platnost po rozhodnutí jsou v aktuálním Redis 24 hodin. Záznam ve starším formátu si může při převodu do aktuálního formátu Redis ponechat zbývající platnost. Než se spolehnete na uplynutí lhůty, ověřte, že pokrývá i tyto záznamy. Čerpání schválení a výsledky plateb doložte nezávisle na této lhůtě.
+
+Všechny repliky musí používat stejné úložiště schválení. Před návratem zopakujte vyprázdnění a ověření výsledků, zachovejte tabulku PostgreSQL a uchovejte vyčerpaná rozhodnutí, aby nemohla být použita znovu.
+
+Zápisy ponechte pozastavené, dokud kontrola exportů nevrátí `SNAPSHOT_CONSISTENT` s očekávaným počtem připravených replik. Z kořene repozitáře spusťte následující offline kontrolu. Použijte čerstvý export aplikace Payments z Argo CD a pozorovaného objektu Rollout služby Domestic Payment ze stejného autorizovaného sandboxu. Požadovaný objekt Rollout vyrenderujte z nezávisle ověřeného plného commitu GitOps. Deklaraci aplikace Payments vyrenderujte ze stejného ověřeného checkoutu jako `source-app.json`. Exporty uchovávejte mimo repozitář.
+
+```sh
+python3 .github/scripts/check-deploy-drift.py --source-revision "$GITOPS_COMMIT" \
+  --domestic-approval-rollout source-app.json observed-app.json desired-rollout.json observed-rollout.json
+```
+
+Výsledek `NO_GO` nebo neúplná pozorování znamenají, že přechod musí zůstat pozastavený. `SNAPSHOT_CONSISTENT` znamená, že zdrojový repozitář a jeho revize, generace nasazení, počet připravených replik a neměnná reference obrazu se v dodaných exportech shodují. Neříká, pro které úložiště schválení byl obraz sestaven: obraz sestavený pro Redis dá stejný výsledek. Odmítá výslovné nastavení úložiště v proměnné prostředí, importy proměnných a přepsání příkazu či argumentů kontejneru. V rámci samostatného ověření úložiště zkontrolujte také ostatní zdroje konfigurace včetně připojených souborů a výchozího nastavení obrazu. Před obnovením zápisů samostatně ověřte běžící obraz a podepsaný důkaz varianty sestavené pro PostgreSQL. Uchovejte také důkaz vyprázdnění schválení a ověření výsledků plateb.
+
+Záznam v PostgreSQL zachovává původní konec platnosti a vazbu na požadavek. Úklid běží na každé replice. Každá maže nejvýše 500 záznamů za minutu, pokud jsou více než den po vypršení platnosti. Před širším nasazením ověřte restart a převzetí provozu s čekajícím schválením a jediný zápis v ledgeru po opakování stejné platby.
+
+### Vyhledání vyčerpaných schválení bez změny stavu
+
+Vyčerpání schválení a změna platby se potvrzují ve dvou transakcích, vyčerpání jako první. Pád procesu mezi nimi nebo přechod, který služba odmítne, schválení spotřebuje, aniž se platba změní. Opakovaný požadavek s vyčerpaným ID se neprovede. Služba ho znovu pozastaví a vrátí ID nového schválení.
+
+Dokud je v provozu úložiště PostgreSQL, spouštějte denně následující dotaz nad databází plateb. Dotaz pouze čte. Schválení se mažou den po vypršení platnosti, tedy asi dva dny po založení. Starší vyčerpání už dohledat nelze.
+
+> **Omezení, které je nutné vyřešit, než se PostgreSQL stane výchozím úložištěm.** Kontrola je ruční. Nic ji nespouští pravidelně a žádné upozornění ztracené vyčerpání neohlásí. Pokud ho nikdo zhruba do dvou dnů nevyhledá, zmizí. Výchozí zapnutí úložiště vyžaduje pravidelnou kontrolu s upozorněním.
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -f openbank-domestic-payment/src/main/resources/db/reconciliation/approval-claims-without-status-change.sql
+```
+
+Výsledek platí jen pro schválení vyčerpaná poté, co tento build běží na všech replikách. Během nasazování replika s předchozím buildem změní stav platby, aniž uloží ID schválení, a dotaz pak její vyčerpání může uvést jako ztracené, přestože se projevilo. Porovnejte `claimed_at` s časem dokončení nasazení a před žádostí o nové schválení zkontrolujte platbu.
+
+Každý řádek je vyčerpání starší než pět minut, na které neodkazuje žádná změna stavu. Služba ukládá ID schválení spolu se změnou, kterou povolilo, takže ztracené vyčerpání nezakryje ani náhradní požadavek, ani změna provedená workflow platby. Porovnejte `payment_status` a `next_status_change_at` se sloupcem `summary`, tedy s požadavkem, který schvalovatel schválil. Je-li změna stále potřeba, zadavatel požadavek odešle znovu a o novém schválení rozhodne druhý operátor. Vyčerpaný záznam nikdy neupravujte. Prázdný výsledek pokrývá jen vyčerpání starší než pět minut, která ještě nebyla smazána.
+
+### Ověření úložiště schválení v sestaveném balíčku
+
+Sestavte kandidáta z čistého checkoutu stejnou úlohou pro balíček a SBOM knihoven jako při vytváření podepsaného obrazu. Pro každou variantu použijte čerstvý adresář buildu služby. Příklad vybírá PostgreSQL při sestavení Quarkus.
+
+```sh
+OPENBANK_APPROVAL_STORE=postgres ./gradlew :openbank-domestic-payment:clean \
+  :openbank-domestic-payment:verifyPackagedLibrarySbom -Dquarkus.package.jar.type=fast-jar --no-build-cache
+python3 openbank-domestic-payment/src/test/scripts/approval_build_variant.py --expected postgres
+```
+
+Pro ověření výchozího Redis buildu sestavte službu znovu bez přepínače úložiště, s čerstvým adresářem buildu, a použijte `--expected redis`. Kontrola přečte vygenerované komponenty Arc pro schvalování, znovu ověří doklad SBOM knihoven a vypíše hashe souborů balíčku. Pro doklad vydání uložte pozorování spolu s přesnou revizí zdroje a digestem podepsaného obrazu. Chování běžící služby ověřte samostatně testem restartu.
+
+### Zopakování lokálního důkazu restartu
+
+`approval_restart_e2e.py` se spouští ručně. Žádná úloha CI ho nespouští, úspěšný build proto o restartu ani převzetí provozu nic nevypovídá. Než se o výsledek opřete, spusťte test nad přesnou revizí a výsledek zaznamenejte. CI ověřuje samotné úložiště na skutečném PostgreSQL: přechody stavů, vypršení platnosti, limit čekajících schválení, vazbu na požadavek, úklid a dohledávací dotaz.
+
+Příkazy spusťte z kořene repozitáře s lokálním Dockerem na unixovém socketu, Javou, OPA a Pythonem s knihovnami PyYAML a cryptography. Nejprve stáhněte obrazy podle digestů, sestavte variantu s PostgreSQL a spusťte test:
+
+```sh
+python3 openbank-domestic-payment/src/test/scripts/approval_restart_e2e.py --images | xargs -n1 docker pull
+OPENBANK_APPROVAL_STORE=postgres QUARKUS_PROFILE=restart-proof ./gradlew :openbank-domestic-payment:quarkusBuild
+python3 openbank-domestic-payment/src/test/scripts/approval_restart_e2e.py
+```
+
+Test používá dočasné PostgreSQL, Valkey, Redpandu a Temporal na loopbacku. Spouští dva fast-jar procesy s nasazovanou politikou OPA a syntetickými podepsanými tokeny. Po zastavení prvního procesu musí opakovaný požadavek vrátit stejné ID platby a čekající schválení musí zůstat dostupné jinému operátorovi. Důkaz pokrývá jeden záznam platby, jednu událost přijetí, jednu událost změny stavu a jeden workflow Temporal.
+
+### Jak zopakovat lokální ověření restartu a zaúčtování v Ledgeru
+
+Sestavte fast-jary tří navazujících služeb a spusťte stejný test v režimu Ledger. Použijte také variantu fast-jaru Domestic Payment s PostgreSQL a obrazy infrastruktury z testu schvalování.
+
+```sh
+QUARKUS_PROFILE=restart-proof ./gradlew :openbank-transaction-service:quarkusBuild :openbank-ledger-service:quarkusBuild :openbank-balance-service:quarkusBuild
+python3 openbank-domestic-payment/src/test/scripts/approval_restart_e2e.py --ledger
+```
+
+Test odešle syntetickou platbu, dokud worker Domestic Payment neběží. Po zastavení procesu zapne druhý proces worker a přijme stejný požadavek s původním klíčem idempotence. Test ověří stejné ID platby, jedinou vypořádanou platbu, jedinou dokončenou transakci propojenou s platbou, jeden běh Temporal na službu a jediný zaúčtovaný zápis v Ledgeru. Po připsání 100 Kč plátci přes Ledger test ověří, že se po odepsání 40 Kč promítne přes Redpandu účetní zůstatek 60 Kč. Lokálně podepsané tokeny podléhají nasazovaným politikám OPA. Potvrzení clearingu, výsledek kontrol a metadata účtu poskytují lokální testovací služby.
+
+### Jak zopakovat lokální převzetí provozu replikou PostgreSQL
+
+S výše sestavenými artefakty spusťte schválení a zaúčtování do Ledgeru samostatně:
+
+```sh
+python3 openbank-domestic-payment/src/test/scripts/approval_restart_e2e.py --failover
+python3 openbank-domestic-payment/src/test/scripts/approval_restart_e2e.py --failover --ledger
+```
+
+Test vytvoří dočasnou fyzickou repliku z připnutého obrazu PostgreSQL. Počká, až replika zpracuje WAL potvrzený primárem, a ověří, že má čekající schválení i platbu. První JVM Domestic Payment zůstane spuštěná. Test ukončí primár, výslovně povýší repliku a přesměruje na ni lokální databázový endpoint. Schvalovatel po přepnutí přečte čekající schválení přes původní JVM. Scénář schválení ho jednou využije se dvěma odlišnými identitami. Scénář Ledger poté spustí druhou JVM s platebním workerem a ověří, že opakování vede k jediné vypořádané platbě a jednomu odpovídajícímu zápisu.
+
+Výsledek měří dobu od ukončení primáru do připravenosti repliky k zápisu a následnou dobu do přečtení schválení přes původní JVM. Automatické převzetí ověřuje níže uvedený lokální test CloudNativePG. Dobu výpadku a možné ztráty dat při asynchronní replikaci je třeba změřit v cílovém prostředí.
+
+### Jak lokálně ověřit automatické převzetí provozu v CloudNativePG
+
+Test zastaví celý worker vyhrazeného lokálního clusteru KIND. Použijte stejnou sestavu fast-jarů a obrazy jako u ověření restartu. Příkazy níže používají KIND 0.30.0. Vygenerovaná konfigurace vychází z nasazovaného clusteru se dvěma asynchronními instancemi, stejným obrazem PostgreSQL a povinným oddělením instancí na různé uzly. Pro lokální běh použije místní úložiště a vynechá cloudové zálohy a PodMonitor.
+
+```sh
+(
+set -eu
+proof_docker_host=${DOCKER_HOST:-$(docker context inspect --format '{{.Endpoints.docker.Host}}')}
+case "$proof_docker_host" in unix:///*) ;; *) exit 1 ;; esac
+export DOCKER_HOST=$proof_docker_host
+unset DOCKER_CONTEXT
+proof_dir=$(mktemp -d)
+cnpg_cluster=openbank-cnpg-proof$(date +%s)
+proof_script=openbank-domestic-payment/src/test/scripts/approval_restart_e2e.py
+cat > "$proof_dir/kind.yaml" <<'YAML'
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+networking:
+  apiServerAddress: "127.0.0.1"
+nodes:
+- role: control-plane
+  extraPortMappings:
+  - containerPort: 30432
+    hostPort: 0
+    listenAddress: "127.0.0.1"
+- role: worker
+- role: worker
+YAML
+kind create cluster --name "$cnpg_cluster" --kubeconfig "$proof_dir/kubeconfig" \
+  --config "$proof_dir/kind.yaml" \
+  --image kindest/node:v1.34.0@sha256:7416a61b42b1662ca6ca89f02028ac133a309a2a30ba309614e8ec94d976dc5a
+trap 'kind delete cluster --name "$cnpg_cluster" --kubeconfig "$proof_dir/kubeconfig"' EXIT
+cat > "$proof_dir/operator.yaml" <<'YAML'
+nodeSelector:
+  node-role.kubernetes.io/control-plane: ""
+tolerations:
+- key: node-role.kubernetes.io/control-plane
+  operator: Exists
+YAML
+helm install cnpg cloudnative-pg --repo https://cloudnative-pg.github.io/charts \
+  --version 0.29.1 --namespace cnpg-system --create-namespace --wait -f "$proof_dir/operator.yaml" \
+  --kubeconfig "$proof_dir/kubeconfig" --kube-context "kind-$cnpg_cluster"
+python3 "$proof_script" --cnpg-fixture | \
+  kubectl --kubeconfig "$proof_dir/kubeconfig" --context "kind-$cnpg_cluster" apply -f -
+kubectl --kubeconfig "$proof_dir/kubeconfig" --context "kind-$cnpg_cluster" -n payments \
+  wait cluster/domestic-payment-db --for=condition=Ready --timeout=180s
+python3 "$proof_script" --cnpg-kubeconfig "$proof_dir/kubeconfig" --ledger
+)
+```
+
+Pro každý běh použijte nový cluster. Bez `--ledger` test dokončí zachované schválení s jiným schvalovatelem. Před vyvoláním výpadku ověří vlastnictví lokálních uzlů v Dockeru, samostatný kubeconfig, označení testovacího namespace a obě zapisovací služby spravované CNPG. Počká na přehrání potvrzené platby a čekajícího schválení na replice. Pak zastaví pouze worker s primární instancí a nechá CNPG povýšit repliku. Adresa aplikace na loopbacku zůstává stejná. Výstup měří zvlášť čas přechodu na zapisovatelnou repliku a opětovné připojení původního JVM. Naměřené hodnoty platí pro tento lokální běh s předem přehrátým WAL. Doba výpadku a okno možné ztráty dat při asynchronní replikaci závisejí v nasazení na konkrétním prostředí.

@@ -8,6 +8,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 CANARY = "SYNTHETIC_PRIVATE_PROVIDER_OUTPUT_7c5a"
 
@@ -31,7 +33,8 @@ class WorkflowOutputTest(unittest.TestCase):
         lines = steps[0][run.end():].splitlines()
         return "\n".join(line[10:] for line in lines if line.startswith("          "))
 
-    def invoke(self, job, step_name, code, scope="platform", invalid_plan=False):
+    def invoke(self, job, step_name, code, scope="platform", invalid_plan=False,
+               event_name="pull_request", details=False):
         run = self.step_run(job, step_name)
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
@@ -44,11 +47,24 @@ class WorkflowOutputTest(unittest.TestCase):
                       {"type": "change_summary", "changes":
                        {"operation": "plan", "add": 0, "change": 0, "remove": 0}}]
             output = CANARY if scope == "platform" or invalid_plan else "\n".join(map(json.dumps, events))
+            if step_name == "tofu plan (read-only, no lock)":
+                events = [
+                    {"type": "planned_change", "@message": CANARY,
+                     "change": {"action": "update",
+                                "resource": {"resource": "aws_instance.preview",
+                                             "resource_type": "aws_instance",
+                                             "resource_name": "preview"}},
+                     "values": {"secret": CANARY}},
+                    {"type": "change_summary", "changes":
+                     {"operation": "plan", "add": 0, "change": 1, "remove": 0}},
+                ]
+                output = "\n".join(map(json.dumps, events))
             env = dict(os.environ, PATH=f"{base}:{os.environ['PATH']}", FAKE_STDOUT=output,
                        CANARY=CANARY, FAKE_EXIT=str(code), RUNNER_TEMP=tmp,
                        GITHUB_WORKSPACE=str(ROOT), GITHUB_STEP_SUMMARY=str(summary),
-                       ENV_DIR="synthetic", PLAN_SCOPE=scope)
-            if scope == "admin-ui-evidence" and step_name == "tofu apply (saved plan)":
+                       GITHUB_OUTPUT=str(base / "github-output"),
+                       ENV_DIR="synthetic", PLAN_SCOPE=scope, EVENT_NAME=event_name)
+            if scope in {"admin-ui-evidence", "runtime-findings"} and step_name == "tofu apply (saved plan)":
                 (base / "tfplan").write_text("synthetic")
                 import hashlib
                 digest = hashlib.sha256(b"synthetic").hexdigest()
@@ -59,6 +75,12 @@ class WorkflowOutputTest(unittest.TestCase):
             self.assertNotIn(CANARY, public)
             for log in base.glob("private-platform-*.log"):
                 self.assertEqual(log.stat().st_mode & 0o777, 0o600)
+            if details:
+                artifact = base / "platform-tofu-drift-result.txt"
+                return (result.returncode,
+                        artifact.read_text() if artifact.exists() else "",
+                        (base / "github-output").read_text()
+                        if (base / "github-output").exists() else "")
             return result.returncode
 
     def test_init_output_is_private_even_on_failure(self):
@@ -68,10 +90,36 @@ class WorkflowOutputTest(unittest.TestCase):
                     self.assertEqual(self.invoke(job, "tofu init", code), code)
 
     def test_preview_preserves_detailed_exit_semantics(self):
-        for code in (0, 1, 2, 127):
-            with self.subTest(code=code):
-                expected = 0 if code in (0, 2) else code
-                self.assertEqual(self.invoke("plan", "tofu plan (read-only, no lock)", code), expected)
+        for event_name in ("pull_request", "push"):
+            for code in (0, 1, 2, 127):
+                with self.subTest(event_name=event_name, code=code):
+                    # A non-empty preview succeeds; genuine command failures stay red.
+                    self.assertEqual(
+                        self.invoke("plan", "tofu plan (read-only, no lock)", code,
+                                    event_name=event_name),
+                        0 if code == 2 else code,
+                    )
+
+    def test_preview_exit2_succeeds_and_uploads_sanitized_artifact(self):
+        for event_name in ("pull_request", "push"):
+            with self.subTest(event_name=event_name):
+                rc, artifact, output = self.invoke(
+                    "plan", "tofu plan (read-only, no lock)", 2,
+                    event_name=event_name, details=True,
+                )
+                self.assertEqual(rc, 0)
+                self.assertIn("aws_instance.preview: update", artifact)
+                self.assertIn("Plan: 0 to add, 1 to change, 0 to destroy.", artifact)
+                self.assertNotIn(CANARY, artifact)
+                self.assertIn("exitcode=2\n", output)
+        workflow = yaml.safe_load((ROOT / ".github/workflows/platform-tofu.yml").read_text())
+        steps = workflow["jobs"]["plan"]["steps"]
+        upload = next(step for step in steps
+                      if step.get("name") == "Upload sanitized drift result")
+        self.assertIn("always()", upload["if"])
+        self.assertIn("steps.drift.outputs.exitcode", upload["if"])
+        self.assertEqual(upload["with"]["path"],
+                         "${{ runner.temp }}/platform-tofu-drift-result.txt")
 
     def test_saved_plan_output_is_private(self):
         for code in (0, 1):
@@ -92,6 +140,11 @@ class WorkflowOutputTest(unittest.TestCase):
     def test_targeted_apply_keeps_digest_check(self):
         self.assertEqual(self.invoke("apply", "tofu apply (saved plan)", 0,
                                      "admin-ui-evidence"), 0)
+
+    def test_runtime_findings_targeted_plan_and_apply_are_guarded_and_private(self):
+        self.assertEqual(self.invoke("apply", "tofu plan -out", 0, "runtime-findings"), 0)
+        self.assertNotEqual(self.invoke("apply", "tofu plan -out", 0, "runtime-findings", invalid_plan=True), 0)
+        self.assertEqual(self.invoke("apply", "tofu apply (saved plan)", 0, "runtime-findings"), 0)
 
     def test_missing_masked_configuration_fails_closed(self):
         for job in ("plan", "apply"):

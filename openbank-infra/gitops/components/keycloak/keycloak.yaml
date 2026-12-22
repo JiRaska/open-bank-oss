@@ -38,7 +38,7 @@ spec:
         app.kubernetes.io/name: keycloak
       annotations:
         # Bumped by gen-theme-configmap.sh when a login theme changes.
-        openbank.dev/theme-checksum: "1368e003c0e20820"
+        openbank.dev/theme-checksum: "44f876f2be46917f"
         # Single-replica IdP: forbid Karpenter from voluntarily evicting this pod
         # for consolidation ("Evicted pod: Underutilized"). Even with the optimized
         # image (~10s start) a consolidation still lands a cold pod on a possibly
@@ -82,7 +82,7 @@ spec:
           # live in the Dockerfile now and MUST NOT be re-set as env below, or
           # `--optimized` aborts on a build-option mismatch. Bump = rebuild via
           # openbank-infra/scripts/build-push-keycloak.sh, then bump this tag.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-keycloak:26.8.2-3-optimized-1714be802b41@sha256:26b5f12660c94da49708f382872e58307890cecaef3e671c09f6ec96b38900e6
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-keycloak:26.8.4-optimized-8fc48749c44d-r50801447956-1-n866@sha256:3472f1fc6218a83cccf0dc24dc136c2487d91f959445323dd8418a6212e30087
           args: ["start", "--optimized", "--import-realm"]
           env:
             # --- front/back-channel hostname split ---
@@ -276,6 +276,9 @@ spec:
             - name: theme-openbank-admin
               mountPath: /opt/keycloak/themes/openbank-admin/login
               readOnly: true
+            - name: theme-developer-memory
+              mountPath: /opt/keycloak/themes/developer-memory/login
+              readOnly: true
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -343,6 +346,20 @@ spec:
                 path: messages/messages_cs.properties
               - key: explorer-prague-lion.webp
                 path: resources/img/explorer-prague-lion.webp
+        - name: theme-developer-memory
+          configMap:
+            name: keycloak-theme-developer-memory
+            items:
+              - key: theme.properties
+                path: theme.properties
+              - key: developer-memory.css
+                path: resources/css/developer-memory.css
+              - key: messages_en.properties
+                path: messages/messages_en.properties
+              - key: messages_cs.properties
+                path: messages/messages_cs.properties
+              - key: galaxy-of-memories.webp
+                path: resources/img/galaxy-of-memories.webp
 ---
 apiVersion: v1
 kind: Service

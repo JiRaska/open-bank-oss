@@ -36,7 +36,21 @@ describe('legal-process BFF', () => {
       as([role])
       expect((await GET(new NextRequest('http://localhost/api/legal-process/cases'), ctx(['cases']))).status, role).toBe(403)
     }
-    expect(fetchMock).not.toHaveBeenCalled()
+    // ADMIN alone costs one elevation lookup (no live elevation here) and never reaches a legal API.
+    expect(fetchMock.mock.calls.map(c => String(c[0]))).toEqual(['http://legal.test/api/v1/admin-elevations/current'])
+  })
+  it('admits ADMIN only while legal-process-service reports a live elevation', async () => {
+    const live = { id: ID, subject: 'admin', roles: ['ROLE_LEGAL_OFFICER'], access: 'READ', reason: 'r'.repeat(20), ticketRef: '#1',
+      status: 'ACTIVE', grantedAt: null, expiresAt: new Date(Date.now() + 60_000).toISOString() }
+    const fetchMock = vi.fn(async (url: string) => url.endsWith('/admin-elevations/current')
+      ? new Response(JSON.stringify(live), { status: 200 })
+      : new Response('{"items":[],"hasMore":false}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { GET } = await import('@/app/api/legal-process/[[...segments]]/route')
+    as(['ROLE_ADMIN'])
+    expect((await GET(new NextRequest('http://localhost/api/legal-process/cases'), ctx(['cases']))).status).toBe(200)
+    live.expiresAt = new Date(Date.now() - 1_000).toISOString()
+    expect((await GET(new NextRequest('http://localhost/api/legal-process/cases'), ctx(['cases']))).status).toBe(403)
   })
   it('lets intake and approver no further than their API admits', async () => {
     const fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock)
@@ -165,6 +179,85 @@ describe('legal-process BFF', () => {
 })
 
 describe('protected-account BFF', () => {
+  it('uses the route-specific area permission for a live legal elevation', async () => {
+    const live = { id: ID, subject: 'admin', roles: ['ROLE_LEGAL_INTAKE'], access: 'READ', reason: 'r'.repeat(20), ticketRef: '#1',
+      status: 'ACTIVE', grantedAt: null, expiresAt: new Date(Date.now() + 60_000).toISOString() }
+    const fetchMock = vi.fn(async (url: string) => url.endsWith('/admin-elevations/current')
+      ? new Response(JSON.stringify(live), { status: 200 })
+      : new Response('{"id":"' + ID + '"}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    as(['ROLE_ADMIN'])
+    const { GET } = await import('@/app/api/legal-protected-accounts/[[...segments]]/route')
+
+    expect((await GET(new NextRequest(`http://localhost/api/legal-protected-accounts/${ID}`), ctx([ID]))).status).toBe(200)
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      'http://legal.test/api/v1/admin-elevations/current',
+      `http://account.test/api/v1/protected-account-requests/${ID}`,
+    ])
+  })
+  it('lets a front-line operator read through legalForward without legal:view', async () => {
+    const fetchMock = ok('{"id":"' + ID + '"}'); vi.stubGlobal('fetch', fetchMock)
+    as(['ROLE_OPERATOR'])
+    const { GET } = await import('@/app/api/legal-protected-accounts/[[...segments]]/route')
+
+    expect((await GET(new NextRequest(`http://localhost/api/legal-protected-accounts/${ID}`), ctx([ID]))).status).toBe(200)
+    expect(fetchMock).toHaveBeenCalledWith(`http://account.test/api/v1/protected-account-requests/${ID}`, expect.objectContaining({
+      headers: expect.objectContaining({ Authorization: 'Bearer operator-token' }),
+    }))
+  })
+  it('lists and erases client documents for compliance and counsel only', async () => {
+    const DOC = '22222222-2222-4222-8222-222222222222'
+    const { GET, POST } = await import('@/app/api/legal-protected-accounts/[[...segments]]/route')
+    const h = { origin: 'http://localhost', 'idempotency-key': KEY }
+    const path = `/api/legal-protected-accounts/${ID}/client-documents`
+    const list = () => GET(new NextRequest(`http://localhost${path}`), ctx([ID, 'client-documents']))
+    const erase = () => POST(post(`${path}/${DOC}/erasure`, { reason: 'LEGAL_ORDER' }, h), ctx([ID, 'client-documents', DOC, 'erasure']))
+    for (const role of ['ROLE_COMPLIANCE', 'ROLE_LEGAL_COUNSEL']) {
+      const fetchMock = ok('[]'); vi.stubGlobal('fetch', fetchMock)
+      as([role])
+      const res = await list()
+      expect(res.status, role).toBe(200)
+      expect(res.headers.get('Cache-Control')).toBe('no-store')
+      expect(fetchMock).toHaveBeenLastCalledWith(`http://account.test/api/v1/protected-account-requests/${ID}/client-documents`, expect.anything())
+      expect((await erase()).status, role).toBe(200)
+      expect(fetchMock).toHaveBeenLastCalledWith(`http://account.test/api/v1/protected-account-requests/${ID}/client-documents/${DOC}/erasure`,
+        expect.objectContaining({ method: 'POST', body: '{"reason":"LEGAL_ORDER"}', headers: expect.objectContaining({ 'Idempotency-Key': KEY }) }))
+    }
+    const fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock)
+    for (const role of ['ROLE_ADMIN', 'ROLE_OPERATOR', 'ROLE_SUPERVISOR', 'ROLE_LEGAL_OFFICER']) {
+      as([role])
+      expect((await list()).status, role).toBe(403)
+      expect((await erase()).status, role).toBe(403)
+    }
+    // ADMIN costs one elevation lookup per request (none is live here); nobody refused reaches account-service.
+    const lookup = 'http://legal.test/api/v1/admin-elevations/current'
+    expect(fetchMock.mock.calls.map(c => String(c[0]))).toEqual([lookup, lookup])
+  })
+  it.each<[string, 'GET' | 'POST', string[]]>([
+    ['an erasure of a malformed document id', 'POST', ['client-documents', 'not-a-uuid', 'erasure']],
+    ['a POST to the document list', 'POST', ['client-documents']],
+    ['an extra segment after the list', 'GET', ['client-documents', '22222222-2222-4222-8222-222222222222']],
+    ['an extra segment after the erasure', 'POST', ['client-documents', '22222222-2222-4222-8222-222222222222', 'erasure', 'extra']],
+    ['another action on a document', 'POST', ['client-documents', '22222222-2222-4222-8222-222222222222', 'content']],
+  ])('answers 404 without calling the service for %s', async (_name, method, rest) => {
+    const fetchMock = ok('[]'); vi.stubGlobal('fetch', fetchMock)
+    as(['ROLE_COMPLIANCE'])
+    const route = await import('@/app/api/legal-protected-accounts/[[...segments]]/route')
+    const path = `/api/legal-protected-accounts/${[ID, ...rest].join('/')}`
+    const req = method === 'GET' ? new NextRequest(`http://localhost${path}`)
+      : post(path, { reason: 'LEGAL_ORDER' }, { origin: 'http://localhost', 'idempotency-key': KEY })
+    expect((await route[method](req, ctx([ID, ...rest]))).status).toBe(404)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+  it('still requires the exact action permission after admitting front-line read', async () => {
+    const fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock)
+    as(['ROLE_SUPERVISOR'])
+    const { POST } = await import('@/app/api/legal-protected-accounts/[[...segments]]/route')
+    const h = { origin: 'http://localhost', 'idempotency-key': KEY }
+
+    expect((await POST(post(`/api/legal-protected-accounts/${ID}/proposal`, undefined, h), ctx([ID, 'proposal']))).status).toBe(403)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
   it('forwards the client idempotency key and refuses a write without one', async () => {
     const fetchMock = ok(); vi.stubGlobal('fetch', fetchMock)
     as(['ROLE_LEGAL_APPROVER'])

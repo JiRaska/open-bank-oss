@@ -8,8 +8,13 @@ import { ArrowRight, Languages, LockKeyhole, ShieldCheck } from "lucide-react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { Suspense } from "react"
 import { useLanguage } from "@/lib/i18n/LanguageContext"
+import { bi } from "@/lib/i18n/bilingual"
 import { sameOriginPath } from "@/lib/auth/safeCallbackPath"
 import styles from "../recovery.module.css"
+
+// The language switch names the OTHER locale; the pair is bilingual by construction.
+const SWITCH_LABEL = bi('Přepnout do češtiny', 'Switch to English')
+const LOCALE_LABEL = bi('Čeština', 'Czech')
 
 const COPY = {
   en: {
@@ -20,8 +25,8 @@ const COPY = {
     requested: "Protected destination",
     dashboard: "Return to your dashboard",
     boundary: "This is a normal security control — not a system failure.",
-    switchLanguage: "Přepnout do češtiny",
-    locale: "Čeština",
+    switchLanguage: SWITCH_LABEL.cs,
+    locale: LOCALE_LABEL.cs,
   },
   cs: {
     eyebrow: "Hranice přístupu",
@@ -31,8 +36,8 @@ const COPY = {
     requested: "Chráněný cíl",
     dashboard: "Vrátit se na svůj dashboard",
     boundary: "Jde o běžný bezpečnostní mechanismus, nikoli poruchu systému.",
-    switchLanguage: "Switch to English",
-    locale: "English",
+    switchLanguage: SWITCH_LABEL.en,
+    locale: LOCALE_LABEL.en,
   },
 } as const
 

@@ -74,6 +74,7 @@ Body (`PostJournalRequest`):
 ```
 
 - **Must contain ≥ 2 lines and balance within each base currency** — otherwise the aggregate `init` rejects it (mapped to a `400`-class error).
+- Journals of the `openbank-factoring` client must be synthetic and stay within its configured accounts, otherwise `403`. While those accounts are not configured it gets a retryable `503` (see Operations, "Factoring journal accounts").
 - `201 Created` with `Location: /api/v1/journals/{id}` and the `JournalEntryResponse` body.
 
 ### `POST /api/v1/journals/{journalId}/reverse` — reverse a posted entry
@@ -136,3 +137,10 @@ Coverage is **attached ledger journals only**, never proof of account lifetime, 
 
 The POST takes no `Idempotency-Key`: it is carry-relative. A re-run over an unchanged ledger posts nothing (`posted=false`), and a later posting into the year leaves a residual that a re-run allocates. The journal's own idempotency key uses a reserved `year-end-result:` prefix that the generic posting API refuses. It is refused with 409 for a year that has not ended, an ATTESTED year close, or a non-CZK income or expense balance; no rate is invented. A DRAFT year close computed before the allocation must be refreshed before attestation.
 
+
+### Billing fees
+
+`POST /api/v1/journals/billing-fees` accepts a pocket ID, deposit accounting class, amount and
+currency. `POST /api/v1/journals/billing-fees/{journalId}/reversal` reverses the confirmed fee
+using its original accounts and amount. Each request carries the existing billing key in
+`Idempotency-Key`. A successful exact replay returns the same journal.

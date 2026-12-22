@@ -144,6 +144,11 @@ NOT_WATCHED: dict[str, str] = {
         "previous tag, which is degraded-but-working, and the next PR to touch the path reports "
         "it on a PR check where someone is already looking."
     ),
+    "Golden runtime": (
+        "Builds the owned Java runtime on a path filter. A red means that runtime recipe did not "
+        "build or scan, which the next PR touching the recipe reports as a check; it is not a "
+        "verdict on every commit to main."
+    ),
 }
 
 # Conclusions that are not this watch's business. `cancelled` belongs to auto-retry-cancelled.yml

@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.22.0](https://github.com/JiRaska/open-bank-oss/compare/billing-service-v0.21.1...billing-service-v0.22.0) (2026-12-18)
+
+
+### Features
+
+* **billing:** record posted fees through the outbox ([#19061](https://github.com/JiRaska/open-bank-oss/issues/19061)) ([9f1e751](https://github.com/JiRaska/open-bank-oss/commit/9f1e751cb5f94f8c193221c2765c619136968d9f))
+
+## [0.21.1](https://github.com/JiRaska/open-bank-oss/compare/billing-service-v0.21.0...billing-service-v0.21.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **libs:** classify close evidence outcomes ([#18983](https://github.com/JiRaska/open-bank-oss/issues/18983)) ([4cac6d4](https://github.com/JiRaska/open-bank-oss/commit/4cac6d42eccf1f5a9c95ec8e704bd17845f9d923))
+
 ## [0.21.0](https://github.com/JiRaska/open-bank-oss/compare/billing-service-v0.20.0...billing-service-v0.21.0) (2026-12-13)
 
 

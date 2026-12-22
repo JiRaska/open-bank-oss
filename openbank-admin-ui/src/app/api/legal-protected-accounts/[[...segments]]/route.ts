@@ -30,6 +30,15 @@ function resolve(method: string, s: string[]): LegalRoute | null {
   const [id, ...rest] = s
   if (!id || !LEGAL_ID.test(id)) return null
   if (method === 'GET' && rest.length === 0) return { path: `${base}/${id}`, permission: 'legal:protected-read' }
+  // Client documents: compliance and legal counsel list them to erase one (GDPR).
+  if (rest[0] === 'client-documents') {
+    const permission = 'account:protected-client-document-erase' as const
+    if (method === 'GET' && rest.length === 1) return { path: `${base}/${id}/client-documents`, permission }
+    if (method === 'POST' && rest.length === 3 && LEGAL_ID.test(rest[1]) && rest[2] === 'erasure') {
+      return { path: `${base}/${id}/client-documents/${rest[1]}/erasure`, permission, body: true, idempotency: 'client' }
+    }
+    return null
+  }
   const action = ACTIONS[rest.join('/')]
   if (method !== 'POST' || !action) return null
   return { path: `${base}/${id}/${rest.join('/')}`, permission: action.permission, body: action.body, idempotency: 'client' }
@@ -39,7 +48,7 @@ async function handle(req: NextRequest, { params }: Context) {
   const segments = (await params).segments ?? []
   return legalForward(req, segments,
     { k8sName: 'account-service', namespace: 'accounts', port: 8100, overrideEnv: 'ACCOUNT_SERVICE_URL' },
-    resolve)
+    resolve, ['legal:view', 'legal:protected-read'])
 }
 
 export const GET = handle

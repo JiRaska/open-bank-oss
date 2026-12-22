@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+import { bi } from '@/lib/i18n/bilingual'
 import { ContextualInsights } from '@/components/insights/ContextualInsights'
 import { PAYMENT_INSIGHTS } from '@/components/insights/catalog'
 import { LanguageProvider } from '@/lib/i18n/LanguageContext'
@@ -31,8 +32,8 @@ it('presents selected Grafana panels as native, period-aware insight cards', () 
   blockGrafanaUntilExplicitLoad()
   render(<LanguageProvider initialLanguage="en">
     <ContextualInsights dashboardUid="openbank-sla" panels={PAYMENT_INSIGHTS}
-      titleCs="Zdraví plateb" titleEn="Payment health"
-      descriptionCs="Stav" descriptionEn="Health"
+      title={bi('Zdraví plateb', 'Payment health')}
+      description={bi('Stav', 'Health')}
       from="2026-09-01" to="2026-09-08" defaultOpen />
   </LanguageProvider>)
 
@@ -64,7 +65,7 @@ it('recovers when Grafana becomes ready after the slow-connection warning', () =
   blockGrafanaUntilExplicitLoad()
   render(<LanguageProvider initialLanguage="en">
     <ContextualInsights dashboardUid="openbank-slo" panels={PAYMENT_INSIGHTS.slice(0, 1)}
-      titleCs="Dopad" titleEn="Impact" descriptionCs="Stav" descriptionEn="Health" defaultOpen />
+      title={bi('Dopad', 'Impact')} description={bi('Stav', 'Health')} defaultOpen />
   </LanguageProvider>)
   const panel = screen.getByTitle('Request success rate')
   act(() => vi.advanceTimersByTime(20_500))
@@ -79,7 +80,7 @@ it('reveals a panel when its Grafana frame finishes loading', () => {
   blockGrafanaUntilExplicitLoad()
   render(<LanguageProvider initialLanguage="en">
     <ContextualInsights dashboardUid="openbank-slo" panels={PAYMENT_INSIGHTS.slice(0, 1)}
-      titleCs="Dopad" titleEn="Impact" descriptionCs="Stav" descriptionEn="Health" defaultOpen />
+      title={bi('Dopad', 'Impact')} description={bi('Stav', 'Health')} defaultOpen />
   </LanguageProvider>)
   const panel = screen.getByTitle('Request success rate')
   completeGrafanaLoad(panel)
@@ -90,7 +91,7 @@ it('reveals a panel when its Grafana frame finishes loading', () => {
 it('keeps optional operational context collapsed until requested', () => {
   render(<LanguageProvider initialLanguage="en">
     <ContextualInsights dashboardUid="openbank-evb" panels={PAYMENT_INSIGHTS.slice(0, 1)}
-      titleCs="Tok událostí" titleEn="Event processing" descriptionCs="Stav" descriptionEn="Health" />
+      title={bi('Tok událostí', 'Event processing')} description={bi('Stav', 'Health')} />
   </LanguageProvider>)
   const toggle = screen.getByRole('button', { name: /Event processing/ })
   expect(toggle).toHaveAttribute('aria-expanded', 'false')

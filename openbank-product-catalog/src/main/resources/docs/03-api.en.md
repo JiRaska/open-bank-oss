@@ -20,7 +20,13 @@ Add fixed-rate savings definitions to `catalog-seeds/banking/deposits.json` in
 Product Catalog. The definition includes the code, display name, effective date
 at midnight UTC, deposit v3 attributes and explicit price components. The banking
 pack creates a draft only. A checker publishes it through the usual catalog
-workflow. Removing a seed entry does not retire an existing revision.
+workflow. Removing or editing a seed entry does not change an existing revision.
+
+An entry may carry `behaviour`, a product IR document (ADR-0352). Its product code,
+currency, interest rate and day count must match the entry, or the service refuses to start. The
+draft is then publishable only through `publish-ir`, with its simulation and signature.
+`openbank.catalog.deposit-definitions` selects the file. `deposits-sandbox.json` holds
+a synthetic product for a sandbox and is not loaded by default.
 
 Use the specification UUID as the account product ID. The v1 get-by-ID endpoint
 exposes a read-only view only when a revision is effective. The v2 published
@@ -201,7 +207,8 @@ The signer is selected by `openbank.catalog.ir-signing.mode`: `disabled` (the de
 answers 409 and nothing is signed), `openbao` (OpenBao Transit `sign` on a dedicated key; the only
 deployment shape) or `hmac` (a shared-secret adapter accepted only in the dev and test launch modes;
 a production launch with it refuses to boot). Only a verified human may call `publish-ir`; the
-service checks this itself, independently of the OPA decision. A consumer verifies the signature with its own pinned-revision
+service checks this itself, independently of the OPA decision. A request by the draft author is
+refused before simulation or signing. A consumer verifies the signature with its own pinned-revision
 loader before evaluating a revision: it pins all five envelope fields, and any mismatch, missing
 copy or invalid signature fails closed (no evaluation, no posting), each counted as its own
 `outcome` of `openbank_product_revision_load_total` (`identity_mismatch` for a substituted
@@ -257,13 +264,13 @@ The API contract version is 2.10.0; the change is additive.
 - `NEW_CONTRACTS`: an acknowledgement is required when outcomes differ or any holding crosses materiality (1.00).
 - `REPRICE` (the candidate declares an `onParameterChange` hook): an acknowledgement is required whenever any holding changes.
 
-An acknowledgement is `PublishRequest.simulationAcknowledgement: {"reason"}`, and the acknowledging actor is the authenticated checker. The refusals are:
+Send `simulationAcknowledgement: {"reason"}` and copy the preview's `reviewSha256` to `simulationReviewSha256`. The authenticated checker is the acknowledging actor. The catalog checks the digest against its recomputed verdict before signing.
 
 - 422 `PRODUCT_SIMULATION_INVALID`: money was not conserved. This is refused even when acknowledged.
-- 422 `PRODUCT_SIMULATION_ACKNOWLEDGEMENT_REQUIRED`: the gate required an acknowledgement and the request carried none.
-- 409 `PRODUCT_SIMULATION_STALE`: the effective published revision changed between the simulation and the publishing transaction. Publish again.
+- 422 `PRODUCT_SIMULATION_ACKNOWLEDGEMENT_REQUIRED`: the verdict required an acknowledgement and either the reason or the preview digest was missing.
+- 409 `PRODUCT_SIMULATION_STALE`: the reviewed verdict no longer matches, or the effective published revision changed before the publishing transaction. Run a fresh preview and review it before publishing.
 
-A refusal stores and signs nothing. On success the verdict, the acknowledgement and the sha256 of the canonical diff are stored with the publication (V26). `POST .../publish-simulation` previews the same verdict without storing it (`catalog.author`, verified human staff), and `GET .../simulation-evidence` returns what was recorded.
+A refusal stores no publication or evidence. On success the verdict, the acknowledgement and the sha256 of the canonical diff are stored with the publication (V26). `POST .../publish-simulation` previews the same verdict without storing it (`catalog.author`, verified human staff), and `GET .../simulation-evidence` returns what was recorded.
 
 Catalog request bodies are decoded strictly: a body that repeats a JSON object key is rejected with `400` instead of the last value silently winning. The 1 MiB size and nesting-depth bounds on the IR lint body are unchanged.
 
@@ -295,7 +302,7 @@ exclusive. Approved evidence and its validity window are immutable. Null array e
 validation errors (`400`), and no ACTIVE country pack or legal VERIFIED evidence is seeded.
 
 The additive country-pack API and passport check/refusal codes are published in OpenAPI contract
-2.28.0.
+2.29.0.
 
 ### Passport grant changes
 
@@ -363,3 +370,11 @@ market country's pack is still in state `design`. The jurisdiction packs are bun
 studio: `bound`, the binding, and per market country the pack revision, state, manifest SHA-256,
 the selected requirements and the pack parameters. An unbound offering answers `bound: false`.
 The reference seeder creates `CZ_PROTECTED_ACCOUNT` (CZK, no fees) as a draft only.
+
+`GET /api/v2/qualifying-offerings?capability=&country=[&effectiveAt=]` (`catalog.read`) returns every
+offering in the market whose revision published and effective at that instant (default now) declares
+the capability, each with the revision itself. `capability` and `country` are required; a missing or
+malformed value answers `400`. No match answers an empty list. The endpoint never picks one: the
+caller decides what zero or several mean, and account-service refuses to open in both cases. An
+offering that does not declare the capability cannot affect the answer. A stored offering that does
+declare it but cannot be read fails the whole request, so the list is never silently shorter.

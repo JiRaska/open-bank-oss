@@ -672,9 +672,10 @@ def _global_build_inputs_differ(
 ) -> bool:
     """True only when both trees are readable and a shared Gradle build input differs.
 
-    pact-version-tree-equivalent.sh refuses any Gradle service whose build-logic, gradle
-    or config tree differs, so one cheap rev-parse per run replaces a ~1 s comparator
-    process per (run, service). Anything unreadable returns False: run the full proof.
+    pact-version-tree-equivalent.sh refuses any Gradle service whose shared build
+    input directories differ, including golden runtime inputs. One cheap rev-parse per
+    run replaces a ~1 s comparator process per (run, service). A missing directory
+    in the historical commit or any other unreadable input returns False: run the full proof.
     """
     dirs = _global_input_dirs()
     if not dirs:
@@ -1041,6 +1042,14 @@ def main() -> int:
             return 1
         print(json.dumps(proven, sort_keys=True))
         return 0
+    if len(sys.argv) >= 4 and sys.argv[1] == "--names-no-committed-pact":
+        # Exit 0 only when no committed pact at EVERY given sha names the service.
+        service, shas = sys.argv[2], sys.argv[3:]
+        if not re.fullmatch(r"openbank-[a-z0-9-]+", service) or not all(
+            re.fullmatch(r"[0-9a-f]{40}", sha) for sha in shas
+        ):
+            return 2
+        return 0 if all(_names_no_committed_pact(service, sha) for sha in shas) else 1
     if len(sys.argv) == 4 and sys.argv[1] == "--resolve-reconcile-sources":
         try:
             services = json.loads(sys.argv[2])

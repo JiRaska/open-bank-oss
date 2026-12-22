@@ -1,0 +1,2 @@
+- **2026-12-18 — `TransactionResponse.exchangeLegs` added to the masker allow-list (#19052).** Each leg of a currency exchange between an account's pockets carries `currencyCode`, `amount` and `direction`. The first two were already allowed. `direction` is a closed code (`DBIT`, `CRDT`) and is allowed only with the `CODE` shape, so free text in it is still masked.
+  - Information disclosure: the agent sees both booked amounts of an exchange on an account it may already read. No party, counterparty or account identifier is added.

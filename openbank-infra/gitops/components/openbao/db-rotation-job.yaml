@@ -75,8 +75,8 @@ spec:
           containers:
             - name: configure
               # Pin the same image tag as the server (openbao.yaml targetRevision 0.30.2
-              # deploys openbao 2.7.1). Update together when the server image is bumped.
-              image: quay.io/openbao/openbao:2.7.1
+              # deploys openbao 2.7.3). Update together when the server image is bumped.
+              image: quay.io/openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9
               command: ["/bin/sh", "/config/configure.sh"]
               securityContext:
                 allowPrivilegeEscalation: false

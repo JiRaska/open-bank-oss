@@ -160,13 +160,15 @@ class CloseOrchestrator(
             metrics.pocketSkipped()
             return@flatMap Uni.createFrom().item(Unit)
         }
-        Multi.createFrom().iterable(windows)
-            .onItem().transformToUniAndConcatenate { (from, to) ->
+        // A later close advances the cursor past any earlier uncommitted window.
+        windows.fold(Uni.createFrom().item(true)) { previous, (from, to) ->
+            previous.flatMap advance@{ canAdvance ->
+                if (!canAdvance) return@advance Uni.createFrom().item(false)
                 closePocket.closePocketMonth(accountId, currency, from, to)
-                    .onItem().transformToUni { _ ->
+                    .map {
                         closed.incrementAndGet()
                         metrics.pocketClosed()
-                        Uni.createFrom().item(Unit)
+                        true
                     }
                     .onFailure().recoverWithUni { e ->
                         val reason = classify(e)
@@ -191,17 +193,17 @@ class CloseOrchestrator(
                                 to,
                                 e.message,
                             )
-                            return@recoverWithUni Uni.createFrom().item(Unit)
+                            return@recoverWithUni Uni.createFrom().item(false)
                         }
                         failed.incrementAndGet()
                         metrics.pocketFailed(reason)
                         log.errorf(e, "Close failed for %s/%s %s..%s (%s)", accountId, currency, from, to, reason)
                         recordFailure(runId, accountId, currency, from, to, reason, e)
                             .flatMap { emitCloseFailed(accountId, currency, from, to, reason, e) }
-                            .replaceWith(Unit)
+                            .replaceWith(false)
                     }
             }
-            .collect().asList().replaceWith(Unit)
+        }.replaceWith(Unit)
     }
 
     private fun recordFailure(

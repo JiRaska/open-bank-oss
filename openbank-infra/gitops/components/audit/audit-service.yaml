@@ -35,7 +35,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes (subPath mounts do not hot-reload).
         # Kept in sync by gen-audit-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "714b66845e50b22a"
+        openbank.tech/policy-checksum: "19b646688b7f91b8"
     spec:
       serviceAccountName: audit-service
       securityContext:
@@ -48,7 +48,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: audit-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-audit-service:sandbox-1a0f31fe@sha256:239e66298b53b826b344544d7791a27d1bc35631408573ff04036fa189ff0dc3
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-audit-service:sandbox-d3692f82@sha256:6a606199510e0c20406c1a9e7fc90858cf712d84e5589abf593706832c00354a
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -140,6 +140,8 @@ spec:
             # tests with no broker); THIS env is the deployment decision. group.id /
             # auto.offset.reset for this channel come from the msg-override ConfigMap above —
             # never as dotted YAML keys (SmallRye quotes them inertly, #686).
+            - name: AUDIT_ADMIN_ELEVATION_KAFKA_ENABLED
+              value: "true"
             - name: AUDIT_AGENT_AUDIT_KAFKA_ENABLED
               value: "true"
             # ADR-0031 D5: the asymmetric signing key is held by KMS; the alias is only
@@ -217,7 +219,7 @@ spec:
         # gen-audit-opa-bundle.sh. Mirrors statement-service's OPA sidecar (same image, probes,
         # security context, subPath mounts).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run

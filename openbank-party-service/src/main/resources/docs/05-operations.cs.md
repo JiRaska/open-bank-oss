@@ -14,6 +14,8 @@
           :openbank-party-service:koverVerify :openbank-party-service:build
 ```
 
+Kontejnerový image skládá `.github/workflows/Dockerfile.deploy`, které startuje `FROM openbank-golden-runtime:local`: Temurin 25 jlink s CDS na `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, bez shellu, bez apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe je v `/opt/openbank/health`. Tento dokument popisuje recept v tomto worktree; nenasvědčuje nasazení této báze v clusteru (ADR-0410).
+
 Integrační testy (`PartyApiIT`) běží proti per-JVM PostgreSQL + Redpanda (Kafka API) přes Testcontainers (CI infra pilot) místo sdíleného compose stacku — viz `build.gradle.kts`. Dědí `DOCKER_HOST` runneru s fallbackem na unix socket.
 
 ## Porty & endpointy
@@ -61,7 +63,6 @@ Flyway `connect-retries: 10` / interval `2S` pokrývá DB-not-ready-at-boot.
 ## SLO (cíle)
 
 _Toto jsou cílové návrhové SLO pro produkčně tvarované nasazení — v jednouzlovém sandboxu nejsou měřené, garantované ani plněné._
-
 
 | Metrika | Cíl | Měření |
 |---|---|---|

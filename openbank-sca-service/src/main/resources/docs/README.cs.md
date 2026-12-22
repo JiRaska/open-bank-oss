@@ -20,7 +20,7 @@ Tuto dokumentaci publikuje služba přímo na management endpointu `/q/openbank/
 - **Tech stack:** Kotlin / Quarkus (LTS) / JDK 25 / PostgreSQL 16 / Hibernate Reactive (Panache) / Redis (Valkey) / Kafka
 - **Port:** 8110 (aplikace), 8085 (management — health, metriky, docs)
 - **Persistence:** dedikovaná PostgreSQL databáze `openbank_sca`, Flyway migrace V1..V4
-- **Outbox:** `sca_outbox` → Kafka topic `openbank.sca.challenge.event`
+- **Outbox:** `sca_outbox` → Kafka topic `openbank.sca.events`
 - **Idempotence:** hlavička `Idempotency-Key` (nebo `X-Request-ID`) → Redis (TTL 300 s), plus idempotenční klíč odvozený z příkazu v use case
 - **Auth:** Keycloak OIDC; mutace chráněny `@Authorize` (OPA sidecar, ADR-0034) + vynucení vlastnictví per-party
 - **Money-path služba:** ano (`rules.yaml: money_path_services`) — vyžaduje 2 schválení + threat model (ADR-0030)

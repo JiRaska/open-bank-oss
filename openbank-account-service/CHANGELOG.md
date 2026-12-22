@@ -1,5 +1,48 @@
 # Changelog
 
+## [0.49.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.48.0...account-service-v0.49.0) (2026-12-19)
+
+
+### Features
+
+* **customer-edge:** show the debtor their own protected-account status ([#18797](https://github.com/JiRaska/open-bank-oss/issues/18797)) ([deb6cde](https://github.com/JiRaska/open-bank-oss/commit/deb6cde2adfa5694ee8b16f72d7fb335c242454d))
+* **interest:** accept the v2 product IR key and refuse unclassified IR keys at boot ([#19441](https://github.com/JiRaska/open-bank-oss/issues/19441)) ([51ceec0](https://github.com/JiRaska/open-bank-oss/commit/51ceec00fd2eb97c268bc2c418c5a986095a9bab))
+
+## [0.48.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.47.0...account-service-v0.48.0) (2026-12-19)
+
+
+### Features
+
+* **account:** protected-account status read and front-line client-document hand-over ([#18800](https://github.com/JiRaska/open-bank-oss/issues/18800)) ([2fa8b37](https://github.com/JiRaska/open-bank-oss/commit/2fa8b373b739421edc09d38178ba647f361e7dcf))
+
+## [0.47.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.46.0...account-service-v0.47.0) (2026-12-19)
+
+
+### Features
+
+* **account:** pin the protected-account offering through the v2 catalog ([#19276](https://github.com/JiRaska/open-bank-oss/issues/19276)) ([d27bab9](https://github.com/JiRaska/open-bank-oss/commit/d27bab90c79bd26bdccc16cd7b458374afc08d14))
+
+## [0.46.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.45.1...account-service-v0.46.0) (2026-12-18)
+
+
+### Features
+
+* **libs,account:** accept the v2 product IR key and enforce its ML-DSA-87 half (ADR-0403 D5) ([#19237](https://github.com/JiRaska/open-bank-oss/issues/19237)) ([161dc9d](https://github.com/JiRaska/open-bank-oss/commit/161dc9df6b3ad1f3d7764350fc5f6c4f115c6b4c))
+
+## [0.45.1](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.45.0...account-service-v0.45.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **account:** align cursor pagination with the served contract ([#19163](https://github.com/JiRaska/open-bank-oss/issues/19163)) ([2e606fd](https://github.com/JiRaska/open-bank-oss/commit/2e606fdce6b580aed58b8501899fe0a7202fbf89))
+
+## [0.45.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.44.0...account-service-v0.45.0) (2026-12-16)
+
+
+### Features
+
+* **account:** let front-line staff file and read protected-account requests ([#18793](https://github.com/JiRaska/open-bank-oss/issues/18793)) ([605785d](https://github.com/JiRaska/open-bank-oss/commit/605785dc92080ad94adc1a1309d30222f955b931))
+
 ## [0.44.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.43.2...account-service-v0.44.0) (2026-12-15)
 
 

@@ -19,7 +19,13 @@ Definici spořicího produktu s pevnou sazbou přidejte do
 `catalog-seeds/banking/deposits.json`. Soubor určuje kód, název, datum účinnosti
 od půlnoci UTC, atributy schématu depozit v3 a cenové položky. Bankovní balíček
 vytváří pouze koncept. Revizi publikuje schvalovatel běžným postupem katalogu.
-Odstranění položky ze souboru existující revizi nevyřadí.
+Odstranění ani úprava položky v souboru existující revizi nezmění.
+
+Položka může nést `behaviour`, dokument produktového IR (ADR-0352). Kód produktu, měna,
+úroková sazba a počítání dnů se musí shodovat s položkou, jinak služba nenastartuje. Koncept pak lze
+publikovat jen přes `publish-ir` se simulací a podpisem. Soubor vybírá
+`openbank.catalog.deposit-definitions`. `deposits-sandbox.json` obsahuje syntetický
+produkt pro sandbox a ve výchozím nastavení se nenačítá.
 
 Jako ID produktu účtu použijte UUID specifikace. Čtení produktu podle ID ve v1
 zpřístupní pouze účinnou revizi a neumožňuje zápis. Billing načte publikovanou
@@ -196,20 +202,20 @@ jako chyba.
 - `NEW_CONTRACTS`: potvrzení je nutné, když se výsledky liší nebo některý účet překročí materialitu.
 - `REPRICE` (kandidát má hook `onParameterChange`): potvrzení je nutné, kdykoli se změní jakýkoli účet.
 
-Potvrzení se posílá jako `simulationAcknowledgement: {"reason"}` a potvrzující osobou je přihlášený checker. Odmítnutí:
+Pošlete `simulationAcknowledgement: {"reason"}` a přeneste hodnotu `reviewSha256` z náhledu do `simulationReviewSha256`. Potvrzující osobou je přihlášený checker. Katalog před podpisem ověří hash proti nově spočítanému verdiktu.
 
 - 422 `PRODUCT_SIMULATION_INVALID`: nezachovaly se peníze. Odmítá se i s potvrzením.
-- 422 `PRODUCT_SIMULATION_ACKNOWLEDGEMENT_REQUIRED`: brána potvrzení vyžadovala a požadavek ho neobsahoval.
-- 409 `PRODUCT_SIMULATION_STALE`: platná publikovaná revize se změnila mezi simulací a publikační transakcí.
+- 422 `PRODUCT_SIMULATION_ACKNOWLEDGEMENT_REQUIRED`: verdikt vyžadoval potvrzení a chyběl jeho důvod nebo hash náhledu.
+- 409 `PRODUCT_SIMULATION_STALE`: potvrzený verdikt už nesouhlasí nebo se před publikační transakcí změnila platná publikovaná revize. Před publikací zkontrolujte nový náhled.
 
-Odmítnutí nic neuloží ani nepodepíše. Verdikt a potvrzení se ukládají s publikací (V26). `POST .../publish-simulation` verdikt ukáže bez uložení a `GET .../simulation-evidence` vrátí uložený záznam.
+Při odmítnutí se neuloží publikace ani její verdikt. Při úspěchu se verdikt a potvrzení ukládají s publikací (V26). `POST .../publish-simulation` verdikt ukáže bez uložení a `GET .../simulation-evidence` vrátí uložený záznam.
 
 Podepisovatel se volí přes `openbank.catalog.ir-signing.mode`: `disabled` (výchozí; `publish-ir`
 vrací 409 a nic se nepodepisuje), `openbao` (OpenBao Transit `sign` na vyhrazeném klíči; jediná
 nasazovaná podoba) nebo `hmac` (adaptér se sdíleným tajemstvím přijímaný jen v režimech dev a
 test; produkční start s ním odmítne nastartovat). `publish-ir` smí volat jen ověřený člověk;
-služba to kontroluje sama, nezávisle na rozhodnutí OPA. Konzument podpis ověřuje vlastním loaderem
-připnuté revize před vyhodnocením: připíná všech pět polí obálky a jakýkoli nesoulad, chybějící
+služba to kontroluje sama, nezávisle na rozhodnutí OPA. Požadavek autora návrhu odmítne ještě
+před simulací nebo podpisem. Konzument podpis ověřuje vlastním loaderem připnuté revize před vyhodnocením: připíná všech pět polí obálky a jakýkoli nesoulad, chybějící
 kopie nebo neplatný podpis selže uzavřeně (žádné vyhodnocení, žádné účtování), každý jako vlastní
 `outcome` metriky `openbank_product_revision_load_total` (`identity_mismatch` pro podvrženou
 revizi); katalog je publikační autorita, nikdy závislost na účtovací
@@ -263,7 +269,7 @@ permitu i simulace přijetí vyžadují schválený snapshot přesného rozsahu 
 neměnné. Prvek pole s hodnotou null je chyba validace požadavku (`400`). Žádný ACTIVE country-pack ani
 právní důkaz VERIFIED se nezakládá.
 
-Aditivní API country-packů a kontrolní/kódy odmítnutí pasportu publikuje kontrakt OpenAPI 2.28.0.
+Aditivní API country-packů a kontrolní/kódy odmítnutí pasportu publikuje kontrakt OpenAPI 2.29.0.
 
 ### Návrh pasportového grantu (ADR-0394)
 
@@ -289,3 +295,11 @@ balíčky se při sestavení přibalí z `openbank-libs/governance/legal-process
 produktové studio: `bound`, vazbu a pro každou zemi trhu revizi, stav a SHA-256 balíčku, vybrané
 požadavky a parametry balíčku. Nevázaná nabídka vrací `bound: false`. Referenční seeder zakládá
 `CZ_PROTECTED_ACCOUNT` (CZK, bez poplatků) pouze jako návrh.
+
+`GET /api/v2/qualifying-offerings?capability=&country=[&effectiveAt=]` (`catalog.read`) vrací každou
+nabídku na daném trhu, jejíž revize publikovaná a účinná v daném okamžiku (výchozí je teď) deklaruje
+požadovanou schopnost, vždy i s touto revizí. `capability` a `country` jsou povinné; chybějící nebo
+chybná hodnota vrací `400`. Když nic nevyhovuje, vrací se prázdný seznam. Endpoint nikdy nevybírá:
+co znamená nula nebo více nabídek, rozhoduje volající, a account-service v obou případech účet
+neotevře. Nabídka, která schopnost nedeklaruje, odpověď neovlivní. Uložená nabídka, která ji
+deklaruje, ale nejde načíst, shodí celý požadavek, takže seznam nikdy není potichu kratší.

@@ -121,7 +121,8 @@
             }
           ],
           "pagination": {
-            "hasNextPage": false
+            "hasNextPage": false,
+            "limit": 100
           }
         },
         "generators": {
@@ -187,6 +188,14 @@
               "matchers": [
                 {
                   "match": "type"
+                }
+              ]
+            },
+            "$.pagination.limit": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
                 }
               ]
             }

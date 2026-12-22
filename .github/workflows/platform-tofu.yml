@@ -27,6 +27,9 @@ on:
       - ".github/workflows/platform-tofu.yml"
       - ".github/scripts/private-platform-command.py"
       - ".github/scripts/test-private-platform-output.py"
+      - ".github/workflows/platform-tofu-drift.yml"
+      - ".github/scripts/private-platform-drift-plan.py"
+      - ".github/scripts/test-private-platform-drift-plan.py"
       - ".github/scripts/private-credential-action-output.cjs"
       - ".github/scripts/test-private-credential-action-output.py"
       - ".github/scripts/check-admin-ui-evidence-plan.py"
@@ -38,6 +41,9 @@ on:
       - ".github/workflows/platform-tofu.yml"
       - ".github/scripts/private-platform-command.py"
       - ".github/scripts/test-private-platform-output.py"
+      - ".github/workflows/platform-tofu-drift.yml"
+      - ".github/scripts/private-platform-drift-plan.py"
+      - ".github/scripts/test-private-platform-drift-plan.py"
       - ".github/scripts/private-credential-action-output.cjs"
       - ".github/scripts/test-private-credential-action-output.py"
       - ".github/scripts/check-admin-ui-evidence-plan.py"
@@ -50,6 +56,7 @@ on:
         options:
           - platform
           - admin-ui-evidence
+          - runtime-findings
         default: platform
         required: true
 
@@ -83,6 +90,7 @@ jobs:
       - name: Test private platform output
         run: |
           python3 .github/scripts/test-private-platform-output.py
+          python3 .github/scripts/test-private-platform-drift-plan.py
           python3 .github/scripts/test-private-credential-action-output.py
 
       # These masked settings mirror the existing roles and region; no fallback
@@ -179,10 +187,20 @@ jobs:
         run: python3 "$GITHUB_WORKSPACE/.github/scripts/private-platform-command.py" --stage initialization -- tofu init -input=false -lockfile=readonly
 
       - name: tofu plan (read-only, no lock)
+        id: drift
         working-directory: ${{ env.ENV_DIR }}
-        run: |
-          python3 "$GITHUB_WORKSPACE/.github/scripts/private-platform-command.py" --stage preview -- \
-            tofu plan -input=false -lock=false -no-color -detailed-exitcode
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/private-platform-drift-plan.py"
+
+      # The sanitized allowlisted diff is evidence for controlled remediation.
+      # A successful non-empty preview keeps its exit-2 evidence without failing the check.
+      - name: Upload sanitized drift result
+        if: always() && steps.drift.outputs.exitcode != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4.6.2
+        with:
+          name: platform-tofu-drift-result-${{ github.run_id }}
+          path: ${{ runner.temp }}/platform-tofu-drift-result.txt
+          retention-days: 30
+          if-no-files-found: error
 
   # ── Infracost cost delta ───────────────────────────────────────────────────
   # Posts a PR comment with the AWS cost delta introduced by this change.
@@ -386,17 +404,14 @@ jobs:
           set -o pipefail
           umask 077
           targets=()
-          if [ "$PLAN_SCOPE" = "admin-ui-evidence" ]; then
-            targets=(
-              "-target=aws_iam_role.admin_ui_evidence"
-              "-target=aws_iam_role_policy.admin_ui_evidence"
-              "-target=aws_s3_bucket_policy.test_evidence"
-            )
+          if [ "$PLAN_SCOPE" = "admin-ui-evidence" ] || [ "$PLAN_SCOPE" = "runtime-findings" ]; then
+            target_list="$(python3 "$GITHUB_WORKSPACE/.github/scripts/check-admin-ui-evidence-plan.py" --targets "$PLAN_SCOPE")"
+            while IFS= read -r target; do targets+=("$target"); done <<< "$target_list"
           elif [ "$PLAN_SCOPE" != "platform" ]; then
             echo "::error::Unsupported apply scope."
             exit 1
           fi
-          if [ "$PLAN_SCOPE" = "admin-ui-evidence" ]; then
+          if [ "$PLAN_SCOPE" = "admin-ui-evidence" ] || [ "$PLAN_SCOPE" = "runtime-findings" ]; then
             # The official plan UI stream includes each planned action and its final
             # summary without decoding unrelated legacy provider state (tofu show
             # -json can fail on such state after a targeted plan succeeds).
@@ -407,7 +422,7 @@ jobs:
             tofu plan -input=false -lock-timeout=300s -json -out=tfplan "${targets[@]}" > "$plan_json" 2> "$plan_error"
             sha256sum tfplan > tfplan.sha256
             python3 "$GITHUB_WORKSPACE/.github/scripts/private-platform-command.py" --stage evidence-guard -- \
-              python3 "$GITHUB_WORKSPACE/.github/scripts/check-admin-ui-evidence-plan.py" --ui-stream "$plan_json"
+              python3 "$GITHUB_WORKSPACE/.github/scripts/check-admin-ui-evidence-plan.py" --ui-stream "$plan_json" --scope "$PLAN_SCOPE"
           else
             python3 "$GITHUB_WORKSPACE/.github/scripts/private-platform-command.py" --stage plan -- \
               tofu plan -input=false -lock-timeout=300s -no-color -out=tfplan "${targets[@]}"
@@ -416,7 +431,7 @@ jobs:
       - name: tofu apply (saved plan)
         working-directory: ${{ env.ENV_DIR }}
         run: |
-          if [ "$PLAN_SCOPE" = "admin-ui-evidence" ]; then
+          if [ "$PLAN_SCOPE" = "admin-ui-evidence" ] || [ "$PLAN_SCOPE" = "runtime-findings" ]; then
             sha256sum --check tfplan.sha256
           fi
           python3 "$GITHUB_WORKSPACE/.github/scripts/private-platform-command.py" --stage apply -- \

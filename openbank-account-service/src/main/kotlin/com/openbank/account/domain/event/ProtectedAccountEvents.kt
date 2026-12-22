@@ -28,6 +28,8 @@ data class ProtectedAccountRequestedEvent(
     val awaitingCourtNotice: Boolean,
     val declaredNoOtherProtectedAccount: Boolean,
     override val occurredAt: Instant,
+    /** Additive v1 field: absent/null only when replaying events emitted before V45. */
+    val requestedBy: String? = null,
     val sourceService: String = SOURCE_SERVICE,
 ) : DomainEvent(occurredAt) {
     override val aggregateType = AGGREGATE_TYPE
@@ -236,6 +238,23 @@ data class ProtectedAccountRedesignationEscalatedEvent(
 ) : DomainEvent(occurredAt) {
     override val aggregateType = AGGREGATE_TYPE
     override val eventType = "ProtectedAccountRedesignationEscalated"
+}
+
+/** Durable audit fact committed atomically with the client-document tombstone. */
+data class ClientDocumentErasedEvent(
+    override val aggregateId: UUID,
+    val requestId: UUID?,
+    val actorId: String,
+    val actorType: String,
+    val reason: String,
+    override val occurredAt: Instant,
+    val operation: String = "account.protected.client-document-erase",
+    val channel: String,
+    val sourceService: String = SOURCE_SERVICE,
+) : DomainEvent(occurredAt) {
+    override val version = 1L
+    override val aggregateType = "protected-account-client-document"
+    override val eventType = "ClientDocumentErased"
 }
 
 private const val SOURCE_SERVICE = "account-service"

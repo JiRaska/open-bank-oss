@@ -71,6 +71,12 @@ enum class ScaPurpose {
      * the authorization server's scoped consumer may spend it, and consent-service never accepts
      * it as PSD2 consent evidence. A device enrolled less than 72 h ago cannot approve it. */
     MCP_CLIENT_CONNECT,
+
+    /** A customer revoking one of their own SCA devices (#19204). Dynamic-linked to the exact device
+     * id ([DynamicLinkingData.deviceId]), so an approval for device A can never revoke device B.
+     * Spent by the revocation itself, in its transaction; no consumer may spend it through the
+     * generic consume endpoint. A device enrolled less than 72 h ago cannot approve it. */
+    DEVICE_REVOCATION,
 }
 
 enum class ScaStatus {
@@ -134,11 +140,31 @@ data class ScaChallenge(
         failedAt = if (attemptCount + 1 >= maxAttempts) now else null,
         failureReason = if (attemptCount + 1 >= maxAttempts) reason else null,
     )
+
+    /**
+     * Why this challenge does not authorise [partyId] to revoke [deviceId] at [now], or null when it
+     * does. The one rule for that question: the use case asks it to choose the answer, and the
+     * repository asks it again on the locked row before spending the challenge.
+     */
+    fun deviceRevocationRefusal(partyId: UUID, deviceId: UUID, now: OffsetDateTime): DeviceRevocationRefusal? = when {
+        this.partyId != partyId -> DeviceRevocationRefusal.OTHER_PARTY
+        purpose != ScaPurpose.DEVICE_REVOCATION || dynamicLinkingData?.deviceId != deviceId ->
+            DeviceRevocationRefusal.NOT_LINKED
+        consumedAt != null -> DeviceRevocationRefusal.CONSUMED
+        isExpired(now) -> DeviceRevocationRefusal.EXPIRED
+        // Only an enrolled device of the same person completes this purpose, never another factor.
+        status != ScaStatus.COMPLETED || decidedByPartyId != partyId || decidedByCredentialId == null ->
+            DeviceRevocationRefusal.NOT_APPROVED
+        else -> null
+    }
 }
 
-// Three dynamic-linking shapes (payment / document / card) share one flat value object rather
+/** Why a challenge does not authorise a device revocation ([ScaChallenge.deviceRevocationRefusal]). */
+enum class DeviceRevocationRefusal { OTHER_PARTY, NOT_LINKED, CONSUMED, EXPIRED, NOT_APPROVED }
+
+// The dynamic-linking shapes (payment / document / card / approval / device) share one flat value object rather
 // than a sealed hierarchy, so the signed-payload builder and `authorises` stay a single
-// byte-exact code path. Splitting it would mean three payload builders — the one thing that must
+// byte-exact code path. Splitting it would mean one payload builder per shape — the one thing that must
 // never diverge.
 @Suppress("LongParameterList")
 data class DynamicLinkingData(
@@ -165,6 +191,8 @@ data class DynamicLinkingData(
     val approvalRequestId: String? = null,
     /** SHA-256 (hex) of the approval request's frozen payload, for [ScaPurpose.APPROVAL]. Compared case-insensitively. */
     val payloadSha256: String? = null,
+    /** The enrolled device this challenge revokes, for [ScaPurpose.DEVICE_REVOCATION] only. */
+    val deviceId: UUID? = null,
 ) {
     /**
      * Does this signed linking data authorise exactly the operation the caller is about to
@@ -207,7 +235,8 @@ data class DynamicLinkingData(
         if (this.cardAction != cardAction) return false
         if (this.approvalRequestId != approvalRequestId) return false
         if (!normEq(this.payloadSha256, payloadSha256)) return false
-        return true
+        // No caller-stated operation matches a device revocation: only the revocation spends it.
+        return deviceId == null
     }
 
     /**

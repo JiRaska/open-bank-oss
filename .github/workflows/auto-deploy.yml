@@ -51,8 +51,11 @@ on:
       - "openbank-libs/governance/regulatory-obligations.yaml"
       - "openbank-libs/governance/legal-process/*.json"
       # The fast-jar build copies this canonical recipe for every Gradle service,
-      # including services with no per-module Dockerfile.
+      # including services with no per-module Dockerfile. The golden runtime inputs
+      # rebuild the same consumer set.
       - ".github/workflows/Dockerfile.deploy"
+      - ".github/scripts/build-golden-runtime.sh"
+      - "openbank-infra/docker/golden-runtime/**"
       # openbank-libs/src/main no longer holds compiled code (ADR-0122 moved it to
       # openbank-libs-domain / openbank-libs-runtime, both already covered by the
       # openbank-*/src/main/** glob above) — only its build file and Gradle wrapper
@@ -238,7 +241,7 @@ jobs:
           set -euo pipefail
           # Static on purpose and drift-prone: check-deploy-coverage.sh keeps it equal to the fleet.
           # Every past gap (and why) lives in docs/ci/auto-deploy-service-list-history.md.
-            ALL_SERVICES='openbank-account-service openbank-ledger-service openbank-transaction-service openbank-pid-service openbank-balance-service openbank-consent-service openbank-psd2-service openbank-tpp-registry-service openbank-agent-service openbank-copilot-service openbank-sca-service openbank-party-service openbank-notification-service openbank-audit-service openbank-kyc-service openbank-document-service openbank-sepa-payment openbank-domestic-payment openbank-aml-service openbank-card-issuance-service openbank-fx-service openbank-standing-order-service openbank-swift-service openbank-sanctions-service openbank-fraud-service openbank-security-scanner openbank-product-catalog openbank-clearing-service openbank-interest-service openbank-dispute-service openbank-engagement-service openbank-sepa-instant openbank-lending-service openbank-statement-service openbank-sdd-service openbank-customer-edge openbank-onboarding-service openbank-settlement-service openbank-finops-agent openbank-devops-agent openbank-billing-service openbank-anacredit-service openbank-control-liveness-sentinel openbank-governance-auditor openbank-release-steward openbank-docs-truth-agent openbank-authz-policy-auditor openbank-flaky-test-hunter openbank-clearing-simulator openbank-vop-service openbank-finrep-service openbank-mcp-service openbank-ap2-service openbank-campaign-service openbank-referral-service openbank-delegation-service openbank-kyb-service openbank-case-coordinator-agent openbank-analytics-sink openbank-incentive-service openbank-communication-service openbank-wealth-service openbank-context-service openbank-risk-engine openbank-loyalty-service openbank-treasury-service openbank-card-processing-service openbank-document-renderer openbank-pension-service openbank-tax-reporting-service openbank-pension-fund-service openbank-fetch-broker openbank-regulatory-obligations-watcher openbank-legal-process-service'
+            ALL_SERVICES='openbank-account-service openbank-ledger-service openbank-transaction-service openbank-pid-service openbank-balance-service openbank-consent-service openbank-psd2-service openbank-tpp-registry-service openbank-agent-service openbank-copilot-service openbank-sca-service openbank-party-service openbank-notification-service openbank-audit-service openbank-kyc-service openbank-document-service openbank-sepa-payment openbank-domestic-payment openbank-aml-service openbank-card-issuance-service openbank-fx-service openbank-standing-order-service openbank-swift-service openbank-sanctions-service openbank-fraud-service openbank-security-scanner openbank-product-catalog openbank-clearing-service openbank-interest-service openbank-dispute-service openbank-engagement-service openbank-sepa-instant openbank-lending-service openbank-statement-service openbank-sdd-service openbank-customer-edge openbank-onboarding-service openbank-settlement-service openbank-finops-agent openbank-devops-agent openbank-billing-service openbank-anacredit-service openbank-control-liveness-sentinel openbank-governance-auditor openbank-release-steward openbank-docs-truth-agent openbank-authz-policy-auditor openbank-flaky-test-hunter openbank-clearing-simulator openbank-vop-service openbank-finrep-service openbank-mcp-service openbank-ap2-service openbank-campaign-service openbank-referral-service openbank-delegation-service openbank-kyb-service openbank-case-coordinator-agent openbank-analytics-sink openbank-incentive-service openbank-communication-service openbank-wealth-service openbank-context-service openbank-risk-engine openbank-loyalty-service openbank-treasury-service openbank-card-processing-service openbank-document-renderer openbank-pension-service openbank-tax-reporting-service openbank-pension-fund-service openbank-fetch-broker openbank-regulatory-obligations-watcher openbank-vuln-intel-watcher openbank-legal-process-service'
 
           reconcile_candidates() {
             # Scheduled and on-demand reconcile must use the hold on LIVE main.
@@ -739,6 +742,10 @@ jobs:
             --driver docker-container >/dev/null 2>&1 || \
             docker buildx use ob-deploy-builder
 
+          GOLDEN_OCI="${RUNNER_TEMP}/ob-golden-oci"
+          bash "${GITHUB_WORKSPACE}/.github/scripts/build-golden-runtime.sh" \
+            --platform linux/arm64 --oci-dir "$GOLDEN_OCI"
+
           push_one() {
             local svc="$1"
             local metadata="${RUNNER_TEMP}/buildx-metadata-${svc}.json"
@@ -804,7 +811,7 @@ jobs:
             bash "${GITHUB_WORKSPACE}/.github/scripts/ensure-ecr-repository.sh" "${svc}" \
               2>&1 | sed "s/^/[${svc}] /" || return 1
 
-            # ldd every bundled linux .so inside the real runtime base before pushing (#3354).
+            # Resolve every bundled linux .so with the ELF loader inside the runtime base (#3354).
             # No-op for a service shipping none. Reasoning is in the script header, not here
             # — prose in a run: block costs the whole workflow (#3135).
             python3 "${GITHUB_WORKSPACE}/.github/scripts/verify-image-native-libs.py" \
@@ -815,6 +822,7 @@ jobs:
               --platform linux/arm64 \
               --provenance=false \
               --sbom=false \
+              --build-context "openbank-golden-runtime:local=oci-layout://${GOLDEN_OCI}/runtime" \
               --metadata-file "$metadata" \
               -t "${image}" \
               --push \
@@ -1050,10 +1058,13 @@ jobs:
         with: *build-aws-credentials
 
       - name: Attest image SBOMs + SLSA provenance (cosign + KMS)
-        # A full-fleet docs rebuild attests every pushed image in sequence. The
-        # previous 15-minute cap stopped after successful image pushes, leaving
-        # the remaining images unattested and preventing the GitOps rollout.
-        timeout-minutes: 30
+        # A full-fleet rebuild attests every pushed image in sequence. A cap that is too
+        # short discards the whole run: images are pushed, but no GitOps PR is opened.
+        # Since the inventory export (#17547) an image averages 25-39 s depending on the
+        # runner, so ~73 images need 30-45 min. This must stay under the 60-minute AWS
+        # session refreshed just above; a larger fleet needs faster attestation, not a
+        # higher cap.
+        timeout-minutes: 55
         env:
           STEP_SCAN_DEPLOYABLE: ${{ steps.scan.outputs.deployable }}
           STEP_PUSH_DIGESTS: ${{ steps.push.outputs.digests }}
@@ -1107,6 +1118,10 @@ jobs:
             echo "::error::One or more images are UNATTESTED. kyverno (verify-openbank-image-sbom-attestation-cel, Deny) will DENY their pods on the next reschedule."
             exit 1
           }
+
+      - name: Refresh AWS credentials before the fleet attestation gate
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with: *build-aws-credentials
 
       # Fleet SBOM attestation — the gate that binds the deploy (issue #2947).
       #

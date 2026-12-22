@@ -14,6 +14,7 @@ import sys
 import tempfile
 
 import yaml
+from native_pilot_preflight import self_test as native_pilot_preflight_self_test
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
@@ -184,6 +185,7 @@ def prove(shipped: list[dict], *, quiet: bool = False) -> None:
 
 
 def self_test(shipped: list[dict], actual_consumers: list[dict]) -> None:
+    native_pilot_preflight_self_test()
     # Mutate every real parsed consumer, not a handcrafted valid example.
     for consumer in actual_consumers:
         for bad in ["Latest", "Stable", "", None]:

@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.6.5](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.6.4...legal-process-service-v0.6.5) (2026-12-19)
+
+
+### Security
+
+* **legal-process:** just-in-time admin elevation into legal roles (ADR-0406) ([#18805](https://github.com/JiRaska/open-bank-oss/issues/18805)) ([49e3185](https://github.com/JiRaska/open-bank-oss/commit/49e31850d195b704b76f5f9b9e1cca19d25238a3))
+
+## [0.6.4](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.6.3...legal-process-service-v0.6.4) (2026-12-18)
+
+
+### Bug Fixes
+
+* **lending:** emit loan.stage_changed eventType and close trace and Pact evidence gaps ([#19034](https://github.com/JiRaska/open-bank-oss/issues/19034)) ([ca08969](https://github.com/JiRaska/open-bank-oss/commit/ca089694441c62b57a52c89030dfcd420dfa50be))
+
+## [0.6.3](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.6.2...legal-process-service-v0.6.3) (2026-12-16)
+
+
+### Bug Fixes
+
+* **legal-process:** declare trace-contract test heap ([#19036](https://github.com/JiRaska/open-bank-oss/issues/19036)) ([b267d54](https://github.com/JiRaska/open-bank-oss/commit/b267d54d5980029924c722b7a6e26aaab89b8219))
+
 ## [0.6.2](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.6.1...legal-process-service-v0.6.2) (2026-12-15)
 
 

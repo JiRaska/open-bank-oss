@@ -146,3 +146,41 @@ trusted runner provenance, or that the supplied run metadata is truthful. It doe
 5-million-client profile, capacity, read latency, balance projections/convergence, holds,
 authorization, regional DR, or external-rail settlement. Those require separate executable
 scenarios and independent evidence.
+
+## Balance projection receipt for the v2 pilot
+
+Run this additional check after the ADR-0356 D3 five-minute convergence bound,
+with the workload stopped. Keep the v2 expected, Transaction and Ledger inputs
+intact. Read Balance independently in its own repeatable-read, read-only
+transaction. Capture all three stores within the v2 five-minute source skew
+bound. Use an isolated synthetic environment and an approved read-only identity.
+
+Reuse the complete v2 transaction ID union above. Build the journal ID union
+from the full causal headers and idempotency pointers, including unresolved
+pointers. Supply both unions to the extractor.
+
+```sh
+JOURNAL_IDS=$(jq -r \
+  '[.journal_entries[].id, .ledger_idempotency[].journal_id] | unique | "{" + join(",") + "}"' \
+  /path/outside/repo/ledger-v2.json)
+psql -X -qAt -v ON_ERROR_STOP=1 'service=capacity-balance' \
+  -v run_id="$RUN_ID" -v transaction_ids="$TX_IDS" -v journal_ids="$JOURNAL_IDS" \
+  -f perf/scripts/payment-balance-projection-snapshot.sql > /path/outside/repo/balance-v2.json
+python3 perf/scripts/verify-payment-projection.py \
+  --expected /path/outside/repo/expected-v2.json \
+  --transactions /path/outside/repo/transactions-v2.json \
+  --ledger /path/outside/repo/ledger-v2.json \
+  --balance /path/outside/repo/balance-v2.json > /path/outside/repo/projection-result.json
+```
+
+The check re-runs the Ledger v2 oracle from raw artifacts, then compares the CZK
+debit and credit signs and base amounts to independently persisted Balance
+projection rows. It verifies journal, transaction, account, currency and
+booking date, checks for omitted or extra effects, and checks when Balance
+applied each effect. The Balance repository commits its projection receipt
+and booked pocket mutation together. Artifacts keep the exact input hashes and
+the v2 ambient verdict. An unresolved ambient census still exits nonzero.
+
+This receipt covers run-scoped projection deltas. Separate evidence is required
+for final pocket balance rebuilds, direct debits and credits, holds, reversals,
+settlement, execution provenance and capacity qualification.

@@ -31,6 +31,7 @@
   "revokeRefreshToken": true,
   "clients": [
     {
+      "id": "5f6f0c5e-6f5d-4b0a-9d0e-0b6d3c1f7a21",
       "clientId": "openbank-app",
       "fullScopeAllowed": false,
       "name": "OpenBank Customer App",
@@ -173,6 +174,142 @@
       }
     },
     {
+      "clientId": "realm-management",
+      "name": "${client_realm-management}",
+      "description": "Keycloak's built-in admin client, declared only to carry the passkey token-exchange permissions. Its roles are listed under roles.client; see README.md.",
+      "enabled": true,
+      "bearerOnly": true,
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "authorizationServicesEnabled": true,
+      "protocol": "openid-connect",
+      "authorizationSettings": {
+        "allowRemoteResourceManagement": false,
+        "policyEnforcementMode": "ENFORCING",
+        "decisionStrategy": "UNANIMOUS",
+        "resources": [
+          {
+            "name": "client.resource.5f6f0c5e-6f5d-4b0a-9d0e-0b6d3c1f7a21",
+            "type": "Client",
+            "scopes": [
+              {
+                "name": "view"
+              },
+              {
+                "name": "manage"
+              },
+              {
+                "name": "configure"
+              },
+              {
+                "name": "map-roles"
+              },
+              {
+                "name": "map-roles-client-scope"
+              },
+              {
+                "name": "map-roles-composite"
+              },
+              {
+                "name": "token-exchange"
+              }
+            ]
+          },
+          {
+            "name": "Users",
+            "scopes": [
+              {
+                "name": "view"
+              },
+              {
+                "name": "manage"
+              },
+              {
+                "name": "map-roles"
+              },
+              {
+                "name": "manage-group-membership"
+              },
+              {
+                "name": "impersonate"
+              },
+              {
+                "name": "user-impersonated"
+              }
+            ]
+          }
+        ],
+        "policies": [
+          {
+            "name": "edge-webauthn-tx",
+            "type": "client",
+            "logic": "POSITIVE",
+            "decisionStrategy": "UNANIMOUS",
+            "config": {
+              "clients": "[\"openbank-edge-webauthn\"]"
+            }
+          },
+          {
+            "name": "token-exchange.permission.client.5f6f0c5e-6f5d-4b0a-9d0e-0b6d3c1f7a21",
+            "type": "scope",
+            "logic": "POSITIVE",
+            "decisionStrategy": "UNANIMOUS",
+            "config": {
+              "resources": "[\"client.resource.5f6f0c5e-6f5d-4b0a-9d0e-0b6d3c1f7a21\"]",
+              "scopes": "[\"token-exchange\"]",
+              "applyPolicies": "[\"edge-webauthn-tx\"]"
+            }
+          },
+          {
+            "name": "admin-impersonating.permission.users",
+            "type": "scope",
+            "logic": "POSITIVE",
+            "decisionStrategy": "UNANIMOUS",
+            "config": {
+              "resources": "[\"Users\"]",
+              "scopes": "[\"impersonate\"]",
+              "applyPolicies": "[\"edge-webauthn-tx\"]"
+            }
+          }
+        ],
+        "scopes": [
+          {
+            "name": "view"
+          },
+          {
+            "name": "manage"
+          },
+          {
+            "name": "configure"
+          },
+          {
+            "name": "map-roles"
+          },
+          {
+            "name": "map-roles-client-scope"
+          },
+          {
+            "name": "map-roles-composite"
+          },
+          {
+            "name": "token-exchange"
+          },
+          {
+            "name": "manage-group-membership"
+          },
+          {
+            "name": "impersonate"
+          },
+          {
+            "name": "user-impersonated"
+          }
+        ]
+      }
+    },
+    {
       "clientId": "openbank-synthetic-retail",
       "fullScopeAllowed": false,
       "name": "OpenBank Synthetic Customer: retail",
@@ -249,7 +386,7 @@
           "protocolMapper": "oidc-audience-mapper",
           "consentRequired": false,
           "config": {
-            "included.client.audience": "openbank-edge",
+            "included.custom.audience": "openbank-edge",
             "id.token.claim": "false",
             "access.token.claim": "true"
           }
@@ -1059,7 +1196,7 @@
           "protocolMapper": "oidc-audience-mapper",
           "consentRequired": false,
           "config": {
-            "included.client.audience": "openbank-rum",
+            "included.custom.audience": "openbank-rum",
             "id.token.claim": "false",
             "access.token.claim": "true"
           }
@@ -1238,7 +1375,127 @@
           }
         }
       }
-    ]
+    ],
+    "client": {
+      "realm-management": [
+        {
+          "name": "create-client",
+          "description": "${role_create-client}"
+        },
+        {
+          "name": "impersonation",
+          "description": "${role_impersonation}"
+        },
+        {
+          "name": "manage-authorization",
+          "description": "${role_manage-authorization}"
+        },
+        {
+          "name": "manage-clients",
+          "description": "${role_manage-clients}"
+        },
+        {
+          "name": "manage-events",
+          "description": "${role_manage-events}"
+        },
+        {
+          "name": "manage-identity-providers",
+          "description": "${role_manage-identity-providers}"
+        },
+        {
+          "name": "manage-organizations",
+          "description": "${role_manage-organizations}"
+        },
+        {
+          "name": "manage-realm",
+          "description": "${role_manage-realm}"
+        },
+        {
+          "name": "manage-users",
+          "description": "${role_manage-users}"
+        },
+        {
+          "name": "query-clients",
+          "description": "${role_query-clients}"
+        },
+        {
+          "name": "query-groups",
+          "description": "${role_query-groups}"
+        },
+        {
+          "name": "query-organizations",
+          "description": "${role_query-organizations}"
+        },
+        {
+          "name": "query-realms",
+          "description": "${role_query-realms}"
+        },
+        {
+          "name": "query-users",
+          "description": "${role_query-users}"
+        },
+        {
+          "name": "view-authorization",
+          "description": "${role_view-authorization}"
+        },
+        {
+          "name": "view-clients",
+          "description": "${role_view-clients}"
+        },
+        {
+          "name": "view-events",
+          "description": "${role_view-events}"
+        },
+        {
+          "name": "view-identity-providers",
+          "description": "${role_view-identity-providers}"
+        },
+        {
+          "name": "view-organizations",
+          "description": "${role_view-organizations}"
+        },
+        {
+          "name": "view-realm",
+          "description": "${role_view-realm}"
+        },
+        {
+          "name": "view-users",
+          "description": "${role_view-users}"
+        },
+        {
+          "name": "realm-admin",
+          "description": "${role_realm-admin}",
+          "composite": true,
+          "composites": {
+            "client": {
+              "realm-management": [
+                "create-client",
+                "impersonation",
+                "manage-authorization",
+                "manage-clients",
+                "manage-events",
+                "manage-identity-providers",
+                "manage-organizations",
+                "manage-realm",
+                "manage-users",
+                "query-clients",
+                "query-groups",
+                "query-organizations",
+                "query-realms",
+                "query-users",
+                "view-authorization",
+                "view-clients",
+                "view-events",
+                "view-identity-providers",
+                "view-organizations",
+                "view-realm",
+                "view-users"
+              ]
+            }
+          }
+        }
+      ]
+    }
   },
   "defaultRole": {
     "name": "default-roles-openbank-customers",
@@ -1418,6 +1675,24 @@
   "webAuthnPolicyPasswordlessAuthenticatorAttachment": "platform",
   "webAuthnPolicyPasswordlessRequireResidentKey": "Yes",
   "webAuthnPolicyPasswordlessUserVerificationRequirement": "required",
+  "clientScopeMappings": {
+    "realm-management": [
+      {
+        "client": "customer-edge-admin",
+        "roles": [
+          "manage-users"
+        ]
+      },
+      {
+        "client": "openbank-edge-webauthn",
+        "roles": [
+          "impersonation",
+          "manage-users",
+          "view-users"
+        ]
+      }
+    ]
+  },
   "users": [
     {
       "username": "service-account-openbank-synthetic-retail",
@@ -1429,6 +1704,28 @@
       "attributes": {
         "party_id": [
           "__SYNTHETIC_RETAIL_PARTY_ID__"
+        ]
+      }
+    },
+    {
+      "username": "service-account-customer-edge-admin",
+      "enabled": true,
+      "serviceAccountClientId": "customer-edge-admin",
+      "clientRoles": {
+        "realm-management": [
+          "manage-users"
+        ]
+      }
+    },
+    {
+      "username": "service-account-openbank-edge-webauthn",
+      "enabled": true,
+      "serviceAccountClientId": "openbank-edge-webauthn",
+      "clientRoles": {
+        "realm-management": [
+          "impersonation",
+          "manage-users",
+          "view-users"
         ]
       }
     }

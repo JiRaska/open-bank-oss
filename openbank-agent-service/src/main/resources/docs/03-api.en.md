@@ -1,8 +1,8 @@
 # API
 
-The REST/RPC contract is formalised in [`openapi.yaml`](../openapi.yaml) (OpenAPI 3.1.0, `info.version` **1.18.1**). The service is **internal** — it is **not** exposed via the API Gateway to external TPPs.
+The REST/RPC contract is formalised in [`openapi.yaml`](../openapi.yaml) (OpenAPI 3.1.0, `info.version` **1.24.0**). The service is **internal** — it is **not** exposed via the API Gateway to external TPPs.
 
-Two version axes apply (ADR-0048): the release version (`version.txt`) and the API-contract version (`openapi.yaml: info.version` = `1.18.1`, `openbank.api.version = "1"`). They are independent.
+Two version axes apply (ADR-0048): the release version (`version.txt`) and the API-contract version (`openapi.yaml: info.version` = `1.24.0`, `openbank.api.version = "1"`). They are independent.
 
 ## Surfaces
 
@@ -12,6 +12,7 @@ Two version axes apply (ADR-0048): the release version (`version.txt`) and the A
 | Admin assistant | `POST /agent/chat` | JSON | Keycloak OIDC; runs as `ui-assistant` |
 | Model registry | `GET /agent/models` | JSON | Keycloak OIDC |
 | Catalog review capability/review | `GET` / `POST` `/agent/catalog-reviews` | JSON | Keycloak OIDC; operator/admin/compliance |
+| Credit-officer drafting and feedback | `GET` / `POST` `/agent/credit-officer/**` | JSON | Officer roles; lending reauthorizes every dossier access |
 | Human merge ingest / evidence reads | `POST` / `GET` `/api/v1/agent-merge-records` | JSON | Keycloak OIDC (roles below) |
 | App merge ingest | `POST /api/v1/agent-merge-records/app` | JSON | `ROLE_MERGE_RECORDER` |
 | Health | `GET /q/health/live`, `/q/health/ready` | JSON | none (management port 8085) |

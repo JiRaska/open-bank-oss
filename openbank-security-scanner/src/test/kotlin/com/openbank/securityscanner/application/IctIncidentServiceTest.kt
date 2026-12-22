@@ -46,7 +46,7 @@ class IctIncidentServiceTest {
             ReportIncidentCommand(
                 title = "Core banking outage",
                 description = "Ledger writes failing fleet-wide",
-                category = IncidentCategory.AVAILABILITY,
+                category = IncidentCategory.OPERATIONAL_OUTAGE,
                 severity = IncidentSeverity.P1_CRITICAL,
                 affectedServices = listOf("ledger-service"),
                 detectedAt = Instant.now(fixedClock),
@@ -60,6 +60,7 @@ class IctIncidentServiceTest {
         assertThat(payload.get("schemaVersion").asInt()).isEqualTo(1)
         assertThat(payload.get("sourceVersion").asLong()).isPositive()
         assertThat(payload.get("aggregateRevision").asLong()).isEqualTo(1)
+        assertThat(payload.get("incident").get("category").asText()).isEqualTo("OPERATIONAL_OUTAGE")
         assertThat(eventSlot.captured.createdAt).isEqualTo(fixedClock.instant())
     }
 

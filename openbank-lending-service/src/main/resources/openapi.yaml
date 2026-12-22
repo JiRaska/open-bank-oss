@@ -36,8 +36,8 @@ info:
   # was cut; the api-contract gate requires a fresh MINOR on live main.
   # 1.39.0 -> 1.40.0 (#10558): correct the documented existing Money response shape;
   # requests retain their accepted forms and runtime serialization is unchanged.
-  # 1.40.0 -> 1.41.0: additive — customer-requested human review of an engine decline (GDPR Art.
-  # 22(3), EU AI Act Art. 86): POST /intake/applications/{id}/decline-review (customer-edge only) and
+  # 1.40.0 -> 1.41.0: additive — customer-requested human review of an engine decline:
+  # POST /intake/applications/{id}/decline-review (customer-edge only) and
   # the DeclineReview schema. 1.40.0 is what live origin/main holds.
   # 1.41.0 -> 1.42.0 (#15656): effective-dated Czech credit policy versions; 1.41.0 was taken on
   # main by #15786 after this branch was cut.
@@ -46,7 +46,9 @@ info:
   # 1.42.0 was taken on main by #15656 after this branch was cut.
   # 1.43.0 -> 1.44.0: additive — signatureRecordedAt, the bank-recorded signature receipt time, on
   # the application response (#9890). 1.42.0 was taken on main by #15656 after this branch was cut.
-  version: 1.46.0
+  # 1.46.0 -> 1.47.0: additive read-only officer dossier with stable evidence pointers.
+  # 1.47.0 -> 1.47.1: descriptions only. The decline review texts state what the review supports.
+  version: 1.47.1
   description: >-
     Loan origination, servicing, collateral and IFRS 9 provisioning (ADR-0028). The loan book posts
     cash events to ledger-service and never owns balances. Credit decisions and collateral
@@ -270,7 +272,9 @@ paths:
       operationId: requestCustomerDeclineReview
       summary: Request human review of an engine decline of one of the caller's applications (customer-edge only)
       description: >-
-        GDPR Art. 22(3) / EU AI Act Art. 86. The party id is taken from the X-Customer-Party-Id
+        The customer can ask for a person to review the decline, and a person decides it. Not
+        supported yet: expressing a view, contesting the decline with a statement, and receiving a
+        reason for the outcome. The party id is taken from the X-Customer-Party-Id
         header set by customer-edge from the customer JWT; an application belonging to another
         party answers 404. Only an application DECLINED by the decision engine is reviewable (a
         decline already made by a human is not looped back) and only within
@@ -489,6 +493,23 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '404': { description: Not found }
+  /api/v1/lending/applications/{id}/officer-dossier:
+    get:
+      tags: [Lending]
+      operationId: getOfficerDossier
+      summary: Read immutable, source-addressed evidence for an officer drafting assistant
+      description: No model output and no credit decision is created by this endpoint. Requires the same operator or officer lending.read authorization as the underlying application.
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          description: Persisted facts, open evidence items and the engine's unchanged policy result
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OfficerDossier' }
+        '401': { description: Missing or invalid bearer }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: Application not found or malformed identifier }
   /api/v1/lending/applications/summary:
     get:
       tags: [Lending]
@@ -1936,6 +1957,38 @@ components:
           schema:
             $ref: '#/components/schemas/ApiError'
   schemas:
+    OfficerDossier:
+      type: object
+      required: [schemaVersion, applicationId, facts, openItems, policy]
+      properties:
+        schemaVersion: { type: integer, const: 1 }
+        applicationId: { type: string, format: uuid }
+        facts: { type: array, items: { $ref: '#/components/schemas/SourceFact' } }
+        openItems: { type: array, items: { $ref: '#/components/schemas/DossierOpenItem' } }
+        policy: { $ref: '#/components/schemas/PolicyOutcome' }
+    SourceFact:
+      type: object
+      required: [pointer, label, value]
+      properties:
+        pointer: { type: string, description: Stable JSON-pointer-like evidence address }
+        label: { type: string }
+        value: { type: string }
+    DossierOpenItem:
+      type: object
+      required: [code, message, disposition]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        disposition: { type: string, enum: [UNKNOWN, REFER] }
+    PolicyOutcome:
+      type: object
+      required: [outcome, reasons, matchedRuleIds, policyVersions]
+      properties:
+        outcome: { type: string, description: Persisted engine result or UNKNOWN when absent }
+        reasons: { type: array, items: { type: string } }
+        matchedRuleIds: { type: array, items: { type: string } }
+        policyVersions: { type: object, additionalProperties: { type: integer } }
+        inputSnapshotHash: { type: [string, 'null'] }
     LoanEvidenceBundle:
       type: object
       required: [applicationId, attestation, tampered, truncated, eventCount, events, requestedBy]
@@ -2557,7 +2610,8 @@ components:
       type: object
       description: >-
         What the customer sees of a review: where it stands. The engine's reason codes are already
-        on the application journey; the reviewer's reason is an internal note and is not exposed.
+        on the application journey. The reviewer's reason is an internal note and is not exposed, so
+        the customer gets no reason for the outcome.
       required: [id, applicationId, status, requestedAt]
       properties:
         id: { type: string, format: uuid }

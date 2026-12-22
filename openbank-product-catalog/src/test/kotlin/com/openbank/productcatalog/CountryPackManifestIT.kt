@@ -197,7 +197,7 @@ class CountryPackManifestIT {
     @Test
     fun `openapi publishes propose review and get contract`() {
         val spec = java.nio.file.Files.readString(java.nio.file.Path.of("src/main/resources/openapi.yaml"))
-        assertTrue(spec.contains("version: 2.28.0"))
+        assertTrue(spec.contains("version: 2.29.0"))
         listOf(
             "/api/v2/country-pack-manifests:",
             "/api/v2/country-pack-manifests/{manifestId}:",

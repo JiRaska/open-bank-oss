@@ -1,5 +1,173 @@
 # Changelog
 
+## [6.3.7](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.6...admin-ui-v6.3.7) (2026-12-21)
+
+
+### Security
+
+* **admin-ui:** remove unused package managers from runtime ([#20103](https://github.com/JiRaska/open-bank-oss/issues/20103)) ([2ad4389](https://github.com/JiRaska/open-bank-oss/commit/2ad4389cfb5474c60604cb536f6b1fc7683eb54c))
+* **infra:** isolate Apicurio registry deployment for protected pin handoff ([#20043](https://github.com/JiRaska/open-bank-oss/issues/20043)) ([c62c652](https://github.com/JiRaska/open-bank-oss/commit/c62c652852275b53c6734c4dcba26d7f0d6f9016))
+
+## [6.3.6](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.5...admin-ui-v6.3.6) (2026-12-21)
+
+
+### Bug Fixes
+
+* **admin-ui:** preserve CVE bounds until full runtime scan coverage ([#19746](https://github.com/JiRaska/open-bank-oss/issues/19746)) ([5dcc6df](https://github.com/JiRaska/open-bank-oss/commit/5dcc6df5a050e4533c176dd7c0c6a2bb42043c95))
+* **admin-ui:** recognize rebuilt Pyrra runtime images ([#19742](https://github.com/JiRaska/open-bank-oss/issues/19742)) ([a3cc9fa](https://github.com/JiRaska/open-bank-oss/commit/a3cc9fa392e1ac455c9a318d1b372621d924d012))
+
+## [6.3.5](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.4...admin-ui-v6.3.5) (2026-12-21)
+
+
+### Bug Fixes
+
+* **admin-ui:** separate full image scan from operator coverage ([#19643](https://github.com/JiRaska/open-bank-oss/issues/19643)) ([b2de476](https://github.com/JiRaska/open-bank-oss/commit/b2de4761e46bc22fa99aa8abf3e051e93a501eea)), closes [#19611](https://github.com/JiRaska/open-bank-oss/issues/19611)
+
+## [6.3.4](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.3...admin-ui-v6.3.4) (2026-12-21)
+
+
+### Bug Fixes
+
+* **admin-ui:** show measured vulnerability remediation times ([#19625](https://github.com/JiRaska/open-bank-oss/issues/19625)) ([3826801](https://github.com/JiRaska/open-bank-oss/commit/3826801437d574f1f1dd9dd2073c86620c5a2923))
+
+## [6.3.3](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.2...admin-ui-v6.3.3) (2026-12-20)
+
+
+### Bug Fixes
+
+* **admin-ui:** prioritize public vulnerability exposure ([#19612](https://github.com/JiRaska/open-bank-oss/issues/19612)) ([d345743](https://github.com/JiRaska/open-bank-oss/commit/d345743a963aeee41a2d2439151f227b2e857c6d))
+
+## [6.3.2](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.1...admin-ui-v6.3.2) (2026-12-20)
+
+
+### Bug Fixes
+
+* **admin-ui:** read rebuilt Apicurio pins and every PostgreSQL version ([#19603](https://github.com/JiRaska/open-bank-oss/issues/19603)) ([f8a03da](https://github.com/JiRaska/open-bank-oss/commit/f8a03da7e0d08f9f9d47a64bfafd8453ac78bd02))
+
+## [6.3.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.3.0...admin-ui-v6.3.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **gitops:** adopt the remaining nginx edge hosts without moving DNS ([#19461](https://github.com/JiRaska/open-bank-oss/issues/19461)) ([8b56b34](https://github.com/JiRaska/open-bank-oss/commit/8b56b3474074a22eeb42ed7287af38f734ee0330))
+
+## [6.3.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.2.0...admin-ui-v6.3.0) (2026-12-19)
+
+
+### Features
+
+* **admin-ui:** show private sandbox scan reports in the console ([#19381](https://github.com/JiRaska/open-bank-oss/issues/19381)) ([8426078](https://github.com/JiRaska/open-bank-oss/commit/84260789146dc7a57da21de2b7b28e1fba36d8b2))
+* **admin-ui:** show vulnerability findings on access-boundary doors ([#19468](https://github.com/JiRaska/open-bank-oss/issues/19468)) ([d30b030](https://github.com/JiRaska/open-bank-oss/commit/d30b030e1a9836d337c7b4f330bc40ba798c0402))
+* **interest:** accept the v2 product IR key and refuse unclassified IR keys at boot ([#19441](https://github.com/JiRaska/open-bank-oss/issues/19441)) ([51ceec0](https://github.com/JiRaska/open-bank-oss/commit/51ceec00fd2eb97c268bc2c418c5a986095a9bab))
+* **party:** scan uploaded documents for malware ([#19041](https://github.com/JiRaska/open-bank-oss/issues/19041)) ([17cc1b0](https://github.com/JiRaska/open-bank-oss/commit/17cc1b0ff361b2d2f137b03d38d55171f4e124c5))
+
+## [6.2.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.1.0...admin-ui-v6.2.0) (2026-12-19)
+
+
+### Features
+
+* **account:** protected-account status read and front-line client-document hand-over ([#18800](https://github.com/JiRaska/open-bank-oss/issues/18800)) ([2fa8b37](https://github.com/JiRaska/open-bank-oss/commit/2fa8b373b739421edc09d38178ba647f361e7dcf))
+
+
+### Security
+
+* **infra:** serve OpenBao 8200 over TLS and reload the listener cert ([#19226](https://github.com/JiRaska/open-bank-oss/issues/19226)) ([ace6646](https://github.com/JiRaska/open-bank-oss/commit/ace6646ff6d46de32cf4695a9186edaf7825d3ee))
+
+## [6.1.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.0.0...admin-ui-v6.1.0) (2026-12-19)
+
+
+### Features
+
+* **admin-ui:** add the declined credit review queue ([#19338](https://github.com/JiRaska/open-bank-oss/issues/19338)) ([732ead5](https://github.com/JiRaska/open-bank-oss/commit/732ead5215069488a0e674f9a710bd50fe05baed)), closes [#15751](https://github.com/JiRaska/open-bank-oss/issues/15751)
+* **admin-ui:** refresh the vulnerability zone map on a schedule ([#19348](https://github.com/JiRaska/open-bank-oss/issues/19348)) ([4c8ce09](https://github.com/JiRaska/open-bank-oss/commit/4c8ce09b9bc412fbb54346b1b4344f63c937a1ae))
+* **admin-ui:** show vulnerabilities by zone and impact, and limit the detail ([#19335](https://github.com/JiRaska/open-bank-oss/issues/19335)) ([f3ebf8c](https://github.com/JiRaska/open-bank-oss/commit/f3ebf8cc0cff93a979f038cb49659d08ec278498))
+
+
+### Security
+
+* **legal-process:** just-in-time admin elevation into legal roles (ADR-0406) ([#18805](https://github.com/JiRaska/open-bank-oss/issues/18805)) ([49e3185](https://github.com/JiRaska/open-bank-oss/commit/49e31850d195b704b76f5f9b9e1cca19d25238a3))
+
+## [6.0.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v5.0.1...admin-ui-v6.0.0) (2026-12-18)
+
+
+### ⚠ BREAKING CHANGES
+
+* **regulatory:** POST /api/v1/finrep/submissions/{id}/submit on a PACKAGED return now answers 409 NOT_APPROVED; it must be approved by a different person first. A return packaged before V2 has no frozen content and must be packaged again.
+
+### Features
+
+* **libs,account:** accept the v2 product IR key and enforce its ML-DSA-87 half (ADR-0403 D5) ([#19237](https://github.com/JiRaska/open-bank-oss/issues/19237)) ([161dc9d](https://github.com/JiRaska/open-bank-oss/commit/161dc9df6b3ad1f3d7764350fc5f6c4f115c6b4c))
+* **regulatory:** [#19214](https://github.com/JiRaska/open-bank-oss/issues/19214) follow-ups: §38d four-eyes, FINREP VALIDATION_FAILED, report forms ([#19231](https://github.com/JiRaska/open-bank-oss/issues/19231)) ([c28c627](https://github.com/JiRaska/open-bank-oss/commit/c28c627bb0131a96997122df38e54b241b9e5ec1))
+* **vuln-intel-watcher:** add the vuln-intel-watcher agent (ADR-0408 S4) ([#19216](https://github.com/JiRaska/open-bank-oss/issues/19216)) ([f664b39](https://github.com/JiRaska/open-bank-oss/commit/f664b399db24605696368386580ffecaf61cc4ea))
+
+
+### Bug Fixes
+
+* **admin-ui:** show overdue filings and readable values in the submission register ([#19310](https://github.com/JiRaska/open-bank-oss/issues/19310)) ([cd103b5](https://github.com/JiRaska/open-bank-oss/commit/cd103b55187656086ddbfdd64eebd93c5b9f7715))
+
+## [5.0.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v5.0.0...admin-ui-v5.0.1) (2026-12-18)
+
+
+### Security
+
+* **admin-ui:** update Next.js to 16.5.2 ([#19189](https://github.com/JiRaska/open-bank-oss/issues/19189)) ([8178d78](https://github.com/JiRaska/open-bank-oss/commit/8178d78fd32261838ccf202ba85b046f40e7f892))
+
+## [5.0.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.48.1...admin-ui-v5.0.0) (2026-12-18)
+
+
+### ⚠ BREAKING CHANGES
+
+* POST /api/v1/finrep/submissions/{id}/submit on a PACKAGED return now answers 409 NOT_APPROVED; it must be approved by a different person first. A return packaged before V2 has no frozen content and must be packaged again.
+
+### Features
+
+* **admin-ui:** live vulnerability posture badge and page (ADR-0408 S2) ([#19208](https://github.com/JiRaska/open-bank-oss/issues/19208)) ([84f381d](https://github.com/JiRaska/open-bank-oss/commit/84f381d828f1430abd608a0b997b952ee0fb9bf7))
+* **infra:** run Trivy Operator for live vulnerability posture (ADR-0408 S1) ([#19207](https://github.com/JiRaska/open-bank-oss/issues/19207)) ([949ce4a](https://github.com/JiRaska/open-bank-oss/commit/949ce4a8d20f55ce4264446554c49c14fbb054a3))
+* regulatory submission register (statutory history, FINREP four-eyes, admin-ui register) ([#19215](https://github.com/JiRaska/open-bank-oss/issues/19215)) ([fa14ec1](https://github.com/JiRaska/open-bank-oss/commit/fa14ec151d8b1a246ce9cb114a55ef6bbd6e198a))
+
+## [4.48.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.48.0...admin-ui-v4.48.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **admin-ui:** seed only applicable Product Studio draft fields ([#19177](https://github.com/JiRaska/open-bank-oss/issues/19177)) ([e770d38](https://github.com/JiRaska/open-bank-oss/commit/e770d387a39e2e2474e78f96098cd6e8c7e879b2))
+
+## [4.48.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.47.2...admin-ui-v4.48.0) (2026-12-17)
+
+
+### Features
+
+* **observability:** add engineering pulse and evidence views ([#19161](https://github.com/JiRaska/open-bank-oss/issues/19161)) ([4212375](https://github.com/JiRaska/open-bank-oss/commit/4212375149d13c074605251a213fbbc5e0350522))
+
+## [4.47.2](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.47.1...admin-ui-v4.47.2) (2026-12-16)
+
+
+### Security
+
+* **admin-ui:** update Vite to the patched release ([#19071](https://github.com/JiRaska/open-bank-oss/issues/19071)) ([09f79c3](https://github.com/JiRaska/open-bank-oss/commit/09f79c3c39c9b056df77fd196bf8eae90f99977f))
+
+## [4.47.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.47.0...admin-ui-v4.47.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **admin-ui:** preserve Product Studio IR JSON through authoring ([#19027](https://github.com/JiRaska/open-bank-oss/issues/19027)) ([c8de46b](https://github.com/JiRaska/open-bank-oss/commit/c8de46b094ffa9b9ecf74717927321da08d37755))
+
+## [4.47.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.46.4...admin-ui-v4.47.0) (2026-12-16)
+
+
+### Features
+
+* **account:** let front-line staff file and read protected-account requests ([#18793](https://github.com/JiRaska/open-bank-oss/issues/18793)) ([605785d](https://github.com/JiRaska/open-bank-oss/commit/605785dc92080ad94adc1a1309d30222f955b931))
+* **admin-ui:** explain product rules for a replayed account ([#19028](https://github.com/JiRaska/open-bank-oss/issues/19028)) ([ae74f59](https://github.com/JiRaska/open-bank-oss/commit/ae74f59bb39b94a5dfc893ee379f90a3207628de))
+* **agent:** add read-only credit officer copilot ([#19020](https://github.com/JiRaska/open-bank-oss/issues/19020)) ([788a16a](https://github.com/JiRaska/open-bank-oss/commit/788a16a3a3225781e50b11a2541886df29e6fb73))
+
+
+### Bug Fixes
+
+* **admin-ui:** i18n bi()/t() conversion — czech-ui-strings batch 7 (final) ([#19013](https://github.com/JiRaska/open-bank-oss/issues/19013)) ([3c95d3e](https://github.com/JiRaska/open-bank-oss/commit/3c95d3ee11085397fa503d14210141ef6970e64f))
+* **admin-ui:** publish signed revisions from Product Studio ([#19029](https://github.com/JiRaska/open-bank-oss/issues/19029)) ([14c541c](https://github.com/JiRaska/open-bank-oss/commit/14c541cc45d0b91fd56a4984106d2f8503cce58b))
+
 ## [4.46.4](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.46.3...admin-ui-v4.46.4) (2026-12-16)
 
 

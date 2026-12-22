@@ -4,6 +4,42 @@
   },
   "interactions": [
     {
+      "description": "GET the protected-account status of a party",
+      "providerStates": [
+        {
+          "name": "a party with an ESTABLISHED protected account exists"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/parties/77777777-8888-4999-8aaa-aaaaaaaaaaaa/protection"
+      },
+      "response": {
+        "body": {
+          "designatedAccountId": "77777777-8888-4999-8aaa-bbbbbbbbbbbb",
+          "designatedAt": "2026-12-01",
+          "protected": true,
+          "status": "ESTABLISHED"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.designatedAt": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
       "description": "GET the delegated-payment authorization decision for an amount within the ceiling",
       "providerStates": [
         {
@@ -36,6 +72,27 @@
           "Content-Type": "application/json"
         },
         "status": 200
+      }
+    },
+    {
+      "description": "GET the protected-account status of a party account-service does not know",
+      "providerStates": [
+        {
+          "name": "no account and no protected-account request exist for the party"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/parties/77777777-8888-4999-8aaa-dddddddddddd/protection"
+      },
+      "response": {
+        "body": {
+          "code": "PROTECTION_PARTY_NOT_FOUND"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 404
       }
     }
   ],

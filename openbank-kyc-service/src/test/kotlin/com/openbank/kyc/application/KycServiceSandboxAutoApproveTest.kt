@@ -88,6 +88,14 @@ class KycServiceSandboxAutoApproveTest {
         val approved = service.sandboxAutoApprove(case.id)
 
         assertThat(approved.status).isEqualTo(KycCaseStatus.APPROVED)
+        coVerify(exactly = 1) {
+            repo.update(
+                any(),
+                match {
+                    it.eventType == "KYC_CASE_APPROVED" && it.envelope["decisionOrigin"] == "SANDBOX_AUTOMATION"
+                },
+            )
+        }
         assertThat(approved.reviewedBy).isEqualTo("sandbox-auto-approval")
         assertThat(approved.checks).allMatch { it.status == CheckStatus.PASSED }
         assertThat(result(approved, CheckType.SANCTIONS_SCREENING)).isEqualTo("screened")

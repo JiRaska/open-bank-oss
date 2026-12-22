@@ -140,9 +140,9 @@ BASELINE: dict[str, str] = {
     # placement-scoped enum with the full Channel enum and cannot see the restriction.
     # NOT drift — a DELIBERATE SUBSET (ADR-0392, #17821). The record-only request `type` accepts
     # only the TransactionType values some producer may record (RecordOnlyProducer.allowedTypes);
-    # DEBIT, CREDIT, TRANSFER and ADJUSTMENT are never recordable (settlement deferred, #17837), and each producer is further bound to its
-    # own subset (422). The gate cannot see that restriction.
-    "openbank-transaction-service:FEE,INTEREST,REVERSAL":
+    # TRANSFER and ADJUSTMENT are never recordable (settlement deferred, #17837; CREDIT and DEBIT belong
+    # to factoring alone), and each producer is further bound to its own subset (422). The gate cannot see that restriction.
+    "openbank-transaction-service:CREDIT,DEBIT,FEE,INTEREST,REVERSAL":
         "ADR-0392 — record-only `type`: deliberate subset of TransactionType (RECORDABLE_TYPES); "
         "the other values are refused by the operation.",
     "openbank-campaign-service:BANNER,PUSH":
@@ -206,6 +206,11 @@ BASELINE: dict[str, str] = {
         "#7984 — mis-pairing: task lifecycle shares APPROVED/REJECTED with libs ApprovalStatus.",
     "openbank-customer-edge:ACKNOWLEDGED,COMPLETED,FAILED,PENDING,REJECTED,SENT,VALIDATED":
         "#7984 — mis-pairing: payment status shares FAILED/PENDING/SENT with libs OutboxStatus.",
+    # MIS-PAIRING (#18769): Account.status mirrors account-service's account lifecycle, including
+    # FROZEN/CLOSED. CustomerProtectionStatus is the independent protected-account projection
+    # (ACTIVE/PENDING/ENDING/NONE); the two vocabularies share only ACTIVE/PENDING.
+    "openbank-customer-edge:ACTIVE,CLOSED,FROZEN,PENDING":
+        "#18769 — mis-pairing: Account.status shares ACTIVE/PENDING with CustomerProtectionStatus.",
     # MIS-PAIRING (#15737): the domestic-submission lookup's `approvalStatus` is relayed verbatim
     # from delegation-service's `receipt.status` (CustomerEdgeResource, a String), whose source is
     # delegation's own `ApprovalStatus` in domain/model/BusinessSigning.kt — the spec lists exactly
@@ -303,6 +308,14 @@ BASELINE: dict[str, str] = {
     # exception. The v1 resource independently enforces the same seven-value allow-list (#10760).
     "openbank-sanctions-service:CNB_DOMESTIC,EU_CONSOLIDATED,FATF_HIGH_RISK,HM_TREASURY,OFAC_SDN,PEP_GLOBAL,UN_CONSOLIDATED":
         "#10760 — v1 SanctionsListType: deliberate compatibility subset; CZ_TERRORISTS is v3-only.",
+    # NOT drift — the frozen v1 response vocabulary (#15752). The v2 contract (2.0.0) publishes
+    # the complete IncidentCategory (incl. OPERATIONAL_OUTAGE) and pairs exactly; the v1
+    # LegacyIctIncident response keeps the pre-#15752 eleven-value enum because the v1 resource
+    # maps the new category to OTHER for backward compatibility, so v1 clients never receive a
+    # value they do not know. Same shape as the sanctions v1 SanctionsListType entry above.
+    "openbank-security-scanner:AUTHENTICITY,AVAILABILITY,CONFIDENTIALITY,DATA_BREACH,DDOS,INSIDER_THREAT,INTEGRITY,OTHER,RANSOMWARE,SUPPLY_CHAIN,UNAUTHORIZED_ACCESS":
+        "#15752 — v1 LegacyIctIncident.category: deliberate compatibility subset; "
+        "OPERATIONAL_OUTAGE is v2-only, v1 maps it to OTHER.",
 }
 
 SPEC_ENUM_INLINE = re.compile(r"enum:\s*\[([^\]]*)\]")

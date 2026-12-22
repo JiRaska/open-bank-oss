@@ -589,10 +589,10 @@ loan's remaining schedule, so the engine pulls it at snapshot time.
 
 ## 9g. Customer-requested human review of an engine decline — STRIDE supplement
 
-A decision-engine decline is terminal (`DECLINED`, ADR-0211 D1). GDPR Art. 22(3), EU AI Act Art. 86
-and EBA/GL/2020/06 par. 54 require a route to a human, so the applicant can request one
-(`POST /api/v1/lending/intake/applications/{id}/decline-review`, customer-edge principal only) and
-staff decide it (`/api/v1/lending/decline-reviews`). The declined application never leaves its
+A decision-engine decline is terminal (`DECLINED`, ADR-0211 D1). The applicant can request review by a
+person (`POST /api/v1/lending/intake/applications/{id}/decline-review`, customer-edge principal only) and
+staff decide it (`/api/v1/lending/decline-reviews`). The request carries no customer statement and the
+customer gets no reason for the outcome. The declined application never leaves its
 terminal state and the shared origination graph is untouched: the review is its own record
 (`loan_decline_review`), and an overturn opens a *successor* application in `FOUR_EYES`, so the
 credit decision itself is still the existing four-eyes decision.
@@ -603,7 +603,7 @@ disbursement controls (§7) are passed.
 
 | STRIDE | Threat | Mitigation |
 |---|---|---|
-| **S**poofing | A caller asks for a review of someone else's decline | Customer route is the named customer-edge principal only (the §9 check); the party is `X-Customer-Party-Id`, never a body field, and the application is read filtered by owner, so a foreign id answers 404, indistinguishable from an absent one. |
+| **S**poofing | A caller asks for a review of someone else's decline | Customer route is the named customer-edge principal only (the §9 check); the party is `X-Customer-Party-Id`, never a body field, and the application is read filtered by owner, so a foreign id answers 404, indistinguishable from an absent one. The review replay key is bound to the resolved customer party. |
 | **S**poofing | A service account decides reviews | `@RolesAllowed` is `ROLE_CREDIT_RISK`/`ROLE_ADMIN`; the actions `lending.declineReview.*` are deliberately NOT in `rules.yaml: role_action_matrix` (a matrix line is a grant to any HUMAN-typed principal, machines included), and `lending_rest_ext.rego` carries an explicit machine veto, proved by a negative OPA test. |
 | **T**ampering | A decline made by a person is re-opened, or an engine decline is re-reviewed in a loop | Reviewable only when `DECLINED` with a stored engine outcome and no recorded human decider; a human decision records `decidedBy`, which ends it. One review per application (unique constraint), repeats are idempotent. |
 | **T**ampering | Two reviewers decide the same review, or an overturn leaves a half-written state | The decision is one conditional UPDATE (`where status = REQUESTED`); the loser gets 409 and writes no successor or event. Claim, successor and events commit in one transaction under the application row lock. |
@@ -613,12 +613,14 @@ disbursement controls (§7) are passed.
 | **I**nformation disclosure | The customer reads an officer's note or the reviewer's reason | The customer DTO carries status and timestamps only; the engine's own reason codes are already on the journey projection. Events carry no free-text personal data. |
 | **D**oS | Review requests flood the staff queue | Bounded by construction to one review per application and by the window (`lending.decline-review.window-days`, default 30); a request needs an engine-declined application of the caller. The edge's rate limiting sits in front. |
 | **E**oP | A reviewer approves the credit they overturned | The successor's proposer is the reviewer, and the existing four-eyes `decide` refuses an approver equal to the proposer (`SEGREGATION_OF_DUTIES`). |
-| **E**oP | A member of staff reviews their own decline | **Only partly mitigated.** `SELF_REVIEW` refuses a reviewer whose principal name equals the applicant's party id, and nothing more: staff principals are not party ids, and the platform has no staff-to-party identity mapping (the `party_id` claim exists only in the customers realm), so an employee reviewing their own decline is not detected. The four-eyes approval by a second person is the remaining control. |
+| **E**oP | A member of staff reviews their own decline | **Only partly mitigated.** `SELF_REVIEW` refuses a reviewer whose principal name equals the applicant's party id, and nothing more: staff principals are not party ids, and the platform has no staff-to-party identity mapping (the `party_id` claim exists only in the customers realm), so an employee reviewing their own decline is not detected. The four-eyes approval by a second person is the remaining control, and only for an overturn: a confirmed decline has one decider. |
 
 **Residual risks / gaps:**
 
-- **Not yet reachable by a customer**: no customer-edge proxy route or admin-ui screen exists in
-  this change, so the control is not live end to end until both land.
+- **Not yet offered to a customer in the app**: customer-edge exposes the request route, and a pact
+  replay on every pull request holds its path and caller. The first-party app does not show it yet.
+- **The request carries no statement**: the customer can ask for a review but cannot add a point of
+  view or grounds for contesting the decline through this route.
 - **No staff-to-party conflict-of-interest check** (see the EoP row): needs an identity mapping the
   platform does not have. Follow-up.
 - **The successor is not re-priced and not re-evaluated.** It keeps the declined application's
@@ -1196,3 +1198,23 @@ reused for that. Tracked as #16993.
 ## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
 
 **Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.
+
+
+## 16. Read-only officer dossier for the credit copilot (2026-12-15)
+
+`GET /api/v1/lending/applications/{id}/officer-dossier` exposes a persisted, read-only evidence view to
+the same operator/officer/risk/compliance roles and `lending.read` object authorization as the underlying
+application. The caller's bearer is forwarded by agent-service, so lending remains the authorization boundary for generation, brief reads,
+latest restoration and feedback. The resource class path is `/api/v1/lending`; only the method path
+contains `/applications/{id}/officer-dossier`, preventing shadowing of the existing application routes.
+
+The dossier contains source pointers and values, deterministic policy output and open evidence items. It
+is data for an untrusted-model boundary, not a new decision command. No model output is written back to
+the application, policy, pricing or disbursement tables. Generated briefs and officer feedback belong to
+agent-service. The generated NetworkPolicy permits ingress from `platform` on the existing service ports;
+it creates no public endpoint and no write permission.
+
+Residual risks are the same as for the source data: no-op bureau and flat PD/LGD placeholders are not
+production-grade credit evidence. A cited brief can faithfully reproduce incomplete source evidence, so
+exact citations are not proof of creditworthiness. Business evaluation and real bureau/model validation
+remain mandatory before any production credit-decision support claim.

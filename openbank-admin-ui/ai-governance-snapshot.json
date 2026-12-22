@@ -190,8 +190,8 @@
   "facts": {
     "agentCharters": {
       "source": "openbank-libs/governance/agents.yaml",
-      "sha256": "35a2ac1f4cffca90",
-      "count": 25,
+      "sha256": "f3a5060d92189137",
+      "count": 26,
       "ids": [
         "compliance-officer",
         "ledger-domain-engineer",
@@ -204,6 +204,7 @@
         "ap2-anonymous",
         "card-scheme-bulletin-agent",
         "regulatory-obligations-watcher",
+        "vuln-intel-watcher",
         "card-dispute-evidence-agent",
         "treasury-dealing-assistant",
         "finops-agent",
@@ -220,7 +221,7 @@
         "business-copilot"
       ],
       "byPlane": {
-        "control": 18,
+        "control": 19,
         "development": 2,
         "customer": 3,
         "business": 2
@@ -232,12 +233,12 @@
     },
     "promptRegistryCoverage": {
       "source": "openbank-libs/governance/prompts/registry.yaml",
-      "sha256": "0d089b0563530245",
+      "sha256": "6bad619c659e954c",
       "counts": {
         "external": 2,
         "not-applicable": 2,
         "pending": 8,
-        "registered": 13
+        "registered": 14
       },
       "idsByStatus": {
         "external": [
@@ -265,6 +266,7 @@
           "devops-agent",
           "control-liveness-sentinel",
           "regulatory-obligations-watcher",
+          "vuln-intel-watcher",
           "finops-agent",
           "governance-auditor",
           "release-steward",
@@ -282,7 +284,8 @@
           "system.v1",
           "system.v2",
           "system.v3",
-          "catalog-review.v1"
+          "catalog-review.v1",
+          "credit-officer.v1"
         ],
         "customer-copilot": [
           "system.v1",
@@ -306,6 +309,9 @@
         "card-scheme-bulletin-agent": [],
         "card-dispute-evidence-agent": [],
         "regulatory-obligations-watcher": [
+          "system.v1"
+        ],
+        "vuln-intel-watcher": [
           "system.v1"
         ],
         "treasury-dealing-assistant": [],
@@ -367,7 +373,8 @@
         "finops-agent",
         "flaky-test-hunter",
         "governance-auditor",
-        "release-steward"
+        "release-steward",
+        "vuln-intel-watcher"
       ],
       "missingRecordingCharters": []
     },
@@ -457,9 +464,16 @@
             "release-steward"
           ],
           "buildFile": "openbank-release-steward/build.gradle.kts"
+        },
+        {
+          "module": "openbank-vuln-intel-watcher",
+          "charters": [
+            "vuln-intel-watcher"
+          ],
+          "buildFile": "openbank-vuln-intel-watcher/build.gradle.kts"
         }
       ],
-      "serviceCount": 12,
+      "serviceCount": 13,
       "registeredChartersLoadedFromRegistry": [
         "authz-policy-auditor",
         "case-coordinator",
@@ -473,7 +487,8 @@
         "governance-auditor",
         "regulatory-obligations-watcher",
         "release-steward",
-        "ui-assistant"
+        "ui-assistant",
+        "vuln-intel-watcher"
       ],
       "registeredChartersStillInline": []
     },

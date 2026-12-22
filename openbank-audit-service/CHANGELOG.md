@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.36.1](https://github.com/JiRaska/open-bank-oss/compare/audit-service-v0.36.0...audit-service-v0.36.1) (2026-12-19)
+
+
+### Security
+
+* **legal-process:** just-in-time admin elevation into legal roles (ADR-0406) ([#18805](https://github.com/JiRaska/open-bank-oss/issues/18805)) ([49e3185](https://github.com/JiRaska/open-bank-oss/commit/49e31850d195b704b76f5f9b9e1cca19d25238a3))
+
+## [0.36.0](https://github.com/JiRaska/open-bank-oss/compare/audit-service-v0.35.0...audit-service-v0.36.0) (2026-12-16)
+
+
+### Features
+
+* **audit:** weekly live attestation of KMS-signed audit anchors ([#18968](https://github.com/JiRaska/open-bank-oss/issues/18968)) ([8da980c](https://github.com/JiRaska/open-bank-oss/commit/8da980cf8a02b11c6a3748116d3dd95816170c0d))
+
 ## [0.35.0](https://github.com/JiRaska/open-bank-oss/compare/audit-service-v0.34.1...audit-service-v0.35.0) (2026-12-12)
 
 

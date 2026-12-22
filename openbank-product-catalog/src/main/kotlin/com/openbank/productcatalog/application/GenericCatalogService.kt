@@ -45,6 +45,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Clock
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 // #10911 phase 2: extends the libs-domain base so libs-runtime's ResourceNotFoundExceptionMapper
@@ -205,6 +206,7 @@ class GenericCatalogService(
             // signed on the way out; the plain publish path must never let one through unsigned.
             throw CatalogConflictException("revision carries product IR; publish it through publish-ir")
         }
+        requirePublicationAdmission(draft, expectedRevision, checkerId, reason)
         return publishChecked(draft, expectedRevision, checkerId, reason, irSignature = null)
     }
 
@@ -220,10 +222,12 @@ class GenericCatalogService(
         checkerId: String,
         reason: String,
         acknowledgementReason: String? = null,
+        expectedReviewSha256: String? = null,
     ): ProductRevision {
         val draft = findRevision(revisionId)
         val ir = parseBehaviour(draft.content)
             ?: throw CatalogConflictException("revision carries no product IR; publish it through publish")
+        requirePublicationAdmission(draft, expectedRevision, checkerId, reason)
         // ADR-0352 §11.4 simulation gate: refused here, before anything is signed; the verdict is
         // recorded (and its baseline re-checked) inside the publishing transaction.
         val verdict = simulate(draft, ir)
@@ -233,6 +237,7 @@ class GenericCatalogService(
                 require(it.isNotBlank()) { "simulationAcknowledgement.reason must not be blank" }
                 SimulationAcknowledgement(checkerId, it)
             },
+            expectedReviewSha256,
         )
         beforePublishTransaction()
         val simulation = PublishSimulationEvidence(
@@ -268,7 +273,8 @@ class GenericCatalogService(
             keyId = classical.keyId,
             algorithm = classical.algorithm,
             signature = classical.signature,
-            signedAt = Instant.now(clock),
+            // Match PostgreSQL timestamp precision before returning or persisting the evidence.
+            signedAt = Instant.now(clock).truncatedTo(ChronoUnit.MICROS),
             mlDsaKeyId = mlDsa?.keyId,
             mlDsaSignature = mlDsa?.signature,
         )
@@ -301,14 +307,12 @@ class GenericCatalogService(
         }
     }
 
-    private suspend fun publishChecked(
+    private fun requirePublicationAdmission(
         draft: ProductRevision,
         expectedRevision: Long,
         checkerId: String,
         reason: String,
-        irSignature: RevisionIrSignature?,
-        simulation: PublishSimulationEvidence? = null,
-    ): ProductRevision {
+    ) {
         requireExpected(draft, expectedRevision)
         if (draft.state != RevisionState.DRAFT) {
             throw CatalogConflictException("published revisions are immutable")
@@ -317,6 +321,16 @@ class GenericCatalogService(
             throw CatalogForbiddenException("maker cannot publish their own revision")
         }
         require(reason.isNotBlank()) { "publication reason must not be blank" }
+    }
+
+    private suspend fun publishChecked(
+        draft: ProductRevision,
+        expectedRevision: Long,
+        checkerId: String,
+        reason: String,
+        irSignature: RevisionIrSignature?,
+        simulation: PublishSimulationEvidence? = null,
+    ): ProductRevision {
         validateOrThrow(draft.schemaRef, draft.content.attributes)
         // Re-checked at publication: the offering's market, or the bundled pack, may have changed
         // since the draft was written (ADR-0405).
@@ -436,6 +450,24 @@ class GenericCatalogService(
         )
     }
 
+    /**
+     * Offerings in [country] whose revision published and effective at [effectiveAt] declares
+     * attribute `capability` == [capability] (ADR-0405 D6). Returns every match: the caller, not the
+     * catalog, decides what zero or several mean.
+     */
+    suspend fun qualifyingOfferings(
+        capability: String,
+        country: String,
+        effectiveAt: Instant,
+    ): List<Pair<ProductOffering, ProductRevision>> = repository.listOfferingsDeclaring(capability, country)
+        .mapNotNull { offering ->
+            repository.findPublished(offering.id, effectiveAt)
+                ?.takeIf {
+                    it.content.attributes.values[CAPABILITY_ATTRIBUTE] == CatalogValue.TextValue(capability)
+                }
+                ?.let { offering to it }
+        }
+
     private fun requireLegalBinding(
         offering: ProductOffering,
         schemaRef: SchemaRef,
@@ -465,6 +497,7 @@ class GenericCatalogService(
 
     private companion object {
         const val MAX_APPROVAL_REASON_LENGTH = 4_096
+        const val CAPABILITY_ATTRIBUTE = "capability"
 
         /** The attribute the simulated holdings take their currency from; the gate's default otherwise. */
         const val CURRENCY_ATTRIBUTE = "currency"

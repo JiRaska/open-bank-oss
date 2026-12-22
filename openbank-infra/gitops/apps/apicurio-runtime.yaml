@@ -1,0 +1,23 @@
+# ADR-0358 staged handoff: the old Apicurio Application retains the registry Deployment
+# via its Prune=false annotation. This new Application stays dormant until the exact
+# reviewed image is seeded on the protected branch and the retained live UID are verified.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: apicurio-runtime
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:JiRaska/open-bank-oss.git
+    targetRevision: main
+    path: openbank-infra/gitops/components/apicurio-runtime
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: messaging
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=true

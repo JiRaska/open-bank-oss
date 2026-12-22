@@ -91,6 +91,7 @@ class PolicyEvidenceTests(unittest.TestCase):
         source = Path(__file__).with_name('merge-train.py').read_text()
         self.assertFalse(policy.requires_exact_head(source, 'agent/test', proof.CONTEXT))
         self.assertTrue(policy.requires_exact_head(source, 'codex/test', proof.CONTEXT))
+        self.assertTrue(policy.requires_exact_head(source, 'chore/platform-images-test', proof.CONTEXT))
 
     def test_modern_agent_merge_has_separate_pr_evidence_and_real_executor(self):
         github = PolicyGitHub()
@@ -103,6 +104,12 @@ class PolicyEvidenceTests(unittest.TestCase):
         self.assertEqual(observed['policyCommitSha'], PARENT)
         self.assertEqual(observed['policyBlobSha'], github.blob_sha)
         self.assertTrue(all('/contents/' not in call for call in github.calls))
+
+    def test_reviewed_6a434c39_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('6a434c39d3a1b66314c9a374a735ae2338e51176')
+
+    def test_reviewed_80dbcd7b_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('80dbcd7bd02350fec8acab30cf6c3529b7e80cdc')
 
     def test_reviewed_13794_first_parent_policy_preserves_pr_intent(self):
         # Public immutable source at dcca6099c35d87a57631fa9d5484e34b580d9a16,
@@ -401,6 +408,12 @@ class PolicyEvidenceTests(unittest.TestCase):
 
     def test_reviewed_be4cda2c_source_preserves_bounded_policy_chain(self):
         self.assert_reviewed_source_chain('be4cda2ca559c40791558e0ce452169ddef29087')
+
+    def test_reviewed_cfa15880_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('cfa15880093112835ff0c80f8e60f109230f83cf')
+
+    def test_reviewed_12e1e496_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('12e1e496f2a17b9f695447dc70537eb7d85d86b5')
 
     def test_current_policy_source_is_within_bounds(self):
         # #16187: the controller outgrew the size bound and nothing noticed until merge records

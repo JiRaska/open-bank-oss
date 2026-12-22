@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.55.1](https://github.com/JiRaska/open-bank-oss/compare/lending-service-v0.55.0...lending-service-v0.55.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **interest:** propagate fatal close participation failures ([#19015](https://github.com/JiRaska/open-bank-oss/issues/19015)) ([57c7bf4](https://github.com/JiRaska/open-bank-oss/commit/57c7bf464a1a61fca9a94ecf7c728cf3f129e51a))
+* **lending:** commit checker decision with outbox evidence ([#19152](https://github.com/JiRaska/open-bank-oss/issues/19152)) ([14180f4](https://github.com/JiRaska/open-bank-oss/commit/14180f44c8fb4c2eaeeee32c09744b5db3604e5a))
+* **lending:** emit loan.stage_changed eventType and close trace and Pact evidence gaps ([#19034](https://github.com/JiRaska/open-bank-oss/issues/19034)) ([ca08969](https://github.com/JiRaska/open-bank-oss/commit/ca089694441c62b57a52c89030dfcd420dfa50be))
+* **lending:** scope decline review idempotency to the applicant ([#19058](https://github.com/JiRaska/open-bank-oss/issues/19058)) ([5027f6b](https://github.com/JiRaska/open-bank-oss/commit/5027f6ba06b325a21acf9b3ea054e6cc81f38c40))
+
+## [0.55.0](https://github.com/JiRaska/open-bank-oss/compare/lending-service-v0.54.0...lending-service-v0.55.0) (2026-12-16)
+
+
+### Features
+
+* **agent:** add read-only credit officer copilot ([#19020](https://github.com/JiRaska/open-bank-oss/issues/19020)) ([788a16a](https://github.com/JiRaska/open-bank-oss/commit/788a16a3a3225781e50b11a2541886df29e6fb73))
+
 ## [0.54.0](https://github.com/JiRaska/open-bank-oss/compare/lending-service-v0.53.0...lending-service-v0.54.0) (2026-12-08)
 
 

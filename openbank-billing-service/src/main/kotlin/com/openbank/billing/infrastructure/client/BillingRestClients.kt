@@ -12,6 +12,7 @@ import io.quarkus.oidc.client.reactive.filter.OidcClientRequestReactiveFilter
 import io.smallrye.mutiny.Uni
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.GET
+import jakarta.ws.rs.HeaderParam
 import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
@@ -20,6 +21,7 @@ import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.MediaType
 import org.eclipse.microprofile.rest.client.annotation.RegisterProvider
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient
+import org.jboss.resteasy.reactive.RestResponse
 import java.math.BigDecimal
 import java.util.UUID
 
@@ -197,7 +199,22 @@ data class LedgerPostJournalRequest(
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
-data class LedgerJournalEntryResponse(val id: UUID, val transactionId: UUID, val status: String)
+data class LedgerJournalEntryResponse(
+    val id: UUID,
+    val transactionId: UUID,
+    val status: String,
+    val origin: LedgerFeeOrigin? = null,
+)
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class LedgerFeeOrigin(val kind: String, val submitter: String)
+
+data class LedgerBillingFeeRequest(
+    val pocketId: UUID,
+    val accountingClass: String,
+    val amount: BigDecimal,
+    val currency: String,
+)
 
 /**
  * Ledger journal posting — a money-path call, so it propagates an OIDC client-credentials
@@ -215,3 +232,47 @@ interface LedgerRestClient {
     @POST
     fun postJournal(body: LedgerPostJournalRequest): Uni<LedgerJournalEntryResponse>
 }
+
+/** Dedicated fee journal API. The ledger, never billing, constructs the lines and stamps origin. */
+@RegisterRestClient(configKey = "ledger-service")
+@RegisterProvider(SyntheticTaintClientFilter::class)
+@OidcClientFilter("m2m")
+@Path("/api/v1/journals/billing-fees")
+@Produces(MediaType.APPLICATION_JSON)
+interface BillingFeeLedgerRestClient {
+    @POST
+    @Consumes(MediaType.APPLICATION_JSON)
+    fun charge(
+        @HeaderParam("Idempotency-Key") key: String,
+        body: LedgerBillingFeeRequest,
+    ): Uni<LedgerJournalEntryResponse>
+
+    @POST
+    @Path("/{journalId}/reversal")
+    fun reverse(
+        @PathParam("journalId") journalId: UUID,
+        @HeaderParam("Idempotency-Key") key: String,
+    ): Uni<LedgerJournalEntryResponse>
+}
+
+/** The same named identity is used for posting and recording while record-only mode is enabled. */
+@RegisterRestClient(configKey = "transaction-service")
+@RegisterProvider(SyntheticTaintClientFilter::class)
+@OidcClientFilter("m2m")
+@Path("/api/v1/transactions/record-only")
+@Consumes(MediaType.APPLICATION_JSON)
+interface RecordOnlyTransactionClient {
+    @POST
+    fun record(request: RecordOnlyTransactionRequest): Uni<RestResponse<Void>>
+}
+
+data class RecordOnlyTransactionRequest(
+    val transactionId: UUID,
+    val journalId: UUID,
+    val accountId: UUID,
+    val amount: BigDecimal,
+    val currencyCode: String,
+    val description: String,
+    val side: String,
+    val type: String,
+)

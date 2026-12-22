@@ -1,18 +1,19 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 #
-# ADR-0352: server certificate for OpenBao's TLS listener 8203. #18710 moves EVERY in-cluster
-# client (ESO, the rotation/PKI CronJobs, document-service, card-issuance, admin-ui) onto it; the
-# plaintext 8200 listener is retired in a follow-up once those clients are deployed. The
-# libs-runtime OpenBaoTransport refuses http by design.
+# ADR-0352: server certificate for OpenBao's TLS listeners (8203, and 8200 since #18710 phase 2).
+# #18710 moved EVERY in-cluster client (ESO, the rotation/PKI CronJobs, document-service,
+# card-issuance, admin-ui) onto 8203. The libs-runtime OpenBaoTransport refuses http by design.
 #
 # Same private ClusterIssuer the fleet's east-west listeners use (openbank-ca), so a client
 # already holding an openbank-ca `ca.crt` trusts it with no new trust anchor.
 #
 # Ordering: the openbao StatefulSet mounts this Secret (apps/openbao.yaml). If the pod restarts
 # before cert-manager has issued it, the pod waits in ContainerCreating until the Secret exists —
-# it does not start without the listener cert. Rotation: OpenBao reads the files at start (and on
-# SIGHUP); a renewed cert takes effect at the next pod restart, well inside renewBefore.
+# it does not start without the listener cert. Rotation: OpenBao reads the files at start and on
+# SIGHUP; the tls-reloader sidecar (apps/openbao.yaml) sends that SIGHUP when the renewed Secret
+# lands, and observability/probes-openbao-tls.yaml alerts on the cert actually served. Since #18710
+# phase 2 this cert serves both listeners, 8200 and 8203.
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
