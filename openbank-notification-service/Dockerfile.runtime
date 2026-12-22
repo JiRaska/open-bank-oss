@@ -1,6 +1,6 @@
 # Runtime-only image for the T2 KEDA pilot (ADR-0057). The Quarkus fast-jar is
-# built on the host (arch-independent Java bytecode) and packaged into an arm64
-# JRE base for the Graviton nodes. Build context MUST be the service's
+# built on the host (arch-independent Java bytecode) and packaged onto the owned
+# golden runtime (ADR-0410) for the Graviton nodes. Build context MUST be the service's
 # build/quarkus-app directory:
 #   docker buildx build --platform linux/arm64 \
 #     -f openbank-notification-service/Dockerfile.runtime \
@@ -13,15 +13,11 @@
 # The FROM below is the fleet runtime base and is checked against
 # .github/workflows/Dockerfile.deploy by
 # .github/scripts/check-dockerfile-no-build-stage.py (#3354).
-FROM eclipse-temurin:25-jre@sha256:dbb43d81099eec91e0800226ed2296d03146ee7857165b95112372ad0d67e87f
+FROM openbank-golden-runtime:local
 
-# Pebble is unused by this Java runtime; remove its vulnerable embedded Go runtime.
-RUN rm /usr/bin/pebble
 WORKDIR /app
-# Explicit numeric UID/GID so a pod with runAsNonRoot can verify non-root without
+# Explicit numeric UID so a pod with runAsNonRoot can verify non-root without
 # a runAsUser override (kubelet cannot resolve a named user from the image).
-RUN groupadd --system --gid 1001 openbank \
- && useradd --system --uid 1001 --gid 1001 --no-create-home --shell /usr/sbin/nologin openbank
 USER 1001
 COPY lib/ /app/lib/
 COPY *.jar /app/

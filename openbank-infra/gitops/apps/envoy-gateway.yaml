@@ -7,11 +7,9 @@
 #   envoy-gateway-config  components/envoy-gateway: GatewayClass `envoy`, EnvoyProxy (the
 #                         second NLB), the shared Gateway, PodMonitors, NetworkPolicies
 #
-# Chart + images verified 2026-10-04: gateway-helm v1.9.2 from the OCI registry manifest;
-# docker.io/envoyproxy/gateway:v1.9.2 and the proxy image the controller defaults to
-# (docker.io/envoyproxy/envoy:distroless-v1.39.1, digest-pinned in the controller source)
-# both publish linux/amd64 + linux/arm64 (`docker manifest inspect`). Sibling apps pin
-# chart versions, not image digests, so neither is digest-pinned here.
+# Chart v1.9.5 verified 2026-12-21 by rendering the exact OCI chart.
+# The controller selects the compatible proxy image; the GatewayClass configuration
+# retains the existing proxy settings. Sibling apps pin chart versions.
 #
 # Images are docker.io/-prefixed by the chart and the controller, so Kyverno's
 # docker.io/ prefix rewrite (ecr-pull-through-rewrite-cel.yaml) sends them through the ECR
@@ -29,7 +27,7 @@ spec:
   source:
     repoURL: docker.io/envoyproxy
     chart: gateway-helm
-    targetRevision: v1.9.2
+    targetRevision: v1.9.5
     helm:
       releaseName: eg
       valuesObject:

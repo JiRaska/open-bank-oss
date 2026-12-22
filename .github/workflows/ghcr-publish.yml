@@ -158,14 +158,21 @@ jobs:
             echo "COPY sbom/bom.json /app/sbom/bom.json" >> "${ctx}/Dockerfile"
             echo "ENV OPENBANK_SBOM_PATH=/app/sbom/bom.json" >> "${ctx}/Dockerfile"
           fi
-          # ldd every bundled linux .so inside the real runtime base before publishing (#3354).
-          # This image is multi-arch, so both loaders are checked. Reasoning lives in the script
-          # header — prose in a run: block costs the whole workflow (#3135).
+          # Build the owned golden runtime once per job. Native-lib checks resolve
+          # .so files with the ELF loader inside the daemon-local deploy image;
+          # the multi-arch service build needs an OCI layout because the buildx
+          # builder cannot FROM a local tag.
+          GOLDEN_OCI="${RUNNER_TEMP}/ob-golden-oci"
+          bash .github/scripts/build-golden-runtime.sh \
+            --platform linux/amd64,linux/arm64 --oci-dir "$GOLDEN_OCI" --no-load
+          bash .github/scripts/build-golden-runtime.sh --platform linux/amd64 --load
           python3 .github/scripts/verify-image-native-libs.py "${ctx}/quarkus-app/lib" --arch amd64
+          bash .github/scripts/build-golden-runtime.sh --platform linux/arm64 --load
           python3 .github/scripts/verify-image-native-libs.py "${ctx}/quarkus-app/lib" --arch arm64
           docker buildx build \
             --platform linux/amd64,linux/arm64 \
             --provenance=false \
+            --build-context "openbank-golden-runtime:local=oci-layout://${GOLDEN_OCI}/runtime" \
             --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
             --label "org.opencontainers.image.description=OpenBank ${svc#openbank-} (reference implementation; NOT production-ready)" \
             --label "org.opencontainers.image.licenses=Apache-2.0" \

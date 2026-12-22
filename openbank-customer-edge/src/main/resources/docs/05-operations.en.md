@@ -13,7 +13,7 @@
 openbank-infra/scripts/build-push-service.sh customer-edge
 ```
 
-The image is built by `.github/workflows/Dockerfile.deploy` from a host-side fast-jar — runtime base `eclipse-temurin:25-jre` (glibc, #3354), non-root `openbank` user, `-XX:+UseZGC`, port 8128. `openbank-customer-edge/Dockerfile` builds nothing (#3016); the pipeline reads exactly one thing from it, the `EXPOSE` line.
+The image is built by `.github/workflows/Dockerfile.deploy` from a host-side fast-jar — runtime base `openbank-golden-runtime` (Temurin 25 jlink + CDS on distroless/cc, glibc, #3354; ADR-0410), non-root `openbank` user (uid 100 / gid 101), `-XX:+UseZGC`, port 8128. `openbank-customer-edge/Dockerfile` builds nothing (#3016); the pipeline reads exactly one thing from it, the `EXPOSE` line.
 
 ## Endpoints
 
@@ -127,7 +127,7 @@ The delegated-payment Pact test checks the authorization request sent to account
 |---|---|
 | Kotlin | per `libs.versions.toml` (fleet-wide) |
 | Quarkus | 3.x (RESTEasy Reactive, OIDC, SmallRye Health/OpenAPI, config-yaml) |
-| JDK runtime | 25 (Eclipse Temurin, ZGC) |
+| JDK runtime | 25 (Temurin jlink on openbank-golden-runtime, ZGC) |
 | HTTP client (outbound) | JDK `java.net.http.HttpClient` (HTTP/1.1) |
 
 The exact pinned versions are emitted in the `/api/v1/info` payload at runtime.

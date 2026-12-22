@@ -45,10 +45,13 @@ confirm in time are reported as `failed` in the shutdown log line (details at DE
 Records already handed to a consumer are completed by SmallRye's `graceful-shutdown` in step 3 of
 the Quarkus order above, which still precedes the pools' destruction.
 
-Services without `quarkus-scheduler` or `quarkus-messaging` boot normally: messaging types are
-touched only after a class-presence probe, and no scheduler type is referenced at all. This is
-proven by BOOTING such a service (vop-service runs `java -jar quarkus-run.jar` locally, and its
-`@QuarkusTest`s in CI), not by `quarkusBuild` — the build succeeds even when the boot fails.
+Services without `quarkus-scheduler` or `quarkus-messaging` can boot and shut down without those
+extensions. Quiesce probes availability by class name and resolves scheduler and channel methods
+through constant public API names, so optional class constants do not enter the native executable's
+static linkage. The native Product Catalog smoke exercises a real scheduler without the messaging
+extension; it asserts that shutdown logs `scheduler: paused`. The runtime tests exercise present
+scheduler and messaging APIs and check that their class names are not static bytecode references.
+JVM boot and test coverage for services without the extensions remains important.
 
 ## Configuration
 

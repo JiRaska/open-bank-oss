@@ -14,7 +14,7 @@
   "summary": {
     "key-exchange": {
       "compliant": 0,
-      "interim-ok": 37,
+      "interim-ok": 38,
       "gap": 94,
       "unknown-default": 80
     },
@@ -1717,6 +1717,17 @@
       "category": "key-exchange",
       "kind": "jvm-default-named-groups",
       "file": "openbank-incentive-service/Dockerfile",
+      "subject": "temurin-25",
+      "algorithm": "X25519MLKEM768 first, then x25519/secp256r1/...",
+      "cnsaStatus": "interim-ok",
+      "basis": "JDK default named groups (measured on Temurin 25.0.5); no service pins jdk.tls.namedGroups",
+      "acknowledged": null
+    },
+    {
+      "id": "jvm-default-named-groups:openbank-infra%2Fdocker%2Fgolden-runtime%2FDockerfile:temurin-25",
+      "category": "key-exchange",
+      "kind": "jvm-default-named-groups",
+      "file": "openbank-infra/docker/golden-runtime/Dockerfile",
       "subject": "temurin-25",
       "algorithm": "X25519MLKEM768 first, then x25519/secp256r1/...",
       "cnsaStatus": "interim-ok",

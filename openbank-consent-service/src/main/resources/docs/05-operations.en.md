@@ -13,7 +13,7 @@
 ./gradlew :openbank-consent-service:quarkusBuild -Dquarkus.package.jar.type=fast-jar
 ```
 
-Runtime entrypoint uses ZGC: `java -XX:+UseZGC -jar /app/quarkus-run.jar` on Eclipse Temurin 25 JRE (alpine), non-root user.
+Runtime entrypoint uses ZGC: `java -XX:+UseZGC -jar /app/quarkus-run.jar` on `openbank-golden-runtime` (Temurin 25 jlink + CDS on distroless/cc), non-root user (uid 100 / gid 101).
 
 ## Endpoints
 
@@ -94,7 +94,7 @@ Cause: an applied migration was edited. Temporary fix: set `QUARKUS_FLYWAY_REPAI
 |---|---|
 | Kotlin | 2.3.20 |
 | Quarkus | 3.33.2 LTS |
-| JDK runtime | 25 (Eclipse Temurin) |
+| JDK runtime | 25 (Temurin jlink on openbank-golden-runtime) |
 | PostgreSQL | 16 |
 | Hibernate Reactive (Panache) | via Quarkus BOM |
 
