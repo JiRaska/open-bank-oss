@@ -44,10 +44,15 @@ def inputs(root: Path) -> list[Path]:
     return out
 
 
+def seclang(policy: dict) -> str:
+    """The directives of the policy's Coraza modules as Coraza reads them: one text, line by line."""
+    return "\n".join(d for m in policy["spec"].get("dynamicModule") or [] if m.get("filterName") == "coraza-waf"
+                     for d in m["config"]["directives"])
+
+
 def modes(policy: dict) -> list[str]:
-    """SecRuleEngine values of the policy's Coraza modules; empty when it has none."""
-    return [d.split()[1] for m in policy["spec"].get("dynamicModule") or [] if m.get("filterName") == "coraza-waf"
-            for d in m["config"]["directives"] if d.startswith("SecRuleEngine")]
+    """SecRuleEngine values; empty without Coraza. Directive names are case-insensitive there."""
+    return re.findall(r"""^\s*SecRuleEngine\s+["']?([^\s"']+)""", seclang(policy), re.I | re.M)
 
 
 def applied(path: Path) -> bool:
@@ -66,8 +71,11 @@ def scan_routes(root: Path, gateway: dict, exempt: dict[str, str]) -> list[str]:
                 policies[key] = (d, p)
             elif d["kind"] in ("HTTPRoute", "GRPCRoute"):
                 for r in d["spec"].get("parentRefs") or []:
-                    if r["name"] == gateway["metadata"]["name"]:
-                        routes.setdefault(r.get("sectionName"), set()).add(key)
+                    if r["name"] != gateway["metadata"]["name"]:
+                        continue
+                    if not r.get("sectionName"):
+                        bad.append(f"route {key} attaches to the edge without a sectionName, so it can serve an exempt listener unseen")
+                    routes.setdefault(r.get("sectionName"), set()).add(key)
     for key, (d, p) in sorted(policies.items()):
         if modes(d) not in (["On"], ["DetectionOnly"]):
             bad.append(f"policy {key} replaces the WAF baseline on its target, and its SecRuleEngine is {modes(d)}; it must be On or DetectionOnly, once")
@@ -84,7 +92,8 @@ def scan_routes(root: Path, gateway: dict, exempt: dict[str, str]) -> list[str]:
         want = "On" if m[1] == "blocking" else "DetectionOnly"
         if modes(d) != [want]:
             bad.append(f"exemption of {listener} calls {m[2]} a {m[1]} policy, but its SecRuleEngine is {modes(d)}")
-        covered = {f"{d['metadata']['namespace']}/{t['name']}" for t in d["spec"].get("targetRefs") or []}
+        covered = {f"{d['metadata']['namespace']}/{t['name']}" for t in d["spec"].get("targetRefs") or []
+                   if t["kind"] in ("HTTPRoute", "GRPCRoute") and not t.get("sectionName")}
         for r in sorted(routes.get(listener, set()) - covered):
             bad.append(f"route {r} on exempt listener {listener} is not covered by {m[2]}")
     return bad
@@ -110,6 +119,8 @@ def scan(root: Path) -> tuple[list[str], int]:
     bad += [f"exemption of {n} has no reason" for n, r in sorted(exempt.items()) if len(r) < 20]
     if modes(policy) != ["DetectionOnly"]:
         bad.append(f"waf-baseline.yaml sets SecRuleEngine to {modes(policy)}; it must be DetectionOnly, once. Block per host (ADR-0412)")
+    if re.search(r"ctl:\s*ruleEngine\s*=\s*On\b", seclang(policy), re.I):
+        bad.append("waf-baseline.yaml has a rule that sets ctl:ruleEngine=On, which would make it block")
     bad += scan_routes(root, gateway, exempt)
     if "waf-baseline.yaml" not in docs(edge / "kustomization.yaml")[0]["resources"]:
         bad.append("waf-baseline.yaml is not in kustomization.yaml, so it is never applied")
@@ -127,11 +138,16 @@ def selftest() -> int:
         ("empty reason", e + "waf-baseline.yaml", "https-glitchtip: machine", "https-glitchtip:\n      # machine", "has no reason"),
         ("engine off", e + "waf-baseline.yaml", "SecRuleEngine DetectionOnly", "SecRuleEngine Off", "must be DetectionOnly"),
         ("baseline blocks", e + "waf-baseline.yaml", "SecRuleEngine DetectionOnly", "SecRuleEngine On", "must be DetectionOnly"),
+        ("lower-case directive", e + "waf-baseline.yaml", "- SecRuleEngine DetectionOnly", "- secruleengine On", "must be DetectionOnly"),
+        ("second engine line", e + "waf-baseline.yaml", "- SecRequestBodyAccess Off", '- "SecRequestBodyAccess Off\\n  SecRuleEngine On"', "must be DetectionOnly"),
+        ("rule turns the engine on", e + "waf-baseline.yaml", "ctl:ruleEngine=Off", "ctl:ruleEngine=On", "would make it block"),
         ("not applied", e + "kustomization.yaml", "  - waf-baseline.yaml\n", "", "never applied"),
         ("route policy gone", dp + "waf-extension.yaml", None, None, "which does not exist"),
         ("route policy off", dp + "waf-extension.yaml", "SecRuleEngine On", "SecRuleEngine Off", "replaces the WAF baseline"),
         ("route policy only detects", dp + "waf-extension.yaml", "SecRuleEngine On", "SecRuleEngine DetectionOnly", "calls developer-portal/developer-portal-waf a blocking"),
         ("route policy without a WAF", dp + "waf-extension.yaml", "filterName: coraza-waf", "filterName: other", "replaces the WAF baseline"),
+        ("policy covers one rule only", dp + "waf-extension.yaml", "kind: HTTPRoute\n      name: ", "kind: HTTPRoute\n      sectionName: a\n      name: ", "is not covered by"),
+        ("route without sectionName", dp + "httproute.yaml", "sectionName: https-developer-portal", "port: 443", "without a sectionName"),
         ("uncovered route", dp + "waf-extension.yaml", "kind: HTTPRoute\n      name: ", "kind: HTTPRoute\n      name: x", "is not covered by"),
     ]
     files = [p.relative_to(REPO) for p in inputs(REPO)]
