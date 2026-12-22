@@ -22,6 +22,7 @@ service_ci_recipe_paths() {
       .github/scripts/service-ci-pact-modules.sh .github/scripts/service-ci-select-modules.sh \
       .github/scripts/service-ci-library-dependents.py .github/scripts/derive-fleet-scanning-test-modules.py \
       .github/scripts/filter-lib-test-only-paths.py .github/scripts/coverage-floor-only-diff.py \
+      .github/scripts/owner-export-ownership.py \
       .github/scripts/heal-gradle-verification-failure.sh .github/scripts/retry-testcontainers-ebusy.sh \
       .github/scripts/retry-gradle-verification-cache.sh .github/scripts/service-ci-steps/
     grep -ohE '\.github/[A-Za-z0-9_./*-]+' "${workflows[@]}" 2>/dev/null \
@@ -89,18 +90,14 @@ is_inert_service_path() {
   if [[ ! -L "$1" ]] && [[ "$1" =~ ^perf/(scripts/[^/]+\.py|tests/test_[^/]+\.py|profiles/[^/]+\.md)$ ]]; then
     return 0
   fi
-  # Historical Statement planning and owner exports are standalone tools. The
-  # planner tests run in governance CI. Keep original paths for Gradle resources
+  # Historical Statement planning is a standalone tool; its tests run in governance
+  # CI. Owner-export paths never reach here: owner_export_map attributes them first. Keep original paths for Gradle resources
   # and literal JVM readers, and keep unrecognized tool paths on the fallback.
   if [[ ! -L "$1" ]]; then
     case "$1" in
       scripts/statements/README.md|\
       scripts/statements/historical-backfill-capture.schema.json|\
-      scripts/statements/historical_backfill_plan.py|\
-      scripts/statements/owner-export/README.md|\
-      scripts/statements/owner-export/billing-assessed-receipt.sql|\
-      scripts/statements/owner-export/statement-registry.sql|\
-      scripts/statements/owner-export/test_fixture.py)
+      scripts/statements/historical_backfill_plan.py)
         return 0 ;;
     esac
   fi
@@ -124,8 +121,9 @@ is_inert_service_path() {
       # This Terraform environment has its own Platform OpenTofu workflow.
       # GitOps manifests remain relevant: JVM tests read some ConfigMaps and policies.
       return 0 ;;
-    .github/workflows/Dockerfile.deploy)
-      # The copied runtime Dockerfile is a build input for every Gradle image.
+    .github/workflows/Dockerfile.deploy|.github/scripts/build-golden-runtime.sh|openbank-infra/docker/golden-runtime/*)
+      # The copied runtime Dockerfile and the golden runtime it FROMs are build
+      # inputs for every Gradle image.
       return 1 ;;
     .github/*)
       # Measured 2026-11-04 (string-literal inventory in derive-fleet-scanning-test-modules.py):
@@ -172,7 +170,9 @@ global_service_build_input_changed() {
     build_inputs="${build_inputs}${build_inputs:+$'\n'}${path}"
   done <<< "$changed"
   grep -qE '^(openbank-libs[^/]*/|gradle/|settings\.gradle\.kts|build\.gradle\.kts|gradle\.properties|build-logic/)' <<< "$build_inputs" \
-    || grep -Fxq '.github/workflows/Dockerfile.deploy' <<< "$changed"
+    || grep -Fxq '.github/workflows/Dockerfile.deploy' <<< "$changed" \
+    || grep -Fxq '.github/scripts/build-golden-runtime.sh' <<< "$changed" \
+    || grep -qE '^openbank-infra/docker/golden-runtime/' <<< "$changed"
 }
 
 pact_build_modules() {
@@ -309,8 +309,12 @@ pact_build_modules_self_test() {
     || { echo "selector self-test: generated PR service CI recipe must remain relevant" >&2; return 1; }
   ! is_inert_service_path ".github/workflows/Dockerfile.deploy" \
     || { echo "selector self-test: canonical image recipe must remain relevant" >&2; return 1; }
+  ! is_inert_service_path "openbank-infra/docker/golden-runtime/Dockerfile" \
+    || { echo "selector self-test: golden runtime recipe must remain relevant" >&2; return 1; }
   global_service_build_input_changed ".github/workflows/Dockerfile.deploy" \
     || { echo "selector self-test: canonical recipe must select the full Gradle fleet" >&2; return 1; }
+  global_service_build_input_changed "openbank-infra/docker/golden-runtime/Dockerfile" \
+    || { echo "selector self-test: golden runtime must select the full Gradle fleet" >&2; return 1; }
   ! global_service_build_input_changed ".github/workflows/Dockerfile.deploy.backup" \
     || { echo "selector self-test: backup recipe must not fan out" >&2; return 1; }
   ! global_service_build_input_changed ".github/workflows/auto-deploy.yml" \

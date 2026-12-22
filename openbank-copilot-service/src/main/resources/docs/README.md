@@ -24,3 +24,7 @@ The generated `00-build` page in this same documentation index reports the relea
 shared trace contract requires (see `openbank-libs/docs/trace-contract-testing.en.md`). Because that
 second Quarkus application shares the test fork, `build.gradle.kts` raises the test task heap to
 2 GiB; the setting affects tests only and changes nothing in the packaged service.
+
+## Conversation store runs on the safe Vert.x context
+
+`PostgresConversationStore.load` and `append` are plain functions called from `runBlocking` on a worker thread (the JAX-RS blocking worker, or the default worker pool for the streaming endpoint), so they bridge onto Vert.x through `runOnSafeVertxContext` (`openbank-libs-runtime`). That helper keeps every coroutine continuation on the safe duplicated context that Hibernate Reactive requires. The earlier bridge, `subscribeAndAwait` with `Dispatchers.Unconfined`, only started on that context. Callers are unchanged: the helper still wraps `subscribeAndAwait`, so it still refuses to block an event loop, and no caller runs on one. This was latent only: each bridged block is a single Panache chain with no awaited call from another thread in front of it, so no integration test was added beyond the existing `PostgresConversationStoreIT`. The erasure and retention methods are `suspend` and do not use the bridge.

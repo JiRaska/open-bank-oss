@@ -87,7 +87,7 @@ OpenBank is an **early-stage, community-driven** banking platform reference impl
 | **SEPA Instant** | `POST https://api.open-bank.tech/api/v1/sepa-instant-payments` | 10s settlement window |
 | **Standing orders** | `POST https://api.open-bank.tech/api/v1/standing-orders` | Daily due-date sweep, outbox-backed |
 | **Admin UI** | https://admin.open-bank.tech | Operator backoffice (Keycloak auth) |
-| **Developer portal** | https://developer.open-bank.tech | PSD2 XS2A API explorer, TPP sandbox (WAF/ModSecurity) |
+| **Developer portal** | https://developer.open-bank.tech | PSD2 XS2A API explorer, TPP sandbox (Coraza WAF) |
 | **AI copilot** | `POST https://copilot.open-bank.tech/api/v1/copilot` | Customer-facing LLM — bearer-auth + rate-limited at the ingress, sandbox only |
 | **EUDI identity** | `GET https://api.open-bank.tech/api/v1/pid` | OpenID4VP + OpenID4VCI credential flows live |
 | **AI agent (ops)** | MCP endpoint (see agent-service docs) | Policy-gated, read-only fleet tools |
@@ -232,6 +232,8 @@ be signed off and signed with `git commit -s -S`.
 
 If you discover a security vulnerability, **do not open a public issue**. Please report it through GitHub
 Security Advisories or by emailing the maintainers — see [SECURITY.md](SECURITY.md) for details.
+
+See [Vulnerability management and runtime security](docs/security/runtime-security.md) for the attack surface, layered controls and Golden Runtime security release strategy.
 
 ---
 

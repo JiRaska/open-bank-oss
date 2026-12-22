@@ -1,0 +1,86 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+# See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+#
+# Daily whole-tree half of the `dependency-intake` gate (ADR-0409). The gate asks about the
+# packages a PR adds; a version can be reported as malicious after it was merged, so this asks
+# about every locked package again. A finding opens or refreshes one tracking issue and the job
+# stays green; a red run means the watch could not look, or could not file the issue
+# (watch_outcome.py).
+name: Malicious package watch
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: malicious-package-watch
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    name: every locked package against the OSV malicious-package feed
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write # opens or refreshes the one tracking issue
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install PyYAML
+        run: bash .github/scripts/install-pyyaml-hash-pinned.sh
+
+      - name: Self-test (offline)
+        run: python3 -I .github/scripts/check-malicious-packages.py --self-test
+
+      - name: Look up every locked package
+        id: scan
+        run: |
+          set +e
+          python3 -I .github/scripts/check-malicious-packages.py --all > "$RUNNER_TEMP/scan.txt"
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/scan.txt"
+          # Exit 1 alone is not a finding: an interpreter that cannot start exits 1 as well.
+          if [ "$code" = 1 ] && ! grep -qE ', [1-9][0-9]* finding\(s\)$' "$RUNNER_TEMP/scan.txt"; then
+            code="1 without a finding"
+          fi
+          case "$code" in
+            0) python3 .github/scripts/watch_outcome.py CLEAN "no locked package is listed as malicious" ;;
+            1) echo "found=true" >> "$GITHUB_OUTPUT" ;;
+            *) python3 .github/scripts/watch_outcome.py UNREADABLE "could not look up the locked packages (exit $code)" ;;
+          esac
+
+      - name: Open or refresh the tracking issue
+        if: ${{ steps.scan.outputs.found == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          body="$RUNNER_TEMP/issue-body.md"
+          {
+            echo "The daily dependency intake check (ADR-0409) found the following on \`main\`."
+            echo "For a malicious package: remove it or pin an earlier version, and treat every machine and runner that installed it as compromised."
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/scan.txt"
+            echo '```'
+            echo
+            echo "Run: $RUN_URL"
+          } > "$body"
+          status_file="$RUNNER_TEMP/resolve-status"
+          issue=$(bash .github/scripts/resolve-tracking-issue.sh \
+            --title "Dependency intake finding on main (malicious package watch)" \
+            --create-body-file "$body" --create-label bug --create-label security \
+            --create-label severity:critical --status-file "$status_file")
+          if [ "$(cat "$status_file")" = "existing" ]; then
+            gh issue edit "$issue" -R "$GH_REPO" --body-file "$body"
+          fi
+          python3 .github/scripts/watch_outcome.py FOUND "tracking issue #$issue"

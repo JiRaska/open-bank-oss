@@ -4,6 +4,7 @@
 
 package com.openbank.domestic.infrastructure.client
 
+import com.openbank.domestic.application.port.out.AccountIdLookup
 import io.mockk.every
 import io.mockk.mockk
 import io.quarkus.oidc.client.OidcClient
@@ -14,12 +15,14 @@ import jakarta.ws.rs.WebApplicationException
 import jakarta.ws.rs.core.Response
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.util.Locale
 import java.util.UUID
 import java.util.logging.Handler
 import java.util.logging.Level
 import java.util.logging.LogRecord
+import kotlin.coroutines.cancellation.CancellationException
 import java.util.logging.Logger as JulLogger
 
 class AccountServiceClientLogPrivacyTest {
@@ -35,7 +38,7 @@ class AccountServiceClientLogPrivacyTest {
         val records = captureAccountClientLogs {
             runBlocking {
                 assertThat(client.findPartyByIban(ATTACKER_IBAN)).isNull()
-                assertThat(client.findAccountIdByIban(ATTACKER_IBAN)).isNull()
+                assertThat(client.findAccountIdByIban(ATTACKER_IBAN)).isEqualTo(AccountIdLookup.Unavailable)
             }
         }
 
@@ -58,7 +61,7 @@ class AccountServiceClientLogPrivacyTest {
             runBlocking {
                 assertThat(client.findPartyByIban(ATTACKER_IBAN)).isNull()
                 assertThat(client.findPartyByAccountId(accountId)).isNull()
-                assertThat(client.findAccountIdByIban(ATTACKER_IBAN)).isNull()
+                assertThat(client.findAccountIdByIban(ATTACKER_IBAN)).isEqualTo(AccountIdLookup.Unavailable)
             }
         }
 
@@ -69,6 +72,14 @@ class AccountServiceClientLogPrivacyTest {
                 .doesNotContain(ATTACKER_IBAN, FORGED_LOG_MARKER, PRIVATE_EXCEPTION_MARKER, accountId.toString())
                 .doesNotContain("\r", "\n")
         }
+    }
+
+    @Test
+    fun `a cancelled creditor lookup is rethrown, not answered as an unresolved account`() {
+        val client = clientFailingWith(CancellationException("cancelled"))
+
+        assertThatThrownBy { runBlocking { client.findAccountIdByIban(ATTACKER_IBAN) } }
+            .isInstanceOf(CancellationException::class.java)
     }
 
     private fun clientFailingWith(failure: Exception): AccountServiceClient {

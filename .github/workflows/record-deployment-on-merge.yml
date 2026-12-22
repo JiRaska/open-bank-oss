@@ -174,6 +174,11 @@ jobs:
           CLI="/tmp/pact/pact/bin/pact-broker"
 
           rec_failed="$resolve_failed"
+          # Bounded retry time (#19403): each service is a separate resolver process, so the
+          # budget is tracked here. After the first `unreadable` broker answer every later service
+          # gets ONE attempt with a short timeout, so an outage cannot spend the job's 10 minutes
+          # on retries and leave the remaining services without a result.
+          broker_attempts=3; broker_timeout=20
           for pair in "${PAIRS[@]}"; do
             svc="${pair%%:sandbox-*}"
             short="${pair##*:sandbox-}"
@@ -194,12 +199,28 @@ jobs:
             # pre-fix version forever, so account-service reported [REGRESSION] against a defect
             # already verified green in the broker. Expect MORE `none` than before, on exactly
             # those commits.
-            sel="$(bash .github/scripts/resolve-record-deployment-version.sh "$svc" "$SHA")"
+            # The contract-free proof reads pacts/ at the deployed sha; the checkout is depth 1.
+            # A failed fetch only means "cannot prove contract-free", never a skip.
+            git fetch --quiet --depth=1 origin "$SHA" 2>/dev/null || true
+            sel="$(BROKER_ATTEMPTS="$broker_attempts" BROKER_TIMEOUT="$broker_timeout" \
+              bash .github/scripts/resolve-record-deployment-version.sh "$svc" "$SHA")"
+            case "$sel" in
+              unreadable:*) broker_attempts=1; broker_timeout=10 ;;
+              # A readable answer shows the broker is up (an `unreadable` can be one service's
+              # malformed answer): back to the normal budget. Total stays bounded in an outage.
+              *) broker_attempts=3; broker_timeout=20 ;;
+            esac
             # A `none` for a pin that CHANGED fails the run (#16961): nothing is recorded and the
             # broker keeps the PREVIOUS deployment as current, so a green run here hid a stale
             # consumer record. Recording a fabricated version is still never the answer (#3223);
             # the remaining services are still recorded, then the job exits 1.
-            if ! REC_VER="$(bash .github/scripts/record-deployment-selection.sh "$svc" "$SHA" "$sel")"; then
+            # Exit 3 = contract-free (#19403): nothing to record and not a failure. Any other
+            # non-zero (none, unreadable broker) fails the run after the other services are done.
+            sel_rc=0
+            REC_VER="$(bash .github/scripts/record-deployment-selection.sh "$svc" "$SHA" "$sel")" || sel_rc=$?
+            if [ "$sel_rc" -eq 3 ]; then
+              printf '%s\n' "$REC_VER"; continue
+            elif [ "$sel_rc" -ne 0 ]; then
               printf '%s\n' "$REC_VER"; rec_failed=1; continue
             fi
             if [ "${sel%%:*}" = equivalent ]; then

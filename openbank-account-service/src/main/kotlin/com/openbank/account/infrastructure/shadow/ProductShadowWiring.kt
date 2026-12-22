@@ -16,6 +16,7 @@ import com.openbank.account.application.usecase.ProductShadowSources
 import com.openbank.account.application.usecase.registerOpeningDecisionMetrics
 import com.openbank.libs.finance.deposit.FinanceProductArithmetic
 import com.openbank.libs.product.ir.ProductInterpreter
+import com.openbank.libs.productrevision.ConsumerIrSignatureVerifier
 import com.openbank.libs.productrevision.HmacIrSigner
 import com.openbank.libs.productrevision.IrSignatureVerifierPort
 import com.openbank.libs.productrevision.OpenBaoTransitIrSigner
@@ -63,13 +64,61 @@ object IrVerificationMode {
         mode != HMAC || launchMode == LaunchMode.DEVELOPMENT || launchMode == LaunchMode.TEST
 }
 
+/**
+ * Which keys a product-IR revision signature may be verified under (ADR-0403 D5, #18533). Grouped so the
+ * wiring stays one verifier; nothing here is a secret (key ids and PUBLIC keys).
+ *
+ * `@Startup`, so the key set is validated at BOOT in every verification and decision mode, `disabled`
+ * included: an accepted key that is neither dual-required (missing, blank or misspelled
+ * `dual-required-key-ids`) nor DECLARED legacy (`legacy-key-ids`) would let a revision stripped of its ML-DSA
+ * half verify, and nothing later would report it. `key-id` alone never makes a key classical-only.
+ */
+@Startup
+@Singleton
+class IrVerificationKeys(
+    @ConfigProperty(name = "openbank.account.product-shadow.verification.key-id", defaultValue = "product-ir-publish")
+    private val keyId: String,
+    /**
+     * ADR-0403 D5: every classical key id a revision may be signed under (comma list); absent = [keyId] only.
+     * A signature under any other key id is invalid.
+     */
+    @ConfigProperty(name = "openbank.account.product-shadow.verification.accepted-key-ids")
+    private val acceptedKeyIds: Optional<String>,
+    /** ADR-0403 D5 key marker: accepted key ids whose revisions MUST carry a valid ML-DSA-87 half. */
+    @ConfigProperty(name = "openbank.account.product-shadow.verification.dual-required-key-ids")
+    private val dualRequiredKeyIds: Optional<String>,
+    /** ADR-0403 D5: trusted ML-DSA-87 public keys, `keyId:base64,...` (raw FIPS 204 or SPKI). */
+    @ConfigProperty(name = "openbank.account.product-shadow.verification.ml-dsa-trusted-keys")
+    private val mlDsaTrustedKeys: Optional<String>,
+    /** ADR-0403 D5: the classical-only keys, named like product-catalog's. Never list the dual format's key. */
+    @ConfigProperty(
+        name = "openbank.account.product-shadow.verification.legacy-key-ids",
+        defaultValue = "product-ir-publish",
+    )
+    private val legacyKeyIds: Optional<String>,
+) {
+    init {
+        consumerVerifier { IrSignatureVerifierPort { _, _ -> false } }
+    }
+
+    /** Absent list = the single [keyId], i.e. exactly the pre-D5 behaviour. */
+    fun accepted(): Set<String> = ConsumerIrSignatureVerifier.parseKeyIds(acceptedKeyIds.orElse(keyId))
+
+    /** Routes each accepted key id to [perKey] and enforces the ML-DSA-87 half per configuration. */
+    fun consumerVerifier(perKey: (String) -> IrSignatureVerifierPort) = ConsumerIrSignatureVerifier(
+        classicalByKeyId = accepted().associateWith(perKey),
+        trustedMlDsaKeys = ConsumerIrSignatureVerifier.parseTrustedMlDsaKeys(mlDsaTrustedKeys.orElse(null)),
+        dualRequiredKeyIds = ConsumerIrSignatureVerifier.parseKeyIds(dualRequiredKeyIds.orElse(null)),
+        classicalOnlyKeyIds = ConsumerIrSignatureVerifier.parseKeyIds(legacyKeyIds.orElse(null)),
+    )
+}
+
 /** Wires the opening shadow. libs-runtime registers no beans (ADR-0320 rule 1); the producers live here. */
 @ApplicationScoped
 class ProductShadowWiring(
     @ConfigProperty(name = IrVerificationMode.PROPERTY, defaultValue = IrVerificationMode.DISABLED)
     private val mode: String,
-    @ConfigProperty(name = "openbank.account.product-shadow.verification.key-id", defaultValue = "product-ir-publish")
-    private val keyId: String,
+    private val keys: IrVerificationKeys,
     @ConfigProperty(name = "openbank.account.product-shadow.verification.hmac-secret")
     private val hmacSecret: Optional<String>,
     @ConfigProperty(
@@ -93,9 +142,10 @@ class ProductShadowWiring(
 ) {
     /**
      * Null when verification is disabled, and also when it is MISCONFIGURED (an unknown mode, HMAC in a
-     * production launch, a missing secret, an unreadable CA file): a shadow misconfiguration must never take
+     * production launch, a missing secret, an unreadable CA file): such a shadow misconfiguration must not take
      * down account openings, so it degrades to "compare nothing" (counted `verification_disabled`), logs, and
-     * raises [VERIFIER_CONFIG_FAILED].
+     * raises [VERIFIER_CONFIG_FAILED]. The exception is a bad KEY LIST: [IrVerificationKeys] refuses the boot for
+     * it in every mode, because it would weaken verification instead of switching it off.
      */
     fun verifier(
         meters: MeterRegistry? = null,
@@ -119,18 +169,17 @@ class ProductShadowWiring(
                     URI.create(baoAddress),
                     caFile.map { OpenBaoTransport.pemTrustSslContext(Path.of(it)) }.orElse(null),
                 )
-                OpenBaoTransitIrSigner(
-                    transport,
-                    keyId,
-                    CachingOpenBaoTokenSource(OpenBaoKubernetesLogin(transport, role, Path.of(saTokenPath))::login),
-                )
+                // One login and token for every accepted key: the role holds verify on each of them.
+                val login = OpenBaoKubernetesLogin(transport, role, Path.of(saTokenPath))
+                val tokens = CachingOpenBaoTokenSource(login::login)
+                keys.consumerVerifier { id -> OpenBaoTransitIrSigner(transport, id, tokens) }
             }
-            else -> HmacIrSigner(
-                hmacSecret.orElseThrow {
+            else -> {
+                val secret = hmacSecret.orElseThrow {
                     IllegalStateException("${IrVerificationMode.PROPERTY}=hmac needs a verification.hmac-secret")
-                }.toByteArray(Charsets.UTF_8),
-                keyId,
-            )
+                }.toByteArray(Charsets.UTF_8)
+                keys.consumerVerifier { id -> HmacIrSigner(secret, id) }
+            }
         }
     }
 
@@ -210,7 +259,8 @@ class ProductIrDecisionWiring(
  * use): an unknown decision mode fails the boot, and so does `ir` with verification disabled, HMAC in a
  * production launch, an unknown verification mode, or a verifier that cannot be built (missing secret,
  * unreadable CA file), mirroring billing. In `shadow` a verification
- * misconfiguration does not fail the boot; it degrades the shadow ([ProductShadowWiring.verifier]).
+ * misconfiguration does not fail the boot; it degrades the shadow ([ProductShadowWiring.verifier]), except
+ * a bad key list, which [IrVerificationKeys] refuses at boot in every mode.
  */
 @Startup
 @ApplicationScoped

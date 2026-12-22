@@ -67,7 +67,7 @@ class ReadinessTests(unittest.TestCase):
                                   "spec": {"volumes": [{"name": "opa-bundle", "configMap": {"name": "one-opa-bundle"}}],
                                            "containers": [
                                       {"name": "app", "image": "registry.example/openbank-one-service:example"},
-                                      {"name": "opa", "image": "docker.io/openpolicyagent/opa:1.21.1",
+                                      {"name": "opa", "image": "docker.io/openpolicyagent/opa:1.23.3",
                                        "volumeMounts": [{"name": "opa-bundle", "mountPath": "/bundle"}]},
                                   ]}}},
         }

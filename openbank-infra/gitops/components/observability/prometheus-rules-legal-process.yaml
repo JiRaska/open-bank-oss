@@ -495,3 +495,97 @@ spec:
             summary: "Legal restriction projection metrics are missing: its alerts are blind"
             description: "legal-process is up but a restriction projection gauge is missing, so LegalRestrictionEffectPending, LegalRestrictionProjectionRefused or LegalRestrictionIdentityMissing cannot fire. Check LedgerRestrictionIdentity and RestrictionOutboxRelay wiring."
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md"
+
+    # ADR-0406 JIT admin elevation into the legal roles. t=0 on a cold pod: the counter is
+    # registered at 0 for both access values at boot (AdminElevationMetrics is @Startup), so the
+    # first elevated request is an increase from 0, never a series that appears already at 1.
+    - name: openbank.legal_process.admin_elevation
+      interval: 1m
+      rules:
+        # Every use alerts: an elevation is a deliberate bypass of ADR-0397 D5, and the person who
+        # takes it is not the person who should be the only one to know.
+        - alert: LegalAdminElevationInUse
+          expr: sum by (access) (increase(openbank_legal_admin_elevation_requests_total[5m])) > 0
+          labels:
+            severity: warning
+            team: legal
+          annotations:
+            subject_period: continuous
+            for_zero_reason: "One admitted request is a security signal even during otherwise quiet periods. Alert on the first evaluation that observes it."
+            absence: "not-applicable:use-alert; no traffic is the healthy state and the counter is pre-registered at 0"
+            summary: "An ADMIN is acting under a legal elevation ({{ $labels.access }})"
+            description: >-
+              {{ $value }} legal-process request(s) passed elevation admission in the last
+              5 minutes with {{ $labels.access }} access. Check the reason, ticket, actor and
+              expiry in legal_admin_elevation_log.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legaladminelevationinuse"
+
+        - alert: LegalAdminElevationAnchorVerificationFailed
+          expr: max by (outcome) (openbank_legal_admin_elevation_anchor_verification_status{outcome=~"integrity_failure|unavailable"}) == 1
+          for: 5m
+          labels:
+            severity: critical
+            team: legal
+          annotations:
+            absence: "covered-by:LegalAdminElevationAnchorMetricsAbsent"
+            summary: "External admin elevation evidence is broken or unavailable"
+            description: "The production verifier reports {{ $labels.outcome }}. Preserve the local log and outbox; investigate audit-service and the external watermark before treating the chain as intact."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legaladminelevationanchorverificationfailed"
+
+        - alert: LegalAdminElevationAnchorOutboxStale
+          expr: max(openbank_legal_admin_elevation_anchor_outbox_oldest_age_seconds) > 900
+          for: 15m
+          labels:
+            severity: critical
+            team: legal
+          annotations:
+            absence: "covered-by:LegalAdminElevationAnchorMetricsAbsent"
+            summary: "Admin elevation evidence is stuck in the relay outbox"
+            description: "The oldest undelivered external-anchor commitment is over 15 minutes old. Inspect last_error and broker connectivity; never rewrite the payload or event id."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legaladminelevationanchoroutboxstale"
+
+        - alert: LegalAdminElevationAnchorRelayFailing
+          expr: sum(increase(openbank_legal_admin_elevation_anchor_delivery_failures_total[15m])) > 0
+          for: 1m
+          labels:
+            severity: critical
+            team: legal
+          annotations:
+            absence: "covered-by:LegalAdminElevationAnchorMetricsAbsent"
+            subject_period: 1s
+            summary: "Admin elevation anchor delivery attempts are failing"
+            description: "The relay observed {{ $value }} failed publish or durable-mark attempts in 15 minutes. Pending rows are retried with their original event id and byte-identical payload."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legaladminelevationanchorrelayfailing"
+
+        - alert: LegalAdminElevationAnchorWatermarkLag
+          expr: max(openbank_legal_admin_elevation_anchor_watermark_lag_entries) > 0
+          for: 10m
+          labels:
+            severity: critical
+            team: legal
+          annotations:
+            absence: "covered-by:LegalAdminElevationAnchorMetricsAbsent"
+            summary: "Audit-service watermark lags the legal admin elevation chain"
+            description: "The durable external watermark is {{ $value }} entries behind the intact local chain. Check relay/outbox health and audit-consumer progress before relying on external evidence."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legaladminelevationanchorwatermarklag"
+
+        # Absence companion. AdminElevationAnchorEvidenceMetrics is @Startup and registers every
+        # watched series, so a running legal-process pod must expose all of them. Gating on up keeps
+        # an undeployed service quiet; total scrape loss remains the fleet target alerts' concern.
+        - alert: LegalAdminElevationAnchorMetricsAbsent
+          expr: |
+            (
+              absent(openbank_legal_admin_elevation_anchor_verification_status)
+              or absent(openbank_legal_admin_elevation_anchor_outbox_oldest_age_seconds)
+              or absent(openbank_legal_admin_elevation_anchor_delivery_failures_total)
+              or absent(openbank_legal_admin_elevation_anchor_watermark_lag_entries)
+            )
+            and on() (count(up{namespace="legal-process"} == 1) > 0)
+          for: 30m
+          labels:
+            severity: warning
+            team: legal
+          annotations:
+            summary: "Admin elevation evidence metrics are missing: their alerts are blind"
+            description: "legal-process is up but at least one admin elevation verification, outbox, relay-failure or watermark-lag series is missing. Check AdminElevationAnchorEvidenceMetrics wiring before relying on the evidence alerts."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legaladminelevationanchormetricsabsent"

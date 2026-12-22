@@ -13,7 +13,7 @@
 ./gradlew detekt ktlintCheck koverVerify build
 ```
 
-Dockerfile je multi-stage build na `eclipse-temurin:25` (JDK build stage, JRE runtime stage), kopíruje fast-jar layout `quarkus-app/`, běží jako non-root uživatel `openbank` a startuje s `-XX:+UseZGC`. `EXPOSE`uje `8107`.
+Image skládá `.github/workflows/Dockerfile.deploy` z fast-jaru sestaveného na hostu: kopíruje layout `quarkus-app/` do runtime base `openbank-golden-runtime` (Temurin 25 jlink + CDS na distroless/cc, glibc; ADR-0410), běží jako non-root uživatel `openbank` (uid 100 / gid 101) a startuje s `-XX:+UseZGC`. `EXPOSE`uje `8107`.
 
 ## Endpointy
 

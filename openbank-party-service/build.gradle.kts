@@ -77,6 +77,12 @@ kover {
 }
 
 tasks.test {
+    // This real-wire E2E has no mocks; opt out of global MockK agent attachment, which is not
+    // needed by the test and can block test instance creation on a heavily loaded local host.
+    if (providers.environmentVariable("CLAMAV_TEST_PORT").isPresent) {
+        systemProperty("junit.jupiter.extensions.autodetection.enabled", "false")
+    }
+
     // The hosted CI default 512 MiB heap OOMed during the Quarkus integration suite.
     maxHeapSize = "2g"
 

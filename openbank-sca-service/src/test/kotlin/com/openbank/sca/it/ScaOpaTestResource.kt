@@ -25,7 +25,7 @@ class ScaOpaTestResource : QuarkusTestResourceLifecycleManager {
         check(DockerClientFactory.instance().isDockerAvailable) { "Docker is required for the enforced OPA flow" }
         val bundle = Yaml().load<Map<String, Any>>(Path.of(System.getProperty("openbank.test.opa-bundle")).readText())
         val data = bundle.getValue("data") as Map<*, *>
-        val opa = GenericContainer(DockerImageName.parse(imageFromDeployment()))
+        val opa = GenericContainer(DockerImageName.parse(opaImage()))
             .withExposedPorts(OPA_PORT)
             .withCommand("run", "--server", "--addr=0.0.0.0:$OPA_PORT", "--bundle", "/bundle")
             .waitingFor(Wait.forHttp("/health?bundles=true").forStatusCode(200))
@@ -59,16 +59,9 @@ class ScaOpaTestResource : QuarkusTestResourceLifecycleManager {
         container = null
     }
 
-    private fun imageFromDeployment(): String {
-        val yaml = Path.of(System.getProperty("openbank.test.sca-deployment")).readText()
-        val rollout = Yaml().loadAll(yaml).filterIsInstance<Map<*, *>>().single { it["kind"] == "Rollout" }
-        val containers = rollout.child("spec").child("template").child("spec")["containers"] as List<*>
-        return containers.filterIsInstance<Map<*, *>>().single { it["name"] == "opa" }["image"] as String
-    }
+    private fun opaImage(): String = Path.of(System.getProperty("openbank.test.sca-opa-image-file")).readText()
 
     private companion object {
         const val OPA_PORT = 8181
     }
 }
-
-private fun Map<*, *>.child(key: String): Map<*, *> = get(key) as Map<*, *>

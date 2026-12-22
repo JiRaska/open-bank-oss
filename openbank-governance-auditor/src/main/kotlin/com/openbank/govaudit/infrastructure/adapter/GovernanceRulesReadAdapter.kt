@@ -101,9 +101,12 @@ class GovernanceRulesReadAdapter(private val config: GovernanceAuditorConfig) : 
         return fetch(url)
     }
 
-    private fun readLines(file: Path): List<String>? = runCatching { Files.readAllLines(file) }.getOrElse { e ->
-        log.warnf(e, "Failed to read rules.yaml at %s", file)
-        null
+    // Activities resume on a Vert.x event loop; reading the file blocks.
+    private suspend fun readLines(file: Path): List<String>? = withContext(Dispatchers.IO) {
+        runCatching { Files.readAllLines(file) }.getOrElse { e ->
+            log.warnf(e, "Failed to read rules.yaml at %s", file)
+            null
+        }
     }
 
     // IOException/InterruptedException are caught specifically (not Exception) so a coroutine

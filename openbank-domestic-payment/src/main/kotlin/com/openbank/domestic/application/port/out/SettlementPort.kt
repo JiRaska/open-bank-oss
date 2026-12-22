@@ -25,7 +25,8 @@ data class SettlementOutcome(val settled: Boolean, val transactionId: UUID?)
 
 /**
  * Thrown when transaction-service is reachable but returns an unrecoverable error (5xx, parse
- * failure, etc.). The use-case holds the payment in SENT_TO_CLEARING and retries via the
- * Temporal activity retry policy rather than self-settling without a confirmed booking.
+ * failure, etc.), or when the payee of an in-house transfer is not resolved to an account, in which
+ * case that attempt requested no booking (#19345). The use-case holds the payment in SENT_TO_CLEARING and
+ * retries via the Temporal activity retry policy rather than self-settling without a confirmed booking.
  */
 class SettlementUnavailableException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)

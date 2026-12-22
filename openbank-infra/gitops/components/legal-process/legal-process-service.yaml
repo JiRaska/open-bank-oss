@@ -15,7 +15,7 @@ spec:
   template:
     metadata:
       annotations:
-        openbank.tech/policy-checksum: "6e9a988ee87a908a"
+        openbank.tech/policy-checksum: "3772ee1dbb2a3fc1"
       labels: {app.kubernetes.io/name: legal-process-service, app.kubernetes.io/part-of: legal-process}
     spec:
       securityContext:
@@ -27,7 +27,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: legal-process-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-legal-process-service:sandbox-1a6938bd@sha256:558933808223685e24ec2f9376f9fe9d82d5d0a993e02cd35ac410943a7e5386
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-legal-process-service:sandbox-cb0029e8@sha256:0b29ba5dae1b896789f4b2d33163b5fccc35fa42d81ce5a67ad1cb5dc6f70e4d
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8191}
@@ -62,6 +62,14 @@ spec:
             - {name: QUARKUS_HTTP_SSL_CLIENT_AUTH, value: required}
             - {name: QUARKUS_HTTP_SSL_PROTOCOLS, value: TLSv1.3}
             - {name: AUTHZ_ENFORCE, value: "true"}
+            # ADR-0406 D5: SANDBOX ONLY. This component has no per-environment overlay, so pointing
+            # another cluster at this path turns elevation ON there, without a second approver, and
+            # carries the sandbox label that satisfies the boot check. Before reusing it, delete
+            # these three entries (the defaults are off and approval required).
+            - {name: OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED, value: "true"}
+            # The service refuses to boot with elevation on unless this says sandbox.
+            - {name: OPENBANK_DEPLOYMENT_ENVIRONMENT, value: sandbox}
+            - {name: OPENBANK_AUTHZ_ADMIN_ELEVATION_REQUIRE_APPROVAL, value: "false"}
             # ISDS intake / reply switches: all OFF, flipped per environment in isds-switches.yaml.
             - name: LEGAL_ISDS_ENVIRONMENT
               valueFrom: {configMapKeyRef: {name: legal-process-isds-switches, key: LEGAL_ISDS_ENVIRONMENT}}
@@ -97,6 +105,7 @@ spec:
             # revision stays effect-pending (fail closed). The ledger blocks nothing on LEGAL
             # restrictions until its legal-enforcement flag is switched on (S2b).
             - {name: LEDGER_SERVICE_URL, value: "https://ledger-service.ledger.svc:8443"}
+            - {name: AUDIT_SERVICE_URL, value: "https://audit-service.audit.svc:8443"}
             # Quarkus also binds the realm URL to the default outbound client. Disable that
             # client at runtime so existing images can boot with only the named ledger client.
             - {name: QUARKUS_OIDC_CLIENT_CLIENT_ENABLED, value: "false"}
@@ -132,7 +141,7 @@ spec:
             - {name: kafka-keystore, mountPath: /mnt/kafka-keystore, readOnly: true}
             - {name: kafka-truststore, mountPath: /mnt/kafka-truststore, readOnly: true}
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1@sha256:d3a9a6bd4fbcb0f4403294b0d0b239b07be163ac118a46df7d50045b52e52053
+          image: docker.io/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
           args: [run, --server, --addr=0.0.0.0:8181, --log-level=info, --bundle, /bundle]
           ports: [{name: opa, containerPort: 8181}]
           readinessProbe:

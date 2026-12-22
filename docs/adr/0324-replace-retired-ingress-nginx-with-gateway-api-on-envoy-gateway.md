@@ -2,7 +2,7 @@
 date: 2026-09-28
 decision-status: proposed
 delivery-status: partial
-followup: "none — remaining ingress-nginx applications and component ingresses must be retired"
+followup: "#11258 — cut-over hosts still keep nginx Ingress rollback objects, and Phase 5 cannot delete the controller"
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
@@ -14,6 +14,64 @@ summary: "ingress-nginx is archived upstream with no further fixes; the edge mov
 # ADR-0324 — Replace retired ingress-nginx with Gateway API on Envoy Gateway
 
 **Delivery audit (2026-12-08).** The Gateway migration is substantial and no longer merely planned. Retained ingress-nginx artifacts falsify completion of the retirement phase.
+
+**Delivery audit (2026-12-19).** DNS for `admin`, `api`, `customer`, `kc`, `langfuse`,
+`glitchtip`, `rum`, `pact`, `copilot`, `pricing`, `mcp` and `ci-metrics` already points at
+the Envoy NLB. Live nginx Ingress objects marked `gateway-api-cutover-pending` remain as
+rollback for `admin`, `api` (`payments-api` only), `customer`, `kc`, `langfuse`,
+`glitchtip`, `rum`, `pact`, `copilot` and `pricing`. `mcp` and `ci-metrics` have no live
+Ingress. Some of those rollback objects are already gone from Git while the live
+Application has not pruned them. The controller cannot be deleted yet: DNS for
+`developer.open-bank.tech`, `memory.open-bank.tech`, `registry.open-bank.tech` and
+`posture-sandbox.open-bank.tech` still resolves to the ingress-nginx NLB.
+`grafana.open-bank.tech` also still resolves there, with no Ingress left in the cluster;
+Grafana itself is served under admin `/tools/grafana`.
+`memory`, `registry` and `posture-sandbox` are live Ingresses with no manifest in this
+repository, so Phase 5 also needs those hosts brought under GitOps or retired.
+`developer.open-bank.tech` is the remaining GitOps host. The HTTPRoute and Gateway
+listener `https-developer-portal` are live and `--resolve` against every Envoy NLB
+address returns the portal, but DNS still points at ingress-nginx. The nginx
+ModSecurity/OWASP CRS WAF has no native Envoy Gateway equivalent (see the annotation
+table). The replacement is Coraza via the Composer dynamic module, mounted and
+allow-listed on the shared proxy first and attached only to the developer-portal
+HTTPRoute (`developer-portal/waf-extension.yaml`) after that proxy roll is healthy.
+DNS must not move until that live filter returns 403 for the same SQLi/XSS probes
+nginx blocks today.
+
+**Delivery audit (2026-12-20).** The route-scoped Coraza filter is Accepted. Live
+`--resolve` against every Envoy NLB address returned GET 200 and SQLi/XSS 403. This
+change moves `gateway-api-cutover-pending` from the developer-portal HTTPRoute to its
+nginx Ingress, so external-dns publishes `developer.open-bank.tech` from the Gateway.
+The Ingress stays as the rollback. `memory.open-bank.tech`, `registry.open-bank.tech`
+and `posture-sandbox.open-bank.tech` still resolve to the ingress-nginx NLB: they are
+live Ingresses with no manifest on this branch. `grafana.open-bank.tech` remains a
+leftover upsert-only record with no Ingress. ingress-nginx stays until those hosts
+move or are retired and the rollback Ingresses are removed.
+
+**Delivery audit (2026-12-20, remaining nginx hosts).** Listeners
+`https-memory`, `https-registry` and `https-posture-sandbox` are Programmed.
+Live `--resolve` against every Envoy NLB address matched nginx: memory `/` 302,
+registry `/` 404 and `/v2/` 200, posture `/` 302. Those Ingresses do not enable
+ModSecurity. This change moves `gateway-api-cutover-pending` from the three
+HTTPRoutes to the nginx Ingresses, so external-dns publishes the hosts from the
+Gateway. The Ingresses stay as the rollback. `grafana.open-bank.tech` remains a
+leftover upsert-only record with no Ingress. ingress-nginx stays until that
+record is retired and the rollback Ingresses are removed.
+
+**Delivery audit (2026-12-20, DNS after the remaining-host cut-over).** Public
+A records for `developer`, `memory`, `registry`, `posture-sandbox`, `admin` and
+`api` now resolve to the Envoy Gateway addresses, not the ingress-nginx NLB.
+Public GET `/` returns developer 200, memory 302, registry 404, posture 302 and
+admin 307. `grafana.open-bank.tech` has no A record at 1.1.1.1 or 8.8.8.8.
+Eighteen nginx Ingresses remain, each marked `gateway-api-cutover-pending`, as
+the rollback. The ingress-nginx controller is still Running. Phase 5 cannot
+delete the controller while those rollback objects stay.
+
+**Standby decision (2026-12-21).** The retired controller's reviewed replica
+count is zero after Gateway cut-over. The chart, Service and rollback Ingresses
+remain in GitOps. The chart renders its standard disruption budget when the
+controller is scaled back to its reviewed operating replica count. Final
+removal remains the Phase 5 follow-up.
 
 ## Context
 
@@ -80,7 +138,7 @@ The nginx annotations map as follows:
 | `limit-rps`, `limit-burst-multiplier`, `limit-connections` | `BackendTrafficPolicy.rateLimit` (local) and connection limits |
 | `proxy-body-size`, `proxy-*-timeout`, `proxy-buffering` | `ClientTrafficPolicy` / `BackendTrafficPolicy` limits and timeouts; the 32k OIDC header buffer becomes `ClientTrafficPolicy` header limits |
 | `use-regex` | HTTPRoute `RegularExpression` path match |
-| `enable-modsecurity`, `enable-owasp-core-rules`, `modsecurity-snippet` | **no native equivalent.** The developer portal's WAF moves to its own edge (ADR-0093), or to a Coraza extension decided in that host's phase |
+| `enable-modsecurity`, `enable-owasp-core-rules`, `modsecurity-snippet` | **no native equivalent.** Developer portal: Coraza via the Composer Envoy dynamic module, route-scoped, blocking, CRS paranoia 1 (`developer-portal/waf-extension.yaml`). Live `--resolve` returned SQLi/XSS 403 on 2026-12-20 and DNS moved to the Gateway. |
 
 Snippets have no place in the target design. Each one becomes a typed field, which removes
 the reason the controller was run at `Critical` risk.
@@ -95,9 +153,11 @@ the reason the controller was run at `Critical` risk.
   `gen-network-policies.py` the Gateway namespace, and add an Envoy ServiceMonitor that
   keeps the edge-5xx signal from #2677.
 - **Phase 1 — low-risk hosts.** Migrate pact-broker, langfuse, rum-gateway and
-  developer-portal (once its WAF placement is decided). These carry no money path and no
-  auth gate. Cut over through external-dns and keep the old Ingress until DNS is observed
-  on the new NLB.
+  developer-portal. These carry no money path and no auth gate. Developer-portal WAF is
+  Coraza via the Composer dynamic module, attached only to that HTTPRoute after the
+  module is mounted and allow-listed on the shared proxy. Cut over through external-dns only after that
+  filter is live and proven, and keep the old Ingress until DNS is observed on the new
+  NLB. That proof landed on 2026-12-20; the Ingress remains the rollback.
 - **Phase 2 — gated tools.** Migrate `admin-ui/tools-gate.yaml` and the
   kube-prometheus-stack Grafana route to `SecurityPolicy.extAuth`. Rewrite the Kyverno
   policy to require a SecurityPolicy targeting every HTTPRoute in `observability`, and
@@ -188,7 +248,8 @@ mapped them loosely; this records what each actually becomes and the residual ri
   substrate (ADR-0062), or about +6% while both run. Envoy (control plane plus proxy) uses
   about the same requests as the current single controller.
 - Every Ingress, the Kyverno policy, the NetworkPolicy generator and the edge-5xx alert
-  change. Developer-portal WAF needs its own decision.
+  change. Developer-portal WAF is Coraza via Composer on that HTTPRoute only. Live
+  `--resolve` returned the same SQLi/XSS blocks nginx returns, and DNS moved on 2026-12-20.
 - **Gate.** No new gate is needed while both controllers run. In Phase 5 a checker is
   added under `.github/scripts/` that fails on any `kind: Ingress` with
   `ingressClassName: nginx` or any `nginx.ingress.kubernetes.io/` annotation. It runs in

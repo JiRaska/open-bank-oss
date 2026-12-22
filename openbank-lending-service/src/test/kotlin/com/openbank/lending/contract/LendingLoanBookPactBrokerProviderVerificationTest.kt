@@ -3,17 +3,22 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.lending.contract
 
+import au.com.dius.pact.provider.PactVerifyProvider
 import au.com.dius.pact.provider.junit5.HttpTestTarget
+import au.com.dius.pact.provider.junit5.MessageTestTarget
 import au.com.dius.pact.provider.junit5.PactVerificationContext
 import au.com.dius.pact.provider.junit5.PactVerificationInvocationContextProvider
 import au.com.dius.pact.provider.junitsupport.IgnoreNoPactsToVerify
 import au.com.dius.pact.provider.junitsupport.Provider
 import au.com.dius.pact.provider.junitsupport.State
 import au.com.dius.pact.provider.junitsupport.loader.PactBroker
+import com.openbank.lending.integration.MoneyWireShapeIT
 import com.openbank.libs.testing.containers.PostgresRedisTestResource
+import io.quarkus.redis.datasource.RedisDataSource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestIdentityAssociation
 import io.quarkus.test.security.TestSecurity
 import jakarta.inject.Inject
@@ -31,7 +36,8 @@ import org.junit.jupiter.api.extension.ExtendWith
  * `@Provider("openbank-lending-service")` class; both use [LoanBookPactState].
  */
 @QuarkusTest
-@QuarkusTestResource(LendingLoanBookPactProviderVerificationTest.InMemoryKafkaResource::class)
+@TestProfile(MoneyWireShapeIT.IntakeEnabledProfile::class)
+@QuarkusTestResource(MoneyWireShapeIT.InMemoryKafkaResource::class)
 @QuarkusTestResource(
     value = PostgresRedisTestResource::class,
     initArgs = [ResourceArg(name = "db", value = "openbank_lending_it")],
@@ -48,19 +54,33 @@ class LendingLoanBookPactBrokerProviderVerificationTest {
 
     @BeforeEach
     fun configureTarget(context: PactVerificationContext?) {
-        context?.target = HttpTestTarget("localhost", testPort.toInt())
-        context?.addStateChangeHandlers(this)
+        if (context == null) return
+        // Mirror of the folder twin: HTTP interactions replay against the running app, asynchronous
+        // messages (anacredit's loan.stage_changed) against the package-scoped MessageTestTarget.
+        context.target = if (context.interaction.isAsynchronousMessage()) {
+            MessageTestTarget(listOf("com.openbank.lending.contract"))
+        } else {
+            HttpTestTarget("localhost", testPort.toInt())
+        }
+        context.addStateChangeHandlers(this)
     }
 
     @Inject
     lateinit var testIdentity: TestIdentityAssociation
 
+    @Inject
+    lateinit var redis: RedisDataSource
+
     /** Same negative-auth handling as the folder twin: no identity for the 401 interaction. */
     @TestTemplate
     @ExtendWith(PactVerificationInvocationContextProvider::class)
     fun verifyPacts(context: PactVerificationContext?) {
-        if (context?.interaction?.providerStates?.any { it.name == LoanBookPactState.NO_IDENTITY } == true) {
-            testIdentity.setTestIdentity(null)
+        val states = context?.interaction?.providerStates.orEmpty().map { it.name }
+        when {
+            LoanBookPactState.NO_IDENTITY in states -> testIdentity.setTestIdentity(null)
+
+            DeclineReviewPactState.NAME in states ->
+                testIdentity.setTestIdentity(DeclineReviewPactState.edgeIdentity())
         }
         context?.verifyInteraction()
     }
@@ -68,8 +88,20 @@ class LendingLoanBookPactBrokerProviderVerificationTest {
     @State(LoanBookPactState.NAME)
     fun oneFixedLoan() = LoanBookPactState.seed()
 
+    @State(DeclineReviewPactState.NAME)
+    fun engineDeclinedApplication() = DeclineReviewPactState.seed(redis)
+
     @State(LoanBookPactState.NO_IDENTITY)
     fun noIdentity() {
         // Intentionally empty: the state IS the absence of an identity.
     }
+
+    /** Mirror of the folder twin — THIS class is the one whose result reaches the broker. */
+    @State(LoanStageChangedPactState.NAME)
+    fun loanStageChanged() {
+        // No setup: the message is produced deterministically by the @PactVerifyProvider method below.
+    }
+
+    @PactVerifyProvider(LoanStageChangedPactState.DESCRIPTION)
+    fun produceLoanStageChangedEvent(): String = LoanStageChangedPactState.payload()
 }

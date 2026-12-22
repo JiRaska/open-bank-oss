@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Fail closed unless a saved OpenTofu plan only mutates approved evidence resources."""
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -11,11 +12,30 @@ ALLOWED = {
     "aws_iam_role_policy.admin_ui_evidence",
     "aws_s3_bucket_policy.test_evidence",
 }
+RUNTIME_FINDINGS = {
+    "aws_s3_bucket.vuln_findings",
+    "aws_s3_bucket_versioning.vuln_findings",
+    "aws_s3_bucket_public_access_block.vuln_findings",
+    "aws_s3_bucket_server_side_encryption_configuration.vuln_findings",
+    "aws_s3_bucket_policy.vuln_findings",
+    "aws_s3_bucket_lifecycle_configuration.vuln_findings",
+    "aws_iam_role.vuln_findings_writer",
+    "aws_iam_role_policy.vuln_findings_writer",
+    "aws_eks_pod_identity_association.vuln_findings_writer",
+    "aws_iam_role.vuln_findings_reader",
+    "aws_iam_role_policy.vuln_findings_reader",
+    "aws_iam_role.vuln_findings_rescan",
+    "aws_iam_role_policy.vuln_findings_rescan",
+}
+ALLOWED_BY_SCOPE = {"admin-ui-evidence": ALLOWED, "runtime-findings": RUNTIME_FINDINGS}
 NON_MUTATING = {"no-op", "read"}
 MUTATING_ALLOWED = {"create", "update"}
 
 
-def validate_plan(plan):
+def validate_plan(plan, scope="admin-ui-evidence"):
+    if scope not in ALLOWED_BY_SCOPE:
+        raise ValueError("unsupported evidence scope")
+    allowed = ALLOWED_BY_SCOPE[scope]
     if not isinstance(plan, dict):
         raise ValueError("plan root must be an object")
     resources = plan.get("resource_changes")
@@ -47,8 +67,8 @@ def validate_plan(plan):
             continue
         if mode == "data":
             raise ValueError(f"{address}: data resource has unexpected action ({','.join(actions)})")
-        if address not in ALLOWED:
-            raise ValueError(f"{address}: managed change is outside the admin-ui-evidence allowlist")
+        if address not in allowed:
+            raise ValueError(f"{address}: managed change is outside the {scope} allowlist")
         if not action_set <= MUTATING_ALLOWED or len(actions) != 1:
             raise ValueError(f"{address}: unsupported action sequence ({','.join(actions)})")
         checked.append((address, "+".join(actions)))
@@ -64,7 +84,7 @@ def unique_object(pairs):
     return result
 
 
-def validate_ui_stream(source):
+def validate_ui_stream(source, scope="admin-ui-evidence"):
     """Check the official plan UI stream without decoding unrelated prior state.
 
     The producer must run plan -json -out=... successfully. Its completed summary
@@ -140,28 +160,36 @@ def validate_ui_stream(source):
             raise ValueError(f"unsupported UI event: {kind}")
     if summary is None:
         raise ValueError("missing completed plan summary")
-    return validate_plan({"resource_changes": resources})
+    return validate_plan({"resource_changes": resources}, scope)
 
 
-def main(path, ui_stream=False):
+def main(path, ui_stream=False, scope="admin-ui-evidence"):
     try:
         source = Path(path).read_text(encoding="utf-8")
-        checked = validate_ui_stream(source) if ui_stream else validate_plan(
-            json.loads(source, object_pairs_hook=unique_object)
+        checked = validate_ui_stream(source, scope) if ui_stream else validate_plan(
+            json.loads(source, object_pairs_hook=unique_object), scope
         )
     except (OSError, UnicodeError, json.JSONDecodeError, ValueError, TypeError, AttributeError) as error:
-        print(f"Admin UI evidence plan rejected: {error}", file=sys.stderr)
+        print(f"{scope} plan rejected: {error}", file=sys.stderr)
         return 1
-    print("Admin UI evidence plan resource actions:")
+    print(f"{scope} plan resource actions:")
     for address, actions in checked:
         print(f"{address}: {actions}")
     return 0
 
 
 if __name__ == "__main__":
-    args = sys.argv[1:]
-    ui_stream = len(args) == 2 and args[0] == "--ui-stream"
-    if len(args) != 1 and not ui_stream:
-        print("usage: check-admin-ui-evidence-plan.py [--ui-stream] PLAN.json", file=sys.stderr)
-        raise SystemExit(2)
-    raise SystemExit(main(args[-1], ui_stream))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--scope", choices=ALLOWED_BY_SCOPE, default="admin-ui-evidence")
+    parser.add_argument("--targets", choices=ALLOWED_BY_SCOPE)
+    parser.add_argument("--ui-stream", action="store_true")
+    parser.add_argument("plan", nargs="?")
+    args = parser.parse_args()
+    if args.targets:
+        if args.plan or args.ui_stream:
+            parser.error("--targets cannot be combined with a plan")
+        print("\n".join(f"-target={address}" for address in sorted(ALLOWED_BY_SCOPE[args.targets])))
+        raise SystemExit(0)
+    if not args.plan:
+        parser.error("a plan is required")
+    raise SystemExit(main(args.plan, args.ui_stream, args.scope))

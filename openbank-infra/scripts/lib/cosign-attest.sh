@@ -182,7 +182,8 @@ supplement_image_inventory() {
   (
     set -o pipefail
     local image="$1" platform="$2" sbom="$3" container="" merged
-    local remove_after_pull=false remove_image=false
+    local retain_after_pull=false previous=""
+    local retained_file="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/cosign-inventory-retained-image"
     [[ "$image" =~ @sha256:[0-9a-f]{64}$ ]] || return 1
     merged="$(mktemp "${sbom}.merged.XXXXXX")" || return 1
 
@@ -191,9 +192,6 @@ supplement_image_inventory() {
       if [ -n "$container" ]; then
         docker rm -v "$container" >/dev/null || result=1
       fi
-      if [ "$remove_image" = true ]; then
-        docker image rm "$image" >/dev/null || result=1
-      fi
       rm -f "$merged" || result=1
       exit "$result"
     }
@@ -201,12 +199,25 @@ supplement_image_inventory() {
 
     # Hosted fleet builds export many images in sequence. Reclaim only a digest this
     # extraction brought into the ephemeral runner, keeping any previously cached image.
+    # Reclaim it one image LATE: fleet images share their base layers, and removing each one
+    # before the next pull makes docker download that base again for every service. Measured
+    # on a 77-image run: 16.1 GB pulled where 6.2 GB was distinct, all billed as registry
+    # internet egress. Leaving one image behind bounds the disk and keeps the base.
     if [ "${COSIGN_REMOVE_PULLED_INVENTORY_IMAGE:-false}" = true ] &&
        ! docker image inspect "$image" >/dev/null 2>&1; then
-      remove_after_pull=true
+      retain_after_pull=true
     fi
     docker pull --platform "$platform" "$image" >/dev/null || return 1
-    remove_image="$remove_after_pull"
+    if [ "$retain_after_pull" = true ]; then
+      [ ! -f "$retained_file" ] || previous="$(cat "$retained_file")"
+      printf '%s\n' "$image" > "$retained_file" || return 1
+      if [[ "$previous" =~ @sha256:[0-9a-f]{64}$ ]] && [ "$previous" != "$image" ] &&
+         docker image inspect "$previous" >/dev/null 2>&1; then
+        # Only disk is at stake, and the image at fault is not the one being attested.
+        docker image rm "$previous" >/dev/null ||
+          echo "WARNING: could not reclaim ${previous}; continuing." >&2
+      fi
+    fi
     container="$(docker create --platform "$platform" "$image")" || return 1
     docker export "$container" | python3 "$helper_dir/merge-image-inventory.py" "$sbom" > "$merged" || return 1
     mv "$merged" "$sbom"
@@ -410,6 +421,70 @@ cosign_attest_slsa_provenance() {
 
   echo "    attested + verified SLSA provenance (key=${COSIGN_KEY}, run=${invocation_id})"
   return 0
+}
+
+# cosign_attest_platform_scan <digest-ref> <receipt-json> [cosign-bin]
+#
+# Sign the compact vulnerability-gate receipt with the existing image-signing key. The
+# receipt deliberately carries a full report hash and counts, not private registry URLs or
+# raw vulnerability inventory that could reach a public transparency log. The image remains
+# untagged until the exact newly signed predicate is independently discoverable by verification.
+cosign_attest_platform_scan() {
+  local image="$1" receipt="$2" bin="${3:-}"
+  local type="https://open-bank.tech/attestations/vulnerability-scan/v1"
+  local digest envelopes attempt verify_err
+
+  if [[ ! "$image" =~ @sha256:([0-9a-f]{64})$ ]]; then
+    echo "ERROR: platform scan attestation requires an exact image digest." >&2
+    return 1
+  fi
+  digest="${BASH_REMATCH[1]}"
+  if ! jq -e --arg digest "sha256:${digest}" --arg type "$type" '
+       .schemaVersion == 1 and .predicateType == $type and .imageDigest == $digest and
+       .gate.status == "passed" and .gate.severity == "CRITICAL" and .gate.ignoreUnfixed == true and
+       (.reportSha256 | type == "string" and test("^[0-9a-f]{64}$")) and
+       (.sourceSha | type == "string" and test("^[0-9a-f]{40}$")) and
+       (.runId | type == "number" and . > 0) and (.runNumber | type == "number" and . > 0) and
+       (.attempt | type == "number" and . > 0)' "$receipt" >/dev/null; then
+    echo "ERROR: invalid or mismatched platform vulnerability scan receipt." >&2
+    return 1
+  fi
+  if [ -z "$bin" ]; then
+    bin="$(resolve_cosign_v2 || true)"
+  fi
+  if [ -z "$bin" ]; then
+    echo "ERROR: cosign v2 unavailable — cannot attest platform scan receipt." >&2
+    return 1
+  fi
+  assert_single_image_manifest "$image" || return 1
+
+  if ! COSIGN_YES=true "$bin" attest --key "$COSIGN_KEY" --type "$type" \
+       --predicate "$receipt" "$image"; then
+    echo "ERROR: cosign platform scan attestation failed." >&2
+    return 1
+  fi
+
+  verify_err="$(mktemp "${TMPDIR:-/tmp}/cosign-platform-scan-verify.XXXXXX")"
+  for attempt in 1 2 3; do
+    if envelopes="$(COSIGN_YES=true "$bin" verify-attestation --key "$COSIGN_KEY" \
+         --type "$type" "$image" 2>"$verify_err")" &&
+       printf '%s\n' "$envelopes" | jq -e -s --slurpfile intended "$receipt" --arg digest "$digest" --arg type "$type" '
+          any(.[] | if type == "array" then .[] else . end;
+            (try (.payload | @base64d | fromjson | (.predicate == $intended[0] and
+              .predicateType == $type and any(.subject[]?; .digest.sha256 == $digest))) catch false))
+       ' >/dev/null 2>&1; then
+      rm -f "$verify_err"
+      echo "    attested + verified exact platform vulnerability scan receipt"
+      return 0
+    fi
+    if [ "$attempt" -lt 3 ]; then
+      sleep "${COSIGN_VERIFY_RETRY_SECONDS:-5}"
+    fi
+  done
+  echo "ERROR: cosign verified no envelope matching this run's exact platform scan receipt and subject." >&2
+  sed 's/^/       /' "$verify_err" >&2
+  rm -f "$verify_err"
+  return 1
 }
 
 # cosign_sign_and_attest <image-ref> <platform>

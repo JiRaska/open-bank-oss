@@ -23,6 +23,8 @@ cases=[('governance-reader',['openbank-libs/governance/agents.yaml'],'charter'),
  ('unknown-helper',['.github/scripts/check-tofu-image-pull-through-test-helper.py'],'empty'),
  ('gate-manifest',['.github/gates/gates.yaml','.github/scripts/check-remote-build-cache-write-scope.py'],'empty'),
  ('recipe-helper',['.github/scripts/service-ci-steps/build-test.sh'],'canary'),
+ ('recipe-owner-export-mapper',['.github/scripts/owner-export-ownership.py'],'full'),
+ ('recipe-selector',['.github/scripts/service-ci-select-modules.sh'],'full'),
  ('root-security-md',['SECURITY.md'],'empty'),
  ('root-readme',['README.md'],'readers:openbank-docs-truth-agent'),
  # authz-policy-auditor dropped: its only governance/ reference is a @TempDir fixture checkout
@@ -54,10 +56,18 @@ cases += [('historical-statement-tools', [
     'scripts/statements/historical-backfill-capture.schema.json',
     'scripts/statements/historical_backfill_plan.py',
     'scripts/statements/owner-export/README.md',
-    'scripts/statements/owner-export/billing-assessed-receipt.sql',
-    'scripts/statements/owner-export/statement-registry.sql',
     'scripts/statements/owner-export/test_fixture.py',
 ], 'empty')]
+# Owner-export SQL selects exactly the producer named in owners.json, the capture consumer
+# and the existing DST edge; anything the manifest cannot attribute selects the whole fleet.
+ox='scripts/statements/owner-export/'
+cases += [('owner-export-billing-sql', [ox+'billing-assessed-receipt.sql'],
+           'readers:openbank-billing-service,openbank-simulation,openbank-statement-service'),
+          ('owner-export-interest-sql', [ox+'interest-capitalization-receipt.sql'],
+           'readers:openbank-interest-service,openbank-simulation,openbank-statement-service'),
+          ('owner-export-unknown-sql', [ox+'unowned-extract.sql'], 'full'),
+          ('owner-export-mixed-unknown', [ox+'statement-registry.sql', ox+'test_unowned.py'], 'full'),
+          ('owner-export-manifest', [ox+'owners.json'], 'full')]
 # Boot-shape lock (PR #17848): a production change to the shared runtime/domain libraries compiles
 # into EVERY deployable service, including those without quarkus-scheduler or Kafka, so it must
 # select the whole fleet on both events. A narrower (canary) set would never boot the shapes it
@@ -65,7 +75,7 @@ cases += [('historical-statement-tools', [
 cases += [('libs-runtime-main-src', ['openbank-libs-runtime/src/main/kotlin/com/openbank/libs/lifecycle/ShutdownQuiescer.kt'], 'full'),
           ('libs-runtime-main-resources', ['openbank-libs-runtime/src/main/resources/META-INF/beans.xml'], 'full'),
           ('libs-domain-main-src', ['openbank-libs-domain/src/main/kotlin/com/openbank/libs/Sample.kt'], 'full')]
-cases += [('canonical-runtime-image', ['.github/workflows/Dockerfile.deploy'], 'full'), ('shared-benchmark-build', ['openbank-libs-benchmarks/build.gradle.kts'], 'full'), ('shared-detekt-source', ['openbank-libs-detekt-rules/src/main/kotlin/Sample.kt'], 'full')]
+cases += [('canonical-runtime-image', ['.github/workflows/Dockerfile.deploy'], 'full'), ('golden-runtime-image', ['openbank-infra/docker/golden-runtime/Dockerfile'], 'full'), ('shared-benchmark-build', ['openbank-libs-benchmarks/build.gradle.kts'], 'full'), ('shared-detekt-source', ['openbank-libs-detekt-rules/src/main/kotlin/Sample.kt'], 'full')]
 # #11560: a shared library's own src/test edit (exact #12298 path) builds only its owner alone;
 # mixed with a docs page it adds only that page's own readers, never the fleet or another library.
 lend='openbank-libs-lending/src/test/kotlin/com/openbank/libs/lending/AmortizationSmallPrincipalTest.kt'

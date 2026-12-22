@@ -105,6 +105,27 @@ pitest {
     excludedClasses = setOf("com.openbank.sca.domain.*Kt")
 }
 
+abstract class ScaOpaImageArgument : CommandLineArgumentProvider {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val imageFile: RegularFileProperty
+
+    override fun asArguments(): Iterable<String> =
+        listOf("-Dopenbank.test.sca-opa-image-file=${imageFile.get().asFile.absolutePath}")
+}
+
+// Keep the literal deployment edge for Services CI. Test fingerprints only the OPA image.
+val scaDeployment = rootProject.file("openbank-infra/gitops/components/sca/sca-service.yaml")
+val scaOpaImage = layout.buildDirectory.file("test-inputs/sca-opa-image.txt")
+val resolveScaOpaImage = tasks.register<JavaExec>("resolveScaOpaImage") {
+    classpath = sourceSets.test.get().runtimeClasspath
+    javaLauncher.set(javaToolchains.launcherFor(java.toolchain))
+    mainClass.set("com.openbank.sca.it.ScaOpaImageProjectionKt")
+    inputs.file(scaDeployment).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.file(scaOpaImage)
+    args(scaDeployment.absolutePath, scaOpaImage.get().asFile.absolutePath)
+}
+
 // The complete suite boots several Quarkus profiles; the default 512m fork exhausted its heap
 // during the trace-contract IT. Match the existing balance/account test budget, scoped here.
 tasks.withType<Test>().configureEach {
@@ -112,13 +133,16 @@ tasks.withType<Test>().configureEach {
     val keycloakDockerfile = rootProject.file("openbank-infra/docker/keycloak/Dockerfile")
     inputs.file(keycloakDockerfile).withPropertyName("scaKeycloakImage").withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("openbank.test.keycloak-dockerfile", keycloakDockerfile.absolutePath)
+    val realmTemplates = listOf("realm-template.json", "customers-realm-template.json")
+        .map { rootProject.file("openbank-infra/gitops/components/keycloak/$it") }
+    inputs.files(realmTemplates).withPropertyName("scaRealmTemplates").withPathSensitivity(PathSensitivity.RELATIVE)
+    systemProperty("openbank.test.keycloak-templates", realmTemplates.first().parent)
     val approvalContract = rootProject.file("openbank-contracts/openbank-sca-service/asyncapi.yaml")
     inputs.file(approvalContract).withPropertyName("scaApprovalContract").withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("openbank.test.sca-contract", approvalContract.absolutePath)
     val opaBundle = rootProject.file("openbank-infra/gitops/components/sca/sca-opa-bundle.yaml")
-    val scaDeployment = rootProject.file("openbank-infra/gitops/components/sca/sca-service.yaml")
     inputs.file(opaBundle).withPropertyName("scaOpaBundle").withPathSensitivity(PathSensitivity.RELATIVE)
-    inputs.file(scaDeployment).withPropertyName("scaDeployment").withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("openbank.test.opa-bundle", opaBundle.absolutePath)
-    systemProperty("openbank.test.sca-deployment", scaDeployment.absolutePath)
+    dependsOn(resolveScaOpaImage)
+    jvmArgumentProviders.add(objects.newInstance<ScaOpaImageArgument>().apply { imageFile.set(scaOpaImage) })
 }

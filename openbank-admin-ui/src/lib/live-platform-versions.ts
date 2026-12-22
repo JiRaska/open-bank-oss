@@ -49,8 +49,8 @@ export const IMAGE_PATTERNS: Record<string, RegExp> = {
   kafka: /strimzi\/kafka:[^\s@]*-kafka-(\d+\.\d+\.\d+)/,
   strimziOperator: /strimzi\/operator:(\d+\.\d+\.\d+)/,
   // The scanner registry identifies the component as schema-registry while Prometheus labels images.
-  apicurio: /apicurio\/apicurio-registry[a-z-]*:(\d+\.\d+\.\d+)/,
-  'schema-registry': /apicurio\/apicurio-registry[a-z-]*:(\d+\.\d+\.\d+)/,
+  apicurio: /(?:apicurio\/apicurio-registry[a-z-]*|(?:^|\/)openbank-apicurio):(\d+\.\d+\.\d+)/,
+  'schema-registry': /(?:apicurio\/apicurio-registry[a-z-]*|(?:^|\/)openbank-apicurio):(\d+\.\d+\.\d+)/,
   'kafka-ui': /kafbat\/kafka-ui:v?(\d+\.\d+\.\d+)/,
   openbao: /openbao\/openbao:(\d+\.\d+\.\d+)/,
   prometheus: /prometheus\/prometheus:v?(\d+\.\d+\.\d+)/,
@@ -60,7 +60,7 @@ export const IMAGE_PATTERNS: Record<string, RegExp> = {
   glitchtip: /glitchtip(?:\/glitchtip)?:v?(\d+\.\d+\.\d+)/,
   alertmanager: /prometheus\/alertmanager:v?(\d+\.\d+\.\d+)/,
   'otel-collector': /otel\/opentelemetry-collector-contrib:v?(\d+\.\d+\.\d+)/,
-  pyrra: /pyrra-dev\/pyrra:v?(\d+\.\d+\.\d+)/,
+  pyrra: /(?:^|\/)(?:pyrra-dev\/pyrra|openbank-pyrra):v?(\d+\.\d+\.\d+)/,
   goalert: /goalert\/goalert:v?(\d+\.\d+\.\d+)/,
   ntfy: /binwiederhier\/ntfy:v?(\d+\.\d+\.\d+)/,
   temporal: /temporalio\/server:v?(\d+\.\d+\.\d+)/,
@@ -91,8 +91,8 @@ const IMAGE_REPOSITORIES: Record<string, RegExp> = {
   valkey: /(?:^|\/)valkey\/valkey(?=[:@])/,
   kafka: /(?:^|\/)strimzi\/kafka(?=[:@])/,
   strimziOperator: /(?:^|\/)strimzi\/operator(?=[:@])/,
-  apicurio: /(?:^|\/)apicurio\/apicurio-registry[a-z-]*(?=[:@])/,
-  'schema-registry': /(?:^|\/)apicurio\/apicurio-registry[a-z-]*(?=[:@])/,
+  apicurio: /(?:^|\/)(?:apicurio\/apicurio-registry[a-z-]*|openbank-apicurio)(?=[:@])/,
+  'schema-registry': /(?:^|\/)(?:apicurio\/apicurio-registry[a-z-]*|openbank-apicurio)(?=[:@])/,
   'kafka-ui': /(?:^|\/)kafbat\/kafka-ui(?=[:@])/,
   openbao: /(?:^|\/)openbao\/openbao(?=[:@])/,
   prometheus: /(?:^|\/)prometheus\/prometheus(?=[:@])/,
@@ -102,7 +102,7 @@ const IMAGE_REPOSITORIES: Record<string, RegExp> = {
   glitchtip: /(?:^|\/)glitchtip(?:\/glitchtip)?(?=[:@])/,
   alertmanager: /(?:^|\/)prometheus\/alertmanager(?=[:@])/,
   'otel-collector': /(?:^|\/)otel\/opentelemetry-collector-contrib(?=[:@])/,
-  pyrra: /(?:^|\/)pyrra-dev\/pyrra(?=[:@])/,
+  pyrra: /(?:^|\/)(?:pyrra-dev\/pyrra|openbank-pyrra)(?=[:@])/,
   goalert: /(?:^|\/)goalert\/goalert(?=[:@])/,
   ntfy: /(?:^|\/)binwiederhier\/ntfy(?=[:@])/,
   temporal: /(?:^|\/)temporalio\/server(?=[:@])/,
@@ -183,9 +183,9 @@ export function aggregateImages(rows: { image: string; verified?: boolean; conta
 
 interface PromRow { metric: Record<string, string>; value: number }
 
-export async function promQuery(query: string, fetchImpl: FetchLike = fetch): Promise<PromRow[]> {
+export async function promQuery(query: string, fetchImpl: FetchLike = fetch, timeoutMs = PROM_TIMEOUT_MS): Promise<PromRow[]> {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), PROM_TIMEOUT_MS)
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
     const res = await fetchImpl(`${prometheusBase()}/api/v1/query?query=${encodeURIComponent(query)}`, {
       signal: controller.signal,

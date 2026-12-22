@@ -218,6 +218,9 @@ spec:
               kubernetes.io/metadata.name: treasury
         - namespaceSelector:
             matchLabels:
+              kubernetes.io/metadata.name: vuln-intel-watcher
+        - namespaceSelector:
+            matchLabels:
               kubernetes.io/metadata.name: wealth
         - namespaceSelector:
             matchLabels:
@@ -227,6 +230,16 @@ spec:
           port: 8080
         - protocol: TCP
           port: 8443
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: factoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: factoring-service
+      ports:
+        - protocol: TCP
+          port: 8080
     - from:
         - namespaceSelector:
             matchLabels:

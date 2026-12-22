@@ -22,6 +22,10 @@ MAX_POLICY_BLOB_BASE64 = (MAX_POLICY_BLOB_BYTES + 2) // 3 * 4 * 61 // 60 + 64
 # the canonical first parents of #13750, #13725, #13794 and #13770/#13847 were independently reviewed.
 # Any additional whole-source identity requires the same explicit review before extension.
 REVIEWED_POLICY_BLOBS = frozenset({
+    # Protected platform pin contract added to strict gate classification; reviewed with its introducing PR.
+    '6a434c39d3a1b66314c9a374a735ae2338e51176',
+    # Exact platform promotion owner-review policy; reviewed with its introducing PR.
+    '80dbcd7bd02350fec8acab30cf6c3529b7e80cdc',
     # merge-train.py of #18982 after merging #18939, reviewed with #18982.
     '58873d38469c778b24225bf88004f29071e1bc1a',
     # merge-train.py of #18982 after merging #18938, reviewed with #18982.
@@ -219,6 +223,12 @@ REVIEWED_POLICY_BLOBS = frozenset({
     'be4cda2ca559c40791558e0ce452169ddef29087',
     # #19063: scan each pinned source tree in the trusted merge-admission path.
     'cfa15880093112835ff0c80f8e60f109230f83cf',
+    # #19212: smaller Actions job pages; exact source for review with that PR.
+    '12e1e496f2a17b9f695447dc70537eb7d85d86b5',
+    # #19393: a verified train App update may carry the owner approval of its first parent.
+    '2cb3901b90bcd16cd05760ed2a193ce9bfb86cda',
+    # #19393: zip() names the unequal chain walk for ruff B905.
+    '86da05e8b296e796a2a1a06c3b217453aa056ced',
 })
 _SHA = re.compile(r'[0-9a-f]{40}')
 _BINDINGS = {'EXCLUDED_BRANCH_PREFIXES', 'OWNER_APPROVAL_CONTEXT'}
@@ -259,7 +269,10 @@ def requires_exact_head(source, branch, expected_context):
                 except (ValueError, TypeError, RecursionError) as error:
                     raise ValueError('owner-prefix policy must be literal') from error
                 approved_targets.add(id(statement.targets[0]))
-    if bindings != {'EXCLUDED_BRANCH_PREFIXES': ('codex/',), 'OWNER_APPROVAL_CONTEXT': expected_context}:
+    supported_prefixes = (('codex/',), ('codex/', 'chore/platform-images-'))
+    if (bindings.get('EXCLUDED_BRANCH_PREFIXES') not in supported_prefixes
+            or bindings.get('OWNER_APPROVAL_CONTEXT') != expected_context
+            or set(bindings) != _BINDINGS):
         raise ValueError('unsupported owner-prefix policy constants')
     # Validate while walking once; retaining the whole tree for a second pass dominates large fixtures.
     nodes = [(module, None, None)]

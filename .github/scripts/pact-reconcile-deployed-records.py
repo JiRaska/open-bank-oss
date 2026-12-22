@@ -122,6 +122,8 @@ def classify(resolver_out, recorded):
         return "current" if ver == recorded else "recordable"
     if resolver_out.strip() == "none":
         return "owed"
+    if resolver_out.strip() == "nocontract":
+        return "nocontract"  # its own verdict (#19403): not "current" — nothing is recorded
     return "error"
 
 
@@ -212,6 +214,10 @@ def main():
             recordable.append(svc)
         elif verdict == "owed":
             owed.append((svc, sha))
+        elif verdict == "nocontract":
+            # Unexpected here: this reconciler only visits services that a committed pact names.
+            print(f"::warning::{svc}: the resolver says it has no contracts (nothing to record), yet pacts/ names it "
+                  f"- investigate; nothing was re-recorded")
         elif verdict == "error":
             errors += 1
     providers = pact_providers(p.name for p in (root / "pacts").glob("*.json"))
@@ -219,14 +225,15 @@ def main():
         head = (f"::warning::{svc}: deployed sandbox-{sha[:8]} has no published (or provably equivalent) version, "
                 f"and the broker still records {records[svc][:8]}.")
         if svc in providers:
-            print(f"{head} Publish it, then re-record: gh workflow run verify-provider.yml -f service={svc} -f ref={sha}"
-                  f" && gh workflow run {RECORD_WORKFLOW} -f services={svc}")
+            print(f"{head} Step 1: gh workflow run verify-provider.yml -f service={svc} -f ref={sha}. "
+                  f"Step 2, only once that run has published: gh workflow run {RECORD_WORKFLOW} -f services={svc}")
         else:
-            # Consumer-only: verify-provider would publish this service's pacts under the dispatch's
-            # GITHUB_SHA (the tip of main), not under `ref` — _service-ci.yml's consumer publish
-            # step — and then fail for want of a provider test. So no dispatch publishes this sha.
-            print(f"{head} Consumer-only: no dispatchable lane publishes a consumer version at a non-tip sha; "
-                  f"it clears on its next deploy from a commit whose Services CI published its pacts.")
+            # Consumer-only: verify-provider.yml publishes this service's pacts at `ref` (run
+            # 50460629184 published tax-reporting at fb9fd0a3, run 50461306177 then recorded it) and
+            # then ends red with "has no providerPactTest" — expected, not a failed publish.
+            print(f"{head} Consumer-only: verify-provider.yml publishes its pacts at that sha and then ends red with "
+                  f"'has no providerPactTest' (expected). Step 1: gh workflow run verify-provider.yml -f service={svc} -f ref={sha}. "
+                  f"Step 2, only once that run's publish step has succeeded: gh workflow run {RECORD_WORKFLOW} -f services={svc}")
     if recordable:
         print(f"recordable now: {' '.join(recordable)}")
         if a.dispatch:
@@ -299,6 +306,8 @@ def self_test():
     check("classify: an equivalent version other than the record -> recordable", classify(f"equivalent:{F}", R) == "recordable")
     check("classify: equivalent to what is ALREADY recorded -> current (no churn)", classify(f"equivalent:{R}", R) == "current")
     check("classify: none -> owed", classify("none\n", R) == "owed")
+    check("classify: contract-free (#19403) is its own verdict, never 'current'", classify("nocontract\n", R) == "nocontract")
+    check("classify: an unreadable broker is an error, never owed/current", classify("unreadable:http-503", R) == "error")
     check("classify: an empty answer is an error, never 'current'", classify("", R) == "error")
     check("classify: a non-sha version is an error", classify("exact:not-a-sha", R) == "error")
 

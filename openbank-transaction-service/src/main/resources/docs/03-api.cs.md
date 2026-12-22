@@ -15,6 +15,12 @@ REST kontrakt je definován v [`openapi.yaml`](../openapi.yaml) (OpenAPI 3.1, `i
 
 Všechna čtení jsou autentizovaná — neexistuje **žádný `@PermitAll` endpoint** (K7 / ADR-0018): historie transakcí jsou finanční data zákazníka a vyhledávací endpoint dotazuje podle IBAN/částky/protistrany, takže je gatovaný na servisní volající plus viewery/operátory/adminy. Vynucení je zajištěno `TransactionSecurityContractTest`.
 
+## Record-only — `POST /api/v1/transactions/record-only` (ADR-0392)
+
+Zapíše dokončenou transakci k účetnímu zápisu, který už je v ledgeru zaúčtovaný. Sama nic neúčtuje. Volat ji smějí jen služby interest, billing a factoring. Factoring smí zapsat jen syntetické účetní zápisy a jen pro nastavené dvojice účtu a typu. Úplný popis je v `03-api.en.md`.
+
+Pole `producer` v odpovědi a pole `code` v těle chyby mají otevřený výčet: nové hodnoty mohou přibýt bez nové hlavní verze API. Klient musí přijmout i `producer`, který nezná. U neznámého `code` se rozhodne podle HTTP stavu a pole `retryable`.
+
 ## Výpis — `GET /api/v1/transactions`
 
 Query parametry: `accountId` (uuid, povinný), `limit` (default 20), `cursor` (neprůhledný, base64 posledního id).
@@ -105,3 +111,7 @@ Doménové invarianty, které musí vyjít jako 422, záměrně vyhazují `Illeg
 
 - **Osa API kontraktu:** `openapi.yaml:info.version` (1.21.0); její major == URL `/api/v{N}` == `openbank.api.version` (1). Změna API klasifikuje svůj bump z OpenAPI diffu (ADR-0048).
 - **Osa release:** `version.txt` (1.2.1), vlastní release-please — nezávislá na API ose.
+
+## Měnová směna v rámci účtu
+
+Vyhledávání transakcí vrací volitelné `exchangeLegs` u převodů mezi dvěma měnovými kapsami téhož účtu. Prodejní strana má směr `DBIT` a používá zaúčtovanou základní částku a měnu. Nákupní strana má směr `CRDT` a používá zaúčtovanou částku a měnu transakce. Pole `amount` a `currencyCode` na hlavní úrovni dál popisují nákupní stranu.

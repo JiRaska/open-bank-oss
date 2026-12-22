@@ -48,6 +48,16 @@ class AssessedFeeOutboxPayloadsTest {
         }
 
     @Test
+    fun `charge protocol is recorded only for explicitly typed new intents`() {
+        val existing = mapper.readTree(AssessedFeeOutboxPayloads.postIntent(fee()))
+        val typed = mapper.readTree(AssessedFeeOutboxPayloads.postIntent(fee(), typedCharge = true))
+
+        assertThat(existing.has("ledgerProtocol")).isFalse()
+        assertThat(typed.get("ledgerProtocol").asText()).isEqualTo("TYPED")
+        assertThat(typed.get("idempotencyKey")).isEqualTo(existing.get("idempotencyKey"))
+    }
+
+    @Test
     fun `postIntent serializes the exact contract fields as valid JSON`() {
         val json = AssessedFeeOutboxPayloads.postIntent(fee())
         val node = mapper.readTree(json) as ObjectNode

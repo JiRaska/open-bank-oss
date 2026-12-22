@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: vuln-intel-watcher
+  labels:
+    app.kubernetes.io/part-of: openbank
+    open-bank.tech/component: vuln-intel-watcher

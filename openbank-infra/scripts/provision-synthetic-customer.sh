@@ -331,7 +331,11 @@ if command -v bao >/dev/null; then
   kubectl -n "$NS_VAULT" port-forward svc/openbao 18200:8200 >/dev/null 2>&1 &
   BAO_PF=$!
   sleep 4
-  export BAO_ADDR=http://127.0.0.1:18200
+  # #18710: every OpenBao listener is TLS; the cert carries a 127.0.0.1 SAN, so trusting the
+  # issuing CA (from the listener's own Secret) is enough to verify it through the port-forward.
+  BAO_CA_FILE="$(mktemp)"
+  kubectl -n "$NS_VAULT" get secret openbao-tls -o jsonpath='{.data.ca\.crt}' | base64 -d >"$BAO_CA_FILE"
+  export BAO_ADDR=https://127.0.0.1:18200 BAO_CACERT="$BAO_CA_FILE"
   if [[ -z "${VAULT_TOKEN:-}" ]]; then
     echo "==> signing in to OpenBao as openbank-sso-writer (browser, MFA)"
     VAULT_TOKEN="$(command bao login -method=oidc -token-only role=openbank-sso-writer)"

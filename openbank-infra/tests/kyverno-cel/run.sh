@@ -249,6 +249,9 @@ EXPECTED_CONTROLLERS = {
     ('default', 'Deployment:ledger-service', 'containers', 'c'): 'busybox:1.36',
     ('ledger', 'Deployment:ledger-service', 'containers', 'c'): 'busybox:1.36',
     ('ledger', 'Deployment:redis', 'containers', 'c'): 'busybox:1.36',
+    # ADR-0408 trivy scan-job exclusion: kept in trivy-system, rewritten anywhere else.
+    ('trivy-system', 'trivy-scan', 'containers', 'scanned'): 'ghcr.io/cloudnative-pg/postgresql:18.1',
+    ('default', 'trivy-lookalike', 'containers', 'scanned'): E + 'ghcr/cloudnative-pg/postgresql:18.1',
 }
 WANT = {**V1_IMAGES, **EXPECTED_CONTROLLERS}
 cel = imgs(sys.argv[1])
@@ -272,4 +275,24 @@ for k in redo:
     print(f"DIFF ecr-pull-through-rewrite second pass {'/'.join(k)}: {cel[k]} -> {twice.get(k)}")
 print(f"{len(cel)} images, {rewritten} expected rewritten, {bad} divergent, {len(redo)} changed on a second pass")
 sys.exit(1 if bad or redo or not rewritten else 0)
+PY
+
+# trivy-scan-pull-policy-cel (ADR-0408 D1). An object the policy skips may not be emitted,
+# so only "changed" is asserted for the scan pod and "never IfNotPresent" for the others.
+mut "$K/trivy-scan-pull-policy-cel.yaml" "$T/trivy-scan-resources.yaml" "$OUT/trivy-scan.yaml"
+python3 - "$ROOT/$OUT/trivy-scan.yaml" <<'PY'
+import sys, yaml
+got = {}
+for d in yaml.safe_load_all(open(sys.argv[1])):
+    if d and d.get('kind') == 'Pod':
+        for c in d['spec']['containers']:
+            got[(d['metadata']['name'], c['name'])] = (c['image'], c.get('imagePullPolicy'))
+want = {('scan', 'never'): ('ghcr.io/example/a:1', 'IfNotPresent'),
+        ('scan', 'always'): ('ghcr.io/example/b:1', 'Always')}
+bad = [k for k, v in want.items() if got.get(k) != v]
+bad += [k for k, v in got.items() if k[0] != 'scan' and v[1] != 'Never']
+for k in bad:
+    print(f"DIFF trivy-scan-pull-policy {'/'.join(k)}: {got.get(k)}")
+print(f"trivy-scan-pull-policy: {len(got)} containers seen, {len(bad)} wrong")
+sys.exit(1 if bad else 0)
 PY

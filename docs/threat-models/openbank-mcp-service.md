@@ -603,6 +603,9 @@ markers. Entries recorded before this section adopted fragments follow the block
 
 <!-- changelog-fragments:begin (generated from openbank-mcp-service.d/ — do not edit between markers) -->
 
+- **2026-12-18 — `TransactionResponse.exchangeLegs` added to the masker allow-list (#19052).** Each leg of a currency exchange between an account's pockets carries `currencyCode`, `amount` and `direction`. The first two were already allowed. `direction` is a closed code (`DBIT`, `CRDT`) and is allowed only with the `CODE` shape, so free text in it is still masked.
+  - Information disclosure: the agent sees both booked amounts of an exchange on an account it may already read. No party, counterparty or account identifier is added.
+
 - **2026-12-11 — `AccountStanding.restrictionReason` added to the masker allow-list (account-service OpenAPI 1.32.0).** The field is a closed enum (`ACCOUNT_RESTRICTED`, `ACCOUNT_RESTRICTION_UNKNOWN`) and is allowed only with the `CODE` shape (upper-case code, at most 64 characters), like the existing `reason`. A value that is not a code, such as free text, a name or a legal cause, is still masked. The restriction's underlying cause is not part of this contract and stays outside the allow-list.
   - Information disclosure: the agent learns that an account is restricted, or that standing could not be proven. That is the same fact `mayDebit`/`mayCredit` already expose.
 

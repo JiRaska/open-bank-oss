@@ -14,6 +14,8 @@ import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestSecurity
+import io.quarkus.test.security.oidc.Claim
+import io.quarkus.test.security.oidc.OidcSecurity
 import io.quarkus.vertx.VertxContextSupport
 import io.restassured.RestAssured.given
 import io.smallrye.mutiny.coroutines.uni
@@ -185,6 +187,13 @@ class ScaLifecycleSafetyIT {
 
     @Test
     @TestSecurity(user = "test-revocation-operator", roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "test-revocation-operator"),
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "preferred_username", value = "test-revocation-operator"),
+        ],
+    )
     fun `a stale verifier cannot resurrect a revoked credential approval`() {
         val id = seed("PENDING", OffsetDateTime.now().plusMinutes(5))
         val device = credential(id)
