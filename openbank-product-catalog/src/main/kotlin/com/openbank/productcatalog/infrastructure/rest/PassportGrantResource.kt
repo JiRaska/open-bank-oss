@@ -6,9 +6,13 @@ package com.openbank.productcatalog.infrastructure.rest
 
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.domain.identifiers.Ids
+import com.openbank.libs.market.MarketCountry
+import com.openbank.libs.market.MarketKey
+import com.openbank.libs.market.PassportMode
 import com.openbank.libs.security.StaffIdentities
 import com.openbank.productcatalog.application.CatalogConflictException
 import com.openbank.productcatalog.application.CatalogForbiddenException
+import com.openbank.productcatalog.infrastructure.persistence.CountryPackRuntimeGuard
 import com.openbank.productcatalog.infrastructure.security.CatalogRoles
 import com.openbank.productcatalog.infrastructure.security.CatalogScopeRoleMapper
 import io.quarkus.security.identity.SecurityIdentity
@@ -31,6 +35,7 @@ import java.util.UUID
 @Consumes(MediaType.APPLICATION_JSON)
 class PassportGrantResource(
     private val pool: Pool,
+    private val countryPackGuard: CountryPackRuntimeGuard,
     private val identity: SecurityIdentity,
     private val scopeMapper: CatalogScopeRoleMapper,
     @ConfigProperty(name = "openbank.catalog.security.scope-claim", defaultValue = "scope")
@@ -45,15 +50,40 @@ class PassportGrantResource(
         val maker = requireStaff(CatalogRoles.AUTHOR)
         request.validate(homeCountry)
         val grant = Ids.newId()
-        pool.preparedQuery(INSERT).execute(
-            Tuple.tuple().addUUID(grant)
-                .addUUID(request.bankId).addUUID(request.establishmentId)
-                .addString(request.hostCountry).addString(request.mode)
-                .addUUID(request.offeringId).addString(request.channel).addString(request.customerSegment)
-                .addString(request.packSetDigest).addString(request.evidenceRef).addUUID(maker)
-                .addOffsetDateTime(request.effectiveFrom).addOffsetDateTime(request.effectiveUntil)
-                .addString(homeCountry),
-        ).awaitSuspending()
+        val inserted = pool.withTransaction { connection ->
+            val market = MarketKey(
+                request.bankId,
+                request.establishmentId,
+                MarketCountry(request.hostCountry),
+                PassportMode.valueOf(request.mode),
+                request.offeringId,
+                request.channel,
+                request.customerSegment,
+            )
+            countryPackGuard.verify(
+                connection,
+                market,
+                request.packSetDigest,
+                maxOf(OffsetDateTime.now().toInstant(), request.effectiveFrom.toInstant()),
+            ).chain { verified ->
+                if (!verified) {
+                    connection.preparedQuery("SELECT 1 WHERE FALSE").execute()
+                } else {
+                    connection.preparedQuery(INSERT).execute(
+                        Tuple.tuple().addUUID(grant)
+                            .addUUID(request.bankId).addUUID(request.establishmentId)
+                            .addString(request.hostCountry).addString(request.mode)
+                            .addUUID(request.offeringId).addString(request.channel).addString(request.customerSegment)
+                            .addString(request.packSetDigest).addString(request.evidenceRef).addUUID(maker)
+                            .addOffsetDateTime(request.effectiveFrom).addOffsetDateTime(request.effectiveUntil)
+                            .addString(homeCountry),
+                    )
+                }
+            }
+        }.awaitSuspending()
+        if (inserted.rowCount() != 1) {
+            throw CatalogConflictException("an approved exact-scope country-pack digest is required")
+        }
         return Response.status(Response.Status.CREATED).type(MediaType.APPLICATION_JSON_TYPE)
             .entity(PassportGrantCreated(grant)).build()
     }
@@ -64,8 +94,16 @@ class PassportGrantResource(
     @Authorize(action = "catalog.publish", resource = "#grantId")
     suspend fun approve(@PathParam("grantId") grantId: UUID, request: PassportGrantDecision): Response {
         val checker = requireStaff(CatalogRoles.PUBLISH)
-        val approved = pool.preparedQuery("SELECT approve_passport_grant($1, $2, $3)")
-            .execute(Tuple.of(grantId, checker, request.checkedReason())).awaitSuspending().first().getBoolean(0)
+        val approved = pool.withTransaction { connection ->
+            countryPackGuard.verifyGrant(connection, grantId, approval = true).chain { verified ->
+                if (!verified) {
+                    io.smallrye.mutiny.Uni.createFrom().item(false)
+                } else {
+                    connection.preparedQuery("SELECT approve_passport_grant($1, $2, $3)")
+                        .execute(Tuple.of(grantId, checker, request.checkedReason())).map { it.first().getBoolean(0) }
+                }
+            }
+        }.awaitSuspending()
         if (!approved) throw CatalogConflictException("passport grant cannot be approved")
         return Response.noContent().build()
     }
@@ -101,7 +139,8 @@ class PassportGrantResource(
             INSERT INTO passport_grants (id, bank_id, establishment_id, host_country, mode, offering_id,
                 channel, customer_segment, pack_set_digest, evidence_ref, proposed_by, effective_from, effective_until,
                 home_country, distribution_arrangement)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'DIRECT')
+            SELECT $1, $2, $3, $4::char(2), $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'DIRECT'
+            WHERE approved_country_pack_scope($2, $3, $4::text, $5, $6, $7, $8, $9, GREATEST(clock_timestamp(), $12))
         """.trimIndent()
     }
 }

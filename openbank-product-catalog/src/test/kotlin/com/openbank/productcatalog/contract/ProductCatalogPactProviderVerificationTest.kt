@@ -12,6 +12,7 @@ import au.com.dius.pact.provider.junitsupport.Provider
 import au.com.dius.pact.provider.junitsupport.State
 import au.com.dius.pact.provider.junitsupport.loader.PactFolder
 import com.openbank.libs.testing.containers.PostgresTestResource
+import com.openbank.productcatalog.CountryPackSigningTestResource
 import com.openbank.productcatalog.domain.ProductIds
 import com.openbank.productcatalog.domain.ProductSeed
 import io.quarkus.test.common.QuarkusTestResource
@@ -60,6 +61,7 @@ import org.junit.jupiter.api.extension.ExtendWith
     initArgs = [ResourceArg(name = "db", value = "openbank_products")],
     restrictToAnnotatedClass = true,
 )
+@QuarkusTestResource(CountryPackSigningTestResource::class)
 @TestSecurity(user = "pact-verifier", roles = ["ROLE_OPERATOR", "CATALOG_SCOPE_READ"])
 @Provider("openbank-product-catalog")
 @PactFolder("../pacts")

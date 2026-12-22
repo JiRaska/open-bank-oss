@@ -55,6 +55,16 @@ class LibraryDependencyGraphTest(unittest.TestCase):
         self.assertEqual({"openbank-core"}, reverse_dependents(runtime, {"openbank-core"}))
         self.assertEqual(set(ci), reverse_dependents(ci, {"openbank-core"}))
 
+    def test_test_fixtures_dependencies_only_enter_ci_graph(self):
+        self.write("openbank-core")
+        self.write("openbank-app", 'testImplementation(testFixtures(project(":openbank-core")))')
+        runtime = read_dependencies(self.root, False)
+        ci = read_dependencies(self.root, True)
+        self.assertIsNotNone(runtime)
+        self.assertIsNotNone(ci)
+        self.assertEqual({"openbank-core"}, reverse_dependents(runtime, {"openbank-core"}))
+        self.assertEqual({"openbank-core", "openbank-app"}, reverse_dependents(ci, {"openbank-core"}))
+
     def test_comments_whitespace_named_argument_and_quoted_urls(self):
         self.write("openbank-core")
         self.write("openbank-app", '''
