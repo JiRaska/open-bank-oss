@@ -25,7 +25,10 @@ IMAGE_RE = re.compile(
     r"""(?:const val \w*IMAGE\w*\s*=\s*"([^"]+)"\s*\+\s*"([^"]+)")"""
 )
 FALLBACK_IMAGE_RE = re.compile(
-    r"""(?:KGenericContainer|GenericContainer|PostgreSQLContainer|KafkaContainer|RedpandaContainer|ToxiproxyContainer|DockerImageName\.parse)\([\s\S]{0,240}?\?:\s*"([^"]+)"\)"""
+    r"""(?:KGenericContainer|GenericContainer|PostgreSQLContainer|KafkaContainer|RedpandaContainer|ToxiproxyContainer|DockerImageName\.parse)\([\s\S]{0,240}?(?:\?:\s*|System\.(?:getenv|getProperty)\(\s*"[^"]+"\s*,\s*)"([^"]+)"\)"""
+)
+LOCAL_UPSTREAM_RE = re.compile(
+    r"""fun\s+upstreamImage\s*\([^)]*\)\s*(?::\s*String)?\s*(?:=\s*|\{[\s\S]{0,240}?return\s+)"([^"]+)"\s*"""
 )
 PARSE_ARG_RE = re.compile(r"DockerImageName\.parse\(\s*([^)]+?)\s*\)", re.S)
 IDENT_ARG_RE = re.compile(
@@ -185,7 +188,13 @@ def referenced_images(root: Path) -> dict[str, list[str]]:
             elif ident in assigned and len(assigned[ident]) == 1:
                 resolved = next(iter(assigned[ident]))
             elif arg.rstrip("(") in {"upstreamImage()", "upstreamImage"} or arg.startswith("upstreamImage"):
-                resolved = keycloak_image(root)
+                local_upstream = LOCAL_UPSTREAM_RE.search(text)
+                if local_upstream:
+                    resolved = local_upstream.group(1)
+                elif "openbank.test.keycloak-dockerfile" in text:
+                    resolved = keycloak_image(root)
+                else:
+                    resolved = None
             elif arg.rstrip("(") in {"imageFromDeployment()", "imageFromDeployment", "opaImage()", "opaImage"} or (
                 arg == "image" and "OpaTestResource" in rel
             ):
@@ -373,6 +382,21 @@ def self_test() -> int:
             print("self-test: postgres env fallback was accepted")
             return 1
         (src / "Fallback.kt").unlink()
+        (src / "Property.kt").write_text(
+            'PostgreSQLContainer(System.getProperty("demo.pg", "example/prop-fallback:1"))\n'
+        )
+        if check(root, inventory) == 0:
+            print("self-test: getProperty image fallback was accepted")
+            return 1
+        (src / "Property.kt").unlink()
+        (src / "LocalUpstream.kt").write_text(
+            'fun upstreamImage(): String = "example/fake-keycloak:1"\n'
+            "DockerImageName.parse(upstreamImage())\n"
+        )
+        if check(root, inventory) == 0:
+            print("self-test: local upstreamImage literal was accepted")
+            return 1
+        (src / "LocalUpstream.kt").unlink()
         for name, body in (
             ("Named.kt", 'GenericContainer(dockerImageName = "example/named-arg:1")\n'),
             ("Triple.kt", 'GenericContainer("""example/triple:1""")\n'),
