@@ -19,7 +19,6 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.verify
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -58,7 +57,7 @@ class JourneyStartRecoveryTest {
 
         assertThat(recovery(CampaignState.ACTIVE).tick()).isTrue()
 
-        verify(exactly = 1) { journeys.startJourney(intent.campaignId, intent.partyId, JourneyType.LINEAR) }
+        coVerify(exactly = 1) { journeys.startJourney(intent.campaignId, intent.partyId, JourneyType.LINEAR) }
         coVerify(exactly = 1) { enrolments.save(match { it.id == intent.enrolmentId }) }
         assertThat(store.pending).isEmpty()
     }
@@ -70,7 +69,7 @@ class JourneyStartRecoveryTest {
 
         assertThat(recovery(CampaignState.PAUSED).tick()).isTrue()
 
-        verify(exactly = 0) { journeys.startJourney(any(), any(), any()) }
+        coVerify(exactly = 0) { journeys.startJourney(any(), any(), any()) }
         assertThat(store.pending).hasSize(1)
     }
 
@@ -81,7 +80,7 @@ class JourneyStartRecoveryTest {
 
         assertThat(recovery(CampaignState.ACTIVE).tick()).isTrue()
 
-        verify(exactly = 0) { journeys.startJourney(any(), any(), any()) }
+        coVerify(exactly = 0) { journeys.startJourney(any(), any(), any()) }
         assertThat(store.pending).isEmpty()
     }
 }
