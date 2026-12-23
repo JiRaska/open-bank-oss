@@ -111,6 +111,55 @@ class CeuRegisterEventConsumerTest {
     }
 
     @Test
+    fun `a headerless AccountClosed is recorded from the payload type`(): Unit = runBlocking {
+        val payload =
+            """{"aggregateId":"$account","occurredAt":"2026-11-04T10:00:00Z","eventType":"AccountClosed"}"""
+        consumer.consumeAccount(ConsumerRecord("t", 0, 0L, "k", payload))
+        val closed = repo.facts.values.filterIsInstance<RegisterFact.AccountClosed>().single()
+        assertThat(closed.accountId).isEqualTo(account)
+    }
+
+    @Test
+    fun `a headerless unreadable account record is rejected for the DLQ`(): Unit = runBlocking {
+        assertThrows<IllegalArgumentException> {
+            consumer.consumeAccount(ConsumerRecord("t", 0, 0L, "k", "not-json"))
+        }
+        assertThat(repo.facts).isEmpty()
+    }
+
+    @Test
+    fun `AccountStatusChanged to CLOSED records the closure`(): Unit = runBlocking {
+        consumer.consumeAccount(
+            ConsumerRecord(
+                "t",
+                0,
+                0L,
+                "k",
+                """{"aggregateId":"$account","newStatus":"CLOSED","occurredAt":"2026-11-04T10:00:00Z",
+                   "eventType":"AccountStatusChanged"}""",
+            ),
+        )
+        assertThat(repo.facts.values.filterIsInstance<RegisterFact.AccountClosed>()).hasSize(1)
+    }
+
+    @Test
+    fun `AccountStatusChanged without newStatus is rejected for the DLQ`(): Unit = runBlocking {
+        assertThrows<IllegalArgumentException> {
+            consumer.consumeAccount(
+                ConsumerRecord(
+                    "t",
+                    0,
+                    0L,
+                    "k",
+                    """{"aggregateId":"$account","occurredAt":"2026-11-04T10:00:00Z",
+                       "eventType":"AccountStatusChanged"}""",
+                ),
+            )
+        }
+        assertThat(repo.facts).isEmpty()
+    }
+
+    @Test
     fun `a redelivered event is recorded once`(): Unit = runBlocking {
         val id = UUID.randomUUID()
         consumer.consumeAccount(created(id = id))

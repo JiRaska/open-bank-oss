@@ -62,10 +62,17 @@ class CeuRegisterEventConsumer(
     @Incoming("ceu-account-events-in")
     suspend fun consumeAccount(record: ConsumerRecord<String, String>) {
         val type = eventType(record)
+        // Live account close publishes no ce-type. An unreadable payload then has no
+        // type, and treating that as ignored would ack a closure the register never saw.
+        if (type.isEmpty()) malformed(STREAM_ACCOUNT)
         if (type !in ACCOUNT_TYPES) return count(STREAM_ACCOUNT, OUTCOME_IGNORED)
         val node = decode(record, STREAM_ACCOUNT)
-        if (type == "AccountStatusChanged" && node.path("newStatus").asText() != "CLOSED") {
-            return count(STREAM_ACCOUNT, OUTCOME_IGNORED)
+        if (type == "AccountStatusChanged") {
+            val status = node.get("newStatus")
+            if (status == null || status.isNull || status.asText().isBlank()) malformed(STREAM_ACCOUNT)
+            if (status.asText() != "CLOSED") {
+                return count(STREAM_ACCOUNT, OUTCOME_IGNORED)
+            }
         }
         val facts = try {
             accountFacts(
