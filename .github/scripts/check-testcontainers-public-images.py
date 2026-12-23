@@ -207,6 +207,24 @@ def referenced_images(root: Path) -> dict[str, list[str]]:
             found.setdefault(image, []).append(rel)
         for image in _resolved_constructor_images(text, local, assigned):
             found.setdefault(image, []).append(rel)
+        for image in _joined_list_images(text, local, assigned):
+            found.setdefault(image, []).append(rel)
+        for match in PROP_IMAGE_RE.finditer(text):
+            arg = match.group(1).strip().rstrip(",")
+            if arg.startswith('"') and arg.endswith('"'):
+                found.setdefault(arg[1:-1], []).append(rel)
+                continue
+            ident = arg.split(".")[-1]
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", arg):
+                found.setdefault(f"unresolved:{arg}", []).append(rel)
+                continue
+            resolved = _resolve_ident(ident, local, assigned)
+            if resolved is None:
+                found.setdefault(f"unresolved:{arg}", []).append(rel)
+            else:
+                found.setdefault(resolved, []).append(rel)
+        for arg in _unresolved_constructor_args(text, local, assigned):
+            found.setdefault(f"unresolved:{arg}", []).append(rel)
         for match in WITH_IMAGE_IDENT_RE.finditer(text):
             arg = match.group(1).strip()
             if arg.startswith('"'):
@@ -318,7 +336,16 @@ CHAR_CONCAT_RE = re.compile(
     r"""\b([A-Za-z_][A-Za-z0-9_]*)\s*\+\s*':'\s*\+\s*([A-Za-z_][A-Za-z0-9_]*)\b"""
 )
 JOIN_ANY_RE = re.compile(
-    r"""(?:listOf|mutableListOf|arrayListOf|listOfNotNull|arrayOf)\(([^)]*)\)\.joinToString\(\s*(?:separator\s*=\s*)?(?:"([^"]*)"|([A-Za-z_][A-Za-z0-9_]*))(?:\s*,[^)]*)?\s*\)"""
+    r"""(?:listOf|mutableListOf|arrayListOf|listOfNotNull|arrayOf)\(([^)]*)\)\s*\.\s*joinToString\(\s*(?:separator\s*=\s*)?(?:"([^"]*)"|([A-Za-z_][A-Za-z0-9_]*))(?:\s*,[^)]*)?\s*\)"""
+)
+LIST_ASSIGN_RE = re.compile(
+    r"""(?:val|var)\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:listOf|mutableListOf|arrayListOf|listOfNotNull|arrayOf)\(([^)]*)\)"""
+)
+JOIN_VAR_RE = re.compile(
+    r"""\b([A-Za-z_][A-Za-z0-9_]*)\s*\.\s*joinToString\(\s*(?:separator\s*=\s*)?(?:"([^"]*)"|([A-Za-z_][A-Za-z0-9_]*))(?:\s*,[^)]*)?\s*\)"""
+)
+PROP_IMAGE_RE = re.compile(
+    r"""\bdockerImageName\s*=\s*("[^"]+"|[A-Za-z_][A-Za-z0-9_.]*|[^\n;]+)"""
 )
 CONCAT_IDENT_RE = re.compile(
     r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\+\s*([A-Za-z_][A-Za-z0-9_]*)\b"
@@ -472,6 +499,124 @@ def _resolved_constructor_images(
             elif ":" in joined or "/" in joined:
                 images.append(joined)
     return images
+
+
+def _join_parts(
+    raw_items: str, separator: str | None, local: dict[str, str], assigned: dict[str, set[str]]
+) -> str:
+    parts: list[str] = []
+    unresolved = separator is None
+    for item in [part.strip() for part in raw_items.split(",") if part.strip()]:
+        if item.startswith('"') and item.endswith('"'):
+            parts.append(item[1:-1])
+            continue
+        resolved = _resolve_ident(item.split(".")[-1], local, assigned)
+        if resolved is None:
+            unresolved = True
+            break
+        parts.append(resolved)
+    if unresolved:
+        return "unresolved:joinToString"
+    joined = (separator or "").join(parts)
+    if ":" in joined or "/" in joined:
+        return joined
+    return "unresolved:joinToString"
+
+
+def _joined_list_images(
+    text: str, local: dict[str, str], assigned: dict[str, set[str]]
+) -> list[str]:
+    # A list stored in a variable and joined later is still the image the test starts.
+    lists = {name: items for name, items in LIST_ASSIGN_RE.findall(text)}
+    images: list[str] = []
+    for name, literal_sep, ident_sep in JOIN_VAR_RE.findall(text):
+        if name not in lists:
+            continue
+        separator = literal_sep
+        if ident_sep:
+            separator = _resolve_ident(ident_sep, local, assigned)
+        images.append(_join_parts(lists[name], separator, local, assigned))
+    return images
+
+
+def _inside_string(text: str, index: int) -> bool:
+    # A log line can say `container (bootstrap=%s)` without starting a container.
+    quote = None
+    escaped = False
+    for char in text[:index]:
+        if quote:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == quote:
+                quote = None
+            continue
+        if char in {'"', "'"}:
+            quote = char
+    return quote is not None
+
+
+def _constructor_args(text: str) -> list[tuple[str, str]]:
+    names = _container_names(text)
+    pattern = re.compile(r"(?:" + "|".join(names) + r")\s*(?:<[^>]*>)?\s*\(")
+    args: list[tuple[str, str]] = []
+    for match in pattern.finditer(text):
+        if _inside_string(text, match.start()):
+            continue
+        prefix = text[max(0, match.start() - 24) : match.start()]
+        # Class and function declarations name a Container type without starting one.
+        if re.search(r"\b(?:class|fun|constructor)\s+$", prefix):
+            continue
+        depth = 0
+        end = None
+        for index in range(match.end() - 1, len(text)):
+            if text[index] == "(":
+                depth += 1
+            elif text[index] == ")":
+                depth -= 1
+                if depth == 0:
+                    end = index
+                    break
+        arg = text[match.end() : end if end is not None else len(text)].strip()
+        args.append((match.group(0), arg))
+    return args
+
+
+def _arg_images(
+    arg: str, local: dict[str, str], assigned: dict[str, set[str]], text: str
+) -> list[str]:
+    snippet = f"GenericContainer({arg})"
+    images = []
+    for match in list(IMAGE_RE.finditer(snippet)) + list(FALLBACK_IMAGE_RE.finditer(snippet)):
+        images.append(next(group for group in match.groups() if group))
+    images.extend(_constructed_image_literals(snippet))
+    images.extend(_resolved_constructor_images(snippet, local, assigned))
+    images.extend(_joined_list_images(text, local, assigned))
+    for match in PARSE_ARG_RE.finditer(snippet):
+        inner = match.group(1).strip()
+        if inner.startswith('"') and inner.endswith('"'):
+            images.append(inner[1:-1])
+        else:
+            resolved = _resolve_ident(inner.split(".")[-1], local, assigned)
+            images.append(resolved or f"unresolved:{inner}")
+    return images
+
+
+def _unresolved_constructor_args(
+    text: str, local: dict[str, str], assigned: dict[str, set[str]]
+) -> list[str]:
+    # A constructor argument the scanner cannot inventory is still an image the test can start.
+    unresolved: list[str] = []
+    for _call, arg in _constructor_args(text):
+        if not arg or (arg.startswith('"') and arg.endswith('"') and arg.count('"') == 2):
+            continue
+        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", arg):
+            continue
+        if _arg_images(arg, local, assigned, text):
+            continue
+        unresolved.append(" ".join(arg.split())[:120])
+    return unresolved
 
 
 def _function_body(text: str, name: str) -> str | None:
@@ -841,6 +986,12 @@ def self_test() -> int:
             ("JoinLimit.kt", 'GenericContainer(listOf("example/join-limit", "1").joinToString(":", limit = 2))\n'),
             ("JoinMutable.kt", 'val repo = "example/join-mutable"\nval tag = "1"\nGenericContainer(mutableListOf(repo, tag).joinToString(":"))\n'),
             ("SetApply.kt", 'val fallback = "example/set-apply:1"\nGenericContainer("postgres:18.6-alpine").apply { setDockerImageName(fallback) }\n'),
+            ("JoinVar.kt", 'val repo = "example/join-var"\nval tag = "1"\nval parts = listOf(repo, tag)\nGenericContainer(parts.joinToString(":"))\n'),
+            ("JoinNl.kt", 'val repo = "example/join-nl"\nval tag = "1"\nGenericContainer(\n    listOf(repo, tag)\n        .joinToString(":")\n)\n'),
+            ("PropApply.kt", 'val fallback = "example/prop-apply:1"\nGenericContainer("postgres:18.6-alpine").apply { dockerImageName = fallback }\n'),
+            ("PropAssign.kt", 'val fallback = "example/prop-assign:1"\nval c = GenericContainer("postgres:18.6-alpine")\nc.dockerImageName = fallback\n'),
+            ("HelperArgs.kt", 'fun image(repo: String, tag: String) = "$repo:$tag"\nval repo = "example/helper-args"\nval tag = "1"\nGenericContainer(image(repo, tag))\n'),
+            ("EnvOnly.kt", 'GenericContainer(System.getenv("OB_IT_UNPINNED_IMAGE"))\n'),
         ):
             (src / name).write_text(body)
             if check(root, inventory) == 0:
