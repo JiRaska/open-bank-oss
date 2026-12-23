@@ -4,11 +4,9 @@ This page currently documents only the outbox lifecycle; the rest of the data mo
 
 ## Outbox retention (SENT rows)
 
-`billing_outbox` is a delivery buffer, but its SENT annual-summary rows are currently the only durable record that an `(accountId, year)` summary was issued. The shared libs-runtime `OutboxSentRetentionJob` sees this repository, but `sentRetentionExempt=true` skips **all** billing SENT rows (ADR-0329, #12187). Billing therefore does not yet receive the fleet's seven-day purge.
+`billing_outbox` is a delivery buffer. The durable record that an `(accountId, year)` annual summary was issued is `billing_annual_fee_summary_issuance`, which SENT retention does not delete (#12187). The shared libs-runtime `OutboxSentRetentionJob` purges billing SENT rows older than the fleet window. A scheduler rerun after that purge finds the issuance key and appends no second event.
 
-PR #12311 provides the independent `(account_id, calendar_year)` issuance key, a fail-closed backfill from retained annual-summary intents, and real-database purge/rerun tests. Deploy that guard and confirm historical coverage before removing both the runtime exemption and its governance entry. Until then, do not delete billing SENT rows or enable a billing-specific purge.
-
-The fleet job runs nightly and deletes only old SENT rows for non-exempt repositories. PENDING, FAILED, DISPATCHING, and DEAD rows are never purged by it. Its `openbank_outbox_purged_total` metric should have no billing deletions while this exemption is active.
+The fleet job runs nightly and deletes only old SENT rows. PENDING, FAILED, DISPATCHING, and DEAD rows are never purged by it.
 
 ## Pinned catalog revision (ADR-0341)
 

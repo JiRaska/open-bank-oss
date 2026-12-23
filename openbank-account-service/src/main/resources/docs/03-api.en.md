@@ -207,6 +207,9 @@ Whether a call is made for a customer is decided by the verified caller (libs `C
 by the header's presence: customer-edge's own service-account without the header gets the same 404.
 Staff and machine callers without the header keep the reach their OPA grant decides. The
 `/authorizations/effective` read answers 404 the same way, also for an account with no owner entry.
+The savings-withdrawal proposal list follows the same rule: customer-edge without the header is
+refused, and a customer-scoped list shows only proposals that party may see. Staff without the
+header still read the operator inbox.
 
 ## Protected-account status (API 1.40.0)
 

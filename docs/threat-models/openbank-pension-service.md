@@ -452,9 +452,10 @@ The network policy now admits the `tax-reporting` namespace, and tax-reporting-s
   earlier attempt never reached domestic-payment, the retry makes the payment to the approved terms stored
   with the application. Holding it instead would leave a possible payment unresolved, because the outcome
   can be learned only by repeating the key.
-- **Residual:** after the last attempt an `APPLIED` purchase is restarted only by the participant repeating
-  the confirmation with its original key. A changed payout account makes domestic-payment refuse the repeated
-  premium key as a conflict, and the purchase stays `APPLIED` until the configuration is restored.
+- **Residual:** after the last attempt an `APPLIED` purchase is restarted by the operator sync (#19368) or
+  by the participant repeating the confirmation with its original key. A changed payout account makes
+  domestic-payment refuse the repeated premium key as a conflict, and the purchase stays `APPLIED` until
+  the configuration is restored.
 - **Residual:** an earlier version running during the rollout or after a rollback still compensates after a
   failed write. It also checks the partner before it reads any instruction, so a partner disabled after a new
   pod has paid can make an old pod cancel and compensate: disable no partner during the rollout, or stop the
@@ -490,3 +491,18 @@ The network policy now admits the `tax-reporting` namespace, and tax-reporting-s
   retried and is not compensated`, `a failed settlement reverses the redemption`).
 - New stored data: `paymentIntentAt` and `compensationIntentAt` on the transfer payload (timestamps, no personal data). No new
   caller, endpoint, credential or privilege. The only counterparty adapter is still the stub.
+
+## 2026-12-22 — An annuity purchase left APPLIED can be restarted (#19368)
+
+- **Denial of service:** after the payout workflow exhausted its attempts, a purchase stayed `APPLIED`
+  and nothing restarted it. The operator sync now resumes `SELECTED` and `APPLIED` with the same
+  application and premium keys, then restarts the payout workflow. A repeated sync pays once.
+- **Denial of service:** a partner HTTP 5xx was an `IllegalStateException`, which the workflow does not
+  retry, so one outage ended the purchase. It is now `PartnerUnavailableException` and is retried.
+  Another partner refusal stays final.
+- **Detection:** `PensionAnnuityPurchaseAppliedStuck` fires from the age of the oldest `APPLIED` row,
+  not from failed workflows. A finished workflow emits nothing.
+- **Evidence:** `AnnuityMarketplaceServiceTest` (`sync finishes an APPLIED purchase after placement
+  stopped, and pays once`), `ExitWorkflowsTest` (`a partner outage is retried`),
+  `ReferenceAnnuityResponseLifecycleTest`, and the promtool cases for the new alert.
+- No new stored data, caller, endpoint, credential or privilege. The sync route already existed.
