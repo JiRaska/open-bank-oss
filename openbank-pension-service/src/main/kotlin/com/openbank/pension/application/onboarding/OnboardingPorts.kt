@@ -27,6 +27,14 @@ class IntegrationUnavailableException(message: String) : RuntimeException(messag
 /** Two writers raced on one aggregate; the loser re-reads and retries (409). */
 class ConcurrentModificationException(message: String) : IllegalStateException(message)
 
+/**
+ * A transfer-out payment that may have left, but whose outcome is not recorded (#19361).
+ * Repeating the step repeats the payment for the same transfer. NOT an IllegalStateException:
+ * the transfer workflows do not retry that type, so one failed write after the payment would
+ * compensate a transfer that was already paid.
+ */
+class TransferPaymentUnresolvedException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+
 // --- persistence -----------------------------------------------------------------------------
 
 interface OnboardingApplicationRepository {
