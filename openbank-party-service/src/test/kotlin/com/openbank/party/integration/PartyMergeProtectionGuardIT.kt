@@ -38,7 +38,15 @@ class PartyMergeProtectionGuardIT {
         override fun disableGlobalTestResources() = true
 
         // The assertions read the outbox row the merge wrote, not what a dispatcher did to it.
-        override fun getConfigOverrides() = mapOf("openbank.outbox.dispatch-enabled" to "false")
+        // `%test` switches the OIDC client off at build time, which would send no token at all.
+        override fun getConfigOverrides() = mapOf(
+            "openbank.outbox.dispatch-enabled" to "false",
+            "quarkus.oidc-client.enabled" to "true",
+            "quarkus.oidc-client.discovery-enabled" to "false",
+            "quarkus.oidc-client.token-path" to "/token",
+            "quarkus.oidc-client.m2m.discovery-enabled" to "false",
+            "quarkus.oidc-client.m2m.token-path" to "/token",
+        )
 
         override fun testResources() = listOf(
             QuarkusTestProfile.TestResourceEntry(
@@ -134,11 +142,13 @@ class PartyMergeProtectionGuardIT {
         }
     }
 
-    private fun text(sql: String, id: UUID): String? = dataSource.connection.use { c ->
-        c.prepareStatement(sql).use { s ->
-            s.setObject(1, id)
-            s.executeQuery().use { rs -> if (rs.next()) rs.getString(1) else null }
-        }
+    private fun text(sql: String, id: UUID): String? = dataSource.connection.use { connection ->
+        connection.prepareStatement(sql).use { statement -> readFirst(statement, id) }
+    }
+
+    private fun readFirst(statement: java.sql.PreparedStatement, id: UUID): String? {
+        statement.setObject(1, id)
+        return statement.executeQuery().use { rows -> if (rows.next()) rows.getString(1) else null }
     }
 
     /** account-service and the token endpoint. Static state: the class loads in the test's class loader. */
@@ -158,9 +168,8 @@ class PartyMergeProtectionGuardIT {
             val url = "http://127.0.0.1:${http.address.port}"
             return mapOf(
                 "quarkus.rest-client.account-service.url" to url,
+                "quarkus.oidc-client.auth-server-url" to url,
                 "quarkus.oidc-client.m2m.auth-server-url" to url,
-                "quarkus.oidc-client.m2m.discovery-enabled" to "false",
-                "quarkus.oidc-client.m2m.token-path" to "/token",
             )
         }
 
