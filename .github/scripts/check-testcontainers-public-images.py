@@ -13,15 +13,26 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 INVENTORY = ROOT / ".github/testcontainers-public-images.tsv"
 IMAGE_RE = re.compile(
-    r"""(?:DockerImageName\.parse|PostgreSQLContainer|GenericContainer|KGenericContainer|KafkaContainer|RedpandaContainer|ToxiproxyContainer)"""
+    r"""(?:DockerImageName\.parse|PostgreSQLContainer|GenericContainer|KGenericContainer|KafkaContainer|RedpandaContainer|ToxiproxyContainer|(?<![A-Za-z])container)"""
     r"""\s*(?:<[^>]*>)?\s*\(\s*"([^"]+)"|"""
     r"""const val \w*IMAGE\w*\s*=\s*"([^"]+)"|"""
     r"""(?:const val \w*IMAGE\w*\s*=\s*"([^"]+)"\s*\+\s*"([^"]+)")"""
 )
 FALLBACK_IMAGE_RE = re.compile(
-    r"""(?:KGenericContainer|GenericContainer|DockerImageName\.parse)\([\s\S]{0,240}?\?:\s*"([^"]+:[^"]+)"\)"""
+    r"""(?:KGenericContainer|GenericContainer|PostgreSQLContainer|KafkaContainer|RedpandaContainer|ToxiproxyContainer|DockerImageName\.parse)\([\s\S]{0,240}?\?:\s*"([^"]+:[^"]+)"\)"""
 )
 PARSE_ARG_RE = re.compile(r"DockerImageName\.parse\(([^)\n]+)\)")
+IDENT_ARG_RE = re.compile(
+    r"""(?:PostgreSQLContainer|GenericContainer|KGenericContainer|KafkaContainer|RedpandaContainer|ToxiproxyContainer|(?<![A-Za-z])container)"""
+    r"""\s*(?:<[^>]*>)?\s*\(\s*([A-Za-z_][A-Za-z0-9_.]*)\s*\)"""
+)
+ASSIGN_RE = re.compile(
+    r"""(?:const\s+)?(?:val|var)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=\n]+)?=\s*"([^"]+:[^"]+)"""
+)
+DOCKER_ASSIGN_RE = re.compile(
+    r"""(?:const\s+)?(?:val|var)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=\n]+)?=\s*"""
+    r"""(?:org\.testcontainers\.utility\.)?DockerImageName\.parse\("([^"]+)"\)"""
+)
 CONST_RE = re.compile(r"const val ([A-Za-z_][A-Za-z0-9_]*)\s*=")
 DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
 KEYCLOAK_DOCKERFILE = Path("openbank-infra/docker/keycloak/Dockerfile")
@@ -105,29 +116,56 @@ def opa_image(path: Path) -> str | None:
 
 def referenced_images(root: Path) -> dict[str, list[str]]:
     found: dict[str, list[str]] = {}
-    constants: set[str] = set()
     texts: list[tuple[Path, str]] = []
+    assigned: dict[str, set[str]] = {}
     for path in kotlin_files(root):
         text = path.read_text(errors="ignore")
         # Join the split temporal digest literal before matching.
         text = re.sub(r'"\s*\+\s*"', "", text)
-        constants.update(CONST_RE.findall(text))
         texts.append((path, text))
+        for name, image in list(ASSIGN_RE.findall(text)) + list(DOCKER_ASSIGN_RE.findall(text)):
+            assigned.setdefault(name, set()).add(image)
     for path, text in texts:
         rel = str(path.relative_to(root))
+        local = {
+            name: image
+            for name, image in list(ASSIGN_RE.findall(text)) + list(DOCKER_ASSIGN_RE.findall(text))
+        }
         for match in list(IMAGE_RE.finditer(text)) + list(FALLBACK_IMAGE_RE.finditer(text)):
             image = next(group for group in match.groups() if group)
             if ":" not in image:
                 continue
             found.setdefault(image, []).append(rel)
-        for match in PARSE_ARG_RE.finditer(text):
+        for match in list(PARSE_ARG_RE.finditer(text)) + list(IDENT_ARG_RE.finditer(text)):
             arg = match.group(1).strip()
             if arg.startswith('"'):
                 continue
-            if arg.split(".")[-1] in constants:
-                continue
             resolved = None
-            if arg.rstrip("(") in {"upstreamImage()", "upstreamImage"} or arg.startswith("upstreamImage"):
+            ident = arg.split(".")[-1]
+            if arg == "image" and (
+                "fun container(image: String)" in text or "constructor(image: String)" in text
+            ):
+                # Call sites are scanned separately, including string literals.
+                continue
+            if arg == "image" and "GenericContainer(image)" in text and "DockerImageName.parse(" in text:
+                # The DockerImageName binding is inventoried from its parse literal.
+                continue
+            if ident in local:
+                resolved = local[ident]
+            elif "." in arg:
+                owner = arg.split(".")[-2]
+                owners = [
+                    image
+                    for other, other_text in texts
+                    if other.name == f"{owner}.kt"
+                    for name, image in list(ASSIGN_RE.findall(other_text)) + list(DOCKER_ASSIGN_RE.findall(other_text))
+                    if name == ident
+                ]
+                if len(set(owners)) == 1:
+                    resolved = owners[0]
+            elif ident in assigned and len(assigned[ident]) == 1:
+                resolved = next(iter(assigned[ident]))
+            elif arg.rstrip("(") in {"upstreamImage()", "upstreamImage"} or arg.startswith("upstreamImage"):
                 resolved = keycloak_image(root)
             elif arg.rstrip("(") in {"imageFromDeployment()", "imageFromDeployment", "opaImage()", "opaImage"} or (
                 arg == "image" and "OpaTestResource" in rel
@@ -135,11 +173,6 @@ def referenced_images(root: Path) -> dict[str, list[str]]:
                 service = rel.split("/", 1)[0]
                 deployment = OPA_DEPLOYMENTS.get(service)
                 resolved = opa_image(root / deployment) if deployment else None
-            elif arg == "image" and (
-                "fun container(image: String)" in text or "constructor(image: String)" in text
-            ):
-                # Call sites pass the image; literals are inventoried by IMAGE_RE.
-                continue
             if resolved is None:
                 found.setdefault(f"unresolved:{arg}", []).append(rel)
             else:
@@ -221,6 +254,27 @@ def self_test() -> int:
             print("self-test: unresolved dynamic image was accepted")
             return 1
         (src / "Dyn.kt").unlink()
+        (src / "Val.kt").write_text(
+            'val imageName = "example/val-literal:9"\nGenericContainer(imageName)\n'
+        )
+        if check(root, inventory) == 0:
+            print("self-test: val image literal was accepted")
+            return 1
+        (src / "Val.kt").unlink()
+        (src / "Const.kt").write_text(
+            'const val DB = "example/unpinned-const:1"\nDockerImageName.parse(DB)\n'
+        )
+        if check(root, inventory) == 0:
+            print("self-test: non-IMAGE const was accepted")
+            return 1
+        (src / "Const.kt").unlink()
+        (src / "Fallback.kt").write_text(
+            'PostgreSQLContainer(System.getenv("DEMO_PG") ?: "example/pg-fallback:1")\n'
+        )
+        if check(root, inventory) == 0:
+            print("self-test: postgres env fallback was accepted")
+            return 1
+        (src / "Fallback.kt").unlink()
         inventory.write_text(
             inventory.read_text()
             + "example/unused:1\t\tmirror\tupstream\t"
