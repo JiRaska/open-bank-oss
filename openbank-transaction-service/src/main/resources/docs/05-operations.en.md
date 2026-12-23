@@ -72,7 +72,7 @@ Exact latency SLO numbers are TBD until measured in the sandbox; the saga's down
 
 ### Saga stuck in-flight
 1. Query `payment_sagas WHERE state NOT IN ('COMPLETED','COMPENSATED','FAILED')` (covered by the partial index).
-2. A saga that threw mid-flight should already be COMPENSATED/FAILED (compensation is best-effort and idempotent). A row left in FUNDS_RESERVED indicates a hold was placed — balance-service expires it after the 300 s TTL, so no funds leak.
+2. A saga that threw mid-flight should already be COMPENSATED/FAILED (compensation is best-effort and idempotent). A row left in FUNDS_RESERVED indicates a hold was placed — balance-service expires a non-branch hold after the 1500 s TTL, so no funds leak.
 3. Verify ledger consistency: a posted journal is reversed during compensation; a captured debit is refunded (`compensation-{txId}`).
 
 ### Flyway checksum mismatch on startup
@@ -98,6 +98,10 @@ The same callback sets a transaction-local 5 s lock timeout for V29 and preserve
 
 ### Rail settlement has no Kafka path
 - Settlement from the payment rails reaches this service only over REST (sepa-payment `SettlementAdapter` calls transaction-service, ADR-0108). The former `payment.scheme-accepted` consumer, its channel, topic, DLQ and msg-override ConfigMap were removed on 2026-10-17 because no service ever produced to that topic. If a settlement is missing, look at the calling rail's REST client and the OIDC/OPA decision, not at Kafka lag or a DLQ.
+
+### Reverse of a two-account booking
+
+`POST /api/v1/transactions/{id}/reverse` refuses a completed booking that has both a source and a target account, unless the booking is in branch mode. The refusal is HTTP 422 and the original stays `COMPLETED`. A one-sided debit with no target account still reverses. Do not treat that refusal as a failed settlement: the payee credit is still in place, and a correction belongs with finance.
 
 ### Synthetic transfer origin
 

@@ -38,6 +38,9 @@ class SettlementWorkflowImpl : SettlementWorkflow {
         /** [io.temporal.failure.ApplicationFailure.getType] of a lookup that could not answer. */
         const val LEDGER_STATE_UNKNOWN_TYPE = "LedgerStateUnknown"
 
+        /** Balance refused the payee credit before any money moved (#19363). */
+        const val PAYEE_NOT_CREDITABLE_TYPE = "ACCOUNT_NOT_CREDITABLE"
+
         /**
          * Which ledger obligation a failed `reverseBookToLedger` left behind, read from the
          * `ApplicationFailure` type the activity threw rather than assumed from the call site.
@@ -153,10 +156,13 @@ class SettlementWorkflowImpl : SettlementWorkflow {
             SettlementStatus.BOOKED
         } catch (ex: ActivityFailure) {
             val log = Workflow.getLogger(SettlementWorkflowImpl::class.java)
-            if (guardBalanceOutcome && balanceMovementInFlight) {
+            val refusal = (ex.cause as? ApplicationFailure)?.type == PAYEE_NOT_CREDITABLE_TYPE
+            if (guardBalanceOutcome && balanceMovementInFlight && !refusal) {
                 // A failed activity can have committed its remote movement before losing the reply
                 // or failing its local status write. Until the original movement is reconciled,
                 // neither a blind counter-movement nor REJECTED is a safe outcome.
+                // A payee-not-creditable refusal is different: balance-service answers it before
+                // the credit is applied, so the debit can be reversed (#19363).
                 activities.recordBalanceStateUnknown(settlementId)
                 return SettlementStatus.BALANCE_STATE_UNKNOWN
             }

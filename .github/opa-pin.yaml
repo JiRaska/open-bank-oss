@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+# Canonical OPA pin (#19385). CI install steps and every sidecar image must match
+# this file. check-opa-version-parity.py fails when a copy drifts.
+version: "1.23.3"
+image_digest: "sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74"
+checksums:
+  darwin_arm64_static: "25bb390076004088c21f5f8ecf99ff75f3d7510a208217301d8d009bc7d384f1"
+  darwin_amd64: "dd9596c39197c7aed6d828c96e44dab7014897f0dc50de1cb2f9c62a7fb8198d"
+  linux_arm64_static: "74ebcc877967025eefbf609436ae620470ddb6a504547d577b717c5610fc85c5"
+  linux_amd64: "c6baaefd4d426a92ec01dad00aa0602c5c7feada316d6d0939b1222adfeda022"

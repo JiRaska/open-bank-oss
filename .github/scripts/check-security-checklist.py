@@ -834,11 +834,13 @@ def _git_out(*args: str) -> str:
 
 
 def run_carrier(base: str, enforce: bool, pr: dict, repo: str,
-                fetch_record: Callable[[str, str], str | None]) -> int:
+                fetch_record: Callable[[str, str], str | None],
+                fetch_stack=None, fetch_holder=None) -> int:
     """A verified carrier passes ONLY if its head is the train's own, unmodified work:
     1. the PR's head sha is the tree under test (HEAD, or the second parent of the merge ref);
-    2. every commit in base..head is a train member squash or the single regeneration commit
-       (merge_train_carrier.carrier_members — local git; a fetch only if the checkout is shallow);
+    2. every commit the train itself added is a member squash or the single regeneration commit
+       (merge_train_carrier.carrier_members — local git, plus the App stacking marker when the
+       carrier was published over a holder head rather than over main);
     3. the App's `merge-train/record` status on exactly that sha names exactly that tree.
     Anyone with push access can push to `train/*` (no ruleset covers it), and a commit MESSAGE is
     forgeable — (3) is what a human push cannot produce: it lands on a new sha that publish never
@@ -854,7 +856,9 @@ def run_carrier(base: str, enforce: bool, pr: dict, repo: str,
               f"{head[:12]} — fail closed")
         return 1 if enforce else 0
     try:
-        members = carrier_lib.carrier_members(base, head)
+        members = carrier_lib.carrier_members(
+            base, head, repo=repo, branch=str((pr.get("head") or {}).get("ref") or ""),
+            fetch_stack=fetch_stack, fetch_holder=fetch_holder)
     except carrier_lib.CarrierUnavailable as exc:
         carrier_lib.not_evaluated("security-checklist", f"carrier history could not be read ({exc})")
         return 1 if enforce else 0
@@ -879,11 +883,13 @@ def run_carrier(base: str, enforce: bool, pr: dict, repo: str,
 
 
 def judge(root: Path, body: str, base: str, enforce: bool, live_body: Callable[[], str | None] | None,
-          pr: dict | None, repo: str, fetch_record: Callable[[str, str], str | None] | None = None) -> int:
+          pr: dict | None, repo: str, fetch_record: Callable[[str, str], str | None] | None = None,
+          fetch_stack=None, fetch_holder=None) -> int:
     """Dispatch: a VERIFIED carrier passes on its members' own heads once its chain and record hold;
     everything else (a spoofed `train/…` included) is judged as an ordinary PR on its own body."""
     if carrier_lib.is_verified_carrier(pr, repo):
-        return run_carrier(base, enforce, pr, repo, fetch_record or carrier_lib.gh_record_tree)
+        return run_carrier(base, enforce, pr, repo, fetch_record or carrier_lib.gh_record_tree,
+                           fetch_stack=fetch_stack, fetch_holder=fetch_holder)
     if pr is not None and str((pr.get("head") or {}).get("ref") or "").startswith("train/"):
         print("security-checklist: head is train/… but the PR is not a verified merge-train carrier "
               "(author, label or branch) — judged as an ordinary PR")
@@ -1536,7 +1542,8 @@ def self_test() -> int:
                 os.chdir(root)
                 with contextlib.redirect_stdout(out):
                     rc = inner() if inner else judge(root, carrier_body, "base", True, lambda: carrier_body, pr, repo,
-                                                     fetch_record)
+                                                     fetch_record, fetch_stack=lambda *_: ("", ""),
+                                                     fetch_holder=lambda *_: None)
             finally:
                 os.chdir(cwd)
             return rc, out.getvalue(), reads
@@ -1577,6 +1584,101 @@ def self_test() -> int:
     if rc != 0 or CARRIER_NOTE not in out or "members judged on their own heads" not in out or len(reads) != 1:
         print("self-test FAIL (carrier-pass): a verified money-path carrier did not PASS with the "
               "members-on-their-own-heads note:\n" + out[-600:]); bad += 1
+
+    # #15772: a stacked carrier's range from main includes the holder PR's own commit. The resolver
+    # must take members from the recorded holder head, and check-security-checklist must pass that
+    # carrier. A foreign commit above the holder, or a missing App marker, still fails closed.
+    def stacked_fixture(foreign: bool = False, marked: bool = True) -> tuple[int, str, list[int]]:
+        import contextlib
+        import io
+        with _tf.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "openbank-libs" / "governance").mkdir(parents=True)
+            (root / "openbank-libs" / "governance" / "rules.yaml").write_text(
+                "money_path_services:\n  - " + svc + "\n", encoding="utf-8")
+            env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+                   "GIT_COMMITTER_EMAIL": "t@t", "PATH": os.environ.get("PATH", "")}
+
+            def git(*a):
+                return _sp.run(["git", "-C", str(root), *a], check=True, capture_output=True, env=env, text=True)
+            git("init", "-q", "-b", "base")
+            git("add", "-A"); git("commit", "-q", "-m", "base")
+            git("checkout", "-q", "-b", "holder")
+            (root / "holder.txt").write_text("holder\n", encoding="utf-8")
+            git("add", "-A"); git("commit", "-q", "-m", "holder own commit")
+            holder = git("rev-parse", "HEAD").stdout.strip()
+            git("checkout", "-q", "-b", "train")
+            for n, name in ((1, "Money.kt"), (2, "Ledger.kt")):
+                path = root / svc / "src/main/kotlin" / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(f"member {n}\n", encoding="utf-8")
+                git("add", "-A")
+                git("commit", "-q", "-m", f"merge-train: member #{n}\n\nPR-Number: #{n}\nPR-Head: {'a' * 40}\n")
+            if foreign:
+                (root / "foreign.txt").write_text("x\n", encoding="utf-8")
+                git("add", "-A"); git("commit", "-q", "-m", "not a train commit")
+            head = git("rev-parse", "HEAD").stdout.strip()
+            tree = git("rev-parse", "HEAD^{tree}").stdout.strip()
+            branch = "train/123-1"
+            pr = carrier_pr()
+            pr["head"] = {**pr["head"], "sha": head, "ref": branch}
+
+            def fetch_record(_repo: str, sha: str) -> str | None:
+                return tree if sha == head else ""
+
+            def fetch_stack(_repo: str, sha: str):
+                if not marked:
+                    return "", ""
+                if sha == head:
+                    return "success", f"stacked over {holder} of #35"
+                if sha == holder:
+                    return "success", f"stacked carrier {branch} over #35"
+                return "", ""
+
+            def fetch_holder(_repo: str, number: int):
+                if number != 35:
+                    return None
+                return {"state": "open", "head": {"sha": holder}}
+
+            cwd = os.getcwd()
+            out = io.StringIO()
+            try:
+                os.chdir(root)
+                with contextlib.redirect_stdout(out):
+                    # Today's failure, reproduced: without the stacking markers the holder commit
+                    # is not a train member, so the carrier is refused.
+                    if not marked:
+                        try:
+                            carrier_lib.carrier_members("base", head, repo=repo, branch=branch,
+                                                        fetch_stack=fetch_stack, fetch_holder=fetch_holder)
+                            unmarked = "accepted"
+                        except carrier_lib.CarrierError as exc:
+                            unmarked = str(exc)
+                    else:
+                        unmarked = ""
+                    rc = judge(root, carrier_body, "base", True, lambda: carrier_body, pr, repo,
+                               fetch_record, fetch_stack=fetch_stack, fetch_holder=fetch_holder)
+            finally:
+                os.chdir(cwd)
+            members = []
+            if marked and not foreign:
+                members = [n for n, _ in carrier_lib.carrier_members(
+                    "base", head, cwd=str(root), repo=repo, branch=branch,
+                    fetch_stack=fetch_stack, fetch_holder=fetch_holder)]
+            return rc, out.getvalue() + unmarked, members
+
+    rc, out, members = stacked_fixture()
+    if rc != 0 or CARRIER_NOTE not in out or members != [1, 2]:
+        print("self-test FAIL (stacked-carrier-pass): a carrier stacked on a recorded holder head "
+              f"did not resolve members [1, 2] (rc={rc}, members={members}):\n{out[-700:]}"); bad += 1
+    rc, out, _ = stacked_fixture(foreign=True)
+    if rc == 0 or CARRIER_NOTE in out:
+        print("self-test FAIL (stacked-carrier-foreign): a foreign commit above the holder was accepted:\n"
+              + out[-500:]); bad += 1
+    rc, out, _ = stacked_fixture(marked=False)
+    if rc == 0 or "neither a train member commit" not in out:
+        print("self-test FAIL (stacked-carrier-unmarked): a holder commit without the App marker was "
+              f"not refused as a foreign commit:\n{out[-500:]}"); bad += 1
 
     # End to end through main(), counting every live read: the event payload names the PR.
     def gate_main_with(event_pr: dict | None, live: dict | None, head_ref: str = "",
@@ -1729,7 +1831,8 @@ def self_test() -> int:
     # The helper's constants must equal merge-train.py's: the carrier identity is ONE definition.
     mt = (Path(__file__).resolve().parent / "merge-train.py").read_text()
     for name, val in [("BOT_LOGIN", f'"{carrier_lib.BOT_LOGIN}"'), ("CARRIER_LABEL", f'"{carrier_lib.CARRIER_LABEL}"'),
-                      ("RECORD_CONTEXT", f'"{carrier_lib.RECORD_CONTEXT}"')]:
+                      ("RECORD_CONTEXT", f'"{carrier_lib.RECORD_CONTEXT}"'),
+                      ("STACK_CONTEXT", f'"{carrier_lib.STACK_CONTEXT}"')]:
         if f'{name} = {val}' not in mt:
             print(f"self-test FAIL: merge_train_carrier.{name} drifted from merge-train.py"); bad += 1
     # BOT_ID is written with digit-group underscores (305_862_397) so the literal stays clear of the
@@ -1739,7 +1842,8 @@ def self_test() -> int:
         print("self-test FAIL: merge_train_carrier.BOT_ID drifted from merge-train.py"); bad += 1
     if (carrier_lib.TRAIN_BRANCH_RE.pattern not in mt or carrier_lib.STRICT_TRAIN_BRANCH_RE.pattern not in mt
             or carrier_lib.OWN_MEMBER_RE.pattern not in mt
-            or carrier_lib.RECORD_RE.pattern not in mt):
+            or carrier_lib.RECORD_RE.pattern not in mt
+            or carrier_lib.STACK_TIP_RE.pattern not in mt or carrier_lib.STACK_DESC_RE.pattern not in mt):
         print("self-test FAIL: merge_train_carrier branch/member regex drifted from merge-train.py"); bad += 1
 
     print("security-checklist self-test: " + ("clean" if not bad else f"{bad} failure(s)"))

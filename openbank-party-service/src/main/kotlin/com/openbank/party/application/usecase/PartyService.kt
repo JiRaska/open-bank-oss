@@ -44,6 +44,7 @@ import com.openbank.party.application.port.out.PartyDocumentFileRepository
 import com.openbank.party.application.port.out.PartyDocumentRepository
 import com.openbank.party.application.port.out.PartyMandateRepository
 import com.openbank.party.application.port.out.PartyPayeeRepository
+import com.openbank.party.application.port.out.PartyProtectionGuardPort
 import com.openbank.party.application.port.out.PartyRepository
 import com.openbank.party.application.port.out.PartyWrite
 import com.openbank.party.application.port.out.PortabilityAggregationPort
@@ -164,6 +165,8 @@ class PartyService : PartyUseCase {
     @Inject lateinit var portabilityAggregation: PortabilityAggregationPort
 
     @Inject lateinit var accountGuard: PartyAccountGuardPort
+
+    @Inject lateinit var protectionGuard: PartyProtectionGuardPort
 
     @Inject lateinit var marketingConsentForwarding: MarketingConsentForwardingPort
 
@@ -629,10 +632,12 @@ class PartyService : PartyUseCase {
     /**
      * ADR-0179: retire [cmd.id] as a duplicate of [cmd.mergedIntoPartyId].
      *
-     * Every precondition is fail-closed, and the account guard deliberately lets its exception
-     * propagate: if we cannot establish that the retired party owns no open account, we must not
+     * Every precondition is fail-closed, and both account-service guards deliberately let their
+     * exceptions propagate: if we cannot establish that the retired party owns no open account, we must not
      * merge. Account closure does not check the balance (ADR-0109 option B), so a funded account
-     * on a retired identity would strand silently with nothing downstream to catch it.
+     * on a retired identity would strand silently with nothing downstream to catch it. A
+     * protected-account request in progress would strand the same way (#19284): account-service keeps
+     * it on the retired party, where the customer and the staff of the survivor do not see it.
      */
     override suspend fun mergeParty(cmd: MergePartyCommand): Party {
         if (cmd.id == cmd.mergedIntoPartyId) {
@@ -667,6 +672,14 @@ class PartyService : PartyUseCase {
             throw PartyMergeRejectedException(
                 "Party ${source.id} still owns ${openAccounts.size} open account(s): " +
                     "${openAccounts.joinToString()}. Sweep the balances and close them first.",
+            )
+        }
+        // Says what to do, not what kind of request it is: ROLE_ADMIN may merge but may not read
+        // the protection status (ADR-0397 D5).
+        if (protectionGuard.hasRequestInProgress(source.id)) {
+            throw PartyMergeRejectedException(
+                "Party ${source.id} has an unfinished request in account-service. " +
+                    "The team handling it must finish or withdraw it before the merge.",
             )
         }
 
