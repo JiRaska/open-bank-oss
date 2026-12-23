@@ -42,6 +42,16 @@ data class SctInstPayment(
     val createdAt: OffsetDateTime,
     val updatedAt: OffsetDateTime,
     val synthetic: Boolean = false,
+    /**
+     * True once screening cleared this payment for scheme submission. A screening hold stays
+     * false so a later retry of the same idempotency key does not submit it.
+     */
+    val schemeCleared: Boolean = false,
+    /**
+     * Set before the scheme call. Non-null means the payment may already have been sent and
+     * must not be submitted again. Cleared only when the gateway proves nothing left.
+     */
+    val schemeDispatchedAt: OffsetDateTime? = null,
 ) {
     /** ISO 4217 code of [amount], the spelling every outbound contract carries. */
     val currency: String get() = amount.currency.code

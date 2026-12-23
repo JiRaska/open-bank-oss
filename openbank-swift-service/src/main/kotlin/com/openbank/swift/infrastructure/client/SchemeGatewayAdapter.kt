@@ -59,20 +59,30 @@ class SchemeGatewayAdapter(@RestClient private val client: ClearingSimulatorClie
 
     @Suppress("TooGenericExceptionCaught")
     override suspend fun submit(message: SwiftMessage): SchemeSubmissionOutcome {
-        val pacs008 = builder.build(instruction(message))
+        var submissionAttempted = false
+        lateinit var pacs008: String
 
-        // The validity check must be inside this try/catch, not before it: a SwiftMessage with a
-        // legitimately-nullable debtor field (orderingCustomerAccount/Name — see instruction())
+        // The build and validity check must be inside this try/catch, not before it: a SwiftMessage
+        // with a legitimately-nullable debtor field (orderingCustomerAccount/Name — see instruction())
         // builds a pacs.008 the XSD rejects (empty IBAN/name), and the class's own fail-closed
         // contract promises that surfaces as SchemeGatewayUnavailableException, not a raw crash.
+        // A failure before submitWithResilience proves nothing was sent.
         val pacs002 = try {
+            pacs008 = builder.build(instruction(message))
             check(validator.validate(pacs008) is Iso20022ValidationResult.Valid) {
                 "rail built a non-conforming pacs.008 for SWIFT message ${message.id}"
             }
+            submissionAttempted = true
             self.submitWithResilience(pacs008)
         } catch (ex: Exception) {
-            log.warnf(ex, "Scheme gateway unavailable for SWIFT message %s; holding", message.id)
-            throw SchemeGatewayUnavailableException(ex)
+            val left = submissionAttempted && !isPreTransmission(ex)
+            log.warnf(
+                ex,
+                "Scheme gateway unavailable for SWIFT message %s; holding (requestLeftThisProcess=%s)",
+                message.id,
+                left,
+            )
+            throw SchemeGatewayUnavailableException(ex, requestLeftThisProcess = left)
         }
 
         val status = statusReader.read(pacs002)
@@ -185,10 +195,22 @@ class SchemeGatewayAdapter(@RestClient private val client: ClearingSimulatorClie
 
     @Suppress("MagicNumber")
     @CircuitBreaker(requestVolumeThreshold = 4, failureRatio = 0.5, delay = 10_000, successThreshold = 2)
-    @Retry(maxRetries = 2, delay = 300, jitter = 150)
     @Timeout(5_000)
     open suspend fun submitWithResilience(pacs008Xml: String): String =
         client.submitCreditTransfer(pacs008Xml).awaitSuspending()
+
+    private fun isPreTransmission(ex: Throwable): Boolean {
+        var cause: Throwable? = ex
+        val seen = mutableSetOf<Throwable>()
+        while (cause != null && seen.add(cause)) {
+            when (cause) {
+                is java.net.ConnectException, is java.net.UnknownHostException -> return true
+                is org.eclipse.microprofile.faulttolerance.exceptions.CircuitBreakerOpenException -> return true
+                else -> cause = cause.cause
+            }
+        }
+        return false
+    }
 
     /**
      * Maps SWIFT MT103 fields to a [CreditTransferInstruction]. The MT103 value date is parsed

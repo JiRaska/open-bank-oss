@@ -208,17 +208,17 @@ by the header's presence: customer-edge's own service-account without the header
 Staff and machine callers without the header keep the reach their OPA grant decides. The
 `/authorizations/effective` read answers 404 the same way, also for an account with no owner entry.
 
-## Protected-account status (API 1.39.0)
+## Protected-account status (API 1.40.0)
 
 Two reads report whether a Czech protected account (o.s.ř. §304c) is established:
 
 | Read | Who may call it |
 |---|---|
 | `GET /api/v1/accounts/{accountId}/protection` | Signed-in staff with one of the roles operator, supervisor, compliance, auditor, or one of the four legal roles. No machine. |
-| `GET /api/v1/parties/{partyId}/protection` | The same staff, and one machine: customer-edge's own client, for the customer channel. |
+| `GET /api/v1/parties/{partyId}/protection` | The same staff, and two machines: customer-edge's own client, for the customer channel, and party-service's own client, before it merges a party. |
 
 Everyone else gets 403, including admin, viewer, every other machine and a person who holds only
-`ROLE_API`. customer-edge has no access to any other protected-account operation. It checks that the
+`ROLE_API`. Neither machine has access to any other protected-account operation. customer-edge checks that the
 customer asks about their own party; account-service does not repeat that check.
 
 The party read reports the established request if there is one, otherwise the newest request still in
@@ -231,11 +231,13 @@ progress, otherwise no request. A withdrawn request is not reported.
 | `designatedAccountId`, `designatedAt` | The protected account and the date it was established; null until then. |
 | `protectedAmount`, `remaining` | Not modelled yet, always null. |
 | `withdrawalPending` | Party read only. `true` when a withdrawal of the reported request was recorded and awaits confirmation by a second identity. It does not say who recorded it or why. |
+| `requestInProgress` | Party read only. `true` when at least one request of the party is neither `ESTABLISHED` nor `WITHDRAWN`, also when the reported request is an established one. A missing field means unknown. |
 
 An unknown account answers 404 with the code `PROTECTION_ACCOUNT_NOT_FOUND`. A party with neither an
 account nor a protected-account request here answers 404 with `PROTECTION_PARTY_NOT_FOUND`. Any other
 answer outside 2xx, including a 404 without these codes, means the status is unknown. The caller must
 not present it as protection or as its absence.
 
-A party merge leaves a request in progress on the retired party, so the read for the surviving party
-does not report it (#19284).
+account-service does not move a request when parties are merged. party-service therefore refuses to
+merge a party while `requestInProgress` is `true` or cannot be read. How to look for requests stranded
+earlier is in the runbook `docs/runbooks/protected-account-rollout-rollback.md`.

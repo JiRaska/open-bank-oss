@@ -85,6 +85,9 @@ class SwiftMessageEntity {
     @field:Column(name = "rejection_reason")
     var rejectionReason: String? = null
 
+    @field:Column(name = "scheme_dispatched_at")
+    var schemeDispatchedAt: Instant? = null
+
     @field:Column(name = "booking_first_due_at")
     var bookingFirstDueAt: Instant? = null
 
