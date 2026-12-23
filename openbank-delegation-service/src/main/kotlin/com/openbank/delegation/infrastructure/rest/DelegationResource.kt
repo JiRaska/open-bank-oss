@@ -27,6 +27,9 @@ import com.openbank.delegation.infrastructure.rest.dto.PreviewDelegationRequest
 import com.openbank.delegation.infrastructure.rest.dto.RevokeDelegationRequest
 import com.openbank.delegation.infrastructure.rest.dto.SuspendDelegationRequest
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.CustomerContext
+import com.openbank.libs.authz.CustomerContextResolver
+import com.openbank.libs.authz.CustomerScope
 import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.idempotency.IdempotencyKeyReusedException
 import com.openbank.libs.idempotency.IdempotencyRequestInProgressException
@@ -41,6 +44,7 @@ import jakarta.ws.rs.DELETE
 import jakarta.ws.rs.ForbiddenException
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.HeaderParam
+import jakarta.ws.rs.NotFoundException
 import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
@@ -131,13 +135,14 @@ class DelegationResource(
     @Authorize(action = "delegation.preview", resource = "#request.grantorPartyId")
     suspend fun preview(
         request: PreviewDelegationRequest?,
-        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
         @HeaderParam(CUSTOMER_ACTOR_PARTY_HEADER) customerActorPartyId: UUID?,
     ): DelegationPreviewResponse {
         requireNotNull(request) { "request body is required" }
+        val callerPartyId = customerCaller(customerContext.scope(customerPartyId))
         val preview = previewDelegation.preview(
             PreviewDelegationCommand(
-                callerPartyId = customerPartyId,
+                callerPartyId = callerPartyId,
                 actorPartyId = customerActorPartyId,
                 grantorPartyId = request.grantorPartyId,
                 granteePartyId = request.granteePartyId,
@@ -169,6 +174,9 @@ class DelegationResource(
     @Inject
     lateinit var identity: SecurityIdentity
 
+    @Inject
+    lateinit var customerContext: CustomerContextResolver
+
     /**
      * Bank-side actor. NOTE the known limitation: every backend service authenticates on the
      * shared `openbank-services` Keycloak client whose service account carries ROLE_OPERATOR
@@ -185,17 +193,18 @@ class DelegationResource(
     suspend fun offer(
         request: OfferDelegationRequest?,
         @HeaderParam("X-Request-ID") xRequestId: String?,
-        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
         @HeaderParam(CUSTOMER_ACTOR_PARTY_HEADER) customerActorPartyId: UUID?,
         @Context uriInfo: UriInfo,
     ): Response {
         requireNotNull(request) { "request body is required" }
+        val callerPartyId = customerCaller(customerContext.scope(customerPartyId))
         val idempotencyKey = xRequestId?.takeIf { it.isNotBlank() }
 
         suspend fun runOffer(): DelegationResponse {
             val grant = offerDelegation.offer(
                 OfferDelegationCommand(
-                    callerPartyId = customerPartyId,
+                    callerPartyId = callerPartyId,
                     actorPartyId = customerActorPartyId,
                     grantorPartyId = request.grantorPartyId,
                     granteePartyId = request.granteePartyId,
@@ -238,8 +247,11 @@ class DelegationResource(
     @Authorize(action = "delegation.read", resource = "#id")
     suspend fun getById(
         @PathParam("id") id: UUID,
-        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
-    ): DelegationResponse = DelegationResponse.from(getDelegation.getDelegation(id, customerPartyId))
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
+    ): DelegationResponse {
+        val callerPartyId = customerCaller(customerContext.scope(customerPartyId), read = true)
+        return DelegationResponse.from(getDelegation.getDelegation(id, callerPartyId))
+    }
 
     @Operation(summary = "List grants offered BY a party (Shared by me)")
     @GET
@@ -247,9 +259,11 @@ class DelegationResource(
     @Authorize(action = "delegation.list", resource = "#partyId")
     suspend fun listByGrantor(
         @PathParam("partyId") partyId: UUID,
-        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
-    ): List<DelegationResponse> =
-        getDelegation.listByGrantor(partyId, customerPartyId).map { DelegationResponse.from(it) }
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
+    ): List<DelegationResponse> {
+        val callerPartyId = customerCaller(customerContext.scope(customerPartyId), read = true)
+        return getDelegation.listByGrantor(partyId, callerPartyId).map { DelegationResponse.from(it) }
+    }
 
     @Operation(summary = "List grants offered TO a party (Shared with me)")
     @GET
@@ -257,9 +271,11 @@ class DelegationResource(
     @Authorize(action = "delegation.list", resource = "#partyId")
     suspend fun listByGrantee(
         @PathParam("partyId") partyId: UUID,
-        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
-    ): List<DelegationResponse> =
-        getDelegation.listByGrantee(partyId, customerPartyId).map { DelegationResponse.from(it) }
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
+    ): List<DelegationResponse> {
+        val callerPartyId = customerCaller(customerContext.scope(customerPartyId), read = true)
+        return getDelegation.listByGrantee(partyId, callerPartyId).map { DelegationResponse.from(it) }
+    }
 
     @Operation(summary = "List pending customer recertification tasks for grants issued by a party")
     @GET
@@ -267,9 +283,11 @@ class DelegationResource(
     @Authorize(action = "delegation.recertification.read", resource = "#partyId")
     suspend fun pendingRecertifications(
         @PathParam("partyId") partyId: UUID,
-        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
-    ): List<DelegationRecertificationResponse> =
-        recertification.listPending(partyId, customerPartyId).map { DelegationRecertificationResponse.from(it) }
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
+    ): List<DelegationRecertificationResponse> {
+        val callerPartyId = customerCaller(customerContext.scope(customerPartyId), read = true)
+        return recertification.listPending(partyId, callerPartyId).map { DelegationRecertificationResponse.from(it) }
+    }
 
     @Operation(summary = "Confirm that the grantor reviewed a pending delegation recertification task")
     @POST
@@ -279,15 +297,16 @@ class DelegationResource(
         @PathParam("id") id: UUID,
         @QueryParam("grantorPartyId") grantorPartyId: UUID?,
         @HeaderParam("Idempotency-Key") idempotencyKey: String?,
-        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
     ): DelegationRecertificationResponse {
         requireNotNull(grantorPartyId) { "query parameter 'grantorPartyId' is required" }
         require(!idempotencyKey.isNullOrBlank()) { "Idempotency-Key header is required" }
+        val callerPartyId = customerCaller(customerContext.scope(customerPartyId))
         // Authenticate the customer scope before returning even an already recorded confirmation.
         // #12448: the edge is recognised by its CLIENT identity (azp + its own service-account), never
         // by the principal name, which Quarkus takes from a username claim.
         if (!ServiceAccountIdentity.isPrincipal(identity, CUSTOMER_EDGE_PRINCIPAL) ||
-            customerPartyId != grantorPartyId
+            callerPartyId != grantorPartyId
         ) {
             throw ForbiddenException("recertification confirmation requires the grantor's customer session")
         }
@@ -304,7 +323,7 @@ class DelegationResource(
         )
         val httpResponse = idempotencyStore.withReservation(cacheKey, hash) {
             val response = DelegationRecertificationResponse.from(
-                recertification.confirm(id, grantorPartyId, customerPartyId),
+                recertification.confirm(id, grantorPartyId, callerPartyId),
             )
             Triple(Response.Status.OK.statusCode, objectMapper.writeValueAsString(response), null)
         }
@@ -322,20 +341,21 @@ class DelegationResource(
         @PathParam("id") id: UUID,
         @QueryParam("granteePartyId") granteePartyId: UUID?,
         @QueryParam("scaSessionId") scaSessionId: UUID?,
-        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
         @HeaderParam(CUSTOMER_ACTOR_PARTY_HEADER) customerActorPartyId: UUID? = null,
     ): DelegationResponse {
         // #3104 — both identify WHO is accepting and under which SCA session. Absent, they used to
         // reach the use case as null and answer 500.
         requireNotNull(granteePartyId) { "query parameter 'granteePartyId' is required" }
         requireNotNull(scaSessionId) { "query parameter 'scaSessionId' is required" }
+        val callerPartyId = customerCaller(customerContext.scope(customerPartyId))
         if (customerActorPartyId != null &&
-            (customerPartyId == null || !ServiceAccountIdentity.isPrincipal(identity, CUSTOMER_EDGE_PRINCIPAL))
+            (callerPartyId == null || !ServiceAccountIdentity.isPrincipal(identity, CUSTOMER_EDGE_PRINCIPAL))
         ) {
             throw ForbiddenException("an accepting actor must be authenticated by the customer edge")
         }
         return DelegationResponse.from(
-            respondDelegation.accept(id, granteePartyId, scaSessionId, customerPartyId, customerActorPartyId),
+            respondDelegation.accept(id, granteePartyId, scaSessionId, callerPartyId, customerActorPartyId),
         )
     }
 
@@ -346,11 +366,12 @@ class DelegationResource(
     suspend fun decline(
         @PathParam("id") id: UUID,
         @QueryParam("granteePartyId") granteePartyId: UUID?,
-        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
     ): DelegationResponse {
         // #3104
         requireNotNull(granteePartyId) { "query parameter 'granteePartyId' is required" }
-        return DelegationResponse.from(respondDelegation.decline(id, granteePartyId, customerPartyId))
+        val callerPartyId = customerCaller(customerContext.scope(customerPartyId))
+        return DelegationResponse.from(respondDelegation.decline(id, granteePartyId, callerPartyId))
     }
 
     @Operation(summary = "Renounce an ACTIVE grant (grantee gives the access back)")
@@ -360,11 +381,12 @@ class DelegationResource(
     suspend fun renounce(
         @PathParam("id") id: UUID,
         @QueryParam("granteePartyId") granteePartyId: UUID?,
-        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
     ): DelegationResponse {
         // #3104
         requireNotNull(granteePartyId) { "query parameter 'granteePartyId' is required" }
-        return DelegationResponse.from(respondDelegation.renounce(id, granteePartyId, customerPartyId))
+        val callerPartyId = customerCaller(customerContext.scope(customerPartyId))
+        return DelegationResponse.from(respondDelegation.renounce(id, granteePartyId, callerPartyId))
     }
 
     /**
@@ -382,12 +404,13 @@ class DelegationResource(
     suspend fun revoke(
         @PathParam("id") id: UUID,
         @QueryParam("revokedBy") revokedBy: UUID?,
-        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
         request: RevokeDelegationRequest?,
     ): DelegationResponse {
         requireNotNull(request) { "request body is required" }
-        val bankInitiated = customerPartyId == null && isBankOperator()
-        val actor = customerPartyId
+        val callerPartyId = customerCaller(customerContext.scope(customerPartyId))
+        val bankInitiated = callerPartyId == null && isBankOperator()
+        val actor = callerPartyId
             ?: revokedBy?.takeIf { bankInitiated }
             ?: throw ForbiddenException("revoke requires a customer-scoped caller or a bank operator")
         return DelegationResponse.from(
@@ -407,11 +430,11 @@ class DelegationResource(
     @Authorize(action = "delegation.suspend", resource = "#id")
     suspend fun suspend(
         @PathParam("id") id: UUID,
-        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
         request: SuspendDelegationRequest?,
     ): DelegationResponse {
         requireNotNull(request) { "request body is required" }
-        requireBankCaller(customerPartyId)
+        requireBankCaller(customerContext.scope(customerPartyId))
         return DelegationResponse.from(revokeDelegation.suspend(SuspendDelegationCommand(id, request.reason)))
     }
 
@@ -422,9 +445,9 @@ class DelegationResource(
     @Authorize(action = "delegation.reinstate", resource = "#id")
     suspend fun reinstate(
         @PathParam("id") id: UUID,
-        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
     ): DelegationResponse {
-        requireBankCaller(customerPartyId)
+        requireBankCaller(customerContext.scope(customerPartyId))
         return DelegationResponse.from(revokeDelegation.reinstate(id))
     }
 
@@ -449,10 +472,22 @@ class DelegationResource(
         )
     }
 
-    private fun requireBankCaller(customerPartyId: UUID?) {
-        if (customerPartyId != null || !isBankOperator()) {
+    private fun requireBankCaller(scope: CustomerScope) {
+        if (scope != CustomerScope.Unscoped || !isBankOperator()) {
             throw ForbiddenException("this operation is bank-initiated only")
         }
+    }
+
+    /**
+     * The party this call acts for. A customer-acting token with no header is refused (#17843):
+     * the edge holds ROLE_OPERATOR, so treating a missing header as staff reach would let that
+     * token read, accept, or revoke any grant. Staff and other machine callers stay unscoped.
+     */
+    private fun customerCaller(scope: CustomerScope, read: Boolean = false): UUID? = when (scope) {
+        is CustomerScope.Customer -> scope.partyId
+        CustomerScope.Unscoped -> null
+        CustomerScope.MissingCustomer ->
+            if (read) throw NotFoundException() else throw ForbiddenException("customer party header is required")
     }
 
     private fun offerKey(grantorPartyId: UUID, requestId: String) = "delegation:offer:$grantorPartyId:$requestId"

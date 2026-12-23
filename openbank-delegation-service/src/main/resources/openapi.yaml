@@ -34,7 +34,8 @@ info:
   # additive optional JKT on proposal status. The grant lifetime keeps its lifecycle enum; the
   # approved profile is the additive consentProfile. New hosted activation requires 30 idle days.
   # 1.58.0 -> 1.59.0: PUT and DELETE approval-groups/{id} document the 403 they answer (#19315).
-  version: 1.59.0
+  # 1.59.0 -> 1.59.1: CustomerPartyId documents that a customer-acting caller without the header is refused (#17843).
+  version: 1.59.1
 servers:
   - url: http://localhost:8126
 tags:
@@ -2900,7 +2901,9 @@ components:
         refuses any operation whose claimed party differs from it — a party id in a body or
         query string is a claim by the caller, this header is not.
 
-        Absent on an operator/back-office call, which is gated by role and OPA instead.
+        Whether the call is made for a customer comes from the verified token, not from this
+        header's presence (#17843). A customer-acting caller that omits it is refused. A staff
+        or other machine caller may omit it; that call is gated by role and OPA instead.
       schema: { type: string, format: uuid }
     CustomerActorPartyId:
       name: X-Customer-Actor-Party-Id
