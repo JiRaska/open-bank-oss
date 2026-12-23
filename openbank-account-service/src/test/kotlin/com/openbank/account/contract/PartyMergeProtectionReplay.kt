@@ -17,7 +17,8 @@ object PartyMergeProtectionReplay {
     const val STATE = "a party with a protected-account request in progress exists"
 
     // Must match party-service's PartyProtectionPactConsumerTest.
-    private val PARTY_ID: UUID = UUID.fromString("77777777-8888-4999-8aaa-dddddddddddd")
+    // Distinct from customer-edge's unknown-party fixture (dddddddddddd). Folder replay shares one database.
+    private val PARTY_ID: UUID = UUID.fromString("77777777-8888-4999-8aaa-ffffffffffff")
     private val REQUEST_ID: UUID = UUID.fromString("77777777-8888-4999-8aaa-eeeeeeeeeeee")
 
     fun appliesTo(description: String): Boolean =
