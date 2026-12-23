@@ -99,6 +99,10 @@ The same callback sets a transaction-local 5 s lock timeout for V29 and preserve
 ### Rail settlement has no Kafka path
 - Settlement from the payment rails reaches this service only over REST (sepa-payment `SettlementAdapter` calls transaction-service, ADR-0108). The former `payment.scheme-accepted` consumer, its channel, topic, DLQ and msg-override ConfigMap were removed on 2026-10-17 because no service ever produced to that topic. If a settlement is missing, look at the calling rail's REST client and the OIDC/OPA decision, not at Kafka lag or a DLQ.
 
+### Reverse of a two-account booking
+
+`POST /api/v1/transactions/{id}/reverse` refuses a completed booking that has both a source and a target account, unless the booking is in branch mode. The refusal is HTTP 422 and the original stays `COMPLETED`. A one-sided debit with no target account still reverses. Do not treat that refusal as a failed settlement: the payee credit is still in place, and a correction belongs with finance.
+
 ### Synthetic transfer origin
 
 Transaction initiation stores the verified synthetic origin on the transaction and its outbox event.
