@@ -2,10 +2,13 @@
 
 package com.openbank.domestic.integration
 
+import com.openbank.domestic.application.port.`in`.DomesticPaymentUseCase
+import com.openbank.domestic.application.port.`in`.TransitionDomesticPaymentStatusCommand
 import com.openbank.domestic.application.port.out.DomesticBookingQuery
 import com.openbank.domestic.application.port.out.DomesticBookingWrites
 import com.openbank.domestic.application.port.out.DomesticPaymentEventPublisher
 import com.openbank.domestic.application.port.out.DomesticPaymentRepository
+import com.openbank.domestic.application.usecase.InvalidDomesticPaymentStateTransitionException
 import com.openbank.domestic.domain.model.DomesticPayment
 import com.openbank.domestic.domain.model.DomesticPaymentStatus
 import com.openbank.domestic.domain.model.DomesticRejectReason
@@ -147,6 +150,24 @@ class DomesticBookingClockIT {
         assertThat(rejectionEvents(rejectedFirst)).isEqualTo(1)
     }
 
+    /** #19365: the operator status path uses the same dispatch marker as the automatic rejection. */
+    @Test
+    fun `an operator reject and a dispatch claim exclude each other, whichever commits first`() {
+        val claimedFirst = create()
+        given().post("/test/booking-clock/$claimedFirst/claim-then-operator-reject").then().statusCode(200)
+            .body(equalTo("claimed=true rejected=false"))
+        assertThat(row(claimedFirst)["status"]).isEqualTo("VALIDATED")
+        assertThat(row(claimedFirst)["scheme_dispatched_at"]).isNotNull()
+        assertThat(rejectionEvents(claimedFirst)).isZero()
+
+        val rejectedFirst = create()
+        given().post("/test/booking-clock/$rejectedFirst/operator-reject-then-claim").then().statusCode(200)
+            .body(equalTo("claimed=false rejected=true"))
+        assertThat(row(rejectedFirst)["status"]).isEqualTo("REJECTED")
+        assertThat(row(rejectedFirst)["scheme_dispatched_at"]).isNull()
+        assertThat(rejectionEvents(rejectedFirst)).isEqualTo(1)
+    }
+
     private fun rejectionEvents(id: UUID): Int = sql { connection ->
         connection.prepareStatement(
             "SELECT count(*) FROM domestic_payment_outbox WHERE aggregate_id = ? " +
@@ -225,6 +246,7 @@ class DomesticBookingClockIT {
         private val writes: DomesticBookingWrites,
         private val query: DomesticBookingQuery,
         private val events: DomesticPaymentEventPublisher,
+        private val payments: DomesticPaymentUseCase,
     ) {
         private fun event(before: DomesticPayment, next: DomesticPayment) = OutboxMessage(
             aggregateId = next.id,
@@ -261,6 +283,39 @@ class DomesticBookingClockIT {
         suspend fun rejectThenClaim(@PathParam("id") id: UUID): String {
             val rejected = rejects(validated(id))
             return "claimed=${repository.claimSchemeDispatch(id, Instant.now())} rejected=$rejected"
+        }
+
+        @POST
+        @Path("/{id}/claim-then-operator-reject")
+        suspend fun claimThenOperatorReject(@PathParam("id") id: UUID): String {
+            validated(id)
+            val claimed = repository.claimSchemeDispatch(id, Instant.now())
+            return "claimed=$claimed rejected=${operatorRejects(id)}"
+        }
+
+        @POST
+        @Path("/{id}/operator-reject-then-claim")
+        suspend fun operatorRejectThenClaim(@PathParam("id") id: UUID): String {
+            validated(id)
+            val rejected = operatorRejects(id)
+            return "claimed=${repository.claimSchemeDispatch(id, Instant.now())} rejected=$rejected"
+        }
+
+        private suspend fun operatorRejects(id: UUID): Boolean = try {
+            payments.transitionStatus(
+                TransitionDomesticPaymentStatusCommand(
+                    paymentId = id,
+                    targetStatus = DomesticPaymentStatus.REJECTED,
+                    rejectReason = DomesticRejectReason.INVALID_ACCOUNT_NUMBER,
+                    rejectDetail = null,
+                ),
+            )
+            true
+        } catch (ex: InvalidDomesticPaymentStateTransitionException) {
+            check(ex.message.orEmpty().contains("may already have been sent")) {
+                "refused for another reason: ${ex.message}"
+            }
+            false
         }
 
         private suspend fun rejects(read: DomesticPayment): Boolean {

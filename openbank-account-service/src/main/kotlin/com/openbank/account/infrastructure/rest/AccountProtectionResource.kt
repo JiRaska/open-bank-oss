@@ -80,6 +80,9 @@ data class ProtectionStatusResponse(
     /** Party read only (absent on the account read): customer-edge shows it as "ending". */
     @get:JsonInclude(JsonInclude.Include.NON_NULL)
     val withdrawalPending: Boolean? = null,
+    /** Party read only: party-service refuses a merge while it is true, and when it is absent. */
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val requestInProgress: Boolean? = null,
 )
 
 internal fun ProtectionStatus.toResponse() =

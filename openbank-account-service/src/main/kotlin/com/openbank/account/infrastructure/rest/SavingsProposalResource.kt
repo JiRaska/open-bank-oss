@@ -13,6 +13,8 @@ import com.openbank.account.domain.model.WithdrawalProposal
 import com.openbank.account.domain.model.WithdrawalProposalStatus
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.CustomerContext
+import com.openbank.libs.authz.CustomerContextResolver
+import com.openbank.libs.authz.CustomerScope
 import com.openbank.libs.security.Roles
 import jakarta.annotation.security.RolesAllowed
 import jakarta.ws.rs.Consumes
@@ -103,14 +105,18 @@ data class ProposalResponse(
  * challenge belonging to the owner. But that made SCA the *authentication*, not the second
  * factor, and it was the only thing left standing.
  *
- * The header is REQUIRED here, unlike on the read paths where its absence means an operator
- * call: proposing and deciding are inherently customer actions, and an unattributable one must
- * not resolve to "whoever the body says".
+ * The header is REQUIRED on propose, decide and cancel: those are customer actions, and an
+ * unattributable one must not resolve to "whoever the body says". The list used to treat a
+ * missing header as the operator inbox; customer-edge is granted `account.read`, so the
+ * verified token now decides that (#17843).
  */
 @Path("/api/v1/accounts/{accountId}/savings-goal/delegation/proposals")
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
-class SavingsProposalResource(private val proposalService: SavingsProposalService) {
+class SavingsProposalResource(
+    private val proposalService: SavingsProposalService,
+    private val customerContext: CustomerContextResolver,
+) {
 
     @POST
     @RolesAllowed(Roles.API, Roles.OPERATOR, Roles.ADMIN)
@@ -125,7 +131,7 @@ class SavingsProposalResource(private val proposalService: SavingsProposalServic
         val created = proposalService.propose(
             ProposeWithdrawalCommand(
                 accountId = accountId,
-                delegatePartyId = caller(callerPartyId),
+                delegatePartyId = caller(customerContext.scope(callerPartyId), callerPartyId),
                 amountMinor = request.amountMinor,
                 currency = request.currency,
                 note = request.note,
@@ -144,8 +150,19 @@ class SavingsProposalResource(private val proposalService: SavingsProposalServic
         @PathParam("accountId") accountId: UUID,
         @QueryParam("status") status: WithdrawalProposalStatus?,
         @HeaderParam(CustomerContext.HEADER) callerPartyId: UUID?,
-    ): List<ProposalResponse> = proposalService.listForAccount(accountId, status, callerPartyId)
-        .map { ProposalResponse.from(it) }
+    ): List<ProposalResponse> {
+        // Absence of the header used to mean "operator inbox". Customer-edge holds
+        // ROLE_OPERATOR and is granted account.read, so that reading let a customer-acting
+        // token list every proposal on the account (#17843).
+        val scope = customerContext.scope(callerPartyId)
+        if (scope is CustomerScope.MissingCustomer) {
+            throw ProposalForbiddenException(
+                "${CustomerContext.HEADER} is required — a customer-acting caller cannot read the operator inbox",
+            )
+        }
+        val visibleTo = (scope as? CustomerScope.Customer)?.partyId
+        return proposalService.listForAccount(accountId, status, visibleTo).map { ProposalResponse.from(it) }
+    }
 
     @POST
     @Path("/{proposalId}/decide")
@@ -163,7 +180,7 @@ class SavingsProposalResource(private val proposalService: SavingsProposalServic
             proposalService.decide(
                 accountId,
                 proposalId,
-                caller(callerPartyId),
+                caller(customerContext.scope(callerPartyId), callerPartyId),
                 request.approve,
                 request.scaSessionId,
             ),
@@ -179,11 +196,21 @@ class SavingsProposalResource(private val proposalService: SavingsProposalServic
         @PathParam("accountId") accountId: UUID,
         @PathParam("proposalId") proposalId: UUID,
         @HeaderParam(CustomerContext.HEADER) callerPartyId: UUID?,
-    ): ProposalResponse = ProposalResponse.from(proposalService.cancel(accountId, proposalId, caller(callerPartyId)))
+    ): ProposalResponse = ProposalResponse.from(
+        proposalService.cancel(
+            accountId,
+            proposalId,
+            caller(customerContext.scope(callerPartyId), callerPartyId),
+        ),
+    )
 
     /** Fail closed: a call with no attributable caller is refused, never defaulted. */
-    private fun caller(callerPartyId: UUID?): UUID = callerPartyId
-        ?: throw ProposalForbiddenException(
-            "${CustomerContext.HEADER} is required — the caller's party cannot come from the request",
-        )
+    private fun caller(scope: CustomerScope, callerPartyId: UUID?): UUID {
+        if (scope is CustomerScope.MissingCustomer || callerPartyId == null) {
+            throw ProposalForbiddenException(
+                "${CustomerContext.HEADER} is required — the caller's party cannot come from the request",
+            )
+        }
+        return callerPartyId
+    }
 }

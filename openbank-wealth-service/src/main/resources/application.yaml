@@ -172,3 +172,8 @@ authz:
       enabled: false
   authz:
     enforce: "false"
+  openbank:
+    authz:
+      # @TestSecurity mints a JWT with no azp. Test launch mode only (#17843).
+      customer-context:
+        absent-azp-is-customer-acting: false

@@ -1394,3 +1394,13 @@ clients through 401, 429, 500, 503, malformed answers, a dropped connection, a t
 `SettlementAdapterTest` covers both in-house scopes and the counted outcomes. `SubmitSchemePayeeCheckTest`
 covers the check before submission, and `PaymentAdmissionJourneyIT` reads its columns from the real database.
 `DomesticBookingClockIT` runs the claim and the rejection in both orders against the real database.
+
+## 2026-12-22 — Operator reject or cancel refuses a claimed scheme dispatch
+
+An operator reject or cancel used the plain status update, which ignores `scheme_dispatched_at`.
+Before the scheme accepts, the status endpoint now ends a payment only through `endIfUndispatched`,
+the same row-lock check the automatic rejection uses. While the marker is set and the payment is
+not yet `SENT_TO_CLEARING`, the change is refused, because the payment may already have been sent.
+`SENT_TO_CLEARING` means the scheme accepted the payment; the payee-unresolved rejection in runbook
+0032 still lands, and the marker stays set. No new caller, endpoint, credential, or privilege.
+Rollback: revert the status-endpoint write.

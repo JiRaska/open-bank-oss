@@ -8,7 +8,7 @@ superseded-by: []
 delivery-repos: []
 tags: [libs, database, privacy-gdpr]
 summary: "SENT outbox rows are deleted after 7 days by one shared libs-runtime job over every SentOutboxRetention bean, v1 and v2 outboxes alike; an enforced gate makes opting out a reasoned exemption."
-followup: "#11896 — the case-coordinator outbox is exempt pending a durable evidence source; incentive left the exemptions in #11902, risk-engine in #11901 and lending in #11900"
+followup: "#11896 — the case-coordinator outbox is exempt pending a durable evidence source; incentive left the exemptions in #11902, risk-engine in #11901, lending in #11900 and billing in #12187"
 ---
 
 # ADR-0329 — SENT outbox rows are purged fleet-wide by one shared libs-runtime job
@@ -68,8 +68,8 @@ We will purge SENT outbox rows with **one** `@ApplicationScoped` job in `openban
   exemption in `check-outbox-sent-retention.py`; the exemption set may only shrink after this
   decision is merged. A kernel
   repository whose rows are still a read model sets `sentRetentionExempt=true`; the shared job
-  skips it and the gate requires a reason. Today the exemptions are billing and case-coordinator,
-  for the reasons in Context item 5 and billing issue #12187. incentive has left them (#11902): its
+  skips it and the gate requires a reason. Billing left the exemptions in #12187: the annual-summary
+  rerun guard is `billing_annual_fee_summary_issuance`, not the SENT outbox row. incentive has left them (#11902): its
   rows are not evidence (`incentive_audit_event` is, with the actor), and
   `OutboxTableShape.sentAtColumn` covers its `published_at` column without a migration. risk-engine
   has left them (#11901): the dedup claim moved to a permanent `risk_limit_event_dedup` table, so

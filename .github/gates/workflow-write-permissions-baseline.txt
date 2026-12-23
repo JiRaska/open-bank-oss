@@ -16,6 +16,8 @@ alert-rca-weekly.yml|job:publish|contents
 alert-rca-weekly.yml|job:publish|issues
 alert-rca-weekly.yml|job:publish|pull-requests
 api-contract-post-merge.yml|job:raise-issue|issues
+# Hosted API fuzz reads the CodeArtifact Maven Central proxy; the token is read-only.
+api-fuzz.yml|job:fuzz|id-token
 audit-anchor-attestation.yml|job:attest|id-token
 audit-anchor-attestation.yml|job:close-issue|issues
 audit-anchor-attestation.yml|job:raise-issue|issues
@@ -57,6 +59,8 @@ deception-drill.yml|job:drill|id-token
 ct-caa-watch.yml|job:watch|issues
 # Opens or refreshes one tracking issue when a newer WAF module release exists.
 edge-waf-smoke.yml|job:module-version|issues
+# Keeps one tracking issue open while the golden runtime snapshot pins risk expiry (ADR-0410).
+golden-runtime-snapshot.yml|job:alert|issues
 # Opens/refreshes one tracking issue when a locked package is listed as malicious (ADR-0409).
 malicious-package-watch.yml|job:scan|issues
 # Opens/refreshes one tracking issue when GitHub /meta API CIDRs drift from the watcher egress allowlist (ADR-0387 D7).
@@ -104,6 +108,8 @@ platform-tofu.yml|job:plan|id-token
 # Scheduled drift detection (#9725): read-only cloud plan; one isolated durable fleet-health finding.
 platform-tofu-drift.yml|job:plan|id-token
 platform-tofu-drift.yml|job:record-drift|issues
+# ADR-0288: findings open or update governance issues; the lane never writes the cluster.
+reality-checks.yml|job:reality|issues
 record-agent-merge.yml|job:raise-issue|issues
 # ADR-0404 red-team finding router: the route job files a labelled PUBLIC issue (mitigated class)
 # or a PRIVATE security advisory (exploitable/unclassified, fail-closed). Both writes are scoped to

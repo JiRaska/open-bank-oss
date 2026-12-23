@@ -51,6 +51,12 @@ commit is an ancestor of (or equal to) that same live main. This evidence is nev
 An unreadable allowlist or live main, a different old digest/run suffix, or a source outside main fails
 closed. The ordinary full-pin comparison runs first, so registry changes and repinning stay blocked.
 
+A third escape is an external-source rebase: when the OLD `sandbox-<sha>` is not a commit in
+THIS repository, the image is listed in `deploy-coverage-baseline.txt` (today the pricing
+images, built from a separate repository), and the NEW sha does resolve here, ancestry cannot
+be proved and the gate would otherwise fail closed forever. Same-repo images never take this
+path.
+
 The other escape is explicit: the PR labelled `deploy-revert` may move pins backward (reported as
 a notice, never silently). A merge-train carrier carries no labels of its own, so for a VERIFIED
 carrier the label is read from every member. The branch name and the `PR-Number:` trailers are
@@ -99,6 +105,7 @@ SANDBOX_TAG_RE = re.compile(r"(?<![A-Za-z0-9_.-])sandbox-[0-9a-fA-F]{7,40}(?![0-
 IMAGE_LINE_RE = re.compile(r"^\s*(?:-\s*)?image:\s*['\"]?(?P<ref>[^\s'\"]*)")
 PIN_ROOT = "openbank-infra/gitops"
 FIRST_DEPLOY_PLACEHOLDERS = ".github/scripts/fleet-attestation-placeholders.txt"
+EXTERNAL_SOURCE_BASELINE = ".github/scripts/deploy-coverage-baseline.txt"
 REVERT_LABEL = "deploy-revert"
 
 OK, DOWNGRADE, DIVERGED, UNKNOWN, REPINNED, UNPARSED = "ok", "downgrade", "diverged", "unknown", "repinned", "unparsed"
@@ -405,6 +412,46 @@ def compare(old: tuple[str, str, str], new: tuple[str, str, str], ancestry: Call
     return ancestry(old[0], new[0])
 
 
+def commit_resolves(root: str, sha: str) -> bool:
+    """True when `sha` names a commit in THIS repository (full or abbreviated)."""
+    if not sha or sha == "?":
+        return False
+    return git(root, "rev-parse", "--verify", "-q", f"{sha}^{{commit}}", check=False).returncode == 0
+
+
+def external_source_images(root: str) -> set[str]:
+    """Images whose source commit lives outside this repository (deploy-coverage debt).
+
+    Pricing is the live case: its GitOps pin uses a `sandbox-<sha>` from the separate
+    openbank-pricing repository, so this gate cannot place the OLD sha in OUR history and
+    would fail closed on every runtime rebase. The baseline is the same list the coverage
+    guard already treats as known debt; a name that leaves the baseline leaves this escape.
+    """
+    path = pathlib.Path(root, EXTERNAL_SOURCE_BASELINE)
+    if not path.is_file():
+        return set()
+    names: set[str] = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        item = line.split("#", 1)[0].strip()
+        if item:
+            names.add(item)
+    return names
+
+
+def external_source_rebase(root: str, image: str, old: tuple[str, str, str], new: tuple[str, str, str]) -> bool:
+    """Allow a pin move whose OLD source sha is not a commit in this repository.
+
+    The new sha MUST resolve here, so the replacement is a pin this repo can name. Same-repo
+    images never take this path: an unresolvable sha there stays UNKNOWN and fails closed.
+    """
+    short = image.rsplit("/", 1)[-1]
+    if short not in external_source_images(root) and image not in external_source_images(root):
+        return False
+    if commit_resolves(root, old[0]):
+        return False
+    return commit_resolves(root, new[0])
+
+
 def judge(root: str, base: str, ancestry: Callable[[str, str], str],
           live_pins: Callable[[str], dict[str, tuple[str, str, str]] | None],
           live_tree: Callable[[], dict[str, set[tuple[str, str, str]]] | None],
@@ -451,6 +498,10 @@ def judge(root: str, base: str, ancestry: Callable[[str, str], str],
                 verdict = compare(old, new, ancestry)
                 if verdict != OK and first_deploy(old, new):
                     print(f"::notice::{image}: evidenced first-deploy placeholder {old[0] + old[1]} -> {new[0] + new[1]} ({path})")
+                    continue
+                if verdict == UNKNOWN and external_source_rebase(root, image, old, new):
+                    print(f"::notice::{image}: external-source rebase {old[0]} -> {new[0]} ({path}); "
+                          f"the old sha is not a commit in this repository")
                     continue
                 if verdict != OK:
                     shown = (old[2], new[2]) if verdict == REPINNED and old[2] != new[2] else (old[0] + old[1], new[0] + new[1])
@@ -888,6 +939,22 @@ def self_test() -> int:
         pr(c3[:8]);   check("push with no base exits 0", gate(base="", event="push") == 0)
         check("pull_request with no base exits 2", gate(base="") == 2)
         check("subjects are counted from the tree", count_subjects(root) == 2)
+        baseline = pathlib.Path(root, EXTERNAL_SOURCE_BASELINE)
+        baseline.parent.mkdir(parents=True, exist_ok=True)
+        baseline.write_text("openbank-pricing-service\n", encoding="utf-8")
+        check("an external-source image may rebase off a sha this repo cannot resolve",
+              external_source_rebase(root, "openbank-pricing-service",
+                                     ("09ed6fc", "@sha256:" + "a" * 64, "registry.example/openbank-pricing-service"),
+                                     (c3[:8], "@sha256:" + "b" * 64, "registry.example/openbank-pricing-service")))
+        check("the same unresolvable old sha on a same-repo image stays refused",
+              not external_source_rebase(root, "openbank-svc-a",
+                                         ("09ed6fc", "", "registry.example/openbank-svc-a"),
+                                         (c3[:8], "", "registry.example/openbank-svc-a")))
+        check("an external-source rebase onto a sha this repo also cannot resolve stays refused",
+              not external_source_rebase(root, "openbank-pricing-service",
+                                         ("09ed6fc", "", "registry.example/openbank-pricing-service"),
+                                         ("fffffff", "", "registry.example/openbank-pricing-service")))
+        baseline.unlink()
         # Pin parser: the real line shapes.
         text = ("          image: 123456789012.dkr.ecr.eu-north-1.amazonaws.com/openbank-admin-ui:sandbox-2d089f8fe-run41159167054\n"
                 "          image: 123456789012.dkr.ecr.eu-north-1.amazonaws.com/openbank-aml-service:sandbox-48a6da90@sha256:" + "e" * 64 + "\n"
