@@ -16,6 +16,8 @@ alert-rca-weekly.yml|job:publish|contents
 alert-rca-weekly.yml|job:publish|issues
 alert-rca-weekly.yml|job:publish|pull-requests
 api-contract-post-merge.yml|job:raise-issue|issues
+# Hosted API fuzz reads the CodeArtifact Maven Central proxy; the token is read-only.
+api-fuzz.yml|job:fuzz|id-token
 audit-anchor-attestation.yml|job:attest|id-token
 audit-anchor-attestation.yml|job:close-issue|issues
 audit-anchor-attestation.yml|job:raise-issue|issues
