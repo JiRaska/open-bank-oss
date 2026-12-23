@@ -223,6 +223,16 @@ interface PartyAccountGuardPort {
     suspend fun findOpenAccounts(partyId: UUID): List<String>
 }
 
+/**
+ * ADR-0179: the second merge precondition (#19284). A protected-account request owns no account until
+ * it is completed, so [PartyAccountGuardPort] cannot see it, and account-service does not move it on
+ * PARTY_MERGED. **Fail-closed** in the same way: an answer that cannot be established aborts the merge.
+ */
+interface PartyProtectionGuardPort {
+    /** Whether [partyId] has an unfinished request, or throws when that is not known. */
+    suspend fun hasRequestInProgress(partyId: UUID): Boolean
+}
+
 // The `PartyEventPublisher` port that used to live here — a bare `@Channel("party-events-out")`
 // emitter fired after the repository had already committed — was removed with issue #4007. Party
 // events are now written to `party_outbox` inside the state-change transaction (see

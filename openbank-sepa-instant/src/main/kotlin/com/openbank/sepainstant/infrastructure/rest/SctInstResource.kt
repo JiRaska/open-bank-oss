@@ -131,5 +131,6 @@ class SctInstResource @Inject constructor(
         debtorIban = p.debtorIban, creditorIban = p.creditorIban,
         amount = p.amount.amount, currency = p.currency, endToEndId = p.endToEndId,
         executionTimeoutAt = p.executionTimeoutAt, settledAt = p.settledAt, createdAt = p.createdAt,
+        schemeDispatchedAt = p.schemeDispatchedAt,
     )
 }

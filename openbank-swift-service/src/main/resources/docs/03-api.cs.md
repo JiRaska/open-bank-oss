@@ -17,6 +17,8 @@ Base URL (lokální dev): `http://localhost:8122`. JSON in/out (`application/jso
 
 > **Drift kontraktu k narovnání:** `SwiftResource.listAll()` vystavuje `GET /api/v1/swift/messages`, který není popsán v `openapi.yaml`. OpenAPI soubor by měl být aktualizován o tento endpoint (nebo endpoint odstraněn), aby kontraktní test zůstal zelený. Označeno jako TBD.
 
+Odpověď zprávy obsahuje `schemeDispatchedAt`. Když je nastavené a stav je stále `VALIDATED`, MT103 už mohla být odeslána do schématu a je zadržená, místo aby se odeslala znovu.
+
 ## Submit — `POST /api/v1/swift`
 
 Tělo požadavku `SendSwiftCommand` (povinná pole): `idempotencyKey`, `messageType`, `senderBic`, `receiverBic`, `transactionReference`, `valueDate`, `currency`, `amountMinorUnits`, `beneficiaryAccount`, `beneficiaryName`. Volitelná: `relatedReference`, `orderingCustomerAccount`, `orderingCustomerName`, `remittanceInfo`, `chargeCode` (výchozí `SHA`), `priority` (výchozí `NORMAL`).
