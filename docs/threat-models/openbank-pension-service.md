@@ -462,3 +462,24 @@ The network policy now admits the `tax-reporting` namespace, and tax-reporting-s
   run before and after the rollout, for purchases it cancelled or may have cancelled.
 - New stored data: the instruction status `REFUSED` and `refusal_reason` (no personal data). No new caller,
   endpoint, credential or privilege.
+
+## 2026-12-22 — A transfer-out payment that may have left is never compensated (#19361)
+
+- **Tampering / repudiation:** `settleOut` paid the receiving provider and then wrote `SETTLED`. A failed
+  write, including a version conflict (`ConcurrentModificationException`, an `IllegalStateException` the
+  workflow does not retry), left the transfer unsettled. `compensateOut` then reversed the redemption
+  although the payment may have left. The transfer now stores `paymentIntentAt` before the counterparty
+  call. Compensation reverses the redemption only while that claim is absent. After the claim, a failed
+  payment or a failed settlement write is `TransferPaymentUnresolvedException`, which the workflow retries.
+  The counterparty payment stays keyed by the transfer id, so the retry pays once.
+- **Denial of service:** the workflow does not retry `IllegalStateException`. Wrapping the post-claim
+  failure keeps the existing retry limit of 20 attempts. Workflow code and retry options are unchanged.
+- **Residual:** if settlement is still unresolved after the last attempt, compensation refuses to reverse
+  and the workflow fails with the redemption intact. An operator repeats settlement; the same transfer id
+  does not pay the receiving provider twice. Rows written before `paymentIntentAt` existed read it as
+  absent, so an in-flight transfer from the previous version can still be compensated after a payment
+  whose write failed. Do not roll back during a transfer-out that has already called the counterparty.
+- **Evidence:** `TransferOutPaymentTest` and `PensionWorkflowsTest` (`a payment whose record failed is
+  retried and is not compensated`, `a failed settlement reverses the redemption`).
+- New stored data: `paymentIntentAt` on the transfer payload (a timestamp, no personal data). No new
+  caller, endpoint, credential or privilege. The only counterparty adapter is still the stub.

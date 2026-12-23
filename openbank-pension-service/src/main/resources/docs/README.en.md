@@ -185,6 +185,8 @@ validate outgoing requests and parse the documented offer examples.
 
 Exit, onboarding and transfer activities run on Temporal threads and read and write the database on a Vert.x context. After a call that completes on another thread, such as the annuity partner's HTTP answer, the activity returns to that context before it continues, so the write that records the answer is made in the same attempt (#18759). An annuity purchase that stays `SELECTED` after the partner accepted the application, or a transfer-out without a redemption reference after the fund accepted the order, is therefore a fault and not an expected wait.
 
+A transfer-out stores `paymentIntentAt` on the transfer before it pays the receiving provider (#19361). The payment is keyed by the transfer id, so a retry pays once. A failure after that claim, including a failed write of `SETTLED`, is `TransferPaymentUnresolvedException` and the workflow retries settlement. Compensation reverses the redemption only when `paymentIntentAt` is still absent. Once the claim is stored, compensation does not reverse: the payment may have left. A transfer that never reached the claim is still compensated. Rows written before this field read it as absent.
+
 The partner application carries the key `pension-annuity-<payoutId>-apply`, the same on every attempt. The service relies on the partner to return the existing application for a repeated key, as the reference protocol requires. If the premium payment is cancelled before its outcome is known, the application is kept and the next attempt repeats the payment with its original key. Only a refusal that provably came before any payment cancels the application at the partner.
 
 ### Annuity premium: what each stored state means

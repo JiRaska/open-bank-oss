@@ -162,6 +162,8 @@ příklady nabídek.
 
 Aktivity výplat a ukončení, onboardingu a převodů běží na vláknech Temporalu a s databází pracují na Vert.x kontextu. Po volání, které skončí na jiném vlákně, například po HTTP odpovědi partnera pro renty, se aktivita před pokračováním vrátí na tento kontext, takže odpověď zapíše tentýž pokus (#18759). Nákup renty, který zůstane ve stavu `SELECTED`, přestože partner žádost přijal, nebo odchozí převod bez reference odkupu, přestože fond pokyn přijal, je proto závada, ne očekávané čekání.
 
+Odchozí převod uloží na převod `paymentIntentAt` dřív, než zaplatí přijímajícímu poskytovateli (#19361). Platba je klíčovaná id převodu, takže opakování zaplatí jednou. Chyba po tomto nároku, včetně neúspěšného zápisu `SETTLED`, je `TransferPaymentUnresolvedException` a workflow vypořádání zopakuje. Kompenzace vrátí odkup jen tehdy, když `paymentIntentAt` stále chybí. Jakmile je nárok uložený, kompenzace odkup nevrací: platba mohla odejít. Převod, který se k nároku nedostal, se kompenzuje dál. Řádky zapsané před tímto polem ho čtou jako chybějící.
+
 Žádost partnerovi nese klíč `pension-annuity-<payoutId>-apply`, stejný při každém pokusu. Služba spoléhá na to, že partner pro opakovaný klíč vrátí existující žádost, jak vyžaduje referenční protokol. Je-li platba pojistného zrušena dřív, než je znám její výsledek, žádost zůstává platná a další pokus zopakuje platbu s původním klíčem. Žádost u partnera ruší jen odmítnutí, které prokazatelně předcházelo jakékoli platbě.
 
 ### Pojistné na rentu: co znamená uložený stav

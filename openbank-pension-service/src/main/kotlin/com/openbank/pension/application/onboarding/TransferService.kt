@@ -16,6 +16,7 @@ import com.openbank.pension.domain.pack.JurisdictionPackRegistry
 import com.openbank.pension.domain.transfer.Compensation
 import com.openbank.pension.domain.transfer.Counterparty
 import com.openbank.pension.domain.transfer.FundsArrival
+import com.openbank.pension.domain.transfer.IncentiveHistoryEntry
 import com.openbank.pension.domain.transfer.TransferDirection
 import com.openbank.pension.domain.transfer.TransferOrigin
 import com.openbank.pension.domain.transfer.TransferRequest
@@ -351,9 +352,9 @@ class TransferService(
         val settled = if (transfer.status == TransferStatus.SETTLED) {
             transfer
         } else {
-            val payment = counterparties.payTransferOut(transfer, history)
-            persist(transfer.settled(checkNotNull(transfer.redemptionRef) { "redeem before settling" }, now()))
-                .also { check(payment.isNotBlank()) { "the counterparty payment carries a reference" } }
+            val claimed = claimPayment(transfer)
+            val payment = payCounterparty(claimed, history)
+            recordSettlement(claimed, payment)
         }
         tx.inTransaction {
             val contract = contracts.findById(settled.contractId)
@@ -367,11 +368,54 @@ class TransferService(
         }
     }
 
+    /**
+     * Records that this transfer is about to be paid. The write happens before the counterparty
+     * call, so a later failure can tell "may have been paid" from "never sent".
+     */
+    private suspend fun claimPayment(transfer: TransferRequest): TransferRequest {
+        if (transfer.paymentIntentAt != null) return transfer
+        return persist(transfer.copy(paymentIntentAt = now(), updatedAt = now()))
+    }
+
+    // TooGenericExceptionCaught: any failure of the counterparty call leaves the outcome unknown.
+    // The claim is already stored, so the retry repeats the payment for this transfer.
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun payCounterparty(transfer: TransferRequest, history: List<IncentiveHistoryEntry>): String = try {
+        val payment = counterparties.payTransferOut(transfer, history)
+        if (payment.isBlank()) {
+            throw TransferPaymentUnresolvedException("transfer ${transfer.id} payment carried no reference")
+        }
+        payment
+    } catch (e: TransferPaymentUnresolvedException) {
+        throw e
+    } catch (e: Exception) {
+        throw TransferPaymentUnresolvedException("transfer ${transfer.id} payment outcome is unknown", e)
+    }
+
+    // TooGenericExceptionCaught: a failed write after the payment, including a version conflict
+    // (an IllegalStateException the workflow would not retry), must be retried, not compensated.
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun recordSettlement(transfer: TransferRequest, payment: String): TransferRequest = try {
+        persist(transfer.settled(checkNotNull(transfer.redemptionRef) { "redeem before settling" }, now()))
+    } catch (e: Exception) {
+        throw TransferPaymentUnresolvedException(
+            "transfer ${transfer.id} was paid ($payment) and the settlement write failed",
+            e,
+        )
+    }
+
     /** Compensation for a transfer-out that failed before paying out: the redemption is reversed. */
     suspend fun compensateOut(id: UUID, reason: String) {
         val transfer = get(id, null)
         // SETTLED means the money left: nothing to reverse, only the local completion is pending.
         if (transfer.status.terminal || transfer.status == TransferStatus.SETTLED) return
+        // The claim is written before the counterparty call. Its presence means the payment may
+        // have left, so the redemption stays and the caller retries settlement.
+        if (transfer.paymentIntentAt != null) {
+            throw TransferPaymentUnresolvedException(
+                "transfer $id may already have been paid; the redemption is not reversed",
+            )
+        }
         val ref = transfer.redemptionRef
         if (ref != null) {
             funds.reverseRedemption(
