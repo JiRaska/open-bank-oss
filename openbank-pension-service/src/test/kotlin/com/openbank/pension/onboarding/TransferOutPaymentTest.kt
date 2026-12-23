@@ -279,12 +279,11 @@ class TransferOutPaymentTest {
 
         override suspend fun save(request: TransferRequest): TransferRequest {
             val interleave = beforeCompensationReserve
-            if (
-                interleave != null &&
+            val reservingCompensation =
                 request.compensationIntentAt != null &&
-                request.status == TransferStatus.VALUATED &&
-                request.paymentIntentAt == null
-            ) {
+                    request.status == TransferStatus.VALUATED &&
+                    request.paymentIntentAt == null
+            if (interleave != null && reservingCompensation) {
                 beforeCompensationReserve = null
                 interleave()
             }
