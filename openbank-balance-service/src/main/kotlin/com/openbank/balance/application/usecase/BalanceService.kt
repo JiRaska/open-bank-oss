@@ -4,11 +4,28 @@
 
 package com.openbank.balance.application.usecase
 
-import com.openbank.balance.application.port.`in`.*
-import com.openbank.balance.application.port.out.*
-import com.openbank.balance.domain.model.*
+import com.openbank.balance.application.port.`in`.BalanceUseCase
+import com.openbank.balance.application.port.`in`.CreditAccountCommand
+import com.openbank.balance.application.port.`in`.DebitAccountCommand
+import com.openbank.balance.application.port.`in`.GetBalanceQuery
+import com.openbank.balance.application.port.`in`.InitializeBalanceCommand
+import com.openbank.balance.application.port.`in`.PlaceHoldCommand
+import com.openbank.balance.application.port.`in`.ReleaseHoldCommand
+import com.openbank.balance.application.port.`in`.SetOverdraftLimitCommand
+import com.openbank.balance.application.port.out.AccountStandingPort
+import com.openbank.balance.application.port.out.BalanceMovementPort
+import com.openbank.balance.application.port.out.BalanceRepository
+import com.openbank.balance.application.port.out.HoldRepository
+import com.openbank.balance.domain.error.BalanceErrorCode
+import com.openbank.balance.domain.model.Balance
+import com.openbank.balance.domain.model.BalanceEvent
+import com.openbank.balance.domain.model.BalanceEventActors
+import com.openbank.balance.domain.model.BalanceEventType
+import com.openbank.balance.domain.model.BalanceHold
 import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.domain.error.ResourceConflictException
+import com.openbank.libs.domain.error.RuleViolation
+import com.openbank.libs.domain.error.Unavailable
 import com.openbank.libs.domain.event.EventActor
 import com.openbank.libs.domain.identifiers.Ids
 import jakarta.enterprise.context.ApplicationScoped
@@ -23,8 +40,20 @@ import java.util.UUID
 class BalanceNotFoundException(msg: String) : RuntimeException(msg)
 class InsufficientFundsException(msg: String) : RuntimeException(msg)
 class HoldNotFoundException(msg: String) : RuntimeException(msg)
-class AccountNotCreditableException(msg: String) : RuntimeException(msg)
-class AccountStandingUnavailableException(msg: String) : RuntimeException(msg)
+
+class AccountNotCreditableException(detail: String) :
+    RuleViolation(
+        clientMessage = "The account cannot receive a credit",
+        errorCode = BalanceErrorCode.ACCOUNT_NOT_CREDITABLE,
+        internalDetail = detail,
+    )
+
+class AccountStandingUnavailableException(detail: String) :
+    Unavailable(
+        clientMessage = "Account standing is temporarily unavailable",
+        errorCode = BalanceErrorCode.ACCOUNT_STANDING_UNAVAILABLE,
+        internalDetail = detail,
+    )
 
 private const val SQLSTATE_UNIQUE_VIOLATION = "23505"
 private const val HOLD_REFERENCE_CONSTRAINT = "uq_balance_holds_reference"

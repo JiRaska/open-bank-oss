@@ -7,6 +7,8 @@ published semantics. Owners name the modules and enums that currently declare ea
 
 | Code | Category | Retryable | Title | Owners |
 |---|---|---|---|---|
+| `ACCOUNT_NOT_CREDITABLE` | `RULE_VIOLATION` | false | The account cannot receive a credit | openbank-balance-service.BalanceErrorCode |
+| `ACCOUNT_STANDING_UNAVAILABLE` | `UNAVAILABLE` | true | Account standing is temporarily unavailable | openbank-balance-service.BalanceErrorCode |
 | `AMOUNT_NOT_POSITIVE` | `VALIDATION` | false | The amount must be greater than zero | openbank-libs-domain.PlatformErrorCode |
 | `AMOUNT_SCALE_EXCEEDED` | `VALIDATION` | false | The amount has more decimal places than its currency allows | openbank-libs-domain.PlatformErrorCode |
 | `BUSINESS_RULE_VIOLATION` | `RULE_VIOLATION` | false | A business rule refuses the request | openbank-libs-domain.PlatformErrorCode |

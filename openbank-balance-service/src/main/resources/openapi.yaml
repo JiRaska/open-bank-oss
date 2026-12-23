@@ -646,9 +646,9 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '422':
-          description: The account standing refuses a credit (`ACCOUNT_NOT_CREDITABLE`).
+          description: The account standing refuses a credit. The response `code` is `ACCOUNT_NOT_CREDITABLE`.
         '503':
-          description: Account standing could not be read, so the credit was not applied.
+          description: Account standing could not be read, so the credit was not applied. The response `code` is `ACCOUNT_STANDING_UNAVAILABLE`.
 
   /api/v1/balances/{accountId}/debit:
     post:

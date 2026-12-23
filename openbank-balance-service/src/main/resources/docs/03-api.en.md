@@ -119,7 +119,8 @@ credit/debit `referenceId` movement marker (V8), any write, and any outbox event
 A direct credit reads the account standing published by account-service. `ACTIVE` and `DORMANT`
 may be credited. `CLOSED`, `FROZEN` and `PENDING_ACTIVATION` are refused, because that standing
 already publishes `mayCredit: false`. A replay of a `referenceId` that already landed returns the
-stored balance even if the account can no longer be credited.
+stored balance even if the account can no longer be credited. The shared error mapper returns
+those refusals with the stable `code` values above.
 
 The body is the platform RFC 9457 `ProblemDetail`; `violations[].field` names the field and the
 rejected value is never echoed. Nothing is reserved, booked or announced and the `referenceId`

@@ -4,8 +4,6 @@
 
 package com.openbank.balance.infrastructure.rest
 
-import com.openbank.balance.application.usecase.AccountNotCreditableException
-import com.openbank.balance.application.usecase.AccountStandingUnavailableException
 import com.openbank.balance.application.usecase.BalanceNotFoundException
 import com.openbank.balance.application.usecase.HoldNotFoundException
 import com.openbank.balance.application.usecase.InsufficientFundsException
@@ -40,25 +38,8 @@ class HoldNotFoundMapper : ExceptionMapper<HoldNotFoundException> {
         Response.status(404).entity(mapOf("error" to "NOT_FOUND", "message" to e.message)).build()
 }
 
-@Provider
-class AccountNotCreditableMapper : ExceptionMapper<AccountNotCreditableException> {
-    override fun toResponse(e: AccountNotCreditableException): Response = Response.status(HTTP_UNPROCESSABLE).entity(
-        mapOf("error" to "ACCOUNT_NOT_CREDITABLE", "code" to ACCOUNT_NOT_CREDITABLE, "message" to e.message),
-    ).build()
-
-    companion object {
-        const val ACCOUNT_NOT_CREDITABLE = "ACCOUNT_NOT_CREDITABLE"
-        private const val HTTP_UNPROCESSABLE = 422
-    }
-}
-
-@Provider
-class AccountStandingUnavailableMapper : ExceptionMapper<AccountStandingUnavailableException> {
-    override fun toResponse(e: AccountStandingUnavailableException): Response =
-        Response.status(Response.Status.SERVICE_UNAVAILABLE).entity(
-            mapOf("error" to "UNAVAILABLE", "code" to "ACCOUNT_STANDING_UNAVAILABLE", "message" to e.message),
-        ).build()
-}
+// Credit standing refusals are DomainException subclasses. libs-runtime's DomainExceptionMapper
+// answers 422 ACCOUNT_NOT_CREDITABLE and 503 ACCOUNT_STANDING_UNAVAILABLE (ADR-0326, #19363).
 
 // SelfApprovalNotAllowedMapper / InvalidApprovalStateMapper (403/409) moved to
 // openbank-libs-runtime's CommonExceptionMappers (issue #1394) — a service-local copy of the

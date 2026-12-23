@@ -119,7 +119,8 @@ pohybu pro credit/debit (V8), dřív než jakýkoli zápis a outbox event. Plat�
 Přímý credit čte standing, který publikuje account-service. `ACTIVE` a `DORMANT` lze kreditovat.
 `CLOSED`, `FROZEN` a `PENDING_ACTIVATION` se odmítnou, protože standing už publikuje
 `mayCredit: false`. Replay `referenceId`, který už dopadl, vrátí uložený zůstatek i tehdy, když
-účet už kreditovat nelze.
+účet už kreditovat nelze. Sdílený error mapper vrací tato odmítnutí se stabilními hodnotami
+`code` uvedenými výše.
 
 Tělo je platformní RFC 9457 `ProblemDetail`; `violations[].field` jmenuje pole a odmítnutá hodnota se
 nikdy nevrací. Nic se nerezervuje, nezaúčtuje ani neohlásí a `referenceId` zůstává volné, takže
