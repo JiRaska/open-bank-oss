@@ -224,7 +224,9 @@ jobs:
           fi
 
       - name: Drop AWS credentials after the mirror token is written
-        if: github.ref == 'refs/heads/main'
+        # always(): a failed mirror require must not leave the assumed role on the
+        # later always() upload step.
+        if: always() && github.ref == 'refs/heads/main'
         run: |
           echo "AWS_ACCESS_KEY_ID=" >> "$GITHUB_ENV"
           echo "AWS_SECRET_ACCESS_KEY=" >> "$GITHUB_ENV"

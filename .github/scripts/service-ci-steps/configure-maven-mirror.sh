@@ -19,7 +19,8 @@ def rewriteMavenMirror = { repo ->
   if (repo instanceof MavenArtifactRepository) {
     def url = repo.url.toString()
     if (url.contains("repo1.maven.org") || url.contains("repo.maven.apache.org") ||
-        url.contains("plugins.gradle.org")) {
+        url.contains("plugins.gradle.org") ||
+        url.contains("maven-central.storage-download.googleapis.com")) {
       repo.setUrl("${CA_URL}")
       repo.credentials {
         username "aws"
