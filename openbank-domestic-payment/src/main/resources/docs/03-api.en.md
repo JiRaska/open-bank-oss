@@ -133,6 +133,8 @@ SETTLED / REJECTED / RETURNED / CANCELLED → (terminal)
 
 `REJECTED` requires a `rejectReason` (e.g. `SANCTIONS_HIT`, `AML_HOLD`, `INSUFFICIENT_FUNDS`, `AMOUNT_LIMIT_EXCEEDED`, …). `submittedAt` is stamped on first non-`RECEIVED` transition; `settledAt` on `SETTLED`/`RETURNED`/`CANCELLED`.
 
+An operator `REJECTED` or `CANCELLED` is refused with 409 while `scheme_dispatched_at` is set and the payment is not yet `SENT_TO_CLEARING`. The payment may already have been handed to the scheme, so the status stays as it was. The check runs under the same row lock as the dispatch claim. After the scheme accepts, `SENT_TO_CLEARING` to `REJECTED` stays the payee-unresolved recovery in runbook 0032.
+
 ### Company payment batch drafts
 
 `/api/v1/business-payment-batches` stores draft-only aggregates for one company. The trusted

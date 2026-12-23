@@ -23,4 +23,13 @@ interface SwiftRepository : SwiftBookingWrites {
     suspend fun listAllMessages(): List<SwiftMessage>
 
     suspend fun findByStatus(status: SwiftStatus): List<SwiftMessage>
+
+    /**
+     * Commits the dispatch claim before the scheme call. True only for the winner, and only while
+     * the message is still VALIDATED and unclaimed.
+     */
+    suspend fun claimSchemeDispatch(id: UUID, dispatchedAt: java.time.Instant): Boolean
+
+    /** Clears the claim only after the gateway proved the request never left. */
+    suspend fun clearSchemeDispatch(id: UUID)
 }

@@ -30,3 +30,12 @@ ClamAV runs only in namespace `party`, on TCP 3310, with a pinned multi-architec
 ## PoC validation boundary
 
 JVM tests use real TCP framing and adversarial fake-server responses. The Kubernetes workload and actual ClamAV signature freshness/EICAR behavior require a deployed-environment check before production acceptance; no such deployment is claimed here.
+
+## Merge guard reads account-service (#19284)
+
+A party merge calls account-service twice, both as the named client `openbank-party`: the existing account list, and `GET /api/v1/parties/{partyId}/protection`. The second read is admitted only for `service-account-openbank-party`. party-service binds only `requestInProgress`.
+
+| Threat | Control | Residual risk / verification |
+| --- | --- | --- |
+| A merge retires a party while account-service still holds an unfinished protected-account request | `PartyService.mergeParty` refuses the merge when `PartyProtectionClient.hasRequestInProgress` is true, and when that answer cannot be established. Only an explicit `false`, or account-service's `PROTECTION_PARTY_NOT_FOUND`, permits it. The 409 does not name the request. | The check and the merge are not one transaction. Intake in account-service does not ask whether the party is already merged. `PartyMergeProtectionGuardIT` covers the refusal over HTTP; `PartyProtectionPactConsumerTest` pins the boolean and the 404 code. |
+| An unreadable status is treated as "nothing in progress" | A missing field, a 404 without `PROTECTION_PARTY_NOT_FOUND`, a refused token and a transport error all abort the merge. | Availability of account-service becomes availability of merge. That is the fail-closed choice. |

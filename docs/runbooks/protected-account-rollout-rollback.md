@@ -50,6 +50,25 @@ verified-notice enforcement. Keep legal evidence, accounts, migrations and outbo
 No funds-routing consumer is activated. Its activation requires a versioned signed-evidence binding
 for `payerAccount`, `enforcedAccount` and `receivedOn` and a separate money-path review.
 
+## Requests stranded on a merged party
+
+party-service refuses to merge a party with a request in progress. A request can still end up on a
+merged party when the merge happened before that check was deployed, or when the request was filed
+during or after the merge. To look for such requests, define a read-only libpq service for each of the
+two databases and run:
+
+```bash
+python3 openbank-infra/scripts/protected-account-stranded-requests.py --account-service <name> --party-service <name>
+```
+
+It changes nothing and prints request ids without names. Exit code 0 means nothing was found, 1 means
+something was listed, 2 means the check could not tell. `UNKNOWN-PARTY` marks a request whose party does
+not exist in party-service.
+
+Do not approve a listed request: the account would be opened for the retired party. Hand it to legal
+operations, who decide how to continue for the surviving party. The statutory deadline still runs from
+the original request date.
+
 The account V40 evidence-version column is additive. Rollback is forward-only: deploy code that no
 longer reads it, retain it for audit, and add a later reviewed migration only if schema removal is
 explicitly approved. Never edit an applied migration.

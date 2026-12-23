@@ -4070,7 +4070,8 @@ gates:
     rationale: >-
       A scheduled workflow has no PR and no author, so its red reaches nobody. The sentinel is
       the only reader of that lane for ~60 workflows; its state machine (open/refresh/reopen/
-      escalate/close, never close on an unreadable tick) must stay falsified.
+      escalate/close, never close on an unreadable tick, close and never reopen when the
+      workflow is not active) must stay falsified.
     min_subjects: 10
     selftest_exempt: "is-a-test-suite - the run: IS the sentinel's --self-test; three sabotages (streak, open, cancelled filter) each make it fail"
     run: |
