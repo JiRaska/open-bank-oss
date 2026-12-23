@@ -225,6 +225,9 @@ def referenced_images(root: Path) -> dict[str, list[str]]:
                 found.setdefault(resolved, []).append(rel)
         for arg in _unresolved_constructor_args(text, local, assigned):
             found.setdefault(f"unresolved:{arg}", []).append(rel)
+        for _call, arg in _constructor_args(text):
+            for image in _dynamic_branch_images(arg, local, assigned):
+                found.setdefault(image, []).append(rel)
         for match in WITH_IMAGE_IDENT_RE.finditer(text):
             arg = match.group(1).strip()
             if arg.startswith('"'):
@@ -592,7 +595,9 @@ def _arg_images(
         images.append(next(group for group in match.groups() if group))
     images.extend(_constructed_image_literals(snippet))
     images.extend(_resolved_constructor_images(snippet, local, assigned))
-    images.extend(_joined_list_images(text, local, assigned))
+    # Joins in this argument only. A join elsewhere in the file does not inventory this constructor.
+    images.extend(_joined_list_images(arg, local, assigned))
+    images.extend(_stored_join_images_for_arg(arg, text, local, assigned))
     for match in PARSE_ARG_RE.finditer(snippet):
         inner = match.group(1).strip()
         if inner.startswith('"') and inner.endswith('"'):
@@ -613,10 +618,122 @@ def _unresolved_constructor_args(
             continue
         if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", arg):
             continue
-        if _arg_images(arg, local, assigned, text):
+        branches = _dynamic_branch_images(arg, local, assigned)
+        if any(image.startswith("unresolved:") for image in branches):
+            unresolved.append(" ".join(arg.split())[:120])
+            continue
+        if branches or _arg_images(arg, local, assigned, text):
             continue
         unresolved.append(" ".join(arg.split())[:120])
     return unresolved
+
+
+def _stored_join_images_for_arg(
+    arg: str, text: str, local: dict[str, str], assigned: dict[str, set[str]]
+) -> list[str]:
+    match = re.fullmatch(
+        r"\s*([A-Za-z_][A-Za-z0-9_]*)\s*\.\s*joinToString\(\s*(?:separator\s*=\s*)?"
+        r'(?:"([^"]*)"|([A-Za-z_][A-Za-z0-9_]*))(?:\s*,[^)]*)?\s*\)\s*',
+        arg,
+    )
+    if not match:
+        return []
+    name, literal_sep, ident_sep = match.group(1), match.group(2), match.group(3)
+    lists = {item: parts for item, parts in LIST_ASSIGN_RE.findall(text)}
+    if name not in lists:
+        return ["unresolved:joinToString"]
+    separator = literal_sep
+    if ident_sep:
+        separator = _resolve_ident(ident_sep, local, assigned)
+    return [_join_parts(lists[name], separator, local, assigned)]
+
+
+def _split_if_branches(arg: str) -> tuple[str, str] | None:
+    text = arg.strip()
+    if not re.match(r"if\s*\(", text):
+        return None
+    start = text.find("(")
+    depth = 0
+    end = None
+    for index in range(start, len(text)):
+        if text[index] == "(":
+            depth += 1
+        elif text[index] == ")":
+            depth -= 1
+            if depth == 0:
+                end = index
+                break
+    if end is None:
+        return None
+    rest = text[end + 1 :].strip()
+    depth = 0
+    else_at = None
+    index = 0
+    while index < len(rest):
+        char = rest[index]
+        if char in "({[":
+            depth += 1
+        elif char in ")}]":
+            depth -= 1
+        elif depth == 0 and rest.startswith("else", index) and (
+            index == 0 or not (rest[index - 1].isalnum() or rest[index - 1] == "_")
+        ):
+            after = index + 4
+            if after == len(rest) or not (rest[after].isalnum() or rest[after] == "_"):
+                else_at = index
+                break
+        index += 1
+    if else_at is None:
+        return None
+    return rest[:else_at].strip(), rest[else_at + 4 :].strip()
+
+
+def _branch_image(
+    expr: str, local: dict[str, str], assigned: dict[str, set[str]]
+) -> str:
+    text = expr.strip().rstrip(",")
+    if text.startswith("{") and text.endswith("}"):
+        text = text[1:-1].strip()
+        if text.startswith("return "):
+            text = text[len("return ") :].strip()
+    if len(text) >= 2 and text[0] == '"' and text[-1] == '"' and text.count('"') == 2:
+        return text[1:-1]
+    if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", text):
+        return _resolve_ident(text, local, assigned) or f"unresolved:{text}"
+    getenv = re.fullmatch(
+        r'System\.getenv\(\s*"[^"]+"\s*\)\s*\?:\s*(?:"([^"]+)"|([A-Za-z_][A-Za-z0-9_]*))',
+        text,
+    )
+    if getenv:
+        if getenv.group(1):
+            return getenv.group(1)
+        return _resolve_ident(getenv.group(2), local, assigned) or f"unresolved:{getenv.group(2)}"
+    return f"unresolved:{' '.join(text.split())[:80]}"
+
+
+def _dynamic_branch_images(
+    arg: str, local: dict[str, str], assigned: dict[str, set[str]]
+) -> list[str]:
+    # A pinned literal in one branch does not inventory the image the other branch can start.
+    text = arg.strip()
+    images: list[str] = []
+    branches = _split_if_branches(text)
+    if branches:
+        images.extend(_branch_image(branch, local, assigned) for branch in branches)
+        return images
+    take = re.match(
+        r"([A-Za-z_][A-Za-z0-9_]*)\s*\.\s*(?:takeIf|takeUnless)\s*\{",
+        text,
+    )
+    if take:
+        resolved = _resolve_ident(take.group(1), local, assigned)
+        images.append(resolved or f"unresolved:{take.group(1)}")
+        return images
+    elvis = re.match(r"([A-Za-z_][A-Za-z0-9_]*)\s*\?:", text)
+    if elvis and not text.startswith("System."):
+        resolved = _resolve_ident(elvis.group(1), local, assigned)
+        images.append(resolved or f"unresolved:{elvis.group(1)}")
+    return images
 
 
 def _function_body(text: str, name: str) -> str | None:
@@ -992,6 +1109,22 @@ def self_test() -> int:
             ("PropAssign.kt", 'val fallback = "example/prop-assign:1"\nval c = GenericContainer("postgres:18.6-alpine")\nc.dockerImageName = fallback\n'),
             ("HelperArgs.kt", 'fun image(repo: String, tag: String) = "$repo:$tag"\nval repo = "example/helper-args"\nval tag = "1"\nGenericContainer(image(repo, tag))\n'),
             ("EnvOnly.kt", 'GenericContainer(System.getenv("OB_IT_UNPINNED_IMAGE"))\n'),
+            (
+                "JoinDecoy.kt",
+                'val decoy = listOf("postgres", "18.6-alpine")\n'
+                'val ignored = decoy.joinToString(":")\n'
+                'GenericContainer(System.getenv("OB_IT_UNPINNED_IMAGE"))\n',
+            ),
+            (
+                "IfElse.kt",
+                'val flag = true\n'
+                'GenericContainer(if (flag) "postgres:18.6-alpine" else System.getenv("OB_IT_UNPINNED_IMAGE"))\n',
+            ),
+            (
+                "TakeIf.kt",
+                'val raw = "example/takeif:1"\n'
+                'GenericContainer(raw.takeIf { true } ?: "postgres:18.6-alpine")\n',
+            ),
         ):
             (src / name).write_text(body)
             if check(root, inventory) == 0:
