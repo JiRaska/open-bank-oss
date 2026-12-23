@@ -25,8 +25,12 @@ IMAGE_RE = re.compile(
     r"""(?:const val \w*IMAGE\w*\s*=\s*"([^"]+)"\s*\+\s*"([^"]+)")"""
 )
 FALLBACK_IMAGE_RE = re.compile(
-    r"""(?:""" + CONTAINER + r"""|DockerImageName\.parse|DockerImageName)\([\s\S]{0,4000}?(?:\?:\s*|System\.getenv\(\s*"[^"]+"\s*,\s*|System\.getProperty\(\s*(?:key\s*=\s*)?"[^"]+"\s*,\s*(?:defaultValue\s*=\s*)?|System\.getProperties\(\)\.getProperty\(\s*"[^"]+"\s*,\s*)"([^"]+)"\)"""
+    r"""(?:""" + CONTAINER + r"""|DockerImageName\.parse|DockerImageName)\([\s\S]*?(?:\?:\s*|System\.getenv\(\s*"[^"]+"\s*,\s*|System\.getProperty\(\s*(?:key\s*=\s*)?"[^"]+"\s*,\s*(?:defaultValue\s*=\s*)?|\.getProperty\(\s*(?:key\s*=\s*)?"[^"]+"\s*,\s*(?:defaultValue\s*=\s*)?)"([^"]+)"\s*\)"""
 )
+TYPEALIAS_RE = re.compile(
+    r"typealias\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:[A-Za-z0-9_.]+\.)?" + CONTAINER
+)
+IMAGE_LOOKING_RE = re.compile(r'"(/?[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*:[^"]+)"')
 IMAGE_LITERAL_RE = re.compile(r'"([A-Za-z0-9.-]+(?:/[A-Za-z0-9._-]+)+:[^"]+)"')
 KEYCLOAK_DOCKERFILE_READ = 'System.getProperty("openbank.test.keycloak-dockerfile")'
 LOCAL_UPSTREAM_RE = re.compile(
@@ -163,6 +167,8 @@ def referenced_images(root: Path) -> dict[str, list[str]]:
             image = next(group for group in match.groups() if group)
             # Testcontainers treats a tagless name as :latest. That pull is not pinned.
             found.setdefault(image, []).append(rel)
+        for image in _constructed_image_literals(text):
+            found.setdefault(image, []).append(rel)
         for match in DEFAULT_CONTAINER_RE.finditer(text):
             found.setdefault(f"unresolved:{match.group(0).strip()}", []).append(rel)
         for match in list(PARSE_ARG_RE.finditer(text)) + list(IDENT_ARG_RE.finditer(text)) + list(CALL_ARG_RE.finditer(text)):
@@ -204,6 +210,27 @@ def referenced_images(root: Path) -> dict[str, list[str]]:
             else:
                 found.setdefault(resolved, []).append(rel)
     return found
+
+
+def _constructed_image_literals(text: str) -> list[str]:
+    # A constructor can hide the image behind a space, a concat, a builder, or a typealias.
+    names = [CONTAINER, *TYPEALIAS_RE.findall(text)]
+    pattern = re.compile(r"(?:" + "|".join(names) + r")\s*(?:<[^>]*>)?\s*\(")
+    images: list[str] = []
+    for match in pattern.finditer(text):
+        depth = 0
+        end = None
+        for index in range(match.end() - 1, len(text)):
+            if text[index] == "(":
+                depth += 1
+            elif text[index] == ")":
+                depth -= 1
+                if depth == 0:
+                    end = index
+                    break
+        span = text[match.end() : end if end is not None else len(text)]
+        images.extend(IMAGE_LOOKING_RE.findall(span))
+    return images
 
 
 def _function_body(text: str, name: str) -> str | None:
@@ -491,6 +518,12 @@ def self_test() -> int:
             ("SameLineReassign.kt", 'var image = "postgres:18.6-alpine"\nfun start() { image = "example/reassign:1"; GenericContainer(image) }\n'),
             ("TripleFallback.kt", 'PostgreSQLContainer(System.getProperty("demo.pg", """example/triple-fallback:1"""))\n'),
             ("LongFallback.kt", "PostgreSQLContainer(" + ("/*" + ("x" * 548) + "*/ ") + 'System.getProperty("demo.pg", "example/long-fallback:1"))\n'),
+            ("SpaceFallback.kt", 'PostgreSQLContainer(System.getProperty("demo.pg", "example/prop-space:1" ))\n'),
+            ("PropsVar.kt", 'val props = System.getProperties()\nPostgreSQLContainer(props.getProperty("demo.pg", "example/props-var:1"))\n'),
+            ("Concat.kt", 'val repo = "example"\nGenericContainer(repo + "/concat:1")\n'),
+            ("Alias.kt", 'typealias Pg = PostgreSQLContainer<Nothing>\nPg(System.getProperty("demo.pg", "example/alias:1"))\n'),
+            ("BuildString.kt", 'GenericContainer(buildString { append("example/build:1") })\n'),
+            ("FarFallback.kt", "PostgreSQLContainer(" + ("/*" + ("x" * 4001) + "*/ ") + 'System.getProperty("demo.pg", "example/far-fallback:1"))\n'),
             ("Mysql.kt", 'MySQLContainer("example/mysql-unpinned:1")\n'),
         ):
             (src / name).write_text(body)
