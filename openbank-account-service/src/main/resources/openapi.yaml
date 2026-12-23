@@ -44,7 +44,9 @@ info:
   # status (and no other protected-account operation), with withdrawalPending and own 404 codes.
   # 1.39 -> 1.40 (#19284): additive — the party protection status reports requestInProgress, and
   # party-service's own client may read it to refuse a merge while a request is in progress.
-  version: 1.40.0
+  # 1.40 -> 1.41 (#17843): additive — listing withdrawal proposals documents X-Customer-Party-Id.
+  # A customer-edge token without that header is refused instead of reading the operator inbox.
+  version: 1.41.0
   description: BIAN-aligned account lifecycle management — open, query, freeze, close accounts.
   contact:
     name: OpenBank Platform
@@ -1387,9 +1389,20 @@ paths:
           schema:
             type: string
             enum: [PENDING, APPROVED, REJECTED, CANCELLED, EXPIRED]
+        - name: X-Customer-Party-Id
+          in: header
+          required: false
+          description: >-
+            Party the customer-acting caller acts for. Required when the verified token was
+            issued to customer-edge. Staff that omit it keep the operator inbox.
+          schema:
+            type: string
+            format: uuid
       responses:
         '200':
           description: Proposals
+        '403':
+          $ref: '#/components/responses/Forbidden'
           content:
             application/json:
               schema:
