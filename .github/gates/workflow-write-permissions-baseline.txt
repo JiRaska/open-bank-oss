@@ -106,6 +106,8 @@ platform-tofu.yml|job:plan|id-token
 # Scheduled drift detection (#9725): read-only cloud plan; one isolated durable fleet-health finding.
 platform-tofu-drift.yml|job:plan|id-token
 platform-tofu-drift.yml|job:record-drift|issues
+# ADR-0288: findings open or update governance issues; the lane never writes the cluster.
+reality-checks.yml|job:reality|issues
 record-agent-merge.yml|job:raise-issue|issues
 # ADR-0404 red-team finding router: the route job files a labelled PUBLIC issue (mitigated class)
 # or a PRIVATE security advisory (exploitable/unclassified, fail-closed). Both writes are scoped to
