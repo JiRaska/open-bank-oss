@@ -4,11 +4,9 @@ Tato stránka zatím popisuje jen životní cyklus outboxu; zbytek datového mod
 
 ## Retence outboxu (řádky SENT)
 
-`billing_outbox` je doručovací buffer, ale jeho SENT řádky ročních souhrnů jsou zatím jediným trvalým záznamem, že byl souhrn pro `(accountId, year)` vydán. Sdílený job `OutboxSentRetentionJob` z libs-runtime repozitář vidí, ale `sentRetentionExempt=true` přeskočí **všechny** billing SENT řádky (ADR-0329, #12187). Na billing tedy zatím neplatí sedmidenní mazání flotily.
+`billing_outbox` je doručovací buffer. Trvalý záznam, že byl roční souhrn pro `(accountId, year)` vydán, je `billing_annual_fee_summary_issuance`, který retence SENT nemaže (#12187). Sdílený job `OutboxSentRetentionJob` z libs-runtime maže billing SENT řádky starší než okno flotily. Opakovaný běh plánovače po tomto smazání najde klíč vydání a druhou událost nepřidá.
 
-PR #12311 přidává nezávislý klíč `(account_id, calendar_year)`, migraci odmítající chybná historická data a databázové testy smazání a opakovaného běhu. Nejprve nasaďte tuto ochranu a ověřte pokrytí historie; teprve potom odstraňte výjimku v repozitáři i v governance pravidle. Do té doby billing SENT řádky nemažte ani nezapínejte samostatný billing purge.
-
-Sdílený job běží každou noc a maže jen staré SENT řádky repozitářů bez výjimky. Řádků PENDING, FAILED, DISPATCHING a DEAD se nedotýká. Dokud výjimka platí, metrika `openbank_outbox_purged_total` nemá vykazovat smazání billing řádků.
+Sdílený job běží každou noc a maže jen staré SENT řádky. Řádků PENDING, FAILED, DISPATCHING a DEAD se nedotýká.
 
 ## Připnutá revize katalogu (ADR-0341)
 
