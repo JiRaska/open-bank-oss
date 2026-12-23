@@ -91,7 +91,7 @@ Content-Type: application/json
 - Vrácený `status` odráží výsledek synchronního screeningu (viz [02 — Architektura](./02-architecture.md)): `VALIDATED` (čisté), `RECEIVED` (drženo k revizi nebo screening nedostupný), nebo `REJECTED` s `rejectReason=SANCTIONS_HIT`.
 - `endToEndId` se vygeneruje, pokud není dodán (`DOM<iniciála-priority><epoch-millis><rand>`).
 - `transferScope=TECHNICAL_ACCOUNT` vyžaduje `technicalAccountCode`.
-- Účet plátce i příjemce (`předčíslí-číslo` + 4místný kód banky) musí být vydatelný český účet: nejvýše 6 číslic předčíslí a 10 číslic čísla, obě části musí splnit kontrolu modulo 11 dle vyhlášky ČNB 169/2011. Jinak požadavek skončí 400 `VALIDATION_ERROR` s názvem pole, ještě před svázáním `Idempotency-Key`. Totéž platí pro položky konceptů hromadných plateb a pro delegovanou platbu (#16748). Adaptér schématu skládá IBAN jako `CZ` + kontrolní číslice + `kódBanky(4)` + `předčíslí(6)` + `číslo(10)`. Uložená platba s účtem, který pravidlo nesplní, se neodešle a skončí `REJECTED` s `INVALID_ACCOUNT_NUMBER` (ISO důvod `AC01`).
+- Účet plátce i příjemce (`předčíslí-číslo` + 4místný kód banky) musí být vydatelný český účet: nejvýše 6 číslic předčíslí a 10 číslic čísla, obě části musí splnit kontrolu modulo 11 dle vyhlášky ČNB 169/2011. Jinak požadavek skončí 400 `VALIDATION_ERROR` s názvem pole, ještě před svázáním `Idempotency-Key`. Totéž platí pro položky konceptů hromadných plateb a pro delegovanou platbu (#16748). Adaptér schématu skládá IBAN jako `CZ` + kontrolní číslice + `kódBanky(4)` + `předčíslí(6)` + `číslo(10)`. Uložená platba s účtem, který pravidlo nesplní, se neodešle a skončí `REJECTED` s `INVALID_ACCOUNT_NUMBER` (ISO důvod `AC01`). Interní příjemce, jehož zveřejněný standing říká `mayCredit: false`, se také neodešle: skončí `REJECTED` s `BENEFICIARY_ACCOUNT_CLOSED` (ISO důvod `AC04`). Platí to pro `CLOSED`, `FROZEN` a `PENDING_ACTIVATION`. Chybějící standing není odmítnutí; settlement a transaction-service se zeptají znovu (#19363).
 - Ve stejné transakci se zapíše outbox událost `domestic.payment.created`; pokud screening platbu přepne, následuje událost `domestic.payment.status-changed`.
 
 ### Získat platbu
@@ -132,6 +132,8 @@ SETTLED / REJECTED / RETURNED / CANCELLED → (terminální)
 ```
 
 `REJECTED` vyžaduje `rejectReason` (např. `SANCTIONS_HIT`, `AML_HOLD`, `INSUFFICIENT_FUNDS`, `AMOUNT_LIMIT_EXCEEDED`, …). `submittedAt` se razítkuje při prvním přechodu mimo `RECEIVED`; `settledAt` při `SETTLED`/`RETURNED`/`CANCELLED`.
+
+Operátorské `REJECTED` nebo `CANCELLED` skončí 409, dokud je nastavené `scheme_dispatched_at` a platba ještě není `SENT_TO_CLEARING`. Platba už mohla odejít do schématu, takže stav zůstane. Kontrola běží pod stejným zámkem řádku jako nárok na odeslání. Po přijetí schématem zůstává přechod ze `SENT_TO_CLEARING` na `REJECTED` postupem pro nevyřešeného příjemce v runbooku 0032.
 
 ### Koncepty firemních hromadných plateb
 
