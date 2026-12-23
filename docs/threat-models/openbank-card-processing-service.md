@@ -107,6 +107,12 @@ spend through — otherwise "payments abroad off" holds only while the network i
 unavailability reason is never one of the policy's own reasons: in a dispute, in a metric and in the
 customer's app, "the issuer was down" and "you turned gambling off" must not look alike.
 
+The card lookup happens first. A lookup that cannot complete cannot record a decline, because the
+row needs the account card-issuance would have named. That case answers **503**
+`ISSUER_UNAVAILABLE` and records nothing (`CardIssuerUnavailableExceptionMapper`). The same answer
+covers an unreachable `card-issuer` token issuer: minting the token is part of reaching
+card-issuance, and a failed mint must not become a 500.
+
 This is the opposite of VoP's deliberate fail-open (ADR-0171) because the two answer different
 questions — VoP warns, this authorises.
 
@@ -126,7 +132,7 @@ silently re-suspend a credential the customer was just given back.
 | A crash after the network acted, then a retry, acts twice | T | A PENDING reservation never expires; it is released only when the network was provably not asked or refused. A stuck key answers 409 until an operator reconciles it (`ix_card_lifecycle_idempotency_pending`). |
 | The same key replayed for a different request returns someone else's result | I, T | The reservation stores a SHA-256 request fingerprint; a mismatch is 409 `IDEMPOTENCY_KEY_REUSED`. |
 | A network token minted for a blocked/suspended/expired card — a working credential for a card the bank stopped | E, S | `CardTokenService.refuseBeforeNetwork` refuses any card whose card-issuance `status` is not `ACTIVE` (an absent status counts as not active), 409 `CARD_NOT_ACTIVE`, before the network is asked. Pinned by the consumer pact (`status` type matcher). |
-| card-issuance unreachable presented as "no such card" | R | `CardIssuerUnavailableException` → 503 `ISSUER_UNAVAILABLE`, fails closed like authorisation (§4c). |
+| card-issuance unreachable presented as "no such card" | R | `CardIssuerUnavailableException` → 503 `ISSUER_UNAVAILABLE`, fails closed like authorisation (§4c). An unreachable card-issuer token issuer is the same failure: `CardIssuanceAdapter` maps a failed token mint the same way as a refused connection. |
 | A chargeback filed in a currency other than the transaction's, compared as raw minor units | T | `CardDisputeService.eligibility` compares `CurrencyCode` then `Money`; a mismatch is 409 `CURRENCY_MISMATCH` and the network is never asked. |
 | A late or wrong network read flips a closed case's outcome (WON → LOST after funds moved) | T, R | Closed cases are terminal in `refreshStatus`: never mutated; a disagreement is counted on `openbank_card_dispute_terminal_mismatches_total` and logged for investigation. |
 | Evidence silently overwritten, so the file a scheme ruled on cannot be reconstructed | R | `card_dispute_evidence` is append-only, one row per filing, written in the filing's transaction; `GET .../evidence` reads it. |
@@ -280,3 +286,16 @@ The worker Deployments are not API Service endpoints. Their worker-specific ingr
 
 The new egress policy of `factoring-service` names the `payments` namespace, but only for the
 `transaction-service` pods on 8443. It opens no path to this service, whose own ingress policy is unchanged.
+
+## 2026-12-22 — An unreachable card-issuer token fails closed (#19305)
+
+**Denial of service / elevation.** Minting the outbound token happens before the card-issuance
+request leaves. A token issuer that cannot be reached used to escape `CardIssuanceAdapter` and
+answer 500. The adapter now treats that failure, and a refused connection, as card-issuance being
+unreachable: a lookup that cannot complete is `CardIssuerUnavailableException`, mapped by
+`CardIssuerUnavailableExceptionMapper` to 503 `ISSUER_UNAVAILABLE` and records nothing; a decision
+call that cannot complete is a recorded decline with `ISSUER_UNAVAILABLE`. No new endpoint, caller,
+credential or privilege. The other outbound clients in this service already fail closed: fraud
+scoring catches any failure and leaves the committed authorisation unchanged, and ledger posting
+turns any failure after clearing into a visible posting outcome. Rollback: revert the change; an
+unreachable token issuer then answers 500 again.
