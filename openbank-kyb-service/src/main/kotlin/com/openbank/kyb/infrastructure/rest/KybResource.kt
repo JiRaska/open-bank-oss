@@ -29,6 +29,7 @@ import com.openbank.kyb.application.port.`in`.StartCaseCommand
 import com.openbank.kyb.application.port.`in`.WithdrawExitCommand
 import com.openbank.kyb.application.port.out.BeneficialOwnershipPort
 import com.openbank.kyb.application.usecase.CaseCallerMismatchException
+import com.openbank.kyb.application.usecase.CaseNotFoundException
 import com.openbank.kyb.domain.model.CaseStatus
 import com.openbank.kyb.domain.model.FindingDisposition
 import com.openbank.kyb.domain.model.IdentifierScheme
@@ -296,8 +297,15 @@ class KybResource {
     suspend fun get(@PathParam("id") id: UUID, @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?): Response {
         val scope = customerContext.scope(customerPartyId)
         if (scope is CustomerScope.MissingCustomer) return notFound()
-        val case = onboarding.get(id)
         val viewer = (scope as? CustomerScope.Customer)?.partyId
+        // A customer read must not tell a missing case from a foreign one. Loading first threw
+        // CASE_NOT_FOUND, whose body names the id; a foreign existing case already used notFound().
+        val case = try {
+            onboarding.get(id)
+        } catch (missing: CaseNotFoundException) {
+            if (viewer != null) return notFound()
+            throw missing
+        }
         if (viewer != null) {
             val involved =
                 case.initiatorPartyId == viewer || case.signers.any { it.partyId == viewer }

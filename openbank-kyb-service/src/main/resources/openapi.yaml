@@ -25,7 +25,8 @@ info:
   # `monitoring=open` filter of `GET /cases` to its own `GET /monitoring/holds`. Additive response
   # field `Monitoring.exitProposal`. A confirmed sanctions match publishes no event.
   # 1.11.0 -> 1.11.1: customerPartyId documents that a customer-acting caller without the header is refused (#17843).
-  version: 1.11.1
+  # 1.11.1 -> 1.11.2: a customer read documents that a missing case and a foreign case share one 404.
+  version: 1.11.2
   description: |
     Legal-entity verification and business onboarding (ADR-0284). Business identifiers are
     verified against public registers (ARES for CZ, GLEIF for LEI, manual attestation elsewhere);
@@ -213,7 +214,7 @@ paths:
   /api/v1/kyb/cases/{id}:
     get:
       tags: [KYB]
-      summary: One case; 404 for a customer who is neither initiator nor signer
+      summary: One case; 404 for a customer who is neither initiator nor signer, with the same body as a missing case
       operationId: getCase
       parameters:
         - $ref: '#/components/parameters/caseId'
