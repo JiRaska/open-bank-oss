@@ -4,7 +4,7 @@ Customer-to-party delegated access (ADR-0232): granular, SCA-bound grants over p
 
 ## Customer scope
 
-A call from customer-edge is scoped by `X-Customer-Party-Id`. The edge service account also holds `ROLE_OPERATOR`, so the absence of that header is not staff reach. `DelegationResource` decides from the verified token (`CustomerContext`, #17843): customer-edge without the header is refused, and a staff or other machine caller without the header keeps the reach its role and OPA grant already decide.
+A call from customer-edge is scoped by `X-Customer-Party-Id`. The edge service account also holds `ROLE_OPERATOR`, so the absence of that header is not staff reach. `DelegationResource` and `SpendReservationResource` decide from the verified token (`CustomerContext`, #17843): customer-edge without the header is refused, and a staff or other machine caller without the header keeps the reach its role and OPA grant already decide. A reservation write with no party is not treated as a bank call.
 
 ## KYB authority client
 
