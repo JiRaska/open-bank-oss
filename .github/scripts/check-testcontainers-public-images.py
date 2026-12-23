@@ -12,6 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 INVENTORY = ROOT / ".github/testcontainers-public-images.tsv"
+PREWARM = ROOT / ".github/scripts/service-ci-steps/prewarm-public-images.sh"
 IMAGE_RE = re.compile(
     r"""(?:DockerImageName\.parse|PostgreSQLContainer|GenericContainer|KGenericContainer|KafkaContainer|RedpandaContainer|ToxiproxyContainer|(?<![A-Za-z])container)"""
     r"""\s*(?:<[^>]*>)?\s*\(\s*"([^"]+)"|"""
@@ -214,6 +215,20 @@ def check(root: Path, inventory_path: Path) -> int:
     return 0
 
 
+def prewarm_rejects_digest_tags(path: Path) -> int:
+    # Docker refuses `docker tag image name:tag@sha256:...`. A digest form still
+    # resolves once the canonical tag exists, so the helper must not try to tag it.
+    if not path.is_file():
+        print(f"missing prewarm helper: {path}")
+        return 1
+    for raw in path.read_text().splitlines():
+        line = raw.strip()
+        if line.startswith("docker tag") and "@$digest" in line:
+            print(f"prewarm tags a digest reference Docker refuses: {line}")
+            return 1
+    return 0
+
+
 def inventory_aliases_used(path: Path, used: set[str]) -> set[str]:
     matched: set[str] = set()
     for raw in path.read_text().splitlines():
@@ -291,7 +306,15 @@ def self_test() -> int:
         try:
             load_inventory(inventory)
         except SystemExit:
-            print("self-test: dynamic image, unused pin, and malformed digest were rejected")
+            bad = root / "prewarm.sh"
+            bad.write_text('docker tag "$source" "$canonical@$digest"\n')
+            if prewarm_rejects_digest_tags(bad) == 0:
+                print("self-test: digest tag was accepted")
+                return 1
+            if prewarm_rejects_digest_tags(PREWARM) != 0:
+                print("self-test: committed prewarm helper tags a digest reference")
+                return 1
+            print("self-test: dynamic image, unused pin, malformed digest, and digest tag were rejected")
             return 0
         print("self-test: malformed digest was accepted")
         return 1
@@ -305,7 +328,10 @@ def main() -> int:
     if args.self_test:
         return self_test()
     if args.enforce:
-        return check(ROOT, INVENTORY)
+        status = check(ROOT, INVENTORY)
+        if status != 0:
+            return status
+        return prewarm_rejects_digest_tags(PREWARM)
     parser.error("pass --self-test or --enforce")
     return 2
 

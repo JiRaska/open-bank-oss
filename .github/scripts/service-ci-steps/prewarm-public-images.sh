@@ -50,24 +50,25 @@ mentions() {
 prewarm() {
   local mirror="$1" upstream="$2" canonical="$3" aliases="$4" digest="sha256:$5"
   local source="$mirror@$digest"
-  if ! docker --config "$config_dir" pull --platform "$platform" "$source"; then
+  # </dev/null keeps docker from consuming the inventory loop's stdin.
+  if ! docker --config "$config_dir" pull --platform "$platform" "$source" </dev/null; then
     # Public caches can evict images. The upstream fallback must match the same digest.
     source="$upstream@$digest"
-    docker --config "$config_dir" pull --platform "$platform" "$source"
+    docker --config "$config_dir" pull --platform "$platform" "$source" </dev/null
   fi
   local actual
-  actual="$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$source")"
+  actual="$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$source" </dev/null)"
   if [[ "$actual" != "$platform" ]]; then
     printf 'Pinned image %s resolved to %s, expected %s\n' "$source" "$actual" "$platform" >&2
     return 1
   fi
-  docker tag "$source" "$canonical"
-  docker tag "$source" "$canonical@$digest"
+  # Docker refuses a tag whose name is a digest reference (`name:tag@sha256:...`).
+  # Once the canonical tag exists, that digest form resolves to the same image.
+  docker tag "$source" "$canonical" </dev/null
   local alias
   IFS=',' read -r -a alias_list <<< "$aliases"
   for alias in "${alias_list[@]}"; do
-    [[ -n "$alias" ]] && docker tag "$source" "$alias"
-    [[ -n "$alias" ]] && docker tag "$source" "$alias@$digest"
+    [[ -n "$alias" ]] && docker tag "$source" "$alias" </dev/null
   done
 }
 
