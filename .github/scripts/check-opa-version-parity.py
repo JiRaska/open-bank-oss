@@ -224,8 +224,24 @@ INSTALL_HINT = re.compile(
     r"OPA_SHA256|open-policy-agent/opa/releases/(?:download/\s*v?\d|latest/download)|"
     r"openpolicyagent\.org/downloads/(?:\s*v?\d|latest)|"
     r"(?:--repo(?:=|\s+)|(?:^|\s)-R(?:=|\s*)|GH_REPO\s*[:=]\s*)"
-    r"[\"']?(?:https://github\.com/|github\.com/)?open-policy-agent/opa"
+    r"[\"']?(?:https://github\.com/|github\.com/)?open-policy-agent/opa|"
+    r"go\s+install\s+(?:github\.com/)?open-policy-agent/opa(?:/v\d+)?"
 )
+# `go install module@version` is how this repo already pins a CI tool. The
+# module path may carry a `/v1` suffix, and the version may be `@latest`.
+GO_INSTALL = re.compile(
+    r"go\s+install\s+(?:github\.com/)?open-policy-agent/opa(?:/v\d+)?"
+    r"(?:@(v(\d+\.\d+\.\d+)|latest))?"
+)
+# Operational copies are not limited to shell and YAML. A download in a
+# `.toml`, `.go`, or template file is still an install copy.
+INSTALL_SUFFIXES = {
+    ".py", ".sh", ".bash", ".yml", ".yaml", ".mk", ".groovy", ".kts", ".kt", ".java",
+    ".gradle", ".xml", ".ts", ".tsx", ".json", ".properties",
+    ".mjs", ".cjs", ".js", ".tf",
+    ".tfvars", ".hcl", ".tftpl", ".tmpl", ".tpl",
+    ".go", ".toml", ".gotmpl", ".j2", ".example", ".env", ".conf", ".in", ".template",
+}
 
 def load_pin(root: pathlib.Path) -> dict:
     path = root / PIN
@@ -275,7 +291,7 @@ def _installs_opa(text: str) -> bool:
     # text then misses the install hint even though the joined command still
     # downloads OPA. Joining every file is the slow path; only a file that
     # already names an OPA download, a release, or a line continuation needs it.
-    if INSTALL_HINT.search(text):
+    if INSTALL_HINT.search(text) or GO_INSTALL.search(text):
         return True
     lowered = text.lower()
     if not (
@@ -284,11 +300,16 @@ def _installs_opa(text: str) -> bool:
         or "releases/" in lowered
         or "opa_sha256" in lowered
         or "open-policy-agent/opa" in lowered
+        or "go install" in lowered
     ):
         return False
+    joined = _joined_lines(text)
+    joined_strings = _joined_strings(text)
     return bool(
-        INSTALL_HINT.search(_joined_lines(text))
-        or INSTALL_HINT.search(_joined_strings(text))
+        INSTALL_HINT.search(joined)
+        or INSTALL_HINT.search(joined_strings)
+        or GO_INSTALL.search(joined)
+        or GO_INSTALL.search(joined_strings)
     )
 
 
@@ -334,12 +355,22 @@ def workflow_findings(path: pathlib.Path, pin: dict, text: str | None = None) ->
         else:
             # Each download is its own install. A pinned sibling does not version this one.
             found.append(f"{path}: gh release download names no OPA version")
+    go_versions = set()
+    for match in GO_INSTALL.finditer(_joined_lines(text)):
+        spec = match.group(1)
+        if spec is None:
+            found.append(f"{path}: go install names no OPA version")
+        elif spec == "latest":
+            found.append(f"{path}: installs OPA from latest")
+        else:
+            go_versions.add(match.group(2))
     versions = (
         set(VERSION_IN_URL.findall(text))
         | set(VERSION_IN_URL.findall(_joined_lines(text)))
         | set(VERSION_IN_URL.findall(_joined_strings(text)))
         | set(OPA_VERSION_ASSIGN.findall(text))
         | gh_versions
+        | go_versions
     )
     if not versions:
         found.append(f"{path}: installs OPA but names no version")
@@ -395,11 +426,11 @@ def image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int]:
         )
         # A runtime test, a Makefile, a suffixless installer, and a service-local
         # script are still image copies. Skipping *_test.py left those pins green.
-        install_copy = path.name in {"Makefile", "makefile", "GNUmakefile"} or path.suffix in {
-            ".mk", ".bash", ".sh", ".py", ".kt", ".java", ".kts", ".gradle", ".groovy", ".xml",
-            ".ts", ".tsx", ".json", ".properties", ".mjs", ".cjs", ".js", ".tf",
-            ".tfvars", ".hcl", ".tftpl", ".tmpl", ".tpl",
-        } or path.suffix == ""
+        install_copy = (
+            path.name in {"Makefile", "makefile", "GNUmakefile"}
+            or path.suffix.lower() in INSTALL_SUFFIXES
+            or path.suffix == ""
+        )
         script_copy = path.name != "check-opa-version-parity.py" and (
             (root / SCRIPTS) in path.parents
             or (root / "scripts") in path.parents
@@ -654,12 +685,7 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
         if (root / WORKFLOWS) in path.parents or (root / ACTIONS) in path.parents:
             continue
         install_suffix = (
-            path.suffix in {
-                ".py", ".sh", ".bash", ".yml", ".yaml", ".mk", ".groovy", ".kts", ".kt", ".java",
-                ".gradle", ".xml", ".ts", ".tsx", ".json", ".properties",
-                ".mjs", ".cjs", ".js", ".tf",
-                ".tfvars", ".hcl", ".tftpl", ".tmpl", ".tpl",
-            }
+            path.suffix.lower() in INSTALL_SUFFIXES
             or path.suffix == ""
             or path.name in {"Makefile", "makefile", "GNUmakefile"}
         )
@@ -1366,6 +1392,87 @@ def self_test() -> int:
             ),
         ),
         lambda findings, subjects: any("opa.tpl" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "go install drift fails",
+        lambda root: (
+            (root / ".github/workflows").mkdir(parents=True, exist_ok=True),
+            (root / ".github/workflows/go-install-opa.yml").write_text(
+                "name: go-install\non: workflow_dispatch\njobs:\n  x:\n    runs-on: ubuntu-latest\n"
+                "    steps:\n      - run: go install github.com/open-policy-agent/opa@v1.21.1\n"
+            ),
+        ),
+        lambda findings, subjects: any("go-install-opa.yml" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "go install module path drift fails",
+        lambda root: (
+            (root / ".github/scripts").mkdir(parents=True, exist_ok=True),
+            (root / ".github/scripts/install-opa.sh").write_text(
+                "go install github.com/open-policy-agent/opa/v1@v1.21.1\n"
+            ),
+        ),
+        lambda findings, subjects: any("install-opa.sh" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "toml download drift fails",
+        lambda root: (
+            (root / "openbank-libs/gradle").mkdir(parents=True, exist_ok=True),
+            (root / "openbank-libs/gradle/opa.versions.toml").write_text(
+                'opa_url = "https://github.com/open-policy-agent/opa/releases/download/v1.21.1/opa_linux_amd64"\n'
+            ),
+        ),
+        lambda findings, subjects: any("opa.versions.toml" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "go download drift fails",
+        lambda root: (
+            (root / "openbank-infra/tests/canary").mkdir(parents=True, exist_ok=True),
+            (root / "openbank-infra/tests/canary/install-opa.go").write_text(
+                'package main\nconst url = "https://github.com/open-policy-agent/opa/releases/download/v1.21.1/opa_linux_amd64"\n'
+            ),
+        ),
+        lambda findings, subjects: any("install-opa.go" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "gotmpl download drift fails",
+        lambda root: (
+            (root / "openbank-infra").mkdir(parents=True, exist_ok=True),
+            (root / "openbank-infra/user-data.sh.gotmpl").write_text(
+                "curl -L https://github.com/open-policy-agent/opa/releases/download/v1.21.1/opa_linux_amd64\n"
+            ),
+        ),
+        lambda findings, subjects: any("user-data.sh.gotmpl" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "jinja download drift fails",
+        lambda root: (
+            (root / "openbank-infra").mkdir(parents=True, exist_ok=True),
+            (root / "openbank-infra/user-data.sh.j2").write_text(
+                "curl -L https://github.com/open-policy-agent/opa/releases/download/v1.21.1/opa_linux_amd64\n"
+            ),
+        ),
+        lambda findings, subjects: any("user-data.sh.j2" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "env example download drift fails",
+        lambda root: (
+            (root / "openbank-infra").mkdir(parents=True, exist_ok=True),
+            (root / "openbank-infra/install.env.example").write_text(
+                "curl -L https://github.com/open-policy-agent/opa/releases/download/v1.21.1/opa_linux_amd64\n"
+            ),
+        ),
+        lambda findings, subjects: any("install.env.example" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "service toml image drift fails",
+        lambda root: (
+            (root / "openbank-product-catalog").mkdir(parents=True, exist_ok=True),
+            (root / "openbank-product-catalog/opa.toml").write_text(
+                'image = "docker.io/openpolicyagent/opa:1.21.1"\n'
+            ),
+        ),
+        lambda findings, subjects: any("opa.toml" in item and "1.21.1" in item for item in findings),
     )
     run_case(
         "gitops build image drift fails",
