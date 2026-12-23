@@ -18,7 +18,7 @@ The generated `00-build` page in this same documentation index reports the relea
 
 ## Customer and offer callers
 
-Customer reservation and release endpoints accept the configured customer-edge service account only when the verified JWT client id, subject and Keycloak service-account username match. The offer read admits the campaign service account under the same binding. An operator role admits a verified interactive user session, but cannot make an unrelated machine token an offer reader.
+Customer reservation and release endpoints accept the configured customer-edge service account only when the verified JWT client id, subject and Keycloak service-account username match. The party on those calls comes from `CustomerContext`, not from the presence of `X-Customer-Party-Id`. A customer-acting caller without a usable party header is refused with 400. The offer read admits the campaign service account under the same binding. An operator role admits a verified interactive user session, but cannot make an unrelated machine token an offer reader.
 
 ## Offer creation traces
 
