@@ -53,6 +53,7 @@ class PensionStateGaugeRefresherCronIT {
             "payment_instructions_pending",
             "incentive_claims_pending",
             "state_contribution_returns_due",
+            "annuity_purchases_applied",
         ).forEach { queue ->
             assertThat(registry.find("openbank.pension.queue.oldest_age_seconds").tag("queue", queue).gauge())
                 .describedAs("queue=%s", queue).isNotNull()
