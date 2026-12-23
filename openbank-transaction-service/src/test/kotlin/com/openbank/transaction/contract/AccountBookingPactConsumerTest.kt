@@ -21,9 +21,9 @@ import org.junit.jupiter.api.extension.ExtendWith
 import java.util.UUID
 
 /**
- * Legacy reads remain valid before context enrichment. BranchPaymentRecoveryIT exercises the
- * positive branch-context transport and SQL pin. Existing Account @PactFolder states replay these
- * interactions without inventing attribution for historical accounts.
+ * Booking reads account identity, routing context and whether the account may be credited.
+ * A missing standing is not treated as permission to credit (#19363). Existing Account
+ * @PactFolder states replay these interactions; the seeded account is ACTIVE, so mayCredit is true.
  */
 @ExtendWith(PactConsumerTestExt::class)
 @PactTestFor(providerName = "openbank-account-service", pactVersion = PactSpecVersion.V3)
@@ -34,7 +34,7 @@ class AccountBookingPactConsumerTest {
     @Pact(consumer = "openbank-transaction-service", provider = "openbank-account-service")
     fun accountRead(builder: PactDslWithProvider): RequestResponsePact = builder
         .given("an account owned by a known party exists")
-        .uponReceiving("Transaction reads immutable account identity before pinning a payment route")
+        .uponReceiving("Transaction reads account identity and credit standing before booking")
         .path("/api/v1/accounts/$accountId").method("GET")
         .willRespondWith().status(200)
         .headers(mapOf("Content-Type" to "application/json"))
@@ -42,6 +42,7 @@ class AccountBookingPactConsumerTest {
             newJsonBody {
                 it.stringValue("id", accountId)
                 it.stringValue("currencyCode", "CZK")
+                it.`object`("standing") { standing -> standing.booleanValue("mayCredit", true) }
             }.build(),
         )
         .toPact()
@@ -55,13 +56,14 @@ class AccountBookingPactConsumerTest {
 
     @Test
     @PactTestFor(pactMethod = "accountRead")
-    fun `legacy account identity does not fabricate a booking context`(server: MockServer) {
+    fun `account identity does not fabricate a booking context and publishes credit standing`(server: MockServer) {
         val json = given().baseUri(server.getUrl()).get("/api/v1/accounts/$accountId")
             .then().statusCode(200).extract().asString()
         val account = ObjectMapper().registerKotlinModule().readValue(json, AccountBookingView::class.java)
         assertThat(account.id).isEqualTo(UUID.fromString(accountId))
         assertThat(account.bookingContext).isNull()
         assertThat(account.currencyCode).isEqualTo("CZK")
+        assertThat(account.standing?.mayCredit).isTrue()
     }
 
     @Test

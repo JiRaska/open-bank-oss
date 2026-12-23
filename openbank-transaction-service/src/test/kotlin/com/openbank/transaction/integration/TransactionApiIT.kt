@@ -27,6 +27,7 @@ import java.util.UUID
 
 @QuarkusTest
 @QuarkusTestResource(com.openbank.transaction.it.PostgresRedpandaTestResource::class)
+@QuarkusTestResource(LedgerWireMockResource::class)
 @TestMethodOrder(MethodOrderer.OrderAnnotation::class)
 class TransactionApiIT {
 
@@ -87,6 +88,42 @@ class TransactionApiIT {
 
         createdTransactionId = response.extract().body().jsonPath().getString("id")
         assertThat(createdTransactionId).isNotNull
+    }
+
+    @Test
+    @Order(99)
+    @TestSecurity(user = "00000000-0000-0000-0000-000000000099", roles = ["ROLE_OPERATOR"])
+    fun `POST transactions refuses a credit to an account that may not be credited`() {
+        val closed = UUID.randomUUID()
+        LedgerWireMockResource.server.stubFor(
+            com.github.tomakehurst.wiremock.client.WireMock.get(
+                com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo("/api/v1/accounts/$closed"),
+            ).willReturn(
+                com.github.tomakehurst.wiremock.client.WireMock.okJson(
+                    """{"id":"$closed","bookingContext":null,"standing":{"mayCredit":false}}""",
+                ),
+            ),
+        )
+        Given {
+            contentType("application/json")
+            body(
+                """
+                {
+                  "idempotencyKey": "${UUID.randomUUID()}",
+                  "type": "CREDIT",
+                  "targetAccountId": "$closed",
+                  "amount": "10.00",
+                  "currencyCode": "CZK",
+                  "valueDate": "$today"
+                }
+                """.trimIndent(),
+            )
+        } When {
+            post("/api/v1/transactions")
+        } Then {
+            statusCode(422)
+            body("code", equalTo("TARGET_ACCOUNT_NOT_CREDITABLE"))
+        }
     }
 
     @Test

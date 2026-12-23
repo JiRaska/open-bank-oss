@@ -27,7 +27,7 @@
     "integrity-hash": {
       "compliant": 0,
       "interim-ok": 0,
-      "gap": 53,
+      "gap": 54,
       "unknown-default": 0
     }
   },
@@ -4769,6 +4769,17 @@
       "file": "openbank-mcp-service",
       "subject": "SHA-256",
       "algorithm": "SHA-256 in 9 file(s)",
+      "cnsaStatus": "gap",
+      "basis": "CNSA 2.0 hashing is SHA-384/512; listed only, never gated",
+      "acknowledged": null
+    },
+    {
+      "id": "hash-usage:openbank-operational-resilience-service:SHA-256",
+      "category": "integrity-hash",
+      "kind": "hash-usage",
+      "file": "openbank-operational-resilience-service",
+      "subject": "SHA-256",
+      "algorithm": "SHA-256 in 1 file(s)",
       "cnsaStatus": "gap",
       "basis": "CNSA 2.0 hashing is SHA-384/512; listed only, never gated",
       "acknowledged": null

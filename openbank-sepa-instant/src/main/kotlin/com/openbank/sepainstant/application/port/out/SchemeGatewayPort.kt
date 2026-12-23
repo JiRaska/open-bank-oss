@@ -19,9 +19,14 @@ interface SchemeGatewayPort {
 
 /**
  * The scheme's verdict, mapped from the `pacs.002` `TxSts`. [accepted] is true for `ACSC`;
- * [reasonCode] carries the ISO 20022 `ExternalStatusReason1Code` on a reject.
+ * [pending] is true for `RCVD` and `ACSP`, which are not a reject; [reasonCode] carries the
+ * ISO 20022 `ExternalStatusReason1Code` on a reject.
  */
-data class SchemeSubmissionOutcome(val accepted: Boolean, val reasonCode: String?)
+data class SchemeSubmissionOutcome(val accepted: Boolean, val reasonCode: String?, val pending: Boolean = false)
 
-/** Thrown when the scheme gateway is unreachable; the rail fails closed (holds, never settles). */
-class SchemeGatewayUnavailableException(cause: Throwable) : RuntimeException("scheme gateway unavailable", cause)
+/**
+ * Thrown when the scheme gateway is unreachable; the rail fails closed (holds, never settles).
+ * [requestLeftThisProcess] is false only when the failure proves nothing was sent.
+ */
+class SchemeGatewayUnavailableException(cause: Throwable, val requestLeftThisProcess: Boolean = true) :
+    RuntimeException("scheme gateway unavailable", cause)

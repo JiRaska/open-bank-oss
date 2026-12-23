@@ -138,6 +138,23 @@ class SwiftBookingClockIT {
     }
 
     @Test
+    fun `a scheme submission commits the dispatch claim and a later merge cannot clear it`() {
+        val id = send()
+        assertThat(row(id)["status"]).isEqualTo("SENT")
+        assertThat(dispatchedAt(id)).isNotNull()
+
+        execute("update swift_messages set status = 'VALIDATED' where id = '$id'")
+        val claimedAgain = onContext { repository.claimSchemeDispatch(id, Instant.now()) }
+        assertThat(claimedAgain).isFalse()
+
+        val current = onContext { checkNotNull(repository.findById(id)) }
+        onContext { repository.save(current.copy(status = SwiftStatus.SENT, schemeDispatchedAt = null)) }
+        assertThat(dispatchedAt(id))
+            .describedAs("a later aggregate merge must not erase the claim committed before the scheme call")
+            .isNotNull()
+    }
+
+    @Test
     fun `due is committed before provider and proof status and outbox commit atomically`() {
         val transactionId = UUID.randomUUID()
         behavior = { message ->
@@ -343,6 +360,16 @@ class SwiftBookingClockIT {
     private fun operator(id: UUID, path: String, field: String) {
         given().contentType("application/json").body(mapOf(field to "controlled"))
             .post("/api/v1/swift/$id/$path").then().statusCode(200)
+    }
+
+    private fun dispatchedAt(id: UUID): String? = dataSource.connection.use { connection ->
+        connection.prepareStatement("select scheme_dispatched_at from swift_messages where id = ?").use { statement ->
+            statement.setObject(1, id)
+            statement.executeQuery().use { result ->
+                check(result.next())
+                result.getString(1)
+            }
+        }
     }
 
     private fun storedInstant(id: UUID, column: String): Instant = dataSource.connection.use { connection ->
