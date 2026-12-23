@@ -73,9 +73,15 @@ class EvidencePlanGuardTest(unittest.TestCase):
         self.assertNotIn('repository/*', pull)
         mirror_definition = (REPO_ROOT / "openbank-infra/aws/envs/sandbox-platform/ecr-pull-through-cache.tf").read_text()
         declared = set(re.findall(r'ecr_repository_prefix\s*=\s*"([^"\n]+)"', mirror_definition))
-        permissions = re.search(r'for prefix in \[([^\]]+)\]', pull)
-        self.assertIsNotNone(permissions)
-        self.assertEqual(set(re.findall(r'"([^"\n]+)"', permissions.group(1))), declared)
+        prefix_lists = re.findall(r'for prefix in \[([^\]]+)\]', pull)
+        self.assertEqual(len(prefix_lists), 2)
+        self.assertEqual(set(re.findall(r'"([^"\n]+)"', prefix_lists[0])), declared)
+        # Bank-owned mirror namespaces running pinned by digest. Without read
+        # access to them the exact rescan cannot verify every running identity,
+        # coverage never completes, and runtime VEX triage auto-close deadlocks
+        # with every stale issue held open (ADR-0408 D6).
+        self.assertEqual(set(re.findall(r'"([^"\n]+)"', prefix_lists[1])),
+                         {"eks", "karpenter", "mirror-gcr", "reg-kyverno"})
         self.assertIn('repository/${prefix}/*', pull)
         managed = re.search(r'for repository in \[([^\]]+)\]', pull)
         self.assertIsNotNone(managed)
