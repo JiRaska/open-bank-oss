@@ -318,7 +318,7 @@ CHAR_CONCAT_RE = re.compile(
     r"""\b([A-Za-z_][A-Za-z0-9_]*)\s*\+\s*':'\s*\+\s*([A-Za-z_][A-Za-z0-9_]*)\b"""
 )
 JOIN_ANY_RE = re.compile(
-    r"""(?:listOf|arrayOf)\(([^)]*)\)\.joinToString\(\s*(?:separator\s*=\s*)?(?:"([^"]*)"|([A-Za-z_][A-Za-z0-9_]*))(?:\s*,[^)]*)?\s*\)"""
+    r"""(?:listOf|mutableListOf|arrayListOf|listOfNotNull|arrayOf)\(([^)]*)\)\.joinToString\(\s*(?:separator\s*=\s*)?(?:"([^"]*)"|([A-Za-z_][A-Za-z0-9_]*))(?:\s*,[^)]*)?\s*\)"""
 )
 CONCAT_IDENT_RE = re.compile(
     r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\+\s*([A-Za-z_][A-Za-z0-9_]*)\b"
@@ -333,7 +333,7 @@ JOIN_LIST_RE = re.compile(
     r"""listOf\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\)\.joinToString\(\s*"([^"]*)"\s*\)"""
 )
 WITH_IMAGE_IDENT_RE = re.compile(
-    r"""\.(?:withDockerImageName|setDockerImageName)\(\s*(?:dockerImageName\s*=\s*)?([^)]+?)\s*\)"""
+    r"""(?:\.|(?<![A-Za-z0-9_.]))(?:withDockerImageName|setDockerImageName)\(\s*(?:dockerImageName\s*=\s*)?([^)]+?)\s*\)"""
 )
 APPEND_RE = re.compile(r"""append\(\s*(?:"([^"]*)"|([A-Za-z_][A-Za-z0-9_]*))\s*\)""")
 
@@ -839,6 +839,8 @@ def self_test() -> int:
             ("SetTrim.kt", 'val fallback = "example/set-trim:1"\nGenericContainer("postgres:18.6-alpine").setDockerImageName(fallback.trim())\n'),
             ("JoinArray.kt", 'val repo = "example/join-array"\nval tag = "1"\nGenericContainer(arrayOf(repo, tag).joinToString(":"))\n'),
             ("JoinLimit.kt", 'GenericContainer(listOf("example/join-limit", "1").joinToString(":", limit = 2))\n'),
+            ("JoinMutable.kt", 'val repo = "example/join-mutable"\nval tag = "1"\nGenericContainer(mutableListOf(repo, tag).joinToString(":"))\n'),
+            ("SetApply.kt", 'val fallback = "example/set-apply:1"\nGenericContainer("postgres:18.6-alpine").apply { setDockerImageName(fallback) }\n'),
         ):
             (src / name).write_text(body)
             if check(root, inventory) == 0:
