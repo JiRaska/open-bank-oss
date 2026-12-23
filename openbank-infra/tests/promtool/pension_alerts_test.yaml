@@ -79,6 +79,7 @@ tests:
               severity: warning
               team: pension
             exp_annotations:
+              absence: "covered-by:PensionAnnuityPurchaseAppliedGaugeAbsent"
               description: "The oldest APPLIED annuity purchase is 3h 16m 0s old. The premium may already have been paid. Restart it with the operator sync; do not pay the partner by hand."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/pension-alerts.md#pensionannuitypurchaseappliedstuck"
               summary: "Pension annuity purchase APPLIED for more than 2 hours"

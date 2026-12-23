@@ -27,7 +27,8 @@ info:
   #        reference) and Contract gains `participantBirthDate`. MINOR per ADR-0048.
   # 2.4.0: additive (#19354) — error answers of the annuity refund: 409 and 503 on the operator sync,
   #        503 on the cooling-off cancellation. MINOR per ADR-0048.
-  # 2.4.1: the operator annuity sync also resumes a purchase left SELECTED or APPLIED (#19368).
+  # 2.4.1: the operator annuity sync also resumes a purchase left SELECTED or APPLIED, and only
+  #        once the payout is IN_PAYMENT (#19368).
   version: 2.4.1
   description: |
     Participant-side pension contracts (ADR-0334). A contract is created under the jurisdiction

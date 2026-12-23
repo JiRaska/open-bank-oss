@@ -243,6 +243,33 @@ class AnnuityMarketplaceServiceTest {
         assertThat(w.payments.orders.map { it.idempotencyKey }.distinct()).hasSize(1)
     }
 
+    @Test
+    fun `sync of a SELECTED purchase does not apply or pay while the payout is still quoted`(): Unit = runBlocking {
+        val w = world()
+        w.select("alpha")
+        assertThat(w.payouts.findById(w.payout.id)?.status).isEqualTo(PayoutStatus.QUOTED)
+
+        val synced = w.service.sync(w.payout.id)
+
+        assertThat(synced.status).isEqualTo(AnnuityPurchaseStatus.SELECTED)
+        assertThat(w.adapter.applications).isEmpty()
+        assertThat(w.payments.orders).isEmpty()
+        assertThat(w.service.payoutWorkflowMayRestart(w.payout.id)).isFalse()
+    }
+
+    @Test
+    fun `sync of a SELECTED purchase places it once the payout is in payment`(): Unit = runBlocking {
+        val w = world()
+        w.select("alpha")
+        w.inPayment()
+
+        val synced = w.service.sync(w.payout.id)
+
+        assertThat(synced.status).isEqualTo(AnnuityPurchaseStatus.ACTIVE)
+        assertThat(w.payments.orders).hasSize(1)
+        assertThat(w.service.payoutWorkflowMayRestart(w.payout.id)).isTrue()
+    }
+
     // ---- premium paid, outcome not recorded (#19354) ----
 
     @Test
