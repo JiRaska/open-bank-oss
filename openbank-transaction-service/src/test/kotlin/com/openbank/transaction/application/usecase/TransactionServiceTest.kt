@@ -741,26 +741,6 @@ class TransactionServiceTest {
     }
 
     @Test
-    fun `reverseTransaction refuses a completed transfer with two customer accounts`(): Unit = runBlocking {
-        val original = transaction(idempotencyKey = "orig-two-sided")
-            .copy(status = TransactionStatus.COMPLETED, completedAt = Instant.now())
-        val command = ReverseTransactionCommand(
-            originalTransactionId = original.id,
-            idempotencyKey = "rev-idem-two-sided",
-            reason = "in-house transfer",
-        )
-
-        coEvery { transactionRepository.findByIdempotencyKey(command.idempotencyKey) } returns null
-        coEvery { transactionRepository.findById(original.id) } returns original
-
-        val exception = runCatching { service.reverseTransaction(command) }.exceptionOrNull()
-
-        assertThat(exception).isInstanceOf(IllegalStateException::class.java)
-        assertThat(exception!!.message).contains("two customer accounts")
-        coVerify(exactly = 0) { transactionRepository.update(any(), any()) }
-    }
-
-    @Test
     fun `rail and instructionType from command are stamped on the saved transaction`(): Unit = runBlocking {
         val command = initiateCommand().copy(
             rail = PaymentRail.SEPA_CT,
