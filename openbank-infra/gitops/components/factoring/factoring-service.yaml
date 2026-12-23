@@ -38,7 +38,7 @@ spec:
       containers:
         - name: factoring-service
           # Placeholder: no image exists for this commit. The running pods use a hand-made image. Auto-deploy replaces this pin after the first build; adopt the directory only then.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-factoring-service:sandbox-ace27cab@sha256:5f49c7af4fa20b35d53c720ae1b33cf185c8d11995f47a4131d0f3fc353e354f
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-factoring-service:sandbox-694f2c77@sha256:7a73fc5f5d4c0451a55266ad0313b73399805fe34d6ae9def90b815f2cda2f87
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
