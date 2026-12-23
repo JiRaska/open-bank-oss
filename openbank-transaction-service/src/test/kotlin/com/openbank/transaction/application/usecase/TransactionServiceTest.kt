@@ -107,7 +107,10 @@ class TransactionServiceTest {
         workflowClient,
         bookingClock,
     ).also { subject ->
-        subject.accountBookings = mockk { coEvery { context(any(), any(), any()) } returns null }
+        subject.accountBookings = mockk {
+            coEvery { context(any(), any(), any()) } returns null
+            coEvery { requireTargetCreditable(any(), any()) } returns Unit
+        }
         subject.branchDispatch = mockk { coEvery { start(any()) } returns Unit }
     }
 
@@ -138,6 +141,23 @@ class TransactionServiceTest {
         assertThat(runCatching { service.initiateTransaction(command) }.exceptionOrNull())
             .isInstanceOf(IllegalStateException::class.java)
         coVerify(exactly = 0) { transactionRepository.save(any(), any()) }
+    }
+
+    @Test
+    fun `a target that cannot be credited is refused before persistence or workflow`(): Unit = runBlocking {
+        val command = initiateCommand()
+        coEvery { transactionRepository.findByIdempotencyKey(any()) } returns null
+        coEvery {
+            service.accountBookings.requireTargetCreditable(command.targetAccountId!!, false)
+        } throws com.openbank.libs.domain.error.RuleViolation(
+            clientMessage = "The target account cannot receive a credit",
+            errorCode = com.openbank.transaction.domain.model.TransactionBookingErrorCode.TARGET_ACCOUNT_NOT_CREDITABLE,
+        )
+
+        assertThat(runCatching { service.initiateTransaction(command) }.exceptionOrNull())
+            .isInstanceOf(com.openbank.libs.domain.error.RuleViolation::class.java)
+        coVerify(exactly = 0) { transactionRepository.save(any(), any()) }
+        verify(exactly = 0) { workflowClient.newWorkflowStub(any<Class<*>>(), any<WorkflowOptions>()) }
     }
 
     @Test

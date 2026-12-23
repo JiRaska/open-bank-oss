@@ -1375,8 +1375,12 @@ The new egress policy of `factoring-service` names the `payments` namespace, but
 - **Residual risk:** this client has no consumer contract of its own for the IBAN lookup, so no contract test
   guards that route or the code. If account-service changed the code, nothing would be rejected before
   submission, and an unknown payee would be held at settlement as `payee-lookup-unavailable`.
-- **Residual risk:** the lookup says that an account exists, not that it may be credited. A closed or frozen
-  payee account counts as found, and neither transaction-service nor the ledger refuses the credit.
+- **Residual risk:** the lookup used to say only that an account exists. Since #19363 the same lookup reads
+  `standing.mayCredit`. An in-house payee with `mayCredit: false` is rejected before submission with
+  `BENEFICIARY_ACCOUNT_CLOSED` (`AC04`). A missing `mayCredit` is not a refusal. If the account becomes
+  uncreditable only after the scheme accepted the payment, settlement treats transaction-service's
+  `TARGET_ACCOUNT_NOT_CREDITABLE` as terminal and rejects the payment instead of retrying for seven days.
+  Scheme reconciliation of that already-accepted payment stays an operator action.
 - **Residual risk:** an operator's rejection does not cancel a booking in flight, so money can move on a
   `REJECTED` payment. Pods of the older version book debit-only until the rollout is complete. Runbook 0032
   has the second check for the first case and a read-only query for the second.
