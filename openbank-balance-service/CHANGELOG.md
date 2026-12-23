@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.27.3](https://github.com/JiRaska/open-bank-oss/compare/balance-service-v1.27.2...balance-service-v1.27.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **balance:** refuse a direct credit when account standing denies it ([#20233](https://github.com/JiRaska/open-bank-oss/issues/20233)) ([6fdae8a](https://github.com/JiRaska/open-bank-oss/commit/6fdae8a0aac3f2e4ac1e6c0a5bdd352b0788add8))
+
 ## [1.27.2](https://github.com/JiRaska/open-bank-oss/compare/balance-service-v1.27.1...balance-service-v1.27.2) (2026-12-23)
 
 
