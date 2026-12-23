@@ -1,6 +1,6 @@
 # API
 
-REST kontrakt je formalizován v [`openapi.yaml`](../openapi.yaml) (OpenAPI 3.1.0, `info.version 1.47.1`). Swagger UI je dostupné na `/api/docs`. Všechny cesty jsou verzované pod `/api/v1` (ADR-0048: OpenAPI `major` == `openbank.api.version` == URL `/api/v{N}`).
+REST kontrakt je formalizován v [`openapi.yaml`](../openapi.yaml) (OpenAPI 3.1.0, `info.version 1.48.0`). Swagger UI je dostupné na `/api/docs`. Všechny cesty jsou verzované pod `/api/v1` (ADR-0048: OpenAPI `major` == `openbank.api.version` == URL `/api/v{N}`).
 
 Základní cesta: `/api/v1/lending`. Všechny endpointy vyžadují Keycloak bearer JWT (`bearerAuth`).
 
@@ -25,6 +25,7 @@ Třída resource je role-gated; **jednající principal je vždy ověřený JWT 
 | `/applications/{id}/decision` | `POST` | `ROLE_CREDIT_RISK`, `ROLE_ADMIN` | Rozhodnutí ve `FOUR_EYES` (checker). Musí se lišit od navrhovatele. 200 / 409 |
 | `/applications/{id}/disburse` | `POST` | `ROLE_LENDING_OFFICER`, `ROLE_ADMIN` | Čerpání ve `READY_TO_DISBURSE` se zaznamenaným rozhodnutím. Čerpající se musí lišit od navrhovatele i schvalovatele. 201 / 409 |
 | `/loans` | `GET` | (role třídy) | Seznam úvěrů dle `partyId` (povinný query) |
+| `/parties/{partyId}/arrears` | `GET` | `ROLE_API` | Zda je některý otevřený úvěr strany dnes po splatnosti. Tělo je `{"overdue": boolean}`. Uzavřené, vypořádané, zrušené, stažené a odepsané úvěry se nepočítají. Engagement smaže `ARREARS` jen když toto čtení uspěje a `overdue` je false. |
 | `/loans/{id}` | `GET` | (role třídy) | 200 / 404 |
 | `/loans/{id}/schedule` | `GET` | (role třídy) | Splátkový kalendář |
 | `/loans/{id}/installments/{installmentId}/repay` | `POST` | (role třídy) | Zaznamenat splátku. 200 / 409 |
