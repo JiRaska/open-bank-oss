@@ -201,6 +201,14 @@ allowed_reasons contains "service-risk-loan-book-read" if {
 	input.action == "lending.book.read"
 }
 
+# Engagement clears a party's arrears exclusion only after lending says no open loan is past
+# due (#19255). It authenticates on the SHARED `openbank-services` client, so this identity is
+# every backend service at once. Scoped to ONE read that returns a boolean and no loan ids.
+allowed_reasons contains "service-party-arrears-read" if {
+	machine_named("service-account-openbank-services")
+	input.action == "lending.arrears.read"
+}
+
 # NO BLANKET SERVICE (M2M) rule on purpose: in-repo M2M callers are the ones named above (the
 # admin-ui BFF reaches only the unauthenticated /api/v1/info discovery, the observability/security
 # scanners use the management port, and ledger posting is an OUTBOUND call from lending). A blanket
