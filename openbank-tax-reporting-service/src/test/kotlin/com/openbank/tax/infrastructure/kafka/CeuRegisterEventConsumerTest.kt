@@ -86,6 +86,31 @@ class CeuRegisterEventConsumerTest {
     }
 
     @Test
+    fun `AccountClosed records the closure, and a status change that is not CLOSED does not`(): Unit = runBlocking {
+        consumer.consumeAccount(
+            record(
+                "AccountStatusChanged",
+                """{"aggregateId":"$account","newStatus":"FROZEN","occurredAt":"2026-11-04T09:00:00Z",
+                   "eventType":"AccountStatusChanged"}""",
+            ),
+        )
+        assertThat(repo.facts).isEmpty()
+
+        val closedId = UUID.randomUUID()
+        consumer.consumeAccount(
+            record(
+                "AccountClosed",
+                """{"aggregateId":"$account","occurredAt":"2026-11-04T10:00:00Z","eventType":"AccountClosed"}""",
+                id = closedId,
+            ),
+        )
+        val closed = repo.facts.values.filterIsInstance<RegisterFact.AccountClosed>().single()
+        assertThat(closed.eventId).isEqualTo(closedId)
+        assertThat(closed.accountId).isEqualTo(account)
+        assertThat(closed.effectiveOn).isEqualTo(LocalDate.parse("2026-11-04"))
+    }
+
+    @Test
     fun `a redelivered event is recorded once`(): Unit = runBlocking {
         val id = UUID.randomUUID()
         consumer.consumeAccount(created(id = id))

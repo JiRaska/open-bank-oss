@@ -25,7 +25,8 @@ interest-service ──outbox──▶ openbank.interest.accrual.event ──(Ka
                                          openbank.dlq.tax-reporting.withholding-remitted-in ◀──┘      └── OPA sidecar (localhost:8181)
 operator / auditor ──(OIDC)──▶ admin-ui ──(bearer)──▶ tax-reporting-service
 tax-reporting-service ──(OIDC machine bearer; production mTLS prerequisite)──▶ pension-company ledger
-account-service   ──outbox──▶ openbank.accounts.account.created ──(Kafka mTLS, own group)──▶ tax-reporting-service (CEÚ register)
+account-service   ──▶ openbank.accounts.account.created ────────(Kafka mTLS, own group)──▶ tax-reporting-service (CEÚ register)
+account-service   ──▶ openbank.accounts.account.status-changed ─(Kafka mTLS, own group)──▶ tax-reporting-service (CEÚ register)
 delegation-service ──outbox──▶ openbank.delegation.events       ──(Kafka mTLS, own group)──▶ tax-reporting-service (CEÚ register)
 party-service      ──outbox──▶ openbank.party.events            ──(Kafka mTLS, own group)──▶ tax-reporting-service (CEÚ classification)
 ```

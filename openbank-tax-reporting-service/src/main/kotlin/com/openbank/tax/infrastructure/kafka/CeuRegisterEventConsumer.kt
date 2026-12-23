@@ -29,8 +29,10 @@ import java.util.UUID
 /**
  * Feeds the CEÚ register projection (ADR-0367 D7, #15292) from three streams:
  *
- *  - `openbank.accounts.account.created` — AccountCreated (account + its HOLDER), AccountClosed,
- *    and AccountStatusChanged to CLOSED;
+ *  - `openbank.accounts.account.created` and `openbank.accounts.account.status-changed` —
+ *    AccountCreated (account + its HOLDER) on the created topic; AccountClosed and
+ *    AccountStatusChanged to CLOSED on whichever of the two topics currently carries them.
+ *    Both are read so the register keeps seeing closures after the producer cutover (#9073);
  *  - `openbank.delegation.events` — DelegationActivated on an ACCOUNT resource starts a DISPOSER
  *    tie; Revoked / Expired / Renounced / Suspended end it, Reinstated restarts it;
  *  - `openbank.party.events` — the party's ADR-0252 classification, so a SYNTHETIC holder or
