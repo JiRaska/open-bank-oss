@@ -16,8 +16,9 @@ parse_inventory_row() {
   local rest="$line"
   local field
   local -a fields=()
-  local i
-  for i in 1 2 3 4; do
+  local remaining=4
+  while (( remaining > 0 )); do
+    remaining=$((remaining - 1))
     if [[ "$rest" != *$'\t'* ]]; then
       return 1
     fi
