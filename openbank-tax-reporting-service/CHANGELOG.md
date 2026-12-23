@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.2](https://github.com/JiRaska/open-bank-oss/compare/tax-reporting-service-v2.0.1...tax-reporting-service-v2.0.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **tax-reporting:** keep CEÚ closures visible after the account topic split ([#20244](https://github.com/JiRaska/open-bank-oss/issues/20244)) ([b000ddb](https://github.com/JiRaska/open-bank-oss/commit/b000ddb2756f95e4de57ee1dfa40e4292da19dae))
+
 ## [2.0.1](https://github.com/JiRaska/open-bank-oss/compare/tax-reporting-service-v2.0.0...tax-reporting-service-v2.0.1) (2026-12-22)
 
 

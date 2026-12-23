@@ -57,6 +57,15 @@ spec:
           patternType: literal
         operations: [Read, Describe]
         host: "*"
+      # #9073 consumer-first: closures move to this topic only after the producer
+      # cutover. Read it now, while the topic is empty, so that cutover cannot
+      # drop AccountClosed from the CEÚ register.
+      - resource:
+          type: topic
+          name: openbank.accounts.account.status-changed
+          patternType: literal
+        operations: [Read, Describe]
+        host: "*"
       - resource:
           type: topic
           name: openbank.delegation.events

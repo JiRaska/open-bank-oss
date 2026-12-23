@@ -58,8 +58,10 @@ open class PaymentActivitiesImpl(
 
     private companion object {
         // Safety net: if releasing a hold ever fails, balance-service expires it after this TTL so a
-        // reservation can never leak indefinitely. Identical to PaymentSagaOrchestrator.holdTtlSeconds.
-        const val HOLD_TTL_SECONDS = 300L
+        // reservation can never leak indefinitely. placeHold and postJournal each retry for 10
+        // minutes, and a replay returns the original expires_at, so cover must outlive both windows.
+        // 25 minutes leaves a margin past that 20-minute booking span.
+        const val HOLD_TTL_SECONDS = 1500L
 
         const val TRANSACTION_COMPLETED_EVENT = "openbank.transactions.transaction.completed"
         const val TRANSACTION_FAILED_EVENT = "openbank.transactions.transaction.failed"

@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.10.3](https://github.com/JiRaska/open-bank-oss/compare/domestic-payment-v1.10.2...domestic-payment-v1.10.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **domestic-payment:** refuse an operator reject after the scheme dispatch is claimed ([#20208](https://github.com/JiRaska/open-bank-oss/issues/20208)) ([0c69700](https://github.com/JiRaska/open-bank-oss/commit/0c697002bd382a0d32271c90f77a94da9fa50036))
+* **payments:** refuse a credit to an account that may not be credited ([#20213](https://github.com/JiRaska/open-bank-oss/issues/20213)) ([140fd2d](https://github.com/JiRaska/open-bank-oss/commit/140fd2dabcd98a7c6ab63aa3a2fee52614694611))
+
 ## [1.10.2](https://github.com/JiRaska/open-bank-oss/compare/domestic-payment-v1.10.1...domestic-payment-v1.10.2) (2026-12-19)
 
 

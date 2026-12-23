@@ -68,6 +68,42 @@ spec:
               domestic-payment-service availability.
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/pension-alerts.md#pensionpaymentinstructionsstuck"
 
+        # An annuity purchase stays APPLIED after the payout workflow has used its attempts.
+        # The age is the purchase row, not a failed-workflow count: a finished workflow emits nothing.
+        - alert: PensionAnnuityPurchaseAppliedStuck
+          expr: max(openbank_pension_queue_oldest_age_seconds{queue="annuity_purchases_applied"}) > 2 * 3600
+          for: 15m
+          labels:
+            severity: warning
+            team: pension
+          annotations:
+            absence: "covered-by:PensionAnnuityPurchaseAppliedGaugeAbsent"
+            summary: "Pension annuity purchase APPLIED for more than 2 hours"
+            description: >-
+              The oldest APPLIED annuity purchase is {{ $value | humanizeDuration }} old.
+              The premium may already have been paid. Restart it with the operator sync;
+              do not pay the partner by hand.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/pension-alerts.md#pensionannuitypurchaseappliedstuck"
+
+        # The queue age is registered only after the first snapshot. Once that job has succeeded,
+        # a missing APPLIED age means PensionAnnuityPurchaseAppliedStuck is blind. A cold pod has
+        # not recorded a success yet, so this stays silent until then.
+        - alert: PensionAnnuityPurchaseAppliedGaugeAbsent
+          expr: |
+            absent(openbank_pension_queue_oldest_age_seconds{queue="annuity_purchases_applied"})
+            and on() (max(openbank_workflow_success_recorded{workflow="pension-state-gauges"}) == 1)
+          for: 15m
+          labels:
+            severity: warning
+            team: pension
+          annotations:
+            summary: "The pension state gauges succeeded but publish no APPLIED annuity age"
+            description: >-
+              The pension-state-gauges job recorded a success, yet
+              openbank_pension_queue_oldest_age_seconds{queue="annuity_purchases_applied"} does not
+              exist, so PensionAnnuityPurchaseAppliedStuck cannot fire.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/pension-alerts.md#pensionannuitypurchaseappliedgaugeabsent"
+
         # CZ state-contribution claims are filed per quarter (ZDPS §16(2)); a claim still
         # PENDING four months after it was created has missed its filing window.
         - alert: PensionIncentiveClaimsUnfiled

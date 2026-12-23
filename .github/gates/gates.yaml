@@ -4070,7 +4070,8 @@ gates:
     rationale: >-
       A scheduled workflow has no PR and no author, so its red reaches nobody. The sentinel is
       the only reader of that lane for ~60 workflows; its state machine (open/refresh/reopen/
-      escalate/close, never close on an unreadable tick) must stay falsified.
+      escalate/close, never close on an unreadable tick, close and never reopen when the
+      workflow is not active) must stay falsified.
     min_subjects: 10
     selftest_exempt: "is-a-test-suite - the run: IS the sentinel's --self-test; three sabotages (streak, open, cancelled filter) each make it fail"
     run: |
@@ -6070,6 +6071,20 @@ gates:
     mode: enforced
     run: |
       python3 .github/scripts/runtime-conformance.py --self-test
+  # ADR-0288: the scheduled lane compares declarations with the running system. Only the
+  # comparators run on a pull request — collection needs cluster credentials hosted CI does
+  # not have, and a missing observation is UNKNOWN, never PASS.
+  - id: reality-check-comparators
+    selftest_exempt: "is-a-test-suite - the run: IS the comparators' own --self-test, which fails when an empty population reports PASS"
+    name: "ADR-0288 reality-check comparators (enforced)"
+    group: gitops
+    mode: enforced
+    budget_seconds: 15
+    min_subjects: 21
+    rationale: "Every other gate compares one committed representation with another. ADR-0288 requires a declared-vs-observed lane whose comparators treat UNKNOWN as first-class; a self-test that has only ever passed would hide a comparator that reports PASS on an empty population."
+    review_after: "2027-06-22"
+    run: |
+      python3 .github/scripts/reality-checks.py --self-test
   # A service that ships an outbox must write to it (#4007). Eight do not: dispatcher, backlog
   # gauge, migration and `dispatch-enabled: true`, with no OutboxMessage construction anywhere in
   # src/main — so the dispatcher polls a table nothing writes to and the gauge reads 0, which is

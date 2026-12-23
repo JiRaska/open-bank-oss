@@ -75,18 +75,18 @@ class CampaignScheduleLifecycleTest {
     private class RecordingJourneys : JourneySignaller {
         val calls = mutableListOf<String>()
 
-        override fun signalConsentRevoked(campaignId: UUID, partyId: UUID) = Unit
-        override fun signalCampaignPaused(campaignId: UUID, partyId: UUID) {
+        override suspend fun signalConsentRevoked(campaignId: UUID, partyId: UUID) = Unit
+        override suspend fun signalCampaignPaused(campaignId: UUID, partyId: UUID) {
             calls += "pause:$partyId"
         }
-        override fun signalCampaignResumed(campaignId: UUID, partyId: UUID) {
+        override suspend fun signalCampaignResumed(campaignId: UUID, partyId: UUID) {
             calls += "resume:$partyId"
         }
-        override fun signalCampaignClosed(campaignId: UUID, partyId: UUID) {
+        override suspend fun signalCampaignClosed(campaignId: UUID, partyId: UUID) {
             calls += "close:$partyId"
         }
-        override fun signalGoalReached(campaignId: UUID, partyId: UUID) = Unit
-        override fun startJourney(campaignId: UUID, partyId: UUID, type: JourneyType) = Unit
+        override suspend fun signalGoalReached(campaignId: UUID, partyId: UUID) = Unit
+        override suspend fun startJourney(campaignId: UUID, partyId: UUID, type: JourneyType) = Unit
     }
 
     private fun campaign(state: CampaignState, schedule: CampaignSchedule?) = Campaign(

@@ -26,9 +26,15 @@ RULES
       readable verdict this tick (no scheduled run on the page) is never closed or opened;
       it counts as SKIPPED.
   S6  workflows with a DEDICATED escalation are excluded, so one red never files two issues.
+  S7  a workflow whose GitHub state is not `active` has no current scheduled lane. Historical
+      red runs must not keep or reopen a standing-red issue: an open issue is closed, a closed
+      issue stays closed, and no new issue is opened. Measured on #16339: the owner closed it
+      after `agent-pr-steward.yml` left main, the sentinel reopened it from the September
+      streak, and a later disable left the same streak with no green run that could close it.
 
-API cost: one `GET /actions/workflows/<file>/runs?per_page=50` per scheduled workflow
-(~60), plus one paginated issue listing. Runs every 3h: ~500 GITHUB_TOKEN calls/day.
+API cost: one `GET /actions/workflows/<file>` plus one
+`GET /actions/workflows/<file>/runs?per_page=50` per scheduled workflow (~60), plus one
+paginated issue listing. Runs every 3h: ~620 GITHUB_TOKEN calls/day.
 
   --self-test   offline fixtures; known-positive, known-negatives, issue state machine.
   --evaluate    online: verdict JSON (consumed by the workflow's github-script step).
@@ -114,7 +120,10 @@ def plan(verdicts: dict[str, dict], issues: list[dict], now: datetime) -> list[d
     actions = []
     for f, v in sorted(verdicts.items()):
         issue = by_file.get(f)
-        if v["state"] == "red":
+        if v["state"] == "retired":
+            if issue and issue["state"] == "open":
+                actions.append({"op": "close", "file": f, "number": issue["number"], "verdict": v})
+        elif v["state"] == "red":
             if issue is None:
                 actions.append({"op": "open", "file": f, "verdict": v})
             elif issue["state"] == "closed":
@@ -140,6 +149,12 @@ def evaluate(repo: str, root: Path, now: datetime) -> dict:
     verdicts, unreadable = {}, []
     for f in scheduled_workflows(root):
         try:
+            meta = gh_json(f"repos/{repo}/actions/workflows/{f}")
+            workflow_state = meta.get("state") if isinstance(meta, dict) else None
+            if workflow_state and workflow_state != "active":
+                verdicts[f] = {"state": "retired", "workflow_state": workflow_state,
+                               "streak": 0, "runs": []}
+                continue
             doc = gh_json(f"repos/{repo}/actions/workflows/{f}/runs?per_page={PER_PAGE}")
             verdicts[f] = verdict(doc["workflow_runs"], now)
         except subprocess.CalledProcessError as e:
@@ -197,6 +212,7 @@ def self_test() -> int:
     red = verdict(live, now)
     green = verdict([run(0.5, "success")], now)
     unknown = {"state": "unknown"}
+    retired = {"state": "retired", "workflow_state": "disabled_manually", "streak": 0, "runs": []}
 
     def issue(n: int, f: str, state: str, age_h: float, labels=()) -> dict:
         return {"number": n, "state": state, "body": f"<!-- standing-red:{f} -->\nx",
@@ -221,6 +237,12 @@ def self_test() -> int:
           == [("close", None)])
     check("unknown (unreadable) -> never closes", ops({"a.yml": unknown},
           [issue(1, "a.yml", "open", 5)]) == [])
+    check("retired -> close open issue",
+          ops({"a.yml": retired}, [issue(1, "a.yml", "open", 5)]) == [("close", None)])
+    check("retired -> never reopen a hand-closed issue from a historical streak",
+          ops({"a.yml": retired}, [issue(1, "a.yml", "closed", 5)]) == [])
+    check("retired -> never open a new issue",
+          ops({"a.yml": retired}, []) == [])
     check("another workflow's marker is not this one's issue",
           ops({"a.yml": red}, [issue(1, "ab.yml", "open", 5)]) == [("open", None)])
 

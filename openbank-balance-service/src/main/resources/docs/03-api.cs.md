@@ -167,7 +167,9 @@ musí být nastavení pro účet, sestup přes práh, cooldown a ověření vlas
 Řádek obsahuje id, accountId, amount, currency, reason, referenceId a časové údaje životního cyklu.
 Vrací se pouze neuvolněné rezervace bez expirace nebo s expirací striktně po čase hodin služby.
 Čtení neuvolňuje prostředky, nemění zůstatek ani nevytváří událost; vynechání expirovaného řádku
-není důkazem uvolnění rezervace.
+není důkazem uvolnění rezervace. Běžné holdy po `expires_at` uvolní `balance-ordinary-hold-expiry`
+a vrátí dostupnou částku. `POST .../holds` odpoví 503, pokud zámek pocketu není získán do 2 sekund;
+nic se nerezervuje a volající může požadavek zopakovat.
 
 Stejně jako ostatní čtení endpoint vyžaduje roli `ROLE_API`, `ROLE_VIEWER`, `ROLE_OPERATOR` nebo
 `ROLE_ADMIN` a rozhodnutí OPA `balance.read`. Pokud důvěryhodný customer-edge předá

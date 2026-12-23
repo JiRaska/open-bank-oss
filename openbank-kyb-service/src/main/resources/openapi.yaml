@@ -24,13 +24,17 @@ info:
   # REJECTED or ABANDONED and the entity party CLOSED). The holds queue moves from the
   # `monitoring=open` filter of `GET /cases` to its own `GET /monitoring/holds`. Additive response
   # field `Monitoring.exitProposal`. A confirmed sanctions match publishes no event.
-  version: 1.11.0
+  # 1.11.0 -> 1.11.1: customerPartyId documents that a customer-acting caller without the header is refused (#17843).
+  # 1.11.1 -> 1.11.2: a customer read documents that a missing case and a foreign case share one 404.
+  version: 1.11.2
   description: |
     Legal-entity verification and business onboarding (ADR-0284). Business identifiers are
     verified against public registers (ARES for CZ, GLEIF for LEI, manual attestation elsewhere);
     the onboarding case derives its signer requirement from the register's representation rule and
     binds each identity-verified signer to the entity party as a representation mandate.
     Customer routes are reached through the customer edge with `X-Customer-Party-Id`.
+    Whether the call is made for a customer comes from the verified token, not from that
+    header's presence: a customer-acting caller that omits it is refused.
 servers:
   - url: http://localhost:8157
 tags:
@@ -210,7 +214,7 @@ paths:
   /api/v1/kyb/cases/{id}:
     get:
       tags: [KYB]
-      summary: One case; 404 for a customer who is neither initiator nor signer
+      summary: One case; 404 for a customer who is neither initiator nor signer, with the same body as a missing case
       operationId: getCase
       parameters:
         - $ref: '#/components/parameters/caseId'
@@ -980,7 +984,11 @@ components:
       name: X-Customer-Party-Id
       in: header
       required: false
-      description: The authenticated customer, stamped by the customer edge. Required on customer routes.
+      description: |
+        The authenticated customer, stamped by the customer edge. Required on customer routes.
+        Whether the call is made for a customer comes from the verified token, not from this
+        header's presence (#17843). A customer-acting caller that omits it is refused. A staff
+        caller may omit it; that call is gated by role and OPA instead.
       schema:
         type: string
         format: uuid
