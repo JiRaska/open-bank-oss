@@ -186,7 +186,8 @@ class DomesticPaymentService(
                 accountNumber = normalized.debtorAccountNumber,
                 bankCode = normalized.debtorBankCode,
             ) ?: throw InitiatorScopeViolationException(command.debtorAccountId)
-            if (accountLookupPort.findAccountIdByIban(debtorIban) != AccountIdLookup.Found(command.debtorAccountId)) {
+            val debtor = accountLookupPort.findAccountIdByIban(debtorIban)
+            if (debtor !is AccountIdLookup.Found || debtor.accountId != command.debtorAccountId) {
                 throw InitiatorScopeViolationException(command.debtorAccountId)
             }
         }
