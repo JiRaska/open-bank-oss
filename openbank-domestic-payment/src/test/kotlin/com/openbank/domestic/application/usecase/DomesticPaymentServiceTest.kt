@@ -361,6 +361,17 @@ class DomesticPaymentServiceTest {
     }
 
     @Test
+    fun `an operator can reject a SENT_TO_CLEARING payment after the scheme accepted it`() {
+        val accepted = payment(status = DomesticPaymentStatus.SENT_TO_CLEARING)
+            .copy(schemeDispatchedAt = Instant.parse("2026-12-22T12:00:00Z"))
+        coEvery { paymentRepository.findById(accepted.id) } returns accepted
+
+        assertThat(move(accepted, DomesticPaymentStatus.REJECTED).status).isEqualTo(DomesticPaymentStatus.REJECTED)
+        coVerify(exactly = 1) { paymentRepository.update(any(), any()) }
+        coVerify(exactly = 0) { paymentRepository.endIfUndispatched(any(), any(), any()) }
+    }
+
+    @Test
     fun `transition to rejected requires reject reason`() {
         val existing = payment(status = DomesticPaymentStatus.RECEIVED)
         coEvery { paymentRepository.findById(existing.id) } returns existing

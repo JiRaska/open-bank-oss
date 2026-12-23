@@ -1394,7 +1394,9 @@ covers the check before submission, and `PaymentAdmissionJourneyIT` reads its co
 ## 2026-12-22 — Operator reject or cancel refuses a claimed scheme dispatch
 
 An operator reject or cancel used the plain status update, which ignores `scheme_dispatched_at`.
-The status endpoint now ends a payment only through `endIfUndispatched`, the same row-lock check
-the automatic rejection uses. While the marker is set the change is refused, because the payment
-may already have been sent. No new caller, endpoint, credential, or privilege. Rollback: revert
-the status-endpoint write.
+Before the scheme accepts, the status endpoint now ends a payment only through `endIfUndispatched`,
+the same row-lock check the automatic rejection uses. While the marker is set and the payment is
+not yet `SENT_TO_CLEARING`, the change is refused, because the payment may already have been sent.
+`SENT_TO_CLEARING` means the scheme accepted the payment; the payee-unresolved rejection in runbook
+0032 still lands, and the marker stays set. No new caller, endpoint, credential, or privilege.
+Rollback: revert the status-endpoint write.

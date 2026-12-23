@@ -528,12 +528,15 @@ class DomesticPaymentService(
             eventType = PAYMENT_STATUS_CHANGED_EVENT,
             payload = eventPublisher.statusChangedPayload(payment, updated),
         )
-        // #19365: an operator reject or cancel uses the same dispatch-marker check as the
-        // automatic rejection. The plain update ignores the marker, so a payment already
-        // handed to the scheme could be recorded as refused while the scheme still holds it.
+        // #19365: before the scheme accepts, an operator reject or cancel uses the same
+        // dispatch-marker check as the automatic rejection. The plain update ignores the
+        // marker, so a payment that may already be on the wire could be recorded as refused.
+        // SENT_TO_CLEARING means the scheme accepted it. Runbook 0032 P4 then rejects a
+        // payee-unresolved payment, and the marker stays set.
         val endsPayment = command.targetStatus == DomesticPaymentStatus.REJECTED ||
             command.targetStatus == DomesticPaymentStatus.CANCELLED
-        val saved = persistTransition(payment.id, updated, statusChanged, command, endsPayment)
+        val endsBeforeAcceptance = endsPayment && payment.status != DomesticPaymentStatus.SENT_TO_CLEARING
+        val saved = persistTransition(payment.id, updated, statusChanged, command, endsBeforeAcceptance)
 
         // Only paymentSubmitted() was ever called for this rail (createPayment, above) --
         // paymentCompleted()/paymentProcessingDuration() had no call site anywhere in this file, so
