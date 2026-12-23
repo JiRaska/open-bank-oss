@@ -299,7 +299,19 @@ GETENV_MAP_IDENT_RE = re.compile(
     r"""System\.getenv\(\)\s*\[\s*"[^"]+"\s*\]\s*\?:\s*([A-Za-z_][A-Za-z0-9_]*)"""
 )
 GETPROPERTY_ELVIS_RE = re.compile(
-    r"""System\.getProperty\(\s*"[^"]+"\s*\)\s*\?:\s*([A-Za-z_][A-Za-z0-9_]*)"""
+    r"""(?:System\.getProperty|\.getProperty)\(\s*(?:key\s*=\s*)?"[^"]+"\s*\)\s*\?:\s*([A-Za-z_][A-Za-z0-9_]*)"""
+)
+GETORDEFAULT_IDENT_RE = re.compile(
+    r"""getOrDefault\(\s*"[^"]+"\s*,\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)"""
+)
+PLUS_LITERAL_RE = re.compile(
+    r"""\b([A-Za-z_][A-Za-z0-9_]*)\.plus\(\s*"([^"]*)"\s*\)"""
+)
+CHAR_CONCAT_RE = re.compile(
+    r"""\b([A-Za-z_][A-Za-z0-9_]*)\s*\+\s*':'\s*\+\s*([A-Za-z_][A-Za-z0-9_]*)\b"""
+)
+JOIN_ANY_RE = re.compile(
+    r"""listOf\(([^)]*)\)\.joinToString\(\s*(?:separator\s*=\s*)?(?:"([^"]*)"|([A-Za-z_][A-Za-z0-9_]*))\s*\)"""
 )
 CONCAT_IDENT_RE = re.compile(
     r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\+\s*([A-Za-z_][A-Za-z0-9_]*)\b"
@@ -314,7 +326,7 @@ JOIN_LIST_RE = re.compile(
     r"""listOf\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\)\.joinToString\(\s*"([^"]*)"\s*\)"""
 )
 WITH_IMAGE_IDENT_RE = re.compile(
-    r"""\.withDockerImageName\(\s*([A-Za-z_][A-Za-z0-9_.]*)\s*\)"""
+    r"""\.(?:withDockerImageName|setDockerImageName)\(\s*([A-Za-z_][A-Za-z0-9_.]*)\s*\)"""
 )
 APPEND_RE = re.compile(r"""append\(\s*(?:"([^"]*)"|([A-Za-z_][A-Za-z0-9_]*))\s*\)""")
 
@@ -334,7 +346,13 @@ def _resolved_constructor_images(
     # A fallback or concat hidden behind an identifier is still the image the test starts.
     # Lowercase `container (` also appears in comments. Only a Container type or a
     # typealias of one starts a Testcontainers image.
-    names = [DEFAULT_CONTAINER, *(re.escape(name) for name in TYPEALIAS_RE.findall(text)), *(re.escape(name) for name in IMPORT_ALIAS_RE.findall(text))]
+    names = [
+        DEFAULT_CONTAINER,
+        r"(?<![A-Za-z])container",
+        r"setDockerImageName",
+        *(re.escape(name) for name in TYPEALIAS_RE.findall(text)),
+        *(re.escape(name) for name in IMPORT_ALIAS_RE.findall(text)),
+    ]
     pattern = re.compile(r"(?:" + "|".join(names) + r")\s*(?:<[^>]*>)?\s*\(")
     images: list[str] = []
     for match in pattern.finditer(text):
@@ -354,6 +372,7 @@ def _resolved_constructor_images(
             *GETENV_IDENT_RE.findall(span),
             *GETENV_MAP_IDENT_RE.findall(span),
             *GETPROPERTY_ELVIS_RE.findall(span),
+            *GETORDEFAULT_IDENT_RE.findall(span),
         ]:
             resolved = _resolve_ident(ident, local, assigned)
             if resolved is None:
@@ -379,6 +398,44 @@ def _resolved_constructor_images(
                 images.append(f"unresolved:{left}+{literal}")
         for match in JOIN_LIST_RE.finditer(span):
             images.append(match.group(1) + match.group(3) + match.group(2))
+        for raw_items, literal_sep, ident_sep in JOIN_ANY_RE.findall(span):
+            separator = literal_sep
+            if ident_sep:
+                separator = _resolve_ident(ident_sep, local, assigned)
+            parts: list[str] = []
+            unresolved = separator is None
+            for item in [part.strip() for part in raw_items.split(",") if part.strip()]:
+                if item.startswith('"') and item.endswith('"'):
+                    parts.append(item[1:-1])
+                    continue
+                resolved = _resolve_ident(item.split(".")[-1], local, assigned)
+                if resolved is None:
+                    unresolved = True
+                    break
+                parts.append(resolved)
+            if unresolved:
+                images.append("unresolved:joinToString")
+            else:
+                joined = (separator or "").join(parts)
+                if ":" in joined or "/" in joined:
+                    images.append(joined)
+        for left, literal in PLUS_LITERAL_RE.findall(span):
+            left_value = _resolve_ident(left, local, assigned)
+            if left_value is not None:
+                joined = left_value + literal
+                if ":" in joined or "/" in joined:
+                    images.append(joined)
+            else:
+                images.append(f"unresolved:{left}.plus")
+        for left, right in CHAR_CONCAT_RE.findall(span):
+            left_value = _resolve_ident(left, local, assigned)
+            right_value = _resolve_ident(right, local, assigned)
+            if left_value is not None and right_value is not None:
+                joined = left_value + ":" + right_value
+                if ":" in joined or "/" in joined:
+                    images.append(joined)
+            else:
+                images.append(f"unresolved:{left}+{right}")
         for left, right in CONCAT_IDENT_RE.findall(span):
             left_value = _resolve_ident(left, local, assigned)
             right_value = _resolve_ident(right, local, assigned)
@@ -390,7 +447,7 @@ def _resolved_constructor_images(
                 right_value and ("/" in right_value or ":" in right_value)
             ):
                 images.append(f"unresolved:{left}+{right}")
-        if "buildString" in span:
+        if "buildString" in span or "StringBuilder" in span:
             parts: list[str] = []
             unresolved = False
             for literal, ident in APPEND_RE.findall(span):
@@ -473,10 +530,16 @@ def _local_upstream_image(text: str, root: Path) -> str | None:
         r"""\breturn\s+source\.lineSequence\(\)[\s\S]{0,160}FROM quay\.io/keycloak/keycloak:[\s\S]{0,80}\.replace\s*\(""",
         body,
     )
+    # A later assignment replaces the dockerfile image. That helper is not the pin.
+    image_assignments = len(re.findall(r"\bimage\s*=", body))
     if (
         KEYCLOAK_DOCKERFILE_READ in body
         and (
-            (from_image and re.search(r"\breturn\s+image\.replace\s*\(", body))
+            (
+                from_image
+                and image_assignments == 1
+                and re.search(r"\breturn\s+image\.replace\s*\(", body)
+            )
             or returned_from
         )
     ):
@@ -754,6 +817,17 @@ def self_test() -> int:
             ("WithIdent.kt", 'val fallback = "example/with-ident:1"\nGenericContainer("postgres:18.6-alpine").withDockerImageName(fallback)\n'),
             ("Join.kt", 'GenericContainer(listOf("example/join", "1").joinToString(":"))\n'),
             ("GetenvMap.kt", 'val fallback = "example/getenv-map:1"\nPostgreSQLContainer(System.getenv()["DEMO_PG"] ?: fallback)\n'),
+            ("SetIdent.kt", 'val fallback = "example/set-ident:1"\nGenericContainer("postgres:18.6-alpine").setDockerImageName(fallback)\n'),
+            ("PropsElvis.kt", 'val fallback = "example/props-elvis:1"\nPostgreSQLContainer(System.getProperties().getProperty("demo.pg") ?: fallback)\n'),
+            ("NamedElvis.kt", 'val fallback = "example/named-elvis:1"\nPostgreSQLContainer(System.getProperty(key = "demo.pg") ?: fallback)\n'),
+            ("JoinIdent.kt", 'val left = "example/join-ident"\nval tag = "1"\nGenericContainer(listOf(left, tag).joinToString(":"))\n'),
+            ("JoinNamed.kt", 'GenericContainer(listOf("example/join-named", "1").joinToString(separator = ":"))\n'),
+            ("Plus.kt", 'val left = "example/plus"\nGenericContainer(left.plus(":1"))\n'),
+            ("CharConcat.kt", 'val left = "example/char"\nval tag = "1"\nGenericContainer(left + \':\' + tag)\n'),
+            ("StringBuilder.kt", 'val left = "example/builder"\nGenericContainer(StringBuilder().append(left).append(":1").toString())\n'),
+            ("GetOrDefault.kt", 'val fallback = "example/get-or-default:1"\nPostgreSQLContainer(System.getenv().getOrDefault("DEMO_PG", fallback))\n'),
+            ("HelperConcat.kt", 'fun container(image: String) = image\nval left = "example/helper"\ncontainer(left + ":1")\n'),
+            ("KeycloakReassign.kt", 'fun other(): String = "example/reassigned:1"\nfun upstreamImage(): String {\n  val source = System.getProperty("openbank.test.keycloak-dockerfile")\n  var image = source.lineSequence().first { it.startsWith("FROM quay.io/keycloak/keycloak:") }\n  image = other()\n  return image.replace("x", "y")\n}\nDockerImageName.parse(upstreamImage())\n'),
         ):
             (src / name).write_text(body)
             if check(root, inventory) == 0:
