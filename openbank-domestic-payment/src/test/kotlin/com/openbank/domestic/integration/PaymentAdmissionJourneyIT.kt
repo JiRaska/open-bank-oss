@@ -633,9 +633,14 @@ class PaymentAdmissionJourneyIT {
         // A RECEIVED payment whose run has closed: the state a run that failed or gave up leaves
         // behind. Reached by letting a payment run to its end and putting the row back, so that no
         // run is ended by force with an activity in flight (that locks the test server's clock).
+        // The settled row carries a scheme dispatch claim. A RECEIVED payment that admission never
+        // finished has none, and an operator may reject only that undispatched payment (#19365).
         val payment = submitAdmissionPayment()
         awaitStatus(payment, "SETTLED")
-        update("UPDATE domestic_payments SET status = 'RECEIVED' WHERE payment_id = ?", payment)
+        update(
+            "UPDATE domestic_payments SET status = 'RECEIVED', scheme_dispatched_at = NULL WHERE payment_id = ?",
+            payment,
+        )
         val reject = """{"targetStatus":"REJECTED","rejectReason":"TECHNICAL_ERROR"}"""
         fun patch(body: String) = RestAssured.given().contentType("application/json").body(body)
             .patch("/api/v1/domestic-payments/$payment/status").then()
