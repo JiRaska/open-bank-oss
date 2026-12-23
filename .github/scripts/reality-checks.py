@@ -177,6 +177,64 @@ def claim_gitops_replicas(root: pathlib.Path) -> tuple[dict[str, int], list[str]
     return out, conflicts
 
 
+_OUTBOX_CREATE_RE = re.compile(
+    r"CREATE TABLE(?:\s+IF NOT EXISTS)?\s+(?:public\.)?([A-Za-z0-9_]*outbox[A-Za-z0-9_]*)",
+    re.IGNORECASE,
+)
+_OUTBOX_DROP_RE = re.compile(
+    r"DROP TABLE(?:\s+IF EXISTS)?\s+(?:public\.)?([A-Za-z0-9_]*outbox[A-Za-z0-9_]*)",
+    re.IGNORECASE,
+)
+_JDBC_DB_RE = re.compile(r"jdbc:postgresql://[^/\s\"']+/([A-Za-z0-9_]+)")
+_MIGRATION_VER_RE = re.compile(r"^V(\d+)")
+
+
+def _migration_version(path: pathlib.Path) -> int:
+    match = _MIGRATION_VER_RE.match(path.name)
+    return int(match.group(1)) if match else 0
+
+
+def _service_database(service: pathlib.Path) -> str | None:
+    app = service / "src/main/resources/application.yaml"
+    if not app.is_file():
+        return None
+    for name in _JDBC_DB_RE.findall(_read(app)):
+        if not name.endswith("_it"):
+            return name
+    return None
+
+
+def claim_outbox_tables(root: pathlib.Path) -> list[str]:
+    """database.table for every outbox the migrations still declare.
+
+    The key includes the database: card_outbox in cards is not card_outbox in card-processing.
+    A dropped table is not claimed. Comment-only DROP lines are rollbacks, not drops.
+    """
+    claimed: list[str] = []
+    for migration_dir in sorted(root.glob("*/src/main/resources/db/migration")):
+        service = migration_dir.parents[4]
+        tables: set[str] = set()
+        files = sorted(migration_dir.glob("V*.sql"), key=_migration_version)
+        for path in files:
+            for line in _read(path).splitlines():
+                stripped = line.strip()
+                if not stripped or stripped.startswith("--"):
+                    continue
+                for name in _OUTBOX_DROP_RE.findall(stripped):
+                    tables.discard(name.lower())
+                for name in _OUTBOX_CREATE_RE.findall(stripped):
+                    tables.add(name.lower())
+        if not tables:
+            continue
+        database = _service_database(service)
+        # A declared table whose database cannot be named still has to be observed.
+        # The unmatched key keeps a partial observation from PASSing.
+        prefix = database if database else service.name
+        for table in sorted(tables):
+            claimed.append(f"{prefix}.{table}")
+    return claimed
+
+
 def claim_kafka_topics(root: pathlib.Path) -> list[str]:
     names: set[str] = set()
     gitops = root / "openbank-infra/gitops"
@@ -279,19 +337,30 @@ def cmp_clickhouse(claimed: list[str], observed: list[str] | None) -> tuple[str,
     )
 
 
-def cmp_outbox(rows: list[dict[str, Any]] | None) -> tuple[str, list[str]]:
+def cmp_outbox(claimed: list[str], rows: list[dict[str, Any]] | None) -> tuple[str, list[str]]:
     if rows is None:
         return UNKNOWN, ["outbox timestamps were not observed"]
+    if not claimed:
+        return UNKNOWN, ["no outbox table is declared — UNKNOWN, not PASS"]
+    observed = {
+        f"{row.get('database')}.{row.get('table')}": row
+        for row in rows
+    }
     findings = []
     total = 0
-    for row in rows:
+    for key in claimed:
+        row = observed.get(key)
+        if row is None:
+            findings.append(f"declared outbox {key} was not observed")
+            continue
         count = int(row.get("rows") or 0)
         epoch = int(row.get("epoch_rows") or 0)
         total += count
         if epoch:
-            findings.append(
-                f"{row.get('database')}.{row.get('table')}: {epoch} row(s) stamped before 1971-01-01"
-            )
+            findings.append(f"{key}: {epoch} row(s) stamped before 1971-01-01")
+    if findings:
+        return FINDING, findings
+    # Every declared table was observed. A population of only empty tables is still UNKNOWN.
     return _verdict(total, findings)
 
 
@@ -410,7 +479,7 @@ def check(root: pathlib.Path, snapshot: dict[str, Any]) -> dict[str, Any]:
         "clickhouse_migration_parity": cmp_clickhouse(
             claim_clickhouse_tables(root), facts.get("clickhouse_tables")
         ),
-        "outbox_timestamp_sanity": cmp_outbox(facts.get("outbox")),
+        "outbox_timestamp_sanity": cmp_outbox(claim_outbox_tables(root), facts.get("outbox")),
         "analytics_subscription_continuity": cmp_subscriptions(
             claim_analytics_topics(root), facts.get("analytics_subscription")
         ),
@@ -568,6 +637,7 @@ def collect() -> dict[str, Any]:
     pods = _run(kubectl + ["get", "pods", "-A", "-o", "json"])
     outbox_rows: list[dict[str, Any]] = []
     observed_outbox = False
+    outbox_complete = True
     if pods.returncode == 0:
         for pod in json.loads(pods.stdout).get("items") or []:
             namespace = pod["metadata"]["namespace"]
@@ -593,10 +663,13 @@ def collect() -> dict[str, Any]:
                 ]
             )
             if listing.returncode != 0:
+                # One unreadable database pod makes the outbox population partial.
+                outbox_complete = False
                 continue
             observed_outbox = True
             for database in [item.strip() for item in listing.stdout.splitlines() if item.strip()]:
                 if not _safe_ident(database):
+                    outbox_complete = False
                     continue
                 tables_q = _run(
                     kubectl
@@ -619,9 +692,11 @@ def collect() -> dict[str, Any]:
                     ]
                 )
                 if tables_q.returncode != 0:
+                    outbox_complete = False
                     continue
                 for table in [item.strip() for item in tables_q.stdout.splitlines() if item.strip()]:
                     if not _safe_ident(table):
+                        outbox_complete = False
                         continue
                     counts = _run(
                         kubectl
@@ -644,6 +719,7 @@ def collect() -> dict[str, Any]:
                         ]
                     )
                     if counts.returncode != 0 or "|" not in counts.stdout:
+                        outbox_complete = False
                         continue
                     total_s, epoch_s = counts.stdout.strip().split("|", 1)
                     outbox_rows.append(
@@ -654,7 +730,8 @@ def collect() -> dict[str, Any]:
                             "epoch_rows": int(epoch_s or 0),
                         }
                     )
-    if observed_outbox:
+    # A partial collect must not publish a complete-looking outbox fact.
+    if observed_outbox and outbox_complete:
         facts["outbox"] = outbox_rows
 
     observed_topics: list[str] = []
@@ -794,20 +871,45 @@ def self_test() -> int:
     )
     case(
         "outbox: epoch timestamps are a finding",
-        cmp_outbox([{"database": "lending", "table": "lending_outbox", "rows": 44, "epoch_rows": 44}])[0],
+        cmp_outbox(
+            ["openbank_lending.lending_outbox"],
+            [{"database": "openbank_lending", "table": "lending_outbox", "rows": 44, "epoch_rows": 44}],
+        )[0],
         FINDING,
     )
     case(
         "outbox: zero rows is UNKNOWN, not PASS",
-        cmp_outbox([{"database": "lending", "table": "lending_outbox", "rows": 0, "epoch_rows": 0}])[0],
+        cmp_outbox(
+            ["openbank_lending.lending_outbox"],
+            [{"database": "openbank_lending", "table": "lending_outbox", "rows": 0, "epoch_rows": 0}],
+        )[0],
         UNKNOWN,
     )
-    case("outbox: unobserved is UNKNOWN", cmp_outbox(None)[0], UNKNOWN)
+    case("outbox: unobserved is UNKNOWN", cmp_outbox(["openbank_lending.lending_outbox"], None)[0], UNKNOWN)
     case(
         "outbox: rows with real timestamps are PASS",
-        cmp_outbox([{"database": "lending", "table": "lending_outbox", "rows": 3, "epoch_rows": 0}])[0],
+        cmp_outbox(
+            ["openbank_lending.lending_outbox"],
+            [{"database": "openbank_lending", "table": "lending_outbox", "rows": 3, "epoch_rows": 0}],
+        )[0],
         PASS,
     )
+    case(
+        "outbox: one healthy table does not PASS the declared set",
+        cmp_outbox(
+            ["openbank_parties.party_outbox", "openbank_lending.lending_outbox"],
+            [{"database": "openbank_parties", "table": "party_outbox", "rows": 5, "epoch_rows": 0}],
+        )[0],
+        FINDING,
+    )
+    claimed_outbox = claim_outbox_tables(pathlib.Path("."))
+    case(
+        "outbox claim includes lending and party",
+        "openbank_lending.lending_outbox" in claimed_outbox and "openbank_parties.party_outbox" in claimed_outbox,
+        True,
+    )
+    case("outbox claim keeps both card_outbox databases", len([key for key in claimed_outbox if key.endswith(".card_outbox")]) == 2, True)
+    case("outbox claim omits a dropped table", "openbank_audit.audit_outbox" in claimed_outbox, False)
     case(
         "subscription: declared topic missing live is a finding",
         cmp_subscriptions(["openbank.lending.events"], ["openbank.party.events"])[0],
