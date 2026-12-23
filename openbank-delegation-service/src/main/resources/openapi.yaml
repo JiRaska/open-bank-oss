@@ -34,7 +34,9 @@ info:
   # additive optional JKT on proposal status. The grant lifetime keeps its lifecycle enum; the
   # approved profile is the additive consentProfile. New hosted activation requires 30 idle days.
   # 1.58.0 -> 1.59.0: PUT and DELETE approval-groups/{id} document the 403 they answer (#19315).
-  version: 1.59.0
+  # 1.59.0 -> 1.59.1: CustomerPartyId documents that a customer-acting caller without the header is refused (#17843).
+  # 1.59.1 -> 1.60.0: reservation writes document the 403 a customer-acting caller without the header receives.
+  version: 1.60.0
 servers:
   - url: http://localhost:8126
 tags:
@@ -2195,6 +2197,7 @@ paths:
               schema: { $ref: '#/components/schemas/SpendReservationResponse' }
         '404': { description: No such delegation, or the caller is not its grantee }
         '400': { description: Malformed request, including an idempotency key above its rail limit }
+        '403': { description: Customer-acting caller omitted X-Customer-Party-Id }
         '409':
           description: >-
             Refused by a ceiling, or the idempotency key names a different immutable tuple.
@@ -2220,6 +2223,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/SpendReservationResponse' }
         '404': { description: No such reservation on this delegation }
+        '403': { description: Customer-acting caller omitted X-Customer-Party-Id }
         '409': { description: The reservation was released and cannot be confirmed }
   /api/v1/delegations/{id}/reservations/{rid}/release:
     post:
@@ -2239,6 +2243,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/SpendReservationResponse' }
         '404': { description: No such reservation on this delegation }
+        '403': { description: Customer-acting caller omitted X-Customer-Party-Id }
         '409':
           description: >-
             The reservation was confirmed. Releasing settled money would re-open a ceiling the
@@ -2900,7 +2905,9 @@ components:
         refuses any operation whose claimed party differs from it — a party id in a body or
         query string is a claim by the caller, this header is not.
 
-        Absent on an operator/back-office call, which is gated by role and OPA instead.
+        Whether the call is made for a customer comes from the verified token, not from this
+        header's presence (#17843). A customer-acting caller that omits it is refused. A staff
+        or other machine caller may omit it; that call is gated by role and OPA instead.
       schema: { type: string, format: uuid }
     CustomerActorPartyId:
       name: X-Customer-Actor-Party-Id
