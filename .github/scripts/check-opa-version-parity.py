@@ -62,7 +62,10 @@ IMAGE = re.compile(
     OPA_IMAGE_NAME + r"(?::([A-Za-z0-9._-]+))?(?:@(?i:sha256):([0-9a-fA-F]{64}))?"
 )
 IMAGE_REF = re.compile(OPA_IMAGE_NAME + r"(?::|@(?i:sha256):)")
-OPA_IMAGE_REF = r"(?:(?:docker\.io|ghcr\.io)/)?(?:openpolicyagent/opa|open-policy-agent/opa)"
+OPA_IMAGE_REF = (
+    r"(?:(?:(?!github\.com/)[A-Za-z0-9.-]+(?::[0-9]+)?/)?openpolicyagent/opa|"
+    r"(?:(?!github\.com/)[A-Za-z0-9.-]+(?::[0-9]+)?/)open-policy-agent/opa)"
+)
 UNTAGGED_IMAGE = re.compile(
     r"(?:(?:^|\n)\s*(?:-\s*)?image:|^\s*FROM)\s*[\"']?" + OPA_IMAGE_REF + r"[\"']?\s*(?:#.*)?$",
     re.MULTILINE,
@@ -304,8 +307,7 @@ def workflow_image_findings(path: pathlib.Path, pin: dict) -> list[str]:
             # open-policy-agent/opa is also the GitHub release repo. A bare copy of
             # that name is an image only when a registry prefixes it.
             if re.search(
-                r"(?:^|[\s\"'])(?:(?:docker\.io|ghcr\.io)/)?openpolicyagent/opa(?:[\"'\s]|$)"
-                r"|(?:^|[\s\"'])(?:docker\.io|ghcr\.io)/open-policy-agent/opa(?:[\"'\s]|$)",
+                r"(?:^|[\s\"'])" + OPA_IMAGE_REF + r"(?:[\"'\s]|$)",
                 text,
             ):
                 found.append(f"{path}: sidecar image has no version tag")
