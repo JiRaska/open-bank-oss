@@ -36,6 +36,13 @@ VERSION_IN_URL = re.compile(
     r"(?:open-policy-agent/opa/releases/download/v|openpolicyagent\.org/downloads/v|"
     r"gh release download v)(\d+\.\d+\.\d+)"
 )
+GH_RELEASE_VERSION = re.compile(
+    r"gh release download\b[^\n]*?\bv(\d+\.\d+\.\d+)"
+)
+LATEST_DOWNLOAD = re.compile(
+    r"open-policy-agent/opa/releases/latest/download|openpolicyagent\.org/downloads/latest"
+)
+GH_RELEASE = re.compile(r"gh release download\b[^\n]*open-policy-agent/opa")
 OPA_VERSION_ASSIGN = re.compile(r'OPA_VERSION="(\d+\.\d+\.\d+)"')
 SUFFIX_CHECKSUM = re.compile(
     r'SUFFIX="(darwin_arm64_static|darwin_amd64|linux_arm64_static|linux_amd64)";\s*'
@@ -43,10 +50,11 @@ SUFFIX_CHECKSUM = re.compile(
 )
 BARE_CHECKSUM = re.compile(r"(?<![0-9a-f])([0-9a-f]{64})(?![0-9a-f])")
 # A tag or a digest makes this an image reference. A bare name in a comment is not.
+OPA_IMAGE_NAME = r"(?:openpolicyagent/opa|open-policy-agent/opa)"
 IMAGE = re.compile(
-    r"openpolicyagent/opa(?::([A-Za-z0-9._-]+))?(?:@(?i:sha256):([0-9a-fA-F]{64}))?"
+    OPA_IMAGE_NAME + r"(?::([A-Za-z0-9._-]+))?(?:@(?i:sha256):([0-9a-fA-F]{64}))?"
 )
-IMAGE_REF = re.compile(r"openpolicyagent/opa(?::|@(?i:sha256):)")
+IMAGE_REF = re.compile(OPA_IMAGE_NAME + r"(?::|@(?i:sha256):)")
 UNTAGGED_IMAGE = re.compile(
     r"(?:(?:^|\n)\s*(?:-\s*)?image:|^\s*FROM)\s*[\"']?(?:docker\.io/)?openpolicyagent/opa[\"']?\s*(?:#.*)?$",
     re.MULTILINE,
@@ -101,7 +109,17 @@ def workflow_findings(path: pathlib.Path, pin: dict) -> list[str]:
     if not INSTALL_HINT.search(text):
         return []
     found: list[str] = []
-    versions = set(VERSION_IN_URL.findall(text)) | set(OPA_VERSION_ASSIGN.findall(text))
+    if LATEST_DOWNLOAD.search(text):
+        found.append(f"{path}: installs OPA from latest")
+    versions = (
+        set(VERSION_IN_URL.findall(text))
+        | set(OPA_VERSION_ASSIGN.findall(text))
+        | set(GH_RELEASE_VERSION.findall(text))
+    )
+    if GH_RELEASE.search(text) and not GH_RELEASE_VERSION.search(text) and "gh release download v" not in text:
+        # A release download with no version installs whatever the latest release is.
+        if re.search(r"gh release download\b", text):
+            found.append(f"{path}: gh release download names no OPA version")
     if not versions:
         found.append(f"{path}: installs OPA but names no version")
     for version in sorted(versions):
@@ -479,6 +497,41 @@ def self_test() -> int:
             ),
         ),
         lambda findings, subjects: any("render-retained-worker.py" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "latest download beside a pinned version fails",
+        lambda root: (root / ".github/workflows/opa-policy.yml").write_text(
+            (root / ".github/workflows/opa-policy.yml").read_text()
+            + "\n# https://github.com/open-policy-agent/opa/releases/latest/download/opa_linux_amd64\n"
+        ),
+        lambda findings, subjects: any("latest" in item for item in findings),
+    )
+    run_case(
+        "gh release download version after flags fails",
+        lambda root: (root / ".github/workflows/extra.yml").write_text(
+            "jobs:\n  verify:\n    steps:\n      - run: |\n"
+            '          OPA_VERSION="1.23.3"\n'
+            '          SUFFIX="linux_amd64"; OPA_SHA256="' + ("4" * 64) + '"\n'
+            "          gh release download --repo open-policy-agent/opa v1.21.1\n"
+        ),
+        lambda findings, subjects: any("1.21.1" in item for item in findings),
+    )
+    run_case(
+        "unversioned gh release download fails",
+        lambda root: (root / ".github/workflows/extra.yml").write_text(
+            "jobs:\n  verify:\n    steps:\n      - run: |\n"
+            '          OPA_VERSION="1.23.3"\n'
+            '          SUFFIX="linux_amd64"; OPA_SHA256="' + ("4" * 64) + '"\n'
+            "          gh release download --repo open-policy-agent/opa\n"
+        ),
+        lambda findings, subjects: any("no OPA version" in item for item in findings),
+    )
+    run_case(
+        "ghcr opa image mismatch fails",
+        lambda root: (root / "openbank-infra/ghcr.yaml").write_text(
+            "image: ghcr.io/open-policy-agent/opa:1.21.1\n"
+        ),
+        lambda findings, subjects: any("1.21.1" in item for item in findings),
     )
     run_case(
         "kustomize digest mismatch fails",
