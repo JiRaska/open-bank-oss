@@ -451,17 +451,12 @@ class AgentChatService {
                     }
                 }
                 if (errored) errors++
-                // Cap large tool results before feeding them back to the model. A verbose result
+                // Fit large tool results before feeding them back to the model. A verbose result
                 // (e.g. the full product catalogue ~33KB) otherwise blows the model's per-request
                 // token budget — on the free Groq tier that is a hard 12k TPM limit -> the follow-up
-                // completion is rejected as "request too large". Truncating keeps the loop working;
-                // the model sees the leading rows, enough to answer or to ask the operator to narrow.
-                val forModel = if (resultText.length > MAX_TOOL_RESULT_CHARS) {
-                    resultText.take(MAX_TOOL_RESULT_CHARS) +
-                        "\n…(result truncated to fit the model context; narrow the query for more)"
-                } else {
-                    resultText
-                }
+                // completion is rejected as "request too large". Lists lose fields, then whole rows,
+                // and say so; see ToolResultShaper.
+                val forModel = ToolResultShaper.shape(inv.name, resultText, MAX_TOOL_RESULT_CHARS)
                 // Instruction/data separation (ADR-0031 D6): wrap the tool result in the
                 // untrusted-data markers the system prompt told the model to expect, so a
                 // payload smuggled through bank data can't be read as an instruction. (The
