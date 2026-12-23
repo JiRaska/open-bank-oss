@@ -52,7 +52,10 @@ class HeldPaymentBalanceHttpResource : QuarkusTestResourceLifecycleManager {
             when {
                 ibanLookupDown.get() -> exchange.reply(503, "{}")
                 accountId == null -> exchange.reply(404, """{"code":"ACCOUNT_NOT_FOUND"}""")
-                else -> exchange.reply(200, """{"id":"$accountId","partyId":"${UUID.randomUUID()}"}""")
+                else -> exchange.reply(
+                    200,
+                    """{"id":"$accountId","partyId":"${UUID.randomUUID()}","standing":{"mayDebit":true,"mayCredit":true}}""",
+                )
             }
         }
         http.start()
