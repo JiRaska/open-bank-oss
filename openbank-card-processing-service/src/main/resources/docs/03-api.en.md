@@ -6,7 +6,7 @@ The contract is `src/main/resources/openapi.yaml` (`info.version` 1.0.0, URL maj
 
 | Method | Path | Roles | OPA action | Notes |
 |---|---|---|---|---|
-| POST | `/api/v1/card-authorizations` | `ROLE_API`, `ROLE_OPERATOR`, `ROLE_ADMIN` | `cardprocessing.authorize` | `Idempotency-Key` required. **201** for both approval and decline |
+| POST | `/api/v1/card-authorizations` | `ROLE_API`, `ROLE_OPERATOR`, `ROLE_ADMIN` | `cardprocessing.authorize` | `Idempotency-Key` required. **201** for both approval and decline. **503** if the card lookup cannot be completed |
 | GET | `/api/v1/card-authorizations/{id}` | same | `cardprocessing.read` | 404 if unknown |
 | POST | `/api/v1/card-authorizations/{id}/clearing` | same | `cardprocessing.clear` | `Idempotency-Key` required. 200 or 409 |
 | POST | `/api/v1/card-authorizations/{id}/reversal` | same | `cardprocessing.reverse` | 200 or 409 |
@@ -20,13 +20,13 @@ The contract is `src/main/resources/openapi.yaml` (`info.version` 1.0.0, URL maj
 | POST | `/api/v1/card-disputes/{id}/refresh` | same | `cardprocessing.dispute` | `Idempotency-Key` required; re-reads the network status; a closed case is returned unchanged |
 | GET | `/api/v1/card-disputes/{id}` | same | `cardprocessing.read` | both `status` and `schemeStatus` |
 | GET | `/api/v1/card-disputes/card/{cardId}` | same | `cardprocessing.read` | newest first; `limit` default 50, clamped to 1..200 |
-| POST | `/api/v1/sandbox/acquirer/purchase` | `ROLE_ADMIN` | `cardprocessing.simulate` | **404 unless** `openbank.card-processing.sandbox-acquirer-enabled=true` |
+| POST | `/api/v1/sandbox/acquirer/purchase` | `ROLE_ADMIN` | `cardprocessing.simulate` | **404 unless** `openbank.card-processing.sandbox-acquirer-enabled=true`. **503** if the card lookup cannot be completed |
 
 ## Authorisation request
 
 Fields: `cardId`, `amountMinorUnits`, `currencyCode`, `channel` (`CONTACTLESS`, `ONLINE`, `ATM`, `CHIP_AND_PIN`), optional `mcc`, `merchantName`, `merchantCountry`, `networkReference`. No PAN or card credential is accepted.
 
-A decline is a created record of a decision, so it is **201**, not 4xx; the response carries `status: DECLINED` and the `declineReason` from card-issuance.
+A decline is a created record of a decision, so it is **201**, not 4xx; the response carries `status: DECLINED` and the `declineReason` from card-issuance. If the card lookup itself cannot complete — card-issuance refused the connection, or the `card-issuer` token could not be minted — nothing is recorded and the answer is **503** `ISSUER_UNAVAILABLE`. Once the card is known, an issuer that cannot decide is a recorded decline with `ISSUER_UNAVAILABLE`.
 
 ## Idempotency
 
@@ -40,6 +40,7 @@ A decline is a created record of a decision, so it is **201**, not 4xx; the resp
 |---|---|
 | Missing or blank `Idempotency-Key`, non-positive amount, currency ≠ card currency | 400 (`IllegalArgumentException` mapped by libs-runtime) |
 | Card unknown to card-issuance | 404 |
+| Card lookup cannot be completed (card-issuance or its token issuer unreachable) | **503** `ISSUER_UNAVAILABLE` |
 | Clearing/reversal refused by the lifecycle | **409** with `{ reason, message }` |
 | Clearing key reused with a different amount or currency | **409** with libs `ApiError`, `code: IDEMPOTENCY_KEY_REUSED` |
 | Clearing or reversal lost a concurrent-write race twice | **409** with libs `ApiError`, `code: IDEMPOTENCY_REQUEST_IN_PROGRESS` (retry later) |
