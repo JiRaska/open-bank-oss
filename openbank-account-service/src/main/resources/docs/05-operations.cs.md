@@ -242,4 +242,4 @@ Pokud výjimku nepotřebujete, nechte proměnnou nenastavenou.
 
 ## Halda testovací JVM
 
-Testy účtu s `@TestProfile` běží v `accountProfileTest`, jedna třída na JVM. Zbytek sady zůstává ve sdíleném workeru s 3g. Boot s `@TestProfile` ponechá classloader v paměti a další zvýšení haldy tento růst neomezí. Fork každé testovací třídy haldu uvolnil, ale překročil 45minutový timeout service CI, proto sdílený worker opouštějí jen profilové třídy (#18722).
+Testy účtu s `@TestProfile` běží v `accountProfileTest`, jedna třída na JVM. Úloha vybírá každou anotovanou třídu, včetně profilové třídy deklarované v jiném testovacím souboru. Zbytek sady zůstává ve sdíleném workeru s 3g. Boot s `@TestProfile` ponechá classloader v paměti a další zvýšení haldy tento růst neomezí. Fork každé testovací třídy haldu uvolnil, ale překročil 45minutový timeout service CI, proto sdílený worker opouštějí jen profilové třídy (#18722).

@@ -122,15 +122,41 @@ tasks.withType<Test> {
 // A @TestProfile boots its own Quarkus in the worker that runs it, and that classloader stays
 // retained. Forking every test class released the heap and overran the 45-minute Services CI
 // timeout. Only the profile classes leave the shared worker; each one gets a fresh JVM (#18722).
+// Select the annotated class, not the filename. ProtectedAccountVerifiedNoticeIT is
+// declared in ProtectedAccountApiIT.kt, and a filename scan left that profile boot
+// in the shared worker.
+fun profiledClasses(source: java.io.File): List<String> {
+    val text = source.readText()
+    val pkg = Regex("""(?m)^package\s+([\w.]+)""").find(text)?.groupValues?.get(1)
+    val found = mutableListOf<String>()
+    var pending = false
+    for (raw in text.lineSequence()) {
+        val line = raw.trim()
+        if (line.startsWith("@TestProfile")) {
+            pending = true
+            continue
+        }
+        if (!pending) continue
+        // A multi-line @QuarkusTestResource continues on the next lines. Stay
+        // pending until the annotated class, or that profile boot stays in the shared worker.
+        val match =
+            Regex(
+                """^(?:(?:public|internal|private|protected|open|final|data|sealed|abstract)\s+)*class\s+(\w+)""",
+            ).find(line)
+        if (match != null) {
+            val name = match.groupValues[1]
+            found += if (pkg != null) "$pkg.$name" else name
+            pending = false
+        }
+    }
+    return found
+}
+
 val profiledTestClasses: List<String> =
     fileTree("src/test/kotlin") { include("**/*.kt") }
         .files
-        .filter { source -> source.readLines().any { line -> line.trimStart().startsWith("@TestProfile") } }
-        .map { source ->
-            source.relativeTo(file("src/test/kotlin")).invariantSeparatorsPath
-                .removeSuffix(".kt")
-                .replace('/', '.')
-        }
+        .flatMap { source -> profiledClasses(source) }
+        .distinct()
         .sorted()
 
 tasks.named<Test>("test") {
@@ -148,7 +174,7 @@ val accountProfileTest =
         classpath = sourceSets["test"].runtimeClasspath
         maxParallelForks = 1
         forkEvery = 1
-        filter.isFailOnNoMatchingTests = false
+        filter.isFailOnNoMatchingTests = true
         profiledTestClasses.forEach { fqcn ->
             filter.includeTestsMatching(fqcn)
             filter.includeTestsMatching("$fqcn\$*")

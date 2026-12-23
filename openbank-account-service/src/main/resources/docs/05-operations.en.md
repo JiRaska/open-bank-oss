@@ -261,4 +261,4 @@ Account balance reads accept an optional ISO 4217 currency. An explicit currency
 
 ## Test JVM heap
 
-Account tests that declare `@TestProfile` run in `accountProfileTest`, one class per JVM. The rest of the suite stays in the shared 3g worker. A `@TestProfile` boot leaves its classloader retained, and raising the heap again does not bound that growth. Forking every test class released the heap and overran the 45-minute service CI timeout, so only the profile classes leave the shared worker (#18722).
+Account tests that declare `@TestProfile` run in `accountProfileTest`, one class per JVM. The task selects each annotated class, including a profile class declared in another test file. The rest of the suite stays in the shared 3g worker. A `@TestProfile` boot leaves its classloader retained, and raising the heap again does not bound that growth. Forking every test class released the heap and overran the 45-minute service CI timeout, so only the profile classes leave the shared worker (#18722).
