@@ -34,6 +34,11 @@ test('opens a documented Mermaid diagram as an editable sketch without leaving o
   expect(fonts.every(status => status === 200)).toBe(true)
   await page.screenshot({ path: test.info().outputPath('sketch.png') })
 
+  // The shape library links to an external catalogue. Attached but hidden: if a new Excalidraw
+  // version renames the class, this fails instead of quietly showing the button again.
+  await expect(dialog.locator('.default-sidebar-trigger')).toBeAttached()
+  await expect(dialog.locator('.default-sidebar-trigger')).toBeHidden()
+
   // Draw a rectangle, so closing has something to discard.
   const canvas = (await dialog.locator('canvas.interactive').boundingBox())!
   await dialog.locator('[data-testid="toolbar-rectangle"]').click({ force: true })

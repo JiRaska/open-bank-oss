@@ -11,6 +11,7 @@ import { createPortal } from 'react-dom'
 import { CaptureUpdateAction, convertToExcalidrawElements, Excalidraw, getSceneVersion, MainMenu } from '@excalidraw/excalidraw'
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import styles from './SketchEditor.module.css'
 
 const SKETCH_FONT = '20px Excalifont'
 
@@ -83,7 +84,7 @@ export default function SketchEditor({ source, onClose }: { source: string; onCl
         </button>
       </div>
       <div
-        style={{ flex: 1, minHeight: 0 }}
+        className={styles.canvas}
         onPointerDownCapture={() => { interacted.current = true }}
         onKeyDownCapture={() => { interacted.current = true }}
       >
