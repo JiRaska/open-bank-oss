@@ -41,3 +41,21 @@ test_machine_and_missing_flag_denied if {
 	missing_flag := {"type": "HUMAN", "id": "lookalike", "roles": ["ROLE_OPERATOR"]}
 	not rest.allow with input as {"principal": missing_flag, "action": "factoring.submit"}
 }
+
+console_lists := {"factoring.overview", "factoring.receivableList", "factoring.accountingList", "factoring.facilityList", "factoring.debtorLimitList", "factoring.receiptList"}
+
+test_every_staff_role_reads_the_console_lists if {
+	every role in {"ROLE_OPERATOR", "ROLE_CREDIT_RISK", "ROLE_ADMIN", "ROLE_VIEWER"} {
+		every action in console_lists {
+			rest.allow with input as {"principal": human("staff", role), "action": action}
+		}
+	}
+}
+
+test_machine_and_customer_do_not_read_the_console_lists if {
+	machine := {"type": "HUMAN", "id": "service-account-openbank-services", "roles": ["ROLE_OPERATOR"], "service_account": true}
+	every action in console_lists {
+		not rest.allow with input as {"principal": machine, "action": action}
+		not rest.allow with input as {"principal": human("customer", "ROLE_CUSTOMER"), "action": action}
+	}
+}

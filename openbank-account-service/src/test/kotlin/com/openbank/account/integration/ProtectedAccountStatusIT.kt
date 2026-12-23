@@ -111,6 +111,30 @@ class ProtectedAccountStatusIT {
     }
 
     @Test
+    @TestSecurity(user = "service-account-openbank-party", roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-party"),
+            Claim(key = "preferred_username", value = "service-account-openbank-party"),
+            Claim(key = "sub", value = "sa-party"),
+        ],
+    )
+    fun `party-service client reads party status only, and sees a request behind an established one`() {
+        val (party, account, request) = established()
+        fun inProgress() = given().get("/api/v1/parties/$party/protection").then().statusCode(200)
+            .extract().jsonPath().also { assertThat(it.getString("status")).isEqualTo("ESTABLISHED") }
+            .getBoolean("requestInProgress")
+        assertThat(inProgress()).isFalse()
+        db.seedPending(party, today)
+        assertThat(inProgress()).isTrue()
+
+        given().get("/api/v1/accounts/$account/protection").then().statusCode(403)
+        handOver(request).then().statusCode(403)
+        given().get(docPath(request)).then().statusCode(403)
+        given().get("${ProtectedAccountApiIT.PATH}/$request").then().statusCode(403)
+    }
+
+    @Test
     @TestSecurity(user = "service-account-openbank-billing", roles = ["ROLE_API"])
     @OidcSecurity(
         claims = [
@@ -198,7 +222,7 @@ class ProtectedAccountStatusIT {
             assertThat(it.asString()).doesNotContain("front-op", "r-secret", "d-secret")
         }
         assertThat(given().get("/api/v1/accounts/$account/protection").then().extract().asString())
-            .doesNotContain("withdrawalPending")
+            .doesNotContain("withdrawalPending", "requestInProgress")
     }
 
     @Test

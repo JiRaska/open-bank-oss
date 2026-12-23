@@ -57,6 +57,34 @@ class SchemeGatewayAdapterTest {
 
         assertThatThrownBy { runBlocking { adapter.submit(message()) } }
             .isInstanceOf(SchemeGatewayUnavailableException::class.java)
+            .extracting("requestLeftThisProcess")
+            .isEqualTo(true)
+        io.mockk.verify(exactly = 1) { client.submitCreditTransfer(any()) }
+    }
+
+    @Test
+    fun `a timeout is treated as a submission that may already have left`() {
+        every { client.submitCreditTransfer(any()) } returns
+            Uni.createFrom().failure(java.util.concurrent.TimeoutException("scheme timed out"))
+
+        assertThatThrownBy { runBlocking { adapter.submit(message()) } }
+            .isInstanceOf(SchemeGatewayUnavailableException::class.java)
+            .extracting("requestLeftThisProcess")
+            .isEqualTo(true)
+        io.mockk.verify(exactly = 1) { client.submitCreditTransfer(any()) }
+        val submit = SchemeGatewayAdapter::class.java.declaredMethods.single { it.name == "submitWithResilience" }
+        assertThat(submit.getAnnotation(org.eclipse.microprofile.faulttolerance.Retry::class.java)).isNull()
+    }
+
+    @Test
+    fun `a refused connection proves the submission never left`() {
+        every { client.submitCreditTransfer(any()) } returns
+            Uni.createFrom().failure(java.net.ConnectException("connection refused"))
+
+        assertThatThrownBy { runBlocking { adapter.submit(message()) } }
+            .isInstanceOf(SchemeGatewayUnavailableException::class.java)
+            .extracting("requestLeftThisProcess")
+            .isEqualTo(false)
     }
 
     @Test
@@ -67,6 +95,8 @@ class SchemeGatewayAdapterTest {
         assertThatThrownBy {
             runBlocking { adapter.submit(message(orderingCustomerAccount = null, orderingCustomerName = null)) }
         }.isInstanceOf(SchemeGatewayUnavailableException::class.java)
+            .extracting("requestLeftThisProcess")
+            .isEqualTo(false)
     }
 
     @Test

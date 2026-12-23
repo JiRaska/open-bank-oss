@@ -7,6 +7,7 @@ package com.openbank.cardprocessing.infrastructure.processor
 import com.openbank.cardprocessing.application.port.`in`.AuthorizationCommand
 import com.openbank.cardprocessing.application.port.`in`.CardProcessingUseCase
 import com.openbank.cardprocessing.application.port.`in`.PresentmentCommand
+import com.openbank.cardprocessing.application.port.out.CardIssuerUnavailableException
 import com.openbank.cardprocessing.domain.model.PresentmentChannel
 import com.openbank.cardprocessing.domain.model.PresentmentOutcome
 import com.openbank.libs.authz.Authorize
@@ -72,19 +73,30 @@ class SandboxAcquirerResource(
         // rather than as a header because that is what a scheme message looks like — the two
         // idioms are equivalent to the coverage gate, and this one matches the domain.
         val reference = request.idempotencyKey
-        val authorization = useCase.authorize(
-            AuthorizationCommand(
-                cardId = request.cardId,
-                amountMinorUnits = request.amountMinorUnits,
-                currencyCode = request.currencyCode,
-                channel = request.channel,
-                mcc = request.mcc,
-                merchantName = request.merchantName,
-                merchantCountry = request.merchantCountry,
-                networkReference = reference,
-                idempotencyKey = reference,
-            ),
-        )
+        val authorization = try {
+            useCase.authorize(
+                AuthorizationCommand(
+                    cardId = request.cardId,
+                    amountMinorUnits = request.amountMinorUnits,
+                    currencyCode = request.currencyCode,
+                    channel = request.channel,
+                    mcc = request.mcc,
+                    merchantName = request.merchantName,
+                    merchantCountry = request.merchantCountry,
+                    networkReference = reference,
+                    idempotencyKey = reference,
+                ),
+            )
+        } catch (e: CardIssuerUnavailableException) {
+            return Response.status(Response.Status.SERVICE_UNAVAILABLE)
+                .entity(
+                    mapOf(
+                        "reason" to "ISSUER_UNAVAILABLE",
+                        "message" to (e.message ?: "card-issuance could not be reached"),
+                    ),
+                )
+                .build()
+        }
         if (authorization.declineReason != null || !request.clearImmediately) {
             return Response.ok(SandboxPurchaseResponse.of(authorization, reference)).build()
         }
