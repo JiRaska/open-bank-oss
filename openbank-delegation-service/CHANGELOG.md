@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.44.2](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.44.1...delegation-service-v0.44.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **delegation:** refuse a customer-edge call that omits the party header ([#20246](https://github.com/JiRaska/open-bank-oss/issues/20246)) ([af9bb8c](https://github.com/JiRaska/open-bank-oss/commit/af9bb8c14ccddbd8f9152ace6f461d8ad8a4db2d))
+
 ## [0.44.1](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.44.0...delegation-service-v0.44.1) (2026-12-19)
 
 

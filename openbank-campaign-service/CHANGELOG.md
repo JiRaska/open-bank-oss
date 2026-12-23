@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.42.7](https://github.com/JiRaska/open-bank-oss/compare/campaign-service-v0.42.6...campaign-service-v0.42.7) (2026-12-23)
+
+
+### Bug Fixes
+
+* **campaign:** keep Temporal journey calls off the event loop ([#20250](https://github.com/JiRaska/open-bank-oss/issues/20250)) ([ba81f56](https://github.com/JiRaska/open-bank-oss/commit/ba81f56b7b60af5f0d1c2b219ec4b5eb7df55445))
+* **campaign:** take the interaction party from the verified customer scope ([#20253](https://github.com/JiRaska/open-bank-oss/issues/20253)) ([d75477d](https://github.com/JiRaska/open-bank-oss/commit/d75477d510205cc51593ff339f3fcc419d313170)), refs [#17843](https://github.com/JiRaska/open-bank-oss/issues/17843)
+
 ## [0.42.6](https://github.com/JiRaska/open-bank-oss/compare/campaign-service-v0.42.5...campaign-service-v0.42.6) (2026-12-19)
 
 

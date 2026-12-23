@@ -69,7 +69,6 @@ BASELINE: dict[str, int] = {
     "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/rest/McpNativeHandoffIssuerResource.kt": 4,
     "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/rest/PaymentProposalResource.kt": 11,
     "openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/infrastructure/rest/BusinessPaymentBatchDraftResource.kt": 4,
-    "openbank-incentive-service/src/main/kotlin/com/openbank/incentive/infrastructure/rest/CustomerIncentiveResource.kt": 3,
     "openbank-kyb-service/src/main/kotlin/com/openbank/kyb/infrastructure/rest/KybResource.kt": 1,
     "openbank-lending-service/src/main/kotlin/com/openbank/lending/infrastructure/rest/CustomerCreditJourneyResource.kt": 4,
     "openbank-lending-service/src/main/kotlin/com/openbank/lending/infrastructure/rest/CustomerFinancialHealthResource.kt": 1,
@@ -92,7 +91,6 @@ BASELINE: dict[str, int] = {
     "openbank-pension-service/src/main/kotlin/com/openbank/pension/infrastructure/simulation/SimulationResource.kt": 1,
     "openbank-pension-service/src/main/kotlin/com/openbank/pension/infrastructure/valuation/ContractValuationResource.kt": 2,
     "openbank-pension-service/src/main/kotlin/com/openbank/pension/infrastructure/valuation/OperatorMandateResource.kt": 1,
-    "openbank-wealth-service/src/main/kotlin/com/openbank/wealth/infrastructure/rest/WealthResource.kt": 2,
 }
 
 LITERAL = re.compile(r'"' + re.escape(HEADER) + r'"')

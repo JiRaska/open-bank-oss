@@ -8,7 +8,7 @@ superseded-by: []
 delivery-repos: []
 tags: [supply-chain, security-ops, kubernetes, ci]
 summary: "Own the composition and rebuild of a slim Java 25 runtime on distroless/cc, shared by Quarkus service images."
-followup: "none — fleet compatibility, supply-chain verification and GitOps reconciliation remain incomplete"
+followup: "#20195 — lending and card-processing remain on deploy holds and live apply stays an owner GitOps action while auto-sync is paused"
 ---
 
 # ADR-0410 — Owned slim Java 25 golden runtime
@@ -29,7 +29,18 @@ The input images and source tarballs are pinned by digest or checksum in the rec
 
 The native-library gate `.github/scripts/verify-image-native-libs.py` invokes the ELF loader inside the actual deploy image, checks the image operating system and architecture, and requires resolution of dependencies bundled by each service. The gate does not require shell access.
 
-Scan HIGH and MEDIUM findings, including unfixed findings. The current CI gate fails on detected HIGH or CRITICAL findings, including unfixed findings. Java findings need their own inventory and verification because the OS scanner alone does not establish JVM vulnerability status. Track the upstream Java CPU cadence and Expat releases.
+Scan HIGH and MEDIUM findings, including unfixed findings. The current CI gate fails on detected HIGH or CRITICAL findings, including unfixed findings, unless a time-limited exception below covers them. Java findings need their own inventory and verification because the OS scanner alone does not establish JVM vulnerability status. Track the upstream Java CPU cadence and Expat releases.
+
+#### Time-limited exceptions
+
+An unfixed finding may be excepted from the golden runtime gate only when all of these hold:
+
+- Debian has no fixed package for the release in use.
+- The entry explains, for this runtime's actual content and configuration, why the vulnerable code is not reachable, and links the Debian security tracker or the upstream advisory.
+- The entry in `openbank-infra/docker/golden-runtime/.trivyignore.yaml` names one CVE and the affected package, and sets `expired_at` at most 30 days ahead. An extension is a new reviewed change with a renewed assessment.
+- The repository owner accepts it. The automated snapshot refresh can never add or extend one, because it may change only the two pin files.
+
+Trivy applies the CVE, package and expiry as written: another finding, or the same one after `expired_at`, fails the gate. It does not require an entry to have a package or an expiry, so review must check that both are present, along with the other conditions. The full report in the same step ignores the exception file, so an excepted finding stays visible. Remove the entry as soon as the pinned snapshot includes a fix. The exception applies to the `golden-runtime.yml` gate only. `image-rescan.yml` does not read it: that scan skips unfixed findings and gates on a finding once a fix is released, unless a VEX verdict covers it. An exception is not a VEX verdict and closes no triage issue.
 
 ### Compatibility and evaluation
 
@@ -71,7 +82,7 @@ The runtime has fewer packages, a smaller size and no shell. Service producers s
 
 The compatibility contract includes the JRE module set, native libraries, locale, font rendering and CDS behavior. New requirements outside this contract must be tested before expanding it. The fallback is a pinned full JRE tree on the same minimal base. A debug sibling remains available for diagnostics.
 
-Delivery remains partial until the required fleet checks and normal GitOps reconciliation complete.
+Delivery remains partial until the required fleet checks and normal GitOps reconciliation complete. Billing, anacredit, customer-edge and pricing GitOps pins now name signed golden images. Lending and card-processing stay on their current approved holds, so those two declared pins cannot move in the same change. Temporal worker identities stay out of this reconciliation.
 
 ## Compliance impact
 
