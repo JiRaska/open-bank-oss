@@ -169,6 +169,8 @@ def referenced_images(root: Path) -> dict[str, list[str]]:
             found.setdefault(image, []).append(rel)
         for image in _constructed_image_literals(text):
             found.setdefault(image, []).append(rel)
+        for image in _resolved_constructor_images(text, local, assigned):
+            found.setdefault(image, []).append(rel)
         for match in DEFAULT_CONTAINER_RE.finditer(text):
             found.setdefault(f"unresolved:{match.group(0).strip()}", []).append(rel)
         for match in list(PARSE_ARG_RE.finditer(text)) + list(IDENT_ARG_RE.finditer(text)) + list(CALL_ARG_RE.finditer(text)):
@@ -230,6 +232,69 @@ def _constructed_image_literals(text: str) -> list[str]:
                     break
         span = text[match.end() : end if end is not None else len(text)]
         images.extend(IMAGE_LOOKING_RE.findall(span))
+    return images
+
+
+FALLBACK_IDENT_RE = re.compile(
+    r"""(?:System\.getProperty|\.getProperty)\(\s*(?:key\s*=\s*)?"[^"]+"\s*,\s*(?:defaultValue\s*=\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*\)"""
+)
+CONCAT_IDENT_RE = re.compile(
+    r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\+\s*([A-Za-z_][A-Za-z0-9_]*)\b"
+)
+APPEND_RE = re.compile(r"""append\(\s*"([^"]*)"\s*\)""")
+
+
+def _resolve_ident(name: str, local: dict[str, str], assigned: dict[str, set[str]]) -> str | None:
+    if name in local:
+        return local[name]
+    values = assigned.get(name)
+    if values and len(values) == 1:
+        return next(iter(values))
+    return None
+
+
+def _resolved_constructor_images(
+    text: str, local: dict[str, str], assigned: dict[str, set[str]]
+) -> list[str]:
+    # A fallback or concat hidden behind an identifier is still the image the test starts.
+    # Lowercase `container (` also appears in comments. Only a Container type or a
+    # typealias of one starts a Testcontainers image.
+    names = [DEFAULT_CONTAINER, *TYPEALIAS_RE.findall(text)]
+    pattern = re.compile(r"(?:" + "|".join(names) + r")\s*(?:<[^>]*>)?\s*\(")
+    images: list[str] = []
+    for match in pattern.finditer(text):
+        depth = 0
+        end = None
+        for index in range(match.end() - 1, len(text)):
+            if text[index] == "(":
+                depth += 1
+            elif text[index] == ")":
+                depth -= 1
+                if depth == 0:
+                    end = index
+                    break
+        span = text[match.end() : end if end is not None else len(text)]
+        for ident in FALLBACK_IDENT_RE.findall(span):
+            resolved = _resolve_ident(ident, local, assigned)
+            if resolved is None:
+                images.append(f"unresolved:{ident}")
+            elif IMAGE_LOOKING_RE.search(f'"{resolved}"') or ":" in resolved:
+                images.append(resolved)
+        for left, right in CONCAT_IDENT_RE.findall(span):
+            left_value = _resolve_ident(left, local, assigned)
+            right_value = _resolve_ident(right, local, assigned)
+            if left_value is not None and right_value is not None:
+                joined = left_value + right_value
+                if ":" in joined or "/" in joined:
+                    images.append(joined)
+            elif (left_value and ("/" in left_value or ":" in left_value)) or (
+                right_value and ("/" in right_value or ":" in right_value)
+            ):
+                images.append(f"unresolved:{left}+{right}")
+        if "buildString" in span:
+            joined = "".join(APPEND_RE.findall(span))
+            if ":" in joined or "/" in joined:
+                images.append(joined)
     return images
 
 
@@ -524,6 +589,11 @@ def self_test() -> int:
             ("Alias.kt", 'typealias Pg = PostgreSQLContainer<Nothing>\nPg(System.getProperty("demo.pg", "example/alias:1"))\n'),
             ("BuildString.kt", 'GenericContainer(buildString { append("example/build:1") })\n'),
             ("FarFallback.kt", "PostgreSQLContainer(" + ("/*" + ("x" * 4001) + "*/ ") + 'System.getProperty("demo.pg", "example/far-fallback:1"))\n'),
+            ("IdentFallback.kt", 'val fallback = "example/ident-fallback:1"\nPostgreSQLContainer(System.getProperty("demo.pg", fallback))\n'),
+            ("ConstFallback.kt", 'const val DEFAULT = "example/const-fallback:1"\nPostgreSQLContainer(System.getProperty("demo.pg", DEFAULT))\n'),
+            ("PropsIdent.kt", 'val fallback = "example/props-ident:1"\nval props = System.getProperties()\nPostgreSQLContainer(props.getProperty("demo.pg", fallback))\n'),
+            ("ConcatVals.kt", 'val repo = "example"\nval rest = "/concat-vals:1"\nGenericContainer(repo + rest)\n'),
+            ("SplitBuild.kt", 'GenericContainer(buildString { append("example/split"); append(":1") })\n'),
             ("Mysql.kt", 'MySQLContainer("example/mysql-unpinned:1")\n'),
         ):
             (src / name).write_text(body)
