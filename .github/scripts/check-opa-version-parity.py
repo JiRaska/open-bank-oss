@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import os
 import pathlib
 import re
 import sys
@@ -83,6 +84,57 @@ HELM_DIGEST = re.compile(r"(?:^|\n)\s*digest:\s*[\"']?(sha256:[0-9a-fA-F]{64})")
 ACTIONS = pathlib.Path(".github/actions")
 SCRIPTS = pathlib.Path(".github/scripts")
 SCRIPT_REF = re.compile(r"\.github/scripts/[A-Za-z0-9_./-]+")
+SKIP_DIRS = {".git", ".gradle", "build", "node_modules", "dist", "__pycache__", ".idea", "out"}
+SHELL_SELFTEST = re.compile(
+    r"""if \[ "\$\{1:-\}" = "--self-test" \]; then\n[\s\S]*?\n  exit 0\nfi\n"""
+)
+
+
+def _iter_files(root: pathlib.Path):
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [name for name in dirnames if name not in SKIP_DIRS]
+        for name in filenames:
+            yield pathlib.Path(dirpath) / name
+
+
+def _mentions_opa(text: str) -> bool:
+    lowered = text.lower()
+    return "opa" in lowered or "openpolicyagent" in lowered or "open-policy-agent" in lowered
+
+
+def _live_checker_text(path: pathlib.Path, text: str) -> str:
+    # A checker self-test may quote an old OPA pin as a sample. A live pin in
+    # the same file, outside that self-test, is still a copy.
+    if not (path.name.startswith("check-") or path.name.startswith("check_")):
+        return text
+    if path.name.endswith("_test.py"):
+        return text
+    if not (
+        "def self_test" in text
+        or "def selftest" in text
+        or "self-test" in text
+        or "--self-test" in text
+    ):
+        return text
+    live = text
+    if path.suffix == ".py":
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:
+            tree = None
+        if tree is not None:
+            lines = live.splitlines(keepends=True)
+            for node in tree.body:
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in {
+                    "self_test",
+                    "selftest",
+                }:
+                    for index in range(node.lineno - 1, node.end_lineno or node.lineno):
+                        if 0 <= index < len(lines):
+                            lines[index] = "\n"
+            live = "".join(lines)
+    live = SHELL_SELFTEST.sub("", live)
+    return re.sub(r'"""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'', "", live)
 INSTALL_HINT = re.compile(
     r"OPA_SHA256|open-policy-agent/opa/releases/(?:download/\s*v?\d|latest/download)|"
     r"openpolicyagent\.org/downloads/(?:\s*v?\d|latest)|"
@@ -136,10 +188,21 @@ def _joined_strings(text: str) -> str:
 def _installs_opa(text: str) -> bool:
     # A continued download URL splits "downloads/" from the version. The raw
     # text then misses the install hint even though the joined command still
-    # downloads OPA.
+    # downloads OPA. Joining every file is the slow path; only a file that
+    # already names an OPA download, a release, or a line continuation needs it.
+    if INSTALL_HINT.search(text):
+        return True
+    lowered = text.lower()
+    if not (
+        "\\" in text
+        or "downloads/" in lowered
+        or "releases/" in lowered
+        or "opa_sha256" in lowered
+        or "open-policy-agent/opa" in lowered
+    ):
+        return False
     return bool(
-        INSTALL_HINT.search(text)
-        or INSTALL_HINT.search(_joined_lines(text))
+        INSTALL_HINT.search(_joined_lines(text))
         or INSTALL_HINT.search(_joined_strings(text))
     )
 
@@ -235,12 +298,12 @@ def image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int]:
     infra = root / INFRA
     if not infra.is_dir():
         return [f"{INFRA} is missing"], 0
-    for path in sorted(root.rglob("*")):
-        if not path.is_file() or ".git" in path.parts:
+    for path in sorted(_iter_files(root)):
+        if not path.is_file():
             continue
         under_infra = INFRA in path.relative_to(root).parents or path.relative_to(root).parts[:1] == (str(INFRA),)
         deploy_like = (
-            path.suffix in {".yml", ".yaml", ".json"}
+            path.suffix in {".yml", ".yaml", ".json", ".xml"}
             or "Dockerfile" in path.name
             or path.name == "Containerfile"
             or path.name.startswith("docker-compose")
@@ -248,7 +311,7 @@ def image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int]:
         # A runtime test, a Makefile, a suffixless installer, and a service-local
         # script are still image copies. Skipping *_test.py left those pins green.
         install_copy = path.name in {"Makefile", "makefile", "GNUmakefile"} or path.suffix in {
-            ".mk", ".bash", ".sh", ".py", ".kt", ".java", ".kts", ".groovy",
+            ".mk", ".bash", ".sh", ".py", ".kt", ".java", ".kts", ".gradle", ".groovy", ".xml",
         } or path.suffix == ""
         script_copy = path.name != "check-opa-version-parity.py" and (
             (root / SCRIPTS) in path.parents
@@ -262,14 +325,8 @@ def image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int]:
         raw = path.read_bytes()
         if b"\0" in raw:
             continue
-        text = raw.decode("utf-8", errors="replace")
-        # Other checkers quote an old OPA image inside their own self-test.
-        # A checker test file and a runtime script are still copies.
-        if (
-            (path.name.startswith("check-") or path.name.startswith("check_"))
-            and not path.name.endswith("_test.py")
-            and ("def self_test" in text or "self-test" in text)
-        ):
+        text = _live_checker_text(path, raw.decode("utf-8", errors="replace"))
+        if "openpolicyagent/opa" not in text and "open-policy-agent/opa" not in text:
             continue
         rel = path.relative_to(root)
         if IMAGE_REF.search(text):
@@ -374,10 +431,10 @@ def deploy_image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int
     # file that names an OPA image but yields no constant is a finding.
     found: list[str] = []
     count = 0
-    for path in sorted(root.rglob("*.py")):
+    for path in sorted(_iter_files(root)):
         # A deploy test that pins the sidecar image is still a copy. Skipping
         # test_ left test_retained_worker.py free to drift while the gate stayed green.
-        if path.parent.name != "deploy":
+        if path.suffix != ".py" or path.parent.name != "deploy":
             continue
         text = path.read_text(errors="replace")
         if "openpolicyagent/opa" not in text and "open-policy-agent/opa" not in text:
@@ -418,11 +475,15 @@ def deploy_image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int
 def kotlin_image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int]:
     found: list[str] = []
     count = 0
-    for path in sorted(list(root.rglob("*.kt")) + list(root.rglob("*.java")) + list(root.rglob("*.groovy"))):
+    for path in sorted(
+        path for path in _iter_files(root) if path.suffix in {".kt", ".java", ".groovy", ".kts"}
+    ):
         text_path = str(path)
         if "/src/test/" not in text_path and "/src/main/" not in text_path and "/src/testFixtures/" not in text_path:
             continue
         text = path.read_text(errors="replace")
+        if "openpolicyagent/opa" not in text and "open-policy-agent/opa" not in text:
+            continue
         # A comment pin must not hide an untagged or interpolated constant.
         text = re.sub(r"//.*?$", "", text, flags=re.M)
         text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
@@ -496,17 +557,15 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
     # An installer under openbank-infra/scripts or a service tools/ directory is
     # still a copy. Walking only .github/scripts and repo scripts/ left those green.
     script_paths = set(referenced)
-    for path in sorted(root.rglob("*")):
-        if not path.is_file() or ".git" in path.parts or path.name == "check-opa-version-parity.py":
-            continue
-        if "__pycache__" in path.parts:
+    for path in sorted(_iter_files(root)):
+        if not path.is_file() or path.name == "check-opa-version-parity.py":
             continue
         # Workflows and actions are already counted above. Counting them again
         # doubles the subject total on a matching tree.
         if (root / WORKFLOWS) in path.parents or (root / ACTIONS) in path.parents:
             continue
         install_suffix = (
-            path.suffix in {".py", ".sh", ".bash", ".yml", ".yaml", ".mk", ".groovy"}
+            path.suffix in {".py", ".sh", ".bash", ".yml", ".yaml", ".mk", ".groovy", ".kts", ".gradle", ".xml"}
             or path.suffix == ""
             or path.name in {"Makefile", "makefile", "GNUmakefile"}
         )
@@ -517,14 +576,8 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
         if not path.is_file():
             continue
         text = path.read_text(errors="replace")
-        scan = text
-        # Only a checker self-test may quote an old download as a fixture.
-        # An unreferenced check-* installer still has to name the pin.
-        if (path.name.startswith("check-") or path.name.startswith("check_")) and (
-            "def self_test" in text or "self-test" in text
-        ):
-            scan = _without_quoted(text)
-        if not _installs_opa(scan):
+        scan = _live_checker_text(path, text)
+        if not _mentions_opa(scan) or not _installs_opa(scan):
             continue
         workflows += 1
         findings.extend(workflow_findings(path, pin, scan))
@@ -968,7 +1021,7 @@ def self_test() -> int:
         "nested script image drift fails",
         lambda root: (
             (root / ".github/scripts/tests").mkdir(parents=True, exist_ok=True),
-            (root / ".github/scripts/tests/test_deploy_pin_branch_live.py").write_text(
+            (root / ".github/scripts/tests/test_codeql_scope_classifier.py").write_text(
                 'image = "docker.io/openpolicyagent/opa:1.21.1"\n'
             ),
         ),
@@ -1010,6 +1063,48 @@ def self_test() -> int:
             ),
         ),
         lambda findings, subjects: any("OpaIT.kt" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "checker live image drift fails",
+        lambda root: (
+            (root / ".github/scripts").mkdir(parents=True, exist_ok=True),
+            (root / ".github/scripts/check-otel-exporter-endpoint.py").write_text(
+                "def self_test():\n    return 0\n"
+                'OPA_IMAGE = "docker.io/openpolicyagent/opa:1.21.1"\n'
+            ),
+        ),
+        lambda findings, subjects: any("1.21.1" in item for item in findings),
+    )
+    run_case(
+        "shell checker live image drift fails",
+        lambda root: (
+            (root / ".github/scripts").mkdir(parents=True, exist_ok=True),
+            (root / ".github/scripts/check-adr-registry.sh").write_text(
+                'if [ "${1:-}" = "--self-test" ]; then\n  exit 0\nfi\n'
+                "OPA_IMAGE=docker.io/openpolicyagent/opa:1.21.1\n"
+            ),
+        ),
+        lambda findings, subjects: any("1.21.1" in item for item in findings),
+    )
+    run_case(
+        "gradle download drift fails",
+        lambda root: (
+            (root / "openbank-ledger-service").mkdir(parents=True, exist_ok=True),
+            (root / "openbank-ledger-service/build.gradle.kts").write_text(
+                'val opa = "https://openpolicyagent.org/downloads/v1.21.1/opa_linux_amd64"\n'
+            ),
+        ),
+        lambda findings, subjects: any("1.21.1" in item for item in findings),
+    )
+    run_case(
+        "xml image drift fails",
+        lambda root: (
+            (root / "openbank-ledger-service/src/test/resources").mkdir(parents=True, exist_ok=True),
+            (root / "openbank-ledger-service/src/test/resources/opa-image.xml").write_text(
+                "<image>docker.io/openpolicyagent/opa:1.21.1</image>\n"
+            ),
+        ),
+        lambda findings, subjects: any("1.21.1" in item for item in findings),
     )
 
     failed = 0
