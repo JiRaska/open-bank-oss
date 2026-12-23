@@ -870,7 +870,7 @@ spec:
         - name: domestic-payment
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-domestic-payment:sandbox-ce7150b5@sha256:d6c689fa3b631b49990660a2a1ff8accd95ac1e50eb309bc2b10a13cd1abbe77
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-domestic-payment:sandbox-0c697002@sha256:7a830d842138ce20c8a3ce3f35fa461b73055cb6d2b0e6b8d4cef695a508a153
 
           imagePullPolicy: IfNotPresent
           ports:
@@ -3346,7 +3346,7 @@ spec:
         - name: swift-service
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-swift-service:sandbox-ce7150b5@sha256:13e211d9c10a6e38780146a02bdb6353d34dcb110213935450bc398ab5ad264a
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-swift-service:sandbox-c7121607@sha256:3800a333914d116d83460a2bc5adb784bf1ac7f5df0baf23366aded27efdba50
 
           imagePullPolicy: IfNotPresent
           ports:
