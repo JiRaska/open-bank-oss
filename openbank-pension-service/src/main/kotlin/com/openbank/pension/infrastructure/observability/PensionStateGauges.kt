@@ -106,6 +106,10 @@ class PgPensionStateSource(private val pool: Pool) : PensionStateSource {
                 "SELECT count(*) AS n, $AGE FROM pension_incentive_claims WHERE status = 'PENDING'",
             "state_contribution_returns_due" to
                 "SELECT count(*) AS n, $AGE FROM pension_state_contribution_returns WHERE status = 'DUE'",
+            // updated_at is the last write of this purchase. The table has no created_at.
+            "annuity_purchases_applied" to
+                "SELECT count(*) AS n, COALESCE(EXTRACT(EPOCH FROM (now() - min(updated_at))), 0)::float8 AS age " +
+                "FROM pension_annuity_purchases WHERE status = 'APPLIED'",
         )
     }
 }

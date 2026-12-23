@@ -727,6 +727,18 @@ class BalanceServiceTest {
         val releasedWithEvent = mutableListOf<Triple<BalanceHold, Balance, BalanceEvent>>()
 
         override suspend fun findById(holdId: UUID): BalanceHold? = saved.firstOrNull { it.id == holdId }
+        override suspend fun findExpiredOrdinary(
+            now: OffsetDateTime,
+            excludedReasons: Set<String>,
+            limit: Int,
+        ): List<BalanceHold> = saved.filter { hold ->
+            hold.releasedAt == null &&
+                !hold.synthetic &&
+                hold.expiresAt != null &&
+                !hold.expiresAt!!.isAfter(now) &&
+                hold.reason !in excludedReasons
+        }.take(limit)
+
         override suspend fun findActiveByAccountId(accountId: UUID): List<BalanceHold> = saved.filter {
             it.accountId ==
                 accountId &&

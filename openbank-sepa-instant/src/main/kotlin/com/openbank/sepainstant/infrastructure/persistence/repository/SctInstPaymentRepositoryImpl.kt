@@ -64,6 +64,9 @@ class SctInstPaymentRepositoryImpl @Inject constructor(
                     entity.settledAt = payment.settledAt
                     entity.recalledAt = payment.recalledAt
                     entity.recallReason = payment.recallReason
+                    entity.rejectReason = payment.rejectReason
+                    entity.rejectDetail = payment.rejectDetail
+                    entity.executionTimeoutAt = payment.executionTimeoutAt
                     entity.updatedAt = OffsetDateTime.now(clock)
                     val outbox = outboxEntity(event, entity.synthetic == true)
                     session.persist(outbox).map { mapper.toDomain(entity) }

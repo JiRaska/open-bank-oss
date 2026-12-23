@@ -5013,6 +5013,7 @@ security_sensitive_paths:
       - "src/main/kotlin/com/openbank/cardprocessing/application/usecase/CardDisputeService.kt"
       - "src/main/kotlin/com/openbank/cardprocessing/domain/policy/AuthorizationLifecycle.kt"
       - "src/main/kotlin/com/openbank/cardprocessing/infrastructure/client/CardIssuanceClient.kt"
+      - "src/main/kotlin/com/openbank/cardprocessing/infrastructure/client/CardIssuanceAdapter.kt"
       - "src/main/kotlin/com/openbank/cardprocessing/infrastructure/client/FraudScoringAdapter.kt"
       - "src/main/kotlin/com/openbank/cardprocessing/infrastructure/processor/SandboxAcquirerResource.kt"
     pii:
@@ -6121,6 +6122,12 @@ signing_algorithm_exceptions:
       counterparty: "Apple (APNs)"
       review_date: "2027-06-30"
       reason: "APNs provider tokens must be ES256."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-operational-resilience-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Foperationalresilience%2Finfrastructure%2Fpack%2FRegimeSignatureVerifier.kt"
+      pq_status: pending-dual
+      review_date: "2027-06-30"
+      reason: "EdDSA (Ed25519) verification of governed operational-resilience regime pack envelopes and institutional fact snapshots; ML-DSA dual-sign follows ADR-0403."
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-notification-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fnotification%2Finfrastructure%2Fpush%2FFcmPushSender.kt"

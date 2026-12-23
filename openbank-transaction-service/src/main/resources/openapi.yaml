@@ -37,7 +37,9 @@ info:
   # 1.29.0 -> 1.30.0 (#19363): additive. Reverse answers the same 422 when the refund account is
   # known not to accept a credit, and a non-branch reverse answers 503 when that standing cannot
   # be read. The original stays COMPLETED. No request or response field changes.
-  version: 1.30.0
+  # 1.30.0 -> 1.30.1: description-only. Reverse now states that a completed booking with both a
+  # source and a target account is refused outside branch mode. The 422 response already existed.
+  version: 1.30.1
   description: BIAN-aligned transaction history, search and retrieval.
   license:
     name: Apache-2.0
@@ -503,6 +505,8 @@ paths:
         leaves the original COMPLETED when the credit is refused or standing cannot be read.
         The response can be PENDING; autonomous recovery resumes settlement after a caller
         failure without another request. The idempotency key is bound to the original transaction.
+        Outside branch mode the reversal credits the original payer and does not debit a payee,
+        so a completed booking that has both a source and a target account is refused with 422.
       operationId: reverseTransaction
       security:
         - bearerAuth: []
@@ -531,7 +535,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '422':
-          description: Transaction cannot be reversed, the refund account cannot receive a credit, or a branch reversal key belongs to another original
+          description: Transaction cannot be reversed, including a two-account booking outside branch mode, the refund account cannot receive a credit, or a branch reversal key belongs to another original
         '409':
           description: Concurrent lifecycle change or reversal; re-read the original transaction before retrying
 

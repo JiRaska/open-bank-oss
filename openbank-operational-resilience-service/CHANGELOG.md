@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/JiRaska/open-bank-oss/compare/operational-resilience-service-v0.2.0...operational-resilience-service-v0.3.0) (2026-12-23)
+
+
+### Features
+
+* **operational-resilience:** evaluate scoped governed regime packs ([#20100](https://github.com/JiRaska/open-bank-oss/issues/20100)) ([1ed8479](https://github.com/JiRaska/open-bank-oss/commit/1ed8479cd4f4a2068532253e2c69c73d9ad893d5))
+
 ## [0.2.0](https://github.com/JiRaska/open-bank-oss/compare/operational-resilience-service-v0.1.0...operational-resilience-service-v0.2.0) (2026-12-22)
 
 

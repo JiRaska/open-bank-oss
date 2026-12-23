@@ -24,9 +24,10 @@ import com.openbank.sepainstant.application.port.out.FraudScoringPort
 import com.openbank.sepainstant.application.port.out.OpenAmlCaseCommand
 import com.openbank.sepainstant.application.port.out.SanctionsScreeningPort
 import com.openbank.sepainstant.application.port.out.SchemeGatewayPort
-import com.openbank.sepainstant.application.port.out.SchemeGatewayUnavailableException
+import com.openbank.sepainstant.application.port.out.SchemeSubmissionOutcome
 import com.openbank.sepainstant.application.port.out.ScreeningUnavailableException
 import com.openbank.sepainstant.application.port.out.SctInstPaymentRepository
+import com.openbank.sepainstant.application.port.out.SctInstSchemeClaimRepository
 import com.openbank.sepainstant.application.port.out.SettlementPort
 import com.openbank.sepainstant.application.port.out.SettlementUnavailableException
 import com.openbank.sepainstant.domain.event.SctInstPaymentRecalled
@@ -49,6 +50,7 @@ import java.util.UUID
 @ApplicationScoped
 class SctInstPaymentService(
     private val repo: SctInstPaymentRepository,
+    private val claims: SctInstSchemeClaimRepository,
     private val screeningPort: SanctionsScreeningPort,
     private val amlCasePort: AmlCasePort,
     private val fraudScoringPort: FraudScoringPort,
@@ -67,6 +69,7 @@ class SctInstPaymentService(
     @Inject
     constructor(
         repo: SctInstPaymentRepository,
+        claims: SctInstSchemeClaimRepository,
         screeningPort: SanctionsScreeningPort,
         amlCasePort: AmlCasePort,
         fraudScoringPort: FraudScoringPort,
@@ -79,6 +82,7 @@ class SctInstPaymentService(
         schemeSubmissionEnabled: Boolean,
     ) : this(
         repo,
+        claims,
         screeningPort,
         amlCasePort,
         fraudScoringPort,
@@ -91,12 +95,14 @@ class SctInstPaymentService(
     )
 
     private val log = Logger.getLogger(SctInstPaymentService::class.java)
+    private val schemeDispatch = SctInstSchemeDispatch(repo, claims, schemeGatewayPort, clock, timeoutSeconds)
 
     private companion object {
         const val ALERT_SANCTIONS_HIT = "SANCTIONS_HIT"
         const val ALERT_AML_HOLD = "AML_HOLD"
         const val ALERT_SCREENING_UNAVAILABLE = "SCREENING_UNAVAILABLE"
         const val ALERT_SCHEME_UNAVAILABLE = "SCHEME_UNAVAILABLE"
+        const val ALERT_SCHEME_PENDING = "SCHEME_PENDING"
         const val ALERT_SETTLEMENT_UNAVAILABLE = "SETTLEMENT_UNAVAILABLE"
     }
 
@@ -104,12 +110,23 @@ class SctInstPaymentService(
         repo.findByIdempotencyKey(command.idempotencyKey)
             .flatMap { existing ->
                 if (existing != null) {
-                    Uni.createFrom().item(existing)
+                    resumeReleased(existing)
                 } else {
                     // ADR-0084 §4.1 (SHADOW): score after screening; fail-open, never blocks/holds.
                     applyScreening(command).call { payment -> scoreFraudShadow(payment) }
                 }
             }
+
+    /**
+     * A screening hold, a claimed payment, or a payment past the instant window is returned as
+     * stored. Only a cleared payment whose claim was released, and whose instant window is still
+     * open, is submitted again under the same payment id.
+     */
+    private fun resumeReleased(existing: SctInstPayment): Uni<SctInstPayment> {
+        if (!schemeSubmissionEnabled) return Uni.createFrom().item(existing)
+        val retry = schemeDispatch.retryIfReleased(existing) ?: return Uni.createFrom().item(existing)
+        return retry.flatMap { result -> applyDispatch(result) }
+    }
 
     /**
      * Fraud scoring in SHADOW mode (ADR-0084 §1/§4.1): observe the verdict, never enforce it.
@@ -220,18 +237,33 @@ class SctInstPaymentService(
      */
     private fun submitToScheme(base: SctInstPayment): Uni<SctInstPayment> {
         if (!schemeSubmissionEnabled) return proceed(base)
-        return schemeGatewayPort.submit(base)
-            .flatMap { outcome ->
-                if (outcome.accepted) {
-                    proceed(base).flatMap { processing -> settleAfterScheme(processing) }
-                } else {
-                    rejectScheme(base, outcome.reasonCode)
-                }
-            }
-            .onFailure(SchemeGatewayUnavailableException::class.java).recoverWithUni { ex ->
-                log.warnf(ex, "Scheme gateway unavailable for instant payment %s; holding", base.paymentId)
-                hold(base, AmlCaseSeverity.MEDIUM, ALERT_SCHEME_UNAVAILABLE, ex.message, null)
-            }
+        return schemeDispatch.reserveAndSubmit(base).flatMap { result -> applyDispatch(result) }
+    }
+
+    private fun applyDispatch(result: SchemeDispatchResult): Uni<SctInstPayment> = when (result) {
+        is SchemeDispatchResult.Existing -> Uni.createFrom().item(result.payment)
+        is SchemeDispatchResult.Held ->
+            openCaseQuietly(
+                result.payment,
+                AmlCaseSeverity.MEDIUM,
+                ALERT_SCHEME_UNAVAILABLE,
+                "scheme gateway unavailable",
+                null,
+            ).replaceWith(result.payment)
+        is SchemeDispatchResult.Verdict -> applyVerdict(result.payment, result.outcome)
+    }
+
+    private fun applyVerdict(payment: SctInstPayment, outcome: SchemeSubmissionOutcome): Uni<SctInstPayment> = when {
+        outcome.pending ->
+            openCaseQuietly(
+                payment,
+                AmlCaseSeverity.MEDIUM,
+                ALERT_SCHEME_PENDING,
+                "scheme pacs.002 pending: ${outcome.reasonCode ?: "no reason"}",
+                null,
+            ).replaceWith(payment)
+        outcome.accepted -> proceedClaimed(payment).flatMap { processing -> settleAfterScheme(processing) }
+        else -> rejectScheme(payment, outcome.reasonCode)
     }
 
     /**
@@ -260,7 +292,7 @@ class SctInstPaymentService(
             Uni.createFrom().item(processing)
         }
 
-    /** RJCT from the scheme: persist REJECTED with the ISO 20022 reason and emit Rejected. */
+    /** RJCT from the scheme: the claimed row is already stored, so reject it in place. */
     private fun rejectScheme(base: SctInstPayment, reasonCode: String?): Uni<SctInstPayment> {
         val code = reasonCode ?: "RJCT"
         val rejected = base.copy(
@@ -268,8 +300,9 @@ class SctInstPaymentService(
             rejectReason = code,
             rejectDetail = "scheme reject (pacs.002): $code",
         )
-        return repo.saveWithEvent(
+        return repo.updateWithEvent(
             rejected,
+            SctInstStatus.PENDING,
             SctInstPaymentRejected(
                 paymentId = rejected.paymentId,
                 reason = code,
@@ -288,25 +321,31 @@ class SctInstPaymentService(
         }
     }
 
-    /** CLEAR: release the instant payment (PROCESSING + Submitted), arming the execution timeout. */
-    private fun proceed(base: SctInstPayment): Uni<SctInstPayment> {
-        val processing = base.copy(
-            status = SctInstStatus.PROCESSING,
-            executionTimeoutAt = OffsetDateTime.now(clock).plusSeconds(timeoutSeconds),
-        )
-        return repo.saveWithEvent(
-            processing,
-            SctInstPaymentSubmitted(
-                paymentId = processing.paymentId,
-                debtorIban = processing.debtorIban,
-                creditorIban = processing.creditorIban,
-                amount = processing.amount.amount,
-                currency = processing.currency,
-                endToEndId = processing.endToEndId,
-                occurredAt = OffsetDateTime.now(clock),
-            ),
-        )
-    }
+    /** CLEAR with scheme submission off: insert PROCESSING, matching the pre-scheme path. */
+    private fun proceed(base: SctInstPayment): Uni<SctInstPayment> =
+        repo.saveWithEvent(processingOf(base), submittedEvent(base))
+
+    /**
+     * ACSC after the claim: the PENDING row is already stored. A failed write leaves the claim
+     * in place, so a retry cannot submit the payment again.
+     */
+    private fun proceedClaimed(base: SctInstPayment): Uni<SctInstPayment> =
+        repo.updateWithEvent(processingOf(base), SctInstStatus.PENDING, submittedEvent(base))
+
+    private fun processingOf(base: SctInstPayment): SctInstPayment = base.copy(
+        status = SctInstStatus.PROCESSING,
+        executionTimeoutAt = OffsetDateTime.now(clock).plusSeconds(timeoutSeconds),
+    )
+
+    private fun submittedEvent(payment: SctInstPayment) = SctInstPaymentSubmitted(
+        paymentId = payment.paymentId,
+        debtorIban = payment.debtorIban,
+        creditorIban = payment.creditorIban,
+        amount = payment.amount.amount,
+        currency = payment.currency,
+        endToEndId = payment.endToEndId,
+        occurredAt = OffsetDateTime.now(clock),
+    )
 
     /** ADR-0108: funds booked — transition from PROCESSING to SETTLED and emit Settled. */
     private fun complete(processing: SctInstPayment): Uni<SctInstPayment> {

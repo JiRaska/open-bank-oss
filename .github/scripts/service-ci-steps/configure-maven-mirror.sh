@@ -15,19 +15,28 @@ CA_TOKEN=$(aws codeartifact get-authorization-token \
 CA_URL="https://openbank-sandbox-265175468565.d.codeartifact.eu-north-1.amazonaws.com/maven/maven-central-proxy/"
 mkdir -p "${GRADLE_USER_HOME}/init.d"
 cat > "${GRADLE_USER_HOME}/init.d/codeartifact-mirror.gradle" <<GRADLE_INIT
-allprojects {
-  repositories.all { repo ->
-    if (repo instanceof MavenArtifactRepository) {
-      def url = repo.url.toString()
-      if (url.contains("repo1.maven.org") || url.contains("repo.maven.apache.org") ||
-          url.contains("plugins.gradle.org")) {
-        repo.setUrl("${CA_URL}")
-        repo.credentials {
-          username "aws"
-          password "${CA_TOKEN}"
-        }
+def rewriteMavenMirror = { repo ->
+  if (repo instanceof MavenArtifactRepository) {
+    def url = repo.url.toString()
+    if (url.contains("repo1.maven.org") || url.contains("repo.maven.apache.org") ||
+        url.contains("plugins.gradle.org") ||
+        url.contains("maven-central.storage-download.googleapis.com")) {
+      repo.setUrl("${CA_URL}")
+      repo.credentials {
+        username "aws"
+        password "${CA_TOKEN}"
       }
     }
   }
+}
+// pluginManagement and included-build dependencyResolutionManagement are settings
+// repositories. allprojects does not rewrite them, so plugin resolution would still
+// reach Maven Central and the plugin portal.
+beforeSettings { settings ->
+  settings.pluginManagement.repositories.configureEach(rewriteMavenMirror)
+  settings.dependencyResolutionManagement.repositories.configureEach(rewriteMavenMirror)
+}
+allprojects {
+  repositories.all(rewriteMavenMirror)
 }
 GRADLE_INIT
