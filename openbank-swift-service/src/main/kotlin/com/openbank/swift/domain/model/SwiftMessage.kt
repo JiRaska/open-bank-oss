@@ -47,6 +47,11 @@ data class SwiftMessage(
     val createdAt: Instant,
     val updatedAt: Instant,
     val version: Long = 0,
+    /**
+     * Set before the MT103 is handed to the scheme. Non-null means the message may already have
+     * been sent, so it must not be submitted again (#19437).
+     */
+    val schemeDispatchedAt: Instant? = null,
 ) {
     /** ISO 4217 code of [amount], upper case — the `currency` column and wire field. */
     val currency: String get() = amount.currency.code
