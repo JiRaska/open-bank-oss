@@ -46,8 +46,8 @@ LATEST_DOWNLOAD = re.compile(
 GH_RELEASE = re.compile(r"gh release download\b.*open-policy-agent/opa")
 # gh accepts --repo, -R, and GH_REPO, with or without quotes, and with a github.com/ prefix.
 OPA_REPO = re.compile(
-    r"(?:--repo(?:=|\s+)|(?:^|\s)-R\s+|GH_REPO=)"
-    r"[\"']?(?:github\.com/)?open-policy-agent/opa[\"']?"
+    r"(?:--repo(?:=|\s+)|(?:^|\s)-R(?:=|\s*)|GH_REPO\s*[:=]\s*)"
+    r"[\"']?(?:https://github\.com/|github\.com/)?open-policy-agent/opa[\"']?"
 )
 GH_DOWNLOAD = re.compile(r"\bgh\b.*\brelease\s+download\b")
 OPA_VERSION_ASSIGN = re.compile(r'OPA_VERSION="(\d+\.\d+\.\d+)"')
@@ -83,7 +83,8 @@ SCRIPT_REF = re.compile(r"\.github/scripts/[A-Za-z0-9_./-]+")
 INSTALL_HINT = re.compile(
     r"OPA_SHA256|open-policy-agent/opa/releases/(?:download/v|latest/download)|"
     r"openpolicyagent\.org/downloads/(?:v|latest)|"
-    r"(?:--repo(?:=|\s+)|(?:^|\s)-R\s+|GH_REPO=)[\"']?(?:github\.com/)?open-policy-agent/opa"
+    r"(?:--repo(?:=|\s+)|(?:^|\s)-R(?:=|\s*)|GH_REPO\s*[:=]\s*)"
+    r"[\"']?(?:https://github\.com/|github\.com/)?open-policy-agent/opa"
 )
 
 def load_pin(root: pathlib.Path) -> dict:
@@ -120,6 +121,11 @@ def _gh_opa_commands(text: str) -> list[str]:
     for line in _joined_lines(text).splitlines():
         if GH_DOWNLOAD.search(line) and OPA_REPO.search(line):
             commands.append(line)
+    # GH_REPO may be a workflow or step env key on another line.
+    if not commands and OPA_REPO.search(text) and GH_DOWNLOAD.search(_joined_lines(text)):
+        for line in _joined_lines(text).splitlines():
+            if GH_DOWNLOAD.search(line):
+                commands.append(line)
     return commands
 
 
@@ -186,10 +192,17 @@ def image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int]:
     infra = root / INFRA
     if not infra.is_dir():
         return [f"{INFRA} is missing"], 0
-    for path in sorted(infra.rglob("*")):
-        if not path.is_file():
+    for path in sorted(root.rglob("*")):
+        if not path.is_file() or ".git" in path.parts:
             continue
-        text = path.read_text(errors="replace")
+        under_infra = INFRA in path.relative_to(root).parents or path.relative_to(root).parts[:1] == (str(INFRA),)
+        deploy_like = path.suffix in {".yml", ".yaml", ".json"} or "Dockerfile" in path.name or path.name.startswith("docker-compose")
+        if not under_infra and not deploy_like:
+            continue
+        raw = path.read_bytes()
+        if b"\0" in raw:
+            continue
+        text = raw.decode("utf-8", errors="replace")
         rel = path.relative_to(root)
         if IMAGE_REF.search(text):
             for match in IMAGE.finditer(text):
@@ -340,16 +353,21 @@ def kotlin_image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int
     count = 0
     for path in sorted(root.rglob("*.kt")):
         text_path = str(path)
-        if "/src/test/" not in text_path and "/src/main/" not in text_path:
+        if "/src/test/" not in text_path and "/src/main/" not in text_path and "/src/testFixtures/" not in text_path:
             continue
         text = path.read_text(errors="replace")
+        # A comment pin must not hide an untagged or interpolated constant.
+        text = re.sub(r"//.*?$", "", text, flags=re.M)
+        text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
         # `"openpolicyagent/opa:" + "1.21.1"` is one image once the concatenation is joined.
         joined = re.sub(r'"\s*\+\s*"', "", text)
         if re.search(r"[\"']" + OPA_IMAGE_REF + r"[\"']", joined) and not IMAGE_REF.search(joined):
             found.append(f"{path.relative_to(root)}: sidecar image has no version tag")
             count += 1
             continue
-        if re.search(OPA_IMAGE_NAME + r":[^\"'\s]*\$\{", joined):
+        if re.search(OPA_IMAGE_NAME + r":[^\"'\s]*\$", joined) or re.search(
+            OPA_IMAGE_NAME + r":[\"']\s*\+\s*[A-Za-z_]", joined
+        ):
             found.append(f"{path.relative_to(root)}: OPA image pin is not a constant string")
             count += 1
             continue
@@ -416,8 +434,11 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
                 continue
             if path.suffix not in {".py", ".sh", ".yml", ".yaml"} or "__pycache__" in path.parts:
                 continue
-            if "test" in path.name:
-                continue
+            # Checker self-tests quote old download URLs as fixtures. A script whose
+            # name merely contains "test" is still an install copy.
+            if path.name.endswith("_test.py") or path.name.startswith("test_"):
+                if "def self_test" in path.read_text(errors="replace") or "self-test" in path.read_text(errors="replace"):
+                    continue
             # A checker self-test may quote an old download URL as a fixture.
             # An unreferenced installer named check-* is still an install copy.
             if path.name.startswith("check-") and "def self_test" in path.read_text(errors="replace"):
@@ -794,6 +815,37 @@ def self_test() -> int:
             ),
         ),
         lambda findings, subjects: any("test_retained_worker.py" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "attached gh -R drift fails",
+        lambda root: (root / ".github/workflows/extra-r.yml").write_text(
+            "jobs:\n  verify:\n    steps:\n      - run: gh release download -R=open-policy-agent/opa v1.21.1\n"
+        ),
+        lambda findings, subjects: any("1.21.1" in item for item in findings),
+    )
+    run_case(
+        "yaml GH_REPO drift fails",
+        lambda root: (root / ".github/workflows/extra-env.yml").write_text(
+            "jobs:\n  verify:\n    env:\n      GH_REPO: open-policy-agent/opa\n    steps:\n      - run: gh release download v1.21.1\n"
+        ),
+        lambda findings, subjects: any("1.21.1" in item for item in findings),
+    )
+    run_case(
+        "https repo drift fails",
+        lambda root: (root / ".github/workflows/extra-https.yml").write_text(
+            "jobs:\n  verify:\n    steps:\n      - run: gh release download --repo=https://github.com/open-policy-agent/opa v1.21.1\n"
+        ),
+        lambda findings, subjects: any("1.21.1" in item for item in findings),
+    )
+    run_case(
+        "compose outside infra drift fails",
+        lambda root: (
+            (root / "openbank-api-gateway").mkdir(parents=True, exist_ok=True),
+            (root / "openbank-api-gateway/docker-compose.yml").write_text(
+                "services:\n  opa:\n    image: openpolicyagent/opa:1.21.1\n"
+            ),
+        ),
+        lambda findings, subjects: any("1.21.1" in item for item in findings),
     )
     run_case(
         "kotlin test image drift fails",
