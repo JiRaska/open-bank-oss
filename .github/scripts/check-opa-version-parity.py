@@ -84,7 +84,7 @@ HELM_DIGEST = re.compile(r"(?:^|\n)\s*digest:\s*[\"']?(sha256:[0-9a-fA-F]{64})")
 ACTIONS = pathlib.Path(".github/actions")
 SCRIPTS = pathlib.Path(".github/scripts")
 SCRIPT_REF = re.compile(r"\.github/scripts/[A-Za-z0-9_./-]+")
-SKIP_DIRS = {".git", ".gradle", "build", "node_modules", "dist", "__pycache__", ".idea", "out"}
+SKIP_DIRS = {".git", ".gradle", "build", "node_modules", "dist", "__pycache__", ".idea"}
 SHELL_SELFTEST = re.compile(
     r"""if \[ "\$\{1:-\}" = "--self-test" \]; then\n[\s\S]*?\n  exit 0\nfi\n"""
 )
@@ -92,7 +92,16 @@ SHELL_SELFTEST = re.compile(
 
 def _iter_files(root: pathlib.Path):
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [name for name in dirnames if name not in SKIP_DIRS]
+        # Hexagonal ports live under `port/out`. An IntelliJ `out/` beside `src/`
+        # is compile output and is not a pin copy.
+        kept = []
+        for name in dirnames:
+            if name in SKIP_DIRS:
+                continue
+            if name == "out" and "src" not in pathlib.Path(dirpath).parts:
+                continue
+            kept.append(name)
+        dirnames[:] = kept
         for name in filenames:
             yield pathlib.Path(dirpath) / name
 
@@ -133,8 +142,54 @@ def _live_checker_text(path: pathlib.Path, text: str) -> str:
                         if 0 <= index < len(lines):
                             lines[index] = "\n"
             live = "".join(lines)
+            # A fixture constant used only by the self-test is a sample. A pin
+            # that live code reads, or that nothing reads, stays in the scan.
+            if tree is not None:
+                live = _blank_selftest_only_constants(tree, live)
     live = SHELL_SELFTEST.sub("", live)
-    return re.sub(r'"""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'', "", live)
+    # Self-test bodies are already blanked. A live triple-quoted pin outside that
+    # body is still a copy, so the remaining source stays in the scan.
+    return live
+
+
+def _blank_selftest_only_constants(tree: ast.AST, live: str) -> str:
+    self_fn = None
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in {
+            "self_test",
+            "selftest",
+        }:
+            self_fn = node
+            break
+    if self_fn is None:
+        return live
+    used_in_self = {
+        child.id
+        for child in ast.walk(self_fn)
+        if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Load)
+    }
+    used_elsewhere: set[str] = set()
+    for node in tree.body:
+        if node is self_fn:
+            continue
+        for child in ast.walk(node):
+            if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Load):
+                used_elsewhere.add(child.id)
+    fixture_names = used_in_self - used_elsewhere
+    if not fixture_names:
+        return live
+    lines = live.splitlines(keepends=True)
+    for node in tree.body:
+        targets: list[str] = []
+        if isinstance(node, ast.Assign):
+            targets = [target.id for target in node.targets if isinstance(target, ast.Name)]
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            targets = [node.target.id]
+        if targets and all(name in fixture_names for name in targets):
+            for index in range(node.lineno - 1, node.end_lineno or node.lineno):
+                if 0 <= index < len(lines):
+                    lines[index] = "\n"
+    return "".join(lines)
 INSTALL_HINT = re.compile(
     r"OPA_SHA256|open-policy-agent/opa/releases/(?:download/\s*v?\d|latest/download)|"
     r"openpolicyagent\.org/downloads/(?:\s*v?\d|latest)|"
@@ -565,7 +620,7 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
         if (root / WORKFLOWS) in path.parents or (root / ACTIONS) in path.parents:
             continue
         install_suffix = (
-            path.suffix in {".py", ".sh", ".bash", ".yml", ".yaml", ".mk", ".groovy", ".kts", ".gradle", ".xml"}
+            path.suffix in {".py", ".sh", ".bash", ".yml", ".yaml", ".mk", ".groovy", ".kts", ".kt", ".java", ".gradle", ".xml"}
             or path.suffix == ""
             or path.name in {"Makefile", "makefile", "GNUmakefile"}
         )
@@ -1105,6 +1160,61 @@ def self_test() -> int:
             ),
         ),
         lambda findings, subjects: any("1.21.1" in item for item in findings),
+    )
+    run_case(
+        "port out kotlin image drift fails",
+        lambda root: (
+            (root / "openbank-account-service/src/main/kotlin/com/openbank/account/port/out").mkdir(
+                parents=True, exist_ok=True
+            ),
+            (
+                root
+                / "openbank-account-service/src/main/kotlin/com/openbank/account/port/out/AccountPorts.kt"
+            ).write_text('const val IMAGE = "openpolicyagent/opa:1.21.1"\n'),
+        ),
+        lambda findings, subjects: any("AccountPorts.kt" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "kotlin download drift fails",
+        lambda root: (
+            (root / "openbank-ledger-service/src/test/kotlin").mkdir(parents=True, exist_ok=True),
+            (root / "openbank-ledger-service/src/test/kotlin/OpaDownload.kt").write_text(
+                'const val URL = "https://openpolicyagent.org/downloads/v1.21.1/opa_linux_amd64"\n'
+            ),
+        ),
+        lambda findings, subjects: any("OpaDownload.kt" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "java download drift fails",
+        lambda root: (
+            (root / "openbank-ledger-service/src/test/java").mkdir(parents=True, exist_ok=True),
+            (root / "openbank-ledger-service/src/test/java/OpaDownload.java").write_text(
+                'class OpaDownload { static final String URL = "https://openpolicyagent.org/downloads/v1.21.1/opa_linux_amd64"; }\n'
+            ),
+        ),
+        lambda findings, subjects: any("OpaDownload.java" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "checker triple-quoted live pin fails",
+        lambda root: (
+            (root / ".github/scripts").mkdir(parents=True, exist_ok=True),
+            (root / ".github/scripts/check-live-pin.py").write_text(
+                "def self_test():\n    return 0\n"
+                'OPA_IMAGE = """docker.io/openpolicyagent/opa:1.21.1"""\n'
+            ),
+        ),
+        lambda findings, subjects: any("check-live-pin.py" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "checker self-test fixture pin passes",
+        lambda root: (
+            (root / ".github/scripts").mkdir(parents=True, exist_ok=True),
+            (root / ".github/scripts/check-fixture-pin.py").write_text(
+                'SAMPLE = """docker.io/openpolicyagent/opa:1.0.0"""\n'
+                "def self_test():\n    return SAMPLE\n"
+            ),
+        ),
+        lambda findings, subjects: findings == [] and subjects == 2,
     )
 
     failed = 0
