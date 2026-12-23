@@ -29,10 +29,17 @@ import java.math.BigDecimal
 import java.util.UUID
 
 /**
- * Consumer contract for the one read the admission chain's standing step makes against
- * account-service (ADR-0374 D4): the account lookup, WITH `standing`. The rail used to drop
- * everything but `id` and `partyId`; a provider that stopped sending `standing.mayDebit` would
- * turn every domestic payment into a hold, so the field is pinned here.
+ * Consumer contract for the account-service reads this rail makes before it moves money.
+ *
+ * The admission chain's standing step looks the debtor up by id, WITH `standing` (ADR-0374 D4).
+ * The rail used to drop everything but `id` and `partyId`; a provider that stopped sending
+ * `standing.mayDebit` would turn every domestic payment into a hold, so the field is pinned here.
+ *
+ * Settlement also resolves the payee IBAN (`findAccountIdByIban`, #19345 / #19366). A found
+ * account must carry `id`. An unknown IBAN must answer 404 with code `ACCOUNT_NOT_FOUND`: a bare
+ * 404 is treated as unavailable, and a changed code would let the payment through to settlement.
+ * This class is the only domestic-payment writer of the account-service pact, so the IBAN
+ * interactions live here rather than in a second consumer test that would overwrite the file.
  *
  * The expected path is a LITERAL and only the outgoing request is read off the client's `@Path`:
  * deriving both from the annotation would move them together and stay green against a route that
@@ -97,6 +104,40 @@ class AccountStandingPactConsumerTest {
      * standing step reads as "could not find out", never as "may debit".
      */
     @Pact(consumer = CONSUMER, provider = PROVIDER)
+    fun accountByIbanPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given("an account owned by a known party exists")
+        .uponReceiving("GET the account behind a domestic payee IBAN")
+        .path("$IBAN_PATH_PREFIX$KNOWN_IBAN")
+        .method("GET")
+        .willRespondWith()
+        .status(200)
+        .headers(mapOf("Content-Type" to "application/json"))
+        .body(
+            newJsonBody { o ->
+                // partyId is required by AccountDto even though settlement reads only id.
+                o.uuid("id", UUID.fromString(ACCOUNT_ID))
+                o.uuid("partyId", UUID.fromString(OWNER_PARTY_ID))
+            }.build(),
+        )
+        .toPact()
+
+    @Pact(consumer = CONSUMER, provider = PROVIDER)
+    fun accountByUnknownIbanPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given("no account exists for the IBAN")
+        .uponReceiving("GET a domestic payee IBAN account-service does not hold")
+        .path("$IBAN_PATH_PREFIX$UNKNOWN_IBAN")
+        .method("GET")
+        .willRespondWith()
+        .status(404)
+        .headers(mapOf("Content-Type" to "application/json"))
+        .body(
+            newJsonBody { o ->
+                o.stringValue("code", "ACCOUNT_NOT_FOUND")
+            }.build(),
+        )
+        .toPact()
+
+    @Pact(consumer = CONSUMER, provider = PROVIDER)
     fun accountUnauthenticatedPact(builder: PactDslWithProvider): RequestResponsePact = builder
         .given(NEGATIVE_AUTH_STATE)
         .uponReceiving("GET the debtor account with its standing with no M2M identity is refused")
@@ -149,11 +190,46 @@ class AccountStandingPactConsumerTest {
             .then().statusCode(401)
     }
 
+    @Test
+    @PactTestFor(pactMethod = "accountByIbanPact")
+    fun `a known payee IBAN resolves to the account id settlement books against`(mockServer: MockServer) {
+        assertIbanClientPathMatchesContract(KNOWN_IBAN)
+        val body = given().baseUri(mockServer.getUrl()).accept("application/json")
+            .get(ibanPathOnClient(KNOWN_IBAN))
+            .then().statusCode(200).extract().asString()
+
+        val account = mapper.readValue(body, AccountDto::class.java)
+        assertThat(account.id).isEqualTo(ACCOUNT_ID)
+    }
+
+    @Test
+    @PactTestFor(pactMethod = "accountByUnknownIbanPact")
+    fun `an unknown payee IBAN answers 404 with ACCOUNT_NOT_FOUND`(mockServer: MockServer) {
+        assertIbanClientPathMatchesContract(UNKNOWN_IBAN)
+        val body = given().baseUri(mockServer.getUrl()).accept("application/json")
+            .get(ibanPathOnClient(UNKNOWN_IBAN))
+            .then().statusCode(404).extract().asString()
+
+        assertThat(mapper.readTree(body).path("code").asText()).isEqualTo("ACCOUNT_NOT_FOUND")
+    }
+
     /** The path the REAL client would call, read off its JAX-RS annotations. */
     private fun accountPathOnClient(accountId: String, methodName: String = "getById"): String {
         val root = AccountServiceRestClient::class.java.getAnnotation(Path::class.java).value
         val method = AccountServiceRestClient::class.java.methods.single { it.name == methodName }
         return (root + method.getAnnotation(Path::class.java).value).replace("{accountId}", accountId)
+    }
+
+    private fun ibanPathOnClient(iban: String): String {
+        val root = AccountServiceRestClient::class.java.getAnnotation(Path::class.java).value
+        val method = AccountServiceRestClient::class.java.methods.single { it.name == "getByIban" }
+        return (root + method.getAnnotation(Path::class.java).value).replace("{iban}", iban)
+    }
+
+    private fun assertIbanClientPathMatchesContract(iban: String) {
+        assertThat(ibanPathOnClient(iban))
+            .describedAs("AccountServiceRestClient.getByIban no longer calls the path this pact pins")
+            .isEqualTo("$IBAN_PATH_PREFIX$iban")
     }
 
     private fun balanceCurrencyQueryName(): String = AccountServiceRestClient::class.java.methods
@@ -175,6 +251,15 @@ class AccountStandingPactConsumerTest {
 
         /** Never seeded on the provider side: the 404 leg leans on that. */
         const val MISSING_ACCOUNT_ID = "7d7d7d7d-0000-4000-8000-7d7d7d7d7d7d"
+
+        /** Must match the IBAN seeded by `an account owned by a known party exists`. */
+        const val KNOWN_IBAN = "CZ6508000000192000145399"
+
+        /** The unknown IBAN vop-service and standing-order already use; no state seeds it. */
+        const val UNKNOWN_IBAN = "CZ6508000000192000145981"
+
+        /** LITERAL, retyped from account-service's `AccountResource` — never derived from the client. */
+        const val IBAN_PATH_PREFIX = "/api/v1/accounts/iban/"
 
         // The rail's REST client ignores the fields it does not read; so must this test.
         private val mapper = jacksonObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)

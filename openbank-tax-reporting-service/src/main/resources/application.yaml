@@ -161,7 +161,11 @@ mp:
           value:
             serializer: org.apache.kafka.common.serialization.StringSerializer
         connector: smallrye-kafka
-        topic: openbank.accounts.account.created
+        # Closures still arrive on account.created. The dedicated status topic is
+        # subscribed now, while it is empty, so a later producer cutover (#9073)
+        # does not drop AccountClosed from the CEÚ register. auto.offset.reset
+        # stays latest: this subscription must be live before that cutover.
+        topics: openbank.accounts.account.created,openbank.accounts.account.status-changed
         value.deserializer: org.apache.kafka.common.serialization.StringDeserializer
         key.deserializer: org.apache.kafka.common.serialization.StringDeserializer
       ceu-delegation-events-in:
