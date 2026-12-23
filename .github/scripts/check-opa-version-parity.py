@@ -85,6 +85,11 @@ ACTIONS = pathlib.Path(".github/actions")
 SCRIPTS = pathlib.Path(".github/scripts")
 SCRIPT_REF = re.compile(r"\.github/scripts/[A-Za-z0-9_./-]+")
 SKIP_DIRS = {".git", ".gradle", "build", "node_modules", "dist", "__pycache__", ".idea"}
+BINARY_SUFFIXES = {
+    ".gz", ".zip", ".jar", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico",
+    ".ttf", ".woff", ".woff2", ".pdf", ".class", ".so", ".dylib", ".bin",
+}
+OPA_TOKEN = re.compile(rb"opa|openpolicyagent|open-policy-agent", re.IGNORECASE)
 SHELL_SELFTEST = re.compile(
     r"""if \[ "\$\{1:-\}" = "--self-test" \]; then\n[\s\S]*?\n  exit 0\nfi\n"""
 )
@@ -98,12 +103,36 @@ def _iter_files(root: pathlib.Path):
         for name in dirnames:
             if name in SKIP_DIRS:
                 continue
-            if name == "out" and "src" not in pathlib.Path(dirpath).parts:
+            # IntelliJ writes compile output to `out/` beside `src/`. Any other
+            # directory named `out`, including GitOps and script copies, stays in the scan.
+            if name == "out" and (pathlib.Path(dirpath) / "src").is_dir():
                 continue
             kept.append(name)
         dirnames[:] = kept
         for name in filenames:
+            if pathlib.Path(name).suffix.lower() in BINARY_SUFFIXES:
+                continue
             yield pathlib.Path(dirpath) / name
+
+
+_SCAN_CACHE: dict[str, str | None] = {}
+
+
+def _read_scan_text(path: pathlib.Path) -> str | None:
+    # Most of the tree cannot name an OPA install or sidecar. A byte search
+    # skips the decode and the checker parse for those files. The install
+    # scan and the image scan walk the same tree, so the second walk reuses
+    # the first read.
+    key = str(path)
+    if key in _SCAN_CACHE:
+        return _SCAN_CACHE[key]
+    raw = path.read_bytes()
+    if b"\0" in raw or OPA_TOKEN.search(raw) is None:
+        text = None
+    else:
+        text = raw.decode("utf-8", errors="replace")
+    _SCAN_CACHE[key] = text
+    return text
 
 
 def _mentions_opa(text: str) -> bool:
@@ -367,6 +396,7 @@ def image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int]:
         # script are still image copies. Skipping *_test.py left those pins green.
         install_copy = path.name in {"Makefile", "makefile", "GNUmakefile"} or path.suffix in {
             ".mk", ".bash", ".sh", ".py", ".kt", ".java", ".kts", ".gradle", ".groovy", ".xml",
+            ".ts", ".tsx", ".json", ".properties",
         } or path.suffix == ""
         script_copy = path.name != "check-opa-version-parity.py" and (
             (root / SCRIPTS) in path.parents
@@ -377,10 +407,10 @@ def image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int]:
             continue
         if not under_infra and not deploy_like and not script_copy:
             continue
-        raw = path.read_bytes()
-        if b"\0" in raw:
+        scanned = _read_scan_text(path)
+        if scanned is None:
             continue
-        text = _live_checker_text(path, raw.decode("utf-8", errors="replace"))
+        text = _live_checker_text(path, scanned)
         if "openpolicyagent/opa" not in text and "open-policy-agent/opa" not in text:
             continue
         rel = path.relative_to(root)
@@ -491,7 +521,9 @@ def deploy_image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int
         # test_ left test_retained_worker.py free to drift while the gate stayed green.
         if path.suffix != ".py" or path.parent.name != "deploy":
             continue
-        text = path.read_text(errors="replace")
+        text = _read_scan_text(path)
+        if text is None:
+            continue
         if "openpolicyagent/opa" not in text and "open-policy-agent/opa" not in text:
             continue
         rel = path.relative_to(root)
@@ -536,7 +568,9 @@ def kotlin_image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int
         text_path = str(path)
         if "/src/test/" not in text_path and "/src/main/" not in text_path and "/src/testFixtures/" not in text_path:
             continue
-        text = path.read_text(errors="replace")
+        text = _read_scan_text(path)
+        if text is None:
+            continue
         if "openpolicyagent/opa" not in text and "open-policy-agent/opa" not in text:
             continue
         # A comment pin must not hide an untagged or interpolated constant.
@@ -563,6 +597,7 @@ def kotlin_image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int
 
 
 def check(root: pathlib.Path) -> tuple[list[str], int]:
+    _SCAN_CACHE.clear()
     pin = load_pin(root)
     findings: list[str] = []
     workflows = 0
@@ -595,11 +630,8 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
         for path in sorted(action_dir.rglob("*")):
             if not path.is_file() or path.name in {"action.yml", "action.yaml"}:
                 continue
-            raw = path.read_bytes()
-            if b"\0" in raw:
-                continue
-            text = raw.decode("utf-8", errors="replace")
-            if not _installs_opa(text):
+            text = _read_scan_text(path)
+            if text is None or not _installs_opa(text):
                 continue
             workflows += 1
             findings.extend(workflow_findings(path, pin))
@@ -620,7 +652,10 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
         if (root / WORKFLOWS) in path.parents or (root / ACTIONS) in path.parents:
             continue
         install_suffix = (
-            path.suffix in {".py", ".sh", ".bash", ".yml", ".yaml", ".mk", ".groovy", ".kts", ".kt", ".java", ".gradle", ".xml"}
+            path.suffix in {
+                ".py", ".sh", ".bash", ".yml", ".yaml", ".mk", ".groovy", ".kts", ".kt", ".java",
+                ".gradle", ".xml", ".ts", ".tsx", ".json", ".properties",
+            }
             or path.suffix == ""
             or path.name in {"Makefile", "makefile", "GNUmakefile"}
         )
@@ -630,7 +665,9 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
     for path in sorted(script_paths):
         if not path.is_file():
             continue
-        text = path.read_text(errors="replace")
+        text = _read_scan_text(path)
+        if text is None:
+            continue
         scan = _live_checker_text(path, text)
         if not _mentions_opa(scan) or not _installs_opa(scan):
             continue
@@ -1212,6 +1249,67 @@ def self_test() -> int:
             (root / ".github/scripts/check-fixture-pin.py").write_text(
                 'SAMPLE = """docker.io/openpolicyagent/opa:1.0.0"""\n'
                 "def self_test():\n    return SAMPLE\n"
+            ),
+        ),
+        lambda findings, subjects: findings == [] and subjects == 2,
+    )
+    run_case(
+        "gitops out image drift fails",
+        lambda root: (
+            (root / "openbank-infra/gitops/out").mkdir(parents=True, exist_ok=True),
+            (root / "openbank-infra/gitops/out/opa.yaml").write_text(
+                "image: docker.io/openpolicyagent/opa:1.21.1\n"
+            ),
+        ),
+        lambda findings, subjects: any("opa.yaml" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "script out download drift fails",
+        lambda root: (
+            (root / ".github/scripts/out").mkdir(parents=True, exist_ok=True),
+            (root / ".github/scripts/out/install-opa.sh").write_text(
+                "curl https://openpolicyagent.org/downloads/v1.21.1/opa_linux_amd64\n"
+            ),
+        ),
+        lambda findings, subjects: any("install-opa.sh" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "typescript image drift fails",
+        lambda root: (
+            (root / "openbank-admin-ui/src").mkdir(parents=True, exist_ok=True),
+            (root / "openbank-admin-ui/src/opaPin.ts").write_text(
+                'export const image = "docker.io/openpolicyagent/opa:1.21.1"\n'
+            ),
+        ),
+        lambda findings, subjects: any("opaPin.ts" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "script json download drift fails",
+        lambda root: (
+            (root / ".github/scripts").mkdir(parents=True, exist_ok=True),
+            (root / ".github/scripts/install-opa.json").write_text(
+                '{"url":"https://openpolicyagent.org/downloads/v1.21.1/opa_linux_amd64"}\n'
+            ),
+        ),
+        lambda findings, subjects: any("install-opa.json" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "properties image drift fails",
+        lambda root: (
+            (root / "openbank-account-service/src/test/resources").mkdir(parents=True, exist_ok=True),
+            (root / "openbank-account-service/src/test/resources/opa.properties").write_text(
+                "opa.image=docker.io/openpolicyagent/opa:1.21.1\n"
+            ),
+        ),
+        lambda findings, subjects: any("opa.properties" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "intellij out beside src is skipped",
+        lambda root: (
+            (root / "openbank-account-service/src").mkdir(parents=True, exist_ok=True),
+            (root / "openbank-account-service/out").mkdir(parents=True, exist_ok=True),
+            (root / "openbank-account-service/out/opa.yaml").write_text(
+                "image: docker.io/openpolicyagent/opa:1.21.1\n"
             ),
         ),
         lambda findings, subjects: findings == [] and subjects == 2,
