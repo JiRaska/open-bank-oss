@@ -33,6 +33,8 @@ components:
         code:
           type: string
           enum:
+          - ACCOUNT_NOT_CREDITABLE
+          - ACCOUNT_STANDING_UNAVAILABLE
           - AMOUNT_NOT_POSITIVE
           - AMOUNT_SCALE_EXCEEDED
           - BUSINESS_RULE_VIOLATION

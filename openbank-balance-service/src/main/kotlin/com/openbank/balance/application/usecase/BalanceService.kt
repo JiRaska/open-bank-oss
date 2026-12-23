@@ -4,11 +4,27 @@
 
 package com.openbank.balance.application.usecase
 
-import com.openbank.balance.application.port.`in`.*
-import com.openbank.balance.application.port.out.*
-import com.openbank.balance.domain.model.*
+import com.openbank.balance.application.port.`in`.BalanceUseCase
+import com.openbank.balance.application.port.`in`.CreditAccountCommand
+import com.openbank.balance.application.port.`in`.DebitAccountCommand
+import com.openbank.balance.application.port.`in`.GetBalanceQuery
+import com.openbank.balance.application.port.`in`.InitializeBalanceCommand
+import com.openbank.balance.application.port.`in`.PlaceHoldCommand
+import com.openbank.balance.application.port.`in`.ReleaseHoldCommand
+import com.openbank.balance.application.port.`in`.SetOverdraftLimitCommand
+import com.openbank.balance.application.port.out.AccountStandingPort
+import com.openbank.balance.application.port.out.BalanceMovementPort
+import com.openbank.balance.application.port.out.BalanceRepository
+import com.openbank.balance.application.port.out.HoldRepository
+import com.openbank.balance.domain.error.BalanceErrorCode
+import com.openbank.balance.domain.model.Balance
+import com.openbank.balance.domain.model.BalanceEvent
+import com.openbank.balance.domain.model.BalanceEventActors
+import com.openbank.balance.domain.model.BalanceEventType
+import com.openbank.balance.domain.model.BalanceHold
 import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.domain.error.ResourceConflictException
+import com.openbank.libs.domain.error.RuleViolation
 import com.openbank.libs.domain.error.Unavailable
 import com.openbank.libs.domain.event.EventActor
 import com.openbank.libs.domain.identifiers.Ids
@@ -25,9 +41,25 @@ class BalanceNotFoundException(msg: String) : RuntimeException(msg)
 class InsufficientFundsException(msg: String) : RuntimeException(msg)
 class HoldNotFoundException(msg: String) : RuntimeException(msg)
 
+class AccountNotCreditableException(detail: String) :
+    RuleViolation(
+        clientMessage = "The account cannot receive a credit",
+        errorCode = BalanceErrorCode.ACCOUNT_NOT_CREDITABLE,
+        internalDetail = detail,
+    )
+
+class AccountStandingUnavailableException(detail: String) :
+    Unavailable(
+        clientMessage = "Account standing is temporarily unavailable",
+        errorCode = BalanceErrorCode.ACCOUNT_STANDING_UNAVAILABLE,
+        internalDetail = detail,
+    )
+
 private const val SQLSTATE_UNIQUE_VIOLATION = "23505"
 private const val SQLSTATE_LOCK_NOT_AVAILABLE = "55P03"
 private const val HOLD_REFERENCE_CONSTRAINT = "uq_balance_holds_reference"
+private const val SETTLEMENT_DEBIT_PREFIX = "settlement-debit-"
+private const val SETTLEMENT_DEBIT_REVERSAL_PREFIX = "settlement-debit-reversal-"
 
 // The use-case facade necessarily mirrors the BalanceUseCase surface — one function per inbound
 // port operation. Splitting it to satisfy a function-count threshold would only scatter the
@@ -40,6 +72,7 @@ class BalanceService(
     private val movementPort: BalanceMovementPort,
     private val clock: Clock,
     private val accountingClock: AccountingClock = AccountingClock.bank(clock),
+    private val standing: AccountStandingPort = AccountStandingPort { true },
 ) : BalanceUseCase {
 
     // CDI entry point: injects the production UTC clock. Tests use the primary constructor with a
@@ -50,6 +83,22 @@ class BalanceService(
     // repository layer in the same transaction as the state change (HoldRepository.saveWithEvent /
     // releaseWithEvent, BalanceMovementPort), so a service-level publisher would be a dual write.
     @Inject
+    constructor(
+        balanceRepo: BalanceRepository,
+        holdRepo: HoldRepository,
+        movementPort: BalanceMovementPort,
+        standing: AccountStandingPort,
+    ) : this(
+        balanceRepo,
+        holdRepo,
+        movementPort,
+        Clock.systemUTC(),
+        standing = standing,
+    )
+
+    // Existing tests construct the service with the three ports and the UTC clock. Standing
+    // defaults to creditable there so those cases keep covering money movement; the credit
+    // standing cases pass the port explicitly.
     constructor(
         balanceRepo: BalanceRepository,
         holdRepo: HoldRepository,
@@ -278,6 +327,23 @@ class BalanceService(
         // re-applied. The BALANCE_UPDATED outbox row is written by the port impl inside the mutation's
         // own transaction (#8510), and only on the first application — a replay writes nothing, so it
         // never double-counts in downstream projections either.
+        //
+        // Standing is checked only before the first application. A replay of a credit that already
+        // landed must still succeed after the account is closed; refusing it would make a lost
+        // response look like a new refusal while the money stayed credited (#19363).
+        if (!movementPort.creditAlreadyApplied(cmd.accountId, cmd.currency, cmd.referenceId) &&
+            !restoresAppliedDebit(cmd)
+        ) {
+            when (standing.mayCredit(cmd.accountId)) {
+                true -> Unit
+                false -> throw AccountNotCreditableException(
+                    "Account ${cmd.accountId} cannot receive a credit",
+                )
+                null -> throw AccountStandingUnavailableException(
+                    "Account standing is temporarily unavailable",
+                )
+            }
+        }
         return movementPort.applyCredit(
             cmd.accountId,
             cmd.currency,
@@ -285,6 +351,22 @@ class BalanceService(
             cmd.amount.amount,
             BalanceEventActors.API,
         ).balance
+    }
+
+    /**
+     * Settlement reverses a debit by crediting `settlement-debit-reversal-<id>` after
+     * `settlement-debit-<id>` landed. That credit returns money already taken. Refusing it
+     * because standing later denies a new credit would leave the payer debited.
+     */
+    private suspend fun restoresAppliedDebit(cmd: CreditAccountCommand): Boolean {
+        val settlementId = cmd.referenceId.removePrefix(SETTLEMENT_DEBIT_REVERSAL_PREFIX)
+        if (settlementId == cmd.referenceId || settlementId.isEmpty()) return false
+        val debited = movementPort.appliedDebitAmount(
+            cmd.accountId,
+            cmd.currency,
+            "$SETTLEMENT_DEBIT_PREFIX$settlementId",
+        ) ?: return false
+        return debited.compareTo(cmd.amount.amount) == 0
     }
 
     override suspend fun debit(cmd: DebitAccountCommand): Balance {
