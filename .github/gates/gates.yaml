@@ -6199,6 +6199,7 @@ gates:
       - ".github/scripts/test-verify-release-evidence-manifest.py"
       - ".github/workflows/release-please.yml"
       - ".github/workflows/verify-release-evidence.yml"
+      - ".github/workflows/backfill-release-evidence.yml"
       - ".github/scripts/release_support_period.py"
     selftest: |
       python3 .github/scripts/check-release-evidence-coverage.py --self-test
