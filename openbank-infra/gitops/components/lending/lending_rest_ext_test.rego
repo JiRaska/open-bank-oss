@@ -197,6 +197,23 @@ test_other_role_api_client_may_not_read_loan_book if {
 		with data.rules as rules_mock
 }
 
+test_shared_service_may_read_party_arrears if {
+	"service-party-arrears-read" in rest.allowed_reasons
+		with input as {"principal": risk_engine, "action": "lending.arrears.read"}
+		with data.rules as rules_mock
+}
+
+test_other_role_api_client_may_not_read_party_arrears if {
+	not rest.allow with input as {"principal": other_api_client, "action": "lending.arrears.read"}
+		with data.rules as rules_mock
+}
+
+test_party_arrears_rule_opens_nothing_else if {
+	not "service-party-arrears-read" in rest.allowed_reasons
+		with input as {"principal": risk_engine, "action": "lending.list"}
+		with data.rules as rules_mock
+}
+
 test_credit_risk_may_read_loan_book if {
 	rest.allow with input as {"principal": credit_risk, "action": "lending.book.read"}
 		with data.rules as rules_mock
