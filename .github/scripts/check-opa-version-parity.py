@@ -44,7 +44,12 @@ LATEST_DOWNLOAD = re.compile(
     r"open-policy-agent/opa/releases/latest/download|openpolicyagent\.org/downloads/latest"
 )
 GH_RELEASE = re.compile(r"gh release download\b.*open-policy-agent/opa")
-OPA_REPO = re.compile(r"--repo(?:=|\s+)open-policy-agent/opa\b")
+# gh accepts --repo, -R, and GH_REPO, with or without quotes, and with a github.com/ prefix.
+OPA_REPO = re.compile(
+    r"(?:--repo(?:=|\s+)|(?:^|\s)-R\s+|GH_REPO=)"
+    r"[\"']?(?:github\.com/)?open-policy-agent/opa[\"']?"
+)
+GH_DOWNLOAD = re.compile(r"\bgh\b.*\brelease\s+download\b")
 OPA_VERSION_ASSIGN = re.compile(r'OPA_VERSION="(\d+\.\d+\.\d+)"')
 SUFFIX_CHECKSUM = re.compile(
     r'SUFFIX="(darwin_arm64_static|darwin_amd64|linux_arm64_static|linux_amd64)";\s*'
@@ -78,8 +83,7 @@ SCRIPT_REF = re.compile(r"\.github/scripts/[A-Za-z0-9_./-]+")
 INSTALL_HINT = re.compile(
     r"OPA_SHA256|open-policy-agent/opa/releases/(?:download/v|latest/download)|"
     r"openpolicyagent\.org/downloads/(?:v|latest)|"
-    r"gh release download\b.*--repo(?:=|\s+)open-policy-agent/opa|"
-    r"--repo(?:=|\s+)open-policy-agent/opa"
+    r"(?:--repo(?:=|\s+)|(?:^|\s)-R\s+|GH_REPO=)[\"']?(?:github\.com/)?open-policy-agent/opa"
 )
 
 def load_pin(root: pathlib.Path) -> dict:
@@ -114,7 +118,7 @@ def _joined_lines(text: str) -> str:
 def _gh_opa_commands(text: str) -> list[str]:
     commands = []
     for line in _joined_lines(text).splitlines():
-        if re.search(r"gh release download\b", line) and OPA_REPO.search(line):
+        if GH_DOWNLOAD.search(line) and OPA_REPO.search(line):
             commands.append(line)
     return commands
 
@@ -230,12 +234,18 @@ def image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int]:
 def workflow_image_findings(path: pathlib.Path, pin: dict) -> list[str]:
     text = path.read_text(errors="replace")
     found: list[str] = []
-    if UNTAGGED_IMAGE.search(text) or re.search(r"openpolicyagent/opa(?:[\"'\s]|$)", text):
+    if UNTAGGED_IMAGE.search(text) or re.search(OPA_IMAGE_REF + r"(?:[\"'\s]|$)", text):
         if UNTAGGED_IMAGE.search(text) or (
-            "openpolicyagent/opa" in text and not IMAGE_REF.search(text) and "releases/" not in text
+            re.search(OPA_IMAGE_NAME, text) and not IMAGE_REF.search(text) and "releases/" not in text
         ):
             # A download URL is not an image. A bare image name in a workflow is.
-            if re.search(r"(?:^|\s)(?:docker\.io/)?openpolicyagent/opa(?:[\"'\s]|$)", text):
+            # open-policy-agent/opa is also the GitHub release repo. A bare copy of
+            # that name is an image only when a registry prefixes it.
+            if re.search(
+                r"(?:^|[\s\"'])(?:(?:docker\.io|ghcr\.io)/)?openpolicyagent/opa(?:[\"'\s]|$)"
+                r"|(?:^|[\s\"'])(?:docker\.io|ghcr\.io)/open-policy-agent/opa(?:[\"'\s]|$)",
+                text,
+            ):
                 found.append(f"{path}: sidecar image has no version tag")
     for match in IMAGE.finditer(text):
         version, digest = match.group(1), match.group(2)
@@ -306,10 +316,20 @@ def deploy_image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int
             found.append(f"{rel}: OPA image pin is not a constant string")
             count += 1
             continue
+        pinned = False
         for value in resolved:
             piece, n = _image_findings_in_text(rel, value, pin)
             found.extend(piece)
             count += n
+            if n:
+                pinned = True
+            elif IMAGE_REF.search(value) or re.search(OPA_IMAGE_NAME + r"(?:[\"'\s]|$)", value):
+                # A format string or join leaves an OPA name with no version the pin check can read.
+                found.append(f"{rel}: OPA image pin is not a constant string")
+                count += 1
+        if not pinned and not any("not a constant" in item for item in found):
+            found.append(f"{rel}: OPA image pin is not a constant string")
+            count += 1
     return found, count
 
 
@@ -321,9 +341,19 @@ def kotlin_image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int
         if "/src/test/" not in text_path and "/src/main/" not in text_path:
             continue
         text = path.read_text(errors="replace")
-        if not IMAGE_REF.search(text):
+        # `"openpolicyagent/opa:" + "1.21.1"` is one image once the concatenation is joined.
+        joined = re.sub(r'"\s*\+\s*"', "", text)
+        if re.search(r"[\"']" + OPA_IMAGE_REF + r"[\"']", joined) and not IMAGE_REF.search(joined):
+            found.append(f"{path.relative_to(root)}: sidecar image has no version tag")
+            count += 1
             continue
-        piece, n = _image_findings_in_text(path.relative_to(root), text, pin)
+        if re.search(OPA_IMAGE_NAME + r":[^\"'\s]*\$\{", joined):
+            found.append(f"{path.relative_to(root)}: OPA image pin is not a constant string")
+            count += 1
+            continue
+        if not IMAGE_REF.search(joined):
+            continue
+        piece, n = _image_findings_in_text(path.relative_to(root), joined, pin)
         found.extend(piece)
         count += n
     return found, count
