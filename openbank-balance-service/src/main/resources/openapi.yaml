@@ -574,8 +574,6 @@ paths:
           description: Transaction reference is already bound to another reservation
         '422':
           description: The configured CZK balance has insufficient available funds
-        '503':
-          description: The pocket lock was not taken within 2 seconds. Nothing was reserved; retry.
           content:
             application/json:
               schema:
@@ -587,6 +585,8 @@ paths:
                     enum: [INSUFFICIENT_FUNDS]
                   message:
                     type: string
+        '503':
+          description: The pocket lock was not taken within 2 seconds. Nothing was reserved; retry.
 
   /api/v1/balances/holds/{holdId}:
     delete:
