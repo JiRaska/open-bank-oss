@@ -25,7 +25,7 @@ IMAGE_RE = re.compile(
     r"""(?:const val \w*IMAGE\w*\s*=\s*"([^"]+)"\s*\+\s*"([^"]+)")"""
 )
 FALLBACK_IMAGE_RE = re.compile(
-    r"""(?:KGenericContainer|GenericContainer|PostgreSQLContainer|KafkaContainer|RedpandaContainer|ToxiproxyContainer|DockerImageName\.parse)\([\s\S]{0,320}?(?:\?:\s*|System\.getenv\(\s*"[^"]+"\s*,\s*|System\.getProperty\(\s*(?:key\s*=\s*)?"[^"]+"\s*,\s*(?:defaultValue\s*=\s*)?|System\.getProperties\(\)\.getProperty\(\s*"[^"]+"\s*,\s*)"([^"]+)"\)"""
+    r"""(?:""" + CONTAINER + r"""|DockerImageName\.parse|DockerImageName)\([\s\S]{0,320}?(?:\?:\s*|System\.getenv\(\s*"[^"]+"\s*,\s*|System\.getProperty\(\s*(?:key\s*=\s*)?"[^"]+"\s*,\s*(?:defaultValue\s*=\s*)?|System\.getProperties\(\)\.getProperty\(\s*"[^"]+"\s*,\s*)"([^"]+)"\)"""
 )
 IMAGE_LITERAL_RE = re.compile(r'"([A-Za-z0-9.-]+(?:/[A-Za-z0-9._-]+)+:[^"]+)"')
 KEYCLOAK_DOCKERFILE_READ = 'System.getProperty("openbank.test.keycloak-dockerfile")'
@@ -470,6 +470,13 @@ def self_test() -> int:
             print("self-test: getProperties fallback was accepted")
             return 1
         (src / "PropertiesFallback.kt").unlink()
+        (src / "MysqlProperty.kt").write_text(
+            'MySQLContainer(System.getProperty("demo.mysql", "example/mysql-prop:1"))\n'
+        )
+        if check(root, inventory) == 0:
+            print("self-test: MySQL getProperty fallback was accepted")
+            return 1
+        (src / "MysqlProperty.kt").unlink()
         for name, body in (
             ("Named.kt", 'GenericContainer(dockerImageName = "example/named-arg:1")\n'),
             ("Triple.kt", 'GenericContainer("""example/triple:1""")\n'),
