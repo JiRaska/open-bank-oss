@@ -14,7 +14,9 @@ info:
   # 1.8 -> 1.9 (#11588): additive verified makerActorKind on approval responses.
   # ADR-0227 D1: additive projection fields (summary, domain, amount, currency, riskClass,
   # payloadRef — all optional) on ApprovalResponse; no breaking change.
-  version: 1.10.0
+  # 1.10 -> 1.11 (#19436): additive — SctInstPaymentResponse.schemeDispatchedAt, set before the
+  # scheme call. Non-null means the payment may already have been sent.
+  version: 1.11.0
   description: >-
     SEPA Instant Credit Transfer — sub-10s settlement, recall support. On submit, debtor and creditor
     names are synchronously screened against the sanctions lists (ADR-0032): a clean payment proceeds
@@ -344,6 +346,13 @@ components:
         createdAt:
           type: string
           format: date-time
+        schemeDispatchedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: >-
+            Set before the scheme call. Non-null means the payment may already have been sent
+            and must not be submitted again.
 
     ApiError:
       type: object

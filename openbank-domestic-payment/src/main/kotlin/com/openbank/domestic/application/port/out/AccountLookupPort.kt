@@ -8,7 +8,11 @@ import java.util.UUID
 
 /** What account-service says about the account behind an IBAN, or that it could not be asked (#19345). */
 sealed interface AccountIdLookup {
-    data class Found(val accountId: UUID) : AccountIdLookup
+    /**
+     * [mayCredit] is account-service's published standing. Null means the answer did not say,
+     * which is not permission to credit and not a refusal either (#19363).
+     */
+    data class Found(val accountId: UUID, val mayCredit: Boolean? = null) : AccountIdLookup
 
     /** account-service answered 404 `ACCOUNT_NOT_FOUND`: it holds no account with this IBAN. */
     data object NotFound : AccountIdLookup

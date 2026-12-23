@@ -17,6 +17,8 @@ Base URL (local dev): `http://localhost:8122`. JSON in/out (`application/json`).
 
 > **Contract drift to reconcile:** `SwiftResource.listAll()` exposes `GET /api/v1/swift/messages`, which is not described in `openapi.yaml`. The OpenAPI file should be updated to add it (or the endpoint removed) so the contract test stays green. Flagged as TBD.
 
+A message response includes `schemeDispatchedAt`. When it is set and the status is still `VALIDATED`, the MT103 may already have been sent to the scheme and is held rather than submitted again.
+
 ## Submit — `POST /api/v1/swift`
 
 Request body `SendSwiftCommand` (required fields): `idempotencyKey`, `messageType`, `senderBic`, `receiverBic`, `transactionReference`, `valueDate`, `currency`, `amountMinorUnits`, `beneficiaryAccount`, `beneficiaryName`. Optional: `relatedReference`, `orderingCustomerAccount`, `orderingCustomerName`, `remittanceInfo`, `chargeCode` (default `SHA`), `priority` (default `NORMAL`).
