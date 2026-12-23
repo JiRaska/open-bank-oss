@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.2](https://github.com/JiRaska/open-bank-oss/compare/kyb-service-v0.12.1...kyb-service-v0.12.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **kyb:** refuse a customer-edge call that omits the party header ([#20247](https://github.com/JiRaska/open-bank-oss/issues/20247)) ([64630c3](https://github.com/JiRaska/open-bank-oss/commit/64630c39083bffc8a3e28447073929759725fecb))
+
 ## [0.12.1](https://github.com/JiRaska/open-bank-oss/compare/kyb-service-v0.12.0...kyb-service-v0.12.1) (2026-12-14)
 
 

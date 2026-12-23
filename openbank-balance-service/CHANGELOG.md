@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.27.2](https://github.com/JiRaska/open-bank-oss/compare/balance-service-v1.27.1...balance-service-v1.27.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **balance:** bound the hold lock wait and release expired ordinary holds ([#20220](https://github.com/JiRaska/open-bank-oss/issues/20220)) ([ed77b42](https://github.com/JiRaska/open-bank-oss/commit/ed77b420415c54a42e889019e5407e1a8fc91479))
+
 ## [1.27.1](https://github.com/JiRaska/open-bank-oss/compare/balance-service-v1.27.0...balance-service-v1.27.1) (2026-12-18)
 
 

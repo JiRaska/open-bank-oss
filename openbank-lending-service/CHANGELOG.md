@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.55.2](https://github.com/JiRaska/open-bank-oss/compare/lending-service-v0.55.1...lending-service-v0.55.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **engagement:** keep the arrears exclusion until every loan is cured ([#20216](https://github.com/JiRaska/open-bank-oss/issues/20216)) ([9883e69](https://github.com/JiRaska/open-bank-oss/commit/9883e69a0f7eb341a4a1f4f9384685ea766f5776))
+
 ## [0.55.1](https://github.com/JiRaska/open-bank-oss/compare/lending-service-v0.55.0...lending-service-v0.55.1) (2026-12-18)
 
 
