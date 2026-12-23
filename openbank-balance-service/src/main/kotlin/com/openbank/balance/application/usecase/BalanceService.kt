@@ -9,6 +9,7 @@ import com.openbank.balance.application.port.out.*
 import com.openbank.balance.domain.model.*
 import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.domain.error.ResourceConflictException
+import com.openbank.libs.domain.error.Unavailable
 import com.openbank.libs.domain.event.EventActor
 import com.openbank.libs.domain.identifiers.Ids
 import jakarta.enterprise.context.ApplicationScoped
@@ -25,6 +26,7 @@ class InsufficientFundsException(msg: String) : RuntimeException(msg)
 class HoldNotFoundException(msg: String) : RuntimeException(msg)
 
 private const val SQLSTATE_UNIQUE_VIOLATION = "23505"
+private const val SQLSTATE_LOCK_NOT_AVAILABLE = "55P03"
 private const val HOLD_REFERENCE_CONSTRAINT = "uq_balance_holds_reference"
 
 // The use-case facade necessarily mirrors the BalanceUseCase surface — one function per inbound
@@ -64,6 +66,13 @@ class BalanceService(
      * audit against the current accounting day, so the figure becomes correct on its own the moment
      * the day passes the value date — no roll job has to have run.
      */
+    private fun Throwable.isLockTimeout(): Boolean = generateSequence(this) { it.cause }.any { failure ->
+        val sql = failure as? SQLException
+        sql?.sqlState == SQLSTATE_LOCK_NOT_AVAILABLE ||
+            failure.message.orEmpty().contains("lock timeout", ignoreCase = true) ||
+            failure.message.orEmpty().contains("($SQLSTATE_LOCK_NOT_AVAILABLE)")
+    }
+
     /**
      * True when the failure chain carries the unique violation of `uq_balance_holds_reference`
      * (V10). Hibernate Reactive adapts the Vert.x PgException into a plain [SQLException] whose
@@ -137,6 +146,14 @@ class BalanceService(
                 existing?.replayFor(cmd) ?: reserveNewHold(cmd)
             }
         } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            // A lock wait past lock_timeout is retryable. The hold was not written (#19254).
+            if (e.isLockTimeout()) {
+                throw Unavailable(
+                    clientMessage = "The balance hold could not take the pocket lock in time",
+                    internalDetail = "lock timeout placing hold for account ${cmd.accountId}",
+                    cause = e,
+                )
+            }
             // A unique-key loser must read the winner only after the write transaction rolled back.
             // Hibernate Reactive can wrap the conflict, so recognize the specific constraint.
             val possibleReplay = e.isHoldReferenceConflict() ||

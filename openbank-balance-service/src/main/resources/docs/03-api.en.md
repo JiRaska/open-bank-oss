@@ -167,7 +167,10 @@ threshold crossing, cooldown and ownership checks must exist before it becomes a
 Each row exposes its id, accountId, amount, currency, reason, referenceId and lifecycle timestamps.
 Only unreleased holds with no expiry or an expiry strictly after the service clock are returned.
 This read does not release funds, update the balance or emit an event; excluding an expired row
-is not evidence that the reservation has been released.
+is not evidence that the reservation has been released. Ordinary holds past `expires_at` are
+released by `balance-ordinary-hold-expiry`, which restores the available amount. `POST .../holds`
+answers 503 when the pocket lock is not taken within 2 seconds; nothing is reserved and the caller
+may retry.
 
 The endpoint uses the sibling reads' `ROLE_API`, `ROLE_VIEWER`, `ROLE_OPERATOR`, `ROLE_ADMIN`
 role gate and `balance.read` OPA decision. When trusted customer-edge supplies
