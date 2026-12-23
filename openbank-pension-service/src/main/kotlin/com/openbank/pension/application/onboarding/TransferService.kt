@@ -352,8 +352,11 @@ class TransferService(
         val settled = if (transfer.status == TransferStatus.SETTLED) {
             transfer
         } else {
+            // A claim already stored means an earlier attempt may have paid. A later local
+            // refusal must not clear that claim.
+            val claimAlreadyStored = transfer.paymentIntentAt != null
             val claimed = claimPayment(transfer)
-            val payment = payCounterparty(claimed, history)
+            val payment = payCounterparty(claimed, history, claimAlreadyStored)
             recordSettlement(claimed, payment)
         }
         tx.inTransaction {
@@ -377,10 +380,14 @@ class TransferService(
         return persist(transfer.copy(paymentIntentAt = now(), updatedAt = now()))
     }
 
-    // TooGenericExceptionCaught: any failure other than a local refusal leaves the outcome unknown.
-    // The claim is already stored, so the retry repeats the payment for this transfer.
+    // TooGenericExceptionCaught: any failure other than a first-attempt local refusal leaves the
+    // outcome unknown. The claim is already stored, so the retry repeats the payment for this transfer.
     @Suppress("TooGenericExceptionCaught")
-    private suspend fun payCounterparty(transfer: TransferRequest, history: List<IncentiveHistoryEntry>): String = try {
+    private suspend fun payCounterparty(
+        transfer: TransferRequest,
+        history: List<IncentiveHistoryEntry>,
+        claimAlreadyStored: Boolean,
+    ): String = try {
         val payment = counterparties.payTransferOut(transfer, history)
         if (payment.isBlank()) {
             throw TransferPaymentUnresolvedException("transfer ${transfer.id} payment carried no reference")
@@ -390,7 +397,11 @@ class TransferService(
         throw e
     } catch (e: IntegrationUnavailableException) {
         // The only counterparty adapter raises this before any request leaves the process.
-        // A timeout or any other failure stays unresolved and keeps the claim.
+        // Clear the claim only when this attempt created it. A claim stored by an earlier
+        // attempt stays: that attempt may already have paid.
+        if (claimAlreadyStored) {
+            throw TransferPaymentUnresolvedException("transfer ${transfer.id} payment outcome is unknown", e)
+        }
         releaseUnsentClaim(transfer, e)
         throw e
     } catch (e: Exception) {

@@ -149,6 +149,32 @@ class TransferOutPaymentTest {
     }
 
     @Test
+    fun `a later local refusal keeps a claim left by an unknown payment`(): Unit = runBlocking {
+        val transfer = valuatedOut()
+        transfers.save(transfer)
+        var calls = 0
+        coEvery { counterparty.payTransferOut(any(), any()) } answers {
+            calls += 1
+            if (calls == 1) error("counterparty timed out")
+            throw IntegrationUnavailableException("TransferCounterpartyPort is not integrated in this environment yet")
+        }
+
+        assertThrows<TransferPaymentUnresolvedException> { runBlocking { service.settleOut(transfer.id) } }
+        assertThat(transfers.findById(transfer.id)?.paymentIntentAt).isNotNull()
+
+        assertThrows<TransferPaymentUnresolvedException> { runBlocking { service.settleOut(transfer.id) } }
+        assertThat(calls).isEqualTo(2)
+        assertThat(transfers.findById(transfer.id)?.paymentIntentAt).isNotNull()
+        assertThat(transfers.findById(transfer.id)?.status).isEqualTo(TransferStatus.VALUATED)
+
+        assertThrows<TransferPaymentUnresolvedException> {
+            runBlocking { service.compensateOut(transfer.id, "payment outcome unknown") }
+        }
+        assertThat(reversals).isEmpty()
+        coVerify(exactly = 0) { funds.reverseRedemption(any(), any(), any()) }
+    }
+
+    @Test
     fun `a transfer that was never paid is still compensated`(): Unit = runBlocking {
         val transfer = valuatedOut()
         transfers.save(transfer)
