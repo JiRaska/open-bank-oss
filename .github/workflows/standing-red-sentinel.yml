@@ -74,8 +74,10 @@ jobs:
                 }
                 core.info(`refreshed #${n} for ${a.file}${a.escalate ? ' (escalated)' : ''}`)
               } else if (a.op === 'close') {
-                await github.rest.issues.createComment({ ...context.repo, issue_number: n,
-                  body: `\`${a.file}\` is green on its schedule again ([run ${a.verdict.close_on.id}](${a.verdict.close_on.html_url})). Closing. ${self}` })
+                const closeBody = a.verdict.state === 'retired'
+                  ? `\`${a.file}\` is ${a.verdict.workflow_state} and has no current scheduled lane. Historical red runs are not a standing red. Closing. ${self}`
+                  : `\`${a.file}\` is green on its schedule again ([run ${a.verdict.close_on.id}](${a.verdict.close_on.html_url})). Closing. ${self}`
+                await github.rest.issues.createComment({ ...context.repo, issue_number: n, body: closeBody })
                 await github.rest.issues.update({ ...context.repo, issue_number: n, state: 'closed', state_reason: 'completed' })
                 core.info(`closed #${n} for ${a.file}`)
               }
