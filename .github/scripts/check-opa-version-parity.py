@@ -238,14 +238,20 @@ INSTALL_HINT = re.compile(
     r"openpolicyagent\.org/downloads/(?:\s*v?\d|latest)|"
     r"(?:--repo(?:=|\s+)|(?:^|\s)-R(?:=|\s*)|GH_REPO\s*[:=]\s*)"
     r"[\"']?(?:https://github\.com/|github\.com/)?open-policy-agent/opa|"
-    r"go\s+install\s+(?:-[^\s]+\s+)*(?:github\.com/)?open-policy-agent/opa(?:/v\d+)?"
+    r"go\s+(?:(?:-C\s+\S+|-[^\s]+)\s+)*install\s+"
+    r"(?:(?:-C\s+\S+|-[^\s]+)\s+)*"
+    r"[\"']?(?:github\.com/)?open-policy-agent/opa(?:/v\d+)?"
 )
 # `go install module@version` is how this repo already pins a CI tool. The
 # module path may carry a `/v1` suffix, and the version may be `@latest`.
 # Flags such as `-v` or `-mod=mod` can sit between `install` and the module.
+# `-C` takes a directory argument, `go -C dir install` is the same install,
+# and shell quotes around the module do not change it.
 GO_INSTALL = re.compile(
-    r"go\s+install\s+(?:-[^\s]+\s+)*(?:github\.com/)?open-policy-agent/opa(?:/v\d+)?"
-    r"(?:@(v(\d+\.\d+\.\d+)|latest))?"
+    r"go\s+(?:(?:-C\s+\S+|-[^\s]+)\s+)*install\s+"
+    r"(?:(?:-C\s+\S+|-[^\s]+)\s+)*"
+    r"[\"']?(?:github\.com/)?open-policy-agent/opa(?:/v\d+)?"
+    r"(?:@(v(\d+\.\d+\.\d+)|latest))?[\"']?"
 )
 # Operational copies are not limited to shell and YAML. A download in a
 # `.toml`, `.go`, or template file is still an install copy.
@@ -1440,6 +1446,37 @@ def self_test() -> int:
             ),
         ),
         lambda findings, subjects: any("install-opa.sh" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "quoted go install drift fails",
+        lambda root: (
+            (root / ".github/workflows").mkdir(parents=True, exist_ok=True),
+            (root / ".github/workflows/go-install-opa-quoted.yml").write_text(
+                "name: go-install\non: workflow_dispatch\njobs:\n  x:\n    runs-on: ubuntu-latest\n"
+                "    steps:\n      - run: go install \"github.com/open-policy-agent/opa@v1.21.1\"\n"
+            ),
+        ),
+        lambda findings, subjects: any("go-install-opa-quoted.yml" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "go install -C drift fails",
+        lambda root: (
+            (root / ".github/scripts").mkdir(parents=True, exist_ok=True),
+            (root / ".github/scripts/install-opa-c.sh").write_text(
+                "go install -C . github.com/open-policy-agent/opa@v1.21.1\n"
+            ),
+        ),
+        lambda findings, subjects: any("install-opa-c.sh" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "go -C install drift fails",
+        lambda root: (
+            (root / ".github/scripts").mkdir(parents=True, exist_ok=True),
+            (root / ".github/scripts/install-opa-global-c.sh").write_text(
+                "go -C . install github.com/open-policy-agent/opa@v1.21.1\n"
+            ),
+        ),
+        lambda findings, subjects: any("install-opa-global-c.sh" in item and "1.21.1" in item for item in findings),
     )
     run_case(
         "toml download drift fails",
