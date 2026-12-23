@@ -111,6 +111,13 @@ interface ServicingUseCase {
     fun getSchedule(id: LoanId): Uni<List<LoanInstallment>>
     fun listLoans(partyId: UUID): Uni<List<Loan>>
 
+    /**
+     * Whether any loan of this party that is still on the book is past due today.
+     * Closed, settled, unwound, withdrawn and written-off loans are not counted.
+     * The answer is the live schedule, not the last stage-changed event (#19255).
+     */
+    fun partyHasOverdueLoan(partyId: UUID): Uni<Boolean>
+
     /** Backoffice portfolio view (ADR-0230 D1): active loans fleet-wide. */
     fun listActiveLoans(limit: Int): Uni<List<Loan>>
 

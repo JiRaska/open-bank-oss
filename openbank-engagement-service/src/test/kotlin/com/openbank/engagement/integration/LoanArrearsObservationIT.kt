@@ -4,6 +4,7 @@
 
 package com.openbank.engagement.integration
 
+import com.openbank.engagement.application.port.out.PartyArrearsPort
 import com.openbank.engagement.infrastructure.kafka.LendingArrearsEventConsumer
 import com.openbank.libs.testing.containers.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
@@ -12,6 +13,9 @@ import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.vertx.VertxContextSupport
 import io.smallrye.mutiny.Uni
 import io.smallrye.reactive.messaging.memory.InMemoryConnector
+import jakarta.annotation.Priority
+import jakarta.enterprise.context.ApplicationScoped
+import jakarta.enterprise.inject.Alternative
 import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -70,12 +74,31 @@ class LoanArrearsObservationIT {
     }
 
     @Test
+    fun `curing the only observed loan keeps the exclusion while lending still reports arrears`() {
+        val party = UUID.randomUUID()
+        val loan = UUID.randomUUID()
+
+        deliver(loan, party, daysPastDue = 12, occurredAt = "2026-08-01T10:00:00Z")
+        assertThat(arrearsActive(party)).isTrue()
+
+        TestPartyArrears.overdue = true
+        try {
+            deliver(loan, party, daysPastDue = 0, occurredAt = "2026-08-10T10:00:00Z")
+            assertThat(arrearsActive(party)).isTrue()
+            assertThat(overdueLoans(party)).isEmpty()
+        } finally {
+            TestPartyArrears.overdue = false
+        }
+    }
+
+    @Test
     fun `a late or repeated event cannot overwrite a newer observation`() {
         val party = UUID.randomUUID()
         val loan = UUID.randomUUID()
 
         deliver(loan, party, daysPastDue = 0, occurredAt = "2026-08-10T10:00:00Z")
         assertThat(arrearsActive(party)).isFalse()
+        // lending reports no overdue loan in this test; the late overdue event is ignored below
 
         deliver(loan, party, daysPastDue = 20, occurredAt = "2026-08-01T10:00:00Z")
         assertThat(arrearsActive(party)).isFalse()
@@ -131,5 +154,22 @@ class LoanArrearsObservationIT {
             config.getValue("quarkus.datasource.username", String::class.java),
             config.getValue("quarkus.datasource.password", String::class.java),
         )
+    }
+}
+
+/**
+ * The integration test has no lending service. Default answer is "no open loan is overdue", so a
+ * cure still clears when the observation table is empty. A test that needs an unobserved overdue
+ * loan sets [overdue] and restores it.
+ */
+@Alternative
+@Priority(1)
+@ApplicationScoped
+class TestPartyArrears : PartyArrearsPort {
+    override suspend fun hasOverdueLoan(partyId: UUID): Boolean = overdue
+
+    companion object {
+        @Volatile
+        var overdue: Boolean = false
     }
 }

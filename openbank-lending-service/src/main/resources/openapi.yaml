@@ -48,7 +48,9 @@ info:
   # the application response (#9890). 1.42.0 was taken on main by #15656 after this branch was cut.
   # 1.46.0 -> 1.47.0: additive read-only officer dossier with stable evidence pointers.
   # 1.47.0 -> 1.47.1: descriptions only. The decline review texts state what the review supports.
-  version: 1.47.1
+  # 1.47.1 -> 1.48.0: additive — GET /api/v1/lending/parties/{partyId}/arrears, a boolean for
+  #        whether any open loan of the party is past due today (#19255).
+  version: 1.48.0
   description: >-
     Loan origination, servicing, collateral and IFRS 9 provisioning (ADR-0028). The loan book posts
     cash events to ledger-service and never owns balances. Credit decisions and collateral
@@ -436,6 +438,29 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CreditOfferEligibilityDecision'
+        '403': { description: Caller is not permitted this action }
+
+  /api/v1/lending/parties/{partyId}/arrears:
+    get:
+      tags: [Lending]
+      operationId: partyArrears
+      summary: Whether any open loan of this party is past due today
+      description: >-
+        Live days-past-due of every loan still on the book for this party. Closed, settled,
+        unwound, withdrawn and written-off loans are not counted. The body is one boolean:
+        engagement clears the marketing ARREARS exclusion only when this read succeeds and
+        overdue is false. A caller that cannot reach this route must keep the exclusion.
+      parameters:
+        - name: partyId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Whether any open loan of the party is past due
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PartyArrears' }
         '403': { description: Caller is not permitted this action }
 
   /api/v1/lending/intake/quotes:
@@ -2430,6 +2455,11 @@ components:
         tables:
           type: array
           items: { $ref: '#/components/schemas/PolicyTableView' }
+    PartyArrears:
+      type: object
+      required: [overdue]
+      properties:
+        overdue: { type: boolean }
     CreditOfferEligibilityDecision:
       type: object
       required: [allowed, policyVersion]

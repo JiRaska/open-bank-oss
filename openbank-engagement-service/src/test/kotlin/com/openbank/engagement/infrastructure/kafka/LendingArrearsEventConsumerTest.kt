@@ -7,6 +7,7 @@ package com.openbank.engagement.infrastructure.kafka
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.engagement.application.port.out.AdverseStateRepository
 import com.openbank.engagement.application.port.out.LoanArrearsRepository
+import com.openbank.engagement.application.port.out.PartyArrearsPort
 import com.openbank.engagement.domain.model.AdverseState
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -21,7 +22,8 @@ class LendingArrearsEventConsumerTest {
 
     private val adverseState = mockk<AdverseStateRepository>(relaxed = true)
     private val loanArrears = mockk<LoanArrearsRepository>()
-    private val consumer = LendingArrearsEventConsumer(adverseState, loanArrears, ObjectMapper())
+    private val partyArrears = mockk<PartyArrearsPort>()
+    private val consumer = LendingArrearsEventConsumer(adverseState, loanArrears, partyArrears, ObjectMapper())
 
     @Test
     fun `a positive daysPastDue sets ARREARS active`(): Unit = runBlocking {
@@ -40,6 +42,7 @@ class LendingArrearsEventConsumerTest {
         val partyId = UUID.randomUUID()
         val loanId = UUID.randomUUID()
         coEvery { loanArrears.record(loanId, partyId, false, Instant.parse("2026-08-07T00:00:00Z")) } returns false
+        coEvery { partyArrears.hasOverdueLoan(partyId) } returns false
 
         consumer.consume(stageChanged(loanId, partyId, daysPastDue = 0))
 
@@ -56,6 +59,33 @@ class LendingArrearsEventConsumerTest {
         consumer.consume(stageChanged(loanId, partyId, daysPastDue = 0))
 
         coVerify { adverseState.setActive(partyId, AdverseState.ARREARS, any()) }
+        coVerify(exactly = 0) { adverseState.clearActive(any(), any()) }
+    }
+
+    @Test
+    fun `a cure does not clear ARREARS while lending still reports an overdue loan`(): Unit = runBlocking {
+        val partyId = UUID.randomUUID()
+        val loanId = UUID.randomUUID()
+        coEvery { loanArrears.record(loanId, partyId, false, Instant.parse("2026-08-07T00:00:00Z")) } returns false
+        coEvery { partyArrears.hasOverdueLoan(partyId) } returns true
+
+        consumer.consume(stageChanged(loanId, partyId, daysPastDue = 0))
+
+        coVerify { adverseState.setActive(partyId, AdverseState.ARREARS, any()) }
+        coVerify(exactly = 0) { adverseState.clearActive(any(), any()) }
+    }
+
+    @Test
+    fun `a lending arrears read failure does not clear ARREARS`(): Unit = runBlocking {
+        val partyId = UUID.randomUUID()
+        val loanId = UUID.randomUUID()
+        coEvery { loanArrears.record(loanId, partyId, false, Instant.parse("2026-08-07T00:00:00Z")) } returns false
+        coEvery { partyArrears.hasOverdueLoan(partyId) } throws TransientDbFailure()
+
+        assertThrows<TransientDbFailure> {
+            runBlocking { consumer.consume(stageChanged(loanId, partyId, daysPastDue = 0)) }
+        }
+
         coVerify(exactly = 0) { adverseState.clearActive(any(), any()) }
     }
 

@@ -50,6 +50,14 @@ interface LoanArrearsRepository {
     suspend fun record(loanId: UUID, partyId: UUID, overdue: Boolean, observedAt: Instant): Boolean
 }
 
+/**
+ * Live lending read used before the party ARREARS exclusion is cleared (#19255).
+ * A failure must propagate: an unread book is not a cure.
+ */
+interface PartyArrearsPort {
+    suspend fun hasOverdueLoan(partyId: UUID): Boolean
+}
+
 /** Latest placement wins within each closed app surface; there is no hidden cross-surface ranking. */
 interface CampaignBannerPlacementRepository {
     suspend fun save(placement: CampaignBannerPlacement)
