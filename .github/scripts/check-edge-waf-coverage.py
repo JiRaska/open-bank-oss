@@ -42,7 +42,8 @@ def docs(path: Path) -> list[dict]:
     """The objects of a manifest; `List` and `HTTPRouteList` wrappers are opened as kubectl opens them."""
     text = path.read_text(encoding="utf-8")
     try:
-        found = [json.loads(text)] if path.suffix == ".json" else list(gatelib.loads_all(text, pure_python=True))
+        # A kustomize resource can be JSON under any name, and JSON is not always YAML.
+        found = [json.loads(text)] if path.suffix == ".json" or text.lstrip()[:1] in "{[" else list(gatelib.loads_all(text, pure_python=True))
     except Exception as e:
         raise SystemExit(f"::error file={path}::cannot be parsed, so its routes and policies cannot be checked: {e}") from e
     out = []
@@ -66,12 +67,67 @@ def watched(path: Path) -> bool:
     return any(isinstance(d, dict) and d.get("kind") in WATCHED_KINDS for d in docs(path))
 
 
+def listed(root: Path) -> list[Path]:
+    """Files kustomize applies. A listed resource is applied whatever its suffix."""
+    found: list[Path] = []
+    seen: set[Path] = set()
+    pending = sorted((root / COMPONENTS).rglob("kustomization.yaml"))
+    base_root = root.resolve()
+    while pending:
+        kustomization = pending.pop()
+        if kustomization in seen or not kustomization.is_file():
+            continue
+        seen.add(kustomization)
+        spec = docs(kustomization)[0]
+        items = [item for item in list(spec.get("resources") or []) + list(spec.get("components") or []) if isinstance(item, str)]
+        for patch in spec.get("patches") or []:
+            path = patch.get("path") if isinstance(patch, dict) else patch
+            if isinstance(path, str):
+                items.append(path)
+        for item in items:
+            if "://" in item:
+                raise SystemExit(f"::error file={kustomization}::lists remote resource {item}, which this check cannot read")
+            target = kustomization.parent / item
+            try:
+                target.resolve().relative_to(base_root)
+            except ValueError as e:
+                raise SystemExit(f"::error file={kustomization}::lists {item}, which is outside the tree") from e
+            if target.is_dir():
+                nested = target / "kustomization.yaml"
+                if nested.is_file():
+                    pending.append(nested)
+                continue
+            if not target.is_file():
+                continue  # kustomize does not apply a missing resource
+            if target not in found:
+                found.append(target)
+    return found
+
+
+def fixture_files(root: Path) -> list[Path]:
+    """Every file the check reads, so a self-test copy can follow the same kustomizations."""
+    files = list(inputs(root))
+    for kustomization in sorted((root / COMPONENTS).rglob("kustomization.yaml")):
+        if kustomization not in files:
+            files.append(kustomization)
+    for path in listed(root):
+        if path not in files:
+            files.append(path)
+    return files
+
+
 def inputs(root: Path) -> list[Path]:
     """The edge folder plus every manifest that declares a route or an extension policy."""
     out = [root / EDGE / f for f in ("gateway.yaml", "waf-baseline.yaml", "kustomization.yaml")]
-    for p in sorted((root / COMPONENTS).rglob("*")):
-        if p.suffix in (".yaml", ".yml", ".json") and p.is_file() and p not in out and watched(p):
-            out += [p] + [k for k in [p.parent / "kustomization.yaml"] if k.exists() and k not in out]
+    candidates = [p for p in sorted((root / COMPONENTS).rglob("*"))
+                  if p.is_file() and p.suffix in (".yaml", ".yml", ".json")]
+    for p in listed(root):
+        if p not in candidates:
+            candidates.append(p)
+    for p in candidates:
+        if p in out or p.name == "kustomization.yaml" or not watched(p):
+            continue
+        out += [p] + [k for k in [p.parent / "kustomization.yaml"] if k.exists() and k not in out]
     return out
 
 
@@ -294,7 +350,7 @@ def selftest() -> int:
         ("policy by selector", "keycloak/httproute.yaml", None, "\n---\n" + ROGUE_LIMIT.replace("targetRefs: [{kind: HTTPRoute, name: keycloak, sectionName: rule-0}]", "targetSelectors: [{kind: HTTPRoute}]"), "uses targetSelectors"),
         ("uncovered route", dp + "waf-extension.yaml", "kind: HTTPRoute\n      name: ", "kind: HTTPRoute\n      name: x", "is not covered by"),
     ]
-    files = [p.relative_to(REPO) for p in inputs(REPO)]
+    files = [p.relative_to(REPO) for p in fixture_files(REPO)]
     failed = 0
     for name, file, old, new, want in cases:
         with tempfile.TemporaryDirectory() as tmp:
@@ -320,6 +376,19 @@ def selftest() -> int:
             if not any(want in b for b in scan(Path(tmp))[0]):
                 print(f"SELFTEST FAIL: {name} was not reported")
                 failed += 1
+    files = [p.relative_to(REPO) for p in fixture_files(REPO)]
+    for listed_name in ("rogue", "rogue.txt"):  # kustomize applies a listed resource whatever its suffix
+        with tempfile.TemporaryDirectory() as tmp:
+            for f in files:
+                (Path(tmp) / f).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(REPO / f, Path(tmp) / f)
+            route_dir = Path(tmp) / COMPONENTS / "mcp-customer-route"
+            (route_dir / listed_name).write_text(ROGUE_ROUTE, encoding="utf-8")
+            kustomization = route_dir / "kustomization.yaml"
+            kustomization.write_text(kustomization.read_text(encoding="utf-8") + f"  - {listed_name}\n", encoding="utf-8")
+            if not any("iam/rogue on inspected listener https-keycloak has no per-client" in b for b in scan(Path(tmp))[0]):
+                print(f"SELFTEST FAIL: listed route {listed_name} was not reported")
+                failed += 1
     with tempfile.TemporaryDirectory() as tmp:  # a broken file is an error when it names a watched kind or has an escape that could hide one
         q = Path(tmp) / "x.yml"
         q.write_text("a: {{ .Values.x }}\n\t- b", encoding="utf-8")
@@ -333,7 +402,7 @@ def selftest() -> int:
         if not quiet or loud != 2:
             print(f"SELFTEST FAIL: unreadable files: unrelated ignored={quiet}, relevant reported={loud}")
             failed += 1
-    print(f"selftest: {len(cases) - failed}/{len(cases)} negative cases reported")
+    print(f"selftest: {len(cases) + 2 - failed}/{len(cases) + 2} negative cases reported")
     return 1 if failed else 0
 
 
