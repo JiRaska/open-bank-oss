@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.50.1](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.50.0...account-service-v0.50.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **party:** refuse to merge a party with a protected-account request in progress ([#20215](https://github.com/JiRaska/open-bank-oss/issues/20215)) ([77ad3aa](https://github.com/JiRaska/open-bank-oss/commit/77ad3aa72bb4d45cc3b943a7c7956d4316eed54e))
+
 ## [0.50.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.49.0...account-service-v0.50.0) (2026-12-22)
 
 

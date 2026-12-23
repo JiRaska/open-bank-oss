@@ -59,7 +59,17 @@ realm has no transfer-customer secret dependency. After the fixture owner approv
 sandbox provisioning, use
 `openbank-infra/scripts/provision-synthetic-customer.sh` with `PERSONA=transfer`,
 `ENABLE_TRANSFER_PERSONA=1`, the existing dedicated `SYNTHETIC_PARTY_ID`, and the approved
-`PARTY_ADMIN_TOKEN`. The party must be an active SYNTHETIC individual named
+`PARTY_ADMIN_TOKEN`.
+
+`provision-synthetic-customer.sh` adds a missing protocol mapper by name and does not rewrite an
+existing one. A client provisioned before the custom-audience fix can still hold
+`openbank-edge-audience` with `included.client.audience: openbank-edge`. Keycloak then omits that
+audience, and re-running the provisioner fails the mapper check. Delete that stale
+`openbank-edge-audience` mapper on the live client, then re-run provisioning so the template mapper
+is created with `included.custom.audience`. The same stale mapper can sit on
+`openbank-synthetic-retail`. This repository change does not edit the live realm.
+
+The party must be an active SYNTHETIC individual named
 `OpenBank Synthetic Customer transfer`. The script verifies that party before provisioning and
 refuses to rebind an existing client. The sandbox client becomes persistent only after its
 exact token scope and identity have been verified. Store its generated credential in the dedicated

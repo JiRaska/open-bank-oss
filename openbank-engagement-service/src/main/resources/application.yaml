@@ -52,6 +52,13 @@ quarkus:
       connect-timeout: 2000
       read-timeout: 5000
       scope: jakarta.inject.Singleton
+    # Live arrears read before the marketing exclusion is cleared (#19255). Local default is
+    # plain HTTP; the Deployment points this at lending's private-CA mTLS listener.
+    lending-service:
+      url: ${LENDING_SERVICE_URL:http://localhost:8126}
+      connect-timeout: 2000
+      read-timeout: 5000
+      scope: jakarta.inject.Singleton
   log:
     level: INFO
 
@@ -192,3 +199,22 @@ mp:
   quarkus:
     datasource:
       password: ${DB_PASSWORD:engagement}
+
+# The client certificate exists only in the cluster. Local and test callers use plain HTTP.
+"%prod":
+  quarkus:
+    tls:
+      lending-authority:
+        reload-period: 1h
+        key-store:
+          pem:
+            client:
+              cert: /mnt/lending-tls/tls.crt
+              key: /mnt/lending-tls/tls.key
+        trust-store:
+          pem:
+            certs: /mnt/lending-tls/ca.crt
+        protocols: TLSv1.3
+    rest-client:
+      lending-service:
+        tls-configuration-name: lending-authority

@@ -265,12 +265,32 @@ while IFS= read -r mapper; do
     printf '%s' "$mapper" | kc create "clients/$CID/protocol-mappers/models" -r "$REALM" -f - >/dev/null
   fi
 done < <(jq -c '.protocolMappers[]' <<<"$CLIENT_JSON")
+live_mappers="$(kc get "clients/$CID/protocol-mappers/models" -r "$REALM")"
+# An existing mapper keeps the config from the day it was created. A stale
+# included.client.audience value names a client this realm does not have, so Keycloak
+# drops the audience. The provisioner never rewrites that mapper; the owner deletes it.
+if ! jq -ne --argjson template "$CLIENT_JSON" --argjson live "$live_mappers" '
+  def audience_keys: (.config // {}) | with_entries(select(.key | test("audience")));
+  [$template.protocolMappers[] | select(.name | test("audience$"))] as $wanted |
+  all($wanted[];
+    . as $mapper |
+    ($live | map(select(.name == $mapper.name)) | first) as $found |
+    $found != null and ($found | audience_keys) == ($mapper | audience_keys)
+  )
+' >/dev/null; then
+  echo "ERROR: $CLIENT_ID still has a stale audience mapper" >&2
+  echo "ERROR: delete the stale openbank-edge-audience mapper, then re-run provisioning" >&2
+  exit 1
+fi
 if [[ "$PERSONA" == transfer ]]; then
-  live_mappers="$(kc get "clients/$CID/protocol-mappers/models" -r "$REALM")"
   jq -e --argjson template "$CLIENT_JSON" '
     def mapper_shape: map({name, protocol, protocolMapper, consentRequired: (.consentRequired // false), config}) | sort_by(.name);
     mapper_shape == ($template.protocolMappers | mapper_shape)
-  ' <<<"$live_mappers" >/dev/null || { echo "ERROR: transfer client mappers differ from the approved scope" >&2; exit 1; }
+  ' <<<"$live_mappers" >/dev/null || {
+    echo "ERROR: transfer client mappers differ from the approved scope" >&2
+    echo "ERROR: delete the stale openbank-edge-audience mapper, then re-run provisioning" >&2
+    exit 1
+  }
 fi
 SA_ID="$(kc get "clients/$CID/service-account-user" -r "$REALM" --fields id --format csv --noquotes)"
 kc add-roles -r "$REALM" --uid "$SA_ID" --rolename ROLE_CUSTOMER >/dev/null

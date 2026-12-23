@@ -1,13 +1,14 @@
 ---
 date: 2026-09-07
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [governance, ci, observability]
 summary: "A scheduled lane compares what the repository declares with what the running system holds, because every existing gate compares one representation with another and none of them can see the cluster."
+followup: "#20196 — hosted CI still has no cluster credentials, so scheduled collection remains UNKNOWN until the owner provisions a read-only observer"
 ---
 
 # ADR-0288 — Reality checks: a scheduled lane that compares the repository's claims with the running system
@@ -169,3 +170,9 @@ would have caught something rather than merely existing.
 - #7645 — ClickHouse has no idempotent migration mechanism; reopened 2026-09-06 with the live measurement.
 - #9003 — 44 outbox rows stamped 1970, #3272's defect recurring in a second service.
 - #8893 — the credit stream reaching the warehouse, and the verification that reports PARTIAL rather than PASS.
+
+## Delivery
+
+The comparator half lives in `.github/scripts/reality-checks.py` and is enforced on every pull request as `reality-check-comparators`. `.github/workflows/reality-checks.yml` runs daily, self-tests first, collects when `kubectl` can read the cluster, and otherwise emits an empty snapshot so every check reports UNKNOWN. Findings open or update governance issues and do not fail a pull request. Hosted CI still has no cluster credentials, so scheduled collection remains UNKNOWN until the owner provisions a read-only observer. The first three checks are D6; digest, replica, Kafka replication-factor, four-eyes and record-only drift are the next declared-vs-observed set. Expansion into new product domains stays braked until this lane can see the cluster. Collection reads ClickHouse applied tables from SQL when authentication works and from metadata files when it does not, and reads analytics subscriptions from the Kafka UI consumer-group API because broker `:9093` is mTLS-only.
+
+Threat model for the lane: the workflow token may write issues and never the cluster; collect, when credentials exist, is read-only; an empty or unreachable observation is UNKNOWN, never PASS; checks compare names, counts, timestamps, digests and flags, not payloads. A future collect credential with write scope would break D5 and needs its own review.

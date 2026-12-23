@@ -94,6 +94,8 @@ stateDiagram-v2
 
 On `Captured` reserved decreases and pending increases. The real transaction event later updates booked.
 
+A hold placement waits at most 2 seconds for the pocket lock, then answers 503 and reserves nothing (#19254). `balance-ordinary-hold-expiry` releases an ordinary non-synthetic hold whose `expires_at` has passed, restores the available amount, and writes `HOLD_RELEASED` in the same transaction. Holds with no expiry, legal holds, and synthetic holds are left alone.
+
 ## Components from openbank-libs
 
 | Module | Use |
