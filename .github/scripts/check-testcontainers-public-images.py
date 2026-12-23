@@ -208,10 +208,17 @@ def referenced_images(root: Path) -> dict[str, list[str]]:
         for image in _resolved_constructor_images(text, local, assigned):
             found.setdefault(image, []).append(rel)
         for match in WITH_IMAGE_IDENT_RE.finditer(text):
-            ident = match.group(1).split(".")[-1]
+            arg = match.group(1).strip()
+            if arg.startswith('"'):
+                continue
+            ident = arg.split(".")[-1]
+            # A setter argument that is not a plain identifier still starts an image.
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", arg):
+                found.setdefault(f"unresolved:{arg}", []).append(rel)
+                continue
             resolved = _resolve_ident(ident, local, assigned)
             if resolved is None:
-                found.setdefault(f"unresolved:{match.group(1)}", []).append(rel)
+                found.setdefault(f"unresolved:{arg}", []).append(rel)
             else:
                 found.setdefault(resolved, []).append(rel)
         for match in DEFAULT_CONTAINER_RE.finditer(text):
@@ -311,7 +318,7 @@ CHAR_CONCAT_RE = re.compile(
     r"""\b([A-Za-z_][A-Za-z0-9_]*)\s*\+\s*':'\s*\+\s*([A-Za-z_][A-Za-z0-9_]*)\b"""
 )
 JOIN_ANY_RE = re.compile(
-    r"""listOf\(([^)]*)\)\.joinToString\(\s*(?:separator\s*=\s*)?(?:"([^"]*)"|([A-Za-z_][A-Za-z0-9_]*))\s*\)"""
+    r"""(?:listOf|arrayOf)\(([^)]*)\)\.joinToString\(\s*(?:separator\s*=\s*)?(?:"([^"]*)"|([A-Za-z_][A-Za-z0-9_]*))(?:\s*,[^)]*)?\s*\)"""
 )
 CONCAT_IDENT_RE = re.compile(
     r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\+\s*([A-Za-z_][A-Za-z0-9_]*)\b"
@@ -326,7 +333,7 @@ JOIN_LIST_RE = re.compile(
     r"""listOf\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\)\.joinToString\(\s*"([^"]*)"\s*\)"""
 )
 WITH_IMAGE_IDENT_RE = re.compile(
-    r"""\.(?:withDockerImageName|setDockerImageName)\(\s*([A-Za-z_][A-Za-z0-9_.]*)\s*\)"""
+    r"""\.(?:withDockerImageName|setDockerImageName)\(\s*(?:dockerImageName\s*=\s*)?([^)]+?)\s*\)"""
 )
 APPEND_RE = re.compile(r"""append\(\s*(?:"([^"]*)"|([A-Za-z_][A-Za-z0-9_]*))\s*\)""")
 
@@ -828,6 +835,10 @@ def self_test() -> int:
             ("GetOrDefault.kt", 'val fallback = "example/get-or-default:1"\nPostgreSQLContainer(System.getenv().getOrDefault("DEMO_PG", fallback))\n'),
             ("HelperConcat.kt", 'fun container(image: String) = image\nval left = "example/helper"\ncontainer(left + ":1")\n'),
             ("KeycloakReassign.kt", 'fun other(): String = "example/reassigned:1"\nfun upstreamImage(): String {\n  val source = System.getProperty("openbank.test.keycloak-dockerfile")\n  var image = source.lineSequence().first { it.startsWith("FROM quay.io/keycloak/keycloak:") }\n  image = other()\n  return image.replace("x", "y")\n}\nDockerImageName.parse(upstreamImage())\n'),
+            ("SetNamed.kt", 'val fallback = "example/set-named:1"\nGenericContainer("postgres:18.6-alpine").setDockerImageName(dockerImageName = fallback)\n'),
+            ("SetTrim.kt", 'val fallback = "example/set-trim:1"\nGenericContainer("postgres:18.6-alpine").setDockerImageName(fallback.trim())\n'),
+            ("JoinArray.kt", 'val repo = "example/join-array"\nval tag = "1"\nGenericContainer(arrayOf(repo, tag).joinToString(":"))\n'),
+            ("JoinLimit.kt", 'GenericContainer(listOf("example/join-limit", "1").joinToString(":", limit = 2))\n'),
         ):
             (src / name).write_text(body)
             if check(root, inventory) == 0:
