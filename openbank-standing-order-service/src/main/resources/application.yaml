@@ -134,6 +134,10 @@ quarkus:
       # out from under the test before its own assertion runs, an intermittent false failure of
       # the reclaim assertion, not a defect in claimProcessable itself.
       dispatch-enabled: false
+    # @TestSecurity mints a JWT with no azp. Test launch mode only (#17843).
+    authz:
+      customer-context:
+        absent-azp-is-customer-acting: false
 openbank:
   # Opt in to the libs-runtime OPA sidecar PolicyDecisionPoint producer (replaces the
   # per-service AuthzProducer; same opa.url / opa.path / opa.timeout-ms keys and defaults).
