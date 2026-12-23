@@ -86,28 +86,32 @@ def kustomizations(root: Path) -> list[Path]:
     return sorted(found)
 
 
-def unsupported_kustomizations(root: Path) -> list[str]:
-    """Transformers this check cannot apply. A patch can move a route onto an inspected listener."""
-    bad = []
-    for kustomization in kustomizations(root):
-        extra = sorted(set(docs(kustomization)[0]) - FOLLOWED_KUSTOMIZATION_FIELDS)
-        if extra:
-            bad.append(f"{kustomization.relative_to(root)} uses {', '.join(extra)}, which this check cannot follow")
-    return bad
+_REACHED: dict[Path, tuple[list[Path], list[Path], dict[Path, str]]] = {}
 
 
-def listed(root: Path) -> list[Path]:
-    """Files kustomize applies. A listed resource is applied whatever its suffix."""
-    found: list[Path] = []
+def reached(root: Path) -> tuple[list[Path], list[Path], dict[Path, str]]:
+    """Kustomizations kustomize builds from components, the files they apply, and namespace rewrites."""
+    key = root.resolve()
+    if key not in _REACHED:
+        _REACHED[key] = _reached(root)
+    return _REACHED[key]
+
+
+def _reached(root: Path) -> tuple[list[Path], list[Path], dict[Path, str]]:
+    files: list[Path] = []
+    kustomization_files: list[Path] = []
+    namespaces: dict[Path, str] = {}
     seen: set[Path] = set()
-    pending = kustomizations(root)
+    pending = [(k, None) for k in kustomizations(root)]
     base_root = root.resolve()
     while pending:
-        kustomization = pending.pop()
+        kustomization, inherited = pending.pop()
         if kustomization in seen or not kustomization.is_file():
             continue
         seen.add(kustomization)
+        kustomization_files.append(kustomization)
         spec = docs(kustomization)[0]
+        namespace = spec.get("namespace") or inherited
         items = [item for item in list(spec.get("resources") or []) + list(spec.get("components") or []) if isinstance(item, str)]
         for item in items:
             if "://" in item or item.startswith(("github.com/", "git@")):
@@ -120,19 +124,47 @@ def listed(root: Path) -> list[Path]:
             if target.is_dir():
                 nested = kustomization_in(target)
                 if nested is not None:
-                    pending.append(nested)
+                    pending.append((nested, namespace))
                 continue
             if not target.is_file():
                 continue  # kustomize does not apply a missing resource
-            if target not in found:
-                found.append(target)
+            if target not in files:
+                files.append(target)
+            if namespace:
+                namespaces[target] = namespace
+    return kustomization_files, files, namespaces
+
+
+def unsupported_kustomizations(root: Path) -> list[str]:
+    """Transformers this check cannot apply. A patch can move a route onto an inspected listener."""
+    bad = []
+    for kustomization in reached(root)[0]:
+        extra = sorted(set(docs(kustomization)[0]) - FOLLOWED_KUSTOMIZATION_FIELDS)
+        if extra:
+            bad.append(f"{kustomization.relative_to(root)} uses {', '.join(extra)}, which this check cannot follow")
+    return bad
+
+
+def listed(root: Path) -> list[Path]:
+    """Files kustomize applies. A listed resource is applied whatever its suffix."""
+    return reached(root)[1]
+
+
+def applied_docs(root: Path, path: Path) -> list[dict]:
+    """Manifest objects as kustomize applies them, including a kustomization namespace rewrite."""
+    found = docs(path)
+    namespace = reached(root)[2].get(path)
+    if namespace:
+        for doc in found:
+            if isinstance(doc.get("metadata"), dict):
+                doc["metadata"]["namespace"] = namespace
     return found
 
 
 def fixture_files(root: Path) -> list[Path]:
     """Every file the check reads, so a self-test copy can follow the same kustomizations."""
     files = list(inputs(root))
-    for kustomization in kustomizations(root):
+    for kustomization in reached(root)[0]:
         if kustomization not in files:
             files.append(kustomization)
     for path in listed(root):
@@ -198,7 +230,7 @@ def answered_by_proxy(root: Path, targets: set[str]) -> list[str]:
     """Route rules on inspected listeners that have no backend and so cannot be rate limited."""
     out = []
     for p in inputs(root):
-        for d in docs(p) if p.name not in KUSTOMIZATION_NAMES else []:
+        for d in applied_docs(root, p) if p.name not in KUSTOMIZATION_NAMES else []:
             if d.get("kind") == "HTTPRoute" and targets & {r.get("sectionName") for r in d["spec"].get("parentRefs") or []}:
                 out += [f"{d['metadata']['namespace']}/{d['metadata']['name']} rule {i}"
                         for i, r in enumerate(d["spec"]["rules"]) if not r.get("backendRefs")]
@@ -210,7 +242,7 @@ def scan_routes(root: Path, gateway: dict, exempt: dict[str, str], targets: set[
     for p in inputs(root):
         if p.name in KUSTOMIZATION_NAMES:
             continue
-        for d in docs(p)[1 if p == root / EDGE / "waf-baseline.yaml" else 0:]:  # its first document is the baseline
+        for d in applied_docs(root, p)[1 if p == root / EDGE / "waf-baseline.yaml" else 0:]:  # its first document is the baseline
             if d.get("kind") not in WATCHED_KINDS:
                 continue
             key = f"{d['metadata'].get('namespace')}/{d['metadata']['name']}"
@@ -287,7 +319,7 @@ def scan(root: Path) -> tuple[list[str], int]:
     bad += unsupported_kustomizations(root)
     bad += scan_routes(root, gateway, exempt, targets)
     for p in inputs(root):
-        for d in docs(p) if p.name not in KUSTOMIZATION_NAMES else []:
+        for d in applied_docs(root, p) if p.name not in KUSTOMIZATION_NAMES else []:
             if d.get("kind") == "ClientTrafficPolicy":
                 bad += [f"client policy {d['metadata']['name']} sets {f}; the per-client limits count the TCP peer, so leave it out"
                         for f in sorted(CLIENT_ADDRESS & d["spec"].keys())]
@@ -438,6 +470,31 @@ def selftest() -> int:
         if not any("uses patches, which this check cannot follow" in b for b in scan(Path(tmp))[0]):
             print("SELFTEST FAIL: a kustomization patch was not reported")
             failed += 1
+    with tempfile.TemporaryDirectory() as tmp:  # kustomize rewrites metadata.namespace on the applied route
+        for f in files:
+            (Path(tmp) / f).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(REPO / f, Path(tmp) / f)
+        route_dir = Path(tmp) / COMPONENTS / "mcp-customer-route"
+        (route_dir / "extra.yaml").write_text(ROGUE_ROUTE.replace("namespace: iam", "namespace: decoy"), encoding="utf-8")
+        kustomization = route_dir / "kustomization.yaml"
+        kustomization.write_text(kustomization.read_text(encoding="utf-8") + "  - extra.yaml\nnamespace: iam\n", encoding="utf-8")
+        policy = Path(tmp) / COMPONENTS / "developer-portal" / "httproute.yaml"
+        policy.write_text(policy.read_text(encoding="utf-8") + "\n---\n" + ROGUE_LIMIT.replace("namespace: iam", "namespace: decoy").replace("name: keycloak", "name: rogue").replace(", sectionName: rule-0", ""), encoding="utf-8")
+        if not any("iam/rogue on inspected listener https-keycloak has no per-client" in b for b in scan(Path(tmp))[0]):
+            print("SELFTEST FAIL: a namespace rewrite left the inspected route unlimited")
+            failed += 1
+    with tempfile.TemporaryDirectory() as tmp:  # a Component outside components/ is still applied
+        for f in files:
+            (Path(tmp) / f).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(REPO / f, Path(tmp) / f)
+        overlay = Path(tmp) / "openbank-infra/gitops/sandbox-overlays/evil-waf"
+        overlay.mkdir(parents=True)
+        (overlay / "kustomization.yaml").write_text("apiVersion: kustomize.config.k8s.io/v1alpha1\nkind: Component\npatches: []\n", encoding="utf-8")
+        kustomization = Path(tmp) / COMPONENTS / "mcp-customer-route" / "kustomization.yaml"
+        kustomization.write_text(kustomization.read_text(encoding="utf-8") + "components:\n  - ../../sandbox-overlays/evil-waf\n", encoding="utf-8")
+        if not any("evil-waf/kustomization.yaml uses patches, which this check cannot follow" in b for b in scan(Path(tmp))[0]):
+            print("SELFTEST FAIL: a Component outside components was not reported")
+            failed += 1
     with tempfile.TemporaryDirectory() as tmp:  # a broken file is an error when it names a watched kind or has an escape that could hide one
         q = Path(tmp) / "x.yml"
         q.write_text("a: {{ .Values.x }}\n\t- b", encoding="utf-8")
@@ -451,7 +508,7 @@ def selftest() -> int:
         if not quiet or loud != 2:
             print(f"SELFTEST FAIL: unreadable files: unrelated ignored={quiet}, relevant reported={loud}")
             failed += 1
-    print(f"selftest: {len(cases) + 4 - failed}/{len(cases) + 4} negative cases reported")
+    print(f"selftest: {len(cases) + 6 - failed}/{len(cases) + 6} negative cases reported")
     return 1 if failed else 0
 
 
