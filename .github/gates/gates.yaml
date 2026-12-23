@@ -4452,6 +4452,19 @@ gates:
     run: |
       python3 .github/scripts/check-opa-sidecar-bundle-shape.py --enforce
 
+  - id: opa-version-parity
+    name: "OPA install copies and sidecar images match .github/opa-pin.yaml (#19385)"
+    group: gitops
+    mode: enforced
+    rationale: "Four workflows each carried their own OPA version and checksums, and #19323 bumped only one copy. The sidecar tag lives separately in gitops. The pin file is the one source; this gate fails when a workflow download, a checksum, or a sidecar image differs from it."
+    review_after: "2027-06-22"
+    budget_seconds: 20
+    min_subjects: 40
+    selftest: python3 .github/scripts/check-opa-version-parity.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-opa-version-parity.py"]
+    run: python3 .github/scripts/check-opa-version-parity.py --enforce
+
   # campaign-service's rollout died on `secrets "campaign-service" is forbidden` (#2872/#2851):
   # the ESO cert-reader Role grants by resourceNames, a HAND-KEPT list, and adding a service to
   # the fleet means editing it while nothing says so. Four of that rollout's five boot failures
