@@ -15,7 +15,7 @@
     "key-exchange": {
       "compliant": 0,
       "interim-ok": 40,
-      "gap": 95,
+      "gap": 96,
       "unknown-default": 81
     },
     "at-rest": {
@@ -27,7 +27,7 @@
     "integrity-hash": {
       "compliant": 0,
       "interim-ok": 0,
-      "gap": 53,
+      "gap": 54,
       "unknown-default": 0
     }
   },
@@ -518,6 +518,22 @@
       "kind": "cert-manager-certificate",
       "file": "openbank-infra/gitops/components/document-service/document-service-internal-tls.yaml",
       "subject": "documents/document-service-internal-tls",
+      "algorithm": "ECDSA-256",
+      "cnsaStatus": "gap",
+      "basis": "declared privateKey; below CNSA 1.0 (P-384 / RSA-3072) and not ML-DSA-87",
+      "acknowledged": {
+        "reason": "Every internal and edge Certificate is ECDSA P-256. cert-manager has no ML-DSA key type, and P-384 (the CNSA 1.0 interim) has not been decided. Handshake authentication only, so harvest-now-decrypt-later does not apply.",
+        "owner": "platform-security",
+        "issue": "#18710",
+        "reviewAfter": "2027-06-30"
+      }
+    },
+    {
+      "id": "cert-manager-certificate:openbank-infra%2Fgitops%2Fcomponents%2Fengagement%2Fengagement-internal-tls.yaml:engagement%2Fengagement-internal-tls",
+      "category": "key-exchange",
+      "kind": "cert-manager-certificate",
+      "file": "openbank-infra/gitops/components/engagement/engagement-internal-tls.yaml",
+      "subject": "engagement/engagement-internal-tls",
       "algorithm": "ECDSA-256",
       "cnsaStatus": "gap",
       "basis": "declared privateKey; below CNSA 1.0 (P-384 / RSA-3072) and not ML-DSA-87",
@@ -4769,6 +4785,17 @@
       "file": "openbank-mcp-service",
       "subject": "SHA-256",
       "algorithm": "SHA-256 in 9 file(s)",
+      "cnsaStatus": "gap",
+      "basis": "CNSA 2.0 hashing is SHA-384/512; listed only, never gated",
+      "acknowledged": null
+    },
+    {
+      "id": "hash-usage:openbank-operational-resilience-service:SHA-256",
+      "category": "integrity-hash",
+      "kind": "hash-usage",
+      "file": "openbank-operational-resilience-service",
+      "subject": "SHA-256",
+      "algorithm": "SHA-256 in 1 file(s)",
       "cnsaStatus": "gap",
       "basis": "CNSA 2.0 hashing is SHA-384/512; listed only, never gated",
       "acknowledged": null

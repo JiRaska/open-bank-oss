@@ -24,9 +24,13 @@ import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import org.apache.kafka.clients.admin.Admin
+import org.apache.kafka.clients.admin.AdminClientConfig
+import org.apache.kafka.clients.admin.NewTopic
 import org.apache.kafka.clients.consumer.ConsumerConfig
 import org.apache.kafka.clients.consumer.ConsumerRecord
 import org.apache.kafka.clients.consumer.KafkaConsumer
+import org.apache.kafka.common.errors.TopicExistsException
 import org.apache.kafka.common.serialization.StringDeserializer
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.inject.ConfigProperty
@@ -34,6 +38,8 @@ import org.junit.jupiter.api.Test
 import java.time.Duration
 import java.time.LocalDate
 import java.util.UUID
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
 
 @QuarkusTest
 @TestProfile(TransactionFencedOutboxKafkaIT.SchedulerProfile::class)
@@ -106,15 +112,57 @@ class TransactionFencedOutboxKafkaIT {
         StringDeserializer(),
         StringDeserializer(),
     ).use { consumer ->
+        // Production declares this topic; the IT broker does not. Creating it here, and
+        // waiting for a leader, keeps the 40s window below measuring delivery rather than
+        // first-use metadata (#19253). Do not raise that window to hide a missed publish.
+        ensureTopicHasLeader()
         consumer.subscribe(listOf(TOPIC))
+        awaitAssignment(consumer)
         scheduler.resume()
-        val deadline = System.nanoTime() + Duration.ofSeconds(40).toNanos()
+        val deadline = System.nanoTime() + Duration.ofSeconds(RECEIVE_SECONDS).toNanos()
         while (System.nanoTime() < deadline) {
-            val record = consumer.poll(Duration.ofMillis(250))
+            val record = consumer.poll(Duration.ofMillis(POLL_MILLIS))
                 .firstOrNull { it.header(OutboxKafkaHeaders.HEADER_EVENT_ID) == eventId }
             if (record != null) return@use record
         }
         error("Scheduled outbox event $eventId did not reach Kafka")
+    }
+
+    private fun ensureTopicHasLeader() {
+        Admin.create(mapOf(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG to bootstrapServers)).use { admin ->
+            try {
+                admin.createTopics(listOf(NewTopic(TOPIC, 1, 1.toShort())))
+                    .all()
+                    .get(ADMIN_SECONDS, TimeUnit.SECONDS)
+            } catch (e: ExecutionException) {
+                if (e.cause !is TopicExistsException) throw e
+            }
+            val deadline = System.nanoTime() + Duration.ofSeconds(LEADER_SECONDS).toNanos()
+            while (System.nanoTime() < deadline) {
+                val description = admin.describeTopics(listOf(TOPIC))
+                    .allTopicNames()
+                    .get(ADMIN_SECONDS, TimeUnit.SECONDS)[TOPIC]
+                val partitions = description?.partitions().orEmpty()
+                val leadersReady = partitions.isNotEmpty() &&
+                    partitions.all { partition ->
+                        val leaderId = partition.leader()?.id()
+                        leaderId != null && leaderId >= 0
+                    }
+                if (leadersReady) {
+                    return
+                }
+                Thread.sleep(POLL_MILLIS)
+            }
+            error("Topic $TOPIC has no partition leader")
+        }
+    }
+
+    private fun awaitAssignment(consumer: KafkaConsumer<String, String>) {
+        val deadline = System.nanoTime() + Duration.ofSeconds(ASSIGN_SECONDS).toNanos()
+        while (consumer.assignment().isEmpty() && System.nanoTime() < deadline) {
+            consumer.poll(Duration.ofMillis(POLL_MILLIS))
+        }
+        assertThat(consumer.assignment()).isNotEmpty()
     }
 
     private fun assertAcknowledged(eventId: UUID) {
@@ -176,5 +224,10 @@ class TransactionFencedOutboxKafkaIT {
         const val OUTBOX_JOB = "transaction-outbox-dispatcher"
         const val TOPIC = "openbank.transactions.transaction.initiated"
         const val EVENT_TYPE = "openbank.transactions.transaction.initiated"
+        const val RECEIVE_SECONDS = 40L
+        const val LEADER_SECONDS = 20L
+        const val ASSIGN_SECONDS = 20L
+        const val ADMIN_SECONDS = 10L
+        const val POLL_MILLIS = 250L
     }
 }

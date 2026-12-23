@@ -110,6 +110,12 @@ Request body (`InitiateTransactionRequest`):
 
 On success → `201 Created` with `Location: /api/v1/transactions/{id}` and a `TransactionResponse` body. The call runs the payment saga synchronously, so the returned `status` is already terminal (`COMPLETED` or `FAILED`).
 
+A booking that names a `targetAccountId` credits that account. Before anything is persisted, transaction-service reads the account's published standing. The decision follows that standing (#19363): `ACTIVE` and `DORMANT` may be credited; `CLOSED`, `FROZEN` and `PENDING_ACTIVATION` may not. A restriction that sets `mayCredit` false is refused the same way. The refusal is `422` `TARGET_ACCOUNT_NOT_CREDITABLE` and nothing is booked. If standing cannot be read, the answer is `503` and the caller may retry. An identical replay of a booking that already exists is returned without asking standing again.
+
+A reverse credits the original source account. That refund standing is read before the original is marked `REVERSED`. A known `mayCredit: false` answers `422` and the original stays `COMPLETED`. A non-branch reverse answers `503` when that standing cannot be read. A branch reverse keeps the committed route when standing cannot be read, and still refuses a refund account whose standing is known to deny the credit.
+
+Incoming external credits are not taken in by this service today. A future intake must return the payment rather than retry a `422`.
+
 ### TransactionResponse
 
 | Field | Type | Notes |
@@ -142,6 +148,10 @@ Errors follow the shared `openbank-libs` `CommonExceptionMappers`:
 | `TransactionNotFoundException` | `404` | `{ "error": "…" }` (service-local mapper) |
 | `FxRateUnavailableException` | propagated → 5xx | no FX rate for cross-currency settlement |
 | any other `Exception` | `500` | correlation-aware `GenericExceptionMapper` |
+
+## Reverse — `POST /api/v1/transactions/{transactionId}/reverse`
+
+Outside branch mode a reversal credits the original payer and does not debit a payee. A completed booking that has both a source and a target account is therefore refused with 422, and the original stays `COMPLETED`. A completed booking with no target account, such as a rail debit whose payee is outside the bank, still reverses. Branch reversals keep their own path and debit the payee.
 
 Domain invariants that must surface as 422 deliberately throw `IllegalStateException` (`check(...)`), never `IllegalArgumentException`, to route through the shared mapper without colliding with a service-local one (ADR-0049 D4).
 

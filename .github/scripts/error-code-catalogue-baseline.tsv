@@ -51,6 +51,7 @@ RECORD_ONLY_LEDGER_UNAVAILABLE	UNAVAILABLE	true	The ledger could not be read
 RECORD_ONLY_PRODUCER_CONFLICT	CONFLICT	false	The transaction id belongs to another producer
 RECORD_ONLY_TYPE_NOT_ALLOWED	RULE_VIOLATION	false	The producer may not record this transaction type
 SERVICE_UNAVAILABLE	UNAVAILABLE	true	The service is temporarily unavailable
+TARGET_ACCOUNT_NOT_CREDITABLE	RULE_VIOLATION	false	The target account cannot receive a credit
 TPP_ALREADY_EXISTS	CONFLICT	false	The third party provider is already registered
 TPP_NOT_FOUND	NOT_FOUND	false	The third party provider does not exist
 UNAUTHORIZED	UNAUTHENTICATED	false	Authentication is required
