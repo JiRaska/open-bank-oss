@@ -1280,7 +1280,7 @@ spec:
         - name: sepa-instant
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-instant:sandbox-ce7150b5@sha256:9c892d91c245bd5691ede7fce4e9f14735502b364d0a61cb3d89ee11af872d00
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-instant:sandbox-79b4a7d4@sha256:b76beaa8555fca24ccdac128fe29952c1c74274aa7f51e872cf8b5111de8ba14
 
           imagePullPolicy: IfNotPresent
           ports:
@@ -3346,7 +3346,7 @@ spec:
         - name: swift-service
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-swift-service:sandbox-ce7150b5@sha256:13e211d9c10a6e38780146a02bdb6353d34dcb110213935450bc398ab5ad264a
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-swift-service:sandbox-c7121607@sha256:3800a333914d116d83460a2bc5adb784bf1ac7f5df0baf23366aded27efdba50
 
           imagePullPolicy: IfNotPresent
           ports:
