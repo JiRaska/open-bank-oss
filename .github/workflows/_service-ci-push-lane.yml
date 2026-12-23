@@ -70,9 +70,8 @@ jobs:
       run: bash -e "$SERVICE_CI_HELPERS/normalize-docker-host.sh"
     - name: Pre-warm pinned public images for hosted PR builds
       if: >-
-        github.event_name == 'pull_request' && runner.environment == 'github-hosted' &&
-        contains(fromJSON('["openbank-statement-service","openbank-lending-service","openbank-customer-edge","openbank-kyb-service"]'), inputs.service)
-      timeout-minutes: 8
+        github.event_name == 'pull_request' && runner.environment == 'github-hosted'
+      timeout-minutes: 12
       env:
         SERVICE: ${{ inputs.service }}
       run: bash -e "$SERVICE_CI_HELPERS/prewarm-public-images.sh"

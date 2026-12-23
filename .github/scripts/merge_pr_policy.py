@@ -22,6 +22,8 @@ MAX_POLICY_BLOB_BASE64 = (MAX_POLICY_BLOB_BYTES + 2) // 3 * 4 * 61 // 60 + 64
 # the canonical first parents of #13750, #13725, #13794 and #13770/#13847 were independently reviewed.
 # Any additional whole-source identity requires the same explicit review before extension.
 REVIEWED_POLICY_BLOBS = frozenset({
+    # OPA pin checker kept strict because its self-test names merge-train.yml; reviewed with #20226.
+    'a3dbe5482fdd78c26ea1d58d06136cfc70dab227',
     # Protected platform pin contract added to strict gate classification; reviewed with its introducing PR.
     '6a434c39d3a1b66314c9a374a735ae2338e51176',
     # Exact platform promotion owner-review policy; reviewed with its introducing PR.

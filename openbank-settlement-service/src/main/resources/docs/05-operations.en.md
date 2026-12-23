@@ -27,3 +27,5 @@ The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `applica
 ## Workflow activities and calls to other services
 
 Settlement activities run on Temporal threads and read and write the database on a Vert.x context. After a call to balance-service or ledger-service, the activity returns to that context before it continues, so the status write that follows a movement is made in the same attempt, whichever thread the answer arrives on (#18759).
+
+A payee credit that balance-service refuses with 422 `ACCOUNT_NOT_CREDITABLE` is a definite refusal: the credit did not land, retrying cannot make a closed, frozen, or not-yet-active payee creditable, and the workflow reverses the debit instead of recording `BALANCE_STATE_UNKNOWN` (#19363). Any other failed credit reply stays an uncertain movement until it is reconciled.

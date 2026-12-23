@@ -464,6 +464,34 @@ The network policy now admits the `tax-reporting` namespace, and tax-reporting-s
 - New stored data: the instruction status `REFUSED` and `refusal_reason` (no personal data). No new caller,
   endpoint, credential or privilege.
 
+## 2026-12-22 — A transfer-out payment that may have left is never compensated (#19361)
+
+- **Tampering / repudiation:** `settleOut` paid the receiving provider and then wrote `SETTLED`. A failed
+  write, including a version conflict (`ConcurrentModificationException`, an `IllegalStateException` the
+  workflow does not retry), left the transfer unsettled. `compensateOut` then reversed the redemption
+  although the payment may have left. The transfer now stores `paymentIntentAt` before the counterparty
+  call. Compensation stores `compensationIntentAt` on the same versioned row before it reverses
+  the redemption, and reverses only while that claim is absent and the status is still compensable.
+  Settlement pays only a `VALUATED` transfer that compensation has not reserved. A compensate that
+  read the row before the claim loses the version check and does not reverse. The counterparty stub
+  raises `IntegrationUnavailableException` before any request leaves this process. That refusal
+  clears the claim only when this settlement attempt created it, and compensation may reverse.
+  A claim stored by an earlier attempt stays, because that attempt may already have paid.
+  Any other payment failure keeps the claim. After the
+  claim, a failed payment or a failed settlement write is `TransferPaymentUnresolvedException`, which
+  the workflow retries. The counterparty payment stays keyed by the transfer id, so the retry pays once.
+- **Denial of service:** the workflow does not retry `IllegalStateException`. Wrapping the post-claim
+  failure keeps the existing retry limit of 20 attempts. Workflow code and retry options are unchanged.
+- **Residual:** if settlement is still unresolved after the last attempt, compensation refuses to reverse
+  and the workflow fails with the redemption intact. An operator repeats settlement; the same transfer id
+  does not pay the receiving provider twice. Rows written before `paymentIntentAt` existed read it as
+  absent, so an in-flight transfer from the previous version can still be compensated after a payment
+  whose write failed. Do not roll back during a transfer-out that has already called the counterparty.
+- **Evidence:** `TransferOutPaymentTest` and `PensionWorkflowsTest` (`a payment whose record failed is
+  retried and is not compensated`, `a failed settlement reverses the redemption`).
+- New stored data: `paymentIntentAt` and `compensationIntentAt` on the transfer payload (timestamps, no personal data). No new
+  caller, endpoint, credential or privilege. The only counterparty adapter is still the stub.
+
 ## 2026-12-22 — An annuity purchase left APPLIED can be restarted (#19368)
 
 - **Denial of service:** after the payout workflow exhausted its attempts, a purchase stayed `APPLIED`

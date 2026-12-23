@@ -91,10 +91,10 @@ env:
   # Speculative stacking (ADR-0343 amendment 2026-11-09): the train carrier may be published over a
   # running strict holder's up-to-date head instead of over main. "false" is the rollback: bounded deferral as before.
   # ROLLED BACK 2026-11-12 (#15772): a stacked carrier holds the holder PR's own commits between main
-  # and the member commits, and merge_train_carrier.carrier_members refuses any commit in main..carrier
-  # that is not the train's own. So gate security-checklist-money-path failed closed on every stacked
-  # carrier seen (#15695, #15769), the carrier went red, and its members were bisected for a fault that
-  # was the carrier's shape. Turn back on only together with a carrier resolver that knows the holder base.
+  # and the member commits. The carrier resolver now reads the App stacking marker and takes members
+  # from the recorded holder head; the holder's own commits never become members. The switch stays
+  # off until the owner turns it on. A commit that is neither the train's nor below that recorded
+  # holder head still fails closed.
   # GUARDED repo variable (ADR-0389): only 'true'/'false'; anything else -> 'false' + ::warning::.
   MERGE_TRAIN_SPECULATIVE_STACK: "${{ vars.MERGE_TRAIN_SPECULATIVE_STACK || 'false' }}"
   # Expedite lane (ADR-0343 amendment 2026-11-13): one extra carrier holding ONE `merge-priority:expedite`

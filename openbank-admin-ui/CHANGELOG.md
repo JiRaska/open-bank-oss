@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.8.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.8.0...admin-ui-v6.8.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **engagement:** keep the arrears exclusion until every loan is cured ([#20216](https://github.com/JiRaska/open-bank-oss/issues/20216)) ([9883e69](https://github.com/JiRaska/open-bank-oss/commit/9883e69a0f7eb341a4a1f4f9384685ea766f5776))
+
 ## [6.8.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.7.0...admin-ui-v6.8.0) (2026-12-23)
 
 
