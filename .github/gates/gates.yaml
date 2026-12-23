@@ -6061,7 +6061,7 @@ gates:
   # comparators run on a pull request — collection needs cluster credentials hosted CI does
   # not have, and a missing observation is UNKNOWN, never PASS.
   - id: reality-check-comparators
-    selftest_exempt: "is-a-test-suite"
+    selftest_exempt: "is-a-test-suite - the run: IS the comparators' own --self-test, which fails when an empty population reports PASS"
     name: "ADR-0288 reality-check comparators (enforced)"
     group: gitops
     mode: enforced
