@@ -295,7 +295,9 @@ def deploy_image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int
     found: list[str] = []
     count = 0
     for path in sorted(root.rglob("*.py")):
-        if path.parent.name != "deploy" or path.name.startswith("test_") or path.name.endswith("_test.py"):
+        # A deploy test that pins the sidecar image is still a copy. Skipping
+        # test_ left test_retained_worker.py free to drift while the gate stayed green.
+        if path.parent.name != "deploy":
             continue
         text = path.read_text(errors="replace")
         if "openpolicyagent/opa" not in text and "open-policy-agent/opa" not in text:
@@ -782,6 +784,16 @@ def self_test() -> int:
             'images:\n  - name: ghcr.io/open-policy-agent/opa\n    newTag: "1.21.1"\n'
         ),
         lambda findings, subjects: any("1.21.1" in item for item in findings),
+    )
+    run_case(
+        "deploy test image drift fails",
+        lambda root: (
+            (root / "openbank-transaction-service/deploy").mkdir(parents=True, exist_ok=True),
+            (root / "openbank-transaction-service/deploy/test_retained_worker.py").write_text(
+                'IMAGE = "docker.io/openpolicyagent/opa:1.21.1"\n'
+            ),
+        ),
+        lambda findings, subjects: any("test_retained_worker.py" in item and "1.21.1" in item for item in findings),
     )
     run_case(
         "kotlin test image drift fails",
