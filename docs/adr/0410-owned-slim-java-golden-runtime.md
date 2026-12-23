@@ -8,7 +8,7 @@ superseded-by: []
 delivery-repos: []
 tags: [supply-chain, security-ops, kubernetes, ci]
 summary: "Own the composition and rebuild of a slim Java 25 runtime on distroless/cc, shared by Quarkus service images."
-followup: "none — fleet compatibility, supply-chain verification and GitOps reconciliation remain incomplete"
+followup: "#20195 — lending and card-processing remain on deploy holds and live apply stays an owner GitOps action while auto-sync is paused"
 ---
 
 # ADR-0410 — Owned slim Java 25 golden runtime
@@ -82,7 +82,7 @@ The runtime has fewer packages, a smaller size and no shell. Service producers s
 
 The compatibility contract includes the JRE module set, native libraries, locale, font rendering and CDS behavior. New requirements outside this contract must be tested before expanding it. The fallback is a pinned full JRE tree on the same minimal base. A debug sibling remains available for diagnostics.
 
-Delivery remains partial until the required fleet checks and normal GitOps reconciliation complete.
+Delivery remains partial until the required fleet checks and normal GitOps reconciliation complete. Billing, anacredit, customer-edge and pricing GitOps pins now name signed golden images. Lending and card-processing stay on their current approved holds, so those two declared pins cannot move in the same change. Temporal worker identities stay out of this reconciliation.
 
 ## Compliance impact
 
