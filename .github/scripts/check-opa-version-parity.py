@@ -398,6 +398,7 @@ def image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int]:
         install_copy = path.name in {"Makefile", "makefile", "GNUmakefile"} or path.suffix in {
             ".mk", ".bash", ".sh", ".py", ".kt", ".java", ".kts", ".gradle", ".groovy", ".xml",
             ".ts", ".tsx", ".json", ".properties", ".mjs", ".cjs", ".js", ".tf",
+            ".tfvars", ".hcl", ".tftpl", ".tmpl", ".tpl",
         } or path.suffix == ""
         script_copy = path.name != "check-opa-version-parity.py" and (
             (root / SCRIPTS) in path.parents
@@ -657,6 +658,7 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
                 ".py", ".sh", ".bash", ".yml", ".yaml", ".mk", ".groovy", ".kts", ".kt", ".java",
                 ".gradle", ".xml", ".ts", ".tsx", ".json", ".properties",
                 ".mjs", ".cjs", ".js", ".tf",
+                ".tfvars", ".hcl", ".tftpl", ".tmpl", ".tpl",
             }
             or path.suffix == ""
             or path.name in {"Makefile", "makefile", "GNUmakefile"}
@@ -1324,6 +1326,46 @@ def self_test() -> int:
             ),
         ),
         lambda findings, subjects: any("opa-install.tf" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "terraform template download drift fails",
+        lambda root: (
+            (root / "openbank-infra/aws/modules/runner").mkdir(parents=True, exist_ok=True),
+            (root / "openbank-infra/aws/modules/runner/user-data.sh.tftpl").write_text(
+                "curl -L https://github.com/open-policy-agent/opa/releases/download/v1.21.1/opa_linux_amd64\n"
+            ),
+        ),
+        lambda findings, subjects: any("user-data.sh.tftpl" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "hcl download drift fails",
+        lambda root: (
+            (root / "openbank-infra/aws/envs/sandbox-openbao/policies").mkdir(parents=True, exist_ok=True),
+            (root / "openbank-infra/aws/envs/sandbox-openbao/policies/opa.hcl").write_text(
+                "curl -L https://openpolicyagent.org/downloads/v1.21.1/opa_linux_amd64\n"
+            ),
+        ),
+        lambda findings, subjects: any("opa.hcl" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "gitops template download drift fails",
+        lambda root: (
+            (root / "openbank-infra/gitops/dr-restore-templates").mkdir(parents=True, exist_ok=True),
+            (root / "openbank-infra/gitops/dr-restore-templates/restore.yaml.tmpl").write_text(
+                "curl -L https://github.com/open-policy-agent/opa/releases/download/v1.21.1/opa_linux_amd64\n"
+            ),
+        ),
+        lambda findings, subjects: any("restore.yaml.tmpl" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "helm template image drift fails",
+        lambda root: (
+            (root / "openbank-product-catalog/helm/product-catalog/templates").mkdir(parents=True, exist_ok=True),
+            (root / "openbank-product-catalog/helm/product-catalog/templates/opa.tpl").write_text(
+                "image: docker.io/openpolicyagent/opa:1.21.1\n"
+            ),
+        ),
+        lambda findings, subjects: any("opa.tpl" in item and "1.21.1" in item for item in findings),
     )
     run_case(
         "gitops build image drift fails",
