@@ -68,7 +68,7 @@ _These are design-target SLOs for a production-shaped deployment — they are no
 | `/agent/chat` p95 latency | bounded by the model backend; the loop is capped at 5 iterations × 512 output tokens |
 | Policy-gate decision (OPA reachable) | p95 < 50 ms |
 
-The chat path latency is dominated by the upstream model; the free Groq tier enforces a ~12k tokens/min budget, which is why tool results are capped (`MAX_TOOL_RESULT_CHARS = 3000`).
+The chat path latency is dominated by the upstream model; the free Groq tier enforces a ~12k tokens/min budget, which is why tool results are capped (`MAX_TOOL_RESULT_CHARS = 3000`). `ToolResultShaper` first narrows the main list tools to their key fields, then drops whole trailing rows and tells the model how many of how many it sees. MCP clients still receive the full result.
 
 ## Runbooks
 
