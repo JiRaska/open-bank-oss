@@ -23,6 +23,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 from typing import Any
 
 PASS, FINDING, UNKNOWN = "PASS", "FINDING", "UNKNOWN"
@@ -51,6 +52,10 @@ def _docs(text: str) -> list[str]:
     return [part for part in DOC_SPLIT_RE.split(text) if part.strip()]
 
 
+def _workload_key(namespace: str | None, name: str) -> str:
+    return f"{namespace}/{name}" if namespace else name
+
+
 def _kind_name_replicas(doc: str) -> tuple[str, str, int | None] | None:
     kind = re.search(r"^kind:\s*(\S+)", doc, re.MULTILINE)
     name = re.search(r"^metadata:\s*\n(?:  .*\n)*?  name:\s*(\S+)", doc, re.MULTILINE)
@@ -58,9 +63,12 @@ def _kind_name_replicas(doc: str) -> tuple[str, str, int | None] | None:
         return None
     if kind.group(1) not in {"Deployment", "Rollout", "StatefulSet"}:
         return None
+    namespace = re.search(r"^metadata:\s*\n(?:  .*\n)*?  namespace:\s*(\S+)", doc, re.MULTILINE)
     replicas = re.search(r"^spec:\s*\n(?:  .*\n)*?  replicas:\s*(\d+)", doc, re.MULTILINE)
     # A patch that does not declare replicas is not a claim of 1.
-    return kind.group(1), name.group(1), int(replicas.group(1)) if replicas else None
+    # The key includes namespace: redis in accounts is not redis in fraud.
+    key = _workload_key(namespace.group(1) if namespace else None, name.group(1))
+    return kind.group(1), key, int(replicas.group(1)) if replicas else None
 
 
 def claim_clickhouse_tables(root: pathlib.Path) -> list[str]:
@@ -199,18 +207,22 @@ def _env_value(doc: str, env_name: str) -> str | None:
     return match.group(1) if match else None
 
 
-def claim_four_eyes(root: pathlib.Path) -> dict[str, str]:
+def claim_four_eyes(root: pathlib.Path) -> tuple[dict[str, str], list[str]]:
     out: dict[str, str] = {}
+    conflicts: list[str] = []
     gitops = root / "openbank-infra/gitops"
     if not gitops.is_dir():
-        return out
+        return out, conflicts
     for path in gitops.rglob("*.yaml"):
         for doc in _docs(_read(path)):
             parsed = _kind_name_replicas(doc)
             value = _env_value(doc, FOUR_EYES_ENV)
             if parsed and value is not None:
+                previous = out.get(parsed[1])
+                if previous is not None and previous != value and parsed[1] not in conflicts:
+                    conflicts.append(parsed[1])
                 out[parsed[1]] = value
-    return out
+    return out, conflicts
 
 
 def claim_record_only_flag(root: pathlib.Path) -> str:
@@ -418,7 +430,13 @@ def check(root: pathlib.Path, snapshot: dict[str, Any]) -> dict[str, Any]:
         "kafka_replication_factor": cmp_kafka_rf(
             claim_kafka_rf(root), facts.get("kafka_topics"), claim_kafka_topics(root)
         ),
-        "four_eyes_enforce_drift": cmp_four_eyes(claim_four_eyes(root), facts.get("live_four_eyes")),
+        "four_eyes_enforce_drift": _with_conflicts(
+            cmp_four_eyes(claim_four_eyes(root)[0], facts.get("live_four_eyes")),
+            claim_four_eyes(root)[1],
+            facts.get("live_four_eyes_conflicts"),
+            "declared four-eyes values disagree",
+            "live four-eyes values disagree",
+        ),
         "record_only_flag_drift": cmp_record_only(
             claim_record_only_flag(root),
             facts.get("live_record_only"),
@@ -509,10 +527,11 @@ def collect() -> dict[str, Any]:
         live_image_conflicts: list[str] = []
         live_replica_conflicts: list[str] = []
         live_four: dict[str, str] = {}
+        live_four_conflicts: list[str] = []
         live_record = None
         record_seen = False
         for item in json.loads(workloads.stdout).get("items") or []:
-            name = item["metadata"]["name"]
+            name = _workload_key(item["metadata"].get("namespace"), item["metadata"]["name"])
             replicas = int(item.get("spec", {}).get("replicas") or 0)
             if name in live_replicas and live_replicas[name] != replicas and name not in live_replica_conflicts:
                 live_replica_conflicts.append(name)
@@ -529,7 +548,10 @@ def collect() -> dict[str, Any]:
                     live_digests[image_name] = pin
                 for env in container.get("env") or []:
                     if env.get("name") == FOUR_EYES_ENV:
-                        live_four[name] = str(env.get("value") or "")
+                        value = str(env.get("value") or "")
+                        if name in live_four and live_four[name] != value and name not in live_four_conflicts:
+                            live_four_conflicts.append(name)
+                        live_four[name] = value
                     if env.get("name") == RECORD_ONLY_ENV:
                         live_record = str(env.get("value") or "")
                         record_seen = True
@@ -538,6 +560,7 @@ def collect() -> dict[str, Any]:
         facts["live_image_conflicts"] = live_image_conflicts
         facts["live_replica_conflicts"] = live_replica_conflicts
         facts["live_four_eyes"] = live_four
+        facts["live_four_eyes_conflicts"] = live_four_conflicts
         if record_seen:
             facts["live_record_only"] = live_record
 
@@ -718,6 +741,26 @@ def print_report(report: dict[str, Any]) -> int:
     return 0
 
 
+def _four_eyes_conflict_is_finding() -> bool:
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        folder = root / "openbank-infra/gitops/components"
+        folder.mkdir(parents=True)
+        (folder / "a.yaml").write_text(
+            "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: settlement-service\n"
+            "  namespace: payments\nspec:\n  replicas: 1\n  template:\n    spec:\n      containers:\n"
+            "        - env:\n            - name: AUTHZ_FOUR_EYES_ENFORCE\n              value: \"true\"\n"
+        )
+        (folder / "b.yaml").write_text(
+            "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: settlement-service\n"
+            "  namespace: payments\nspec:\n  replicas: 1\n  template:\n    spec:\n      containers:\n"
+            "        - env:\n            - name: AUTHZ_FOUR_EYES_ENFORCE\n              value: \"false\"\n"
+        )
+        claimed, conflicts = claim_four_eyes(root)
+        report = check(root, {"schema": 1, "facts": {"live_four_eyes": dict(claimed)}})
+        return bool(conflicts) and report["checks"]["four_eyes_enforce_drift"]["verdict"] == FINDING
+
+
 def self_test() -> int:
     fails = 0
 
@@ -842,8 +885,18 @@ def self_test() -> int:
     )
     case(
         "replica claim keeps the declared customer-edge count",
-        claim_gitops_replicas(pathlib.Path("."))[0].get("customer-edge"),
+        claim_gitops_replicas(pathlib.Path("."))[0].get("customer-edge/customer-edge"),
         2,
+    )
+    case(
+        "replica claim keeps each namespaced redis workload",
+        sum(1 for key in claim_gitops_replicas(pathlib.Path("."))[0] if key.endswith("/redis")),
+        24,
+    )
+    case(
+        "four-eyes claim records disagreeing values",
+        _four_eyes_conflict_is_finding(),
+        True,
     )
     case(
         "kafka claim includes the declared topic set",
