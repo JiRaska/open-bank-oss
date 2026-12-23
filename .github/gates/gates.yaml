@@ -4458,7 +4458,9 @@ gates:
     mode: enforced
     rationale: "Four workflows each carried their own OPA version and checksums, and #19323 bumped only one copy. The sidecar tag lives separately in gitops. The pin file is the one source; this gate fails when a workflow download, a checksum, or a sidecar image differs from it."
     review_after: "2027-06-22"
-    budget_seconds: 20
+    # 22.0s CPU measured on the merge ref (86 self-test fixtures + 88 subjects); the
+    # enumeration grows with the fleet, so the budget carries headroom, not the measurement.
+    budget_seconds: 40
     min_subjects: 40
     selftest: python3 .github/scripts/check-opa-version-parity.py --self-test
     selftest_expect: pass
