@@ -92,7 +92,6 @@ BASELINE: dict[str, int] = {
     "openbank-pension-service/src/main/kotlin/com/openbank/pension/infrastructure/simulation/SimulationResource.kt": 1,
     "openbank-pension-service/src/main/kotlin/com/openbank/pension/infrastructure/valuation/ContractValuationResource.kt": 2,
     "openbank-pension-service/src/main/kotlin/com/openbank/pension/infrastructure/valuation/OperatorMandateResource.kt": 1,
-    "openbank-wealth-service/src/main/kotlin/com/openbank/wealth/infrastructure/rest/WealthResource.kt": 2,
 }
 
 LITERAL = re.compile(r'"' + re.escape(HEADER) + r'"')
