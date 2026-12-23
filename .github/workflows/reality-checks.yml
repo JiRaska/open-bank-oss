@@ -87,12 +87,19 @@ jobs:
                       check=True,
                   )
 
-          if len(unknowns) == len(report["checks"]):
+          if unknowns:
+              title = (
+                  "Reality checks: scheduled lane observed nothing"
+                  if len(unknowns) == len(report["checks"])
+                  else "Reality checks: scheduled lane left checks UNKNOWN"
+              )
+              names = "\n".join(f"- {name}" for name in unknowns)
               upsert(
-                  "Reality checks: scheduled lane observed nothing",
-                  "The ADR-0288 lane ran and every check reported UNKNOWN. That is not a pass.\n\n"
+                  title,
+                  "The ADR-0288 lane ran and at least one check reported UNKNOWN. That is not a pass.\n\n"
                   f"- Run: {run}\n"
-                  "- Hosted CI has no cluster credentials; collection stays UNKNOWN until a read-only observer exists.\n",
+                  "- Hosted CI has no cluster credentials; collection stays UNKNOWN until a read-only observer exists.\n\n"
+                  f"{names}\n",
               )
           for name, body in findings.items():
               lines = "\n".join(f"- {item}" for item in body["findings"])

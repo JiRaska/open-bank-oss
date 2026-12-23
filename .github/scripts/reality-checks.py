@@ -246,31 +246,34 @@ def cmp_digests(claimed: dict[str, str], observed: dict[str, str] | None) -> tup
     if observed is None:
         return UNKNOWN, ["live workload images were not observed"]
     findings = []
-    compared = 0
     for name, declared in claimed.items():
         if name not in observed:
+            findings.append(f"{name}: declared image was not observed")
             continue
-        compared += 1
         live = observed[name]
-        if declared.startswith("sha256:") and live.startswith("sha256:") and declared != live:
-            findings.append(f"{name}: gitops {declared[7:19]} != live {live[7:19]}")
-        elif not declared.startswith("sha256:") and declared not in live and live not in declared:
-            findings.append(f"{name}: gitops pin {declared} is not the live image {live}")
-    return _verdict(compared, findings)
+        declared_digest = declared.startswith("sha256:")
+        live_digest = live.startswith("sha256:")
+        if declared_digest and live_digest:
+            if declared != live:
+                findings.append(f"{name}: gitops digest differs from the live image")
+        elif declared_digest != live_digest:
+            findings.append(f"{name}: gitops pin format differs from the live image")
+        elif declared not in live and live not in declared:
+            findings.append(f"{name}: gitops pin differs from the live image")
+    return _verdict(len(claimed), findings)
 
 
 def cmp_replicas(declared: dict[str, int], observed: dict[str, int] | None) -> tuple[str, list[str]]:
     if observed is None:
         return UNKNOWN, ["live replica counts were not observed"]
     findings = []
-    compared = 0
     for name, want in declared.items():
         if name not in observed:
+            findings.append(f"{name}: declared workload was not observed")
             continue
-        compared += 1
         if observed[name] != want:
             findings.append(f"{name}: gitops replicas={want} live={observed[name]}")
-    return _verdict(compared, findings)
+    return _verdict(len(declared), findings)
 
 
 def cmp_kafka_rf(declared: int | None, topics: list[dict[str, Any]] | None) -> tuple[str, list[str]]:
@@ -307,9 +310,11 @@ def cmp_record_only(declared: str | None, observed: str | None, observed_present
     if declared is None:
         return UNKNOWN, ["declared record-only flag was not readable"]
     findings = []
-    live = observed if observed not in (None, "") else RECORD_ONLY_DEFAULT
-    if live != declared:
-        findings.append(f"record-only require-journal-origin: declared {declared} live {live}")
+    if observed in (None, ""):
+        return UNKNOWN, ["live record-only flag was not observed"]
+    findings = []
+    if observed != declared:
+        findings.append(f"record-only require-journal-origin: declared {declared} live {observed}")
     return _verdict(1, findings)
 
 
@@ -447,9 +452,6 @@ def collect() -> dict[str, Any]:
                     if env.get("name") == RECORD_ONLY_ENV:
                         live_record = str(env.get("value") or "")
                         record_seen = True
-            if name == "transaction-service" and not record_seen:
-                live_record = RECORD_ONLY_DEFAULT
-                record_seen = True
         facts["live_image_digests"] = live_digests
         facts["live_replicas"] = live_replicas
         facts["live_four_eyes"] = live_four
@@ -705,9 +707,22 @@ def self_test() -> int:
         FINDING,
     )
     case(
-        "digest: no overlapping names is UNKNOWN",
+        "digest: declared image absent from an observed set is a finding",
         cmp_digests({"openbank-billing-service": "sha256:" + "a" * 64}, {})[0],
-        UNKNOWN,
+        FINDING,
+    )
+    case(
+        "digest: declared digest against a live tag is a finding",
+        cmp_digests(
+            {"openbank-billing-service": "sha256:" + "a" * 64},
+            {"openbank-billing-service": "billing-service:tag"},
+        )[0],
+        FINDING,
+    )
+    case(
+        "replicas: one matching workload does not PASS the declared set",
+        cmp_replicas({"billing-service": 1, "ledger-service": 1}, {"billing-service": 1})[0],
+        FINDING,
     )
     case(
         "replicas: FinOps scale-down is a finding, not silence",
@@ -727,6 +742,7 @@ def self_test() -> int:
         FINDING,
     )
     case("record-only: unobserved is UNKNOWN", cmp_record_only("false", None, False)[0], UNKNOWN)
+    case("record-only: null flag is UNKNOWN, not the default", cmp_record_only("false", None, True)[0], UNKNOWN)
     empty = check(pathlib.Path("."), {"schema": 1, "facts": {}})
     case(
         "empty snapshot never PASSes a check",
