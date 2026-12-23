@@ -18,7 +18,7 @@ fi
 # a platform credential helper. Ignore any environment-provided auth config.
 config_dir="$(mktemp -d)"
 trap 'rm -rf -- "$config_dir"' EXIT
-printf '%s\n' '{"auths":{"https://index.docker.io/v1/":{},"public.ecr.aws":{},"mirror.gcr.io":{},"ghcr.io":{}}}' \
+printf '%s\n' '{"auths":{"https://index.docker.io/v1/":{},"public.ecr.aws":{},"mirror.gcr.io":{},"ghcr.io":{},"quay.io":{}}}' \
   > "$config_dir/config.json"
 unset DOCKER_AUTH_CONFIG
 
@@ -62,11 +62,21 @@ prewarm() {
     return 1
   fi
   docker tag "$source" "$canonical"
+  docker tag "$source" "$canonical@$digest"
   local alias
   IFS=',' read -r -a alias_list <<< "$aliases"
   for alias in "${alias_list[@]}"; do
     [[ -n "$alias" ]] && docker tag "$source" "$alias"
+    [[ -n "$alias" ]] && docker tag "$source" "$alias@$digest"
   done
+}
+
+service_mentions() {
+  local needle="$1"
+  if [[ -d "$root/$SERVICE/src/test" ]] && grep -R -F -q --include='*.kt' -- "$needle" "$root/$SERVICE/src/test"; then
+    return 0
+  fi
+  return 1
 }
 
 needed=0
@@ -89,6 +99,16 @@ while IFS=$'\t' read -r canonical aliases mirror upstream digest; do
           break
         fi
       done
+    fi
+    if [[ "$referenced" -eq 0 && "$canonical" == quay.io/keycloak/keycloak:* ]]; then
+      if service_mentions "upstreamImage()" || service_mentions "keycloak-dockerfile"; then
+        referenced=1
+      fi
+    fi
+    if [[ "$referenced" -eq 0 && "$canonical" == openpolicyagent/opa:* ]]; then
+      if service_mentions "OpaTestResource" || service_mentions "opaImage()" || service_mentions "imageFromDeployment()"; then
+        referenced=1
+      fi
     fi
     [[ "$referenced" -eq 1 ]] || continue
   fi

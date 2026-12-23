@@ -13,12 +13,29 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 INVENTORY = ROOT / ".github/testcontainers-public-images.tsv"
 IMAGE_RE = re.compile(
-    r"""(?:DockerImageName\.parse|PostgreSQLContainer|GenericContainer|KafkaContainer|RedpandaContainer)"""
+    r"""(?:DockerImageName\.parse|PostgreSQLContainer|GenericContainer|KGenericContainer|KafkaContainer|RedpandaContainer|ToxiproxyContainer)"""
     r"""\s*(?:<[^>]*>)?\s*\(\s*"([^"]+)"|"""
     r"""const val \w*IMAGE\w*\s*=\s*"([^"]+)"|"""
     r"""(?:const val \w*IMAGE\w*\s*=\s*"([^"]+)"\s*\+\s*"([^"]+)")"""
 )
+FALLBACK_IMAGE_RE = re.compile(
+    r"""(?:KGenericContainer|GenericContainer|DockerImageName\.parse)\([\s\S]{0,240}?\?:\s*"([^"]+:[^"]+)"\)"""
+)
+PARSE_ARG_RE = re.compile(r"DockerImageName\.parse\(([^)\n]+)\)")
+CONST_RE = re.compile(r"const val ([A-Za-z_][A-Za-z0-9_]*)\s*=")
 DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
+KEYCLOAK_DOCKERFILE = Path("openbank-infra/docker/keycloak/Dockerfile")
+OPA_DEPLOYMENTS = {
+    "openbank-sca-service": Path("openbank-infra/gitops/components/sca/sca-service.yaml"),
+    "openbank-settlement-service": Path("openbank-infra/gitops/components/payments/payments-services.yaml"),
+    "openbank-legal-process-service": Path(
+        "openbank-infra/gitops/components/legal-process/legal-process-service.yaml"
+    ),
+    "openbank-pension-fund-service": Path(
+        "openbank-infra/gitops/components/pension-fund/pension-fund-service.yaml"
+    ),
+}
+RYUK = "testcontainers/ryuk:0.14.0"
 
 
 def load_inventory(path: Path) -> dict[str, str]:
@@ -40,6 +57,16 @@ def load_inventory(path: Path) -> dict[str, str]:
     return images
 
 
+def inventory_canonicals(path: Path) -> set[str]:
+    names: set[str] = set()
+    for raw in path.read_text().splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or line.startswith("canonical\t"):
+            continue
+        names.add(line.split("\t", 1)[0])
+    return names
+
+
 def kotlin_files(root: Path) -> list[Path]:
     files: list[Path] = []
     for path in root.rglob("*.kt"):
@@ -49,33 +76,122 @@ def kotlin_files(root: Path) -> list[Path]:
     return files
 
 
+def keycloak_image(root: Path) -> str | None:
+    path = root / KEYCLOAK_DOCKERFILE
+    if not path.is_file():
+        return None
+    source = path.read_text()
+    version = next(
+        line.split("=", 1)[1].strip()
+        for line in source.splitlines()
+        if line.startswith("ARG KEYCLOAK_VERSION=")
+    )
+    image = next(
+        line.split()[1]
+        for line in source.splitlines()
+        if line.startswith("FROM quay.io/keycloak/keycloak:")
+    )
+    return image.replace("${KEYCLOAK_VERSION}", version)
+
+
+def opa_image(path: Path) -> str | None:
+    if not path.is_file():
+        return None
+    for line in path.read_text().splitlines():
+        if "image:" in line and "openpolicyagent/opa" in line:
+            return line.split("image:", 1)[1].strip().strip("'\"")
+    return None
+
+
 def referenced_images(root: Path) -> dict[str, list[str]]:
     found: dict[str, list[str]] = {}
+    constants: set[str] = set()
+    texts: list[tuple[Path, str]] = []
     for path in kotlin_files(root):
         text = path.read_text(errors="ignore")
         # Join the split temporal digest literal before matching.
         text = re.sub(r'"\s*\+\s*"', "", text)
-        for match in IMAGE_RE.finditer(text):
+        constants.update(CONST_RE.findall(text))
+        texts.append((path, text))
+    for path, text in texts:
+        rel = str(path.relative_to(root))
+        for match in list(IMAGE_RE.finditer(text)) + list(FALLBACK_IMAGE_RE.finditer(text)):
             image = next(group for group in match.groups() if group)
             if ":" not in image:
                 continue
-            found.setdefault(image, []).append(str(path.relative_to(root)))
+            found.setdefault(image, []).append(rel)
+        for match in PARSE_ARG_RE.finditer(text):
+            arg = match.group(1).strip()
+            if arg.startswith('"'):
+                continue
+            if arg.split(".")[-1] in constants:
+                continue
+            resolved = None
+            if arg.rstrip("(") in {"upstreamImage()", "upstreamImage"} or arg.startswith("upstreamImage"):
+                resolved = keycloak_image(root)
+            elif arg.rstrip("(") in {"imageFromDeployment()", "imageFromDeployment", "opaImage()", "opaImage"} or (
+                arg == "image" and "OpaTestResource" in rel
+            ):
+                service = rel.split("/", 1)[0]
+                deployment = OPA_DEPLOYMENTS.get(service)
+                resolved = opa_image(root / deployment) if deployment else None
+            elif arg == "image" and (
+                "fun container(image: String)" in text or "constructor(image: String)" in text
+            ):
+                # Call sites pass the image; literals are inventoried by IMAGE_RE.
+                continue
+            if resolved is None:
+                found.setdefault(f"unresolved:{arg}", []).append(rel)
+            else:
+                found.setdefault(resolved, []).append(rel)
     return found
+
+
+def image_known(image: str, inventory: dict[str, str]) -> bool:
+    if image in inventory:
+        return True
+    bare = image.split("@", 1)[0]
+    return bare in inventory and (
+        "@" not in image or image.endswith(inventory[bare])
+    )
 
 
 def check(root: Path, inventory_path: Path) -> int:
     inventory = load_inventory(inventory_path)
     referenced = referenced_images(root)
-    missing = sorted(image for image in referenced if image not in inventory)
+    missing = sorted(image for image in referenced if not image_known(image, inventory))
     print(f"SUBJECTS={len(inventory)}")
     if missing:
         for image in missing:
             print(f"uninventoried Testcontainers image {image} in {referenced[image][0]}")
         return 1
+    used = {image.split("@", 1)[0] for image in referenced}
+    unused = sorted(
+        name
+        for name in inventory_canonicals(inventory_path)
+        if name != RYUK and name not in used and name not in inventory_aliases_used(inventory_path, used)
+    )
+    if unused:
+        for name in unused:
+            print(f"unused Testcontainers inventory pin {name}")
+        return 1
     if len({digest for digest in inventory.values()}) < 1:
         print("inventory is empty")
         return 1
     return 0
+
+
+def inventory_aliases_used(path: Path, used: set[str]) -> set[str]:
+    matched: set[str] = set()
+    for raw in path.read_text().splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or line.startswith("canonical\t"):
+            continue
+        canonical, aliases, *_rest = line.split("\t")
+        names = {canonical, *[alias for alias in aliases.split(",") if alias]}
+        if names & used:
+            matched.add(canonical)
+    return matched
 
 
 def self_test() -> int:
@@ -99,6 +215,21 @@ def self_test() -> int:
         if check(root, inventory) == 0:
             print("self-test: unknown image was accepted")
             return 1
+        (src / "Bad.kt").unlink()
+        (src / "Dyn.kt").write_text("GenericContainer(DockerImageName.parse(upstreamImage()))\n")
+        if check(root, inventory) == 0:
+            print("self-test: unresolved dynamic image was accepted")
+            return 1
+        (src / "Dyn.kt").unlink()
+        inventory.write_text(
+            inventory.read_text()
+            + "example/unused:1\t\tmirror\tupstream\t"
+            + ("b" * 64)
+            + "\n"
+        )
+        if check(root, inventory) == 0:
+            print("self-test: unused inventory pin was accepted")
+            return 1
         inventory.write_text(
             "canonical\taliases\tmirror\tupstream\tdigest\n"
             "postgres:18.6-alpine\t\tmirror\tupstream\tnot-a-digest\n"
@@ -106,7 +237,7 @@ def self_test() -> int:
         try:
             load_inventory(inventory)
         except SystemExit:
-            print("self-test: malformed digest was rejected")
+            print("self-test: dynamic image, unused pin, and malformed digest were rejected")
             return 0
         print("self-test: malformed digest was accepted")
         return 1
