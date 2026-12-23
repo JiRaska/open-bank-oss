@@ -96,6 +96,19 @@ SHELL_SELFTEST = re.compile(
 )
 
 
+def _container_build_file(path: pathlib.Path) -> bool:
+    # Path.suffix of Dockerfile.native is .native and of service.Dockerfile is
+    # .Dockerfile. Both still build an image and can download an OPA binary.
+    name = path.name.lower()
+    return (
+        "dockerfile" in name
+        or name == "containerfile"
+        or name.startswith("containerfile.")
+        or name.endswith(".containerfile")
+        or path.name.startswith("docker-compose")
+    )
+
+
 def _iter_files(root: pathlib.Path):
     for dirpath, dirnames, filenames in os.walk(root):
         # Hexagonal ports live under `port/out`. An IntelliJ `out/` beside `src/`
@@ -225,12 +238,13 @@ INSTALL_HINT = re.compile(
     r"openpolicyagent\.org/downloads/(?:\s*v?\d|latest)|"
     r"(?:--repo(?:=|\s+)|(?:^|\s)-R(?:=|\s*)|GH_REPO\s*[:=]\s*)"
     r"[\"']?(?:https://github\.com/|github\.com/)?open-policy-agent/opa|"
-    r"go\s+install\s+(?:github\.com/)?open-policy-agent/opa(?:/v\d+)?"
+    r"go\s+install\s+(?:-[^\s]+\s+)*(?:github\.com/)?open-policy-agent/opa(?:/v\d+)?"
 )
 # `go install module@version` is how this repo already pins a CI tool. The
 # module path may carry a `/v1` suffix, and the version may be `@latest`.
+# Flags such as `-v` or `-mod=mod` can sit between `install` and the module.
 GO_INSTALL = re.compile(
-    r"go\s+install\s+(?:github\.com/)?open-policy-agent/opa(?:/v\d+)?"
+    r"go\s+install\s+(?:-[^\s]+\s+)*(?:github\.com/)?open-policy-agent/opa(?:/v\d+)?"
     r"(?:@(v(\d+\.\d+\.\d+)|latest))?"
 )
 # Operational copies are not limited to shell and YAML. A download in a
@@ -430,6 +444,7 @@ def image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int]:
             path.name in {"Makefile", "makefile", "GNUmakefile"}
             or path.suffix.lower() in INSTALL_SUFFIXES
             or path.suffix == ""
+            or _container_build_file(path)
         )
         script_copy = path.name != "check-opa-version-parity.py" and (
             (root / SCRIPTS) in path.parents
@@ -688,6 +703,7 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
             path.suffix.lower() in INSTALL_SUFFIXES
             or path.suffix == ""
             or path.name in {"Makefile", "makefile", "GNUmakefile"}
+            or _container_build_file(path)
         )
         if not install_suffix:
             continue
@@ -1405,6 +1421,17 @@ def self_test() -> int:
         lambda findings, subjects: any("go-install-opa.yml" in item and "1.21.1" in item for item in findings),
     )
     run_case(
+        "flagged go install drift fails",
+        lambda root: (
+            (root / ".github/workflows").mkdir(parents=True, exist_ok=True),
+            (root / ".github/workflows/go-install-opa-flag.yml").write_text(
+                "name: go-install\non: workflow_dispatch\njobs:\n  x:\n    runs-on: ubuntu-latest\n"
+                "    steps:\n      - run: go install -v github.com/open-policy-agent/opa@v1.21.1\n"
+            ),
+        ),
+        lambda findings, subjects: any("go-install-opa-flag.yml" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
         "go install module path drift fails",
         lambda root: (
             (root / ".github/scripts").mkdir(parents=True, exist_ok=True),
@@ -1473,6 +1500,30 @@ def self_test() -> int:
             ),
         ),
         lambda findings, subjects: any("opa.toml" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "dockerfile native download drift fails",
+        lambda root: (
+            (root / "openbank-product-catalog").mkdir(parents=True, exist_ok=True),
+            (root / "openbank-product-catalog/Dockerfile.native").write_text(
+                "FROM eclipse-temurin:25\n"
+                "RUN curl -L -o /tmp/opa https://github.com/open-policy-agent/opa/releases/download/v1.21.1/opa_linux_amd64\n"
+            ),
+        ),
+        lambda findings, subjects: any("Dockerfile.native" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "named dockerfile download drift fails",
+        lambda root: (
+            (root / "openbank-infra/docker/services").mkdir(parents=True, exist_ok=True),
+            (root / "openbank-infra/docker/services/standalone-service.Dockerfile").write_text(
+                "FROM eclipse-temurin:25\n"
+                "RUN curl -L -o /tmp/opa https://github.com/open-policy-agent/opa/releases/download/v1.21.1/opa_linux_amd64\n"
+            ),
+        ),
+        lambda findings, subjects: any(
+            "standalone-service.Dockerfile" in item and "1.21.1" in item for item in findings
+        ),
     )
     run_case(
         "gitops build image drift fails",
