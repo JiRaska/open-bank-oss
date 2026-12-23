@@ -258,7 +258,7 @@ def cmp_digests(claimed: dict[str, str], observed: dict[str, str] | None) -> tup
                 findings.append(f"{name}: gitops digest differs from the live image")
         elif declared_digest != live_digest:
             findings.append(f"{name}: gitops pin format differs from the live image")
-        elif declared not in live and live not in declared:
+        elif declared != live:
             findings.append(f"{name}: gitops pin differs from the live image")
     return _verdict(len(claimed), findings)
 
@@ -709,6 +709,22 @@ def self_test() -> int:
     case(
         "digest: declared image absent from an observed set is a finding",
         cmp_digests({"openbank-billing-service": "sha256:" + "a" * 64}, {})[0],
+        FINDING,
+    )
+    case(
+        "digest: an unpinned live pin that only extends the declared pin is a finding",
+        cmp_digests(
+            {"openbank-billing-service": "billing-service:sandbox-abcdef0"},
+            {"openbank-billing-service": "billing-service:sandbox-abcdef00"},
+        )[0],
+        FINDING,
+    )
+    case(
+        "digest: an unpinned live pin that is only a substring is a finding",
+        cmp_digests(
+            {"openbank-billing-service": "billing-service:sandbox-abcdef0"},
+            {"openbank-billing-service": "billing-service"},
+        )[0],
         FINDING,
     )
     case(
