@@ -464,6 +464,91 @@ class BalanceServiceTest {
         assertEquals(1, movement.events.size)
     }
 
+    @Test
+    fun `settlement reversal credits a closed payer after the debit landed`(): Unit = runBlocking {
+        val balanceRepo = FakeBalanceRepository(sampleBalance())
+        val movement = FakeBalanceMovementPort(balanceRepo)
+        var creditable = true
+        val service = BalanceService(
+            balanceRepo,
+            FakeHoldRepository(),
+            movement,
+            standing = { creditable },
+        )
+        val accountId = balanceRepo.seed.accountId
+        val settlementId = UUID.randomUUID()
+
+        service.debit(
+            DebitAccountCommand(accountId, Money.of(BigDecimal("5.00"), "CZK"), "settlement-debit-$settlementId"),
+        )
+        creditable = false
+        val restored = service.credit(
+            CreditAccountCommand(
+                accountId,
+                Money.of(BigDecimal("5.00"), "CZK"),
+                "settlement-debit-reversal-$settlementId",
+            ),
+        )
+
+        assertEquals(0, restored.bookedAmount.compareTo(BigDecimal("100.00")))
+        assertEquals(2, movement.events.size)
+    }
+
+    @Test
+    fun `settlement reversal without the debit is refused by standing`(): Unit = runBlocking {
+        val balanceRepo = FakeBalanceRepository(sampleBalance())
+        val movement = FakeBalanceMovementPort(balanceRepo)
+        val service = BalanceService(
+            balanceRepo,
+            FakeHoldRepository(),
+            movement,
+            standing = { false },
+        )
+
+        assertThrows<AccountNotCreditableException> {
+            service.credit(
+                CreditAccountCommand(
+                    balanceRepo.seed.accountId,
+                    Money.of(BigDecimal("5.00"), "CZK"),
+                    "settlement-debit-reversal-${UUID.randomUUID()}",
+                ),
+            )
+        }
+        assertTrue(movement.events.isEmpty())
+    }
+
+    @Test
+    fun `settlement reversal of a different amount is refused by standing`(): Unit = runBlocking {
+        val balanceRepo = FakeBalanceRepository(sampleBalance())
+        val movement = FakeBalanceMovementPort(balanceRepo)
+        var creditable = true
+        val service = BalanceService(
+            balanceRepo,
+            FakeHoldRepository(),
+            movement,
+            standing = { creditable },
+        )
+        val accountId = balanceRepo.seed.accountId
+        val settlementId = UUID.randomUUID()
+
+        service.debit(
+            DebitAccountCommand(accountId, Money.of(BigDecimal("5.00"), "CZK"), "settlement-debit-$settlementId"),
+        )
+        creditable = false
+
+        assertThrows<AccountNotCreditableException> {
+            service.credit(
+                CreditAccountCommand(
+                    accountId,
+                    Money.of(BigDecimal("9.00"), "CZK"),
+                    "settlement-debit-reversal-$settlementId",
+                ),
+            )
+        }
+        assertEquals(0, balanceRepo.seed.bookedAmount.compareTo(BigDecimal("95.00")))
+        assertEquals(1, movement.events.size)
+    }
+
     /**
      * The wire, not the object (#3994).
      *
@@ -573,6 +658,7 @@ class BalanceServiceTest {
      */
     private class FakeBalanceMovementPort(private val repo: FakeBalanceRepository) : BalanceMovementPort {
         private val applied = mutableSetOf<String>()
+        private val debitAmounts = mutableMapOf<String, BigDecimal>()
         val events = mutableListOf<BalanceEvent>()
 
         override suspend fun applyCredit(
@@ -594,6 +680,9 @@ class BalanceServiceTest {
         override suspend fun creditAlreadyApplied(accountId: UUID, currency: String, referenceId: String): Boolean =
             "$accountId|$currency|$referenceId|CREDIT" in applied
 
+        override suspend fun appliedDebitAmount(accountId: UUID, currency: String, referenceId: String): BigDecimal? =
+            debitAmounts["$accountId|$currency|$referenceId|DEBIT"]
+
         @Suppress("LongParameterList")
         private fun apply(
             accountId: UUID,
@@ -611,6 +700,7 @@ class BalanceServiceTest {
             val updated = mutate(current) // may throw IllegalArgumentException (overdraft) before marking
             repo.seed = updated
             applied += key
+            if (op == "DEBIT") debitAmounts[key] = amount
             events += BalanceEvent(
                 eventId = UUID.randomUUID(),
                 eventType = BalanceEventType.BALANCE_UPDATED,

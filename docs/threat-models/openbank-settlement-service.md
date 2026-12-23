@@ -586,7 +586,7 @@ The new egress policy of `factoring-service` names the `payments` namespace, but
 
 ## 2026-12-23 — A refused payee credit reverses the debit (#19363)
 
-balance-service now refuses a direct credit when the payee's published standing says `mayCredit` is false. Settlement maps that 422 `ACCOUNT_NOT_CREDITABLE` to a non-retryable activity failure. The workflow reverses the payer debit and rejects the settlement. It does not record `BALANCE_STATE_UNKNOWN`, because the refusal is answered before the credit is applied. A timeout or an unreadable standing stays on the existing unknown-outcome path. No new caller, endpoint, credential, or privilege: the credit still uses the existing balance client.
+balance-service now refuses a direct credit when the payee's published standing says `mayCredit` is false. Settlement maps that 422 `ACCOUNT_NOT_CREDITABLE` to a non-retryable activity failure. The workflow reverses the payer debit and rejects the settlement. That reversal credits `settlement-debit-reversal-<id>` for the same amount and currency after `settlement-debit-<id>` landed, so a later standing refusal on the payer cannot block the refund. It does not record `BALANCE_STATE_UNKNOWN`, because the refusal is answered before the credit is applied. A timeout or an unreadable standing stays on the existing unknown-outcome path. No new caller, endpoint, credential, or privilege: the credit still uses the existing balance client.
 
 ## 2026-12-19 — Activity continuations stay on the safe Vert.x context (#18759)
 

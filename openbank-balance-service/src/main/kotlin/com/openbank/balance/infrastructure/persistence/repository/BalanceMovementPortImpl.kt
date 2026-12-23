@@ -69,6 +69,11 @@ class BalanceMovementPortImpl(
             dedupRepo.findById(BalanceMovementId(accountId, currency, referenceId, "CREDIT"))
         }.awaitSuspending() != null
 
+    override suspend fun appliedDebitAmount(accountId: UUID, currency: String, referenceId: String): BigDecimal? =
+        Panache.withSession {
+            dedupRepo.findById(BalanceMovementId(accountId, currency, referenceId, "DEBIT"))
+        }.awaitSuspending()?.delta
+
     // Dedup-marker check, balance mutation, marker write AND the BALANCE_UPDATED outbox row share
     // ONE transaction: either all land or none do (#8510 — before it, the event went out through a
     // bare emitter AFTER this transaction committed, a dual write that could lose the event or

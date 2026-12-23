@@ -624,7 +624,9 @@ paths:
         The first application reads account-service standing and refuses the credit with
         `ACCOUNT_NOT_CREDITABLE` when `mayCredit` is false. A standing answer that cannot be read
         is 503, not a credit. A replay of a reference that already landed returns the stored
-        balance even if the account can no longer be credited.
+        balance even if the account can no longer be credited. A settlement debit reversal of the
+        same amount and currency restores the paired debit after that debit landed, so a later
+        standing refusal cannot leave the payer debited.
       operationId: creditAccount
       parameters:
         - $ref: '#/components/parameters/accountId'

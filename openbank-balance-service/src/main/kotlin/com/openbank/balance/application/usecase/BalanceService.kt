@@ -57,6 +57,8 @@ class AccountStandingUnavailableException(detail: String) :
 
 private const val SQLSTATE_UNIQUE_VIOLATION = "23505"
 private const val HOLD_REFERENCE_CONSTRAINT = "uq_balance_holds_reference"
+private const val SETTLEMENT_DEBIT_PREFIX = "settlement-debit-"
+private const val SETTLEMENT_DEBIT_REVERSAL_PREFIX = "settlement-debit-reversal-"
 
 // The use-case facade necessarily mirrors the BalanceUseCase surface — one function per inbound
 // port operation. Splitting it to satisfy a function-count threshold would only scatter the
@@ -313,7 +315,9 @@ class BalanceService(
         // Standing is checked only before the first application. A replay of a credit that already
         // landed must still succeed after the account is closed; refusing it would make a lost
         // response look like a new refusal while the money stayed credited (#19363).
-        if (!movementPort.creditAlreadyApplied(cmd.accountId, cmd.currency, cmd.referenceId)) {
+        if (!movementPort.creditAlreadyApplied(cmd.accountId, cmd.currency, cmd.referenceId) &&
+            !restoresAppliedDebit(cmd)
+        ) {
             when (standing.mayCredit(cmd.accountId)) {
                 true -> Unit
                 false -> throw AccountNotCreditableException(
@@ -331,6 +335,22 @@ class BalanceService(
             cmd.amount.amount,
             BalanceEventActors.API,
         ).balance
+    }
+
+    /**
+     * Settlement reverses a debit by crediting `settlement-debit-reversal-<id>` after
+     * `settlement-debit-<id>` landed. That credit returns money already taken. Refusing it
+     * because standing later denies a new credit would leave the payer debited.
+     */
+    private suspend fun restoresAppliedDebit(cmd: CreditAccountCommand): Boolean {
+        val settlementId = cmd.referenceId.removePrefix(SETTLEMENT_DEBIT_REVERSAL_PREFIX)
+        if (settlementId == cmd.referenceId || settlementId.isEmpty()) return false
+        val debited = movementPort.appliedDebitAmount(
+            cmd.accountId,
+            cmd.currency,
+            "$SETTLEMENT_DEBIT_PREFIX$settlementId",
+        ) ?: return false
+        return debited.compareTo(cmd.amount.amount) == 0
     }
 
     override suspend fun debit(cmd: DebitAccountCommand): Balance {
