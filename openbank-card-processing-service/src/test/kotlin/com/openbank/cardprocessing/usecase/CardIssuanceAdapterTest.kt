@@ -4,6 +4,7 @@
 
 package com.openbank.cardprocessing.usecase
 
+import com.openbank.cardprocessing.application.port.out.CardIssuerUnavailableException
 import com.openbank.cardprocessing.domain.model.CountedSpend
 import com.openbank.cardprocessing.domain.model.PresentmentChannel
 import com.openbank.cardprocessing.infrastructure.client.CardIssuanceAdapter
@@ -14,11 +15,14 @@ import com.openbank.cardprocessing.infrastructure.client.IssuerAuthorizationResp
 import io.mockk.coEvery
 import io.mockk.mockk
 import io.mockk.slot
+import io.quarkus.oidc.client.OidcClientException
 import jakarta.ws.rs.WebApplicationException
 import jakarta.ws.rs.core.Response
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import java.net.ConnectException
 import java.util.UUID
 
 /**
@@ -75,6 +79,60 @@ class CardIssuanceAdapterTest {
 
         assertThat(decision.approved).isFalse()
         assertThat(decision.reason).isEqualTo("ISSUER_UNAVAILABLE")
+        Unit
+    }
+
+    @Test
+    fun `a refused connection declines under the same reason`(): Unit = runBlocking {
+        coEvery { client.authorize(any(), any()) } throws ConnectException("connection refused")
+
+        val decision = adapter().decide(
+            cardId = cardId,
+            amountMinorUnits = 5_000,
+            channel = PresentmentChannel.ONLINE,
+            mcc = "5411",
+            countryCode = "CZ",
+            counted = CountedSpend(0, 0, 0),
+        )
+
+        assertThat(decision.approved).isFalse()
+        assertThat(decision.reason).isEqualTo("ISSUER_UNAVAILABLE")
+        Unit
+    }
+
+    @Test
+    fun `an unreachable token issuer declines under the same reason`(): Unit = runBlocking {
+        coEvery { client.authorize(any(), any()) } throws OidcClientException("token issuer unreachable")
+
+        val decision = adapter().decide(
+            cardId = cardId,
+            amountMinorUnits = 5_000,
+            channel = PresentmentChannel.ONLINE,
+            mcc = "5411",
+            countryCode = "CZ",
+            counted = CountedSpend(0, 0, 0),
+        )
+
+        assertThat(decision.approved).isFalse()
+        assertThat(decision.reason).isEqualTo("ISSUER_UNAVAILABLE")
+        Unit
+    }
+
+    @Test
+    fun `a lookup fails closed when the token issuer cannot be reached`(): Unit = runBlocking {
+        coEvery { client.getCard(cardId) } throws OidcClientException("token issuer unreachable")
+
+        assertThatThrownBy { runBlocking { adapter().lookup(cardId) } }
+            .isInstanceOf(CardIssuerUnavailableException::class.java)
+        Unit
+    }
+
+    @Test
+    fun `a lookup fails closed when card-issuance refuses the connection`(): Unit = runBlocking {
+        coEvery { client.getCard(cardId) } throws ConnectException("connection refused")
+
+        assertThatThrownBy { runBlocking { adapter().lookup(cardId) } }
+            .isInstanceOf(CardIssuerUnavailableException::class.java)
         Unit
     }
 

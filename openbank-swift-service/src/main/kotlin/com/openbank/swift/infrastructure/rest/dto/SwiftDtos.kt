@@ -168,6 +168,7 @@ data class SwiftMessageView(
     val createdAt: Instant,
     val updatedAt: Instant,
     val version: Long,
+    val schemeDispatchedAt: Instant? = null,
 )
 
 fun SwiftMessage.toView() = SwiftMessageView(
@@ -196,4 +197,5 @@ fun SwiftMessage.toView() = SwiftMessageView(
     createdAt = createdAt,
     updatedAt = updatedAt,
     version = version,
+    schemeDispatchedAt = schemeDispatchedAt,
 )

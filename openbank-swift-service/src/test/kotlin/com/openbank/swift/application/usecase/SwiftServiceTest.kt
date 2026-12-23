@@ -36,6 +36,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -63,7 +64,6 @@ class SwiftServiceTest {
     private val clock = Clock.fixed(Instant.parse("2024-01-15T12:00:00Z"), ZoneOffset.UTC)
     private val service = SwiftService(
         repo,
-        schemeGatewayPort,
         settlementPort,
         objectMapper,
         clock,
@@ -73,14 +73,28 @@ class SwiftServiceTest {
     )
     private val serviceWithFlag = SwiftService(
         repo,
-        schemeGatewayPort,
         settlementPort,
         objectMapper,
         clock,
         redrive,
         screening,
         schemeSubmissionEnabled = true,
-    )
+    ).also { wireDispatch(it) }
+
+    init {
+        wireDispatch(service)
+    }
+
+    private fun wireDispatch(target: SwiftService) {
+        target.schemeDispatch = SwiftSchemeDispatch(repo, schemeGatewayPort, objectMapper, clock)
+    }
+
+    @BeforeEach
+    fun stubDispatchClaim() {
+        coEvery { repo.claimSchemeDispatch(any(), any()) } returns true
+        coEvery { repo.clearSchemeDispatch(any()) } returns Unit
+        coEvery { repo.findById(any()) } returns null
+    }
 
     @Test
     fun `send is idempotent`(): Unit = runBlocking {
@@ -492,12 +506,68 @@ class SwiftServiceTest {
         val result = serviceWithFlag.send(command())
 
         assertThat(result.status).isEqualTo(SwiftStatus.VALIDATED)
+        coVerify(exactly = 1) { repo.claimSchemeDispatch(any(), any()) }
+        coVerify(exactly = 0) { repo.clearSchemeDispatch(any()) }
         coVerify(exactly = 0) {
             repo.saveWithOutbox(
                 match { it.status == SwiftStatus.SENT || it.status == SwiftStatus.REJECTED },
                 any(),
             )
         }
+    }
+
+    @Test
+    fun `a scheme call that proved nothing was sent clears the dispatch claim`(): Unit = runBlocking {
+        coEvery { repo.findByIdempotencyKey("idem-1") } returns null
+        coEvery { repo.save(match { it.status == SwiftStatus.VALIDATED }) } answers { firstArg() }
+        coEvery { schemeGatewayPort.submit(any()) } throws
+            SchemeGatewayUnavailableException(RuntimeException("connection refused"), requestLeftThisProcess = false)
+
+        val result = serviceWithFlag.send(command())
+
+        assertThat(result.status).isEqualTo(SwiftStatus.VALIDATED)
+        coVerify(exactly = 1) { repo.clearSchemeDispatch(any()) }
+    }
+
+    @Test
+    fun `a message that already carries a dispatch claim is not submitted again`(): Unit = runBlocking {
+        coEvery { repo.findByIdempotencyKey("idem-1") } returns null
+        coEvery { repo.save(match { it.status == SwiftStatus.VALIDATED }) } answers { firstArg() }
+        coEvery { repo.claimSchemeDispatch(any(), any()) } returns false
+        coEvery { repo.findById(any()) } answers {
+            // The winner of the claim is the row that must be returned, still unsent from this caller.
+            null
+        }
+
+        val result = serviceWithFlag.send(command())
+
+        assertThat(result.status).isEqualTo(SwiftStatus.VALIDATED)
+        coVerify(exactly = 0) { schemeGatewayPort.submit(any()) }
+    }
+
+    @Test
+    fun `a failed write after scheme acceptance does not submit the MT103 again`(): Unit = runBlocking {
+        val saved = mutableListOf<SwiftMessage>()
+        coEvery { repo.findByIdempotencyKey("idem-1") } returns null
+        coEvery { repo.save(match { it.status == SwiftStatus.VALIDATED }) } answers {
+            firstArg<SwiftMessage>().also { saved += it }
+        }
+        coEvery { schemeGatewayPort.submit(any()) } returns
+            SchemeSubmissionOutcome(accepted = true, reasonCode = null, rawMt = "<pacs.008/>")
+        coEvery { repo.acceptForBooking(any(), any()) } throws RuntimeException("write failed")
+        coEvery { repo.findById(any()) } answers {
+            saved.last().copy(schemeDispatchedAt = Instant.parse("2024-01-15T12:00:00Z"))
+        }
+
+        val failed = runCatching { serviceWithFlag.send(command()) }.exceptionOrNull()
+        assertThat(failed).isInstanceOf(RuntimeException::class.java)
+
+        val held = saved.last().copy(schemeDispatchedAt = Instant.parse("2024-01-15T12:00:00Z"))
+        coEvery { repo.findByIdempotencyKey("idem-1") } returns held
+        val replay = serviceWithFlag.send(command())
+
+        assertThat(replay.schemeDispatchedAt).isNotNull()
+        coVerify(exactly = 1) { schemeGatewayPort.submit(any()) }
     }
 
     @Test
