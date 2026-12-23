@@ -90,7 +90,7 @@ A daily recon job (see `04-data.md`) emits a `balance.reconciliation.diverged.v1
 
 ### Hold expiry worker stalled
 
-Symptom: ordinary holds (`reason` not `LEGAL_PROTECTED_WITHDRAWAL` or `LEGAL_REMITTANCE`) with `expires_at < now()` and `released_at IS NULL` remain more than 5 minutes after expiry. Legal holds are meant to stay until booking or the legal maker-checker release.
+Symptom: ordinary non-synthetic holds (`reason` not `LEGAL_PROTECTED_WITHDRAWAL` or `LEGAL_REMITTANCE`) with `expires_at < now()` and `released_at IS NULL` remain more than 5 minutes after expiry. Legal holds and synthetic holds are meant to stay: legal holds until booking or the legal maker-checker release, synthetic holds until their own release path.
 
 1. Check the `balance-ordinary-hold-expiry` workflow liveness gauge and the scheduler logs
 2. Restart the pod

@@ -90,7 +90,7 @@ Denní recon job (viz `04-data.md`) emituje `balance.reconciliation.diverged.v1`
 
 ### Hold expiry worker zaspal
 
-Symptom: běžné holdy (`reason` není `LEGAL_PROTECTED_WITHDRAWAL` ani `LEGAL_REMITTANCE`) s `expires_at < now()` a `released_at IS NULL` zůstávají déle než 5 minut po expiraci. Právní holdy mají zůstat, dokud se nezaúčtují nebo je neuvolní právní maker-checker.
+Symptom: běžné nesyntetické holdy (`reason` není `LEGAL_PROTECTED_WITHDRAWAL` ani `LEGAL_REMITTANCE`) s `expires_at < now()` a `released_at IS NULL` zůstávají déle než 5 minut po expiraci. Právní holdy a syntetické holdy mají zůstat: právní holdy, dokud se nezaúčtují nebo je neuvolní právní maker-checker, syntetické holdy do vlastní cesty uvolnění.
 
 1. Zkontroluj liveness gauge `balance-ordinary-hold-expiry` a logy scheduleru
 2. Restartuj pod

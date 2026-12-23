@@ -94,7 +94,7 @@ stateDiagram-v2
 
 V `Captured` se reserved snižuje a pending zvyšuje. Skutečný transaction event později booked zaktualizuje.
 
-Umístění holdu čeká na zámek pocketu nejvýše 2 sekundy, pak odpoví 503 a nic nerezervuje (#19254). `balance-ordinary-hold-expiry` uvolní běžný hold, jehož `expires_at` už uplynulo, vrátí dostupnou částku a ve stejné transakci zapíše `HOLD_RELEASED`. Holdy bez expirace a právní holdy nechává být.
+Umístění holdu čeká na zámek pocketu nejvýše 2 sekundy, pak odpoví 503 a nic nerezervuje (#19254). `balance-ordinary-hold-expiry` uvolní běžný nesyntetický hold, jehož `expires_at` už uplynulo, vrátí dostupnou částku a ve stejné transakci zapíše `HOLD_RELEASED`. Holdy bez expirace, právní holdy a syntetické holdy nechává být.
 
 ## Komponenty z openbank-libs
 
