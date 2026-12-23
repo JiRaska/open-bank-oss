@@ -660,8 +660,11 @@ class TransactionServiceTest {
     @Test
     fun `reverseTransaction creates REVERSAL transaction and marks original as REVERSED`(): Unit = runBlocking {
         val originalSourceId = UUID.randomUUID()
-        val original = transaction(idempotencyKey = "orig-idem", sourceAccountId = originalSourceId)
-            .copy(status = TransactionStatus.COMPLETED, completedAt = Instant.now())
+        val original = transaction(
+            idempotencyKey = "orig-idem",
+            sourceAccountId = originalSourceId,
+            targetAccountId = null,
+        ).copy(status = TransactionStatus.COMPLETED, completedAt = Instant.now())
         val command = ReverseTransactionCommand(
             originalTransactionId = original.id,
             idempotencyKey = "rev-idem-1",
@@ -819,12 +822,13 @@ class TransactionServiceTest {
     private fun transaction(
         idempotencyKey: String = "existing-idem",
         sourceAccountId: UUID? = UUID.randomUUID(),
+        targetAccountId: UUID? = UUID.randomUUID(),
     ): Transaction = Transaction(
         id = UUID.randomUUID(),
         referenceNumber = "TXN202606010001",
         type = TransactionType.TRANSFER,
         sourceAccountId = sourceAccountId,
-        targetAccountId = UUID.randomUUID(),
+        targetAccountId = targetAccountId,
         amount = Money.of(BigDecimal("1250.50"), "CZK"),
         fxRate = null,
         baseAmount = Money.of(BigDecimal("1250.50"), "CZK"),

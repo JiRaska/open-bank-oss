@@ -1,0 +1,276 @@
+{
+  "fixturePurpose": "Synthetic business oracle; no real jurisdictional or legal requirements",
+  "profiles": [
+    {
+      "regimeId": "synthetic-eu",
+      "profileKind": "supranational",
+      "scope": {
+        "institutionTypes": [
+          "bank"
+        ],
+        "establishmentJurisdictions": [
+          "EU-SYNTHETIC"
+        ],
+        "arrangementKinds": [
+          "ict"
+        ]
+      },
+      "requirements": [
+        {
+          "requirementId": "synthetic-eu.review",
+          "obligationNature": "law",
+          "sourceRevisionIds": [
+            "synthetic-eu-source-v1"
+          ]
+        }
+      ]
+    },
+    {
+      "regimeId": "synthetic-non-eu",
+      "profileKind": "national",
+      "scope": {
+        "institutionTypes": [
+          "bank"
+        ],
+        "licenseTypes": [
+          "synthetic-foreign-license"
+        ],
+        "arrangementKinds": [
+          "ict"
+        ]
+      },
+      "requirements": [
+        {
+          "requirementId": "synthetic-non-eu.review",
+          "obligationNature": "supervisory-guidance",
+          "sourceRevisionIds": [
+            "synthetic-non-eu-source-v1"
+          ]
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "dual-regime",
+      "asOf": "2030-07-01T00:00:00Z",
+      "facts": {
+        "institutionTypes": "bank",
+        "establishmentJurisdictions": "EU-SYNTHETIC",
+        "licenseTypes": "synthetic-foreign-license",
+        "arrangementKinds": "ict"
+      },
+      "activationStates": {
+        "synthetic-eu": "active",
+        "synthetic-non-eu": "active"
+      },
+      "expectedOutcomes": {
+        "synthetic-eu": "APPLICABLE",
+        "synthetic-non-eu": "APPLICABLE"
+      }
+    },
+    {
+      "id": "verified-mismatch",
+      "asOf": "2030-07-01T00:00:00Z",
+      "facts": {
+        "institutionTypes": "bank",
+        "establishmentJurisdictions": "EU-SYNTHETIC",
+        "licenseTypes": "synthetic-domestic-license",
+        "arrangementKinds": "ict"
+      },
+      "activationStates": {
+        "synthetic-eu": "active",
+        "synthetic-non-eu": "active"
+      },
+      "expectedOutcomes": {
+        "synthetic-eu": "APPLICABLE",
+        "synthetic-non-eu": "NOT_APPLICABLE"
+      }
+    },
+    {
+      "id": "unknown-license",
+      "asOf": "2030-07-01T00:00:00Z",
+      "facts": {
+        "institutionTypes": "bank",
+        "establishmentJurisdictions": "EU-SYNTHETIC",
+        "licenseTypes": null,
+        "arrangementKinds": "ict"
+      },
+      "activationStates": {
+        "synthetic-eu": "active",
+        "synthetic-non-eu": "active"
+      },
+      "expectedOutcomes": {
+        "synthetic-eu": "APPLICABLE",
+        "synthetic-non-eu": "REVIEW_REQUIRED"
+      },
+      "expectedMissingFacts": [
+        "licenseTypes"
+      ]
+    },
+    {
+      "id": "conflicting-license",
+      "asOf": "2030-07-01T00:00:00Z",
+      "facts": {
+        "institutionTypes": "bank",
+        "establishmentJurisdictions": "EU-SYNTHETIC",
+        "licenseTypes": {
+          "conflicting": [
+            "synthetic-foreign-license",
+            "synthetic-domestic-license"
+          ]
+        },
+        "arrangementKinds": "ict"
+      },
+      "activationStates": {
+        "synthetic-eu": "active",
+        "synthetic-non-eu": "active"
+      },
+      "expectedOutcomes": {
+        "synthetic-eu": "APPLICABLE",
+        "synthetic-non-eu": "REVIEW_REQUIRED"
+      },
+      "expectedConflictingFacts": [
+        "licenseTypes"
+      ]
+    },
+    {
+      "id": "unknown-and-false",
+      "asOf": "2030-07-01T00:00:00Z",
+      "facts": {
+        "institutionTypes": "bank",
+        "establishmentJurisdictions": "EU-SYNTHETIC",
+        "licenseTypes": null,
+        "arrangementKinds": "non-ict"
+      },
+      "activationStates": {
+        "synthetic-eu": "active",
+        "synthetic-non-eu": "active"
+      },
+      "expectedOutcomes": {
+        "synthetic-eu": "NOT_APPLICABLE",
+        "synthetic-non-eu": "REVIEW_REQUIRED"
+      },
+      "expectedMissingFacts": [
+        "licenseTypes"
+      ]
+    },
+    {
+      "id": "missing-pack",
+      "asOf": "2030-07-01T00:00:00Z",
+      "facts": {
+        "institutionTypes": "bank",
+        "establishmentJurisdictions": "EU-SYNTHETIC",
+        "licenseTypes": "synthetic-foreign-license",
+        "arrangementKinds": "ict"
+      },
+      "activationStates": {
+        "synthetic-eu": "active",
+        "synthetic-non-eu": "missing"
+      },
+      "expectedOutcomes": {
+        "synthetic-eu": "APPLICABLE",
+        "synthetic-non-eu": "REVIEW_REQUIRED"
+      }
+    },
+    {
+      "id": "inactive-pack",
+      "asOf": "2030-07-01T00:00:00Z",
+      "facts": {
+        "institutionTypes": "bank",
+        "establishmentJurisdictions": "EU-SYNTHETIC",
+        "licenseTypes": "synthetic-foreign-license",
+        "arrangementKinds": "ict"
+      },
+      "activationStates": {
+        "synthetic-eu": "active",
+        "synthetic-non-eu": "inactive"
+      },
+      "expectedOutcomes": {
+        "synthetic-eu": "APPLICABLE",
+        "synthetic-non-eu": "REVIEW_REQUIRED"
+      }
+    },
+    {
+      "id": "expired-pack",
+      "asOf": "2031-01-01T00:00:00Z",
+      "facts": {
+        "institutionTypes": "bank",
+        "establishmentJurisdictions": "EU-SYNTHETIC",
+        "licenseTypes": "synthetic-foreign-license",
+        "arrangementKinds": "ict"
+      },
+      "activationStates": {
+        "synthetic-eu": "active",
+        "synthetic-non-eu": "expired"
+      },
+      "expectedOutcomes": {
+        "synthetic-eu": "APPLICABLE",
+        "synthetic-non-eu": "REVIEW_REQUIRED"
+      }
+    },
+    {
+      "id": "conflicting-activation",
+      "asOf": "2030-07-01T00:00:00Z",
+      "facts": {
+        "institutionTypes": "bank",
+        "establishmentJurisdictions": "EU-SYNTHETIC",
+        "licenseTypes": "synthetic-foreign-license",
+        "arrangementKinds": "ict"
+      },
+      "activationStates": {
+        "synthetic-eu": "active",
+        "synthetic-non-eu": "ambiguous"
+      },
+      "expectedOutcomes": {
+        "synthetic-eu": "APPLICABLE",
+        "synthetic-non-eu": "REVIEW_REQUIRED"
+      }
+    },
+    {
+      "id": "unverified-pack",
+      "asOf": "2030-07-01T00:00:00Z",
+      "facts": {
+        "institutionTypes": "bank",
+        "establishmentJurisdictions": "EU-SYNTHETIC",
+        "licenseTypes": "synthetic-foreign-license",
+        "arrangementKinds": "ict"
+      },
+      "activationStates": {
+        "synthetic-eu": "active",
+        "synthetic-non-eu": "unverified"
+      },
+      "expectedOutcomes": {
+        "synthetic-eu": "APPLICABLE",
+        "synthetic-non-eu": "REVIEW_REQUIRED"
+      }
+    },
+    {
+      "id": "incompatible-requirements",
+      "asOf": "2030-07-01T00:00:00Z",
+      "facts": {
+        "institutionTypes": "bank",
+        "establishmentJurisdictions": "EU-SYNTHETIC",
+        "licenseTypes": "synthetic-foreign-license",
+        "arrangementKinds": "ict"
+      },
+      "activationStates": {
+        "synthetic-eu": "active",
+        "synthetic-non-eu": "active"
+      },
+      "expectedOutcomes": {
+        "synthetic-eu": "APPLICABLE",
+        "synthetic-non-eu": "APPLICABLE"
+      },
+      "expectedConflicts": [
+        {
+          "requirements": [
+            "synthetic-eu.review",
+            "synthetic-non-eu.review"
+          ],
+          "status": "REVIEW_REQUIRED"
+        }
+      ]
+    }
+  ]
+}

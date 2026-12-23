@@ -35,6 +35,11 @@ data class ProtectionStatus(
     val designatedAt: LocalDate?,
     /** The debtor asked to withdraw the request shown here and a second identity has not decided yet. */
     val withdrawalPending: Boolean = false,
+    /**
+     * Any request of the party is neither ESTABLISHED nor WITHDRAWN. Not derivable from [status]: an
+     * ESTABLISHED request is shown first and would hide a newer one still in progress.
+     */
+    val requestInProgress: Boolean = false,
 )
 
 @ApplicationScoped
@@ -113,6 +118,9 @@ class ProtectedAccountStatusService(
         const val MAX_FILE_NAME = 255
         val ALLOWED_CONTENT_TYPES = setOf("application/pdf", "image/png", "image/jpeg")
 
+        /** Everything else, including a status added later, counts as in progress. */
+        private val FINAL = setOf(ProtectedAccountRequestStatus.ESTABLISHED, ProtectedAccountRequestStatus.WITHDRAWN)
+
         private val NONE = ProtectionStatus(false, null, null, null, null)
 
         /** [selectForParty]'s rule over only the requests designating [accountId]. */
@@ -127,7 +135,7 @@ class ProtectedAccountStatusService(
             val newest = candidates.sortedByDescending { it.createdAt }
             val pick = newest.firstOrNull { it.status == ProtectedAccountRequestStatus.ESTABLISHED }
                 ?: newest.firstOrNull { it.status != ProtectedAccountRequestStatus.WITHDRAWN }
-            return pick?.toStatus() ?: NONE
+            return (pick?.toStatus() ?: NONE).copy(requestInProgress = candidates.any { it.status !in FINAL })
         }
 
         private fun ProtectionCandidate.toStatus(): ProtectionStatus {

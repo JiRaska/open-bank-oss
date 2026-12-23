@@ -43,14 +43,51 @@ def authored_docs_at_head(repo: Path, head: str) -> set[str]:
     return docs
 
 
-def missing_updates(repo: Path, paths: dict[str, str], head_files: set[str]) -> list[str]:
-    failures = []
-    modules = sorted(
-        path.parent.name
-        for path in repo.glob("openbank-*/build.gradle.kts")
-        if re.search(r'^\s*(?:plugins\s*\{\s*)?id\(["\']openbank\.quarkus-service["\']\)', path.read_text(), re.MULTILINE)
-        and ("project(\":openbank-libs-runtime\")" in path.read_text() or "project(\":openbank-libs\")" in path.read_text())
+def build_files_at_head(repo: Path, head: str) -> dict[str, str]:
+    """Map each top-level openbank-* directory to its build.gradle.kts content at the PR head."""
+    listing = subprocess.run(
+        ["git", "ls-tree", "-d", "--name-only", "-z", head, "--"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
     )
+    directories = [name for name in listing.stdout.split("\0") if name.startswith("openbank-")]
+    # One batch process: a git process per module made this gate take over ten seconds.
+    output = subprocess.run(
+        ["git", "cat-file", "--batch"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        input="".join(f"{head}:{name}/build.gradle.kts\n" for name in directories).encode(),
+    ).stdout
+    builds = {}
+    offset = 0
+    for name in directories:
+        end = output.index(b"\n", offset)
+        header = output[offset:end]
+        offset = end + 1
+        if header.endswith(b" missing"):
+            continue
+        size = int(header.rsplit(b" ", 1)[-1])
+        builds[name] = output[offset:offset + size].decode()
+        offset += size + 1
+    return builds
+
+
+def runnable_services_at_head(repo: Path, head: str) -> list[str]:
+    # Read modules from the same commit as their docs. The checkout is the synthetic merge with
+    # current main, so it also holds services that landed after this PR was cut.
+    return sorted(
+        module
+        for module, build in build_files_at_head(repo, head).items()
+        if re.search(r'^\s*(?:plugins\s*\{\s*)?id\(["\']openbank\.quarkus-service["\']\)', build, re.MULTILINE)
+        and ('project(":openbank-libs-runtime")' in build or 'project(":openbank-libs")' in build)
+    )
+
+
+def missing_updates(modules: list[str], paths: dict[str, str], head_files: set[str]) -> list[str]:
+    failures = []
     for module in modules:
         prefix = f"{module}/"
         code_changed = any(
@@ -95,7 +132,11 @@ def main() -> int:
     args = parser.parse_args()
     repo = Path(__file__).resolve().parents[2]
     try:
-        failures = missing_updates(repo, changed_paths(repo, args.base, args.head), authored_docs_at_head(repo, args.head))
+        failures = missing_updates(
+            runnable_services_at_head(repo, args.head),
+            changed_paths(repo, args.base, args.head),
+            authored_docs_at_head(repo, args.head),
+        )
     except subprocess.CalledProcessError as exc:
         print(f"Cannot compare service documentation with {args.base}: {exc}", file=sys.stderr)
         return 2

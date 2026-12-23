@@ -1,0 +1,119 @@
+# ADR-0288 reality checks: compare what this repository declares with the running system.
+#
+# Collection needs cluster reads. Hosted CI has no cluster credentials, so a scheduled run
+# that cannot reach the cluster emits an empty snapshot and every check reports UNKNOWN.
+# UNKNOWN is never a pass (D2). Findings open or update issues (D4); they do not fail a PR.
+# The lane reads and never writes the cluster (D5).
+name: Reality checks
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+    inputs:
+      snapshot:
+        description: "Optional path to a pre-collected snapshot JSON (skips collection)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reality-checks
+  cancel-in-progress: false
+
+jobs:
+  reality:
+    name: declared-vs-observed
+    if: github.event_name != 'schedule' || (vars.REALITY_CHECKS_SCHEDULE_PAUSED != 'true' && vars.SCHEDULES_PAUSED != 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Self-test the comparators first
+        run: python3 .github/scripts/reality-checks.py --self-test
+
+      - name: Collect a snapshot of the live estate
+        env:
+          SNAPSHOT_IN: ${{ inputs.snapshot }}
+        run: |
+          set -uo pipefail
+          if [ -n "${SNAPSHOT_IN:-}" ] && [ -f "${SNAPSHOT_IN}" ]; then
+            cp "${SNAPSHOT_IN}" /tmp/reality-snapshot.json
+          elif command -v kubectl >/dev/null 2>&1 && kubectl version --request-timeout=5s >/dev/null 2>&1; then
+            python3 .github/scripts/reality-checks.py --collect > /tmp/reality-snapshot.json
+          else
+            echo '{"schema":1,"facts":{}}' > /tmp/reality-snapshot.json
+            echo "::warning::no cluster reachable — every check will report UNKNOWN, not PASS"
+          fi
+
+      - name: Compare the snapshot against what the repo claims
+        run: python3 .github/scripts/reality-checks.py --check /tmp/reality-snapshot.json --root . --json-out /tmp/reality-report.json
+
+      - name: Route findings to issues
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, pathlib, subprocess
+          report = json.loads(pathlib.Path("/tmp/reality-report.json").read_text())
+          run = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
+          unknowns = [name for name, body in report["checks"].items() if body["verdict"] == "UNKNOWN"]
+          findings = {name: body for name, body in report["checks"].items() if body["verdict"] == "FINDING"}
+
+          def upsert(title: str, body: str) -> None:
+              listed = subprocess.run(
+                  ["gh", "issue", "list", "--state", "open", "--search", f'in:title "{title}"', "--json", "number,title"],
+                  check=True, capture_output=True, text=True,
+              )
+              match = next((row["number"] for row in json.loads(listed.stdout) if row["title"] == title), None)
+              path = pathlib.Path("/tmp/reality-issue.md")
+              path.write_text(body)
+              if match:
+                  subprocess.run(["gh", "issue", "comment", str(match), "--body-file", str(path)], check=True)
+              else:
+                  subprocess.run(
+                      ["gh", "issue", "create", "--title", title, "--label", "governance", "--body-file", str(path)],
+                      check=True,
+                  )
+
+          if unknowns:
+              title = (
+                  "Reality checks: scheduled lane observed nothing"
+                  if len(unknowns) == len(report["checks"])
+                  else "Reality checks: scheduled lane left checks UNKNOWN"
+              )
+              names = "\n".join(f"- {name}" for name in unknowns)
+              upsert(
+                  title,
+                  "The ADR-0288 lane ran and at least one check reported UNKNOWN. That is not a pass.\n\n"
+                  f"- Run: {run}\n"
+                  "- Hosted CI has no cluster credentials; collection stays UNKNOWN until a read-only observer exists.\n\n"
+                  f"{names}\n",
+              )
+          for name, body in findings.items():
+              lines = "\n".join(f"- {item}" for item in body["findings"])
+              upsert(
+                  f"Reality check finding: {name}",
+                  f"ADR-0288 check `{name}` compared `{body['artifact']}` and found drift.\n\n"
+                  f"- Run: {run}\n\n{lines}\n",
+              )
+          PY
+
+      - name: Keep the snapshot as evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4.6.2
+        with:
+          name: reality-checks-snapshot
+          path: /tmp/reality-snapshot.json
+          retention-days: 30

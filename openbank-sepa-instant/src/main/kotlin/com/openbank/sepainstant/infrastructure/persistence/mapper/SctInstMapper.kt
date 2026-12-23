@@ -23,6 +23,8 @@ class SctInstMapper {
         rejectReason = e.rejectReason, rejectDetail = e.rejectDetail,
         submittedAt = e.submittedAt, createdAt = e.createdAt, updatedAt = e.updatedAt,
         synthetic = e.synthetic == true,
+        schemeCleared = e.schemeCleared,
+        schemeDispatchedAt = e.schemeDispatchedAt,
     )
 
     fun toEntity(d: SctInstPayment) = SctInstPaymentEntity().also { e ->
@@ -50,6 +52,8 @@ class SctInstMapper {
         e.createdAt = d.createdAt
         e.updatedAt = d.updatedAt
         e.synthetic = d.synthetic
+        e.schemeCleared = d.schemeCleared
+        e.schemeDispatchedAt = d.schemeDispatchedAt
     }
 
     /**

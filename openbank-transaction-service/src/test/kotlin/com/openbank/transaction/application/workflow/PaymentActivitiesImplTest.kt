@@ -167,7 +167,7 @@ class PaymentActivitiesImplTest {
                 currency = tx.baseAmount.currency.code,
                 reason = "payment ${tx.id}",
                 referenceId = tx.id.toString(),
-                ttlSeconds = 300L,
+                ttlSeconds = 1500L,
                 synthetic = false,
             )
         }

@@ -103,6 +103,10 @@ Symptom: outbox INSERT selže s `relation "swift_outbox_seq" does not exist`. P�
 
 Opakovaný submit se stejným `idempotencyKey` vrátí stávající zprávu. `409` značí duplicitní klíč s konfliktním payloadem — neopakuj; oprav klienta nebo použij nový klíč.
 
+### MT103 zadržená po možném odeslání do schématu
+
+Před předáním MT103 schématu služba zapíše `scheme_dispatched_at`. Zpráva ve stavu `VALIDATED` s tímto sloupcem už mohla být odeslána. Znovu se neodesílá. `GET /api/v1/swift/{id}` vrací `schemeDispatchedAt`. Porovnej ji se záznamem schématu. Sloupec vymaž jen tehdy, když schéma prokáže, že zprávu nikdy nedostalo. Selhání, které prokáže, že nic neodešlo, například odmítnuté spojení, claim vymaže, aby šlo zprávu odeslat později.
+
 ## Testy & pokrytí
 
 - Testy: `SwiftServiceTest`, `SwiftMessageTest` (Quarkus JUnit5, AssertJ, MockK).
