@@ -147,7 +147,8 @@ NOT_WATCHED: dict[str, str] = {
     "Golden runtime": (
         "Builds the owned Java runtime on a path filter. A red means that runtime recipe did not "
         "build or scan, which the next PR touching the recipe reports as a check; it is not a "
-        "verdict on every commit to main."
+        "verdict on every commit to main. Expiring snapshot pins, which stop every image build, are "
+        "escalated by golden-runtime-snapshot.yml onto its own tracking issue."
     ),
 }
 

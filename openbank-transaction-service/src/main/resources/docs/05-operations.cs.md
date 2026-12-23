@@ -69,8 +69,12 @@ Přesná čísla latence SLO jsou TBD do změření v sandboxu; downstream volá
 
 ### Sága zaseknutá za běhu
 1. Dotaz `payment_sagas WHERE state NOT IN ('COMPLETED','COMPENSATED','FAILED')` (pokryto partial indexem).
-2. Sága, která vyhodila výjimku za běhu, by už měla být COMPENSATED/FAILED (kompenzace je best-effort a idempotentní). Řádek ponechaný ve FUNDS_RESERVED značí vložený hold — balance-service jej expiruje po TTL 300 s, takže prostředky neunikají.
+2. Sága, která vyhodila výjimku za běhu, by už měla být COMPENSATED/FAILED (kompenzace je best-effort a idempotentní). Řádek ponechaný ve FUNDS_RESERVED značí vložený hold — balance-service expiruje nebranchový hold po TTL 1500 s, takže prostředky neunikají.
 3. Ověř konzistenci ledgeru: zaúčtovaný journal je při kompenzaci reverzován; zachycený debet je vrácen (`compensation-{txId}`).
+
+### Reverzace transakce se dvěma účty
+
+`POST /api/v1/transactions/{id}/reverse` odmítne dokončenou transakci, která má zdrojový i cílový účet, pokud nejde o režim pobočky. Odmítnutí je HTTP 422 a původní transakce zůstane `COMPLETED`. Jednostranný debet bez cílového účtu se dál reverzuje. Toto odmítnutí není selhané vypořádání: kredit příjemce zůstává a oprava patří financím.
 
 ### Flyway checksum mismatch při startu
 - Nikdy nepřepisuj aplikovanou migraci. Pokud checksum mismatch blokuje start, nastav `QUARKUS_FLYWAY_REPAIR_AT_START=true` v gitops env, nech DB ustálit, pak odeber.

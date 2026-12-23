@@ -544,8 +544,9 @@ def preserve_fixture_outputs(*names):
 class ThinCalleeTest(unittest.TestCase):
     # Preserve PR12587 profiling/provider/HAL bodies together with current main
     # context-only deployment options and coverage discovery. Unrelated helpers stay fixed.
-    BODIES: ClassVar[dict] = {'build-test.sh': ('build', 'Build + test (:${{ inputs.service }})', '65fed32ffa372784ddf440955c0b65a6323159b5fc37695646357c9f86f692aa', {'SERVICE': '${{ inputs.service }}', 'DEPLOY_ARTIFACT_PILOT': "${{ inputs.service == 'openbank-context-service' && github.event_name == 'push' && github.ref == 'refs/heads/main' && inputs.ref == '' }}"}), 'checkout-provider-ref.sh': ('contract', 'Check out a requested provider version only after proving it is on main', '09a2769432631372580a086b02d11c52913d32d48fddb9ef11dfb71119c22d06', {}), 'prepare-provider-overlay.sh': ('contract', 'Check out P and overlay the provider test tree from F (equivalence-proven)', '0f445699cbeda8ff0dbad68672a9a71bc53219d33bbf96b23a43f4c9371708f0', {}), 'prewarm-images.sh': ('contract', 'Pre-warm Testcontainers image cache via ECR', '36f9392b6a9fd8ab7df2d878ba0b936420502a88fccfa77085755f22103b0bfc', {'ECR_LOGIN_OUTCOME': '${{ steps.ecr_login.outcome }}'}), 'configure-maven-mirror.sh': ('contract', 'Configure CodeArtifact Maven mirror', '8a6a6c1a11a5623f49afbd15dff4af80c338c295e695c27f7959a71aeedb15bf', {}), 'warm-gradle-cache.sh': ('contract', 'Warm Gradle dependency cache (self-heal corrupted entries)', 'd34b7783f113651bdbf88431aceec68318d0a8d5a5df0b478f1eb709f4a805a9', {'SERVICE': '${{ inputs.service }}'}), 'publish-consumer-pacts.sh': ('contract', 'Publish consumer pacts to broker', 'cb1be3de4581e75bca542a3fbd55d02019e12ec6fcc1ee6332324de7ac7c81c3', {'SERVICE': '${{ inputs.service }}'}), 'discover-provider-task.sh': ('contract', 'Discover provider Pact task', '0e74a3f67a9bc2cb9cd3823873aba2afcc051093cfc66355ae75ede4d0b7c9ec', {'REQUIRE_PROVIDER_PACT_TEST': '${{ inputs.require_provider_pact_test }}'}), 'preflight-pact-broker.sh': ('contract', 'Preflight Pact Broker selector/HAL response', '3c0cc41a6127180ce4a2e4d305c8108adbbbea707ea59032117f7a76517dac25', {})}
+    BODIES: ClassVar[dict] = {'build-test.sh': ('build', 'Build + test (:${{ inputs.service }})', '65fed32ffa372784ddf440955c0b65a6323159b5fc37695646357c9f86f692aa', {'SERVICE': '${{ inputs.service }}', 'DEPLOY_ARTIFACT_PILOT': "${{ inputs.service == 'openbank-context-service' && github.event_name == 'push' && github.ref == 'refs/heads/main' && inputs.ref == '' }}"}), 'checkout-provider-ref.sh': ('contract', 'Check out a requested provider version only after proving it is on main', '09a2769432631372580a086b02d11c52913d32d48fddb9ef11dfb71119c22d06', {}), 'prepare-provider-overlay.sh': ('contract', 'Check out P and overlay the provider test tree from F (equivalence-proven)', '0f445699cbeda8ff0dbad68672a9a71bc53219d33bbf96b23a43f4c9371708f0', {}), 'prewarm-images.sh': ('contract', 'Pre-warm Testcontainers image cache via ECR', '36f9392b6a9fd8ab7df2d878ba0b936420502a88fccfa77085755f22103b0bfc', {'ECR_LOGIN_OUTCOME': '${{ steps.ecr_login.outcome }}'}), 'configure-maven-mirror.sh': ('contract', 'Configure CodeArtifact Maven mirror', 'c310d9da8dd6241f785c27784ddb2a1d2447e814f5706651b885416274cf71e0', {}), 'warm-gradle-cache.sh': ('contract', 'Warm Gradle dependency cache (self-heal corrupted entries)', 'd34b7783f113651bdbf88431aceec68318d0a8d5a5df0b478f1eb709f4a805a9', {'SERVICE': '${{ inputs.service }}'}), 'publish-consumer-pacts.sh': ('contract', 'Publish consumer pacts to broker', 'cb1be3de4581e75bca542a3fbd55d02019e12ec6fcc1ee6332324de7ac7c81c3', {'SERVICE': '${{ inputs.service }}'}), 'discover-provider-task.sh': ('contract', 'Discover provider Pact task', '0e74a3f67a9bc2cb9cd3823873aba2afcc051093cfc66355ae75ede4d0b7c9ec', {'REQUIRE_PROVIDER_PACT_TEST': '${{ inputs.require_provider_pact_test }}'}), 'preflight-pact-broker.sh': ('contract', 'Preflight Pact Broker selector/HAL response', '3c0cc41a6127180ce4a2e4d305c8108adbbbea707ea59032117f7a76517dac25', {})}
 
+    BODIES['compile-provider-pact-test.sh'] = ('build', 'Compile providerPactTest (:${{ inputs.service }})', 'c4aa4401517837eb90861555057d956e4dad709eed91bab280fd0f665061be27', {'SERVICE': '${{ inputs.service }}'})
     BODIES['render-coverage-report.sh'] = ('build', 'Generate Kover XML report', '4b082884e67f8c0dc025e49383f8edb2f7147f944f3d00798b99b3657635bdbd', {'SERVICE': '${{ inputs.service }}'})
     BODIES['remote-build-cache.sh'] = ('build', 'Remote build cache', '43cb4b6590ef527c4abce2ec83f6e83d4ef6ee83e627f01341af44f32911b9db', {'W': '${{ secrets.GRADLE_CACHE_WRITE_PASSWORD }}', 'R': '${{ vars.GRADLE_CACHE_READ_PASSWORD }}', 'U': '${{ vars.GRADLE_CACHE_URL }}', 'H': '${{ inputs.ref }}'})
     # ADR-0363: moved out of _service-ci.yml to keep the expanded workflow under GitHub's size cap.
@@ -611,6 +612,39 @@ class ThinCalleeTest(unittest.TestCase):
                 self.assertEqual(step['run'], expected)
                 for key, expression in bindings.items():
                     self.assertEqual(step['env'][key], expression)
+
+    def test_provider_pact_compile_skips_modules_without_verification_tests(self):
+        import os
+        import subprocess
+
+        helper = graph.ROOT / '.github/scripts/service-ci-steps/compile-provider-pact-test.sh'
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            gradle = root / 'gradlew'
+            calls = root / 'gradle-calls'
+            gradle.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "' + str(calls) + '"\n')
+            gradle.chmod(0o700)
+            env = {**os.environ, 'SERVICE': 'openbank-client-account'}
+            skipped = root / 'openbank-client-account' / 'src' / 'test'
+            skipped.mkdir(parents=True)
+            (skipped / 'ClientTest.kt').write_text('class ClientTest\n')
+            result = subprocess.run(['bash', '-e', str(helper)], cwd=root, env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('skipping providerPactTest compilation', result.stdout)
+            self.assertFalse(calls.exists())
+
+            provider = root / 'openbank-ledger-service' / 'src' / 'test' / 'kotlin'
+            provider.mkdir(parents=True)
+            (provider / 'LedgerPactFolderProviderVerificationTest.kt').write_text('class LedgerPactFolderProviderVerificationTest\n')
+            env['SERVICE'] = 'openbank-ledger-service'
+            compiled = subprocess.run(['bash', '-e', str(helper)], cwd=root, env=env, capture_output=True, text=True)
+            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            self.assertEqual(calls.read_text(), ':openbank-ledger-service:compileProviderPactTestKotlin --build-cache --console=plain --stacktrace\n')
+
+            env['SERVICE'] = '../openbank-ledger-service'
+            rejected = subprocess.run(['bash', '-e', str(helper)], cwd=root, env=env, capture_output=True, text=True)
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertIn('module directory name', rejected.stderr)
 
     def test_build_recipe_pilot_is_context_only_and_default_recipe_is_preserved(self):
         import os

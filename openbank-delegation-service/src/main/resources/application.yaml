@@ -400,6 +400,10 @@ mp:
   # Plain-HTTP local runs and the existing suites call MCP-only routes over 8126: report mode
   # counts them and admits. McpTransportGuardIT runs enforce; McpTransportReportModeIT runs report.
   openbank:
+    # @TestSecurity mints a JWT with no azp. Test launch mode only (#17843).
+    authz:
+      customer-context:
+        absent-azp-is-customer-acting: false
     delegation:
       mcp-transport:
         mode: report

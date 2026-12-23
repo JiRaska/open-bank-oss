@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.5.8](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.5.7...transaction-service-v2.5.8) (2026-12-23)
+
+
+### Bug Fixes
+
+* **balance:** bound the hold lock wait and release expired ordinary holds ([#20220](https://github.com/JiRaska/open-bank-oss/issues/20220)) ([ed77b42](https://github.com/JiRaska/open-bank-oss/commit/ed77b420415c54a42e889019e5407e1a8fc91479))
+
+## [2.5.7](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.5.6...transaction-service-v2.5.7) (2026-12-23)
+
+
+### Bug Fixes
+
+* **payments:** refuse a credit to an account that may not be credited ([#20213](https://github.com/JiRaska/open-bank-oss/issues/20213)) ([140fd2d](https://github.com/JiRaska/open-bank-oss/commit/140fd2dabcd98a7c6ab63aa3a2fee52614694611))
+* **transaction:** refuse reversing a two-account booking outside branch mode ([#20209](https://github.com/JiRaska/open-bank-oss/issues/20209)) ([a51d05a](https://github.com/JiRaska/open-bank-oss/commit/a51d05a26702f2a590c1fbcdf4b9b0afe96bd754))
+
 ## [2.5.6](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.5.5...transaction-service-v2.5.6) (2026-12-20)
 
 

@@ -232,6 +232,25 @@ esac
         transfer, = [c for c in realm["clients"] if c["clientId"] == TRANSFER]
         self.assertEqual(transfer["secret"], "mock-client-secret")
 
+    def test_stale_client_audience_mapper_fails_with_delete_remedy(self):
+        transfer, = json.loads(PERSONA_TEMPLATE.read_text())["clients"]
+        stale = []
+        for mapper in transfer["protocolMappers"]:
+            mapper = json.loads(json.dumps(mapper))
+            if mapper["name"] == "openbank-edge-audience":
+                mapper["config"] = {
+                    "included.client.audience": "openbank-edge",
+                    "id.token.claim": "false",
+                    "access.token.claim": "true",
+                }
+            stale.append(mapper)
+        result, calls = self.run_provision(self.approved(TRANSFER_MAPPERS_JSON=json.dumps(stale)))
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("stale audience mapper", result.stderr)
+        self.assertIn("delete the stale openbank-edge-audience mapper", result.stderr)
+        self.assertNotIn("bao kv put", calls)
+        self.assertIsNone(self.realm_write)
+
     def test_repeat_for_same_enabled_fixture_preserves_live_state(self):
         transfer, = json.loads(PERSONA_TEMPLATE.read_text())["clients"]
         live_client = dict(transfer, enabled=True)

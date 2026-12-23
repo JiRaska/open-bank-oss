@@ -36,7 +36,7 @@ class TransactionReverseStandingTest {
             referenceNumber = "TXN202606010001",
             type = TransactionType.TRANSFER,
             sourceAccountId = source,
-            targetAccountId = UUID.randomUUID(),
+            targetAccountId = null,
             amount = Money.of(BigDecimal("1250.50"), "CZK"),
             fxRate = null,
             baseAmount = Money.of(BigDecimal("1250.50"), "CZK"),

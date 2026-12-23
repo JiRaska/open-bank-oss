@@ -81,7 +81,7 @@ spec:
           value: 'true'
         - name: PRICING_VIES_ENABLED
           value: 'true'
-        image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-pricing-service:sandbox-09ed6fc@sha256:456454c9ebe62b4d4e160c336a2a09ac68b19a114f97425b67e6297a3a3dafb7
+        image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-pricing-service:sandbox-ce7150b5@sha256:c6f1dcdac580a20503ab455d1eb5d9eae9ac4fb6ebf226f4c598bcbbcad6d25e
         imagePullPolicy: IfNotPresent
         livenessProbe:
           failureThreshold: 3
