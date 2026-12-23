@@ -226,7 +226,7 @@ def referenced_images(root: Path) -> dict[str, list[str]]:
         for arg in _unresolved_constructor_args(text, local, assigned):
             found.setdefault(f"unresolved:{arg}", []).append(rel)
         for _call, arg in _constructor_args(text):
-            for image in _dynamic_branch_images(arg, local, assigned):
+            for image in _dynamic_branch_images(arg, local, assigned, text):
                 found.setdefault(image, []).append(rel)
         for match in WITH_IMAGE_IDENT_RE.finditer(text):
             arg = match.group(1).strip()
@@ -618,7 +618,7 @@ def _unresolved_constructor_args(
             continue
         if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", arg):
             continue
-        branches = _dynamic_branch_images(arg, local, assigned)
+        branches = _dynamic_branch_images(arg, local, assigned, text)
         if any(image.startswith("unresolved:") for image in branches):
             unresolved.append(" ".join(arg.split())[:120])
             continue
@@ -648,8 +648,66 @@ def _stored_join_images_for_arg(
     return [_join_parts(lists[name], separator, local, assigned)]
 
 
+def _unwrap_parens(text: str) -> str:
+    text = text.strip()
+    while text.startswith("(") and text.endswith(")"):
+        depth = 0
+        matched = False
+        for index, char in enumerate(text):
+            if char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+                if depth == 0:
+                    matched = index == len(text) - 1
+                    break
+        if not matched:
+            break
+        text = text[1:-1].strip()
+    return text
+
+
+def _split_when_branches(arg: str) -> list[str] | None:
+    text = _unwrap_parens(arg)
+    if not text.startswith("when"):
+        return None
+    brace = text.find("{")
+    if brace < 0 or not text.endswith("}"):
+        return []
+    body = text[brace + 1 : -1]
+    branches: list[str] = []
+    depth = 0
+    index = 0
+    while index < len(body):
+        char = body[index]
+        if char in "({[":
+            depth += 1
+        elif char in ")}]":
+            depth -= 1
+        elif depth == 0 and body.startswith("->", index):
+            start = index + 2
+            end = start
+            inner = 0
+            while end < len(body):
+                current = body[end]
+                if current in "({[":
+                    inner += 1
+                elif current in ")}]":
+                    inner -= 1
+                elif inner == 0 and current == ";":
+                    break
+                elif inner == 0 and body.startswith("else", end):
+                    break
+                end += 1
+            branches.append(body[start:end].strip())
+            index = end
+            continue
+        index += 1
+    return branches
+
+
 def _split_if_branches(arg: str) -> tuple[str, str] | None:
-    text = arg.strip()
+    text = _unwrap_parens(arg)
     if not re.match(r"if\s*\(", text):
         return None
     start = text.find("(")
@@ -688,18 +746,39 @@ def _split_if_branches(arg: str) -> tuple[str, str] | None:
     return rest[:else_at].strip(), rest[else_at + 4 :].strip()
 
 
+def _resolve_call(name: str, text: str, local: dict[str, str], assigned: dict[str, set[str]]) -> str | None:
+    body = _function_body(text, name)
+    if body is None:
+        return None
+    expr = body.strip()
+    if expr.startswith("="):
+        expr = expr[1:].strip()
+    if expr.startswith("{") and "return" in expr:
+        returned = re.search(r"return\s+(.+)", expr)
+        expr = returned.group(1).strip() if returned else expr
+    if len(expr) >= 2 and expr[0] == '"' and expr[-1] == '"' and expr.count('"') == 2:
+        return expr[1:-1]
+    if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", expr):
+        return _resolve_ident(expr, local, assigned)
+    return None
+
+
 def _branch_image(
-    expr: str, local: dict[str, str], assigned: dict[str, set[str]]
+    expr: str, local: dict[str, str], assigned: dict[str, set[str]], text: str = ""
 ) -> str:
-    text = expr.strip().rstrip(",")
-    if text.startswith("{") and text.endswith("}"):
-        text = text[1:-1].strip()
-        if text.startswith("return "):
-            text = text[len("return ") :].strip()
-    if len(text) >= 2 and text[0] == '"' and text[-1] == '"' and text.count('"') == 2:
-        return text[1:-1]
-    if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", text):
-        return _resolve_ident(text, local, assigned) or f"unresolved:{text}"
+    value = _unwrap_parens(expr.strip().rstrip(","))
+    if value.startswith("{") and value.endswith("}"):
+        value = value[1:-1].strip()
+        if value.startswith("return "):
+            value = value[len("return ") :].strip()
+    if len(value) >= 2 and value[0] == '"' and value[-1] == '"' and value.count('"') == 2:
+        return value[1:-1]
+    if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", value):
+        return _resolve_ident(value, local, assigned) or f"unresolved:{value}"
+    call = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*\)", value)
+    if call:
+        return _resolve_call(call.group(1), text, local, assigned) or f"unresolved:{call.group(1)}()"
+    text = value
     getenv = re.fullmatch(
         r'System\.getenv\(\s*"[^"]+"\s*\)\s*\?:\s*(?:"([^"]+)"|([A-Za-z_][A-Za-z0-9_]*))',
         text,
@@ -711,28 +790,54 @@ def _branch_image(
     return f"unresolved:{' '.join(text.split())[:80]}"
 
 
+def _elvis_fallback(
+    text: str, local: dict[str, str], assigned: dict[str, set[str]], file_text: str
+) -> str | None:
+    marker = text.rfind("?:")
+    if marker < 0:
+        return None
+    return _branch_image(text[marker + 2 :], local, assigned, file_text)
+
+
 def _dynamic_branch_images(
-    arg: str, local: dict[str, str], assigned: dict[str, set[str]]
+    arg: str, local: dict[str, str], assigned: dict[str, set[str]], file_text: str
 ) -> list[str]:
     # A pinned literal in one branch does not inventory the image the other branch can start.
-    text = arg.strip()
+    text = _unwrap_parens(arg)
     images: list[str] = []
+    when_branches = _split_when_branches(text)
+    if when_branches is not None:
+        if not when_branches:
+            return ["unresolved:when"]
+        return [_branch_image(branch, local, assigned, file_text) for branch in when_branches]
     branches = _split_if_branches(text)
     if branches:
-        images.extend(_branch_image(branch, local, assigned) for branch in branches)
+        images.extend(_branch_image(branch, local, assigned, file_text) for branch in branches)
         return images
     take = re.match(
-        r"([A-Za-z_][A-Za-z0-9_]*)\s*\.\s*(?:takeIf|takeUnless)\s*\{",
+        r"(?:([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*\)|([A-Za-z_][A-Za-z0-9_]*))\s*\??\.\s*(?:takeIf|takeUnless)\s*\{",
         text,
     )
     if take:
-        resolved = _resolve_ident(take.group(1), local, assigned)
-        images.append(resolved or f"unresolved:{take.group(1)}")
+        if take.group(1):
+            resolved = _resolve_call(take.group(1), file_text, local, assigned)
+            images.append(resolved or f"unresolved:{take.group(1)}()")
+        else:
+            resolved = _resolve_ident(take.group(2), local, assigned)
+            images.append(resolved or f"unresolved:{take.group(2)}")
+        fallback = _elvis_fallback(text, local, assigned, file_text)
+        if fallback:
+            images.append(fallback)
         return images
+    if "takeIf" in text or "takeUnless" in text:
+        return ["unresolved:takeIf"]
     elvis = re.match(r"([A-Za-z_][A-Za-z0-9_]*)\s*\?:", text)
     if elvis and not text.startswith("System."):
         resolved = _resolve_ident(elvis.group(1), local, assigned)
         images.append(resolved or f"unresolved:{elvis.group(1)}")
+        fallback = _elvis_fallback(text, local, assigned, file_text)
+        if fallback:
+            images.append(fallback)
     return images
 
 
@@ -1124,6 +1229,38 @@ def self_test() -> int:
                 "TakeIf.kt",
                 'val raw = "example/takeif:1"\n'
                 'GenericContainer(raw.takeIf { true } ?: "postgres:18.6-alpine")\n',
+            ),
+            (
+                "WhenGetenv.kt",
+                "val flag = true\n"
+                'GenericContainer(when (flag) { true -> "postgres:18.6-alpine"; false -> System.getenv("OB_IT_UNPINNED_IMAGE") })\n',
+            ),
+            (
+                "WhenIdent.kt",
+                "val flag = true\n"
+                'val other = "example/when-ident:1"\n'
+                'GenericContainer(when (flag) { true -> "postgres:18.6-alpine"; false -> other })\n',
+            ),
+            (
+                "ParenIf.kt",
+                "val flag = true\n"
+                'GenericContainer((if (flag) "postgres:18.6-alpine" else System.getenv("OB_IT_UNPINNED_IMAGE")))\n',
+            ),
+            (
+                "TakeIfFallback.kt",
+                'val raw = "postgres:18.6-alpine"\n'
+                'val fallback = "example/takeif-fallback:1"\n'
+                "GenericContainer(raw.takeIf { false } ?: fallback)\n",
+            ),
+            (
+                "TakeIfFun.kt",
+                'fun raw() = "example/takeif-fun:1"\n'
+                'GenericContainer(raw().takeIf { true } ?: "postgres:18.6-alpine")\n',
+            ),
+            (
+                "TakeIfSafe.kt",
+                'val raw: String? = "example/takeif-safe:1"\n'
+                'GenericContainer(raw?.takeIf { true } ?: "postgres:18.6-alpine")\n',
             ),
         ):
             (src / name).write_text(body)
