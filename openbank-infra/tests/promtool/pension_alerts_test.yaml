@@ -67,6 +67,33 @@ tests:
         exp_alerts: []
 
   - interval: 1m
+    name: "an annuity purchase APPLIED for 3h fires PensionAnnuityPurchaseAppliedStuck"
+    input_series:
+      - series: 'openbank_pension_queue_oldest_age_seconds{queue="annuity_purchases_applied",pod="p1"}'
+        values: "10800+60x30"
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: PensionAnnuityPurchaseAppliedStuck
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: pension
+            exp_annotations:
+              description: "The oldest APPLIED annuity purchase is 3h 16m 0s old. The premium may already have been paid. Restart it with the operator sync; do not pay the partner by hand."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/pension-alerts.md#pensionannuitypurchaseappliedstuck"
+              summary: "Pension annuity purchase APPLIED for more than 2 hours"
+
+  - interval: 1m
+    name: "an annuity purchase APPLIED for 30 minutes does NOT fire PensionAnnuityPurchaseAppliedStuck"
+    input_series:
+      - series: 'openbank_pension_queue_oldest_age_seconds{queue="annuity_purchases_applied",pod="p1"}'
+        values: "1800+60x30"
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: PensionAnnuityPurchaseAppliedStuck
+        exp_alerts: []
+
+  - interval: 1m
     name: "a claim PENDING for 121 days fires PensionIncentiveClaimsUnfiled"
     input_series:
       - series: 'openbank_pension_queue_oldest_age_seconds{queue="incentive_claims_pending",pod="p1"}'

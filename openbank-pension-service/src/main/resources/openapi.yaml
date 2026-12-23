@@ -27,7 +27,8 @@ info:
   #        reference) and Contract gains `participantBirthDate`. MINOR per ADR-0048.
   # 2.4.0: additive (#19354) — error answers of the annuity refund: 409 and 503 on the operator sync,
   #        503 on the cooling-off cancellation. MINOR per ADR-0048.
-  version: 2.4.0
+  # 2.4.1: the operator annuity sync also resumes a purchase left SELECTED or APPLIED (#19368).
+  version: 2.4.1
   description: |
     Participant-side pension contracts (ADR-0334). A contract is created under the jurisdiction
     pack in force on its creation date and PINS that pack version for life; incentive evaluation
@@ -2475,7 +2476,7 @@ paths:
     post:
       tags: [Pension operations]
       operationId: syncAnnuityPurchase
-      summary: Ask the partner where an in-flight purchase or a cancellation refund stands, and apply it
+      summary: Resume an in-flight annuity purchase, or apply a cancellation refund, with the same keys
       parameters:
         - name: purchaseId
           in: path

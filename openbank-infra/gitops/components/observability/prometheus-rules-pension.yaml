@@ -68,6 +68,22 @@ spec:
               domestic-payment-service availability.
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/pension-alerts.md#pensionpaymentinstructionsstuck"
 
+        # An annuity purchase stays APPLIED after the payout workflow has used its attempts.
+        # The age is the purchase row, not a failed-workflow count: a finished workflow emits nothing.
+        - alert: PensionAnnuityPurchaseAppliedStuck
+          expr: max(openbank_pension_queue_oldest_age_seconds{queue="annuity_purchases_applied"}) > 2 * 3600
+          for: 15m
+          labels:
+            severity: warning
+            team: pension
+          annotations:
+            summary: "Pension annuity purchase APPLIED for more than 2 hours"
+            description: >-
+              The oldest APPLIED annuity purchase is {{ $value | humanizeDuration }} old.
+              The premium may already have been paid. Restart it with the operator sync;
+              do not pay the partner by hand.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/pension-alerts.md#pensionannuitypurchaseappliedstuck"
+
         # CZ state-contribution claims are filed per quarter (ZDPS §16(2)); a claim still
         # PENDING four months after it was created has missed its filing window.
         - alert: PensionIncentiveClaimsUnfiled

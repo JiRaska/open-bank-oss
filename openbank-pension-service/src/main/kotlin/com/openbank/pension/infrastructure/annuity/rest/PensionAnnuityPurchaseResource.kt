@@ -70,7 +70,10 @@ class PensionAnnuityPurchaseResource {
         val synced = marketplace.sync(purchaseId)
         // The payout workflow may have exhausted its retries while the partner was deciding; a
         // re-start is idempotent (workflow id = payout id) and settles the payout from the new state.
-        if (synced.status == AnnuityPurchaseStatus.ACTIVE || synced.status == AnnuityPurchaseStatus.FAILED) {
+        // An APPLIED purchase is restarted too: sync resumes it, and the workflow records the payout.
+        if (synced.status != AnnuityPurchaseStatus.OFFERED &&
+            synced.status != AnnuityPurchaseStatus.CANCELLED
+        ) {
             launcher.startPayout(synced.id)
         }
         return AnnuityPurchaseResponse.from(synced)

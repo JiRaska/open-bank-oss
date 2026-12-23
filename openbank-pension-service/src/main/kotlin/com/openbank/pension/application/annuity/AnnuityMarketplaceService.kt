@@ -240,6 +240,9 @@ class AnnuityMarketplaceService(
                 ?: throw ExitNotFoundException("annuity purchase $purchaseId not found")
         val contract = contracts.get(Caller.STAFF, purchase.contractId)
         return when (purchase.status) {
+            // The payout workflow may already have exhausted its attempts. place() resumes from
+            // the stored status and repeats the same keys, so this cannot pay twice (#19368).
+            AnnuityPurchaseStatus.SELECTED, AnnuityPurchaseStatus.APPLIED -> resumePlacement(purchase, contract)
             AnnuityPurchaseStatus.PREMIUM_SENT -> followPolicy(purchase, snapshot(purchase))
             AnnuityPurchaseStatus.CANCELLED ->
                 if (purchase.compensation == AnnuityCompensation.NONE) {
@@ -250,6 +253,18 @@ class AnnuityMarketplaceService(
                     purchase
                 }
             else -> purchase
+        }
+    }
+
+    private suspend fun resumePlacement(purchase: AnnuityPurchase, contract: PensionContract): AnnuityPurchase {
+        val payout = stores.payouts.findById(purchase.id)
+            ?: throw ExitNotFoundException("payout ${purchase.id} not found")
+        return try {
+            place(payout, contract)
+            requireNotNull(stores.purchases.findById(purchase.id))
+        } catch (pending: AnnuityStepPendingException) {
+            // The partner has not decided. The purchase stays where place() left it.
+            stores.purchases.findById(purchase.id) ?: throw pending
         }
     }
 
