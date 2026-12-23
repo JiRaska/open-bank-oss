@@ -41,19 +41,17 @@ class TransactionReversalLinkIT {
     @TestSecurity(user = "00000000-0000-0000-0000-000000000099", roles = ["ROLE_OPERATOR"])
     fun `a reversal persists reversal_of and is_reversal on the real row`() {
         val source = UUID.randomUUID()
-        val target = UUID.randomUUID()
         val originalId = RestAssured.given()
             .contentType("application/json")
             .body(
                 """
                 {
                   "idempotencyKey": "${UUID.randomUUID()}",
-                  "type": "TRANSFER",
+                  "type": "DEBIT",
                   "sourceAccountId": "$source",
-                  "targetAccountId": "$target",
                   "amount": "150.00",
                   "currencyCode": "CZK",
-                  "description": "Reversal-link IT transfer",
+                  "description": "Reversal-link IT debit",
                   "valueDate": "$today"
                 }
                 """.trimIndent(),
@@ -95,6 +93,59 @@ class TransactionReversalLinkIT {
                     .describedAs("transaction.reversed outbox row for the original")
                     .isTrue()
                 assertThat(rs.getString("payload")).contains("TransactionReversed")
+            }
+        }
+    }
+
+    @Test
+    @TestSecurity(user = "00000000-0000-0000-0000-000000000099", roles = ["ROLE_OPERATOR"])
+    fun `a completed transfer with a payee is refused and stays completed`() {
+        val source = UUID.randomUUID()
+        val target = UUID.randomUUID()
+        val originalId = RestAssured.given()
+            .contentType("application/json")
+            .body(
+                """
+                {
+                  "idempotencyKey": "${UUID.randomUUID()}",
+                  "type": "TRANSFER",
+                  "sourceAccountId": "$source",
+                  "targetAccountId": "$target",
+                  "amount": "150.00",
+                  "currencyCode": "CZK",
+                  "description": "Reversal-link IT transfer",
+                  "valueDate": "$today"
+                }
+                """.trimIndent(),
+            )
+            .post("/api/v1/transactions")
+            .then().statusCode(201)
+            .extract().jsonPath().getString("id")
+
+        RestAssured.given()
+            .contentType("application/json")
+            .body("""{"idempotencyKey": "${UUID.randomUUID()}", "reason": "in-house transfer"}""")
+            .post("/api/v1/transactions/$originalId/reverse")
+            .then().statusCode(422)
+
+        val status = RestAssured.given()
+            .get("/api/v1/transactions/$originalId")
+            .then().statusCode(200)
+            .extract().jsonPath().getString("status")
+        assertThat(status).isEqualTo("COMPLETED")
+
+        DriverManager.getConnection(jdbcUrl, jdbcUser, jdbcPassword).use { conn ->
+            conn.createStatement().executeQuery(
+                "SELECT status FROM transactions WHERE id = '$originalId'",
+            ).use { rs ->
+                assertThat(rs.next()).isTrue()
+                assertThat(rs.getString("status")).isEqualTo("COMPLETED")
+            }
+            conn.createStatement().executeQuery(
+                "SELECT count(*) FROM transactions WHERE reversal_of = '$originalId'",
+            ).use { rs ->
+                assertThat(rs.next()).isTrue()
+                assertThat(rs.getInt(1)).isZero()
             }
         }
     }

@@ -109,9 +109,20 @@ class ServiceDocsFreshnessTest(unittest.TestCase):
         cls.git("commit", "-m", "delete shared docs while changing code")
         cls.deleted_shared_doc_with_code = cls.git("rev-parse", "HEAD")
 
+        cls.git("checkout", "-b", "new-undocumented-service-pr", cls.base)
+        cls.add_service("delta", docs=None)
+        cls.new_undocumented_service = cls.git("rev-parse", "HEAD")
+
+        cls.git("checkout", "-b", "new-documented-service-pr", cls.base)
+        cls.add_service("delta", docs="Delta docs\n")
+        cls.new_documented_service = cls.git("rev-parse", "HEAD")
+
         cls.git("checkout", "main")
         cls.write("openbank-beta-service/src/main/App.kt", "unrelated main change\n")
         cls.commit("main advances after PR opens")
+        # A service that lands on main after the PR was cut: the synthetic merge checkout has it,
+        # the PR head does not.
+        cls.add_service("gamma", docs="Gamma docs\n")
         cls.git("merge", "--no-ff", "documented-pr", "-m", "synthetic PR merge")
 
     @classmethod
@@ -126,6 +137,20 @@ class ServiceDocsFreshnessTest(unittest.TestCase):
         target = cls.repo / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content)
+
+    @classmethod
+    def add_service(cls, name, docs):
+        module = f"openbank-{name}-service"
+        files = {
+            f"{module}/build.gradle.kts": 'plugins { id("openbank.quarkus-service") }\ndependencies { implementation(project(":openbank-libs-runtime")) }\n',
+            f"{module}/src/main/App.kt": "initial\n",
+        }
+        if docs is not None:
+            files[f"{module}/src/main/resources/docs/README.md"] = docs
+        for path, content in files.items():
+            cls.write(path, content)
+        cls.git("add", "--", *files)
+        cls.git("commit", "-m", f"add {name} service")
 
     @classmethod
     def commit(cls, message):
@@ -156,6 +181,22 @@ class ServiceDocsFreshnessTest(unittest.TestCase):
         wrong_head = self.gate("--head", "HEAD")
         self.assertEqual(1, wrong_head.returncode)
         self.assertIn("openbank-beta-service", wrong_head.stderr)
+
+    def test_service_landed_on_main_after_the_pr_was_cut_is_not_a_failure(self):
+        gamma = "openbank-gamma-service/build.gradle.kts"
+        self.assertTrue((self.repo / gamma).is_file())
+        self.assertEqual("", self.git("ls-tree", "--name-only", self.documented, "--", gamma))
+        result = self.gate("--head", self.documented)
+        self.assertEqual(0, result.returncode, result.stderr)
+
+    def test_new_service_without_documentation_fails(self):
+        result = self.gate("--head", self.new_undocumented_service)
+        self.assertEqual(1, result.returncode)
+        self.assertIn("openbank-delta-service", result.stderr)
+
+    def test_new_service_with_documentation_passes(self):
+        result = self.gate("--head", self.new_documented_service)
+        self.assertEqual(0, result.returncode, result.stderr)
 
     def test_undocumented_service_change_fails(self):
         result = self.gate("--head", self.undocumented)
