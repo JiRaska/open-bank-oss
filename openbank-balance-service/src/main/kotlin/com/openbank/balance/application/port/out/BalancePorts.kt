@@ -213,4 +213,11 @@ interface BalanceMovementPort {
         amount: BigDecimal,
         actorId: String,
     ): MovementOutcome
+
+    /**
+     * True when this credit reference already landed. A replay must return the stored balance
+     * even if the account can no longer be credited; the standing check applies only to the
+     * first application (#19363).
+     */
+    suspend fun creditAlreadyApplied(accountId: UUID, currency: String, referenceId: String): Boolean
 }

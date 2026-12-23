@@ -393,6 +393,77 @@ class BalanceServiceTest {
         assertEquals("SYSTEM", movement.events.single().actorType)
     }
 
+    @Test
+    fun `a credit is refused when the account standing says it may not be credited`(): Unit = runBlocking {
+        val balanceRepo = FakeBalanceRepository(sampleBalance())
+        val movement = FakeBalanceMovementPort(balanceRepo)
+        val service = BalanceService(
+            balanceRepo,
+            FakeHoldRepository(),
+            movement,
+            standing = { false },
+        )
+
+        assertThrows<AccountNotCreditableException> {
+            service.credit(
+                CreditAccountCommand(
+                    balanceRepo.seed.accountId,
+                    Money.of(BigDecimal("5.00"), "CZK"),
+                    "ref-closed",
+                ),
+            )
+        }
+        assertTrue(movement.events.isEmpty())
+    }
+
+    @Test
+    fun `a credit fails closed when account standing cannot be read`(): Unit = runBlocking {
+        val balanceRepo = FakeBalanceRepository(sampleBalance())
+        val movement = FakeBalanceMovementPort(balanceRepo)
+        val service = BalanceService(
+            balanceRepo,
+            FakeHoldRepository(),
+            movement,
+            standing = { null },
+        )
+
+        assertThrows<AccountStandingUnavailableException> {
+            service.credit(
+                CreditAccountCommand(
+                    balanceRepo.seed.accountId,
+                    Money.of(BigDecimal("5.00"), "CZK"),
+                    "ref-unknown",
+                ),
+            )
+        }
+        assertTrue(movement.events.isEmpty())
+    }
+
+    @Test
+    fun `a replayed credit succeeds even after the account can no longer be credited`(): Unit = runBlocking {
+        val balanceRepo = FakeBalanceRepository(sampleBalance())
+        val movement = FakeBalanceMovementPort(balanceRepo)
+        var creditable = true
+        val service = BalanceService(
+            balanceRepo,
+            FakeHoldRepository(),
+            movement,
+            standing = { creditable },
+        )
+        val command = CreditAccountCommand(
+            balanceRepo.seed.accountId,
+            Money.of(BigDecimal("5.00"), "CZK"),
+            "ref-replay",
+        )
+
+        service.credit(command)
+        creditable = false
+        val replay = service.credit(command)
+
+        assertEquals(0, replay.bookedAmount.compareTo(BigDecimal("105.00")))
+        assertEquals(1, movement.events.size)
+    }
+
     /**
      * The wire, not the object (#3994).
      *
@@ -519,6 +590,9 @@ class BalanceServiceTest {
             amount: BigDecimal,
             actorId: String,
         ) = apply(accountId, currency, referenceId, "DEBIT", amount, actorId) { it.applyDebit(amount) }
+
+        override suspend fun creditAlreadyApplied(accountId: UUID, currency: String, referenceId: String): Boolean =
+            "$accountId|$currency|$referenceId|CREDIT" in applied
 
         @Suppress("LongParameterList")
         private fun apply(

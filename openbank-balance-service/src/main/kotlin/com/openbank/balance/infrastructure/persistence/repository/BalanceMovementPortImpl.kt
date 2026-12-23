@@ -64,6 +64,11 @@ class BalanceMovementPortImpl(
         actorId: String,
     ): MovementOutcome = apply(accountId, currency, referenceId, "DEBIT", amount, actorId) { it.applyDebit(amount) }
 
+    override suspend fun creditAlreadyApplied(accountId: UUID, currency: String, referenceId: String): Boolean =
+        Panache.withSession {
+            dedupRepo.findById(BalanceMovementId(accountId, currency, referenceId, "CREDIT"))
+        }.awaitSuspending() != null
+
     // Dedup-marker check, balance mutation, marker write AND the BALANCE_UPDATED outbox row share
     // ONE transaction: either all land or none do (#8510 — before it, the event went out through a
     // bare emitter AFTER this transaction committed, a dual write that could lose the event or

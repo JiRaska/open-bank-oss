@@ -23,6 +23,8 @@ import java.util.UUID
 class BalanceNotFoundException(msg: String) : RuntimeException(msg)
 class InsufficientFundsException(msg: String) : RuntimeException(msg)
 class HoldNotFoundException(msg: String) : RuntimeException(msg)
+class AccountNotCreditableException(msg: String) : RuntimeException(msg)
+class AccountStandingUnavailableException(msg: String) : RuntimeException(msg)
 
 private const val SQLSTATE_UNIQUE_VIOLATION = "23505"
 private const val HOLD_REFERENCE_CONSTRAINT = "uq_balance_holds_reference"
@@ -38,6 +40,7 @@ class BalanceService(
     private val movementPort: BalanceMovementPort,
     private val clock: Clock,
     private val accountingClock: AccountingClock = AccountingClock.bank(clock),
+    private val standing: AccountStandingPort = AccountStandingPort { true },
 ) : BalanceUseCase {
 
     // CDI entry point: injects the production UTC clock. Tests use the primary constructor with a
@@ -48,6 +51,22 @@ class BalanceService(
     // repository layer in the same transaction as the state change (HoldRepository.saveWithEvent /
     // releaseWithEvent, BalanceMovementPort), so a service-level publisher would be a dual write.
     @Inject
+    constructor(
+        balanceRepo: BalanceRepository,
+        holdRepo: HoldRepository,
+        movementPort: BalanceMovementPort,
+        standing: AccountStandingPort,
+    ) : this(
+        balanceRepo,
+        holdRepo,
+        movementPort,
+        Clock.systemUTC(),
+        standing = standing,
+    )
+
+    // Existing tests construct the service with the three ports and the UTC clock. Standing
+    // defaults to creditable there so those cases keep covering money movement; the credit
+    // standing cases pass the port explicitly.
     constructor(
         balanceRepo: BalanceRepository,
         holdRepo: HoldRepository,
@@ -261,6 +280,21 @@ class BalanceService(
         // re-applied. The BALANCE_UPDATED outbox row is written by the port impl inside the mutation's
         // own transaction (#8510), and only on the first application — a replay writes nothing, so it
         // never double-counts in downstream projections either.
+        //
+        // Standing is checked only before the first application. A replay of a credit that already
+        // landed must still succeed after the account is closed; refusing it would make a lost
+        // response look like a new refusal while the money stayed credited (#19363).
+        if (!movementPort.creditAlreadyApplied(cmd.accountId, cmd.currency, cmd.referenceId)) {
+            when (standing.mayCredit(cmd.accountId)) {
+                true -> Unit
+                false -> throw AccountNotCreditableException(
+                    "Account ${cmd.accountId} cannot receive a credit",
+                )
+                null -> throw AccountStandingUnavailableException(
+                    "Account standing is temporarily unavailable",
+                )
+            }
+        }
         return movementPort.applyCredit(
             cmd.accountId,
             cmd.currency,

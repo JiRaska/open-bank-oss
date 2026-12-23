@@ -113,6 +113,13 @@ pohybu pro credit/debit (V8), dřív než jakýkoli zápis a outbox event. Plat�
 | není ISO 4217 kód s minor unit (`XYZ`, `EURO`, `XAU`, prázdný) | 400 `CURRENCY_UNSUPPORTED` |
 | chybějící částka/měna, víc než 19 celých číslic | 400 `VALIDATION_ERROR` |
 | `amount` holdu/creditu/debitu nula nebo méně; záporný overdraft limit | 400 `VALIDATION_ERROR` |
+| první aplikace creditu, když standing účtu publikuje `mayCredit: false` | 422 `ACCOUNT_NOT_CREDITABLE` |
+| první aplikace creditu, když standing účtu nejde přečíst | 503 `ACCOUNT_STANDING_UNAVAILABLE` |
+
+Přímý credit čte standing, který publikuje account-service. `ACTIVE` a `DORMANT` lze kreditovat.
+`CLOSED`, `FROZEN` a `PENDING_ACTIVATION` se odmítnou, protože standing už publikuje
+`mayCredit: false`. Replay `referenceId`, který už dopadl, vrátí uložený zůstatek i tehdy, když
+účet už kreditovat nelze.
 
 Tělo je platformní RFC 9457 `ProblemDetail`; `violations[].field` jmenuje pole a odmítnutá hodnota se
 nikdy nevrací. Nic se nerezervuje, nezaúčtuje ani neohlásí a `referenceId` zůstává volné, takže
