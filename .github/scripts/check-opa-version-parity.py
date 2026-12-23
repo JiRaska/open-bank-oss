@@ -159,8 +159,19 @@ def _gh_opa_commands(text: str) -> list[str]:
     return commands
 
 
-def workflow_findings(path: pathlib.Path, pin: dict) -> list[str]:
-    text = path.read_text(errors="replace")
+def _without_quoted(text: str) -> str:
+    # A checker fixture quotes an old download as a sample. A live curl in the
+    # same file is not inside those quotes.
+    return re.sub(
+        r'"""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',
+        "",
+        text,
+    )
+
+
+def workflow_findings(path: pathlib.Path, pin: dict, text: str | None = None) -> list[str]:
+    if text is None:
+        text = path.read_text(errors="replace")
     if not _installs_opa(text):
         return []
     found: list[str] = []
@@ -237,7 +248,7 @@ def image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int]:
         # A runtime test, a Makefile, a suffixless installer, and a service-local
         # script are still image copies. Skipping *_test.py left those pins green.
         install_copy = path.name in {"Makefile", "makefile", "GNUmakefile"} or path.suffix in {
-            ".mk", ".bash", ".sh", ".py", ".kt", ".java", ".kts",
+            ".mk", ".bash", ".sh", ".py", ".kt", ".java", ".kts", ".groovy",
         } or path.suffix == ""
         script_copy = path.name != "check-opa-version-parity.py" and (
             (root / SCRIPTS) in path.parents
@@ -407,7 +418,7 @@ def deploy_image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int
 def kotlin_image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int]:
     found: list[str] = []
     count = 0
-    for path in sorted(list(root.rglob("*.kt")) + list(root.rglob("*.java"))):
+    for path in sorted(list(root.rglob("*.kt")) + list(root.rglob("*.java")) + list(root.rglob("*.groovy"))):
         text_path = str(path)
         if "/src/test/" not in text_path and "/src/main/" not in text_path and "/src/testFixtures/" not in text_path:
             continue
@@ -482,42 +493,41 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
             continue
         for ref in SCRIPT_REF.findall(path.read_text(errors="replace")):
             referenced.add(root / ref)
-    script_dirs = [root / SCRIPTS, root / "scripts"]
+    # An installer under openbank-infra/scripts or a service tools/ directory is
+    # still a copy. Walking only .github/scripts and repo scripts/ left those green.
     script_paths = set(referenced)
-    for script_dir in script_dirs:
-        if not script_dir.is_dir():
-            continue
-        for path in script_dir.rglob("*"):
-            if not path.is_file() or path.name == "check-opa-version-parity.py":
-                continue
-            if "__pycache__" in path.parts:
-                continue
-            install_suffix = path.suffix in {".py", ".sh", ".bash", ".yml", ".yaml", ".mk"} or path.suffix == "" or path.name in {"Makefile", "makefile"}
-            if not install_suffix:
-                continue
-            # Checker self-tests quote old download URLs as fixtures. A runtime
-            # *_test.py that downloads OPA is still an install copy.
-            if (path.name.startswith("check-") or path.name.startswith("check_")) and (
-                path.name.endswith("_test.py")
-                or "def self_test" in path.read_text(errors="replace")
-                or "self-test" in path.read_text(errors="replace")
-            ):
-                continue
-            script_paths.add(path)
     for path in sorted(root.rglob("*")):
         if not path.is_file() or ".git" in path.parts or path.name == "check-opa-version-parity.py":
             continue
-        if path.name not in {"Makefile", "makefile", "GNUmakefile"} and path.suffix not in {".mk", ".bash"}:
+        if "__pycache__" in path.parts:
+            continue
+        # Workflows and actions are already counted above. Counting them again
+        # doubles the subject total on a matching tree.
+        if (root / WORKFLOWS) in path.parents or (root / ACTIONS) in path.parents:
+            continue
+        install_suffix = (
+            path.suffix in {".py", ".sh", ".bash", ".yml", ".yaml", ".mk", ".groovy"}
+            or path.suffix == ""
+            or path.name in {"Makefile", "makefile", "GNUmakefile"}
+        )
+        if not install_suffix:
             continue
         script_paths.add(path)
     for path in sorted(script_paths):
         if not path.is_file():
             continue
         text = path.read_text(errors="replace")
-        if not _installs_opa(text):
+        scan = text
+        # Only a checker self-test may quote an old download as a fixture.
+        # An unreferenced check-* installer still has to name the pin.
+        if (path.name.startswith("check-") or path.name.startswith("check_")) and (
+            "def self_test" in text or "self-test" in text
+        ):
+            scan = _without_quoted(text)
+        if not _installs_opa(scan):
             continue
         workflows += 1
-        findings.extend(workflow_findings(path, pin))
+        findings.extend(workflow_findings(path, pin, scan))
     images, image_count = image_findings(root, pin)
     findings.extend(images)
     deploy_findings, deploy_count = deploy_image_findings(root, pin)
