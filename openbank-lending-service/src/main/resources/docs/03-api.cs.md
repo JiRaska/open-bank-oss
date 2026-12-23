@@ -25,7 +25,7 @@ Třída resource je role-gated; **jednající principal je vždy ověřený JWT 
 | `/applications/{id}/decision` | `POST` | `ROLE_CREDIT_RISK`, `ROLE_ADMIN` | Rozhodnutí ve `FOUR_EYES` (checker). Musí se lišit od navrhovatele. 200 / 409 |
 | `/applications/{id}/disburse` | `POST` | `ROLE_LENDING_OFFICER`, `ROLE_ADMIN` | Čerpání ve `READY_TO_DISBURSE` se zaznamenaným rozhodnutím. Čerpající se musí lišit od navrhovatele i schvalovatele. 201 / 409 |
 | `/loans` | `GET` | (role třídy) | Seznam úvěrů dle `partyId` (povinný query) |
-| `/parties/{partyId}/arrears` | `GET` | `ROLE_API` | Zda je některý otevřený úvěr strany dnes po splatnosti. Tělo je `{"overdue": boolean}`. Uzavřené, vypořádané, zrušené, stažené a odepsané úvěry se nepočítají. Engagement smaže `ARREARS` jen když toto čtení uspěje a `overdue` je false. |
+| `/parties/{partyId}/arrears` | `GET` | `ROLE_API` | Zda je některý otevřený úvěr strany po splatnosti v účetním dni banky. Tělo je `{"overdue": boolean}`. Uzavřené, vypořádané, zrušené, stažené a odepsané úvěry se nepočítají. Engagement smaže `ARREARS` jen když toto čtení uspěje a `overdue` je false. |
 | `/loans/{id}` | `GET` | (role třídy) | 200 / 404 |
 | `/loans/{id}/schedule` | `GET` | (role třídy) | Splátkový kalendář |
 | `/loans/{id}/installments/{installmentId}/repay` | `POST` | (role třídy) | Zaznamenat splátku. 200 / 409 |

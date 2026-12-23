@@ -112,7 +112,7 @@ interface ServicingUseCase {
     fun listLoans(partyId: UUID): Uni<List<Loan>>
 
     /**
-     * Whether any loan of this party that is still on the book is past due today.
+     * Whether any loan of this party that is still on the book is past due on the bank accounting day.
      * Closed, settled, unwound, withdrawn and written-off loans are not counted.
      * The answer is the live schedule, not the last stage-changed event (#19255).
      */

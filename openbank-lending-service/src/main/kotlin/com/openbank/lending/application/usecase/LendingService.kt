@@ -1466,7 +1466,9 @@ class LendingService @Inject constructor(
     override fun listLoans(partyId: UUID): Uni<List<Loan>> = loans.findByParty(partyId)
 
     override fun partyHasOverdueLoan(partyId: UUID): Uni<Boolean> = loans.findByParty(partyId).flatMap { book ->
-        anyOverdue(book.filter { it.status !in ARREARS_CLOSED_STATES }, LocalDate.now(clock))
+        // Same accounting day as the provisioning cycle that emits loan.stage_changed.
+        // LocalDate.now(clock) is the UTC date and lags Prague after midnight.
+        anyOverdue(book.filter { it.status !in ARREARS_CLOSED_STATES }, AccountingClock.bank(clock).today())
     }
 
     private fun anyOverdue(open: List<Loan>, asOf: LocalDate): Uni<Boolean> {

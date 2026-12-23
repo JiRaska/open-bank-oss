@@ -633,7 +633,7 @@ disbursement controls (§7) are passed.
 
 ## 9h. Party arrears read for the engagement exclusion (#19255) — STRIDE supplement
 
-`GET /api/v1/lending/parties/{partyId}/arrears` is a new inbound REST surface. Engagement calls it on lending's private-CA mTLS listener (8443, client auth required) before it clears the marketing `ARREARS` exclusion. The body is one boolean. Loan ids and amounts stay inside lending.
+`GET /api/v1/lending/parties/{partyId}/arrears` is a new inbound REST surface. Engagement calls it on lending's private-CA mTLS listener (8443, client auth required) before it clears the marketing `ARREARS` exclusion. The body is one boolean. Days past due use the Prague accounting day, the same day the provisioning cycle uses. Loan ids and amounts stay inside lending.
 
 | Threat | Scenario | Mitigation |
 |---|---|---|

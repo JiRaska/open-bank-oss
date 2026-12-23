@@ -18,7 +18,7 @@ import org.eclipse.microprofile.openapi.annotations.tags.Tag
 import java.util.UUID
 
 /**
- * Whether any loan of this party is past due today (#19255).
+ * Whether any loan of this party is past due on the bank accounting day (#19255).
  *
  * Engagement clears the marketing `ARREARS` exclusion only when this read succeeds and answers
  * false. A caller that cannot reach the route must keep the exclusion: not knowing is not a cure.
@@ -33,7 +33,7 @@ class PartyArrearsResource(private val servicing: ServicingUseCase) {
     @GET
     @Path("/{partyId}/arrears")
     @Authorize(action = "lending.arrears.read", resource = "")
-    @Operation(summary = "Whether any open loan of this party is past due today")
+    @Operation(summary = "Whether any open loan of this party is past due on the bank accounting day")
     fun arrears(@PathParam("partyId") partyId: UUID): Uni<Map<String, Boolean>> =
         servicing.partyHasOverdueLoan(partyId).map { overdue -> mapOf("overdue" to overdue) }
 }

@@ -49,7 +49,7 @@ info:
   # 1.46.0 -> 1.47.0: additive read-only officer dossier with stable evidence pointers.
   # 1.47.0 -> 1.47.1: descriptions only. The decline review texts state what the review supports.
   # 1.47.1 -> 1.48.0: additive — GET /api/v1/lending/parties/{partyId}/arrears, a boolean for
-  #        whether any open loan of the party is past due today (#19255).
+  #        whether any open loan of the party is past due on the bank accounting day (#19255).
   version: 1.48.0
   description: >-
     Loan origination, servicing, collateral and IFRS 9 provisioning (ADR-0028). The loan book posts
@@ -444,9 +444,10 @@ paths:
     get:
       tags: [Lending]
       operationId: partyArrears
-      summary: Whether any open loan of this party is past due today
+      summary: Whether any open loan of this party is past due on the bank accounting day
       description: >-
-        Live days-past-due of every loan still on the book for this party. Closed, settled,
+        Live days-past-due of every loan still on the book for this party, on the Prague
+        accounting day. Closed, settled,
         unwound, withdrawn and written-off loans are not counted. The body is one boolean:
         engagement clears the marketing ARREARS exclusion only when this read succeeds and
         overdue is false. A caller that cannot reach this route must keep the exclusion.
