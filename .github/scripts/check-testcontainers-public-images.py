@@ -25,7 +25,7 @@ IMAGE_RE = re.compile(
     r"""(?:const val \w*IMAGE\w*\s*=\s*"([^"]+)"\s*\+\s*"([^"]+)")"""
 )
 FALLBACK_IMAGE_RE = re.compile(
-    r"""(?:""" + CONTAINER + r"""|DockerImageName\.parse|DockerImageName)\([\s\S]{0,320}?(?:\?:\s*|System\.getenv\(\s*"[^"]+"\s*,\s*|System\.getProperty\(\s*(?:key\s*=\s*)?"[^"]+"\s*,\s*(?:defaultValue\s*=\s*)?|System\.getProperties\(\)\.getProperty\(\s*"[^"]+"\s*,\s*)"([^"]+)"\)"""
+    r"""(?:""" + CONTAINER + r"""|DockerImageName\.parse|DockerImageName)\([\s\S]{0,4000}?(?:\?:\s*|System\.getenv\(\s*"[^"]+"\s*,\s*|System\.getProperty\(\s*(?:key\s*=\s*)?"[^"]+"\s*,\s*(?:defaultValue\s*=\s*)?|System\.getProperties\(\)\.getProperty\(\s*"[^"]+"\s*,\s*)"([^"]+)"\)"""
 )
 IMAGE_LITERAL_RE = re.compile(r'"([A-Za-z0-9.-]+(?:/[A-Za-z0-9._-]+)+:[^"]+)"')
 KEYCLOAK_DOCKERFILE_READ = 'System.getProperty("openbank.test.keycloak-dockerfile")'
@@ -41,7 +41,7 @@ CALL_ARG_RE = re.compile(
 )
 DEFAULT_CONTAINER_RE = re.compile(DEFAULT_CONTAINER + r"""\s*(?:<[^>]*>)?\s*\(\s*\)""")
 REASSIGN_RE = re.compile(
-    r"""(?:^|\n)\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"([^"]+)"""
+    r"""(?:^|[\n{;])\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"([^"]+)"""
 )
 # Visibility modifiers are part of the real test sources (`private val image = ...`).
 ASSIGN_RE = re.compile(
@@ -140,6 +140,8 @@ def referenced_images(root: Path) -> dict[str, list[str]]:
         text = path.read_text(errors="ignore")
         # Join the split temporal digest literal before matching.
         text = re.sub(r'"\s*\+\s*"', "", text)
+        # A triple-quoted image or fallback is the same string once the quotes are ordinary.
+        text = re.sub(r'"""([^"]*)"""', r'"\1"', text)
         texts.append((path, text))
         for name, image in (
             list(ASSIGN_RE.findall(text))
@@ -486,6 +488,9 @@ def self_test() -> int:
             ("Default.kt", "PostgreSQLContainer()\n"),
             ("Setter.kt", 'GenericContainer("postgres:18.6-alpine")\nsetDockerImageName("example/set-image:1")\n'),
             ("Reassign.kt", 'var image = "postgres:18.6-alpine"\nimage = "example/reassign:1"\nGenericContainer(image)\n'),
+            ("SameLineReassign.kt", 'var image = "postgres:18.6-alpine"\nfun start() { image = "example/reassign:1"; GenericContainer(image) }\n'),
+            ("TripleFallback.kt", 'PostgreSQLContainer(System.getProperty("demo.pg", """example/triple-fallback:1"""))\n'),
+            ("LongFallback.kt", "PostgreSQLContainer(" + ("/*" + ("x" * 548) + "*/ ") + 'System.getProperty("demo.pg", "example/long-fallback:1"))\n'),
             ("Mysql.kt", 'MySQLContainer("example/mysql-unpinned:1")\n'),
         ):
             (src / name).write_text(body)
