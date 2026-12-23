@@ -118,13 +118,15 @@ def _joined_lines(text: str) -> str:
 
 def _gh_opa_commands(text: str) -> list[str]:
     commands = []
-    for line in _joined_lines(text).splitlines():
+    joined = _joined_lines(text)
+    for line in joined.splitlines():
         if GH_DOWNLOAD.search(line) and OPA_REPO.search(line):
             commands.append(line)
-    # GH_REPO may be a workflow or step env key on another line.
-    if not commands and OPA_REPO.search(text) and GH_DOWNLOAD.search(_joined_lines(text)):
-        for line in _joined_lines(text).splitlines():
-            if GH_DOWNLOAD.search(line):
+    # GH_REPO may be a workflow or step env key on another line. A pinned
+    # same-line download must not hide a second unversioned download.
+    if OPA_REPO.search(text) and GH_DOWNLOAD.search(joined):
+        for line in joined.splitlines():
+            if GH_DOWNLOAD.search(line) and line not in commands:
                 commands.append(line)
     return commands
 
@@ -197,7 +199,13 @@ def image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int]:
             continue
         under_infra = INFRA in path.relative_to(root).parents or path.relative_to(root).parts[:1] == (str(INFRA),)
         deploy_like = path.suffix in {".yml", ".yaml", ".json"} or "Dockerfile" in path.name or path.name.startswith("docker-compose")
-        if not under_infra and not deploy_like:
+        script_copy = (
+            path.parent == root / SCRIPTS
+            and path.name != "check-opa-version-parity.py"
+            and not path.name.startswith("check-")
+            and not path.name.endswith("_test.py")
+        )
+        if not under_infra and not deploy_like and not script_copy:
             continue
         raw = path.read_bytes()
         if b"\0" in raw:
@@ -827,6 +835,25 @@ def self_test() -> int:
         "yaml GH_REPO drift fails",
         lambda root: (root / ".github/workflows/extra-env.yml").write_text(
             "jobs:\n  verify:\n    env:\n      GH_REPO: open-policy-agent/opa\n    steps:\n      - run: gh release download v1.21.1\n"
+        ),
+        lambda findings, subjects: any("1.21.1" in item for item in findings),
+    )
+    run_case(
+        "gh repo beside a pinned download fails",
+        lambda root: (root / ".github/workflows/opa-policy.yml").write_text(
+            (root / ".github/workflows/opa-policy.yml").read_text()
+            + "\n      - run: gh release download v1.23.3 --repo open-policy-agent/opa\n"
+            + "      - env:\n          GH_REPO: open-policy-agent/opa\n        run: gh release download --pattern opa_linux_amd64\n"
+        ),
+        lambda findings, subjects: any("names no OPA version" in item for item in findings),
+    )
+    run_case(
+        "script image drift fails",
+        lambda root: (
+            (root / ".github/scripts").mkdir(parents=True, exist_ok=True),
+            (root / ".github/scripts/test_service_application_readiness.py").write_text(
+                'image = "docker.io/openpolicyagent/opa:1.21.1"\n'
+            ),
         ),
         lambda findings, subjects: any("1.21.1" in item for item in findings),
     )
