@@ -92,7 +92,7 @@ The attempt counter alone does not establish durable age or reconciliation. The 
 
 An in-house transfer (`OWN_ACCOUNTS`, `INTERNAL_CLIENT`) is booked with the payee's account or not at all. account-service is asked for that account twice.
 
-**Before submission to the scheme.** If account-service answers that it does not hold the account (404 with the code `ACCOUNT_NOT_FOUND`), or the coordinates denote no issuable Czech account, the payment is `REJECTED` with `INVALID_ACCOUNT_NUMBER`. Nothing is sent or booked, no booking clock opens, and the customer is notified. If account-service gives no answer, the payment is not rejected; it goes on and settlement asks again.
+**Before submission to the scheme.** If account-service answers that it does not hold the account (404 with the code `ACCOUNT_NOT_FOUND`), or the coordinates denote no issuable Czech account, the payment is `REJECTED` with `INVALID_ACCOUNT_NUMBER`. If the same lookup says the payee may not be credited (`mayCredit: false`), the payment is `REJECTED` with `BENEFICIARY_ACCOUNT_CLOSED`. Nothing is sent or booked, no booking clock opens, and the customer is notified. If account-service gives no answer, or the answer does not say whether the account may be credited, the payment is not rejected; it goes on and settlement asks again. A booking that transaction-service then refuses with `TARGET_ACCOUNT_NOT_CREDITABLE` is terminal: the payment is `REJECTED` rather than retried.
 
 **At settlement**, before the booking is requested:
 

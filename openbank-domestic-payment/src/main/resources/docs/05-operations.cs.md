@@ -92,7 +92,7 @@ Samotný čítač pokusů nedokládá trvalé stáří ani reconciliation. Samos
 
 Interní převod (`OWN_ACCOUNTS`, `INTERNAL_CLIENT`) se zaúčtuje s účtem příjemce, nebo vůbec. Na tento účet se služba ptá account-service dvakrát.
 
-**Před odesláním do schématu.** Pokud account-service odpoví, že účet nevede (404 s kódem `ACCOUNT_NOT_FOUND`), nebo údaje neoznačují platné české číslo účtu, platba skončí v `REJECTED` s důvodem `INVALID_ACCOUNT_NUMBER`. Nic se neodešle ani nezaúčtuje, hodiny bookingu se neotevřou a zákazník dostane oznámení. Pokud account-service neodpoví, platba se nezamítne; pokračuje dál a settlement se zeptá znovu.
+**Před odesláním do schématu.** Pokud account-service odpoví, že účet nevede (404 s kódem `ACCOUNT_NOT_FOUND`), nebo údaje neoznačují platné české číslo účtu, platba skončí v `REJECTED` s důvodem `INVALID_ACCOUNT_NUMBER`. Pokud stejný dotaz řekne, že příjemce nelze připsat (`mayCredit: false`), platba skončí v `REJECTED` s `BENEFICIARY_ACCOUNT_CLOSED`. Nic se neodešle ani nezaúčtuje, hodiny bookingu se neotevřou a zákazník dostane oznámení. Pokud account-service neodpoví, nebo odpověď neřekne, zda lze účet připsat, platba se nezamítne; pokračuje dál a settlement se zeptá znovu. Zaúčtování, které transaction-service potom odmítne kódem `TARGET_ACCOUNT_NOT_CREDITABLE`, je konečné: platba skončí v `REJECTED` a neopakuje se.
 
 **Při settlementu**, dřív než se o zaúčtování požádá:
 

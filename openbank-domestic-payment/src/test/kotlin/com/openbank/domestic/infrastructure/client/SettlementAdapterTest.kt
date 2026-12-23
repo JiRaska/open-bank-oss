@@ -92,6 +92,20 @@ class SettlementAdapterTest {
     }
 
     @Test
+    fun `HTTP 422 that names an uncreditable target is a terminal refusal, not a retry`() {
+        val response = mockk<Response>()
+        every { response.status } returns 422
+        every { response.hasEntity() } returns true
+        every { response.readEntity(java.io.InputStream::class.java) } returns
+            """{"code":"TARGET_ACCOUNT_NOT_CREDITABLE"}""".byteInputStream()
+        every { response.close() } returns Unit
+        every { client.initiateTransaction(any()) } returns Uni.createFrom().item(response)
+
+        assertThat(settleFails())
+            .isInstanceOf(com.openbank.domestic.application.port.out.SettlementRefusedException::class.java)
+    }
+
+    @Test
     fun `HTTP 409 is a concurrent-state conflict - never settled`() {
         answer(409) { null }
 
