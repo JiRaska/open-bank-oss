@@ -34,7 +34,7 @@ PIN = pathlib.Path(".github/opa-pin.yaml")
 WORKFLOWS = pathlib.Path(".github/workflows")
 INFRA = pathlib.Path("openbank-infra")
 VERSION_IN_URL = re.compile(
-    r"(?:open-policy-agent/opa/releases/download/\s*v|openpolicyagent\.org/downloads/\s*v|"
+    r"(?:open-policy-agent/opa/releases/download/\s*v?|openpolicyagent\.org/downloads/\s*v?|"
     r"gh release download v)(\d+\.\d+\.\d+)"
 )
 GH_RELEASE_VERSION = re.compile(
@@ -81,8 +81,8 @@ ACTIONS = pathlib.Path(".github/actions")
 SCRIPTS = pathlib.Path(".github/scripts")
 SCRIPT_REF = re.compile(r"\.github/scripts/[A-Za-z0-9_./-]+")
 INSTALL_HINT = re.compile(
-    r"OPA_SHA256|open-policy-agent/opa/releases/(?:download/\s*v|latest/download)|"
-    r"openpolicyagent\.org/downloads/(?:\s*v|latest)|"
+    r"OPA_SHA256|open-policy-agent/opa/releases/(?:download/\s*v?\d|latest/download)|"
+    r"openpolicyagent\.org/downloads/(?:\s*v?\d|latest)|"
     r"(?:--repo(?:=|\s+)|(?:^|\s)-R(?:=|\s*)|GH_REPO\s*[:=]\s*)"
     r"[\"']?(?:https://github\.com/|github\.com/)?open-policy-agent/opa"
 )
@@ -113,12 +113,21 @@ def load_pin(root: pathlib.Path) -> dict:
 
 
 def _joined_lines(text: str) -> str:
-    return re.sub(r"\\\n\s*", " ", text)
+    # A shell continuation removes the newline. Inserting a space hides a version
+    # split across the continuation.
+    return re.sub(r"\\\n\s*", "", text)
 
 
 def _joined_strings(text: str) -> str:
-    # Bash `""` and Python `" "` concatenate adjacent string literals into one URL.
-    return re.sub(r'"\s*"', "", _joined_lines(text))
+    # Bash `""` / `''` and Python `" "` / `' '` / `"+" ` concatenate adjacent literals.
+    joined = _joined_lines(text)
+    joined = re.sub(r'"\s*#[^\n]*\n\s*"', "", joined)
+    joined = re.sub(r"'\s*#[^\n]*\n\s*'", "", joined)
+    joined = re.sub(r'"\s*\+\s*"', "", joined)
+    joined = re.sub(r"'\s*\+\s*'", "", joined)
+    joined = re.sub(r'"\s*"', "", joined)
+    joined = re.sub(r"'\s*'", "", joined)
+    return joined
 
 
 def _installs_opa(text: str) -> bool:
@@ -216,15 +225,26 @@ def image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int]:
         if not path.is_file() or ".git" in path.parts:
             continue
         under_infra = INFRA in path.relative_to(root).parents or path.relative_to(root).parts[:1] == (str(INFRA),)
-        deploy_like = path.suffix in {".yml", ".yaml", ".json"} or "Dockerfile" in path.name or path.name.startswith("docker-compose")
+        deploy_like = (
+            path.suffix in {".yml", ".yaml", ".json"}
+            or "Dockerfile" in path.name
+            or path.name == "Containerfile"
+            or path.name.startswith("docker-compose")
+        )
         script_copy = (
             (
                 (root / SCRIPTS) in path.parents
                 or (root / "scripts") in path.parents
             )
             and path.name != "check-opa-version-parity.py"
-            and not path.name.startswith("check-")
-            and not path.name.startswith("check_")
+            and not (
+                (path.name.startswith("check-") or path.name.startswith("check_") or path.name.endswith("_test.py"))
+                and (
+                    path.name.endswith("_test.py")
+                    or "self-test" in path.read_text(errors="replace")
+                    or "def self_test" in path.read_text(errors="replace")
+                )
+            )
         )
         if not under_infra and not deploy_like and not script_copy:
             continue
@@ -455,9 +475,11 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
             continue
         for ref in SCRIPT_REF.findall(path.read_text(errors="replace")):
             referenced.add(root / ref)
-    script_dir = root / SCRIPTS
+    script_dirs = [root / SCRIPTS, root / "scripts"]
     script_paths = set(referenced)
-    if script_dir.is_dir():
+    for script_dir in script_dirs:
+        if not script_dir.is_dir():
+            continue
         for path in script_dir.rglob("*"):
             if not path.is_file() or path.name == "check-opa-version-parity.py":
                 continue
