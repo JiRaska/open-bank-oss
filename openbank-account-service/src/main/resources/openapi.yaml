@@ -1401,14 +1401,14 @@ paths:
       responses:
         '200':
           description: Proposals
-        '403':
-          $ref: '#/components/responses/Forbidden'
           content:
             application/json:
               schema:
                 type: array
                 items:
                   $ref: '#/components/schemas/ProposalResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /api/v1/accounts/{accountId}/savings-goal/delegation/proposals/{proposalId}/decide:
     post:
