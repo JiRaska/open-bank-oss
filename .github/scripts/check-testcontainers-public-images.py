@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -232,6 +233,27 @@ def check(root: Path, inventory_path: Path) -> int:
     return 0
 
 
+def prewarm_preserves_empty_aliases(path: Path) -> int:
+    # Tab is IFS whitespace, so `read` drops an empty aliases column and the digest
+    # never reaches docker. The helper self-test reads the committed OpenBao row.
+    if not path.is_file():
+        print(f"missing prewarm helper: {path}")
+        return 1
+    result = subprocess.run(
+        ["bash", str(path), "--self-test"],
+        cwd=ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        print(result.stdout, end="")
+        print(result.stderr, end="")
+        print("prewarm helper does not preserve an empty inventory aliases column")
+        return 1
+    return 0
+
+
 def prewarm_rejects_digest_tags(path: Path) -> int:
     # Docker refuses `docker tag image name:tag@sha256:...`. A digest form still
     # resolves once the canonical tag exists, so the helper must not try to tag it.
@@ -403,6 +425,9 @@ def self_test() -> int:
         if prewarm_rejects_digest_tags(PREWARM) != 0:
             print("self-test: committed prewarm helper tags a digest reference")
             return 1
+        if prewarm_preserves_empty_aliases(PREWARM) != 0:
+            print("self-test: committed prewarm helper dropped an empty aliases column")
+            return 1
         print("self-test: dynamic image, unused pin, malformed digest, and digest tag were rejected")
         return 0
 
@@ -418,7 +443,10 @@ def main() -> int:
         status = check(ROOT, INVENTORY)
         if status != 0:
             return status
-        return prewarm_rejects_digest_tags(PREWARM)
+        status = prewarm_rejects_digest_tags(PREWARM)
+        if status != 0:
+            return status
+        return prewarm_preserves_empty_aliases(PREWARM)
     parser.error("pass --self-test or --enforce")
     return 2
 

@@ -5,6 +5,86 @@ set -euo pipefail
 # Hosted pull-request builds pull approved Testcontainers images by digest from a
 # public mirror, then tag the canonical names the tests use. Docker Hub is only the
 # same-digest fallback. The inventory is .github/testcontainers-public-images.tsv.
+#
+# Bash `read` treats tab as IFS whitespace, so an empty aliases column is dropped and
+# every later field shifts. The OpenBao row has no alias; that shift made the digest
+# empty and docker answered `invalid reference format`. Split on the tab character
+# instead, and keep empty fields.
+
+parse_inventory_row() {
+  local line="$1"
+  local rest="$line"
+  local field
+  local -a fields=()
+  local i
+  for i in 1 2 3 4; do
+    if [[ "$rest" != *$'\t'* ]]; then
+      return 1
+    fi
+    field="${rest%%$'\t'*}"
+    fields+=("$field")
+    rest="${rest#*$'\t'}"
+  done
+  if [[ "$rest" == *$'\t'* ]]; then
+    return 1
+  fi
+  fields+=("$rest")
+  canonical="${fields[0]}"
+  aliases="${fields[1]}"
+  mirror="${fields[2]}"
+  upstream="${fields[3]}"
+  digest="${fields[4]}"
+}
+
+inventory_self_test() {
+  local root line digest_seen=""
+  root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+  local inventory="$root/.github/testcontainers-public-images.tsv"
+  local canonical aliases mirror upstream digest
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ -z "$line" || "$line" == \#* || "$line" == canonical$'\t'* ]] && continue
+    if ! parse_inventory_row "$line"; then
+      printf 'inventory row must have 5 columns: %s\n' "$line" >&2
+      return 1
+    fi
+    if [[ "$canonical" == "quay.io/openbao/openbao:2.7.3" ]]; then
+      if [[ -n "$aliases" || "$mirror" != "quay.io/openbao/openbao" || "$digest" != "ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9" ]]; then
+        printf 'empty aliases column shifted the OpenBao inventory row\n' >&2
+        return 1
+      fi
+      digest_seen="$digest"
+    fi
+  done < "$inventory"
+  if [[ -z "$digest_seen" ]]; then
+    printf 'OpenBao inventory row is missing\n' >&2
+    return 1
+  fi
+  if parse_inventory_row $'example/image:1\talias\tmirror\tupstream'; then
+    printf 'short inventory row was accepted\n' >&2
+    return 1
+  fi
+  # An empty aliases column must stay empty under `set -u`.
+  aliases=""
+  local alias_count=0
+  local alias rest="$aliases"
+  while [[ -n "$rest" ]]; do
+    alias="${rest%%,*}"
+    rest="${rest#"$alias"}"
+    rest="${rest#,}"
+    [[ -n "$alias" ]] && alias_count=$((alias_count + 1))
+  done
+  if [[ "$alias_count" -ne 0 ]]; then
+    printf 'empty aliases column produced an alias\n' >&2
+    return 1
+  fi
+  printf 'prewarm inventory self-test passed\n'
+}
+
+if [[ "${1:-}" == "--self-test" ]]; then
+  inventory_self_test
+  exit $?
+fi
+
 : "${SERVICE:?SERVICE is required}"
 
 root="$(pwd)"
@@ -65,9 +145,11 @@ prewarm() {
   # Docker refuses a tag whose name is a digest reference (`name:tag@sha256:...`).
   # Once the canonical tag exists, that digest form resolves to the same image.
   docker tag "$source" "$canonical" </dev/null
-  local alias
-  IFS=',' read -r -a alias_list <<< "$aliases"
-  for alias in "${alias_list[@]}"; do
+  local alias rest="$aliases"
+  while [[ -n "$rest" ]]; do
+    alias="${rest%%,*}"
+    rest="${rest#"$alias"}"
+    rest="${rest#,}"
     [[ -n "$alias" ]] && docker tag "$source" "$alias" </dev/null
   done
 }
@@ -81,8 +163,16 @@ service_mentions() {
 }
 
 needed=0
-while IFS=$'\t' read -r canonical aliases mirror upstream digest; do
-  [[ -z "${canonical}" || "$canonical" == \#* || "$canonical" == canonical ]] && continue
+while IFS= read -r line || [[ -n "$line" ]]; do
+  [[ -z "$line" || "$line" == \#* || "$line" == canonical$'\t'* ]] && continue
+  if ! parse_inventory_row "$line"; then
+    printf 'inventory row must have 5 columns: %s\n' "$line" >&2
+    exit 1
+  fi
+  if [[ ! "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+    printf 'inventory digest is not sha256 hex: %s\n' "$canonical" >&2
+    exit 1
+  fi
   if [[ "$canonical" == "testcontainers/ryuk:0.14.0" ]]; then
     case "$SERVICE" in
       openbank-libs-runtime|openbank-libs-testing|openbank-analytics-sink) ;;
@@ -93,8 +183,11 @@ while IFS=$'\t' read -r canonical aliases mirror upstream digest; do
     if mentions "$canonical"; then
       referenced=1
     else
-      IFS=',' read -r -a alias_list <<< "$aliases"
-      for alias in "${alias_list[@]}"; do
+      local_aliases="$aliases"
+      while [[ -n "$local_aliases" ]]; do
+        alias="${local_aliases%%,*}"
+        local_aliases="${local_aliases#"$alias"}"
+        local_aliases="${local_aliases#,}"
         if [[ -n "$alias" ]] && mentions "$alias"; then
           referenced=1
           break
