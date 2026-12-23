@@ -353,7 +353,8 @@ def verified_carrier_members(root: str, base: str, repo: str, number: str,
     if not re.fullmatch(r"[0-9a-f]{40}", head) or head not in (here, here2):
         return None, f"carrier head {head[:12] or '?'} is not the tree under test"
     try:
-        members = carrier_lib.carrier_members(base, head, cwd=root)
+        members = carrier_lib.carrier_members(
+            base, head, cwd=root, repo=repo, branch=str((pr.get("head") or {}).get("ref") or ""))
     except carrier_lib.CarrierError as exc:
         return None, f"carrier members cannot be verified ({exc})"
     recorded = fetch_record(repo, head)
