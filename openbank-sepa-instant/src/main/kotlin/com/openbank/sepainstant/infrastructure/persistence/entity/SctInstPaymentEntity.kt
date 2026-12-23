@@ -38,4 +38,10 @@ class SctInstPaymentEntity {
 
     @Column(name = "synthetic", updatable = false)
     var synthetic: Boolean? = null
+
+    @Column(name = "scheme_cleared", nullable = false)
+    var schemeCleared: Boolean = false
+
+    @Column(name = "scheme_dispatched_at")
+    var schemeDispatchedAt: OffsetDateTime? = null
 }

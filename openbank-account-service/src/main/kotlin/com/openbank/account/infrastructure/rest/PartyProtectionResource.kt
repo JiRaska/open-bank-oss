@@ -20,9 +20,10 @@ import org.eclipse.microprofile.openapi.annotations.Operation
 import java.util.UUID
 
 /**
- * The same status for a party: staff (Customer 360) plus exactly ONE machine — customer-edge's own
- * client, which shows customers their own protected account and enforces party ownership itself.
- * Its own action (`account.protected.partyStatus`) so the machine grant in account_rest_ext.rego
+ * The same status for a party: staff (Customer 360) plus exactly TWO machines — customer-edge's own
+ * client, which shows customers their own protected account and enforces party ownership itself, and
+ * party-service's own client, which refuses to merge a party with a request in progress (ADR-0179).
+ * Its own action (`account.protected.partyStatus`) so the machine grants in account_rest_ext.rego
  * cannot reach the per-account read or any other `account.protected.*` action.
  */
 @Path("/api/v1/parties/{partyId}/protection")
@@ -47,19 +48,21 @@ class PartyProtectionResource(
     @Operation(summary = "Protected-account status of one party")
     suspend fun get(@PathParam("partyId") partyId: UUID?): ProtectionStatusResponse {
         val staff = ServiceAccountIdentity.isHumanStaff(identity)
-        if (!staff && ServiceAccountIdentity.verifiedClientId(identity) != CUSTOMER_EDGE_CLIENT) {
-            throw ForbiddenException("protection status requires staff or the customer-edge client")
+        if (!staff && ServiceAccountIdentity.verifiedClientId(identity) !in MACHINE_CLIENTS) {
+            throw ForbiddenException("protection status requires staff or a permitted service client")
         }
-        // ROLE_API alone admits only the edge client; a person holding just ROLE_API is not staff here.
+        // ROLE_API alone admits only those two clients; a person holding just ROLE_API is not staff here.
         if (staff && identity.roles.none { it in STAFF_ROLES }) {
             throw ForbiddenException("protection status requires a staff role")
         }
         val id = requireNotNull(partyId) { "path parameter 'partyId' is required" }
-        return service.forParty(id).let { it.toResponse().copy(withdrawalPending = it.withdrawalPending) }
+        return service.forParty(id).let {
+            it.toResponse().copy(withdrawalPending = it.withdrawalPending, requestInProgress = it.requestInProgress)
+        }
     }
 
     private companion object {
-        const val CUSTOMER_EDGE_CLIENT = "openbank-edge"
+        val MACHINE_CLIENTS = setOf("openbank-edge", "openbank-party")
         val STAFF_ROLES = setOf(
             Roles.OPERATOR,
             Roles.SUPERVISOR,

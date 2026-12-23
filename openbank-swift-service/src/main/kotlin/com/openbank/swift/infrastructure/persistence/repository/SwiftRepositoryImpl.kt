@@ -63,4 +63,20 @@ class SwiftRepositoryImpl(
     override suspend fun listAllMessages() = Panache.withSession { listAll() }.awaitSuspending().map { it.toDomain() }
     override suspend fun findByStatus(status: SwiftStatus) =
         Panache.withSession { find("status", status).list() }.awaitSuspending().map { it.toDomain() }
+
+    override suspend fun claimSchemeDispatch(id: UUID, dispatchedAt: java.time.Instant): Boolean =
+        Panache.withTransaction {
+            update(
+                "schemeDispatchedAt = ?1 where id = ?2 and schemeDispatchedAt is null and status = ?3",
+                dispatchedAt,
+                id,
+                SwiftStatus.VALIDATED,
+            )
+        }.awaitSuspending() == 1
+
+    override suspend fun clearSchemeDispatch(id: UUID) {
+        Panache.withTransaction {
+            update("schemeDispatchedAt = null where id = ?1", id)
+        }.awaitSuspending()
+    }
 }

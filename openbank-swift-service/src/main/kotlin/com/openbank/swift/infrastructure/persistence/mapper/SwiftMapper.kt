@@ -36,6 +36,7 @@ fun SwiftMessageEntity.toDomain() = SwiftMessage(
     createdAt,
     updatedAt,
     version,
+    schemeDispatchedAt,
 )
 
 fun SwiftMessageEntity.applyUpdate(msg: SwiftMessage) {
@@ -44,6 +45,8 @@ fun SwiftMessageEntity.applyUpdate(msg: SwiftMessage) {
     ackReceivedAt = msg.ackReceivedAt
     rejectionReason = msg.rejectionReason
     updatedAt = msg.updatedAt
+    // schemeDispatchedAt is written only by the conditional claim and clear. A later merge of a
+    // stale in-memory message must not erase a claim that was committed before the scheme call.
 }
 
 fun SwiftMessage.toEntity() = SwiftMessageEntity().also {
@@ -72,4 +75,5 @@ fun SwiftMessage.toEntity() = SwiftMessageEntity().also {
     it.createdAt = createdAt
     it.updatedAt = updatedAt
     it.version = version
+    it.schemeDispatchedAt = schemeDispatchedAt
 }
