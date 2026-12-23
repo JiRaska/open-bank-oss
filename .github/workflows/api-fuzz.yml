@@ -168,6 +168,9 @@ jobs:
       max-parallel: 8
       matrix:
         service: ${{ fromJson(needs.prepare.outputs.services) }}
+    permissions:
+      contents: read
+      id-token: write
     env:
       GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8"
       # Throwaway credentials for the job-local postgres container only.
@@ -183,6 +186,23 @@ jobs:
           java-version: |
             21
             25
+
+      # Hosted fuzz jobs were resolving Quarkus BOM metadata from Maven Central and
+      # failing the lane on HTTP 429 before any service booted (#16341). The build
+      # role can already read the CodeArtifact Central proxy.
+      - name: Authenticate to AWS via OIDC
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::265175468565:role/openbank-arc-build-runner
+          aws-region: eu-north-1
+
+      - name: Resolve GRADLE_USER_HOME
+        run: echo "GRADLE_USER_HOME=${HOME}/.gradle" >> "$GITHUB_ENV"
+
+      - name: Configure CodeArtifact Maven mirror
+        run: bash .github/scripts/service-ci-steps/configure-maven-mirror.sh
+        env:
+          AWS_DEFAULT_REGION: eu-north-1
 
       - name: Validate Gradle wrapper
         uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
