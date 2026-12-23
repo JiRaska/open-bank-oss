@@ -453,6 +453,13 @@ test_party_status_allows_customer_edge_sa if {
 		with data.rules as rules_mock
 }
 
+party_sa := {"service_account": true, "client_id": "openbank-party", "type": "HUMAN", "id": "service-account-openbank-party", "roles": ["ROLE_API"]}
+
+test_party_status_allows_party_service_sa if {
+	rest.allow with input as {"principal": party_sa, "action": "account.protected.partyStatus", "resource": "p"}
+		with data.rules as rules_mock
+}
+
 test_party_status_staff_same_as_account_status if {
 	rest.allow with input as {"principal": operator, "action": "account.protected.partyStatus", "resource": "p"}
 	rest.allow with input as {"principal": legal_approver, "action": "account.protected.partyStatus", "resource": "p"}
@@ -475,16 +482,22 @@ test_party_status_denies_other_machines if {
 		with data.rules as rules_mock
 	not rest.allow with input as {"principal": object.union(edge_sa, {"service_account": false}), "action": "account.protected.partyStatus", "resource": "p"}
 		with data.rules as rules_mock
+	not rest.allow with input as {"principal": object.union(party_sa, {"client_id": "openbank-other"}), "action": "account.protected.partyStatus", "resource": "p"}
+		with data.rules as rules_mock
+	not rest.allow with input as {"principal": object.union(party_sa, {"service_account": false}), "action": "account.protected.partyStatus", "resource": "p"}
+		with data.rules as rules_mock
 }
 
 # Enumerated from the policy's own grant table, so an action added later is covered here too.
-test_customer_edge_sa_reaches_nothing_else_protected if {
+test_permitted_machines_reach_nothing_else_protected if {
 	actions := object.keys(rest.protected_account_grants) - {"account.protected.partyStatus"}
 	count(actions) > 10
 	every action in actions | {"account.protected.partyStatus.x", "account.protected.unlisted"} {
 		every role_set in [["ROLE_API"], ["ROLE_API", "ROLE_OPERATOR", "ROLE_LEGAL_COUNSEL"]] {
-			not rest.allow with input as {"principal": object.union(edge_sa, {"roles": role_set}), "action": action, "resource": "r"}
-				with data.rules as rules_mock
+			every sa in [edge_sa, party_sa] {
+				not rest.allow with input as {"principal": object.union(sa, {"roles": role_set}), "action": action, "resource": "r"}
+					with data.rules as rules_mock
+			}
 		}
 	}
 }
