@@ -1,0 +1,20 @@
+# Approved Testcontainers images for GitHub-hosted pull-request builds (#19080).
+# Columns: canonical tag, comma-separated aliases, public mirror repo, Docker Hub repo, index digest.
+# Pulls use the digest. A moved tag does not change the pin. Refresh a digest only together
+# with the test image literal, and only after the public mirror and Docker Hub index digests match.
+# Owner: CI. Update flow: change the Kotlin image literal, inspect both registries, edit this file.
+canonical	aliases	mirror	upstream	digest
+postgres:18.6-alpine	docker.io/library/postgres:18.6-alpine,docker.io/postgres:18.6-alpine	public.ecr.aws/docker/library/postgres	docker.io/library/postgres	9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
+postgres:16-alpine	docker.io/library/postgres:16-alpine,docker.io/postgres:16-alpine	public.ecr.aws/docker/library/postgres	docker.io/library/postgres	e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+valkey/valkey:7.2-alpine	docker.io/valkey/valkey:7.2-alpine	public.ecr.aws/valkey/valkey	docker.io/valkey/valkey	0fb712c464b1bc0182228ea27a0b17e72c6ee858ddf2bdfbc198a603f4782698
+valkey/valkey:9.1.3-alpine	docker.io/valkey/valkey:9.1.3-alpine	public.ecr.aws/valkey/valkey	docker.io/valkey/valkey	bf09d58e96d6b4524a15396b65b242bbe18beebbcc15a04d8ee75ddac62fae0b
+redpandadata/redpanda:v24.1.2	docker.io/redpandadata/redpanda:v24.1.2	mirror.gcr.io/redpandadata/redpanda	docker.io/redpandadata/redpanda	da0e105339d4f0ae6b493f1e027843ea6dea199183a444235555efc2b816f941
+openbao/openbao:2.5.4	docker.io/openbao/openbao:2.5.4	mirror.gcr.io/openbao/openbao	docker.io/openbao/openbao	436eaf9778cad75507ff70ea26ace30dcbe15606e619ac3823495663d7f7c115
+apicurio/apicurio-registry-mem:2.6.2.Final	docker.io/apicurio/apicurio-registry-mem:2.6.2.Final	mirror.gcr.io/apicurio/apicurio-registry-mem	docker.io/apicurio/apicurio-registry-mem	560dd5b58f433d73152b36b30fa78c2ca89a09349ce144b1dbc45c88073c61ca
+clickhouse/clickhouse-server:26.8-alpine	docker.io/clickhouse/clickhouse-server:26.8-alpine	mirror.gcr.io/clickhouse/clickhouse-server	docker.io/clickhouse/clickhouse-server	5552f1ac43dc172821bcf083ba1f13f368b8c318920a43b0d10ce68b8b08be69
+hashicorp/vault:1.15.6	docker.io/hashicorp/vault:1.15.6	mirror.gcr.io/hashicorp/vault	docker.io/hashicorp/vault	0450896c43b13879b19442b204ce29dd19b5a10fce43d5cf38af17da20f56f4d
+openpolicyagent/opa:1.23.3	docker.io/openpolicyagent/opa:1.23.3	mirror.gcr.io/openpolicyagent/opa	docker.io/openpolicyagent/opa	012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
+pgvector/pgvector:pg18	docker.io/pgvector/pgvector:pg18	mirror.gcr.io/pgvector/pgvector	docker.io/pgvector/pgvector	63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
+temporalio/temporal:1.8.2	docker.io/temporalio/temporal:1.8.2	mirror.gcr.io/temporalio/temporal	docker.io/temporalio/temporal	cf86707827fac99e4d1c4a47dc11b105382d796199c7bd41fb3213fb0471628e
+ghcr.io/shopify/toxiproxy:2.12.0	shopify/toxiproxy:2.12.0	ghcr.io/shopify/toxiproxy	ghcr.io/shopify/toxiproxy	9378ed52a28bc50edc1350f936f518f31fa95f0d15917d6eb40b8e376d1a214e
+testcontainers/ryuk:0.14.0	docker.io/testcontainers/ryuk:0.14.0	mirror.gcr.io/testcontainers/ryuk	docker.io/testcontainers/ryuk	7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0
