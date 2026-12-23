@@ -5013,6 +5013,7 @@ security_sensitive_paths:
       - "src/main/kotlin/com/openbank/cardprocessing/application/usecase/CardDisputeService.kt"
       - "src/main/kotlin/com/openbank/cardprocessing/domain/policy/AuthorizationLifecycle.kt"
       - "src/main/kotlin/com/openbank/cardprocessing/infrastructure/client/CardIssuanceClient.kt"
+      - "src/main/kotlin/com/openbank/cardprocessing/infrastructure/client/CardIssuanceAdapter.kt"
       - "src/main/kotlin/com/openbank/cardprocessing/infrastructure/client/FraudScoringAdapter.kt"
       - "src/main/kotlin/com/openbank/cardprocessing/infrastructure/processor/SandboxAcquirerResource.kt"
     pii:
