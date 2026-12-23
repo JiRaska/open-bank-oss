@@ -223,7 +223,7 @@ def prewarm_rejects_digest_tags(path: Path) -> int:
         return 1
     for raw in path.read_text().splitlines():
         line = raw.strip()
-        if line.startswith("docker tag") and "@$digest" in line:
+        if line.startswith("docker tag") and "@" in line:
             print(f"prewarm tags a digest reference Docker refuses: {line}")
             return 1
     return 0
@@ -306,18 +306,25 @@ def self_test() -> int:
         try:
             load_inventory(inventory)
         except SystemExit:
+            pass
+        else:
+            print("self-test: malformed digest was accepted")
+            return 1
+        for form in (
+            'docker tag "$source" "$canonical@$digest"\n',
+            'docker tag "$source" "${canonical}@${digest}"\n',
+            'docker tag "$source" "$canonical@$5"\n',
+        ):
             bad = root / "prewarm.sh"
-            bad.write_text('docker tag "$source" "$canonical@$digest"\n')
+            bad.write_text(form)
             if prewarm_rejects_digest_tags(bad) == 0:
                 print("self-test: digest tag was accepted")
                 return 1
-            if prewarm_rejects_digest_tags(PREWARM) != 0:
-                print("self-test: committed prewarm helper tags a digest reference")
-                return 1
-            print("self-test: dynamic image, unused pin, malformed digest, and digest tag were rejected")
-            return 0
-        print("self-test: malformed digest was accepted")
-        return 1
+        if prewarm_rejects_digest_tags(PREWARM) != 0:
+            print("self-test: committed prewarm helper tags a digest reference")
+            return 1
+        print("self-test: dynamic image, unused pin, malformed digest, and digest tag were rejected")
+        return 0
 
 
 def main() -> int:

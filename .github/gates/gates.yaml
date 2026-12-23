@@ -203,7 +203,7 @@ gates:
     min_subjects: 40
     selftest: python3 .github/scripts/check-testcontainers-public-images.py --self-test
     selftest_expect: pass
-    selftest_inputs: [".github/scripts/check-testcontainers-public-images.py", ".github/testcontainers-public-images.tsv"]
+    selftest_inputs: [".github/scripts/check-testcontainers-public-images.py", ".github/testcontainers-public-images.tsv", ".github/scripts/service-ci-steps/prewarm-public-images.sh"]
     run: |
       python3 .github/scripts/check-testcontainers-public-images.py --enforce
 
