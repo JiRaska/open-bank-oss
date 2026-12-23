@@ -84,7 +84,8 @@ HELM_DIGEST = re.compile(r"(?:^|\n)\s*digest:\s*[\"']?(sha256:[0-9a-fA-F]{64})")
 ACTIONS = pathlib.Path(".github/actions")
 SCRIPTS = pathlib.Path(".github/scripts")
 SCRIPT_REF = re.compile(r"\.github/scripts/[A-Za-z0-9_./-]+")
-SKIP_DIRS = {".git", ".gradle", "build", "node_modules", "dist", "__pycache__", ".idea"}
+# `build` and `dist` are not skipped. GitOps and `src/**/build` can hold a tracked pin copy.
+SKIP_DIRS = {".git", ".gradle", "node_modules", "__pycache__", ".idea"}
 BINARY_SUFFIXES = {
     ".gz", ".zip", ".jar", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico",
     ".ttf", ".woff", ".woff2", ".pdf", ".class", ".so", ".dylib", ".bin",
@@ -396,7 +397,7 @@ def image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int]:
         # script are still image copies. Skipping *_test.py left those pins green.
         install_copy = path.name in {"Makefile", "makefile", "GNUmakefile"} or path.suffix in {
             ".mk", ".bash", ".sh", ".py", ".kt", ".java", ".kts", ".gradle", ".groovy", ".xml",
-            ".ts", ".tsx", ".json", ".properties",
+            ".ts", ".tsx", ".json", ".properties", ".mjs", ".cjs", ".js", ".tf",
         } or path.suffix == ""
         script_copy = path.name != "check-opa-version-parity.py" and (
             (root / SCRIPTS) in path.parents
@@ -655,6 +656,7 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
             path.suffix in {
                 ".py", ".sh", ".bash", ".yml", ".yaml", ".mk", ".groovy", ".kts", ".kt", ".java",
                 ".gradle", ".xml", ".ts", ".tsx", ".json", ".properties",
+                ".mjs", ".cjs", ".js", ".tf",
             }
             or path.suffix == ""
             or path.name in {"Makefile", "makefile", "GNUmakefile"}
@@ -1302,6 +1304,36 @@ def self_test() -> int:
             ),
         ),
         lambda findings, subjects: any("opa.properties" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "unreferenced mjs download drift fails",
+        lambda root: (
+            (root / ".github/scripts").mkdir(parents=True, exist_ok=True),
+            (root / ".github/scripts/install-opa.mjs").write_text(
+                'const url = "https://github.com/open-policy-agent/opa/releases/download/v1.21.1/opa_linux_amd64";\n'
+            ),
+        ),
+        lambda findings, subjects: any("install-opa.mjs" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "terraform download drift fails",
+        lambda root: (
+            (root / "openbank-infra").mkdir(parents=True, exist_ok=True),
+            (root / "openbank-infra/opa-install.tf").write_text(
+                'provisioner "local-exec" { command = "curl -L https://github.com/open-policy-agent/opa/releases/download/v1.21.1/opa_linux_amd64" }\n'
+            ),
+        ),
+        lambda findings, subjects: any("opa-install.tf" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "gitops build image drift fails",
+        lambda root: (
+            (root / "openbank-infra/gitops/build").mkdir(parents=True, exist_ok=True),
+            (root / "openbank-infra/gitops/build/opa-pin.yaml").write_text(
+                "image: docker.io/openpolicyagent/opa:1.21.1\n"
+            ),
+        ),
+        lambda findings, subjects: any("opa-pin.yaml" in item and "1.21.1" in item for item in findings),
     )
     run_case(
         "intellij out beside src is skipped",
