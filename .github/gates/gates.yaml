@@ -6056,7 +6056,6 @@ gates:
     mode: enforced
     run: |
       python3 .github/scripts/runtime-conformance.py --self-test
-
   # ADR-0288: the scheduled lane compares declarations with the running system. Only the
   # comparators run on a pull request — collection needs cluster credentials hosted CI does
   # not have, and a missing observation is UNKNOWN, never PASS.
