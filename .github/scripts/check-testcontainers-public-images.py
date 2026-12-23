@@ -340,11 +340,15 @@ def _local_upstream_image(text: str, root: Path) -> str | None:
         )
         if assigned:
             return assigned.group(1)
-    # A comment or an unused string is not a Keycloak read. Only the real
-    # dockerfile property lookup may resolve to the inventoried image.
-    if KEYCLOAK_DOCKERFILE_READ in body and "return image" in body.replace("\n", " "):
-        return keycloak_image(root)
-    if KEYCLOAK_DOCKERFILE_READ in body and "FROM quay.io/keycloak/keycloak:" in body:
+    # A comment, an unused property read, or `return image()` is not the Keycloak
+    # lookup. Only a dockerfile read that takes the FROM image may resolve to the
+    # inventoried pin.
+    if (
+        KEYCLOAK_DOCKERFILE_READ in body
+        and "FROM quay.io/keycloak/keycloak:" in body
+        and ".replace(" in body
+        and not re.search(r"\breturn\s+image\s*\(", body)
+    ):
         return keycloak_image(root)
     return None
 
@@ -550,6 +554,18 @@ def self_test() -> int:
             print("self-test: local upstreamImage val was accepted")
             return 1
         (src / "LocalUpstreamVal.kt").unlink()
+        (src / "HelperReturn.kt").write_text(
+            'fun image(): String = "example/helper-upstream:1"\n'
+            "fun upstreamImage(): String {\n"
+            '    val ignored = System.getProperty("openbank.test.keycloak-dockerfile")\n'
+            "    return image()\n"
+            "}\n"
+            "DockerImageName.parse(upstreamImage())\n"
+        )
+        if check(root, inventory) == 0:
+            print("self-test: helper return after a dockerfile lookup was accepted")
+            return 1
+        (src / "HelperReturn.kt").unlink()
         (src / "NamedProperty.kt").write_text(
             'PostgreSQLContainer(System.getProperty(key = "demo.pg", defaultValue = "example/prop-fallback:1"))\n'
         )
