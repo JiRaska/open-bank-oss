@@ -5,6 +5,7 @@
 package com.openbank.pension.onboarding
 
 import com.openbank.pension.application.onboarding.ConcurrentModificationException
+import com.openbank.pension.application.onboarding.IntegrationUnavailableException
 import com.openbank.pension.application.onboarding.OnboardingApplicationRepository
 import com.openbank.pension.application.onboarding.OnboardingService
 import com.openbank.pension.application.onboarding.PensionOrchestrator
@@ -94,6 +95,55 @@ class TransferOutPaymentTest {
 
         service.settleOut(transfer.id)
         assertThat(payments).containsExactly(transfer.id)
+        assertThat(transfers.findById(transfer.id)?.status).isEqualTo(TransferStatus.COMPLETED)
+        coVerify(exactly = 0) { funds.reverseRedemption(any(), any(), any()) }
+    }
+
+    @Test
+    fun `a local refusal before the payment leaves clears the claim so compensation can reverse`(): Unit = runBlocking {
+        val transfer = valuatedOut()
+        transfers.save(transfer)
+        coEvery { counterparty.payTransferOut(any(), any()) } throws
+            IntegrationUnavailableException("TransferCounterpartyPort is not integrated in this environment yet")
+        coEvery { funds.reverseRedemption(transfer.contractId, any(), transfer.currency) } answers {
+            reversals += secondArg<Redemption>().reference
+        }
+
+        assertThrows<IntegrationUnavailableException> { runBlocking { service.settleOut(transfer.id) } }
+        assertThat(payments).isEmpty()
+        assertThat(transfers.findById(transfer.id)?.paymentIntentAt).isNull()
+        assertThat(transfers.findById(transfer.id)?.status).isEqualTo(TransferStatus.VALUATED)
+
+        service.compensateOut(transfer.id, "counterparty is not integrated")
+        assertThat(reversals).containsExactly("redemption-1")
+        assertThat(transfers.findById(transfer.id)?.status).isEqualTo(TransferStatus.FAILED)
+    }
+
+    @Test
+    fun `a payment whose outcome is unknown keeps the claim and is not paid twice on retry`(): Unit = runBlocking {
+        val transfer = valuatedOut()
+        transfers.save(transfer)
+        stubContract(transfer.contractId)
+        var calls = 0
+        coEvery { counterparty.payTransferOut(any(), any()) } answers {
+            val request = firstArg<TransferRequest>()
+            check(request.paymentIntentAt != null)
+            calls += 1
+            if (calls == 1) error("counterparty timed out")
+            if (request.id !in payments) payments += request.id
+            "pay-${request.id}"
+        }
+
+        assertThrows<TransferPaymentUnresolvedException> { runBlocking { service.settleOut(transfer.id) } }
+        assertThat(transfers.findById(transfer.id)?.paymentIntentAt).isNotNull()
+        assertThrows<TransferPaymentUnresolvedException> {
+            runBlocking { service.compensateOut(transfer.id, "payment outcome unknown") }
+        }
+        assertThat(reversals).isEmpty()
+
+        service.settleOut(transfer.id)
+        assertThat(payments).containsExactly(transfer.id)
+        assertThat(calls).isEqualTo(2)
         assertThat(transfers.findById(transfer.id)?.status).isEqualTo(TransferStatus.COMPLETED)
         coVerify(exactly = 0) { funds.reverseRedemption(any(), any(), any()) }
     }

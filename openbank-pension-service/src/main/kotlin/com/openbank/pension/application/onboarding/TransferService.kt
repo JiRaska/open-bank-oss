@@ -377,7 +377,7 @@ class TransferService(
         return persist(transfer.copy(paymentIntentAt = now(), updatedAt = now()))
     }
 
-    // TooGenericExceptionCaught: any failure of the counterparty call leaves the outcome unknown.
+    // TooGenericExceptionCaught: any failure other than a local refusal leaves the outcome unknown.
     // The claim is already stored, so the retry repeats the payment for this transfer.
     @Suppress("TooGenericExceptionCaught")
     private suspend fun payCounterparty(transfer: TransferRequest, history: List<IncentiveHistoryEntry>): String = try {
@@ -388,8 +388,27 @@ class TransferService(
         payment
     } catch (e: TransferPaymentUnresolvedException) {
         throw e
+    } catch (e: IntegrationUnavailableException) {
+        // The only counterparty adapter raises this before any request leaves the process.
+        // A timeout or any other failure stays unresolved and keeps the claim.
+        releaseUnsentClaim(transfer, e)
+        throw e
     } catch (e: Exception) {
         throw TransferPaymentUnresolvedException("transfer ${transfer.id} payment outcome is unknown", e)
+    }
+
+    // TooGenericExceptionCaught: if the claim cannot be cleared, compensation must keep treating
+    // the payment as possibly sent.
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun releaseUnsentClaim(transfer: TransferRequest, refusal: IntegrationUnavailableException) {
+        try {
+            persist(transfer.copy(paymentIntentAt = null, updatedAt = now()))
+        } catch (clearFailed: Exception) {
+            throw TransferPaymentUnresolvedException(
+                "transfer ${transfer.id} payment did not leave and the claim could not be cleared",
+                clearFailed,
+            ).apply { addSuppressed(refusal) }
+        }
     }
 
     // TooGenericExceptionCaught: a failed write after the payment, including a version conflict

@@ -469,9 +469,11 @@ The network policy now admits the `tax-reporting` namespace, and tax-reporting-s
   write, including a version conflict (`ConcurrentModificationException`, an `IllegalStateException` the
   workflow does not retry), left the transfer unsettled. `compensateOut` then reversed the redemption
   although the payment may have left. The transfer now stores `paymentIntentAt` before the counterparty
-  call. Compensation reverses the redemption only while that claim is absent. After the claim, a failed
-  payment or a failed settlement write is `TransferPaymentUnresolvedException`, which the workflow retries.
-  The counterparty payment stays keyed by the transfer id, so the retry pays once.
+  call. Compensation reverses the redemption only while that claim is absent. The counterparty stub
+  raises `IntegrationUnavailableException` before any request leaves this process, so that refusal
+  clears the claim and compensation may reverse. Any other payment failure keeps the claim. After the
+  claim, a failed payment or a failed settlement write is `TransferPaymentUnresolvedException`, which
+  the workflow retries. The counterparty payment stays keyed by the transfer id, so the retry pays once.
 - **Denial of service:** the workflow does not retry `IllegalStateException`. Wrapping the post-claim
   failure keeps the existing retry limit of 20 attempts. Workflow code and retry options are unchanged.
 - **Residual:** if settlement is still unresolved after the last attempt, compensation refuses to reverse
