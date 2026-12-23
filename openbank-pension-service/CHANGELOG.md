@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.8](https://github.com/JiRaska/open-bank-oss/compare/pension-service-v3.1.7...pension-service-v3.1.8) (2026-12-23)
+
+
+### Bug Fixes
+
+* **pension:** restart an annuity purchase left APPLIED ([#20218](https://github.com/JiRaska/open-bank-oss/issues/20218)) ([165fa4d](https://github.com/JiRaska/open-bank-oss/commit/165fa4d0ffc86050937e4de99c2c40221e6efddd))
+
 ## [3.1.7](https://github.com/JiRaska/open-bank-oss/compare/pension-service-v3.1.6...pension-service-v3.1.7) (2026-12-19)
 
 
