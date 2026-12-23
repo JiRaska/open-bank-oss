@@ -13,19 +13,29 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 INVENTORY = ROOT / ".github/testcontainers-public-images.tsv"
 PREWARM = ROOT / ".github/scripts/service-ci-steps/prewarm-public-images.sh"
+CONTAINER = (
+    r"(?:(?<![A-Za-z0-9_])[A-Z][A-Za-z0-9]*Container|(?<![A-Za-z])container)"
+)
+DEFAULT_CONTAINER = r"(?<![A-Za-z0-9_])[A-Z][A-Za-z0-9]*Container"
 IMAGE_RE = re.compile(
-    r"""(?:DockerImageName\.parse|PostgreSQLContainer|GenericContainer|KGenericContainer|KafkaContainer|RedpandaContainer|ToxiproxyContainer|(?<![A-Za-z])container)"""
-    r"""\s*(?:<[^>]*>)?\s*\(\s*"([^"]+)"|"""
+    r"""(?:DockerImageName\.parse|DockerImageName|setDockerImageName|""" + CONTAINER + r""")"""
+    r"""\s*(?:<[^>]*>)?\s*\(\s*(?:dockerImageName\s*=\s*)?(?:\"\"\"([^\"]+)\"\"\"|"([^"]+)")|"""
     r"""const val \w*IMAGE\w*\s*=\s*"([^"]+)"|"""
     r"""(?:const val \w*IMAGE\w*\s*=\s*"([^"]+)"\s*\+\s*"([^"]+)")"""
 )
 FALLBACK_IMAGE_RE = re.compile(
     r"""(?:KGenericContainer|GenericContainer|PostgreSQLContainer|KafkaContainer|RedpandaContainer|ToxiproxyContainer|DockerImageName\.parse)\([\s\S]{0,240}?\?:\s*"([^"]+)"\)"""
 )
-PARSE_ARG_RE = re.compile(r"DockerImageName\.parse\(([^)\n]+)\)")
+PARSE_ARG_RE = re.compile(r"DockerImageName\.parse\(\s*([^)]+?)\s*\)", re.S)
 IDENT_ARG_RE = re.compile(
-    r"""(?:PostgreSQLContainer|GenericContainer|KGenericContainer|KafkaContainer|RedpandaContainer|ToxiproxyContainer|(?<![A-Za-z])container)"""
-    r"""\s*(?:<[^>]*>)?\s*\(\s*([A-Za-z_][A-Za-z0-9_.]*)\s*\)"""
+    CONTAINER + r"""\s*(?:<[^>]*>)?\s*\(\s*(?:dockerImageName\s*=\s*)?([A-Za-z_][A-Za-z0-9_.]*)\s*\)"""
+)
+CALL_ARG_RE = re.compile(
+    CONTAINER + r"""\s*(?:<[^>]*>)?\s*\(\s*(?:dockerImageName\s*=\s*)?([A-Za-z_][A-Za-z0-9_.]*\s*\(\s*\))\s*\)"""
+)
+DEFAULT_CONTAINER_RE = re.compile(DEFAULT_CONTAINER + r"""\s*(?:<[^>]*>)?\s*\(\s*\)""")
+REASSIGN_RE = re.compile(
+    r"""(?:^|\n)\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"([^"]+)"""
 )
 # Visibility modifiers are part of the real test sources (`private val image = ...`).
 ASSIGN_RE = re.compile(
@@ -84,7 +94,7 @@ def kotlin_files(root: Path) -> list[Path]:
     files: list[Path] = []
     for path in root.rglob("*.kt"):
         text = str(path)
-        if "/src/test/" in text or "/openbank-libs-testing/src/main/" in text:
+        if "/src/test/" in text or "/src/testFixtures/" in text or "/openbank-libs-testing/src/main/" in text:
             files.append(path)
     return files
 
@@ -125,19 +135,29 @@ def referenced_images(root: Path) -> dict[str, list[str]]:
         # Join the split temporal digest literal before matching.
         text = re.sub(r'"\s*\+\s*"', "", text)
         texts.append((path, text))
-        for name, image in list(ASSIGN_RE.findall(text)) + list(DOCKER_ASSIGN_RE.findall(text)):
+        for name, image in (
+            list(ASSIGN_RE.findall(text))
+            + list(DOCKER_ASSIGN_RE.findall(text))
+            + list(REASSIGN_RE.findall(text))
+        ):
             assigned.setdefault(name, set()).add(image)
     for path, text in texts:
         rel = str(path.relative_to(root))
-        local = {
-            name: image
-            for name, image in list(ASSIGN_RE.findall(text)) + list(DOCKER_ASSIGN_RE.findall(text))
-        }
+        local_values: dict[str, set[str]] = {}
+        for name, image in (
+            list(ASSIGN_RE.findall(text))
+            + list(DOCKER_ASSIGN_RE.findall(text))
+            + list(REASSIGN_RE.findall(text))
+        ):
+            local_values.setdefault(name, set()).add(image)
+        local = {name: next(iter(images)) for name, images in local_values.items() if len(images) == 1}
         for match in list(IMAGE_RE.finditer(text)) + list(FALLBACK_IMAGE_RE.finditer(text)):
             image = next(group for group in match.groups() if group)
             # Testcontainers treats a tagless name as :latest. That pull is not pinned.
             found.setdefault(image, []).append(rel)
-        for match in list(PARSE_ARG_RE.finditer(text)) + list(IDENT_ARG_RE.finditer(text)):
+        for match in DEFAULT_CONTAINER_RE.finditer(text):
+            found.setdefault(f"unresolved:{match.group(0).strip()}", []).append(rel)
+        for match in list(PARSE_ARG_RE.finditer(text)) + list(IDENT_ARG_RE.finditer(text)) + list(CALL_ARG_RE.finditer(text)):
             arg = match.group(1).strip()
             if arg.startswith('"'):
                 continue
@@ -224,9 +244,18 @@ def prewarm_rejects_digest_tags(path: Path) -> int:
     assigned_digest: set[str] = set()
     for raw in text.splitlines():
         line = raw.strip()
-        assign = re.match(r"""(?:local\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$""", line)
+        assign = re.match(
+            r"""(?:(?:export|declare|local)\s+)?([A-Za-z_][A-Za-z0-9_]*)\+?=(.*)$""",
+            line,
+        )
+        printf_assign = re.match(
+            r"""printf\s+-v\s+([A-Za-z_][A-Za-z0-9_]*)\s+(.*)$""",
+            line,
+        )
         if assign and "@" in assign.group(2):
             assigned_digest.add(assign.group(1))
+        if printf_assign and "@" in printf_assign.group(2):
+            assigned_digest.add(printf_assign.group(1))
         tag = re.search(r"\bdocker\s+(?:image\s+)?tag\b(.*)$", line)
         if not tag:
             continue
@@ -235,7 +264,7 @@ def prewarm_rejects_digest_tags(path: Path) -> int:
         dest_name = dest.strip("\"'")
         dest_var = dest_name[1:] if dest_name.startswith("$") else ""
         dest_var = dest_var.strip("{}")
-        if "@" in dest or dest_var in assigned_digest:
+        if "@" in dest or dest_var in assigned_digest or ("$(" in line and "@" in line):
             print(f"prewarm tags a digest reference Docker refuses: {line}")
             return 1
     return 0
@@ -316,6 +345,22 @@ def self_test() -> int:
             print("self-test: postgres env fallback was accepted")
             return 1
         (src / "Fallback.kt").unlink()
+        for name, body in (
+            ("Named.kt", 'GenericContainer(dockerImageName = "example/named-arg:1")\n'),
+            ("Triple.kt", 'GenericContainer("""example/triple:1""")\n'),
+            ("Fun.kt", 'fun liveImage() = "example/fun-image:1"\nGenericContainer(liveImage())\n'),
+            ("ParseNl.kt", 'val image = "example/parse-nl:1"\nDockerImageName.parse(\n    image\n)\n'),
+            ("Din.kt", 'GenericContainer(DockerImageName("example/din-ctor:1"))\n'),
+            ("Default.kt", "PostgreSQLContainer()\n"),
+            ("Setter.kt", 'GenericContainer("postgres:18.6-alpine")\nsetDockerImageName("example/set-image:1")\n'),
+            ("Reassign.kt", 'var image = "postgres:18.6-alpine"\nimage = "example/reassign:1"\nGenericContainer(image)\n'),
+            ("Mysql.kt", 'MySQLContainer("example/mysql-unpinned:1")\n'),
+        ):
+            (src / name).write_text(body)
+            if check(root, inventory) == 0:
+                print(f"self-test: {name} image was accepted")
+                return 1
+            (src / name).unlink()
         inventory.write_text(
             inventory.read_text()
             + "example/unused:1\t\tmirror\tupstream\t"
@@ -344,6 +389,11 @@ def self_test() -> int:
             'docker tag "$source" \\\n  "$canonical@$digest"\n',
             'dest="$canonical@$digest"\ndocker tag "$source" "$dest"\n',
             '[[ -n "$alias" ]] && docker tag "$source" "$alias@$digest"\n',
+            'printf -v dest "%s@%s" "$canonical" "$digest"\ndocker tag "$source" "$dest"\n',
+            'export dest="$canonical@$digest"\ndocker tag "$source" "$dest"\n',
+            'declare dest="$canonical@$digest"\ndocker tag "$source" "$dest"\n',
+            'dest="$canonical"\ndest+="@$digest"\ndocker tag "$source" "$dest"\n',
+            'docker tag "$source" "$(printf "%s@%s" "$canonical" "$digest")"\n',
         ):
             bad = root / "prewarm.sh"
             bad.write_text(form)
