@@ -1,5 +1,18 @@
 # Changelog
 
+## [6.8.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.7.0...admin-ui-v6.8.0) (2026-12-23)
+
+
+### Features
+
+* **admin-ui:** add a factoring workbench for officers ([#19314](https://github.com/JiRaska/open-bank-oss/issues/19314)) ([694f2c7](https://github.com/JiRaska/open-bank-oss/commit/694f2c77a2bb034fe1f4c96c8534eb0f24438372))
+* **operational-resilience:** evaluate scoped governed regime packs ([#20100](https://github.com/JiRaska/open-bank-oss/issues/20100)) ([1ed8479](https://github.com/JiRaska/open-bank-oss/commit/1ed8479cd4f4a2068532253e2c69c73d9ad893d5))
+
+
+### Security
+
+* **admin-ui:** raise es-toolkit to 1.54.0 ([#20219](https://github.com/JiRaska/open-bank-oss/issues/20219)) ([a8889f0](https://github.com/JiRaska/open-bank-oss/commit/a8889f06d394277d5081604a45f91b178b1d9d0c))
+
 ## [6.7.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.6.0...admin-ui-v6.7.0) (2026-12-22)
 
 
