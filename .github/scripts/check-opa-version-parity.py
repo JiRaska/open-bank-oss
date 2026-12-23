@@ -234,27 +234,32 @@ def image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int]:
             or path.name == "Containerfile"
             or path.name.startswith("docker-compose")
         )
-        script_copy = (
-            (
-                (root / SCRIPTS) in path.parents
-                or (root / "scripts") in path.parents
-            )
-            and path.name != "check-opa-version-parity.py"
-            and not (
-                (path.name.startswith("check-") or path.name.startswith("check_") or path.name.endswith("_test.py"))
-                and (
-                    path.name.endswith("_test.py")
-                    or "self-test" in path.read_text(errors="replace")
-                    or "def self_test" in path.read_text(errors="replace")
-                )
-            )
+        # A runtime test, a Makefile, a suffixless installer, and a service-local
+        # script are still image copies. Skipping *_test.py left those pins green.
+        install_copy = path.name in {"Makefile", "makefile", "GNUmakefile"} or path.suffix in {
+            ".mk", ".bash", ".sh", ".py", ".kt", ".java", ".kts",
+        } or path.suffix == ""
+        script_copy = path.name != "check-opa-version-parity.py" and (
+            (root / SCRIPTS) in path.parents
+            or (root / "scripts") in path.parents
+            or install_copy
         )
+        if path.name == "check-opa-version-parity.py":
+            continue
         if not under_infra and not deploy_like and not script_copy:
             continue
         raw = path.read_bytes()
         if b"\0" in raw:
             continue
         text = raw.decode("utf-8", errors="replace")
+        # Other checkers quote an old OPA image inside their own self-test.
+        # A checker test file and a runtime script are still copies.
+        if (
+            (path.name.startswith("check-") or path.name.startswith("check_"))
+            and not path.name.endswith("_test.py")
+            and ("def self_test" in text or "self-test" in text)
+        ):
+            continue
         rel = path.relative_to(root)
         if IMAGE_REF.search(text):
             for match in IMAGE.finditer(text):
@@ -402,7 +407,7 @@ def deploy_image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int
 def kotlin_image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int]:
     found: list[str] = []
     count = 0
-    for path in sorted(root.rglob("*.kt")):
+    for path in sorted(list(root.rglob("*.kt")) + list(root.rglob("*.java"))):
         text_path = str(path)
         if "/src/test/" not in text_path and "/src/main/" not in text_path and "/src/testFixtures/" not in text_path:
             continue
@@ -485,18 +490,26 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
         for path in script_dir.rglob("*"):
             if not path.is_file() or path.name == "check-opa-version-parity.py":
                 continue
-            if path.suffix not in {".py", ".sh", ".yml", ".yaml"} or "__pycache__" in path.parts:
+            if "__pycache__" in path.parts:
                 continue
-            # Checker self-tests quote old download URLs as fixtures. A script whose
-            # name merely contains "test" is still an install copy.
-            if path.name.endswith("_test.py") or path.name.startswith("test_"):
-                if "def self_test" in path.read_text(errors="replace") or "self-test" in path.read_text(errors="replace"):
-                    continue
-            # A checker self-test may quote an old download URL as a fixture.
-            # An unreferenced installer named check-* is still an install copy.
-            if path.name.startswith("check-") and "def self_test" in path.read_text(errors="replace"):
+            install_suffix = path.suffix in {".py", ".sh", ".bash", ".yml", ".yaml", ".mk"} or path.suffix == "" or path.name in {"Makefile", "makefile"}
+            if not install_suffix:
+                continue
+            # Checker self-tests quote old download URLs as fixtures. A runtime
+            # *_test.py that downloads OPA is still an install copy.
+            if (path.name.startswith("check-") or path.name.startswith("check_")) and (
+                path.name.endswith("_test.py")
+                or "def self_test" in path.read_text(errors="replace")
+                or "self-test" in path.read_text(errors="replace")
+            ):
                 continue
             script_paths.add(path)
+    for path in sorted(root.rglob("*")):
+        if not path.is_file() or ".git" in path.parts or path.name == "check-opa-version-parity.py":
+            continue
+        if path.name not in {"Makefile", "makefile", "GNUmakefile"} and path.suffix not in {".mk", ".bash"}:
+            continue
+        script_paths.add(path)
     for path in sorted(script_paths):
         if not path.is_file():
             continue
