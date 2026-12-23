@@ -555,9 +555,9 @@ Spoofing/IDOR: the party is the token's explicit `party_id`, never `sub`; no rou
 A wrong "none" would mislead the debtor, so unknown is always 502: when the merge lookup fails
 (`PartyMergeResolver.resolveVerified`, which ignores cache entries written by a failed lookup), when
 a 404 lacks account-service's unknown-party code, and when the answer is contradictory.
-**Residual, two ways "none" can still be wrong:** a party merge does not move or block a request in
-progress, so one left on the retired party reads as "none" for the survivor (#19284); and a verified
-"not merged" answer may be up to 300 seconds old, so a merge inside that window is not seen yet.
+**Residual, "none" can still be wrong:** a verified "not merged" answer may be up to 300 seconds old,
+so a merge inside that window is not seen yet. party-service refuses to merge a party with a request in
+progress; what that check cannot see is in the account-service threat model.
 The per-account route answers the same 404 for "not protected", "another
 customer's account" and a malformed id, and the edge never asks account-service about any party but
 the caller's — the IT asserts the other party's upstream path receives zero requests. Information

@@ -412,6 +412,12 @@ Sandbox GitOps retains an immutable unversioned SDK 1.25.1 transaction worker an
 
 The worker Deployments are not API Service endpoints. Their worker-specific ingress admits only observability to management port 8085. Residual risk is incompatible or pinned workflow execution and copied dependency availability, owned by the transaction runbook; this documentation does not establish live connectivity or acceptance. Routing activation, API promotion and drainage remain owner-only, and no rollout or Temporal routing change has been executed.
 
+## 2026-12-22 — One scheme submission per MT103 (#19437)
+
+- **Tampering:** an MT103 could reach the scheme twice. The gateway client retried after its timeout, and a failed write after acceptance left the row `VALIDATED` with no record that the message had left. The service now commits `scheme_dispatched_at` before the call. A message that may have been sent stays `VALIDATED` and is not submitted again. The claim is cleared only when the failure proves nothing left the process.
+- **Elevation of privilege:** no new caller, endpoint, credential or role. `GET` now returns `schemeDispatchedAt` so an operator can see the hold.
+- **Residual risk:** if the process stops after the scheme accepted the message and before the status write, the answer is lost. The message stays held until an operator reconciles it with the scheme record.
+
 ## 2026-12-18 — Factoring egress names the shared payments namespace
 
 The new egress policy of `factoring-service` names the `payments` namespace, but only for the

@@ -83,13 +83,10 @@ function isBusinessService(name: string): boolean {
 }
 
 function namespaces(): string[] {
-  return (
-    process.env.OPENBANK_NAMESPACES ??
+  const required = process.env.OPENBANK_NAMESPACES ??
     'accounts,payments,compliance,identity,open-banking,platform'
-  )
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
+  const optional = process.env.OPENBANK_OPTIONAL_NAMESPACES ?? ''
+  return [...new Set(`${required},${optional}`.split(',').map((name) => name.trim()).filter(Boolean))]
 }
 
 function k8sGet<T>(path: string): Promise<T> {
