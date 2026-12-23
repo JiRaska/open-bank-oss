@@ -25,8 +25,10 @@ IMAGE_RE = re.compile(
     r"""(?:const val \w*IMAGE\w*\s*=\s*"([^"]+)"\s*\+\s*"([^"]+)")"""
 )
 FALLBACK_IMAGE_RE = re.compile(
-    r"""(?:KGenericContainer|GenericContainer|PostgreSQLContainer|KafkaContainer|RedpandaContainer|ToxiproxyContainer|DockerImageName\.parse)\([\s\S]{0,240}?(?:\?:\s*|System\.(?:getenv|getProperty)\(\s*"[^"]+"\s*,\s*)"([^"]+)"\)"""
+    r"""(?:KGenericContainer|GenericContainer|PostgreSQLContainer|KafkaContainer|RedpandaContainer|ToxiproxyContainer|DockerImageName\.parse)\([\s\S]{0,320}?(?:\?:\s*|System\.getenv\(\s*"[^"]+"\s*,\s*|System\.getProperty\(\s*(?:key\s*=\s*)?"[^"]+"\s*,\s*(?:defaultValue\s*=\s*)?|System\.getProperties\(\)\.getProperty\(\s*"[^"]+"\s*,\s*)"([^"]+)"\)"""
 )
+IMAGE_LITERAL_RE = re.compile(r'"([A-Za-z0-9.-]+(?:/[A-Za-z0-9._-]+)+:[^"]+)"')
+KEYCLOAK_DOCKERFILE_READ = 'System.getProperty("openbank.test.keycloak-dockerfile")'
 LOCAL_UPSTREAM_RE = re.compile(
     r"""fun\s+upstreamImage\s*\([^)]*\)\s*(?::\s*String)?\s*(?:=\s*|\{[\s\S]{0,240}?return\s+)"([^"]+)"\s*"""
 )
@@ -188,13 +190,7 @@ def referenced_images(root: Path) -> dict[str, list[str]]:
             elif ident in assigned and len(assigned[ident]) == 1:
                 resolved = next(iter(assigned[ident]))
             elif arg.rstrip("(") in {"upstreamImage()", "upstreamImage"} or arg.startswith("upstreamImage"):
-                local_upstream = LOCAL_UPSTREAM_RE.search(text)
-                if local_upstream:
-                    resolved = local_upstream.group(1)
-                elif "openbank.test.keycloak-dockerfile" in text:
-                    resolved = keycloak_image(root)
-                else:
-                    resolved = None
+                resolved = _local_upstream_image(text, root)
             elif arg.rstrip("(") in {"imageFromDeployment()", "imageFromDeployment", "opaImage()", "opaImage"} or (
                 arg == "image" and "OpaTestResource" in rel
             ):
@@ -206,6 +202,57 @@ def referenced_images(root: Path) -> dict[str, list[str]]:
             else:
                 found.setdefault(resolved, []).append(rel)
     return found
+
+
+def _function_body(text: str, name: str) -> str | None:
+    match = re.search(rf"fun\s+{name}\s*\(", text)
+    if not match:
+        return None
+    rest = text[match.end():]
+    brace = rest.find("{")
+    assign = rest.find("=")
+    if brace != -1 and (assign == -1 or brace < assign):
+        depth = 0
+        for index, char in enumerate(rest[brace:], brace):
+            if char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+                if depth == 0:
+                    return rest[brace:index + 1]
+        return rest[brace:]
+    if assign != -1:
+        return rest[assign + 1:].splitlines()[0]
+    return None
+
+
+def _local_upstream_image(text: str, root: Path) -> str | None:
+    body = _function_body(text, "upstreamImage")
+    if body is None:
+        return None
+    literal = LOCAL_UPSTREAM_RE.search(text)
+    if literal:
+        return literal.group(1)
+    images = IMAGE_LITERAL_RE.findall(body)
+    if len(set(images)) == 1:
+        return images[0]
+    if images:
+        return None
+    returned = re.search(r"\breturn\s+([A-Za-z_][A-Za-z0-9_]*)\b", body)
+    if returned:
+        assigned = re.search(
+            rf'\b(?:val|var)\s+{returned.group(1)}\s*=\s*"([^"]+)"',
+            body,
+        )
+        if assigned:
+            return assigned.group(1)
+    # A comment or an unused string is not a Keycloak read. Only the real
+    # dockerfile property lookup may resolve to the inventoried image.
+    if KEYCLOAK_DOCKERFILE_READ in body and "return image" in body.replace("\n", " "):
+        return keycloak_image(root)
+    if KEYCLOAK_DOCKERFILE_READ in body and "FROM quay.io/keycloak/keycloak:" in body:
+        return keycloak_image(root)
+    return None
 
 
 def image_known(image: str, inventory: dict[str, str]) -> bool:
@@ -397,6 +444,32 @@ def self_test() -> int:
             print("self-test: local upstreamImage literal was accepted")
             return 1
         (src / "LocalUpstream.kt").unlink()
+        (src / "LocalUpstreamVal.kt").write_text(
+            "fun upstreamImage(): String {\n"
+            '    val ignored = "openbank.test.keycloak-dockerfile"\n'
+            '    val image = "example/fake-keycloak:1"\n'
+            "    return image\n"
+            "}\n"
+            "DockerImageName.parse(upstreamImage())\n"
+        )
+        if check(root, inventory) == 0:
+            print("self-test: local upstreamImage val was accepted")
+            return 1
+        (src / "LocalUpstreamVal.kt").unlink()
+        (src / "NamedProperty.kt").write_text(
+            'PostgreSQLContainer(System.getProperty(key = "demo.pg", defaultValue = "example/prop-fallback:1"))\n'
+        )
+        if check(root, inventory) == 0:
+            print("self-test: named getProperty fallback was accepted")
+            return 1
+        (src / "NamedProperty.kt").unlink()
+        (src / "PropertiesFallback.kt").write_text(
+            'PostgreSQLContainer(System.getProperties().getProperty("demo.pg", "example/prop-fallback:1"))\n'
+        )
+        if check(root, inventory) == 0:
+            print("self-test: getProperties fallback was accepted")
+            return 1
+        (src / "PropertiesFallback.kt").unlink()
         for name, body in (
             ("Named.kt", 'GenericContainer(dockerImageName = "example/named-arg:1")\n'),
             ("Triple.kt", 'GenericContainer("""example/triple:1""")\n'),
