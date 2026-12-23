@@ -73,7 +73,7 @@ BASELINE: dict[str, int] = {
     "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/rest/SpendReservationResource.kt": 3,
     "openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/infrastructure/rest/BusinessPaymentBatchDraftResource.kt": 4,
     "openbank-incentive-service/src/main/kotlin/com/openbank/incentive/infrastructure/rest/CustomerIncentiveResource.kt": 3,
-    "openbank-kyb-service/src/main/kotlin/com/openbank/kyb/infrastructure/rest/KybResource.kt": 15,
+    "openbank-kyb-service/src/main/kotlin/com/openbank/kyb/infrastructure/rest/KybResource.kt": 1,
     "openbank-lending-service/src/main/kotlin/com/openbank/lending/infrastructure/rest/CustomerCreditJourneyResource.kt": 4,
     "openbank-lending-service/src/main/kotlin/com/openbank/lending/infrastructure/rest/CustomerFinancialHealthResource.kt": 1,
     "openbank-lending-service/src/main/kotlin/com/openbank/lending/infrastructure/rest/CustomerIntakeResource.kt": 2,

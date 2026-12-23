@@ -12,6 +12,8 @@ import com.openbank.libs.testing.containers.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
+import io.quarkus.test.security.oidc.Claim
+import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.module.kotlin.extensions.Given
 import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
@@ -342,6 +344,24 @@ class KybCaseApiIT {
         } When
             { post("/api/v1/kyb/lookup") } Then
             { statusCode(404) }
+    }
+
+    @Test
+    @TestSecurity(user = "service-account-openbank-edge", roles = ["ROLE_API", "ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "5f0c2a8e-7d1b-4c3e-9a6f-2b8d4e1c7a90"),
+            Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = "service-account-openbank-edge"),
+        ],
+    )
+    fun `customer-edge without the party header cannot start or read a case`() {
+        Given {
+            contentType("application/json")
+            body("""{"scheme":"CZ_ICO","identifier":"45274649","initiatorPartyId":"$initiator"}""")
+        } When { post("/api/v1/kyb/cases") } Then { statusCode(403) }
+        Given { this } When { get("/api/v1/kyb/cases/${UUID.randomUUID()}") } Then { statusCode(404) }
+        Given { this } When { get("/api/v1/kyb/cases") } Then { statusCode(403) }
     }
 
     @Test

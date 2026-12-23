@@ -62,6 +62,10 @@ while the monitoring switch is on.
 
 ## 3. Authn / Authz
 
+- **Customer scope.** `KybResource` decides from the verified token (`CustomerContext`, #17843).
+  The gitops realm grants `service-account-openbank-edge` `ROLE_OPERATOR`, so a missing
+  `X-Customer-Party-Id` is not staff reach: a customer-acting caller that omits the header is
+  refused, and a customer-scoped list cannot fall through to the operator review queue.
 - **Flow 3.** The registry takes the owner of a registration from the client the caller's
   service-account token was issued to, and refuses the fleet's shared client. The call therefore
   goes through `SanctionsMonitoringRestClient`, which selects the service's own named OIDC client
