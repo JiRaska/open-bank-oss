@@ -247,7 +247,6 @@ baseline:
 - TaxWithholdingRemittanceDeadLettered
 - TempoTraceIngestionStalled
 - TrafficDropAnomaly
-- TransactionSagaStuck
 - TreasuryNostroBreaksAged
 - TreasuryPostingIntentEvidenceUnavailable
 - TreasuryPostingIntentJournalAfterClose
