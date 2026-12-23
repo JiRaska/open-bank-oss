@@ -234,7 +234,7 @@ data "aws_iam_policy_document" "prowler_reports" {
   statement {
     sid       = "DenyNonAdminReportReads"
     effect    = "Deny"
-    actions   = ["s3:GetObject*", "s3:ListBucket*"]
+    actions   = ["s3:GetObject*", "s3:ListBucketVersions", "s3:ListBucketMultipartUploads"]
     resources = [aws_s3_bucket.prowler_reports.arn, "${aws_s3_bucket.prowler_reports.arn}/*"]
     principals {
       type        = "*"
@@ -246,6 +246,30 @@ data "aws_iam_policy_document" "prowler_reports" {
       values = [
         "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_*",
         "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_AdministratorAccess_*",
+      ]
+    }
+  }
+
+  # HeadBucket is authorised by s3:ListBucket. The AWS provider reads a 403 from it as "bucket
+  # gone", drops the bucket from state and replaces its public access block, encryption and
+  # policy. The tofu roles must therefore pass this check; report contents stay denied above.
+  statement {
+    sid       = "DenyNonAdminReportListing"
+    effect    = "Deny"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.prowler_reports.arn]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "ArnNotLike"
+      variable = "aws:PrincipalArn"
+      values = [
+        "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_AdministratorAccess_*",
+        "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_AdministratorAccess_*",
+        aws_iam_role.ci_tofu_plan.arn,
+        aws_iam_role.ci_tofu_apply.arn,
       ]
     }
   }
