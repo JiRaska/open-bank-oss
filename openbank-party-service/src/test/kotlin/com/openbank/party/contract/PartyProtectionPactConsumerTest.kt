@@ -147,6 +147,7 @@ class PartyProtectionPactConsumerTest {
 
         /** Seeded by account-service's PartyMergeProtectionReplay. */
         const val IN_PROGRESS_STATE = "a party with a protected-account request in progress exists"
+
         // Not customer-edge's unknown-party id: that pact seeds nothing, and a request left here would make its 404 a 200.
         const val IN_PROGRESS_PARTY = "77777777-8888-4999-8aaa-ffffffffffff"
 
