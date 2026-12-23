@@ -20,18 +20,19 @@ IMAGE_RE = re.compile(
     r"""(?:const val \w*IMAGE\w*\s*=\s*"([^"]+)"\s*\+\s*"([^"]+)")"""
 )
 FALLBACK_IMAGE_RE = re.compile(
-    r"""(?:KGenericContainer|GenericContainer|PostgreSQLContainer|KafkaContainer|RedpandaContainer|ToxiproxyContainer|DockerImageName\.parse)\([\s\S]{0,240}?\?:\s*"([^"]+:[^"]+)"\)"""
+    r"""(?:KGenericContainer|GenericContainer|PostgreSQLContainer|KafkaContainer|RedpandaContainer|ToxiproxyContainer|DockerImageName\.parse)\([\s\S]{0,240}?\?:\s*"([^"]+)"\)"""
 )
 PARSE_ARG_RE = re.compile(r"DockerImageName\.parse\(([^)\n]+)\)")
 IDENT_ARG_RE = re.compile(
     r"""(?:PostgreSQLContainer|GenericContainer|KGenericContainer|KafkaContainer|RedpandaContainer|ToxiproxyContainer|(?<![A-Za-z])container)"""
     r"""\s*(?:<[^>]*>)?\s*\(\s*([A-Za-z_][A-Za-z0-9_.]*)\s*\)"""
 )
+# Visibility modifiers are part of the real test sources (`private val image = ...`).
 ASSIGN_RE = re.compile(
-    r"""(?:const\s+)?(?:val|var)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=\n]+)?=\s*"([^"]+:[^"]+)"""
+    r"""(?:(?:private|internal|protected|public)\s+)?(?:const\s+)?(?:val|var)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=\n]+)?=\s*"([^"]+)"""
 )
 DOCKER_ASSIGN_RE = re.compile(
-    r"""(?:const\s+)?(?:val|var)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=\n]+)?=\s*"""
+    r"""(?:(?:private|internal|protected|public)\s+)?(?:const\s+)?(?:val|var)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=\n]+)?=\s*"""
     r"""(?:org\.testcontainers\.utility\.)?DockerImageName\.parse\("([^"]+)"\)"""
 )
 CONST_RE = re.compile(r"const val ([A-Za-z_][A-Za-z0-9_]*)\s*=")
@@ -134,8 +135,7 @@ def referenced_images(root: Path) -> dict[str, list[str]]:
         }
         for match in list(IMAGE_RE.finditer(text)) + list(FALLBACK_IMAGE_RE.finditer(text)):
             image = next(group for group in match.groups() if group)
-            if ":" not in image:
-                continue
+            # Testcontainers treats a tagless name as :latest. That pull is not pinned.
             found.setdefault(image, []).append(rel)
         for match in list(PARSE_ARG_RE.finditer(text)) + list(IDENT_ARG_RE.finditer(text)):
             arg = match.group(1).strip()
@@ -147,9 +147,6 @@ def referenced_images(root: Path) -> dict[str, list[str]]:
                 "fun container(image: String)" in text or "constructor(image: String)" in text
             ):
                 # Call sites are scanned separately, including string literals.
-                continue
-            if arg == "image" and "GenericContainer(image)" in text and "DockerImageName.parse(" in text:
-                # The DockerImageName binding is inventoried from its parse literal.
                 continue
             if ident in local:
                 resolved = local[ident]
@@ -218,12 +215,27 @@ def check(root: Path, inventory_path: Path) -> int:
 def prewarm_rejects_digest_tags(path: Path) -> int:
     # Docker refuses `docker tag image name:tag@sha256:...`. A digest form still
     # resolves once the canonical tag exists, so the helper must not try to tag it.
+    # Continuations, `docker image tag`, and a destination built on an earlier line
+    # are the same tag.
     if not path.is_file():
         print(f"missing prewarm helper: {path}")
         return 1
-    for raw in path.read_text().splitlines():
+    text = re.sub(r"\\\n\s*", " ", path.read_text())
+    assigned_digest: set[str] = set()
+    for raw in text.splitlines():
         line = raw.strip()
-        if line.startswith("docker tag") and "@" in line:
+        assign = re.match(r"""(?:local\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$""", line)
+        if assign and "@" in assign.group(2):
+            assigned_digest.add(assign.group(1))
+        tag = re.search(r"\bdocker\s+(?:image\s+)?tag\b(.*)$", line)
+        if not tag:
+            continue
+        args = tag.group(1).replace("</dev/null", " ").split()
+        dest = args[-1] if args else ""
+        dest_name = dest.strip("\"'")
+        dest_var = dest_name[1:] if dest_name.startswith("$") else ""
+        dest_var = dest_var.strip("{}")
+        if "@" in dest or dest_var in assigned_digest:
             print(f"prewarm tags a digest reference Docker refuses: {line}")
             return 1
     return 0
@@ -276,6 +288,20 @@ def self_test() -> int:
             print("self-test: val image literal was accepted")
             return 1
         (src / "Val.kt").unlink()
+        (src / "Skip.kt").write_text(
+            'val image = "example/live-skip:1"\n'
+            "GenericContainer(image)\n"
+            'fun other() { DockerImageName.parse("postgres:18.6-alpine") }\n'
+        )
+        if check(root, inventory) == 0:
+            print("self-test: val image beside DockerImageName.parse was accepted")
+            return 1
+        (src / "Skip.kt").unlink()
+        (src / "Latest.kt").write_text('GenericContainer("nginx")\n')
+        if check(root, inventory) == 0:
+            print("self-test: tagless image was accepted")
+            return 1
+        (src / "Latest.kt").unlink()
         (src / "Const.kt").write_text(
             'const val DB = "example/unpinned-const:1"\nDockerImageName.parse(DB)\n'
         )
@@ -314,6 +340,10 @@ def self_test() -> int:
             'docker tag "$source" "$canonical@$digest"\n',
             'docker tag "$source" "${canonical}@${digest}"\n',
             'docker tag "$source" "$canonical@$5"\n',
+            'docker image tag "$source" "$canonical@$digest"\n',
+            'docker tag "$source" \\\n  "$canonical@$digest"\n',
+            'dest="$canonical@$digest"\ndocker tag "$source" "$dest"\n',
+            '[[ -n "$alias" ]] && docker tag "$source" "$alias@$digest"\n',
         ):
             bad = root / "prewarm.sh"
             bad.write_text(form)
