@@ -1,0 +1,40 @@
+# Drop auto-merge from the golden runtime snapshot refresh PR whenever a new head is pushed.
+#
+# Auto-merge survives a push, and the Golden runtime checks are not required contexts, so an
+# untested head could merge on the previous head's result. golden-runtime.yml arms the PR
+# again after both architectures pass on the new head.
+#
+# This is its own workflow because golden-runtime.yml has a `paths:` filter: a push that takes
+# the filtered files out of the diff would skip a disarm job there.
+# `pull_request_target` runs main's copy of this file, so the pushed branch cannot change it.
+# It must never check out or run code from the PR.
+name: Golden runtime snapshot disarm
+
+on:
+  pull_request_target:
+    types: [synchronize]
+
+permissions: {}
+
+jobs:
+  disarm:
+    name: disarm the snapshot refresh PR on a new head
+    if: >-
+      github.event.pull_request.auto_merge != null &&
+      github.event.pull_request.head.ref == 'chore/golden-runtime-snapshot' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Mint a GitHub App installation token
+        id: app_token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.GITOPS_APP_ID }}
+          private-key: ${{ secrets.GITOPS_APP_PRIVATE_KEY }}
+
+      - name: Disarm auto-merge
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --disable-auto

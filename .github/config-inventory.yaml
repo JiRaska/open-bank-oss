@@ -185,8 +185,8 @@ github:
       issue: 6432
       review_by: 2027-01-15
     - kind: variable
-      names: [RUNTIME_DIGEST_RESCAN_MAX_IMAGES, RUNTIME_DIGEST_RESCAN_WORKERS]
-      reason: "bounded exact-rescan operational tuning; workflow defaults to eight images and two workers"
+      names: [RUNTIME_DIGEST_RESCAN_MAX_IMAGES, RUNTIME_DIGEST_RESCAN_WORKERS, RUNTIME_DIGEST_RESCAN_MAX_BATCHES]
+      reason: "bounded exact-rescan operational tuning; workflow defaults to eight images, two workers, and eight batches"
       issue: 19611
       review_by: 2027-02-15
     - kind: variable

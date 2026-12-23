@@ -72,6 +72,12 @@ Tělo požadavku (`InitiateTransactionRequest`):
 
 Při úspěchu → `201 Created` s `Location: /api/v1/transactions/{id}` a tělem `TransactionResponse`. Volání spustí platební ságu synchronně, takže vrácený `status` je už terminální (`COMPLETED` nebo `FAILED`).
 
+Zaúčtování s `targetAccountId` připíše částku na tento účet. Než se cokoli uloží, transaction-service přečte zveřejněný standing účtu. Rozhodnutí se řídí tímto standingem (#19363): `ACTIVE` a `DORMANT` lze připsat; `CLOSED`, `FROZEN` a `PENDING_ACTIVATION` ne. Stejně se odmítne omezení, které nastaví `mayCredit` na false. Odmítnutí je `422` `TARGET_ACCOUNT_NOT_CREDITABLE` a nic se nezaúčtuje. Když standing nelze přečíst, odpověď je `503` a volající může požadavek zopakovat. Shodný replay už existujícího zaúčtování se vrátí bez nového čtení standingu.
+
+Reverse připíše částku na původní zdrojový účet. Standing tohoto refund účtu se čte dřív, než se originál označí `REVERSED`. Známé `mayCredit: false` odpoví `422` a originál zůstane `COMPLETED`. Non-branch reverse odpoví `503`, když standing nelze přečíst. Branch reverse při nečitelném standingu zachová potvrzenou trasu a pořád odmítne refund účet, jehož standing kredit známě zakazuje.
+
+Příchozí externí kredity tato služba dnes nepřijímá. Budoucí příjem musí platbu vrátit, nikoli opakovat `422`.
+
 ### TransactionResponse
 
 | Pole | Typ | Poznámky |
@@ -104,6 +110,10 @@ Chyby následují sdílené `CommonExceptionMappers` z `openbank-libs`:
 | `TransactionNotFoundException` | `404` | `{ "error": "…" }` (lokální mapper) |
 | `FxRateUnavailableException` | propagováno → 5xx | žádný FX kurz pro zúčtování v jiné měně |
 | jakákoli jiná `Exception` | `500` | korelačně uvědomělý `GenericExceptionMapper` |
+
+## Reverzace — `POST /api/v1/transactions/{transactionId}/reverse`
+
+Mimo režim pobočky reverzace připíše peníze původnímu plátci a neodepíše je příjemci. Dokončená transakce, která má zdrojový i cílový účet, se proto odmítne kódem 422 a původní transakce zůstane `COMPLETED`. Dokončená transakce bez cílového účtu, například debet railu ve prospěch příjemce mimo banku, se dál reverzuje. Pobočkové reverzace mají vlastní cestu a odepisují příjemce.
 
 Doménové invarianty, které musí vyjít jako 422, záměrně vyhazují `IllegalStateException` (`check(...)`), nikdy `IllegalArgumentException`, aby šly přes sdílený mapper bez kolize s lokálním (ADR-0049 D4).
 

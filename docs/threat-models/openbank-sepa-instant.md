@@ -380,3 +380,9 @@ Residual risk: the per-client connection cap that NGINX applied (`limit-connecti
 
 The new egress policy of `factoring-service` names the `payments` namespace, but only for the
 `transaction-service` pods on 8443. It opens no path to this service, whose own ingress policy is unchanged.
+
+## 2026-12-22 — One scheme submission per SCT Inst payment (#19436)
+
+**Tampering / denial of funds.** The unique idempotency key was checked in memory and the row was inserted only after the scheme call, so two concurrent submits, a client retry, or a failed save after acceptance could send a second pacs.008. `SctInstSchemeDispatch` now inserts the payment and `schemeDispatchedAt` before `SchemeGatewayAdapter` submits. The insert that loses the unique key returns the stored payment and does not submit. A timeout, reset, or other failure that does not prove the request stayed local keeps the claim. The claim is cleared only when `SchemeGatewayUnavailableException.requestLeftThisProcess` is false. A pending pacs.002 (`RCVD`/`ACSP`) is held, not rejected. `submitWithResilience` has no retry. No new endpoint, caller, credential, or listener. Residual risk: a payment held with the claim set needs an operator or reconciliation; this change does not query the scheme for a later verdict. Rollback: drop `scheme_dispatched_at` and `scheme_cleared` only after the binary that writes them is gone; until then a missing column fails startup.
+
+Evidence: `SctInstPaymentServiceTest`, `SchemeGatewayAdapterTest`.

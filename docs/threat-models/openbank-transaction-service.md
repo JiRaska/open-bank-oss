@@ -36,6 +36,12 @@ bank/digest-bound Ledger receipts cover caller loss before dispatch and lost ack
 `REVERSED` is acceptance of the durable intent, not a claim of completed settlement; the linked
 reversal's terminal event proves completion. Original synthetic origin is retained.
 
+Outside branch mode, `POST /{transactionId}/reverse` refuses a completed booking that has both a
+source and a target account (#19362). The refusal is an `IllegalStateException` before the original
+row is marked `REVERSED`, so the payer is not credited while the payee keeps the amount. A booking
+with no target account, such as a rail debit of an external payee, still reverses. Branch reversals
+keep their own path and debit the payee.
+
 `TransactionInitiated` may now include `reversalOf`, copied from the persisted reversal row.
 It is an internal transaction identifier, not a free-text reason or a claim that the reversal
 completed. The existing transactional outbox publishes it on the already protected transaction
@@ -921,3 +927,10 @@ only, no interactive login). The workload reads the client secret through
 | **R**epudiation | Factoring facts pass for real customer money movements | The row and its event take the synthetic marker from the Ledger, never from the request, and a factoring row is always synthetic. |
 | **E**oP | The network peer opens more than it needs | The peer is the `factoring` namespace, on 8102 and 8443. Authorization stays per operation. |
 | **D**enial of service | A binary that predates `FACTORING` reads such a row | It refuses the unknown producer (`strictPersisted`), so reads that include the row fail. Every transaction-service pod must run this change wherever such rows can exist; do not roll back to an image without it. V30 is final; its rollback comment does not cover this case. |
+
+## 2026-12-22 — A credit follows the account's published standing (#19363)
+
+- **Decision:** booking honors account-service standing. `ACTIVE` and `DORMANT` may be credited. `CLOSED`, `FROZEN` and `PENDING_ACTIVATION` may not, and neither may an account whose restriction sets `mayCredit` false. Frozen incoming money is not accepted and held: the published contract already says `mayCredit: false`.
+- **Tampering:** before this, initiate read only booking context, so a credit to a closed account could be booked and the customer could not use the money. Initiate now refuses that credit with `422` `TARGET_ACCOUNT_NOT_CREDITABLE` before persistence. A reverse reads the refund account before the original is marked `REVERSED`, so a known refusal cannot leave the original reversed and unrefunded. A branch reverse refuses a refund account whose standing is known to deny the credit.
+- **Denial of service:** unreadable or missing standing is `503`, not a permanent closed-account refusal, so an account-service outage does not strand a credit as if the account were closed.
+- **Residual:** there is no inbound external-credit intake yet (ADR-0374). When one is added it must return a payment whose target cannot be credited, not retry the `422`. Rails that submit to a scheme before booking must reject an uncreditable in-house payee before submission; domestic-payment does that for `mayCredit: false`. A branch reverse still follows the committed route when current standing cannot be read, so an account-service outage does not strand that refund.

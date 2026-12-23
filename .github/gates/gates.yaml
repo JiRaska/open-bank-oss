@@ -1960,6 +1960,8 @@ gates:
       waf-baseline.yaml are compared both ways, so a new host cannot be added unprotected and
       a removed one cannot leave a stale entry. Route policies replace the baseline, so their
       existence and mode are checked too, and the baseline may not block (ADR-0412).
+      Each inspected route with a backend needs a per-client rate limit, since the input caps bound only the cost
+      of one request.
     review_after: "2027-06-22"
     min_subjects: 16   # listeners at authoring time
     selftest_inputs:

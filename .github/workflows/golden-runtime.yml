@@ -11,6 +11,7 @@ on:
     paths:
       - "openbank-infra/docker/golden-runtime/**"
       - ".github/scripts/build-golden-runtime.sh"
+      - ".github/scripts/golden-snapshot-arm-decision.py"
       - ".github/workflows/Dockerfile.deploy"
       - ".github/workflows/golden-runtime.yml"
   push:
@@ -18,10 +19,12 @@ on:
     paths:
       - "openbank-infra/docker/golden-runtime/**"
       - ".github/scripts/build-golden-runtime.sh"
+      - ".github/scripts/golden-snapshot-arm-decision.py"
       - ".github/workflows/Dockerfile.deploy"
       - ".github/workflows/golden-runtime.yml"
   schedule:
-    - cron: "17 4 * * *"   # daily rebuild: ADR-0410 freshness; path filters never fire on a quiet day
+    # Detect newly published advisories and expiring pinned Debian metadata every day.
+    - cron: "17 5 * * *"
   workflow_dispatch: {}
 
 permissions:
@@ -34,7 +37,6 @@ concurrency:
 jobs:
   build:
     name: golden runtime (${{ matrix.platform }})
-    if: github.event_name != 'schedule' || (vars.GOLDEN_RUNTIME_SCHEDULE_PAUSED != 'true' && vars.SCHEDULES_PAUSED != 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -46,6 +48,13 @@ jobs:
 
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Test Debian snapshot safety and caller graph
+        run: |
+          python3 openbank-infra/docker/golden-runtime/check-debian-snapshot-freshness.py --self-test
+          python3 openbank-infra/docker/golden-runtime/test-build-snapshot-freshness.py
+          python3 openbank-infra/docker/golden-runtime/test-advance-debian-snapshot.py
+          python3 .github/scripts/golden-snapshot-arm-decision.py --self-test
 
       - name: Build golden runtime
         run: |
@@ -96,8 +105,75 @@ jobs:
           trivy image openbank-golden-runtime:local \
             --scanners vuln \
             --severity CRITICAL,HIGH \
+            --ignorefile openbank-infra/docker/golden-runtime/.trivyignore.yaml \
             --exit-code 1
           trivy image openbank-golden-runtime:local \
             --scanners vuln \
             --severity MEDIUM,HIGH,CRITICAL \
             --exit-code 0
+
+      - name: Verify Debian snapshot freshness
+        if: ${{ !cancelled() && matrix.platform == 'linux/amd64' }}
+        run: python3 openbank-infra/docker/golden-runtime/check-debian-snapshot-freshness.py
+
+  # These checks are not required contexts, so auto-merge would not wait for them. Arm the
+  # bot's snapshot refresh only from here, after both architectures passed on that head.
+  # golden-runtime-snapshot-disarm.yml drops the arm again on every new head.
+  snapshot-auto-merge:
+    name: arm the snapshot refresh PR
+    needs: build
+    if: >-
+      !cancelled() && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.ref == 'chore/golden-runtime-snapshot' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The decision script comes from main, not from the PR it decides about.
+          ref: main
+
+      - name: Mint a GitHub App installation token
+        id: app_token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.GITOPS_APP_ID }}
+          private-key: ${{ secrets.GITOPS_APP_PRIVATE_KEY }}
+
+      - name: Decide from the build result and the live PR
+        id: decide
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RESULT: ${{ needs.build.result }}
+        run: |
+          set -euo pipefail
+          in="$RUNNER_TEMP/decision"
+          mkdir "$in"
+          api="repos/$GITHUB_REPOSITORY"
+          gh api "$api/pulls/$PR" > "$in/pr.json"
+          gh api "$api/pulls/$PR/files?per_page=100" > "$in/files.json"
+          gh api "$api/pulls/$PR/commits?per_page=100" > "$in/commits.json"
+          for f in debian-snapshot.sources debian-snapshot.sha256; do
+            gh api -H "Accept: application/vnd.github.raw+json" \
+              "$api/contents/openbank-infra/docker/golden-runtime/$f?ref=$HEAD_SHA" > "$in/$f"
+          done
+          python3 .github/scripts/golden-snapshot-arm-decision.py \
+            "$in" "$HEAD_SHA" "$RESULT" "$GITHUB_REPOSITORY" >> "$GITHUB_OUTPUT"
+
+      - name: Arm auto-merge on the tested head
+        if: steps.decide.outputs.decision == 'arm'
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --squash --auto --match-head-commit "$HEAD_SHA"
+
+      - name: Disarm auto-merge
+        if: steps.decide.outputs.decision == 'disarm'
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --disable-auto

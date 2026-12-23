@@ -48,6 +48,7 @@ class SwiftMapperTest {
         assertThat(entity.rejectionReason).isEqualTo(domain.rejectionReason)
         assertThat(entity.createdAt).isEqualTo(domain.createdAt)
         assertThat(entity.updatedAt).isEqualTo(domain.updatedAt)
+        assertThat(entity.schemeDispatchedAt).isEqualTo(domain.schemeDispatchedAt)
     }
 
     @Test
@@ -62,6 +63,7 @@ class SwiftMapperTest {
             ackReceivedAt = Instant.parse("2026-05-28T10:00:00Z"),
             rejectionReason = "n/a",
             status = SwiftStatus.ACKNOWLEDGED,
+            schemeDispatchedAt = Instant.parse("2026-05-28T09:00:00Z"),
         )
 
         val roundTripped = original.toEntity().toDomain()
@@ -97,6 +99,7 @@ class SwiftMapperTest {
         ackReceivedAt: Instant? = null,
         rejectionReason: String? = null,
         status: SwiftStatus = SwiftStatus.VALIDATED,
+        schemeDispatchedAt: Instant? = null,
     ) = SwiftMessage(
         id = UUID.fromString("00000000-0000-0000-0000-000000000001"),
         idempotencyKey = "idem-1",
@@ -121,5 +124,6 @@ class SwiftMapperTest {
         rejectionReason = rejectionReason,
         createdAt = Instant.parse("2026-05-27T00:00:00Z"),
         updatedAt = Instant.parse("2026-05-27T00:00:00Z"),
+        schemeDispatchedAt = schemeDispatchedAt,
     )
 }

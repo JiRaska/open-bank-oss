@@ -103,6 +103,10 @@ Symptom: outbox INSERT fails with `relation "swift_outbox_seq" does not exist`. 
 
 A repeated submit with the same `idempotencyKey` returns the existing message. A `409` indicates a duplicate key with a conflicting payload — do not retry; fix the client or use a new key.
 
+### MT103 held after a possible scheme send
+
+Before an MT103 is handed to the scheme, the service commits `scheme_dispatched_at`. A `VALIDATED` message with that column set may already have been sent. It is not submitted again. `GET /api/v1/swift/{id}` returns `schemeDispatchedAt`. Reconcile it against the scheme record. Clear the column only when the scheme proves the message was never received. A failure that proves nothing left, such as a refused connection, clears the claim so the message can be submitted later.
+
 ## Bank-own transfers released by treasury
 
 Treasury's `treasury.payment.released.v1` (channel `treasury-payments-in`) becomes one bank-own

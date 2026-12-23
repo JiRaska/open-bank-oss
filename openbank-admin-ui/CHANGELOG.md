@@ -1,5 +1,13 @@
 # Changelog
 
+## [6.7.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.6.0...admin-ui-v6.7.0) (2026-12-22)
+
+
+### Features
+
+* **factoring:** bring the sandbox proof of concept into Git with complete accounting ([#19292](https://github.com/JiRaska/open-bank-oss/issues/19292)) ([a3272ad](https://github.com/JiRaska/open-bank-oss/commit/a3272adb56462432a87e5456a52185e3cc81bab3))
+* **operational-resilience:** scaffold service foundation ([#20099](https://github.com/JiRaska/open-bank-oss/issues/20099)) ([d0ea79b](https://github.com/JiRaska/open-bank-oss/commit/d0ea79b8d0bcbd76ffe7a34fcc5c32601ec72e11))
+
 ## [6.6.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.5.0...admin-ui-v6.6.0) (2026-12-22)
 
 
