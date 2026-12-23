@@ -58,7 +58,6 @@ BASELINE: dict[str, int] = {
     "openbank-balance-service/src/main/kotlin/com/openbank/balance/infrastructure/rest/BalanceMovementsResource.kt": 2,
     "openbank-balance-service/src/main/kotlin/com/openbank/balance/infrastructure/rest/BalanceResource.kt": 4,
     "openbank-balance-service/src/main/kotlin/com/openbank/balance/infrastructure/rest/LowBalanceAlertResource.kt": 2,
-    "openbank-campaign-service/src/main/kotlin/com/openbank/campaign/infrastructure/rest/CampaignInteractionResource.kt": 2,
     "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/rest/ApprovalGroupResource.kt": 6,
     "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/rest/DelegationPortfolioResource.kt": 3,
     "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/rest/DelegationResource.kt": 14,
