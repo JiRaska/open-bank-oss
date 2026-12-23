@@ -29,7 +29,18 @@ The input images and source tarballs are pinned by digest or checksum in the rec
 
 The native-library gate `.github/scripts/verify-image-native-libs.py` invokes the ELF loader inside the actual deploy image, checks the image operating system and architecture, and requires resolution of dependencies bundled by each service. The gate does not require shell access.
 
-Scan HIGH and MEDIUM findings, including unfixed findings. The current CI gate fails on detected HIGH or CRITICAL findings, including unfixed findings. Java findings need their own inventory and verification because the OS scanner alone does not establish JVM vulnerability status. Track the upstream Java CPU cadence and Expat releases.
+Scan HIGH and MEDIUM findings, including unfixed findings. The current CI gate fails on detected HIGH or CRITICAL findings, including unfixed findings, unless a time-limited exception below covers them. Java findings need their own inventory and verification because the OS scanner alone does not establish JVM vulnerability status. Track the upstream Java CPU cadence and Expat releases.
+
+#### Time-limited exceptions
+
+An unfixed finding may be excepted from the golden runtime gate only when all of these hold:
+
+- Debian has no fixed package for the release in use.
+- The entry explains, for this runtime's actual content and configuration, why the vulnerable code is not reachable, and links the upstream advisory.
+- The entry in `openbank-infra/docker/golden-runtime/.trivyignore.yaml` names one CVE and the affected package, and sets `expired_at` at most 30 days ahead. An extension is a new reviewed change with a renewed assessment.
+- The repository owner accepts it. The automated snapshot refresh can never add or extend one, because it may change only the two pin files.
+
+Trivy enforces the CVE, the package and the expiry: another finding, or the same one after `expired_at`, fails the gate. The other conditions are enforced by review, not by CI. The full report in the same step ignores the exception file, so an excepted finding stays visible. Remove the entry as soon as the pinned snapshot includes a fix. The exception applies to the `golden-runtime.yml` gate only; `image-rescan.yml` still reports the finding on deployed images.
 
 ### Compatibility and evaluation
 
