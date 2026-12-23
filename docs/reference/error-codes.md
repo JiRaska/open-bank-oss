@@ -57,6 +57,7 @@ published semantics. Owners name the modules and enums that currently declare ea
 | `RECORD_ONLY_PRODUCER_CONFLICT` | `CONFLICT` | false | The transaction id belongs to another producer | openbank-transaction-service.RecordOnlyErrorCode |
 | `RECORD_ONLY_TYPE_NOT_ALLOWED` | `RULE_VIOLATION` | false | The producer may not record this transaction type | openbank-transaction-service.RecordOnlyErrorCode |
 | `SERVICE_UNAVAILABLE` | `UNAVAILABLE` | true | The service is temporarily unavailable | openbank-libs-domain.PlatformErrorCode |
+| `TARGET_ACCOUNT_NOT_CREDITABLE` | `RULE_VIOLATION` | false | The target account cannot receive a credit | openbank-transaction-service.TransactionBookingErrorCode |
 | `TPP_ALREADY_EXISTS` | `CONFLICT` | false | The third party provider is already registered | openbank-tpp-registry-service.TppRegistryErrorCode |
 | `TPP_NOT_FOUND` | `NOT_FOUND` | false | The third party provider does not exist | openbank-tpp-registry-service.TppRegistryErrorCode |
 | `UNAUTHORIZED` | `UNAUTHENTICATED` | false | Authentication is required | openbank-libs-domain.PlatformErrorCode |

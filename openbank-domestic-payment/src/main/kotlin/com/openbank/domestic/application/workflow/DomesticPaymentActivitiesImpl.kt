@@ -22,6 +22,7 @@ import com.openbank.domestic.application.port.out.SchemeGatewayUnavailableExcept
 import com.openbank.domestic.application.port.out.SchemeSubmissionOutcome
 import com.openbank.domestic.application.port.out.ScreeningUnavailableException
 import com.openbank.domestic.application.port.out.SettlementPort
+import com.openbank.domestic.application.port.out.SettlementRefusedException
 import com.openbank.domestic.application.port.out.SettlementUnavailableException
 import com.openbank.domestic.application.port.out.customerSafeReason
 import com.openbank.domestic.application.usecase.CzechDomesticIban
@@ -345,8 +346,14 @@ open class DomesticPaymentActivitiesImpl(
         if (payment.status != DomesticPaymentStatus.VALIDATED) return@vtx payment.status
         // Before the claim, so the marker never asserts a dispatch that did not happen. A payment that
         // already carries the marker may have been sent: it is for the claim below, never for a rejection.
-        if (payment.schemeDispatchedAt == null && accountLookupPort.knowsNoPayeeOf(payment)) {
-            return@vtx rejectUnknownPayee(payment)
+        if (payment.schemeDispatchedAt == null) {
+            when (accountLookupPort.inHousePayeeRefusal(payment)) {
+                InHousePayeeRefusal.MISSING ->
+                    return@vtx rejectBeforeSubmission(payment, "AC01", "its payee does not exist")
+                InHousePayeeRefusal.NOT_CREDITABLE ->
+                    return@vtx rejectBeforeSubmission(payment, "AC04", "its payee cannot be credited")
+                InHousePayeeRefusal.NONE -> Unit
+            }
         }
 
         // #4218. VALIDATED alone does not mean "not yet submitted": until this guard existed, a
@@ -457,8 +464,12 @@ open class DomesticPaymentActivitiesImpl(
      * #19345: nothing was sent, so no dispatch marker and no booking clock; the payer is told as for AC01.
      * If another attempt claims the dispatch first, the write throws and the retry reads the row again.
      */
-    private suspend fun rejectUnknownPayee(payment: DomesticPayment): DomesticPaymentStatus {
-        val verdict = SchemeSubmissionOutcome(accepted = false, reasonCode = "AC01", transmitted = false)
+    private suspend fun rejectBeforeSubmission(
+        payment: DomesticPayment,
+        reasonCode: String,
+        why: String,
+    ): DomesticPaymentStatus {
+        val verdict = SchemeSubmissionOutcome(accepted = false, reasonCode = reasonCode, transmitted = false)
         val reason = rejectReasonFor(verdict.reasonCode)
         val updated =
             payment.transitionTo(DomesticPaymentStatus.REJECTED, reason, rejectDetailFor(verdict), clock = clock)
@@ -470,7 +481,33 @@ open class DomesticPaymentActivitiesImpl(
                 payload = eventPublisher.statusChangedPayload(payment, updated),
             ),
         )
-        log.infof("In-house payment %s REJECTED before submission: its payee does not exist", payment.id)
+        log.infof("In-house payment %s REJECTED before submission: %s", payment.id, why)
+        notifyPaymentFailed(updated, reason)
+        return updated.status
+    }
+
+    /**
+     * The scheme already accepted the payment, and transaction-service then refused the credit.
+     * Retrying cannot book it. The payment is REJECTED with AC04; scheme reconciliation stays
+     * an operator action, the same residual as an unresolved payee found only at settlement.
+     */
+    private suspend fun rejectUncreditablePayee(payment: DomesticPayment): DomesticPaymentStatus {
+        val reason = DomesticRejectReason.BENEFICIARY_ACCOUNT_CLOSED
+        val updated = payment.transitionTo(
+            DomesticPaymentStatus.REJECTED,
+            reason,
+            "booking refused: TARGET_ACCOUNT_NOT_CREDITABLE",
+            clock = clock,
+        )
+        paymentRepository.update(
+            updated,
+            OutboxMessage(
+                aggregateId = updated.id,
+                eventType = PAYMENT_STATUS_CHANGED_EVENT,
+                payload = eventPublisher.statusChangedPayload(payment, updated),
+            ),
+        )
+        log.errorf("Payment %s REJECTED at settlement: the payee cannot be credited", payment.id)
         notifyPaymentFailed(updated, reason)
         return updated.status
     }
@@ -507,6 +544,9 @@ open class DomesticPaymentActivitiesImpl(
         if (payment.status != DomesticPaymentStatus.SENT_TO_CLEARING) return@vtx payment.status
         val outcome = try {
             settlementPort.settle(payment)
+        } catch (ex: SettlementRefusedException) {
+            log.errorf(ex, "Payment %s cannot be credited; rejecting instead of retrying", paymentId)
+            return@vtx rejectUncreditablePayee(payment)
         } catch (ex: SettlementUnavailableException) {
             // Rethrown, not absorbed: this is the planned-degradation case, and failing the
             // activity is what arms the workflow's retry policy. ERROR rather than WARN because a
@@ -583,10 +623,22 @@ open class DomesticPaymentActivitiesImpl(
  * the payment on a short outage. It goes on instead, and settlement, which retries for seven days, books
  * nothing until the payee is known. The time limit keeps a hung lookup inside the same rule.
  */
-private suspend fun AccountLookupPort.knowsNoPayeeOf(payment: DomesticPayment): Boolean {
-    if (!payment.transferScope.isInHouse) return false
-    val iban = CzechDomesticIban.canonical(payment.creditorAccountNumber, payment.creditorBankCode) ?: return true
-    return withTimeoutOrNull(PAYEE_LOOKUP_TIMEOUT_MS) { findAccountIdByIban(iban) } == AccountIdLookup.NotFound
+private enum class InHousePayeeRefusal { NONE, MISSING, NOT_CREDITABLE }
+
+/**
+ * One lookup decides both refusals that must happen before an in-house payment is submitted.
+ * No answer is never a refusal (#19345, #19363).
+ */
+private suspend fun AccountLookupPort.inHousePayeeRefusal(payment: DomesticPayment): InHousePayeeRefusal {
+    if (!payment.transferScope.isInHouse) return InHousePayeeRefusal.NONE
+    val iban = CzechDomesticIban.canonical(payment.creditorAccountNumber, payment.creditorBankCode)
+        ?: return InHousePayeeRefusal.MISSING
+    return when (val lookup = withTimeoutOrNull(PAYEE_LOOKUP_TIMEOUT_MS) { findAccountIdByIban(iban) }) {
+        AccountIdLookup.NotFound -> InHousePayeeRefusal.MISSING
+        is AccountIdLookup.Found ->
+            if (lookup.mayCredit == false) InHousePayeeRefusal.NOT_CREDITABLE else InHousePayeeRefusal.NONE
+        else -> InHousePayeeRefusal.NONE
+    }
 }
 
 /** Map the scheme's `pacs.002` reason code to the rail's reject reason (ADR-0104 D4). */
