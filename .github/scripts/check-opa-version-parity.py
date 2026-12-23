@@ -22,6 +22,7 @@ Usage:  check-opa-version-parity.py [--root DIR] [--enforce] [--self-test]
 from __future__ import annotations
 
 import argparse
+import ast
 import pathlib
 import re
 import sys
@@ -230,6 +231,85 @@ def workflow_image_findings(path: pathlib.Path, pin: dict) -> list[str]:
     return found
 
 
+def _eval_py_str(node: ast.AST) -> str | None:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left = _eval_py_str(node.left)
+        right = _eval_py_str(node.right)
+        if left is not None and right is not None:
+            return left + right
+    return None
+
+
+def _image_findings_in_text(rel: pathlib.Path, text: str, pin: dict) -> tuple[list[str], int]:
+    found: list[str] = []
+    count = 0
+    for match in IMAGE.finditer(text):
+        version, digest = match.group(1), match.group(2)
+        if version is None and digest is None:
+            continue
+        count += 1
+        if version is None:
+            found.append(f"{rel}: sidecar image has no version tag")
+        elif version != pin["version"]:
+            found.append(f"{rel}: sidecar image {version} differs from pin {pin['version']}")
+        if digest and f"sha256:{digest.lower()}" != pin["image_digest"]:
+            found.append(f"{rel}: sidecar digest differs from the pin")
+    return found, count
+
+
+def deploy_image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int]:
+    # Adjacent string literals, including single quotes and a comment between
+    # them, are one constant in the AST. A `+` join is evaluated too. A deploy
+    # file that names an OPA image but yields no constant is a finding.
+    found: list[str] = []
+    count = 0
+    for path in sorted(root.rglob("*.py")):
+        if path.parent.name != "deploy" or path.name.startswith("test_") or path.name.endswith("_test.py"):
+            continue
+        text = path.read_text(errors="replace")
+        if "openpolicyagent/opa" not in text and "open-policy-agent/opa" not in text:
+            continue
+        rel = path.relative_to(root)
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:
+            found.append(f"{rel}: deploy pin is not parseable")
+            count += 1
+            continue
+        resolved: list[str] = []
+        for node in ast.walk(tree):
+            value = _eval_py_str(node)
+            if value and IMAGE_REF.search(value):
+                resolved.append(value)
+        if not resolved:
+            found.append(f"{rel}: OPA image pin is not a constant string")
+            count += 1
+            continue
+        for value in resolved:
+            piece, n = _image_findings_in_text(rel, value, pin)
+            found.extend(piece)
+            count += n
+    return found, count
+
+
+def kotlin_image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int]:
+    found: list[str] = []
+    count = 0
+    for path in sorted(root.rglob("*.kt")):
+        text_path = str(path)
+        if "/src/test/" not in text_path and "/src/main/" not in text_path:
+            continue
+        text = path.read_text(errors="replace")
+        if not IMAGE_REF.search(text):
+            continue
+        piece, n = _image_findings_in_text(path.relative_to(root), text, pin)
+        found.extend(piece)
+        count += n
+    return found, count
+
+
 def check(root: pathlib.Path) -> tuple[list[str], int]:
     pin = load_pin(root)
     findings: list[str] = []
@@ -302,24 +382,12 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
         findings.extend(workflow_findings(path, pin))
     images, image_count = image_findings(root, pin)
     findings.extend(images)
-    for path in sorted(root.rglob("*.py")):
-        if path.parent.name != "deploy" or path.name.startswith("test_") or path.name.endswith("_test.py"):
-            continue
-        text = re.sub(r'"\s*"', "", path.read_text(errors="replace"))
-        if not IMAGE_REF.search(text):
-            continue
-        rel = path.relative_to(root)
-        for match in IMAGE.finditer(text):
-            version, digest = match.group(1), match.group(2)
-            if version is None and digest is None:
-                continue
-            image_count += 1
-            if version is None:
-                findings.append(f"{rel}: sidecar image has no version tag")
-            elif version != pin["version"]:
-                findings.append(f"{rel}: sidecar image {version} differs from pin {pin['version']}")
-            if digest and f"sha256:{digest.lower()}" != pin["image_digest"]:
-                findings.append(f"{rel}: sidecar digest differs from the pin")
+    deploy_findings, deploy_count = deploy_image_findings(root, pin)
+    findings.extend(deploy_findings)
+    image_count += deploy_count
+    kotlin_findings, kotlin_count = kotlin_image_findings(root, pin)
+    findings.extend(kotlin_findings)
+    image_count += kotlin_count
     if workflows == 0:
         findings.append("no workflow installs OPA")
     if image_count == 0:
@@ -578,6 +646,53 @@ def self_test() -> int:
             "images:\n  - name: openpolicyagent/opa\n    newTag: \"1.21.1\"\n"
         ),
         lambda findings, subjects: any("1.21.1" in item for item in findings),
+    )
+    run_case(
+        "single-quoted deploy digest split fails",
+        lambda root: (
+            (root / "openbank-transaction-service/deploy").mkdir(parents=True, exist_ok=True),
+            (root / "openbank-transaction-service/deploy/render-retained-worker.py").write_text(
+                "OPA_IMAGE = (\n"
+                "    'docker.io/openpolicyagent/opa:1.23.3@sha256:'\n"
+                "    '" + ("b" * 64) + "'\n"
+                ")\n"
+            ),
+        ),
+        lambda findings, subjects: any("digest" in item for item in findings),
+    )
+    run_case(
+        "comment between deploy digest literals fails",
+        lambda root: (
+            (root / "openbank-transaction-service/deploy").mkdir(parents=True, exist_ok=True),
+            (root / "openbank-transaction-service/deploy/render-retained-worker.py").write_text(
+                "OPA_IMAGE = (\n"
+                '    "docker.io/openpolicyagent/opa:1.23.3@sha256:"\n'
+                "    # split\n"
+                '    "' + ("b" * 64) + '"\n'
+                ")\n"
+            ),
+        ),
+        lambda findings, subjects: any("digest" in item for item in findings),
+    )
+    run_case(
+        "concatenated deploy version fails",
+        lambda root: (
+            (root / "openbank-transaction-service/deploy").mkdir(parents=True, exist_ok=True),
+            (root / "openbank-transaction-service/deploy/render-retained-worker.py").write_text(
+                'OPA_IMAGE = "docker.io/openpolicyagent/opa:" + "1.21.1"\n'
+            ),
+        ),
+        lambda findings, subjects: any("1.21.1" in item for item in findings),
+    )
+    run_case(
+        "kotlin test image drift fails",
+        lambda root: (
+            (root / "openbank-libs-runtime/src/test/kotlin").mkdir(parents=True, exist_ok=True),
+            (root / "openbank-libs-runtime/src/test/kotlin/OpaIT.kt").write_text(
+                'const val IMAGE = "openpolicyagent/opa:1.21.1"\n'
+            ),
+        ),
+        lambda findings, subjects: any("OpaIT.kt" in item and "1.21.1" in item for item in findings),
     )
 
     failed = 0
