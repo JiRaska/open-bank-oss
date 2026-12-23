@@ -231,6 +231,7 @@ class TransactionService(
         val targetContext = command.targetAccountId?.let {
             accountBookings.context(it, command.synthetic, amount.currency)
         }
+        refuseUncreditableTarget(command)
         validateBranchRoute(command, sourceContext, targetContext, amount, baseAmount)
 
         val transaction = Transaction(
@@ -339,6 +340,15 @@ class TransactionService(
         val targetAccountId = checkNotNull(original.sourceAccountId) {
             "Cannot reverse transaction ${original.id}: no source account"
         }
+        // Outside branch mode a reversal credits the payer and does not debit the payee.
+        // Refusing a two-sided booking keeps the amount from sitting with both customers
+        // until the product decides what that reversal should do (#19362).
+        check(original.targetAccountId == null) {
+            "Cannot reverse transaction ${original.id}: a transfer with two customer accounts is refused outside branch mode"
+        }
+        // Refuse before the original becomes REVERSED. Initiate checks the same standing, but only
+        // after that status write, so a later refusal would leave the original reversed and unrefunded.
+        accountBookings.requireTargetCreditable(targetAccountId, original.synthetic)
 
         // Mark original as reversed AND announce it (#8745 finding 1): this was the only terminal
         // transition with no event — the reversal's transaction.initiated announces THAT a reversal
@@ -487,6 +497,11 @@ class TransactionNotFoundException(message: String) : RuntimeException(message)
  */
 class TransactionUpdateConflictException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
 class FxRateUnavailableException(message: String) : RuntimeException(message)
+
+private suspend fun TransactionService.refuseUncreditableTarget(command: InitiateTransactionCommand) {
+    val target = command.targetAccountId ?: return
+    accountBookings.requireTargetCreditable(target, command.synthetic)
+}
 
 private fun validateBranchRoute(
     command: InitiateTransactionCommand,

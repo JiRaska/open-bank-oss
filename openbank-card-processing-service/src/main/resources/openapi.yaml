@@ -5,7 +5,7 @@
 openapi: 3.0.3
 info:
   title: OpenBank Card Processing API
-  version: 1.2.0
+  version: 1.3.0
   description: |
     Card authorisation, holds, clearing and release (ADR-0283 phase 1).
 
@@ -39,6 +39,11 @@ paths:
         Decides, records and holds. A DECLINE is also a 201: it is a created record of a decision,
         not a failed request, and answering 4xx would make "the card was refused" indistinguishable
         from "the request was malformed" for every acquirer and every dashboard.
+
+        The card is looked up before a decision can be recorded. If that lookup cannot complete —
+        card-issuance refused the connection, or the token issuer could not be reached — the request
+        fails closed with 503 `ISSUER_UNAVAILABLE` and nothing is recorded. Once the card is known,
+        an issuer that cannot decide is a recorded decline with `ISSUER_UNAVAILABLE`.
       operationId: authorizeCard
       security:
         - bearerAuth: []
@@ -68,6 +73,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           description: The card is not known to card-issuance
+        '503':
+          description: The card lookup could not be completed, so no authorisation was recorded
 
   /api/v1/card-authorizations/{id}:
     get:
@@ -526,6 +533,7 @@ paths:
       description: |
         Off unless `openbank.card-processing.sandbox-acquirer-enabled` is true, and answers 404 when
         off — a disabled simulator is indistinguishable from one that was never deployed.
+        A purchase whose card lookup cannot complete fails closed with 503 `ISSUER_UNAVAILABLE`.
       operationId: sandboxPurchase
       security:
         - bearerAuth: []
@@ -546,6 +554,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           description: The sandbox acquirer is not enabled
+        '503':
+          description: The card lookup could not be completed, so the purchase was not authorised
 
 components:
   securitySchemes:

@@ -107,7 +107,10 @@ class TransactionServiceTest {
         workflowClient,
         bookingClock,
     ).also { subject ->
-        subject.accountBookings = mockk { coEvery { context(any(), any(), any()) } returns null }
+        subject.accountBookings = mockk {
+            coEvery { context(any(), any(), any()) } returns null
+            coEvery { requireTargetCreditable(any(), any()) } returns Unit
+        }
         subject.branchDispatch = mockk { coEvery { start(any()) } returns Unit }
     }
 
@@ -138,6 +141,23 @@ class TransactionServiceTest {
         assertThat(runCatching { service.initiateTransaction(command) }.exceptionOrNull())
             .isInstanceOf(IllegalStateException::class.java)
         coVerify(exactly = 0) { transactionRepository.save(any(), any()) }
+    }
+
+    @Test
+    fun `a target that cannot be credited is refused before persistence or workflow`(): Unit = runBlocking {
+        val command = initiateCommand()
+        coEvery { transactionRepository.findByIdempotencyKey(any()) } returns null
+        coEvery {
+            service.accountBookings.requireTargetCreditable(command.targetAccountId!!, false)
+        } throws com.openbank.libs.domain.error.RuleViolation(
+            clientMessage = "The target account cannot receive a credit",
+            errorCode = com.openbank.transaction.domain.model.TransactionBookingErrorCode.TARGET_ACCOUNT_NOT_CREDITABLE,
+        )
+
+        assertThat(runCatching { service.initiateTransaction(command) }.exceptionOrNull())
+            .isInstanceOf(com.openbank.libs.domain.error.RuleViolation::class.java)
+        coVerify(exactly = 0) { transactionRepository.save(any(), any()) }
+        verify(exactly = 0) { workflowClient.newWorkflowStub(any<Class<*>>(), any<WorkflowOptions>()) }
     }
 
     @Test
@@ -640,8 +660,11 @@ class TransactionServiceTest {
     @Test
     fun `reverseTransaction creates REVERSAL transaction and marks original as REVERSED`(): Unit = runBlocking {
         val originalSourceId = UUID.randomUUID()
-        val original = transaction(idempotencyKey = "orig-idem", sourceAccountId = originalSourceId)
-            .copy(status = TransactionStatus.COMPLETED, completedAt = Instant.now())
+        val original = transaction(
+            idempotencyKey = "orig-idem",
+            sourceAccountId = originalSourceId,
+            targetAccountId = null,
+        ).copy(status = TransactionStatus.COMPLETED, completedAt = Instant.now())
         val command = ReverseTransactionCommand(
             originalTransactionId = original.id,
             idempotencyKey = "rev-idem-1",
@@ -799,12 +822,13 @@ class TransactionServiceTest {
     private fun transaction(
         idempotencyKey: String = "existing-idem",
         sourceAccountId: UUID? = UUID.randomUUID(),
+        targetAccountId: UUID? = UUID.randomUUID(),
     ): Transaction = Transaction(
         id = UUID.randomUUID(),
         referenceNumber = "TXN202606010001",
         type = TransactionType.TRANSFER,
         sourceAccountId = sourceAccountId,
-        targetAccountId = UUID.randomUUID(),
+        targetAccountId = targetAccountId,
         amount = Money.of(BigDecimal("1250.50"), "CZK"),
         fxRate = null,
         baseAmount = Money.of(BigDecimal("1250.50"), "CZK"),

@@ -12,6 +12,10 @@ A sandbox proof of concept for buying receivables, on synthetic data in CZK. It 
 
 The receivable changes only when its ledger journal exists. A refused journal blocks the receivable until an operator retries the operation.
 
+## Operator reads
+
+Staff with `factoring:view` can open the admin workbench at `/factoring`. The service answers read requests for the portfolio overview, facilities, debtor limits, receivables, receipts, aging and dilution. A receivable page lists its events and accounting operations. These reads do not post journals or move money.
+
 ## Not included
 
-Payments, bank statements, sanctions and company checks, an admin screen, and reading invoices with AI. The AI endpoint always abstains.
+Payments, bank statements, sanctions and company checks, and reading invoices with AI. The AI endpoint always abstains.

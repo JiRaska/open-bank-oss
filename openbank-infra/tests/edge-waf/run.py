@@ -149,7 +149,7 @@ def first_byte(port):
                   b"content-type: application/json\r\ncontent-length: 2\r\n\r\n")
         c.settimeout(0.5)
         try:
-            return True, bool(c.recv(64))
+            return True, c.recv(64).startswith(b"HTTP/1.1 200")
         except socket.timeout:
             pass
         c.settimeout(5)

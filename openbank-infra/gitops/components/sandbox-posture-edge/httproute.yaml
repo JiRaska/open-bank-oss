@@ -81,3 +81,15 @@ spec:
   timeout:
     http:
       requestTimeout: 60s
+  # Per client address and proxy replica. Only path scanners came near this
+  # (one second, 14 days to 2026-12-22).
+  rateLimit:
+    local:
+      rules:
+        - clientSelectors:
+            - sourceCIDR:
+                type: Distinct
+                value: 0.0.0.0/0
+          limit:
+            requests: 60
+            unit: Second

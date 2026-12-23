@@ -44,7 +44,9 @@ class LedgerWireMockResource : QuarkusTestResourceLifecycleManager {
         server.stubFor(
             com.github.tomakehurst.wiremock.client.WireMock.get(urlPathMatching("/api/v1/accounts/[^/]+"))
                 .willReturn(
-                    okJson("""{"id":"{{request.pathSegments.[3]}}","bookingContext":null}""")
+                    okJson(
+                        """{"id":"{{request.pathSegments.[3]}}","bookingContext":null,"standing":{"mayCredit":true}}""",
+                    )
                         .withTransformers("response-template"),
                 ),
         )
