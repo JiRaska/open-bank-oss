@@ -47,16 +47,28 @@ IMAGE = re.compile(
     r"openpolicyagent/opa(?::([A-Za-z0-9._-]+))?(?:@(?i:sha256):([0-9a-fA-F]{64}))?"
 )
 IMAGE_REF = re.compile(r"openpolicyagent/opa(?::|@(?i:sha256):)")
+UNTAGGED_IMAGE = re.compile(
+    r"(?:(?:^|\n)\s*(?:-\s*)?image:|^\s*FROM)\s*[\"']?(?:docker\.io/)?openpolicyagent/opa[\"']?\s*(?:#.*)?$",
+    re.MULTILINE,
+)
 KUSTOMIZE_OPA = re.compile(
     r"(?:^|\n)[ \t-]*(?:name|newName):\s*[\"']?(?:docker\.io/)?openpolicyagent/opa[\"']?\s*(?:\n|$)"
 )
 KUSTOMIZE_TAG = re.compile(r"(?:^|\n)[ \t-]*newTag:\s*[\"']?([^\s\"']+)")
-ACTIONS = pathlib.Path(".github/actions")
-INSTALL_HINT = re.compile(
-    r"OPA_SHA256|open-policy-agent/opa/releases/download/v|openpolicyagent\.org/downloads/v|"
-    r"gh release download v\d+\.\d+\.\d+ --repo open-policy-agent/opa"
+KUSTOMIZE_DIGEST = re.compile(r"(?:^|\n)[ \t-]*digest:\s*[\"']?(sha256:[0-9a-fA-F]{64})")
+HELM_OPA = re.compile(
+    r"(?:^|\n)\s*repository:\s*[\"']?(?:docker\.io/)?openpolicyagent/opa[\"']?\s*(?:\n|$)"
 )
-
+HELM_TAG = re.compile(r"(?:^|\n)\s*tag:\s*[\"']?([^\s\"']+)")
+ACTIONS = pathlib.Path(".github/actions")
+SCRIPTS = pathlib.Path(".github/scripts")
+SCRIPT_REF = re.compile(r"\.github/scripts/[A-Za-z0-9_./-]+")
+INSTALL_HINT = re.compile(
+    r"OPA_SHA256|open-policy-agent/opa/releases/(?:download/v|latest/download)|"
+    r"openpolicyagent\.org/downloads/(?:v|latest)|"
+    r"gh release download\b.*--repo open-policy-agent/opa|"
+    r"--repo open-policy-agent/opa"
+)
 
 def load_pin(root: pathlib.Path) -> dict:
     path = root / PIN
@@ -148,6 +160,9 @@ def image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int]:
                     found.append(f"{rel}: sidecar image {version} differs from pin {pin['version']}")
                 if digest and f"sha256:{digest.lower()}" != pin["image_digest"]:
                     found.append(f"{rel}: sidecar digest differs from the pin")
+        if UNTAGGED_IMAGE.search(text):
+            count += 1
+            found.append(f"{rel}: sidecar image has no version tag")
         if KUSTOMIZE_OPA.search(text):
             tags = KUSTOMIZE_TAG.findall(text)
             if not tags:
@@ -156,7 +171,41 @@ def image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int]:
                 count += 1
                 if tag != pin["version"]:
                     found.append(f"{rel}: sidecar image {tag} differs from pin {pin['version']}")
+            for digest in KUSTOMIZE_DIGEST.findall(text):
+                if digest.lower() != pin["image_digest"]:
+                    found.append(f"{rel}: sidecar digest differs from the pin")
+        if HELM_OPA.search(text):
+            tags = HELM_TAG.findall(text)
+            if not tags:
+                found.append(f"{rel}: helm names openpolicyagent/opa and sets no tag")
+            for tag in tags:
+                count += 1
+                if tag != pin["version"]:
+                    found.append(f"{rel}: sidecar image {tag} differs from pin {pin['version']}")
     return found, count
+
+
+def workflow_image_findings(path: pathlib.Path, pin: dict) -> list[str]:
+    text = path.read_text(errors="replace")
+    found: list[str] = []
+    if UNTAGGED_IMAGE.search(text) or re.search(r"openpolicyagent/opa(?:[\"'\s]|$)", text):
+        if UNTAGGED_IMAGE.search(text) or (
+            "openpolicyagent/opa" in text and not IMAGE_REF.search(text) and "releases/" not in text
+        ):
+            # A download URL is not an image. A bare image name in a workflow is.
+            if re.search(r"(?:^|\s)(?:docker\.io/)?openpolicyagent/opa(?:[\"'\s]|$)", text):
+                found.append(f"{path}: sidecar image has no version tag")
+    for match in IMAGE.finditer(text):
+        version, digest = match.group(1), match.group(2)
+        if version is None and digest is None:
+            continue
+        if version is None:
+            found.append(f"{path}: sidecar image has no version tag")
+        elif version != pin["version"]:
+            found.append(f"{path}: sidecar image {version} differs from pin {pin['version']}")
+        if digest and f"sha256:{digest.lower()}" != pin["image_digest"]:
+            found.append(f"{path}: sidecar digest differs from the pin")
+    return found
 
 
 def check(root: pathlib.Path) -> tuple[list[str], int]:
@@ -169,19 +218,48 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
     for path in sorted(workflow_dir.rglob("*")):
         if path.suffix not in {".yml", ".yaml"} or not path.is_file():
             continue
+        text = path.read_text()
         hits = workflow_findings(path, pin)
-        if INSTALL_HINT.search(path.read_text()):
+        if INSTALL_HINT.search(text):
             workflows += 1
             findings.extend(hits)
+        findings.extend(workflow_image_findings(path, pin))
     action_dir = root / ACTIONS
+    referenced: set[pathlib.Path] = set()
     if action_dir.is_dir():
         for path in sorted(action_dir.rglob("*")):
             if path.name not in {"action.yml", "action.yaml"} or not path.is_file():
                 continue
+            text = path.read_text()
             hits = workflow_findings(path, pin)
-            if INSTALL_HINT.search(path.read_text()):
+            if INSTALL_HINT.search(text):
                 workflows += 1
                 findings.extend(hits)
+            findings.extend(workflow_image_findings(path, pin))
+            for ref in SCRIPT_REF.findall(text):
+                referenced.add(root / ref)
+    for path in sorted(workflow_dir.rglob("*")):
+        if path.suffix not in {".yml", ".yaml"} or not path.is_file():
+            continue
+        for ref in SCRIPT_REF.findall(path.read_text(errors="replace")):
+            referenced.add(root / ref)
+    script_dir = root / SCRIPTS
+    script_paths = set(referenced)
+    if script_dir.is_dir():
+        for path in script_dir.rglob("*"):
+            if not path.is_file() or path.name == "check-opa-version-parity.py":
+                continue
+            if path.name.startswith("check-") or "test" in path.name:
+                continue
+            script_paths.add(path)
+    for path in sorted(script_paths):
+        if not path.is_file():
+            continue
+        text = path.read_text(errors="replace")
+        if not INSTALL_HINT.search(text):
+            continue
+        workflows += 1
+        findings.extend(workflow_findings(path, pin))
     images, image_count = image_findings(root, pin)
     findings.extend(images)
     if workflows == 0:
@@ -283,6 +361,53 @@ def self_test() -> int:
         lambda findings, subjects: any("extra-opa.yaml" in item and "1.21.1" in item for item in findings),
     )
     run_case(
+        "untagged sidecar fails",
+        lambda root: (root / "openbank-infra/service.yaml").write_text(
+            "image: docker.io/openpolicyagent/opa\n"
+        ),
+        lambda findings, subjects: any("no version tag" in item for item in findings),
+    )
+    run_case(
+        "latest download url fails",
+        lambda root: (root / ".github/workflows/extra-opa.yml").write_text(
+            "jobs:\n  verify:\n    steps:\n      - run: curl https://openpolicyagent.org/downloads/latest/opa_linux_amd64\n"
+        ),
+        lambda findings, subjects: any("extra-opa.yml" in item for item in findings),
+    )
+    run_case(
+        "workflow sidecar image fails",
+        lambda root: (root / ".github/workflows/extra-opa.yml").write_text(
+            "jobs:\n  verify:\n    steps:\n      - run: docker run --rm openpolicyagent/opa:1.21.1 version\n"
+        ),
+        lambda findings, subjects: any("1.21.1" in item for item in findings),
+    )
+    run_case(
+        "script download mismatch fails",
+        lambda root: (
+            (root / ".github/scripts").mkdir(parents=True, exist_ok=True),
+            (root / ".github/scripts/install-opa.py").write_text(
+                "url = 'https://openpolicyagent.org/downloads/v1.21.1/opa_linux_amd64'\n"
+            ),
+        ),
+        lambda findings, subjects: any("install-opa.py" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "helm tag mismatch fails",
+        lambda root: (root / "openbank-infra/values.yaml").write_text(
+            "repository: docker.io/openpolicyagent/opa\ntag: \"1.21.1\"\n"
+        ),
+        lambda findings, subjects: any("1.21.1" in item for item in findings),
+    )
+    run_case(
+        "kustomize digest mismatch fails",
+        lambda root: (root / "openbank-infra/kustomization.yaml").write_text(
+            "images:\n  - name: docker.io/openpolicyagent/opa\n    newTag: 1.23.3\n    digest: sha256:"
+            + ("b" * 64)
+            + "\n"
+        ),
+        lambda findings, subjects: any("digest" in item for item in findings),
+    )
+    run_case(
         "missing linux checksum fails",
         lambda root: (root / ".github/workflows/opa-policy.yml").write_text(
             (root / ".github/workflows/opa-policy.yml").read_text().replace(
@@ -329,7 +454,8 @@ def self_test() -> int:
         return 1
     print(
         f"selftest OK: {len(cases)} fixture(s) — match, version, checksum, sidecar, "
-        "digest, latest, digest-only, json, yaml workflow, checksum, action, kustomize."
+        "digest, latest, digest-only, json, yaml workflow, checksum, action, kustomize, "
+        "untagged, latest url, workflow image, script, helm, kustomize digest."
     )
     return 0
 
