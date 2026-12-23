@@ -552,7 +552,7 @@ class ThinCalleeTest(unittest.TestCase):
     BODIES['normalize-docker-host.sh'] = ('build', 'Normalize DOCKER_HOST for Testcontainers (#873)', 'cf2a15eb444b685022dee8e51ff33ee6e272deff6c0cf3906ef6bed59896d40d', {})
     BODIES['prewarm-public-images.sh'] = (
         'build', 'Pre-warm pinned public images for hosted PR builds',
-        '5b805cf41876dd526e5e987b8ffd059ecc97009e01e6eb49e0a5a2a55a79d2e3',
+        'a5c1fb822d515b2146ef7a6903079348b0c0dbfe4df5e98678055377f8204a43',
         {'SERVICE': '${{ inputs.service }}'},
     )
     BODIES['raise-aio-max-nr.sh'] = ('build', 'Raise fs.aio-max-nr for Testcontainers (best-effort, Linux)', 'cf7efcaf05b267fefc5391618ff23635c488646e3c7f6453a24b6655695d4f9b', {})

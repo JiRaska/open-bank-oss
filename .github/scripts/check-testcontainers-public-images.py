@@ -251,6 +251,12 @@ def prewarm_preserves_empty_aliases(path: Path) -> int:
         print(result.stderr, end="")
         print("prewarm helper does not preserve an empty inventory aliases column")
         return 1
+    text = path.read_text()
+    marker = 'if [[ "${1:-}" == "--self-test" ]]; then'
+    live = text.split(marker, 1)[-1]
+    if "IFS=$'\\t'" in live or 'IFS=$"\\t"' in live or "parse_inventory_row" not in live:
+        print("prewarm helper live loop does not keep an empty inventory aliases column")
+        return 1
     return 0
 
 

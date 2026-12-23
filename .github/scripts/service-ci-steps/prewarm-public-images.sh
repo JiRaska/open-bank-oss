@@ -48,8 +48,16 @@ inventory_self_test() {
       printf 'inventory row must have 5 columns: %s\n' "$line" >&2
       return 1
     fi
+    if [[ ! "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+      printf 'inventory digest is not sha256 hex: %s\n' "$canonical" >&2
+      return 1
+    fi
+    if [[ "$digest" != "${line##*$'\t'}" ]]; then
+      printf 'inventory columns shifted: %s\n' "$canonical" >&2
+      return 1
+    fi
     if [[ "$canonical" == "quay.io/openbao/openbao:2.7.3" ]]; then
-      if [[ -n "$aliases" || "$mirror" != "quay.io/openbao/openbao" || "$digest" != "ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9" ]]; then
+      if [[ -n "$aliases" || "$mirror" != "quay.io/openbao/openbao" ]]; then
         printf 'empty aliases column shifted the OpenBao inventory row\n' >&2
         return 1
       fi
@@ -63,6 +71,12 @@ inventory_self_test() {
   if parse_inventory_row $'example/image:1\talias\tmirror\tupstream'; then
     printf 'short inventory row was accepted\n' >&2
     return 1
+  fi
+  if parse_inventory_row $'example/digestless:1\talias\tmirror\tupstream\t'; then
+    if [[ "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+      printf 'digest-less inventory row was accepted\n' >&2
+      return 1
+    fi
   fi
   # An empty aliases column must stay empty under `set -u`.
   aliases=""
