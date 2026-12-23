@@ -19,7 +19,9 @@ info:
   # 1.7 -> 1.8 (#11588): additive verified makerActorKind on approval responses.
   # 1.8 -> 1.9: additive ADR-0227 D1 projection fields (summary, domain, amount, currency,
   # riskClass, payloadRef — all optional) on ApprovalResponse.
-  version: "1.9.0"
+  # 1.9 -> 1.10: additive — SwiftMessage.schemeDispatchedAt, set before an MT103 is handed to the
+  # scheme. A VALIDATED message with this field set may already have been sent and is not submitted again.
+  version: "1.10.0"
   description: |
     SWIFT MT/MX message dispatch, acknowledgement, and status tracking.
     Supports MT103 (customer credit transfer), MT202 (bank transfer), MT900/910/940/950 (confirmations/statements).
@@ -486,6 +488,11 @@ components:
         rejectionReason:
           type: string
           nullable: true
+        schemeDispatchedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Set before the MT103 is handed to the scheme. A VALIDATED message with this field set may already have been sent and is held for an operator.
         createdAt:
           type: string
           format: date-time

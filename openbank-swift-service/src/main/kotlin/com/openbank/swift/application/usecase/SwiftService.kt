@@ -6,11 +6,8 @@ package com.openbank.swift.application.usecase
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.error.ResourceConflictException
-import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.swift.application.port.`in`.SendSwiftCommand
 import com.openbank.swift.application.port.`in`.SwiftUseCase
-import com.openbank.swift.application.port.out.SchemeGatewayPort
-import com.openbank.swift.application.port.out.SchemeGatewayUnavailableException
 import com.openbank.swift.application.port.out.SettlementPort
 import com.openbank.swift.application.port.out.SettlementUnavailableException
 import com.openbank.swift.application.port.out.SwiftRepository
@@ -29,7 +26,6 @@ import java.util.UUID
 @ApplicationScoped
 class SwiftService(
     private val repo: SwiftRepository,
-    private val schemeGatewayPort: SchemeGatewayPort,
     private val settlementPort: SettlementPort,
     private val objectMapper: ObjectMapper,
     private val clock: Clock,
@@ -38,6 +34,9 @@ class SwiftService(
     @ConfigProperty(name = "openbank.swift.scheme-submission.enabled", defaultValue = "false")
     private val schemeSubmissionEnabled: Boolean,
 ) : SwiftUseCase {
+
+    @jakarta.inject.Inject
+    lateinit var schemeDispatch: SwiftSchemeDispatch
 
     companion object {
         /**
@@ -49,7 +48,7 @@ class SwiftService(
          * Audit-service subscribes to that topic today (`application.yaml`'s consumed-topics
          * list), so this is a live attribution upgrade, not a forward-looking one.
          */
-        private const val SOURCE_SERVICE = "swift-service"
+        internal const val SOURCE_SERVICE = "swift-service"
 
         /** [SwiftMessage.rejectionReason] of a message the sanctions gate refused to release. */
         const val SANCTIONS_REJECTION_REASON = "SANCTIONS_HIT"
@@ -71,23 +70,7 @@ class SwiftService(
      * `REJECTED` are both already in the document's declared enum, so no consumer sees a value
      * the contract did not already allow.
      */
-    private fun statusChangedEvent(message: SwiftMessage) = OutboxMessage(
-        aggregateId = message.id,
-        // Literal, not the constant: the event-contract agreement gate reads it off this call.
-        eventType = "swift.message.status-changed",
-        payload = objectMapper.writeValueAsString(
-            mapOf(
-                "sourceService" to SOURCE_SERVICE,
-                "swiftMessageId" to message.id.toString(),
-                "paymentSagaRef" to message.transactionReference,
-                "status" to message.status.name,
-                "messageType" to message.messageType.name,
-                "amount" to message.amount.amount,
-                "currency" to message.currency,
-                "occurredAt" to message.updatedAt.toString(),
-            ),
-        ),
-    )
+    private fun statusChangedEvent(message: SwiftMessage) = swiftStatusChangedEvent(objectMapper, message)
 
     override suspend fun send(cmd: SendSwiftCommand): SwiftMessage {
         repo.findByIdempotencyKey(cmd.idempotencyKey)?.let { return it }
@@ -118,13 +101,9 @@ class SwiftService(
      * `RJCT` → REJECTED. Fails closed: gateway unreachable → payment stays VALIDATED. No-op
      * unless the pilot flag is on or the message type is not MT103.
      */
-    @Suppress("TooGenericExceptionCaught")
     private suspend fun submitToScheme(message: SwiftMessage): SwiftMessage {
         if (!schemeSubmissionEnabled || message.messageType != SwiftMessageType.MT103) return message
         if (message.status != SwiftStatus.VALIDATED) return message
-
-        // ADR-0032: no MT103 leaves without both parties screened. HOLD keeps it VALIDATED (the
-        // fail-closed state the gateway-unavailable path already uses); REJECT is terminal.
         when (screening.screen(message)) {
             SwiftScreeningVerdict.RELEASE -> Unit
             SwiftScreeningVerdict.HOLD -> {
@@ -140,36 +119,8 @@ class SwiftService(
                 return repo.saveWithOutbox(rejected, statusChangedEvent(rejected))
             }
         }
-
-        return try {
-            val outcome = schemeGatewayPort.submit(message)
-            val now = Instant.now(clock)
-            val updated = if (outcome.accepted) {
-                message.copy(status = SwiftStatus.SENT, rawMt = outcome.rawMt, updatedAt = now)
-            } else {
-                message.copy(
-                    status = SwiftStatus.REJECTED,
-                    rawMt = outcome.rawMt,
-                    rejectionReason = "scheme reject (pacs.002): ${outcome.reasonCode ?: "unspecified"}",
-                    updatedAt = now,
-                )
-            }
-            val persisted = if (outcome.accepted) {
-                repo.acceptForBooking(updated, statusChangedEvent(updated))
-            } else {
-                repo.saveWithOutbox(updated, statusChangedEvent(updated))
-            }
-            // ADR-0108: book the funds in transaction-service after scheme ACSC.
-            if (persisted.status == SwiftStatus.SENT) settleDetailed(persisted).message else persisted
-        } catch (ex: CancellationException) {
-            throw ex
-        } catch (ex: SchemeGatewayUnavailableException) {
-            log.warnf(ex, "Scheme gateway unavailable for SWIFT message %s; holding in VALIDATED", message.id)
-            message
-        } catch (ex: Exception) {
-            log.warnf(ex, "Unexpected error during scheme submission for SWIFT message %s; holding", message.id)
-            message
-        }
+        val persisted = schemeDispatch.dispatch(message)
+        return if (persisted.status == SwiftStatus.SENT) settleDetailed(persisted).message else persisted
     }
 
     /**
