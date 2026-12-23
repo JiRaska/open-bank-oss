@@ -52,7 +52,7 @@ spec:
         # provider calls; this appends openbank-ca to the same system bundle instead, so the public
         # roots the gateway trusts today are unchanged and exactly one private CA is added.
         - name: ca-bundle
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-litellm:v1.104.0-447ce9076581-r51031488072-1-n878@sha256:385e47eb8b6fe601cc98d8f39f4d0d67dd3f88416bcc6f80bf880b776ea0a292
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-litellm:v1.104.0-beca370520bb-r51304121568-1-n882@sha256:177a33ab8008d82485263845453e33f43e72667ce5c5d297e45c02a99922c6e8
           imagePullPolicy: IfNotPresent
           command: ["sh", "-c", "cat /etc/ssl/certs/ca-certificates.crt /mnt/openbank-ca/ca.crt > /ca-bundle/ca-certificates.crt"]
           securityContext:
@@ -79,7 +79,7 @@ spec:
           # /opt/prisma, readable at uid 1000, so the writable site-packages copy that v1.74
           # needed is gone. Verified locally at uid 1000 against Postgres: /health/liveliness 200,
           # /key/generate persists a budgeted key.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-litellm:v1.104.0-447ce9076581-r51031488072-1-n878@sha256:385e47eb8b6fe601cc98d8f39f4d0d67dd3f88416bcc6f80bf880b776ea0a292
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-litellm:v1.104.0-beca370520bb-r51304121568-1-n882@sha256:177a33ab8008d82485263845453e33f43e72667ce5c5d297e45c02a99922c6e8
           imagePullPolicy: IfNotPresent
           args: ["--config", "/etc/litellm/config.yaml", "--port", "4000"]
           ports:
