@@ -116,11 +116,20 @@ def _joined_lines(text: str) -> str:
     return re.sub(r"\\\n\s*", " ", text)
 
 
+def _joined_strings(text: str) -> str:
+    # Bash `""` and Python `" "` concatenate adjacent string literals into one URL.
+    return re.sub(r'"\s*"', "", _joined_lines(text))
+
+
 def _installs_opa(text: str) -> bool:
     # A continued download URL splits "downloads/" from the version. The raw
     # text then misses the install hint even though the joined command still
     # downloads OPA.
-    return bool(INSTALL_HINT.search(text) or INSTALL_HINT.search(_joined_lines(text)))
+    return bool(
+        INSTALL_HINT.search(text)
+        or INSTALL_HINT.search(_joined_lines(text))
+        or INSTALL_HINT.search(_joined_strings(text))
+    )
 
 
 def _gh_opa_commands(text: str) -> list[str]:
@@ -157,6 +166,7 @@ def workflow_findings(path: pathlib.Path, pin: dict) -> list[str]:
     versions = (
         set(VERSION_IN_URL.findall(text))
         | set(VERSION_IN_URL.findall(_joined_lines(text)))
+        | set(VERSION_IN_URL.findall(_joined_strings(text)))
         | set(OPA_VERSION_ASSIGN.findall(text))
         | gh_versions
     )
@@ -208,7 +218,10 @@ def image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int]:
         under_infra = INFRA in path.relative_to(root).parents or path.relative_to(root).parts[:1] == (str(INFRA),)
         deploy_like = path.suffix in {".yml", ".yaml", ".json"} or "Dockerfile" in path.name or path.name.startswith("docker-compose")
         script_copy = (
-            (root / SCRIPTS) in path.parents
+            (
+                (root / SCRIPTS) in path.parents
+                or (root / "scripts") in path.parents
+            )
             and path.name != "check-opa-version-parity.py"
             and not path.name.startswith("check-")
             and not path.name.startswith("check_")
@@ -871,6 +884,36 @@ def self_test() -> int:
             "jobs:\n  verify:\n    steps:\n      - run: |\n"
             "          curl https://openpolicyagent.org/downloads/\\\n"
             "          v1.21.1/opa_linux_amd64\n"
+        ),
+        lambda findings, subjects: any("1.21.1" in item for item in findings),
+    )
+    run_case(
+        "bash quote concat download drift fails",
+        lambda root: (root / ".github/workflows/opa-policy.yml").write_text(
+            (root / ".github/workflows/opa-policy.yml").read_text().replace(
+                "downloads/v1.23.3/",
+                'downloads/""v1.21.1/',
+            )
+        ),
+        lambda findings, subjects: any("1.21.1" in item for item in findings),
+    )
+    run_case(
+        "python adjacent download drift fails",
+        lambda root: (
+            (root / ".github/scripts").mkdir(parents=True, exist_ok=True),
+            (root / ".github/scripts/collect-test-run-evidence.py").write_text(
+                'OPA_URL = "https://openpolicyagent.org/downloads/" "v1.21.1/opa_linux_amd64"\n'
+            ),
+        ),
+        lambda findings, subjects: any("1.21.1" in item for item in findings),
+    )
+    run_case(
+        "repo scripts image drift fails",
+        lambda root: (
+            (root / "scripts").mkdir(parents=True, exist_ok=True),
+            (root / "scripts/push-test-results.py").write_text(
+                'image = "docker.io/openpolicyagent/opa:1.21.1"\n'
+            ),
         ),
         lambda findings, subjects: any("1.21.1" in item for item in findings),
     )
