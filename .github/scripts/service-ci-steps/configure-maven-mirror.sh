@@ -18,8 +18,11 @@ cat > "${GRADLE_USER_HOME}/init.d/codeartifact-mirror.gradle" <<GRADLE_INIT
 def rewriteMavenMirror = { repo ->
   if (repo instanceof MavenArtifactRepository) {
     def url = repo.url.toString()
+    // plugins.gradle.org must stay DIRECT: plugin markers (e.g.
+    // org.gradle.toolchains.foojay-resolver-convention.gradle.plugin) are published
+    // only to the Plugin Portal, and the Central proxy 404s them, failing every
+    // settings.gradle.kts that applies such a plugin (#20229 broke main this way).
     if (url.contains("repo1.maven.org") || url.contains("repo.maven.apache.org") ||
-        url.contains("plugins.gradle.org") ||
         url.contains("maven-central.storage-download.googleapis.com")) {
       repo.setUrl("${CA_URL}")
       repo.credentials {
@@ -30,8 +33,8 @@ def rewriteMavenMirror = { repo ->
   }
 }
 // pluginManagement and included-build dependencyResolutionManagement are settings
-// repositories. allprojects does not rewrite them, so plugin resolution would still
-// reach Maven Central and the plugin portal.
+// repositories. allprojects does not rewrite them, so Maven Central dependency
+// resolution in plugin/included builds would still leave the proxy.
 beforeSettings { settings ->
   settings.pluginManagement.repositories.configureEach(rewriteMavenMirror)
   settings.dependencyResolutionManagement.repositories.configureEach(rewriteMavenMirror)
