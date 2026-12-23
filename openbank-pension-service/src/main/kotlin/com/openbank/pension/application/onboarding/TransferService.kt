@@ -352,6 +352,13 @@ class TransferService(
         val settled = if (transfer.status == TransferStatus.SETTLED) {
             transfer
         } else {
+            // Pay only a valuated transfer that compensation has not reserved. A late settle
+            // after compensation, or after the status left VALUATED, must not call the counterparty.
+            if (transfer.status != TransferStatus.VALUATED || transfer.compensationIntentAt != null) {
+                throw TransferPaymentUnresolvedException(
+                    "transfer $id is ${transfer.status} and is not payable",
+                )
+            }
             // A claim already stored means an earlier attempt may have paid. A later local
             // refusal must not clear that claim.
             val claimAlreadyStored = transfer.paymentIntentAt != null
@@ -376,8 +383,29 @@ class TransferService(
      * call, so a later failure can tell "may have been paid" from "never sent".
      */
     private suspend fun claimPayment(transfer: TransferRequest): TransferRequest {
+        if (transfer.compensationIntentAt != null || transfer.status != TransferStatus.VALUATED) {
+            throw TransferPaymentUnresolvedException(
+                "transfer ${transfer.id} is reserved for compensation and is not payable",
+            )
+        }
         if (transfer.paymentIntentAt != null) return transfer
-        return persist(transfer.copy(paymentIntentAt = now(), updatedAt = now()))
+        return try {
+            persist(transfer.copy(paymentIntentAt = now(), updatedAt = now()))
+        } catch (conflict: ConcurrentModificationException) {
+            val current = get(transfer.id, null)
+            // Another settlement stored the claim first. The payment stays keyed by the transfer id.
+            if (
+                current.paymentIntentAt != null &&
+                current.compensationIntentAt == null &&
+                current.status == TransferStatus.VALUATED
+            ) {
+                return current
+            }
+            throw TransferPaymentUnresolvedException(
+                "transfer ${transfer.id} changed before the payment claim",
+                conflict,
+            )
+        }
     }
 
     // TooGenericExceptionCaught: any failure other than a first-attempt local refusal leaves the
@@ -436,16 +464,8 @@ class TransferService(
 
     /** Compensation for a transfer-out that failed before paying out: the redemption is reversed. */
     suspend fun compensateOut(id: UUID, reason: String) {
-        val transfer = get(id, null)
-        // SETTLED means the money left: nothing to reverse, only the local completion is pending.
-        if (transfer.status.terminal || transfer.status == TransferStatus.SETTLED) return
-        // The claim is written before the counterparty call. Its presence means the payment may
-        // have left, so the redemption stays and the caller retries settlement.
-        if (transfer.paymentIntentAt != null) {
-            throw TransferPaymentUnresolvedException(
-                "transfer $id may already have been paid; the redemption is not reversed",
-            )
-        }
+        val transfer = reserveCompensation(id) ?: return
+        if (closedCompensation(transfer)) return
         val ref = transfer.redemptionRef
         if (ref != null) {
             funds.reverseRedemption(
@@ -458,4 +478,45 @@ class TransferService(
         val failed = if (transfer.status == TransferStatus.REQUESTED) TransferStatus.REJECTED else TransferStatus.FAILED
         persist(transfer.failed(failed, reason, compensation, now()))
     }
+
+    /**
+     * Reserves the row for compensation before any redemption reverse. The reservation is a
+     * versioned write, so a payment claim that landed after the unlocked read wins and the
+     * reverse does not run. Returns null when the transfer is already settled or terminal.
+     */
+    private suspend fun reserveCompensation(id: UUID): TransferRequest? {
+        alreadyReserved(get(id, null))?.let { return it }
+        val transfer = get(id, null)
+        if (closedCompensation(transfer)) return null
+        refusePaidCompensation(transfer)
+        return try {
+            persist(transfer.copy(compensationIntentAt = now(), updatedAt = now()))
+        } catch (conflict: ConcurrentModificationException) {
+            val current = get(id, null)
+            if (closedCompensation(current)) return null
+            refusePaidCompensation(current)
+            if (current.compensationIntentAt != null) return current
+            throw conflict
+        }
+    }
+
+    /** An earlier compensation reservation can be resumed. A closed transfer is left untouched. */
+    private fun alreadyReserved(transfer: TransferRequest): TransferRequest? {
+        if (closedCompensation(transfer)) return null
+        refusePaidCompensation(transfer)
+        return transfer.takeIf { it.compensationIntentAt != null }
+    }
+
+    private fun refusePaidCompensation(transfer: TransferRequest) {
+        // The claim is written before the counterparty call. Its presence means the payment may
+        // have left, so the redemption stays and the caller retries settlement.
+        if (transfer.paymentIntentAt != null) {
+            throw TransferPaymentUnresolvedException(
+                "transfer ${transfer.id} may already have been paid; the redemption is not reversed",
+            )
+        }
+    }
+
+    private fun closedCompensation(transfer: TransferRequest): Boolean =
+        transfer.status.terminal || transfer.status == TransferStatus.SETTLED
 }

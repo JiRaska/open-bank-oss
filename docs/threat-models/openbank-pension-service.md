@@ -469,7 +469,10 @@ The network policy now admits the `tax-reporting` namespace, and tax-reporting-s
   write, including a version conflict (`ConcurrentModificationException`, an `IllegalStateException` the
   workflow does not retry), left the transfer unsettled. `compensateOut` then reversed the redemption
   although the payment may have left. The transfer now stores `paymentIntentAt` before the counterparty
-  call. Compensation reverses the redemption only while that claim is absent. The counterparty stub
+  call. Compensation stores `compensationIntentAt` on the same versioned row before it reverses
+  the redemption, and reverses only while that claim is absent and the status is still compensable.
+  Settlement pays only a `VALUATED` transfer that compensation has not reserved. A compensate that
+  read the row before the claim loses the version check and does not reverse. The counterparty stub
   raises `IntegrationUnavailableException` before any request leaves this process. That refusal
   clears the claim only when this settlement attempt created it, and compensation may reverse.
   A claim stored by an earlier attempt stays, because that attempt may already have paid.
@@ -485,5 +488,5 @@ The network policy now admits the `tax-reporting` namespace, and tax-reporting-s
   whose write failed. Do not roll back during a transfer-out that has already called the counterparty.
 - **Evidence:** `TransferOutPaymentTest` and `PensionWorkflowsTest` (`a payment whose record failed is
   retried and is not compensated`, `a failed settlement reverses the redemption`).
-- New stored data: `paymentIntentAt` on the transfer payload (a timestamp, no personal data). No new
+- New stored data: `paymentIntentAt` and `compensationIntentAt` on the transfer payload (timestamps, no personal data). No new
   caller, endpoint, credential or privilege. The only counterparty adapter is still the stub.

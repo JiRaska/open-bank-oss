@@ -191,6 +191,48 @@ class TransferOutPaymentTest {
         assertThat(stored?.compensation).isEqualTo(Compensation.REDEMPTION_REVERSED)
     }
 
+    @Test
+    fun `compensate that read before the claim does not reverse after settle claims`(): Unit = runBlocking {
+        val transfer = valuatedOut()
+        transfers.save(transfer)
+        stubPayment()
+        stubContract(transfer.contractId)
+        coEvery { funds.reverseRedemption(any(), any(), any()) } answers {
+            reversals += secondArg<Redemption>().reference
+        }
+        // Compensation has decided from a row with no claim. Settlement claims and pays before the reservation write.
+        transfers.beforeCompensationReserve = {
+            service.settleOut(transfer.id)
+        }
+
+        service.compensateOut(transfer.id, "transfer-out failed: activity timeout")
+
+        assertThat(payments).containsExactly(transfer.id)
+        assertThat(reversals).isEmpty()
+        assertThat(transfers.findById(transfer.id)?.status).isEqualTo(TransferStatus.COMPLETED)
+        coVerify(exactly = 0) { funds.reverseRedemption(any(), any(), any()) }
+    }
+
+    @Test
+    fun `a compensated transfer is not paid by a late settle`(): Unit = runBlocking {
+        val transfer = valuatedOut()
+        transfers.save(transfer)
+        coEvery { funds.reverseRedemption(transfer.contractId, any(), transfer.currency) } answers {
+            reversals += secondArg<Redemption>().reference
+        }
+        coEvery { counterparty.payTransferOut(any(), any()) } answers {
+            payments += firstArg<TransferRequest>().id
+            "pay-${firstArg<TransferRequest>().id}"
+        }
+
+        service.compensateOut(transfer.id, "redemption recorded, payment never claimed")
+        assertThrows<TransferPaymentUnresolvedException> { service.settleOut(transfer.id) }
+
+        assertThat(payments).isEmpty()
+        assertThat(reversals).containsExactly("redemption-1")
+        assertThat(transfers.findById(transfer.id)?.status).isEqualTo(TransferStatus.FAILED)
+    }
+
     private fun stubPayment() {
         coEvery { counterparty.payTransferOut(any(), any()) } answers {
             val request = firstArg<TransferRequest>()
@@ -233,10 +275,29 @@ class TransferOutPaymentTest {
     private class MemoryTransfers : TransferRequestRepository {
         private val rows = mutableMapOf<UUID, TransferRequest>()
         var failNextSettlement = false
+        var beforeCompensationReserve: (suspend () -> Unit)? = null
 
         override suspend fun save(request: TransferRequest): TransferRequest {
+            val interleave = beforeCompensationReserve
+            if (
+                interleave != null &&
+                request.compensationIntentAt != null &&
+                request.status == TransferStatus.VALUATED &&
+                request.paymentIntentAt == null
+            ) {
+                beforeCompensationReserve = null
+                interleave()
+            }
             if (failNextSettlement && request.status == TransferStatus.SETTLED) {
                 failNextSettlement = false
+                throw ConcurrentModificationException("transfer ${request.id} changed concurrently")
+            }
+            val existing = rows[request.id]
+            if (existing == null) {
+                if (request.version != 0L) {
+                    throw ConcurrentModificationException("transfer ${request.id} changed concurrently")
+                }
+            } else if (existing.version != request.version) {
                 throw ConcurrentModificationException("transfer ${request.id} changed concurrently")
             }
             val stored = request.copy(version = request.version + 1)
