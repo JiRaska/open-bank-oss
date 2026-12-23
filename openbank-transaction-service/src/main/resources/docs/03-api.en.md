@@ -110,6 +110,10 @@ Request body (`InitiateTransactionRequest`):
 
 On success → `201 Created` with `Location: /api/v1/transactions/{id}` and a `TransactionResponse` body. The call runs the payment saga synchronously, so the returned `status` is already terminal (`COMPLETED` or `FAILED`).
 
+A booking that names a `targetAccountId` credits that account. Before anything is persisted, transaction-service reads the account's published standing. The decision follows that standing (#19363): `ACTIVE` and `DORMANT` may be credited; `CLOSED`, `FROZEN` and `PENDING_ACTIVATION` may not. A restriction that sets `mayCredit` false is refused the same way. The refusal is `422` `TARGET_ACCOUNT_NOT_CREDITABLE` and nothing is booked. If standing cannot be read, the answer is `503` and the caller may retry. An identical replay of a booking that already exists is returned without asking standing again.
+
+Incoming external credits are not taken in by this service today. A future intake must return the payment rather than retry a `422`.
+
 ### TransactionResponse
 
 | Field | Type | Notes |

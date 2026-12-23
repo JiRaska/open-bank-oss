@@ -231,6 +231,7 @@ class TransactionService(
         val targetContext = command.targetAccountId?.let {
             accountBookings.context(it, command.synthetic, amount.currency)
         }
+        refuseUncreditableTarget(command)
         validateBranchRoute(command, sourceContext, targetContext, amount, baseAmount)
 
         val transaction = Transaction(
@@ -487,6 +488,11 @@ class TransactionNotFoundException(message: String) : RuntimeException(message)
  */
 class TransactionUpdateConflictException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
 class FxRateUnavailableException(message: String) : RuntimeException(message)
+
+private suspend fun TransactionService.refuseUncreditableTarget(command: InitiateTransactionCommand) {
+    val target = command.targetAccountId ?: return
+    accountBookings.requireTargetCreditable(target, command.synthetic)
+}
 
 private fun validateBranchRoute(
     command: InitiateTransactionCommand,

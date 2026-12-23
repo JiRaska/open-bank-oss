@@ -31,7 +31,10 @@ info:
   # 1.27.0 -> 1.28.0: additive: `factoring` joins the record-only producers, and the CREDIT and DEBIT
   # types it alone may record join the request enum. Factoring may also get a 503 `SERVICE_UNAVAILABLE`. No
   # existing value or route changes.
-  version: 1.28.0
+  # 1.28.0 -> 1.29.0 (#19363): additive. Initiate answers 422 TARGET_ACCOUNT_NOT_CREDITABLE when the
+  # target account's published standing says it may not be credited, and 503 when that standing
+  # cannot be read. No request or response field changes.
+  version: 1.29.0
   description: BIAN-aligned transaction history, search and retrieval.
   license:
     name: Apache-2.0
@@ -102,6 +105,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '409':
           description: Idempotency key belongs to a different transaction origin classification
+        '422':
+          description: >-
+            The target account cannot receive a credit (`TARGET_ACCOUNT_NOT_CREDITABLE`).
+            Closed, frozen and not-yet-activated accounts publish `mayCredit: false`.
+        '503':
+          description: Account standing could not be read, so the credit is not booked and the caller may retry
 
   /api/v1/transactions/synthetic-transfer:
     post:

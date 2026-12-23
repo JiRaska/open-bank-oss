@@ -9,4 +9,10 @@ import java.util.UUID
 
 interface AccountBookingPort {
     suspend fun context(accountId: UUID, synthetic: Boolean, currency: CurrencyCode): BookingContext?
+
+    /**
+     * Refuses a credit when account-service says the target may not be credited (#19363).
+     * A missing or unreadable standing is unavailable, not a permanent refusal.
+     */
+    suspend fun requireTargetCreditable(accountId: UUID, synthetic: Boolean)
 }

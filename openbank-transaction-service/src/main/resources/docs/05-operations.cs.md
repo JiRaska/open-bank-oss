@@ -37,6 +37,7 @@ SmallRye Health je na management rozhraní (`/q`, port 8085):
 - **Liveness:** `/q/health/live`
 - **Readiness:** `/q/health/ready` (konektivita DB)
 - **Metriky:** `/q/metrics` (Micrometer / Prometheus)
+- **Standing pro kredit (#19363):** zaúčtování s cílovým účtem se odmítne `422` `TARGET_ACCOUNT_NOT_CREDITABLE`, když account-service zveřejní `mayCredit: false` (`CLOSED`, `FROZEN`, `PENDING_ACTIVATION` nebo omezení). Nečitelný standing je `503`, ne odmítnutí uzavřeného účtu. Rail, který účtuje až po přijetí schématem, musí toto `422` brát jako konečné.
 - **Docs:** `/q/openbank/docs` (tato dokumentace)
 
 OpenTelemetry traces exportují do OTLP `http://localhost:4317` (`service.name = openbank-transaction-service`).
