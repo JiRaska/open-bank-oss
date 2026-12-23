@@ -36,11 +36,11 @@ Scan HIGH and MEDIUM findings, including unfixed findings. The current CI gate f
 An unfixed finding may be excepted from the golden runtime gate only when all of these hold:
 
 - Debian has no fixed package for the release in use.
-- The entry explains, for this runtime's actual content and configuration, why the vulnerable code is not reachable, and links the upstream advisory.
+- The entry explains, for this runtime's actual content and configuration, why the vulnerable code is not reachable, and links the Debian security tracker or the upstream advisory.
 - The entry in `openbank-infra/docker/golden-runtime/.trivyignore.yaml` names one CVE and the affected package, and sets `expired_at` at most 30 days ahead. An extension is a new reviewed change with a renewed assessment.
 - The repository owner accepts it. The automated snapshot refresh can never add or extend one, because it may change only the two pin files.
 
-Trivy enforces the CVE, the package and the expiry: another finding, or the same one after `expired_at`, fails the gate. The other conditions are enforced by review, not by CI. The full report in the same step ignores the exception file, so an excepted finding stays visible. Remove the entry as soon as the pinned snapshot includes a fix. The exception applies to the `golden-runtime.yml` gate only. `image-rescan.yml` does not read it: that scan skips unfixed findings and gates on a finding once a fix is released.
+Trivy applies the CVE, package and expiry as written: another finding, or the same one after `expired_at`, fails the gate. It does not require an entry to have a package or an expiry, so review must check that both are present, along with the other conditions. The full report in the same step ignores the exception file, so an excepted finding stays visible. Remove the entry as soon as the pinned snapshot includes a fix. The exception applies to the `golden-runtime.yml` gate only. `image-rescan.yml` does not read it: that scan skips unfixed findings and gates on a finding once a fix is released, unless a VEX verdict covers it. An exception is not a VEX verdict and closes no triage issue.
 
 ### Compatibility and evaluation
 
