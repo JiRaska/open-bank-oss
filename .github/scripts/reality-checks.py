@@ -23,6 +23,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 from typing import Any
 
 PASS, FINDING, UNKNOWN = "PASS", "FINDING", "UNKNOWN"
@@ -51,15 +52,23 @@ def _docs(text: str) -> list[str]:
     return [part for part in DOC_SPLIT_RE.split(text) if part.strip()]
 
 
-def _kind_name_replicas(doc: str) -> tuple[str, str, int] | None:
+def _workload_key(namespace: str | None, name: str) -> str:
+    return f"{namespace}/{name}" if namespace else name
+
+
+def _kind_name_replicas(doc: str) -> tuple[str, str, int | None] | None:
     kind = re.search(r"^kind:\s*(\S+)", doc, re.MULTILINE)
     name = re.search(r"^metadata:\s*\n(?:  .*\n)*?  name:\s*(\S+)", doc, re.MULTILINE)
     if not kind or not name:
         return None
     if kind.group(1) not in {"Deployment", "Rollout", "StatefulSet"}:
         return None
+    namespace = re.search(r"^metadata:\s*\n(?:  .*\n)*?  namespace:\s*(\S+)", doc, re.MULTILINE)
     replicas = re.search(r"^spec:\s*\n(?:  .*\n)*?  replicas:\s*(\d+)", doc, re.MULTILINE)
-    return kind.group(1), name.group(1), int(replicas.group(1) if replicas else 1)
+    # A patch that does not declare replicas is not a claim of 1.
+    # The key includes namespace: redis in accounts is not redis in fraud.
+    key = _workload_key(namespace.group(1) if namespace else None, name.group(1))
+    return kind.group(1), key, int(replicas.group(1)) if replicas else None
 
 
 def claim_clickhouse_tables(root: pathlib.Path) -> list[str]:
@@ -120,13 +129,18 @@ def claim_analytics_topics(root: pathlib.Path) -> list[str]:
     return topics
 
 
-def claim_gitops_images(root: pathlib.Path) -> dict[str, str]:
-    """image name -> declared digest, or the full ref when the pin has no digest."""
+def claim_gitops_images(root: pathlib.Path) -> tuple[dict[str, str], list[str]]:
+    """image name -> declared digest, or the full ref when the pin has no digest.
+
+    A second declaration of the same name with a different pin is a conflict.
+    The surviving map entry is not a substitute for the declarations it hid.
+    """
     out: dict[str, str] = {}
+    conflicts: list[str] = []
     gitops = root / "openbank-infra/gitops"
     if not gitops.is_dir():
-        return out
-    for path in gitops.rglob("*.yaml"):
+        return out, conflicts
+    for path in sorted(gitops.rglob("*.yaml")):
         for line in _read(path).splitlines():
             match = IMAGE_RE.match(line)
             if not match:
@@ -136,21 +150,45 @@ def claim_gitops_images(root: pathlib.Path) -> dict[str, str]:
                 continue
             name = ref.split("/")[-1].split(":")[0].split("@")[0]
             digest = SHA256_RE.search(ref)
-            out[name] = digest.group(0) if digest else ref
-    return out
+            pin = digest.group(0) if digest else ref
+            previous = out.get(name)
+            if previous is not None and previous != pin and name not in conflicts:
+                conflicts.append(name)
+            out[name] = pin
+    return out, conflicts
 
 
-def claim_gitops_replicas(root: pathlib.Path) -> dict[str, int]:
+def claim_gitops_replicas(root: pathlib.Path) -> tuple[dict[str, int], list[str]]:
     out: dict[str, int] = {}
+    conflicts: list[str] = []
     gitops = root / "openbank-infra/gitops"
     if not gitops.is_dir():
-        return out
-    for path in gitops.rglob("*.yaml"):
+        return out, conflicts
+    for path in sorted(gitops.rglob("*.yaml")):
         for doc in _docs(_read(path)):
             parsed = _kind_name_replicas(doc)
-            if parsed:
-                out[parsed[1]] = parsed[2]
-    return out
+            if not parsed or parsed[2] is None:
+                continue
+            name, replicas = parsed[1], parsed[2]
+            previous = out.get(name)
+            if previous is not None and previous != replicas and name not in conflicts:
+                conflicts.append(name)
+            out[name] = replicas
+    return out, conflicts
+
+
+def claim_kafka_topics(root: pathlib.Path) -> list[str]:
+    names: set[str] = set()
+    gitops = root / "openbank-infra/gitops"
+    if not gitops.is_dir():
+        return []
+    for path in sorted(gitops.rglob("*.yaml")):
+        for doc in _docs(_read(path)):
+            kind = re.search(r"^kind:\s*(\S+)", doc, re.MULTILINE)
+            name = re.search(r"^metadata:\s*\n(?:  .*\n)*?  name:\s*(\S+)", doc, re.MULTILINE)
+            if kind and name and kind.group(1) == "KafkaTopic":
+                names.add(name.group(1))
+    return sorted(names)
 
 
 def claim_kafka_rf(root: pathlib.Path) -> int | None:
@@ -169,18 +207,22 @@ def _env_value(doc: str, env_name: str) -> str | None:
     return match.group(1) if match else None
 
 
-def claim_four_eyes(root: pathlib.Path) -> dict[str, str]:
+def claim_four_eyes(root: pathlib.Path) -> tuple[dict[str, str], list[str]]:
     out: dict[str, str] = {}
+    conflicts: list[str] = []
     gitops = root / "openbank-infra/gitops"
     if not gitops.is_dir():
-        return out
+        return out, conflicts
     for path in gitops.rglob("*.yaml"):
         for doc in _docs(_read(path)):
             parsed = _kind_name_replicas(doc)
             value = _env_value(doc, FOUR_EYES_ENV)
             if parsed and value is not None:
+                previous = out.get(parsed[1])
+                if previous is not None and previous != value and parsed[1] not in conflicts:
+                    conflicts.append(parsed[1])
                 out[parsed[1]] = value
-    return out
+    return out, conflicts
 
 
 def claim_record_only_flag(root: pathlib.Path) -> str:
@@ -196,6 +238,27 @@ def claim_record_only_flag(root: pathlib.Path) -> str:
         if match:
             return match.group(1).strip("'\"")
     return RECORD_ONLY_DEFAULT
+
+
+def _with_conflicts(
+    result: tuple[str, list[str]],
+    declared_conflicts: list[str],
+    live_conflicts: object,
+    declared_text: str,
+    live_text: str,
+) -> tuple[str, list[str]]:
+    # An unobserved check stays UNKNOWN. A declared disagreement is not a live finding.
+    if result[0] == UNKNOWN:
+        return result
+    findings = list(result[1])
+    for name in declared_conflicts:
+        findings.append(f"{name}: {declared_text}")
+    if isinstance(live_conflicts, list):
+        for name in live_conflicts:
+            findings.append(f"{name}: {live_text}")
+    if findings:
+        return FINDING, findings
+    return result
 
 
 def _verdict(population: int, findings: list[str]) -> tuple[str, list[str]]:
@@ -246,44 +309,58 @@ def cmp_digests(claimed: dict[str, str], observed: dict[str, str] | None) -> tup
     if observed is None:
         return UNKNOWN, ["live workload images were not observed"]
     findings = []
-    compared = 0
     for name, declared in claimed.items():
         if name not in observed:
+            findings.append(f"{name}: declared image was not observed")
             continue
-        compared += 1
         live = observed[name]
-        if declared.startswith("sha256:") and live.startswith("sha256:") and declared != live:
-            findings.append(f"{name}: gitops {declared[7:19]} != live {live[7:19]}")
-        elif not declared.startswith("sha256:") and declared not in live and live not in declared:
-            findings.append(f"{name}: gitops pin {declared} is not the live image {live}")
-    return _verdict(compared, findings)
+        declared_digest = declared.startswith("sha256:")
+        live_digest = live.startswith("sha256:")
+        if declared_digest and live_digest:
+            if declared != live:
+                findings.append(f"{name}: gitops digest differs from the live image")
+        elif declared_digest != live_digest:
+            findings.append(f"{name}: gitops pin format differs from the live image")
+        elif declared != live:
+            findings.append(f"{name}: gitops pin differs from the live image")
+    return _verdict(len(claimed), findings)
 
 
 def cmp_replicas(declared: dict[str, int], observed: dict[str, int] | None) -> tuple[str, list[str]]:
     if observed is None:
         return UNKNOWN, ["live replica counts were not observed"]
     findings = []
-    compared = 0
     for name, want in declared.items():
         if name not in observed:
+            findings.append(f"{name}: declared workload was not observed")
             continue
-        compared += 1
         if observed[name] != want:
             findings.append(f"{name}: gitops replicas={want} live={observed[name]}")
-    return _verdict(compared, findings)
+    return _verdict(len(declared), findings)
 
 
-def cmp_kafka_rf(declared: int | None, topics: list[dict[str, Any]] | None) -> tuple[str, list[str]]:
+def cmp_kafka_rf(
+    declared: int | None,
+    topics: list[dict[str, Any]] | None,
+    declared_topics: list[str] | None = None,
+) -> tuple[str, list[str]]:
     if declared is None:
         return UNKNOWN, ["declared Kafka replication factor was not readable"]
     if topics is None:
         return UNKNOWN, ["live KafkaTopic objects were not observed"]
+    observed = {str(topic.get("name")): topic for topic in topics if topic.get("name")}
     findings = [
         f"{topic.get('name')}: replicationFactor={topic.get('replicas')} declared default={declared}"
         for topic in topics
         if int(topic.get("replicas") or 0) != declared
     ]
-    return _verdict(len(topics), findings)
+    population = len(topics)
+    if declared_topics is not None:
+        population = len(declared_topics)
+        for name in declared_topics:
+            if name not in observed:
+                findings.append(f"{name}: declared KafkaTopic was not observed")
+    return _verdict(population, findings)
 
 
 def cmp_four_eyes(declared: dict[str, str], observed: dict[str, str] | None) -> tuple[str, list[str]]:
@@ -307,9 +384,11 @@ def cmp_record_only(declared: str | None, observed: str | None, observed_present
     if declared is None:
         return UNKNOWN, ["declared record-only flag was not readable"]
     findings = []
-    live = observed if observed not in (None, "") else RECORD_ONLY_DEFAULT
-    if live != declared:
-        findings.append(f"record-only require-journal-origin: declared {declared} live {live}")
+    if observed in (None, ""):
+        return UNKNOWN, ["live record-only flag was not observed"]
+    findings = []
+    if observed != declared:
+        findings.append(f"record-only require-journal-origin: declared {declared} live {observed}")
     return _verdict(1, findings)
 
 
@@ -335,12 +414,30 @@ def check(root: pathlib.Path, snapshot: dict[str, Any]) -> dict[str, Any]:
         "analytics_subscription_continuity": cmp_subscriptions(
             claim_analytics_topics(root), facts.get("analytics_subscription")
         ),
-        "gitops_image_digest_drift": cmp_digests(
-            claim_gitops_images(root), facts.get("live_image_digests")
+        "gitops_image_digest_drift": _with_conflicts(
+            cmp_digests(claim_gitops_images(root)[0], facts.get("live_image_digests")),
+            claim_gitops_images(root)[1],
+            facts.get("live_image_conflicts"),
+            "declared image pins disagree",
+            "live image pins disagree",
         ),
-        "replica_drift": cmp_replicas(claim_gitops_replicas(root), facts.get("live_replicas")),
-        "kafka_replication_factor": cmp_kafka_rf(claim_kafka_rf(root), facts.get("kafka_topics")),
-        "four_eyes_enforce_drift": cmp_four_eyes(claim_four_eyes(root), facts.get("live_four_eyes")),
+        "replica_drift": _with_conflicts(
+            cmp_replicas(claim_gitops_replicas(root)[0], facts.get("live_replicas")),
+            claim_gitops_replicas(root)[1],
+            facts.get("live_replica_conflicts"),
+            "declared replica counts disagree",
+            "live replica counts disagree",
+        ),
+        "kafka_replication_factor": cmp_kafka_rf(
+            claim_kafka_rf(root), facts.get("kafka_topics"), claim_kafka_topics(root)
+        ),
+        "four_eyes_enforce_drift": _with_conflicts(
+            cmp_four_eyes(claim_four_eyes(root)[0], facts.get("live_four_eyes")),
+            claim_four_eyes(root)[1],
+            facts.get("live_four_eyes_conflicts"),
+            "declared four-eyes values disagree",
+            "live four-eyes values disagree",
+        ),
         "record_only_flag_drift": cmp_record_only(
             claim_record_only_flag(root),
             facts.get("live_record_only"),
@@ -428,31 +525,43 @@ def collect() -> dict[str, Any]:
     if workloads.returncode == 0:
         live_digests: dict[str, str] = {}
         live_replicas: dict[str, int] = {}
+        live_image_conflicts: list[str] = []
+        live_replica_conflicts: list[str] = []
         live_four: dict[str, str] = {}
+        live_four_conflicts: list[str] = []
         live_record = None
         record_seen = False
         for item in json.loads(workloads.stdout).get("items") or []:
-            name = item["metadata"]["name"]
-            live_replicas[name] = int(item.get("spec", {}).get("replicas") or 0)
+            name = _workload_key(item["metadata"].get("namespace"), item["metadata"]["name"])
+            replicas = int(item.get("spec", {}).get("replicas") or 0)
+            if name in live_replicas and live_replicas[name] != replicas and name not in live_replica_conflicts:
+                live_replica_conflicts.append(name)
+            live_replicas[name] = replicas
             spec = item.get("spec", {}).get("template", {}).get("spec", {})
             for container in spec.get("containers") or []:
                 image = container.get("image") or ""
                 if "/openbank-" in image:
                     image_name = image.split("/")[-1].split(":")[0].split("@")[0]
                     digest = SHA256_RE.search(image)
-                    live_digests[image_name] = digest.group(0) if digest else image
+                    pin = digest.group(0) if digest else image
+                    if image_name in live_digests and live_digests[image_name] != pin and image_name not in live_image_conflicts:
+                        live_image_conflicts.append(image_name)
+                    live_digests[image_name] = pin
                 for env in container.get("env") or []:
                     if env.get("name") == FOUR_EYES_ENV:
-                        live_four[name] = str(env.get("value") or "")
+                        value = str(env.get("value") or "")
+                        if name in live_four and live_four[name] != value and name not in live_four_conflicts:
+                            live_four_conflicts.append(name)
+                        live_four[name] = value
                     if env.get("name") == RECORD_ONLY_ENV:
                         live_record = str(env.get("value") or "")
                         record_seen = True
-            if name == "transaction-service" and not record_seen:
-                live_record = RECORD_ONLY_DEFAULT
-                record_seen = True
         facts["live_image_digests"] = live_digests
         facts["live_replicas"] = live_replicas
+        facts["live_image_conflicts"] = live_image_conflicts
+        facts["live_replica_conflicts"] = live_replica_conflicts
         facts["live_four_eyes"] = live_four
+        facts["live_four_eyes_conflicts"] = live_four_conflicts
         if record_seen:
             facts["live_record_only"] = live_record
 
@@ -633,6 +742,26 @@ def print_report(report: dict[str, Any]) -> int:
     return 0
 
 
+def _four_eyes_conflict_is_finding() -> bool:
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        folder = root / "openbank-infra/gitops/components"
+        folder.mkdir(parents=True)
+        (folder / "a.yaml").write_text(
+            "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: settlement-service\n"
+            "  namespace: payments\nspec:\n  replicas: 1\n  template:\n    spec:\n      containers:\n"
+            "        - env:\n            - name: AUTHZ_FOUR_EYES_ENFORCE\n              value: \"true\"\n"
+        )
+        (folder / "b.yaml").write_text(
+            "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: settlement-service\n"
+            "  namespace: payments\nspec:\n  replicas: 1\n  template:\n    spec:\n      containers:\n"
+            "        - env:\n            - name: AUTHZ_FOUR_EYES_ENFORCE\n              value: \"false\"\n"
+        )
+        claimed, conflicts = claim_four_eyes(root)
+        report = check(root, {"schema": 1, "facts": {"live_four_eyes": dict(claimed)}})
+        return bool(conflicts) and report["checks"]["four_eyes_enforce_drift"]["verdict"] == FINDING
+
+
 def self_test() -> int:
     fails = 0
 
@@ -705,9 +834,38 @@ def self_test() -> int:
         FINDING,
     )
     case(
-        "digest: no overlapping names is UNKNOWN",
+        "digest: declared image absent from an observed set is a finding",
         cmp_digests({"openbank-billing-service": "sha256:" + "a" * 64}, {})[0],
-        UNKNOWN,
+        FINDING,
+    )
+    case(
+        "digest: an unpinned live pin that only extends the declared pin is a finding",
+        cmp_digests(
+            {"openbank-billing-service": "billing-service:sandbox-abcdef0"},
+            {"openbank-billing-service": "billing-service:sandbox-abcdef00"},
+        )[0],
+        FINDING,
+    )
+    case(
+        "digest: an unpinned live pin that is only a substring is a finding",
+        cmp_digests(
+            {"openbank-billing-service": "billing-service:sandbox-abcdef0"},
+            {"openbank-billing-service": "billing-service"},
+        )[0],
+        FINDING,
+    )
+    case(
+        "digest: declared digest against a live tag is a finding",
+        cmp_digests(
+            {"openbank-billing-service": "sha256:" + "a" * 64},
+            {"openbank-billing-service": "billing-service:tag"},
+        )[0],
+        FINDING,
+    )
+    case(
+        "replicas: one matching workload does not PASS the declared set",
+        cmp_replicas({"billing-service": 1, "ledger-service": 1}, {"billing-service": 1})[0],
+        FINDING,
     )
     case(
         "replicas: FinOps scale-down is a finding, not silence",
@@ -716,6 +874,36 @@ def self_test() -> int:
     )
     case("kafka: RF drift is a finding", cmp_kafka_rf(1, [{"name": "t", "replicas": 3}])[0], FINDING)
     case("kafka: zero topics is UNKNOWN", cmp_kafka_rf(1, [])[0], UNKNOWN)
+    case(
+        "kafka: one matching topic does not PASS the declared set",
+        cmp_kafka_rf(1, [{"name": "kept", "replicas": 1}], ["kept", "missing"])[0],
+        FINDING,
+    )
+    case(
+        "image claim records disagreeing pins for one name",
+        "openbank-transaction-service" in claim_gitops_images(pathlib.Path("."))[1],
+        True,
+    )
+    case(
+        "replica claim keeps the declared customer-edge count",
+        claim_gitops_replicas(pathlib.Path("."))[0].get("customer-edge/customer-edge"),
+        2,
+    )
+    case(
+        "replica claim keeps each namespaced redis workload",
+        sum(1 for key in claim_gitops_replicas(pathlib.Path("."))[0] if key.endswith("/redis")),
+        24,
+    )
+    case(
+        "four-eyes claim records disagreeing values",
+        _four_eyes_conflict_is_finding(),
+        True,
+    )
+    case(
+        "kafka claim includes the declared topic set",
+        len(claim_kafka_topics(pathlib.Path("."))) > 1,
+        True,
+    )
     case(
         "four-eyes: live false vs declared true is a finding",
         cmp_four_eyes({"settlement-service": "true"}, {"settlement-service": "false"})[0],
@@ -727,10 +915,16 @@ def self_test() -> int:
         FINDING,
     )
     case("record-only: unobserved is UNKNOWN", cmp_record_only("false", None, False)[0], UNKNOWN)
+    case("record-only: null flag is UNKNOWN, not the default", cmp_record_only("false", None, True)[0], UNKNOWN)
     empty = check(pathlib.Path("."), {"schema": 1, "facts": {}})
     case(
         "empty snapshot never PASSes a check",
         all(body["verdict"] != PASS for body in empty["checks"].values()),
+        True,
+    )
+    case(
+        "empty snapshot stays UNKNOWN",
+        all(body["verdict"] == UNKNOWN for body in empty["checks"].values()),
         True,
     )
     print(f"SUBJECTS={cases}")
