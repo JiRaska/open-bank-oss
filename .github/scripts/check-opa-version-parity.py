@@ -44,9 +44,14 @@ SUFFIX_CHECKSUM = re.compile(
 BARE_CHECKSUM = re.compile(r"(?<![0-9a-f])([0-9a-f]{64})(?![0-9a-f])")
 # A tag or a digest makes this an image reference. A bare name in a comment is not.
 IMAGE = re.compile(
-    r"openpolicyagent/opa(?::([A-Za-z0-9._-]+))?(?:@(sha256:[0-9a-f]{64}))?"
+    r"openpolicyagent/opa(?::([A-Za-z0-9._-]+))?(?:@(?i:sha256):([0-9a-fA-F]{64}))?"
 )
-IMAGE_REF = re.compile(r"openpolicyagent/opa(?::|@sha256:)")
+IMAGE_REF = re.compile(r"openpolicyagent/opa(?::|@(?i:sha256):)")
+KUSTOMIZE_OPA = re.compile(
+    r"(?:^|\n)[ \t-]*(?:name|newName):\s*[\"']?(?:docker\.io/)?openpolicyagent/opa[\"']?\s*(?:\n|$)"
+)
+KUSTOMIZE_TAG = re.compile(r"(?:^|\n)[ \t-]*newTag:\s*[\"']?([^\s\"']+)")
+ACTIONS = pathlib.Path(".github/actions")
 INSTALL_HINT = re.compile(
     r"OPA_SHA256|open-policy-agent/opa/releases/download/v|openpolicyagent\.org/downloads/v|"
     r"gh release download v\d+\.\d+\.\d+ --repo open-policy-agent/opa"
@@ -96,12 +101,15 @@ def workflow_findings(path: pathlib.Path, pin: dict) -> list[str]:
             seen.add(suffix)
             if digest != pin["checksums"][suffix]:
                 found.append(f"{path}: checksum for {suffix} differs from the pin")
-        missing = set(pin["checksums"]) - seen
-        # A Linux-only installer may omit the darwin checksums. It must still pin
-        # every platform it names, and it must name linux_amd64.
-        if "linux_amd64" not in seen and "linux_amd64" not in text:
+        # A Linux-only installer may omit the darwin checksums. Naming a platform
+        # is not a checksum: every SUFFIX the file selects must have its own pair,
+        # and linux_amd64 must be one of them.
+        named = set(re.findall(r'SUFFIX="([^"]+)"', text))
+        for suffix in sorted(named):
+            if suffix in pin["checksums"] and suffix not in seen:
+                found.append(f"{path}: no checksum for {suffix}")
+        if "linux_amd64" not in seen:
             found.append(f"{path}: no linux_amd64 checksum")
-        del missing
     else:
         checksums = set(BARE_CHECKSUM.findall(text))
         expected = set(pin["checksums"].values())
@@ -127,20 +135,27 @@ def image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int]:
         if not path.is_file():
             continue
         text = path.read_text(errors="replace")
-        if not IMAGE_REF.search(text):
-            continue
         rel = path.relative_to(root)
-        for match in IMAGE.finditer(text):
-            version, digest = match.group(1), match.group(2)
-            if version is None and digest is None:
-                continue
-            count += 1
-            if version is None:
-                found.append(f"{rel}: sidecar image has no version tag")
-            elif version != pin["version"]:
-                found.append(f"{rel}: sidecar image {version} differs from pin {pin['version']}")
-            if digest and digest != pin["image_digest"]:
-                found.append(f"{rel}: sidecar digest differs from the pin")
+        if IMAGE_REF.search(text):
+            for match in IMAGE.finditer(text):
+                version, digest = match.group(1), match.group(2)
+                if version is None and digest is None:
+                    continue
+                count += 1
+                if version is None:
+                    found.append(f"{rel}: sidecar image has no version tag")
+                elif version != pin["version"]:
+                    found.append(f"{rel}: sidecar image {version} differs from pin {pin['version']}")
+                if digest and f"sha256:{digest.lower()}" != pin["image_digest"]:
+                    found.append(f"{rel}: sidecar digest differs from the pin")
+        if KUSTOMIZE_OPA.search(text):
+            tags = KUSTOMIZE_TAG.findall(text)
+            if not tags:
+                found.append(f"{rel}: kustomize names openpolicyagent/opa and sets no newTag")
+            for tag in tags:
+                count += 1
+                if tag != pin["version"]:
+                    found.append(f"{rel}: sidecar image {tag} differs from pin {pin['version']}")
     return found, count
 
 
@@ -158,6 +173,15 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
         if INSTALL_HINT.search(path.read_text()):
             workflows += 1
             findings.extend(hits)
+    action_dir = root / ACTIONS
+    if action_dir.is_dir():
+        for path in sorted(action_dir.rglob("*")):
+            if path.name not in {"action.yml", "action.yaml"} or not path.is_file():
+                continue
+            hits = workflow_findings(path, pin)
+            if INSTALL_HINT.search(path.read_text()):
+                workflows += 1
+                findings.extend(hits)
     images, image_count = image_findings(root, pin)
     findings.extend(images)
     if workflows == 0:
@@ -258,6 +282,43 @@ def self_test() -> int:
         ),
         lambda findings, subjects: any("extra-opa.yaml" in item and "1.21.1" in item for item in findings),
     )
+    run_case(
+        "missing linux checksum fails",
+        lambda root: (root / ".github/workflows/opa-policy.yml").write_text(
+            (root / ".github/workflows/opa-policy.yml").read_text().replace(
+                'SUFFIX="linux_amd64"; OPA_SHA256="' + ("4" * 64) + '"',
+                'SUFFIX="linux_arm64_static"; OPA_SHA256="' + ("3" * 64) + '"\n'
+                '          SUFFIX="linux_amd64"; OPA_SHA256=""',
+            )
+        ),
+        lambda findings, subjects: any("linux_amd64" in item for item in findings),
+    )
+    run_case(
+        "uppercase digest mismatch fails",
+        lambda root: (root / "openbank-infra/service.yaml").write_text(
+            "image: docker.io/openpolicyagent/opa:1.23.3@sha256:" + ("B" * 64) + "\n"
+        ),
+        lambda findings, subjects: any("digest" in item for item in findings),
+    )
+    run_case(
+        "composite action mismatch fails",
+        lambda root: (
+            (root / ".github/actions/install-opa").mkdir(parents=True),
+            (root / ".github/actions/install-opa/action.yml").write_text(
+                "runs:\n  using: composite\n  steps:\n    - shell: bash\n      run: |\n"
+                '          curl https://openpolicyagent.org/downloads/v1.21.1/opa_linux_amd64\n'
+                '          printf \'%s  opa\\n\' \'4444444444444444444444444444444444444444444444444444444444444444\'\n'
+            ),
+        ),
+        lambda findings, subjects: any("action.yml" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "kustomize newTag mismatch fails",
+        lambda root: (root / "openbank-infra/kustomization.yaml").write_text(
+            "images:\n  - name: openpolicyagent/opa\n    newTag: \"1.21.1\"\n"
+        ),
+        lambda findings, subjects: any("1.21.1" in item for item in findings),
+    )
 
     failed = 0
     for label, ok, findings in cases:
@@ -268,7 +329,7 @@ def self_test() -> int:
         return 1
     print(
         f"selftest OK: {len(cases)} fixture(s) — match, version, checksum, sidecar, "
-        "digest, latest, digest-only, json, yaml workflow."
+        "digest, latest, digest-only, json, yaml workflow, checksum, action, kustomize."
     )
     return 0
 
