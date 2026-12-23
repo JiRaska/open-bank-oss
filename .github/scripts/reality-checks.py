@@ -247,14 +247,15 @@ def _with_conflicts(
     declared_text: str,
     live_text: str,
 ) -> tuple[str, list[str]]:
+    # An unobserved check stays UNKNOWN. A declared disagreement is not a live finding.
+    if result[0] == UNKNOWN:
+        return result
     findings = list(result[1])
     for name in declared_conflicts:
         findings.append(f"{name}: {declared_text}")
     if isinstance(live_conflicts, list):
         for name in live_conflicts:
             findings.append(f"{name}: {live_text}")
-    if findings and result[0] != FINDING:
-        return FINDING, findings
     if findings:
         return FINDING, findings
     return result
@@ -919,6 +920,11 @@ def self_test() -> int:
     case(
         "empty snapshot never PASSes a check",
         all(body["verdict"] != PASS for body in empty["checks"].values()),
+        True,
+    )
+    case(
+        "empty snapshot stays UNKNOWN",
+        all(body["verdict"] == UNKNOWN for body in empty["checks"].values()),
         True,
     )
     print(f"SUBJECTS={cases}")
