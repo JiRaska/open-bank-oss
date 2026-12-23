@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -108,13 +109,41 @@ def inventory_canonicals(path: Path) -> set[str]:
     return names
 
 
+SKIP_DIRS = {".git", ".gradle", "build", "node_modules", "dist", "__pycache__", ".idea", "out"}
+
+
 def kotlin_files(root: Path) -> list[Path]:
     files: list[Path] = []
-    for path in root.rglob("*.kt"):
-        text = str(path)
-        if "/src/test/" in text or "/src/testFixtures/" in text or "/openbank-libs-testing/src/main/" in text:
-            files.append(path)
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [name for name in dirnames if name not in SKIP_DIRS]
+        for name in filenames:
+            if not name.endswith(".kt"):
+                continue
+            path = Path(dirpath) / name
+            text = path.as_posix()
+            if "/src/test/" in text or "/src/testFixtures/" in text or "/openbank-libs-testing/src/main/" in text:
+                files.append(path)
     return files
+
+
+def _assigns(text: str) -> list[tuple[str, str]]:
+    return (
+        list(ASSIGN_RE.findall(text))
+        + list(DOCKER_ASSIGN_RE.findall(text))
+        + list(REASSIGN_RE.findall(text))
+    )
+
+
+def _scans_containers(text: str) -> bool:
+    # Image constants live in helper files that never name a container. Those
+    # files still feed the assignment map. The constructor scans only need a
+    # file that can start or parse an image.
+    return (
+        "Container" in text
+        or "DockerImageName" in text
+        or "IMAGE" in text
+        or "container(" in text
+    )
 
 
 def keycloak_image(root: Path) -> str | None:
@@ -146,29 +175,28 @@ def opa_image(path: Path) -> str | None:
 
 def referenced_images(root: Path) -> dict[str, list[str]]:
     found: dict[str, list[str]] = {}
-    texts: list[tuple[Path, str]] = []
+    texts: list[tuple[Path, str, list[tuple[str, str]]]] = []
     assigned: dict[str, set[str]] = {}
+    by_name: dict[str, list[list[tuple[str, str]]]] = {}
     for path in kotlin_files(root):
         text = path.read_text(errors="ignore")
         # Join the split temporal digest literal before matching.
         text = re.sub(r'"\s*\+\s*"', "", text)
         # A triple-quoted image or fallback is the same string once the quotes are ordinary.
         text = re.sub(r'"""([^"]*)"""', r'"\1"', text)
-        texts.append((path, text))
-        for name, image in (
-            list(ASSIGN_RE.findall(text))
-            + list(DOCKER_ASSIGN_RE.findall(text))
-            + list(REASSIGN_RE.findall(text))
-        ):
+        pairs = _assigns(text)
+        texts.append((path, text, pairs))
+        by_name.setdefault(path.name, []).append(
+            list(ASSIGN_RE.findall(text)) + list(DOCKER_ASSIGN_RE.findall(text))
+        )
+        for name, image in pairs:
             assigned.setdefault(name, set()).add(image)
-    for path, text in texts:
+    for path, text, pairs in texts:
+        if not _scans_containers(text):
+            continue
         rel = str(path.relative_to(root))
         local_values: dict[str, set[str]] = {}
-        for name, image in (
-            list(ASSIGN_RE.findall(text))
-            + list(DOCKER_ASSIGN_RE.findall(text))
-            + list(REASSIGN_RE.findall(text))
-        ):
+        for name, image in pairs:
             local_values.setdefault(name, set()).add(image)
         local = {name: next(iter(images)) for name, images in local_values.items() if len(images) == 1}
         for match in list(IMAGE_RE.finditer(text)) + list(FALLBACK_IMAGE_RE.finditer(text)):
@@ -179,6 +207,13 @@ def referenced_images(root: Path) -> dict[str, list[str]]:
             found.setdefault(image, []).append(rel)
         for image in _resolved_constructor_images(text, local, assigned):
             found.setdefault(image, []).append(rel)
+        for match in WITH_IMAGE_IDENT_RE.finditer(text):
+            ident = match.group(1).split(".")[-1]
+            resolved = _resolve_ident(ident, local, assigned)
+            if resolved is None:
+                found.setdefault(f"unresolved:{match.group(1)}", []).append(rel)
+            else:
+                found.setdefault(resolved, []).append(rel)
         for match in DEFAULT_CONTAINER_RE.finditer(text):
             found.setdefault(f"unresolved:{match.group(0).strip()}", []).append(rel)
         alias_names = [*TYPEALIAS_RE.findall(text), *IMPORT_ALIAS_RE.findall(text)]
@@ -210,9 +245,8 @@ def referenced_images(root: Path) -> dict[str, list[str]]:
                 owner = arg.split(".")[-2]
                 owners = [
                     image
-                    for other, other_text in texts
-                    if other.name == f"{owner}.kt"
-                    for name, image in list(ASSIGN_RE.findall(other_text)) + list(DOCKER_ASSIGN_RE.findall(other_text))
+                    for other_pairs in by_name.get(f"{owner}.kt", [])
+                    for name, image in other_pairs
                     if name == ident
                 ]
                 if len(set(owners)) == 1:
@@ -261,11 +295,26 @@ FALLBACK_IDENT_RE = re.compile(
 GETENV_IDENT_RE = re.compile(
     r"""System\.getenv\(\s*"[^"]+"\s*\)\s*\?:\s*([A-Za-z_][A-Za-z0-9_]*)"""
 )
+GETENV_MAP_IDENT_RE = re.compile(
+    r"""System\.getenv\(\)\s*\[\s*"[^"]+"\s*\]\s*\?:\s*([A-Za-z_][A-Za-z0-9_]*)"""
+)
+GETPROPERTY_ELVIS_RE = re.compile(
+    r"""System\.getProperty\(\s*"[^"]+"\s*\)\s*\?:\s*([A-Za-z_][A-Za-z0-9_]*)"""
+)
 CONCAT_IDENT_RE = re.compile(
     r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\+\s*([A-Za-z_][A-Za-z0-9_]*)\b"
 )
 SPLIT_CONCAT_RE = re.compile(
     r"""\b([A-Za-z_][A-Za-z0-9_]*)\s*\+\s*"([^"]*)"\s*\+\s*([A-Za-z_][A-Za-z0-9_]*)\b"""
+)
+CONCAT_LITERAL_RE = re.compile(
+    r"""\b([A-Za-z_][A-Za-z0-9_]*)\s*\+\s*"([^"]*)"(?!\s*\+)"""
+)
+JOIN_LIST_RE = re.compile(
+    r"""listOf\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\)\.joinToString\(\s*"([^"]*)"\s*\)"""
+)
+WITH_IMAGE_IDENT_RE = re.compile(
+    r"""\.withDockerImageName\(\s*([A-Za-z_][A-Za-z0-9_.]*)\s*\)"""
 )
 APPEND_RE = re.compile(r"""append\(\s*(?:"([^"]*)"|([A-Za-z_][A-Za-z0-9_]*))\s*\)""")
 
@@ -300,7 +349,12 @@ def _resolved_constructor_images(
                     end = index
                     break
         span = text[match.end() : end if end is not None else len(text)]
-        for ident in [*FALLBACK_IDENT_RE.findall(span), *GETENV_IDENT_RE.findall(span)]:
+        for ident in [
+            *FALLBACK_IDENT_RE.findall(span),
+            *GETENV_IDENT_RE.findall(span),
+            *GETENV_MAP_IDENT_RE.findall(span),
+            *GETPROPERTY_ELVIS_RE.findall(span),
+        ]:
             resolved = _resolve_ident(ident, local, assigned)
             if resolved is None:
                 images.append(f"unresolved:{ident}")
@@ -315,6 +369,16 @@ def _resolved_constructor_images(
                     images.append(joined)
             else:
                 images.append(f"unresolved:{left}+{right}")
+        for left, literal in CONCAT_LITERAL_RE.findall(span):
+            left_value = _resolve_ident(left, local, assigned)
+            if left_value is not None:
+                joined = left_value + literal
+                if ":" in joined or "/" in joined:
+                    images.append(joined)
+            else:
+                images.append(f"unresolved:{left}+{literal}")
+        for match in JOIN_LIST_RE.finditer(span):
+            images.append(match.group(1) + match.group(3) + match.group(2))
         for left, right in CONCAT_IDENT_RE.findall(span):
             left_value = _resolve_ident(left, local, assigned)
             right_value = _resolve_ident(right, local, assigned)
@@ -396,20 +460,25 @@ def _local_upstream_image(text: str, root: Path) -> str | None:
         if assigned:
             return assigned.group(1)
         # A live dockerfile read does not make a different returned image the Keycloak pin.
-        if not (
-            KEYCLOAK_DOCKERFILE_READ in body
-            and "FROM quay.io/keycloak/keycloak:" in body
-            and ".replace(" in body
-        ):
-            return None
-    # A comment, an unused property read, or `return image()` is not the Keycloak
-    # lookup. Only a dockerfile read that takes the FROM image may resolve to the
-    # inventoried pin.
+        return None
+    # The committed helpers read the dockerfile, take the FROM image, and return
+    # that value after replacing the version placeholder. Tokens elsewhere in the
+    # body, or `return image.replace` after `image` was assigned from another
+    # call, are not that pin.
+    from_image = re.search(
+        r"""\b(?:val|var)\s+image\s*=\s*[^\n]*FROM quay\.io/keycloak/keycloak:""",
+        body,
+    )
+    returned_from = re.search(
+        r"""\breturn\s+source\.lineSequence\(\)[\s\S]{0,160}FROM quay\.io/keycloak/keycloak:[\s\S]{0,80}\.replace\s*\(""",
+        body,
+    )
     if (
         KEYCLOAK_DOCKERFILE_READ in body
-        and "FROM quay.io/keycloak/keycloak:" in body
-        and ".replace(" in body
-        and not re.search(r"\breturn\s+image\s*\(", body)
+        and (
+            (from_image and re.search(r"\breturn\s+image\.replace\s*\(", body))
+            or returned_from
+        )
     ):
         return keycloak_image(root)
     return None
@@ -679,6 +748,12 @@ def self_test() -> int:
             ("ImportAlias.kt", 'import org.testcontainers.containers.PostgreSQLContainer as Pg\nPg("example/import-alias:1")\n'),
             ("AliasIdent.kt", 'import org.testcontainers.containers.PostgreSQLContainer as Pg\nval image = "example/alias-ident:1"\nPg(image)\n'),
             ("KeycloakHidden.kt", 'fun other(): String = "example/hidden-keycloak:1"\nfun upstreamImage(): String {\n    // System.getProperty("openbank.test.keycloak-dockerfile")\n    // FROM quay.io/keycloak/keycloak:\n    // .replace(\n    return other()\n}\nDockerImageName.parse(upstreamImage())\n'),
+            ("KeycloakOther.kt", 'fun upstreamImage(): String {\n  val source = System.getProperty("openbank.test.keycloak-dockerfile")\n  val marker = "FROM quay.io/keycloak/keycloak:"\n  fun other(): String = "example/other:1"\n  val image = other()\n  return image.replace("x","y")\n}\nDockerImageName.parse(upstreamImage())\n'),
+            ("PropElvis.kt", 'val fallback = "example/prop-elvis:1"\nPostgreSQLContainer(System.getProperty("demo.pg") ?: fallback)\n'),
+            ("ConcatLit.kt", 'val left = "example/concatlit"\nGenericContainer(left + ":1")\n'),
+            ("WithIdent.kt", 'val fallback = "example/with-ident:1"\nGenericContainer("postgres:18.6-alpine").withDockerImageName(fallback)\n'),
+            ("Join.kt", 'GenericContainer(listOf("example/join", "1").joinToString(":"))\n'),
+            ("GetenvMap.kt", 'val fallback = "example/getenv-map:1"\nPostgreSQLContainer(System.getenv()["DEMO_PG"] ?: fallback)\n'),
         ):
             (src / name).write_text(body)
             if check(root, inventory) == 0:
