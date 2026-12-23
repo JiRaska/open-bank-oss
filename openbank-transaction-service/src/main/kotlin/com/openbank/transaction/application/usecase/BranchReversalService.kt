@@ -7,6 +7,7 @@ package com.openbank.transaction.application.usecase
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.transaction.application.port.`in`.ReverseTransactionCommand
+import com.openbank.transaction.application.port.out.AccountBookingPort
 import com.openbank.transaction.application.port.out.TransactionEventPublisher
 import com.openbank.transaction.application.port.out.TransactionRepository
 import com.openbank.transaction.application.workflow.BranchPaymentDispatch
@@ -25,6 +26,7 @@ class BranchReversalService(
     private val events: TransactionEventPublisher,
     private val dispatch: BranchPaymentDispatch,
     private val clock: Clock,
+    private val accountBookings: AccountBookingPort,
 ) {
     suspend fun reverse(original: Transaction, command: ReverseTransactionCommand): Transaction {
         require(command.originalTransactionId == original.id) { "Wrong reversal subject" }
@@ -37,6 +39,7 @@ class BranchReversalService(
             "Missing original target branch"
         }
         val reversal = intent(original, command, Instant.now(clock))
+        reversal.targetAccountId?.let { accountBookings.refuseKnownUncreditableTarget(it, original.synthetic) }
         val reversed = original.reverse()
         val saved = repository.saveBranchReversal(
             reversed,

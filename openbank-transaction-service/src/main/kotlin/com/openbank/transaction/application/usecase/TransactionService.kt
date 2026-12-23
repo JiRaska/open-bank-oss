@@ -340,6 +340,9 @@ class TransactionService(
         val targetAccountId = checkNotNull(original.sourceAccountId) {
             "Cannot reverse transaction ${original.id}: no source account"
         }
+        // Refuse before the original becomes REVERSED. Initiate checks the same standing, but only
+        // after that status write, so a later refusal would leave the original reversed and unrefunded.
+        accountBookings.requireTargetCreditable(targetAccountId, original.synthetic)
 
         // Mark original as reversed AND announce it (#8745 finding 1): this was the only terminal
         // transition with no event — the reversal's transaction.initiated announces THAT a reversal

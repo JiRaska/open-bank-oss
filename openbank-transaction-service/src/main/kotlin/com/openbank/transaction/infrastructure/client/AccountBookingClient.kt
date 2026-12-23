@@ -88,6 +88,24 @@ class AccountBookingAdapter(@RestClient private val client: AccountBookingClient
         }
     }
 
+    override suspend fun refuseKnownUncreditableTarget(accountId: UUID, synthetic: Boolean) {
+        val account = try {
+            read(accountId, synthetic)
+        } catch (ex: CancellationException) {
+            throw ex
+        } catch (@Suppress("TooGenericExceptionCaught") _: Exception) {
+            // A branch refund keeps the committed route when current standing cannot be read.
+            return
+        }
+        if (account.id != accountId) return
+        if (account.standing?.mayCredit == false) {
+            throw RuleViolation(
+                clientMessage = "The target account cannot receive a credit",
+                errorCode = TransactionBookingErrorCode.TARGET_ACCOUNT_NOT_CREDITABLE,
+            )
+        }
+    }
+
     private suspend fun read(accountId: UUID, synthetic: Boolean): AccountBookingView =
         client.read(accountId, if (synthetic) SyntheticTaint.headerValue() else null).awaitSuspending()
 }

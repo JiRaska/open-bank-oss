@@ -15,4 +15,10 @@ interface AccountBookingPort {
      * A missing or unreadable standing is unavailable, not a permanent refusal.
      */
     suspend fun requireTargetCreditable(accountId: UUID, synthetic: Boolean)
+
+    /**
+     * Refuses a branch refund only when standing was read and says the account may not be credited.
+     * An unreadable standing does not block the committed branch route (#19363).
+     */
+    suspend fun refuseKnownUncreditableTarget(accountId: UUID, synthetic: Boolean)
 }

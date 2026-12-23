@@ -34,7 +34,10 @@ info:
   # 1.28.0 -> 1.29.0 (#19363): additive. Initiate answers 422 TARGET_ACCOUNT_NOT_CREDITABLE when the
   # target account's published standing says it may not be credited, and 503 when that standing
   # cannot be read. No request or response field changes.
-  version: 1.29.0
+  # 1.29.0 -> 1.30.0 (#19363): additive. Reverse answers the same 422 when the refund account is
+  # known not to accept a credit, and a non-branch reverse answers 503 when that standing cannot
+  # be read. The original stays COMPLETED. No request or response field changes.
+  version: 1.30.0
   description: BIAN-aligned transaction history, search and retrieval.
   license:
     name: Apache-2.0
@@ -494,6 +497,10 @@ paths:
         Branch reversals atomically persist the original REVERSED transition, the pending
         reversal and both lifecycle events. They inherit the original opposite booking
         contexts and do not resolve a new route from current account or market state.
+        A refund account whose standing is known to deny a credit is refused before the
+        original is marked reversed. An unreadable standing does not block that committed
+        branch route. A non-branch reverse reads the refund account standing first and
+        leaves the original COMPLETED when the credit is refused or standing cannot be read.
         The response can be PENDING; autonomous recovery resumes settlement after a caller
         failure without another request. The idempotency key is bound to the original transaction.
       operationId: reverseTransaction
@@ -524,7 +531,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '422':
-          description: Transaction cannot be reversed, or a branch reversal key belongs to another original
+          description: Transaction cannot be reversed, the refund account cannot receive a credit, or a branch reversal key belongs to another original
         '409':
           description: Concurrent lifecycle change or reversal; re-read the original transaction before retrying
 

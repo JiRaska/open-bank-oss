@@ -74,6 +74,8 @@ Při úspěchu → `201 Created` s `Location: /api/v1/transactions/{id}` a těle
 
 Zaúčtování s `targetAccountId` připíše částku na tento účet. Než se cokoli uloží, transaction-service přečte zveřejněný standing účtu. Rozhodnutí se řídí tímto standingem (#19363): `ACTIVE` a `DORMANT` lze připsat; `CLOSED`, `FROZEN` a `PENDING_ACTIVATION` ne. Stejně se odmítne omezení, které nastaví `mayCredit` na false. Odmítnutí je `422` `TARGET_ACCOUNT_NOT_CREDITABLE` a nic se nezaúčtuje. Když standing nelze přečíst, odpověď je `503` a volající může požadavek zopakovat. Shodný replay už existujícího zaúčtování se vrátí bez nového čtení standingu.
 
+Reverse připíše částku na původní zdrojový účet. Standing tohoto refund účtu se čte dřív, než se originál označí `REVERSED`. Známé `mayCredit: false` odpoví `422` a originál zůstane `COMPLETED`. Non-branch reverse odpoví `503`, když standing nelze přečíst. Branch reverse při nečitelném standingu zachová potvrzenou trasu a pořád odmítne refund účet, jehož standing kredit známě zakazuje.
+
 Příchozí externí kredity tato služba dnes nepřijímá. Budoucí příjem musí platbu vrátit, nikoli opakovat `422`.
 
 ### TransactionResponse
