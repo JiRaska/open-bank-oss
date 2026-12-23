@@ -266,8 +266,10 @@ interface TransferOutWorkflow {
 
 /**
  * Value → redeem units → pay the receiving provider → contract TRANSFERRED_OUT. A failure before
- * the payment reverses the redemption (compensation); the payment itself is keyed by the transfer
- * id at the counterparty, so a retried settle cannot pay twice.
+ * the payment claim reverses the redemption. Compensation reserves the row before that reverse.
+ * Once the claim is stored the payment may have left, so settle is retried and compensation does
+ * not reverse the redemption (#19361). Settlement does not pay after that reservation. The payment
+ * itself is keyed by the transfer id at the counterparty, so a retried settle cannot pay twice.
  */
 class TransferOutWorkflowImpl : TransferOutWorkflow {
 

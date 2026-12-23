@@ -113,6 +113,17 @@ credit/debit `referenceId` movement marker (V8), any write, and any outbox event
 | not an ISO 4217 code with a minor unit (`XYZ`, `EURO`, `XAU`, blank) | 400 `CURRENCY_UNSUPPORTED` |
 | absent amount/currency, more than 19 integer digits | 400 `VALIDATION_ERROR` |
 | hold/credit/debit `amount` of zero or less; negative overdraft limit | 400 `VALIDATION_ERROR` |
+| first credit application when account standing publishes `mayCredit: false` | 422 `ACCOUNT_NOT_CREDITABLE` |
+| first credit application when account standing cannot be read | 503 `ACCOUNT_STANDING_UNAVAILABLE` |
+
+A direct credit reads the account standing published by account-service. `ACTIVE` and `DORMANT`
+may be credited. `CLOSED`, `FROZEN` and `PENDING_ACTIVATION` are refused, because that standing
+already publishes `mayCredit: false`. A replay of a `referenceId` that already landed returns the
+stored balance even if the account can no longer be credited. A settlement debit reversal
+`settlement-debit-reversal-<id>` of the same amount and currency restores `settlement-debit-<id>`
+after that debit landed, so a later standing refusal cannot leave the payer debited. A reversal
+whose debit never landed, or whose amount differs, still follows the standing check. The shared
+error mapper returns those refusals with the stable `code` values above.
 
 The body is the platform RFC 9457 `ProblemDetail`; `violations[].field` names the field and the
 rejected value is never echoed. Nothing is reserved, booked or announced and the `referenceId`
