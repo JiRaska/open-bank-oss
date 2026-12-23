@@ -8,6 +8,7 @@ import com.openbank.balance.domain.model.Balance
 import com.openbank.balance.domain.model.BalanceEvent
 import com.openbank.balance.domain.model.BalanceHold
 import java.math.BigDecimal
+import java.time.OffsetDateTime
 import java.util.UUID
 
 /** Outbound persistence port for the per-account, per-currency balance aggregate. */
@@ -91,6 +92,12 @@ interface HoldRepository {
     suspend fun findById(holdId: UUID): BalanceHold?
 
     suspend fun findActiveByAccountId(accountId: UUID): List<BalanceHold>
+
+    /**
+     * Unreleased ordinary holds whose `expires_at` is at or before [now]. Legal-hold reasons and
+     * holds with no expiry are excluded: the expiry job must not release those (#19254).
+     */
+    suspend fun findExpiredOrdinary(now: OffsetDateTime, excludedReasons: Set<String>, limit: Int): List<BalanceHold>
 
     /**
      * Active (not yet released) holds whose referenceId matches — used by the ledger projection to

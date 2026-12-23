@@ -205,6 +205,23 @@ class HoldRepositoryImpl(
         repo.find("holdId", holdId).firstResult()
     }.awaitSuspending()?.toDomain()
 
+    override suspend fun findExpiredOrdinary(
+        now: OffsetDateTime,
+        excludedReasons: Set<String>,
+        limit: Int,
+    ): List<BalanceHold> = Panache.withSession {
+        val query = if (excludedReasons.isEmpty()) {
+            repo.find("releasedAt is null and expiresAt is not null and expiresAt <= ?1", now)
+        } else {
+            repo.find(
+                "releasedAt is null and expiresAt is not null and expiresAt <= ?1 and reason not in ?2",
+                now,
+                excludedReasons,
+            )
+        }
+        query.page(0, limit).list()
+    }.awaitSuspending().map { it.toDomain() }
+
     override suspend fun findActiveByAccountId(accountId: UUID): List<BalanceHold> = Panache.withSession {
         repo.find(
             "accountId = ?1 and releasedAt is null and (expiresAt is null or expiresAt > ?2)",
@@ -244,9 +261,14 @@ class HoldRepositoryImpl(
         currency: String,
         reserve: suspend () -> BalanceHold,
     ): BalanceHold = Panache.withTransaction {
-        balanceRepo.find("accountId = ?1 and currency = ?2", accountId, currency)
-            .withLock(LockModeType.PESSIMISTIC_WRITE)
-            .firstResult()
+        // Below the caller's 3 s timeout, so a queued hold fails before the payment gives up (#19254).
+        Panache.getSession().flatMap { session ->
+            session.createNativeQuery<Any>("SET LOCAL lock_timeout = '2s'").executeUpdate()
+        }.flatMap {
+            balanceRepo.find("accountId = ?1 and currency = ?2", accountId, currency)
+                .withLock(LockModeType.PESSIMISTIC_WRITE)
+                .firstResult()
+        }
             .flatMap { pocket ->
                 if (pocket == null) {
                     throw BalanceNotFoundException("Balance not found for account=$accountId")

@@ -454,6 +454,16 @@ producer uses the ledger as its sole booked-money writer. Reservation consumptio
 journal transaction reference identifies the covered movement. Authorization, DLQ replay and
 ledger reconciliation remain required operational controls.
 
+## Pocket lock wait and ordinary hold expiry (#19254)
+
+**Threat:** a hold waited on the pocket lock with no limit. The payment caller gives up after 3 seconds and retries, and a hold that landed afterwards reserved funds the failed payment never released. An ordinary hold past `expires_at` also stayed reserved, because no job released it.
+
+**Controls:** the hold transaction sets `lock_timeout` to 2 seconds and answers 503 when the lock is not taken. Nothing is reserved. `balance-ordinary-hold-expiry` releases ordinary holds past `expires_at` through the same locked release as an explicit release, so a hold already captured is not released twice. Holds with no expiry and legal holds are not selected.
+
+**Evidence:** `OrdinaryHoldExpiryIT` drives the real scheduler and races expiry with ledger cover consumption. `HoldLockTimeoutIT` holds the pocket row and asserts the hold answers 503 and reserves nothing.
+
+**Residual risk:** a caller that does not retry a 503 leaves the payment failed and the funds free, which is the intended outcome of the timeout.
+
 
 ## Ledger-projection reservation identity
 

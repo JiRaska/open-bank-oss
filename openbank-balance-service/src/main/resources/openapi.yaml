@@ -15,7 +15,8 @@ info:
   # POST-only path; endpoint and consumer pact ship together (#13071).
   # 1.18.0 -> 1.19.0: additive protected funds and creditor remittance under a legal order
   # (four legal routes; #17949, ADR-0397).
-  version: 1.20.0
+  # 1.20.0 -> 1.21.0: place hold answers 503 when the pocket lock is not taken within 2 s (#19254).
+  version: 1.21.0
   description: >-
     Account balance management — holds, credits, debits, multi-currency. Per ADR-0039 (Phase A) a
     read-only reconciliation ties out, per currency, the ledger deposit-control balance against the
@@ -518,6 +519,8 @@ paths:
           $ref: '#/components/responses/InvalidMoney'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '503':
+          description: The pocket lock was not taken within 2 seconds. Nothing was reserved; retry.
 
   /api/v1/balances/{accountId}/holds/synthetic:
     post:
@@ -571,6 +574,8 @@ paths:
           description: Transaction reference is already bound to another reservation
         '422':
           description: The configured CZK balance has insufficient available funds
+        '503':
+          description: The pocket lock was not taken within 2 seconds. Nothing was reserved; retry.
           content:
             application/json:
               schema:
