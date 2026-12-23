@@ -20,6 +20,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import re
 import shutil
@@ -86,10 +87,10 @@ def kustomizations(root: Path) -> list[Path]:
     return sorted(found)
 
 
-_REACHED: dict[Path, tuple[list[Path], list[Path], dict[Path, str]]] = {}
+_REACHED: dict[Path, tuple[list[Path], list[Path], dict[Path, set[str | None]]]] = {}
 
 
-def reached(root: Path) -> tuple[list[Path], list[Path], dict[Path, str]]:
+def reached(root: Path) -> tuple[list[Path], list[Path], dict[Path, set[str | None]]]:
     """Kustomizations kustomize builds from components, the files they apply, and namespace rewrites."""
     key = root.resolve()
     if key not in _REACHED:
@@ -97,21 +98,26 @@ def reached(root: Path) -> tuple[list[Path], list[Path], dict[Path, str]]:
     return _REACHED[key]
 
 
-def _reached(root: Path) -> tuple[list[Path], list[Path], dict[Path, str]]:
+def _reached(root: Path) -> tuple[list[Path], list[Path], dict[Path, set[str | None]]]:
     files: list[Path] = []
     kustomization_files: list[Path] = []
-    namespaces: dict[Path, str] = {}
-    seen: set[Path] = set()
+    namespaces: dict[Path, set[str | None]] = {}
+    seen: set[tuple[Path, str | None]] = set()
+    # Each component kustomization is an entry point, because Argo can build that directory.
+    # A parent namespace still has to be applied when the same kustomization is listed by a parent.
     pending = [(k, None) for k in kustomizations(root)]
     base_root = root.resolve()
     while pending:
         kustomization, inherited = pending.pop()
-        if kustomization in seen or not kustomization.is_file():
+        visit = (kustomization, inherited)
+        if visit in seen or not kustomization.is_file():
             continue
-        seen.add(kustomization)
-        kustomization_files.append(kustomization)
+        seen.add(visit)
+        if kustomization not in kustomization_files:
+            kustomization_files.append(kustomization)
         spec = docs(kustomization)[0]
-        namespace = spec.get("namespace") or inherited
+        # A parent namespace overrides the namespace written on a nested kustomization.
+        namespace = inherited if inherited is not None else spec.get("namespace")
         items = [item for item in list(spec.get("resources") or []) + list(spec.get("components") or []) if isinstance(item, str)]
         for item in items:
             if "://" in item or item.startswith(("github.com/", "git@")):
@@ -130,8 +136,7 @@ def _reached(root: Path) -> tuple[list[Path], list[Path], dict[Path, str]]:
                 continue  # kustomize does not apply a missing resource
             if target not in files:
                 files.append(target)
-            if namespace:
-                namespaces[target] = namespace
+            namespaces.setdefault(target, set()).add(namespace)
     return kustomization_files, files, namespaces
 
 
@@ -151,14 +156,17 @@ def listed(root: Path) -> list[Path]:
 
 
 def applied_docs(root: Path, path: Path) -> list[dict]:
-    """Manifest objects as kustomize applies them, including a kustomization namespace rewrite."""
+    """Manifest objects as kustomize applies them, including every namespace rewrite that reaches the file."""
     found = docs(path)
-    namespace = reached(root)[2].get(path)
-    if namespace:
+    namespaces = reached(root)[2].get(path) or {None}
+    out = []
+    for namespace in namespaces:
         for doc in found:
-            if isinstance(doc.get("metadata"), dict):
-                doc["metadata"]["namespace"] = namespace
-    return found
+            applied = copy.deepcopy(doc)
+            if namespace and isinstance(applied.get("metadata"), dict):
+                applied["metadata"]["namespace"] = namespace
+            out.append(applied)
+    return out
 
 
 def fixture_files(root: Path) -> list[Path]:
@@ -495,6 +503,34 @@ def selftest() -> int:
         if not any("evil-waf/kustomization.yaml uses patches, which this check cannot follow" in b for b in scan(Path(tmp))[0]):
             print("SELFTEST FAIL: a Component outside components was not reported")
             failed += 1
+    nested_policy = "\n---\n" + ROGUE_LIMIT.replace("namespace: iam", "namespace: decoy").replace("name: keycloak", "name: rogue").replace(", sectionName: rule-0", "")
+    for name, child_namespace, outside in (
+        ("nested namespace", "decoy", False),
+        ("nested inherit", None, False),
+        ("nested outside", "decoy", True),
+    ):
+        with tempfile.TemporaryDirectory() as tmp:  # a parent namespace rewrites a route that a nested kustomization lists
+            for f in files:
+                (Path(tmp) / f).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(REPO / f, Path(tmp) / f)
+            route_dir = Path(tmp) / COMPONENTS / "mcp-customer-route"
+            nested = (Path(tmp) / "openbank-infra/gitops/sandbox-overlays/nested-rogue") if outside else (route_dir / "nested")
+            nested.mkdir(parents=True)
+            listed = "../../sandbox-overlays/nested-rogue" if outside else "nested"
+            child = "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\n"
+            if child_namespace:
+                child += f"namespace: {child_namespace}\n"
+            child += "resources:\n  - extra.yaml\n"
+            (nested / "kustomization.yaml").write_text(child, encoding="utf-8")
+            route_ns = "file-ns" if child_namespace else "decoy"
+            (nested / "extra.yaml").write_text(ROGUE_ROUTE.replace("namespace: iam", f"namespace: {route_ns}"), encoding="utf-8")
+            kustomization = route_dir / "kustomization.yaml"
+            kustomization.write_text(kustomization.read_text(encoding="utf-8") + f"  - {listed}\nnamespace: iam\n", encoding="utf-8")
+            policy = Path(tmp) / COMPONENTS / "developer-portal" / "httproute.yaml"
+            policy.write_text(policy.read_text(encoding="utf-8") + nested_policy, encoding="utf-8")
+            if not any("iam/rogue on inspected listener https-keycloak has no per-client" in b for b in scan(Path(tmp))[0]):
+                print(f"SELFTEST FAIL: {name} left the inspected route unlimited")
+                failed += 1
     with tempfile.TemporaryDirectory() as tmp:  # a broken file is an error when it names a watched kind or has an escape that could hide one
         q = Path(tmp) / "x.yml"
         q.write_text("a: {{ .Values.x }}\n\t- b", encoding="utf-8")
@@ -508,7 +544,7 @@ def selftest() -> int:
         if not quiet or loud != 2:
             print(f"SELFTEST FAIL: unreadable files: unrelated ignored={quiet}, relevant reported={loud}")
             failed += 1
-    print(f"selftest: {len(cases) + 6 - failed}/{len(cases) + 6} negative cases reported")
+    print(f"selftest: {len(cases) + 10 - failed}/{len(cases) + 10} negative cases reported")
     return 1 if failed else 0
 
 
