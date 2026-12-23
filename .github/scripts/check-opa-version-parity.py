@@ -10,9 +10,11 @@ gitops, including a factoring pin that stayed on 1.21.1 after the fleet and the
 live pods moved to 1.23.3. A comment is not a check.
 
 The pin file is the one place. This gate enumerates every workflow that downloads
-an OPA binary and every openpolicyagent/opa image under openbank-infra. A short
-hand-kept list of the four workflows would read as passing when a fifth installer
-appeared.
+an OPA binary and every openpolicyagent/opa image reference under openbank-infra,
+whatever the file suffix. A short hand-kept list of the four workflows would read
+as passing when a fifth installer appeared. A `.yaml` workflow, an untagged
+`latest` image, a digest-only reference, or a pin outside `.yaml`/`.yml` is a
+drift too: those copies are how a fifth installer stays invisible.
 
 Usage:  check-opa-version-parity.py [--root DIR] [--enforce] [--self-test]
 """
@@ -40,9 +42,11 @@ SUFFIX_CHECKSUM = re.compile(
     r'OPA_SHA256="([0-9a-f]{64})"'
 )
 BARE_CHECKSUM = re.compile(r"(?<![0-9a-f])([0-9a-f]{64})(?![0-9a-f])")
+# A tag or a digest makes this an image reference. A bare name in a comment is not.
 IMAGE = re.compile(
-    r"openpolicyagent/opa:(\d+\.\d+\.\d+)(?:@(sha256:[0-9a-f]{64}))?"
+    r"openpolicyagent/opa(?::([A-Za-z0-9._-]+))?(?:@(sha256:[0-9a-f]{64}))?"
 )
+IMAGE_REF = re.compile(r"openpolicyagent/opa(?::|@sha256:)")
 INSTALL_HINT = re.compile(
     r"OPA_SHA256|open-policy-agent/opa/releases/download/v|openpolicyagent\.org/downloads/v|"
     r"gh release download v\d+\.\d+\.\d+ --repo open-policy-agent/opa"
@@ -120,17 +124,23 @@ def image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int]:
     if not infra.is_dir():
         return [f"{INFRA} is missing"], 0
     for path in sorted(infra.rglob("*")):
-        if path.suffix not in {".yaml", ".yml"} or not path.is_file():
+        if not path.is_file():
             continue
         text = path.read_text(errors="replace")
+        if not IMAGE_REF.search(text):
+            continue
+        rel = path.relative_to(root)
         for match in IMAGE.finditer(text):
-            count += 1
             version, digest = match.group(1), match.group(2)
-            rel = path.relative_to(root)
-            if version != pin["version"]:
+            if version is None and digest is None:
+                continue
+            count += 1
+            if version is None:
+                found.append(f"{rel}: sidecar image has no version tag")
+            elif version != pin["version"]:
                 found.append(f"{rel}: sidecar image {version} differs from pin {pin['version']}")
             if digest and digest != pin["image_digest"]:
-                found.append(f"{rel}: sidecar digest {digest} differs from the pin")
+                found.append(f"{rel}: sidecar digest differs from the pin")
     return found, count
 
 
@@ -141,7 +151,9 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
     workflow_dir = root / WORKFLOWS
     if not workflow_dir.is_dir():
         return [f"{WORKFLOWS} is missing"], 0
-    for path in sorted(workflow_dir.glob("*.yml")):
+    for path in sorted(workflow_dir.rglob("*")):
+        if path.suffix not in {".yml", ".yaml"} or not path.is_file():
+            continue
         hits = workflow_findings(path, pin)
         if INSTALL_HINT.search(path.read_text()):
             workflows += 1
@@ -184,23 +196,68 @@ def write_fixture(root: pathlib.Path, *, version: str = "1.23.3", checksum: str 
 
 def self_test() -> int:
     cases = []
-    with tempfile.TemporaryDirectory() as tmp:
-        root = pathlib.Path(tmp)
-        write_fixture(root)
-        findings, subjects = check(root)
-        cases.append(("matching copies pass", findings == [] and subjects == 2, findings))
 
-        write_fixture(root, version="1.21.1")
-        findings, _ = check(root)
-        cases.append(("workflow version mismatch fails", any("version" in item for item in findings), findings))
+    def run_case(label: str, mutate, predicate) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            write_fixture(root)
+            mutate(root)
+            findings, subjects = check(root)
+            cases.append((label, predicate(findings, subjects), findings))
 
-        write_fixture(root, checksum="b" * 64)
-        findings, _ = check(root)
-        cases.append(("checksum mismatch fails", any("checksum" in item for item in findings), findings))
-
-        write_fixture(root, image="1.21.1")
-        findings, _ = check(root)
-        cases.append(("sidecar tag mismatch fails", any("sidecar" in item for item in findings), findings))
+    run_case("matching copies pass", lambda root: None, lambda findings, subjects: findings == [] and subjects == 2)
+    run_case(
+        "workflow version mismatch fails",
+        lambda root: write_fixture(root, version="1.21.1"),
+        lambda findings, subjects: any("version" in item for item in findings),
+    )
+    run_case(
+        "checksum mismatch fails",
+        lambda root: write_fixture(root, checksum="b" * 64),
+        lambda findings, subjects: any("checksum" in item for item in findings),
+    )
+    run_case(
+        "sidecar tag mismatch fails",
+        lambda root: write_fixture(root, image="1.21.1"),
+        lambda findings, subjects: any("sidecar" in item for item in findings),
+    )
+    run_case(
+        "sidecar digest mismatch fails",
+        lambda root: (root / "openbank-infra/service.yaml").write_text(
+            "image: docker.io/openpolicyagent/opa:1.23.3@sha256:" + ("b" * 64) + "\n"
+        ),
+        lambda findings, subjects: any("digest" in item for item in findings),
+    )
+    run_case(
+        "untagged latest sidecar fails",
+        lambda root: (root / "openbank-infra/service.yaml").write_text(
+            "image: docker.io/openpolicyagent/opa:latest\n"
+        ),
+        lambda findings, subjects: any("latest" in item for item in findings),
+    )
+    run_case(
+        "digest-only sidecar fails",
+        lambda root: (root / "openbank-infra/service.yaml").write_text(
+            "image: docker.io/openpolicyagent/opa@sha256:" + ("c" * 64) + "\n"
+        ),
+        lambda findings, subjects: any("no version tag" in item for item in findings),
+    )
+    run_case(
+        "json sidecar mismatch fails",
+        lambda root: (root / "openbank-infra/pin.json").write_text(
+            '{"image": "docker.io/openpolicyagent/opa:1.21.1"}\n'
+        ),
+        lambda findings, subjects: any("pin.json" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "yaml workflow mismatch fails",
+        lambda root: (root / ".github/workflows/extra-opa.yaml").write_text(
+            "jobs:\n  verify:\n    steps:\n      - run: |\n"
+            '          curl https://openpolicyagent.org/downloads/v1.21.1/opa_linux_amd64\n'
+            '          printf \'%s  opa\\n\' \'4444444444444444444444444444444444444444444444444444444444444444\'\n'
+        ),
+        lambda findings, subjects: any("extra-opa.yaml" in item and "1.21.1" in item for item in findings),
+    )
 
     failed = 0
     for label, ok, findings in cases:
@@ -209,7 +266,10 @@ def self_test() -> int:
             print(f"selftest FAIL: {label}: {findings}")
     if failed:
         return 1
-    print(f"selftest OK: {len(cases)} fixture(s) — match, version, checksum, sidecar.")
+    print(
+        f"selftest OK: {len(cases)} fixture(s) — match, version, checksum, sidecar, "
+        "digest, latest, digest-only, json, yaml workflow."
+    )
     return 0
 
 
