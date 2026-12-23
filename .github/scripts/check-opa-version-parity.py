@@ -60,6 +60,7 @@ HELM_OPA = re.compile(
     r"(?:^|\n)\s*repository:\s*[\"']?(?:docker\.io/)?openpolicyagent/opa[\"']?\s*(?:\n|$)"
 )
 HELM_TAG = re.compile(r"(?:^|\n)\s*tag:\s*[\"']?([^\s\"']+)")
+HELM_DIGEST = re.compile(r"(?:^|\n)\s*digest:\s*[\"']?(sha256:[0-9a-fA-F]{64})")
 ACTIONS = pathlib.Path(".github/actions")
 SCRIPTS = pathlib.Path(".github/scripts")
 SCRIPT_REF = re.compile(r"\.github/scripts/[A-Za-z0-9_./-]+")
@@ -96,7 +97,7 @@ def load_pin(root: pathlib.Path) -> dict:
 
 
 def workflow_findings(path: pathlib.Path, pin: dict) -> list[str]:
-    text = path.read_text()
+    text = path.read_text(errors="replace")
     if not INSTALL_HINT.search(text):
         return []
     found: list[str] = []
@@ -182,6 +183,9 @@ def image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int]:
                 count += 1
                 if tag != pin["version"]:
                     found.append(f"{rel}: sidecar image {tag} differs from pin {pin['version']}")
+            for digest in HELM_DIGEST.findall(text):
+                if digest.lower() != pin["image_digest"]:
+                    found.append(f"{rel}: sidecar digest differs from the pin")
     return found, count
 
 
@@ -238,6 +242,18 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
             findings.extend(workflow_image_findings(path, pin))
             for ref in SCRIPT_REF.findall(text):
                 referenced.add(root / ref)
+        for path in sorted(action_dir.rglob("*")):
+            if not path.is_file() or path.name in {"action.yml", "action.yaml"}:
+                continue
+            raw = path.read_bytes()
+            if b"\0" in raw:
+                continue
+            text = raw.decode("utf-8", errors="replace")
+            if not INSTALL_HINT.search(text):
+                continue
+            workflows += 1
+            findings.extend(workflow_findings(path, pin))
+            findings.extend(workflow_image_findings(path, pin))
     for path in sorted(workflow_dir.rglob("*")):
         if path.suffix not in {".yml", ".yaml"} or not path.is_file():
             continue
@@ -249,7 +265,13 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
         for path in script_dir.rglob("*"):
             if not path.is_file() or path.name == "check-opa-version-parity.py":
                 continue
-            if path.name.startswith("check-") or "test" in path.name:
+            if path.suffix not in {".py", ".sh", ".yml", ".yaml"} or "__pycache__" in path.parts:
+                continue
+            if "test" in path.name:
+                continue
+            # A checker self-test may quote an old download URL as a fixture.
+            # An unreferenced installer named check-* is still an install copy.
+            if path.name.startswith("check-") and "def self_test" in path.read_text(errors="replace"):
                 continue
             script_paths.add(path)
     for path in sorted(script_paths):
@@ -262,6 +284,24 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
         findings.extend(workflow_findings(path, pin))
     images, image_count = image_findings(root, pin)
     findings.extend(images)
+    for path in sorted(root.rglob("*.py")):
+        if path.parent.name != "deploy" or path.name.startswith("test_") or path.name.endswith("_test.py"):
+            continue
+        text = re.sub(r'"\s*"', "", path.read_text(errors="replace"))
+        if not IMAGE_REF.search(text):
+            continue
+        rel = path.relative_to(root)
+        for match in IMAGE.finditer(text):
+            version, digest = match.group(1), match.group(2)
+            if version is None and digest is None:
+                continue
+            image_count += 1
+            if version is None:
+                findings.append(f"{rel}: sidecar image has no version tag")
+            elif version != pin["version"]:
+                findings.append(f"{rel}: sidecar image {version} differs from pin {pin['version']}")
+            if digest and f"sha256:{digest.lower()}" != pin["image_digest"]:
+                findings.append(f"{rel}: sidecar digest differs from the pin")
     if workflows == 0:
         findings.append("no workflow installs OPA")
     if image_count == 0:
@@ -397,6 +437,48 @@ def self_test() -> int:
             "repository: docker.io/openpolicyagent/opa\ntag: \"1.21.1\"\n"
         ),
         lambda findings, subjects: any("1.21.1" in item for item in findings),
+    )
+    run_case(
+        "helm digest mismatch fails",
+        lambda root: (root / "openbank-infra/values.yaml").write_text(
+            "repository: docker.io/openpolicyagent/opa\ntag: \"1.23.3\"\ndigest: sha256:"
+            + ("b" * 64)
+            + "\n"
+        ),
+        lambda findings, subjects: any("digest" in item for item in findings),
+    )
+    run_case(
+        "unreferenced check script mismatch fails",
+        lambda root: (
+            (root / ".github/scripts").mkdir(parents=True, exist_ok=True),
+            (root / ".github/scripts/check-install-opa.py").write_text(
+                "url = 'https://openpolicyagent.org/downloads/v1.21.1/opa_linux_amd64'\n"
+            ),
+        ),
+        lambda findings, subjects: any("check-install-opa.py" in item and "1.21.1" in item for item in findings),
+    )
+    run_case(
+        "action helper download mismatch fails",
+        lambda root: (
+            (root / ".github/actions/opa").mkdir(parents=True, exist_ok=True),
+            (root / ".github/actions/opa/action.yml").write_text(
+                "runs:\n  using: composite\n  steps:\n    - run: bash setup-opa.sh\n"
+            ),
+            (root / ".github/actions/opa/setup-opa.sh").write_text(
+                "curl https://openpolicyagent.org/downloads/v1.21.1/opa_linux_amd64\n"
+            ),
+        ),
+        lambda findings, subjects: any("1.21.1" in item for item in findings),
+    )
+    run_case(
+        "service deploy pin mismatch fails",
+        lambda root: (
+            (root / "openbank-transaction-service/deploy").mkdir(parents=True, exist_ok=True),
+            (root / "openbank-transaction-service/deploy/render-retained-worker.py").write_text(
+                'OPA_IMAGE = "docker.io/openpolicyagent/opa:1.21.1"\n'
+            ),
+        ),
+        lambda findings, subjects: any("render-retained-worker.py" in item and "1.21.1" in item for item in findings),
     )
     run_case(
         "kustomize digest mismatch fails",
