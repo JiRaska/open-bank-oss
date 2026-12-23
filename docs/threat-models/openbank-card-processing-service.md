@@ -109,7 +109,7 @@ customer's app, "the issuer was down" and "you turned gambling off" must not loo
 
 The card lookup happens first. A lookup that cannot complete cannot record a decline, because the
 row needs the account card-issuance would have named. That case answers **503**
-`ISSUER_UNAVAILABLE` and records nothing (`CardIssuerUnavailableExceptionMapper`). The same answer
+`ISSUER_UNAVAILABLE` and records nothing (`CardProcessingResource`, `SandboxAcquirerResource`). The same answer
 covers an unreachable `card-issuer` token issuer: minting the token is part of reaching
 card-issuance, and a failed mint must not become a 500.
 
@@ -292,8 +292,8 @@ The new egress policy of `factoring-service` names the `payments` namespace, but
 **Denial of service / elevation.** Minting the outbound token happens before the card-issuance
 request leaves. A token issuer that cannot be reached used to escape `CardIssuanceAdapter` and
 answer 500. The adapter now treats that failure, and a refused connection, as card-issuance being
-unreachable: a lookup that cannot complete is `CardIssuerUnavailableException`, mapped by
-`CardIssuerUnavailableExceptionMapper` to 503 `ISSUER_UNAVAILABLE` and records nothing; a decision
+unreachable: a lookup that cannot complete is `CardIssuerUnavailableException`, answered by
+`CardProcessingResource` and `SandboxAcquirerResource` as 503 `ISSUER_UNAVAILABLE` and records nothing; a decision
 call that cannot complete is a recorded decline with `ISSUER_UNAVAILABLE`. No new endpoint, caller,
 credential or privilege. The other outbound clients in this service already fail closed: fraud
 scoring catches any failure and leaves the committed authorisation unchanged, and ledger posting
