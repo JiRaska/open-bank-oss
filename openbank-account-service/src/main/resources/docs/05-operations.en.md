@@ -258,3 +258,7 @@ caller-supplied UUID. The exclusion leaves CURRENT and SAVINGS activation intact
 both the credit and its notification for that UUID. Leave it unset where no exclusion is needed.
 
 Account balance reads accept an optional ISO 4217 currency. An explicit currency selects the matching active pocket, while omission retains the primary-currency behavior. A missing pocket or balance returns 404. Deploy this additive read before Domestic begins requesting the held payment currency.
+
+## Test JVM heap
+
+Account tests that declare `@TestProfile` run in `accountProfileTest`, one class per JVM. The rest of the suite stays in the shared 3g worker. A `@TestProfile` boot leaves its classloader retained, and raising the heap again does not bound that growth. Forking every test class released the heap and overran the 45-minute service CI timeout, so only the profile classes leave the shared worker (#18722).
