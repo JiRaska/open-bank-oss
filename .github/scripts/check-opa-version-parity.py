@@ -34,7 +34,7 @@ PIN = pathlib.Path(".github/opa-pin.yaml")
 WORKFLOWS = pathlib.Path(".github/workflows")
 INFRA = pathlib.Path("openbank-infra")
 VERSION_IN_URL = re.compile(
-    r"(?:open-policy-agent/opa/releases/download/v|openpolicyagent\.org/downloads/v|"
+    r"(?:open-policy-agent/opa/releases/download/\s*v|openpolicyagent\.org/downloads/\s*v|"
     r"gh release download v)(\d+\.\d+\.\d+)"
 )
 GH_RELEASE_VERSION = re.compile(
@@ -81,8 +81,8 @@ ACTIONS = pathlib.Path(".github/actions")
 SCRIPTS = pathlib.Path(".github/scripts")
 SCRIPT_REF = re.compile(r"\.github/scripts/[A-Za-z0-9_./-]+")
 INSTALL_HINT = re.compile(
-    r"OPA_SHA256|open-policy-agent/opa/releases/(?:download/v|latest/download)|"
-    r"openpolicyagent\.org/downloads/(?:v|latest)|"
+    r"OPA_SHA256|open-policy-agent/opa/releases/(?:download/\s*v|latest/download)|"
+    r"openpolicyagent\.org/downloads/(?:\s*v|latest)|"
     r"(?:--repo(?:=|\s+)|(?:^|\s)-R(?:=|\s*)|GH_REPO\s*[:=]\s*)"
     r"[\"']?(?:https://github\.com/|github\.com/)?open-policy-agent/opa"
 )
@@ -116,6 +116,13 @@ def _joined_lines(text: str) -> str:
     return re.sub(r"\\\n\s*", " ", text)
 
 
+def _installs_opa(text: str) -> bool:
+    # A continued download URL splits "downloads/" from the version. The raw
+    # text then misses the install hint even though the joined command still
+    # downloads OPA.
+    return bool(INSTALL_HINT.search(text) or INSTALL_HINT.search(_joined_lines(text)))
+
+
 def _gh_opa_commands(text: str) -> list[str]:
     commands = []
     joined = _joined_lines(text)
@@ -133,7 +140,7 @@ def _gh_opa_commands(text: str) -> list[str]:
 
 def workflow_findings(path: pathlib.Path, pin: dict) -> list[str]:
     text = path.read_text(errors="replace")
-    if not INSTALL_HINT.search(text) and not INSTALL_HINT.search(_joined_lines(text)):
+    if not _installs_opa(text):
         return []
     found: list[str] = []
     if LATEST_DOWNLOAD.search(text):
@@ -149,6 +156,7 @@ def workflow_findings(path: pathlib.Path, pin: dict) -> list[str]:
             found.append(f"{path}: gh release download names no OPA version")
     versions = (
         set(VERSION_IN_URL.findall(text))
+        | set(VERSION_IN_URL.findall(_joined_lines(text)))
         | set(OPA_VERSION_ASSIGN.findall(text))
         | gh_versions
     )
@@ -200,10 +208,10 @@ def image_findings(root: pathlib.Path, pin: dict) -> tuple[list[str], int]:
         under_infra = INFRA in path.relative_to(root).parents or path.relative_to(root).parts[:1] == (str(INFRA),)
         deploy_like = path.suffix in {".yml", ".yaml", ".json"} or "Dockerfile" in path.name or path.name.startswith("docker-compose")
         script_copy = (
-            path.parent == root / SCRIPTS
+            (root / SCRIPTS) in path.parents
             and path.name != "check-opa-version-parity.py"
             and not path.name.startswith("check-")
-            and not path.name.endswith("_test.py")
+            and not path.name.startswith("check_")
         )
         if not under_infra and not deploy_like and not script_copy:
             continue
@@ -399,7 +407,7 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
             continue
         text = path.read_text()
         hits = workflow_findings(path, pin)
-        if INSTALL_HINT.search(text):
+        if _installs_opa(text):
             workflows += 1
             findings.extend(hits)
         findings.extend(workflow_image_findings(path, pin))
@@ -411,7 +419,7 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
                 continue
             text = path.read_text()
             hits = workflow_findings(path, pin)
-            if INSTALL_HINT.search(text):
+            if _installs_opa(text):
                 workflows += 1
                 findings.extend(hits)
             findings.extend(workflow_image_findings(path, pin))
@@ -424,7 +432,7 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
             if b"\0" in raw:
                 continue
             text = raw.decode("utf-8", errors="replace")
-            if not INSTALL_HINT.search(text):
+            if not _installs_opa(text):
                 continue
             workflows += 1
             findings.extend(workflow_findings(path, pin))
@@ -456,7 +464,7 @@ def check(root: pathlib.Path) -> tuple[list[str], int]:
         if not path.is_file():
             continue
         text = path.read_text(errors="replace")
-        if not INSTALL_HINT.search(text):
+        if not _installs_opa(text):
             continue
         workflows += 1
         findings.extend(workflow_findings(path, pin))
@@ -846,6 +854,35 @@ def self_test() -> int:
             + "      - env:\n          GH_REPO: open-policy-agent/opa\n        run: gh release download --pattern opa_linux_amd64\n"
         ),
         lambda findings, subjects: any("names no OPA version" in item for item in findings),
+    )
+    run_case(
+        "split download url drift fails",
+        lambda root: (root / ".github/workflows/opa-policy.yml").write_text(
+            (root / ".github/workflows/opa-policy.yml").read_text().replace(
+                "downloads/v1.23.3/",
+                "downloads/\\\n          v1.21.1/",
+            )
+        ),
+        lambda findings, subjects: any("1.21.1" in item for item in findings),
+    )
+    run_case(
+        "split url without a checksum token fails",
+        lambda root: (root / ".github/workflows/pension.yml").write_text(
+            "jobs:\n  verify:\n    steps:\n      - run: |\n"
+            "          curl https://openpolicyagent.org/downloads/\\\n"
+            "          v1.21.1/opa_linux_amd64\n"
+        ),
+        lambda findings, subjects: any("1.21.1" in item for item in findings),
+    )
+    run_case(
+        "nested script image drift fails",
+        lambda root: (
+            (root / ".github/scripts/tests").mkdir(parents=True, exist_ok=True),
+            (root / ".github/scripts/tests/test_deploy_pin_branch_live.py").write_text(
+                'image = "docker.io/openpolicyagent/opa:1.21.1"\n'
+            ),
+        ),
+        lambda findings, subjects: any("1.21.1" in item for item in findings),
     )
     run_case(
         "script image drift fails",
