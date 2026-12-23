@@ -72,7 +72,7 @@ Exact latency SLO numbers are TBD until measured in the sandbox; the saga's down
 
 ### Saga stuck in-flight
 1. Query `payment_sagas WHERE state NOT IN ('COMPLETED','COMPENSATED','FAILED')` (covered by the partial index).
-2. A saga that threw mid-flight should already be COMPENSATED/FAILED (compensation is best-effort and idempotent). A row left in FUNDS_RESERVED indicates a hold was placed — balance-service expires it after the 300 s TTL, so no funds leak.
+2. A saga that threw mid-flight should already be COMPENSATED/FAILED (compensation is best-effort and idempotent). A row left in FUNDS_RESERVED indicates a hold was placed — balance-service expires a non-branch hold after the 900 s TTL, so no funds leak.
 3. Verify ledger consistency: a posted journal is reversed during compensation; a captured debit is refunded (`compensation-{txId}`).
 
 ### Flyway checksum mismatch on startup

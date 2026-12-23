@@ -94,8 +94,9 @@ interface HoldRepository {
     suspend fun findActiveByAccountId(accountId: UUID): List<BalanceHold>
 
     /**
-     * Unreleased ordinary holds whose `expires_at` is at or before [now]. Legal-hold reasons and
-     * holds with no expiry are excluded: the expiry job must not release those (#19254).
+     * Unreleased ordinary holds whose `expires_at` is at or before [now]. Legal-hold reasons,
+     * synthetic holds, and holds with no expiry are excluded: the expiry job must not release
+     * those (#19254).
      */
     suspend fun findExpiredOrdinary(now: OffsetDateTime, excludedReasons: Set<String>, limit: Int): List<BalanceHold>
 

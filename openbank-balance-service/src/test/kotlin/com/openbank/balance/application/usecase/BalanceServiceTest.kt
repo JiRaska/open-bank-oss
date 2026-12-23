@@ -569,6 +569,7 @@ class BalanceServiceTest {
             limit: Int,
         ): List<BalanceHold> = saved.filter { hold ->
             hold.releasedAt == null &&
+                !hold.synthetic &&
                 hold.expiresAt != null &&
                 !hold.expiresAt!!.isAfter(now) &&
                 hold.reason !in excludedReasons

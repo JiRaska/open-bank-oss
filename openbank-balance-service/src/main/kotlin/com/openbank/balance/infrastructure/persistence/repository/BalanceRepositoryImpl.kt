@@ -211,10 +211,14 @@ class HoldRepositoryImpl(
         limit: Int,
     ): List<BalanceHold> = Panache.withSession {
         val query = if (excludedReasons.isEmpty()) {
-            repo.find("releasedAt is null and expiresAt is not null and expiresAt <= ?1", now)
+            repo.find(
+                "releasedAt is null and synthetic = false and expiresAt is not null and expiresAt <= ?1",
+                now,
+            )
         } else {
             repo.find(
-                "releasedAt is null and expiresAt is not null and expiresAt <= ?1 and reason not in ?2",
+                "releasedAt is null and synthetic = false and expiresAt is not null " +
+                    "and expiresAt <= ?1 and reason not in ?2",
                 now,
                 excludedReasons,
             )

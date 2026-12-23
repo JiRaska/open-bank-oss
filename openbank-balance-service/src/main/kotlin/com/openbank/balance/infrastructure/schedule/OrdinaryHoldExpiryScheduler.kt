@@ -7,6 +7,7 @@ package com.openbank.balance.infrastructure.schedule
 import com.openbank.balance.application.port.`in`.BalanceUseCase
 import com.openbank.balance.application.port.`in`.ReleaseHoldCommand
 import com.openbank.balance.application.port.out.HoldRepository
+import com.openbank.balance.application.usecase.HoldNotFoundException
 import com.openbank.balance.application.usecase.LegalFundsService
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
@@ -58,7 +59,12 @@ class OrdinaryHoldExpiryScheduler(
                     BATCH,
                 )
                 due.forEach { hold ->
-                    balances.releaseHold(ReleaseHoldCommand(hold.id))
+                    try {
+                        balances.releaseHold(ReleaseHoldCommand(hold.id))
+                    } catch (missing: HoldNotFoundException) {
+                        // One hold the release path cannot see must not roll the tick back.
+                        log.warnf(missing, "Ordinary hold expiry skipped hold %s", hold.id)
+                    }
                 }
                 liveness?.recordSuccess()
             } catch (ex: Exception) {

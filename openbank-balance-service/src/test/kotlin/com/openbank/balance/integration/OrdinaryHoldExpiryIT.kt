@@ -98,6 +98,26 @@ class OrdinaryHoldExpiryIT {
     }
 
     @Test
+    fun `an expired synthetic hold stays reserved and does not block an ordinary expiry`() {
+        val ordinary = UUID.randomUUID()
+        val synthetic = UUID.randomUUID()
+        seedPocket(ordinary)
+        seedPocket(synthetic)
+        val ordinaryHold = place(ordinary, UUID.randomUUID().toString(), ttlSeconds = 60)
+        val syntheticHold = place(synthetic, UUID.randomUUID().toString(), ttlSeconds = 60)
+        markSynthetic(syntheticHold)
+        backdate(ordinaryHold)
+        backdate(syntheticHold)
+
+        awaitReleased(ordinaryHold)
+        assertThat(releasedAt(ordinaryHold)).isNotNull()
+        assertThat(reserved(ordinary)).isEqualByComparingTo(BigDecimal.ZERO)
+        Thread.sleep(3_000)
+        assertThat(releasedAt(syntheticHold)).isNull()
+        assertThat(reserved(synthetic)).isEqualByComparingTo(BigDecimal("100"))
+    }
+
+    @Test
     fun `expiry and ledger cover consumption release the same hold once`() {
         val account = UUID.randomUUID()
         seedPocket(account)
@@ -147,6 +167,14 @@ class OrdinaryHoldExpiryIT {
         val id = given().contentType("application/json").body(body)
             .post("/api/v1/balances/$account/holds").then().statusCode(201).extract().path<String>("id")
         return UUID.fromString(id)
+    }
+
+    private fun markSynthetic(holdId: UUID) = dataSource.connection.use { conn ->
+        conn.prepareStatement("UPDATE balance_holds SET synthetic = true WHERE hold_id = ?")
+            .use { ps ->
+                ps.setObject(1, holdId)
+                assertThat(ps.executeUpdate()).isEqualTo(1)
+            }
     }
 
     private fun backdate(holdId: UUID) = dataSource.connection.use { conn ->
