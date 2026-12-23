@@ -116,12 +116,12 @@ class CampaignEnrolmentFailureTest {
     private class FlakyJourneys(private val failFor: Set<UUID>) : JourneySignaller {
         val started = mutableListOf<UUID>()
         val startCalls = mutableListOf<UUID>()
-        override fun signalConsentRevoked(campaignId: UUID, partyId: UUID) = Unit
-        override fun signalCampaignPaused(campaignId: UUID, partyId: UUID) = Unit
-        override fun signalCampaignResumed(campaignId: UUID, partyId: UUID) = Unit
-        override fun signalCampaignClosed(campaignId: UUID, partyId: UUID) = Unit
-        override fun signalGoalReached(campaignId: UUID, partyId: UUID) = Unit
-        override fun startJourney(campaignId: UUID, partyId: UUID, type: JourneyType) {
+        override suspend fun signalConsentRevoked(campaignId: UUID, partyId: UUID) = Unit
+        override suspend fun signalCampaignPaused(campaignId: UUID, partyId: UUID) = Unit
+        override suspend fun signalCampaignResumed(campaignId: UUID, partyId: UUID) = Unit
+        override suspend fun signalCampaignClosed(campaignId: UUID, partyId: UUID) = Unit
+        override suspend fun signalGoalReached(campaignId: UUID, partyId: UUID) = Unit
+        override suspend fun startJourney(campaignId: UUID, partyId: UUID, type: JourneyType) {
             check(partyId !in failFor) { "Namespace default is not found" }
             startCalls += partyId
             if (partyId !in started) started += partyId // Temporal no-op while this id is RUNNING.
