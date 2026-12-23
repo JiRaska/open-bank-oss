@@ -31,7 +31,7 @@ Odešle SCT Inst platbu. Před uvolněním synchronně prověří jména plátce
   | `remittanceInfo` | string? | volitelné |
   | `endToEndId` | string | povinné |
 
-- **Odpověď:** `201 Created` s `SctInstPaymentResponse`. `status` odráží výsledek prověrky: `PROCESSING` (CLEAR), `PENDING` (REVIEW / výpadek prověrky) nebo `REJECTED` (BLOCK / sankční zásah).
+- **Odpověď:** `201 Created` s `SctInstPaymentResponse`. `status` odráží výsledek prověrky: `PROCESSING` (CLEAR), `PENDING` (REVIEW / výpadek prověrky / zadržení schématem) nebo `REJECTED` (BLOCK / sankční zásah). Je-li odeslání do schématu zapnuté, platba se uloží a nárokuje dřív, než odejde pacs.008. Čekající pacs.002 (`RCVD`/`ACSP`) zůstává `PENDING`.
 
 ### `GET /api/v1/sepa-instant` — Seznam všech plateb
 
@@ -67,10 +67,11 @@ Vrátí **SETTLED** platbu. Chráněno `@Authorize(action = "sctInstPayment.reca
 | `executionTimeoutAt` | date-time? |
 | `settledAt` | date-time? |
 | `createdAt` | date-time |
+| `schemeDispatchedAt` | date-time? |
 
 ## Idempotence
 
-`Idempotency-Key` (hlavička, nebo `idempotencyKey` v těle) je vynucen **unique constraintem** na `sct_inst_payments.idempotency_key`. Při opakovaném submitu se stejným klíčem služba vrátí již uloženou platbu beze změny — žádná druhá prověrka, žádná duplicitní událost.
+`Idempotency-Key` (hlavička, nebo `idempotencyKey` v těle) je vynucen **unique constraintem** na `sct_inst_payments.idempotency_key`. Řádek se vloží před voláním schématu, takže dva souběžné submitty nemohou odeslat oba. Při opakovaném submitu se stejným klíčem služba vrátí již uloženou platbu — žádná druhá prověrka, žádná duplicitní událost — pokud předchozí pokus neprokázal, že nic neodešlo, nárok nebyl uvolněn a nevypršel instantní limit. Pak se znovu odešle stejné `paymentId`. Platba s nastaveným `schemeDispatchedAt` se znovu neodesílá.
 
 ## Model chyb
 
