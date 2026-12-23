@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.3](https://github.com/JiRaska/open-bank-oss/compare/standing-order-service-v0.19.2...standing-order-service-v0.19.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **standing-order:** refuse a customer-edge call that omits the party header ([#20248](https://github.com/JiRaska/open-bank-oss/issues/20248)) ([f881d2b](https://github.com/JiRaska/open-bank-oss/commit/f881d2bfd2ba03f3e897e64c775f1c1db525da77))
+
 ## [0.19.2](https://github.com/JiRaska/open-bank-oss/compare/standing-order-service-v0.19.1...standing-order-service-v0.19.2) (2026-11-06)
 
 
