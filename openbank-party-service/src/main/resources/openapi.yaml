@@ -602,6 +602,7 @@ paths:
           description: Updated
         '404':
           $ref: '#/components/responses/NotFound'
+        '409': {description: The party has been erased; a consent cannot be granted (withdrawing one is still accepted)}
 
   /api/v1/parties/{id}/mandates:
     post:
