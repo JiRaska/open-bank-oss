@@ -3,7 +3,9 @@
 openapi: 3.1.0
 info:
   title: Dispute Service API
-  version: 1.6.0
+  # 1.6.0 -> 1.7.0 (#15759): additive refund of an unauthorised payment. withdraw and escalate record
+  # the signed-in person; their `actor` query parameter had no caller and is ignored.
+  version: 1.7.0
   description: >-
     Payment dispute management — open, evidence, escalate, withdraw, resolve, timeline — plus
     regulatory complaints handling with a statutory deadline clock (ADR-0085). Evidence is a
@@ -134,18 +136,21 @@ paths:
   /api/v1/disputes/{id}/withdraw:
     post:
       tags: [Disputes]
-      summary: Withdraw a dispute
+      summary: Withdraw a dispute nobody has decided yet
       operationId: withdrawDispute
       parameters:
         - $ref: '#/components/parameters/disputeId'
-        - name: actor
-          in: query
-          required: true
-          schema:
-            type: string
       responses:
         '200':
           description: Withdrawn
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dispute'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Not allowed in the current state of the dispute or of its refund
 
   /api/v1/disputes/{id}/escalate:
     post:
@@ -154,14 +159,17 @@ paths:
       operationId: escalateDispute
       parameters:
         - $ref: '#/components/parameters/disputeId'
-        - name: actor
-          in: query
-          required: true
-          schema:
-            type: string
       responses:
         '200':
           description: Escalated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dispute'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Not allowed in the current state of the dispute or of its refund
 
   /api/v1/disputes/{id}/resolve:
     post:
@@ -169,9 +177,9 @@ paths:
       summary: Record a dispute's remediation outcome
       description: >-
         Evidence-backed resolution (UPHELD/REJECTED/PARTIAL, ADR-0117 hardening). An UPHELD or
-        PARTIAL outcome emits a `dispute.remediation_requested` event for a future downstream
-        consumer (e.g. a billing/ledger reversal flow) — this service does not itself post to
-        the ledger. Only reachable from an evidence-gathering status (OPEN, UNDER_REVIEW,
+        PARTIAL outcome emits a `dispute.remediation_requested` event; this service does not itself
+        post to the ledger. For an UNAUTHORIZED dispute the event is emitted only after a second
+        person approves the refund, and transaction-service books it. Only reachable from an evidence-gathering status (OPEN, UNDER_REVIEW,
         PENDING_CUSTOMER, PENDING_MERCHANT).
       operationId: resolveDispute
       parameters:
@@ -189,6 +197,58 @@ paths:
           description: Dispute is not in an evidence-gathering status
         '422':
           description: Invalid request (e.g. PARTIAL outcome without a valid remediationAmount)
+
+  /api/v1/disputes/{id}/refund/approve:
+    post:
+      tags: [Disputes]
+      summary: Approve the refund another person decided
+      description: >-
+        The second person's decision on the refund of an unauthorised payment (Directive 2015/2366
+        Art. 73). Both people are the signed-in ones. The approval asks transaction-service to book
+        the refund.
+      operationId: approveDisputeRefund
+      parameters:
+        - $ref: '#/components/parameters/disputeId'
+      responses:
+        '200':
+          description: Refund approved and requested
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dispute'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The refund is not waiting for approval
+        '422':
+          description: The same person decided and approves
+
+  /api/v1/disputes/{id}/refund/manual-payment:
+    post:
+      tags: [Disputes]
+      summary: Record that a refund handed over to staff was paid
+      operationId: recordManualDisputeRefund
+      parameters:
+        - $ref: '#/components/parameters/disputeId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ManualRefundRequest'
+      responses:
+        '200':
+          description: Manual payment recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dispute'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The refund is not in MANUAL_DUE
+        '422':
+          description: Missing or too long payment reference
 
   /api/v1/disputes/{id}/timeline:
     get:
@@ -481,6 +541,59 @@ components:
         notes:
           type: string
           nullable: true
+
+    ManualRefundRequest:
+      type: object
+      required: [reference]
+      properties:
+        reference:
+          type: string
+          minLength: 1
+          maxLength: 140
+          description: Reference of the payment that returned the money.
+
+    Dispute:
+      type: object
+      description: The fields a client needs to follow a refund; other fields may be present.
+      required: [id, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        reference:
+          type: string
+        status:
+          type: string
+          enum: [OPEN, UNDER_REVIEW, PENDING_CUSTOMER, PENDING_MERCHANT, RESOLVED_CUSTOMER, RESOLVED_MERCHANT, WITHDRAWN, ESCALATED]
+        refund:
+          $ref: '#/components/schemas/DisputeRefund'
+
+    DisputeRefund:
+      type: [object, 'null']
+      description: The refund owed for an UNAUTHORIZED dispute; null for every other dispute.
+      required: [status, dueDate]
+      properties:
+        status:
+          type: string
+          description: >-
+            UNDECIDED, AWAITING_APPROVAL (a second person must approve), REQUESTED (sent to
+            transaction-service), POSTED, REFUSED (the request does not match the payment),
+            MANUAL_DUE (owed, but staff must pay it), PAID_MANUALLY, NOT_DUE.
+          enum: [UNDECIDED, AWAITING_APPROVAL, REQUESTED, POSTED, REFUSED, MANUAL_DUE, PAID_MANUALLY, NOT_DUE]
+        dueDate:
+          type: string
+          format: date
+          description: The end of the business day after the customer reported the payment.
+        decidedBy:
+          type: [string, 'null']
+        approvedBy:
+          type: [string, 'null']
+        refundTransactionId:
+          type: [string, 'null']
+          format: uuid
+        reason:
+          type: [string, 'null']
+          description: Why the refund was refused or handed over to staff.
 
     EvidenceChainVerification:
       type: object

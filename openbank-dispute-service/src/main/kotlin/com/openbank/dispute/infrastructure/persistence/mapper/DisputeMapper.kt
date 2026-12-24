@@ -6,7 +6,9 @@ package com.openbank.dispute.infrastructure.persistence.mapper
 
 import com.openbank.dispute.domain.model.Dispute
 import com.openbank.dispute.domain.model.DisputeEvidence
+import com.openbank.dispute.domain.model.DisputeRefund
 import com.openbank.dispute.domain.model.DisputeTimelineEvent
+import com.openbank.dispute.domain.model.RefundStatus
 import com.openbank.dispute.infrastructure.persistence.entity.DisputeEntity
 import com.openbank.dispute.infrastructure.persistence.entity.DisputeEvidenceEntity
 import com.openbank.dispute.infrastructure.persistence.entity.DisputeTimelineEntity
@@ -36,8 +38,29 @@ class DisputeMapper {
         it.chargebackAmount = d.chargebackAmount
         it.remediationOutcome = d.remediationOutcome
         it.remediationAmount = d.remediationAmount
+        applyRefund(it, d.refund)
         it.createdAt = d.createdAt
         it.updatedAt = d.updatedAt
+    }
+
+    fun applyRefund(e: DisputeEntity, refund: DisputeRefund?) {
+        e.refundStatus = refund?.status?.name
+        e.refundDueDate = refund?.dueDate
+        e.refundDecidedBy = refund?.decidedBy
+        e.refundApprovedBy = refund?.approvedBy
+        e.refundTransactionId = refund?.refundTransactionId
+        e.refundReason = refund?.reason
+    }
+
+    private fun refundOf(e: DisputeEntity): DisputeRefund? = e.refundDueDate?.let { dueDate ->
+        DisputeRefund(
+            status = RefundStatus.valueOf(checkNotNull(e.refundStatus)),
+            dueDate = dueDate,
+            decidedBy = e.refundDecidedBy,
+            approvedBy = e.refundApprovedBy,
+            refundTransactionId = e.refundTransactionId,
+            reason = e.refundReason,
+        )
     }
 
     fun toDomain(e: DisputeEntity) = Dispute(
@@ -62,6 +85,7 @@ class DisputeMapper {
         chargebackAmount = e.chargebackAmount,
         remediationOutcome = e.remediationOutcome,
         remediationAmount = e.remediationAmount,
+        refund = refundOf(e),
         createdAt = e.createdAt,
         updatedAt = e.updatedAt,
     )

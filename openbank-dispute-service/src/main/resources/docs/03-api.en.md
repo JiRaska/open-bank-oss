@@ -22,8 +22,10 @@ The REST contract is described in [`openapi.yaml`](../openapi.yaml) (OpenAPI **3
 | `GET` | `/api/v1/disputes/account/{accountId}` | any role | List disputes for an account |
 | `POST` | `/api/v1/disputes/{id}/evidence` | OPERATOR/ADMIN/SERVICE | Add evidence → `201` |
 | `GET` | `/api/v1/disputes/{id}/evidence` | any role | List evidence |
-| `POST` | `/api/v1/disputes/{id}/withdraw?actor=` | OPERATOR/ADMIN/SERVICE | Withdraw a dispute |
-| `POST` | `/api/v1/disputes/{id}/escalate?actor=` | OPERATOR/ADMIN/SERVICE | Escalate a dispute |
+| `POST` | `/api/v1/disputes/{id}/withdraw` | OPERATOR/ADMIN/SERVICE | Withdraw a dispute |
+| `POST` | `/api/v1/disputes/{id}/escalate` | OPERATOR/ADMIN/SERVICE | Escalate a dispute |
+| `POST` | `/api/v1/disputes/{id}/refund/approve` | OPERATOR/ADMIN | Approve a refund another person decided |
+| `POST` | `/api/v1/disputes/{id}/refund/manual-payment` | OPERATOR/ADMIN | Record a refund paid by staff |
 | `GET` | `/api/v1/disputes/{id}/timeline` | any role | Get the dispute timeline |
 | `GET` | `/api/v1/disputes/{id}/evidence/verify` | OPERATOR/ADMIN/API | Verify the tamper-evident evidence hash chain |
 
@@ -71,6 +73,16 @@ Legacy rows may only form a prefix of the chain; a legacy row after a versioned 
 ```
 
 `status` ∈ `OPEN | UNDER_REVIEW | PENDING_CUSTOMER | PENDING_MERCHANT | RESOLVED_CUSTOMER | RESOLVED_MERCHANT | WITHDRAWN | ESCALATED`. Reaching `RESOLVED_*` or `WITHDRAWN` stamps `resolvedAt`.
+
+## Refund of an unauthorised payment
+
+An `UNAUTHORIZED` dispute carries a `refund` object with a legal deadline: the end of the business day after the report (Directive 2015/2366 Art. 73).
+
+1. `POST /api/v1/disputes/{id}/resolve` with `UPHELD` or `PARTIAL` moves it to `AWAITING_APPROVAL`.
+2. `POST /api/v1/disputes/{id}/refund/approve`, by a different signed-in person, moves it to `REQUESTED` and asks transaction-service to book it.
+3. The outcome comes back as `POSTED`, `REFUSED` or `MANUAL_DUE`. For `MANUAL_DUE`, staff pay the customer and record it with `POST /api/v1/disputes/{id}/refund/manual-payment`.
+
+Reopening, escalating or deciding for the merchant before step 2 voids the decision. After step 2 the dispute can no longer be withdrawn or changed. `RESOLVED_CUSTOMER` cannot be set through `PUT` for this type.
 
 ## Idempotency
 

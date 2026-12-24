@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+package com.openbank.transaction.integration
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.transaction.domain.model.DisputeRefundRequest
+import com.openbank.transaction.domain.model.TransactionStatus
+import com.openbank.transaction.domain.model.TransactionType
+import com.openbank.transaction.domain.model.refundRequest
+import com.openbank.transaction.it.PostgresRedpandaTestResource
+import io.quarkus.test.common.QuarkusTestResource
+import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.junit.QuarkusTestProfile
+import io.quarkus.test.junit.TestProfile
+import jakarta.inject.Inject
+import org.apache.kafka.clients.consumer.ConsumerConfig
+import org.apache.kafka.clients.consumer.KafkaConsumer
+import org.apache.kafka.clients.producer.KafkaProducer
+import org.apache.kafka.clients.producer.ProducerConfig
+import org.apache.kafka.clients.producer.ProducerRecord
+import org.apache.kafka.common.serialization.StringDeserializer
+import org.apache.kafka.common.serialization.StringSerializer
+import org.assertj.core.api.Assertions.assertThat
+import org.awaitility.Awaitility.await
+import org.eclipse.microprofile.config.inject.ConfigProperty
+import org.junit.jupiter.api.Test
+import java.math.BigDecimal
+import java.time.Duration
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+
+/**
+ * The refund from the Kafka record to the Kafka outcome, over real PostgreSQL and a real broker and
+ * driven by the real schedule. Only the ledger and account-service are stubs.
+ */
+@QuarkusTest
+@QuarkusTestResource(value = PostgresRedpandaTestResource::class, restrictToAnnotatedClass = true)
+@QuarkusTestResource(value = LedgerWireMockResource::class, restrictToAnnotatedClass = true)
+@TestProfile(DisputeRefundKafkaIT.RefundsOn::class)
+class DisputeRefundKafkaIT {
+    @Inject
+    lateinit var fixture: DisputeRefundFixture
+
+    @Inject
+    lateinit var mapper: ObjectMapper
+
+    @ConfigProperty(name = "kafka.bootstrap.servers")
+    lateinit var bootstrap: String
+
+    @Test
+    fun `an event delivered twice pays once and reports once`() {
+        val payment = fixture.completedPayment()
+        val request = refundRequest(payment)
+
+        send(request.disputeId, event(request), event(request))
+        val outcome = outcomeOf(request.disputeId)
+        // Delivered again after everything is done, as a consumer that lost its offset would see it.
+        send(request.disputeId, event(request))
+        settle()
+
+        assertThat(outcome.path("outcome").asText()).isEqualTo("POSTED")
+        val refundId = UUID.fromString(outcome.path("refundTransactionId").asText())
+        val refund = fixture.transaction(refundId)
+        assertThat(refund.status).isEqualTo(TransactionStatus.COMPLETED)
+        assertThat(refund.type).isEqualTo(TransactionType.REVERSAL)
+        assertThat(refund.targetAccountId).isEqualTo(payment.sourceAccountId)
+        assertThat(refund.sourceAccountId).isNull()
+        assertThat(refund.amount).isEqualTo(payment.baseAmount)
+        assertThat(refund.valueDate).isEqualTo(payment.valueDate)
+        assertThat(refund.reversalOf).isEqualTo(payment.id)
+        assertThat(fixture.returnsOf(payment.id)).isEqualTo(1)
+        assertThat(fixture.ledgerPostings(refundId)).isEqualTo(1)
+        assertThat(fixture.outcomes(request.disputeId)).isEqualTo(1)
+    }
+
+    @Test
+    fun `a wrong amount is refused and nothing is posted`() {
+        val payment = fixture.completedPayment()
+        val request = refundRequest(payment).copy(amount = BigDecimal("700.01"))
+
+        send(request.disputeId, event(request))
+
+        assertRefused(request, "AMOUNT_MISMATCH")
+        assertThat(fixture.returnsOf(payment.id)).isZero()
+    }
+
+    @Test
+    fun `a payment that was already returned is refused`() {
+        val payment = fixture.completedPayment()
+        fixture.completedPayment {
+            it.copy(type = TransactionType.REVERSAL, reversalOf = payment.id, isReversal = true)
+        }
+        val request = refundRequest(payment)
+
+        send(request.disputeId, event(request))
+
+        assertRefused(request, "ALREADY_REFUNDED")
+        assertThat(fixture.returnsOf(payment.id)).isEqualTo(1)
+    }
+
+    @Test
+    fun `a closed account hands the refund to a person and keeps the payment claimed`() {
+        val payment = fixture.completedPayment()
+        val request = refundRequest(payment)
+        fixture.closeAccount(request.accountId)
+
+        send(request.disputeId, event(request))
+        val outcome = outcomeOf(request.disputeId)
+        assertThat(outcome.path("outcome").asText()).isEqualTo("MANUAL_DUE")
+        assertThat(outcome.path("reason").asText()).isEqualTo("ACCOUNT_NOT_CREDITABLE")
+
+        val paid = """{"eventType":"dispute.refund_paid_manually","disputeId":"${request.disputeId}"}"""
+        send(request.disputeId, paid, paid)
+        await().atMost(WAIT).untilAsserted {
+            assertThat(fixture.refund(request.disputeId)?.status).isEqualTo("PAID_MANUALLY")
+        }
+
+        // The person paid outside this service, and still nobody can have the money a second time.
+        val second = refundRequest(payment)
+        send(second.disputeId, event(second))
+        assertRefused(second, "ALREADY_REFUNDED")
+        assertThat(fixture.returnsOf(payment.id)).isZero()
+    }
+
+    @Test
+    fun `a request that cannot be read is dead-lettered and the next one is still paid`() {
+        val broken = UUID.randomUUID()
+        val request = refundRequest(fixture.completedPayment())
+
+        send(broken, """{"eventType":"dispute.remediation_requested","disputeType":"UNAUTHORIZED"}""")
+        send(request.disputeId, event(request))
+
+        assertThat(outcomeOf(request.disputeId).path("outcome").asText()).isEqualTo("POSTED")
+        assertThat(firstRecord(DEAD_LETTERS, broken)).contains("remediation_requested")
+    }
+
+    private fun assertRefused(request: DisputeRefundRequest, reason: String) {
+        val outcome = outcomeOf(request.disputeId)
+        assertThat(outcome.path("outcome").asText()).isEqualTo("REFUSED")
+        assertThat(outcome.path("reason").asText()).isEqualTo(reason)
+        assertThat(fixture.refund(request.disputeId)).isEqualTo(StoredRefund("REFUSED", reason, null))
+    }
+
+    private fun event(request: DisputeRefundRequest): String = mapper.writeValueAsString(
+        mapOf(
+            "eventType" to "dispute.remediation_requested",
+            "disputeId" to request.disputeId.toString(),
+            "accountId" to request.accountId.toString(),
+            "transactionId" to request.originalTransactionId.toString(),
+            "disputeType" to "UNAUTHORIZED",
+            "outcome" to if (request.fullRefund) "UPHELD" else "PARTIAL",
+            "amount" to request.amount,
+            "currency" to request.currencyCode,
+            "refundDueDate" to request.dueDate.toString(),
+            "decidedBy" to request.makerId,
+            "approvedBy" to request.checkerId,
+        ),
+    )
+
+    private fun send(dispute: UUID, vararg payloads: String) {
+        val config = mapOf<String, Any>(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG to bootstrap)
+        KafkaProducer(config, StringSerializer(), StringSerializer()).use { producer ->
+            payloads.forEach {
+                producer.send(ProducerRecord(REQUESTS, dispute.toString(), it)).get(WAIT.seconds, TimeUnit.SECONDS)
+            }
+        }
+    }
+
+    /** Long enough for the schedule to run a few times if it wrongly had something to do. */
+    private fun settle() = Thread.sleep(SETTLE_MS)
+
+    private fun outcomeOf(dispute: UUID): JsonNode = mapper.readTree(firstRecord(OUTCOMES, dispute))
+
+    private fun firstRecord(topic: String, key: UUID): String {
+        val config = mapOf<String, Any>(
+            ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG to bootstrap,
+            ConsumerConfig.GROUP_ID_CONFIG to "test-${UUID.randomUUID()}",
+            ConsumerConfig.AUTO_OFFSET_RESET_CONFIG to "earliest",
+        )
+        return KafkaConsumer(config, StringDeserializer(), StringDeserializer()).use { consumer ->
+            consumer.subscribe(listOf(topic))
+            val deadline = System.nanoTime() + WAIT.toNanos()
+            generateSequence { if (System.nanoTime() < deadline) consumer.poll(Duration.ofMillis(POLL_MS)) else null }
+                .flatMap { it.asSequence() }
+                .firstOrNull { it.key() == key.toString() }
+                ?.value()
+                ?: error("No record for $key on $topic")
+        }
+    }
+
+    class RefundsOn : QuarkusTestProfile {
+        override fun getConfigOverrides() = mapOf(
+            "mp.messaging.incoming.dispute-refund-requests-in.enabled" to "true",
+            "openbank.transaction.dispute-refund.enabled" to "true",
+            "openbank.transaction.dispute-refund.interval" to "PT1S",
+        )
+    }
+
+    private companion object {
+        const val REQUESTS = "openbank.dispute.events"
+        const val OUTCOMES = "openbank.transactions.dispute-refund.outcome"
+        const val DEAD_LETTERS = "openbank.dlq.transaction-service.dispute-refund-requests-in"
+        const val POLL_MS = 500L
+        const val SETTLE_MS = 4000L
+        val WAIT: Duration = Duration.ofSeconds(60)
+    }
+}

@@ -24,8 +24,23 @@ interface UpdateDisputeUseCase {
      * emit a `dispute.remediation_requested` outbox event describing the compensating action a
      * downstream consumer (e.g. a future billing/ledger reversal flow) may act on. This service
      * does not itself post to the ledger.
+     *
+     * For an unauthorised payment the event waits for [RefundUseCase.approve]. [decidedBy] is the
+     * authenticated caller; [ResolveDisputeRequest.resolvedBy] comes from the body and proves nothing.
      */
-    fun resolve(id: UUID, request: ResolveDisputeRequest): Uni<Dispute>
+    fun resolve(id: UUID, request: ResolveDisputeRequest, decidedBy: String): Uni<Dispute>
+}
+
+/** Refund of an unauthorised payment (Directive 2015/2366 Art. 73, #15759). */
+interface RefundUseCase {
+    /** The second person confirms the refund, which asks transaction-service to book it. */
+    fun approve(id: UUID, approvedBy: String): Uni<Dispute?>
+
+    /** A refund that could not be booked was paid outside. */
+    fun recordManualPayment(id: UUID, reference: String, recordedBy: String): Uni<Dispute?>
+
+    /** Safe to repeat: only a refund that is still requested takes an outcome. */
+    fun recordOutcome(outcome: RefundOutcome): Uni<Dispute?>
 }
 
 interface GetDisputeUseCase {

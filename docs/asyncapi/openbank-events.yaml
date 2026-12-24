@@ -8,7 +8,9 @@ info:
   # 2.7.0 -> 2.8.0 (#15723): additive optional screening-profile fields on sanctions check events.
   # 2.8.0 -> 2.9.0 (ADR-0376): additive MONITORED_SUBJECT_MATCHED message on the sanctions channel.
   # 2.9.0 -> 2.10.0: optional KYC terminal decision provenance.
-  version: 2.10.0
+  # 2.10.0 -> 2.11.0 (#15759): additive dispute-refund outcome channel, dispute.refund_paid_manually,
+  # and the optional refund fields of dispute.remediation_requested.
+  version: 2.11.0
   description: |
     Kafka event streams across OpenBank services.
 
@@ -209,6 +211,16 @@ channels:
     messages:
       TransactionInitiated:
         $ref: '#/components/messages/TransactionInitiated'
+
+  dispute-refund-outcome:
+    address: openbank.transactions.dispute-refund.outcome
+    description: |
+      What transaction-service did with a refund dispute-service asked for: booked, refused, or
+      handed to staff. One record per dispute, keyed by the dispute id. Outbox-relayed; `ce-type` and
+      the body eventType are the same. Consumed by dispute-service.
+    messages:
+      DisputeRefundOutcome:
+        $ref: '#/components/messages/DisputeRefundOutcome'
 
   fraud-shadow-velocity:
     address: openbank.fraud.shadow.velocity.v1
@@ -446,8 +458,9 @@ channels:
 
       Outbox-relayed, so **`ce-type`** is set; the payloads are hand-built JSON string literals
       that interpolate the same value, so there is also a **body eventType** and the two are
-      provably equal (`dispute.opened`, `dispute.resolved`, `dispute.remediation_requested`, plus
-      the complaint types). Consumed by audit-service and engagement-service.
+      provably equal (`dispute.opened`, `dispute.resolved`, `dispute.remediation_requested`,
+      `dispute.refund_paid_manually`, plus the complaint types). Consumed by audit-service,
+      engagement-service and transaction-service, which books the refund of an unauthorised payment.
 
       `dispute.opened` carries **no `occurredAt`** — it has `openedAt` instead, so audit-service
       substitutes ingest time for it.
@@ -461,6 +474,8 @@ channels:
         $ref: '#/components/messages/DisputeResolved'
       DisputeRemediationRequested:
         $ref: '#/components/messages/DisputeRemediationRequested'
+      DisputeRefundPaidManually:
+        $ref: '#/components/messages/DisputeRefundPaidManually'
       ComplaintEvent:
         $ref: '#/components/messages/ComplaintEvent'
 
@@ -579,6 +594,12 @@ operations:
     channel:
       $ref: '#/channels/transaction-events'
     summary: transaction-service publishes the transaction lifecycle
+
+  publishDisputeRefundOutcome:
+    action: send
+    channel:
+      $ref: '#/channels/dispute-refund-outcome'
+    summary: transaction-service reports the outcome of a requested refund
 
   publishBalanceEvent:
     action: send
@@ -997,6 +1018,20 @@ components:
       contentType: application/json
       payload:
         $ref: '#/components/schemas/DisputeRemediationRequestedPayload'
+
+    DisputeRefundPaidManually:
+      name: DisputeRefundPaidManually
+      description: '`ce-type` and body `eventType` both = `dispute.refund_paid_manually`.'
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/DisputeRefundPaidManuallyPayload'
+
+    DisputeRefundOutcome:
+      name: DisputeRefundOutcome
+      description: '`ce-type` and body `eventType` both = `openbank.transactions.dispute-refund.outcome`.'
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/DisputeRefundOutcomePayload'
 
     ComplaintEvent:
       name: ComplaintEvent
@@ -2306,15 +2341,93 @@ components:
         partyId:
           type: string
           format: uuid
+        disputeType:
+          type: string
+          description: >-
+            Added by #15759. Only UNAUTHORIZED is refunded automatically; an event without the field
+            never is.
         outcome:
           type: string
         amount:
           type: number
         currency:
           type: string
+        refundDueDate:
+          type: string
+          format: date
+          description: UNAUTHORIZED only. Last day for the refund.
+        decidedBy:
+          type: string
+          description: UNAUTHORIZED only. The person who accepted the claim.
+        approvedBy:
+          type: string
+          description: UNAUTHORIZED only. The other person, who approved the refund.
         occurredAt:
           type: string
           format: date-time
+
+    DisputeRefundPaidManuallyPayload:
+      type: object
+      required: [eventType, disputeId, reference, partyId, accountId, transactionId, occurredAt]
+      properties:
+        eventType:
+          type: string
+          const: dispute.refund_paid_manually
+        disputeId:
+          type: string
+          format: uuid
+        reference:
+          type: string
+        partyId:
+          type: string
+          format: uuid
+        accountId:
+          type: string
+          format: uuid
+        transactionId:
+          type: string
+          format: uuid
+        occurredAt:
+          type: string
+          format: date-time
+        sourceService:
+          type: string
+
+    DisputeRefundOutcomePayload:
+      type: object
+      required: [eventType, disputeId, outcome, originalTransactionId, accountId, amount, currencyCode, occurredAt]
+      properties:
+        eventType:
+          type: string
+          const: openbank.transactions.dispute-refund.outcome
+        disputeId:
+          type: string
+          format: uuid
+        outcome:
+          type: string
+          enum: [POSTED, REFUSED, MANUAL_DUE]
+        reason:
+          type: [string, 'null']
+          description: Set for REFUSED and MANUAL_DUE.
+        originalTransactionId:
+          type: string
+          format: uuid
+        refundTransactionId:
+          type: [string, 'null']
+          format: uuid
+          description: Set for POSTED.
+        accountId:
+          type: string
+          format: uuid
+        amount:
+          type: number
+        currencyCode:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+        sourceService:
+          type: string
 
     ComplaintEventPayload:
       type: object

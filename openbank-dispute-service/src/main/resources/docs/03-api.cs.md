@@ -22,8 +22,10 @@ REST kontrakt je popsán v [`openapi.yaml`](../openapi.yaml) (OpenAPI **3.1.0**,
 | `GET` | `/api/v1/disputes/account/{accountId}` | jakákoli role | Seznam reklamací pro účet |
 | `POST` | `/api/v1/disputes/{id}/evidence` | OPERATOR/ADMIN/SERVICE | Přidat důkaz → `201` |
 | `GET` | `/api/v1/disputes/{id}/evidence` | jakákoli role | Seznam důkazů |
-| `POST` | `/api/v1/disputes/{id}/withdraw?actor=` | OPERATOR/ADMIN/SERVICE | Stáhnout reklamaci |
-| `POST` | `/api/v1/disputes/{id}/escalate?actor=` | OPERATOR/ADMIN/SERVICE | Eskalovat reklamaci |
+| `POST` | `/api/v1/disputes/{id}/withdraw` | OPERATOR/ADMIN/SERVICE | Stáhnout reklamaci |
+| `POST` | `/api/v1/disputes/{id}/escalate` | OPERATOR/ADMIN/SERVICE | Eskalovat reklamaci |
+| `POST` | `/api/v1/disputes/{id}/refund/approve` | OPERATOR/ADMIN | Schválit vrácení, o kterém rozhodla jiná osoba |
+| `POST` | `/api/v1/disputes/{id}/refund/manual-payment` | OPERATOR/ADMIN | Zaznamenat vrácení zaplacené pracovníkem |
 | `GET` | `/api/v1/disputes/{id}/timeline` | jakákoli role | Získat časovou osu reklamace |
 | `GET` | `/api/v1/disputes/{id}/evidence/verify` | OPERATOR/ADMIN/API | Ověřit řetězec hashů důkazů chránící proti manipulaci |
 
@@ -71,6 +73,16 @@ Legacy záznamy smějí tvořit pouze počáteční část řetězce; legacy zá
 ```
 
 `status` ∈ `OPEN | UNDER_REVIEW | PENDING_CUSTOMER | PENDING_MERCHANT | RESOLVED_CUSTOMER | RESOLVED_MERCHANT | WITHDRAWN | ESCALATED`. Dosažení `RESOLVED_*` nebo `WITHDRAWN` orazítkuje `resolvedAt`.
+
+## Vrácení neautorizované platby
+
+Reklamace typu `UNAUTHORIZED` nese objekt `refund` se zákonnou lhůtou: konec pracovního dne následujícího po oznámení (směrnice 2015/2366, čl. 73).
+
+1. `POST /api/v1/disputes/{id}/resolve` s výsledkem `UPHELD` nebo `PARTIAL` ji převede do `AWAITING_APPROVAL`.
+2. `POST /api/v1/disputes/{id}/refund/approve` provede jiná přihlášená osoba. Stav se změní na `REQUESTED` a transaction-service dostane pokyn vrácení zaúčtovat.
+3. Výsledek se vrátí jako `POSTED`, `REFUSED` nebo `MANUAL_DUE`. U `MANUAL_DUE` zaplatí zákazníkovi pracovník a zaznamená to přes `POST /api/v1/disputes/{id}/refund/manual-payment`.
+
+Znovuotevření, eskalace nebo rozhodnutí ve prospěch obchodníka před krokem 2 ruší předchozí rozhodnutí. Po kroku 2 už reklamaci nelze stáhnout ani změnit. `RESOLVED_CUSTOMER` nelze u tohoto typu nastavit přes `PUT`.
 
 ## Idempotence
 

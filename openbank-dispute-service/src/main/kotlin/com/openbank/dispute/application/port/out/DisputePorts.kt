@@ -10,6 +10,7 @@ import com.openbank.dispute.domain.model.DisputeStatus
 import com.openbank.dispute.domain.model.DisputeTimelineEvent
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import io.smallrye.mutiny.Uni
+import java.time.LocalDate
 import java.util.UUID
 
 /** Outbound persistence port for the dispute aggregate. */
@@ -19,7 +20,7 @@ interface DisputeRepository {
 
     /**
      * Persist the dispute and [outbox] in the SAME transaction (transactional outbox,
-     * ADR-0003/0050) — the open path's counterpart to [update].
+     * ADR-0003/0050) — the open path's counterpart to [change].
      *
      * A dispute committed without its `dispute.opened` event is invisible to every consumer
      * downstream, and the one that matters is ADR-0220 D1's vulnerable-customer exclusion: a
@@ -36,16 +37,21 @@ interface DisputeRepository {
 
     fun findByStatus(status: DisputeStatus): Uni<List<Dispute>>
 
-    fun update(dispute: Dispute): Uni<Dispute>
-
     /**
-     * Update the dispute and persist [outbox] in the SAME transaction (transactional outbox,
-     * ADR-0003/0050) — used by the resolve/remediation path so the status change and its
-     * `dispute.resolved` / `dispute.remediation_requested` event commit atomically, mirroring
-     * `ComplaintRepository.update`.
+     * Read, decide and write under one row lock, together with the timeline entry and events.
+     * [change] returning null leaves the dispute as it is. The result is null for an unknown id.
      */
-    fun update(dispute: Dispute, outbox: List<OutboxMessage>): Uni<Dispute>
+    fun change(id: UUID, change: (Dispute) -> DisputeChange?): Uni<Dispute?>
+
+    /** Unauthorised payments whose refund day is over and whose customer has no money back. */
+    fun countOverdueRefunds(today: LocalDate): Uni<Long>
 }
+
+data class DisputeChange(
+    val dispute: Dispute,
+    val timeline: DisputeTimelineEvent,
+    val outbox: List<OutboxMessage> = emptyList(),
+)
 
 /** Outbound persistence port for dispute evidence artefacts. */
 interface DisputeEvidenceRepository {

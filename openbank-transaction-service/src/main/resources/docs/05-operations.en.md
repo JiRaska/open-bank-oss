@@ -115,6 +115,12 @@ column and that ledger serves the synthetic posting route for the trusted transa
 During rollback, stop synthetic initiation and drain pending synthetic workflows with a compatible
 worker before running a version that does not understand the origin column.
 
+### Refund of an unauthorised payment (#15759)
+- `dispute-refund-requests-in` stores each request from `openbank.dispute.events` in `dispute_refunds`; a schedule books it and reports on `openbank.transactions.dispute-refund.outcome`.
+- `UNAUTHORISED_REFUND_ENABLED` (default `false`) controls only the booking. While it is off, staff get the refund as `MANUAL_DUE`.
+- One payment has at most one live refund, partial and manual ones included, and a refunded payment cannot be reversed.
+- States and what to do: `docs/runbooks/unauthorised-payment-refund.md`.
+
 ## Deploy
 
 GitOps via ArgoCD (sandbox tracks the deploy branch). For image-tag merge conflicts in gitops manifests, take `--ours` (the freshly-built tag), never blind `--theirs`. Verified-signature ruleset requires the commit email match the registered GPG key.

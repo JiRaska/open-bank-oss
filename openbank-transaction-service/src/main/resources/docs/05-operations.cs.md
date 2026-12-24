@@ -105,6 +105,12 @@ Před zapnutím syntetického převodu ověřte, že všichni workeři načtou n
 obsluhuje syntetický endpoint pro důvěryhodnou identitu transaction-service. Při rollbacku zastavte
 zadávání syntetických transakcí a dokončete běžící syntetická workflow kompatibilním workerem.
 
+### Vrácení neautorizované platby (#15759)
+- `dispute-refund-requests-in` uloží každý požadavek z `openbank.dispute.events` do `dispute_refunds`; plánovač ho zaúčtuje a výsledek ohlásí na `openbank.transactions.dispute-refund.outcome`.
+- `UNAUTHORISED_REFUND_ENABLED` (výchozí `false`) řídí jen zaúčtování. Dokud je vypnutý, dostanou vrácení pracovníci jako `MANUAL_DUE`.
+- Jedna platba má nejvýše jedno platné vrácení, včetně částečných a ručních, a vrácenou platbu nelze stornovat.
+- Stavy a postup: `docs/runbooks/unauthorised-payment-refund.md`.
+
 ## Deploy
 
 GitOps přes ArgoCD (sandbox sleduje deploy branch). U konfliktů image-tagů v gitops manifestech ber `--ours` (čerstvě sestavený tag), nikdy slepě `--theirs`. Ruleset ověřených podpisů vyžaduje, aby commit email odpovídal registrovanému GPG klíči.

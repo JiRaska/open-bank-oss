@@ -5,6 +5,7 @@
 package com.openbank.dispute.application.usecase
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.dispute.application.port.out.DisputeChange
 import com.openbank.dispute.application.port.out.DisputeEvidenceRepository
 import com.openbank.dispute.application.port.out.DisputeRepository
 import com.openbank.dispute.application.port.out.DisputeTimelineRepository
@@ -48,6 +49,16 @@ class DisputeServiceTest {
     private lateinit var timelineRepo: DisputeTimelineRepository
 
     private lateinit var service: DisputeService
+
+    /** Runs the change against [dispute] like the repository does, and records what would be written. */
+    private fun stored(dispute: Dispute): List<DisputeChange> {
+        val written = mutableListOf<DisputeChange>()
+        every { disputeRepo.change(dispute.id, any()) } answers {
+            val change = secondArg<(Dispute) -> DisputeChange?>()
+            Uni.createFrom().item { change(dispute)?.also(written::add)?.dispute ?: dispute }
+        }
+        return written
+    }
 
     @BeforeEach
     fun setUp() {
@@ -155,15 +166,7 @@ class DisputeServiceTest {
             updatedAt = now,
         )
         val update = UpdateDisputeRequest(status = DisputeStatus.RESOLVED_CUSTOMER, resolvedBy = "caseworker")
-        every { disputeRepo.findById(id) } returns Uni.createFrom().item(existing)
-        val outbox = slot<List<OutboxMessage>>()
-        // #8745: the transition INTO a terminal status now commits dispute.resolved atomically —
-        // the same event doResolve emits — instead of the timeline-only write that never left
-        // the service.
-        every { disputeRepo.update(any(), capture(outbox)) } answers {
-            Uni.createFrom().item(firstArg<Dispute>())
-        }
-        every { timelineRepo.save(any()) } answers { Uni.createFrom().item(firstArg<DisputeTimelineEvent>()) }
+        val written = stored(existing)
 
         val result = service.update(id, update).await().indefinitely()
 
@@ -172,10 +175,8 @@ class DisputeServiceTest {
         assertThat(result.resolvedAt).isNotNull()
         assertThat(result.updatedAt).isNotNull()
 
-        verify(exactly = 1) { disputeRepo.findById(id) }
-        verify(exactly = 1) { disputeRepo.update(any(), any()) }
-        verify(exactly = 1) { timelineRepo.save(any()) }
-        assertThat(outbox.captured.single().payload).contains(""""eventType":"dispute.resolved"""")
+        assertThat(written.single().timeline.eventType).isEqualTo("STATUS_CHANGED")
+        assertThat(written.single().outbox.single().payload).contains(""""eventType":"dispute.resolved"""")
     }
 
     @Test
@@ -195,9 +196,7 @@ class DisputeServiceTest {
             createdAt = now,
             updatedAt = now,
         )
-        every { disputeRepo.findById(id) } returns Uni.createFrom().item(existing)
-        every { disputeRepo.update(any()) } answers { Uni.createFrom().item(firstArg<Dispute>()) }
-        every { timelineRepo.save(any()) } answers { Uni.createFrom().item(firstArg<DisputeTimelineEvent>()) }
+        stored(existing)
 
         val result = service.update(
             id,
@@ -206,8 +205,7 @@ class DisputeServiceTest {
 
         assertThat(result.status).isEqualTo(DisputeStatus.UNDER_REVIEW)
         assertThat(result.resolvedAt).isNull()
-        verify(exactly = 1) { disputeRepo.update(any()) }
-        verify(exactly = 0) { disputeRepo.update(any(), any()) }
+        assertThat(written.single().outbox).isEmpty()
     }
 
     @Test
@@ -227,12 +225,7 @@ class DisputeServiceTest {
             createdAt = now,
             updatedAt = now,
         )
-        val outbox = slot<List<OutboxMessage>>()
-        every { disputeRepo.findById(id) } returns Uni.createFrom().item(existing)
-        // WITHDRAWN is terminal: withdraw (which delegates to update) now commits
-        // dispute.resolved atomically via the two-arg overload (#8745).
-        every { disputeRepo.update(any(), capture(outbox)) } answers { Uni.createFrom().item(firstArg<Dispute>()) }
-        every { timelineRepo.save(any()) } answers { Uni.createFrom().item(firstArg<DisputeTimelineEvent>()) }
+        val written = stored(existing)
 
         val result = service.withdraw(id, "customer").await().indefinitely()
 
@@ -240,7 +233,7 @@ class DisputeServiceTest {
         // four-character string "null" in a quoted field, which is what interpolating a null
         // Kotlin reference into a quoted JSON value produces. Parsed rather than substring-matched:
         // `contains("\"outcome\":null")` would also pass on a payload that is not valid JSON at all.
-        val node = ObjectMapper().readTree(outbox.captured.single().payload)
+        val node = ObjectMapper().readTree(written.single().outbox.single().payload)
         assertThat(node.get("outcome").isNull).isTrue()
         assertThat(node.get("eventType").asText()).isEqualTo("dispute.resolved")
 
@@ -249,9 +242,7 @@ class DisputeServiceTest {
         assertThat(result.resolvedBy).isEqualTo("customer")
         assertThat(result.updatedAt).isNotNull()
 
-        verify(exactly = 1) { disputeRepo.findById(id) }
-        verify(exactly = 1) { disputeRepo.update(any(), any()) }
-        verify(exactly = 1) { timelineRepo.save(any()) }
+        assertThat(written.single().timeline.eventType).isEqualTo("STATUS_CHANGED")
     }
 
     @Test
@@ -303,7 +294,7 @@ class DisputeServiceTest {
             transactionId = UUID.randomUUID(),
             accountId = UUID.randomUUID(),
             partyId = UUID.randomUUID(),
-            disputeType = DisputeType.UNAUTHORIZED,
+            disputeType = DisputeType.DUPLICATE,
             status = DisputeStatus.UNDER_REVIEW,
             amount = BigDecimal("50.00"),
             transactionDate = today,
@@ -313,28 +304,24 @@ class DisputeServiceTest {
             updatedAt = now,
         )
         val request = ResolveDisputeRequest(outcome = RemediationOutcome.UPHELD, resolvedBy = "caseworker")
-        val messagesSlot = slot<List<OutboxMessage>>()
 
-        every { disputeRepo.findById(id) } returns Uni.createFrom().item(existing)
-        every { disputeRepo.update(any(), capture(messagesSlot)) } answers
-            { Uni.createFrom().item(firstArg<Dispute>()) }
-        every { timelineRepo.save(any()) } answers { Uni.createFrom().item(firstArg<DisputeTimelineEvent>()) }
+        val written = stored(existing)
 
-        val result = service.resolve(id, request).await().indefinitely()
+        val result = service.resolve(id, request, "caseworker").await().indefinitely()
 
         assertThat(result.status).isEqualTo(DisputeStatus.RESOLVED_CUSTOMER)
         assertThat(result.remediationOutcome).isEqualTo(RemediationOutcome.UPHELD)
         assertThat(result.remediationAmount).isEqualByComparingTo(BigDecimal("50.00"))
         assertThat(result.resolvedAt).isNotNull()
 
-        val eventTypes = messagesSlot.captured.map { it.eventType }
+        val eventTypes = written.single().outbox.map { it.eventType }
         assertThat(eventTypes).containsExactlyInAnyOrder("dispute.resolved", "dispute.remediation_requested")
-        val remediationEvent = messagesSlot.captured.first { it.eventType == "dispute.remediation_requested" }
+        val remediationEvent = written.single().outbox.first { it.eventType == "dispute.remediation_requested" }
         assertThat(remediationEvent.payload).contains(existing.accountId.toString())
         assertThat(remediationEvent.payload).contains("\"amount\":50.00")
 
         // #3994/#5256: both outbox events carry the producer's own sourceService claim.
-        messagesSlot.captured.forEach {
+        written.single().outbox.forEach {
             assertThat(it.payload).contains(""""sourceService":"dispute-service"""")
         }
     }
@@ -355,7 +342,7 @@ class DisputeServiceTest {
             transactionId = UUID.randomUUID(),
             accountId = UUID.randomUUID(),
             partyId = UUID.randomUUID(),
-            disputeType = DisputeType.UNAUTHORIZED,
+            disputeType = DisputeType.DUPLICATE,
             status = DisputeStatus.UNDER_REVIEW,
             amount = BigDecimal("50.00"),
             transactionDate = today,
@@ -364,20 +351,17 @@ class DisputeServiceTest {
             createdAt = now,
             updatedAt = now,
         )
-        val messagesSlot = slot<List<OutboxMessage>>()
-        every { disputeRepo.findById(id) } returns Uni.createFrom().item(existing)
-        every { disputeRepo.update(any(), capture(messagesSlot)) } answers
-            { Uni.createFrom().item(firstArg<Dispute>()) }
-        every { timelineRepo.save(any()) } answers { Uni.createFrom().item(firstArg<DisputeTimelineEvent>()) }
+        val written = stored(existing)
 
         val resolved = service.resolve(
             id,
             ResolveDisputeRequest(outcome = RemediationOutcome.UPHELD, resolvedBy = "caseworker"),
+            "caseworker",
         ).await().indefinitely()
 
         val resolvedAt = requireNonNull(resolved.resolvedAt).toInstant()
-        assertThat(messagesSlot.captured).hasSize(2)
-        messagesSlot.captured.forEach { AuditEventTime.assertRecordedAsEventTime(it.payload, resolvedAt) }
+        assertThat(written.single().outbox).hasSize(2)
+        written.single().outbox.forEach { AuditEventTime.assertRecordedAsEventTime(it.payload, resolvedAt) }
     }
 
     /**
@@ -439,18 +423,14 @@ class DisputeServiceTest {
             updatedAt = now,
         )
         val request = ResolveDisputeRequest(outcome = RemediationOutcome.REJECTED, resolvedBy = "caseworker")
-        val messagesSlot = slot<List<OutboxMessage>>()
 
-        every { disputeRepo.findById(id) } returns Uni.createFrom().item(existing)
-        every { disputeRepo.update(any(), capture(messagesSlot)) } answers
-            { Uni.createFrom().item(firstArg<Dispute>()) }
-        every { timelineRepo.save(any()) } answers { Uni.createFrom().item(firstArg<DisputeTimelineEvent>()) }
+        val written = stored(existing)
 
-        val result = service.resolve(id, request).await().indefinitely()
+        val result = service.resolve(id, request, "caseworker").await().indefinitely()
 
         assertThat(result.status).isEqualTo(DisputeStatus.RESOLVED_MERCHANT)
         assertThat(result.remediationAmount).isNull()
-        assertThat(messagesSlot.captured.map { it.eventType }).containsExactly("dispute.resolved")
+        assertThat(written.single().outbox.map { it.eventType }).containsExactly("dispute.resolved")
     }
 
     @Test
@@ -471,7 +451,7 @@ class DisputeServiceTest {
             createdAt = now,
             updatedAt = now,
         )
-        every { disputeRepo.findById(id) } returns Uni.createFrom().item(existing)
+        stored(existing)
 
         val tooHigh = ResolveDisputeRequest(
             outcome = RemediationOutcome.PARTIAL,
@@ -480,8 +460,8 @@ class DisputeServiceTest {
         )
         val missing = ResolveDisputeRequest(outcome = RemediationOutcome.PARTIAL, resolvedBy = "caseworker")
 
-        assertThat(runCatching { service.resolve(id, tooHigh).await().indefinitely() }.isFailure).isTrue()
-        assertThat(runCatching { service.resolve(id, missing).await().indefinitely() }.isFailure).isTrue()
+        assertThat(runCatching { service.resolve(id, tooHigh, "caseworker").await().indefinitely() }.isFailure).isTrue()
+        assertThat(runCatching { service.resolve(id, missing, "caseworker").await().indefinitely() }.isFailure).isTrue()
     }
 
     @Test
@@ -502,10 +482,10 @@ class DisputeServiceTest {
             createdAt = now,
             updatedAt = now,
         )
-        every { disputeRepo.findById(id) } returns Uni.createFrom().item(existing)
+        stored(existing)
 
         val request = ResolveDisputeRequest(outcome = RemediationOutcome.UPHELD, resolvedBy = "caseworker")
 
-        assertThat(runCatching { service.resolve(id, request).await().indefinitely() }.isFailure).isTrue()
+        assertThat(runCatching { service.resolve(id, request, "caseworker").await().indefinitely() }.isFailure).isTrue()
     }
 }

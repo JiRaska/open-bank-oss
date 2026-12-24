@@ -1,0 +1,221 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+package com.openbank.transaction.integration
+
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.transaction.application.port.out.AccountBookingPort
+import com.openbank.transaction.application.port.out.DisputeRefundRepository
+import com.openbank.transaction.application.port.out.TransactionEventPublisher
+import com.openbank.transaction.application.port.out.TransactionRepository
+import com.openbank.transaction.application.usecase.DisputeRefundService
+import com.openbank.transaction.application.usecase.TransactionUpdateConflictException
+import com.openbank.transaction.application.workflow.BranchPaymentDispatch
+import com.openbank.transaction.domain.model.DisputeRefund
+import com.openbank.transaction.domain.model.DisputeRefundRefusal
+import com.openbank.transaction.domain.model.DisputeRefundRequest
+import com.openbank.transaction.domain.model.DisputeRefundStatus
+import com.openbank.transaction.domain.model.TransactionStatus
+import com.openbank.transaction.domain.model.refundRequest
+import com.openbank.transaction.it.PostgresRedpandaTestResource
+import io.mockk.coEvery
+import io.mockk.mockk
+import io.quarkus.test.common.QuarkusTestResource
+import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.junit.QuarkusTestProfile
+import io.quarkus.test.junit.TestProfile
+import jakarta.inject.Inject
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.awaitility.Awaitility.await
+import org.junit.jupiter.api.Test
+import java.math.BigDecimal
+import java.time.Clock
+import java.time.Duration
+import java.util.UUID
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+
+/**
+ * Crashes and races of the refund, over real PostgreSQL. The schedule is parked, so each test runs
+ * the steps itself and stops between any two of them.
+ */
+@QuarkusTest
+@QuarkusTestResource(value = PostgresRedpandaTestResource::class, restrictToAnnotatedClass = true)
+@QuarkusTestResource(value = LedgerWireMockResource::class, restrictToAnnotatedClass = true)
+@TestProfile(DisputeRefundRecoveryIT.ScheduleParked::class)
+class DisputeRefundRecoveryIT {
+    @Inject
+    lateinit var fixture: DisputeRefundFixture
+
+    @Inject
+    lateinit var service: DisputeRefundService
+
+    @Inject
+    lateinit var refunds: DisputeRefundRepository
+
+    @Inject
+    lateinit var transactions: TransactionRepository
+
+    @Inject
+    lateinit var accounts: AccountBookingPort
+
+    @Inject
+    lateinit var events: TransactionEventPublisher
+
+    @Inject
+    lateinit var mapper: ObjectMapper
+
+    @Test
+    fun `a crash after the refund was committed and before its workflow started pays once`() {
+        val payment = fixture.completedPayment()
+        val request = refundRequest(payment)
+        receive(request)
+
+        fixture.onVertx { serviceThatDiesBeforeDispatch().bookReceived() }
+
+        val booked = checkNotNull(fixture.refund(request.disputeId))
+        assertThat(booked.status).isEqualTo("BOOKING")
+        val refundId = checkNotNull(booked.refundTransactionId)
+        assertThat(fixture.transaction(refundId).status).isEqualTo(TransactionStatus.PENDING)
+        assertThat(fixture.ledgerPostings(refundId)).isZero()
+
+        // The restarted process: booking again finds nothing to book, finishing starts the workflow.
+        fixture.onVertx { service.bookReceived() }
+        finishUntilPosted(request)
+        assertPaidOnce(payment.id, request, refundId)
+    }
+
+    @Test
+    fun `a crash after the ledger posted and before the outcome was recorded reports it and does not post again`() {
+        val payment = fixture.completedPayment()
+        val request = refundRequest(payment)
+        receive(request)
+        fixture.onVertx { service.bookReceived() }
+        val refundId = checkNotNull(fixture.refund(request.disputeId)?.refundTransactionId)
+        await().atMost(WAIT).untilAsserted {
+            assertThat(fixture.transaction(refundId).status).isEqualTo(TransactionStatus.COMPLETED)
+        }
+        assertThat(fixture.refund(request.disputeId)?.status).isEqualTo("BOOKING")
+        assertThat(fixture.outcomes(request.disputeId)).isZero()
+
+        // The event comes back too, because the crashed consumer never acknowledged it.
+        receive(request)
+        repeat(2) {
+            fixture.onVertx {
+                service.bookReceived()
+                service.finishBooked()
+            }
+        }
+        assertThat(fixture.refund(request.disputeId)?.status).isEqualTo("POSTED")
+        assertPaidOnce(payment.id, request, refundId)
+    }
+
+    @Test
+    fun `two disputes about one payment at the same time give one refund, also when both are partial`() {
+        repeat(ROUNDS) {
+            val payment = fixture.completedPayment()
+            val half = refundRequest(payment).copy(fullRefund = false, amount = BigDecimal("350.00"))
+            val other = half.copy(disputeId = UUID.randomUUID(), amount = BigDecimal("400.00"))
+
+            val stored = together({ receive(half) }, { receive(other) }).map { it.getOrThrow() }
+
+            assertThat(stored.map { it.status })
+                .containsExactlyInAnyOrder(DisputeRefundStatus.RECEIVED, DisputeRefundStatus.REFUSED)
+            assertThat(stored.mapNotNull { it.refusal }).containsExactly(DisputeRefundRefusal.ALREADY_REFUNDED)
+        }
+    }
+
+    @Test
+    fun `the same event handled twice at the same time is stored once`() {
+        repeat(ROUNDS) {
+            val request = refundRequest(fixture.completedPayment())
+            val results = together({ receive(request) }, { receive(request) })
+            assertThat(results.count { it.isSuccess }).isGreaterThanOrEqualTo(1)
+            assertThat(receive(request).status).isEqualTo(DisputeRefundStatus.RECEIVED)
+        }
+    }
+
+    @Test
+    fun `a dispute cannot change what it asked for`() {
+        val request = refundRequest(fixture.completedPayment())
+        receive(request)
+        assertThatThrownBy { receive(request.copy(fullRefund = false, amount = BigDecimal.ONE)) }
+            .hasMessageContaining("different refund")
+    }
+
+    @Test
+    fun `a refund and a reversal of the same payment exclude each other`() {
+        val refunded = fixture.completedPayment()
+        val readBefore = fixture.transaction(refunded.id)
+        receive(refundRequest(refunded))
+        // Read before the refund was accepted, and read after it: neither may be reversed any more.
+        listOf(readBefore, fixture.transaction(refunded.id)).forEach { payment ->
+            assertThatThrownBy { fixture.onVertx { transactions.update(payment.reverse()) } }
+                .isInstanceOf(TransactionUpdateConflictException::class.java)
+        }
+        assertThat(fixture.transaction(refunded.id).status).isEqualTo(TransactionStatus.COMPLETED)
+
+        val reversed = fixture.completedPayment()
+        fixture.onVertx { transactions.update(fixture.transaction(reversed.id).reverse()) }
+        assertThat(receive(refundRequest(reversed)).refusal).isEqualTo(DisputeRefundRefusal.ALREADY_REFUNDED)
+    }
+
+    @Test
+    fun `while automatic refunds are off a person gets the refund and turning them on pays nothing twice`() {
+        val payment = fixture.completedPayment()
+        val request = refundRequest(payment)
+        receive(request)
+
+        fixture.onVertx { service.handOverReceived() }
+        assertThat(fixture.refund(request.disputeId))
+            .isEqualTo(StoredRefund("MANUAL_DUE", "AUTOMATIC_REFUND_OFF", null))
+        fixture.onVertx {
+            service.recordManualPayment(request.disputeId)
+            service.bookReceived()
+        }
+
+        assertThat(fixture.refund(request.disputeId)?.status).isEqualTo("PAID_MANUALLY")
+        assertThat(receive(refundRequest(payment)).refusal).isEqualTo(DisputeRefundRefusal.ALREADY_REFUNDED)
+        assertThat(fixture.returnsOf(payment.id)).isZero()
+        assertThat(fixture.outcomes(request.disputeId)).isEqualTo(1)
+    }
+
+    private fun assertPaidOnce(payment: UUID, request: DisputeRefundRequest, refundId: UUID) {
+        assertThat(fixture.returnsOf(payment)).isEqualTo(1)
+        assertThat(fixture.ledgerPostings(refundId)).isEqualTo(1)
+        assertThat(fixture.outcomes(request.disputeId)).isEqualTo(1)
+    }
+
+    private fun finishUntilPosted(request: DisputeRefundRequest) = await().atMost(WAIT).untilAsserted {
+        fixture.onVertx { service.finishBooked() }
+        assertThat(fixture.refund(request.disputeId)?.status).isEqualTo("POSTED")
+    }
+
+    private fun receive(request: DisputeRefundRequest): DisputeRefund = fixture.onVertx { service.receive(request) }
+
+    private fun serviceThatDiesBeforeDispatch(): DisputeRefundService {
+        val dispatch = mockk<BranchPaymentDispatch>()
+        coEvery { dispatch.start(any()) } throws IllegalStateException("Injected loss before the workflow start")
+        return DisputeRefundService(refunds, transactions, accounts, events, dispatch, mapper, Clock.systemUTC())
+    }
+
+    private fun <T> together(vararg calls: () -> T): List<Result<T>> {
+        val pool = Executors.newFixedThreadPool(calls.size)
+        return try {
+            pool.invokeAll(calls.map { call -> Callable { runCatching { call() } } }).map { it.get() }
+        } finally {
+            pool.shutdown()
+        }
+    }
+
+    class ScheduleParked : QuarkusTestProfile {
+        override fun getConfigOverrides() = mapOf("openbank.transaction.dispute-refund.interval" to "PT12H")
+    }
+
+    private companion object {
+        const val ROUNDS = 5
+        val WAIT: Duration = Duration.ofSeconds(30)
+    }
+}

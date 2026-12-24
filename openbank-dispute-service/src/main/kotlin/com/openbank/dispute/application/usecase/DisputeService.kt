@@ -7,17 +7,21 @@ package com.openbank.dispute.application.usecase
 import com.openbank.dispute.application.port.`in`.GetDisputeUseCase
 import com.openbank.dispute.application.port.`in`.OpenDisputeUseCase
 import com.openbank.dispute.application.port.`in`.UpdateDisputeUseCase
+import com.openbank.dispute.application.port.out.DisputeChange
 import com.openbank.dispute.application.port.out.DisputeEvidenceRepository
 import com.openbank.dispute.application.port.out.DisputeRepository
 import com.openbank.dispute.application.port.out.DisputeTimelineRepository
 import com.openbank.dispute.domain.model.Dispute
 import com.openbank.dispute.domain.model.DisputeEvidence
+import com.openbank.dispute.domain.model.DisputeRefund
 import com.openbank.dispute.domain.model.DisputeResolution
 import com.openbank.dispute.domain.model.DisputeStatus
 import com.openbank.dispute.domain.model.DisputeTimelineEvent
+import com.openbank.dispute.domain.model.DisputeType
 import com.openbank.dispute.domain.model.EvidenceChain
 import com.openbank.dispute.domain.model.EvidenceChainVerification
 import com.openbank.dispute.domain.model.OpenDisputeRequest
+import com.openbank.dispute.domain.model.RefundStatus
 import com.openbank.dispute.domain.model.RemediationOutcome
 import com.openbank.dispute.domain.model.ResolveDisputeRequest
 import com.openbank.dispute.domain.model.UpdateDisputeRequest
@@ -77,6 +81,11 @@ class DisputeService(
             transactionDate = request.transactionDate,
             filingDate = LocalDate.now(clock),
             resolutionDeadline = LocalDate.now(clock).plusDays(resolutionSlaDays),
+            refund = if (request.disputeType == DisputeType.UNAUTHORIZED) {
+                DisputeRefund.reportedOn(LocalDate.now(clock))
+            } else {
+                null
+            },
             createdAt = now,
             updatedAt = now,
         )
@@ -98,52 +107,47 @@ class DisputeService(
     }
 
     override fun update(id: UUID, request: UpdateDisputeRequest): Uni<Dispute> =
-        disputeRepo.findById(id).flatMap { dispute ->
-            if (dispute == null) {
-                Uni.createFrom().failure(IllegalArgumentException("Dispute not found: $id"))
-            } else {
-                val updated = dispute.copy(
-                    status = request.status ?: dispute.status,
-                    resolution = request.resolution ?: dispute.resolution,
-                    chargebackAmount = request.chargebackAmount ?: dispute.chargebackAmount,
-                    resolvedBy = request.resolvedBy ?: dispute.resolvedBy,
-                    resolvedAt = if (request.status in TERMINAL_STATUSES) {
-                        OffsetDateTime.now(clock)
-                    } else {
-                        dispute.resolvedAt
-                    },
-                    updatedAt = OffsetDateTime.now(clock),
-                )
-                // #8745 finding 2: this endpoint knowingly handles the three terminal statuses
-                // (it stamps resolvedAt for them), so the same terminal state emitted
-                // dispute.resolved through resolveRemediation and NOTHING through here — an
-                // ADR-0220 exclusion applied on dispute.opened would never lift for a dispute
-                // resolved on this path. Mirror doResolve: the transition INTO a terminal
-                // status carries the event, committed atomically with the row.
-                val messages =
-                    if (updated.status in TERMINAL_STATUSES && dispute.status !in TERMINAL_STATUSES) {
-                        listOf(resolvedOutboxMessage(updated))
-                    } else {
-                        emptyList()
-                    }
-                val write =
-                    if (messages.isEmpty()) {
-                        disputeRepo.update(updated)
-                    } else {
-                        disputeRepo.update(updated, messages)
-                    }
-                write.flatMap { saved ->
-                    val event = DisputeTimelineEvent(
-                        disputeId = saved.id,
-                        eventType = "STATUS_CHANGED",
-                        description = "Status updated to ${saved.status.name}",
-                        actor = request.resolvedBy ?: "SYSTEM",
-                        createdAt = OffsetDateTime.now(clock),
-                    )
-                    timelineRepo.save(event).map { saved }
-                }
-            }
-        }
+        change(id) { dispute -> updated(dispute, request, request.resolvedBy ?: "SYSTEM") }
+
+    private fun updated(dispute: Dispute, request: UpdateDisputeRequest, actor: String): DisputeChange {
+        val now = OffsetDateTime.now(clock)
+        val status = request.status
+        val moves = status != null && status != dispute.status
+        val updated = dispute.copy(
+            status = status ?: dispute.status,
+            resolution = request.resolution ?: dispute.resolution,
+            chargebackAmount = request.chargebackAmount ?: dispute.chargebackAmount,
+            resolvedBy = request.resolvedBy ?: dispute.resolvedBy,
+            resolvedAt = if (status in TERMINAL_STATUSES) now else dispute.resolvedAt,
+            refund = if (status != null && moves) dispute.refund?.onStatus(status) else dispute.refund,
+            updatedAt = now,
+        )
+        // #8745 finding 2: this endpoint knowingly handles the three terminal statuses
+        // (it stamps resolvedAt for them), so the same terminal state emitted
+        // dispute.resolved through resolveRemediation and NOTHING through here — an
+        // ADR-0220 exclusion applied on dispute.opened would never lift for a dispute
+        // resolved on this path. Mirror doResolve: the transition INTO a terminal
+        // status carries the event, committed atomically with the row.
+        val ends = updated.status in TERMINAL_STATUSES && dispute.status !in TERMINAL_STATUSES
+        return DisputeChange(
+            dispute = updated,
+            timeline = timeline(updated, "STATUS_CHANGED", "Status updated to ${updated.status.name}", actor),
+            outbox = if (ends) listOf(resolvedOutboxMessage(updated)) else emptyList(),
+        )
+    }
+
+    /** Decides on the locked row, so two concurrent decisions about one dispute cannot both apply. */
+    private fun change(id: UUID, change: (Dispute) -> DisputeChange): Uni<Dispute> = disputeRepo.change(id, change)
+        .onItem().ifNull().failWith { IllegalArgumentException("Dispute not found: $id") }
+        .map { checkNotNull(it) }
+
+    private fun timeline(dispute: Dispute, type: String, description: String, actor: String) = DisputeTimelineEvent(
+        disputeId = dispute.id,
+        eventType = type,
+        description = description,
+        actor = actor.take(MAX_ACTOR),
+        createdAt = OffsetDateTime.now(clock),
+    )
 
     /**
      * Append an evidence item to the dispute's tamper-evident chain (ADR-0117 hardening §1/§2).
@@ -172,17 +176,19 @@ class DisputeService(
             }
         }
 
-    override fun withdraw(id: UUID, actor: String): Uni<Dispute> = update(
-        id,
-        UpdateDisputeRequest(
+    override fun withdraw(id: UUID, actor: String): Uni<Dispute> = change(id) { dispute ->
+        check(dispute.status !in DECIDED) { "Dispute $id is already ${dispute.status} and cannot be withdrawn" }
+        val request = UpdateDisputeRequest(
             status = DisputeStatus.WITHDRAWN,
             resolution = DisputeResolution.WITHDRAWN,
-            resolvedBy = actor,
-        ),
-    )
+            resolvedBy = actor.take(MAX_ACTOR),
+        )
+        updated(dispute, request, actor)
+    }
 
-    override fun escalate(id: UUID, actor: String): Uni<Dispute> =
-        update(id, UpdateDisputeRequest(status = DisputeStatus.ESCALATED, resolvedBy = actor))
+    override fun escalate(id: UUID, actor: String): Uni<Dispute> = change(id) { dispute ->
+        updated(dispute, UpdateDisputeRequest(DisputeStatus.ESCALATED, resolvedBy = actor.take(MAX_ACTOR)), actor)
+    }
 
     /**
      * Record the remediation verdict (ADR-0117 hardening §3). Only reachable from an
@@ -194,33 +200,24 @@ class DisputeService(
      * On [RemediationOutcome.UPHELD] or [RemediationOutcome.PARTIAL], emits a
      * `dispute.remediation_requested` event alongside `dispute.resolved` in the SAME transaction
      * (transactional outbox) describing the compensating action a downstream consumer may take.
-     * **No consumer exists yet** — ADR-0143's billing-service fee-reversal flow (phase 2e) is
-     * still an open gap (issue #548) and no other service currently subscribes to this event
-     * type; this service's job per ADR-0117 is to emit it, not to call a ledger/billing reversal
-     * itself (dispute-service is not a money-path service).
+     * This service's job per ADR-0117 is to emit it, not to call a ledger/billing reversal itself.
+     *
+     * For [DisputeType.UNAUTHORIZED] the event is what makes transaction-service pay (#15759), so
+     * it is not emitted here: the refund waits for a second person, see [DisputeRefundService].
      */
-    override fun resolve(id: UUID, request: ResolveDisputeRequest): Uni<Dispute> =
-        disputeRepo.findById(id).flatMap { dispute ->
-            when {
-                dispute == null -> Uni.createFrom().failure(IllegalArgumentException("Dispute not found: $id"))
-                dispute.status !in RESOLVABLE_FROM -> Uni.createFrom().failure(
-                    IllegalStateException(
-                        "Dispute $id cannot be resolved from status ${dispute.status}; " +
-                            "must be one of $RESOLVABLE_FROM",
-                    ),
-                )
-                request.outcome == RemediationOutcome.PARTIAL &&
-                    !isValidPartialAmount(request.remediationAmount, dispute.amount) ->
-                    Uni.createFrom().failure(
-                        IllegalArgumentException(
-                            "PARTIAL remediation requires remediationAmount in (0, ${dispute.amount})",
-                        ),
-                    )
-                else -> doResolve(dispute, request)
+    override fun resolve(id: UUID, request: ResolveDisputeRequest, decidedBy: String): Uni<Dispute> =
+        change(id) { dispute ->
+            check(dispute.status in RESOLVABLE_FROM) {
+                "Dispute $id cannot be resolved from status ${dispute.status}; must be one of $RESOLVABLE_FROM"
             }
+            require(
+                request.outcome != RemediationOutcome.PARTIAL ||
+                    isValidPartialAmount(request.remediationAmount, dispute.amount),
+            ) { "PARTIAL remediation requires remediationAmount in (0, ${dispute.amount})" }
+            resolved(dispute, request, decidedBy)
         }
 
-    private fun doResolve(dispute: Dispute, request: ResolveDisputeRequest): Uni<Dispute> {
+    private fun resolved(dispute: Dispute, request: ResolveDisputeRequest, decidedBy: String): DisputeChange {
         val now = OffsetDateTime.now(clock)
         val remediationAmount = when (request.outcome) {
             RemediationOutcome.UPHELD -> dispute.amount
@@ -238,24 +235,24 @@ class DisputeService(
             remediationAmount = remediationAmount,
             resolvedAt = now,
             resolvedBy = request.resolvedBy,
+            refund = dispute.refund?.let {
+                if (request.outcome == RemediationOutcome.REJECTED) {
+                    it.onStatus(resolvedStatus)
+                } else {
+                    check(it.status == RefundStatus.UNDECIDED) { "The refund of dispute ${dispute.id} is ${it.status}" }
+                    it.copy(status = RefundStatus.AWAITING_APPROVAL, decidedBy = decidedBy)
+                }
+            },
             updatedAt = now,
         )
         val messages = buildList {
             add(resolvedOutboxMessage(updated))
-            if (request.outcome != RemediationOutcome.REJECTED) {
-                add(remediationRequestedOutboxMessage(updated))
+            if (request.outcome != RemediationOutcome.REJECTED && updated.refund == null) {
+                add(remediationRequestedOutboxMessage(updated, clock))
             }
         }
-        return disputeRepo.update(updated, messages).flatMap { saved ->
-            val event = DisputeTimelineEvent(
-                disputeId = saved.id,
-                eventType = "RESOLVED",
-                description = "Resolved: ${request.outcome.name}" + (request.notes?.let { " — $it" } ?: ""),
-                actor = request.resolvedBy,
-                createdAt = OffsetDateTime.now(clock),
-            )
-            timelineRepo.save(event).map { saved }
-        }
+        val description = "Resolved: ${request.outcome.name}" + (request.notes?.let { " — $it" } ?: "")
+        return DisputeChange(updated, timeline(updated, "RESOLVED", description, request.resolvedBy), messages)
     }
 
     private fun isValidPartialAmount(amount: BigDecimal?, claimAmount: BigDecimal): Boolean =
@@ -325,31 +322,6 @@ class DisputeService(
         createdAt = Instant.now(clock),
     )
 
-    /**
-     * A downstream-facing event describing the compensating action warranted by this dispute's
-     * outcome. Deliberately does NOT reference a ledger journal, GL account, or any billing-service
-     * concept — this service has no visibility into those and must not assume a specific consumer
-     * shape. `amount`/`currency` are the compensation amount (full claim for UPHELD, the partial
-     * amount for PARTIAL); `accountId`/`transactionId` let a consumer resolve which account/payment
-     * to compensate.
-     */
-    private fun remediationRequestedOutboxMessage(dispute: Dispute): OutboxMessage = OutboxMessage(
-        aggregateId = dispute.id,
-        eventType = "dispute.remediation_requested",
-        payload = """{"eventType":"dispute.remediation_requested","disputeId":"${dispute.id}",""" +
-            """"reference":"${dispute.reference}","accountId":"${dispute.accountId}",""" +
-            """"transactionId":"${dispute.transactionId}","partyId":"${dispute.partyId}",""" +
-            """"outcome":"${dispute.remediationOutcome}","amount":${dispute.remediationAmount},""" +
-            """"currency":"${dispute.currency}",""" +
-            // Same instant as dispute.resolved above, deliberately: this event is emitted in the
-            // same transaction and describes the remediation that resolution warrants. It has no
-            // separate business instant of its own, and inventing one (a fresh clock read) would
-            // put two different "when"s on one indivisible state change.
-            """"occurredAt":"${dispute.resolvedAt?.toInstant() ?: Instant.now(clock)}",""" +
-            """"sourceService":"$SOURCE_SERVICE"}""",
-        createdAt = Instant.now(clock),
-    )
-
     override fun getDispute(id: UUID): Uni<Dispute?> = disputeRepo.findById(id)
     override fun getByReference(reference: String): Uni<Dispute?> = disputeRepo.findByReference(reference)
     override fun listByAccount(accountId: UUID): Uni<List<Dispute>> = disputeRepo.findByAccountId(accountId)
@@ -376,6 +348,11 @@ class DisputeService(
             DisputeStatus.RESOLVED_MERCHANT,
             DisputeStatus.WITHDRAWN,
         )
+
+        private val DECIDED = setOf(DisputeStatus.RESOLVED_CUSTOMER, DisputeStatus.RESOLVED_MERCHANT)
+
+        /** Length of `disputes.resolved_by` and `dispute_timeline.actor`. */
+        private const val MAX_ACTOR = 64
 
         /** States from which a remediation resolution may be recorded (evidence-gathering states). */
         internal val RESOLVABLE_FROM = setOf(

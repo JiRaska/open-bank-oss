@@ -7,6 +7,7 @@ package com.openbank.transaction.infrastructure.messaging
 import com.openbank.libs.persistence.outbox.OutboxEntry
 import com.openbank.libs.persistence.outbox.OutboxEventPublisher
 import com.openbank.libs.persistence.outbox.OutboxKafkaHeaders
+import com.openbank.transaction.domain.event.DisputeRefundOutcomeEvent
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.smallrye.reactive.messaging.MutinyEmitter
 import io.smallrye.reactive.messaging.kafka.api.OutgoingKafkaRecordMetadata
@@ -17,7 +18,8 @@ import org.eclipse.microprofile.reactive.messaging.Message
 
 @ApplicationScoped
 class KafkaTransactionOutboxEventPublisher(
-    @Channel("transaction-events-out") private val emitter: MutinyEmitter<String>,
+    @Channel("transaction-events-out") private val transactions: MutinyEmitter<String>,
+    @Channel("dispute-refund-outcome-out") private val refundOutcomes: MutinyEmitter<String>,
 ) : OutboxEventPublisher {
 
     override suspend fun publish(entry: OutboxEntry) {
@@ -27,6 +29,7 @@ class KafkaTransactionOutboxEventPublisher(
             .withKey(OutboxKafkaHeaders.partitionKey(entry))
             .withHeaders(kafkaHeaders)
             .build()
+        val emitter = if (entry.eventType == DisputeRefundOutcomeEvent.EVENT_TYPE) refundOutcomes else transactions
         emitter.sendMessage(Message.of(entry.payload).addMetadata(meta)).awaitSuspending()
     }
 }
