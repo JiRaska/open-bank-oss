@@ -9,6 +9,7 @@ import com.openbank.libs.product.ir.BalanceSample
 import com.openbank.libs.product.ir.EventKind
 import com.openbank.libs.product.ir.IrJson
 import com.openbank.libs.product.ir.IrVersion
+import com.openbank.libs.product.ir.LoanDue
 import com.openbank.libs.product.ir.Posting
 import com.openbank.libs.product.ir.PostingDirection
 import com.openbank.libs.product.ir.ProductClock
@@ -59,11 +60,20 @@ class ProductInterpreterBench {
     // Split by irVersion so each version's allocation has its own baseline: a v2-only addition to the
     // golden set cannot hide a v1 regression in a combined figure, nor raise the v1 budget.
     private val v1Cases: List<Case> = cases.filter { it.revision.irVersion == IrVersion.V1 }
-    private val v2Cases: List<Case> = cases.filter { it.revision.irVersion == IrVersion.V2 }
+    private val v2Cases: List<Case> =
+        cases.filter { it.revision.irVersion == IrVersion.V2 && it.revision.repayment == null }
+
+    // Repayment allocation is a separate code path, so it has its own budget for the same reason.
+    private val v2RepaymentCases: List<Case> =
+        cases.filter { it.revision.irVersion == IrVersion.V2 && it.revision.repayment != null }
 
     init {
-        check(v1Cases.isNotEmpty() && v2Cases.isNotEmpty()) { "golden set must hold v1 and v2 cases" }
-        check(v1Cases.size + v2Cases.size == cases.size) { "a golden case has an irVersion with no benchmark" }
+        check(v1Cases.isNotEmpty() && v2Cases.isNotEmpty() && v2RepaymentCases.isNotEmpty()) {
+            "golden set must hold v1, v2 and v2 repayment cases"
+        }
+        check(v1Cases.size + v2Cases.size + v2RepaymentCases.size == cases.size) {
+            "a golden case belongs to no benchmark"
+        }
     }
 
     @Benchmark
@@ -71,6 +81,9 @@ class ProductInterpreterBench {
 
     @Benchmark
     fun evaluateGoldenV2(): Int = evaluate(v2Cases)
+
+    @Benchmark
+    fun evaluateGoldenV2Repayment(): Int = evaluate(v2RepaymentCases)
 
     private fun evaluate(set: List<Case>): Int {
         var n = 0
@@ -101,6 +114,14 @@ class ProductInterpreterBench {
                 openedOn = LocalDate.parse(s["openedOn"] as String),
                 balanceSamples = (s["balanceSamples"] as? List<Map<String, Any?>>).orEmpty()
                     .map { BalanceSample(LocalDate.parse(it["on"] as String), dec(it["balance"])) },
+                loanDue = (s["loanDue"] as? Map<String, Any?>)?.let {
+                    LoanDue(
+                        fees = dec(it.getValue("fees")),
+                        penalty = dec(it.getValue("penalty")),
+                        interest = dec(it.getValue("interest")),
+                        principal = dec(it.getValue("principal")),
+                    )
+                },
             )
             return (root["steps"] as List<Map<String, Any?>>).map { step ->
                 val posting = (step["posting"] as? Map<String, Any?>)?.let {

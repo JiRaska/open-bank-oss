@@ -30,6 +30,7 @@
     "com.openbank.libs.benchmarks.ProductBehaviourDiffBench.diffThousandAccountsYear": 5423543997.3,
     "com.openbank.libs.benchmarks.ProductInterpreterBench.evaluateGoldenV1": 15136.5,
     "com.openbank.libs.benchmarks.ProductInterpreterBench.evaluateGoldenV2": 6000.2,
+    "com.openbank.libs.benchmarks.ProductInterpreterBench.evaluateGoldenV2Repayment": 5752.4,
     "com.openbank.libs.benchmarks.LendingBench.aprcAnnualHalfUpTie": 592.0,
     "com.openbank.libs.benchmarks.LendingBench.aprcMixedUniqueInRange": 285772.6,
     "com.openbank.libs.benchmarks.LendingBench.aprcMonthly120": 9555806.6,
@@ -47,6 +48,9 @@
       "p99_ms": 2.0
     },
     "com.openbank.libs.benchmarks.ProductInterpreterBench.evaluateGoldenV2": {
+      "p99_ms": 2.0
+    },
+    "com.openbank.libs.benchmarks.ProductInterpreterBench.evaluateGoldenV2Repayment": {
       "p99_ms": 2.0
     }
   }
