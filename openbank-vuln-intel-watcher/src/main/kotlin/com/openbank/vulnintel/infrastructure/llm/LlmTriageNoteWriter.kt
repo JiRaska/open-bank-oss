@@ -48,9 +48,9 @@ class LlmTriageNoteWriter(
         val nonce = ByteArray(NONCE_BYTES).also(random::nextBytes).joinToString("") { "%02x".format(it) }
         val user = buildString {
             append("<cve>").append(vulnId).append("</cve>\n<running>\n")
-            occurrences.take(MAX_ROWS).forEach { o ->
-                append("- namespace: ").append(o.namespace).append(" image: ").append(o.imageRepository)
-                    .append(" package: ").append(o.pkg)
+            // Where it runs stays here: the model is hosted outside the platform and needs only the package.
+            occurrences.distinctBy { it.pkg to it.fixedVersion }.take(MAX_ROWS).forEach { o ->
+                append("- namespace: withheld image: withheld package: ").append(o.pkg)
                     .append(" installed: not reported fixed: ").append(o.fixedVersion.ifBlank { "none" }).append('\n')
             }
             append("</running>\n<advisory url=\"").append(advisory.url).append("\">\n")

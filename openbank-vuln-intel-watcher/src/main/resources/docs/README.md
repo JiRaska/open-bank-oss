@@ -30,7 +30,7 @@ writes nothing anywhere else: no GitHub issue, no PR, no VEX file, no bump.
 
 `GET /api/v1/vuln-intel-watcher/findings` returns the newest record per CVE, whether the agent is
 enabled, and how the last run ended. An empty list means "nothing to report" only with a recent
-`SUCCEEDED` run.
+`SUCCEEDED` run. `PARTIAL` means that some critical CVEs were not looked up; `reason` counts them.
 
 ## What it deliberately does not do
 

@@ -17,7 +17,8 @@ import { NOTES_UNAVAILABLE, type NotesState, type VulnNotes } from '@/lib/securi
 
 const STATE: Record<NotesState, { label: Bilingual; tone: Tone }> = {
   ok: { label: bi('Poslední běh v pořádku', 'Last run succeeded'), tone: 'success' },
-  degraded: { label: bi('Poslední běh neúplný', 'Last run incomplete'), tone: 'warning' },
+  partial: { label: bi('Poslední běh neprošel vše', 'Last run did not cover everything'), tone: 'warning' },
+  degraded: { label: bi('Poslední běh se nezdařil', 'Last run failed'), tone: 'warning' },
   stale: { label: bi('Agent déle než den neběžel', 'Agent has not run for over a day'), tone: 'warning' },
   'never-ran': { label: bi('Agent ještě neběžel', 'Agent has not run yet'), tone: 'neutral' },
   disabled: { label: bi('Agent je vypnutý', 'Agent is switched off'), tone: 'neutral' },
@@ -43,7 +44,7 @@ export function VulnTriageNotes() {
     <p>
       <StatusBadge status={data.state} label={state.label[language]} tone={state.tone} />
       {data.lastRunAt && <> {t('Poslední běh', 'Last run')}: {when(data.lastRunAt)}</>}
-      {data.state === 'degraded' && data.reason && <> · {data.reason}</>}
+      {(data.state === 'degraded' || data.state === 'partial') && data.reason && <> · {data.reason}</>}
     </p>
     <p style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
       {t('Agent denně porovnává kritické nálezy s veřejnými zprávami OSV. Text napsal jazykový model, před použitím ho ověřte. Rozhoduje člověk.',
@@ -58,7 +59,7 @@ export function VulnTriageNotes() {
       {n.summary ? <p>{n.summary}</p> : <p>{t('Model poznámku nedodal, nález ale platí.', 'The model gave no note; the finding still stands.')}</p>}
       {n.mitigation && <p><strong>{t('Návrh nápravy', 'Proposed mitigation')}:</strong> {n.mitigation}</p>}
       <p style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-        {n.affectedImages.length > 0 && <>{t('Běží v', 'Running in')}: {n.affectedImages.join(', ')} · </>}
+        {n.affectedImages.length > 0 && <>{t('V době nálezu běžela v', 'Ran at the time in')}: {n.affectedImages.join(', ')} · </>}
         {when(n.recordedAt)}{n.modelId && ` · ${n.modelId}`}
       </p>
     </article>)}

@@ -27,13 +27,13 @@ class VulnIntelRunServiceTest {
     private val policy = FixedPolicy()
     private val state = MemoryState()
 
-    private fun service(lookups: Int = 25) = VulnIntelRunService(
+    private fun service(lookups: Int = 25, maxNotes: Int = 5) = VulnIntelRunService(
         inventory,
         web,
         notes,
         policy,
         state,
-        VulnIntelLimits(40000, 1000, 5, lookups, Duration.ofDays(30)),
+        VulnIntelLimits(40000, 1000, maxNotes, lookups, Duration.ofDays(30)),
         OSV,
         Clock.fixed(now, ZoneOffset.UTC),
     )
@@ -82,8 +82,8 @@ class VulnIntelRunServiceTest {
         assertThat(service().run().livenessEarned).isTrue()
     }
 
-    // --- Dedupe guard. Falsified by hand: removing the `state.issueFor(...) == null` filter in
-    // run() makes the second run fetch and file again.
+    // --- Dedupe guard. Falsified by hand: removing the `state.hasNote(...)` filter makes the
+    // second run fetch and record again.
     @Test
     fun `a CVE with a note from an earlier run is neither fetched nor recorded again`(): Unit = runBlocking {
         service().run()
@@ -153,6 +153,43 @@ class VulnIntelRunServiceTest {
         inventory.snapshot = InventorySnapshot.Available(1, listOf(entry("CVE-1/../../evil")))
         service().run()
         assertThat(web.calls).isEmpty()
+    }
+
+    @Test
+    fun `a run that left candidates unexamined is PARTIAL, never SUCCEEDED`(): Unit = runBlocking {
+        inventory.snapshot = InventorySnapshot.Available(
+            2,
+            listOf(entry("CVE-2026-1000", pkg = "zlib"), entry("CVE-2026-1001", pkg = "zlib")),
+        )
+        assertThat(service(lookups = 1).run().relevant).isZero()
+        assertThat(state.lastRun()?.outcome).isEqualTo(RunOutcome.PARTIAL)
+        assertThat(state.lastRun()?.reason).contains("1 not examined")
+    }
+
+    @Test
+    fun `a run with one unreadable advisory or a malformed id is PARTIAL`(): Unit = runBlocking {
+        inventory.snapshot = InventorySnapshot.Available(2, listOf(entry("CVE-2026-1000"), entry("CVE-2026-9999")))
+        service().run()
+        assertThat(state.lastRun()?.outcome).isEqualTo(RunOutcome.PARTIAL)
+        inventory.snapshot = InventorySnapshot.Available(1, listOf(entry("../../etc")))
+        assertThat(service().run().outcome).isEqualTo(RunOutcome.PARTIAL)
+    }
+
+    @Test
+    fun `at the note cap the rest stays unexamined and goes first next time`(): Unit = runBlocking {
+        inventory.snapshot = InventorySnapshot.Available(2, listOf(entry("CVE-2026-1000"), entry("CVE-2026-1001")))
+        web.records["CVE-2026-1001"] = osvRecord("CVE-2026-1001")
+        val first = service(maxNotes = 1).run()
+        assertThat(first.notesRecorded to first.deferred).isEqualTo(1 to 1)
+        assertThat(first.outcome).isEqualTo(RunOutcome.PARTIAL)
+        assertThat(service(maxNotes = 1).run().notesRecorded).isEqualTo(1)
+        assertThat(state.rows.map { it.finding.vulnId }).containsExactly("CVE-2026-1000", "CVE-2026-1001")
+    }
+
+    @Test
+    fun `a denied finding costs no model call`(): Unit = runBlocking {
+        policy.allow = false
+        assertThat(service().run().tokensUsed).isZero()
     }
 
     @Test

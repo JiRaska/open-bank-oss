@@ -82,8 +82,8 @@ class VulnIntelRunService(
         state.recordRunEnd(
             runId,
             clock.instant(),
-            if (outcome.livenessEarned) RunOutcome.SUCCEEDED else RunOutcome.DEGRADED,
-            outcome.blindReason,
+            outcome.outcome,
+            outcome.incompleteReason,
         )
         return outcome
     }
@@ -99,20 +99,26 @@ class VulnIntelRunService(
             return result(RunTally(), 0, 0, blind = "inventory is empty — no container has a scan report")
         }
 
-        val byCve = available.critical.filter { VULN_ID.matches(it.vulnId) }.groupBy { it.vulnId }.toSortedMap()
+        val (readable, malformed) = available.critical.partition { VULN_ID.matches(it.vulnId) }
+        val byCve = readable.groupBy { it.vulnId }.toSortedMap()
         val open = byCve.filterKeys { !state.hasNote(VulnFinding.fingerprintOf(it)) }
         val tally = RunTally()
+        // An id that may not become a URL is still a critical finding nobody looked up.
+        tally.unverified += malformed.distinctBy { it.vulnId }.size
         // Least-recently-examined first (never-examined before anything), id as the tie-break, so a
         // capped run rotates: what was looked at last run goes to the back of the queue.
         val seen = state.lastExamined(open.keys)
         val lookups = open.entries
             .sortedWith(compareBy({ seen[it.key] ?: Instant.MIN }, { it.key }))
             .take(limits.maxLookupsPerRun)
-        tally.deferred += open.size - lookups.size
+        // At the note cap (or a kill) the rest stays unexamined, so the next run starts with it.
+        var examined = 0
         for ((cve, occurrences) in lookups) {
-            if (killed) break
+            if (killed || tally.recorded >= limits.maxNotesPerRun) break
             examine(cve, occurrences, tally)
+            examined++
         }
+        tally.deferred += open.size - examined
         return result(tally, available.totalReports, open.size)
     }
 
@@ -130,8 +136,7 @@ class VulnIntelRunService(
         state.recordExamined(cve, if (basis == null) OUTCOME_NOT_RELEVANT else OUTCOME_RELEVANT, clock.instant())
         if (basis == null) return
         tally.relevant++
-        val note = draftNote(cve, occurrences, fetch, tally)
-        deliver(VulnFinding(cve, url, fetch.sha256, basis, occurrences, note), tally)
+        deliver(VulnFinding(cve, url, fetch.sha256, basis, occurrences, note = null), fetch, tally)
     }
 
     private suspend fun draftNote(
@@ -146,23 +151,24 @@ class VulnIntelRunService(
         return note
     }
 
-    private suspend fun deliver(finding: VulnFinding, tally: RunTally) {
-        val model = finding.note != null
-        if (tally.recorded >= limits.maxNotesPerRun) {
-            tally.deferred++
-            state.recordFinding(finding, FindingDisposition.DEFERRED, audit(finding, "not evaluated", model))
-            return
-        }
+    /** The policy decides before the model is called: a denied finding costs no tokens. */
+    private suspend fun deliver(
+        match: VulnFinding,
+        fetch: com.openbank.vulnintel.domain.SourceFetch,
+        tally: RunTally,
+    ) {
         val decision = policy.decide()
         if (!decision.allow) {
             tally.deferred++
             state.recordFinding(
-                finding,
+                match,
                 FindingDisposition.POLICY_DENIED,
-                audit(finding, "deny: ${decision.reason}", model),
+                audit(match, "deny: ${decision.reason}", model = false),
             )
             return
         }
+        val finding = match.copy(note = draftNote(match.vulnId, match.occurrences, fetch, tally))
+        val model = finding.note != null
         val disposition =
             if (model) FindingDisposition.RECORDED else FindingDisposition.RECORDED_WITHOUT_NOTE
         state.recordFinding(finding, disposition, audit(finding, "allow: ${decision.reason}", model, draft = true))
@@ -203,6 +209,6 @@ class VulnIntelRunService(
          * A vuln id becomes a URL path segment, and it comes from a scan report: only plain
          * advisory-id characters pass, so a report cannot steer the fetch elsewhere.
          */
-        val VULN_ID = Regex("^[A-Z]{2,10}-[0-9A-Za-z-]{4,40}$")
+        val VULN_ID = Regex("^[A-Z][A-Z0-9]{1,9}-[0-9A-Za-z-]{4,40}$")
     }
 }

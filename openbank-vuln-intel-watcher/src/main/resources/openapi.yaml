@@ -82,8 +82,8 @@ components:
       properties:
         startedAt: { type: string, format: date-time }
         finishedAt: { type: [string, 'null'], format: date-time }
-        outcome: { type: [string, 'null'], enum: [SUCCEEDED, DEGRADED, null], description: Null while unfinished }
-        reason: { type: [string, 'null'], description: Why a run could not see the inventory }
+        outcome: { type: [string, 'null'], enum: [SUCCEEDED, PARTIAL, DEGRADED, null], description: Null while unfinished; only SUCCEEDED looked up every candidate }
+        reason: { type: [string, 'null'], description: Why the run was blind, or how much it left open }
     RecordedFinding:
       type: object
       required: [vulnId, matchedOn, advisoryUrl, affectedImages, summary, mitigation, modelId, recordedAt]

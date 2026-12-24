@@ -14,8 +14,8 @@ export type VulnNote = {
   modelId: string | null
   recordedAt: string
 }
-/** `ok` is the only state in which an empty list means that the agent found nothing. */
-export type NotesState = 'ok' | 'disabled' | 'never-ran' | 'degraded' | 'stale' | 'unavailable'
+/** Only `ok` looked up every candidate: in no other state does an empty list mean "nothing found". */
+export type NotesState = 'ok' | 'disabled' | 'never-ran' | 'partial' | 'degraded' | 'stale' | 'unavailable'
 export type VulnNotes = { state: NotesState; lastRunAt: string | null; reason: string | null; notes: VulnNote[] }
 
 /** The agent runs once a day; one missed run plus slack is stale. */
@@ -48,6 +48,6 @@ export function parseVulnNotes(body: unknown, now = Date.now()): VulnNotes {
   const state: NotesState = !body.enabled ? 'disabled'
     : !run ? 'never-ran'
     : age > STALE_MS || age < -CLOCK_SKEW_MS ? 'stale'
-    : run.outcome === 'SUCCEEDED' ? 'ok' : 'degraded'
+    : run.outcome === 'SUCCEEDED' ? 'ok' : run.outcome === 'PARTIAL' ? 'partial' : 'degraded'
   return { state, lastRunAt, reason: run ? text(run.reason) : null, notes: notes as VulnNote[] }
 }

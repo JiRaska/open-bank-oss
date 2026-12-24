@@ -62,6 +62,8 @@ enum class FindingDisposition {
     /** Stored, but the model gave no note: a human can see it, and the next run tries the note again. */
     RECORDED_WITHOUT_NOTE,
     POLICY_DENIED,
+
+    /** No longer written: a finding past the note cap is left unexamined. Kept to read older rows. */
     DEFERRED,
     ;
 
@@ -107,8 +109,12 @@ data class VulnIntelAudit(
     val affectedImages: String,
 )
 
-/** How a started run ended. An unfinished run (a crash) has none, which readers show as such. */
-enum class RunOutcome { SUCCEEDED, DEGRADED }
+/**
+ * How a started run ended. Only SUCCEEDED means every critical CVE without a note was looked up, so
+ * only then does "no findings" mean "nothing found". PARTIAL left some of them open; DEGRADED saw or
+ * delivered nothing. An unfinished run (a crash) has none, which readers show as such.
+ */
+enum class RunOutcome { SUCCEEDED, PARTIAL, DEGRADED }
 
 /** The latest run that started. [outcome] null = it has not finished. */
 data class LastRun(val startedAt: Instant, val finishedAt: Instant?, val outcome: RunOutcome?, val reason: String?)
@@ -151,6 +157,22 @@ data class VulnIntelRunResult(
             blindReason == null &&
             (candidates == 0 || advisoriesFetched > 0) &&
             (relevant == 0 || notesRecorded > 0)
+
+    val outcome: RunOutcome
+        get() = when {
+            !livenessEarned -> RunOutcome.DEGRADED
+            deferred > 0 || advisoriesUnverified > 0 -> RunOutcome.PARTIAL
+            else -> RunOutcome.SUCCEEDED
+        }
+
+    /** Counts only, for a reader who must judge how much the run left open. */
+    val incompleteReason: String?
+        get() = when {
+            blindReason != null -> blindReason
+            outcome == RunOutcome.SUCCEEDED -> null
+            else -> "$deferred not examined or not recorded, $advisoriesUnverified advisories unreadable, " +
+                "of $candidates candidates"
+        }
 
     /** API v1 compatibility: this agent no longer writes to GitHub, so both are always zero. */
     val issuesFiled: Int get() = 0

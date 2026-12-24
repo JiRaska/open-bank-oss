@@ -69,6 +69,6 @@ enabling:
    examination rows are the only record of what the agent decided, non-actions included.
 3. Confirm that ConfigMap `vuln-findings` in the agent's namespace holds a fresh file.
 
-Enforcement: `check-cnpg-backup-declared.py` fails if this Deployment's
-`OPENBANK_VULN_INTEL_WATCHER_ENABLED` is anything but `"false"` while `vulnintel-db` is still
-backup-exempt.
+No gate proves step 2: `check-cnpg-backup-declared.py` requires that a backup is declared, and the
+alert `PostgresNoRecoveryPoint` fires when none completes. Read
+`status.firstRecoverabilityPoint` and list the stored objects.

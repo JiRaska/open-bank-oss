@@ -66,6 +66,7 @@ collector (ADR-0408 D1, D3), the LiteLLM gateway, and the VEX verdict (a human's
 | **Tampering** | A stopped collector leaves an old file that reads as current | The file carries its observation time; older than 3 h, or from the future, makes the run blind | — |
 | **Repudiation** | An entry cannot be traced to its evidence | Each finding row stores model id, prompt hash, tool calls, policy decision, vuln id, advisory URL, sha256 and images; each run stores how it ended | — |
 | **Information disclosure** | Inventory data leaks to a public site | No GitHub or other internet egress; requests to the web go through the broker and carry only a CVE id in the path | Which CVE ids we look up is observable by OSV |
+| **Information disclosure** | The hosted model learns what runs where | The prompt carries the CVE, package and fixed version; namespace and image are withheld | The model provider learns that a package with that CVE runs here |
 | **Information disclosure** | Staff without the detail permission read what is vulnerable where | Role and audience check on `GET /findings`; the admin-ui route checks `vulns:detail` as well | — |
 | **Denial of service** | A lookup cap starves new CVEs (the same first N re-read forever) | Every examined CVE is recorded with its outcome; lookups go least-recently-examined first, so a capped run rotates | — |
 | **Denial of service** | A fault floods the notes | At most 5 notes per run, one note per CVE, runs_per_day counted in the database | — |

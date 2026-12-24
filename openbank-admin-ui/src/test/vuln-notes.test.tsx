@@ -25,6 +25,7 @@ describe('parseVulnNotes', () => {
     ['ok', { enabled: true, lastRun: run(), findings: [finding] }],
     ['disabled', { enabled: false, lastRun: run(), findings: [] }],
     ['never-ran', { enabled: true, lastRun: null, findings: [] }],
+    ['partial', { enabled: true, lastRun: run({ outcome: 'PARTIAL', reason: 'r' }), findings: [] }],
     ['degraded', { enabled: true, lastRun: run({ outcome: 'DEGRADED', reason: 'r' }), findings: [] }],
     ['degraded', { enabled: true, lastRun: run({ outcome: null, finishedAt: null }), findings: [] }],
     ['stale', { enabled: true, lastRun: run({ startedAt: '2026-12-23T09:00:00Z' }), findings: [] }],
@@ -77,6 +78,10 @@ describe('VulnTriageNotes', () => {
   it('an empty list reads as "nothing found" only after a successful recent run', async () => {
     show(parseVulnNotes({ enabled: true, lastRun: run(), findings: [] }, now))
     expect(await screen.findByText(/No newly published critical/)).toBeTruthy()
+    cleanup()
+    show(parseVulnNotes({ enabled: true, lastRun: run({ outcome: 'PARTIAL', reason: '3 not examined' }), findings: [] }, now))
+    expect(await screen.findByText(/3 not examined/)).toBeTruthy()
+    expect(screen.queryByText(/No newly published critical/)).toBeNull()
     cleanup()
     show(NOTES_UNAVAILABLE)
     expect(await screen.findByText(/does not mean that nothing affects us/)).toBeTruthy()
