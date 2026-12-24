@@ -34,7 +34,7 @@ import java.util.UUID
 class NotificationResourceRedactionTest {
 
     private val repo = mockk<NotificationRepository>()
-    private val resource = NotificationResource().also { it.repo = repo }
+    private val resource = TestCallers.resource(repo)
 
     private val id: UUID = UUID.randomUUID()
     private val partyId: UUID = UUID.randomUUID()
@@ -101,7 +101,7 @@ class NotificationResourceRedactionTest {
         coEvery { repo.findByIdAndParty(id, partyId) } returns row(template, earlier)
         val current = AccountRestrictionCopy.render("CZ-1", null).second
 
-        assertThat(body(resource.getNotification(id, partyId.toString()))["body"]).isEqualTo(current)
+        assertThat(body(resource.getNotification(id, partyId))["body"]).isEqualTo(current)
         assertThat(body(resource.getOwnNotification(id, partyId))["body"]).isEqualTo(current)
         assertThat(body(resource.getNotification(id))["body"]).isEqualTo(earlier)
 
@@ -133,7 +133,7 @@ class NotificationResourceRedactionTest {
                 coEvery { repo.findById(id) } returns row(template, stored)
                 coEvery { repo.findByIdAndParty(id, partyId) } returns row(template, stored)
 
-                assertThat(body(resource.getNotification(id, partyId.toString()))["body"]).isEqualTo(start + end)
+                assertThat(body(resource.getNotification(id, partyId))["body"]).isEqualTo(start + end)
                 assertThat(body(resource.getOwnNotification(id, partyId))["body"]).isEqualTo(start + end)
                 assertThat(body(resource.getNotification(id))["body"]).isEqualTo(stored)
 

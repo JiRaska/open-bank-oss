@@ -59,6 +59,9 @@ template copy; that assignment lives in the identity provider, not in this repos
 account number only. `reason` stays an accepted variable, so a request that still carries it is not
 refused; it is not rendered. Deploy this service before account-service, which stops sending it. A
 customer-scoped read returns this text and staff read the stored record. A customer-scoped read of
-`PAYMENT_RELEASE_FAILED` names the payment and the business and no reason. The customer-edge header only
-selects the narrower view and grants nothing. Evidence: `NotificationCopyCatalogTest`,
-`NotificationResourceRedactionTest`.
+`PAYMENT_RELEASE_FAILED` names the payment and the business and no reason. The verified token
+decides who reads the stored text (`CustomerContextResolver`, #17843): a customer-acting caller without the
+header gets 404, a header that names another party gets 404, a malformed one is refused, and a machine
+account reads the customer text whatever it sends. The stored text goes only to an interactive staff token
+without the header. Evidence: `NotificationCopyCatalogTest`,
+`NotificationResourceRedactionTest`, `NotificationReadScopeTest`.

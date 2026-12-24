@@ -33,6 +33,8 @@ Historie omezená na konkrétní profil vrací nepovinné `proposalId` u oznáme
 
 Získá jednu notifikaci podle `notificationId` (uuid). Vrací plný záznam včetně `body`. `404`, pokud nenalezeno.
 
+S hlavičkou `X-Customer-Party-Id` musí záznam patřit danému zákazníkovi, jinak je odpověď `404`. Volající, který jedná za zákazníky, musí hlavičku poslat. Uložený text dvou šablon níže čte jen přihlášený pracovník, který hlavičku neposílá; každý jiný volající čte zákaznický text.
+
 ### Text o omezení účtu
 
 `ACCOUNT_FROZEN` má jeden pevný text v češtině a angličtině, stejný pro každé omezení. Uvádí účet a vyzývá zákazníka, aby kontaktoval podporu. Proměnná `reason` se přijímá, ale nevykresluje. Čtení pro zákazníka vrací tento text, personál čte uložený záznam.

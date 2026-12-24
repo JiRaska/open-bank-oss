@@ -6,6 +6,9 @@ package com.openbank.notification.infrastructure.rest
 
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.CustomerContext
+import com.openbank.libs.authz.CustomerContextResolver
+import com.openbank.libs.authz.CustomerScope
+import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.notification.domain.AccountRestrictionCopy
 import com.openbank.notification.domain.ReleaseFailureCopy
 import com.openbank.notification.domain.model.NotificationTemplate
@@ -14,6 +17,7 @@ import com.openbank.notification.domain.model.OperatorMessageTemplateSensitivity
 import com.openbank.notification.domain.model.TemplateSensitivity
 import com.openbank.notification.infrastructure.persistence.entity.NotificationEntity
 import com.openbank.notification.infrastructure.persistence.repository.NotificationRepository
+import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
 import jakarta.inject.Inject
 import jakarta.ws.rs.Consumes
@@ -43,6 +47,10 @@ private const val KEYSET_PAGE_MODE = "KEYSET"
 class NotificationResource {
 
     @Inject lateinit var repo: NotificationRepository
+
+    @Inject lateinit var customerContext: CustomerContextResolver
+
+    @Inject lateinit var identity: SecurityIdentity
 
     @GET
     @RolesAllowed("ROLE_VIEWER", "ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_API")
@@ -86,6 +94,12 @@ class NotificationResource {
         ).build()
     }
 
+    /**
+     * The verified token decides the reach, never the header's absence (#17843). A caller that acts for
+     * a customer reads that customer's own record only; without the header it reads nothing. The stored
+     * text goes to a signed-in member of staff alone, so every machine reads the customer copy. Each
+     * refusal is the same 404 as an unknown id.
+     */
     @GET
     @Path("/{id}")
     @RolesAllowed("ROLE_VIEWER", "ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_API")
@@ -93,11 +107,13 @@ class NotificationResource {
     @Operation(summary = "Get notification by ID")
     suspend fun getNotification(
         @PathParam("id") id: UUID,
-        @HeaderParam(CustomerContext.HEADER) customerPartyId: String? = null,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID? = null,
     ): Response {
-        val n = repo.findById(id) ?: return Response.status(404).build()
-        // customer-edge names the customer it reads for; staff read the stored record.
-        return Response.ok(notificationView(n, forCustomer = customerPartyId != null)).build()
+        val scope = customerContext.scope(customerPartyId)
+        val n = repo.findById(id)?.takeIf { scope.permits(it.partyId) } ?: return Response.status(404).build()
+        val staff = scope == CustomerScope.Unscoped &&
+            ServiceAccountIdentity.isInteractiveHumanToken(identity.principal)
+        return Response.ok(notificationView(n, forCustomer = !staff)).build()
     }
 
     /**

@@ -13,8 +13,11 @@ import io.quarkus.test.security.TestSecurity
 import io.restassured.RestAssured.given
 import io.restassured.response.Response
 import jakarta.inject.Inject
+import org.hamcrest.Matchers.anyOf
+import org.hamcrest.Matchers.containsString
 import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.hasSize
+import org.hamcrest.Matchers.not
 import org.hamcrest.Matchers.nullValue
 import org.junit.jupiter.api.MethodOrderer.OrderAnnotation
 import org.junit.jupiter.api.Order
@@ -122,6 +125,14 @@ class CustomerNotificationCenterJourneyE2E {
             .body("body", equalTo("test body"))
 
         given().get("/api/v1/notifications/${UUID.randomUUID()}").then().statusCode(404)
+
+        // The customer header narrows the read: the owner passes, another party and a malformed value do not.
+        val header = "X-Customer-Party-Id"
+        given().header(header, partyA).get("/api/v1/notifications/${notificationIds[0]}").then().statusCode(200)
+        given().header(header, partyB).get("/api/v1/notifications/${notificationIds[0]}").then().statusCode(404)
+        given().header(header, "not-a-uuid").get("/api/v1/notifications/${notificationIds[0]}").then()
+            .statusCode(anyOf(equalTo(400), equalTo(404)))
+            .body(not(containsString("test body")))
     }
 
     @Test
