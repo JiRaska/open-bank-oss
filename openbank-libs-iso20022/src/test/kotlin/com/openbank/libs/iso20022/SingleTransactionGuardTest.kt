@@ -111,10 +111,33 @@ class SingleTransactionGuardTest {
     }
 
     @ParameterizedTest
+    @EnumSource(Message::class)
+    fun `refuses a second transaction in another namespace`(message: Message) {
+        val xml = message.sample()
+        val end = "</${message.txElement}>"
+        assertRefused(message, xml.replace(end, "$end<x:${message.txElement} xmlns:x=\"urn:example:other\"/>"))
+    }
+
+    @ParameterizedTest
+    @EnumSource(Message::class)
+    fun `accepts a sibling extension element`(message: Message) {
+        val end = "</${message.txElement}>"
+        message.read(message.sample().replace(end, "$end<x:Extension xmlns:x=\"urn:example:other\"/>"))
+    }
+
+    @ParameterizedTest
+    @EnumSource(Message::class, names = ["PACS_004", "PACS_008", "PACS_009"])
+    fun `accepts a transaction count of one written with leading zeros`(message: Message) {
+        for (count in listOf("01", "000000000000001")) {
+            message.read(message.sample().replace("<NbOfTxs>1</NbOfTxs>", "<NbOfTxs>$count</NbOfTxs>"))
+        }
+    }
+
+    @ParameterizedTest
     @EnumSource(Message::class, names = ["PACS_004", "PACS_008", "PACS_009"])
     fun `refuses a declared transaction count other than one`(message: Message) {
         val xml = message.sample()
-        for (count in listOf("0", "2", "", "one")) {
+        for (count in listOf("0", "2", "", "one", "+1", "0000000000000001")) {
             assertRefused(message, xml.replace("<NbOfTxs>1</NbOfTxs>", "<NbOfTxs>$count</NbOfTxs>"))
         }
     }
@@ -133,8 +156,12 @@ class SingleTransactionGuardTest {
 
     @ParameterizedTest
     @CsvSource(
-        "PACS_004, 0.00001", "PACS_004, 1234567890123.45678", "PACS_004, 100",
-        "PACS_008, 123456789012345678", "PACS_008, 12.340000", "PACS_009, 0012.34",
+        "PACS_004, 0.00001",
+        "PACS_004, 1234567890123.45678",
+        "PACS_004, 100",
+        "PACS_008, 123456789012345678",
+        "PACS_008, 12.340000",
+        "PACS_009, 0012.34",
     )
     fun `accepts an amount within the ISO limits`(message: Message, amount: String) {
         message.read(withAmount(message, amount))
