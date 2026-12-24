@@ -174,7 +174,13 @@ class PublishSimulationGate(
         // One permit from the replica's shared replay pool (backtest, explain, this gate): a run is
         // ~1 GB of short-lived allocation, so the cap bounds GC and CPU pressure; beyond it, 429.
         val result = permits.withPermit {
-            val portfolio = portfolios.generate(seed, PORTFOLIO_SIZE, currency, range, listOfNotNull(baseline, candidate))
+            val portfolio = portfolios.generate(
+                seed,
+                PORTFOLIO_SIZE,
+                currency,
+                range,
+                listOfNotNull(baseline, candidate),
+            )
             engine.run(baseline ?: candidate, candidate, portfolio, range)
         }
         val changed = result.changedAccounts

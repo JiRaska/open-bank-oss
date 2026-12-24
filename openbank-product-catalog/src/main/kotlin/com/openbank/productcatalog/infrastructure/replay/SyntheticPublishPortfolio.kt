@@ -31,8 +31,10 @@ import java.util.SplittableRandom
  * exceed the running balance: the gate measures the revision, not the overdraft rule.
  *
  * When any replayed revision allocates repayments, every holding is a loan instead: it owes fees,
- * penalty, interest and principal (each component is absent on some holdings) and is repaid monthly,
- * in part, exactly, or by more than is owed, so allocation, clearance and refusal are all replayed.
+ * penalty, interest and principal (each component is absent on some holdings) and is repaid monthly.
+ * Half are cleared, some after an attempt to pay more than is owed. The other half end the replay still
+ * owing, most of them after paying so little that not even fees, penalty and interest are settled: only
+ * those show a changed allocation order, because what is settled in full adds up the same in every order.
  * Both revisions see the same loans; what is due does not grow during the replay, because the
  * instalment plan is the consumer's and not part of the revision.
  */
@@ -111,9 +113,16 @@ class SyntheticPublishPortfolio : SyntheticPortfolioSource {
     private fun sometimes(random: SplittableRandom, maxCents: Long): BigDecimal =
         if (random.nextInt(PERCENT) < COMPONENT_DUE_PERCENT) cents(random.nextLong(1, maxCents)) else cents(0)
 
-    /** Month-end repayments of a random part of the opening debt; the last one is exact or one cent over. */
-    private fun repayments(due: LoanDue, from: LocalDate, to: LocalDate, random: SplittableRandom): List<ReplayPosting> {
+    /** Month-end repayments, each a random part of what is left; a clearing loan ends with an exact one. */
+    private fun repayments(
+        due: LoanDue,
+        from: LocalDate,
+        to: LocalDate,
+        random: SplittableRandom,
+    ): List<ReplayPosting> {
         var left = due.fees + due.penalty + due.interest + due.principal
+        val clears = random.nextBoolean()
+        val parts = if (clears) CLEARING_PARTS else random.nextLong(CLEARING_PARTS, SLOWEST_PARTS)
         val out = ArrayList<ReplayPosting>()
         fun repay(on: LocalDate, amount: BigDecimal) {
             out += ReplayPosting(on, Posting(EventKind.TRANSFER_IN, PostingDirection.CREDIT, amount))
@@ -123,12 +132,12 @@ class SyntheticPublishPortfolio : SyntheticPortfolioSource {
         for ((i, on) in monthEnds.withIndex()) {
             if (left.signum() == 0) break
             val leftCents = left.unscaledValue().toLong()
-            if (i == monthEnds.lastIndex || random.nextInt(CLEAR_ONE_IN) == 0) {
+            if (clears && (i == monthEnds.lastIndex || random.nextInt(CLEAR_ONE_IN) == 0)) {
                 if (random.nextBoolean()) repay(on, left + ONE_CENT)
                 repay(on, left)
                 left = cents(0)
             } else {
-                val part = cents(random.nextLong(1, leftCents / REPAYMENT_PARTS + 2).coerceAtMost(leftCents))
+                val part = cents(random.nextLong(1, leftCents / parts + 2).coerceAtMost(leftCents))
                 repay(on, part)
                 left -= part
             }
@@ -197,7 +206,10 @@ class SyntheticPublishPortfolio : SyntheticPortfolioSource {
         private const val LOAN_INTEREST_MAX_CENTS = 100_000L
         private const val LOAN_PRINCIPAL_MAX_CENTS = 1_000_000L
         private const val CLEAR_ONE_IN = 12
-        private const val REPAYMENT_PARTS = 4
+
+        /** A repayment is at most this fraction of what is left: a quarter, down to one 400th. */
+        private const val CLEARING_PARTS = 4L
+        private const val SLOWEST_PARTS = 400L
         private val ONE_CENT: BigDecimal = BigDecimal.valueOf(1, 2)
 
         /** Cumulative percent, then a balance band in cents: 35 % under 1 000, 40 % to 10 000, 20 % to 100 000, 5 % tail. */

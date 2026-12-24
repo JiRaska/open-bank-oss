@@ -148,12 +148,14 @@ class PublishSimulationGateTest {
             .generate(v.portfolioSeed, v.portfolioSize, "CZK", range, listOf(loan))
         val result = ProductReplay(ProductInterpreter(FinanceProductArithmetic)).run(loan, portfolio, range)
         assertThat(result.conserved).isTrue()
-        // Every generated debt is cleared by its last repayment, so everything accepted equals everything owed.
-        val owed = portfolio.accounts.sumOf {
-            val due = checkNotNull(it.initialState.loanDue)
-            due.fees + due.penalty + due.interest + due.principal
+        val stillOwed = portfolio.accounts.zip(result.accounts).map { (account, replayed) ->
+            val due = checkNotNull(account.initialState.loanDue)
+            val settled = replayed.posted.values.sumOf { it.credit }
+            due.fees + due.penalty + due.interest + due.principal - settled
         }
-        assertThat(result.conservation.getValue("CZK").credit).isEqualByComparingTo(owed)
+        assertThat(stillOwed).allSatisfy { assertThat(it).isNotNegative() }
+        assertThat(stillOwed).anySatisfy { assertThat(it).isZero() }
+        assertThat(stillOwed).anySatisfy { assertThat(it).isPositive() }
         assertThat(result.accounts).allSatisfy { assertThat(it.finalBalance).isEqualByComparingTo("0") }
         assertThat(result.accounts.sumOf { it.acceptedPostings }).isGreaterThan(v.portfolioSize)
         assertThat(result.accounts.sumOf { it.rejectedPostings }).isPositive()
@@ -163,7 +165,11 @@ class PublishSimulationGateTest {
     fun `a changed allocation order changes outcomes and requires an acknowledgement`() {
         val interestFirst = loan("INTEREST", "FEES", "PENALTY", "PRINCIPAL")
         val v = gate.evaluate(
-            offeringId, interestFirst, baselineId, loan("FEES", "PENALTY", "INTEREST", "PRINCIPAL"), "CZK",
+            offeringId,
+            interestFirst,
+            baselineId,
+            loan("FEES", "PENALTY", "INTEREST", "PRINCIPAL"),
+            "CZK",
         )
         assertThat(v.kind).isEqualTo(PublishSimulationGate.NEW_CONTRACTS)
         assertThat(v.valid).isTrue()
