@@ -132,7 +132,7 @@ class AbandonedSubmissionTest {
         override fun settlePayment(paymentId: UUID): DomesticPaymentStatus = DomesticPaymentStatus.SETTLED
     }
 
-    private fun sweep(client: WorkflowClient) = runBlocking { scheduler(client).sweep() }
+    private fun sweep(client: WorkflowClient): Unit = runBlocking { scheduler(client).sweep() }
 
     private fun scheduler(client: WorkflowClient, domainMetrics: DomainMetrics = mockk(relaxed = true)) =
         AbandonedSubmissionScheduler(

@@ -24,7 +24,7 @@ class KafkaCustomerNotificationPublisherTest {
     private val payment = UUID.randomUUID()
     private val party = UUID.randomUUID()
 
-    private fun publish() = runBlocking {
+    private fun publish(): Unit = runBlocking {
         publisher.notifyPaymentFailed(payment, party, BigDecimal("42.50"), "CZK", "of a technical problem")
     }
 
