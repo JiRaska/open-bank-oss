@@ -277,6 +277,7 @@ spec:
           annotations:
             absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
             subject_period: continuous
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-domestic-payment.md#debtor-account-check-before-submission"
             summary: "Domestic payments are waiting for the debtor account check"
             description: >-
               {{ $value | humanize }} checks of a debtor account got no usable answer in 15 minutes. The
@@ -287,12 +288,14 @@ spec:
             sum by (rail) (
               increase(openbank_payment_debtor_standing_given_up_total{rail="DOMESTIC"}[15m])
             ) > 0
+          for: 1m
           labels:
             severity: critical
             service: domestic-payment
           annotations:
             absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
             subject_period: continuous
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-domestic-payment.md#debtor-account-check-before-submission"
             summary: "Domestic payments rejected because the debtor account could not be checked"
             description: >-
               {{ $value | humanize }} domestic payment(s) were rejected unsent in 15 minutes because no attempt
@@ -319,6 +322,7 @@ spec:
           annotations:
             absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
             subject_period: continuous
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-domestic-payment.md#debtor-account-check-before-submission"
             summary: "Unusually many domestic payments refused by the debtor account check"
             description: >-
               {{ $value | humanize }} domestic payments were rejected before submission in an hour because
