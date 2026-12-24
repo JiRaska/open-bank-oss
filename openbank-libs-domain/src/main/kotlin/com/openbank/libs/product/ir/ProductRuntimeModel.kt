@@ -82,6 +82,11 @@ data class ProductState(
     val parameters: Map<String, BigDecimal> = emptyMap(),
     /** Loans only: what is due before the repayment. Null for a deposit, or when the consumer has no balances. */
     val loanDue: LoanDue? = null,
+    /**
+     * Term deposits: end of the CURRENT term, as last scheduled. Null means the first term, which ends
+     * `termMonths` after [openedOn]. Read by IR v2 only; a consumer that rolls deposits over must supply it.
+     */
+    val maturesOn: LocalDate? = null,
 )
 
 enum class PostingDirection { DEBIT, CREDIT }

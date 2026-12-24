@@ -190,7 +190,9 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
             emit(Instruction.Schedule(ruleId, revision.revisionHash, revision.irVersion, a.hook, a.tag, a.cadence, at))
         }
 
-        private fun maturityDate(): LocalDate = state.openedOn.plusMonths(revision.termDeposit!!.termMonths.toLong())
+        /** v1 always measures from [ProductState.openedOn], so it knows the first term only; its semantics are frozen. */
+        private fun maturityDate(): LocalDate = state.maturesOn?.takeIf { v2 }
+            ?: state.openedOn.plusMonths(revision.termDeposit!!.termMonths.toLong())
 
         private fun accrue() {
             val terms = revision.interest ?: return

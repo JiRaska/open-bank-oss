@@ -116,6 +116,7 @@ data class GoldenScenario(
             },
             parameters = (t["parameters"] as? Map<String, Any?> ?: emptyMap()).mapValues { dec(it.value) },
             loanDue = (t["loanDue"] as? Map<*, *>)?.let { loanDue(it) },
+            maturesOn = (t["maturesOn"] as? String)?.let { LocalDate.parse(it) },
         )
 
         @Suppress("UNCHECKED_CAST")

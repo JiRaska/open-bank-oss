@@ -22,6 +22,7 @@ object ProductStateTransition {
         var balance = state.balance
         var accrued = state.accruedInterest
         var loanDue = state.loanDue
+        var maturesOn = state.maturesOn
         val params = LinkedHashMap(state.parameters)
         val events = ArrayList(state.events)
         for (i in instructions) {
@@ -39,13 +40,15 @@ object ProductStateTransition {
                     }
                 }
                 is Instruction.Reprice -> params[i.parameter] = i.value
-                is Instruction.Reject, is Instruction.Schedule, is Instruction.Notify -> Unit
+                is Instruction.Schedule -> if (i.cadence == Cadence.AT_MATURITY) maturesOn = i.at ?: maturesOn
+                is Instruction.Reject, is Instruction.Notify -> Unit
             }
         }
         return state.copy(
             balance = balance,
             accruedInterest = accrued,
             loanDue = loanDue,
+            maturesOn = maturesOn,
             parameters = params,
             events = events,
             balanceSamples = state.balanceSamples + BalanceSample(on, balance),
