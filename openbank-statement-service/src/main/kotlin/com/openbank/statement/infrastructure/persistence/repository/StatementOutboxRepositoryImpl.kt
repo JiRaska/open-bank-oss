@@ -25,7 +25,6 @@ class StatementOutboxRepositoryImpl(clock: Clock) :
     PanacheRepository<StatementOutboxEntity> {
 
     override fun persistInTransaction(message: OutboxMessage): Uni<Void> {
-        val now = clock.instant()
         val e = StatementOutboxEntity().apply {
             eventId = message.eventId
             synthetic = message.synthetic
@@ -34,8 +33,8 @@ class StatementOutboxRepositoryImpl(clock: Clock) :
             payload = message.payload
             status = OutboxStatus.PENDING.name
             attemptCount = 0
-            createdAt = now
-            updatedAt = now
+            createdAt = message.createdAt
+            updatedAt = message.createdAt
         }
         return persist(e).replaceWithVoid()
     }
