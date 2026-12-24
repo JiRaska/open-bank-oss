@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.messaging.EventRetry
 import com.openbank.party.application.port.`in`.MarketingConsentProjectionUseCase
+import com.openbank.party.domain.model.ErasedPartyException
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.jboss.logging.Logger
@@ -69,9 +70,12 @@ class MarketingConsentEventConsumer(
 
             EventRetry.withRetry(log, "marketing consent projection", partyId) {
                 when (node.path("eventType").asText()) {
-                    "ConsentGranted" -> {
+                    "ConsentGranted" -> try {
                         projectionUseCase.applyGranted(partyId, consentId, occurredAt)
                         log.infof("Marketing consent GRANTED projected for party %s", partyId)
+                    } catch (e: ErasedPartyException) {
+                        // Final: no retry can succeed, and there is nobody left to project for.
+                        log.infof("Marketing consent for party %s not projected: %s", partyId, e.message)
                     }
                     "ConsentRevoked", "ConsentExpired" -> {
                         val applied = projectionUseCase.applyRevokedOrExpired(partyId, consentId, occurredAt)
