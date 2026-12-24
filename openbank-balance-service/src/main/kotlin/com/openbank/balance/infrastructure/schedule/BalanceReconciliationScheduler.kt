@@ -53,19 +53,21 @@ class BalanceReconciliationScheduler(
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
     suspend fun runDaily() {
-        val ran = clusterLock.tryRunExclusively(JOB_NAME) {
-            try {
+        try {
+            val ran = clusterLock.tryRunExclusively(JOB_NAME) {
                 val report = reconcile.reconcile(LocalDate.now(clock))
                 if (report.hasDrift) {
                     log.warnf("Daily balance reconciliation found drift: %s", report.driftedCurrencies)
                 }
-                liveness?.recordSuccess()
-            } catch (ex: Exception) {
-                log.errorf(ex, "Daily balance reconciliation failed: %s", ex.message)
             }
-        }
-        if (ran == null) {
-            log.infof("Daily balance reconciliation: another pod already holds this tick's lock — skipping")
+            if (ran == null) {
+                log.infof("Daily balance reconciliation: another pod already holds this tick's lock — skipping")
+            } else {
+                // After commit, never inside the block: a rolled-back run is not a success.
+                liveness?.recordSuccess()
+            }
+        } catch (ex: Exception) {
+            log.errorf(ex, "Daily balance reconciliation failed: %s", ex.message)
         }
     }
 

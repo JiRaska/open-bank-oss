@@ -27,6 +27,9 @@ import org.jboss.logging.Logger
  * nested `Panache.withTransaction`/`withSession` calls it makes participate in the same
  * transaction, per Hibernate Reactive's context-bound session propagation) for exactly the
  * lifetime the lock is held.
+ *
+ * A joined transaction that fails does not mark this one rollback-only; only a failure that escapes
+ * [block] rolls back, which is why [ClusterLock.tryRunExclusively] forbids swallowing one inside it.
  */
 @ApplicationScoped
 class PostgresClusterLock : ClusterLock {

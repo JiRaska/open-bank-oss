@@ -6,6 +6,7 @@ package com.openbank.transaction.infrastructure.partition
 
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessMetrics
+import com.openbank.libs.persistence.lock.ClusterLock
 import com.openbank.libs.persistence.partition.PartitionMaintenance
 import com.openbank.libs.persistence.partition.PartitionMaintenanceReport
 import com.openbank.libs.persistence.partition.PartitionPolicy
@@ -46,11 +47,13 @@ class TransactionPartitionMaintainerTest {
         .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, "transaction-partition-maintenance")
         .gauge()
         ?.value()
-    private val maintainer = TransactionPartitionMaintainer(
+    private val maintainer = maintainer(NoOpClusterLock())
+
+    private fun maintainer(lock: ClusterLock) = TransactionPartitionMaintainer(
         clock = clock,
         executor = executor,
         futureYears = 2,
-        clusterLock = NoOpClusterLock(),
+        clusterLock = lock,
         domainMetrics = metrics,
     ).apply { onStart(mockk(relaxed = true)) }
 
@@ -88,5 +91,45 @@ class TransactionPartitionMaintainerTest {
         maintainer.maintain()
 
         assertThat(successRecorded()).describedAs("a failed pass must leave liveness unrecorded").isEqualTo(0.0)
+    }
+
+    @Test
+    fun `a failure escapes the lock block, so its transaction rolls back`(): Unit = runBlocking {
+        mockkObject(PartitionMaintenance)
+        coEvery {
+            PartitionMaintenance.maintain(any(), any<PartitionPolicy>(), executor)
+        } throws IllegalStateException("db down")
+        var rolledBack = false
+        val lock = object : ClusterLock {
+            override suspend fun <T> tryRunExclusively(jobName: String, block: suspend () -> T): T? = try {
+                block()
+            } catch (ex: IllegalStateException) {
+                rolledBack = true
+                throw ex
+            }
+        }
+
+        maintainer(lock).maintain()
+
+        assertThat(rolledBack).isTrue()
+        assertThat(successRecorded()).isEqualTo(0.0)
+    }
+
+    @Test
+    fun `a failed commit is contained and records no success`(): Unit = runBlocking {
+        mockkObject(PartitionMaintenance)
+        coEvery {
+            PartitionMaintenance.maintain(any(), any<PartitionPolicy>(), executor)
+        } returns PartitionMaintenanceReport(emptyList(), emptyList(), 0)
+        val lock = object : ClusterLock {
+            override suspend fun <T> tryRunExclusively(jobName: String, block: suspend () -> T): T? {
+                block()
+                error("commit failed")
+            }
+        }
+
+        maintainer(lock).maintain()
+
+        assertThat(successRecorded()).isEqualTo(0.0)
     }
 }

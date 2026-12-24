@@ -38,6 +38,12 @@ openbank-product-ir-purity:
   ProductIrPurityRule:
     active: true
 
+# A failure swallowed inside ClusterLock.tryRunExclusively commits the failed job's partial writes.
+openbank-cluster-lock:
+  active: true
+  SwallowedFailureUnderClusterLockRule:
+    active: true
+
 # --- correctness: keep strict ------------------------------------------------------
 
 exceptions:

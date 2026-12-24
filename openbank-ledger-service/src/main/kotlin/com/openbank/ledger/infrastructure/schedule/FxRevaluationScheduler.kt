@@ -77,24 +77,23 @@ class FxRevaluationScheduler(
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
     suspend fun revalueDaily() {
-        val ran = clusterLock.tryRunExclusively(JOB_NAME) {
-            try {
+        try {
+            val ran = clusterLock.tryRunExclusively(JOB_NAME) {
                 val result = useCase.revalue(RevalueFxCommand(LocalDate.now(zone)))
                 if (result.posted) {
                     log.infof("Daily FX revaluation posted for %s: %s", result.date, result.movements)
                 } else {
                     log.infof("Daily FX revaluation for %s: no movement", result.date)
                 }
-                // Success path only: the catch below is a failed run, and recording it as a
-                // success is how a liveness gauge becomes a gauge of the scheduler's heartbeat
-                // rather than of the workflow.
-                liveness?.recordSuccess()
-            } catch (ex: Exception) {
-                log.errorf(ex, "Daily FX revaluation failed: %s", ex.message)
             }
-        }
-        if (ran == null) {
-            log.infof("Daily FX revaluation: another pod already holds this tick's lock — skipping")
+            if (ran == null) {
+                log.infof("Daily FX revaluation: another pod already holds this tick's lock — skipping")
+            } else {
+                // After commit, never inside the block: a rolled-back run is not a success.
+                liveness?.recordSuccess()
+            }
+        } catch (ex: Exception) {
+            log.errorf(ex, "Daily FX revaluation failed: %s", ex.message)
         }
     }
 

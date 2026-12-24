@@ -69,8 +69,8 @@ class JournalPartitionMaintainer(
 
     @Scheduled(every = "24h", delayed = "30s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     suspend fun maintain() {
-        val ran = clusterLock.tryRunExclusively(JOB_NAME) {
-            try {
+        try {
+            val ran = clusterLock.tryRunExclusively(JOB_NAME) {
                 val policy = PartitionPolicy(
                     parentTable = PARENT_TABLE,
                     prefix = PARENT_TABLE,
@@ -100,14 +100,18 @@ class JournalPartitionMaintainer(
                 // Also catches an operator-driven DETACH outside this scheduler. No separate TTL:
                 // these read-caches become unavailable with their recorded financial source facts.
                 historySnapshots.purgeUnavailableSources()
-                liveness?.recordSuccess()
-            } catch (ex: Exception) {
-                // The scheduler must never crash; a failed pass is retried on the next tick.
-                log.error("journal_entries partition maintenance failed", ex)
             }
-        }
-        if (ran == null) {
-            log.infof("journal_entries partition maintenance: another pod already holds this tick's lock — skipping")
+            if (ran == null) {
+                log.infof(
+                    "journal_entries partition maintenance: another pod already holds this tick's lock — skipping",
+                )
+            } else {
+                // After commit, never inside the block: a rolled-back run is not a success.
+                liveness?.recordSuccess()
+            }
+        } catch (ex: Exception) {
+            // The scheduler must never crash; a failed pass is retried on the next tick.
+            log.error("journal_entries partition maintenance failed", ex)
         }
     }
 

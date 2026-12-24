@@ -64,8 +64,8 @@ class TieOutFreshnessWatchdog(
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
     suspend fun checkFreshness() {
-        clusterLock.tryRunExclusively(JOB_NAME) {
-            try {
+        try {
+            val ran = clusterLock.tryRunExclusively(JOB_NAME) {
                 val latest = runRepository.findLatest()
                 if (latest == null) {
                     log.error(
@@ -98,10 +98,13 @@ class TieOutFreshnessWatchdog(
                         )
                     }
                 }
-                liveness?.recordSuccess()
-            } catch (@Suppress("TooGenericExceptionCaught") ex: Exception) {
-                log.errorf(ex, "Tie-out freshness check failed: %s", ex.message)
             }
+            if (ran != null) {
+                // After commit, never inside the block: a rolled-back run is not a success.
+                liveness?.recordSuccess()
+            }
+        } catch (@Suppress("TooGenericExceptionCaught") ex: Exception) {
+            log.errorf(ex, "Tie-out freshness check failed: %s", ex.message)
         }
     }
 
