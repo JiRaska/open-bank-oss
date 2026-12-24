@@ -4,6 +4,32 @@
   },
   "interactions": [
     {
+      "description": "POST reject a consent the PSU refused",
+      "providerStates": [
+        {
+          "name": "a PENDING_SCA third-party consent exists"
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/consents/a5016001-0000-4000-8000-000000000001/reject",
+        "query": {
+          "reason": [
+            "Refused"
+          ]
+        }
+      },
+      "response": {
+        "body": {
+          "status": "REJECTED"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
       "description": "GET an ACTIVE consent by id for an XS2A request",
       "providerStates": [
         {
@@ -120,6 +146,41 @@
       }
     },
     {
+      "description": "DELETE a consent on behalf of its grantee",
+      "providerStates": [
+        {
+          "name": "an ACTIVE third-party consent exists"
+        }
+      ],
+      "request": {
+        "body": {
+          "reason": "Deleted by the third party"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "DELETE",
+        "path": "/api/v1/consents/a5016001-0000-4000-8000-000000000002",
+        "query": {
+          "granteeId": [
+            "PSDCZ-CNB-00000001"
+          ],
+          "partyId": [
+            "a5016002-0000-4000-8000-000000000001"
+          ]
+        }
+      },
+      "response": {
+        "body": {
+          "status": "REVOKED"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
       "description": "GET a consent id nobody holds",
       "providerStates": [
         {
@@ -129,6 +190,26 @@
       "request": {
         "method": "GET",
         "path": "/api/v1/consents/00000000-0000-4000-8000-0000000c0de0"
+      },
+      "response": {
+        "status": 404
+      }
+    },
+    {
+      "description": "POST activate a consent id nobody holds",
+      "providerStates": [
+        {
+          "name": "no consent exists with the pact unknown-consent id"
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/consents/00000000-0000-4000-8000-0000000c0de0/activate",
+        "query": {
+          "scaSessionId": [
+            "b5016001-0000-4000-8000-000000000001"
+          ]
+        }
       },
       "response": {
         "status": 404
@@ -162,6 +243,58 @@
           "Content-Type": "application/json"
         },
         "status": 200
+      }
+    },
+    {
+      "description": "POST a consent a third party asks for",
+      "providerStates": [
+        {
+          "name": "psd2-service may record a third-party consent"
+        }
+      ],
+      "request": {
+        "body": {
+          "accountIbans": [
+            "CZ6508000000192000145399"
+          ],
+          "granteeId": "PSDCZ-CNB-00000001",
+          "granteeName": "Synthetic Pay",
+          "granteeType": "TPP",
+          "partyId": "a5016002-0000-4000-8000-000000000001",
+          "scopes": [
+            "ACCOUNTS_READ"
+          ],
+          "tppTransactionId": "a5016003-0000-4000-8000-000000000001",
+          "validTo": "2099-01-01T00:00:00Z"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/api/v1/consents"
+      },
+      "response": {
+        "body": {
+          "id": "a5016001-0000-4000-8000-000000000001",
+          "status": "PENDING_SCA"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            }
+          }
+        },
+        "status": 201
       }
     }
   ],

@@ -153,7 +153,8 @@ Každé volání výstupní závislosti je obaleno MicroProfile Fault Tolerance:
 |---|---|---|
 | `TppAuthorizationGuard` → tpp-registry | timeout 2 s, retry 2, circuit breaker | circuit-open ⇒ `503 SERVICE_UNAVAILABLE` pro TPP |
 | `AccountServiceGateway` → account-service | CB + retry + timeout 3 s | bez fallbacku: `503` pro TPP |
-| `ConsentServiceGateway` → consent-service | CB + retry + timeout 2–3 s | bez fallbacku: `503`; `401` jen když odmítne sama consent-service |
+| `ConsentServiceGateway` → consent-service | CB + timeout 2–5 s, retry jen u čtení | bez fallbacku: `503`; `401` jen když odmítne sama consent-service |
+| `ScaServiceGateway` → sca-service | CB + timeout 3 s, bez retry | požádá klienta a spotřebuje schválení; bez fallbacku: `503` |
 | `TransactionServiceGateway` → transaction-service | CB + retry + timeout 5 s | jen vyhledání historie; bez fallbacku |
 | `Psd2OutboxDispatcher.publishWithResilience` | bulkhead 1, CB, retry, timeout 3 s | chrání cestu publikace do Kafky |
 

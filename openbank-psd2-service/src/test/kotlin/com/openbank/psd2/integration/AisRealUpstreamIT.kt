@@ -169,7 +169,7 @@ class AisRealUpstreamIT {
     }
 
     @Test
-    fun `a payment and a consent change are refused while they are not connected`() {
+    fun `a payment is refused while no payment rail is connected`() {
         given().contentType("application/json").header("X-TPP-ID", TPP).header("Consent-ID", OWN)
             .header("X-Request-ID", "${UUID.randomUUID()}").header("Idempotency-Key", "${UUID.randomUUID()}")
             .body(
@@ -179,8 +179,6 @@ class AisRealUpstreamIT {
             )
             .post("/v1/payments/domestic-cz").then().statusCode(503)
         read("/v1/payments/domestic-cz/${UUID.randomUUID()}/status", OWN).statusCode(503)
-        given().header("X-TPP-ID", TPP).header("X-Request-ID", "${UUID.randomUUID()}")
-            .delete("/v1/consents/$OWN").then().statusCode(503)
     }
 
     @Test

@@ -2,7 +2,7 @@
 
 ## Datový postoj
 
-`openbank-psd2-service` nevlastní **žádná byznysová data**. Účty a zůstatky čte na požádání z `account-service`, transakce z `transaction-service` a souhlasy z `consent-service`. Její databáze `openbank_psd2` (PostgreSQL, `dataClassification: confidential`) drží jen to, co potřebuje pro limit AIS přístupů; Redis drží idempotency store.
+`openbank-psd2-service` nevlastní **žádná byznysová data**. Účty a zůstatky čte na požádání z `account-service`, transakce z `transaction-service` a souhlasy z `consent-service`. Její databáze `openbank_psd2` (PostgreSQL, `dataClassification: confidential`) drží jen to, co potřebuje pro limit AIS přístupů a pro nalezení schválení souhlasu; Redis drží idempotency store.
 
 ## Schéma
 
@@ -29,14 +29,20 @@ erDiagram
     timestamptz not_after
     timestamptz expires_at "15 minut"
   }
+  CONSENT_AUTHORISATION {
+    uuid challenge_id PK
+    uuid consent_id
+    timestamptz created_at
+  }
 ```
 
 - `ais_access`: jeden řádek na jeden AIS přístup. Bez přítomnosti klienta smí do libovolných 24 hodin spadnout nejvýš čtyři řádky pro jeden souhlas a jeden zdroj, s klientem nejvýš 100. Spočítání i zápis proběhnou v jedné transakci pod advisory zámkem, takže souběžné požadavky limit nepřekročí. Neúspěšné čtení svůj řádek smaže.
 - `ais_transaction_page`: kde seznam transakcí pokračuje. Kurzor platí jednou a jen pro souhlas, TPP a účet, pro které vznikl. Expirace se nastaví při otevření seznamu a kopíruje se na další stránky. `not_after` drží mimo seznam položky, které přibyly později. Pokračování není nový přístup.
+- `consent_authorisation`: která výzva v `sca-service` patří ke kterému souhlasu. Samotné rozhodnutí zůstává v `sca-service`.
 
 ## Migrace
 
-Flyway, neměnné skripty jen dopředu. `V1` až `V4` vytvořily transakční outbox, který `V5` zase odstranila (#8510); `V6__ais_access_ledger.sql` vytváří obě tabulky výše. Rollback je v hlavičce skriptu.
+Flyway, neměnné skripty jen dopředu. `V1` až `V4` vytvořily transakční outbox, který `V5` zase odstranila (#8510); `V6__ais_access_ledger.sql` vytváří obě tabulky AIS a `V7__consent_authorisation.sql` třetí. Rollback je v hlavičce skriptu.
 
 ## Retence
 
