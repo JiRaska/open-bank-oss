@@ -15,7 +15,7 @@ import java.util.UUID
 @ApplicationScoped
 class ReferralPartyDataErasure : PartyDataErasure {
 
-    override suspend fun erase(partyId: UUID): List<ErasureItem> = STEPS.erase(partyId)
+    override suspend fun erase(partyId: UUID): List<ErasureItem> = STEPS.eraseAndRemember(partyId)
 
     private companion object {
         const val ID = "CAST(CAST(?1 AS uuid) AS text)"
@@ -23,7 +23,9 @@ class ReferralPartyDataErasure : PartyDataErasure {
         val STEPS = PartyErasureSteps(
             ErasureStep.anonymise(
                 "referral_invite",
-                "referrer_party_id = gen_random_uuid(), referral_link = NULL",
+                // Nobody is left to earn from it, so an open invite ends.
+                "referrer_party_id = gen_random_uuid(), referral_link = NULL, " +
+                    "status = CASE status WHEN 'ISSUED' THEN 'EXPIRED' ELSE status END",
                 "referrer_party_id = ?1",
             ),
             ErasureStep.anonymise("referral_invite", "referee_party_id = gen_random_uuid()", "referee_party_id = ?1"),
