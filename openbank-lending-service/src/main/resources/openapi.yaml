@@ -470,12 +470,15 @@ paths:
     get:
       tags: [Lending]
       operationId: partyOpenCredit
-      summary: Whether this party has a loan or a loan application that is not finished
+      summary: Whether this party has a loan, a loan application or a decline review that is not finished
       description: >-
         Asked by party-service before a GDPR Art. 17 erasure. Closed and unwound loans, and
         disbursed, withdrawn, declined and expired applications, are finished. A written-off loan
-        is not: the debt may still be claimed. The body is one boolean. A caller that cannot reach
-        this route must not erase.
+        is not: the debt may still be claimed. A declined application whose review is still pending
+        is not either: the review can open a new application. The body is one boolean. `false` means
+        that lending holds nothing open under this id; it does not prove that the party exists, and
+        it does not cover other ids merged into the party. A caller that gets no answer must not
+        erase.
       parameters:
         - name: partyId
           in: path

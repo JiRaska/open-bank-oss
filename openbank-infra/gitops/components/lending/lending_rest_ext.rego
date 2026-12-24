@@ -216,6 +216,13 @@ allowed_reasons contains "service-party-open-credit-read" if {
 	input.action == "lending.openCredit.read"
 }
 
+# The answer exists for one caller. operator-lending-write, operator-read-any and compliance-read-any
+# would otherwise admit staff and the edge, and @RolesAllowed would be the only thing in their way.
+prohibited if {
+	input.action == "lending.openCredit.read"
+	not machine_named("service-account-openbank-party")
+}
+
 # NO BLANKET SERVICE (M2M) rule on purpose: in-repo M2M callers are the ones named above (the
 # admin-ui BFF reaches only the unauthenticated /api/v1/info discovery, the observability/security
 # scanners use the management port, and ledger posting is an OUTBOUND call from lending). A blanket

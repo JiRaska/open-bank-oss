@@ -29,6 +29,17 @@ import java.util.UUID
 class PartyErasureRepositoryImpl(private val parties: PartyRepositoryImpl, private val objectMapper: ObjectMapper) :
     PartyErasureRepository {
 
+    // UNION, not UNION ALL: it drops ids already found, so a cycle in the data still ends.
+    override suspend fun withPredecessors(partyId: UUID): Set<UUID> = Panache.withSession {
+        Panache.getSession().flatMap { session ->
+            session.createNativeQuery(
+                "WITH RECURSIVE ids(id) AS (SELECT CAST(?1 AS uuid) UNION " +
+                    "SELECT p.party_id FROM parties p JOIN ids ON p.merged_into = ids.id) SELECT id FROM ids",
+                UUID::class.java,
+            ).setParameter(1, partyId).resultList
+        }
+    }.awaitSuspending().toSet()
+
     override suspend fun erase(id: UUID, event: PartyEvent, expectedServices: Set<String>): Boolean = tx { session ->
         val rows = PartyErasureRows(session, id)
         val records = PartyErasureRecords(session, objectMapper)
@@ -107,9 +118,6 @@ class PartyErasureRepositoryImpl(private val parties: PartyRepositoryImpl, priva
         }
     }.awaitSuspending().map { it.toDomain() }
 
-    private suspend fun tx(work: (Mutiny.Session) -> Uni<Boolean>): Boolean =
-        Panache.withTransaction { Panache.getSession().flatMap(work) }.awaitSuspending()
-
     private suspend fun countPerService(sql: String, vararg parameters: Any): Map<String, Long> = Panache.withSession {
         Panache.getSession().flatMap { session ->
             val query = session.createNativeQuery(sql, Array<Any>::class.java)
@@ -118,6 +126,9 @@ class PartyErasureRepositoryImpl(private val parties: PartyRepositoryImpl, priva
         }
     }.awaitSuspending().associate { row -> row[0] as String to (row[1] as Number).toLong() }
 }
+
+private suspend fun tx(work: (Mutiny.Session) -> Uni<Boolean>): Boolean =
+    Panache.withTransaction { Panache.getSession().flatMap(work) }.awaitSuspending()
 
 private fun PartyErasureHold.toEntity() = PartyErasureHoldEntity().also {
     it.holdId = id
