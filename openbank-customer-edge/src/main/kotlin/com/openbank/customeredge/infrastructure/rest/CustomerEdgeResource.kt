@@ -3981,7 +3981,7 @@ class CustomerEdgeResource(
             idempotencyKey,
         )
         auditPayment(resp, customer, "payments.sepa", amount, currency, creditorIban, scaChallengeId)
-        return resp
+        return CustomerPaymentView.of(objectMapper, resp)
     }
 
     /**
@@ -4052,7 +4052,7 @@ class CustomerEdgeResource(
             key,
         )
         auditPayment(resp, customer, "payments.sepaInstant", amount, currency, creditorIban, scaChallengeId)
-        return resp
+        return CustomerPaymentView.of(objectMapper, resp)
     }
 
     /**
@@ -4068,10 +4068,11 @@ class CustomerEdgeResource(
         val customer = customer()
         val accountId = accountIdOrNull ?: return badRequest("Missing required query parameter 'accountId'")
         if (!ownsAccount(accountId, customer.partyId)) return forbidden("Account does not belong to caller")
-        return upstream.get(
+        val payments = upstream.get(
             "$sepaInstantServiceUrl/api/v1/sepa-instant/debtor/$accountId",
             customer.partyId.toString(),
         )
+        return CustomerPaymentView.of(objectMapper, payments)
     }
 
     /**
@@ -4115,13 +4116,14 @@ class CustomerEdgeResource(
         }
         val reason = extractTextField(objectMapper, body, "reason")?.takeIf { it.isNotBlank() }
             ?: "REQUESTED_BY_CUSTOMER"
-        return upstream.post(
+        val recalled = upstream.post(
             "$sepaInstantServiceUrl/api/v1/sepa-instant/$paymentId/recall",
             customer.partyId.toString(),
             "{\"reason\":\"$reason\"}",
             null,
             emptyMap(),
         )
+        return CustomerPaymentView.of(objectMapper, recalled)
     }
 
     @Suppress("LongParameterList")
@@ -4220,7 +4222,7 @@ class CustomerEdgeResource(
         )
         val resp = upstream.post("$swiftServiceUrl/api/v1/swift", customer.partyId.toString(), request, key)
         auditPayment(resp, customer, "payments.swift", amount, currency, beneficiaryIban, scaChallengeId)
-        return resp
+        return CustomerPaymentView.of(objectMapper, resp)
     }
 
     @Suppress("LongParameterList")
@@ -4285,7 +4287,7 @@ class CustomerEdgeResource(
             ?.let { runCatching { UUID.fromString(it) }.getOrNull() }
             ?: return notFound("Payment not found")
         if (!ownsAccount(debtorAccountId, customer.partyId)) return notFound("Payment not found")
-        return resp
+        return CustomerPaymentView.of(objectMapper, resp)
     }
 
     // --- Transfers (between the caller's OWN accounts) ---

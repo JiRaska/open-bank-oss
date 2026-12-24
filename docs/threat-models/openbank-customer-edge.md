@@ -587,3 +587,13 @@ design (court notice, maker-checker), and the edge has no customer step-up write
   customer role, not scopes, and the customers realm issues no lending write scope.
 - **Condition for the app.** The app must not offer this review until a customer can attach a statement
   that the reviewer sees (#19273). Until then the review rests on the data the engine already had.
+
+## Payment answers shown to the customer
+
+- **Disclosure.** SEPA, SEPA Instant and SWIFT answers pass one view before they leave the edge. A reject
+  reason is shown only when it is listed as one the customer can act on; every other value, including one a
+  rail adds later, reads `DECLINED`. Details and processing fields are left out, and a body that cannot be
+  read is not forwarded. The domestic rail applies the same rule for the edge's identity.
+- **Company approvals.** A signer sees that a payment was not carried out, not the rail's error text.
+- **Staff and audit.** They read the rail and the approval record, which keep the original values.
+- **Evidence:** `CustomerPaymentViewTest`.
