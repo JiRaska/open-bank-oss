@@ -122,7 +122,19 @@ Klasifikace dat služby je **restricted** (`governance.yaml`). `tax_id` může o
 - `phone, trading_name, date_of_birth, nationality, tax_id*, registration_number, address_*` → null
 - `status = CLOSED`, `updated_at = now()`
 
-Poté se emituje `PARTY_ERASED`, aby downstream konzumenti mohli vymazat své projekce.
+Stejná transakce smaže nahrané soubory, uložené příjemce a projekci marketingového souhlasu, zapíše, které služby
+musí odpovědět, a vloží `PARTY_ERASED` do outboxu. Výmaz se odmítne, dokud má party otevřený účet, otevřený úvěr,
+nedokončenou žádost o chráněný účet nebo právní blokaci.
+
+`party_documents`, `party_aml_profiles`, `party_mandates`, `party_statutory_representation_rules` a
+`mcp_native_passkey_age_exception_audit` **zůstávají**, protože pro ně není rozhodnuta doba uchování. Výmaz je
+hlásí jako `RETAINED_PENDING_DECISION`.
+
+| Tabulka | Obsah |
+|---|---|
+| `party_erasure_holds` | Právní blokace s kódem důvodu a číslem případu |
+| `party_erasure_requests` | Poslední výmaz party a služby, které musí odpovědět |
+| `party_erasure_outcomes` | Poslední odpověď každé služby: datové sady, akce a počty, bez osobních údajů |
 
 ## Retence
 

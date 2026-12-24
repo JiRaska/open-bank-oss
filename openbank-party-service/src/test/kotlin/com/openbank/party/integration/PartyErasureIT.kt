@@ -245,7 +245,7 @@ class PartyErasureIT {
     private fun text(sql: String, id: UUID): String? = dataSource.connection.use { c ->
         c.prepareStatement(sql).use { s ->
             s.setObject(1, id)
-            s.executeQuery().use { rows -> if (rows.next()) rows.getString(1) else null }
+            s.executeQuery().run { if (next()) getString(1) else null }
         }
     }
 

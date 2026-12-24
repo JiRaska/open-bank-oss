@@ -53,3 +53,15 @@ A party merge calls account-service twice, both as the named client `openbank-pa
 | The backfill restores an identifier erased meanwhile | The row is locked, re-read and compared in full before the write. | `PartyTaxIdProtectionIT`. |
 
 Declared foreign tax numbers in `party_aml_profiles.tax_residencies` remain in clear.
+
+## Erasure of a party (#15755)
+
+`DELETE /api/v1/parties/{id}` cannot be undone. Services that consume `PARTY_ERASED` report on `openbank.party.erasure-outcomes`.
+
+| Threat | Control | Residual risk / verification |
+| --- | --- | --- |
+| A party that owes money, holds an account or is part of a legal case is erased | Four guards run before the erasure. The legal hold is checked again under the row lock. An answer that cannot be established refuses. | The account and credit checks are not one transaction with the erasure, so an account opened in between is not seen. `PartyErasureIT`. |
+| A service keeps the data and nobody knows | Each erasure records which services have to answer; a missing answer raises `PartyErasureUnanswered`. `erasure-handling-declared` fails for a service that declares nothing. | A service declared `not-handled` is known but not fixed. A service reports its own work: the report is a claim, and that service's test is the proof. |
+| Somebody releases a hold to get an erasure through | `party.erasureHold.*` needs ROLE_COMPLIANCE and a person; machine accounts are refused by policy. Placing and releasing are recorded with the actor. | One person can place and release. There is no four-eyes step. |
+| A forged answer hides a missing one | Only services with a Kafka write grant can publish to the topic. | The `service` field in the message is not tied to the Kafka principal. |
+| The report or a hold leaks personal data | Reports carry dataset names and counts. A hold has a reason code and a case number. | The reference is free text, up to 100 characters. |

@@ -1,0 +1,49 @@
+# GDPR Art. 17 follow-up of party-service (#15755). A service that never answers PARTY_ERASED raises no
+# error of its own, so this is where it becomes visible.
+#
+# t=0 on a cold pod: both gauges are absent until PartyErasureMonitor has completed one measurement, and
+# then carry the value read from the database, never a sentinel. A monitor that does not run is
+# WorkflowLivenessStale on workflow="party-erasure-monitor", seeded at registration.
+#
+# Runbook: docs/runbooks/party-erasure.md
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: openbank-party-erasure-alerts
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: observability
+spec:
+  groups:
+    - name: openbank.party.erasure
+      interval: 1m
+      rules:
+        - alert: PartyErasureUnanswered
+          expr: max by (service) (openbank_party_erasure_missing) > 0
+          for: 15m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            absence: "covered-by:PartyErasureMetricsAbsent"
+            summary: "{{ $labels.service }} has not answered a GDPR erasure"
+            description: >-
+              {{ $labels.service }} has not reported on {{ $value }} erased parties within the time allowed.
+              Their personal data may still be in that service.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/party-erasure.md"
+
+        # Gated on the liveness gauge, which the same pod registers at startup, so an undeployed
+        # party-service or an older image stays quiet.
+        - alert: PartyErasureMetricsAbsent
+          expr: >-
+            count(openbank_workflow_last_success_age_seconds{workflow="party-erasure-monitor"}) > 0
+            unless on() count(openbank_party_erasure_missing) > 0
+          for: 30m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            summary: "GDPR erasure metrics are missing: PartyErasureUnanswered is blind"
+            description: >-
+              party-service runs the erasure monitor but reports no openbank_party_erasure_missing series.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/party-erasure.md"

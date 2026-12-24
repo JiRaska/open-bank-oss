@@ -122,7 +122,19 @@ The service data classification is **restricted** (`governance.yaml`). `tax_id` 
 - `phone, trading_name, date_of_birth, nationality, tax_id*, registration_number, address_*` → null
 - `status = CLOSED`, `updated_at = now()`
 
-Then `PARTY_ERASED` is emitted so downstream consumers can erase their projections.
+The same transaction deletes uploaded files, saved payees and the marketing-consent projection, records which
+services have to answer, and writes `PARTY_ERASED` to the outbox. It refuses while the party has an open account,
+open credit, an unfinished protected-account request or a legal hold.
+
+`party_documents`, `party_aml_profiles`, `party_mandates`, `party_statutory_representation_rules` and
+`mcp_native_passkey_age_exception_audit` are **kept**, because no retention period is decided for them. The
+erasure reports each as `RETAINED_PENDING_DECISION`.
+
+| Table | Content |
+|---|---|
+| `party_erasure_holds` | Legal holds with a reason code and a case number |
+| `party_erasure_requests` | Latest erasure of a party and the services that have to answer |
+| `party_erasure_outcomes` | Latest answer of each service: datasets, actions and counts, no personal data |
 
 ## Retention
 
