@@ -156,7 +156,9 @@ class PublishSimulationGateTest {
         assertThat(stillOwed).allSatisfy { assertThat(it).isNotNegative() }
         assertThat(stillOwed).anySatisfy { assertThat(it).isZero() }
         assertThat(stillOwed).anySatisfy { assertThat(it).isPositive() }
-        assertThat(result.accounts).allSatisfy { assertThat(it.finalBalance).isEqualByComparingTo("0") }
+        // Repayments never reach the deposit balance; only the outgoing postings do.
+        assertThat(result.accounts).allSatisfy { assertThat(it.finalBalance).isNotPositive() }
+        assertThat(result.accounts).anySatisfy { assertThat(it.finalBalance).isNegative() }
         assertThat(result.accounts.sumOf { it.acceptedPostings }).isGreaterThan(v.portfolioSize)
         assertThat(result.accounts.sumOf { it.rejectedPostings }).isPositive()
     }
@@ -176,6 +178,53 @@ class PublishSimulationGateTest {
         assertThat(v.identical).isFalse()
         assertThat(v.changedAccounts).isPositive()
         assertThat(v.acknowledgementRequired).isTrue()
+    }
+
+    @Test
+    fun `every change of the allocation order shows on some loan`() {
+        fun orders(rest: List<String>): List<List<String>> =
+            if (rest.isEmpty()) listOf(emptyList()) else rest.flatMap { f -> orders(rest - f).map { listOf(f) + it } }
+
+        val revisions = orders(listOf("FEES", "PENALTY", "INTEREST", "PRINCIPAL")).map { loan(*it.toTypedArray()) }
+        val range = ReplayRange(LocalDate.parse("2026-06-01"), LocalDate.parse("2027-05-31"), ZoneOffset.UTC)
+        val replay = ProductReplay(ProductInterpreter(FinanceProductArithmetic))
+        for (seed in 1L..3L) {
+            val portfolio = SyntheticPublishPortfolio()
+                .generate(seed, PublishSimulationGate.PORTFOLIO_SIZE, "CZK", range, revisions)
+            val posted = revisions.map { r -> replay.run(r, portfolio, range).accounts.map { it.posted } }
+            for (a in posted.indices) {
+                for (b in 0 until a) {
+                    assertThat(posted[a]).describedAs("seed $seed, orders $a and $b").isNotEqualTo(posted[b])
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a changed rule for outgoing postings of a loan shows too`() {
+        val refusing = ProductIrParser.parse(
+            """{"irVersion": 2, "productCode": "LOAN-TEST", "currency": "CZK",
+               "repayment": {"ruleId": "repayment.order", "allocationOrder": ["PRINCIPAL"]},
+               "hooks": {"prePosting": [
+                 {"ruleId": "pre.no-overdraft", "when": {"type": "postingComparison",
+                   "attribute": "PROJECTED_BALANCE", "operator": "LT", "threshold": "0.00"},
+                  "action": {"type": "REJECT", "reasonCode": "INSUFFICIENT_FUNDS"}},
+                 {"ruleId": "pre.allocate", "action": {"type": "ALLOCATE_REPAYMENT"}}]}}""",
+        )
+        val v = gate.evaluate(offeringId, refusing, baselineId, loan("PRINCIPAL"), "CZK")
+        assertThat(v.valid).isTrue()
+        assertThat(v.identical).isFalse()
+    }
+
+    @Test
+    fun `replacing a deposit by a loan or a loan by a deposit is simulated and needs an acknowledgement`() {
+        val loan = loan("FEES", "PENALTY", "INTEREST", "PRINCIPAL")
+        val deposit = ProductIrParser.parse(json.replace("\"EUR\"", "\"CZK\""))
+        for ((candidate, baseline) in listOf(loan to deposit, deposit to loan)) {
+            val v = gate.evaluate(offeringId, candidate, baselineId, baseline, "CZK")
+            assertThat(v.valid).isTrue()
+            assertThat(v.acknowledgementRequired).isTrue()
+        }
     }
 
     @Test

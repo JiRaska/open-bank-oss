@@ -351,7 +351,7 @@ internal object PortfolioReplay {
         val posting = event.posting
         val rejected = out.any { it is Instruction.Reject }
         if (posting != null && event.hook == Hook.PRE_POSTING && !rejected) {
-            next = ProductStateTransition.applyPosting(next, posting, today)
+            next = ProductStateTransition.applyAccepted(next, posting, out, today)
         }
         return next
     }

@@ -165,7 +165,7 @@ class ProductReplay(private val interpreter: ProductInterpreter) {
                     continue
                 }
                 accepted++
-                state = ProductStateTransition.applyPosting(state, p, on)
+                state = ProductStateTransition.applyAccepted(state, p, pre, on)
                 if (state.balance < minCustomerBalance) minCustomerBalance = state.balance
                 listener.onCustomerPosting(account.id, on, state.currency, p)
                 evaluate(ProductEvent(Hook.POST_POSTING, posting = p), on, clock, listener)

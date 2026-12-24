@@ -4897,6 +4897,7 @@ public final class com/openbank/libs/product/ir/ProductState {
 public final class com/openbank/libs/product/ir/ProductStateTransition {
 	public static final field INSTANCE Lcom/openbank/libs/product/ir/ProductStateTransition;
 	public final fun apply (Lcom/openbank/libs/product/ir/ProductState;Ljava/util/List;Ljava/time/LocalDate;)Lcom/openbank/libs/product/ir/ProductState;
+	public final fun applyAccepted (Lcom/openbank/libs/product/ir/ProductState;Lcom/openbank/libs/product/ir/Posting;Ljava/util/List;Ljava/time/LocalDate;)Lcom/openbank/libs/product/ir/ProductState;
 	public final fun applyPosting (Lcom/openbank/libs/product/ir/ProductState;Lcom/openbank/libs/product/ir/Posting;Ljava/time/LocalDate;)Lcom/openbank/libs/product/ir/ProductState;
 	public final fun eventKindOf (Lcom/openbank/libs/product/ir/Instruction$Post;)Lcom/openbank/libs/product/ir/EventKind;
 }
