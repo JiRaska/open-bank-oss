@@ -39,6 +39,18 @@ enum class ReservedNamespace(
         Regex("^mcp-connect:[A-Za-z0-9._~:-]{1,140}$"),
         ownsPurposes = true,
     ),
+
+    /**
+     * psd2-service (#15016): the PSU confirms what a third party asked for. `psd2-consent:<consent id>`
+     * is a [ScaPurpose.CONSENT_GRANT], `psd2-payment:<initiation id>` an [ScaPurpose.APPROVAL] of one
+     * frozen payment. The pairing is enforced when the challenge is raised, and only psd2-service
+     * raises one, so an approved consent can never be spent as a payment.
+     */
+    PSD2(
+        "psd2-",
+        setOf(ScaPurpose.APPROVAL, ScaPurpose.CONSENT_GRANT),
+        Regex("^psd2-(consent|payment):[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"),
+    ),
     ;
 
     /** Is [approvalRequestId] a well-formed id of this namespace (operation token, colon, reference)? */

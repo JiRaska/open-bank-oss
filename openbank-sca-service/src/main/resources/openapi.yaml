@@ -26,7 +26,7 @@ info:
   # customer edge, ignored for staff) and PendingScaResponse.deviceId. Stricter for every caller but
   # staff. Minor, because no such caller exists: customer-edge has no route to this DELETE, no consumer
   # pact names it, no public route reaches this service, and it does not trust the customers realm.
-  version: 1.22.0
+  version: 1.23.0
   description: >-
     Strong Customer Authentication — initiate and verify SCA challenges (OTP, TOTP, push,
     biometric). Decoupled device approval per ADR-0021: enrol a device credential and record a
@@ -439,7 +439,7 @@ paths:
             (ADR-0335 D1): an APPROVAL challenge whose device-signed approvalRequestId begins
             `pension-` is spendable only by pension-service, which may spend nothing else; an
             MCP_CLIENT_CONNECT challenge only by the authorization server's scoped consumer
-            (ADR-0385 D3). Statutory delegation approvals use the dedicated consume route.
+            (ADR-0385 D3), and a `psd2-` challenge only by psd2-service. Statutory delegation approvals use the dedicated consume route.
             A DEVICE_REVOCATION challenge is never spendable here; the device revocation spends it.
             A refusal never burns the challenge.
         '404':
