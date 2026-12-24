@@ -85,7 +85,7 @@ class ProductIrRepaymentTest {
     fun `missing balances or a non-positive repayment fail instead of passing unallocated`() {
         assertThatThrownBy { repay("1.00", loanDue = null) }.isInstanceOf(ProductEvaluationException::class.java)
         assertThatThrownBy { repay("0") }.isInstanceOf(ProductEvaluationException::class.java)
-        assertThatThrownBy { LoanDue(fees = BigDecimal("-0.01")) }.isInstanceOf(IllegalArgumentException::class.java)
+        assertThatThrownBy { due.copy(fees = BigDecimal("-0.01")) }.isInstanceOf(IllegalArgumentException::class.java)
     }
 
     @Test

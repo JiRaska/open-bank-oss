@@ -266,6 +266,14 @@ internal object PortfolioFixture {
         else -> throw IllegalArgumentException("not a decimal: $v")
     }
 
+    /** Every component must be stated: an omitted or misspelled one is not "nothing owed". */
+    private fun loanDue(t: Map<*, *>): LoanDue {
+        require(t.keys == setOf("fees", "penalty", "interest", "principal") && t.values.none { it == null }) {
+            "loanDue needs exactly fees, penalty, interest and principal, got ${t.keys}"
+        }
+        return LoanDue(dec(t["fees"]), dec(t["penalty"]), dec(t["interest"]), dec(t["principal"]))
+    }
+
     fun state(t: Map<String, Any?>): ProductState = ProductState(
         currency = t.getValue("currency") as String,
         balance = dec(t["balance"]),
@@ -286,9 +294,7 @@ internal object PortfolioFixture {
         },
         parameters = (t["parameters"] as? Map<*, *> ?: emptyMap<String, Any?>())
             .entries.associate { (k, v) -> k as String to dec(v) },
-        loanDue = (t["loanDue"] as? Map<*, *>)?.let {
-            LoanDue(dec(it["fees"]), dec(it["penalty"]), dec(it["interest"]), dec(it["principal"]))
-        },
+        loanDue = (t["loanDue"] as? Map<*, *>)?.let { loanDue(it) },
     )
 
     private fun event(t: Map<String, Any?>): ProductEvent {

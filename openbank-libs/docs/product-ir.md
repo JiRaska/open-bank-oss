@@ -333,7 +333,7 @@ them and does not assert zero:
 
 ## IR v2 (#14210)
 
-`irVersion: 2` is v1 plus three opt-in constructs, with its own immutable schema
+`irVersion: 2` is v1 plus opt-in constructs, with its own immutable schema
 `product-ir/v2.schema.json`. `IrVersion.SUPPORTED` is `{1, 2}`: the at-most-two
 the `product-ir-version-lifecycle` gate allows. v1 is unchanged. A v1 document
 that names a v2 key is rejected as an unknown key. The v1 canonical form writes
@@ -358,11 +358,15 @@ once): the ADR-0264 vocabulary. `ALLOCATE_REPAYMENT` on `prePosting` walks that 
 - `loanDue` holds only what is already due, before the repayment. Early settlement is a separate flow.
 - Money beyond the listed due components is a `Reject` with `REPAYMENT_EXCEEDS_DUE`. This includes a
   debt on a component the order leaves out.
-- Missing `loanDue` fails the evaluation. It never lets a repayment through unallocated.
+- Missing `loanDue` fails the evaluation. It never lets a repayment through unallocated. All four
+  components must be stated; a fixture that omits or misspells one is refused.
+- Amounts must be at the currency's minor-unit scale. The interpreter posts them as given.
 - An outgoing posting is not a repayment and produces nothing.
 - The parser requires exactly one `ALLOCATE_REPAYMENT` rule without a `when`, and no `interest`,
   `fees` or `termDeposit` section, because those post to deposit accounts.
 - Amortisation, restructuring and loan interest are not in the IR yet, and no consumer uses this section.
+- A loan revision cannot be published yet: the publish simulation's synthetic portfolio has no loan
+  accounts, so its evaluation fails and publishing is refused.
 
 **Running state within one evaluation (v2 only).** A v2 evaluation keeps a running
 deposit balance and a running accrued interest. Each emitted `Post` updates them, so
@@ -382,8 +386,8 @@ projected balance, `state.balance` plus the signed posting, which is the same va
 the `PROJECTED_BALANCE` predicate reads.
 A forfeited-interest-fraction penalty forfeits a share of the running accrued
 interest, so an accrual earlier in the same hook is included. `ACCRUE_INTEREST` is
-legal on every hook, `prePosting` included; the parser restricts only `REJECT` and
-`EARLY_WITHDRAWAL_PENALTY` to `prePosting`. Under v2 an accrual uses the snapshot
+legal on every hook, `prePosting` included; the parser restricts only `REJECT`,
+`EARLY_WITHDRAWAL_PENALTY` and `ALLOCATE_REPAYMENT` to `prePosting`. Under v2 an accrual uses the snapshot
 balance plus what the evaluation itself has already posted to the deposit. It never
 includes the pending customer posting of a `prePosting`, which may still be
 rejected. So on `prePosting` it accrues on the balance before the posting, as v1

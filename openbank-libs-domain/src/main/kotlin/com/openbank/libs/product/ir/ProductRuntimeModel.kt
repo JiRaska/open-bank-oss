@@ -27,12 +27,15 @@ data class BalanceSample(val on: LocalDate, val balance: BigDecimal)
  * What a borrower owes RIGHT NOW, per component. Only amounts already due belong here: principal of a
  * future instalment is not due, so a repayment beyond this is an excess the interpreter rejects, and an
  * early settlement stays the consumer's own, separately regulated flow.
+ *
+ * No component has a default: a caller that forgets one must not have it read as nothing owed. Amounts
+ * carry the scale of the currency's minor unit; the interpreter posts them as given and never rounds them.
  */
 data class LoanDue(
-    val fees: BigDecimal = BigDecimal.ZERO,
-    val penalty: BigDecimal = BigDecimal.ZERO,
-    val interest: BigDecimal = BigDecimal.ZERO,
-    val principal: BigDecimal = BigDecimal.ZERO,
+    val fees: BigDecimal,
+    val penalty: BigDecimal,
+    val interest: BigDecimal,
+    val principal: BigDecimal,
 ) {
     init {
         require(RepaymentComponent.entries.all { of(it).signum() >= 0 }) { "a due amount must not be negative: $this" }

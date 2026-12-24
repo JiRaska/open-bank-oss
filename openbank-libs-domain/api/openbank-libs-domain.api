@@ -4492,9 +4492,7 @@ public final class com/openbank/libs/product/ir/IrVersion {
 }
 
 public final class com/openbank/libs/product/ir/LoanDue {
-	public fun <init> ()V
 	public fun <init> (Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/math/BigDecimal;)V
-	public synthetic fun <init> (Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/math/BigDecimal;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/math/BigDecimal;
 	public final fun component2 ()Ljava/math/BigDecimal;
 	public final fun component3 ()Ljava/math/BigDecimal;
