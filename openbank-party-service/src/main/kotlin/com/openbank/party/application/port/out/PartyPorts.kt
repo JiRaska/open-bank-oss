@@ -96,12 +96,6 @@ interface PartyRepository {
     /** Count parties in a given [status]. Used for funnel KPI tiles (ADR-0068). */
     suspend fun countByStatus(status: PartyStatus): Long
 
-    /** GDPR Art. 17 erasure: anonymize the party's personal data in place. */
-    suspend fun anonymize(id: UUID)
-
-    /** Transactional-outbox counterpart of [anonymize] — see [save] with a [PartyEvent]. */
-    suspend fun anonymize(id: UUID, event: PartyEvent)
-
     suspend fun findByKeycloakSub(sub: String): Party?
 
     /** ADR-0072: look up a party by pre-computed RČ blind index (exact match). */

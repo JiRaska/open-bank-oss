@@ -8,6 +8,8 @@ import com.openbank.libs.api.error.ApiError
 import com.openbank.libs.api.error.ErrorCode
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.flags.FeatureDisabledException
+import com.openbank.party.domain.model.PartyErasureBlockedException
+import com.openbank.party.domain.model.PartyErasureHoldConflictException
 import com.openbank.party.application.port.`in`.PartyMandateRejectedException
 import com.openbank.party.application.port.out.GdprAggregationAuthException
 import com.openbank.party.application.usecase.PartyMergeRejectedException
@@ -186,5 +188,26 @@ class AmlProfileNotApplicableMapper : ExceptionMapper<AmlProfileNotApplicableExc
         .type(MediaType.APPLICATION_JSON)
         .build()
 }
+
+/** An erasure guard refused: the message names every condition that has to end first. */
+@Provider
+class PartyErasureBlockedMapper : ExceptionMapper<PartyErasureBlockedException> {
+    override fun toResponse(e: PartyErasureBlockedException) = conflict(e)
+}
+
+@Provider
+class PartyErasureHoldConflictMapper : ExceptionMapper<PartyErasureHoldConflictException> {
+    override fun toResponse(e: PartyErasureHoldConflictException) = conflict(e)
+}
+
+private fun conflict(e: RuntimeException): Response = Response.status(Response.Status.CONFLICT).entity(
+    ApiError(
+        Ids.randomId().toString(),
+        Response.Status.CONFLICT.statusCode,
+        ErrorCode.CONFLICT.code,
+        e.message ?: "Conflict",
+        timestamp = Instant.now(),
+    ),
+).build()
 
 private const val UNPROCESSABLE = 422

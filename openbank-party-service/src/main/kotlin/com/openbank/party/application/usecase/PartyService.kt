@@ -168,6 +168,8 @@ class PartyService : PartyUseCase {
 
     @Inject lateinit var protectionGuard: PartyProtectionGuardPort
 
+    @Inject lateinit var erasure: PartyErasureService
+
     @Inject lateinit var marketingConsentForwarding: MarketingConsentForwardingPort
 
     @Inject lateinit var marketingConsentTracking: MarketingConsentTrackingRepository
@@ -623,10 +625,7 @@ class PartyService : PartyUseCase {
 
     override suspend fun eraseParty(cmd: ErasePartyCommand) {
         partyRepo.findById(cmd.id) ?: throw PartyNotFoundException(cmd.id)
-        // GDPR Art. 17: delete binary document files before anonymizing the party row.
-        // Order matters: files first (they carry biometric PII), then anonymize identity.
-        documentFileRepo.deleteByPartyId(cmd.id)
-        partyRepo.anonymize(cmd.id, PartyEvents.erased(cmd.id, Instant.now(clock)))
+        erasure.erase(cmd.id)
     }
 
     /**

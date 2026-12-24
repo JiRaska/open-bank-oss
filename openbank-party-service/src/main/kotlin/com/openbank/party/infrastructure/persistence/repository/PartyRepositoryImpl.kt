@@ -145,21 +145,12 @@ class PartyRepositoryImpl(
 
     override suspend fun countAll(): Long = Panache.withSession { count() }.awaitSuspending()
 
-    override suspend fun anonymize(id: UUID) {
-        Panache.withTransaction { applyAnonymize(id) }.awaitSuspending()
-    }
+    /** For [PartyErasureRepositoryImpl], whose transaction the outbox row joins (#4007). */
+    internal fun appendInTransaction(event: PartyEvent) =
+        outboxRepository.persistInTransaction(event.toOutboxMessage())
 
-    /** Transactional outbox (issue #4007) — the erasure and PARTY_ERASED share one transaction. */
-    override suspend fun anonymize(id: UUID, event: PartyEvent) {
-        Panache.withTransaction {
-            applyAnonymize(id).flatMap { outboxRepository.persistInTransaction(event.toOutboxMessage()) }
-        }.awaitSuspending()
-    }
-
-    // Locked like modify(): erasure rewrites the whole row, so it must not race a concurrent writer.
-    private fun applyAnonymize(id: UUID): Uni<Void> =
-        find("partyId", id).withLock(LockModeType.PESSIMISTIC_WRITE).firstResult().chain { e ->
-            if (e == null) return@chain io.smallrye.mutiny.Uni.createFrom().voidItem()
+    /** Clears a managed row that the caller holds locked, like [modify]. */
+    internal fun anonymize(e: PartyEntity) {
             e.legalName = "ANONYMIZED"
             // GDPR Art. 17 erasure: the tombstone email must stay unique (DB unique
             // constraint) but must NOT be derivable from the data subject. A fresh
@@ -177,10 +168,14 @@ class PartyRepositoryImpl(
             e.addressCity = null
             e.addressPostalCode = null
             e.addressCountryCode = null
+            // Both derive from the person: the phone's directory hash and the birth number's index.
+            e.phoneHash = null
+            e.discoverable = false
+            e.rcBlindIndex = null
+            e.rcIndexKeyVersion = null
             e.status = "CLOSED"
             e.updatedAt = java.time.Instant.now(clock)
-            io.smallrye.mutiny.Uni.createFrom().voidItem()
-        }
+    }
 
     // One transaction, one row lock (PESSIMISTIC_WRITE = `SELECT … FOR UPDATE`): a concurrent
     // modify() of the same party blocks on the lock until this one commits, then reads the
