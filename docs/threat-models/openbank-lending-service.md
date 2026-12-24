@@ -574,9 +574,9 @@ GDPR Art. 17 erasure. It is read-only and answers one boolean: whether a loan or
 
 | Threat | Scenario | Mitigation |
 |---|---|---|
-| **S**poofing / **E**levation of privilege | Another backend service uses the route, or party-service reaches other lending actions through it | OPA rule `service-party-open-credit-read` names ONE action and ONE client, party-service's own, not the shared one. Tests assert that the shared client and the risk engine get nothing from it. While `AUTHZ_ENFORCE` is off for a caller, the role check on the resource is what holds. |
+| **S**poofing / **E**levation of privilege | Another backend service uses the route, or party-service reaches other lending actions through it | OPA rule `service-party-open-credit-read` names ONE action and ONE client, party-service's own, not the shared one. A veto refuses every other principal, staff included, because broader staff rules would admit them. Tests assert it for each staff role, the edge, the shared client and the risk engine. While `AUTHZ_ENFORCE` is off for a caller, the role check on the resource is what holds. |
 | **I**nformation disclosure | A caller enumerates party ids and learns who has credit | The answer carries no loan id, amount or status. The route is not on the customer edge. |
-| **T**ampering / misleading | An outage or an unknown state is read as "no open credit", and the data of a borrower is erased | The route answers or fails; party-service refuses the erasure on any failure. A written-off loan still counts as open, because the claim still exists. |
+| **T**ampering / misleading | An outage or an unknown state is read as "no open credit", and the data of a borrower is erased | The route answers or fails; party-service refuses the erasure on any failure. A written-off loan still counts as open, because the claim still exists. So does a declined application whose review is pending. Reviews, applications and loans are read in the order in which credit moves, so credit that moves during the check is not missed. The answer covers one id: party-service asks for merged ids separately. |
 | **R**epudiation | Nobody can show why an erasure was refused | Party-service returns every blocker to the caller and records the erasure requests it accepts. |
 | **D**oS | The read loads lending | One query per erasure request, which is a rare staff action. |
 

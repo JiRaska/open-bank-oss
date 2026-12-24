@@ -213,6 +213,23 @@ class PartyRepositoryImpl(
         }
     }.awaitSuspending()
 
+    override suspend fun retire(id: UUID, survivorId: UUID, change: (Party, Party) -> PartyWrite): PartyModification? =
+        Panache.withTransaction {
+            Panache.getSession().flatMap { PartyMergeGroup(it).lock(setOf(id, survivorId)) }.flatMap { rows ->
+                val party = rows.find { it.partyId == id }
+                val survivor = rows.find { it.partyId == survivorId }
+                if (party == null || survivor == null) {
+                    Uni.createFrom().nullItem()
+                } else {
+                    val before = party.toDomain()
+                    val write = change(before, survivor.toDomain())
+                    party.applyFrom(write.party)
+                    outboxRepository.persistInTransaction(write.event.toOutboxMessage())
+                        .replaceWith(PartyModification(before, write.party))
+                }
+            }
+        }.awaitSuspending()
+
     private fun PartyEntity.applyFrom(party: Party) {
         status = party.status.name
         email = party.email
@@ -264,9 +281,12 @@ class PartyRepositoryImpl(
     // matches NotificationRepository.markTerminalStatus's pattern (issue #1393). No-op (0 rows
     // affected, no error) if the party row does not exist.
     override suspend fun updateMarketingConsentProjection(partyId: UUID, granted: Boolean, at: Instant) {
-        Panache.withTransaction {
+        val change = {
             update("consentMarketing = ?1, consentMarketingUpdatedAt = ?2 where partyId = ?3", granted, at, partyId)
-        }.awaitSuspending()
+        }
+        // Only a grant is refused for an erased party; clearing the flag is always right.
+        val done = if (granted) storeForParty(partyId, write = change) else Panache.withTransaction(change)
+        done.awaitSuspending()
     }
 
     // The outbox payload is the event's own flat envelope verbatim — `party-outbox-out` and the
@@ -376,7 +396,7 @@ class PartyDocumentRepositoryImpl :
             it.verifiedAt = doc.verifiedAt
             it.createdAt = doc.createdAt
         }
-        Panache.withTransaction { persist(e) }.awaitSuspending()
+        storeForParty(doc.partyId) { persist(e) }.awaitSuspending()
         return doc
     }
 
@@ -414,7 +434,7 @@ class PartyDocumentFileRepositoryImpl :
             it.scannedAt = file.scannedAt
             it.scanSignature = file.scanSignature
         }
-        Panache.withTransaction { persist(e) }.awaitSuspending()
+        storeForParty(file.partyId) { persist(e) }.awaitSuspending()
         return file
     }
 
@@ -470,7 +490,7 @@ class PartyPayeeRepositoryImpl :
     // constraint to fail an INSERT and catching that, so a re-save is a normal managed-entity
     // flush (bumps createdAt, keeps payeeId stable) instead of exception-driven control flow.
     override suspend fun save(payee: Payee): Payee {
-        Panache.withTransaction {
+        storeForParty(payee.partyId) {
             find("partyId = ?1 AND iban = ?2", payee.partyId, payee.iban).firstResult().flatMap { existing ->
                 if (existing != null) {
                     existing.name = payee.name

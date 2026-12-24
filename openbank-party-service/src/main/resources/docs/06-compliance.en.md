@@ -28,7 +28,7 @@ party-service holds customer identity (PII) and the KYC/AML lifecycle, so it is 
 |---|---|
 | Access (Art. 15) | `GET /api/v1/parties/{id}` returns the subject's full record |
 | Rectification (Art. 16) | `PATCH /api/v1/parties/{id}` (audit-logged via event) |
-| Erasure (Art. 17) | `DELETE /api/v1/parties/{id}` — refused while an account, credit, a protected-account request or a legal hold is open. Anonymises the party, keeps a non-correlatable tombstone email, sets `status=CLOSED`, emits `PARTY_ERASED`. Each service reports what it erased or kept; `GET /api/v1/parties/{id}/erasure` shows the answers and the services that have not answered. Services without a consumer are listed in `erasure-handling.yaml` as `not-handled` (#15755) |
+| Erasure (Art. 17) | `DELETE /api/v1/parties/{id}` — refused while an account, credit, a protected-account request or a legal hold is open. Anonymises the party, keeps a non-correlatable tombstone email, sets `status=CLOSED`, emits `PARTY_ERASED`. Data that arrives later for the erased party is refused with 409. Each service reports what it erased or kept; `GET /api/v1/parties/{id}/erasure` shows the answers and the services that have not answered. Services without a consumer are listed in `erasure-handling.yaml` as `not-handled` (#15755) |
 | Restriction (Art. 18) | `status=SUSPENDED` |
 | Portability (Art. 20) | structured JSON via `GET /parties/{id}` (export tooling TBD) |
 | Object (Art. 21) | `marketing_consent=false` |
