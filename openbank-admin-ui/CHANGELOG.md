@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.9.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.8.1...admin-ui-v6.9.0) (2026-12-24)
+
+
+### Features
+
+* **admin-ui:** open documented diagrams as an editable sketch ([#20305](https://github.com/JiRaska/open-bank-oss/issues/20305)) ([7b6ea31](https://github.com/JiRaska/open-bank-oss/commit/7b6ea31510fd086afaad7923a38517e4baa8dcfc))
+
 ## [6.8.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.8.0...admin-ui-v6.8.1) (2026-12-23)
 
 
