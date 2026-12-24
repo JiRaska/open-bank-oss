@@ -1230,7 +1230,9 @@ class ResolveReconcileSourceTest(unittest.TestCase):
                 self.assertTrue(MODULE._global_build_inputs_differ(base, changed))
                 self.assertTrue(MODULE._global_build_inputs_differ(changed, runtime_changed))
                 self.assertFalse(MODULE._global_build_inputs_differ(base, same))
-                self.assertFalse(MODULE._global_build_inputs_differ(before_runtime, base))
+                # A directory that did not exist yet IS a difference: the comparator refuses
+                # ABSENT against present, so the prefilter may say so without running it.
+                self.assertTrue(MODULE._global_build_inputs_differ(before_runtime, base))
                 # Unreadable evidence is never "differs": fall back to the full proof.
                 self.assertFalse(MODULE._global_build_inputs_differ("f" * 40, changed))
             finally:
@@ -1292,6 +1294,186 @@ class ResolveReconcileSourceTest(unittest.TestCase):
         self.assertEqual(result[0], "c" * 40)
         self.assertGreaterEqual(equivalent.call_count, 1)
 
+
+    def _git_fixture(self, tmp):
+        """Real commits: base, a docs-only child, then a change inside the service."""
+
+        def git(*args):
+            return subprocess.run(
+                ["git", "-c", "commit.gpgsign=false", "-c", "user.email=t@example.com",
+                 "-c", "user.name=t", *args],
+                cwd=tmp, check=True, capture_output=True, text=True,
+            ).stdout.strip()
+
+        def commit(path, text):
+            target = Path(tmp, path)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text)
+            git("add", "--", path)
+            git("commit", "-qm", path)
+            return git("rev-parse", "HEAD")
+
+        git("init", "-q", ".")
+        commit(
+            ".github/workflows/auto-deploy.yml",
+            "env:\n  ANALYTICS_SINK_TYPE: x\n  AGENT_SVID_NONCE_STORE: y\n",
+        )
+        commit(f"{SERVICE}/build.gradle.kts", "x\n")
+        base = commit(f"{SERVICE}/src/main/A.kt", "1\n")
+        docs = commit("docs/a.md", "x\n")
+        changed = commit(f"{SERVICE}/src/main/A.kt", "2\n")
+        return base, docs, changed
+
+    def _in_git_fixture(self):
+        import contextlib
+        import os
+        import tempfile
+
+        @contextlib.contextmanager
+        def fixture():
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+            with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, env, clear=True):
+                shas = self._git_fixture(tmp)
+                cwd = os.getcwd()
+                os.chdir(tmp)
+                try:
+                    yield shas
+                finally:
+                    os.chdir(cwd)
+
+        return fixture()
+
+    def test_tree_prefilter_only_rejects_what_the_comparator_rejects(self):
+        comparator = str(SCRIPT.with_name("pact-version-tree-equivalent.sh"))
+
+        def proof(source, tip):
+            return subprocess.run(
+                ["bash", comparator, SERVICE, source, tip], capture_output=True, check=False
+            ).returncode
+
+        with self._in_git_fixture() as (base, docs, changed):
+            # Positive control: an equivalent tree is neither pruned nor refused.
+            self.assertFalse(MODULE._own_tree_differs(SERVICE, base, docs))
+            self.assertEqual(proof(base, docs), 0)
+            self.assertTrue(MODULE._own_tree_differs(SERVICE, docs, changed))
+            self.assertEqual(proof(docs, changed), 1)
+            # An unreadable commit is never "differs": the full proof decides.
+            self.assertFalse(MODULE._own_tree_differs(SERVICE, "f" * 40, changed))
+
+    def test_non_equivalent_source_is_refused_without_comparator_or_jobs_calls(self):
+        with self._in_git_fixture() as (_base, docs, changed):
+            run = self.run_record(30, docs, "2026-10-17T12:00:00Z")
+
+            def fake_urlopen(request, timeout):
+                del timeout
+                if urlsplit(request.full_url).path.endswith("/services-ci.yml/runs"):
+                    return FixtureResponse({"workflow_runs": [run]})
+                raise AssertionError(f"unexpected API request: {request.full_url}")
+
+            with (
+                patch.object(MODULE, "urlopen", fake_urlopen),
+                patch.object(MODULE, "_tree_equivalent") as equivalent,
+                self.assertRaises(MODULE.UnresolvedServicesError) as caught,
+            ):
+                MODULE.resolve_reconcile_service_sources(
+                    [SERVICE], changed, REPOSITORY, "fixture-token", "https://api.github.test"
+                )
+        self.assertEqual(equivalent.call_count, 0)
+        self.assertEqual(caught.exception.missing, [SERVICE])
+        self.assertFalse(caught.exception.budget_exhausted)
+
+    def test_stuck_service_does_not_starve_its_peers(self):
+        """One member whose own proofs eat the budget is set aside; the rest still resolve."""
+        stuck = "openbank-anacredit-service"
+        newer = self.run_record(40, self.OLDER, "2026-10-17T12:00:00Z", event="workflow_dispatch")
+        older = self.run_record(39, self.OLDEST, "2026-10-16T12:00:00Z", event="workflow_dispatch")
+        clock = [0.0]
+        stuck_calls = []
+
+        def fake_urlopen(request, timeout):
+            del timeout
+            path = urlsplit(request.full_url).path
+            if path.endswith("/services-ci.yml/runs"):
+                return FixtureResponse({"workflow_runs": [newer, older]})
+            if path.endswith("/runs/40/attempts/1/jobs"):
+                return FixtureResponse({"jobs": job_fixture(stuck)["jobs"][:3]})
+            if path.endswith("/runs/39/attempts/1/jobs"):
+                both = job_fixture()["jobs"][:3] + job_fixture(stuck)["jobs"][1:3]
+                return FixtureResponse({"jobs": both})
+            raise AssertionError(f"unexpected API request: {request.full_url}")
+
+        def equivalent(service, source, _tip, *, deadline=None):
+            del deadline
+            if service == stuck:
+                stuck_calls.append(source)
+                clock[0] += MODULE.RECONCILE_RESOLUTION_SECONDS * 0.7
+                return False
+            return True
+
+        with (
+            patch.object(MODULE, "urlopen", fake_urlopen),
+            patch.object(MODULE, "CANDIDATE_WORKERS", 1),
+            patch.object(MODULE.time, "monotonic", lambda: clock[0]),
+            patch.object(MODULE, "_expected_verification_jobs", return_value=set()),
+            patch.object(MODULE, "_is_ancestor", return_value=True),
+            patch.object(MODULE, "_tree_equivalent", equivalent),
+            patch.object(MODULE, "_exact_pact_exists", return_value=True),
+            self.assertRaises(MODULE.UnresolvedServicesError) as caught,
+        ):
+            MODULE.resolve_reconcile_service_sources(
+                [SERVICE, stuck], self.TIP, REPOSITORY, "fixture-token", "https://api.github.test"
+            )
+        self.assertEqual(stuck_calls, [self.OLDER])
+        self.assertEqual(set(caught.exception.resolved), {SERVICE})
+        self.assertEqual(caught.exception.missing, [stuck])
+        self.assertTrue(caught.exception.budget_exhausted)
+
+    def test_uniformly_slow_batch_sets_nobody_aside(self):
+        names = [SERVICE, "openbank-anacredit-service", "openbank-card-issuance-service"]
+        spent = dict.fromkeys(names, 100.0)
+        self.assertFalse(any(MODULE._is_starving(n, names, spent, 35.0) for n in names))
+        spent[SERVICE] = 400.0
+        self.assertTrue(MODULE._is_starving(SERVICE, names, spent, 35.0))
+        # A single member has no peers to starve: it keeps the whole budget.
+        self.assertFalse(MODULE._is_starving(SERVICE, [SERVICE], spent, 35.0))
+
+    def test_push_selection_filter_keeps_every_input_that_can_build_a_service(self):
+        for path in (
+            f"{SERVICE}/src/main/A.kt",
+            "openbank-libs-runtime/src/main/B.kt",
+            "build-logic/x.kts",
+            ".github/workflows/services-ci.yml",
+            "pacts/a.json",
+            "settings.gradle.kts",
+        ):
+            self.assertTrue(MODULE._push_could_select(SERVICE, [path]), path)
+        self.assertTrue(MODULE._push_could_select(SERVICE, None))  # unreadable diff
+        self.assertFalse(
+            MODULE._push_could_select(SERVICE, ["openbank-other-service/src/A.kt", "docs/a.md"])
+        )
+
+    def test_equivalent_source_without_job_evidence_is_refused(self):
+        run = self.run_record(30, self.OLDER, "2026-10-17T12:00:00Z", event="workflow_dispatch")
+
+        def fake_urlopen(request, timeout):
+            del timeout
+            if urlsplit(request.full_url).path.endswith("/services-ci.yml/runs"):
+                return FixtureResponse({"workflow_runs": [run]})
+            return FixtureResponse({"jobs": job_fixture()["jobs"][:2]})
+
+        with (
+            patch.object(MODULE, "urlopen", fake_urlopen),
+            patch.object(MODULE, "_expected_verification_jobs", return_value=set()),
+            patch.object(MODULE, "_is_ancestor", return_value=True),
+            patch.object(MODULE, "_tree_equivalent", return_value=True),
+            patch.object(MODULE, "_exact_pact_exists", return_value=True),
+            self.assertRaises(MODULE.UnresolvedServicesError) as caught,
+        ):
+            MODULE.resolve_reconcile_service_sources(
+                [SERVICE], self.TIP, REPOSITORY, "fixture-token", "https://api.github.test"
+            )
+        self.assertEqual(caught.exception.resolved, {})
 
     def test_resolver_api_failure_is_a_refusal(self):
         def fail_urlopen(_request, timeout):
