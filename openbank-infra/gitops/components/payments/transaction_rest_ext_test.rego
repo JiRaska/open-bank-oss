@@ -280,3 +280,99 @@ test_impostor_id_with_producer_client_id_denied_record if {
 	p := {"service_account": true, "client_id": "openbank-interest", "type": "HUMAN", "id": "service-account-openbank-edge", "roles": ["ROLE_API"]}
 	rest.allow == false with input as record_in(p) with data.rules as rules_mock
 }
+
+# --- #15748 PR-1: the transaction.approval.decide door + the machine prohibition on the queue.
+# transaction-service runs AUTHZ_ENFORCE=true and is about to run AUTHZ_FOUR_EYES_ENFORCE=true:
+# without an allow reason for transaction.approval.decide EVERY checker is 403'd and the parked
+# makers jam at 202 forever (the gap the #15748 investigation proved by eval: human
+# ROLE_OPERATOR / transaction.approval.decide → DENY on the deployed bundle). The door follows
+# the settlement pattern (gen-settlement-opa-bundle.sh): identical human-operator grant + a
+# `prohibited` veto keeping EVERY machine off both queue actions — the queue exposes the maker,
+# the action and the full bound instruction of every pending transaction, and base
+# operator-read-any is role-only, so both realm M2M clients (HUMAN-classified, ROLE_OPERATOR in
+# at least one realm) could read it today. Identity, never principal.type, decides (AZ-02).
+decide_in(principal) := {"principal": principal, "action": "transaction.approval.decide"}
+
+queue_read_in(principal) := {"principal": principal, "action": "transaction.approval.read"}
+
+fe_human_op := {"service_account": false, "type": "HUMAN", "id": "u-op", "roles": ["ROLE_OPERATOR"]}
+
+fe_human_admin := {"service_account": false, "type": "HUMAN", "id": "u-admin", "roles": ["ROLE_ADMIN"]}
+
+fe_machine(client, roles) := {"service_account": true, "client_id": sprintf("openbank-%v", [client]), "type": "HUMAN", "id": sprintf("service-account-openbank-%v", [client]), "roles": roles}
+
+# must-ALLOW: a human checker (the second pair of eyes) reaches the decide action.
+test_human_operator_may_decide_transaction_approval if {
+	decision := rest.allow with input as decide_in(fe_human_op) with data.rules as rules_mock
+	decision.allow == true
+	decision.reason == "operator-transaction-approval-decide"
+}
+
+test_human_admin_may_decide_transaction_approval if {
+	decision := rest.allow with input as decide_in(fe_human_admin) with data.rules as rules_mock
+	decision.allow == true
+	"operator-transaction-approval-decide" in rest.allowed_reasons with input as decide_in(fe_human_admin)
+		with data.rules as rules_mock
+}
+
+# must-DENY: the shared backend client and the customer edge never decide — whatever roles
+# their realms grant them (worst-case union: ROLE_OPERATOR/ROLE_ADMIN). The `prohibited` veto
+# beats any reason, present or future, including a later matrix grant of the decide action
+# (matrix-allows already excludes machines, but the register cannot veto it per-reason — AZ-03).
+test_shared_client_may_not_decide_transaction_approval if {
+	every roles in [["ROLE_OPERATOR"], ["ROLE_ADMIN"], ["ROLE_OPERATOR", "ROLE_ADMIN"], ["ROLE_API"]] {
+		rest.allow == false with input as decide_in(fe_machine("services", roles)) with data.rules as rules_mock
+	}
+}
+
+test_edge_may_not_decide_transaction_approval if {
+	every roles in [["ROLE_OPERATOR"], ["ROLE_ADMIN"], ["ROLE_API"]] {
+		rest.allow == false with input as decide_in(fe_machine("edge", roles)) with data.rules as rules_mock
+	}
+}
+
+# must-DENY: a human without an operator/admin role (viewer, compliance, no role) never decides.
+test_human_without_operator_role_may_not_decide_transaction_approval if {
+	every roles in [["ROLE_VIEWER"], ["ROLE_COMPLIANCE"], ["ROLE_API"], []] {
+		p := {"service_account": false, "type": "HUMAN", "id": "u-nobody", "roles": roles}
+		not "operator-transaction-approval-decide" in rest.allowed_reasons with input as decide_in(p)
+			with data.rules as rules_mock
+		rest.allow == false with input as decide_in(p) with data.rules as rules_mock
+	}
+}
+
+# must-DENY (regression the prohibition closes): EVERY machine is kept off the queue READ too.
+# Before the prohibition, operator-read-any (role-only, no machine exclusion — pinned as
+# deliberately open in rest_test.rego pending the edge inventory) admitted both realm M2M
+# clients to transaction.approval.read.
+test_machines_may_not_read_transaction_approval_queue if {
+	every client in ["services", "edge", "sepa-payment", "transaction", "account", "agent", "mcp"] {
+		every roles in [["ROLE_OPERATOR"], ["ROLE_API"], ["ROLE_OPERATOR", "ROLE_COMPLIANCE"]] {
+			rest.allow == false with input as queue_read_in(fe_machine(client, roles)) with data.rules as rules_mock
+		}
+	}
+}
+
+# must-ALLOW control: the human checker keeps the queue read (base operator-read-any) — the
+# prohibition must not jam the checker between listing and deciding.
+test_human_operator_may_read_transaction_approval_queue if {
+	decision := rest.allow with input as queue_read_in(fe_human_op) with data.rules as rules_mock
+	decision.allow == true
+	decision.reason == "operator-read-any"
+}
+
+# The decide grant is exact-action: it must not leak to the write actions or to the queue read.
+test_decide_grant_does_not_leak_to_other_actions if {
+	every action in (all_actions | all_read_actions | {"transaction.record"}) - {"transaction.approval.decide"} {
+		not "operator-transaction-approval-decide" in rest.allowed_reasons with input as {"principal": fe_human_op, "action": action}
+			with data.rules as rules_mock
+	}
+}
+
+# A verified person whose USERNAME merely looks like a service account still decides (the
+# door keys on the verified machine marker, never on the id's spelling).
+test_named_human_with_service_account_username_may_decide if {
+	p := {"service_account": false, "type": "HUMAN", "id": "service-account-lookalike", "roles": ["ROLE_OPERATOR"]}
+	"operator-transaction-approval-decide" in rest.allowed_reasons with input as decide_in(p)
+		with data.rules as rules_mock
+}

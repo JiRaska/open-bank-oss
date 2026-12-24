@@ -1853,6 +1853,42 @@ four_eyes:
     # approves), so the four eyes already happened upstream; a second human gate here would park
     # every approved release. Dedicated client (openbank-balance), no human-reachable flow.
     ledger.restriction.revoke: [service-account-openbank-balance]
+    # #15748 PR-1: the balance/consent/transaction enforcement rollout. Admission bar applied
+    # per entry (see the bar note above): every id below is a `service-account-*` identity whose
+    # ONLY door to the exact action is an in-repo identity-scoped allow rule —
+    #   balance.credit/debit:  service-settlement-balance-move (settlement), service-balance-m2m
+    #                          (services); the edge identity is PROHIBITED from both actions.
+    #   consent.grant/revoke:  service-consent-m2m-credit (edge, resource-scoped to the bank's
+    #                          own grantee `openbank`), base edge-service-consent (edge, the
+    #                          app's consent screen; revoke/list only), service-consent-m2m-
+    #                          marketing (services, resource-scoped to the fixed grantee
+    #                          `party-service:marketing-comms`).
+    #   transaction.reverse:   service-sepa-payment-transaction-write (sepa-payment's
+    #                          R-transaction return path — the only machine door; the other
+    #                          per-service callers of transaction-service never reverse).
+    # The shared-client entries (balance.credit/debit, consent.grant/revoke for
+    # service-account-openbank-services) ride the scaChallenge.consume precedent: the
+    # identity-scoped rules are the ONLY shared-client doors to these actions, every user of
+    # that identity is automated (no human rides a service-account-* id), and humans stay
+    # flagged (eval-verified). Residual blast radius, stated for the money-path approvals: any
+    # holder of an openbank-services token moves balances / grants-revokes marketing-comms
+    # consents WITHOUT four-eyes, bounded by the identity-scoped allow rules' action and
+    # resource sets, and shrinking as #10486 migrates callers to per-service clients. The
+    # exemption carries NO resource dimension, so where the allow rule is resource-scoped
+    # (consent marketing/credit) the allow rule remains the binding scope.
+    balance.credit:
+      - service-account-openbank-settlement   # settlement workflow's balance legs (dedicated client — clean bar case)
+      - service-account-openbank-services     # shared backend client via service-balance-m2m (bar note above)
+    balance.debit:
+      - service-account-openbank-settlement
+      - service-account-openbank-services
+    consent.grant:
+      - service-account-openbank-edge         # customer credit-consent switches (service-consent-m2m-credit, grantee `openbank`)
+      - service-account-openbank-services     # party-service marketing-toggle forwarder (service-consent-m2m-marketing)
+    consent.revoke:
+      - service-account-openbank-edge         # the app's own consent screen (base edge-service-consent)
+      - service-account-openbank-services     # marketing-comms revocation (resource-scoped door)
+    transaction.reverse: [service-account-openbank-sepa-payment]   # R-transaction return; shared client stays FLAGGED (no verified automation)
 
 # ---------------------------------------------------------------------------------------
 # Four-eyes ENFORCEMENT in the deployed manifest (#15748, ADR-0155). `four_eyes` above decides
@@ -1885,9 +1921,6 @@ four_eyes_enforcement:
     openbank-account-service:
       expires: "2027-03-15"
       reason: "account.freeze is human-only, but admin-ui has no checker workbench for the account approval queue (inbox lists it read-only) and the freeze UI does not retry with X-Approval-Id."
-    openbank-balance-service:
-      expires: "2027-03-10"
-      reason: "balance.credit/debit are granted to machines (service-balance-m2m, service-settlement-balance-move); enforcing would park settlement's balance moves. Needs four_eyes.exemptions for those identities or a distinct operator-only adjustment action."
     openbank-billing-service:
       expires: "2027-03-15"
       reason: "billing.post/reverse: no admin-ui checker workbench for the billing approval queue and no maker retry with X-Approval-Id."
@@ -1897,9 +1930,6 @@ four_eyes_enforcement:
     openbank-clearing-service:
       expires: "2027-03-15"
       reason: "clearingBatch.settle: no admin-ui checker workbench for the clearing approval queue and no maker retry with X-Approval-Id."
-    openbank-consent-service:
-      expires: "2027-03-10"
-      reason: "consent.grant/revoke are granted to machines (service-consent-m2m-marketing, service-consent-m2m-credit, edge-service-consent); enforcing would park those automated flows. Needs four_eyes.exemptions for the verified identities."
     openbank-delegation-service:
       expires: "2027-03-10"
       reason: "delegation.revoke/disclosure.release/reserve.release are granted to the edge M2M identity (edge-service-delegation) and the service wires no shared ApprovalStore; enforcing would 503 or park customer self-service."
@@ -1942,9 +1972,6 @@ four_eyes_enforcement:
     openbank-swift-service:
       expires: "2027-03-15"
       reason: "swift.send: no admin-ui checker workbench for the swift approval queue and no maker retry with X-Approval-Id."
-    openbank-transaction-service:
-      expires: "2027-03-10"
-      reason: "transaction.reverse is granted to sepa-payment's machine identity (service-sepa-payment-transaction-write); enforcing would park that automated reversal. Needs a four_eyes.exemptions entry for it."
     openbank-treasury-service:
       expires: "2027-01-29"
       reason: "treasury.deal.settle/reverse: no shared ApprovalStore wired (deal approval is its own in-service four-eyes); enforcing answers 503 on settle and reverse."
