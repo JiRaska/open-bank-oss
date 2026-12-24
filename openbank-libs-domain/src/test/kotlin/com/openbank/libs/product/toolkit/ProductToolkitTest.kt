@@ -36,6 +36,17 @@ class ProductToolkitTest {
     }
 
     @Test
+    fun `simulate rejects a fixture decimal outside the bounds`() {
+        listOf("\"1e1000\"", "1e1000", "\"5e-1000\"").forEach {
+            val fixture = portfolio.replace("\"500.00\"", it)
+            assertThatThrownBy { ProductToolkit.simulate(rev, fixture, IrFixtures.StubArithmetic) }
+                .describedAs(it)
+                .isInstanceOf(ProductInputException::class.java)
+                .hasMessageContaining("number out of range")
+        }
+    }
+
+    @Test
     fun `lint of a valid document carries its hash and ruleId count`() {
         val report = ProductToolkit.lint(IrFixtures.savingsJson)
         assertThat(report["ok"]).isEqualTo(true)

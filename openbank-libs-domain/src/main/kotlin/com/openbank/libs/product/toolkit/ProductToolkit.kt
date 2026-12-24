@@ -258,11 +258,15 @@ internal object PortfolioFixture {
 
     private fun list(v: Any?): List<Any?> = v as? List<Any?> ?: emptyList()
 
-    private fun dec(v: Any?): BigDecimal = when (v) {
-        is BigDecimal -> v
-        is String -> BigDecimal(v)
-        null -> BigDecimal.ZERO
-        else -> throw IllegalArgumentException("not a decimal: $v")
+    private fun dec(v: Any?): BigDecimal {
+        val d = when (v) {
+            is BigDecimal -> v
+            is String -> BigDecimal(v)
+            null -> BigDecimal.ZERO
+            else -> throw IllegalArgumentException("not a decimal: $v")
+        }
+        require(!ProductIrParser.isOutOfRange(d)) { "number out of range" }
+        return d
     }
 
     fun state(t: Map<String, Any?>): ProductState = ProductState(

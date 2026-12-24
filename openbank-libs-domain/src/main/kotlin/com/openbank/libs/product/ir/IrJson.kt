@@ -187,7 +187,11 @@ object IrJson {
                 if (atEnd() || s[i] !in '0'..'9') fail("invalid number")
                 while (i < s.length && s[i] in '0'..'9') i++
             }
-            return BigDecimal(s.substring(start, i))
+            return try {
+                BigDecimal(s.substring(start, i))
+            } catch (e: NumberFormatException) {
+                fail("number out of range")
+            }
         }
     }
 }

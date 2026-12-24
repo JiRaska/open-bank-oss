@@ -69,6 +69,11 @@ object WaiveConditionParser {
 
     private val trailingCurrencyRegex = Regex("([A-Za-z]{3})\\s*$")
 
+    private val whitespaceRegex = Regex("\\s+")
+
+    // A leading-zero group ("0,500") is a decimal comma, not a thousands grouping.
+    private val thousandsGroupedRegex = Regex("[+-]?[1-9]\\d{0,2}(,\\d{3})+(\\.\\d+)?")
+
     private val attributeSynonyms: Map<String, WaiveAttribute> = mapOf(
         "balance" to WaiveAttribute.BALANCE,
         "zůstatek" to WaiveAttribute.BALANCE,
@@ -111,7 +116,7 @@ object WaiveConditionParser {
     }
 
     private fun matchAttribute(left: String): WaiveAttribute? {
-        val key = left.trim().lowercase().replace(Regex("\\s+"), " ")
+        val key = left.trim().lowercase().replace(whitespaceRegex, " ")
         return attributeSynonyms[key]
     }
 
@@ -137,8 +142,10 @@ object WaiveConditionParser {
             currency = ccy.groupValues[1].uppercase()
             value = value.removeRange(ccy.range)
         }
-        val digits = value.replace(" ", "").replace(",", "").trim()
-        val threshold = digits.toBigDecimalOrNull()
+        val digits = value.replace(" ", "").trim()
+        // Dropping any other comma would silently multiply a decimal-comma threshold.
+        val commaIsSafe = ',' !in digits || thousandsGroupedRegex.matches(digits)
+        val threshold = digits.takeIf { commaIsSafe }?.replace(",", "")?.toBigDecimalOrNull()
             ?: return WaivePredicate.Unparseable(raw, "unrecognised numeric value '${right.trim()}'")
         return WaivePredicate.Comparison(attribute, operator, threshold = threshold, currency = currency)
     }
@@ -152,8 +159,12 @@ object WaiveConditionParser {
         if (operator != WaiveOperator.EQ && operator != WaiveOperator.NEQ) {
             return WaivePredicate.Unparseable(raw, "operator ${operator.symbol} not valid for $attribute")
         }
-        val token = right.trim().split(Regex("\\s+")).firstOrNull()?.uppercase()
-        if (token.isNullOrBlank()) return WaivePredicate.Unparseable(raw, "missing value for $attribute")
+        val tokens = right.trim().split(whitespaceRegex)
+        val token = tokens.first().uppercase()
+        if (token.isBlank()) return WaivePredicate.Unparseable(raw, "missing value for $attribute")
+        if (tokens.size > 1 || ',' in token) {
+            return WaivePredicate.Unparseable(raw, "unsupported text after the value for $attribute")
+        }
         return WaivePredicate.Comparison(attribute, operator, textValue = token)
     }
 }
