@@ -144,3 +144,14 @@ NAV publication retains noncash management-fee delivery intents for separately b
 ## Mutation testing
 
 The build applies the pitest plugin to the domain package of this money-path service. It runs only from the weekly and manual `pitest.yml` workflow, as an advisory score (ADR-0063), and is not part of `check` or any per-PR gate. Runtime behaviour, the API and the resolved runtime classpath are unchanged.
+
+## Accounting outbox delivery
+
+One dispatch sends up to 16 accounting intents at once, each for a different fund, and the delivery
+bulkhead admits the same number. This service does not publish the shared outbox backlog and
+oldest-age gauges yet; the repository queries behind them count every intent that is neither `SENT`
+nor `DEAD`, including one that is claimed or waiting for a retry. A late failure that finds the row already `SENT` or `DEAD` changes nothing: `markFailed`
+returns `null` and no failure is counted.
+
+Purging `DEAD` rows is off by default. Keep `openbank.outbox.retention.dead-enabled` off in this
+service: a `DEAD` row is an accounting intent that was never delivered, and deleting it loses the intent.

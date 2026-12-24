@@ -134,3 +134,16 @@ První aktivace vyžaduje samostatné schválení image, přechodu zapisujícíc
 ## Důkaz účetní uzávěrky
 
 Publikace NAV uchová záměry nepeněžního poplatku pro samostatnou knihu fondu a společnosti. Doručování je výchozně vypnuté. Každý cíl má vlastní potvrzení; čekající doručení odmítne dokončení dne i po uzavření. Retry používá NAV id jako povinný Idempotency-Key. Čtecí API účetního dne ukazuje uložené důkazy, neschvaluje enforcement. Každá kniha stále vyžaduje odsouhlasení celého plánu a schválení jiným účetním. Mapování ADR-0365 potřebuje odborné schválení, počáteční zůstatky a celý živý měsíční cyklus. Syntetické E2E takový měsíc nedokládá.
+
+## Doručování účetního outboxu
+
+Jedno spuštění odesílá současně až 16 účetních záměrů, každý pro jiný fond, a bulkhead doručování
+připouští stejný počet. Služba zatím nepublikuje sdílené metriky počtu nedoručených řádků a stáří
+nejstaršího z nich; dotazy repository, ze kterých tyto metriky vycházejí, počítají každý záměr, který
+není `SENT` ani `DEAD`, včetně převzatého nebo čekajícího na další pokus. Pozdní selhání,
+které najde řádek už ve stavu `SENT` nebo `DEAD`, nic nezmění: `markFailed` vrátí `null` a selhání
+se nezapočítá.
+
+Mazání řádků `DEAD` je ve výchozím stavu vypnuté. V této službě nechte
+`openbank.outbox.retention.dead-enabled` vypnuté: řádek `DEAD` je účetní záměr, který nebyl nikdy
+doručen, a jeho smazáním se záměr ztratí.

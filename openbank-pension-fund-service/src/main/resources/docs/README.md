@@ -75,3 +75,14 @@ receipts: dropping them can reopen completed writes. Do not infer successful nat
 verification from this draft; the new HTTP/JDBC suite must prove receipt-insertion failure rolls
 back the business mutation, exclusion across callers, and stable replay after later amendment.
 No migration activation, client cutover or deployment is authorized by these source changes.
+
+## Accounting outbox delivery
+
+One dispatch sends up to 16 accounting intents at once, each for a different fund, and the delivery
+bulkhead admits the same number. This service does not publish the shared outbox backlog and
+oldest-age gauges yet; the repository queries behind them count every intent that is neither `SENT`
+nor `DEAD`, including one that is claimed or waiting for a retry. A late failure that finds the row already `SENT` or `DEAD` changes nothing: `markFailed`
+returns `null` and no failure is counted.
+
+Purging `DEAD` rows is off by default. Keep `openbank.outbox.retention.dead-enabled` off in this
+service: a `DEAD` row is an accounting intent that was never delivered, and deleting it loses the intent.

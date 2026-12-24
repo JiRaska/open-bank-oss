@@ -18,3 +18,20 @@ country codes (all 249) and the ISIN-specific prefixes `XS`, `EU`, `XA`–`XD`, 
 set the identifier-differential oracle uses. Treasury's `Isin` delegates to it, and the fix removed the
 `known_defect` marker on `XX0378331005` (spec vector, differential `KNOWN_DEFECTS`, and the treasury
 `isin-regex` ratchet baseline entry).
+
+## Nedoručené řádky outboxu, pozdní potvrzení a mazání DEAD
+
+Pro repository postavená na `AbstractPanacheOutboxRepository`:
+
+- `openbank_outbox_backlog` počítá každý řádek, který není `SENT` ani `DEAD`: `PENDING`, `FAILED`
+  a `DISPATCHING`. `openbank_outbox_oldest_age_seconds` je stáří nejstaršího takového řádku od
+  `created_at`. Počítá se i řádek převzatý dispatcherem a řádek čekající na další pokus, takže
+  nedostupný broker je vidět jako rostoucí počet. Repository, které přepisuje `countProcessable`
+  vlastním dotazem, hlásí to, co počítá jeho dotaz.
+- `markFailed` vrací uložený stav, nebo `null`, když nic neuložil, protože řádek už je `SENT` nebo
+  `DEAD`, případně neexistuje. Dispatcher pro `null` nehlásí selhání. Pozdní úspěch se stále zapíše
+  jako `SENT`, a to jednou, protože broker událost má.
+- `OutboxSentRetentionJob` řádky `DEAD` ve výchozím stavu ponechává. `openbank.outbox.retention.dead-enabled=true`
+  smaže řádky starší než `openbank.outbox.retention.dead-days` (30) a počet zapíše do logu na úrovni WARN.
+  Řádek `DEAD` je událost, která nebyla nikdy doručena, proto volbu zapněte jen tam, kde je její ztráta
+  přijatelná. Nezapínejte ji pro pension-fund, jehož řádky jsou záměry účetního doručení.
