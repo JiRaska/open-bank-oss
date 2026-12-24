@@ -93,7 +93,7 @@ spec:
               value: /config/vuln-findings/vuln-findings.json.gz
             # Kill switch (charter limits.kill_switch): "false" skips every run.
             - name: OPENBANK_VULN_INTEL_WATCHER_ENABLED
-              value: "false"
+              value: "true"
             - name: OPENBANK_VULN_INTEL_WATCHER_IDENTITY_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
