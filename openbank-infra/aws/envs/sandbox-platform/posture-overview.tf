@@ -131,7 +131,7 @@ resource "kubectl_manifest" "posture_overview_cron" {
       jobTemplate = {
         spec = {
           backoffLimit          = 2
-          activeDeadlineSeconds = 300
+          activeDeadlineSeconds = 900 # a cold node first pulls the large scanner image
           template = {
             metadata = { labels = { "app.kubernetes.io/name" = local.posture_overview_name } }
             spec = {

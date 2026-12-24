@@ -4,6 +4,7 @@
 
 import type { ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseAllDocuments } from 'yaml'
@@ -174,7 +175,7 @@ describe('what the viewer sees', () => {
     const carried = { ...finding, id: 'finding-2', title: 'Carried finding', carried: true, triage: 'Reviewed text' }
     const daily = {
       ...snapshot, run: '20260109T042500Z', finished: at(1), active: 2, activeFindings: [finding, carried],
-      review: { run: '20260102T030405Z', finished: at(200), carried: 1, measuredChecks: 5 },
+      review: { run: '20260102T030405Z', finished: at(200), sha256: 'x', carried: 1, measuredChecks: 5 },
     }
 
     it('dates the review apart from the daily run on the overview and the list', async () => {
@@ -225,15 +226,27 @@ describe('what the viewer sees', () => {
 
 describe('which published overview is read', () => {
   const encode = (document: unknown) => Buffer.from(JSON.stringify(document)).toString('base64')
-  const [older, newer] = [{ finished: '2026-01-02T00:00:00Z' }, { finished: '2026-01-03T00:00:00+00:00' }]
+  const review = { finished: '2026-01-02T00:00:00Z' }
+  const sha256 = createHash('sha256').update(JSON.stringify(review)).digest('hex')
+  const daily = { finished: '2026-01-03T00:00:00+00:00', review: { sha256 } }
+  const load = async () => (await vi.importActual<typeof import('@/lib/discovery')>('@/lib/discovery')).latestPostureOverview
 
-  it('the newer of the review and the daily run, and never the review in place of a broken daily run', async () => {
-    const { latestPostureOverview: latest } = await vi.importActual<typeof import('@/lib/discovery')>('@/lib/discovery')
-    expect(latest({ 'overview.json': encode(older), 'overview-daily.json': encode(newer) })).toEqual(newer)
-    expect(latest({ 'overview.json': encode(newer), 'overview-daily.json': encode(older) })).toEqual(newer)
-    expect(latest({ 'overview.json': encode(older) })).toEqual(older)
-    expect(latest({ 'overview.json': encode(older), 'overview-daily.json': encode({}) })).toEqual({})
-    expect(() => latest({ 'overview.json': encode(older), 'overview-daily.json': 'bm90IGpzb24=' })).toThrow()
+  it('the daily run, or the review alone when there is no daily run', async () => {
+    const latest = await load()
+    expect(latest({ 'overview.json': encode(review), 'overview-daily.json': encode(daily) })).toEqual(daily)
+    expect(latest({ 'overview.json': encode(review) })).toEqual(review)
+  })
+
+  it('a review published after the daily run was projected, although it finished before that run', async () => {
+    const latest = await load()
+    const later = { finished: '2026-01-02T23:00:00Z' }
+    expect(latest({ 'overview.json': encode(later), 'overview-daily.json': encode(daily) })).toEqual(later)
+  })
+
+  it('never the review in place of a broken daily run', async () => {
+    const latest = await load()
+    expect(latest({ 'overview.json': encode(review), 'overview-daily.json': encode({}) })).toEqual({})
+    expect(() => latest({ 'overview.json': encode(review), 'overview-daily.json': 'bm90IGpzb24=' })).toThrow()
     expect(() => latest({ 'overview.json': 'A'.repeat(240_001) })).toThrow('Invalid posture overview')
     expect(() => latest({})).toThrow('Invalid posture overview')
   })

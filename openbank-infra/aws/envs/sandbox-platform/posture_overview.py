@@ -7,17 +7,20 @@ with the date of the review it comes from. It reads only the check counts in `su
 and logs neither resource identifiers nor report contents.
 """
 import base64
+import hashlib
 import json
 import os
 import ssl
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 REVIEWED_KEY = "overview.json"
 DAILY_KEY = "overview-daily.json"
 MAX_BYTES = 175_000  # the console refuses more than 240 000 base64 characters
 DAILY_ONLY = "daily."
+MAX_SCAN_AGE = timedelta(hours=48)  # the console calls the overview out of date after the same time
+SEVERITY_ORDER = {"critical": 0, "high": 1}
 
 # (provider, Prowler check): (finding id, severity, title). An id without the "daily." prefix is
 # the reviewed finding that measures the same thing on the same target, so the scan may update or
@@ -68,14 +71,18 @@ def by_id(document):
     return findings
 
 
-def project(results, finished, reviewed, previous=None):
-    """Build the daily document. `previous` is the last daily document, if there is one."""
+def project(results, finished, reviewed, digest, previous=None):
+    """Build the daily document. `digest` identifies the review, `previous` is the last daily document."""
     baseline = by_id(reviewed)
     before = by_id(previous) if previous else {}
-    if previous and previous["review"]["run"] == reviewed["run"]:
+    if previous and instant(previous) >= instant(reviewed):
         prior = before
-    else:  # first projection, or a newer review: it decides which of its own findings are open
+    else:  # first projection, or a later review: it decides which of its own findings were open
         prior = baseline | {key: item for key, item in before.items() if key.startswith(DAILY_ONLY)}
+    if previous and previous["review"]["sha256"] != digest:  # newer or republished: its triage wins
+        for key in prior.keys() & baseline.keys():
+            if baseline[key].get("triage"):
+                prior[key] = prior[key] | {field: baseline[key].get(field) for field in ("triage", "triagedIn")}
 
     active, new = [], []
     for source, (passed, failed) in results.items():
@@ -92,31 +99,29 @@ def project(results, finished, reviewed, previous=None):
             "triagedIn": known.get("triagedIn") if known else None,
         }
         active.append(item)
-        if not known:
+        if item["firstSeen"] == finished.isoformat():  # also when the same scan is projected again
             new.append(item)
     remeasured = {key for key, _, _ in CHECKS.values()}
     carried = [{**item, "carried": True} for key, item in baseline.items() if key not in remeasured]
-    active = sorted(active + carried, key=lambda item: (item["severity"] != "high", item["id"]))
+    active = sorted(active + carried, key=lambda item: (SEVERITY_ORDER.get(item["severity"], 2), item["id"]))
     return {
         "run": finished.strftime("%Y%m%dT%H%M%SZ"), "finished": finished.isoformat(),
         "active": len(active), "findings": new, "activeFindings": active,
         # The scan cannot derive these. The console shows them with the date of the review.
         "unverified": reviewed["unverified"], "cis": reviewed["cis"], "fixes": reviewed["fixes"],
-        "review": {"run": reviewed["run"], "finished": reviewed["finished"],
+        "review": {"run": reviewed["run"], "finished": reviewed["finished"], "sha256": digest,
                    "carried": len(carried), "measuredChecks": len(results)},
     }
 
 
-def latest_complete(s3, bucket, after):
-    """Newest complete run that finished after `after`: (counts, finished), or None."""
+def latest_complete(s3, bucket):
+    """Newest complete run: (counts, finished), or None."""
     objects = []
     for page in s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix="reports/"):
         objects += [item for item in page.get("Contents", []) if item["Key"].endswith("/summary.json")]
     # The scan writes summary.json last, so its timestamp is the end of the run.
     for item in sorted(objects, key=lambda entry: entry["LastModified"], reverse=True):
         finished = item["LastModified"].astimezone(timezone.utc)
-        if finished <= after:
-            return None
         try:
             results = measured(json.loads(s3.get_object(Bucket=bucket, Key=item["Key"])["Body"].read()))
         except ValueError:
@@ -136,23 +141,24 @@ def usable_previous(data):
         return None
     try:
         previous = decode(data, DAILY_KEY)
-        by_id(previous), instant(previous), previous["review"]["run"]
+        by_id(previous), instant(previous), previous["review"]["sha256"]
         return previous
     except (KeyError, TypeError, ValueError, AttributeError):
         print("Rebuilding an unreadable daily overview")
         return None
 
 
-def refresh(s3, bucket, secret):
+def refresh(latest, secret):
     """Return the merge patch for the overview Secret, or None when there is nothing newer."""
     data = secret["data"]
     reviewed = decode(data, REVIEWED_KEY)
     previous = usable_previous(data)
-    after = max(instant(document) for document in (reviewed, previous) if document)
-    latest = latest_complete(s3, bucket, after)
-    if latest is None:
+    digest = hashlib.sha256(base64.b64decode(data[REVIEWED_KEY])).hexdigest()
+    # A changed review needs a new projection, even of a scan that was already used.
+    projected = previous is not None and previous["review"]["sha256"] == digest
+    if latest is None or latest[1] <= instant(previous if projected else reviewed):
         return None
-    body = json.dumps(project(*latest, reviewed, previous), ensure_ascii=False).encode()
+    body = json.dumps(project(*latest, reviewed, digest, previous), ensure_ascii=False).encode()
     if len(body) > MAX_BYTES:
         raise ValueError("overview is too large")
     return {
@@ -178,15 +184,17 @@ def secret_api(method="GET", patch=None):
 def main():
     try:
         import boto3
-        patch = refresh(boto3.client("s3"), os.environ["REPORT_BUCKET"], secret_api())
-        if patch is None:
-            print("No newer complete scan; the overview is unchanged")
-            return 0
-        secret_api("PATCH", patch)
+        latest = latest_complete(boto3.client("s3"), os.environ["REPORT_BUCKET"])
+        patch = refresh(latest, secret_api())
+        if patch is not None:
+            secret_api("PATCH", patch)
     except Exception as error:  # AWS and Kubernetes messages name accounts and resources
         print(f"Overview not updated: {type(error).__name__}")
         return 1
-    print("Overview updated")
+    print("Overview updated" if patch else "Nothing newer to publish; the overview is unchanged")
+    if latest is None or datetime.now(timezone.utc) - latest[1] > MAX_SCAN_AGE:
+        print("No complete scan in the last 48 hours")
+        return 1
     return 0
 
 

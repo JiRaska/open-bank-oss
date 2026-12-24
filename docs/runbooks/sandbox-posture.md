@@ -22,7 +22,8 @@ or fails respectively. GitHub artifacts and job summaries carry no scan results.
 
 ## Daily overview in the admin console
 
-The console page `/tools/posture-reports` reads one Secret with two documents and shows the newer one:
+The console page `/tools/posture-reports` reads one Secret with two documents. It shows the daily one
+while the review it was merged with is still the published review, and the review otherwise:
 
 | Key | Written by | Content |
 |---|---|---|
@@ -34,10 +35,11 @@ findings those checks measure. All other findings, the count of unverified check
 the fixes are carried over from the review, and the page shows them with the date of that review.
 The full matrix also comes from the review and carries its own date.
 
-- An incomplete scan never replaces the overview. The projector uses the newest complete scan that
-  is newer than what is published. The page warns after 48 hours without one.
+- An incomplete scan never replaces the overview. The projector uses the newest complete scan
+  that is newer than the review, and projects it again when the review changes. After 48 hours
+  without a complete scan the page warns and the job fails.
 - Triage follows a finding only while it stays open under the same ID. A new or reopened finding
-  has no triage.
+  has no triage. Triage in a newer or republished review replaces the earlier text.
 - The projector has its own identity. It can read `summary.json` of each scan and get and patch
   that one Secret. It cannot read raw reports, and it does not log identifiers.
 - A check added to `prowler.py` needs an entry in `posture_overview.py`; a unit test fails without it.

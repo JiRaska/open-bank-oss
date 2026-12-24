@@ -14,6 +14,7 @@
 // Off-cluster (local dev / docker-compose) there is no ServiceAccount token, so
 // discoverServices() returns null and callers fall back to the static probe.
 
+import { createHash } from 'node:crypto'
 import { readFileSync, existsSync } from 'node:fs'
 import https from 'node:https'
 import { getRegistry } from '@/lib/services/fleet'
@@ -148,23 +149,26 @@ export async function readSandboxPostureOverview(): Promise<unknown> {
 
 /**
  * The full review publishes `overview.json`; the daily projector publishes `overview-daily.json`
- * beside it. Return the newer one. An unreadable daily document is an error, not a reason to show
- * the review as if no daily run existed.
+ * beside it and records the digest of the review it was merged with. Return the daily document only
+ * while that review is still the published one. An unreadable daily document is an error, not a
+ * reason to show the review as if no daily run existed.
  */
 export function latestPostureOverview(data: Record<string, string>): unknown {
-  const decode = (key: string): { finished?: string } | null => {
+  const read = (key: string): Buffer | null => {
     const encoded = data[key]
     if (!encoded) return null
     if (encoded.length > 240_000) throw new Error("Invalid posture overview")
-    return JSON.parse(Buffer.from(encoded, "base64").toString("utf8"))
+    return Buffer.from(encoded, "base64")
   }
-  const reviewed = decode("overview.json")
-  const daily = decode("overview-daily.json")
-  if (!daily) {
-    if (!reviewed) throw new Error("Invalid posture overview")
-    return reviewed
+  const reviewed = read("overview.json")
+  const daily = read("overview-daily.json")
+  if (daily) {
+    const document = JSON.parse(daily.toString("utf8")) as { review?: { sha256?: string } }
+    const mergedWith = document.review?.sha256
+    if (!reviewed || !mergedWith || mergedWith === createHash("sha256").update(reviewed).digest("hex")) return document
   }
-  return reviewed && Date.parse(reviewed.finished ?? "") > Date.parse(daily.finished ?? "") ? reviewed : daily
+  if (!reviewed) throw new Error("Invalid posture overview")
+  return JSON.parse(reviewed.toString("utf8"))
 }
 
 /** Read only the published report bundle, separate from the OIDC credentials. */

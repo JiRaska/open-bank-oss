@@ -2,6 +2,7 @@
 
 import base64
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -47,8 +48,12 @@ def summary(*failing):
     return result
 
 
+def digest(reviewed):
+    return hashlib.sha256(json.dumps(reviewed).encode()).hexdigest()
+
+
 def daily(reviewed, *failing, day=1, previous=None):
-    return subject.project(subject.measured(summary(*failing)), REVIEW_TIME + timedelta(days=day), reviewed, previous)
+    return subject.project(subject.measured(summary(*failing)), REVIEW_TIME + timedelta(days=day), reviewed, digest(reviewed), previous)
 
 
 def active(document):
@@ -80,7 +85,7 @@ def secret(**documents):
 
 def refresh(bucket, stored):
     with contextlib.redirect_stdout(io.StringIO()):
-        result = subject.refresh(bucket, "bucket", stored)
+        result = subject.refresh(subject.latest_complete(bucket, "bucket"), stored)
     return result and json.loads(base64.b64decode(result["data"][subject.DAILY_KEY]))
 
 
@@ -152,6 +157,24 @@ class Projection(unittest.TestCase):
         self.assertEqual(first["finished"], active(document)["daily.aws.s3.backup_default_encryption"]["firstSeen"])
         self.assertEqual([], document["findings"])
 
+    def test_triage_added_to_the_review_reaches_measured_findings(self):
+        bucket, key = "s3_bucket_default_encryption", "daily.aws.s3.backup_default_encryption"
+        first = daily(review(), bucket)
+        for at in (REVIEW_TIME, REVIEW_TIME + timedelta(days=2)):  # republished, and newer
+            with self.subTest(at):
+                item = active(daily(review(key, at=at), bucket, day=3, previous=first))[key]
+                self.assertEqual("reviewed text", item["triage"])
+                self.assertEqual(first["finished"], item["firstSeen"])
+        triaged = daily(review(key), bucket, day=2, previous=first)
+        untriaged = {**review(key), "activeFindings": [finding(key, triage=None)]}
+        self.assertEqual("reviewed text", active(daily(untriaged, bucket, day=3, previous=triaged))[key]["triage"])
+
+    def test_orders_critical_before_high_before_the_rest(self):
+        reviewed = review("a", "b", "c")
+        for item, severity in zip(reviewed["activeFindings"], ("medium", "high", "critical")):
+            item["severity"] = severity
+        self.assertEqual(["c", "b", "a"], [item["id"] for item in daily(reviewed)["activeFindings"]])
+
     def test_sections_the_scan_cannot_derive_keep_the_review_date(self):
         reviewed = review("github.sample")
         document = daily(reviewed, day=5)
@@ -169,7 +192,8 @@ class Publication(unittest.TestCase):
     day = staticmethod(lambda number: REVIEW_TIME + timedelta(days=number))
 
     def test_publishes_beside_the_review_and_guards_against_a_concurrent_write(self):
-        result = subject.refresh(Bucket((self.day(1), summary())), "bucket", secret(reviewed=review(MAPPED)))
+        latest = subject.latest_complete(Bucket((self.day(1), summary())), "bucket")
+        result = subject.refresh(latest, secret(reviewed=review(MAPPED)))
         self.assertEqual([subject.DAILY_KEY], list(result["data"]))
         self.assertEqual("41", result["metadata"]["resourceVersion"])
 
@@ -191,6 +215,34 @@ class Publication(unittest.TestCase):
         for day in (1, 2):
             self.assertIsNone(refresh(Bucket((self.day(day), summary())), secret(reviewed=reviewed, daily=published)))
         self.assertIsNone(refresh(Bucket((self.day(-1), summary())), secret(reviewed=reviewed)))
+
+    def test_projects_the_same_scan_again_for_a_review_published_later(self):
+        check = "eks_control_plane_logging_all_types_enabled"
+        bucket = Bucket((self.day(1), summary(check)))
+        published = refresh(bucket, secret(reviewed=review()))
+        later = review(MAPPED, "github.sample", at=self.day(1) - timedelta(minutes=5))
+        document = refresh(bucket, secret(reviewed=later, daily=published))
+        self.assertIsNotNone(document)
+        self.assertEqual({MAPPED, "github.sample"}, set(active(document)))
+        self.assertEqual(digest(later), document["review"]["sha256"])
+        self.assertIsNone(refresh(bucket, secret(reviewed=later, daily=document)))
+
+    def test_a_run_without_a_recent_complete_scan_is_not_a_success(self):
+        now = datetime.now(timezone.utc)
+        reviewed = review(MAPPED, at=now - timedelta(days=9))
+        broken = summary()
+        broken["aws"]["complete"] = False
+        cases = (((now - timedelta(hours=47), summary()),), 0), (((now - timedelta(hours=49), summary()),), 1), \
+            (((now - timedelta(hours=49), summary()), (now, broken)), 1), ((), 1)
+        for runs, expected in cases:
+            with self.subTest(runs=len(runs), expected=expected):
+                boto3 = MagicMock()
+                boto3.client.return_value = Bucket(*runs)
+                api = MagicMock(return_value=secret(reviewed=reviewed))
+                with patch.dict(sys.modules, {"boto3": boto3}), patch.object(subject, "secret_api", api), \
+                        patch.dict("os.environ", {"REPORT_BUCKET": "bucket"}), contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(expected, subject.main())
+                self.assertEqual(2 if runs else 1, api.call_count)  # an old complete scan is still published
 
     def test_rebuilds_an_unreadable_daily_overview_but_never_guesses_a_review(self):
         bucket = Bucket((self.day(1), summary()))

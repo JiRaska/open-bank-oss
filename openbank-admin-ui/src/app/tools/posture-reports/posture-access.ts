@@ -31,7 +31,7 @@ const overview = z.object({
   fixes: z.array(z.object({ id: z.string(), title: z.string(), risk: z.string(), action: z.string(), cost: z.string(), status: z.string() })),
   // Only in a daily document: the full review that everything the daily scan does not measure comes from.
   review: z.object({
-    run: z.string(), finished: z.string().datetime({ offset: true }), carried: count, measuredChecks: count,
+    run: z.string(), finished: z.string().datetime({ offset: true }), sha256: z.string(), carried: count, measuredChecks: count,
   }).optional(),
 }).refine(report => !report.activeFindings || report.activeFindings.length === report.active,
   'The list of active findings does not match their count')
