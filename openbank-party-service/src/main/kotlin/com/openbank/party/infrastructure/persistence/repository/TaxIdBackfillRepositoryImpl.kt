@@ -49,6 +49,5 @@ class TaxIdBackfillRepositoryImpl :
         }
     }.awaitSuspending()
 
-    private fun PartyEntity.storedTaxId() =
-        StoredTaxId(taxId, taxIdCiphertext, taxIdBlindIndex, taxIdIndexKeyVersion)
+    private fun PartyEntity.storedTaxId() = StoredTaxId(taxId, taxIdCiphertext, taxIdBlindIndex, taxIdIndexKeyVersion)
 }

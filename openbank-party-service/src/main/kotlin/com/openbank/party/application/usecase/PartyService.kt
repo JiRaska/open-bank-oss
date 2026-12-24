@@ -450,7 +450,13 @@ class PartyService : PartyUseCase {
         val kycData = gdprAggregation.fetchKycData(id)
         val cardData = gdprAggregation.fetchCardData(id)
         // A value that cannot be opened fails the export: an access response without it would look complete.
-        return PartyGdprExport(party.copy(taxId = partyRepo.revealTaxId(id)), documents, clock.instant(), kycData, cardData)
+        return PartyGdprExport(
+            party.copy(taxId = partyRepo.revealTaxId(id)),
+            documents,
+            clock.instant(),
+            kycData,
+            cardData,
+        )
     }
 
     override suspend fun exportPartyPortabilityData(id: UUID): PartyPortabilityExport {

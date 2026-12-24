@@ -40,7 +40,8 @@ class FieldProtectorTaxIdVault(private val protector: FieldProtector?) : TaxIdVa
 
     override fun index(normalized: String): String? = protector?.tokenize(normalized, INDEX_DOMAIN)
 
-    private fun configured() = protector ?: throw FieldProtectionException("no key service is configured for the tax id")
+    private fun configured() =
+        protector ?: throw FieldProtectionException("no key service is configured for the tax id")
 
     private fun aad(partyId: UUID) = "party:$partyId:tax_id".toByteArray(Charsets.UTF_8)
 
