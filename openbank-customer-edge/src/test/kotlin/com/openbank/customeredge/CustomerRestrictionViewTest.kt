@@ -32,6 +32,7 @@ class CustomerRestrictionViewTest {
     private val card = UUID.randomUUID()
     private val sharedCard = UUID.randomUUID()
     private val grant = UUID.randomUUID()
+    private val grantee = UUID.randomUUID()
     private val sca = UUID.randomUUID().toString()
     private val base = "http://127.0.0.1:1"
 
@@ -65,7 +66,12 @@ class CustomerRestrictionViewTest {
             "blockedReason, lost_or_stolen, null",
             "closedReason, SINGLE_USE_CONSUMED, SINGLE_USE_CONSUMED",
             "closedReason, VALIDITY_EXPIRED, VALIDITY_EXPIRED",
+            "closedReason, LOST_OR_STOLEN, LOST_OR_STOLEN",
+            "closedReason, CUSTOMER_CANCEL, CUSTOMER_CANCEL",
             "closedReason, Revoked by grantor, Revoked by grantor",
+            "closedReason, Withdrawn by the customer in the app, Withdrawn by the customer in the app",
+            "closedReason, Withdrawn by the customer in the app: any text, null",
+            "closedReason, withdrawn by the customer in the app, null",
             "closedReason, any operator text, null",
             "closedReason, A_REASON_ADDED_LATER, null",
         ],
@@ -166,6 +172,42 @@ class CustomerRestrictionViewTest {
         assertThat(shown).isEqualTo("""{"id":"$grant","status":"SUSPENDED","closedReason":null}""")
     }
 
+    /** A grant answer names no closer, so the app's text reads the same whoever recorded it. */
+    @Test
+    fun `the revocation text of the app is shown whoever recorded it`() {
+        val text = CustomerRestrictionView.WITHDRAWN_IN_APP
+        listOf(party.toString(), "staff").forEach { closer ->
+            val answer = view("""{"status":"REVOKED","closedReason":"$text","closedBy":"$closer"}""")
+            assertThat(answer.path("closedReason").textValue()).isEqualTo(text)
+        }
+    }
+
+    @Test
+    fun `opening an account answers with the customer view`() {
+        val answer = edge().openAccount("""{"accountType":"CURRENT","currencyCode":"CZK"}""")
+        assertThat(answer.status).isEqualTo(CREATED)
+        assertThat(answer.entity as String)
+            .contains(account.toString(), "\"ACCOUNT_FROZEN\"")
+            .doesNotContain(INTERNAL, "restrictionReason")
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["own", "delegated"])
+    fun `issuing a card answers with the customer view`(route: String) {
+        val edge = edge()
+        val answer = if (route == "own") {
+            edge.issueCard("""{"accountId":"$account"}""", null, sca)
+        } else {
+            val body = """{"accountId":"$account","granteePartyId":"$grantee",""" +
+                """"dailyLimitMinorUnits":1,"monthlyLimitMinorUnits":2}"""
+            edge.issueDelegatedCard(body, null, sca)
+        }
+        assertThat(answer.status).isEqualTo(CREATED)
+        assertThat(answer.entity as String)
+            .contains(card.toString(), "\"BLOCKED\"", "\"blockedReason\":null")
+            .doesNotContain(INTERNAL)
+    }
+
     private fun view(json: String): JsonNode =
         mapper.readTree(CustomerRestrictionView.of(mapper, Response.ok(json).build()).entity as String)
 
@@ -176,14 +218,17 @@ class CustomerRestrictionViewTest {
         """"dailyLimitMinorUnits":5,"monthlyLimitMinorUnits":9,"blockedReason":"$INTERNAL"}"""
 
     private fun grantJson(type: String, id: UUID, capability: String) =
-        """{"status":"ACTIVE","resourceType":"$type","resourceId":"$id","capabilities":["$capability"]}"""
+        """{"id":"$grant","grantorPartyId":"$party","status":"ACTIVE","resourceType":"$type","resourceId":"$id","capabilities":["$capability"]}"""
 
-    private fun edge(): CustomerEdgeResource {
+    /** What the services behind the edge answer. */
+    private fun answer(url: String): Response {
         val grants = listOf(
             grantJson("ACCOUNT", sharedAccount, "ACCOUNT_READ_BALANCES"),
             grantJson("CARD", sharedCard, "CARD_VIEW"),
         )
-        fun answer(url: String): Response = when {
+        val payGrant = grantJson("ACCOUNT", account, "ACCOUNT_INITIATE_PAYMENT")
+        return when {
+            "/delegations/grantee/$grantee" in url -> Response.ok("[$payGrant]").build()
             "/delegations/grantee/" in url -> Response.ok(grants.toString()).build()
             "/cards/party/" in url -> Response.ok("[${cardJson(card)}]").build()
             "/cards/$sharedCard" in url -> Response.ok(cardJson(sharedCard)).build()
@@ -191,8 +236,14 @@ class CustomerRestrictionViewTest {
             "/accounts/$sharedAccount" in url -> Response.ok(accountJson(sharedAccount)).build()
             "/accounts/" in url -> Response.ok(accountJson(account)).build()
             "/sca/" in url -> Response.ok("""{"status":"APPROVED"}""").build()
+            "/parties/" in url -> Response.ok("""{"status":"ACTIVE","legalName":"Example Name"}""").build()
+            url.endsWith("/accounts") -> Response.status(CREATED).entity(accountJson(account)).build()
+            url.endsWith("/cards") -> Response.status(CREATED).entity(cardJson(card)).build()
             else -> Response.status(404).build()
         }
+    }
+
+    private fun edge(): CustomerEdgeResource {
         val upstream = mockk<UpstreamClient>()
         every { upstream.getToService(any(), any(), any(), any()) } returns
             Response.ok("""{"data":[${accountJson(account)}],"pagination":{"totalCount":1}}""").build()
@@ -222,6 +273,8 @@ class CustomerRestrictionViewTest {
             cardIssuanceServiceUrl = base
             delegationServiceUrl = base
             scaServiceUrl = base
+            partyServiceUrl = base
+            productCatalogUrl = base
         }
     }
 

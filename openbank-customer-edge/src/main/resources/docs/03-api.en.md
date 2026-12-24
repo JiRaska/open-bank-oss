@@ -161,7 +161,7 @@ total minor units, revision and timestamps as specified in `openapi.yaml`.
 
 ## Restriction reasons
 
-An account, card or shared access shows a reason only when it is the customer's own action or a plain lifecycle state. `standing.reason` is `ACCOUNT_PENDING_ACTIVATION`, `ACCOUNT_DORMANT`, `ACCOUNT_CLOSED`, or `ACCOUNT_FROZEN` for every restriction by the bank. `blockedReason` is `LOST_OR_STOLEN`, `CUSTOMER_REQUEST` or null. `closedReason` is `SINGLE_USE_CONSUMED`, `VALIDITY_EXPIRED`, `Revoked by grantor` or null. When there is no reason, the client asks the customer to contact the bank.
+An account, card or shared access shows a reason only when it is the customer's own action or a plain lifecycle state. `standing.reason` is `ACCOUNT_PENDING_ACTIVATION`, `ACCOUNT_DORMANT`, `ACCOUNT_CLOSED`, or `ACCOUNT_FROZEN` for every restriction by the bank. `blockedReason` is `LOST_OR_STOLEN`, `CUSTOMER_REQUEST` or null. `closedReason` is `SINGLE_USE_CONSUMED`, `VALIDITY_EXPIRED`, `LOST_OR_STOLEN`, `CUSTOMER_CANCEL`, `Revoked by grantor`, `Withdrawn by the customer in the app` or null. When there is no reason, the client asks the customer to contact the bank.
 
 ## Error model
 

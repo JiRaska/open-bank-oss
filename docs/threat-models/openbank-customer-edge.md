@@ -576,6 +576,8 @@ design (court notice, maker-checker), and the edge has no customer step-up write
   including one added upstream later, reads the same for every restriction by the bank. The status and what
   the account or card allows are unchanged, and a body that cannot be read is not forwarded.
 - **Staff and audit.** They read the owning service, which keeps the original values.
+- **Free text.** The fixed text of the app for a revocation is listed. A grant answer does not say who closed
+  it, so the same text typed by staff is shown too; it names no reason of the bank.
 - **Evidence:** `CustomerRestrictionViewTest`.
 
 ## Customer-requested review of an automated lending decline
