@@ -22,7 +22,7 @@ spec:
   template:
     metadata:
       annotations:
-        openbank.tech/policy-checksum: "64173519faa372ae"
+        openbank.tech/policy-checksum: "73c116867c1c2304"
       labels:
         app.kubernetes.io/name: factoring-service
         app.kubernetes.io/part-of: factoring

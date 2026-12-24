@@ -101,7 +101,8 @@ allowed_reasons contains "service-scoped-payment-initiator" if {
 	input.principal.type == "HUMAN"
 	some initiator in data.rules.scoped_payment_initiators
 	initiator.service == "openbank-domestic-payment"
-	input.principal.id == initiator.principal
+	input.principal.service_account == true
+	machine_named(initiator.principal)
 	input.action in initiator.actions
 }
 

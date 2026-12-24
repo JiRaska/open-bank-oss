@@ -7,9 +7,11 @@ package com.openbank.domestic.infrastructure.rest
 import com.openbank.domestic.application.port.`in`.DomesticPaymentUseCase
 import com.openbank.domestic.application.port.`in`.ListDomesticPaymentsQuery
 import com.openbank.domestic.application.port.`in`.PaymentConfirmationUseCase
+import com.openbank.domestic.application.usecase.DomesticPaymentNotFoundException
 import com.openbank.domestic.domain.model.CustomerFacingRejectReason
 import com.openbank.domestic.domain.model.DomesticPayment
 import com.openbank.domestic.domain.model.DomesticPaymentStatus
+import com.openbank.domestic.domain.model.InitiatorScope
 import com.openbank.domestic.infrastructure.rest.dto.CreateDomesticPaymentRequest
 import com.openbank.domestic.infrastructure.rest.dto.DomesticPaymentResponse
 import com.openbank.domestic.infrastructure.rest.dto.DomesticPaymentSubmissionLookup
@@ -207,11 +209,22 @@ class DomesticPaymentResource(
 
     @GET
     @Path("/{paymentId}")
-    @RolesAllowed("ROLE_VIEWER", "ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_PAYMENTS")
+    // ROLE_API is admitted for psd2-service only, and only to payments it initiated (#15016).
+    @RolesAllowed("ROLE_VIEWER", "ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_PAYMENTS", "ROLE_API")
     @Authorize(action = "domestic-payment.read", resource = "#paymentId")
     @Operation(summary = "Get a domestic payment by ID")
-    suspend fun getPayment(@PathParam("paymentId") paymentId: UUID): Response =
-        Response.ok(paymentUseCase.getPayment(paymentId).forCaller(identity)).build()
+    suspend fun getPayment(@PathParam("paymentId") paymentId: UUID): Response {
+        val thirdParty = initiatorScopes.of(identity) is InitiatorScope.ThirdParty
+        if (!thirdParty && PAYMENT_READ_ROLES.none(identity::hasRole)) {
+            throw ForbiddenException("Caller may not read payments")
+        }
+        val payment = paymentUseCase.getPayment(paymentId)
+        // Answered as absent, so another customer's payment is not even confirmed to exist.
+        if (thirdParty && !InitiatorScope.ThirdParty.permitsKey(payment.idempotencyKey)) {
+            throw DomesticPaymentNotFoundException(paymentId)
+        }
+        return Response.ok(payment.forCaller(identity)).build()
+    }
 
     @GET
     @RolesAllowed("ROLE_VIEWER", "ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_PAYMENTS", "ROLE_API")
@@ -275,6 +288,7 @@ class DomesticPaymentResource(
 
     private companion object {
         const val CUSTOMER_EDGE = CUSTOMER_EDGE_PRINCIPAL
+        val PAYMENT_READ_ROLES = listOf("ROLE_VIEWER", "ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_PAYMENTS")
         const val ORIGINAL_SUBMISSION_KEY_DIGEST_HEADER = "X-OpenBank-Original-Submission-Key-Digest"
         const val IDEMPOTENCY_KEY_MAX_LENGTH = 128
         val SUBMISSION_DIGEST = Regex("[0-9a-f]{64}")
@@ -291,7 +305,7 @@ class DomesticPaymentResource(
  */
 internal fun DomesticPayment.forCaller(identity: SecurityIdentity): DomesticPaymentResponse {
     val response = toResponse()
-    return if (ServiceAccountIdentity.isPrincipal(identity, CUSTOMER_EDGE_PRINCIPAL)) {
+    return if (ServiceAccountIdentity.isOneOf(identity, CUSTOMER_VIEW_PRINCIPALS)) {
         val shown = rejectReason?.customerFacing
         response.copy(
             status = status.customerFacing.asRailStatus,
@@ -304,5 +318,8 @@ internal fun DomesticPayment.forCaller(identity: SecurityIdentity): DomesticPaym
     }
 }
 
-/** The customer edge's service account, the one caller shown the customer view of a payment. */
+/** The customer edge's service account. */
 internal const val CUSTOMER_EDGE_PRINCIPAL = "service-account-openbank-edge"
+
+/** Callers shown the customer view of a payment. A third party must not learn of a hold either (#15016). */
+private val CUSTOMER_VIEW_PRINCIPALS = setOf(CUSTOMER_EDGE_PRINCIPAL, InitiatorScopes.PSD2_PRINCIPAL)

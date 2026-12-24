@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: billing-service
     app.kubernetes.io/part-of: billing
   annotations:
-    openbank.tech/policy-checksum: "1f04e8a2488d3e40"
+    openbank.tech/policy-checksum: "10824dce447b89a3"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2834,6 +2834,13 @@ data:
         actions: [domestic-payment.create]
         # Pays only FROM this account (pension payout account), CZK only (domestic scheme rule).
         debtor_account_config: openbank.domestic-payment.scoped-initiators.pension.debtor-account-id
+        adr: ADR-0335
+      - principal: service-account-openbank-psd2
+        service: openbank-domestic-payment
+        actions: [domestic-payment.create, domestic-payment.read]
+        # #15016: any debtor account (psd2-service binds the PSU's consent and SCA), but only under this
+        # key namespace, which no other caller may use; reads are confined to payments carrying it.
+        idempotency_key_prefix: "psd2-payment:"
         adr: ADR-0335
       - principal: service-account-openbank-pension
         service: openbank-sdd-service

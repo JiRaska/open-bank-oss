@@ -211,6 +211,11 @@ Outbox v2 acknowledges `domestic_payment_outbox` rows only when a dispatcher own
 
 ## 6. Change log
 
+- **2026-12-24** — **psd2-service initiates payments for third parties (#15016).** `service-account-openbank-psd2` may create payments and read its own.
+  - **E**oP: unlike pension it is not tied to one debtor account, so this rail trusts psd2-service to have bound the PSU's consent and SCA to the payment. Whoever holds that client credential can debit any customer account within the rail's own controls (account standing, sanctions, fraud, limits). The stated account must match the debtor IBAN.
+  - **S**poofing: keys `psd2-payment:<uuid>` are reserved to it, so no caller can plant a payment in its namespace. The policy now matches scoped initiators by verified client instead of by principal name.
+  - **I**nfo disclosure: it reads only payments under that key namespace, others answer 404. It gets the customer view, so a compliance hold is not disclosed to a third party. `ROLE_API` on the read route admits no other machine.
+
 - **2026-12-18** — **PostgreSQL four-eyes approval store, dormant (#16917, #19204).** Adds the
   `domestic_operator_approvals` table (V26) and a store selected when the image is built with
   `openbank.approval.store=postgres`; the default stays `redis` and enforcement stays off, so no

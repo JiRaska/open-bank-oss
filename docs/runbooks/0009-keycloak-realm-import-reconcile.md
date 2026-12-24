@@ -325,6 +325,16 @@ confirmation) moves to the agent's identity with **no** upstream grant, so it st
 If a charter later gains that capability, add the upstream read rule in the same change;
 `AgentMachineGrantCharterAlignmentTest` and `McpMachineGrantCharterAlignmentTest` fail until you do.
 
+### PSD2 account information (#15016)
+
+Same recipe, same script, one client. psd2-service reads accounts, balances and transactions with it.
+Provision it before the consuming change syncs: the secret reference is required, so the pod does not
+start without it.
+
+| Keycloak client | Vault KV (`openbank/`) | ExternalSecret (namespace) | Render-script variable |
+|---|---|---|---|
+| `openbank-psd2` | `keycloak/psd2-service` | `psd2-service-m2m-oidc` (psd2) | `PSD2_CLIENT_SECRET` |
+
 ### Catalog readers (product-catalog would-DENY triage)
 
 Catalog machine readers use their dedicated identities with the `catalog:read` scope.
