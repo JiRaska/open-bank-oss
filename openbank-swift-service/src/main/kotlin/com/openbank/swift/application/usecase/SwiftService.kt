@@ -92,22 +92,19 @@ class SwiftService(
         require(errors.isEmpty()) { "SWIFT validation failed: ${errors.joinToString("; ")}" }
         val validated = msg.copy(status = SwiftStatus.VALIDATED, updatedAt = Instant.now(clock))
         val saved = repo.save(validated)
-        return submitToScheme(saved)
+        return release(saved)
     }
-
-    /**
-     * #15724 retry entry: run the release path again for a message that got no debtor standing
-     * answer. The same gates apply as on the first pass, and the scheme claim still allows one submission.
-     */
-    suspend fun release(message: SwiftMessage): SwiftMessage = submitToScheme(message)
 
     /**
      * ADR-0104 D4 + ADR-0108: build a real `pacs.008` from the validated MT103 fields and submit
      * it to the scheme gateway. `ACSC` → SENT → settlement booked → COMPLETED;
      * `RJCT` → REJECTED. Fails closed: gateway unreachable → payment stays VALIDATED. No-op
      * unless the pilot flag is on or the message type is not MT103.
+     *
+     * Also the #15724 retry entry: a message that got no debtor standing answer goes through every
+     * gate again, and the scheme claim still allows one submission.
      */
-    private suspend fun submitToScheme(message: SwiftMessage): SwiftMessage {
+    suspend fun release(message: SwiftMessage): SwiftMessage {
         if (!schemeSubmissionEnabled || message.messageType != SwiftMessageType.MT103) return message
         if (message.status != SwiftStatus.VALIDATED) return message
         when (screening.screen(message)) {

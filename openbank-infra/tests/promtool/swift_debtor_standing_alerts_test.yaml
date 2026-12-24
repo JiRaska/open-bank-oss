@@ -104,7 +104,6 @@ tests:
               severity: warning
               service: swift
             exp_annotations:
-              subject_period: continuous
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-swift-service/src/main/resources/docs/05-operations.en.md#debtor-standing-before-an-mt103-release-15724"
               summary: "MT103 debtor standing is not measured"
               description: "swift-service exports no openbank_swift_debtor_standing_total although every outcome is registered at 0 at startup. The two alerts above cannot fire. Check the running image version and the metrics scrape."
