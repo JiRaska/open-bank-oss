@@ -118,6 +118,7 @@ spec:
             severity: warning
             service: lending
           annotations:
+            for_zero_reason: "each increase is one loan closed over a different ledger amount, which never clears on its own; a for: would only delay the warning"
             absence: "not-applicable:the counter series is created by the first difference, so absent is the normal state"
             summary: "A loan was settled or withdrawn over a ledger entry with another amount"
             description: "The ledger already held an entry with a different amount under the reference of a loan settlement or withdrawal. The loan was completed, but the ledger does not match what was owed. The lending log names the reference and the loan; follow the runbook."
