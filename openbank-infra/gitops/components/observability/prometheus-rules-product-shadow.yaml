@@ -83,6 +83,7 @@ spec:
             severity: info
           annotations:
             subject_period: 5m
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-libs/docs/product-ir.md#shadow-comparison-phase-3"
             summary: "{{ $labels.consumer }}: decisions are made but none was compared with the product IR in 7d"
             description: >-
               In the last seven days the {{ $labels.consumer }} service made decisions the product IR has no rule
