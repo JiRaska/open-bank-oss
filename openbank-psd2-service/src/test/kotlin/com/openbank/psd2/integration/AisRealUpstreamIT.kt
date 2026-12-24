@@ -9,6 +9,7 @@ import com.openbank.psd2.application.port.out.AccountServiceClient
 import com.openbank.psd2.application.port.out.AisAccess
 import com.openbank.psd2.application.port.out.AisAccessLedger
 import com.openbank.psd2.application.port.out.AisPage
+import com.openbank.psd2.application.port.out.AisPageOwner
 import com.openbank.psd2.application.port.out.ConsentServiceClient
 import com.openbank.psd2.application.port.out.TransactionHistoryClient
 import com.openbank.psd2.application.port.out.TransactionServiceClient
@@ -38,9 +39,11 @@ import org.hamcrest.Matchers.hasSize
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.net.InetSocketAddress
+import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import javax.sql.DataSource
 
 /**
@@ -135,6 +138,26 @@ class AisRealUpstreamIT {
     }
 
     @Test
+    fun `a malformed PSU address is a 400 and no exemption`() {
+        listOf("x", "1", "localhost").forEach {
+            read("/v1/accounts/$ACCOUNT/balances", OWN, psuIp = it).statusCode(400)
+                .body("tppMessages[0].code", equalTo("FORMAT_ERROR"))
+        }
+        assertThat(count("SELECT count(*) FROM ais_access")).isZero()
+    }
+
+    @Test
+    fun `reads with the PSU present stop at their own ceiling`() {
+        sql(
+            """INSERT INTO ais_access (id, consent_id, tpp_id, resource, psu_present, accessed_at)
+               SELECT gen_random_uuid(), '$OWN', '$TPP', 'balances:$ACCOUNT', true, now() FROM generate_series(1, 100)""",
+        )
+
+        read("/v1/accounts/$ACCOUNT/balances", OWN, psuIp = "192.0.2.10").statusCode(429)
+        read("/v1/accounts/$ACCOUNT/balances", OWN).statusCode(200)
+    }
+
+    @Test
     fun `an outage is a 503 that costs no access, never an empty answer`() {
         DOWN.set(true)
         listOf("/v1/accounts", "/v1/accounts/$ACCOUNT/balances", "/v1/accounts/$ACCOUNT/transactions").forEach {
@@ -172,19 +195,64 @@ class AisRealUpstreamIT {
         assertThat(ledger.tryRecord(access.copy(resource = "balances:x"), 4)).isNotNull()
     }
 
+    private val page = AisPage(
+        AisPageOwner(UUID.randomUUID(), TPP, UUID.randomUUID()),
+        TransactionWindow(
+            dateFrom = LocalDate.of(2026, 1, 1),
+            dateTo = null,
+            bookingStatus = BookingStatus.BOTH,
+            limit = 10,
+            offset = 10,
+            notAfter = Instant.parse("2026-01-15T09:00:00.123456Z"),
+        ),
+    )
+
     @Test
-    fun `a cursor opens only for its own consent and account, and only until it expires`(): Unit = runBlocking {
-        val window =
-            TransactionWindow(LocalDate.of(2026, 1, 1), null, BookingStatus.BOTH, limit = 10, offset = 10)
-        val page = AisPage(UUID.randomUUID(), UUID.randomUUID(), window)
+    fun `a cursor opens only for its own consent, TPP and account`(): Unit = runBlocking {
         val cursor = ledger.openPage(page)
 
-        assertThat(ledger.findPage(cursor, page.consentId, page.accountId)).isEqualTo(window)
-        assertThat(ledger.findPage(cursor, UUID.randomUUID(), page.accountId)).isNull()
-        assertThat(ledger.findPage(cursor, page.consentId, UUID.randomUUID())).isNull()
+        listOf(
+            page.owner.copy(consentId = UUID.randomUUID()),
+            page.owner.copy(tppId = "PSDCZ-CNB-ITOTHER"),
+            page.owner.copy(accountId = UUID.randomUUID()),
+        ).forEach { assertThat(ledger.claimPage(cursor, it)).isNull() }
 
-        sql("UPDATE ais_transaction_page SET expires_at = now() - INTERVAL '1 second' WHERE cursor = '$cursor'")
-        assertThat(ledger.findPage(cursor, page.consentId, page.accountId)).isNull()
+        // The refused attempts did not spend it.
+        assertThat(ledger.claimPage(cursor, page.owner)?.window).isEqualTo(page.window)
+    }
+
+    @Test
+    fun `twenty simultaneous uses of one cursor open it exactly once`(): Unit = runBlocking {
+        val cursor = ledger.openPage(page)
+
+        val opened = (1..20).map { async(Dispatchers.IO) { ledger.claimPage(cursor, page.owner) } }.awaitAll()
+
+        assertThat(opened.filterNotNull()).hasSize(1)
+        assertThat(ledger.claimPage(cursor, page.owner)).isNull()
+    }
+
+    @Test
+    fun `neither paging nor giving a cursor back extends the list`(): Unit = runBlocking {
+        val first = ledger.openPage(page)
+        val claimed = checkNotNull(ledger.claimPage(first, page.owner))
+        ledger.restorePage(first, claimed)
+        assertThat(ledger.claimPage(first, page.owner)).isEqualTo(claimed)
+
+        val second = ledger.openPage(claimed)
+        assertThat(ledger.claimPage(second, page.owner)?.expiresAt).isEqualTo(claimed.expiresAt)
+
+        val expired = ledger.openPage(claimed.copy(expiresAt = claimed.expiresAt?.minusMinutes(16)))
+        assertThat(ledger.claimPage(expired, page.owner)).isNull()
+    }
+
+    @Test
+    fun `a used cursor is refused over HTTP`() {
+        val next = read("/v1/accounts/$ACCOUNT/transactions?limit=1", OWN).statusCode(200)
+            .extract().body().asString().substringAfter("afterCursor=").take(36)
+
+        read("/v1/accounts/$ACCOUNT/transactions?afterCursor=$next", OWN).statusCode(200)
+        read("/v1/accounts/$ACCOUNT/transactions?afterCursor=$next", OWN).statusCode(400)
+            .body("tppMessages[0].code", equalTo("FORMAT_ERROR"))
     }
 
     private fun read(path: String, consent: String, psuIp: String? = null): ValidatableResponse = given()
@@ -223,6 +291,7 @@ class AisRealUpstreamIT {
             // Accounts and transactions can be taken down; consent-service keeps answering.
             listOf("/api/v1/accounts", "/api/v1/transactions").forEach { context ->
                 http.createContext(context) { exchange ->
+                    DATA_READS.incrementAndGet()
                     val body = answer(base, exchange.requestURI.path)
                     val status = if (DOWN.get()) 503 else if (body == null) 404 else 200
                     val bytes = (body ?: "{}").toByteArray()
@@ -260,7 +329,8 @@ class AisRealUpstreamIT {
                 """{"accountId":"$ACCOUNT","currentBalance":100.50,"availableBalance":80.25,"currencyCode":"CZK"}"""
             path == "/api/v1/transactions/search" ->
                 """{"data":[{"id":"$OUTSIDE","status":"COMPLETED","targetAccountId":"$ACCOUNT","amount":5.00,
-                    "currencyCode":"CZK","bookingDate":"2026-01-15"}],"count":1,"limit":50,"offset":0}"""
+                    "currencyCode":"CZK","bookingDate":"2026-01-15",
+                    "initiatedAt":"2026-01-15T09:00:00Z"}],"count":1,"limit":50,"offset":0}"""
             else -> null
         }
 
@@ -274,7 +344,7 @@ class AisRealUpstreamIT {
                 "accountType":"CURRENT","status":"ACTIVE"}"""
     }
 
-    private companion object {
+    companion object {
         const val TPP = FakeTppRegistryRestClient.AUTHORIZED_TPP
         const val IBAN = "CZ6508000000192000145399"
         const val PARTY = "a0000000-0000-4000-8000-000000000001"
@@ -287,5 +357,9 @@ class AisRealUpstreamIT {
         /** A JDK-loaded holder: the test resource and the test class live in different classloaders. */
         val DOWN: AtomicBoolean = System.getProperties()
             .computeIfAbsent("openbank.psd2.it.upstream-down") { AtomicBoolean(false) } as AtomicBoolean
+
+        /** Requests that reached account- or transaction-service. */
+        val DATA_READS: AtomicInteger = System.getProperties()
+            .computeIfAbsent("openbank.psd2.it.data-reads") { AtomicInteger() } as AtomicInteger
     }
 }

@@ -24,7 +24,7 @@ Služba je **bezstavová** kromě transakčního outboxu; nevlastní žádná da
 ## Pozice v doméně
 
 ```
-   ┌──────────┐  QWAC / X-TPP-ID    ┌──────────────────────┐
+   ┌──────────┐  QWAC mTLS          ┌──────────────────────┐
    │   TPP    │ ──────────────────► │ tpp-registry-service │  (kontrola role AISP/PISP)
    │ (AISP/   │                     └──────────────────────┘
    │  PISP)   │
@@ -64,7 +64,7 @@ Outbox topic `openbank.psd2.events` nese asynchronní notifikace (např. zrušen
 
 ## Volající
 
-- **Externí TPP (AISP / PISP)** — autentizováni eIDAS QWAC klientským certifikátem (`SSL-CLIENT-S-DN`, terminovaný na bráně) nebo hlavičkou `X-TPP-ID` v topologiích bez mTLS.
+- **Externí TPP (AISP / PISP)** — autentizováni eIDAS QWAC klientským certifikátem, který ověřuje přímo TLS listener této služby. Žádná hlavička požadavku TPP neidentifikuje.
 - **Vývojářské integrace TPP** — proti sandbox povrchu (`/open-banking/sandbox/v2`), který vrací deterministické fixtures.
 
 ## Závislosti

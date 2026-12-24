@@ -11,6 +11,7 @@ import com.openbank.psd2.application.port.out.AccountServiceClient
 import com.openbank.psd2.application.port.out.AisAccess
 import com.openbank.psd2.application.port.out.AisAccessLedger
 import com.openbank.psd2.application.port.out.AisPage
+import com.openbank.psd2.application.port.out.AisPageOwner
 import com.openbank.psd2.application.port.out.ConsentServiceClient
 import com.openbank.psd2.application.port.out.ConsentSnapshot
 import com.openbank.psd2.application.port.out.LinkedAccount
@@ -156,9 +157,18 @@ class AccountInformationServiceTest {
 
     @Test
     fun `the fifth access of the day is refused and reads nothing`() {
-        coEvery { ledger.tryRecord(any(), 4) } returns null
+        coEvery { ledger.tryRecord(match { !it.psuPresent }, 4) } returns null
 
         assertThatThrownBy { runBlocking { service.getBalances(balances()) } }
+            .isInstanceOf(AccessExceededException::class.java)
+        coVerify(exactly = 0) { accounts.getBalances(any()) }
+    }
+
+    @Test
+    fun `claiming that the PSU is present meets a ceiling of its own`() {
+        coEvery { ledger.tryRecord(match { it.psuPresent }, 100) } returns null
+
+        assertThatThrownBy { runBlocking { service.getBalances(balances().copy(psuPresent = true)) } }
             .isInstanceOf(AccessExceededException::class.java)
         coVerify(exactly = 0) { accounts.getBalances(any()) }
     }
@@ -168,7 +178,7 @@ class AccountInformationServiceTest {
         service.getAccounts(GetAccountsQuery(CONSENT, TPP, psuPresent = true))
         service.getBalances(balances())
 
-        coVerify { ledger.tryRecord(AisAccess(UUID.fromString(CONSENT), TPP, "accounts", true), 4) }
+        coVerify { ledger.tryRecord(AisAccess(UUID.fromString(CONSENT), TPP, "accounts", true), 100) }
         coVerify { ledger.tryRecord(AisAccess(UUID.fromString(CONSENT), TPP, "balances:$ACCOUNT", false), 4) }
     }
 
@@ -192,7 +202,7 @@ class AccountInformationServiceTest {
     fun `a full page continues with a cursor bound to the consent and account`(): Unit = runBlocking {
         val window = TransactionWindow(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 31), BookingStatus.BOTH, 2)
         coEvery { history.getTransactions(ACCOUNT, window) } returns
-            TransactionSlice(listOf(entry("1", "BOOKED"), entry("2", "PENDING")), hasMore = true)
+            TransactionSlice(listOf(entry("1", "BOOKED"), entry("2", "PENDING")), hasMore = true, oldest = now)
         coEvery { ledger.openPage(any()) } returns CURSOR
 
         val page = service.getTransactions(
@@ -208,13 +218,13 @@ class AccountInformationServiceTest {
         assertThat(page.booked.map { it.transactionId }).containsExactly("1")
         assertThat(page.pending.map { it.transactionId }).containsExactly("2")
         assertThat(page.nextCursor).isEqualTo("$CURSOR")
-        coVerify { ledger.openPage(AisPage(UUID.fromString(CONSENT), ACCOUNT, window.copy(offset = 2))) }
+        coVerify { ledger.openPage(AisPage(OWNER, window.copy(offset = 2, notAfter = now))) }
     }
 
     @Test
     fun `a continuation is not a new access and reads only the stored window`(): Unit = runBlocking {
         val stored = TransactionWindow(null, LocalDate.of(2026, 1, 31), BookingStatus.BOOKED, 2, offset = 2)
-        coEvery { ledger.findPage(CURSOR, UUID.fromString(CONSENT), ACCOUNT) } returns stored
+        coEvery { ledger.claimPage(CURSOR, OWNER) } returns AisPage(OWNER, stored, EXPIRY)
         coEvery { history.getTransactions(ACCOUNT, stored) } returns TransactionSlice(emptyList(), hasMore = false)
 
         // The request asks for a different range; the cursor's own window must win.
@@ -228,8 +238,35 @@ class AccountInformationServiceTest {
     }
 
     @Test
+    fun `paging keeps the expiry and the mark of the list it belongs to`(): Unit = runBlocking {
+        val mark = now.minusSeconds(60)
+        val stored = TransactionWindow(null, null, BookingStatus.BOTH, 2, offset = 2, notAfter = mark)
+        coEvery { ledger.claimPage(CURSOR, OWNER) } returns AisPage(OWNER, stored, EXPIRY)
+        coEvery { ledger.openPage(any()) } returns UUID.randomUUID()
+
+        // A page of rows newer than the list must not move the mark forward.
+        coEvery { history.getTransactions(ACCOUNT, stored) } returns
+            TransactionSlice(emptyList(), hasMore = true, oldest = now)
+        service.getTransactions(transactions().copy(afterCursor = "$CURSOR"))
+
+        coVerify { ledger.openPage(AisPage(OWNER, stored.copy(offset = 4, notAfter = mark), EXPIRY)) }
+        coVerify(exactly = 0) { ledger.restorePage(any(), any()) }
+    }
+
+    @Test
+    fun `a continuation that failed gives its cursor back with the original expiry`() {
+        val claimed = AisPage(OWNER, TransactionWindow(null, null, BookingStatus.BOTH, 2, offset = 2), EXPIRY)
+        coEvery { ledger.claimPage(CURSOR, OWNER) } returns claimed
+        coEvery { history.getTransactions(any(), any()) } throws UpstreamUnavailableException("transaction-service")
+
+        assertThatThrownBy { runBlocking { service.getTransactions(transactions().copy(afterCursor = "$CURSOR")) } }
+            .isInstanceOf(UpstreamUnavailableException::class.java)
+        coVerify(exactly = 1) { ledger.restorePage(CURSOR, claimed) }
+    }
+
+    @Test
     fun `an unknown, foreign or malformed cursor is a format error`() {
-        coEvery { ledger.findPage(any(), any(), any()) } returns null
+        coEvery { ledger.claimPage(any(), any()) } returns null
 
         listOf("$CURSOR", "200").forEach { cursor ->
             assertThatThrownBy { runBlocking { service.getTransactions(transactions().copy(afterCursor = cursor)) } }
@@ -291,6 +328,8 @@ class AccountInformationServiceTest {
         val ACCOUNT: UUID = UUID.fromString("33333333-3333-4333-8333-333333333333")
         val ACCESS: UUID = UUID.fromString("44444444-4444-4444-8444-444444444444")
         val CURSOR: UUID = UUID.fromString("55555555-5555-4555-8555-555555555555")
+        val OWNER = AisPageOwner(UUID.fromString(CONSENT), TPP, ACCOUNT)
+        val EXPIRY: OffsetDateTime = OffsetDateTime.parse("2026-01-15T10:15:00Z")
         val BALANCE = ObBalance(ObAmount("CZK", BigDecimal.TEN), "interimBooked", null, null)
     }
 }

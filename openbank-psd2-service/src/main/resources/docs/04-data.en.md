@@ -19,18 +19,20 @@ erDiagram
   AIS_TRANSACTION_PAGE {
     uuid cursor PK
     uuid consent_id
+    varchar tpp_id
     uuid account_id
     date date_from
     date date_to
     varchar booking_status
     integer page_size
     integer next_offset
+    timestamptz not_after
     timestamptz expires_at "15 minutes"
   }
 ```
 
-- `ais_access`: one row per AIS access. At most four rows without the PSU present may fall into any 24 hours for one consent and one resource. The count and the insert happen in one transaction under an advisory lock, so parallel requests cannot exceed the limit. A read that fails removes its row.
-- `ais_transaction_page`: where a transaction list continues. A cursor works only for the consent and account it was issued for, and a continuation is not a new access.
+- `ais_access`: one row per AIS access. At most four rows without the PSU present may fall into any 24 hours for one consent and one resource, and at most 100 with the PSU present. The count and the insert happen in one transaction under an advisory lock, so parallel requests cannot exceed the limit. A read that fails removes its row.
+- `ais_transaction_page`: where a transaction list continues. A cursor works once, and only for the consent, TPP and account it was issued for. Its expiry is set when the list is opened and copied to later pages. `not_after` keeps entries that arrive later out of the list. A continuation is not a new access.
 
 ## Migrations
 

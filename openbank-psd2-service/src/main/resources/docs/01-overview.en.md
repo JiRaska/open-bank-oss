@@ -24,7 +24,7 @@ It is **stateless** apart from a transactional outbox; it owns no account, balan
 ## Position in the domain
 
 ```
-   ┌──────────┐  QWAC / X-TPP-ID    ┌──────────────────────┐
+   ┌──────────┐  QWAC mTLS          ┌──────────────────────┐
    │   TPP    │ ──────────────────► │ tpp-registry-service │  (AISP/PISP role check)
    │ (AISP/   │                     └──────────────────────┘
    │  PISP)   │
@@ -64,7 +64,7 @@ The outbox topic `openbank.psd2.events` carries asynchronous notifications (e.g.
 
 ## Callers
 
-- **External TPPs (AISP / PISP)** — authenticated by eIDAS QWAC client certificate (`SSL-CLIENT-S-DN`, terminated at the gateway) or the `X-TPP-ID` header in non-mTLS topologies.
+- **External TPPs (AISP / PISP)** — authenticated by eIDAS QWAC client certificate that this service's own TLS listener verifies. No request header identifies a TPP.
 - **TPP developer integrations** — against the sandbox surface (`/open-banking/sandbox/v2`) which returns deterministic fixtures.
 
 ## Dependencies

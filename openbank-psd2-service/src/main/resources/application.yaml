@@ -8,7 +8,7 @@ quarkus:
       ~: true
       origins: "http://localhost:3000"
       methods: GET,POST,PUT,DELETE,OPTIONS
-      headers: Content-Type,Authorization,Consent-ID,X-Request-ID,TPP-Redirect-URI,TPP-Name,Idempotency-Key,X-TPP-ID,SSL-CLIENT-S-DN
+      headers: Content-Type,Authorization,Consent-ID,X-Request-ID,TPP-Redirect-URI,TPP-Name,Idempotency-Key
 
     limits:
       max-body-size: 10M
@@ -122,6 +122,26 @@ quarkus:
 
   dev-ui:
     enabled: false
+
+"%prod":
+  quarkus:
+    http:
+      # #15016: the TPP is identified by the client certificate (eIDAS QWAC) this listener verifies
+      # against its trust store, and by nothing else. BUILD-TIME property, so it cannot come from the
+      # container env. `request`, not `required`: the plain port stays for probes and the sandbox
+      # surface, and an XS2A call without a verified certificate is refused by EidasMtlsFilter.
+      ssl:
+        client-auth: request
+      insecure-requests: enabled
+      # With client-auth on, Quarkus would also turn a trusted certificate into a login of its own
+      # (#12511). The certificate identifies the TPP to EidasMtlsFilter only; OPA keeps seeing the
+      # anonymous eIDAS plane that psd2_rest_ext.rego grants.
+      auth:
+        permission:
+          bearer-only:
+            paths: /v1/*,/open-banking/*,/api/*
+            policy: permit
+            auth-mechanism: bearer
 
 "%dev":
   quarkus:

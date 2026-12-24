@@ -16,7 +16,7 @@ graph LR
   redis[(Valkey<br/>idempotence)]
   db[(PostgreSQL<br/>pouze psd2_outbox)]
 
-  tpp -- "Open Banking v2<br/>QWAC / X-TPP-ID" --> psd2
+  tpp -- "Open Banking v2<br/>QWAC mTLS" --> psd2
   psd2 -- "kontrola role (AISP/PISP)" --> reg
   psd2 -- "ověř / vytvoř / zruš souhlas" --> cons
   psd2 -- "čti účty/zůstatky/tx" --> acc
@@ -102,7 +102,7 @@ sequenceDiagram
   participant R as tpp-registry-service
   participant Res as AIS/PIS/Consent zdroj
 
-  T->>F: požadavek (QWAC cert SSL-CLIENT-S-DN nebo X-TPP-ID)
+  T->>F: požadavek (ověřený klientský certifikát QWAC)
   alt bez identity TPP
     F-->>T: 401 CERTIFICATE_MISSING
   else
@@ -173,5 +173,5 @@ Tyto parametry jsou zrcadleny v `application.yaml` pod `openbank.resilience.*`.
 1. **Fasáda bez byznysových dat** — ukládá jen AIS přístupy a kurzory seznamů.
 2. **Podmíněno souhlasem** — každé AIS čtení a PIS iniciace nejdřív ověří souhlas; při pochybnosti odepři.
 3. **Překládej, neduplikuj** — Open Banking modely se mapují na interní volání; žádná druhá kopie účtů/souhlasů/plateb.
-4. **Idempotence na okraji** — PIS vyžaduje `Idempotency-Key`; vytvoření souhlasu klíčuje na `X-TPP-ID` + `X-Request-ID`.
+4. **Idempotence na okraji** — PIS vyžaduje `Idempotency-Key`; vytvoření souhlasu klíčuje na TPP + `X-Request-ID`.
 5. **Selhávej uzavřeně u autentizace a souhlasu; nikdy nepředstírej úspěch platby.**

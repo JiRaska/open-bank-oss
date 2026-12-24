@@ -19,18 +19,20 @@ erDiagram
   AIS_TRANSACTION_PAGE {
     uuid cursor PK
     uuid consent_id
+    varchar tpp_id
     uuid account_id
     date date_from
     date date_to
     varchar booking_status
     integer page_size
     integer next_offset
+    timestamptz not_after
     timestamptz expires_at "15 minut"
   }
 ```
 
-- `ais_access`: jeden řádek na jeden AIS přístup. Bez přítomnosti klienta smí do libovolných 24 hodin spadnout nejvýš čtyři řádky pro jeden souhlas a jeden zdroj. Spočítání i zápis proběhnou v jedné transakci pod advisory zámkem, takže souběžné požadavky limit nepřekročí. Neúspěšné čtení svůj řádek smaže.
-- `ais_transaction_page`: kde seznam transakcí pokračuje. Kurzor platí jen pro souhlas a účet, pro které vznikl, a pokračování není nový přístup.
+- `ais_access`: jeden řádek na jeden AIS přístup. Bez přítomnosti klienta smí do libovolných 24 hodin spadnout nejvýš čtyři řádky pro jeden souhlas a jeden zdroj, s klientem nejvýš 100. Spočítání i zápis proběhnou v jedné transakci pod advisory zámkem, takže souběžné požadavky limit nepřekročí. Neúspěšné čtení svůj řádek smaže.
+- `ais_transaction_page`: kde seznam transakcí pokračuje. Kurzor platí jednou a jen pro souhlas, TPP a účet, pro které vznikl. Expirace se nastaví při otevření seznamu a kopíruje se na další stránky. `not_after` drží mimo seznam položky, které přibyly později. Pokračování není nový přístup.
 
 ## Migrace
 

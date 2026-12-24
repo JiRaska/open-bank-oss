@@ -16,7 +16,7 @@ PSD2 endpoints are **not** Keycloak-gated. TPP identity and role are enforced by
 
 | Step | Mechanism |
 |---|---|
-| TPP identity | eIDAS QWAC client certificate subject DN passed as `SSL-CLIENT-S-DN` (terminated at the gateway), **or** the `X-TPP-ID` header |
+| TPP identity | PSD2 `organizationIdentifier` (OID 2.5.4.97, `PSDCZ-CNB-…`) of the eIDAS QWAC client certificate verified in the TLS handshake; no header is read |
 | Role check | `tpp-registry-service` `GET /api/v1/tpp-registry/check?tppId&role`; role = `PISP` for `/payments`, otherwise `AISP` |
 | Per-resource access | `consent-service` `validateConsent(consentId, tppId, scope, iban)` on every AIS read and PIS initiation |
 
@@ -24,7 +24,7 @@ Outcomes from the filter:
 
 | HTTP | `tppMessages.code` | When |
 |---|---|---|
-| 401 | `CERTIFICATE_MISSING` | no QWAC and no `X-TPP-ID` |
+| 401 | `CERTIFICATE_MISSING` | no verified client certificate with a PSD2 identifier |
 | 401 | `CERTIFICATE_INVALID` | TPP not authorized for the required role |
 | 503 | `SERVICE_UNAVAILABLE` | an upstream (tpp-registry, consent, account, transaction) gave no authoritative answer |
 
@@ -44,7 +44,7 @@ On a cache hit the original status code and body are replayed with the response 
 ```http
 GET /open-banking/v2/accounts
 Consent-ID: <consentId>
-# TPP identity via QWAC (SSL-CLIENT-S-DN) or X-TPP-ID header
+# TPP identity: the QWAC client certificate of the TLS connection
 ```
 
 ```http
@@ -59,6 +59,8 @@ GET /open-banking/v2/accounts/{accountId}/transactions
   &limit=50&afterCursor=<cursor>
 Consent-ID: <consentId>
 ```
+
+`PSU-IP-Address` must be a literal IPv4 or IPv6 address, anything else is a `400`. A cursor works once, and the whole list has to be read within 15 minutes of its first page; entries that arrive meanwhile are not part of it.
 
 Transactions are paged; when more results exist the response carries `_links.next.href = "?afterCursor=…"`. The booking status defaults to `BOOKED` and `limit` defaults to `50`. Each AIS call first validates consent for the matching scope (`ACCOUNTS_READ` / `BALANCES_READ` / `TRANSACTIONS_READ`); failure ⇒ `ConsentUnauthorizedException` → `401 CONSENT_INVALID`.
 
@@ -147,7 +149,7 @@ Errors use the Open Banking / Berlin-Group `tppMessages` envelope (not the gener
 | 401 | `CERTIFICATE_INVALID` | `TppNotAuthorizedException` / role rejected |
 | 401 | `CONSENT_INVALID` | `ConsentUnauthorizedException` |
 | 401 | `CONSENT_EXPIRED` | `ConsentExpiredException` |
-| 429 | `ACCESS_EXCEEDED` | more than four AIS reads of one resource in 24 hours without `PSU-IP-Address` |
+| 429 | `ACCESS_EXCEEDED` | more than four AIS reads of one resource in 24 hours without `PSU-IP-Address`, or more than 100 with it |
 | 404 | `CONSENT_UNKNOWN` | `ConsentNotFoundException` |
 | 404 | — | unknown payment product on status lookup |
 | 503 | `SERVICE_UNAVAILABLE` | tpp-registry circuit open / unreachable |

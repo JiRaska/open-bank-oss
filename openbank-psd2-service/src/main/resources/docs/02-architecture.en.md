@@ -16,7 +16,7 @@ graph LR
   redis[(Valkey<br/>idempotency)]
   db[(PostgreSQL<br/>psd2_outbox only)]
 
-  tpp -- "Open Banking v2<br/>QWAC / X-TPP-ID" --> psd2
+  tpp -- "Open Banking v2<br/>QWAC mTLS" --> psd2
   psd2 -- "role check (AISP/PISP)" --> reg
   psd2 -- "validate / create / revoke consent" --> cons
   psd2 -- "read accounts/balances/tx" --> acc
@@ -102,7 +102,7 @@ sequenceDiagram
   participant R as tpp-registry-service
   participant Res as AIS/PIS/Consent resource
 
-  T->>F: request (QWAC cert SSL-CLIENT-S-DN or X-TPP-ID)
+  T->>F: request (verified QWAC client certificate)
   alt no TPP identity
     F-->>T: 401 CERTIFICATE_MISSING
   else
@@ -173,5 +173,5 @@ These knobs are mirrored in `application.yaml` under `openbank.resilience.*`.
 1. **Facade without business data** — it stores only AIS accesses and list cursors.
 2. **Consent-gated** — every AIS read and PIS initiation validates consent first; on doubt, deny.
 3. **Translate, don't duplicate** — Open Banking models map to internal calls; no second copy of accounts/consents/payments.
-4. **Idempotence at the edge** — PIS requires `Idempotency-Key`; consent creation keys on `X-TPP-ID` + `X-Request-ID`.
+4. **Idempotence at the edge** — PIS requires `Idempotency-Key`; consent creation keys on the TPP + `X-Request-ID`.
 5. **Fail closed on auth and consent; never fake a payment success.**

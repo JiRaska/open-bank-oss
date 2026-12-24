@@ -24,6 +24,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
+import java.time.Instant
 import java.util.UUID
 
 /** Provider bodies are written as JSON, as they arrive, so the generated binding is part of the test. */
@@ -138,6 +139,21 @@ class AisUpstreamAdaptersTest {
     }
 
     @Test
+    fun `a continuation leaves out what arrived after the list was opened`(): Unit = runBlocking {
+        given(
+            row("COMPLETED", source = ACCOUNT, target = OTHER, initiatedAt = "2026-01-16T09:00:00Z"),
+            row("COMPLETED", source = ACCOUNT, target = OTHER, initiatedAt = "2026-01-14T09:00:00Z"),
+        )
+        val mark = Instant.parse("2026-01-15T09:00:00Z")
+
+        val slice = history.getTransactions(ACCOUNT, window.copy(limit = 2, notAfter = mark))
+
+        assertThat(slice.transactions).hasSize(1)
+        assertThat(slice.hasMore).isTrue()
+        assertThat(slice.oldest).isEqualTo(Instant.parse("2026-01-14T09:00:00Z"))
+    }
+
+    @Test
     fun `an exchange inside the account gives one entry per leg`(): Unit = runBlocking {
         given(
             """{"id":"$OTHER","status":"COMPLETED","sourceAccountId":"$ACCOUNT","targetAccountId":"$ACCOUNT",
@@ -172,9 +188,10 @@ class AisUpstreamAdaptersTest {
             TransactionSearchResult(data = rows.map { mapper.readValue<TransactionResponse>(it) })
     }
 
-    private fun row(status: String, source: UUID, target: UUID) =
+    private fun row(status: String, source: UUID, target: UUID, initiatedAt: String = "2026-01-15T09:00:00Z") =
         """{"id":"${UUID.randomUUID()}","status":"$status","sourceAccountId":"$source","targetAccountId":"$target",
-            "amount":10.00,"currencyCode":"CZK","bookingDate":"2026-01-15"}"""
+            "amount":10.00,"currencyCode":"CZK","bookingDate":"2026-01-15",
+            "initiatedAt":"$initiatedAt"}"""
 
     private fun account(status: String): AccountResponse = mapper.readValue(
         """{"id":"$ACCOUNT","accountNumber":"CZ6508000000192000145399","partyId":"$OTHER",

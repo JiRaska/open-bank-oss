@@ -59,6 +59,8 @@ class AisTransactionPactConsumerTest {
                     t.decimalType("amount", 100.0)
                     t.stringValue("currencyCode", "CZK")
                     t.stringValue("bookingDate", "2026-01-15")
+                    // Where the next page starts; without it a list could not be continued.
+                    t.datetime("initiatedAt", "yyyy-MM-dd'T'HH:mm:ss'Z'")
                     t.stringType("description", "pact portability fixture")
                 }
             }.build(),

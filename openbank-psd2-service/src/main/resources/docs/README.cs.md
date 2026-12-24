@@ -22,5 +22,5 @@ Tato dokumentace je publikována přímo službou na management endpointu `/q/op
 - **Perzistence:** evidence AIS přístupů a kurzory seznamu transakcí (`V6__ais_access_ledger.sql`); účty, zůstatky, transakce a souhlasy zůstávají ve službách, které je vlastní.
 - **Outbox:** `psd2_outbox` → Kafka topic `openbank.psd2.events` (dispatcher pollu je každých 5 s).
 - **Idempotence:** hlavička `Idempotency-Key` u PIS (platby), `X-Request-ID` u vytvoření souhlasu → Redis (Valkey), TTL 24 h.
-- **Autentizace:** autentizace TPP přes eIDAS QWAC (`SSL-CLIENT-S-DN`) nebo `X-TPP-ID`, ověřená proti `tpp-registry-service` pro roli `AISP` / `PISP`. Přístup k jednotlivým zdrojům vynucuje `consent-service`. (Keycloak OIDC je zapojen, ale nehlídá Open Banking cesty.)
+- **Autentizace:** autentizace TPP přes eIDAS QWAC (klientský certifikát ověřený TLS listenerem), ověřená proti `tpp-registry-service` pro roli `AISP` / `PISP`. Přístup k jednotlivým zdrojům vynucuje `consent-service`. (Keycloak OIDC je zapojen, ale nehlídá Open Banking cesty.)
 - **Režim:** informace o účtu (AIS) čtou skutečné `account-service` a `transaction-service`. Iniciace plateb a vytvoření/odvolání souhlasu zatím nejsou napojené (#15016) a vrací `503`.

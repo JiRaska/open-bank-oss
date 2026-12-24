@@ -7,12 +7,14 @@ package com.openbank.psd2.infrastructure.persistence
 import com.openbank.psd2.application.port.out.AisAccess
 import com.openbank.psd2.application.port.out.AisAccessLedger
 import com.openbank.psd2.application.port.out.AisPage
+import com.openbank.psd2.application.port.out.AisPageOwner
 import com.openbank.psd2.application.port.out.TransactionWindow
 import com.openbank.psd2.domain.model.BookingStatus
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.vertx.mutiny.pgclient.PgPool
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
+import java.time.ZoneOffset
 import java.util.UUID
 
 /**
@@ -46,32 +48,47 @@ class PgAisAccessLedger(private val pool: PgPool) : AisAccessLedger {
 
     override suspend fun openPage(page: AisPage): UUID {
         val cursor = UUID.randomUUID()
+        pool.preparedQuery(PURGE_PAGES).execute(Tuple.of(page.owner.consentId)).awaitSuspending()
+        insert(cursor, page)
+        return cursor
+    }
+
+    override suspend fun restorePage(cursor: UUID, page: AisPage) = insert(cursor, page)
+
+    private suspend fun insert(cursor: UUID, page: AisPage) {
         val window = page.window
-        pool.preparedQuery(PURGE_PAGES).execute(Tuple.of(page.consentId)).awaitSuspending()
-        pool.preparedQuery(OPEN_PAGE).execute(
+        pool.preparedQuery(INSERT_PAGE).execute(
             Tuple.tuple()
                 .addUUID(cursor)
-                .addUUID(page.consentId)
-                .addUUID(page.accountId)
+                .addUUID(page.owner.consentId)
+                .addString(page.owner.tppId)
+                .addUUID(page.owner.accountId)
                 .addLocalDate(window.dateFrom)
                 .addLocalDate(window.dateTo)
                 .addString(window.bookingStatus.name)
                 .addInteger(window.limit)
-                .addInteger(window.offset),
+                .addInteger(window.offset)
+                .addOffsetDateTime(window.notAfter?.atOffset(ZoneOffset.UTC))
+                .addOffsetDateTime(page.expiresAt),
         ).awaitSuspending()
-        return cursor
     }
 
-    override suspend fun findPage(cursor: UUID, consentId: UUID, accountId: UUID): TransactionWindow? =
-        pool.preparedQuery(FIND_PAGE).execute(Tuple.of(cursor, consentId, accountId)).awaitSuspending()
+    override suspend fun claimPage(cursor: UUID, owner: AisPageOwner): AisPage? =
+        pool.preparedQuery(CLAIM_PAGE).execute(Tuple.of(cursor, owner.consentId, owner.tppId, owner.accountId))
+            .awaitSuspending()
             .firstOrNull()
             ?.let { row ->
-                TransactionWindow(
-                    dateFrom = row.getLocalDate("date_from"),
-                    dateTo = row.getLocalDate("date_to"),
-                    bookingStatus = BookingStatus.valueOf(row.getString("booking_status")),
-                    limit = row.getInteger("page_size"),
-                    offset = row.getInteger("next_offset"),
+                AisPage(
+                    owner = owner,
+                    window = TransactionWindow(
+                        dateFrom = row.getLocalDate("date_from"),
+                        dateTo = row.getLocalDate("date_to"),
+                        bookingStatus = BookingStatus.valueOf(row.getString("booking_status")),
+                        limit = row.getInteger("page_size"),
+                        offset = row.getInteger("next_offset"),
+                        notAfter = row.getOffsetDateTime("not_after")?.toInstant(),
+                    ),
+                    expiresAt = row.getOffsetDateTime("expires_at"),
                 )
             }
 
@@ -81,24 +98,27 @@ class PgAisAccessLedger(private val pool: PgPool) : AisAccessLedger {
         const val RECORD = """
             INSERT INTO ais_access (id, consent_id, tpp_id, resource, psu_present, accessed_at)
             SELECT $1::uuid, $2::uuid, $3::varchar, $4::varchar, $5::boolean, clock_timestamp()
-            WHERE $5::boolean OR (
+            WHERE (
                 SELECT count(*) FROM ais_access
-                WHERE consent_id = $2::uuid AND resource = $4::varchar AND NOT psu_present
+                WHERE consent_id = $2::uuid AND resource = $4::varchar AND psu_present = $5::boolean
                   AND accessed_at > clock_timestamp() - INTERVAL '24 hours'
             ) < $6::integer
         """
 
         const val PURGE_PAGES = "DELETE FROM ais_transaction_page WHERE consent_id = $1 AND expires_at < now()"
 
-        const val OPEN_PAGE = """
-            INSERT INTO ais_transaction_page (cursor, consent_id, account_id, date_from, date_to,
-                                              booking_status, page_size, next_offset, expires_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() + INTERVAL '15 minutes')
+        const val INSERT_PAGE = """
+            INSERT INTO ais_transaction_page (cursor, consent_id, tpp_id, account_id, date_from, date_to,
+                                              booking_status, page_size, next_offset, not_after, expires_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+                    COALESCE($11::timestamptz, now() + INTERVAL '15 minutes'))
         """
 
-        const val FIND_PAGE = """
-            SELECT date_from, date_to, booking_status, page_size, next_offset FROM ais_transaction_page
-            WHERE cursor = $1 AND consent_id = $2 AND account_id = $3 AND expires_at >= now()
+        // One DELETE is the whole claim: a concurrent second one waits for the row and then finds it gone.
+        const val CLAIM_PAGE = """
+            DELETE FROM ais_transaction_page
+            WHERE cursor = $1 AND consent_id = $2 AND tpp_id = $3 AND account_id = $4 AND expires_at > now()
+            RETURNING date_from, date_to, booking_status, page_size, next_offset, not_after, expires_at
         """
     }
 }

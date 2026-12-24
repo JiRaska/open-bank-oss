@@ -15,12 +15,16 @@ CREATE INDEX idx_ais_access_window ON ais_access (consent_id, resource, accessed
 CREATE TABLE ais_transaction_page (
     cursor         UUID PRIMARY KEY,
     consent_id     UUID        NOT NULL,
+    tpp_id         VARCHAR(512) NOT NULL,
     account_id     UUID        NOT NULL,
     date_from      DATE,
     date_to        DATE,
     booking_status VARCHAR(16) NOT NULL,
     page_size      INTEGER     NOT NULL,
     next_offset    INTEGER     NOT NULL,
+    -- Initiation time of the last entry delivered; newer rows are not part of this list.
+    not_after      TIMESTAMPTZ,
+    -- Set when the list is opened and copied to every later page.
     expires_at     TIMESTAMPTZ NOT NULL
 );
 

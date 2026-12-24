@@ -45,7 +45,7 @@ Management rozhraní je zapnuté na samostatném portu (`quarkus.management.port
 
 Parametry odolnosti žijí pod `openbank.resilience.{circuit-breaker,retry,timeout}` a mapování topicu pod `mp.messaging.outgoing.psd2-events-out` (topic `openbank.psd2.events`, String serializery).
 
-Bezpečnostní response hlavičky jsou nastaveny globálně (`X-Content-Type-Options`, `X-Frame-Options: DENY`, CSP `default-src 'self'`, HSTS, `Referrer-Policy`, `Permissions-Policy`). CORS je omezen na `http://localhost:3000` s allowlistem Open Banking hlaviček (`Consent-ID`, `Idempotency-Key`, `TPP-*`, `X-TPP-ID`, `SSL-CLIENT-S-DN`, …).
+Bezpečnostní response hlavičky jsou nastaveny globálně (`X-Content-Type-Options`, `X-Frame-Options: DENY`, CSP `default-src 'self'`, HSTS, `Referrer-Policy`, `Permissions-Policy`). CORS je omezen na `http://localhost:3000` s allowlistem Open Banking hlaviček (`Consent-ID`, `Idempotency-Key`, `TPP-*`, …).
 
 ## Health checky
 

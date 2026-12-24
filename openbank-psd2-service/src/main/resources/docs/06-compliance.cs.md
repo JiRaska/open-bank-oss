@@ -6,9 +6,9 @@
 
 | Regulace | Vztah k této službě | Implementace |
 |---|---|---|
-| **PSD2** (Směr. (EU) 2015/2366) + RTS pro SCA/CSC | Toto **je** PSD2 povrch — AIS, PIS, životní cyklus souhlasů pro TPP | `/open-banking/v2` AIS/PIS/souhlasy; eIDAS QWAC / `X-TPP-ID` autentizace TPP; kontrola role AISP/PISP přes tpp-registry; čtení/iniciace podmíněné souhlasem |
+| **PSD2** (Směr. (EU) 2015/2366) + RTS pro SCA/CSC | Toto **je** PSD2 povrch — AIS, PIS, životní cyklus souhlasů pro TPP | `/open-banking/v2` AIS/PIS/souhlasy; eIDAS QWAC autentizace TPP; kontrola role AISP/PISP přes tpp-registry; čtení/iniciace podmíněné souhlasem |
 | **ČOBS** (Czech Open Banking Standard) | Lokální verze Open Bankingu | produkty `DOMESTIC_CZ` + `SIPO`; variabilní/specifický/konstantní symbol; rozšíření souhlasu standing-orders / direct-debits; TPP webhook události |
-| **eIDAS** (Nař. (EU) 910/2014) | Identifikace TPP přes QWAC certifikáty | `EidasMtlsFilter` čte `SSL-CLIENT-S-DN` (mTLS terminované na bráně) |
+| **eIDAS** (Nař. (EU) 910/2014) | Identifikace TPP přes QWAC certifikáty | `EidasMtlsFilter` bere identitu z klientského certifikátu, který ověřil TLS listener |
 | **GDPR** | IBANy a data PSU procházejí kanálem | PII maskováno v logu (`****<last4>` pro IBANy); žádné PII v klidu; práva obsluhují vlastnící služby |
 | **AMLD** | Iniciace plateb krmí AML/sankční screening downstream | screening běží v exekutor/clearing cestě, ne zde; události emitovány pro audit |
 | **DORA** (Nař. (EU) 2022/2554) | Provozní odolnost kritického přístupového kanálu | circuit breakery / retry / fallbacky, health probes, metriky, audit události, SLO, runbooky |
@@ -18,7 +18,7 @@
 
 ### Autorizace TPP (čl. 30, RTS čl. 34)
 
-Identita TPP pochází z eIDAS QWAC certifikátu (subject DN přes `SSL-CLIENT-S-DN`) nebo `X-TPP-ID`; role (`AISP` pro AIS/souhlasy, `PISP` pro platby) je ověřena proti `tpp-registry-service` před spuštěním jakékoli byznysové logiky. Žádná identita ⇒ `401 CERTIFICATE_MISSING`; neautorizováno ⇒ `401 CERTIFICATE_INVALID` (včetně HTTP 403 z registru s platným tělem `authorized:false` pro stejného TPP, což je byznysové zamítnutí, nikoli výpadek); registr nedostupný, vyprší časový limit, otevřený circuit breaker nebo jakákoli jiná odpověď (401, 404, chybně utvořené 403) ⇒ `503` (fail closed).
+Identita TPP pochází z eIDAS QWAC certifikátu (`organizationIdentifier`) ověřeného TLS listenerem této služby, nikdy z hlavičky; role (`AISP` pro AIS/souhlasy, `PISP` pro platby) je ověřena proti `tpp-registry-service` před spuštěním jakékoli byznysové logiky. Žádná identita ⇒ `401 CERTIFICATE_MISSING`; neautorizováno ⇒ `401 CERTIFICATE_INVALID` (včetně HTTP 403 z registru s platným tělem `authorized:false` pro stejného TPP, což je byznysové zamítnutí, nikoli výpadek); registr nedostupný, vyprší časový limit, otevřený circuit breaker nebo jakákoli jiná odpověď (401, 404, chybně utvořené 403) ⇒ `503` (fail closed).
 
 ### Souhlas (čl. 64–67)
 
@@ -76,7 +76,7 @@ Pro PSD2 přístupový kanál je OpenBank **správcem** podkladových dat; tato 
 
 ## Bezpečnostní kontroly
 
-- ✅ AuthN TPP: eIDAS QWAC (`SSL-CLIENT-S-DN`) nebo `X-TPP-ID`, kontrola role přes tpp-registry (`EidasMtlsFilter`).
+- ✅ AuthN TPP: eIDAS QWAC (ověřený klientský certifikát), kontrola role přes tpp-registry (`EidasMtlsFilter`).
 - ✅ AuthZ na zdroj: ověření souhlasu u každého AIS čtení / PIS iniciace; **fail closed** při výpadku consent-service.
 - ✅ Idempotence: povinná u PIS a vytvoření souhlasu, Redis-backed, replay-safe.
 - ✅ Odolnost: MicroProfile Fault Tolerance (timeout / retry / circuit breaker / bulkhead / fallback) u každého výstupního volání.

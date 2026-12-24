@@ -35,7 +35,7 @@ class ConsentNotFoundException(id: String) : RuntimeException("Consent not found
 class ConsentUnauthorizedException(msg: String) : RuntimeException(msg)
 class ConsentExpiredException : RuntimeException("The consent has expired")
 class AccessExceededException(limit: Int) :
-    RuntimeException("More than $limit accesses in 24 hours without the PSU present")
+    RuntimeException("More than $limit accesses of this kind in 24 hours")
 class PaymentNotFoundException(id: String) : RuntimeException("Payment not found: $id")
 class TppNotAuthorizedException(tppId: String) : RuntimeException("TPP not authorized: $tppId")
 class InvalidPaymentProductException(msg: String) : RuntimeException(msg)

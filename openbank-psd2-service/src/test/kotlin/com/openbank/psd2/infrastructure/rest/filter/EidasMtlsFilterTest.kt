@@ -6,6 +6,7 @@ package com.openbank.psd2.infrastructure.rest.filter
 
 import com.openbank.psd2.infrastructure.client.TppAuthorizationGuard
 import com.openbank.psd2.infrastructure.client.TppAuthorizationResponse
+import com.openbank.psd2.infrastructure.security.TppIdentitySource
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -31,15 +32,15 @@ import java.time.Duration
 class EidasMtlsFilterTest {
 
     private val guard = mockk<TppAuthorizationGuard>()
-    private val filter = EidasMtlsFilter(guard)
+    private val identity = mockk<TppIdentitySource>()
+    private val filter = EidasMtlsFilter(guard, identity)
 
-    private fun ctxFor(path: String, tppIdHeader: String? = "tpp-1", sslDn: String? = null): ContainerRequestContext {
+    private fun ctxFor(path: String, verifiedTpp: String? = "tpp-1"): ContainerRequestContext {
         val ctx = mockk<ContainerRequestContext>(relaxed = true)
         val uriInfo = mockk<UriInfo>()
         every { uriInfo.path } returns path
         every { ctx.uriInfo } returns uriInfo
-        every { ctx.getHeaderString("X-TPP-ID") } returns tppIdHeader
-        every { ctx.getHeaderString("SSL-CLIENT-S-DN") } returns sslDn
+        every { identity.tppId() } returns verifiedTpp
         return ctx
     }
 
@@ -48,7 +49,7 @@ class EidasMtlsFilterTest {
 
     @Test
     fun `ungated paths (sandbox) are not intercepted`() {
-        val ctx = ctxFor("open-banking/sandbox/ping", tppIdHeader = null)
+        val ctx = ctxFor("open-banking/sandbox/ping", verifiedTpp = null)
 
         val result = await(ctx)
 
@@ -58,7 +59,7 @@ class EidasMtlsFilterTest {
 
     @Test
     fun `missing TPP identification aborts with 401 CERTIFICATE_MISSING`() {
-        val ctx = ctxFor("v1/accounts", tppIdHeader = null, sslDn = null)
+        val ctx = ctxFor("v1/accounts", verifiedTpp = null)
 
         val result = await(ctx)
 
@@ -66,15 +67,15 @@ class EidasMtlsFilterTest {
     }
 
     @Test
-    fun `falls back to SSL-CLIENT-S-DN when X-TPP-ID header absent`() {
-        every { guard.requireAuthorized("cn=tpp-cert", "AISP") } returns
-            TppAuthorizationResponse("cn=tpp-cert", true, setOf("AISP"), null)
-        val ctx = ctxFor("v1/accounts", tppIdHeader = null, sslDn = "cn=tpp-cert")
+    fun `identity headers name nobody`() {
+        val ctx = ctxFor("v1/accounts", verifiedTpp = null)
+        every { ctx.getHeaderString(any()) } returns "tpp-1"
 
         val result = await(ctx)
 
-        assertThat(result).isNull()
-        verify(exactly = 1) { ctx.setProperty("tppId", "cn=tpp-cert") }
+        assertThat(result?.status).isEqualTo(401)
+        verify(exactly = 0) { guard.requireAuthorized(any(), any()) }
+        verify(exactly = 0) { ctx.setProperty("tppId", any()) }
     }
 
     @Test
@@ -147,7 +148,7 @@ class EidasMtlsFilterTest {
     // #10997: RESTEasy Reactive supplies UriInfo.path WITH a leading slash; both forms must gate.
     @Test
     fun `slash-prefixed v1 path without TPP identification aborts with 401`() {
-        val ctx = ctxFor("/v1/accounts", tppIdHeader = null, sslDn = null)
+        val ctx = ctxFor("/v1/accounts", verifiedTpp = null)
 
         val result = await(ctx)
 
@@ -167,7 +168,7 @@ class EidasMtlsFilterTest {
 
     @Test
     fun `slash-prefixed sandbox path is not intercepted`() {
-        val ctx = ctxFor("/open-banking/sandbox/ping", tppIdHeader = null)
+        val ctx = ctxFor("/open-banking/sandbox/ping", verifiedTpp = null)
 
         val result = await(ctx)
 

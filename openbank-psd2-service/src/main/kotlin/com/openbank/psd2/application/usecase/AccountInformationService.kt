@@ -14,6 +14,7 @@ import com.openbank.psd2.application.port.out.AccountServiceClient
 import com.openbank.psd2.application.port.out.AisAccess
 import com.openbank.psd2.application.port.out.AisAccessLedger
 import com.openbank.psd2.application.port.out.AisPage
+import com.openbank.psd2.application.port.out.AisPageOwner
 import com.openbank.psd2.application.port.out.ConsentServiceClient
 import com.openbank.psd2.application.port.out.ConsentSnapshot
 import com.openbank.psd2.application.port.out.LinkedAccount
@@ -35,6 +36,7 @@ import java.util.UUID
  *  2. consent-service itself accepts the scope for the concrete account (never a local re-implementation
  *     of its rules), and the account belongs to the party that gave the consent;
  *  3. the access fits the limit of four a day without the PSU present (RTS (EU) 2018/389 Art. 36(5)(b)).
+ *     PSU presence is the TPP's own statement, so those accesses are counted too, against a separate ceiling.
  *
  * A consent of another TPP, an unknown consent and an account outside the consent all give the same
  * answer, so the interface does not confirm what exists.
@@ -74,20 +76,27 @@ class AccountInformationService(
         // A continuation reads on from a list that was already counted, so it is not a new access. Its
         // window comes from the stored cursor, never from the request: otherwise a cursor would be a
         // free pass to a different date range.
-        if (cursor != null) return page(consent, account, resumeWindow(consent, account, cursor))
-        val window = firstWindow(query)
-        return counted(consent, "transactions:${account.id}", query.psuPresent) { page(consent, account, window) }
+        val owner = AisPageOwner(UUID.fromString(consent.consentId), consent.granteeId, account.id)
+        if (cursor != null) return continued(account, owner, cursor)
+        val first = AisPage(owner, firstWindow(query))
+        return counted(consent, "transactions:${account.id}", query.psuPresent) { page(account, first) }
     }
 
-    private suspend fun page(
-        consent: ConsentSnapshot,
-        account: LinkedAccount,
-        window: TransactionWindow,
-    ): TransactionPage {
+    /** A cursor is spent by one read; only a read that failed, and so disclosed nothing, gives it back. */
+    private suspend fun continued(account: LinkedAccount, owner: AisPageOwner, cursor: String): TransactionPage {
+        val id = uuidOrNull(cursor) ?: throw unusableCursor()
+        val claimed = accesses.claimPage(id, owner) ?: throw unusableCursor()
+        return undoUnlessDelivered({ accesses.restorePage(id, claimed) }) { page(account, claimed) }
+    }
+
+    private suspend fun page(account: LinkedAccount, current: AisPage): TransactionPage {
+        val window = current.window
         val slice = history.getTransactions(account.id, window)
         val next = if (slice.hasMore) {
-            val following = window.copy(offset = window.offset + window.limit)
-            accesses.openPage(AisPage(UUID.fromString(consent.consentId), account.id, following)).toString()
+            // The older of the two: a page made up only of newer rows must not move the mark forward.
+            val mark = listOfNotNull(window.notAfter, slice.oldest).minOrNull()
+            val following = window.copy(offset = window.offset + window.limit, notAfter = mark)
+            accesses.openPage(current.copy(window = following)).toString()
         } else {
             null
         }
@@ -111,13 +120,7 @@ class AccountInformationService(
         return TransactionWindow(from, to, query.bookingStatus, query.limit)
     }
 
-    private suspend fun resumeWindow(
-        consent: ConsentSnapshot,
-        account: LinkedAccount,
-        cursor: String,
-    ): TransactionWindow = uuidOrNull(cursor)
-        ?.let { accesses.findPage(it, UUID.fromString(consent.consentId), account.id) }
-        ?: throw Psd2RequestFormatException("afterCursor is unknown or has expired")
+    private fun unusableCursor() = Psd2RequestFormatException("afterCursor is unknown, already used or has expired")
 
     private suspend fun requireConsentedAccount(
         consent: ConsentSnapshot,
@@ -144,13 +147,17 @@ class AccountInformationService(
         read: suspend () -> T,
     ): T {
         val access = AisAccess(UUID.fromString(consent.consentId), consent.granteeId, resource, psuPresent)
-        val accessId = accesses.tryRecord(access, UNATTENDED_ACCESSES_PER_DAY)
-            ?: throw AccessExceededException(UNATTENDED_ACCESSES_PER_DAY)
+        val limit = if (psuPresent) ATTENDED_ACCESSES_PER_DAY else UNATTENDED_ACCESSES_PER_DAY
+        val accessId = accesses.tryRecord(access, limit) ?: throw AccessExceededException(limit)
+        return undoUnlessDelivered({ accesses.release(accessId) }, read)
+    }
+
+    private suspend fun <T> undoUnlessDelivered(undo: suspend () -> Unit, read: suspend () -> T): T {
         var delivered = false
         try {
             return read().also { delivered = true }
         } finally {
-            if (!delivered) withContext(NonCancellable) { runCatching { accesses.release(accessId) } }
+            if (!delivered) withContext(NonCancellable) { runCatching { undo() } }
         }
     }
 
@@ -174,6 +181,9 @@ class AccountInformationService(
         const val BALANCES_READ = "BALANCES_READ"
         const val TRANSACTIONS_READ = "TRANSACTIONS_READ"
         const val UNATTENDED_ACCESSES_PER_DAY = 4
+
+        /** Our own abuse ceiling, far above what one person asks for; the RTS sets no number here. */
+        const val ATTENDED_ACCESSES_PER_DAY = 100
 
         /** transaction-service caps a search page at this size. */
         const val MAX_PAGE_SIZE = 200

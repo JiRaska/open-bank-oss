@@ -42,7 +42,7 @@ class BerlinAisResource(private val ais: AccountInformationUseCase) {
     ): Response {
         val tppId = ctx.getProperty("tppId") as? String ?: return tppMissing()
         if (consentId.isNullOrBlank()) return missingConsentId()
-        val accounts = ais.getAccounts(GetAccountsQuery(consentId, tppId, psuPresent(psuIpAddress)))
+        val accounts = ais.getAccounts(GetAccountsQuery(consentId, tppId, AisRequestParams.psuPresent(psuIpAddress)))
         return echo(xRequestId).entity(BerlinXs2aMappers.accountList(accounts)).build()
     }
 
@@ -58,7 +58,7 @@ class BerlinAisResource(private val ais: AccountInformationUseCase) {
     ): Response {
         val tppId = ctx.getProperty("tppId") as? String ?: return tppMissing()
         if (consentId.isNullOrBlank()) return missingConsentId()
-        val balances = ais.getBalances(GetBalancesQuery(consentId, tppId, accountId, psuPresent(psuIpAddress)))
+        val balances = ais.getBalances(GetBalancesQuery(consentId, tppId, accountId, AisRequestParams.psuPresent(psuIpAddress)))
         return echo(xRequestId).entity(BerlinXs2aMappers.balances(balances)).build()
     }
 
@@ -90,13 +90,11 @@ class BerlinAisResource(private val ais: AccountInformationUseCase) {
                 bookingStatus = AisRequestParams.bookingStatus(bookingStatus),
                 limit = limit ?: 50,
                 afterCursor = afterCursor,
-                psuPresent = psuPresent(psuIpAddress),
+                psuPresent = AisRequestParams.psuPresent(psuIpAddress),
             ),
         )
         return echo(xRequestId).entity(BerlinXs2aMappers.transactions(accountId, page)).build()
     }
-
-    private fun psuPresent(psuIpAddress: String?) = !psuIpAddress.isNullOrBlank()
 
     private fun echo(xRequestId: String?): Response.ResponseBuilder =
         Response.ok().apply { xRequestId?.let { header("X-Request-ID", it) } }

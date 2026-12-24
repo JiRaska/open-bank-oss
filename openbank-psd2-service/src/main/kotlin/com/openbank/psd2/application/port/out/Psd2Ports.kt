@@ -9,6 +9,7 @@ import com.openbank.psd2.domain.model.ObBalance
 import com.openbank.psd2.domain.model.ObTransaction
 import com.openbank.psd2.domain.model.PaymentStatus
 import java.math.BigDecimal
+import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.util.UUID
@@ -41,17 +42,25 @@ interface AccountServiceClient {
     suspend fun getBalances(accountId: UUID): List<ObBalance>
 }
 
-/** One window over an account's transaction history, newest first. */
+/**
+ * One window over an account's transaction history, newest first. A continuation carries [notAfter], the
+ * initiation time of the last entry already delivered: anything newer arrived after the list was opened
+ * or was delivered before, and is left out.
+ */
 data class TransactionWindow(
     val dateFrom: LocalDate?,
     val dateTo: LocalDate?,
     val bookingStatus: BookingStatus,
     val limit: Int,
     val offset: Int = 0,
+    val notAfter: Instant? = null,
 )
 
-/** [hasMore] is true when the upstream filled the window, so another one may follow. */
-data class TransactionSlice(val transactions: List<ObTransaction>, val hasMore: Boolean)
+/**
+ * [hasMore] is true when the upstream filled the window, so another one may follow; [oldest] is then the
+ * initiation time of the last row read, where the next window has to start.
+ */
+data class TransactionSlice(val transactions: List<ObTransaction>, val hasMore: Boolean, val oldest: Instant? = null)
 
 /** Outbound port to transaction-service's account history. */
 interface TransactionHistoryClient {
@@ -99,25 +108,40 @@ interface ConsentServiceClient {
 /** One AIS access a TPP makes to one resource of one consent. */
 data class AisAccess(val consentId: UUID, val tppId: String, val resource: String, val psuPresent: Boolean)
 
-/** Where a transaction list continues; bound to the consent and account it was issued for. */
-data class AisPage(val consentId: UUID, val accountId: UUID, val window: TransactionWindow)
+/** What a transaction-list cursor is bound to: it opens for exactly this consent, TPP and account. */
+data class AisPageOwner(val consentId: UUID, val tppId: String, val accountId: UUID)
+
+/**
+ * Where a transaction list continues. [expiresAt] belongs to the whole list: it is set once, when the
+ * list is opened, and copied to every later page, so paging never extends it.
+ */
+data class AisPage(val owner: AisPageOwner, val window: TransactionWindow, val expiresAt: OffsetDateTime? = null)
 
 /**
  * Durable record of AIS accesses. [tryRecord] is the access limit itself, so it counts and records in
  * ONE atomic step: two concurrent requests can never both take the last access of the day.
  */
 interface AisAccessLedger {
-    /** Records the access and returns its id, or `null` when [limit] accesses already fall in the last 24 hours. */
+    /**
+     * Records the access and returns its id, or `null` when [limit] accesses of the same kind (PSU present
+     * or not) already fall in the last 24 hours.
+     */
     suspend fun tryRecord(access: AisAccess, limit: Int): UUID?
 
     /** Gives the access back after the read failed and nothing was disclosed. */
     suspend fun release(accessId: UUID)
 
-    /** Issues an opaque cursor for the continuation of a list that was already counted. */
+    /** Issues an opaque cursor for the continuation of a list that was already counted. `expiresAt == null` opens a list. */
     suspend fun openPage(page: AisPage): UUID
 
-    /** The window behind [cursor], or `null` when it is unknown, expired, or issued for something else. */
-    suspend fun findPage(cursor: UUID, consentId: UUID, accountId: UUID): TransactionWindow?
+    /**
+     * Spends [cursor] and returns its page, or `null` when it is unknown, spent, expired, or issued to
+     * another owner. Atomic: of any number of concurrent calls exactly one gets the page.
+     */
+    suspend fun claimPage(cursor: UUID, owner: AisPageOwner): AisPage?
+
+    /** Puts a claimed page back, with its original expiry, after the read failed and nothing was disclosed. */
+    suspend fun restorePage(cursor: UUID, page: AisPage)
 }
 
 /** Outbound port backing the PSD2 payment-initiation (PIS) flow: submit a payment and read its status. */

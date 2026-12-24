@@ -34,7 +34,7 @@ tags:
 paths:
   # ─── Berlin Group NextGenPSD2 XS2A 1.3.12 (ADR-0090 P1) ───────────────────────
   # Common headers: X-Request-ID (required), Consent-ID (AIS data calls),
-  # PSU-IP-Address, TPP-Redirect-URI. TPP auth = eIDAS QWAC + X-TPP-ID (EidasMtlsFilter).
+  # PSU-IP-Address, TPP-Redirect-URI. TPP auth = eIDAS QWAC client certificate (EidasMtlsFilter).
   /v1/consents:
     post:
       tags: [Berlin-XS2A]
@@ -92,14 +92,16 @@ paths:
           in: header
           required: false
           description: >-
-            Send it when the PSU is asking now. An access without it counts towards the limit of four
-            accesses per resource in 24 hours.
-          schema: { type: string }
+            Literal IPv4 or IPv6 address of the PSU; send it only when the PSU is asking now. A malformed
+            value is a 400. Without it the access counts towards the limit of four per resource in 24
+            hours; with it, towards a separate ceiling of 100.
+          schema: { type: string, maxLength: 45 }
       responses:
         '200': { description: Account list with per-account balances/transactions _links }
+        '400': { description: '`FORMAT_ERROR` - malformed PSU-IP-Address or query parameter; an afterCursor that is unknown, already used or expired' }
         '401': { description: Missing TPP credentials or Consent-ID }
         '429':
-          description: '`ACCESS_EXCEEDED` - four accesses to this resource without the PSU present in the last 24 hours'
+          description: '`ACCESS_EXCEEDED` - four accesses to this resource without the PSU present, or 100 with, in the last 24 hours'
           content: { application/json: { schema: { $ref: '#/components/schemas/TppMessages' } } }
         '503':
           description: '`SERVICE_UNAVAILABLE` - an upstream gave no authoritative answer; nothing is known, retry later'
@@ -117,14 +119,16 @@ paths:
           in: header
           required: false
           description: >-
-            Send it when the PSU is asking now. An access without it counts towards the limit of four
-            accesses per resource in 24 hours.
-          schema: { type: string }
+            Literal IPv4 or IPv6 address of the PSU; send it only when the PSU is asking now. A malformed
+            value is a 400. Without it the access counts towards the limit of four per resource in 24
+            hours; with it, towards a separate ceiling of 100.
+          schema: { type: string, maxLength: 45 }
       responses:
         '200': { description: 'Balances — balanceAmount.amount is a string per spec' }
+        '400': { description: '`FORMAT_ERROR` - malformed PSU-IP-Address or query parameter; an afterCursor that is unknown, already used or expired' }
         '401': { description: Missing TPP credentials or Consent-ID }
         '429':
-          description: '`ACCESS_EXCEEDED` - four accesses to this resource without the PSU present in the last 24 hours'
+          description: '`ACCESS_EXCEEDED` - four accesses to this resource without the PSU present, or 100 with, in the last 24 hours'
           content: { application/json: { schema: { $ref: '#/components/schemas/TppMessages' } } }
         '503':
           description: '`SERVICE_UNAVAILABLE` - an upstream gave no authoritative answer; nothing is known, retry later'
@@ -142,9 +146,10 @@ paths:
           in: header
           required: false
           description: >-
-            Send it when the PSU is asking now. An access without it counts towards the limit of four
-            accesses per resource in 24 hours.
-          schema: { type: string }
+            Literal IPv4 or IPv6 address of the PSU; send it only when the PSU is asking now. A malformed
+            value is a 400. Without it the access counts towards the limit of four per resource in 24
+            hours; with it, towards a separate ceiling of 100.
+          schema: { type: string, maxLength: 45 }
         - { name: dateFrom, in: query, required: false, schema: { type: string, format: date } }
         - { name: dateTo, in: query, required: false, schema: { type: string, format: date } }
         - { name: bookingStatus, in: query, required: false, schema: { type: string, enum: [booked, pending, both] } }
@@ -155,7 +160,7 @@ paths:
         '400': { description: Malformed date, bookingStatus, limit or afterCursor }
         '401': { description: Missing TPP credentials or Consent-ID }
         '429':
-          description: '`ACCESS_EXCEEDED` - four accesses to this resource without the PSU present in the last 24 hours'
+          description: '`ACCESS_EXCEEDED` - four accesses to this resource without the PSU present, or 100 with, in the last 24 hours'
           content: { application/json: { schema: { $ref: '#/components/schemas/TppMessages' } } }
         '503':
           description: '`SERVICE_UNAVAILABLE` - an upstream gave no authoritative answer; nothing is known, retry later'
@@ -200,6 +205,7 @@ paths:
         - { name: X-Request-ID, in: header, required: false, schema: { type: string, format: uuid } }
       responses:
         '200': { description: '{ transactionStatus } — ISO 20022 code (RCVD/ACTC/ACSC/RJCT/CANC)' }
+        '400': { description: '`FORMAT_ERROR` - malformed PSU-IP-Address or query parameter; an afterCursor that is unknown, already used or expired' }
         '401': { description: Missing TPP credentials }
         '404': { description: Unknown payment product }
 
@@ -215,18 +221,13 @@ paths:
           required: true
           schema:
             type: string
-        - name: X-TPP-ID
-          in: header
-          required: true
-          schema:
-            type: string
       responses:
         '200':
           description: Account list
         '401':
           description: Missing or invalid TPP credentials
         '429':
-          description: '`ACCESS_EXCEEDED` - four accesses to this resource without the PSU present in the last 24 hours'
+          description: '`ACCESS_EXCEEDED` - four accesses to this resource without the PSU present, or 100 with, in the last 24 hours'
           content: { application/json: { schema: { $ref: '#/components/schemas/TppMessages' } } }
         '503':
           description: '`SERVICE_UNAVAILABLE` - an upstream gave no authoritative answer; nothing is known, retry later'
@@ -248,18 +249,13 @@ paths:
           required: true
           schema:
             type: string
-        - name: X-TPP-ID
-          in: header
-          required: true
-          schema:
-            type: string
       responses:
         '200':
           description: Balance data
         '401':
           description: Missing or invalid TPP credentials
         '429':
-          description: '`ACCESS_EXCEEDED` - four accesses to this resource without the PSU present in the last 24 hours'
+          description: '`ACCESS_EXCEEDED` - four accesses to this resource without the PSU present, or 100 with, in the last 24 hours'
           content: { application/json: { schema: { $ref: '#/components/schemas/TppMessages' } } }
         '503':
           description: '`SERVICE_UNAVAILABLE` - an upstream gave no authoritative answer; nothing is known, retry later'
@@ -281,11 +277,6 @@ paths:
           required: true
           schema:
             type: string
-        - name: X-TPP-ID
-          in: header
-          required: true
-          schema:
-            type: string
         - name: dateFrom
           in: query
           schema:
@@ -303,7 +294,7 @@ paths:
         '401':
           description: Missing or invalid TPP credentials
         '429':
-          description: '`ACCESS_EXCEEDED` - four accesses to this resource without the PSU present in the last 24 hours'
+          description: '`ACCESS_EXCEEDED` - four accesses to this resource without the PSU present, or 100 with, in the last 24 hours'
           content: { application/json: { schema: { $ref: '#/components/schemas/TppMessages' } } }
         '503':
           description: '`SERVICE_UNAVAILABLE` - an upstream gave no authoritative answer; nothing is known, retry later'
@@ -315,11 +306,6 @@ paths:
       summary: Initiate SEPA Credit Transfer (PIS)
       operationId: pisInitiateSepa
       parameters:
-        - name: X-TPP-ID
-          in: header
-          required: true
-          schema:
-            type: string
         - name: Idempotency-Key
           in: header
           required: true
@@ -345,11 +331,6 @@ paths:
       summary: Initiate Instant SEPA Credit Transfer (PIS)
       operationId: pisInitiateInstantSepa
       parameters:
-        - name: X-TPP-ID
-          in: header
-          required: true
-          schema:
-            type: string
         - name: Idempotency-Key
           in: header
           required: true
@@ -375,11 +356,6 @@ paths:
       summary: Initiate Czech domestic payment (PIS)
       operationId: pisInitiateDomesticCz
       parameters:
-        - name: X-TPP-ID
-          in: header
-          required: true
-          schema:
-            type: string
         - name: Idempotency-Key
           in: header
           required: true
@@ -407,11 +383,6 @@ paths:
       summary: Initiate SIPO payment (PIS)
       operationId: pisInitiateSipo
       parameters:
-        - name: X-TPP-ID
-          in: header
-          required: true
-          schema:
-            type: string
         - name: Idempotency-Key
           in: header
           required: true
@@ -445,11 +416,6 @@ paths:
             enum: [sepa-credit-transfers, instant-sepa-credit-transfers, domestic-cz, sipo]
         - name: paymentId
           in: path
-          required: true
-          schema:
-            type: string
-        - name: X-TPP-ID
-          in: header
           required: true
           schema:
             type: string

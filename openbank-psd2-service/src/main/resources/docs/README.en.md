@@ -22,7 +22,7 @@ This documentation is published directly by the service at the management endpoi
 - **Persistence:** the AIS access ledger and transaction-list cursors (`V6__ais_access_ledger.sql`); accounts, balances, transactions and consents stay in the services that own them.
 - **Outbox:** `psd2_outbox` → Kafka topic `openbank.psd2.events` (dispatcher polls every 5 s).
 - **Idempotency:** `Idempotency-Key` header on PIS (payments), `X-Request-ID` on consent creation → Redis (Valkey), 24 h TTL.
-- **Auth:** TPP authentication via eIDAS QWAC (`SSL-CLIENT-S-DN`) or `X-TPP-ID`, validated against `tpp-registry-service` for the `AISP` / `PISP` role. Per-resource access is enforced by `consent-service`. (Keycloak OIDC is wired but does not gate the Open Banking paths.)
+- **Auth:** TPP authentication via eIDAS QWAC (client certificate verified by the TLS listener), validated against `tpp-registry-service` for the `AISP` / `PISP` role. Per-resource access is enforced by `consent-service`. (Keycloak OIDC is wired but does not gate the Open Banking paths.)
 - **Mode:** account information (AIS) reads the real `account-service` and `transaction-service`. Payment initiation and consent creation/revocation are not connected yet (#15016) and answer `503`.
 
 ## Mutation-test scope

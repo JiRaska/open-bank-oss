@@ -26,6 +26,7 @@ import org.eclipse.microprofile.rest.client.annotation.RegisterProvider
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient
 import org.eclipse.microprofile.rest.client.inject.RestClient
 import java.math.BigDecimal
+import java.time.Instant
 import java.util.UUID
 
 /**
@@ -61,11 +62,21 @@ class RestTransactionHistoryClient(private val gateway: TransactionServiceGatewa
         authoritative("transaction-service") {
             val rows = requireNotNull(gateway.search(accountId, window).data) { "transaction search without data" }
             TransactionSlice(
-                transactions = rows.flatMap { it.toEntries(accountId) }.filter { window.bookingStatus.covers(it) },
+                transactions = rows.filter { it.belongsTo(window) }
+                    .flatMap { it.toEntries(accountId) }
+                    .filter { window.bookingStatus.covers(it) },
                 // Judged on the rows the upstream returned, not on what survives the status filter.
                 hasMore = rows.size >= window.limit,
+                oldest = rows.lastOrNull()?.takeIf { rows.size >= window.limit }?.let { it.initiated() },
             )
         }
+
+    /** Rows initiated after the list was opened push older ones to later offsets; both are left out here. */
+    private fun TransactionResponse.belongsTo(window: TransactionWindow): Boolean =
+        window.notAfter == null || !initiated().isAfter(window.notAfter)
+
+    private fun TransactionResponse.initiated(): Instant =
+        requireNotNull(initiatedAt) { "transaction without an initiation time" }.toInstant()
 
     /** One entry per movement on this account; a currency exchange within the account has two. */
     private fun TransactionResponse.toEntries(accountId: UUID): List<ObTransaction> {
