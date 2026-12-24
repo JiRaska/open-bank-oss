@@ -20,6 +20,32 @@ apart from one that failed silently, and the scan fails closed. The namespace ha
 default-deny ingress NetworkPolicy and enforces the restricted Pod Security level. Prowler findings and scanner errors are evidence even when the Job succeeds
 or fails respectively. GitHub artifacts and job summaries carry no scan results.
 
+## Daily overview in the admin console
+
+The console page `/tools/posture-reports` reads one Secret with two documents and shows the newer one:
+
+| Key | Written by | Content |
+|---|---|---|
+| `overview.json` | the full review | every finding with its triage, CIS gaps, fixes |
+| `overview-daily.json` | the `posture-overview` CronJob, 05:23 UTC | the checks of the daily scan, plus the review it was merged with |
+
+The daily scan measures only a few checks. The projector therefore updates or closes only the
+findings those checks measure. All other findings, the count of unverified checks, the CIS gaps and
+the fixes are carried over from the review, and the page shows them with the date of that review.
+The full matrix also comes from the review and carries its own date.
+
+- An incomplete scan never replaces the overview. The projector uses the newest complete scan that
+  is newer than what is published. The page warns after 48 hours without one.
+- Triage follows a finding only while it stays open under the same ID. A new or reopened finding
+  has no triage.
+- The projector has its own identity. It can read `summary.json` of each scan and get and patch
+  that one Secret. It cannot read raw reports, and it does not log identifiers.
+- A check added to `prowler.py` needs an entry in `posture_overview.py`; a unit test fails without it.
+  Reuse the ID of a reviewed finding only when the target is the same.
+
+The Secret, its namespace and the console's read access to it are not managed by the platform stack.
+Keep them when retiring the pilot scanner in that namespace, or move all three together.
+
 ## EKS endpoint rollout
 
 The Platform OpenTofu preview and apply jobs use GitHub-hosted runners and connect

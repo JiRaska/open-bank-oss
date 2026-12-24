@@ -169,6 +169,48 @@ describe('what the viewer sees', () => {
     }
   })
 
+  describe('a daily overview that carries findings over from a full review', () => {
+    const at = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString()
+    const carried = { ...finding, id: 'finding-2', title: 'Carried finding', carried: true, triage: 'Reviewed text' }
+    const daily = {
+      ...snapshot, run: '20260109T042500Z', finished: at(1), active: 2, activeFindings: [finding, carried],
+      review: { run: '20260102T030405Z', finished: at(200), carried: 1, measuredChecks: 5 },
+    }
+
+    it('dates the review apart from the daily run on the overview and the list', async () => {
+      overview.mockResolvedValue(daily)
+      const page = html(await PostureReportsPage())
+      expect(page).toContain('Zastaralá revize')
+      expect(page).not.toContain('Zastaralé')
+      expect(page.match(/Stav z úplné revize/g)).toHaveLength(2)
+      expect(page).toContain('Zatím bez triáže')
+      expect(html(await PostureFindingsPage()).match(/Převzato z revize/g)).toHaveLength(1)
+    })
+
+    it('does not call a recent review out of date, nor a full review a carried one', async () => {
+      overview.mockResolvedValue({ ...daily, review: { ...daily.review, finished: at(20) } })
+      expect(html(await PostureReportsPage())).not.toContain('Zastaral')
+      overview.mockResolvedValue(snapshot)
+      expect(html(await PostureReportsPage())).not.toContain('úplné revize')
+    })
+
+    it('names the run a finding was measured in', async () => {
+      overview.mockResolvedValue(daily)
+      const detail = async (id: string) => html(await PostureFindingPage({ params: Promise.resolve({ id }) }))
+      const old = await detail('finding-2')
+      expect(old).toContain('Důkaz z poslední úplné revize')
+      expect(old).toContain(daily.review.run)
+      expect(old).not.toContain(daily.run)
+      expect(await detail('finding-1')).toContain(daily.run)
+    })
+
+    it.each([['no review', undefined], ['another count', { ...daily.review, carried: 0 }]])(
+      'refuses carried findings with %s', async (_case, review) => {
+        overview.mockResolvedValue({ ...daily, review })
+        expect(html(await PostureReportsPage())).toContain('nepodařilo načíst')
+      })
+  })
+
   it('renders the matrix without raw HTML, images or non-https links', async () => {
     artifact.mockResolvedValue(Buffer.from([
       '# Matrix', '<script>alert(1)</script>', '![x](https://tracker.example.invalid/p.png)',
@@ -178,6 +220,22 @@ describe('what the viewer sees', () => {
     for (const text of ['<script', '<img', 'javascript:', 'http://plain']) expect(out).not.toContain(text)
     expect(out).toContain('href="/tools/posture-reports"')
     expect(out).toContain('href="https://cis.example.invalid/"')
+  })
+})
+
+describe('which published overview is read', () => {
+  const encode = (document: unknown) => Buffer.from(JSON.stringify(document)).toString('base64')
+  const [older, newer] = [{ finished: '2026-01-02T00:00:00Z' }, { finished: '2026-01-03T00:00:00+00:00' }]
+
+  it('the newer of the review and the daily run, and never the review in place of a broken daily run', async () => {
+    const { latestPostureOverview: latest } = await vi.importActual<typeof import('@/lib/discovery')>('@/lib/discovery')
+    expect(latest({ 'overview.json': encode(older), 'overview-daily.json': encode(newer) })).toEqual(newer)
+    expect(latest({ 'overview.json': encode(newer), 'overview-daily.json': encode(older) })).toEqual(newer)
+    expect(latest({ 'overview.json': encode(older) })).toEqual(older)
+    expect(latest({ 'overview.json': encode(older), 'overview-daily.json': encode({}) })).toEqual({})
+    expect(() => latest({ 'overview.json': encode(older), 'overview-daily.json': 'bm90IGpzb24=' })).toThrow()
+    expect(() => latest({ 'overview.json': 'A'.repeat(240_001) })).toThrow('Invalid posture overview')
+    expect(() => latest({})).toThrow('Invalid posture overview')
   })
 })
 

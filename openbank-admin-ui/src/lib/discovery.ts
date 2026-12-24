@@ -140,12 +140,31 @@ function k8sGet<T>(path: string): Promise<T> {
 
 /** Read only the published sandbox posture overview via the console service account. */
 export async function readSandboxPostureOverview(): Promise<unknown> {
-  const snapshot = await k8sGet<{ data?: { "overview.json"?: string } }>(
+  const snapshot = await k8sGet<{ data?: Record<string, string> }>(
     "/api/v1/namespaces/sandbox-posture-poc/secrets/posture-admin-overview",
   )
-  const encoded = snapshot.data?.["overview.json"]
-  if (!encoded || encoded.length > 240_000) throw new Error("Invalid posture overview")
-  return JSON.parse(Buffer.from(encoded, "base64").toString("utf8"))
+  return latestPostureOverview(snapshot.data ?? {})
+}
+
+/**
+ * The full review publishes `overview.json`; the daily projector publishes `overview-daily.json`
+ * beside it. Return the newer one. An unreadable daily document is an error, not a reason to show
+ * the review as if no daily run existed.
+ */
+export function latestPostureOverview(data: Record<string, string>): unknown {
+  const decode = (key: string): { finished?: string } | null => {
+    const encoded = data[key]
+    if (!encoded) return null
+    if (encoded.length > 240_000) throw new Error("Invalid posture overview")
+    return JSON.parse(Buffer.from(encoded, "base64").toString("utf8"))
+  }
+  const reviewed = decode("overview.json")
+  const daily = decode("overview-daily.json")
+  if (!daily) {
+    if (!reviewed) throw new Error("Invalid posture overview")
+    return reviewed
+  }
+  return reviewed && Date.parse(reviewed.finished ?? "") > Date.parse(daily.finished ?? "") ? reviewed : daily
 }
 
 /** Read only the published report bundle, separate from the OIDC credentials. */
