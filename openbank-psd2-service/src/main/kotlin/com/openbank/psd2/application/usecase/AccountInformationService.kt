@@ -120,8 +120,6 @@ class AccountInformationService(
         return TransactionWindow(from, to, query.bookingStatus, query.limit)
     }
 
-    private fun unusableCursor() = Psd2RequestFormatException("afterCursor is unknown, already used or has expired")
-
     private suspend fun requireConsentedAccount(
         consent: ConsentSnapshot,
         scope: String,
@@ -138,8 +136,6 @@ class AccountInformationService(
         if (!consents.validateConsent(consent.consentId, consent.granteeId, scope, iban)) throw refused(scope)
     }
 
-    private fun refused(scope: String) = ConsentUnauthorizedException("The consent does not allow $scope")
-
     private suspend fun <T> counted(
         consent: ConsentSnapshot,
         resource: String,
@@ -151,30 +147,6 @@ class AccountInformationService(
         val accessId = accesses.tryRecord(access, limit) ?: throw AccessExceededException(limit)
         return undoUnlessDelivered({ accesses.release(accessId) }, read)
     }
-
-    private suspend fun <T> undoUnlessDelivered(undo: suspend () -> Unit, read: suspend () -> T): T {
-        var delivered = false
-        try {
-            return read().also { delivered = true }
-        } finally {
-            if (!delivered) withContext(NonCancellable) { runCatching { undo() } }
-        }
-    }
-
-    private fun toObAccount(account: LinkedAccount) = ObAccount(
-        resourceId = account.id.toString(),
-        iban = account.iban,
-        currency = account.currency,
-        // Not held by account-service, and the consent does not cover it: absent, never guessed.
-        ownerName = null,
-        name = account.nickname,
-        product = account.accountType,
-        cashAccountType = when (account.accountType) {
-            "CURRENT" -> "CACC"
-            "SAVINGS" -> "SVGS"
-            else -> null
-        },
-    )
 
     private companion object {
         const val ACCOUNTS_READ = "ACCOUNTS_READ"
@@ -214,3 +186,31 @@ internal suspend fun ConsentServiceClient.requireOwnConsent(
 }
 
 private const val TPP_GRANTEE = "TPP"
+
+private fun unusableCursor() = Psd2RequestFormatException("afterCursor is unknown, already used or has expired")
+
+private fun refused(scope: String) = ConsentUnauthorizedException("The consent does not allow $scope")
+
+private suspend fun <T> undoUnlessDelivered(undo: suspend () -> Unit, read: suspend () -> T): T {
+    var delivered = false
+    try {
+        return read().also { delivered = true }
+    } finally {
+        if (!delivered) withContext(NonCancellable) { runCatching { undo() } }
+    }
+}
+
+private fun toObAccount(account: LinkedAccount) = ObAccount(
+    resourceId = account.id.toString(),
+    iban = account.iban,
+    currency = account.currency,
+    // Not held by account-service, and the consent does not cover it: absent, never guessed.
+    ownerName = null,
+    name = account.nickname,
+    product = account.accountType,
+    cashAccountType = when (account.accountType) {
+        "CURRENT" -> "CACC"
+        "SAVINGS" -> "SVGS"
+        else -> null
+    },
+)
