@@ -132,8 +132,9 @@ services:
     reason: 'Applications, loans, decline reviews and free-text collateral descriptions keep the party id.'
     open_decision: 'Loans have 7 years after closure in the service docs. Nothing decides the period for applications that never became a loan.'
   openbank-loyalty-service:
-    handling: not-handled
-    reason: 'Leaf ledger, grants and outbox keep the party id.'
+    handling: consumes
+    consumer: PartyErasureConsumer
+    reports: true
   openbank-mcp-service:
     handling: not-handled
     reason: 'Not assessed yet. The data is classified as personal or confidential.'
@@ -171,8 +172,9 @@ services:
     handling: not-handled
     reason: 'Not assessed yet. The data is classified as personal or confidential.'
   openbank-referral-service:
-    handling: not-handled
-    reason: 'Invites, rewards, qualifying facts and audit details keep both party ids.'
+    handling: consumes
+    consumer: PartyErasureConsumer
+    reports: true
     open_decision: 'No decision covers the other party of a referral, whose reward stays.'
   openbank-risk-engine:
     handling: not-handled
