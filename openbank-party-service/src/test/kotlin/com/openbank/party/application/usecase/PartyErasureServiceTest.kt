@@ -37,7 +37,7 @@ class PartyErasureServiceTest {
     private val erasures = mockk<PartyErasureRepository> {
         coEvery { mergeGroup(party) } returns setOf(party)
         coEvery { holds(party) } returns emptyList()
-        coEvery { erase(any(), any()) } returns true
+        coEvery { erase(any(), any(), any(), any()) } returns true
     }
     private val service = PartyErasureService(
         erasures,
