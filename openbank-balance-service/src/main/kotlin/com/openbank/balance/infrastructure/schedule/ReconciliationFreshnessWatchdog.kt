@@ -12,6 +12,7 @@ import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
+import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
 import java.time.Clock
 import java.time.Duration
@@ -91,6 +92,8 @@ class ReconciliationFreshnessWatchdog(
                 // After commit, never inside the block: a rolled-back run is not a success.
                 liveness?.recordSuccess()
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (@Suppress("TooGenericExceptionCaught") ex: Exception) {
             log.errorf(ex, "Balance reconciliation freshness check failed: %s", ex.message)
         }

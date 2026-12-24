@@ -16,6 +16,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import io.quarkus.runtime.StartupEvent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -88,6 +89,20 @@ class ClusterLockedJobsTest {
     @Test
     fun `a failed commit is contained and records no success`(): Unit = runBlocking {
         jobs().forEach { (_, job) -> job(TransactionStub(commitFails = true)) }
+        verify(exactly = 0) { liveness.recordSuccess() }
+    }
+
+    @Test
+    fun `cancellation is rethrown and records no success`(): Unit = runBlocking {
+        jobs().forEach { (name, job) ->
+            val cancelled = object : ClusterLock {
+                override suspend fun <T> tryRunExclusively(jobName: String, block: suspend () -> T): T? =
+                    throw CancellationException("cancelled")
+            }
+            assertThat(runCatching { job(cancelled) }.exceptionOrNull())
+                .describedAs(name)
+                .isInstanceOf(CancellationException::class.java)
+        }
         verify(exactly = 0) { liveness.recordSuccess() }
     }
 

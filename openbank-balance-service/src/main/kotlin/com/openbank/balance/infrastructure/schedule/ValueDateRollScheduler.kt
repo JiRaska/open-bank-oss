@@ -20,6 +20,7 @@ import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
 import jakarta.inject.Inject
+import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
 import java.math.BigDecimal
 import java.time.OffsetDateTime
@@ -109,6 +110,8 @@ class ValueDateRollScheduler(
                 // After commit, never inside the block: a rolled-back run is not a success.
                 liveness?.recordSuccess()
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (ex: Exception) {
             // observed-by: the workflow-liveness gauge for JOB_NAME. `recordSuccess()` above runs
             // only on the completed path, so a permanently failing roll leaves the gauge climbing

@@ -14,6 +14,7 @@ import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Clock
@@ -76,6 +77,8 @@ class TransactionPartitionMaintainer(
                 // After commit, never inside the block: a rolled-back run is not a success.
                 liveness?.recordSuccess()
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (ex: Exception) {
             // The scheduler must never crash; a failed pass is retried on the next tick and
             // the missing success is what the liveness alert reads.

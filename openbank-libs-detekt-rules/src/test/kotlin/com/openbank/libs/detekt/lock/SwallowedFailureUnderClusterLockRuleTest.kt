@@ -61,6 +61,29 @@ class SwallowedFailureUnderClusterLockRuleTest {
     }
 
     @Test
+    fun `accepts a catch ending in error or in an if whose branches both throw`() {
+        assertThat(
+            findings("lock.tryRunExclusively(\"j\") { try { work() } catch (ex: Exception) { error(\"x\") } }"),
+        ).isEmpty()
+        assertThat(
+            findings(
+                "lock.tryRunExclusively(\"j\") { try { work() } catch (ex: Exception) " +
+                    "{ if (ex.message == null) throw ex else { log(ex); error(\"x\") } } }",
+            ),
+        ).isEmpty()
+    }
+
+    @Test
+    fun `flags an if where only one branch throws`() {
+        assertThat(
+            findings(
+                "lock.tryRunExclusively(\"j\") " +
+                    "{ try { work() } catch (ex: Exception) { if (ex.message == null) throw ex else log(ex) } }",
+            ),
+        ).hasSize(1)
+    }
+
+    @Test
     fun `accepts a catch around the lock call`() {
         assertThat(findings("try { lock.tryRunExclusively(\"j\") { work() } } catch (ex: Exception) { log(ex) }"))
             .isEmpty()

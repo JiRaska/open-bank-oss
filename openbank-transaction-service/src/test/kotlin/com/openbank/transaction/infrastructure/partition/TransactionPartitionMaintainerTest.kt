@@ -21,6 +21,7 @@ import io.mockk.mockkObject
 import io.mockk.slot
 import io.mockk.unmockkObject
 import jakarta.enterprise.inject.Instance
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
@@ -112,6 +113,18 @@ class TransactionPartitionMaintainerTest {
         maintainer(lock).maintain()
 
         assertThat(rolledBack).isTrue()
+        assertThat(successRecorded()).isEqualTo(0.0)
+    }
+
+    @Test
+    fun `cancellation is rethrown and records no success`(): Unit = runBlocking {
+        val lock = object : ClusterLock {
+            override suspend fun <T> tryRunExclusively(jobName: String, block: suspend () -> T): T? =
+                throw CancellationException("cancelled")
+        }
+
+        assertThat(runCatching { maintainer(lock).maintain() }.exceptionOrNull())
+            .isInstanceOf(CancellationException::class.java)
         assertThat(successRecorded()).isEqualTo(0.0)
     }
 

@@ -13,6 +13,7 @@ import com.openbank.balance.it.PostgresRedpandaTestResource
 import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.observability.WorkflowLivenessMetrics
 import io.micrometer.core.instrument.MeterRegistry
+import io.quarkus.scheduler.Scheduler
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
@@ -44,6 +45,8 @@ class ValueDateRollRollbackIT {
     class FailingRollProfile : QuarkusTestProfile {
         override fun getConfigOverrides(): Map<String, String> = mapOf(
             "quarkus.scheduler.enabled" to "true",
+            // Resumed after seeding: a tick that finds nothing to announce would record a success.
+            "quarkus.scheduler.start-mode" to "halted",
             "openbank.balance.value-date-roll.cron" to "*/2 * * * * ?",
             "openbank.reconciliation.cron" to "0 0 5 29 2 ?",
             "openbank.outbox.dispatch-enabled" to "false",
@@ -67,6 +70,9 @@ class ValueDateRollRollbackIT {
             val writes = AtomicInteger(0)
         }
     }
+
+    @Inject
+    lateinit var scheduler: Scheduler
 
     @Inject
     lateinit var projection: LedgerProjectionPort
@@ -96,6 +102,8 @@ class ValueDateRollRollbackIT {
                 )
             }
         }
+
+        scheduler.resume()
 
         // Ticks never overlap (SKIP), so a second write means the first tick's transaction has ended.
         assertThat(await { FailAfterWritePublisher.writes.get() >= 2 }).describedAs("two failing ticks ran").isTrue()
