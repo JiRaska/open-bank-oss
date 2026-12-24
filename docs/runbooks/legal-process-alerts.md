@@ -188,14 +188,12 @@ exists at all. Fix the cause and replay the record (the consumer is idempotent o
 
 ## LegalAdminElevationInUse
 
-At least one request was admitted under an ADR-0406 elevation in the last five minutes, in Legal
-Process itself or in account-service or balance-service, which ask Legal Process to admit and record
-each one. A later authorization check can still deny the request. This activity is expected only
+Legal Process admitted at least one request under an ADR-0406 elevation in the last five
+minutes. A later authorization check can still deny the request. This activity is expected only
 during debugging or repair in the sandbox, where the elevation flag is enabled.
 
 1. Find the recent request in `legal_admin_elevation_log` by time and READ/WRITE access, then
-   follow its elevation ID to `legal_admin_elevation`. The elevation may already have ended. A path
-   starting `account-service:` or `balance-service:` was made there; no prefix means Legal Process.
+   follow its elevation ID to `legal_admin_elevation`. The elevation may already have ended.
 2. Confirm the ticket matches the reason and actor. If it does not, escalate as possible misuse.
    If the elevation is still open, have the elevated administrator end it through
    `POST /api/v1/admin-elevations/current/end`.

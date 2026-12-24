@@ -160,6 +160,8 @@ Rotation: Keycloak secret + KV `keycloak/legal-process-service` by the ExternalS
 
 ## 2026-12-18 — Elevation verification for account and balance, approver inbox (ADR-0406 slice 2)
 
+legal-process offers the verification routes; no service calls them yet. Account and balance start in the consumer slice.
+
 | Threat | Control | Evidence |
 | --- | --- | --- |
 | Any machine reads who is elevated, or records a use under someone's elevation | `/api/v1/internal/admin-elevations/*` is identity-pinned to service-account-openbank-account and service-account-openbank-balance in code (`ServiceAccountIdentity.isPrincipal`) and OPA (`machine_named`, client id bound). Humans, the elevated admin included, are refused. The live read returns no reason or ticket. | `AdminElevationVerificationHttpTest`, `legal_process_rest_ext_test.rego` |
@@ -168,7 +170,6 @@ Rotation: Keycloak secret + KV `keycloak/legal-process-service` by the ExternalS
 | An old, forgotten request is approved long after its reason passed | A pending request expires after 60 minutes: absent from the inbox, and refused (409) and closed as `system:expiry` under the row lock on approve or reject. | `AdminElevationStoreTest` |
 | The approver is misled about who is asking, through a re-issued username | The inbox shows the username captured from the verified token together with the `sub`. The username is display only and is never compared. It is staff personal data, visible to ADMIN only, kept with the elevation record. | `AdminElevationApprovalHttpTest` |
 | A rejection is read as a withdrawal in the audit log | It is logged as `REJECTED` with the rejecting admin; the event name is hashed. | `AdminElevationApprovalHttpTest` |
-| Elevated use in account or balance raises no alert | The `uses` route increments the same counter as the local filter, so `LegalAdminElevationInUse` covers all three services. | `AdminElevationVerificationHttpTest` |
-| Flag off here, elevation honoured elsewhere | Both machine routes answer 404 with the flag off, so account and balance cannot elevate either. | `AdminElevationDisabledHttpTest` |
+| Flag off here, elevation honoured elsewhere | Both machine routes answer 404 with the flag off, so no caller can verify an elevation through them. | `AdminElevationDisabledHttpTest` |
 
 The sandbox grants ordinary requests without a second approver, so they never reach the inbox there; tests prove that path.

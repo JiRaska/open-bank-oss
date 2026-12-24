@@ -71,11 +71,7 @@ other action is refused unless `admin_elevation.read_actions` lists it, even one
 **Every action is classified.** `rules.yaml: admin_elevation` has three lists: `read_actions` (READ
 and WRITE), `write_actions` (WRITE only) and `excluded_actions` (never). An elevated request for an
 action in none of them is refused, unless the same person may perform it with the elevated roles
-taken away. So a new action granted to a legal role stays out of reach until someone decides. The
-gate `admin-elevation-actions` reports the gap at build time: it reads every endpoint of the services
-that accept elevations and, in `opa-policy.yml`, also asks the policy which actions a legal role has.
-An endpoint there without `@Authorize` fails the same gate, because the policy is never asked about it.
-The gate's short list of exceptions gives a reason for each.
+taken away. So a new action granted to a legal role stays out of reach until someone decides.
 
 Excluded are tipping-off surfaces and actions that destroy data or evidence without a second
 person. Approving a reply to a court is final once it is sent, and it stays a WRITE action: the
@@ -94,15 +90,11 @@ attributes are missing or invalid. It also checks the human admin identity, expi
 excluded actions and read-only access. The elevation lifecycle endpoints retain their ordinary
 authorization, so an administrator can end an elevation even when its policy data is unavailable.
 
-**Other services (slice 2).** account-service (protected-account requests) and balance-service
-(release of an unbooked legal debit) hold no copy of the record. Per ADMIN request each asks
-legal-process `GET /api/v1/internal/admin-elevations/live` with its own machine identity, and adds
-the roles only if the returned subject equals the token's `sub`. Before the handler runs it asks
-again with `POST /api/v1/internal/admin-elevations/{id}/uses`, which re-checks the grant under the
-row lock and appends the request to the same hash chain, its path prefixed with the calling service.
-Only those two service accounts may call either route. Nothing is cached, so "End now" applies to
-the next request everywhere. No answer to the first call means no elevation (403); a refused second
-call is 403 and an unreachable one 503.
+**Other services (slice 2).** legal-process offers `GET /api/v1/internal/admin-elevations/live`,
+which returns a live elevation's subject, and `POST /api/v1/internal/admin-elevations/{id}/uses`,
+which re-checks the grant under the row lock and appends the request to the same hash chain, its
+path prefixed with the calling service. Only the account-service and balance-service service
+accounts may call either route. No service calls them yet.
 
 ### D4. Audit and alert
 
@@ -128,9 +120,7 @@ handler run. An increase triggers `LegalAdminElevationInUse` at warning severity
 
 Quarkus refuses a caller without the method's `@RolesAllowed` role before any request filter runs.
 Those attempts are recorded from the authorization-failure event, after the refusal. Nothing was
-served, so a failed write there is logged and cannot turn into a 503. account-service and
-balance-service do the same through the `uses` call; if legal-process is down at that moment the
-refused attempt is only in the service's own log.
+served, so a failed write there is logged and cannot turn into a 503.
 
 A rejection is logged as `REJECTED` with the rejecting admin, distinct from the requester
 withdrawing (`ENDED`) and from expiry (`ENDED` by `system:expiry`). The event name was always part
@@ -144,8 +134,7 @@ different link at a used position is refused and goes to the dead-letter topic.
 
 `openbank.authz.admin-elevation.enabled` defaults to `false`. The sandbox legal-process manifest
 sets it `true` (and approval `false`: the sandbox has one admin, so ordinary requests there are
-granted at once and never reach the approver inbox; tests exercise that path). The account-service and
-balance-service sandbox manifests set the flag too, under the same boot check and gate.
+granted at once and never reach the approver inbox; tests exercise that path).
 
 The **runtime check is the authoritative control**. With the flag on, a service refuses to start
 unless `openbank.deployment-environment` is exactly the string `sandbox`. A missing or empty label,
@@ -164,9 +153,8 @@ encodings or compressed content; the runtime check still applies to those.
 
 **Reuse of the sandbox path.** The legal-process component is one plain manifest directory without
 a per-environment overlay, so the three settings (flag on, label `sandbox`, approval off) sit in it.
-The account-service and balance-service components carry the flag and the label in the same way.
-Pointing another cluster at any of these paths would enable elevation there and also satisfy the
-runtime check. Today one Argo CD application uses each. Before a second environment does, these entries
+Pointing another cluster at that path would enable elevation there and also satisfy the runtime
+check. Today one Argo CD application uses it. Before a second environment does, these three entries
 must move to a sandbox-only overlay or be removed; a comment beside them says so.
 
 ### D6. Admin-ui
@@ -242,24 +230,19 @@ replies and court notifications still require `legal:restricted` itself.
 - READ scope is enforced by OPA, so it depends on `AUTHZ_ENFORCE=true` (true in the deployed
   legal-process manifest); with enforcement advisory a READ elevation can write.
 - One extra indexed query per ADMIN request in legal-process while the flag is on.
-- account-service and balance-service depend on legal-process for this. With the flag on, every
-  ADMIN request there costs one extra call, and an elevated one two, each with a short timeout.
-  While legal-process is down nobody can elevate there, and a request already verified as elevated
-  gets 503. An elevated admin's ordinary requests take the same path; ending the elevation restores
-  them.
+- Slice 2 covers legal-process so far; account-service and balance-service do not accept an
+  elevation yet.
 
 **Neutral**
-- Gates `admin-elevation-prod-disabled` and `admin-elevation-actions`, enforced.
+- Gate `admin-elevation-prod-disabled`, enforced.
 
 ## Delivery check
 
 - `python3 .github/scripts/check-admin-elevation-prod-disabled.py` exits 0 on `main`.
 - `opa test openbank-libs/governance/policies openbank-infra/opa/policies openbank-infra/gitops/components/legal-process/legal_process_rest_ext*.rego`
   passes, including `test_expired_elevation_is_denied` and `test_machine_can_never_request_elevation`.
-- `git grep -l AdminElevationAugmentor -- 'openbank-*/src/main'` lists legal-process, account-service
-  and balance-service.
-- `ls pacts/openbank-{account,balance}-service-openbank-legal-process-service.json` finds both, and
-  `LegalProcessElevationPactFolderProviderVerificationTest` replays their elevation calls.
+- `git grep -l AdminElevationAugmentor -- 'openbank-*/src/main'` lists legal-process today; slice 2
+  adds account-service and balance-service.
 
 ## Compliance impact
 

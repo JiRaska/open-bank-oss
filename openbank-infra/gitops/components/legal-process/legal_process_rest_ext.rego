@@ -117,9 +117,9 @@ prohibited if {
 	principal_is_machine
 }
 
-# ADR-0406 slice 2: account-service and balance-service host elevated legal actions (protected
-# accounts, legal funds release) and verify each elevation against THIS service's record — never
-# against anything the client sent. Identity-pinned to exactly those two clients (machine_named
+# ADR-0406 slice 2: account-service and balance-service are to verify each elevation for their
+# elevated legal actions (protected accounts, legal funds release) against THIS service's record,
+# never against anything the client sent; no service calls these routes yet. Identity-pinned to exactly those two clients (machine_named
 # binds the fixed name to the verified client id); the service checks the same pin in code. Not a
 # lifecycle action: a human, even the elevated admin, never reaches these routes.
 admin_elevation_verifiers := {"service-account-openbank-account", "service-account-openbank-balance"}
