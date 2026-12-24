@@ -317,7 +317,7 @@ Outcomes on the row, and `reason` of `openbank_product_shadow_not_comparable_tot
 | `DIVERGED` | The IR decided differently. `diverged_components` names the components; `DECISION` means one side refused, `OTHER_POSTING` that the IR moved money lending does not. Fires `ProductShadowDiverged`. Amounts are kept until retention |
 | `PIN_UNKNOWN` | The loan was booked before the IR identity was pinned. Expected for old loans; never backfill it |
 | `NO_IR` | The revision was published without IR |
-| `PIN_INCOMPLETE` | The revision had an IR at origination but no complete signed identity (no signature, or a malformed field). The loan can never be compared. Find the revision in the service log and correct how it was published, so new loans are pinned |
+| `PIN_INCOMPLETE` | The revision had an IR at origination but no complete signed identity (no signature, or a malformed field). The loan can never be compared. Find the revision in the service log and correct how it was published, so new loans are pinned. If the log names no revision, check the loan and queue rows: state `SIGNED` with this code means lending's own stored identity is damaged, not the catalog |
 | `OUT_OF_SCOPE` | An installment repayment. It pays one named installment in full, due or not, and ignores the allocation order, so the IR rule has nothing to say about it. When these are the only repayments for a week, `ProductShadowOnlyOutOfScope` (info) says that no evidence accrues |
 | `VERIFICATION_DISABLED` | `verification.mode` is `disabled`: nothing is compared |
 | `VERIFICATION_FAILED` | The signature is not valid, or the catalog's revision is not the one the loan is pinned to. Investigate before anything else |

@@ -302,7 +302,7 @@ Výsledky na řádku a `reason` metriky `openbank_product_shadow_not_comparable_
 | `DIVERGED` | IR rozhodla jinak. `diverged_components` jmenuje složky; `DECISION` znamená, že jedna strana odmítla, `OTHER_POSTING`, že IR pohnula penězi, kterými lending nehýbe. Spustí `ProductShadowDiverged`. Částky zůstanou do konce retence |
 | `PIN_UNKNOWN` | Úvěr vznikl dřív, než se identita IR začala připínat. U starých úvěrů je to očekávané; nikdy ji nedoplňujte |
 | `NO_IR` | Revize byla vydaná bez IR |
-| `PIN_INCOMPLETE` | Revize při sjednání měla IR, ale bez úplné podepsané identity (chybí podpis nebo je některé pole vadné). Úvěr nepůjde porovnat nikdy. Revizi najdete v logu služby; opravte její vydání, aby se nové úvěry připnuly |
+| `PIN_INCOMPLETE` | Revize při sjednání měla IR, ale bez úplné podepsané identity (chybí podpis nebo je některé pole vadné). Úvěr nepůjde porovnat nikdy. Revizi najdete v logu služby; opravte její vydání, aby se nové úvěry připnuly. Když log žádnou revizi neuvádí, zkontrolujte řádek úvěru a fronty: stav `SIGNED` s tímto kódem znamená poškozenou identitu uloženou v lendingu, ne chybu katalogu |
 | `OUT_OF_SCOPE` | Úhrada jedné splátky. Platí celou určenou splátku, splatnou i nesplatnou, a pořadí rozdělení nepoužívá, takže pravidlo IR o ní nic neříká. Když jsou týden jen takové úhrady, `ProductShadowOnlyOutOfScope` (info) hlásí, že důkazy nepřibývají |
 | `VERIFICATION_DISABLED` | `verification.mode` je `disabled`: neporovnává se nic |
 | `VERIFICATION_FAILED` | Podpis není platný, nebo revize z katalogu není ta, na kterou je úvěr připnutý. Prověřte jako první |
