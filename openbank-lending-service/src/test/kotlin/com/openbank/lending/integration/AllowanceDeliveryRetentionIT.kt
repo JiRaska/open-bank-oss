@@ -196,19 +196,18 @@ class AllowanceDeliveryRetentionIT {
     }
 
     /** Takes away what V39 added, so that the V29 schema can be rebuilt. */
-    private fun dropRepaymentAllocation(): String =
-        "DROP TABLE loan_ledger_void; " +
-            "DROP TABLE loan_repayment_allocation; " +
-            "DROP FUNCTION refuse_loan_repayment_allocation_rewrite(); " +
-            "DROP TABLE loan_repayment; " +
-            "DROP FUNCTION refuse_loan_repayment_rewrite(); " +
-            "ALTER TABLE settlement_quote DROP COLUMN unapplied_credit_interest; " +
-            "ALTER TABLE lending_accrual_progress DROP COLUMN first_requested_date; " +
-            "DROP TRIGGER installment_paid_means_settled ON installment; " +
-            "DROP FUNCTION installment_paid_means_settled(); " +
-            "ALTER TABLE installment DROP COLUMN settled_principal, DROP COLUMN settled_interest; " +
-            "ALTER TABLE loan DROP COLUMN allocation_order; " +
-            "ALTER TABLE loan_application DROP COLUMN catalog_allocation_order; "
+    private fun dropRepaymentAllocation(): String = "DROP TABLE loan_ledger_void; " +
+        "DROP TABLE loan_repayment_allocation; " +
+        "DROP FUNCTION refuse_loan_repayment_allocation_rewrite(); " +
+        "DROP TABLE loan_repayment; " +
+        "DROP FUNCTION refuse_loan_repayment_rewrite(); " +
+        "ALTER TABLE settlement_quote DROP COLUMN unapplied_credit_interest; " +
+        "ALTER TABLE lending_accrual_progress DROP COLUMN first_requested_date; " +
+        "DROP TRIGGER installment_paid_means_settled ON installment; " +
+        "DROP FUNCTION installment_paid_means_settled(); " +
+        "ALTER TABLE installment DROP COLUMN settled_principal, DROP COLUMN settled_interest; " +
+        "ALTER TABLE loan DROP COLUMN allocation_order; " +
+        "ALTER TABLE loan_application DROP COLUMN catalog_allocation_order; "
 
     private fun report(state: AllowancePostings): CloseParticipationReport = onContext {
         val persisted = runs.findBetween(day, day).awaitSuspending().single()
