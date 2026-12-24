@@ -281,9 +281,12 @@ class PartyRepositoryImpl(
     // matches NotificationRepository.markTerminalStatus's pattern (issue #1393). No-op (0 rows
     // affected, no error) if the party row does not exist.
     override suspend fun updateMarketingConsentProjection(partyId: UUID, granted: Boolean, at: Instant) {
-        Panache.withTransaction {
+        val change = {
             update("consentMarketing = ?1, consentMarketingUpdatedAt = ?2 where partyId = ?3", granted, at, partyId)
-        }.awaitSuspending()
+        }
+        // Only a grant is refused for an erased party; clearing the flag is always right.
+        val done = if (granted) storeForParty(partyId, write = change) else Panache.withTransaction(change)
+        done.awaitSuspending()
     }
 
     // The outbox payload is the event's own flat envelope verbatim — `party-outbox-out` and the
