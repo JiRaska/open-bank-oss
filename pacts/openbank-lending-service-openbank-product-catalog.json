@@ -75,6 +75,24 @@
       }
     },
     {
+      "description": "GET one unknown loan revision by id for the product-IR shadow",
+      "providerStates": [
+        {
+          "name": "a published priced loan revision exists for lending originations"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Accept": "application/json"
+        },
+        "method": "GET",
+        "path": "/api/v2/revisions/30000000-0000-0000-0000-000000000fff"
+      },
+      "response": {
+        "status": 404
+      }
+    },
+    {
       "description": "GET the published priced loan offering for origination",
       "providerStates": [
         {
