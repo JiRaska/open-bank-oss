@@ -78,6 +78,8 @@ and require a human operator plus OPA; client applications do not receive a bank
    after a single-use release claim. Outbound on the same boundary: live mandate reads from
    party-service and approval-linked SCA consumes at sca-service; lifecycle events on
    `openbank.delegation.approval-events` (notification-service, audit-service).
+   An amount in a request is bounded (30 digits, 30 decimal places, 18 integer digits) before
+   anything is computed with it; stored policies and approvals load without that check.
 9. External recipient → customer-edge → delegation-service disclosure endpoint. The public edge
    owns anonymous ingress and its per-IP ingress rate limit; it authenticates upstream using only
    its M2M identity. OPA permits precisely `delegation.disclosure.verify` and
