@@ -8,7 +8,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.node.ObjectNode
 
 /**
- * What a customer is shown when a payment rail does not carry out a request (ADR-0374 D13).
+ * What a customer is shown when a payment rail does not carry out a request (ADR-0371 decision 7).
  *
  * Built field by field from what is listed here, so whatever a rail adds stays out. A code passes only
  * when it is in [CODES]. A rail's own sentence passes only on a 400, which is about what the caller

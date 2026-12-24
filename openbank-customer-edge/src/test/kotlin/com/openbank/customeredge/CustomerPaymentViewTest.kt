@@ -29,7 +29,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import java.time.Clock
 import java.util.UUID
 
-/** Every route that answers with a rail's own body shows the customer view of it (ADR-0374 D13). */
+/** Every route that answers with a rail's own body shows the customer view of it (ADR-0371 decision 7). */
 class CustomerPaymentViewTest {
     private val mapper = ObjectMapper()
     private val party = UUID.randomUUID()

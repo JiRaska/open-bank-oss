@@ -14,7 +14,7 @@ import java.math.BigDecimal
 import java.util.Currency
 
 /**
- * What a customer is shown of a payment rail's answer (ADR-0374 D13).
+ * What a customer is shown of a payment rail's answer (ADR-0371 decision 7).
  *
  * A reject reason passes only when it is listed in [SHOWN_REASONS], because the customer can act on
  * it. Every other one reads [NEUTRAL_REASON], so a reason added to a rail later is neutral until
