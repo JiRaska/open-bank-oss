@@ -166,6 +166,7 @@ class VopRateLimitFilterTest {
             every { getClaim<Any?>("preferred_username") } returns "service-account-$client"
         }
         every { identity.principal } returns jwt
+        every { identity.isAnonymous } returns false
     }
 
     private fun forCustomer(header: String?) = context().also {
