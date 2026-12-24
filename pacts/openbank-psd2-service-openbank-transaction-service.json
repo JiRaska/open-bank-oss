@@ -46,6 +46,14 @@
             }
           ]
         },
+        "generators": {
+          "body": {
+            "$.data[*].initiatedAt": {
+              "format": "yyyy-MM-dd'T'HH:mm:ss'Z'",
+              "type": "DateTime"
+            }
+          }
+        },
         "headers": {
           "Content-Type": "application/json"
         },
