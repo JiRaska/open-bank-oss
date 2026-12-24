@@ -114,7 +114,12 @@ resource "kubectl_manifest" "posture_overview_cron" {
   yaml_body = yamlencode({
     apiVersion = "batch/v1"
     kind       = "CronJob"
-    metadata   = { name = local.posture_overview_name, namespace = local.prowler_namespace }
+    metadata = {
+      name      = local.posture_overview_name
+      namespace = local.prowler_namespace
+      # Budget for CronJobSuccessStale (prometheus-rules-jobs.yaml): two missed daily runs plus slack.
+      annotations = { "openbank.tech/max-success-age-seconds" = "180000" }
+    }
     spec = {
       # The scan starts at 04:23, at most 30 minutes late, and may retry once within 10 minutes.
       schedule                   = "23 5 * * *"
