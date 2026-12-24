@@ -92,6 +92,10 @@ path "auth/kubernetes/role/account-ir-verify" {
   capabilities = ["create", "read", "update"]
 }
 
+path "auth/kubernetes/role/lending-ir-verify" {
+  capabilities = ["create", "read", "update"]
+}
+
 # Hosted OAuth administration follows the scoped first apply procedure in runbook 0027.
 
 path "sys/policies/acl/mcp-hosted-oauth" {

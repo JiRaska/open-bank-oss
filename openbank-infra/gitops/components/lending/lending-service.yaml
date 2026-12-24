@@ -41,6 +41,9 @@ spec:
         # Kept in sync by gen-lending-opa-bundle.sh (do not hand-edit).
         openbank.tech/policy-checksum: "f640836617ae7bf0"
     spec:
+      # ADR-0352: a dedicated ServiceAccount so OpenBao's kubernetes-auth role binds to THIS
+      # workload, not to every pod running as `default` in the namespace.
+      serviceAccountName: lending-service
       securityContext:
         runAsNonRoot: true
         runAsUser: 100
@@ -173,6 +176,16 @@ spec:
             # ASVS V9.1 forbids a new plaintext http:// value here.
             - name: PRODUCT_CATALOG_URL
               value: https://product-catalog.accounts.svc:8443
+            # ADR-0352 phase 3: the product-IR shadow verifies revision signatures with OpenBao Transit
+            # `verify`. MODE=openbao verifies through lending's verify-only role (runbook 0027); the application
+            # default `disabled` compares nothing and counts verification_disabled. The CA is the
+            # openbank-ca root lending already mounts for product-catalog.
+            - name: LENDING_PRODUCT_SHADOW_VERIFICATION_MODE
+              value: openbao
+            - name: LENDING_PRODUCT_SHADOW_VERIFICATION_OPENBAO_ADDRESS
+              value: https://openbao.vault.svc:8203
+            - name: OPENBANK_LENDING_PRODUCT_SHADOW_VERIFICATION_OPENBAO_CA_FILE
+              value: /mnt/catalog-tls/ca.crt
             # Same build-time caveat as LENDING_LEDGER_BACKEND above (#6057): this never
             # activated AccountServiceClient + BorrowerCreditClient (#3931), because
             # lending.borrower-credit.backend was absent from application.yaml entirely and the
@@ -483,6 +496,14 @@ spec:
         - pause:
             duration: 5m
         - setWeight: 100
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: lending-service
+  namespace: lending
+  labels:
+    app.kubernetes.io/name: lending-service
 ---
 apiVersion: v1
 kind: Service
