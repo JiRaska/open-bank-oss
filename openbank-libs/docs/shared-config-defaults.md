@@ -17,7 +17,8 @@ Two library jars ship defaults that services inherit. From strongest to weakest:
   file. The umbrella file adds the service name and version fields to each log line.
 - Defaults that only the umbrella properties file carries, such as trace sampling, OIDC, Flyway
   retry and reactive pool eviction, do **not** reach a service that depends on
-  `openbank-libs-runtime` directly. Such a service sets them in its own `application.yaml`.
+  `openbank-libs-runtime` directly. Such a service has to set them itself, and not every service
+  does.
 - Avoid defining a key in both properties files: they share an ordinal. One is still in both,
   `quarkus.log.console.json`, and for umbrella consumers its unprofiled value can override the
   runtime file's `%dev` setting.
