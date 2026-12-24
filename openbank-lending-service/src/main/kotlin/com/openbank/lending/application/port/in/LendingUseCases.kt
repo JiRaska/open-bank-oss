@@ -118,6 +118,12 @@ interface ServicingUseCase {
      */
     fun partyHasOverdueLoan(partyId: UUID): Uni<Boolean>
 
+    /**
+     * Whether this party has a loan or a loan application that is not finished (#15755). A written-off
+     * loan counts as open: the bank may still claim the debt, and the caller erases the debtor's identity.
+     */
+    fun partyHasOpenCredit(partyId: UUID): Uni<Boolean>
+
     /** Backoffice portfolio view (ADR-0230 D1): active loans fleet-wide. */
     fun listActiveLoans(limit: Int): Uni<List<Loan>>
 

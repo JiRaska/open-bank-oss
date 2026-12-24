@@ -1471,6 +1471,14 @@ class LendingService @Inject constructor(
         anyOverdue(book.filter { it.status !in ARREARS_CLOSED_STATES }, AccountingClock.bank(clock).today())
     }
 
+    override fun partyHasOpenCredit(partyId: UUID): Uni<Boolean> = loans.findByParty(partyId).flatMap { book ->
+        if (book.any { it.status !in CREDIT_FINISHED_STATES }) {
+            Uni.createFrom().item(true)
+        } else {
+            applications.findByParty(partyId).map { all -> all.any { !it.status.isTerminal } }
+        }
+    }
+
     private fun anyOverdue(open: List<Loan>, asOf: LocalDate): Uni<Boolean> {
         val loan = open.firstOrNull() ?: return Uni.createFrom().item(false)
         return installments.findByLoan(loan.id).flatMap { schedule ->
@@ -2320,6 +2328,8 @@ class LendingService @Inject constructor(
         val REFUSAL_JSON: com.fasterxml.jackson.databind.ObjectMapper = com.fasterxml.jackson.databind.ObjectMapper()
         const val MAX_LIST_LIMIT = 100
         const val MONTHS_PER_YEAR = 12
+        val CREDIT_FINISHED_STATES = setOf(LoanStatus.CLOSED, LoanStatus.UNWOUND)
+
         val ARREARS_CLOSED_STATES = setOf(
             LoanStatus.CLOSED,
             LoanStatus.SETTLED,

@@ -36,4 +36,15 @@ class PartyArrearsResource(private val servicing: ServicingUseCase) {
     @Operation(summary = "Whether any open loan of this party is past due on the bank accounting day")
     fun arrears(@PathParam("partyId") partyId: UUID): Uni<Map<String, Boolean>> =
         servicing.partyHasOverdueLoan(partyId).map { overdue -> mapOf("overdue" to overdue) }
+
+    /**
+     * Party-service asks this before a GDPR Art. 17 erasure (#15755) and refuses when it gets no answer.
+     * One boolean, for the same reason as [arrears].
+     */
+    @GET
+    @Path("/{partyId}/open-credit")
+    @Authorize(action = "lending.openCredit.read", resource = "")
+    @Operation(summary = "Whether this party has a loan or loan application that is not finished")
+    fun openCredit(@PathParam("partyId") partyId: UUID): Uni<Map<String, Boolean>> =
+        servicing.partyHasOpenCredit(partyId).map { open -> mapOf("open" to open) }
 }
