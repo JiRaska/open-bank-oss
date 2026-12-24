@@ -980,6 +980,12 @@ resource "kubectl_manifest" "argocd_root_app" {
   server_side_apply = true
 
   yaml_body = file("${path.module}/../../../gitops/bootstrap/root-app.yaml")
+
+  # Bootstrap only: create root on a new cluster, never update it. The file declares automated
+  # sync with prune and selfHeal, so an update would undo a deliberate pause of root.
+  lifecycle {
+    ignore_changes = all
+  }
 }
 
 # ---------------------------------------------------------------------------
