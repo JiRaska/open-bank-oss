@@ -15,7 +15,7 @@ import java.util.UUID
 @ApplicationScoped
 class LoyaltyPartyDataErasure : PartyDataErasure {
 
-    override suspend fun erase(partyId: UUID): List<ErasureItem> = STEPS.erase(partyId)
+    override suspend fun erase(partyId: UUID): List<ErasureItem> = STEPS.eraseAndRemember(partyId)
 
     private companion object {
         val STEPS = PartyErasureSteps(

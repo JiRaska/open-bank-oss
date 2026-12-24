@@ -65,7 +65,7 @@ class CampaignSummaryQueryTest {
             partyId: UUID,
             stepOrder: Int,
             channel: com.openbank.campaign.domain.model.Channel,
-        ) = Unit
+        ) = true
 
         override suspend fun record(send: SendRecord) = Unit
         override suspend fun countRecentForParty(partyId: UUID, sinceEpochSeconds: Long) = 0
@@ -96,7 +96,9 @@ class CampaignSummaryQueryTest {
         override suspend fun findByCampaignAndParty(campaignId: UUID, partyId: UUID): Enrolment? = null
         override suspend fun listByCampaign(campaignId: UUID) = emptyList<Enrolment>()
         override suspend fun listByParty(partyId: UUID) = emptyList<Enrolment>()
-        override suspend fun save(enrolment: Enrolment) = enrolment
+        override suspend fun enrol(enrolment: Enrolment) = true
+        override suspend fun update(enrolment: Enrolment) = true
+        override suspend fun isErased(partyId: UUID) = false
         override suspend fun countAllByCampaign() = counts
     }
 

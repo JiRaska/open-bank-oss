@@ -27,7 +27,7 @@ The resource class is role-gated; the **acting principal is always the authentic
 | `/applications/{id}/disburse` | `POST` | `ROLE_LENDING_OFFICER`, `ROLE_ADMIN` | Disburse at `READY_TO_DISBURSE` with a recorded decision. Disburser must differ from maker and checker. 201 / 409 |
 | `/loans` | `GET` | (class roles) | List loans by `partyId` (required query) |
 | `/parties/{partyId}/arrears` | `GET` | `ROLE_API` | Whether any open loan of the party is past due on the bank accounting day. Body is `{"overdue": boolean}`. Closed, settled, unwound, withdrawn and written-off loans are not counted. Engagement clears `ARREARS` only when this read succeeds and `overdue` is false. |
-| `/parties/{partyId}/open-credit` | `GET` | service account of party-service | Whether the party has a loan or an application that is not finished. Body is `{"open": boolean}`. Closed and unwound loans are finished; a written-off loan is not. Party-service refuses a GDPR erasure when the answer is `true` or missing. |
+| `/parties/{partyId}/open-credit` | `GET` | service account of party-service | Whether the party has a loan, an application or a review of a declined application that is not finished. Body is `{"open": boolean}`. Closed and unwound loans are finished; a written-off loan is not. Party-service refuses a GDPR erasure when the answer is `true` or missing. |
 | `/loans/{id}` | `GET` | (class roles) | 200 / 404 |
 | `/loans/{id}/schedule` | `GET` | (class roles) | Repayment schedule |
 | `/loans/{id}/installments/{installmentId}/repay` | `POST` | (class roles) | Record repayment. 200 / 409 |

@@ -173,7 +173,7 @@ private fun ReferralRewardEntity.toDomain() = ReferralReward(
 @ApplicationScoped class PanacheReferralInviteRepository :
     ReferralInviteRepository,
     PanacheRepository<ReferralInviteEntity> {
-    override suspend fun create(i: ReferralInvite) = Panache.withTransaction {
+    override suspend fun create(i: ReferralInvite) = storeFor(i.referrerPartyId) {
         persist(
             ReferralInviteEntity().apply {
                 id =
@@ -194,7 +194,7 @@ private fun ReferralRewardEntity.toDomain() = ReferralReward(
     override suspend fun findByIdempotencyKey(k: String) = Panache.withSession {
         find("idempotencyKey", k).firstResult<ReferralInviteEntity>()
     }.awaitSuspending()?.toDomain("stored")
-    override suspend fun attribute(id: UUID, refereePartyId: UUID, at: Instant) = Panache.withTransaction {
+    override suspend fun attribute(id: UUID, refereePartyId: UUID, at: Instant) = storeFor(refereePartyId) {
         find("id = ?1 and status = ?2", id, InviteStatus.ISSUED.name).firstResult<ReferralInviteEntity>().map { e ->
             requireNotNull(e)
             e.status =
@@ -232,24 +232,25 @@ private fun ReferralRewardEntity.toDomain() = ReferralReward(
     // Persists the reward row and every outbox message in ONE transaction (ADR-0049/ADR-0050):
     // qualification always writes Qualified + RewardRequested together, and a crash between the
     // two writes must not be possible.
-    override suspend fun create(r: ReferralReward, outbox: List<OutboxMessage>) = Panache.withTransaction {
-        persist(
-            ReferralRewardEntity().apply {
-                id = r.id
-                inviteId = r.inviteId
-                programId = r.programId
-                referrerPartyId = r.referrerPartyId
-                refereePartyId = r.refereePartyId
-                qualificationEventId = r.qualificationEventId
-                rewardReference = r.rewardReference
-                amount = r.amount
-                currency = r.currency
-                status = r.status.name
-                createdAt = r.createdAt
-                requestedAt = r.requestedAt
-            },
-        ).chain { _ -> persistOutbox(outbox) }
-    }.awaitSuspending().let { r }
+    override suspend fun create(r: ReferralReward, outbox: List<OutboxMessage>) =
+        storeFor(r.referrerPartyId, r.refereePartyId) {
+            persist(
+                ReferralRewardEntity().apply {
+                    id = r.id
+                    inviteId = r.inviteId
+                    programId = r.programId
+                    referrerPartyId = r.referrerPartyId
+                    refereePartyId = r.refereePartyId
+                    qualificationEventId = r.qualificationEventId
+                    rewardReference = r.rewardReference
+                    amount = r.amount
+                    currency = r.currency
+                    status = r.status.name
+                    createdAt = r.createdAt
+                    requestedAt = r.requestedAt
+                },
+            ).chain { _ -> persistOutbox(outbox) }
+        }.awaitSuspending().let { r }
 
     override suspend fun outcome(ref: String, status: String, at: Instant, outbox: OutboxMessage) =
         Panache.withTransaction {
@@ -280,15 +281,14 @@ private fun ReferralRewardEntity.toDomain() = ReferralReward(
     ReferralAuditRepository,
     PanacheRepository<ReferralAuditEntity> {
     override suspend fun append(t: String, a: UUID, actor: String, d: String, at: Instant) {
-        Panache.withTransaction {
+        storeAudit(listOf(actor, d)) { (storedActor, storedDetails) ->
             persist(
                 ReferralAuditEntity().apply {
-                    id =
-                        Ids.newId()
+                    id = Ids.newId()
                     type = t
                     aggregateId = a
-                    this.actor = actor
-                    details = d
+                    this.actor = storedActor
+                    details = storedDetails
                     occurredAt = at
                 },
             )

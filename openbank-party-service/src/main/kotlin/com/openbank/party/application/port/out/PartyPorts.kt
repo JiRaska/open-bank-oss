@@ -68,6 +68,12 @@ interface PartyRepository {
      */
     suspend fun modify(id: UUID, change: (Party) -> PartyWrite): PartyModification?
 
+    /**
+     * Like [modify] for a merge of [id] into [survivorId]: both rows are locked, and [change] gets both. Without
+     * the second lock the survivor could be erased while the merge runs. Null when either does not exist.
+     */
+    suspend fun retire(id: UUID, survivorId: UUID, change: (Party, Party) -> PartyWrite): PartyModification?
+
     suspend fun listAll(page: Int, size: Int): List<Party>
 
     /** Filter by [status]. Used by the onboarding cockpit funnel view (ADR-0068). */

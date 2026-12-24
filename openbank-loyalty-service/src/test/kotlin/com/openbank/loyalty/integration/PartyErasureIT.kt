@@ -6,12 +6,20 @@ package com.openbank.loyalty.integration
 
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.libs.testing.gdpr.PartyErasureProbe
+import com.openbank.libs.vertx.runOnSafeVertxContext
+import com.openbank.loyalty.application.port.out.LeafLedgerRepository
+import com.openbank.loyalty.application.usecase.EarnLeavesUseCase
+import com.openbank.loyalty.domain.LeafEarnSource
+import com.openbank.loyalty.domain.LeafEntryType
+import com.openbank.loyalty.domain.Leaves
+import com.openbank.loyalty.infrastructure.messaging.ReferralQualifiedConsumer
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
 import io.smallrye.reactive.messaging.memory.InMemoryConnector
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.eclipse.microprofile.reactive.messaging.spi.Connector
 import org.junit.jupiter.api.Test
 import java.util.UUID
@@ -28,6 +36,15 @@ class PartyErasureIT {
     @Inject
     @field:Connector("smallrye-in-memory")
     lateinit var connector: InMemoryConnector
+
+    @Inject
+    lateinit var earn: EarnLeavesUseCase
+
+    @Inject
+    lateinit var ledger: LeafLedgerRepository
+
+    @Inject
+    lateinit var referrals: ReferralQualifiedConsumer
 
     private val probe by lazy { PartyErasureProbe(connector, dataSource) }
 
@@ -71,6 +88,38 @@ class PartyErasureIT {
         assertThat(probe.count("leaf_ledger_entry")).isEqualTo(rows)
         assertThat(probe.count("(SELECT DISTINCT party_id FROM leaf_ledger_entry) p")).isEqualTo(parties)
         assertThat(probe.count("benefit_grant WHERE idempotency_key = ?", "key-$party")).isZero()
+    }
+
+    @Test
+    fun `nothing is stored under the id of an erased party, before or while the erasure commits`() {
+        val source = LeafEarnSource.LoginStreak
+        val overlapping = UUID.randomUUID()
+        probe.writeDuringErasure(overlapping) {
+            assertThatThrownBy { runOnSafeVertxContext { earn.earn(overlapping, source, UUID.randomUUID()) } }
+                .hasStackTraceContaining("erased")
+        }
+        assertThat(probe.count("leaf_ledger_entry WHERE party_id = ?", overlapping)).isZero()
+
+        val party = UUID.randomUUID()
+        runOnSafeVertxContext { earn.earn(party, source, UUID.randomUUID()) }
+        val lots = runOnSafeVertxContext { ledger.entriesFor(party) }
+        probe.erase(party)
+        val expiry = lots.single().copy(id = UUID.randomUUID(), type = LeafEntryType.EXPIRE, remaining = Leaves.ZERO)
+
+        assertThat(runOnSafeVertxContext { ledger.appendExpiries(listOf(expiry), lots.map { it.id }) }).isFalse()
+        assertThat(probe.count("leaf_ledger_entry WHERE party_id = ?", party)).isZero()
+        assertThat(probe.count("leaf_ledger_entry WHERE remaining_leaves > 0 AND id = ?", lots.single().id)).isOne()
+    }
+
+    @Test
+    fun `a late qualified referral of an erased party is acked and awards nothing`() {
+        val party = UUID.randomUUID()
+        probe.erase(party)
+
+        val event = """{"eventType":"Qualified","referrerPartyId":"$party","inviteId":"${UUID.randomUUID()}"}"""
+        runOnSafeVertxContext { referrals.consume(event) }
+
+        assertThat(probe.count("leaf_ledger_entry WHERE party_id = ?", party)).isZero()
     }
 
     private fun held(partyId: UUID): List<Long> = HELD.map { probe.count(it, partyId) }

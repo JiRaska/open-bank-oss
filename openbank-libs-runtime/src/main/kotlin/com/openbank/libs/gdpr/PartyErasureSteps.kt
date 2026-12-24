@@ -46,6 +46,13 @@ class PartyErasureSteps(private vararg val steps: ErasureStep) {
     suspend fun erase(partyId: UUID): List<ErasureItem> =
         Panache.withTransaction { Panache.getSession().flatMap { on(it, partyId) } }.awaitSuspending()
 
+    /** Like [erase], and later writes for this party can be refused with [ErasedParties.unlessErased]. */
+    suspend fun eraseAndRemember(partyId: UUID): List<ErasureItem> = Panache.withTransaction {
+        Panache.getSession().flatMap { session ->
+            ErasedParties.remember(session, partyId).chain { _ -> on(session, partyId) }
+        }
+    }.awaitSuspending()
+
     /** In the caller's transaction. One statement after another: a reactive session does not run two at a time. */
     fun on(session: Mutiny.Session, partyId: UUID): Uni<List<ErasureItem>> =
         steps.fold(Uni.createFrom().item(emptyList<ErasureItem>())) { done, step ->

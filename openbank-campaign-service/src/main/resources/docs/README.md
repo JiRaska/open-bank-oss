@@ -102,8 +102,11 @@ Because continuations now run on the event loop, they must not block it. `KafkaN
 ## Erasure of a party (GDPR Art. 17)
 
 On `PARTY_ERASED` contact stops: running journeys are signalled, active enrolments end, and queued work that never
-ran (journey start intents and waiting bulk recipients) is removed. A journey that misses the signal cannot send,
-because delivery needs an active enrolment. Enrolments, send history, handoff intents and processed recipients are
+ran (journey start intents, and bulk recipients that a resumed run could still admit) is removed. A journey that
+misses the signal cannot send, because delivery needs an active enrolment, and a step that read the enrolment earlier
+cannot make it active again. The bare party id stays in `erased_parties`, and every write that would store a
+party id asks it under a lock shared with the erasure. So a late event, a retried start or a bulk run cannot enrol the
+party again, and no new message is handed off. Enrolments, send history, handoff intents and processed recipients are
 kept and reported as `RETAINED_PENDING_DECISION`: `governance.yaml` states five years, ADR-0240 D5 says that
 attribution rows go at erasure, and the owner has not decided between them (issue #15755).
 
