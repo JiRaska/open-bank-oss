@@ -118,7 +118,7 @@ not deployed.
 
 ## Provenance
 
-- Source: `openbank-libs/governance/agents.yaml` (sha256 `4ea9956d22af27a0…`, 26 charters)
+- Source: `openbank-libs/governance/agents.yaml` (sha256 `368e2129b099fc7d…`, 26 charters)
 - Source: `openbank-libs/governance/ml-systems.yaml` (sha256 `9027e564e48e6129…`, 4 non-agent systems)
 - Related: ADR-0031 (agent governance), ADR-0084 (fraud scoring plane), ADR-0139/0140
   (ML decisioning platform), ADR-0141 (model registry), ADR-0142 (credit decisioning),
