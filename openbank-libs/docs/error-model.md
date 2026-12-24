@@ -110,6 +110,10 @@ own message is not returned. Other failures with status 500 or above that reach
 the mapper are logged too. An exception that already carries a response entity
 does not reach the mapper.
 
+A client failure is recognised by the Quarkus REST client's marker interface, so
+an exception built by a service's own `ResponseExceptionMapper` is not covered;
+that service must map it.
+
 The downstream status is relayed to the caller by default. A service can set
 `openbank.api.errors.downstream.as-bad-gateway=true` to answer 502 instead.
 Before enabling it, check whether the service's callers depend on the relayed

@@ -130,4 +130,14 @@ class OpenAiCompatibleEmbeddingAdapterTest {
         // Completion stays a real zero: an embedding call has no completion to report.
         assertThat(metrics.tokens).containsExactly(LlmCallMetricsPort.TOKENS_UNKNOWN to 0)
     }
+
+    @Test
+    fun `an explicit null prompt token count is unknown, not zero`(): Unit = runBlocking {
+        val metrics = RecordingCallMetrics()
+        val url = startStub(200, """{"data":[{"index":0,"embedding":[0.1,0.2,0.3]}],"usage":{"prompt_tokens":null}}""")
+
+        OpenAiCompatibleEmbeddingAdapter(url, "BAAI/bge-m3", 3, "k", metrics = metrics).embed(listOf("a"))
+
+        assertThat(metrics.tokens).containsExactly(LlmCallMetricsPort.TOKENS_UNKNOWN to 0)
+    }
 }

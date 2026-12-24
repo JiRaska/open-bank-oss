@@ -135,6 +135,4 @@ internal data class EmbeddingDatum(
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
-internal data class EmbeddingUsage(
-    @JsonProperty("prompt_tokens") val promptTokens: Int = LlmCallMetricsPort.TOKENS_UNKNOWN,
-)
+internal data class EmbeddingUsage(@JsonProperty("prompt_tokens") val promptTokens: Int? = null)

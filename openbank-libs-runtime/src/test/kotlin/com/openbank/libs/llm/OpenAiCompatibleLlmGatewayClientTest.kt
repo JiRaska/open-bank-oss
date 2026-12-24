@@ -218,4 +218,20 @@ class OpenAiCompatibleLlmGatewayClientTest {
         assertThat(call.promptTokens).isEqualTo(9)
         assertThat(call.completionTokens).isEqualTo(4)
     }
+
+    @Test
+    fun `explicit null token counts are unknown, not zero`(): Unit = runBlocking {
+        val metrics = RecordingMetrics()
+        val base = startStub(
+            200,
+            """{"choices":[{"message":{"role":"assistant","content":"ok"}}],""" +
+                """"usage":{"prompt_tokens":null,"completion_tokens":null}}""",
+        )
+
+        assertThat(client(base, metrics = metrics).chat("s", "u")).isEqualTo("ok")
+
+        val call = metrics.calls.single()
+        assertThat(call.promptTokens).isEqualTo(LlmCallMetricsPort.TOKENS_UNKNOWN)
+        assertThat(call.completionTokens).isEqualTo(LlmCallMetricsPort.TOKENS_UNKNOWN)
+    }
 }

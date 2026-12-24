@@ -215,10 +215,11 @@ internal data class ChatResponse(
     val usage: ChatUsage? = null,
 )
 
+// Nullable: Jackson writes 0 into a non-null Int for an explicit `null`, which would claim a measurement.
 @JsonIgnoreProperties(ignoreUnknown = true)
 internal data class ChatUsage(
-    @JsonProperty("prompt_tokens") val promptTokens: Int = LlmCallMetricsPort.TOKENS_UNKNOWN,
-    @JsonProperty("completion_tokens") val completionTokens: Int = LlmCallMetricsPort.TOKENS_UNKNOWN,
+    @JsonProperty("prompt_tokens") val promptTokens: Int? = null,
+    @JsonProperty("completion_tokens") val completionTokens: Int? = null,
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)

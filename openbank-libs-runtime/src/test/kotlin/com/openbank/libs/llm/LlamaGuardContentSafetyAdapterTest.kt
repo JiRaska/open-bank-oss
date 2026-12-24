@@ -210,4 +210,20 @@ class LlamaGuardContentSafetyAdapterTest {
         assertThat(metrics.tokens)
             .containsExactly(LlmCallMetricsPort.TOKENS_UNKNOWN to LlmCallMetricsPort.TOKENS_UNKNOWN)
     }
+
+    @Test
+    fun `explicit null token counts are unknown, not zero`(): Unit = runBlocking {
+        val metrics = RecordingCallMetrics()
+        val url = startStub(
+            200,
+            """{"choices":[{"message":{"role":"assistant","content":"safe"}}],""" +
+                """"usage":{"prompt_tokens":null,"completion_tokens":null}}""",
+        )
+
+        LlamaGuardContentSafetyAdapter(url, "guard", "k", callMetrics = metrics)
+            .classify(ContentSafetyPort.SafetyRole.USER, "hello")
+
+        assertThat(metrics.tokens)
+            .containsExactly(LlmCallMetricsPort.TOKENS_UNKNOWN to LlmCallMetricsPort.TOKENS_UNKNOWN)
+    }
 }
