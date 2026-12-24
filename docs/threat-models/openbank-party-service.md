@@ -51,5 +51,6 @@ A party merge calls account-service twice, both as the named client `openbank-pa
 | The index is guessed (birth numbers are few enough to enumerate) | Guessing needs the pepper, held apart from the database. Search stays exact and authorised. | Whoever holds both the pepper and the database can enumerate. |
 | The key service is down | `dual` keeps the plaintext and counts the row; `encrypted` refuses the write; the export answers 503. | In `encrypted` mode a party cannot be created with a tax id while OpenBao is down. |
 | The backfill restores an identifier erased meanwhile | The row is locked, re-read and compared in full before the write. | `PartyTaxIdProtectionIT`. |
+| An outage is taken as proof that the key binds a ciphertext to its party, or failing rows keep the rest in plaintext | Only a refused decryption counts as proof; every other failure ends the run. A run goes on behind the rows that failed and stops after five failures in a row. | `TaxIdProtectionTest`, `TaxIdBackfillSchedulerIT`. |
 
 Declared foreign tax numbers in `party_aml_profiles.tax_residencies` remain in clear.

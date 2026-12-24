@@ -32,7 +32,8 @@ import java.util.Base64
  * - Transport: https only, bounded response body, path prefix preserved — see [OpenBaoTransport].
  * - A 403 invalidates the token at the [OpenBaoTokenSource] and retries ONCE with a fresh token;
  *   a second 403 fails closed. No other retry.
- * - Every non-200, timeout, I/O error or malformed response throws [FieldProtectionException].
+ * - A decrypt that OpenBao answers with 400 throws [DecryptionRejectedException]: the value was refused.
+ * - Every other non-200, timeout, I/O error or malformed response throws [FieldProtectionException].
  *   Nothing is logged here, and exception messages carry only the key name and HTTP status —
  *   never plaintext, ciphertext, token or response body.
  */
@@ -59,7 +60,7 @@ class OpenBaoTransitFieldProtector(
 
     override fun decrypt(ciphertext: String, aad: ByteArray?): ByteArray {
         TransitCiphertext.parse(ciphertext)
-        val data = call("decrypt", mapOf("ciphertext" to ciphertext), aad)
+        val data = call(DECRYPT, mapOf("ciphertext" to ciphertext), aad)
         val encoded = data["plaintext"]?.takeIf { it.isTextual }?.asText()
             ?: throw FieldProtectionException("Transit decrypt for key '$keyName' returned no plaintext")
         return try {
@@ -115,9 +116,13 @@ class OpenBaoTransitFieldProtector(
             response = send(operation, method, body, token)
         }
         if (response.statusCode() != HTTP_OK) {
-            throw FieldProtectionException(
-                "Transit $operation for key '$keyName' failed: HTTP ${response.statusCode()}",
-            )
+            val message = "Transit $operation for key '$keyName' failed: HTTP ${response.statusCode()}"
+            // Transit answers 400 when it cannot authenticate the ciphertext with this key and associated data.
+            throw if (operation == DECRYPT && response.statusCode() == HTTP_BAD_REQUEST) {
+                DecryptionRejectedException(message)
+            } else {
+                FieldProtectionException(message)
+            }
         }
         return parseData(operation, response.body())
     }
@@ -152,7 +157,9 @@ class OpenBaoTransitFieldProtector(
 
     companion object {
         private const val HTTP_OK = 200
+        private const val HTTP_BAD_REQUEST = 400
         private const val HTTP_FORBIDDEN = 403
+        private const val DECRYPT = "decrypt"
         private val PATH_SEGMENT = Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
 
         /** Transit key types that authenticate `associated_data`. */

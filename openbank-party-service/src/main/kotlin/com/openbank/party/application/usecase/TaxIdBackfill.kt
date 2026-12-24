@@ -4,6 +4,7 @@
 
 package com.openbank.party.application.usecase
 
+import com.openbank.libs.security.DecryptionRejectedException
 import com.openbank.libs.security.FieldProtectionException
 import com.openbank.party.application.port.out.TaxIdBackfillOutcome
 import com.openbank.party.application.port.out.TaxIdBackfillProgress
@@ -22,8 +23,12 @@ import java.util.UUID
  *
  * The work list is the data itself (a plaintext without `tax_id_verified_at`), so a run that stops
  * anywhere resumes with the remaining rows and a repeat run does nothing. A row that fails is counted
- * and skipped for the rest of THIS run, so one bad row cannot hold up the others; it stays on the
- * list. The plaintext is never removed here.
+ * and stays on the list, but the next run goes on behind it and returns to it after the last row, so
+ * failing rows cannot hold up the others however many they are. The position is only an order of work:
+ * a restarted pod begins at the first row again.
+ *
+ * A key service that keeps failing ends the run with an exception, so it does not count as a success
+ * and does not wait for a timeout per row. The plaintext is never removed here.
  */
 @ApplicationScoped
 class TaxIdBackfill(
@@ -35,21 +40,38 @@ class TaxIdBackfill(
 ) {
     private val log = Logger.getLogger(TaxIdBackfill::class.java)
 
+    @Volatile private var resumeAfter = 0L
+
     suspend fun run(batchSize: Int, maxRows: Int): TaxIdBackfillProgress {
         requireRowBinding()
-        var cursor = 0L
         var seen = 0
+        var failuresInARow = 0
         while (seen < maxRows) {
-            val batch = rows.nextUnverified(cursor, minOf(batchSize, maxRows - seen))
+            val batch = nextBatch(minOf(batchSize, maxRows - seen), mayStartOver = seen == 0)
             if (batch.isEmpty()) break
-            batch.forEach { metrics.backfillRow(process(it)) }
-            cursor = batch.last().rowId
+            batch.forEach { row ->
+                val outcome = process(row)
+                metrics.backfillRow(outcome)
+                resumeAfter = row.rowId
+                failuresInARow = if (outcome == TaxIdBackfillOutcome.FAILED) failuresInARow + 1 else 0
+                check(failuresInARow < MAX_FAILURES_IN_A_ROW) {
+                    "the key service failed for $failuresInARow rows in a row; backfill run stopped"
+                }
+            }
             seen += batch.size
         }
         return rows.progress().also {
             metrics.backfillProgress(it)
             log.infof("Tax id backfill: %d rows read, %d unverified remain", seen, it.unverified)
         }
+    }
+
+    /** The rows behind the last one. After the end the position returns to the start, once per run at most. */
+    private suspend fun nextBatch(limit: Int, mayStartOver: Boolean): List<TaxIdBackfillRow> {
+        val batch = rows.nextUnverified(resumeAfter, limit)
+        if (batch.isNotEmpty() || resumeAfter == 0L) return batch
+        resumeAfter = 0
+        return if (mayStartOver) rows.nextUnverified(resumeAfter, limit) else batch
     }
 
     private suspend fun process(row: TaxIdBackfillRow): TaxIdBackfillOutcome = try {
@@ -65,6 +87,9 @@ class TaxIdBackfill(
             }
             else -> outcomeOf(rows.storeVerified(row, sealed.copy(plaintext = plaintext), clock.instant()))
         }
+    } catch (e: DecryptionRejectedException) {
+        log.errorf("Tax id of party %s: the ciphertext does not open: %s", row.partyId, e.message)
+        TaxIdBackfillOutcome.MISMATCH
     } catch (e: FieldProtectionException) {
         log.warnf("Tax id of party %s not sealed: %s", row.partyId, e.message)
         TaxIdBackfillOutcome.FAILED
@@ -78,6 +103,7 @@ class TaxIdBackfill(
     /**
      * Negative control before any row is written: a value sealed for one party must not open for
      * another. A key type that ignores associated data would pass every round trip and bind nothing.
+     * Only a refusal of the value counts; any other failure proves nothing and ends the run.
      */
     private suspend fun requireRowBinding() {
         val probe = vault.seal(PROBE_PARTY, PROBE_VALUE)
@@ -85,7 +111,7 @@ class TaxIdBackfill(
         val openedElsewhere = try {
             vault.open(OTHER_PARTY, probe)
             true
-        } catch (_: FieldProtectionException) {
+        } catch (_: DecryptionRejectedException) {
             false
         }
         check(!openedElsewhere) { "the key does not bind a ciphertext to its party; backfill refused" }
@@ -95,5 +121,6 @@ class TaxIdBackfill(
         val PROBE_PARTY = UUID(0, 1)
         val OTHER_PARTY = UUID(0, 2)
         const val PROBE_VALUE = "row-binding-probe"
+        const val MAX_FAILURES_IN_A_ROW = 5
     }
 }

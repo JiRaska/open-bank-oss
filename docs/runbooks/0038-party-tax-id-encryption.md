@@ -35,10 +35,12 @@ current image.
 | `outcome` | Meaning | Action |
 |---|---|---|
 | `verified` | The ciphertext opened and equals the plaintext | none |
-| `failed` | The key service refused or was unreachable | It is retried in the next run |
+| `failed` | The key service was unreachable or denied the call | It stays on the list and is retried after the other rows |
 | `changed_meanwhile` | The row changed after it was read, for example by an erasure | none |
-| `mismatch` | A ciphertext or index does not match its plaintext | Stop. Find out which pepper or key wrote it before going on |
+| `mismatch` | A ciphertext does not open, or it or the index does not match the plaintext | Stop. Find out which pepper or key wrote it before going on |
 
-The run refuses to start when the key does not tie a ciphertext to its party (`backfill refused` in the log).
+The run refuses to start when the key does not tie a ciphertext to its party (`backfill refused` in the log). Only a refused decryption counts as proof; when the key service cannot be asked, the run ends with that error.
+
+Each run goes on behind the last row of the previous one and starts over after the last row. After five failed rows in a row the run stops with `backfill run stopped`. A run that ended with an error does not refresh the heartbeat of `party-tax-id-backfill`.
 
 Never delete the key or change the pepper: every ciphertext depends on the first and every index on the second.

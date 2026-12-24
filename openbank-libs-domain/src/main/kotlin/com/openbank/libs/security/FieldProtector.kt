@@ -62,7 +62,15 @@ interface FieldProtector {
 }
 
 /** Thrown for every field-protection failure; callers must treat it as "no value available". */
-class FieldProtectionException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+open class FieldProtectionException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+
+/**
+ * The key holder answered and refused to open this ciphertext: wrong key, wrong associated data or a damaged
+ * value. Unlike every other [FieldProtectionException] it says something about the VALUE, so it is the only one
+ * that can prove a row binding; a timeout or a denied login proves nothing.
+ */
+class DecryptionRejectedException(message: String, cause: Throwable? = null) :
+    FieldProtectionException(message, cause)
 
 /** Parsed `vault:v<N>:<payload>` ciphertext. */
 data class TransitCiphertext(val keyVersion: Int, val payload: String) {

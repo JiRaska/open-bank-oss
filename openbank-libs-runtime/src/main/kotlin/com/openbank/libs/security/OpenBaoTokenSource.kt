@@ -32,7 +32,9 @@ class OpenBaoToken(val clientToken: String, val leaseDuration: Duration) {
  * [refreshMargin] (or [refreshFraction] of the lease, whichever is larger), with a single-flight
  * lock: concurrent callers during a refresh wait for the one login in progress instead of each
  * starting their own. A token with `lease_duration` 0 (non-expiring root/periodic) is cached until
- * [invalidate]. A failed login is never cached; it throws [FieldProtectionException] each time.
+ * [invalidate]. A failed login is never cached: a later caller tries again. Callers that were already waiting
+ * for it get its [FieldProtectionException] instead of repeating it one after another, so an outage costs each
+ * of them one login timeout and not the sum of all.
  */
 class CachingOpenBaoTokenSource(
     private val login: () -> OpenBaoToken,
@@ -47,10 +49,16 @@ class CachingOpenBaoTokenSource(
 
     @Volatile private var cached: Cached? = null
 
+    @Volatile private var lastFailure: FieldProtectionException? = null
+
     override fun token(): String {
         fresh()?.let { return it }
+        val known = lastFailure
         return lock.withLock {
-            fresh() ?: loginAndCache()
+            fresh() ?: run {
+                lastFailure?.takeIf { it !== known }?.let { throw FieldProtectionException("OpenBao login failed", it) }
+                loginAndCache()
+            }
         }
     }
 
@@ -66,7 +74,13 @@ class CachingOpenBaoTokenSource(
     }
 
     private fun loginAndCache(): String {
-        val t = login()
+        val t = try {
+            login()
+        } catch (e: FieldProtectionException) {
+            lastFailure = e
+            throw e
+        }
+        lastFailure = null
         val lease = t.leaseDuration
         val refreshAt = if (lease.isZero || lease.isNegative) {
             null
