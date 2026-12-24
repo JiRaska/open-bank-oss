@@ -5,7 +5,7 @@ does not export the outbox gauge its outbox alert reads:
 
 | service label     | gauge                            | blind alert                          |
 |-------------------|----------------------------------|--------------------------------------|
-| `transaction`     | `openbank_outbox_backlog`        | `TransactionOutboxBacklogStuck`      |
+| `transaction`     | `openbank_outbox_backlog`        | `TransactionOutboxBacklogStuck`, `TransactionOutboxNotDispatching` |
 | `clearing`        | `openbank_outbox_backlog`        | `ClearingOutboxBacklogStuck`         |
 | `swift`           | `openbank_outbox_backlog`        | `SwiftOutboxBacklogStuck`            |
 | `domestic`        | `openbank_outbox_backlog`        | `DomesticPaymentOutboxBacklogStuck`  |
