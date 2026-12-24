@@ -964,27 +964,20 @@ resource "helm_release" "argocd" {
 }
 
 # ---------------------------------------------------------------------------
-# ArgoCD root Application (app-of-apps seed). Applied immediately after the
-# ArgoCD Helm chart so that ArgoCD takes ownership of every Application under
-# gitops/apps/ — from this point, all further infra changes flow through git,
-# not direct kubectl (ADR-0027). The manifest is sourced from the repo rather
-# than inlined here so a single `git push` drives both the bootstrap YAML and
-# the Terraform that applies it.
+# ArgoCD root Application (app-of-apps seed): deliberately NOT managed here.
+# root-app.yaml declares automated sync with prune and selfHeal, and its finalizer
+# cascades to every Application. As a kubectl_manifest, an apply could write that
+# sync policy back over a paused root (ignore_changes does not stop the provider),
+# and a replacement would delete it. On a new cluster, run the create-only script
+# openbank-infra/scripts/bootstrap-argocd-root.sh once after this environment.
+#
+# Keep this block: without it, a state that still holds the resource would DESTROY root.
 # ---------------------------------------------------------------------------
-resource "kubectl_manifest" "argocd_root_app" {
-  depends_on = [helm_release.argocd]
+removed {
+  from = kubectl_manifest.argocd_root_app
 
-  # server_side_apply prevents field-manager conflicts on re-apply: ArgoCD uses
-  # SSA internally, so letting Terraform also drive the field with SSA avoids
-  # spurious drift detection on subsequent plan runs.
-  server_side_apply = true
-
-  yaml_body = file("${path.module}/../../../gitops/bootstrap/root-app.yaml")
-
-  # Bootstrap only: create root on a new cluster, never update it. The file declares automated
-  # sync with prune and selfHeal, so an update would undo a deliberate pause of root.
   lifecycle {
-    ignore_changes = all
+    destroy = false
   }
 }
 
