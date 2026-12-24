@@ -14,9 +14,16 @@ class BiaMigrationVersionTest {
         val versions = files.mapNotNull { VERSION.matchEntire(it)?.groupValues?.get(1)?.toInt() }
         val bia = files.single { it.endsWith("__create_business_impact_assessments.sql") }
         val biaVersion = requireNotNull(VERSION.matchEntire(bia)).groupValues[1].toInt()
-        val previousMax = versions.filter { it != biaVersion }.max()
-        assertTrue(biaVersion > previousMax) {
-            "BIA migration V$biaVersion must be above the current max V$previousMax"
+        val earlierMax = versions.filter { it < biaVersion }.max()
+        assertTrue(biaVersion > earlierMax) {
+            "BIA migration V$biaVersion must be above the earlier max V$earlierMax"
+        }
+        val thirdParty = files.singleOrNull { it.endsWith("__third_party_registry.sql") }
+        if (thirdParty != null) {
+            val thirdPartyVersion = requireNotNull(VERSION.matchEntire(thirdParty)).groupValues[1].toInt()
+            assertTrue(thirdPartyVersion > biaVersion) {
+                "third-party migration V$thirdPartyVersion must be above BIA V$biaVersion"
+            }
         }
         val contract = Path.of("../openbank-contracts/openbank-operational-resilience-service/asyncapi.yaml")
             .toFile().readText()
