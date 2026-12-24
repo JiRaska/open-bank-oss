@@ -111,7 +111,8 @@ There is no API action for this state yet. It ends only by a manual database cha
 
 ```sql
 -- swift-service-db, read-only.
-SELECT id, transaction_reference, currency, amount_minor_units, value_date, created_at, scheme_dispatched_at
+SELECT id, transaction_reference, currency, amount_minor_units, value_date, created_at, scheme_dispatched_at,
+       booking_redrive_stopped_at, booking_redrive_stop_reason, booking_proven_at
 FROM swift_messages
 WHERE message_type = 'MT103' AND status = 'VALIDATED' AND scheme_dispatched_at IS NOT NULL
 ORDER BY scheme_dispatched_at;
@@ -119,7 +120,7 @@ ORDER BY scheme_dispatched_at;
 
 **1. Ask the scheme.** Search its settlement report by the transaction reference, amount and date, or ask its operator. "Not in the report yet" proves nothing. Only a report that covers the whole period after `scheme_dispatched_at`, or a written answer, proves that the message was not received. Never send again to find out.
 
-**2. Record the answer.** Run exactly one statement as the application owner and expect `UPDATE 1`. On `UPDATE 0` stop and read the row again.
+**2. Record the answer.** `booking_redrive_stopped_at` must be NULL before (a); if it is set, see below. Run exactly one statement as the application owner and expect `UPDATE 1`. On `UPDATE 0` stop and read the row again.
 
 ```sql
 -- (a) The scheme ACCEPTED it.
@@ -139,7 +140,16 @@ WHERE id = '<messageId>' AND message_type = 'MT103' AND status = 'VALIDATED'
 **3. Finish it.**
 
 - After (a) the settlement re-drive books the message within a few minutes, under its usual key and without calling the scheme. Check that it is `COMPLETED` and `booking_proven_at` is set. If not, continue with [runbook 0032](https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#swift-outbound-booking). The manual change publishes no `SENT` event; `COMPLETED` is published as usual.
-- After (b) the debtor standing sweep picks the message up within a minute and, because it is older than 15 minutes, rejects it unsent with `TECHNICAL_ERROR` and publishes the event. Check that it is `REJECTED`. The customer may then submit the payment again as a new one.
+- After (b), while scheme submission and the debtor standing retry are switched on, the sweep picks the message up within a minute and, because it is older than 15 minutes, rejects it unsent with `TECHNICAL_ERROR` and publishes the event. Check that it is `REJECTED`. If either is off (`SWIFT_SCHEME_SUBMISSION_ENABLED`, `SWIFT_DEBTOR_STANDING_RETRY_ENABLED`), no sweep runs: call `POST /api/v1/swift/{id}/reject` with a neutral reason instead. The customer may then submit the payment again as a new one.
+
+**If `booking_redrive_stopped_at` is set,** the booking does not start after (a). An earlier version could write this stop on a `VALIDATED` message when an operator decision on it was refused. When the reason is `operator-ack` or `operator-reject` and `booking_proven_at` is NULL, run this in the same transaction as (a), under the same approval, and expect `UPDATE 1`. With any other reason somebody has started a manual booking or reversal: do not clear it, and follow [runbook 0032](https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#swift-outbound-booking).
+
+```sql
+UPDATE swift_messages
+SET booking_redrive_stopped_at = NULL, booking_redrive_stop_reason = NULL
+WHERE id = '<messageId>' AND booking_redrive_stop_reason IN ('operator-ack', 'operator-reject')
+  AND booking_proven_at IS NULL AND booking_waived_at IS NULL;
+```
 
 **The same message cannot be resubmitted after a hold.** The sweep never sends a message older than 15 minutes. Always set both columns as in (b): with `debtor_standing_next_at` NULL nothing would pick the message up.
 

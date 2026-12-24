@@ -111,7 +111,8 @@ Pro tento stav zatím není žádná akce v API. Končí jen ruční změnou v d
 
 ```sql
 -- swift-service-db, read-only.
-SELECT id, transaction_reference, currency, amount_minor_units, value_date, created_at, scheme_dispatched_at
+SELECT id, transaction_reference, currency, amount_minor_units, value_date, created_at, scheme_dispatched_at,
+       booking_redrive_stopped_at, booking_redrive_stop_reason, booking_proven_at
 FROM swift_messages
 WHERE message_type = 'MT103' AND status = 'VALIDATED' AND scheme_dispatched_at IS NOT NULL
 ORDER BY scheme_dispatched_at;
@@ -119,7 +120,7 @@ ORDER BY scheme_dispatched_at;
 
 **1. Zeptej se schématu.** Hledej v jeho výpisu podle reference, částky a data, nebo se zeptej jeho obsluhy. „Zatím není ve výpisu“ nic nedokazuje. Že zpráva nedorazila, dokáže jen výpis za celou dobu po `scheme_dispatched_at` nebo písemná odpověď. Nikdy neposílej znovu, abys to zjistil.
 
-**2. Zapiš odpověď.** Spusť právě jeden příkaz jako vlastník aplikace a čekej `UPDATE 1`. Při `UPDATE 0` přestaň a řádek přečti znovu. (a) platí, když schéma zprávu přijalo; (b), když ji odmítlo nebo prokazatelně nemá.
+**2. Zapiš odpověď.** Před (a) musí být `booking_redrive_stopped_at` NULL; je-li vyplněné, viz níže. Spusť právě jeden příkaz jako vlastník aplikace a čekej `UPDATE 1`. Při `UPDATE 0` přestaň a řádek přečti znovu. (a) platí, když schéma zprávu přijalo; (b), když ji odmítlo nebo prokazatelně nemá.
 
 ```sql
 -- (a) The scheme ACCEPTED it.
@@ -139,7 +140,16 @@ WHERE id = '<messageId>' AND message_type = 'MT103' AND status = 'VALIDATED'
 **3. Dokonči ji.**
 
 - Po (a) zprávu během několika minut zaúčtuje opakování zaúčtování, pod obvyklým klíčem a bez volání schématu. Ověř stav `COMPLETED` a vyplněné `booking_proven_at`. Jinak pokračuj podle [runbooku 0032](https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#swift-outbound-booking). Ruční změna nepublikuje událost `SENT`; `COMPLETED` se publikuje jako obvykle.
-- Po (b) zprávu do minuty převezme plánovač kontroly účtu, a protože je starší než 15 minut, odmítne ji neodeslanou s důvodem `TECHNICAL_ERROR` a publikuje událost. Ověř stav `REJECTED`. Zákazník pak může platbu zadat znovu jako novou.
+- Po (b), pokud je zapnuté odesílání do schématu i opakování kontroly účtu, zprávu do minuty převezme plánovač, a protože je starší než 15 minut, odmítne ji neodeslanou s důvodem `TECHNICAL_ERROR` a publikuje událost. Ověř stav `REJECTED`. Je-li jedno z nich vypnuté (`SWIFT_SCHEME_SUBMISSION_ENABLED`, `SWIFT_DEBTOR_STANDING_RETRY_ENABLED`), plánovač neběží: zavolej místo toho `POST /api/v1/swift/{id}/reject` s neutrálním důvodem. Zákazník pak může platbu zadat znovu jako novou.
+
+**Je-li `booking_redrive_stopped_at` vyplněné,** zaúčtování se po (a) nespustí. Dřívější verze mohla tuto zarážku zapsat u zprávy `VALIDATED`, když bylo rozhodnutí operátora odmítnuto. Je-li důvod `operator-ack` nebo `operator-reject` a `booking_proven_at` je NULL, spusť tento příkaz ve stejné transakci jako (a), pod stejným schválením, a čekej `UPDATE 1`. Při jiném důvodu už někdo začal ruční zaúčtování nebo storno: zarážku nemaž a postupuj podle [runbooku 0032](https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#swift-outbound-booking).
+
+```sql
+UPDATE swift_messages
+SET booking_redrive_stopped_at = NULL, booking_redrive_stop_reason = NULL
+WHERE id = '<messageId>' AND booking_redrive_stop_reason IN ('operator-ack', 'operator-reject')
+  AND booking_proven_at IS NULL AND booking_waived_at IS NULL;
+```
 
 **Zadrženou zprávu nelze odeslat znovu.** Plánovač nikdy neodešle zprávu starší než 15 minut. Vždy nastav oba sloupce jako v (b): s `debtor_standing_next_at` NULL by zprávu nic nepřevzalo.
 
