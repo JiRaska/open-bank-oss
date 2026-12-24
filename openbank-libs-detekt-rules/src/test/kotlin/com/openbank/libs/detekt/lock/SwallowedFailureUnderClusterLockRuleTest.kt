@@ -16,8 +16,10 @@ class SwallowedFailureUnderClusterLockRuleTest {
         """
         class Lock { fun <T> tryRunExclusively(jobName: String, block: () -> T): T? = block() }
         class MissingItem : RuntimeException()
+        class Log { fun error(message: String, ex: Exception) = println(message + ex) }
 
         class Job(private val lock: Lock) {
+            val log = Log()
             fun work() = Unit
             fun log(ex: Exception) = println(ex)
             fun run() {
@@ -71,6 +73,13 @@ class SwallowedFailureUnderClusterLockRuleTest {
                     "{ if (ex.message == null) throw ex else { log(ex); error(\"x\") } } }",
             ),
         ).isEmpty()
+    }
+
+    @Test
+    fun `flags a catch ending in a logger's error call`() {
+        assertThat(
+            findings("lock.tryRunExclusively(\"j\") { try { work() } catch (ex: Exception) { log.error(\"x\", ex) } }"),
+        ).hasSize(1)
     }
 
     @Test
