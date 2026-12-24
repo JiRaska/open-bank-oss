@@ -11,6 +11,7 @@ import com.openbank.domestic.infrastructure.persistence.mapper.UnreadableDomesti
 import com.openbank.libs.api.error.ApiError
 import com.openbank.libs.api.error.ErrorCode
 import com.openbank.libs.domain.identifiers.Ids
+import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import jakarta.ws.rs.ext.ExceptionMapper
 import jakarta.ws.rs.ext.Provider
@@ -63,6 +64,8 @@ class UnreadableDomesticPaymentMapper : ExceptionMapper<UnreadableDomesticPaymen
                     timestamp = Instant.now(),
                 ),
             )
+            // The confirmation endpoint produces HTML; the error is JSON there too.
+            .type(MediaType.APPLICATION_JSON)
             .build()
     }
 }

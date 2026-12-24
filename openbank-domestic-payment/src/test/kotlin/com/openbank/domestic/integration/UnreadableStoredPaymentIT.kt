@@ -54,13 +54,13 @@ class UnreadableStoredPaymentIT {
 
         storeRejectReason(unreadable, UNKNOWN_REASON)
         val logged = capturingLog {
-            listOf(list(debtor), get(unreadable)).forEach { response ->
+            listOf(list(debtor), get(unreadable), get("$unreadable/confirmation")).forEach { response ->
                 assertThat(response.statusCode).describedAs(response.body.asString()).isEqualTo(500)
                 assertThat(response.jsonPath().getString("code")).isEqualTo("INTERNAL_ERROR")
                 assertThat(response.body.asString()).doesNotContain(UNKNOWN_REASON, unreadable)
             }
         }
-        assertThat(logged).filteredOn { it.contains(unreadable) && it.contains(UNKNOWN_REASON) }.hasSize(2)
+        assertThat(logged).filteredOn { it.contains(unreadable) && it.contains(UNKNOWN_REASON) }.hasSize(3)
         assertThat(get(readable).statusCode).isEqualTo(200)
 
         // A known reason makes the same list readable again: only the stored value was at fault.
