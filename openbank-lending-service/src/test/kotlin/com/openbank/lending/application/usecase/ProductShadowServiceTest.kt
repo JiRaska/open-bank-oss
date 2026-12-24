@@ -69,9 +69,7 @@ class ProductShadowServiceTest {
             maxAttempts,
         )
 
-    private fun run(service: ProductShadowService = service()): Int {
-        return runBlocking { service.runOnce(100) }
-    }
+    private fun run(service: ProductShadowService = service()): Int = runBlocking { service.runOnce(100) }
 
     private fun outcomes() = queue.completed.values.map { it.outcome }
 

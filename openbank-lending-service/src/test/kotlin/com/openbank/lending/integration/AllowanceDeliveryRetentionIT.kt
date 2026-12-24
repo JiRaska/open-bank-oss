@@ -197,23 +197,22 @@ class AllowanceDeliveryRetentionIT {
     }
 
     /** Takes away what V40 added, before [dropRepaymentAllocation]: a shadow input points at a repayment. */
-    private fun dropProductIrShadow(): String =
-        "DROP TABLE lending_product_shadow_input; " +
-            "DROP TABLE lending_product_revision_ir; " +
-            "DROP FUNCTION forbid_lending_revision_ir_mutation(); " +
-            "ALTER TABLE loan " +
-            "DROP COLUMN product_ir_state, " +
-            "DROP COLUMN product_ir_product_code, " +
-            "DROP COLUMN product_ir_revision_id, " +
-            "DROP COLUMN product_ir_revision_number, " +
-            "DROP COLUMN product_ir_version, " +
-            "DROP COLUMN product_ir_hash; " +
-            "ALTER TABLE loan_application " +
-            "DROP COLUMN catalog_ir_state, " +
-            "DROP COLUMN catalog_ir_product_code, " +
-            "DROP COLUMN catalog_ir_revision_number, " +
-            "DROP COLUMN catalog_ir_version, " +
-            "DROP COLUMN catalog_ir_hash; "
+    private fun dropProductIrShadow(): String = "DROP TABLE lending_product_shadow_input; " +
+        "DROP TABLE lending_product_revision_ir; " +
+        "DROP FUNCTION forbid_lending_revision_ir_mutation(); " +
+        "ALTER TABLE loan " +
+        "DROP COLUMN product_ir_state, " +
+        "DROP COLUMN product_ir_product_code, " +
+        "DROP COLUMN product_ir_revision_id, " +
+        "DROP COLUMN product_ir_revision_number, " +
+        "DROP COLUMN product_ir_version, " +
+        "DROP COLUMN product_ir_hash; " +
+        "ALTER TABLE loan_application " +
+        "DROP COLUMN catalog_ir_state, " +
+        "DROP COLUMN catalog_ir_product_code, " +
+        "DROP COLUMN catalog_ir_revision_number, " +
+        "DROP COLUMN catalog_ir_version, " +
+        "DROP COLUMN catalog_ir_hash; "
 
     /** Takes away what V39 added, so that the V29 schema can be rebuilt. */
     private fun dropRepaymentAllocation(): String = "DROP TABLE loan_ledger_void; " +
