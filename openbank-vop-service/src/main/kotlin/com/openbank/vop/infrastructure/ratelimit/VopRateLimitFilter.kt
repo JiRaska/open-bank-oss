@@ -4,6 +4,7 @@
 
 package com.openbank.vop.infrastructure.ratelimit
 
+import com.openbank.libs.authz.CustomerContext
 import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.vop.application.port.out.VopMetricsPort
 import com.openbank.vop.application.port.out.VopRateLimitOutcome
@@ -109,9 +110,9 @@ class VopRateLimitFilter {
      */
     private fun edgeCustomer(ctx: ContainerRequestContext): String? =
         if (ServiceAccountIdentity.isPrincipal(identity, EDGE_PRINCIPAL)) {
-            ctx.getHeaderString(CUSTOMER_HEADER)
+            val header = ctx.getHeaderString(CustomerContext.HEADER)
                 ?.let { runCatching { UUID.fromString(it.trim()) }.getOrNull() }
-                ?.toString()
+            CustomerContext.resolve(identity, header, EDGE_CLIENTS).customerPartyIdOrNull?.toString()
         } else {
             null
         }
@@ -173,7 +174,7 @@ class VopRateLimitFilter {
         private const val DEFAULT_EDGE_TOTAL = 3000
         const val DEFAULT_EDGE_TOTAL_STR = "3000"
         private const val EDGE_PRINCIPAL = "service-account-openbank-edge"
-        private const val CUSTOMER_HEADER = "X-Customer-Party-Id"
+        private val EDGE_CLIENTS = setOf(CustomerContext.DEFAULT_CUSTOMER_ACTING_CLIENTS)
         private const val HTTP_TOO_MANY_REQUESTS = 429
         private const val RETRY_AFTER_SECONDS = 60
         private val PASS: Uni<Response?> = Uni.createFrom().nullItem()
