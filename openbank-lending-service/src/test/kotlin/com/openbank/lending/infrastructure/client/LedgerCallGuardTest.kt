@@ -6,6 +6,9 @@ package com.openbank.lending.infrastructure.client
 
 import com.openbank.lending.application.port.out.AccountingDayClosedException
 import com.openbank.lending.infrastructure.servicing.LendingCloseJobs
+import com.openbank.libs.api.error.DomainExceptionMapper
+import com.openbank.libs.api.error.ProblemDetail
+import com.openbank.libs.domain.error.DomainException
 import io.mockk.every
 import io.mockk.mockk
 import io.smallrye.mutiny.Uni
@@ -52,6 +55,18 @@ class LedgerCallGuardTest {
         )) {
             assertThat(failureFor(status, body)).isInstanceOf(WebApplicationException::class.java)
         }
+    }
+
+    @Test
+    fun `an endpoint answers a closed day with 409 and a text of its own`() {
+        val closed = failureFor(409, """{"error":"ledger detail","code":"ACCOUNTING_DAY_CLOSED"}""")
+
+        val response = DomainExceptionMapper().toResponse(closed as DomainException)
+
+        assertThat(response.status).isEqualTo(409)
+        val problem = response.entity as ProblemDetail
+        assertThat(problem.detail).isEqualTo("The ledger refused a posting into a closed accounting day")
+        assertThat(problem.toString()).doesNotContain("ledger detail")
     }
 
     @Test

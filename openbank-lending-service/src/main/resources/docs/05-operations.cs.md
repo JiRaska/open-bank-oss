@@ -250,6 +250,20 @@ vzdává déle, než lending čeká. Tyto případy samy neskončí:
 ověřte, co pod jejich referencemi eviduje transaction-service a hlavní kniha. Endpoint pro ruční uzavření
 takové úhrady neexistuje. Řádek neupravujte.
 
+Časové rozlišení úroku uloží celý požadavek na hlavní knihu do `lending_accrual_progress` ještě před
+odesláním a opakování odešle přesně tento požadavek. Když nasazení změní formát uloženého požadavku
+a některé rozlišení ještě není dokončené, nová verze ho odmítne s chybou `Persisted accrual request schema
+changed; reconciliation is required`. Úrok splátky pak zůstane nerozlišený a úhrada, která na něj čeká,
+zůstane `PENDING`.
+
+- Před takovým nasazením ověřte, že dotaz
+  `SELECT installment_id, loan_id, reference, requested_date FROM lending_accrual_progress WHERE completed_at IS NULL`
+  nic nevrací. Jinak nechte běžící verzi tato rozlišení nejdřív dokončit.
+- Pokud už k tomu došlo, vraťte se k verzi, která požadavek uložila (v mezích, které pro návrat stanoví
+  její migrace), nechte ji rozlišení dokončit a nasaďte znovu. Pokud se vrátit nelze, potřebuje nová verze
+  opravu, která přečte i starý formát.
+- Řádek neupravujte ani nemažte: hlavní kniha už pod `reference` může zápis evidovat.
+
 Storno zpětného zaúčtování označí každý úvěr v `loan_ledger_void` ještě před prvním protizápisem. Těsně
 před označením a znovu před přechodem do `UNWOUND` porovná pod zámkem úvěru jeho zápisy se schváleným
 plánem. Úvěr, který se liší, má úhradu nebo časové rozlišení úroku bez potvrzení, selže a neoznačí se.

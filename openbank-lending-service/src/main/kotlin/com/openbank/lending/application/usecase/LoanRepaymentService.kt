@@ -196,8 +196,10 @@ class LoanRepaymentService(
      * debited or posted is not taken or booked again. One case is not covered: that version could book the
      * interest of a not yet accrued installment directly as income under the `:interest` reference. The
      * accrual here recognizes it a second time, and the ledger answers the reused reference with the old
-     * journal. Such calls must be finished before this version runs (V39). Once part of it is settled the amount differs, and so must the references. The
-     * debit also gets a new one after a refusal: transaction-service answers the old one with the refusal.
+     * journal. Such calls must be finished before this version runs (V39).
+     *
+     * Once part of it is settled the amount differs, and so must the references. The debit also gets a new
+     * one after a refusal: transaction-service answers the old one with the refusal.
      */
     private fun remainderOf(loan: Loan, target: LoanInstallment, refused: Long, requestedBy: String): LoanRepayment {
         val id = Ids.newId()
@@ -332,7 +334,8 @@ class LoanRepaymentService(
 
     /**
      * Money may have been taken for this repayment, so it is neither dropped nor posted against an asset that
-     * is no longer there: it stays PENDING, is counted by the backlog gauge and needs a person. The loan lock and [refuseWhileInProgress] keep every known path from getting here.
+     * is no longer there: it stays PENDING, is counted by the backlog gauge and needs a person.
+     * The loan lock and [refuseWhileInProgress] keep every known path from getting here.
      */
     private fun requireOnBook(loan: Loan?, repayment: LoanRepayment): Loan {
         checkNotNull(loan) { "Loan ${repayment.loanId.value} disappeared" }

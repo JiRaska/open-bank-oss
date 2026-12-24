@@ -266,6 +266,19 @@ the rows with
 and check what transaction-service and the ledger hold under their references. There is no endpoint that
 closes such a repayment by hand. Do not edit the row.
 
+An accrual stores its complete ledger request in `lending_accrual_progress` before it is sent, and a retry
+sends exactly that request. If a deploy changes the format of the stored request while an accrual is
+unfinished, the new version refuses it with `Persisted accrual request schema changed; reconciliation is
+required`. The installment then stays unaccrued, and a repayment that needs the accrual stays `PENDING`.
+
+- Before such a deploy, check that
+  `SELECT installment_id, loan_id, reference, requested_date FROM lending_accrual_progress WHERE completed_at IS NULL`
+  returns nothing. Otherwise let the running version finish those accruals first.
+- If it has already happened, go back to the version that wrote the request, within the rollback limits of
+  its migrations, let it finish the accruals and deploy again. If you cannot go back, the new version needs
+  a fix that also reads the old format.
+- Do not edit or delete the row: the ledger may already hold a journal under `reference`.
+
 A ledger backfill void marks each loan in `loan_ledger_void` before it offsets the first leg. Just before
 the mark, and again before the loan becomes `UNWOUND`, the void compares the loan's ledger legs with the
 approved plan under the loan lock. A loan that differs, has a repayment or has an accrual without a

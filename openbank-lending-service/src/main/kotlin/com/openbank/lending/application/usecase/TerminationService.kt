@@ -93,7 +93,17 @@ class TerminationService(
                     // Paid interest is credit against interest only: it never reduced the principal owed.
                     val settled = partlySettled(loan, rows, paidThrough)
                     val interestCredit = minOf(settled.interest, quoteWith(null).accruedInterest)
-                    val quote = quoteWith(settled.principal + interestCredit)
+                    val scheduled = quoteWith(settled.principal + interestCredit)
+                    // Principal already repaid on the next installments is not repaid early: no fee on it.
+                    val charged = Settlement.earlyRepaymentCompensation(
+                        principal = scheduled.outstandingPrincipal - settled.principal,
+                        contractualCompensationRate = cap ?: BigDecimal.ZERO,
+                        legalCompensationCap = cap,
+                    )
+                    val quote = scheduled.copy(
+                        compensation = charged,
+                        total = scheduled.total - scheduled.compensation + charged,
+                    )
                     val entity = SettlementQuoteEntity().apply {
                         id = com.openbank.libs.domain.identifiers.Ids.newId()
                         this.loanId = loan.id.value
@@ -366,6 +376,7 @@ class TerminationService(
     /**
      * What repayments made after [quote] took off its amounts. Interest counts only up to the interest the
      * quote still asks for: any more was owed besides the quote and must not reduce the principal posted.
+     * The quoted day interest that is still unpaid is posted to Loans Receivable together with the principal.
      */
     private fun alreadyPosted(quote: SettlementQuoteEntity, repaid: Map<RepaymentComponent, BigDecimal>): Money {
         val quotedInterest = quote.accruedInterest - quote.unappliedCreditInterest

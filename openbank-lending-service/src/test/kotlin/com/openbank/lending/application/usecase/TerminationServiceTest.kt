@@ -210,6 +210,36 @@ class TerminationServiceTest {
         assertThat(saved.captured.unappliedCreditInterest).isEqualByComparingTo(quote.accruedInterest.amount)
     }
 
+    private fun quoteAfterRepaying(settledPrincipal: String): com.openbank.libs.lending.SettlementQuote {
+        val loan = loan(LoanStatus.ACTIVE).copy(principal = eur("10000.00"))
+        stubPack()
+        every { loans.findById(loan.id) } returns Uni.createFrom().item(loan)
+        val row = com.openbank.lending.domain.model.LoanInstallment(
+            loanId = loan.id, number = 1, dueDate = loan.firstDueDate, openingBalance = eur("10000.00"),
+            principal = eur("900.00"), interest = eur("100.00"), payment = eur("1000.00"),
+            closingBalance = eur("9100.00"), settledPrincipal = eur(settledPrincipal),
+        )
+        every { installments.findByLoan(loan.id) } returns Uni.createFrom().item(listOf(row))
+        val saved = slot<SettlementQuoteEntity>()
+        every { quotes.save(capture(saved)) } answers { Uni.createFrom().item(saved.captured) }
+
+        val quote = service.requestSettlementQuote(loan.id, "officer-1").await().indefinitely()
+
+        assertThat(saved.captured.compensation).isEqualByComparingTo(quote.compensation.amount)
+        assertThat(saved.captured.total).isEqualByComparingTo(quote.total.amount)
+        return quote
+    }
+
+    @Test
+    fun `compensation is charged only on principal that is still outstanding`() {
+        val untouched = quoteAfterRepaying("0.00")
+        val partlyRepaid = quoteAfterRepaying("800.00")
+
+        assertThat(untouched.compensation).isEqualTo(eur("100.00"))
+        assertThat(partlyRepaid.compensation).isEqualTo(eur("92.00"))
+        assertThat(untouched.total - partlyRepaid.total).isEqualTo(eur("808.00"))
+    }
+
     /** Quoted: principal 9,300.00, day interest [dayInterest]. Paid since: principal 100.00, interest 30.00. */
     private fun principalPostedAfterRepayment(dayInterest: String, creditInterest: String = "0.00"): Money {
         val loan = loan(LoanStatus.SETTLEMENT_QUOTED)

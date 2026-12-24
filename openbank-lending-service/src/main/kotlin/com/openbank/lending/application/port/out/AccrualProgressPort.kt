@@ -5,6 +5,7 @@
 package com.openbank.lending.application.port.out
 
 import com.openbank.lending.domain.model.LoanInstallment
+import com.openbank.libs.domain.error.Conflict
 import com.openbank.libs.domain.identifiers.LoanId
 import io.smallrye.mutiny.Uni
 import java.time.LocalDate
@@ -33,10 +34,11 @@ data class AccrualIntent(
 
 /**
  * The ledger refused a journal because its accounting day is closed. It looks the idempotency key up
- * first, so this also says that it holds no journal under that key yet.
+ * first, so this also says that it holds no journal under that key yet. An endpoint that lets it through
+ * answers 409 with this text; the ledger's own answer stays in the cause.
  */
 class AccountingDayClosedException(cause: Throwable) :
-    RuntimeException("The ledger refused a posting into a closed accounting day", cause)
+    Conflict("The ledger refused a posting into a closed accounting day", cause = cause)
 
 /** The loan is being voided, so no accrual may begin on it. */
 class LoanBeingVoidedException(loanId: UUID) : IllegalStateException("Loan $loanId is being voided")

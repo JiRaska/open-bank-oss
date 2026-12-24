@@ -7,6 +7,7 @@
 --     already have happened;
 --   * do not run the previous version while a partly settled installment exists. It would charge the
 --     whole installment again. The trigger refuses that write, but only after the borrower was debited.
+-- Dropping the tables would destroy the receipts of money already taken; that needs its own plan.
 --
 -- Rollout:
 --   * Do not use POST /loans/{id}/repayments until no pod of the previous version is left. Such a pod does
@@ -16,7 +17,6 @@
 --     accrues the same interest, and the income is recognized twice.
 --   * The ALTER TABLE statements lock installment exclusively, and the lock is held while every paid row is
 --     updated: loan reads and writes that need the table wait for the whole migration.
--- Dropping the tables would destroy the receipts of money already taken; that needs its own plan.
 
 -- NULL = no order pinned; the service then uses FEES,PENALTY,INTEREST,PRINCIPAL. Not backfilled: the
 -- order of an existing loan's revision was never recorded, and reading today's catalog would invent it.
