@@ -274,8 +274,12 @@ class LendingMapperTest {
     }
 
     @Test
-    fun `an incomplete stored identity reads as unknown, not as no IR`() {
-        assertThat(productIrPin("SIGNED", "LOAN", UUID.randomUUID(), null, 2, "a".repeat(64))).isNull()
-        assertThat(productIrPin("OTHER", null, null, null, null, null)).isNull()
+    fun `a stored identity that does not read back whole is incomplete, not unknown or no IR`() {
+        assertThat(productIrPin("SIGNED", "LOAN", UUID.randomUUID(), null, 2, "a".repeat(64)))
+            .isEqualTo(ProductIrPin.INCOMPLETE)
+        assertThat(productIrPin("SIGNED", "LOAN", UUID.randomUUID(), 3, 2, "not a hash"))
+            .isEqualTo(ProductIrPin.INCOMPLETE)
+        assertThat(productIrPin("OTHER", null, null, null, null, null)).isEqualTo(ProductIrPin.INCOMPLETE)
+        assertThat(productIrPin(null, null, null, null, null, null)).isNull()
     }
 }
