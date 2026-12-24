@@ -6,7 +6,7 @@ exercised DR drill, tracked as TTL'd attestations, never faked here. -->
 # Runbook — openbank-vuln-intel-watcher
 
 > Operational runbook for the `vuln-intel-watcher` service. Data domain **platform**,
-> classification **public**, datastore **PostgreSQL**.
+> classification **confidential**, datastore **PostgreSQL**.
 
 ## Service identity
 
@@ -16,14 +16,14 @@ exercised DR drill, tracked as TTL'd attestations, never faked here. -->
 | HTTP port | `8174` |
 | Data domain | platform |
 | Datastore | PostgreSQL (database `openbank_vulnintel`) |
-| Classification | public |
+| Classification | confidential |
 | Retention | "7 years" |
 | Lineage role | internal |
 
 ## Dependencies
 
-- **Upstream (this service consumes):** `prometheus`, `openbank-fetch-broker`, `litellm`
-- **Downstream (depends on this service):** `github`
+- **Upstream (this service consumes):** `openbank-fetch-broker`, `litellm`
+- **Downstream (depends on this service):** _none declared_
 
 A failure here propagates to the downstream services above — check them when
 triaging an incident that starts on `vuln-intel-watcher`.

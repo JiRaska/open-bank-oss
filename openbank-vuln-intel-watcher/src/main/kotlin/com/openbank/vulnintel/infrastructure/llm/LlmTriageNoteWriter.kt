@@ -22,10 +22,10 @@ import java.security.SecureRandom
  * prompt_hash resolves to the registry file).
  *
  * The model WRITES A NOTE; it decides nothing. Relevance is [com.openbank.vulnintel.domain.RelevanceRule]'s,
- * so advisory text that says "not affected" cannot suppress a filing, and there is no tool surface:
+ * so advisory text that says "not affected" cannot suppress a finding, and there is no tool surface:
  * nothing the model writes can cause a fetch or a write. The advisory goes only into a nonce-delimited
  * data section; the answer is ONE closed JSON object `{summary, mitigation}`; anything else is
- * discarded and the issue is filed without a note.
+ * discarded and the finding is recorded without a note.
  */
 class LlmTriageNoteWriter(
     private val gateway: LlmGatewayPort,
@@ -50,8 +50,8 @@ class LlmTriageNoteWriter(
             append("<cve>").append(vulnId).append("</cve>\n<running>\n")
             occurrences.take(MAX_ROWS).forEach { o ->
                 append("- namespace: ").append(o.namespace).append(" image: ").append(o.imageRepository)
-                    .append(" package: ").append(o.pkg).append(" installed: ").append(o.installedVersion)
-                    .append(" fixed: ").append(o.fixedVersion.ifBlank { "none" }).append('\n')
+                    .append(" package: ").append(o.pkg)
+                    .append(" installed: not reported fixed: ").append(o.fixedVersion.ifBlank { "none" }).append('\n')
             }
             append("</running>\n<advisory url=\"").append(advisory.url).append("\">\n")
             append("<<<BEGIN_UNTRUSTED_ADVISORY ").append(nonce).append(">>>\n")
@@ -69,7 +69,7 @@ class LlmTriageNoteWriter(
         val summary = node?.path("summary")?.asText("")?.trim().orEmpty()
         val mitigation = node?.path("mitigation")?.asText("")?.trim().orEmpty()
         if (summary.isEmpty() || mitigation.isEmpty()) {
-            log.warn("model answer is not the {summary, mitigation} object — discarded, filed without a note")
+            log.warn("model answer is not the {summary, mitigation} object — discarded, recorded without a note")
             return null
         }
         return TriageNote(summary.take(MAX_SUMMARY), mitigation.take(MAX_SUMMARY), 0)

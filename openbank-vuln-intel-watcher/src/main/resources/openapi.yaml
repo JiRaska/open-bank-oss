@@ -5,11 +5,11 @@
 openapi: 3.1.0
 info:
   title: Vuln Intel Watcher API
-  version: 1.0.0
+  version: 1.1.0
   description: >-
-    Internal control-plane agent API (ADR-0408 D4). One operator trigger for a run; the run is
-    bound by the same charter limits as the daily schedule. The agent's only write is a GitHub
-    issue or issue comment.
+    Internal control-plane agent API (ADR-0408 D4). The recorded triage notes with the state of
+    the last run, and one operator trigger for a run, bound by the same charter limits as the daily
+    schedule. The agent writes only to its own database.
   license:
     name: AGPL-3.0-only
     url: https://www.gnu.org/licenses/agpl-3.0.html
@@ -19,14 +19,31 @@ servers:
 tags:
   - name: Watcher runs
 paths:
+  /api/v1/vuln-intel-watcher/findings:
+    get:
+      tags: [Watcher runs]
+      operationId: listVulnIntelFindings
+      summary: List the recorded triage notes
+      description: >-
+        The newest record of each CVE, newest first, at most 200. An empty list means "nothing to
+        report" only when `enabled` is true and `lastRun` is recent and SUCCEEDED.
+      security: [{ bearerAuth: [ROLE_OPERATOR, ROLE_ADMIN] }]
+      responses:
+        '200':
+          description: The notes and the state of the last run
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VulnIntelReport' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /api/v1/vuln-intel-watcher/run:
     post:
       tags: [Watcher runs]
       operationId: triggerVulnIntelRun
       summary: Run the vuln-intel watcher once
       description: >-
-        Reads the running inventory, looks up OSV records for new critical CVEs and files or
-        comments at most max-issues-per-run issues, subject to runs_per_day, the kill switch and
+        Reads the running inventory, looks up OSV records for new critical CVEs and records
+        at most max-notes-per-run triage notes, subject to runs_per_day, the kill switch and
         tokens_per_run. A run refused by a limit answers 200 with `skippedReason` set; a run that
         could not see the inventory answers 200 with `blindReason` set and `livenessEarned: false`.
       security: [{ bearerAuth: [ROLE_OPERATOR, ROLE_ADMIN] }]
@@ -45,9 +62,43 @@ components:
     Unauthorized: { description: Authentication is required }
     Forbidden: { description: The authenticated role is not permitted }
   schemas:
+    VulnIntelReport:
+      type: object
+      required: [enabled, lastRun, findings]
+      properties:
+        enabled: { type: boolean, description: False while the kill switch is on; no run looks at anything }
+        lastRun:
+          description: Null when no run ever started
+          oneOf:
+            - { $ref: '#/components/schemas/LastRun' }
+            - { type: 'null' }
+        findings:
+          type: array
+          maxItems: 200
+          items: { $ref: '#/components/schemas/RecordedFinding' }
+    LastRun:
+      type: object
+      required: [startedAt, finishedAt, outcome, reason]
+      properties:
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: [string, 'null'], format: date-time }
+        outcome: { type: [string, 'null'], enum: [SUCCEEDED, DEGRADED, null], description: Null while unfinished }
+        reason: { type: [string, 'null'], description: Why a run could not see the inventory }
+    RecordedFinding:
+      type: object
+      required: [vulnId, matchedOn, advisoryUrl, affectedImages, summary, mitigation, modelId, recordedAt]
+      properties:
+        vulnId: { type: string }
+        matchedOn: { type: string }
+        advisoryUrl: { type: string, format: uri }
+        affectedImages: { type: array, items: { type: string } }
+        summary: { type: [string, 'null'], description: Model-written from untrusted advisory text }
+        mitigation: { type: [string, 'null'], description: Model-written proposal for a human }
+        modelId: { type: [string, 'null'] }
+        recordedAt: { type: string, format: date-time }
     VulnIntelRunResult:
       type: object
-      required: [inventorySeries, candidates, advisoriesFetched, advisoriesUnverified, relevant, issuesFiled,
+      required: [inventorySeries, candidates, advisoriesFetched, advisoriesUnverified, relevant, notesRecorded, issuesFiled,
         issuesCommented, deferred, tokensUsed, livenessEarned]
       properties:
         inventorySeries: { type: integer, minimum: 0 }
@@ -55,8 +106,9 @@ components:
         advisoriesFetched: { type: integer, minimum: 0 }
         advisoriesUnverified: { type: integer, minimum: 0, description: OSV reads that answered DENIED, NOT_RENDERABLE or did not parse }
         relevant: { type: integer, minimum: 0 }
-        issuesFiled: { type: integer, minimum: 0 }
-        issuesCommented: { type: integer, minimum: 0 }
+        notesRecorded: { type: integer, minimum: 0 }
+        issuesFiled: { type: integer, minimum: 0, deprecated: true, description: Always 0. The agent no longer writes issues }
+        issuesCommented: { type: integer, minimum: 0, deprecated: true, description: Always 0. The agent no longer writes issues }
         deferred: { type: integer, minimum: 0 }
         tokensUsed: { type: integer, minimum: 0 }
         skippedReason: { type: [string, 'null'] }

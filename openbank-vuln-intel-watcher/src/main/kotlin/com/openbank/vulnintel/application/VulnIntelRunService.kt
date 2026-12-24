@@ -7,8 +7,6 @@ package com.openbank.vulnintel.application
 
 import com.openbank.vulnintel.application.port.DraftTicketPolicyPort
 import com.openbank.vulnintel.application.port.InventoryPort
-import com.openbank.vulnintel.application.port.IssueResult
-import com.openbank.vulnintel.application.port.TriageIssuePort
 import com.openbank.vulnintel.application.port.TriageNotePort
 import com.openbank.vulnintel.application.port.VulnIntelStatePort
 import com.openbank.vulnintel.application.port.WebFetchPort
@@ -16,6 +14,7 @@ import com.openbank.vulnintel.domain.FindingDisposition
 import com.openbank.vulnintel.domain.InventoryEntry
 import com.openbank.vulnintel.domain.InventorySnapshot
 import com.openbank.vulnintel.domain.RelevanceRule
+import com.openbank.vulnintel.domain.RunOutcome
 import com.openbank.vulnintel.domain.SourceOutcome
 import com.openbank.vulnintel.domain.TriageNote
 import com.openbank.vulnintel.domain.VulnFinding
@@ -30,26 +29,17 @@ import java.time.ZoneOffset
 data class VulnIntelLimits(
     val tokensPerRun: Int,
     val runsPerDay: Int,
-    val maxIssuesPerRun: Int,
+    val maxNotesPerRun: Int,
     val maxLookupsPerRun: Int,
     val lookback: Duration,
-    /**
-     * ADR-0408 phasing: S4 starts with comments only; creating NEW issues is switched on after 30
-     * days of measured precision. False = a relevant CVE with no open `VEX triage` issue is
-     * DEFERRED (recorded, retried), never silently dropped.
-     */
-    val createIssues: Boolean,
 )
 
 private class RunTally {
     var fetched = 0
     var unverified = 0
     var relevant = 0
-    var filed = 0
-    var commented = 0
+    var recorded = 0
     var deferred = 0
-    var writerFailures = 0
-    var duplicates = 0
     var tokens = 0
 }
 
@@ -58,18 +48,18 @@ private class RunTally {
  *
  *  1. Read the running inventory. Unreachable or empty ⇒ the run is BLIND: no lookups, no
  *     findings, and no liveness — never "nothing affects us".
- *  2. Every CRITICAL CVE in it that no earlier run already filed/commented is a candidate; up to
+ *  2. Every CRITICAL CVE in it that no earlier run already stored a note for is a candidate; up to
  *     `maxLookupsPerRun` of them get their OSV record read through the broker.
  *  3. [RelevanceRule] decides relevance. The model only drafts the triage note; it is never asked
- *     whether to file, so injected advisory text cannot suppress (or cause) a filing.
- *  4. draft.ticket, after the OPA check: comment on the open `VEX triage: <CVE>` issue, else create
- *     one issue (if `createIssues`). One per CVE, deduplicated in Postgres and by a hidden marker.
+ *     whether to record, so injected advisory text cannot suppress (or cause) a finding.
+ *  4. draft.ticket, after the OPA check: the finding is stored in this agent's own database, which
+ *     admin-ui reads for authorised staff. It is never written to GitHub: which CVE runs in which
+ *     image is restricted runtime evidence and the tracker is public (ADR-0408).
  */
 class VulnIntelRunService(
     private val inventory: InventoryPort,
     private val web: WebFetchPort,
     private val notes: TriageNotePort,
-    private val issues: TriageIssuePort,
     private val policy: DraftTicketPolicyPort,
     private val state: VulnIntelStatePort,
     private val limits: VulnIntelLimits,
@@ -87,19 +77,30 @@ class VulnIntelRunService(
         if (state.runsStartedSince(startOfDay) >= limits.runsPerDay) {
             return result(RunTally(), 0, 0, skipped = "runs_per_day limit reached")
         }
-        state.recordRunStart(now)
+        val runId = state.recordRunStart(now)
+        val outcome = sweep()
+        state.recordRunEnd(
+            runId,
+            clock.instant(),
+            if (outcome.livenessEarned) RunOutcome.SUCCEEDED else RunOutcome.DEGRADED,
+            outcome.blindReason,
+        )
+        return outcome
+    }
 
+    @Suppress("ReturnCount")
+    private suspend fun sweep(): VulnIntelRunResult {
         val snapshot = inventory.snapshot()
         val available = when (snapshot) {
             is InventorySnapshot.Unavailable -> return result(RunTally(), 0, 0, blind = snapshot.reason)
             is InventorySnapshot.Available -> snapshot
         }
-        if (available.totalSeries == 0) {
-            return result(RunTally(), 0, 0, blind = "inventory is empty — trivy-operator reports no series")
+        if (available.totalReports == 0) {
+            return result(RunTally(), 0, 0, blind = "inventory is empty — no container has a scan report")
         }
 
         val byCve = available.critical.filter { VULN_ID.matches(it.vulnId) }.groupBy { it.vulnId }.toSortedMap()
-        val open = byCve.filterKeys { state.issueFor(VulnFinding.fingerprintOf(it)) == null }
+        val open = byCve.filterKeys { !state.hasNote(VulnFinding.fingerprintOf(it)) }
         val tally = RunTally()
         // Least-recently-examined first (never-examined before anything), id as the tie-break, so a
         // capped run rotates: what was looked at last run goes to the back of the queue.
@@ -112,7 +113,7 @@ class VulnIntelRunService(
             if (killed) break
             examine(cve, occurrences, tally)
         }
-        return result(tally, available.totalSeries, open.size)
+        return result(tally, available.totalReports, open.size)
     }
 
     private suspend fun examine(cve: String, occurrences: List<InventoryEntry>, tally: RunTally) {
@@ -147,9 +148,9 @@ class VulnIntelRunService(
 
     private suspend fun deliver(finding: VulnFinding, tally: RunTally) {
         val model = finding.note != null
-        if (tally.filed + tally.commented >= limits.maxIssuesPerRun) {
+        if (tally.recorded >= limits.maxNotesPerRun) {
             tally.deferred++
-            state.recordFinding(finding, FindingDisposition.DEFERRED, null, audit(finding, "not evaluated", model))
+            state.recordFinding(finding, FindingDisposition.DEFERRED, audit(finding, "not evaluated", model))
             return
         }
         val decision = policy.decide()
@@ -157,37 +158,22 @@ class VulnIntelRunService(
             tally.deferred++
             state.recordFinding(
                 finding,
-                FindingDisposition.NOT_FILED_POLICY_DENIED,
-                null,
+                FindingDisposition.POLICY_DENIED,
                 audit(finding, "deny: ${decision.reason}", model),
             )
             return
         }
-        val (disposition, url) = when (val r = issues.fileOrComment(finding, limits.createIssues)) {
-            is IssueResult.Filed -> FindingDisposition.FILED.also { tally.filed++ } to r.url
-            is IssueResult.Commented -> FindingDisposition.COMMENTED.also { tally.commented++ } to r.url
-            is IssueResult.Duplicate -> FindingDisposition.DUPLICATE.also { tally.duplicates++ } to r.url
-            is IssueResult.NotFiled -> {
-                tally.deferred++
-                val d = if (r.reason ==
-                    CREATE_DISABLED
-                ) {
-                    FindingDisposition.DEFERRED
-                } else {
-                    tally.writerFailures++
-                    FindingDisposition.NOT_FILED_WRITER_UNAVAILABLE
-                }
-                d to null
-            }
-        }
-        state.recordFinding(finding, disposition, url, audit(finding, "allow: ${decision.reason}", model, issue = true))
+        val disposition =
+            if (model) FindingDisposition.RECORDED else FindingDisposition.RECORDED_WITHOUT_NOTE
+        state.recordFinding(finding, disposition, audit(finding, "allow: ${decision.reason}", model, draft = true))
+        tally.recorded++
     }
 
-    private fun audit(finding: VulnFinding, policyDecision: String, model: Boolean, issue: Boolean = false) =
+    private fun audit(finding: VulnFinding, policyDecision: String, model: Boolean, draft: Boolean = false) =
         VulnIntelAudit(
             modelId = if (model) notes.modelId else null,
             promptHash = if (model) notes.promptHash else null,
-            toolCalls = listOfNotNull("prometheus.query", "web.fetch", if (issue) "draft.ticket" else null),
+            toolCalls = listOfNotNull("findings.read", "web.fetch", if (draft) "draft.ticket" else null),
             policyDecision = policyDecision,
             vulnId = finding.vulnId,
             advisoryUrl = finding.advisoryUrl,
@@ -201,14 +187,11 @@ class VulnIntelRunService(
             advisoriesFetched = t.fetched,
             advisoriesUnverified = t.unverified,
             relevant = t.relevant,
-            issuesFiled = t.filed,
-            issuesCommented = t.commented,
+            notesRecorded = t.recorded,
             deferred = t.deferred,
             tokensUsed = t.tokens,
             skippedReason = skipped,
             blindReason = blind,
-            writerFailures = t.writerFailures,
-            duplicates = t.duplicates,
         )
 
     companion object {
@@ -216,12 +199,9 @@ class VulnIntelRunService(
         const val OUTCOME_NOT_RELEVANT = "NOT_RELEVANT"
         const val OUTCOME_RELEVANT = "RELEVANT"
 
-        /** Reason the writer gives when only a comment was allowed and no triage issue exists. */
-        const val CREATE_DISABLED = "issue creation disabled (ADR-0408 S4 comments-only phase)"
-
         /**
-         * A vuln id becomes a URL path segment, and it comes from a metric label: only plain
-         * advisory-id characters pass, so a label cannot steer the fetch elsewhere.
+         * A vuln id becomes a URL path segment, and it comes from a scan report: only plain
+         * advisory-id characters pass, so a report cannot steer the fetch elsewhere.
          */
         val VULN_ID = Regex("^[A-Z]{2,10}-[0-9A-Za-z-]{4,40}$")
     }

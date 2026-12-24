@@ -9,13 +9,12 @@ import java.security.MessageDigest
 import java.time.Instant
 
 /**
- * One row of the running-image inventory: a trivy-operator `trivy_vulnerability_id` series
- * (ADR-0408 D1). [pkg] is the vulnerable package name Trivy reports (the `resource` label).
+ * One finding in one running container, from the restricted findings export (ADR-0408 D3).
+ * [pkg] is the vulnerable package name Trivy reports.
  */
 data class InventoryEntry(
     val vulnId: String,
     val pkg: String,
-    val installedVersion: String,
     val fixedVersion: String,
     val severity: String,
     val imageRepository: String,
@@ -23,12 +22,12 @@ data class InventoryEntry(
 )
 
 /**
- * What the run could see. [Unavailable] and an [Available] with zero series in total are both
+ * What the run could see. [Unavailable] and an [Available] with zero reports in total are both
  * BLIND: a run that cannot see what is running must never report "nothing affects us".
  */
 sealed interface InventorySnapshot {
-    /** [totalSeries] counts every vulnerability series; [critical] are the candidates this run triages. */
-    data class Available(val totalSeries: Int, val critical: List<InventoryEntry>) : InventorySnapshot
+    /** [totalReports] counts every scanned container; [critical] are the candidates this run triages. */
+    data class Available(val totalReports: Int, val critical: List<InventoryEntry>) : InventorySnapshot
 
     data class Unavailable(val reason: String) : InventorySnapshot
 }
@@ -55,25 +54,26 @@ data class Advisory(
     val packages: List<Pair<String, String>>,
 )
 
-/** What happened to a relevant advisory. A refused or skipped filing is never representable as a filed one. */
+/** What happened to a relevant advisory. A refused or skipped draft is never representable as a recorded one. */
 enum class FindingDisposition {
-    FILED,
-    COMMENTED,
-    DUPLICATE,
-    NOT_FILED_POLICY_DENIED,
-    NOT_FILED_WRITER_UNAVAILABLE,
+    /** Stored with a triage note: final. */
+    RECORDED,
+
+    /** Stored, but the model gave no note: a human can see it, and the next run tries the note again. */
+    RECORDED_WITHOUT_NOTE,
+    POLICY_DENIED,
     DEFERRED,
     ;
 
     companion object {
-        /** Completed outcomes; denials, writer failures and deferrals stay retryable. */
-        val TERMINAL_SUCCESSES: Set<FindingDisposition> = setOf(FILED, COMMENTED, DUPLICATE)
+        /** What a reviewer can read. Denials and deferrals are audit rows only. */
+        val VISIBLE: Set<FindingDisposition> = setOf(RECORDED, RECORDED_WITHOUT_NOTE)
     }
 }
 
 /**
- * A relevant advisory: one CVE, every running place it was seen. ONE issue per [vulnId] — the
- * fingerprint is the id alone, so a second image or a second run cannot file it again.
+ * A relevant advisory: one CVE, every running place it was seen. ONE note per [vulnId] — the
+ * fingerprint is the id alone, so a second image or a second run cannot draft it again.
  */
 data class VulnFinding(
     val vulnId: String,
@@ -93,7 +93,7 @@ data class VulnFinding(
     }
 }
 
-/** The model-written part of the issue. Advisory only: it can neither file nor suppress a finding. */
+/** The model-written part of the record. Advisory only: it can neither cause nor suppress a finding. */
 data class TriageNote(val summary: String, val mitigation: String, val tokensUsed: Int)
 
 /** Audit record per finding — the charter's `audit.capture` field set. */
@@ -107,6 +107,24 @@ data class VulnIntelAudit(
     val affectedImages: String,
 )
 
+/** How a started run ended. An unfinished run (a crash) has none, which readers show as such. */
+enum class RunOutcome { SUCCEEDED, DEGRADED }
+
+/** The latest run that started. [outcome] null = it has not finished. */
+data class LastRun(val startedAt: Instant, val finishedAt: Instant?, val outcome: RunOutcome?, val reason: String?)
+
+/** One CVE as a reviewer reads it: the match, where it runs and the model's note, if there is one. */
+data class RecordedFinding(
+    val vulnId: String,
+    val matchedOn: String,
+    val advisoryUrl: String,
+    val affectedImages: List<String>,
+    val summary: String?,
+    val mitigation: String?,
+    val modelId: String?,
+    val recordedAt: Instant,
+)
+
 /**
  * Run summary. Liveness is earned ONLY when the run could see a non-empty inventory and — if
  * there was anything to look up — read at least one advisory. Everything else is skipped or blind.
@@ -117,31 +135,26 @@ data class VulnIntelRunResult(
     val advisoriesFetched: Int,
     val advisoriesUnverified: Int,
     val relevant: Int,
-    val issuesFiled: Int,
-    val issuesCommented: Int,
+    val notesRecorded: Int,
     val deferred: Int,
     val tokensUsed: Int,
     val skippedReason: String? = null,
     val blindReason: String? = null,
-    /** Relevant findings the issue writer could not deliver (GitHub unreachable, no token, refused). */
-    val writerFailures: Int = 0,
-    /** Relevant findings already on record in GitHub (our marker found) — delivered by an earlier run. */
-    val duplicates: Int = 0,
 ) {
-    /** Relevant findings that are on GitHub after this run: filed, commented, or already there. */
-    val delivered: Int get() = issuesFiled + issuesCommented + duplicates
-
     /**
      * A run that saw the inventory and read its advisories — and, when it found something
-     * relevant, got at least one of those findings onto GitHub. A run whose every relevant
-     * finding was policy-denied (OPA fail-closed), writer-failed or deferred (comments-only phase
-     * with no triage issue to comment on) delivered nothing and is degraded, never a success.
+     * relevant, recorded at least one of those findings. A run whose every relevant finding was
+     * policy-denied (OPA fail-closed) or deferred delivered nothing and is degraded, never a success.
      */
     val livenessEarned: Boolean
         get() = skippedReason == null &&
             blindReason == null &&
             (candidates == 0 || advisoriesFetched > 0) &&
-            (relevant == 0 || delivered > 0)
+            (relevant == 0 || notesRecorded > 0)
+
+    /** API v1 compatibility: this agent no longer writes to GitHub, so both are always zero. */
+    val issuesFiled: Int get() = 0
+    val issuesCommented: Int get() = 0
 }
 
 fun sha256Hex(bytes: ByteArray): String =
