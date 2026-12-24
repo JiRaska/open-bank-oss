@@ -152,6 +152,10 @@ present while enabled. To roll back, stop new delegated creates, drain/reconcile
 binding and outbox record, then disable the writer — never reintroduce Redis or an unprovable legacy
 fingerprint as request authority.
 
+### Unreadable stored payment (500)
+
+`GET /api/v1/domestic-payments` or `GET /api/v1/domestic-payments/{id}` answers 500 with "A stored payment cannot be read" when a row holds a value the service does not know, for example a `reject_reason` written directly to the database. The list fails as a whole on purpose: it must not silently lack a payment. The log line "Stored domestic payment <paymentId> cannot be read" names the payment, the unknown value and the `traceId` from the response. Correct the stored value through an approved data correction and keep the original value in `reject_detail`. Never add an enum value just to make one row readable.
+
 ### Illegal status transition (409)
 
 The caller attempted a transition the state machine forbids (see [03 — API](./03-api.md)). Not retryable; fix the caller's target status.

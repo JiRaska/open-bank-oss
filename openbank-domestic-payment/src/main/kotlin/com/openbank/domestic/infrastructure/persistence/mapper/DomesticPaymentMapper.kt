@@ -15,6 +15,7 @@ import com.openbank.domestic.domain.model.InitiationOrigin
 import com.openbank.domestic.domain.model.RecordedFraudScore
 import com.openbank.domestic.infrastructure.persistence.entity.DomesticPaymentEntity
 import com.openbank.libs.domain.money.Money
+import java.util.UUID
 
 fun DomesticPayment.toEntity() = DomesticPaymentEntity().also {
     it.paymentId = id
@@ -67,7 +68,22 @@ fun DomesticPayment.toEntity() = DomesticPaymentEntity().also {
     it.admissionFraudRuleVersion = admissionFraudScore?.ruleVersion
 }
 
-fun DomesticPaymentEntity.toDomain() = DomesticPayment(
+/**
+ * A stored payment row holds a value this service cannot read, for example a reject reason written
+ * to the database by hand. The data is at fault, not the caller (#20422), so REST answers 500 and
+ * not the 400 of a plain [IllegalArgumentException]. It stays an [IllegalStateException] because
+ * the failure is deterministic and event consumers must not retry it.
+ */
+class UnreadableDomesticPaymentException(paymentId: UUID, cause: IllegalArgumentException) :
+    IllegalStateException("Stored domestic payment $paymentId cannot be read: ${cause.message}", cause)
+
+fun DomesticPaymentEntity.toDomain(): DomesticPayment = try {
+    readDomain()
+} catch (ex: IllegalArgumentException) {
+    throw UnreadableDomesticPaymentException(paymentId, ex)
+}
+
+private fun DomesticPaymentEntity.readDomain() = DomesticPayment(
     id = paymentId,
     idempotencyKey = idempotencyKey,
     status = DomesticPaymentStatus.valueOf(status),
