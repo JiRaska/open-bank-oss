@@ -406,6 +406,22 @@ authz:
     enforce: "${AUTHZ_FOUR_EYES_ENFORCE:false}"
 "%prod":
   quarkus:
+    # Calls to lending use its mTLS listener. This pod's own private-CA certificate is the client one.
+    tls:
+      lending-authority:
+        reload-period: 1h
+        key-store:
+          pem:
+            client:
+              cert: /mnt/internal-tls/tls.crt
+              key: /mnt/internal-tls/tls.key
+        trust-store:
+          pem:
+            certs: /mnt/internal-tls/ca.crt
+        protocols: TLSv1.3
+    rest-client:
+      lending-service:
+        tls-configuration-name: lending-authority
     http:
       # East-west mTLS: the 8443 listener must VALIDATE the caller's certificate, not merely offer
       # TLS. `quarkus.http.ssl.client-auth` is a BUILD-TIME property, so the container env
