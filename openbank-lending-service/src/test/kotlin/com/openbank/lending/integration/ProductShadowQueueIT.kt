@@ -76,7 +76,8 @@ class ProductShadowQueueIT {
     private fun store(input: RepaymentShadowInput = refusal()): RepaymentShadowInput =
         input.also { assertThat(onEventLoop { queue.enqueue(it).awaitSuspending() }).isTrue() }
 
-    private fun expireLease() = rows.sql("UPDATE lending_product_shadow_input SET claimed_at = now() - interval '1 day'")
+    private fun expireLease() =
+        rows.sql("UPDATE lending_product_shadow_input SET claimed_at = now() - interval '1 day'")
 
     private fun state() = rows.rows(
         "SELECT concat_ws('|', status, attempts, outcome, claim_token IS NULL) FROM lending_product_shadow_input",
@@ -151,7 +152,10 @@ class ProductShadowQueueIT {
         }
         val old = items.take(3).map { it.id }
         old.forEach {
-            rows.sql("UPDATE lending_product_shadow_input SET completed_at = now() - interval '181 days' WHERE id = ?", it)
+            rows.sql(
+                "UPDATE lending_product_shadow_input SET completed_at = now() - interval '181 days' WHERE id = ?",
+                it,
+            )
         }
         // Unfinished rows are never deleted, however old.
         rows.sql(

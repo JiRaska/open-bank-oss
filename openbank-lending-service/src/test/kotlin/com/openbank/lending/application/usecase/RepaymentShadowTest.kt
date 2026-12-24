@@ -29,6 +29,10 @@ import com.openbank.libs.product.ir.RepaymentComponent
 import com.openbank.libs.productrevision.IrSignatureVerifierPort
 import com.openbank.libs.productrevision.shadow.ProductShadowRecorder
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import io.smallrye.mutiny.Uni
+import kotlinx.coroutines.runBlocking
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Duration
@@ -37,10 +41,6 @@ import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.UUID
-import io.smallrye.mutiny.Uni
-import kotlinx.coroutines.runBlocking
-import org.assertj.core.api.Assertions.assertThat
-import org.junit.jupiter.api.Test
 
 /**
  * Capture and comparison together, over in-memory ports: lending's real split on one side, the real loader,

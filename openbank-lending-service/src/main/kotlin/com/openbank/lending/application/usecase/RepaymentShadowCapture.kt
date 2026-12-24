@@ -24,11 +24,11 @@ import com.openbank.libs.productrevision.shadow.ShadowNotComparable
 import io.micrometer.core.instrument.MeterRegistry
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
+import org.jboss.logging.Logger
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Duration
 import java.util.UUID
-import org.jboss.logging.Logger
 
 /**
  * Freezes what lending decided about a repayment, for the product-IR shadow (ADR-0352 phase 3).
