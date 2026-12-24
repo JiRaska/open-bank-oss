@@ -1395,6 +1395,19 @@ clients through 401, 429, 500, 503, malformed answers, a dropped connection, a t
 covers the check before submission, and `PaymentAdmissionJourneyIT` reads its columns from the real database.
 `DomesticBookingClockIT` runs the claim and the rejection in both orders against the real database.
 
+## 2026-12-22 — MCP payment-confirmation URL opens a platform ingress peer
+
+`mcp-service` now declares `QUARKUS_REST_CLIENT_DOMESTIC_PAYMENT_SERVICE_URL` as
+`https://domestic-payment.payments.svc:8443` and names the `domestic-payment-authority`
+TLS bucket. The client presents `mcp-service-internal-tls`, already mounted for the
+product-catalog hop, and trusts the fleet CA. The derived `domestic-payment-ingress-allow-list`
+therefore admits the `platform` namespace on 8443, not on the HTTP port 8116. A client
+certificate authenticates the transport only: domestic-payment still requires the bearer,
+and it grants `service-account-openbank-mcp` nothing. `get_payment_confirmation` stays
+refused at the MCP gate because no charter holds `query.payment_confirmation.readonly`.
+No new role, endpoint, or write path. Rollback: revert the URL, the TLS bucket and the
+env name, then regenerate the NetworkPolicy.
+
 ## 2026-12-22 — Operator reject or cancel refuses a claimed scheme dispatch
 
 An operator reject or cancel used the plain status update, which ignores `scheme_dispatched_at`.
