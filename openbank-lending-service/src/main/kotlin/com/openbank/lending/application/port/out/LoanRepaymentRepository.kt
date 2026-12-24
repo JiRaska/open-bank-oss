@@ -20,6 +20,7 @@ import java.util.UUID
  * caller's transaction and are only correct under [LoanRepository.withLocked]: the loan lock is what
  * keeps two repayments from being split over the same due amount.
  */
+@Suppress("TooManyFunctions")
 interface LoanRepaymentRepository {
     /** Writes the intent. It must commit before the first external call that carries its references. */
     fun create(repayment: LoanRepayment): Uni<LoanRepayment>

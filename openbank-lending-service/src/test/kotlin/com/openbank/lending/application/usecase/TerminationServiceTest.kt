@@ -22,6 +22,7 @@ import com.openbank.lending.infrastructure.compliance.CompliancePackGuard
 import com.openbank.lending.infrastructure.persistence.entity.SettlementQuoteEntity
 import com.openbank.lending.infrastructure.persistence.repository.SettlementQuoteRepository
 import com.openbank.libs.domain.identifiers.LoanApplicationId
+import com.openbank.libs.domain.identifiers.LoanId
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.lending.AmortizationMethod
 import com.openbank.libs.lending.compliance.AprDisclosure

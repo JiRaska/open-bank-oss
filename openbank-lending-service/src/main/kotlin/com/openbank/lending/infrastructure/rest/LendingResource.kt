@@ -13,9 +13,9 @@ import com.openbank.lending.application.port.`in`.RepayLoanUseCase
 import com.openbank.lending.application.port.`in`.RescheduleLoanUseCase
 import com.openbank.lending.application.port.`in`.ServicingUseCase
 import com.openbank.lending.application.port.`in`.WriteOffLoanUseCase
-import com.openbank.lending.application.usecase.OriginationRefusedException
 import com.openbank.lending.application.usecase.LoanRepaymentIncompleteException
 import com.openbank.lending.application.usecase.LoanRepaymentRefusedException
+import com.openbank.lending.application.usecase.OriginationRefusedException
 import com.openbank.lending.domain.model.ApplicationStateSummary
 import com.openbank.lending.domain.model.CollateralDecisionRequest
 import com.openbank.lending.domain.model.CollateralRequest

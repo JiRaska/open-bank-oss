@@ -10,9 +10,9 @@ import com.openbank.lending.application.port.out.LoanRepaymentRepository
 import com.openbank.lending.application.port.out.LoanRepository
 import com.openbank.lending.application.port.out.ProvisioningRepository
 import com.openbank.lending.domain.model.Loan
+import com.openbank.lending.domain.model.LoanInstallment
 import com.openbank.lending.domain.model.LoanProvisioningRecord
 import com.openbank.lending.domain.model.LoanStatus
-import com.openbank.lending.domain.model.LoanInstallment
 import io.smallrye.mutiny.Multi
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
@@ -34,10 +34,12 @@ class LedgerBackfillBookReader(
     fun plan(scope: BackfillScope, cutoverDate: LocalDate): Uni<BackfillPlan> =
         load(scope).flatMap { rows -> planOver(rows, cutoverDate) }
 
-    fun planOver(rows: List<Triple<Loan, List<LoanInstallment>, List<LoanProvisioningRecord>>>, cutoverDate: LocalDate): Uni<BackfillPlan> =
-        repayments.loansWithRepayments(rows.map { it.first.id.value }).map { repaid ->
-            LedgerBackfillPlanner.plan(cutoverDate, rows, LedgerBackfillService.BUSINESS_ZONE, repaid)
-        }
+    fun planOver(
+        rows: List<Triple<Loan, List<LoanInstallment>, List<LoanProvisioningRecord>>>,
+        cutoverDate: LocalDate,
+    ): Uni<BackfillPlan> = repayments.loansWithRepayments(rows.map { it.first.id.value }).map { repaid ->
+        LedgerBackfillPlanner.plan(cutoverDate, rows, LedgerBackfillService.BUSINESS_ZONE, repaid)
+    }
 
     /**
      * What a void has to offset: the loans of [scope] that are still ACTIVE. One loan that can no longer be

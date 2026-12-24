@@ -86,13 +86,7 @@ class InMemoryLoanRepayments : LoanRepaymentRepository {
     override fun complete(id: UUID, at: OffsetDateTime): Uni<Int> =
         finish(id) { it.copy(status = RepaymentStatus.COMPLETED, finishedAt = at) }
 
-    override fun refuse(
-        id: UUID,
-        code: String,
-        reason: String,
-        at: OffsetDateTime,
-        maxDebitAttempts: Int,
-    ): Uni<Int> =
+    override fun refuse(id: UUID, code: String, reason: String, at: OffsetDateTime, maxDebitAttempts: Int): Uni<Int> =
         if (rows.getValue(id).debitConfirmedAt != null || (debitAttempts[id] ?: 0) > maxDebitAttempts) {
             item(0)
         } else {

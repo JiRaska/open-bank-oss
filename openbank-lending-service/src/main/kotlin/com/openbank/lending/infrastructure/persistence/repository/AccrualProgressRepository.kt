@@ -23,6 +23,7 @@ import java.util.UUID
 
 /** A committed intent precedes HTTP; all local consequences of its receipt share one transaction. */
 @ApplicationScoped
+@Suppress("TooManyFunctions")
 class AccrualProgressRepository(private val sf: Mutiny.SessionFactory, private val mapper: ObjectMapper) :
     AccrualProgressPort {
     override fun begin(

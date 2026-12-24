@@ -76,7 +76,7 @@ class BorrowerCreditClientTest {
             status = it
             assertThatThrownBy { debit() }.isInstanceOf(IllegalStateException::class.java)
         }
-        assertThat(requests.map { it.valueDate }.toSet()).containsExactly(day)
+        assertThat(requests.map { it.valueDate }.toSet()).containsExactly(day.toString())
         assertThat(requests.map { it.sourceAccountId }.toSet()).containsExactly(account)
     }
 

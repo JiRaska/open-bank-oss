@@ -32,7 +32,7 @@ import java.util.UUID
 
 @ApplicationScoped
 // One adapter method per port method (hexagonal), like the fleet's other *RepositoryImpl.
-@Suppress("TooManyFunctions")
+@Suppress("TooManyFunctions", "SpreadOperator") // persistAll takes only varargs
 class LoanRepaymentRepositoryImpl(private val sf: Mutiny.SessionFactory) : LoanRepaymentRepository {
 
     override fun create(repayment: LoanRepayment): Uni<LoanRepayment> = sf.withTransaction { s ->
@@ -101,19 +101,14 @@ class LoanRepaymentRepositoryImpl(private val sf: Mutiny.SessionFactory) : LoanR
             .executeUpdate()
     }
 
-    override fun refuse(
-        id: UUID,
-        code: String,
-        reason: String,
-        at: OffsetDateTime,
-        maxDebitAttempts: Int,
-    ): Uni<Int> = sf.withTransaction { s ->
-        s.createMutationQuery(REFUSE)
-            .setParameter("id", id).setParameter("at", at).setParameter("attempts", maxDebitAttempts)
-            .setParameter("code", code).setParameter("reason", reason.take(MAX_REASON))
-            .setParameter("refused", RepaymentStatus.REFUSED).setParameter("pending", RepaymentStatus.PENDING)
-            .executeUpdate()
-    }
+    override fun refuse(id: UUID, code: String, reason: String, at: OffsetDateTime, maxDebitAttempts: Int): Uni<Int> =
+        sf.withTransaction { s ->
+            s.createMutationQuery(REFUSE)
+                .setParameter("id", id).setParameter("at", at).setParameter("attempts", maxDebitAttempts)
+                .setParameter("code", code).setParameter("reason", reason.take(MAX_REASON))
+                .setParameter("refused", RepaymentStatus.REFUSED).setParameter("pending", RepaymentStatus.PENDING)
+                .executeUpdate()
+        }
 
     override fun claimForRecovery(now: OffsetDateTime, next: OffsetDateTime, limit: Int): Uni<List<LoanRepayment>> =
         sf.withTransaction { s ->
@@ -126,7 +121,7 @@ class LoanRepaymentRepositoryImpl(private val sf: Mutiny.SessionFactory) : LoanR
 
     override fun pendingBacklog(): Uni<PendingRepayments> = sf.withSession { s ->
         s.createQuery(BACKLOG, Array<Any?>::class.java).setParameter("pending", RepaymentStatus.PENDING).singleResult
-    }.map { PendingRepayments(it[0] as Long, it[1] as OffsetDateTime?) }
+    }.map { PendingRepayments(it[0] as Long, it[1]?.let { oldest -> oldest as OffsetDateTime }) }
 
     override fun startVoid(loanId: LoanId, voidRequestId: UUID, at: OffsetDateTime): Uni<Unit> =
         sf.withTransaction { s ->

@@ -457,20 +457,35 @@ class LoanRepaymentIT {
             "INSERT INTO loan_application(id, party_id, requested_amount, currency, nominal_annual_rate, " +
                 "term_periods, first_due_date, status, proposed_by) " +
                 "VALUES (?, ?, ?, 'EUR', 0.05, ?, ?, 'DISBURSED', 'repayment-it')",
-            application, f.party, principal, dueInDays.size, firstDue,
+            application,
+            f.party,
+            principal,
+            dueInDays.size,
+            firstDue,
         )
         sql(
             "INSERT INTO loan(id, application_id, party_id, principal, currency, nominal_annual_rate, " +
                 "term_periods, method, first_due_date, status, allocation_order) " +
                 "VALUES (?, ?, ?, ?, 'EUR', 0.05, ?, 'ANNUITY', ?, 'ACTIVE', ?)",
-            f.loan, application, f.party, principal, dueInDays.size, firstDue, order,
+            f.loan,
+            application,
+            f.party,
+            principal,
+            dueInDays.size,
+            firstDue,
+            order,
         )
         dueInDays.forEachIndexed { i, days ->
             val opening = principal - i * PRINCIPAL
             sql(
                 "INSERT INTO installment(id, loan_id, number, due_date, currency, opening_balance, principal, " +
                     "interest, payment, closing_balance) VALUES (?, ?, ?, ?, 'EUR', ?, 100, 10, 110, ?)",
-                f.rows[i], f.loan, i + 1, today.plusDays(days.toLong()), opening, opening - PRINCIPAL,
+                f.rows[i],
+                f.loan,
+                i + 1,
+                today.plusDays(days.toLong()),
+                opening,
+                opening - PRINCIPAL,
             )
         }
         return f

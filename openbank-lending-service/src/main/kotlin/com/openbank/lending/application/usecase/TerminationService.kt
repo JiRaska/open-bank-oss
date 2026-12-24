@@ -4,9 +4,6 @@
 
 package com.openbank.lending.application.usecase
 
-import jakarta.inject.Inject
-import com.openbank.lending.domain.model.LoanInstallment
-import com.openbank.lending.application.port.out.LoanRepaymentRepository
 import com.openbank.lending.application.port.`in`.TerminateLoanUseCase
 import com.openbank.lending.application.port.out.CollateralRepository
 import com.openbank.lending.application.port.out.InstallmentRepository
@@ -15,10 +12,12 @@ import com.openbank.lending.application.port.out.LedgerPostingPort
 import com.openbank.lending.application.port.out.LendingOutboxMessage
 import com.openbank.lending.application.port.out.LoanApplicationRepository
 import com.openbank.lending.application.port.out.LoanEventEmitter
+import com.openbank.lending.application.port.out.LoanRepaymentRepository
 import com.openbank.lending.application.port.out.LoanRepository
 import com.openbank.lending.application.port.out.PostingKind
 import com.openbank.lending.domain.model.ForbearanceAssessment
 import com.openbank.lending.domain.model.Loan
+import com.openbank.lending.domain.model.LoanInstallment
 import com.openbank.lending.domain.model.LoanStatus
 import com.openbank.lending.domain.model.LoanTerminationPolicy
 import com.openbank.lending.infrastructure.compliance.CompliancePackGuard
@@ -32,6 +31,7 @@ import com.openbank.libs.lending.SettlementQuote
 import com.openbank.libs.lending.compliance.TerminationGround
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
+import jakarta.inject.Inject
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.LocalDate
@@ -334,11 +334,13 @@ class TerminationService(
 
     private fun withLoanQuote(loanId: LoanId, block: (Loan) -> Uni<SettlementQuote>): Uni<SettlementQuote> =
         loans.withLocked(loanId) { loan ->
-            loan?.let { repayments.refuseWhileVoiding(it.id).flatMap { _ -> block(loan) } } ?: Uni.createFrom().failure(IllegalArgumentException("Loan not found: $loanId"))
+            loan?.let { repayments.refuseWhileVoiding(it.id).flatMap { _ -> block(loan) } }
+                ?: Uni.createFrom().failure(IllegalArgumentException("Loan not found: $loanId"))
         }
 
     private fun withLoan(loanId: LoanId, block: (Loan) -> Uni<Loan>): Uni<Loan> = loans.withLocked(loanId) { loan ->
-        loan?.let { repayments.refuseWhileVoiding(it.id).flatMap { _ -> block(loan) } } ?: Uni.createFrom().failure(IllegalArgumentException("Loan not found: $loanId"))
+        loan?.let { repayments.refuseWhileVoiding(it.id).flatMap { _ -> block(loan) } }
+            ?: Uni.createFrom().failure(IllegalArgumentException("Loan not found: $loanId"))
     }
 
     private fun packFor(loan: Loan) = applications.findById(loan.applicationId).map { application ->

@@ -81,18 +81,25 @@ class LoanRepaymentRecoveryIT {
             "INSERT INTO loan_application(id, party_id, requested_amount, currency, nominal_annual_rate, " +
                 "term_periods, first_due_date, status, proposed_by) " +
                 "VALUES (?, ?, 100, 'EUR', 0.05, 1, ?, 'DISBURSED', 'recovery-it')",
-            application, party, due,
+            application,
+            party,
+            due,
         )
         update(
             "INSERT INTO loan(id, application_id, party_id, principal, currency, nominal_annual_rate, " +
                 "term_periods, method, first_due_date, status) " +
                 "VALUES (?, ?, ?, 100, 'EUR', 0.05, 1, 'ANNUITY', ?, 'ACTIVE')",
-            loan, application, party, due,
+            loan,
+            application,
+            party,
+            due,
         )
         update(
             "INSERT INTO installment(id, loan_id, number, due_date, currency, opening_balance, principal, " +
                 "interest, payment, closing_balance) VALUES (?, ?, 1, ?, 'EUR', 100, 100, 10, 110, 0)",
-            UUID.randomUUID(), loan, due,
+            UUID.randomUUID(),
+            loan,
+            due,
         )
         credit.silent += account
         given().contentType("application/json").header("Idempotency-Key", "k")

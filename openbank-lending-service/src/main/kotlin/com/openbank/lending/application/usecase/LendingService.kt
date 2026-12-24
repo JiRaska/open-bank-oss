@@ -30,8 +30,8 @@ import com.openbank.lending.application.port.out.InstallmentRepository
 import com.openbank.lending.application.port.out.LedgerPosting
 import com.openbank.lending.application.port.out.LedgerPostingPort
 import com.openbank.lending.application.port.out.LendingOutboxMessage
-import com.openbank.lending.application.port.out.LoanBeingVoidedException
 import com.openbank.lending.application.port.out.LoanApplicationRepository
+import com.openbank.lending.application.port.out.LoanBeingVoidedException
 import com.openbank.lending.application.port.out.LoanEventEmitter
 import com.openbank.lending.application.port.out.LoanRepaymentRepository
 import com.openbank.lending.application.port.out.LoanRepository
@@ -1544,7 +1544,9 @@ class LendingService @Inject constructor(
                 Uni.createFrom().failure(
                     IllegalStateException("A derecognized loan cannot be written off: ${loan.status}"),
                 )
-            else -> repayments.refuseWhileInProgress(loanId).flatMap { installments.findByLoan(loanId) }.flatMap { schedule ->
+            else -> repayments.refuseWhileInProgress(loanId).flatMap {
+                installments.findByLoan(loanId)
+            }.flatMap { schedule ->
                 val outstanding = outstandingBalance(loan, schedule)
                 if (!outstanding.isPositive()) {
                     Uni.createFrom().failure(

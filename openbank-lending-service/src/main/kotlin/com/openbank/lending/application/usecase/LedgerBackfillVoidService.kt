@@ -273,7 +273,7 @@ class LedgerBackfillVoidService(
         request: LedgerBackfillVoidRequestEntity,
         executor: String,
     ): Uni<VoidLoanOutcome> = startVoid(loan, request.id)
-        .map { it as Loan? }
+        .map<Loan?> { it }
         .onFailure(IllegalStateException::class.java).recoverWithItem { e ->
             log.warnf("backfill void: loan %s not voided: %s", loan.loanId, e.message)
             null
@@ -373,26 +373,27 @@ class LedgerBackfillVoidService(
         valueDate = voidDate,
     )
 
-    private fun unwind(plan: LoanBackfillPlan, loan: Loan, executor: String): Uni<Unit> = loans.withLocked(loan.id) { current ->
-        checkNotNull(current) { "loan ${loan.id.value} is gone" }
-        if (current.status == LoanStatus.UNWOUND) {
-            Uni.createFrom().item(Unit)
-        } else {
-            requireAsPlanned(current, plan)
-                .flatMap { loans.update(current.copy(status = LoanStatus.UNWOUND)) }
-                .call { unwound ->
-                    events.emit(evidence(current, executor)).call { _ ->
-                        events.emitExposureFact(
-                            unwound,
-                            LoanExposureChange.Ended,
-                            clock.instant(),
-                            knownSynthetic = true,
-                        )
+    private fun unwind(plan: LoanBackfillPlan, loan: Loan, executor: String): Uni<Unit> =
+        loans.withLocked(loan.id) { current ->
+            checkNotNull(current) { "loan ${loan.id.value} is gone" }
+            if (current.status == LoanStatus.UNWOUND) {
+                Uni.createFrom().item(Unit)
+            } else {
+                requireAsPlanned(current, plan)
+                    .flatMap { loans.update(current.copy(status = LoanStatus.UNWOUND)) }
+                    .call { unwound ->
+                        events.emit(evidence(current, executor)).call { _ ->
+                            events.emitExposureFact(
+                                unwound,
+                                LoanExposureChange.Ended,
+                                clock.instant(),
+                                knownSynthetic = true,
+                            )
+                        }
                     }
-                }
-                .map { }
+                    .map { }
+            }
         }
-    }
 
     private fun evidence(loan: Loan, actor: String): LendingOutboxMessage {
         val id = loan.id.value

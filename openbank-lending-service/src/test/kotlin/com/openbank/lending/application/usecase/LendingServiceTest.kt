@@ -63,7 +63,6 @@ import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.unmockkStatic
 import io.mockk.verify
-import io.mockk.verifyOrder
 import io.smallrye.mutiny.Uni
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -2173,7 +2172,7 @@ class LendingServiceTest {
         val outcome = service.runProvisioningCycle("2026-06", LocalDate.parse("2026-06-01"), 500)
             .await().indefinitely()
 
-        assertThat(outcome.journalsPosted).isZero()
+        assertThat(outcome.journalsQueued).isZero()
         verify(exactly = 0) { provisioning.save(any()) }
     }
 

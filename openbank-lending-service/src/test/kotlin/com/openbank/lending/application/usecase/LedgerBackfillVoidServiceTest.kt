@@ -16,7 +16,6 @@ import com.openbank.lending.application.port.out.LoanEventEmitter
 import com.openbank.lending.application.port.out.LoanRepository
 import com.openbank.lending.application.port.out.ProvisioningRepository
 import com.openbank.lending.domain.model.Loan
-import com.openbank.lending.domain.model.LoanApplicationId
 import com.openbank.lending.domain.model.LoanInstallment
 import com.openbank.lending.domain.model.LoanRepayment
 import com.openbank.lending.domain.model.LoanStatus
@@ -24,6 +23,7 @@ import com.openbank.lending.domain.model.RepaymentComponent
 import com.openbank.lending.domain.model.RepaymentSource
 import com.openbank.lending.infrastructure.persistence.entity.LedgerBackfillRequestEntity
 import com.openbank.lending.infrastructure.persistence.entity.LedgerBackfillVoidRequestEntity
+import com.openbank.libs.domain.identifiers.LoanApplicationId
 import com.openbank.libs.domain.identifiers.LoanId
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.governance.ProposalState
@@ -57,8 +57,14 @@ class LedgerBackfillVoidServiceTest {
         status = LoanStatus.ACTIVE, disbursedAt = at, createdAt = at,
     )
     private var row = LoanInstallment(
-        loanId = loan.id, number = 1, dueDate = loan.firstDueDate, openingBalance = eur("100.00"),
-        principal = eur("100.00"), interest = eur("1.00"), payment = eur("101.00"), closingBalance = eur("0.00"),
+        loanId = loan.id,
+        number = 1,
+        dueDate = loan.firstDueDate,
+        openingBalance = eur("100.00"),
+        principal = eur("100.00"),
+        interest = eur("1.00"),
+        payment = eur("101.00"),
+        closingBalance = eur("0.00"),
     )
     private val other = loan.copy(id = LoanId.random())
     private var others = emptyList<Loan>()

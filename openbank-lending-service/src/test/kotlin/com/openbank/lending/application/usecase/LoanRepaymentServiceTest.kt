@@ -20,11 +20,11 @@ import com.openbank.lending.application.port.out.PostingKind
 import com.openbank.lending.application.port.out.PreparedAccrualPosting
 import com.openbank.lending.application.port.out.ProvisioningRepository
 import com.openbank.lending.domain.model.Loan
-import com.openbank.lending.domain.model.LoanApplicationId
 import com.openbank.lending.domain.model.LoanInstallment
 import com.openbank.lending.domain.model.LoanStatus
 import com.openbank.lending.domain.model.RepaymentComponent
 import com.openbank.lending.domain.model.RepaymentStatus
+import com.openbank.libs.domain.identifiers.LoanApplicationId
 import com.openbank.libs.domain.identifiers.LoanId
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.idempotency.IdempotencyKeyReusedException
