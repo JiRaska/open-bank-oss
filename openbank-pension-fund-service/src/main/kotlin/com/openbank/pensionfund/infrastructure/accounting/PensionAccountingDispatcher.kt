@@ -5,6 +5,7 @@ package com.openbank.pensionfund.infrastructure.accounting
 
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.persistence.outbox.AbstractOutboxDispatcher
+import com.openbank.libs.persistence.outbox.OutboxDispatch
 import com.openbank.libs.persistence.outbox.OutboxEntry
 import com.openbank.libs.persistence.outbox.OutboxEventPublisher
 import com.openbank.libs.persistence.outbox.OutboxRepository
@@ -40,7 +41,9 @@ class PensionAccountingDispatcher(
         if (config.deliveryEnabled()) dispatchScheduledBatch()
     }
 
-    @Bulkhead(1)
+    // ADR-0327 D6: the v2 loop starts up to SEND_CONCURRENCY deliveries of one batch at once, each for
+    // a different fund. A smaller bulkhead rejects the overflow, which abandons the whole batch.
+    @Bulkhead(OutboxDispatch.SEND_CONCURRENCY)
     @Timeout(DELIVERY_TIMEOUT_MS)
     override suspend fun publishWithResilience(entry: OutboxEntry) = publisher.publish(entry)
 }
