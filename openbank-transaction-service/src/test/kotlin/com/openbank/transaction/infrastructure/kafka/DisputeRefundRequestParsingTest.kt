@@ -9,7 +9,6 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
-import java.math.BigDecimal
 import java.util.UUID
 
 class DisputeRefundRequestParsingTest {
@@ -19,7 +18,7 @@ class DisputeRefundRequestParsingTest {
     fun `an approved refund of an unauthorised payment is read`() {
         val request = checkNotNull(parse(event()))
         assertThat(request.fullRefund).isTrue()
-        assertThat(request.amount).isEqualTo(BigDecimal("700.10"))
+        assertThat(request.amount).isEqualByComparingTo("700.10")
         assertThat(request.currencyCode).isEqualTo("CZK")
         assertThat(request.dueDate).hasToString("2026-12-03")
         assertThat(listOf(request.makerId, request.checkerId)).containsExactly("maker", "checker")

@@ -14,7 +14,7 @@ import com.openbank.transaction.domain.model.Transaction
 import com.openbank.transaction.infrastructure.persistence.entity.DisputeRefundEntity
 import com.openbank.transaction.infrastructure.persistence.entity.TransactionEntity
 import io.quarkus.hibernate.reactive.panache.Panache
-import io.quarkus.hibernate.reactive.panache.PanacheRepositoryBase
+import io.quarkus.hibernate.reactive.panache.kotlin.PanacheRepositoryBase
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped

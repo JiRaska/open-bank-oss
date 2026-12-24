@@ -4,7 +4,7 @@
 
 package com.openbank.transaction.infrastructure.persistence.entity
 
-import io.quarkus.hibernate.reactive.panache.PanacheEntityBase
+import io.quarkus.hibernate.reactive.panache.kotlin.PanacheEntityBase
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.Id
