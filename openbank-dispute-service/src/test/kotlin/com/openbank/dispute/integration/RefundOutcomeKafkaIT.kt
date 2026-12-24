@@ -94,8 +94,8 @@ class RefundOutcomeKafkaIT {
         // Two disputes opened in one millisecond would share a reference.
         Thread.sleep(2)
         val decision = ResolveDisputeRequest(outcome = RemediationOutcome.UPHELD, resolvedBy = "maker")
-        await(decisions.resolve(dispute.id, decision, "maker"))
-        await(refunds.approve(dispute.id, "checker"))
+        val resolved = await(decisions.resolve(dispute.id, decision, "maker"))
+        await(refunds.approve(dispute.id, checkNotNull(resolved.refund).revision, "checker"))
         return dispute.id
     }
 

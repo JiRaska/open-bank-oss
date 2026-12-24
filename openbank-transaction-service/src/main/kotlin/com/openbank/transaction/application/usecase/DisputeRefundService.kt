@@ -68,7 +68,9 @@ class DisputeRefundService(
         val stored = refunds.receive(
             request = request,
             decide = { original, alreadyRefunded -> DisputeRefundPolicy.refusal(request, original, alreadyRefunded) },
-            refused = { reason -> outcome(DisputeRefund(request, DisputeRefundStatus.REFUSED, reason)) },
+            refused = { reason ->
+                outcome(DisputeRefund(request, DisputeRefundStatus.REFUSED, reason), mapper, clock)
+            },
         )
         if (request.attempt < stored.request.attempt) {
             log.infof("Attempt %d of dispute %s was already replaced", request.attempt, request.disputeId)
@@ -157,7 +159,10 @@ class DisputeRefundService(
         val id = checkNotNull(refund.refundTransactionId)
         when (checkNotNull(transactions.findById(id)) { "Refund transaction $id is missing" }.status) {
             TransactionStatus.COMPLETED ->
-                refunds.post(refund.request.disputeId, outcome(refund.copy(status = DisputeRefundStatus.POSTED)))
+                refunds.post(
+                    refund.request.disputeId,
+                    outcome(refund.copy(status = DisputeRefundStatus.POSTED), mapper, clock),
+                )
             TransactionStatus.FAILED -> handOver(refund, DisputeRefundRefusal.PAYMENT_FAILED)
             // The workflow id is derived from the transaction, so starting it again is a no-op.
             else -> dispatch.start(id)
@@ -166,30 +171,31 @@ class DisputeRefundService(
 
     private suspend fun handOver(refund: DisputeRefund, reason: DisputeRefundRefusal) {
         val due = refund.copy(status = DisputeRefundStatus.MANUAL_DUE, refusal = reason)
-        refunds.handOver(refund.request.disputeId, from = refund.status, reason = reason, event = outcome(due))
+        val event = outcome(due, mapper, clock)
+        refunds.handOver(refund.request.disputeId, from = refund.status, reason = reason, event = event)
     }
-
-    private fun outcome(refund: DisputeRefund): OutboxMessage = OutboxMessage(
-        aggregateId = refund.request.disputeId,
-        eventType = DisputeRefundOutcomeEvent.EVENT_TYPE,
-        payload = mapper.writeValueAsString(
-            DisputeRefundOutcomeEvent(
-                disputeId = refund.request.disputeId,
-                refundAttempt = refund.request.attempt,
-                outcome = refund.status,
-                reason = refund.refusal,
-                originalTransactionId = refund.request.originalTransactionId,
-                refundTransactionId = refund.refundTransactionId,
-                accountId = refund.request.accountId,
-                amount = refund.request.amount,
-                currencyCode = refund.request.currencyCode,
-                occurredAt = Instant.now(clock),
-            ),
-        ),
-    )
 
     private companion object {
         const val BATCH_SIZE = 100
         const val INITIATED_EVENT = "openbank.transactions.transaction.initiated"
     }
 }
+
+private fun outcome(refund: DisputeRefund, mapper: ObjectMapper, clock: Clock): OutboxMessage = OutboxMessage(
+    aggregateId = refund.request.disputeId,
+    eventType = DisputeRefundOutcomeEvent.EVENT_TYPE,
+    payload = mapper.writeValueAsString(
+        DisputeRefundOutcomeEvent(
+            disputeId = refund.request.disputeId,
+            refundAttempt = refund.request.attempt,
+            outcome = refund.status,
+            reason = refund.refusal,
+            originalTransactionId = refund.request.originalTransactionId,
+            refundTransactionId = refund.refundTransactionId,
+            accountId = refund.request.accountId,
+            amount = refund.request.amount,
+            currencyCode = refund.request.currencyCode,
+            occurredAt = Instant.now(clock),
+        ),
+    ),
+)

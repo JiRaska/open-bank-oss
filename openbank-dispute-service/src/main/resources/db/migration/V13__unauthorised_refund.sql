@@ -14,6 +14,9 @@ ALTER TABLE disputes ADD COLUMN refund_attempt INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE disputes ADD COLUMN refund_manual_reference VARCHAR(140);
 ALTER TABLE disputes ADD COLUMN refund_manual_recorded_by VARCHAR(255);
 ALTER TABLE disputes ADD COLUMN refund_manual_confirmed_by VARCHAR(255);
+-- What the second person must have reviewed, and who may not be that person (a JSON array of names).
+ALTER TABLE disputes ADD COLUMN refund_revision INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE disputes ADD COLUMN refund_changed_by TEXT;
 
 ALTER TABLE disputes ADD CONSTRAINT ck_disputes_refund_status CHECK (refund_status IN
     ('UNDECIDED', 'AWAITING_APPROVAL', 'REQUESTED', 'POSTED', 'REFUSED', 'MANUAL_DUE',

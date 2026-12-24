@@ -8,6 +8,7 @@ import com.openbank.dispute.application.port.`in`.RefundUseCase
 import com.openbank.dispute.domain.model.CorrectClaimRequest
 import com.openbank.dispute.domain.model.Dispute
 import com.openbank.dispute.domain.model.ManualRefundRequest
+import com.openbank.dispute.domain.model.ReviewedRefund
 import com.openbank.libs.authz.Authorize
 import io.quarkus.security.identity.SecurityIdentity
 import io.smallrye.mutiny.Uni
@@ -35,7 +36,8 @@ class DisputeRefundResource(private val refunds: RefundUseCase, private val iden
     @Path("/approve")
     @Authorize(action = "dispute.refund.approve", resource = "#id")
     @Operation(summary = "Approve the refund another person decided")
-    fun approve(@PathParam("id") id: UUID): Uni<Response> = answer(refunds.approve(id, identity.principal.name))
+    fun approve(@PathParam("id") id: UUID, reviewed: ReviewedRefund?): Uni<Response> =
+        withRevision(reviewed) { refunds.approve(id, it, identity.principal.name) }
 
     @POST
     @Path("/correct")
@@ -55,8 +57,15 @@ class DisputeRefundResource(private val refunds: RefundUseCase, private val iden
     @Path("/manual-payment/confirm")
     @Authorize(action = "dispute.refund.confirmManual", resource = "#id")
     @Operation(summary = "Confirm the manual payment another person recorded")
-    fun confirmManualPayment(@PathParam("id") id: UUID): Uni<Response> =
-        answer(refunds.confirmManualPayment(id, identity.principal.name))
+    fun confirmManualPayment(@PathParam("id") id: UUID, reviewed: ReviewedRefund?): Uni<Response> =
+        withRevision(reviewed) { refunds.confirmManualPayment(id, it, identity.principal.name) }
+
+    private fun withRevision(reviewed: ReviewedRefund?, confirm: (Int) -> Uni<Dispute?>): Uni<Response> {
+        val revision = reviewed?.revision ?: return Uni.createFrom().item(
+            refusal(Response.Status.BAD_REQUEST.statusCode, IllegalArgumentException("revision is required")),
+        )
+        return answer(confirm(revision))
+    }
 }
 
 private const val UNPROCESSABLE_ENTITY = 422

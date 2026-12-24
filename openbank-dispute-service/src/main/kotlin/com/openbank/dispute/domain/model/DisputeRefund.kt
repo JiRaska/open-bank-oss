@@ -69,7 +69,32 @@ data class DisputeRefund(
     val manualReference: String? = null,
     val manualRecordedBy: String? = null,
     val manualConfirmedBy: String? = null,
+    /** Grows with every decision, correction and recorded payment: names what a second person reviewed. */
+    val revision: Int = 0,
+    /** Everybody who changed the claim or the refund since the last approval. None of them may approve it. */
+    val changedBy: Set<String> = emptySet(),
 ) {
+    fun changed(person: String): DisputeRefund = copy(revision = revision + 1, changedBy = changedBy + person)
+
+    /** The claim is accepted, or accepted again, by [person]; every earlier step is void. */
+    fun accepted(person: String): DisputeRefund = DisputeRefund(
+        status = RefundStatus.AWAITING_APPROVAL,
+        dueDate = dueDate,
+        decidedBy = person,
+        attempt = attempt,
+        revision = revision,
+        changedBy = changedBy,
+    ).changed(person)
+
+    /**
+     * [person] confirms what they saw as [reviewed]. Throws [IllegalStateException] when it changed
+     * since, [IllegalArgumentException] when they changed it themselves.
+     */
+    fun requireReview(reviewed: Int, person: String) {
+        check(reviewed == revision) { "The refund changed since revision $reviewed, it is now at $revision" }
+        require(person !in changedBy) { "The refund must be confirmed by a different person than changed it" }
+    }
+
     /**
      * The refund after the dispute's status is set to [status] without a remediation outcome.
      * Throws [IllegalStateException] when that change is not allowed any more: once the refund was
@@ -96,6 +121,8 @@ data class DisputeRefund(
             status = if (over) RefundStatus.NOT_DUE else RefundStatus.UNDECIDED,
             dueDate = dueDate,
             attempt = attempt,
+            revision = revision + 1,
+            changedBy = changedBy,
         )
     }
 

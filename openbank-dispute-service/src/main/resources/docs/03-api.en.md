@@ -81,8 +81,8 @@ Legacy rows may only form a prefix of the chain; a legacy row after a versioned 
 An `UNAUTHORIZED` dispute carries a `refund` object with a legal deadline: the end of the business day after the report (Directive 2015/2366 Art. 73).
 
 1. `POST /api/v1/disputes/{id}/resolve` with `UPHELD` or `PARTIAL` moves it to `AWAITING_APPROVAL`.
-2. `POST /api/v1/disputes/{id}/refund/approve`, by a different signed-in person, moves it to `REQUESTED` and asks transaction-service to book it.
-3. The outcome comes back as `POSTED`, `REFUSED` or `MANUAL_DUE`. For `MANUAL_DUE`, staff pay the customer and record it with `POST /api/v1/disputes/{id}/refund/manual-payment`; a different person confirms it with `.../manual-payment/confirm`.
+2. `POST /api/v1/disputes/{id}/refund/approve`, by a signed-in person who neither decided nor corrected it, with the `refund.revision` they reviewed, moves it to `REQUESTED` and asks transaction-service to book it.
+3. The outcome comes back as `POSTED`, `REFUSED` or `MANUAL_DUE`. For `MANUAL_DUE`, staff pay the customer and record it with `POST /api/v1/disputes/{id}/refund/manual-payment`; a different person confirms it with `.../manual-payment/confirm` and the revision. If anything changed since that revision, both answer `409`.
 
 A `REFUSED` claim that named a wrong amount or currency is put right with `POST /api/v1/disputes/{id}/refund/correct`, on the same dispute, so the deadline still runs from the first report. The correction is a new decision and goes back to step 2.
 

@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: dispute-service
     app.kubernetes.io/part-of: dispute
   annotations:
-    openbank.tech/policy-checksum: "b49f7b9a2de9305a"
+    openbank.tech/policy-checksum: "fac2459657bbe2a5"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1132,7 +1132,9 @@ data:
     #
     #   DisputeRefundResource (/api/v1/disputes/{id}/refund, #15759)
     #     POST /approve                 dispute.refund.approve      → dispute-staff-write  (THIS FILE)
+    #     POST /correct                 dispute.refund.correct      → dispute-staff-write  (THIS FILE)
     #     POST /manual-payment          dispute.refund.recordManual → dispute-staff-write  (THIS FILE)
+    #     POST /manual-payment/confirm  dispute.refund.confirmManual → dispute-staff-write (THIS FILE)
     #     The second person is enforced by the service, which compares both authenticated principals.
     #
     #   ComplaintResource (/api/v1/complaints)
@@ -1185,7 +1187,9 @@ data:
     		"dispute.withdraw",
     		"dispute.escalate",
     		"dispute.refund.approve",
+    		"dispute.refund.correct",
     		"dispute.refund.recordManual",
+    		"dispute.refund.confirmManual",
     		"complaint.update",
     	}
     }

@@ -4,6 +4,7 @@
 
 package com.openbank.dispute.infrastructure.persistence.mapper
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.dispute.domain.model.Dispute
 import com.openbank.dispute.domain.model.DisputeEvidence
 import com.openbank.dispute.domain.model.DisputeRefund
@@ -55,6 +56,8 @@ class DisputeMapper {
         e.refundManualReference = refund?.manualReference
         e.refundManualRecordedBy = refund?.manualRecordedBy
         e.refundManualConfirmedBy = refund?.manualConfirmedBy
+        e.refundRevision = refund?.revision ?: 0
+        e.refundChangedBy = refund?.changedBy?.takeIf { it.isNotEmpty() }?.let(NAMES::writeValueAsString)
     }
 
     private fun refundOf(e: DisputeEntity): DisputeRefund? = e.refundDueDate?.let { dueDate ->
@@ -69,6 +72,8 @@ class DisputeMapper {
             manualReference = e.refundManualReference,
             manualRecordedBy = e.refundManualRecordedBy,
             manualConfirmedBy = e.refundManualConfirmedBy,
+            revision = e.refundRevision,
+            changedBy = e.refundChangedBy?.let { NAMES.readValue(it, Array<String>::class.java).toSet() }.orEmpty(),
         )
     } ?: if (e.disputeType == DisputeType.UNAUTHORIZED) {
         // Never null for this type: a claim without a refund would be paid by nobody and counted by nothing.
@@ -149,4 +154,8 @@ class DisputeMapper {
         actor = e.actor,
         createdAt = e.createdAt,
     )
+
+    private companion object {
+        val NAMES = ObjectMapper()
+    }
 }

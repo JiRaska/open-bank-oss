@@ -11,7 +11,14 @@ import io.quarkus.security.identity.SecurityIdentity
 import io.smallrye.mutiny.Uni
 import jakarta.annotation.security.RolesAllowed
 import jakarta.inject.Inject
-import jakarta.ws.rs.*
+import jakarta.ws.rs.Consumes
+import jakarta.ws.rs.GET
+import jakarta.ws.rs.POST
+import jakarta.ws.rs.PUT
+import jakarta.ws.rs.Path
+import jakarta.ws.rs.PathParam
+import jakarta.ws.rs.Produces
+import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.openapi.annotations.Operation
@@ -94,16 +101,14 @@ class DisputeResource(
     @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_API")
     @Authorize(action = "dispute.withdraw", resource = "#id")
     @Operation(summary = "Withdraw a dispute nobody has decided yet")
-    fun withdraw(@PathParam("id") id: UUID): Uni<Response> =
-        answer(updateUseCase.withdraw(id, identity.principal.name))
+    fun withdraw(@PathParam("id") id: UUID): Uni<Response> = answer(updateUseCase.withdraw(id, identity.principal.name))
 
     @POST
     @Path("/{id}/escalate")
     @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_API")
     @Authorize(action = "dispute.escalate", resource = "#id")
     @Operation(summary = "Escalate a dispute")
-    fun escalate(@PathParam("id") id: UUID): Uni<Response> =
-        answer(updateUseCase.escalate(id, identity.principal.name))
+    fun escalate(@PathParam("id") id: UUID): Uni<Response> = answer(updateUseCase.escalate(id, identity.principal.name))
 
     @POST
     @Path("/{id}/resolve")

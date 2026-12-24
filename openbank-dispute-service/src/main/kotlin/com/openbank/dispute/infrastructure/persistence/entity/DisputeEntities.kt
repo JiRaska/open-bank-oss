@@ -122,6 +122,13 @@ class DisputeEntity : PanacheEntityBase() {
     @Column(name = "refund_manual_confirmed_by")
     var refundManualConfirmedBy: String? = null
 
+    @Column(name = "refund_revision", nullable = false)
+    var refundRevision: Int = 0
+
+    /** JSON array of names, null when empty. */
+    @Column(name = "refund_changed_by", columnDefinition = "TEXT")
+    var refundChangedBy: String? = null
+
     @Column(name = "created_at")
     var createdAt: OffsetDateTime = OffsetDateTime.MIN
 

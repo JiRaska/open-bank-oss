@@ -38,10 +38,9 @@ class DisputeRefundFixture(private val transactions: TransactionRepository, priv
 
     fun transaction(id: UUID): Transaction = checkNotNull(onVertx { transactions.findById(id) })
 
-    fun refund(disputeId: UUID): StoredRefund? =
-        query("SELECT status, refusal_reason, refund_transaction_id FROM dispute_refunds WHERE dispute_id = ?", disputeId) {
-            if (it.next()) StoredRefund(it.getString(1), it.getString(2), it.getObject(3, UUID::class.java)) else null
-        }
+    fun refund(disputeId: UUID): StoredRefund? = query(REFUND, disputeId) {
+        if (it.next()) StoredRefund(it.getString(1), it.getString(2), it.getObject(3, UUID::class.java)) else null
+    }
 
     /** Transactions that give this payment back, whoever created them. */
     fun returnsOf(payment: UUID): Int = count("SELECT count(*) FROM transactions WHERE reversal_of = ?", payment)
@@ -101,5 +100,7 @@ class DisputeRefundFixture(private val transactions: TransactionRepository, priv
 
     private companion object {
         const val CONFLICT = 409
+        const val REFUND =
+            "SELECT status, refusal_reason, refund_transaction_id FROM dispute_refunds WHERE dispute_id = ?"
     }
 }

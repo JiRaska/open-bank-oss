@@ -33,8 +33,11 @@ interface UpdateDisputeUseCase {
 
 /** Refund of an unauthorised payment (Directive 2015/2366 Art. 73, #15759). */
 interface RefundUseCase {
-    /** The second person confirms the refund, which asks transaction-service to book it. */
-    fun approve(id: UUID, approvedBy: String): Uni<Dispute?>
+    /**
+     * The second person confirms the refund as it was at [revision], which asks transaction-service
+     * to book it.
+     */
+    fun approve(id: UUID, revision: Int, approvedBy: String): Uni<Dispute?>
 
     /**
      * Puts the claimed amount and currency right on the same dispute, so the deadline still runs from
@@ -45,7 +48,7 @@ interface RefundUseCase {
     /** A refund that could not be booked was paid outside. Counts only once somebody else confirms it. */
     fun recordManualPayment(id: UUID, reference: String, recordedBy: String): Uni<Dispute?>
 
-    fun confirmManualPayment(id: UUID, confirmedBy: String): Uni<Dispute?>
+    fun confirmManualPayment(id: UUID, revision: Int, confirmedBy: String): Uni<Dispute?>
 
     /** Safe to repeat: only a refund that is still requested takes an outcome. */
     fun recordOutcome(outcome: RefundOutcome): Uni<Dispute?>

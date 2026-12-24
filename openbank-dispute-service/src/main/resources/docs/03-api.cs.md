@@ -81,8 +81,8 @@ Legacy záznamy smějí tvořit pouze počáteční část řetězce; legacy zá
 Reklamace typu `UNAUTHORIZED` nese objekt `refund` se zákonnou lhůtou: konec pracovního dne následujícího po oznámení (směrnice 2015/2366, čl. 73).
 
 1. `POST /api/v1/disputes/{id}/resolve` s výsledkem `UPHELD` nebo `PARTIAL` ji převede do `AWAITING_APPROVAL`.
-2. `POST /api/v1/disputes/{id}/refund/approve` provede jiná přihlášená osoba. Stav se změní na `REQUESTED` a transaction-service dostane pokyn vrácení zaúčtovat.
-3. Výsledek se vrátí jako `POSTED`, `REFUSED` nebo `MANUAL_DUE`. U `MANUAL_DUE` zaplatí zákazníkovi pracovník a zaznamená to přes `POST /api/v1/disputes/{id}/refund/manual-payment`; jiná osoba to potvrdí přes `.../manual-payment/confirm`.
+2. `POST /api/v1/disputes/{id}/refund/approve` provede přihlášená osoba, která o vrácení nerozhodla ani je neopravila, a pošle `refund.revision`, kterou kontrolovala. Stav se změní na `REQUESTED` a transaction-service dostane pokyn vrácení zaúčtovat.
+3. Výsledek se vrátí jako `POSTED`, `REFUSED` nebo `MANUAL_DUE`. U `MANUAL_DUE` zaplatí zákazníkovi pracovník a zaznamená to přes `POST /api/v1/disputes/{id}/refund/manual-payment`; jiná osoba to potvrdí přes `.../manual-payment/confirm` s revizí. Pokud se od té revize něco změnilo, obě volání vrátí `409`.
 
 Odmítnutý nárok (`REFUSED`) se špatnou částkou nebo měnou se opraví přes `POST /api/v1/disputes/{id}/refund/correct` na téže reklamaci, takže lhůta dál běží od prvního oznámení. Oprava je nové rozhodnutí a vrací se do kroku 2.
 

@@ -103,12 +103,10 @@ class AccountBookingAdapter(@RestClient private val client: AccountBookingClient
             read(accountId, synthetic)
         } catch (ex: CancellationException) {
             throw ex
-        } catch (ex: Unavailable) {
-            throw ex
         } catch (@Suppress("TooGenericExceptionCaught") ex: Exception) {
             // Any failed account read is unavailability: a 404, a timeout and a broken body all
             // mean standing was not established, and a credit must not be booked on that.
-            throw Unavailable(
+            throw ex as? Unavailable ?: Unavailable(
                 clientMessage = "Account standing is temporarily unavailable",
                 internalDetail = "Account standing lookup failed for $accountId",
                 cause = ex,

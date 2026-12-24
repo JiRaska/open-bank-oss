@@ -17,9 +17,9 @@ import java.time.Instant
  * amount (full claim for UPHELD, the partial amount for PARTIAL); `accountId`/`transactionId` let
  * a consumer resolve which account/payment to compensate.
  *
- * `disputeType` is what lets a consumer act on one category only. The `refundAttempt`, `refundDueDate`,
- * `decidedBy` and `approvedBy` fields are present for an unauthorised payment, whose event is emitted once a
- * second person approved the refund (#15759).
+ * `disputeType` is what lets a consumer act on one category only. The `refundAttempt`,
+ * `refundRevision`, `refundDueDate`, `decidedBy` and `approvedBy` fields are present for an
+ * unauthorised payment, whose event is emitted once a second person approved the refund (#15759).
  *
  * `occurredAt` is the resolution instant for every other type, the same as `dispute.resolved` from
  * the same transaction, and the approval instant for an unauthorised payment.
@@ -27,8 +27,8 @@ import java.time.Instant
 internal fun remediationRequestedOutboxMessage(dispute: Dispute, clock: Clock): OutboxMessage {
     val occurredAt = if (dispute.refund == null) dispute.resolvedAt else dispute.updatedAt
     val refund = dispute.refund?.let {
-        """"refundAttempt":${it.attempt},"refundDueDate":"${it.dueDate}","decidedBy":${jsonText(it.decidedBy)},""" +
-            """"approvedBy":${jsonText(it.approvedBy)},"""
+        """"refundAttempt":${it.attempt},"refundRevision":${it.revision},"refundDueDate":"${it.dueDate}",""" +
+            """"decidedBy":${jsonText(it.decidedBy)},"approvedBy":${jsonText(it.approvedBy)},"""
     }.orEmpty()
     return OutboxMessage(
         aggregateId = dispute.id,
@@ -46,13 +46,18 @@ internal fun remediationRequestedOutboxMessage(dispute: Dispute, clock: Clock): 
     )
 }
 
-/** Tells transaction-service that the refund it could not book was paid outside. */
+/** Tells transaction-service that the refund it could not book was paid outside, and audit what was confirmed. */
 internal fun refundPaidManuallyOutboxMessage(dispute: Dispute, clock: Clock): OutboxMessage = OutboxMessage(
     aggregateId = dispute.id,
     eventType = "dispute.refund_paid_manually",
     payload = """{"eventType":"dispute.refund_paid_manually","disputeId":"${dispute.id}",""" +
         """"reference":"${dispute.reference}","partyId":"${dispute.partyId}",""" +
         """"accountId":"${dispute.accountId}","transactionId":"${dispute.transactionId}",""" +
+        """"amount":${dispute.remediationAmount},"currency":"${dispute.currency}",""" +
+        """"refundRevision":${dispute.refund?.revision},""" +
+        """"manualReference":${jsonText(dispute.refund?.manualReference)},""" +
+        """"recordedBy":${jsonText(dispute.refund?.manualRecordedBy)},""" +
+        """"confirmedBy":${jsonText(dispute.refund?.manualConfirmedBy)},""" +
         """"occurredAt":"${dispute.updatedAt.toInstant()}",""" +
         """"sourceService":"${DisputeService.SOURCE_SERVICE}"}""",
     createdAt = Instant.now(clock),

@@ -34,7 +34,8 @@ class CustomerDisputeViewTest {
         every { get("$ACCOUNTS/api/v1/accounts/$account", any()) } returns
             Response.ok("""{"id":"$account","partyId":"$party"}""").build()
         every { get("$DISPUTES/api/v1/disputes/account/$account", any()) } returns Response.ok("listed").build()
-        every { post("$DISPUTES/api/v1/disputes", any(), any()) } returns Response.status(CREATED).entity("opened").build()
+        every { post("$DISPUTES/api/v1/disputes", any(), any()) } returns
+            Response.status(CREATED).entity("opened").build()
     }
 
     private val edge = CustomerEdgeResource(
@@ -63,9 +64,8 @@ class CustomerDisputeViewTest {
 
     @Test
     fun `that view names no staff and gives no internal reason`() {
-        val contract = mapper.valueToTree<JsonNode>(
-            File("../openbank-dispute-service/src/main/resources/openapi.yaml").inputStream().use { Yaml().load<Any>(it) },
-        )
+        val published = File("../openbank-dispute-service/src/main/resources/openapi.yaml")
+        val contract = mapper.valueToTree<JsonNode>(published.inputStream().use { Yaml().load<Any>(it) })
         fun answer(path: String, method: String, code: String) = contract.path("paths").path(path).path(method)
             .path("responses").path(code).path("content").path("application/json").path("schema")
         val view = "#/components/schemas/CustomerDispute"

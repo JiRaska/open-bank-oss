@@ -240,7 +240,7 @@ class DisputeService(
                     it.onStatus(resolvedStatus)
                 } else {
                     check(it.status == RefundStatus.UNDECIDED) { "The refund of dispute ${dispute.id} is ${it.status}" }
-                    it.copy(status = RefundStatus.AWAITING_APPROVAL, decidedBy = decidedBy)
+                    it.accepted(decidedBy)
                 }
             },
             updatedAt = now,

@@ -19,6 +19,8 @@ class DisputeRefundTest {
         approvedBy = "checker",
         refundTransactionId = UUID.randomUUID(),
         reason = "AMOUNT_MISMATCH",
+        revision = 3,
+        changedBy = setOf("maker"),
     )
 
     @Test
@@ -45,7 +47,9 @@ class DisputeRefundTest {
         listOf(DisputeStatus.UNDER_REVIEW, DisputeStatus.ESCALATED, DisputeStatus.RESOLVED_MERCHANT).forEach {
             val after = decided.onStatus(it)
             val expected = if (it == DisputeStatus.RESOLVED_MERCHANT) RefundStatus.NOT_DUE else RefundStatus.UNDECIDED
-            assertThat(after).`as`("$it").isEqualTo(DisputeRefund(status = expected, dueDate = due))
+            assertThat(after).`as`("$it").isEqualTo(
+                DisputeRefund(status = expected, dueDate = due, revision = 4, changedBy = setOf("maker")),
+            )
         }
     }
 
@@ -71,6 +75,20 @@ class DisputeRefundTest {
         val own = decided.copy(status = RefundStatus.MANUAL_DUE, reason = DisputeRefund.OWN_ACCOUNT_TRANSFER)
         assertThat(own.onStatus(DisputeStatus.RESOLVED_MERCHANT).status).isEqualTo(RefundStatus.NOT_DUE)
         assertThatThrownBy { own.onStatus(DisputeStatus.UNDER_REVIEW) }.isInstanceOf(IllegalStateException::class.java)
+    }
+
+    @Test
+    fun `only somebody who changed nothing may confirm, and only what they reviewed`() {
+        val corrected = decided.accepted("second")
+        assertThat(corrected.revision).isEqualTo(4)
+        assertThat(corrected.approvedBy).isNull()
+        assertThatThrownBy { corrected.requireReview(3, "checker") }.isInstanceOf(IllegalStateException::class.java)
+        // The first person may not come back as the approver of the second one's correction.
+        listOf("maker", "second").forEach {
+            assertThatThrownBy { corrected.requireReview(4, it) }.`as`(it)
+                .isInstanceOf(IllegalArgumentException::class.java)
+        }
+        corrected.requireReview(4, "checker")
     }
 
     @Test

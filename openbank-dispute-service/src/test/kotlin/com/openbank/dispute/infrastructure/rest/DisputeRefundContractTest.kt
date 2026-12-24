@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test
 import org.yaml.snakeyaml.Yaml
 import java.math.BigDecimal
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.util.UUID
 
 /** The refund on the wire is the one openapi.yaml describes. */
@@ -84,7 +85,10 @@ class DisputeRefundContractTest {
             manualReference = "secret",
             manualRecordedBy = "secret",
             manualConfirmedBy = "secret",
+            changedBy = setOf("secret"),
         ),
+        createdAt = OffsetDateTime.parse("2026-12-02T09:00:00Z"),
+        updatedAt = OffsetDateTime.parse("2026-12-02T09:00:00Z"),
     )
 
     private fun properties(schema: String): JsonNode = schemas.path(schema).path("properties")

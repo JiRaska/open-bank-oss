@@ -22,11 +22,11 @@ ORDER BY refund_due_date;
 | Status | What to do |
 |---|---|
 | `UNDECIDED` | Decide the claim: `POST /api/v1/disputes/{id}/resolve` |
-| `AWAITING_APPROVAL` | A second person approves: `POST /api/v1/disputes/{id}/refund/approve` |
+| `AWAITING_APPROVAL` | Somebody who neither decided nor corrected the claim reads the dispute and approves it: `POST /api/v1/disputes/{id}/refund/approve` with `{"revision": <refund.revision>}`. A `409` means it changed meanwhile: read it again |
 | `REQUESTED` | Not booked yet. See "The booking" below, and look for a record in `openbank.dlq.dispute-service.refund-outcome-in` |
 | `REFUSED` | See "A refused claim" below |
 | `MANUAL_DUE` | Read `refund_reason` first, see "Manual refund" below |
-| `MANUAL_UNCONFIRMED` | A person other than `refund_manual_recorded_by` checks that the payment arrived and confirms: `POST /api/v1/disputes/{id}/refund/manual-payment/confirm`. A wrong reference is replaced by recording the payment again |
+| `MANUAL_UNCONFIRMED` | A person who did not record it (`refund.changedBy`) checks that the payment arrived and confirms: `POST /api/v1/disputes/{id}/refund/manual-payment/confirm` with the `revision` they read. A wrong reference is replaced by recording the payment again |
 
 Never pay a refund by hand in any other status: it may be booked at the same time.
 

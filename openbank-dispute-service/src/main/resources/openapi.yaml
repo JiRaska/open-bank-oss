@@ -222,6 +222,12 @@ paths:
       operationId: approveDisputeRefund
       parameters:
         - $ref: '#/components/parameters/disputeId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewedRefund'
       responses:
         '200':
           description: Refund approved and requested
@@ -229,12 +235,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Dispute'
+        '400':
+          description: The revision is missing
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: The refund is not waiting for approval
+          description: The refund is not waiting for approval, or it changed since that revision
         '422':
-          description: The same person decided and approves
+          description: The signed-in person decided or corrected the claim since the last approval
 
   /api/v1/disputes/{id}/refund/correct:
     post:
@@ -304,6 +312,12 @@ paths:
       operationId: confirmManualDisputeRefund
       parameters:
         - $ref: '#/components/parameters/disputeId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewedRefund'
       responses:
         '200':
           description: Refund closed as PAID_MANUALLY
@@ -311,12 +325,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Dispute'
+        '400':
+          description: The revision is missing
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: No manual payment is waiting for confirmation
+          description: No manual payment is waiting for confirmation, or it changed since that revision
         '422':
-          description: The same person recorded and confirms
+          description: The signed-in person recorded the payment, or an earlier version of it
 
   /api/v1/disputes/{id}/timeline:
     get:
@@ -620,6 +636,14 @@ components:
           maxLength: 140
           description: Reference of the payment that returned the money.
 
+    ReviewedRefund:
+      type: object
+      required: [revision]
+      properties:
+        revision:
+          type: integer
+          description: The `refund.revision` of the dispute the signed-in person reviewed.
+
     CorrectClaimRequest:
       type: object
       required: [amount, currency]
@@ -706,7 +730,7 @@ components:
     DisputeRefund:
       type: [object, 'null']
       description: The refund owed for an UNAUTHORIZED dispute; null for every other dispute.
-      required: [status, dueDate]
+      required: [status, dueDate, revision, changedBy]
       properties:
         status:
           type: string
@@ -739,6 +763,16 @@ components:
           type: [string, 'null']
         manualConfirmedBy:
           type: [string, 'null']
+        revision:
+          type: integer
+          description: >-
+            Grows with every decision, correction and recorded payment. Send it back to approve or
+            confirm; a different one is refused with 409.
+        changedBy:
+          type: array
+          items:
+            type: string
+          description: Who changed the claim or the refund since the last approval. None of them may approve it.
 
     EvidenceChainVerification:
       type: object

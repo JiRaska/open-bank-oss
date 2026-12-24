@@ -2358,6 +2358,9 @@ components:
           description: >-
             UNAUTHORIZED only. Counts the approved requests of one dispute. A higher number replaces a
             refused request, after staff corrected the claim.
+        refundRevision:
+          type: integer
+          description: UNAUTHORIZED only. The version of the decision that approvedBy reviewed.
         refundDueDate:
           type: string
           format: date
@@ -2374,7 +2377,20 @@ components:
 
     DisputeRefundPaidManuallyPayload:
       type: object
-      required: [eventType, disputeId, reference, partyId, accountId, transactionId, occurredAt]
+      required:
+        - eventType
+        - disputeId
+        - reference
+        - partyId
+        - accountId
+        - transactionId
+        - amount
+        - currency
+        - refundRevision
+        - manualReference
+        - recordedBy
+        - confirmedBy
+        - occurredAt
       properties:
         eventType:
           type: string
@@ -2393,6 +2409,20 @@ components:
         transactionId:
           type: string
           format: uuid
+        amount:
+          type: number
+          description: What was owed and confirmed as paid.
+        currency:
+          type: string
+        refundRevision:
+          type: integer
+          description: The version of the record that confirmedBy reviewed.
+        manualReference:
+          type: string
+        recordedBy:
+          type: string
+        confirmedBy:
+          type: string
         occurredAt:
           type: string
           format: date-time

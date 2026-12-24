@@ -10,12 +10,19 @@ import com.openbank.transaction.infrastructure.client.LedgerCallGuard
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.temporal.failure.ApplicationFailure
 import jakarta.ws.rs.WebApplicationException
+import jakarta.ws.rs.core.Response
 import java.util.UUID
 
 private const val POSTED = "POSTED"
+private const val UNPROCESSABLE = 422
 
 /** Answers that stay the same however often the same posting is sent. 409 covers a closed day or period. */
-private val PERMANENT_REFUSALS = setOf(400, 404, 409, 422)
+private val PERMANENT_REFUSALS = setOf(
+    Response.Status.BAD_REQUEST.statusCode,
+    Response.Status.NOT_FOUND.statusCode,
+    Response.Status.CONFLICT.statusCode,
+    UNPROCESSABLE,
+)
 
 /**
  * Runs [post] and lets a refund end when the ledger refuses it for good. The branch workflow retries

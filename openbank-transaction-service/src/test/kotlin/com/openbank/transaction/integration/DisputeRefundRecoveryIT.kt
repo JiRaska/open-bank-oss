@@ -201,7 +201,8 @@ class DisputeRefundRecoveryIT {
         steps.forEach { step ->
             val own = transfer(sameOwner = true)
             fixture.onVertx { step() }
-            assertThat(fixture.refund(own.disputeId)).isEqualTo(StoredRefund("MANUAL_DUE", "OWN_ACCOUNT_TRANSFER", null))
+            assertThat(fixture.refund(own.disputeId))
+                .isEqualTo(StoredRefund("MANUAL_DUE", "OWN_ACCOUNT_TRANSFER", null))
         }
         val toSomebodyElse = transfer(sameOwner = false)
         fixture.onVertx { service.bookReceived() }
