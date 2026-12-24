@@ -426,7 +426,10 @@ terms read showed to have no IR, confirmed by the catalog's IR read of the same 
 pin naming an IR version and hash is never `NO_IR`: a "no IR" answer for it, or any disagreement
 between the two reads, is `VERIFICATION_FAILED` and retried, so a faulty or tampered catalog answer cannot
 permanently withhold fees. A balance-service outage is `BALANCE_UNAVAILABLE` and retried, never the
-persisted `INPUT_UNKNOWN`; only balance-service's `BALANCE_ROW_ABSENT` 404 is an absent fact, a bare
+persisted `INPUT_UNKNOWN`. A product with a monthly fee and a monthly capitalisation is decided and can
+be charged (#20316; it was refused before), from the balance frozen with the assessment: whether that
+month's interest was already in it depends on job order, as it does for the legacy decision. A fee floor
+with no captured balance is `INPUT_UNKNOWN`, never a charge of zero. For the balance, only balance-service's `BALANCE_ROW_ABSENT` 404 is an absent fact, a bare
 or routing 404 is an outage. Products reading monthly turnover, pocket balance, segment or event and
 balance history, or a posting predicate (no posting in a scheduled run; the evaluator would answer
 false and silently skip or waive) (no billing read port yet) are refused up front as `FACT_UNSUPPORTED`, counted

@@ -13,6 +13,7 @@ import com.openbank.libs.product.ir.ProductIrParser
 import com.openbank.libs.product.ir.ProductRevisionIr
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import java.math.BigDecimal
 
 class ScheduleRegistrationFallbackTest {
     private val comparator = FeeShadowComparator(ProductInterpreter(FinanceProductArithmetic))
@@ -81,9 +82,34 @@ class ScheduleRegistrationFallbackTest {
     }
 
     @Test
-    fun `a cadence that only a non-fee tag registers establishes no fee schedule`() {
+    fun `a cadence that only a non-fee tag registers leaves the fee unmapped`() {
         val capitalisationOnly = withScheduled(opening(monthlyOther), Action.CapitaliseInterest)
-        assertThat(result(capitalisationOnly)).isInstanceOf(FeeShadowResult.UnknownInput::class.java)
+        assertThat(result(capitalisationOnly)).isInstanceOf(FeeShadowResult.Unmapped::class.java)
+    }
+
+    @Test
+    fun `a conditional second fee tag still makes the cadence ambiguous`() {
+        val other = HookRule(
+            "scheduled.other",
+            "OTHER",
+            revision.fees.single().waiver,
+            Action.ChargeFee(revision.fees.single().ruleId),
+        )
+        val both = opening(registration, monthlyOther).let {
+            it.copy(hooks = it.hooks + (Hook.SCHEDULED to it.hooks.getValue(Hook.SCHEDULED) + other))
+        }
+        assertThat(result(both)).isInstanceOf(FeeShadowResult.UnknownInput::class.java)
+    }
+
+    @Test
+    fun `a fee floor needs the balance and an absent one decides nothing`() {
+        val floored = revision.copy(
+            irVersion = 2,
+            fees = revision.fees.map { it.copy(waiver = null, floor = BigDecimal.ZERO) },
+        )
+        assertThat(comparator.compare(floored, input.copy(balance = null)).single())
+            .isInstanceOf(FeeShadowResult.UnknownInput::class.java)
+        assertThat(result(floored)).isInstanceOf(FeeShadowResult.Compared::class.java)
     }
 
     @Test
