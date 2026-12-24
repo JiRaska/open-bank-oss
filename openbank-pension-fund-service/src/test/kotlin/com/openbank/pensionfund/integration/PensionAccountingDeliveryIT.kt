@@ -56,9 +56,7 @@ class PensionAccountingDeliveryIT {
             "openbank.pension-fund.accounting.delivery-enabled" to "true",
             "openbank.pension-fund.accounting.company-book-id" to "00000000-0000-0000-0000-000000000900",
             "openbank.pension-fund.accounting.company-url" to "http://company.example.test",
-            "openbank.pension-fund.accounting.funds.\"$FUND_A\"" to "http://fund-a.example.test",
-            "openbank.pension-fund.accounting.funds.\"$FUND_B\"" to "http://fund-b.example.test",
-        )
+        ) + FUNDS.associate { "openbank.pension-fund.accounting.funds.\"$it\"" to "http://fund.example.test" }
     }
 
     @Inject
@@ -76,8 +74,7 @@ class PensionAccountingDeliveryIT {
             "DELETE FROM pension_fund_fee_receipts; DELETE FROM pension_fund_accounting_outbox; " +
                 "DELETE FROM pension_fund_fee_destinations; DELETE FROM fund_navs; DELETE FROM funds",
         )
-        fund(FUND_A, "CZ0000000001")
-        fund(FUND_B, "CZ0000000002")
+        FUNDS.forEachIndexed { index, id -> fund(id, "CZ%010d".format(index + 1)) }
         val book = mockk<PensionBookClient>()
         every { book.close() } returns Unit
         coEvery { book.post(any(), any(), any()) } coAnswers {
@@ -100,8 +97,8 @@ class PensionAccountingDeliveryIT {
     }
 
     @Test
-    fun `one run delivers every due fee of both funds and stores every receipt`() {
-        val navs = listOf(fee(FUND_A, day = 1), fee(FUND_B, day = 1), fee(FUND_A, day = 2), fee(FUND_B, day = 2))
+    fun `one run delivers every due fee of every fund and stores every receipt`() {
+        val navs = FUNDS.map { fee(it, day = 1) } + fee(FUNDS[0], day = 2)
 
         dispatch()
 
@@ -112,9 +109,9 @@ class PensionAccountingDeliveryIT {
     }
 
     @Test
-    fun `a failed delivery keeps its own acknowledged leg and does not touch the other fund`() {
-        val failing = fee(FUND_A, day = 1)
-        val healthy = fee(FUND_B, day = 1)
+    fun `a failed delivery keeps its own acknowledged leg and does not touch another fund`() {
+        val failing = fee(FUNDS[0], day = 1)
+        val healthy = fee(FUNDS[1], day = 1)
         refused += failing
 
         dispatch()
@@ -187,9 +184,11 @@ class PensionAccountingDeliveryIT {
     }
 
     private companion object {
-        const val FUND_A = "00000000-0000-0000-0000-000000000901"
-        const val FUND_B = "00000000-0000-0000-0000-000000000902"
-        const val REMOTE_DELAY_MS = 20L
+        // A claim takes one row per fund. `@Bulkhead(1)` runs one delivery and queues ten more, so with
+        // eleven funds or fewer a larger claim would still be serialised and pass unnoticed.
+        const val FUND_COUNT = 12
+        val FUNDS = (1..FUND_COUNT).map { "00000000-0000-0000-0000-%012d".format(900 + it) }
+        const val REMOTE_DELAY_MS = 5L
         val COMPANY: UUID = UUID.fromString("00000000-0000-0000-0000-000000000900")
     }
 }
