@@ -60,6 +60,7 @@ import io.temporal.api.common.v1.WorkflowExecution
 import io.temporal.api.enums.v1.WorkflowExecutionStatus
 import io.temporal.api.workflowservice.v1.DescribeWorkflowExecutionRequest
 import io.temporal.client.WorkflowClient
+import io.temporal.failure.ApplicationFailure
 import io.temporal.testing.TestWorkflowEnvironment
 import io.vertx.core.Vertx
 import jakarta.annotation.PostConstruct
@@ -1145,6 +1146,54 @@ class PaymentAdmissionJourneyIT {
         assertThat(world.submissions(payment)).isEqualTo(1)
         assertThat(status(payment)).isEqualTo("SENT_TO_CLEARING")
         assertThat(statusTrail(payment)).containsExactly("VALIDATED>SENT_TO_CLEARING")
+    }
+
+    // ADR-0374 D4: the check of the debtor before submission, on committed rows. These payments are
+    // VALIDATED without any admission step, so nothing but that check stands between them and the scheme.
+    @Test
+    fun `a payment whose debtor may not be debited at submission is rejected and never sent`() {
+        val payment = paymentWithoutRun("VALIDATED")
+        world.frozen += UUID.fromString(column(payment, "debtor_account_id"))
+
+        val result = onWorkerThread { rail.submitScheme(payment) }
+
+        assertThat(result).isEqualTo(DomesticPaymentStatus.REJECTED)
+        assertThat(rejectReason(payment)).isEqualTo("DEBTOR_ACCOUNT_BLOCKED")
+        assertThat(column(payment, "scheme_dispatched_at")).isEqualTo("none")
+        assertThat(statusTrail(payment)).containsExactly("VALIDATED>REJECTED")
+        assertThat(world.submissions(payment)).isZero()
+    }
+
+    @Test
+    fun `without an answer about the debtor nothing is sent or written, and a later answer lets it go`() {
+        val payment = paymentWithoutRun("VALIDATED")
+        world.standingDown.set(true)
+
+        assertThatThrownBy { onWorkerThread { rail.submitScheme(payment) } }
+            .isInstanceOfSatisfying(ApplicationFailure::class.java) {
+                assertThat(it.nextRetryDelay).isEqualTo(Duration.ofMinutes(1))
+            }
+        assertThat(status(payment)).isEqualTo("VALIDATED")
+        assertThat(column(payment, "scheme_dispatched_at")).isEqualTo("none")
+        assertThat(outbox(payment)).isEmpty()
+        assertThat(world.submissions(payment)).isZero()
+
+        world.standingDown.set(false)
+        assertThat(onWorkerThread { rail.submitScheme(payment) }).isEqualTo(DomesticPaymentStatus.SENT_TO_CLEARING)
+        assertThat(world.submissions(payment)).isEqualTo(1)
+    }
+
+    @Test
+    fun `a payment already claimed for dispatch is not refused when its debtor may no longer be debited`() {
+        val payment = paymentWithoutRun("VALIDATED")
+        update("UPDATE domestic_payments SET scheme_dispatched_at = now() WHERE payment_id = ?", payment)
+        world.frozen += UUID.fromString(column(payment, "debtor_account_id"))
+
+        assertThat(onWorkerThread { rail.submitScheme(payment) }).isEqualTo(DomesticPaymentStatus.VALIDATED)
+
+        assertThat(status(payment)).isEqualTo("VALIDATED")
+        assertThat(outbox(payment)).isEmpty()
+        assertThat(world.submissions(payment)).isZero()
     }
 
     /**

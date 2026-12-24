@@ -200,6 +200,20 @@ Po zapnutí workflow aktivita `fraudGate` selhává uzavřeně: pokračuje jen s
 
 V produkci `/api/*` přijímá pouze bearer autentizaci, a to na prostém HTTP listeneru i na mTLS listeneru s ověřením klienta, a vyžaduje přihlášeného volajícího. Důvěryhodný klientský certifikát je na mTLS listeneru podmínkou TLS spojení, ale slouží jen k autentizaci transportu: nenahrazuje OIDC bearer token volajícího, takže certifikát bez beareru dostane HTTP 401. `GET /api/v1/info` a `GET /api/v1/config` zůstávají veřejná metadata. Role endpointu a OPA nadále rozhodují, co smí přihlášený volající dělat. `DomesticPaymentListenerAuthParityIT` používá produkční podobu listenerů a přes skutečné HTTP ověřuje, že požadavek pouze s certifikátem dostane 401.
 
+## Kontrola účtu plátce před odesláním (ADR-0374)
+
+Těsně předtím, než si `submitScheme` platbu zabere k odeslání do schématu, načte z account-service `standing.mayDebit` účtu plátce. Děje se to se zapnutým i vypnutým řetězcem přijetí, pro každý typ převodu a každého volajícího, i po uvolnění z pozdržení. Odpověď se nikdy neuchovává.
+
+- **`true`**: platba pokračuje. `true` vrací jen účet ve stavu `ACTIVE` bez omezení, takže účty `DORMANT`, `FROZEN`, `CLOSED` a `PENDING_ACTIVATION` neprojdou.
+- **`false`**: platba končí `REJECTED` s `DEBTOR_ACCOUNT_BLOCKED`. Nic se neodeslalo ani nezaúčtovalo a událost o změně stavu uvolní delegovanou útratu. Zákazník vidí neutrální text bez důvodu.
+- **Žádná použitelná odpověď** (timeout, chyba, chybějící `standing` nebo `restrictionReason=ACCOUNT_RESTRICTION_UNKNOWN`): platba se neodešle a zůstává `VALIDATED`. Aktivita se zeptá znovu zhruba po 1 a 7 minutách. Když odpověď nedostane ani třetí pokus, platba končí `REJECTED` s `TECHNICAL_ERROR` a plátce ji může zadat znovu.
+
+Platba, která už má `scheme_dispatched_at`, mohla být odeslána, a proto se tu nekontroluje ani neodmítá.
+
+Metriky: `openbank_payment_debtor_standing_checks_total{rail="DOMESTIC",outcome="may_debit|may_not_debit|unavailable"}` (jedna za pokus) a `openbank_payment_debtor_standing_given_up_total{rail="DOMESTIC"}`. Alerty: `DomesticDebtorStandingUnavailable`, `DomesticDebtorStandingGivenUp`, `DomesticDebtorStandingRefusalsHigh`. U prvních dvou ověřte, že account-service běží a že má aktuální pokrytí omezení. U třetího zjistěte, zda odmítnuté platby nemají společný účet plátce, například účet, ze kterého vyplácí některá služba.
+
+Nasazení nevyžaduje pořadí: workflow ani jeho historie se nemění. Rollback je předchozí image.
+
 ## Řetězec přijetí platby (ADR-0374)
 
 `openbank.domestic.admission.enabled` (env `OPENBANK_DOMESTIC_ADMISSION_ENABLED`) je ve výchozím stavu **vypnutý**. Dokud je vypnutý, každá platba jde cestou popsanou výše a žádná platba nikdy není ve stavu `HELD`.

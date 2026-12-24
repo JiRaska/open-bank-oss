@@ -9,6 +9,7 @@ import com.openbank.domestic.application.port.out.AccountIdLookup
 import com.openbank.domestic.application.port.out.AccountLookupPort
 import com.openbank.domestic.application.port.out.AmlCasePort
 import com.openbank.domestic.application.port.out.CustomerNotificationPort
+import com.openbank.domestic.application.port.out.DebtorStanding
 import com.openbank.domestic.application.port.out.DomesticBookingWrites
 import com.openbank.domestic.application.port.out.DomesticPaymentEventPublisher
 import com.openbank.domestic.application.port.out.DomesticPaymentRepository
@@ -39,6 +40,7 @@ import com.openbank.libs.fincrime.ScreeningRole
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.libs.vertx.runOnSafeVertxContext
+import io.temporal.activity.Activity
 import jakarta.enterprise.context.ApplicationScoped
 import kotlinx.coroutines.withTimeoutOrNull
 import org.eclipse.microprofile.config.inject.ConfigProperty
@@ -51,6 +53,8 @@ private const val PAYMENT_STATUS_CHANGED_EVENT = "domestic.payment.status-change
 private const val ALERT_SANCTIONS_HIT = "SANCTIONS_HIT"
 private const val ALERT_SCREENING_UNAVAILABLE = "SCREENING_UNAVAILABLE"
 private const val ALERT_FRAUD_REVIEW = "FRAUD_REVIEW"
+private const val DEBTOR_MAY_NOT_BE_DEBITED = "debtor account may not be debited"
+private const val DEBTOR_NOT_CHECKED = "rejected before transmission: a required check did not complete in time"
 
 /** As long as one settlement attempt, which asks the same question. */
 private const val PAYEE_LOOKUP_TIMEOUT_MS = 8_000L
@@ -80,11 +84,19 @@ open class DomesticPaymentActivitiesImpl(
     // default; turning it on is a risk-team decision after shadow calibration (ADR-0084 §4.2).
     @ConfigProperty(name = "openbank.domestic.fraud.enforcement-enabled", defaultValue = "false")
     private val fraudEnforcementEnabled: Boolean,
+    private val debtorStanding: DebtorStandingCheck,
 ) : DomesticPaymentActivities {
 
     private val log = Logger.getLogger(DomesticPaymentActivitiesImpl::class.java)
 
     protected open fun <T> vtx(block: suspend () -> T): T = runOnSafeVertxContext(block)
+
+    /**
+     * Which attempt of the running activity this is, from 1. Read on the activity's own thread, before [vtx]
+     * leaves it. A direct call outside Temporal has no attempts to count and is the first one.
+     */
+    protected open fun currentAttempt(): Int =
+        runCatching { Activity.getExecutionContext().info.attempt }.getOrDefault(1)
 
     override fun screenPayment(paymentId: UUID): ScreeningDecision = vtx {
         val payment = paymentRepository.findById(paymentId)
@@ -339,21 +351,21 @@ open class DomesticPaymentActivitiesImpl(
         Unit
     }
 
-    override fun submitScheme(paymentId: UUID): DomesticPaymentStatus = vtx {
-        if (!schemeSubmissionEnabled) return@vtx DomesticPaymentStatus.VALIDATED
+    override fun submitScheme(paymentId: UUID): DomesticPaymentStatus {
+        val attempt = currentAttempt()
+        return vtx { submitOnce(paymentId, attempt) }
+    }
+
+    private suspend fun submitOnce(paymentId: UUID, attempt: Int): DomesticPaymentStatus {
+        if (!schemeSubmissionEnabled) return DomesticPaymentStatus.VALIDATED
         val payment = paymentRepository.findById(paymentId)
             ?: error("Payment $paymentId not found during submitScheme activity")
-        if (payment.status != DomesticPaymentStatus.VALIDATED) return@vtx payment.status
+        if (payment.status != DomesticPaymentStatus.VALIDATED) return payment.status
         // Before the claim, so the marker never asserts a dispatch that did not happen. A payment that
         // already carries the marker may have been sent: it is for the claim below, never for a rejection.
         if (payment.schemeDispatchedAt == null) {
-            when (accountLookupPort.inHousePayeeRefusal(payment)) {
-                InHousePayeeRefusal.MISSING ->
-                    return@vtx rejectBeforeSubmission(payment, "AC01", "its payee does not exist")
-                InHousePayeeRefusal.NOT_CREDITABLE ->
-                    return@vtx rejectBeforeSubmission(payment, "AC04", "its payee cannot be credited")
-                InHousePayeeRefusal.NONE -> Unit
-            }
+            refusedByDebtorStanding(payment, attempt)?.let { return it }
+            refusedByPayee(payment)?.let { return it }
         }
 
         // #4218. VALIDATED alone does not mean "not yet submitted": until this guard existed, a
@@ -376,7 +388,7 @@ open class DomesticPaymentActivitiesImpl(
         // either way is worse than stopping. Recovering it is an operator action against the
         // scheme's own record — see the index the migration adds.
         if (!paymentRepository.claimSchemeDispatch(paymentId, Instant.now(clock))) {
-            return@vtx statusAfterRefusedClaim(paymentId)
+            return statusAfterRefusedClaim(paymentId)
         }
 
         // The catch covers the GATEWAY CALL ONLY (#4218). It used to wrap the status write below as
@@ -394,20 +406,50 @@ open class DomesticPaymentActivitiesImpl(
                 paymentRepository.clearSchemeDispatch(paymentId)
                 log.warnf(ex, "Scheme gateway unreachable for payment %s; holding in VALIDATED", paymentId)
             }
-            return@vtx DomesticPaymentStatus.VALIDATED
+            return DomesticPaymentStatus.VALIDATED
         } catch (@Suppress("TooGenericExceptionCaught") ex: Exception) {
             // SchemeGatewayPort's contract is fail-closed, so reaching here means the adapter itself
             // broke its contract. That tells us nothing about whether the pacs.008 was delivered, so
             // it is the ambiguous case: hold, keep the marker, never re-submit.
             log.ambiguousDispatch(paymentId, ex)
-            return@vtx DomesticPaymentStatus.VALIDATED
+            return DomesticPaymentStatus.VALIDATED
         }
 
         // What follows is local bookkeeping of a verdict we already hold. It is deliberately
         // NOT inside a catch: swallowing a failure here is exactly what merged "never submitted"
         // with "submitted, bookkeeping failed". Let it propagate — Temporal retries the activity,
         // and the marker above makes that retry safe.
-        recordSchemeVerdict(payment, outcome)
+        return recordSchemeVerdict(payment, outcome)
+    }
+
+    /**
+     * ADR-0374 D4: the debtor account must be one that may be debited now. Null means go on.
+     *
+     * No answer never sends the payment. The attempt fails and is repeated after [DebtorStandingRetry]'s own
+     * delay; the last one rejects the payment as a technical failure, because nothing re-drives a payment
+     * left VALIDATED and a delegated spend would stay reserved with it.
+     */
+    private suspend fun refusedByDebtorStanding(payment: DomesticPayment, attempt: Int): DomesticPaymentStatus? =
+        when (debtorStanding.check(payment.id, payment.debtorAccountId)) {
+            DebtorStanding.MAY_DEBIT -> null
+            DebtorStanding.MAY_NOT_DEBIT ->
+                rejectUnsent(payment, DomesticRejectReason.DEBTOR_ACCOUNT_BLOCKED, DEBTOR_MAY_NOT_BE_DEBITED)
+            DebtorStanding.UNAVAILABLE -> {
+                if (!DebtorStandingRetry.isLast(attempt)) throw DebtorStandingRetry.failure(payment.id, attempt)
+                rejectUnsent(payment, DomesticRejectReason.TECHNICAL_ERROR, DEBTOR_NOT_CHECKED)
+                    .also { debtorStanding.recordGivenUp() }
+            }
+        }
+
+    /** #19345, #19363: an in-house payee that does not exist or cannot be credited. Null means go on. */
+    private suspend fun refusedByPayee(payment: DomesticPayment): DomesticPaymentStatus? {
+        val reasonCode = when (accountLookupPort.inHousePayeeRefusal(payment)) {
+            InHousePayeeRefusal.MISSING -> "AC01"
+            InHousePayeeRefusal.NOT_CREDITABLE -> "AC04"
+            InHousePayeeRefusal.NONE -> return null
+        }
+        val verdict = SchemeSubmissionOutcome(accepted = false, reasonCode = reasonCode, transmitted = false)
+        return rejectUnsent(payment, rejectReasonFor(reasonCode), rejectDetailFor(verdict))
     }
 
     /** Writes the scheme's verdict and opens the booking obligation if it accepted. A failure here propagates. */
@@ -461,18 +503,16 @@ open class DomesticPaymentActivitiesImpl(
     }
 
     /**
-     * #19345: nothing was sent, so no dispatch marker and no booking clock; the payer is told as for AC01.
+     * #19345: nothing was sent, so no dispatch marker and no booking clock; the payer is told what
+     * [customerSafeReason] allows for [reason], which names no control.
      * If another attempt claims the dispatch first, the write throws and the retry reads the row again.
      */
-    private suspend fun rejectBeforeSubmission(
+    private suspend fun rejectUnsent(
         payment: DomesticPayment,
-        reasonCode: String,
-        why: String,
+        reason: DomesticRejectReason,
+        detail: String,
     ): DomesticPaymentStatus {
-        val verdict = SchemeSubmissionOutcome(accepted = false, reasonCode = reasonCode, transmitted = false)
-        val reason = rejectReasonFor(verdict.reasonCode)
-        val updated =
-            payment.transitionTo(DomesticPaymentStatus.REJECTED, reason, rejectDetailFor(verdict), clock = clock)
+        val updated = payment.transitionTo(DomesticPaymentStatus.REJECTED, reason, detail, clock = clock)
         paymentRepository.rejectUndispatched(
             updated,
             OutboxMessage(
@@ -481,7 +521,7 @@ open class DomesticPaymentActivitiesImpl(
                 payload = eventPublisher.statusChangedPayload(payment, updated),
             ),
         )
-        log.infof("In-house payment %s REJECTED before submission: %s", payment.id, why)
+        log.infof("Payment %s REJECTED before submission (%s): %s", payment.id, reason, detail)
         notifyPaymentFailed(updated, reason)
         return updated.status
     }

@@ -28,7 +28,9 @@ interface DomesticPaymentActivities {
 
     /**
      * ADR-0104 D4: submit the validated payment to the scheme and advance to SENT_TO_CLEARING or REJECTED.
-     * An in-house payment whose payee does not exist is REJECTED here and never submitted (#19345).
+     * An in-house payment whose payee does not exist is REJECTED here and never submitted (#19345), and so is
+     * a payment whose debtor account may not be debited (ADR-0374 D4). A payment already claimed for dispatch
+     * is refused by neither.
      */
     fun submitScheme(paymentId: UUID): DomesticPaymentStatus
 

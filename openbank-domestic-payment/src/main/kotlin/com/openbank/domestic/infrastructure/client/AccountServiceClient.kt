@@ -61,7 +61,11 @@ data class AccountStandingDto(
     val mayDebit: Boolean? = null,
     val mayCredit: Boolean? = null,
     val reason: String? = null,
+    val restrictionReason: String? = null,
 )
+
+/** account-service answers `mayDebit: false` with this when it could not establish the standing. */
+private const val STANDING_NOT_ESTABLISHED = "ACCOUNT_RESTRICTION_UNKNOWN"
 
 data class AccountBalanceDto(
     val availableBalance: BigDecimal? = null,
@@ -85,11 +89,13 @@ private fun Response.saysAccountNotFound(): Boolean = status == HTTP_NOT_FOUND &
 
 /**
  * What an account lookup says about standing. A response with no `standing`, or a `standing` with
- * no `mayDebit`, is NOT "may debit": it is an answer the rail cannot use (ADR-0374 D4).
+ * no `mayDebit`, is NOT "may debit": it is an answer the rail cannot use (ADR-0374 D4). A `false` that says
+ * the standing could not be established is no answer either: the payment waits, it is not refused.
  */
 fun AccountDto.toStandingLookup(): AccountStandingLookup {
-    val mayDebit = standing?.mayDebit ?: return AccountStandingLookup.Unavailable(UnavailableCause.MISSING_DATA)
-    return AccountStandingLookup.Known(UUID.fromString(partyId), mayDebit, standing.reason)
+    val answer = standing?.takeUnless { it.restrictionReason == STANDING_NOT_ESTABLISHED }
+    val mayDebit = answer?.mayDebit ?: return AccountStandingLookup.Unavailable(UnavailableCause.MISSING_DATA)
+    return AccountStandingLookup.Known(UUID.fromString(partyId), mayDebit, answer.reason)
 }
 
 @ApplicationScoped
@@ -157,6 +163,8 @@ class AccountServiceClient(
                 log.warnf("Account lookup answered without standing — treating standing as unavailable")
             }
         }
+    } catch (ex: CancellationException) {
+        throw ex
     } catch (ex: jakarta.ws.rs.WebApplicationException) {
         if (ex.response.status == HTTP_NOT_FOUND) {
             AccountStandingLookup.Unavailable(UnavailableCause.MISSING_DATA)

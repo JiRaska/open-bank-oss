@@ -1417,3 +1417,27 @@ not yet `SENT_TO_CLEARING`, the change is refused, because the payment may alrea
 `SENT_TO_CLEARING` means the scheme accepted the payment; the payee-unresolved rejection in runbook
 0032 still lands, and the marker stays set. No new caller, endpoint, credential, or privilege.
 Rollback: revert the status-endpoint write.
+
+## 2026-12-24 — Debtor standing is checked before submission
+
+`submitScheme` reads `standing.mayDebit` of the debtor account right before the dispatch claim, whether or not
+the admission chain is on. It uses the port, the rule and the reject reason of the chain's standing step, so the
+two cannot decide differently about one state of the account.
+
+- **Tampering / elevation of privilege:** a payment goes to the scheme only after an explicit `mayDebit: true`.
+  The answer is read at submission, so it also covers a change during a hold or a re-drive.
+- **Denial of service:** no usable answer never sends the payment. The activity asks again after about 1 and
+  7 minutes without occupying a worker, then rejects the payment as `TECHNICAL_ERROR`. An account-service outage
+  longer than that rejects payments instead of leaving them without an owner. Two alerts cover it.
+- **Information disclosure:** the customer reads `DECLINED` and "we could not complete it". The reason
+  account-service gives is not stored, logged by this check, put in an event or used as a metric label.
+- **Repudiation / double effect:** the rejection is written under the row lock and is refused once a dispatch was
+  claimed. A claimed payment is neither checked nor refused, because it may already have been sent.
+- **Residual risk:** an account that changes between the answer and the dispatch claim is not seen here. The
+  booking has its own account checks in transaction-service.
+- An account that a service debits, such as the pension payout account, has to be `ACTIVE` and unrestricted.
+- No new caller, endpoint, credential or privilege: the account read, its network path and its grant are the ones
+  the in-house payee check and the owner lookup already use.
+
+Tests: `DebtorStandingBeforeSubmissionTest` (including the real workflow), `AccountStandingMappingTest`, and
+`PaymentAdmissionJourneyIT` on committed rows. Rollback: the previous image.

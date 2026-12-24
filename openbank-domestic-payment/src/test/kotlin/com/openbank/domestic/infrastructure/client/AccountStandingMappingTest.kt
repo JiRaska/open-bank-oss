@@ -40,6 +40,19 @@ class AccountStandingMappingTest {
             .isEqualTo(AccountStandingLookup.Known(UUID.fromString(OWNER_PARTY_ID), true, null))
     }
 
+    @Test
+    fun `a false that could not be established is unavailable, and an established one is an answer`() {
+        fun restricted(reason: String) = lookup(
+            """{"id":"$ACCOUNT_ID","partyId":"$OWNER_PARTY_ID","standing":{"mayDebit":false,"mayCredit":false,""" +
+                """"reason":"ACCOUNT_FROZEN","restrictionReason":"$reason"}}""",
+        )
+
+        assertThat(restricted("ACCOUNT_RESTRICTION_UNKNOWN"))
+            .isEqualTo(AccountStandingLookup.Unavailable(UnavailableCause.MISSING_DATA))
+        assertThat(restricted("ACCOUNT_RESTRICTED"))
+            .isEqualTo(AccountStandingLookup.Known(UUID.fromString(OWNER_PARTY_ID), false, "ACCOUNT_FROZEN"))
+    }
+
     private companion object {
         const val ACCOUNT_ID = "11111111-2222-4333-8444-555555555555"
         const val OWNER_PARTY_ID = "66666666-7777-4888-8999-aaaaaaaaaaaa"

@@ -262,6 +262,68 @@ spec:
               {{ $value }} domestic payment(s) are RECEIVED with no re-drive attempt left. Nothing
               automatic will move them. Find out why admission or screening never finished for each,
               then end it through the operator status endpoint (REJECTED or CANCELLED).
+        - alert: DomesticDebtorStandingUnavailable
+          # Every payment is checked against its debtor account right before submission. Without an
+          # answer it is not sent; it waits and asks again at about 1 and 7 minutes. Every series is
+          # registered at 0 at boot, so increase() sees the first event.
+          expr: |
+            sum by (rail) (
+              increase(openbank_payment_debtor_standing_checks_total{rail="DOMESTIC", outcome="unavailable"}[15m])
+            ) > 2
+          for: 2m
+          labels:
+            severity: warning
+            service: domestic-payment
+          annotations:
+            absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+            subject_period: continuous
+            summary: "Domestic payments are waiting for the debtor account check"
+            description: >-
+              {{ $value | humanize }} checks of a debtor account got no usable answer in 15 minutes. The
+              payments are not sent. Each is rejected as a technical failure if about 7 minutes pass
+              without an answer. Check account-service and its restriction coverage.
+        - alert: DomesticDebtorStandingGivenUp
+          expr: |
+            sum by (rail) (
+              increase(openbank_payment_debtor_standing_given_up_total{rail="DOMESTIC"}[15m])
+            ) > 0
+          labels:
+            severity: critical
+            service: domestic-payment
+          annotations:
+            absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+            subject_period: continuous
+            summary: "Domestic payments rejected because the debtor account could not be checked"
+            description: >-
+              {{ $value | humanize }} domestic payment(s) were rejected unsent in 15 minutes because no attempt
+              could read the debtor account's standing. Nothing was booked. Restore account-service; the
+              payer has to submit the payment again.
+        - alert: DomesticDebtorStandingRefusalsHigh
+          # A refusal is a normal answer, so one does not alert. A high share of them means the answer
+          # itself is suspect, or an account that a service debits may no longer be debited.
+          expr: |
+            sum by (rail) (
+              increase(openbank_payment_debtor_standing_checks_total{rail="DOMESTIC", outcome="may_not_debit"}[1h])
+            ) > 4
+            and
+            sum by (rail) (
+              increase(openbank_payment_debtor_standing_checks_total{rail="DOMESTIC", outcome="may_not_debit"}[1h])
+            )
+            > 0.2 * sum by (rail) (
+              increase(openbank_payment_debtor_standing_checks_total{rail="DOMESTIC"}[1h])
+            )
+          for: 5m
+          labels:
+            severity: warning
+            service: domestic-payment
+          annotations:
+            absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+            subject_period: continuous
+            summary: "Unusually many domestic payments refused by the debtor account check"
+            description: >-
+              {{ $value | humanize }} domestic payments were rejected before submission in an hour because
+              their debtor account may not be debited, more than a fifth of all checks. Check whether they
+              share one debtor account, and whether account-service answers correctly.
         - alert: DomesticPaymentOutboxBacklogStuck
           # The gauge has been published by DomesticPaymentOutboxBacklogGauge all along; nothing
           # read it. That is why 13 events reaching DEAD on a missing Kafka ACL (#3271) went
