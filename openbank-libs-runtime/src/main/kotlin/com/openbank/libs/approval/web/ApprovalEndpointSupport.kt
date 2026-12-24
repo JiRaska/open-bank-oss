@@ -4,9 +4,11 @@
 
 package com.openbank.libs.approval.web
 
+import com.openbank.libs.approval.ApprovalStatus
 import com.openbank.libs.approval.ApprovalStore
 import com.openbank.libs.approval.MakerActorKind
 import com.openbank.libs.approval.PendingApproval
+import com.openbank.libs.approval.hasCutSummary
 import com.openbank.libs.approval.toApprovalItem
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.security.StaffIdentities
@@ -101,7 +103,7 @@ class ApprovalEndpointSupport internal constructor(
         val identity = identityProvider()
         val checker = checkerId(identity)
         val checkerPerson = StaffIdentities.personOf(identity)
-        if (requirePerson()) refuseWithoutPersons(id, checker, checkerPerson)
+        refuseUndecidable(id, checker, checkerPerson, request.approve)
         val decided = record(id, checker, checkerPerson, request.approve)
             ?: throw NotFoundException("no pending approval with id=$id")
         reportAccountOnly(decided, checkerPerson)
@@ -116,13 +118,20 @@ class ApprovalEndpointSupport internal constructor(
         }
 
     /**
-     * The maker's person never changes after creation, so reading it ahead of the store's atomic
-     * decision is not a race. The maker themselves is left to the store, which names the real reason.
+     * The maker's person and the summary never change after creation, so reading them ahead of the
+     * store's atomic decision is not a race. The maker themselves and an already decided record are
+     * left to the store, which names the real reason. Rejecting a cut summary stays possible: it
+     * authorizes nothing and frees the maker's slot.
      */
-    private suspend fun refuseWithoutPersons(id: String, checker: String, checkerPerson: String?) {
+    private suspend fun refuseUndecidable(id: String, checker: String, checkerPerson: String?, approve: Boolean) {
+        val personRequired = requirePerson()
+        if (!approve && !personRequired) return
         val pending = approvalStore.find(id) ?: return
-        if (pending.makerId == checker) return
-        if (checkerPerson == null || pending.lacksMakerPerson()) {
+        if (pending.makerId == checker || pending.status != ApprovalStatus.PENDING) return
+        check(!approve || !pending.hasCutSummary()) {
+            "approval '$id' was issued with a shortened summary and cannot be approved; the request must be made again"
+        }
+        if (personRequired && (checkerPerson == null || pending.lacksMakerPerson())) {
             throw ForbiddenException("this decision requires a verified person id for both maker and checker")
         }
     }

@@ -9,6 +9,7 @@ import com.openbank.libs.approval.ApprovalStatus
 import com.openbank.libs.approval.ApprovalStore
 import com.openbank.libs.approval.MakerActorKind
 import com.openbank.libs.approval.PendingApproval
+import com.openbank.libs.approval.hasCutSummary
 import com.openbank.libs.interceptor.GuardedInvocation
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.security.SecurityTelemetry
@@ -389,7 +390,8 @@ class AuthorizeInterceptor {
             }
             log.warnf(
                 "four-eyes: approval id=%s not valid for action=%s maker=%s " +
-                    "(missing, mismatched, not approved, or already consumed) — re-issuing a pending approval",
+                    "(missing, mismatched, not approved, issued with a shortened summary, or already consumed) " +
+                    "— re-issuing a pending approval",
                 approvalId,
                 annotation.action,
                 maker,
@@ -491,7 +493,10 @@ class AuthorizeInterceptor {
         val resolvedValue = if (fieldName == null) {
             argValue
         } else {
-            resolveResourceField(argValue, fieldName, log) ?: return null
+            resourceField(argValue, fieldName).getOrElse {
+                log.warnf("resource field '%s' could not be read: %s", fieldName, it.javaClass.simpleName)
+                return onWiringFault(ctx, annotation.action, "misconfigured", unresolvable(annotation))
+            } ?: return null
         }
         return ResourceRef(type = type, id = resolvedValue.toString())
     }
@@ -528,7 +533,8 @@ private suspend fun ApprovalStore.createFor(
     makerActorKind = makerActorKind(query, maker),
 )
 
-private fun unresolvable(annotation: Authorize) = "resource expression '${annotation.resource}' names no parameter"
+private fun unresolvable(annotation: Authorize) =
+    "resource expression '${annotation.resource}' names no readable parameter or property"
 
 private const val CUSTOMER_ACTION_PREFIX = "customer."
 private const val TOKEN_AZP_ATTRIBUTE = "token_azp"
@@ -618,24 +624,13 @@ private fun epochSecondsOf(raw: Any): Long? = when (raw) {
 }
 
 /**
- * Resolves one property off [target] by name (ADR-0206 dotted-path resource extraction).
- * Wrapped in a broad catch — a Java-only or proxied parameter type can make
- * `memberProperties`/`getter.call` throw (e.g. `KotlinReflectionInternalError`) rather than
- * simply not find the property, and this must fail closed the same way an unrecognized field
- * name does, not abort the whole authorization decision with an unrelated reflection exception.
+ * Reads one property off [target] by name (ADR-0206 dotted-path resource extraction); its value may
+ * be `null`. A failure covers both a property that does not exist and a parameter type Kotlin
+ * reflection cannot read (`KotlinReflectionInternalError` is an `Error`), so the caller refuses both
+ * the same way.
  */
-@Suppress("TooGenericExceptionCaught")
-private fun resolveResourceField(target: Any, fieldName: String, log: Logger): Any? = try {
-    target::class.memberProperties
-        .firstOrNull { it.name == fieldName }
-        ?.getter?.call(target)
-} catch (ex: Exception) {
-    log.warnf(
-        "resource field extraction failed for '%s': %s — falling back to no resource",
-        fieldName,
-        ex.message,
-    )
-    null
+private fun resourceField(target: Any, fieldName: String): Result<Any?> = runCatching {
+    target::class.memberProperties.first { it.name == fieldName }.getter.call(target)
 }
 
 /** Keycloak's service-account username convention: `service-account-<clientId>`. */
@@ -682,7 +677,8 @@ internal fun m2mDecisionLine(action: String, principalId: String, outcome: Strin
 /**
  * A supplied approval only unlocks THIS exact action, resource, original maker and request
  * ([requestFingerprint], see [ApprovalRequestBindings]). An approval with no fingerprint was not
- * issued by this interceptor and never satisfies it.
+ * issued by this interceptor and never satisfies it, and neither does one whose approver was shown a
+ * cut summary ([hasCutSummary]).
  *
  * Top-level rather than a class member because it reads no interceptor state, and
  * [AuthorizeInterceptor] sits at detekt's `TooManyFunctions` bound — which fires AT the threshold,
@@ -710,4 +706,5 @@ private fun PendingApproval?.satisfies(
     this.action == action &&
     this.resourceId == resourceId &&
     makerId == maker &&
-    this.requestFingerprint == requestFingerprint
+    this.requestFingerprint == requestFingerprint &&
+    !hasCutSummary()

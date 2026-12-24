@@ -31,12 +31,17 @@ with 422 and issues no approval. The limit is 8192 characters in `RedisApprovalS
 Postgres stores, whose column has that width. An action whose normal requests exceed it needs an
 `ApprovalSummaryRenderer` that names what matters. Redacted credential-like fields appear as `***`.
 
+Earlier releases cut a longer summary to exactly 1024 characters ending in `…`. An approval stored that
+way can still be rejected, but it can no longer be approved (422), and one approved before the upgrade is
+not consumed: the maker's retry issues a new approval with the full summary.
+
 ## Annotation faults
 
 `AuthorizeInterceptor` cannot decide a call when `@Authorize` is declared only on the class, or when
-`resource = "#name"` names no parameter of the method. With `authz.enforce=true` it answers 503; in
+`resource = "#name"` names no parameter of the method, or `#name.property` no readable property.
+With `authz.enforce=true` it answers 503; in
 advisory mode it logs and proceeds. Both count as
-`openbank.authz.decisions{outcome="misconfigured"}`. A parameter whose value is `null` is not a fault:
+`openbank.authz.decisions{outcome="misconfigured"}`. A parameter or property whose value is `null` is not a fault:
 the policy is asked without a resource.
 
 ## Reading the approval in a resource

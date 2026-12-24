@@ -256,7 +256,7 @@ class AuthorizeInterceptorTest {
     }
 
     @Test
-    fun `dotted-path resource expression with unknown field fails closed to no resource, not a crash`() {
+    fun `dotted-path resource expression with unknown field refuses the call`() {
         every { identity.roles } returns emptySet()
         val capturedQuery = mutableListOf<AuthzQuery>()
         val pdp = object : PolicyDecisionPoint {
@@ -270,9 +270,27 @@ class AuthorizeInterceptorTest {
             annotatedMethodWithUnknownField,
             DummyRequest(granteeId = "party-service:marketing-comms", scopes = listOf("x")),
         )
-        interceptor.authorize(ctx)
-        assertThat(capturedQuery).hasSize(1)
-        assertThat(capturedQuery[0].resource).isNull()
+        assertThatThrownBy { interceptor.authorize(ctx) }.isInstanceOf(PolicyDecisionException::class.java)
+        assertThat(capturedQuery).isEmpty()
+        io.mockk.verify(exactly = 0) { ctx.proceed() }
+        assertThat(
+            counter("openbank.authz.decisions", "action", "party.read", "outcome", "misconfigured", "enforced", "true"),
+        ).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `dotted-path resource expression whose property cannot be read refuses the call`() {
+        every { identity.roles } returns emptySet()
+        val asked = mutableListOf<AuthzQuery>()
+        wirePdp(recordingPdp(asked))
+        val ctx = makeCtx(annotatedMethodWithDottedResource, UnreadableRequest())
+        assertThatThrownBy { interceptor.authorize(ctx) }.isInstanceOf(PolicyDecisionException::class.java)
+        assertThat(asked).isEmpty()
+        io.mockk.verify(exactly = 0) { ctx.proceed() }
+    }
+
+    class UnreadableRequest {
+        val granteeId: String get() = error("not readable")
     }
 
     @Test
@@ -1413,6 +1431,45 @@ class AuthorizeInterceptorTest {
             .isInstanceOf(IllegalStateException::class.java)
             .hasMessageContaining("interest.create")
         assertThat(store.created).isEmpty()
+        io.mockk.verify(exactly = 0) { ctx.proceed() }
+    }
+
+    @Test
+    fun `four-eyes enforced, the limit is the one of the store in use`() {
+        every { identity.roles } returns setOf("ROLE_OPERATOR")
+        val backing = InMemoryApprovalStore()
+        val small = object : ApprovalStore by backing {
+            override val maxSummaryLength = ApprovalStore.DEFAULT_MAX_SUMMARY_LENGTH
+        }
+        val request = SecretRequest("ACC-1", "hunter2", "a".repeat(2000))
+
+        wirePdpAndStore(small)
+        assertThatThrownBy { interceptor.authorize(makeCtx(annotatedSecretMethod, request)) }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("limit 1024")
+        assertThat(backing.created).isEmpty()
+
+        wirePdpAndStore(backing)
+        catchThrowableOfType(WebApplicationException::class.java) {
+            interceptor.authorize(makeCtx(annotatedSecretMethod, request))
+        }
+        assertThat(backing.created).hasSize(1)
+    }
+
+    @Test
+    fun `four-eyes enforced, an approval issued with a cut summary is not consumed`() {
+        every { identity.roles } returns setOf("ROLE_OPERATOR")
+        val backing = mutableMapOf<String, PendingApproval>()
+        val store = InMemoryApprovalStore(backing = backing)
+        wirePdpAndStore(store)
+        val pending = issueApproved(store, annotatedMethod)
+        backing.replaceAll { _, stored -> stored.copy(summary = "x".repeat(1023) + "…") }
+
+        val ctx = makeCtx(annotatedMethod)
+        val thrown = catchThrowableOfType(WebApplicationException::class.java) { interceptor.authorize(ctx) }
+
+        assertThat(thrown.response.status).isEqualTo(202)
+        assertThat(runBlocking { store.find(pending.id) }?.status).isEqualTo(ApprovalStatus.APPROVED)
         io.mockk.verify(exactly = 0) { ctx.proceed() }
     }
 

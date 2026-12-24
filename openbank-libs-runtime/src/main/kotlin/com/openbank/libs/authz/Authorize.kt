@@ -38,7 +38,7 @@ import jakarta.interceptor.InterceptorBinding
  * single-token form to keep the parser obvious — anything richer goes
  * into the Rego policy.
  *
- * An expression that names no parameter of the method is a wiring fault: the call is refused (503)
+ * An expression that names no parameter of the method, or no readable property of it, is a wiring fault: the call is refused (503)
  * when enforcing and only reported in advisory mode. A parameter whose value is `null` is not a
  * fault; the policy is then asked without a resource.
  *

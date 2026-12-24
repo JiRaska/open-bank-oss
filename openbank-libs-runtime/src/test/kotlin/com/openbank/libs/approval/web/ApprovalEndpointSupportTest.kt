@@ -174,6 +174,33 @@ class ApprovalEndpointSupportTest {
         }
 
     @Test
+    fun `a record issued with a cut summary can be rejected but not approved`(): Unit = runBlocking {
+        val cut = store.create(
+            "opsmessage.compose",
+            null,
+            "maker-1",
+            binding = ApprovalRequestBinding("fp", "x".repeat(1023) + "…"),
+        )
+        assertThatThrownBy {
+            runBlocking { support.decide(cut.id, DecideApprovalRequest(approve = true)) { identityOf("checker-1") } }
+        }.isInstanceOf(IllegalStateException::class.java).hasMessageContaining("shortened summary")
+        assertThat(store.find(cut.id)!!.status).isEqualTo(ApprovalStatus.PENDING)
+
+        support.decide(cut.id, DecideApprovalRequest(approve = false)) { identityOf("checker-1") }
+        assertThat(store.find(cut.id)!!.status).isEqualTo(ApprovalStatus.REJECTED)
+    }
+
+    @Test
+    fun `a full summary of the same length, or one ending in an ellipsis, is approved`(): Unit = runBlocking {
+        for (summary in listOf("x".repeat(1024), "x".repeat(1024) + "…", "short…")) {
+            val binding = ApprovalRequestBinding("fp", summary)
+            val whole = store.create("opsmessage.compose", null, "maker-1", binding = binding)
+            support.decide(whole.id, DecideApprovalRequest(approve = true)) { identityOf("checker-1") }
+            assertThat(store.find(whole.id)!!.status).isEqualTo(ApprovalStatus.APPROVED)
+        }
+    }
+
+    @Test
     fun `an unknown id is a 404`() {
         assertThatThrownBy {
             runBlocking { support.decide("nope", DecideApprovalRequest(approve = true)) { identityOf("checker-1") } }
