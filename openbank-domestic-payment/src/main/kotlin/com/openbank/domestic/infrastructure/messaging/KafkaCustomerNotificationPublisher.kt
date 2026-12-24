@@ -28,8 +28,8 @@ import java.util.UUID
  * back synchronously from an event consumer. The account owner also has to be RESOLVED
  * (`AccountLookupPort.findPartyByAccountId`), which is I/O and cannot live in a pure event mapper.
  *
- * The cost is stated rather than hidden: a failed emit at the rejection means the customer is not
- * told, while the rejection stands. The run that retries an unresolved owner repeats a failed emit.
+ * The cost is stated rather than hidden: a failed emit leaves the rejection standing and the customer
+ * not told yet; the notice run repeats it for a limited time.
  * That asymmetry is the right way round — a notification hiccup must never disturb a payment
  * verdict — but this path is best-effort, and #8432 records that a durable version needs
  * `amount`/`currency`/`ownerPartyId` added to the status-changed event first.

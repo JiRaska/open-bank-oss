@@ -13,6 +13,7 @@ import com.openbank.domestic.application.port.out.DomesticPaymentRepository
 import com.openbank.domestic.application.port.out.FraudScoreOutcome
 import com.openbank.domestic.application.port.out.FraudScoringPort
 import com.openbank.domestic.application.port.out.OpenAmlCaseCommand
+import com.openbank.domestic.application.port.out.PaymentFailedNoticeRetryPort
 import com.openbank.domestic.application.port.out.SanctionsScreeningPort
 import com.openbank.domestic.application.port.out.SchemeGatewayPort
 import com.openbank.domestic.application.port.out.SchemeGatewayUnavailableException
@@ -73,6 +74,7 @@ class DomesticPaymentActivitiesImplTest {
     private val settlementPort: SettlementPort = mockk()
     private val accountLookupPort: AccountLookupPort = mockk()
     private val customerNotificationPort: CustomerNotificationPort = mockk()
+    private val noticeRetry: PaymentFailedNoticeRetryPort = mockk(relaxed = true)
     private val metrics: DomainMetrics = mockk(relaxed = true)
 
     private val ownerPartyId: UUID = UUID.randomUUID()
@@ -136,7 +138,7 @@ class DomesticPaymentActivitiesImplTest {
             fraudEnforcementMetrics = mockk(relaxed = true),
             fraudEnforcementEnabled = false,
             debtorStanding = debtorStandingCheck(),
-            noticeRetry = mockk(relaxed = true),
+            noticeRetry = noticeRetry,
         ) {
             override fun <T> vtx(block: suspend () -> T): T = runBlocking { block() }
         }
@@ -464,11 +466,25 @@ class DomesticPaymentActivitiesImplTest {
             SchemeSubmissionOutcome(accepted = false, reasonCode = "AC04")
         coEvery { customerNotificationPort.notifyPaymentFailed(any(), any(), any(), any(), any()) } throws
             IllegalStateException("kafka down")
+        every { noticeRetry.schedule(any()) } throws IllegalStateException("temporal down")
 
         val result = activitiesWithScheme.submitScheme(validated.id)
 
         assertThat(result).isEqualTo(DomesticPaymentStatus.REJECTED)
         coVerify { paymentRepository.update(match { it.status == DomesticPaymentStatus.REJECTED }, any()) }
+        verify(exactly = 1) { noticeRetry.schedule(validated.id) }
+    }
+
+    @Test
+    fun `a notice that was handed over is not repeated by a notice run`() {
+        val validated = payment(status = DomesticPaymentStatus.VALIDATED)
+        coEvery { paymentRepository.findById(validated.id) } returns validated
+        coEvery { schemeGatewayPort.submit(any()) } returns
+            SchemeSubmissionOutcome(accepted = false, reasonCode = "AC04")
+
+        activitiesWithScheme.submitScheme(validated.id)
+
+        verify(exactly = 0) { noticeRetry.schedule(any()) }
     }
 
     @Test

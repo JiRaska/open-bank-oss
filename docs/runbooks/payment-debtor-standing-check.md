@@ -37,8 +37,9 @@ behaviour is described in the domestic payment service's operations page. Never 
 - **`DomesticPaymentAbandonedCheckFailing`** — the sweep keeps failing on one or more payments. The log line `could
   not settle the state of payment` names each and gives the cause. If every payment is named, look at Temporal and the
   database first. If it is always the same one, look at its run in Temporal and follow the section below.
-- **`DomesticPaymentNoticeGivenUp`** — the log line `was not told` names the payment. Find out why its account
-  owner could not be read for 7 days and tell the owner by another way, without naming a control.
+- **`DomesticPaymentNoticeGivenUp`** — the log line `was not told` names the payment. For 7 days either its
+  account owner could not be read from account-service, or Kafka did not accept the notice
+  (`openbank.notification.requests`). Find out which, then tell the owner by another way, without naming a control.
 
 ## Before the first deployment to an environment
 

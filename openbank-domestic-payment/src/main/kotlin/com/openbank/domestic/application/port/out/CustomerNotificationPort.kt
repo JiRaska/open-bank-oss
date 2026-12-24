@@ -31,7 +31,8 @@ interface CustomerNotificationPort {
      * [reason] must already be customer-safe; pass the output of [customerSafeReason].
      *
      * Returns once the request is handed over, and fails otherwise. A repeated call for the same
-     * [paymentId] does not notify twice.
+     * [paymentId] does not notify twice. The deduplication key is the payment id alone, so a second kind of
+     * notice about a payment needs a key of its own, or it would be dropped as a repeat of this one.
      */
     suspend fun notifyPaymentFailed(
         paymentId: UUID,

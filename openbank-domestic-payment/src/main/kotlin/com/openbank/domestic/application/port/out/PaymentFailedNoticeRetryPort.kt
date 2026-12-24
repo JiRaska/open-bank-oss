@@ -6,7 +6,10 @@ package com.openbank.domestic.application.port.out
 
 import java.util.UUID
 
-/** Takes over a "payment failed" notice whose recipient could not be resolved, and keeps trying to send it. */
+/**
+ * Takes over a "payment failed" notice whose recipient could not be resolved or that
+ * could not be handed over, and keeps trying to send it.
+ */
 interface PaymentFailedNoticeRetryPort {
     /** Blocks on a remote call: call it off the event loop. Repeating it for one payment changes nothing. */
     fun schedule(paymentId: UUID)

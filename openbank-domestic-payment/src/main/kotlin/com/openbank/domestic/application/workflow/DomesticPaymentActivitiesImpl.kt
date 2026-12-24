@@ -223,8 +223,8 @@ open class DomesticPaymentActivitiesImpl(
      * The recipient is the account OWNER, not [DomesticPayment.actorId]: for a delegated payment
      * the actor is the dispositor, and it is the owner whose money did not move.
      *
-     * An owner that cannot be resolved now, which is the rule while account-service is down, is resolved
-     * later by a run of its own ([PaymentFailedNoticeRetryPort]).
+     * If the owner cannot be resolved now, which is the rule while account-service is down, or the notice cannot
+     * be handed over, a run of its own repeats it ([PaymentFailedNoticeRetryPort]).
      *
      * Failure is swallowed. A notification that cannot be published must never fail the activity —
      * Temporal would retry it, and the retry would re-run bookkeeping for a verdict already
@@ -238,21 +238,22 @@ open class DomesticPaymentActivitiesImpl(
         }
         try {
             val ownerPartyId = accountLookupPort.findPartyByAccountId(payment.debtorAccountId)
-            if (ownerPartyId == null) {
-                log.warnf(
-                    "Payment %s was rejected but its account owner could not be resolved; the notice is retried",
-                    payment.id,
+            if (ownerPartyId != null) {
+                customerNotificationPort.notifyPaymentFailed(
+                    paymentId = payment.id,
+                    partyId = ownerPartyId,
+                    amount = payment.amount.amount,
+                    currency = payment.currency,
+                    reason = customerSafeReason(reason),
                 )
-                withContext(Dispatchers.IO) { noticeRetry.schedule(payment.id) }
                 return
             }
-            customerNotificationPort.notifyPaymentFailed(
-                paymentId = payment.id,
-                partyId = ownerPartyId,
-                amount = payment.amount.amount,
-                currency = payment.currency,
-                reason = customerSafeReason(reason),
-            )
+            log.warnf("Payment %s was rejected but its account owner could not be resolved", payment.id)
+        } catch (e: Exception) {
+            log.warnf(e, "Payment %s was rejected but the customer notice could not be handed over", payment.id)
+        }
+        try {
+            withContext(Dispatchers.IO) { noticeRetry.schedule(payment.id) }
         } catch (e: Exception) {
             log.warnf(e, "Payment %s rejection recorded but the customer notification failed (#8432)", payment.id)
         }

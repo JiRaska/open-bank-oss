@@ -45,7 +45,7 @@ open class PaymentFailedNoticeActivitiesImpl(
 
     override fun recordNoticeGivenUp(paymentId: UUID) {
         metrics.recordNoticeGivenUp()
-        log.errorf("The owner of rejected payment %s was not told: no recipient in time", paymentId)
+        log.errorf("The owner of rejected payment %s was not told: the notice was given up", paymentId)
     }
 
     private suspend fun send(payment: DomesticPayment) {
