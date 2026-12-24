@@ -16,12 +16,76 @@
       },
       "response": {
         "body": {
+          "accountIbans": [
+            "CZ6508000000192000145399"
+          ],
+          "granteeId": "agent:pact-verify-mcp",
+          "granteeType": "BANK_AGENT",
           "id": "c1c1c1c1-d2d2-4e4e-8f8f-a9a9a9a9a9a9",
           "partyId": "c2c2c2c2-d3d3-4e4e-8f8f-a8a8a8a8a8a8",
-          "status": "ACTIVE"
+          "scopes": [
+            "ACCOUNTS_READ"
+          ],
+          "status": "ACTIVE",
+          "validTo": "2027-01-15T00:00:00Z"
         },
         "headers": {
           "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.accountIbans": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "min": 1
+                }
+              ]
+            },
+            "$.accountIbans[*]": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.granteeType": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.scopes": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "min": 1
+                }
+              ]
+            },
+            "$.scopes[*]": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.validTo": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}.*"
+                }
+              ]
+            }
+          }
         },
         "status": 200
       }
