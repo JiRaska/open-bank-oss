@@ -186,9 +186,10 @@ paths:
       summary: Erase party — GDPR Art. 17 right to erasure
       description: >-
         Anonymises the party and publishes PARTY_ERASED, on which other services act. Requires
-        ROLE_ADMIN. Refused while the party has an open account, open credit, an unfinished
-        protected-account request or a legal hold, also under the id of a party merged into it, and
-        when that cannot be established. The erasure itself is recorded for the Art. 30
+        ROLE_ADMIN. When the party was merged with others, all ids of the merge are erased together,
+        each with its own event, or none is. Refused while one of them has an open account, open
+        credit, an unfinished protected-account request or a legal hold, when that cannot be
+        established, and when a merge changes the ids during the request. The erasure itself is recorded for the Art. 30
         records-of-processing trail (who erased which subject), so the action is auditable after the data is gone. What each service did, and what is still
         kept, is at GET /api/v1/parties/{id}/erasure.
       operationId: eraseParty
@@ -1860,13 +1861,15 @@ components:
 
     PartyErasure:
       type: object
-      required: [partyId, erasedAt, complete, missing, reports]
+      required: [partyId, erasedAt, complete, missing, reports, mergedParties]
       properties:
         partyId: { type: string, format: uuid }
         erasedAt: { type: string, format: date-time }
         complete:
           type: boolean
-          description: Every service that had to answer has answered. Data can still be kept; see the items.
+          description: >-
+            Every service that had to answer has answered, for this id and for all ids it was merged
+            with. Data can still be kept; see the items.
         missing:
           type: array
           items: { type: string }
@@ -1882,6 +1885,19 @@ components:
               items:
                 type: array
                 items: { $ref: '#/components/schemas/ErasureItem' }
+        mergedParties:
+          type: array
+          description: The other ids of the same merge. The reports of each are at its own address.
+          items:
+            type: object
+            required: [partyId, erased, missing]
+            properties:
+              partyId: { type: string, format: uuid }
+              erased: { type: boolean }
+              missing:
+                type: [array, 'null']
+                items: { type: string }
+                description: Services that have not answered for this id; null when it is not erased.
     ErasureItem:
       type: object
       required: [dataset, action, records]

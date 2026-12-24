@@ -10,10 +10,13 @@ import com.openbank.libs.gdpr.ErasureItem
 import com.openbank.libs.gdpr.ErasureReport
 import com.openbank.party.application.port.out.PartyErasureRepository
 import com.openbank.party.domain.model.ErasureHoldReason
+import com.openbank.party.domain.model.MergedPartyErasure
+import com.openbank.party.domain.model.PartyErasureGroupChangedException
 import com.openbank.party.domain.model.PartyErasureHold
 import com.openbank.party.domain.model.PartyErasureHoldConflictException
 import com.openbank.party.domain.model.PartyErasureStatus
 import com.openbank.party.domain.model.PartyEvent
+import com.openbank.party.infrastructure.persistence.entity.PartyEntity
 import com.openbank.party.infrastructure.persistence.entity.PartyErasureHoldEntity
 import com.openbank.party.infrastructure.persistence.entity.PartyErasureRequestEntity
 import io.quarkus.hibernate.reactive.panache.Panache
@@ -29,40 +32,57 @@ import java.util.UUID
 class PartyErasureRepositoryImpl(private val parties: PartyRepositoryImpl, private val objectMapper: ObjectMapper) :
     PartyErasureRepository {
 
-    // UNION, not UNION ALL: it drops ids already found, so a cycle in the data still ends.
-    override suspend fun withPredecessors(partyId: UUID): Set<UUID> = Panache.withSession {
-        Panache.getSession().flatMap { session ->
-            session.createNativeQuery(
-                "WITH RECURSIVE ids(id) AS (SELECT CAST(?1 AS uuid) UNION " +
-                    "SELECT p.party_id FROM parties p JOIN ids ON p.merged_into = ids.id) SELECT id FROM ids",
-                UUID::class.java,
-            ).setParameter(1, partyId).resultList
-        }
-    }.awaitSuspending().toSet()
+    override suspend fun mergeGroup(partyId: UUID): Set<UUID> =
+        Panache.withSession { Panache.getSession().flatMap { PartyMergeGroup(it).of(partyId) } }.awaitSuspending()
 
-    override suspend fun erase(id: UUID, event: PartyEvent, expectedServices: Set<String>): Boolean = tx { session ->
-        val rows = PartyErasureRows(session, id)
-        val records = PartyErasureRecords(session, objectMapper)
-        rows.lockParty().flatMap { party ->
-            if (party == null) {
+    override suspend fun erase(events: List<PartyEvent>, expectedServices: Set<String>): Boolean = tx { session ->
+        val group = PartyMergeGroup(session)
+        val ids = events.map { it.aggregateId }.toSet()
+        group.lock(ids).chain { locked ->
+            if (locked.isEmpty()) {
                 Uni.createFrom().item(false)
             } else {
-                rows.refuseWhenHeld()
-                    .chain { _ -> rows.erase() }
-                    .chain { items ->
-                        parties.anonymize(party)
-                        val report = ErasureReport(SELF, id, event.occurredAt, event.occurredAt, ANONYMISED + items)
-                        records.saveRequest(id, event.occurredAt, expectedServices)
-                            .chain { _ -> records.saveReport(report) }
+                // Read again under the locks: a merge needs both of its rows, so from here on nobody can join.
+                group.of(ids.first()).chain { now ->
+                    if (now != ids || locked.size != ids.size) throw PartyErasureGroupChangedException()
+                    val byId = locked.associateBy { it.partyId }
+                    events.fold(Uni.createFrom().item(true)) { done, event ->
+                        done.chain { _ ->
+                            eraseOne(session, byId.getValue(event.aggregateId), event, expectedServices)
+                        }
                     }
-                    .chain { _ -> parties.appendInTransaction(event) }
-                    .replaceWith(true)
+                }
             }
         }
     }
 
+    private fun eraseOne(session: Mutiny.Session, party: PartyEntity, event: PartyEvent, expected: Set<String>) =
+        PartyErasureRows(session, party.partyId).let { rows ->
+            val records = PartyErasureRecords(session, objectMapper)
+            rows.refuseWhenHeld()
+                .chain { _ -> rows.erase() }
+                .chain { items ->
+                    parties.anonymize(party)
+                    val at = event.occurredAt
+                    records.saveRequest(party.partyId, at, expected)
+                        .chain { _ ->
+                            records.saveReport(ErasureReport(SELF, party.partyId, at, at, ANONYMISED + items))
+                        }
+                }
+                .chain { _ -> parties.appendInTransaction(event) }
+                .replaceWith(true)
+        }
+
     override suspend fun status(partyId: UUID): PartyErasureStatus? = Panache.withSession {
-        Panache.getSession().flatMap { PartyErasureRecords(it, objectMapper).status(partyId) }
+        Panache.getSession().flatMap { session ->
+            val records = PartyErasureRecords(session, objectMapper)
+            PartyMergeGroup(session).of(partyId).chain { ids ->
+                val none = Uni.createFrom().item(emptyList<MergedPartyErasure>())
+                (ids - partyId).sorted().fold(none) { done, other ->
+                    done.chain { list -> records.status(other).map { list + MergedPartyErasure(other, it?.missing) } }
+                }
+            }.chain { others -> records.status(partyId).map { it?.copy(mergedParties = others) } }
+        }
     }.awaitSuspending()
 
     override suspend fun record(report: ErasureReport) {
@@ -117,15 +137,15 @@ class PartyErasureRepositoryImpl(private val parties: PartyRepositoryImpl, priva
             ).setParameter(1, partyId).resultList
         }
     }.awaitSuspending().map { it.toDomain() }
-
-    private suspend fun countPerService(sql: String, vararg parameters: Any): Map<String, Long> = Panache.withSession {
-        Panache.getSession().flatMap { session ->
-            val query = session.createNativeQuery(sql, Array<Any>::class.java)
-            parameters.forEachIndexed { i, value -> query.setParameter(i + 1, value) }
-            query.resultList
-        }
-    }.awaitSuspending().associate { row -> row[0] as String to (row[1] as Number).toLong() }
 }
+
+private suspend fun countPerService(sql: String, vararg parameters: Any): Map<String, Long> = Panache.withSession {
+    Panache.getSession().flatMap { session ->
+        val query = session.createNativeQuery(sql, Array<Any>::class.java)
+        parameters.forEachIndexed { i, value -> query.setParameter(i + 1, value) }
+        query.resultList
+    }
+}.awaitSuspending().associate { row -> row[0] as String to (row[1] as Number).toLong() }
 
 private suspend fun tx(work: (Mutiny.Session) -> Uni<Boolean>): Boolean =
     Panache.withTransaction { Panache.getSession().flatMap(work) }.awaitSuspending()

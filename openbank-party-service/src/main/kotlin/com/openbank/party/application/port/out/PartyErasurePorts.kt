@@ -13,18 +13,20 @@ import java.util.UUID
 
 interface PartyErasureRepository {
     /**
-     * The party and every party merged into it, directly or through another one. A merge moves nothing in
-     * other services: a loan of the duplicate stays under the duplicate's id.
+     * Every id of the same person: the party, the one it was merged into, and all that were merged into either,
+     * over any number of steps. A merge moves nothing in other services, so a loan stays under its old id.
      */
-    suspend fun withPredecessors(partyId: UUID): Set<UUID>
+    suspend fun mergeGroup(partyId: UUID): Set<UUID>
 
     /**
-     * Erases the party in ONE transaction: the row, its files, payees and consent projection, the
-     * request, party-service's own report and the outbox event. Refuses under the row lock when a hold
-     * is in force, so a hold placed at the same moment is not missed. False when there is no such party.
+     * Erases the parties of [events], a whole [mergeGroup], in ONE transaction: for each the row, its files,
+     * payees and consent projection, the request, party-service's own report and the event. All rows are
+     * locked first. Refuses when one of them has a hold in force, or when a merge has changed the group since
+     * the caller asked for it. False when there is no such party.
      */
-    suspend fun erase(id: UUID, event: PartyEvent, expectedServices: Set<String>): Boolean
+    suspend fun erase(events: List<PartyEvent>, expectedServices: Set<String>): Boolean
 
+    /** For one id, with what is still missing for the other ids of its [mergeGroup]. */
     suspend fun status(partyId: UUID): PartyErasureStatus?
 
     /** Idempotent. An answer older than the stored one is ignored. */
