@@ -187,7 +187,8 @@ data class CampaignInteractionAttribution(
 interface SendLogRepository {
     /**
      * Reserve a campaign-owned send id before publishing so an early shared-topic outcome is identifiable.
-     * False means that the party is erased: nothing was reserved and nothing may be sent.
+     * A banner has no such outcome and stores nothing, but it has to ask as well.
+     * False means that the party is erased: nothing was reserved and nothing may be sent or placed.
      */
     suspend fun reserveHandoff(
         sendId: UUID,

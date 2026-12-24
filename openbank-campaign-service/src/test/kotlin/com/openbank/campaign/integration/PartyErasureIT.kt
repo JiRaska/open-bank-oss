@@ -191,6 +191,24 @@ class PartyErasureIT {
     }
 
     @Test
+    fun `no channel may contact an erased party`() {
+        val campaign = campaign()
+        val erased = UUID.randomUUID()
+        val other = UUID.randomUUID()
+        probe.erase(erased)
+
+        Channel.entries.forEach { channel ->
+            val answers = listOf(erased, other).map { party ->
+                runOnSafeVertxContext { sends.reserveHandoff(UUID.randomUUID(), campaign, party, 0, channel) }
+            }
+            assertThat(answers).describedAs("$channel").containsExactly(false, true)
+        }
+        assertThat(
+            probe.count("campaign_send_handoff_intents WHERE party_id = ? AND channel = 'BANNER'", other),
+        ).isZero()
+    }
+
+    @Test
     fun `an erasure that meets a running write waits for it and removes what it stored`() {
         val campaign = campaign()
         val held = run("HELD")
@@ -261,13 +279,14 @@ class PartyErasureIT {
     }
 
     @Test
-    fun `a running journey is told to stop`() {
+    fun `every journey that may have started is told to stop`() {
         val party = UUID.randomUUID()
         seed(party)
 
         probe.erase(party)
 
-        coVerify(exactly = 1) { journeys.signalConsentRevoked(any(), party) }
+        // The active enrolment and the start intent share a campaign; the two unfinished recipients have their own.
+        coVerify(exactly = 3) { journeys.signalConsentRevoked(any(), party) }
     }
 
     private fun held(partyId: UUID): List<Long> = HELD.map { probe.count(it, partyId) }

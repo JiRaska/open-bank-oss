@@ -75,6 +75,9 @@ class CampaignJourneyActivitiesTest {
         var consentScope: String? = null
         var channel = Channel.EMAIL
         var fallbackToPush = false
+
+        /** Erased after the activity read the active enrolment. */
+        var erased = false
         var sends = 0
         var entries = listOf<SuppressionEntry>()
         var failWith: RuntimeException? = null
@@ -146,7 +149,7 @@ class CampaignJourneyActivitiesTest {
                 partyId: UUID,
                 stepOrder: Int,
                 channel: Channel,
-            ) = true
+            ) = !erased
 
             override suspend fun record(send: SendRecord) {
                 recorded += send
@@ -264,6 +267,23 @@ class CampaignJourneyActivitiesTest {
         assertThat(placement.partyId).isEqualTo(partyId)
         assertThat(placement.deepLink).isEqualTo("openbank://home")
         assertThat(placement.template).isEqualTo("MARKETING_PRODUCT_OFFER_BANNER")
+    }
+
+    @Test
+    fun `nothing leaves on any channel for a party erased after the enrolment was read`() {
+        Channel.entries.forEach { target ->
+            val h = Harness().apply {
+                channel = target
+                erased = true
+            }
+
+            val outcome = runBlocking { h.activities.deliverStepGated(campaignId, partyId, 1) }
+
+            assertThat(outcome).describedAs("$target").isEqualTo(StepOutcome.SUPPRESSED)
+            assertThat(h.sendsRequested).describedAs("$target").isZero()
+            assertThat(h.bannerPlacements).describedAs("$target").isEmpty()
+            assertThat(h.recorded).describedAs("$target").isEmpty()
+        }
     }
 
     /**

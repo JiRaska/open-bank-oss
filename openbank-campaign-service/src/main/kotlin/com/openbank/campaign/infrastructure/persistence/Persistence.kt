@@ -718,12 +718,11 @@ class PanacheSendLogRepository :
         stepOrder: Int,
         channel: Channel,
     ): Boolean {
-        require(channel == Channel.EMAIL || channel == Channel.PUSH) {
-            "only notification channels use campaign handoff intents"
-        }
         return Panache.withTransaction {
             Panache.getSession().flatMap { session ->
                 ErasedParties.unlessErased(session, listOf(partyId)) {
+                    // A placement has no delivery outcome to correlate, so it needs the answer but no row.
+                    if (channel == Channel.BANNER) return@unlessErased Uni.createFrom().voidItem()
                     session.find(
                         CampaignSendHandoffIntentEntity::class.java,
                         sendId,
