@@ -25,7 +25,7 @@ class JvmTestState(name: String) : AbstractMutableMap<String, String>() {
 
     /** Atomic, unlike the inherited one: the upstream stubs answer on several threads. */
     override fun putIfAbsent(key: String, value: String): String? =
-        System.getProperties().putIfAbsent(prefix + key, value) as String?
+        System.getProperties().putIfAbsent(prefix + key, value) as? String
 
     override fun remove(key: String): String? = System.clearProperty(prefix + key)
 
