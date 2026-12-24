@@ -6,7 +6,7 @@ package com.openbank.psd2.contract
 
 import au.com.dius.pact.consumer.MockServer
 import au.com.dius.pact.consumer.dsl.LambdaDsl.newJsonBody
-import au.com.dius.pact.consumer.dsl.PactDslJsonRootValue.stringType
+import au.com.dius.pact.consumer.dsl.PactDslJsonRootValue
 import au.com.dius.pact.consumer.dsl.PactDslWithProvider
 import au.com.dius.pact.consumer.junit5.PactConsumerTestExt
 import au.com.dius.pact.consumer.junit5.PactTestFor
@@ -21,10 +21,10 @@ import com.openbank.psd2.infrastructure.client.ConsentValidationRestResponse
 import com.openbank.psd2.infrastructure.client.ValidateConsentRestRequest
 import io.restassured.RestAssured.given
 import jakarta.ws.rs.Path
+import java.time.Instant
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
-import java.time.Instant
 
 /**
  * Consumer-driven contract for the two consent reads every XS2A account-information request
@@ -76,8 +76,8 @@ class ConsentLookupPactConsumerTest {
                 o.stringValue("granteeId", PACT_GRANTEE_ID)
                 o.stringType("granteeType", "BANK_AGENT")
                 o.stringValue("status", "ACTIVE")
-                o.minArrayLike("scopes", 1, stringType("ACCOUNTS_READ"), 1)
-                o.minArrayLike("accountIbans", 1, stringType(PACT_IBAN), 1)
+                o.minArrayLike("scopes", 1, PactDslJsonRootValue.stringType("ACCOUNTS_READ"), 1)
+                o.minArrayLike("accountIbans", 1, PactDslJsonRootValue.stringType(PACT_IBAN), 1)
                 o.datetime("validTo", "yyyy-MM-dd'T'HH:mm:ssXXX", Instant.parse("2027-01-15T00:00:00Z"))
             }.build(),
         )

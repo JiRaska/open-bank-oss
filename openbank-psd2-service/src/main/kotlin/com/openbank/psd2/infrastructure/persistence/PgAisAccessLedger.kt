@@ -4,6 +4,7 @@
 
 package com.openbank.psd2.infrastructure.persistence
 
+import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.psd2.application.port.out.AisAccess
 import com.openbank.psd2.application.port.out.AisAccessLedger
 import com.openbank.psd2.application.port.out.AisPage
@@ -25,7 +26,7 @@ import java.util.UUID
 class PgAisAccessLedger(private val pool: PgPool) : AisAccessLedger {
 
     override suspend fun tryRecord(access: AisAccess, limit: Int): UUID? {
-        val id = UUID.randomUUID()
+        val id = Ids.newId()
         val row = Tuple.tuple()
             .addUUID(id)
             .addUUID(access.consentId)
@@ -47,7 +48,7 @@ class PgAisAccessLedger(private val pool: PgPool) : AisAccessLedger {
     }
 
     override suspend fun openPage(page: AisPage): UUID {
-        val cursor = UUID.randomUUID()
+        val cursor = Ids.randomId()
         pool.preparedQuery(PURGE_PAGES).execute(Tuple.of(page.owner.consentId)).awaitSuspending()
         insert(cursor, page)
         return cursor

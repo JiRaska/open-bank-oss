@@ -71,7 +71,7 @@ class BerlinAisResourceTest {
 
     @Test
     fun `getBalances returns 401 when Consent-ID missing`(): Unit = runBlocking {
-        val response = resource.getBalances("acc-1", null, "req-1", null, null, ctxWithTpp("tpp-1"))
+        val response = resource.getBalances("acc-1", null, "req-1", null, ctxWithTpp("tpp-1"))
         assertThat(response.status).isEqualTo(401)
     }
 

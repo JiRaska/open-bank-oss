@@ -106,9 +106,9 @@ spec:
                   key: OIDC_M2M_CLIENT_SECRET
                   optional: false
             - name: ACCOUNT_SERVICE_URL
-              value: http://account-service.accounts.svc:8100
+              value: https://account-service.accounts.svc:8443
             - name: TRANSACTION_SERVICE_URL
-              value: http://transaction-service.payments.svc:8102
+              value: https://transaction-service.payments.svc:8443
             # eIDAS QSEAL message signing stays advisory in the sandbox (no TPP certs / truststore).
             - name: OPENBANK_PSD2_QSEAL_ENFORCE
               value: "false"
@@ -157,6 +157,9 @@ spec:
               readOnly: true
             - name: kafka-truststore
               mountPath: /mnt/kafka-truststore
+              readOnly: true
+            - name: upstream-tls
+              mountPath: /mnt/upstream-tls
               readOnly: true
           resources:
             requests: {cpu: 250m, memory: 430Mi}
@@ -236,6 +239,9 @@ spec:
           emptyDir: {}
         - name: opa-tmp
           emptyDir: {}
+        - name: upstream-tls
+          secret:
+            secretName: psd2-service-client-tls
         - name: opa-bundle
           configMap:
             name: psd2-opa-bundle

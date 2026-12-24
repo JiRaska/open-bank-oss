@@ -125,6 +125,24 @@ quarkus:
 
 "%prod":
   quarkus:
+    # Client identity for the internal mTLS listeners of account-service and transaction-service.
+    tls:
+      upstream-authority:
+        reload-period: 1h
+        key-store:
+          pem:
+            client:
+              cert: /mnt/upstream-tls/tls.crt
+              key: /mnt/upstream-tls/tls.key
+        trust-store:
+          pem:
+            certs: /mnt/upstream-tls/ca.crt
+        protocols: TLSv1.3
+    rest-client:
+      account-service:
+        tls-configuration-name: upstream-authority
+      transaction-service:
+        tls-configuration-name: upstream-authority
     http:
       # #15016: the TPP is identified by the client certificate (eIDAS QWAC) this listener verifies
       # against its trust store, and by nothing else. BUILD-TIME property, so it cannot come from the

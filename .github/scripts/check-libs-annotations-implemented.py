@@ -67,6 +67,8 @@ PROSE_DIRS = ("docs/adr", "docs/threat-models", "openbank-libs/docs")
 # Every entry is prose ABOUT something this repo deliberately did not build. A stale entry —
 # the name became real, or the document stopped naming it — fails the gate.
 PROSE_ALLOWLIST: dict[tuple[str, str], str] = {
+    ("docs/adr/0321-shared-resilience-policy-profiles-for-inter-service-calls.md", "Fallback"):
+        "a dated usage count in the ADR's context; its one user, psd2-service, dropped it (#15016)",
     ("docs/adr/0016-virtual-threads-not-adopted-yet.md", "RunOnVirtualThread"):
         "the ADR's whole subject is the decision NOT to adopt it; its absence is the outcome",
     ("docs/adr/0048-decouple-api-contract-version-from-service-release-version.md",

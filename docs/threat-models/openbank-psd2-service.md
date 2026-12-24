@@ -79,6 +79,8 @@ requests, but the irreversible action lives downstream.
 
 ## 6. Change log
 
+- **2026-12-24** — Account and transaction reads use the providers' private-CA mTLS listeners (8443) with psd2-service's own client certificate, not plain HTTP (#15016).
+
 - **2026-12-24** — **AIS reads the real services; no stub is left in the service (#15016).** Accounts and balances come from account-service and transactions from transaction-service, as psd2's own principal `service-account-openbank-psd2` (`ROLE_API`; OPA grants it `account.read` and `transaction.search` by name and nothing else).
   - **S**poofing: the TPP is identified by the verified client certificate and by nothing else. Without a TLS listener and a trust store of accepted issuers every XS2A call is `401 CERTIFICATE_MISSING`. The trust store decides who may issue a TPP identity: it must hold QWAC issuers only. A workload certificate carries no PSD2 identifier and names no TPP. Not checked yet: certificate revocation (OCSP/CRL) and the roles in the PSD2 QCStatement; tpp-registry status and roles decide instead.
   - **I**nfo disclosure: every read, including consent `GET`/status, now requires that the consent was given to the calling TPP. A foreign consent, an unknown one and an account outside the consent give one and the same `401 CONSENT_INVALID`, so the API does not confirm what exists. The account must be named by IBAN in the consent and belong to the party that gave it.
