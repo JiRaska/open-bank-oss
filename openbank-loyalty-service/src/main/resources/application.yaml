@@ -56,17 +56,6 @@ quarkus:
 mp:
   messaging:
     incoming:
-      # GDPR Art. 17 (#15755). A failed erasure is parked and can be replayed: every step can be repeated.
-      party-events-in:
-        connector: smallrye-kafka
-        topic: openbank.party.events
-        failure-strategy: dead-letter-queue
-        dead-letter-queue:
-          topic: openbank.dlq.loyalty.party-events-in
-          value:
-            serializer: org.apache.kafka.common.serialization.StringSerializer
-        value:
-          deserializer: org.apache.kafka.common.serialization.StringDeserializer
       # ADR-0310 D3: a qualified referral earns the referrer Lístky. No group.id key: a dotted leaf
       # key never reaches the connector (#2945), so the group is the fallback
       # `quarkus.application.name` (openbank-loyalty-service). The DLQ topic uses the NESTED form,
@@ -80,12 +69,6 @@ mp:
         value:
           deserializer: org.apache.kafka.common.serialization.StringDeserializer
     outgoing:
-      # What this service did with the data of an erased party; party-service alerts on a missing answer.
-      erasure-outcomes-out:
-        connector: smallrye-kafka
-        topic: openbank.party.erasure-outcomes
-        value:
-          serializer: org.apache.kafka.common.serialization.StringSerializer
       loyalty-outbox-out:
         connector: smallrye-kafka
         topic: openbank.loyalty.events
@@ -127,13 +110,9 @@ openbank:
   mp:
     messaging:
       incoming:
-        party-events-in:
-          connector: smallrye-in-memory
         referral-qualified-in:
           connector: smallrye-in-memory
       outgoing:
-        erasure-outcomes-out:
-          connector: smallrye-in-memory
         loyalty-outbox-out:
           connector: smallrye-in-memory
 

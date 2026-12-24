@@ -32,14 +32,3 @@ openbank-referral-service on every pull request.
 shared trace contract requires (see `openbank-libs/docs/trace-contract-testing.en.md`). Because that
 second Quarkus application shares the test fork, `build.gradle.kts` raises the test task heap to
 2 GiB; the setting affects tests only and changes nothing in the packaged service.
-
-## Erasure of a party (GDPR Art. 17)
-
-On `PARTY_ERASED` the ledger entries and benefit grants of the party move to one new random id (ADR-0282). The
-points stay in the bank's liability and nobody can link them to the person. Idempotency keys of grants are
-replaced too, because a client may have put anything in them. Outbox rows already sent are removed by the normal
-retention job.
-
-The answer goes to `openbank.party.erasure-outcomes`; party-service alerts when it is missing. A failed erasure
-changes nothing, is parked in `openbank.dlq.loyalty.party-events-in` and can be replayed. See
-`docs/runbooks/party-erasure.md`.
