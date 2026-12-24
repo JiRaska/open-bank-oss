@@ -36,6 +36,7 @@ import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.Clock
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -146,21 +147,21 @@ class TerminationService(
                 "Settlement quote ${quote.id} expired on ${quote.validUntil} — request a new one (ADR-0215 D2)"
             }
             val currency = quote.currency
-            val compensation = com.openbank.libs.domain.money.Money.of(quote.compensation, currency)
+            val quotedCompensation = com.openbank.libs.domain.money.Money.of(quote.compensation, currency)
             val total = com.openbank.libs.domain.money.Money.of(quote.total, currency)
             markQuoteSettled(quote).flatMap {
                 // Repayments made on the quoted loan already posted their part of it.
                 repayments.settledAfter(loan.id, quote.createdAt)
             }.flatMap { repaid ->
-                val principalPart = total - compensation - alreadyPosted(quote, repaid)
+                val principalPart = total - quotedCompensation - alreadyPosted(quote, repaid)
                 if (principalPart.isPositive()) {
                     ledger.post(
                         posting(loan, principalPart, PostingKind.SETTLEMENT, "settle-${quote.id}-principal"),
                     )
                 } else {
                     Uni.createFrom().item(Unit)
-                }
-            }.flatMap {
+                }.map { compensationAfter(quote, repaid) }
+            }.flatMap { compensation ->
                 if (compensation.isPositive()) {
                     ledger.post(
                         posting(
@@ -382,6 +383,19 @@ class TerminationService(
         val quotedInterest = quote.accruedInterest - quote.unappliedCreditInterest
         val interest = minOf(repaid[RepaymentComponent.INTEREST] ?: BigDecimal.ZERO, quotedInterest)
         return Money.of((repaid[RepaymentComponent.PRINCIPAL] ?: BigDecimal.ZERO) + interest, quote.currency)
+    }
+
+    /**
+     * The quoted compensation, lowered in proportion when principal was repaid after [quote]: that part is no
+     * longer repaid early, so charging for it would exceed the legal cap. Never more than was quoted.
+     */
+    private fun compensationAfter(quote: SettlementQuoteEntity, repaid: Map<RepaymentComponent, BigDecimal>): Money {
+        val since = repaid[RepaymentComponent.PRINCIPAL] ?: BigDecimal.ZERO
+        val charged = quote.outstandingPrincipal - (quote.unappliedCredit - quote.unappliedCreditInterest)
+        if (since.signum() == 0 || charged.signum() <= 0) return Money.of(quote.compensation, quote.currency)
+        val left = (charged - since).max(BigDecimal.ZERO)
+        val scale = java.util.Currency.getInstance(quote.currency).defaultFractionDigits // not the column's scale
+        return Money.of((quote.compensation * left).divide(charged, scale, RoundingMode.DOWN), quote.currency)
     }
 
     private fun daysPastDue(loanId: LoanId): Int {
