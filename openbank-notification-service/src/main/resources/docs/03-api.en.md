@@ -37,6 +37,10 @@ Get a single notification by `notificationId` (uuid). Returns the full record in
 
 `ACCOUNT_FROZEN` has one fixed text in Czech and English, the same for every restriction. It names the account and asks the customer to contact support. The `reason` variable is accepted and not rendered. A read for a customer returns this text; staff read the stored record.
 
+### Text for a payment that was not sent
+
+A read of `PAYMENT_RELEASE_FAILED` for a customer names the payment and the business and says that no money left the account. It names no reason; staff read the stored record.
+
 ## Devices (push token registry)
 
 ### `POST /api/v1/devices`

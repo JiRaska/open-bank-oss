@@ -7,6 +7,7 @@ package com.openbank.notification.infrastructure.rest
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.CustomerContext
 import com.openbank.notification.domain.AccountRestrictionCopy
+import com.openbank.notification.domain.ReleaseFailureCopy
 import com.openbank.notification.domain.model.NotificationTemplate
 import com.openbank.notification.domain.model.OperatorMessageTemplate
 import com.openbank.notification.domain.model.OperatorMessageTemplateSensitivity
@@ -127,9 +128,15 @@ class NotificationResource {
         forCustomer: Boolean,
     ): Map<String, Any?> {
         val body = bodyForRead(n.template, n.body)
-        val restriction = forCustomer && n.template == NotificationTemplate.ACCOUNT_FROZEN.name
         return notificationSummary(n, includeProposalId) +
-            ("body" to if (restriction) AccountRestrictionCopy.forCustomer(body) else body)
+            ("body" to if (forCustomer) bodyForCustomer(n.template, body) else body)
+    }
+
+    /** Copy that names no reason to the customer; staff read the stored text. */
+    private fun bodyForCustomer(template: String, body: String): String = when (template) {
+        NotificationTemplate.ACCOUNT_FROZEN.name -> AccountRestrictionCopy.forCustomer(body)
+        NotificationTemplate.PAYMENT_RELEASE_FAILED.name -> ReleaseFailureCopy.forCustomer(body)
+        else -> body
     }
 
     private fun notificationSummary(n: NotificationEntity, includeProposalId: Boolean): Map<String, Any?> = buildMap {

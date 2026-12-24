@@ -5,6 +5,8 @@
 package com.openbank.notification.infrastructure.rest
 
 import com.openbank.notification.domain.AccountRestrictionCopy
+import com.openbank.notification.domain.ApprovalCopy
+import com.openbank.notification.domain.ReleaseFailureCopy
 import com.openbank.notification.domain.model.NotificationLanguage
 import com.openbank.notification.domain.model.NotificationTemplate
 import com.openbank.notification.domain.model.OperatorMessageTemplate
@@ -106,6 +108,54 @@ class NotificationResourceRedactionTest {
         val czech = AccountRestrictionCopy.render("CZ-1", NotificationLanguage.CS).second
         coEvery { repo.findByIdAndParty(id, partyId) } returns row(template, czech)
         assertThat(body(resource.getOwnNotification(id, partyId))["body"]).isEqualTo(czech)
+    }
+
+    @Test
+    fun `a payment that was not sent reads without a reason for the customer and as stored for staff`(): Unit =
+        runBlocking {
+            val template = NotificationTemplate.PAYMENT_RELEASE_FAILED.name
+            val cases = listOf(
+                Triple(
+                    "<h2>Platba neodešla</h2><p>Platba na <b>10,00 CZK</b> pro A ve firmě <b>B</b> byla podepsaná, " +
+                        "ale banka ji neprovedla.",
+                    " Důvod: internal wording.",
+                    " Peníze z účtu neodešly.</p>",
+                ),
+                Triple(
+                    "<h2>Payment not sent</h2><p>The payment of <b>10.00 CZK</b> to A at <b>B</b> was fully signed, " +
+                        "but the bank could not execute it.",
+                    " Reason: internal wording. No money has left the account.",
+                    " No money has left the account.</p>",
+                ),
+            )
+            cases.forEach { (start, reason, end) ->
+                val stored = start + reason + end
+                coEvery { repo.findById(id) } returns row(template, stored)
+                coEvery { repo.findByIdAndParty(id, partyId) } returns row(template, stored)
+
+                assertThat(body(resource.getNotification(id, partyId.toString()))["body"]).isEqualTo(start + end)
+                assertThat(body(resource.getOwnNotification(id, partyId))["body"]).isEqualTo(start + end)
+                assertThat(body(resource.getNotification(id))["body"]).isEqualTo(stored)
+
+                // Text without a reason is not changed.
+                coEvery { repo.findByIdAndParty(id, partyId) } returns row(template, start + end)
+                assertThat(body(resource.getOwnNotification(id, partyId))["body"]).isEqualTo(start + end)
+            }
+        }
+
+    @Test
+    fun `what the approval copy renders reads without its reason, and an unknown shape as the default`() {
+        val vars = mapOf("entityName" to "B & <b>C</b>", "amountFormatted" to "10.00 CZK", "payeeName" to "A")
+        listOf(NotificationLanguage.CS, NotificationLanguage.EN, null).forEach { language ->
+            fun rendered(v: Map<String, String>) =
+                ApprovalCopy.render(NotificationTemplate.PAYMENT_RELEASE_FAILED, v, language).second
+
+            assertThat(ReleaseFailureCopy.forCustomer(rendered(vars + ("reason" to "internal wording"))))
+                .isEqualTo(rendered(vars))
+        }
+        assertThat(ReleaseFailureCopy.forCustomer("<p>internal wording</p>"))
+            .contains("No money has left the account")
+            .doesNotContain("internal wording")
     }
 
     @Test

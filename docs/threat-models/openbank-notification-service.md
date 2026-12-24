@@ -56,7 +56,9 @@ template copy; that assignment lives in the identity provider, not in this repos
 ## Account restriction copy
 
 `ACCOUNT_FROZEN` has one fixed text in Czech and English, the same for every restriction, and renders the
-account number only. `reason` stays an accepted variable so that producers can deploy in any order; it is
-not rendered. A customer-scoped read returns this text and staff read the stored record. The customer-edge
-header only selects the narrower view and grants nothing. Evidence: `NotificationCopyCatalogTest`,
+account number only. `reason` stays an accepted variable, so a request that still carries it is not
+refused; it is not rendered. Deploy this service before account-service, which stops sending it. A
+customer-scoped read returns this text and staff read the stored record. A customer-scoped read of
+`PAYMENT_RELEASE_FAILED` names the payment and the business and no reason. The customer-edge header only
+selects the narrower view and grants nothing. Evidence: `NotificationCopyCatalogTest`,
 `NotificationResourceRedactionTest`.

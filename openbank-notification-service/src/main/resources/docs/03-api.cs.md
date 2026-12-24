@@ -37,6 +37,10 @@ Získá jednu notifikaci podle `notificationId` (uuid). Vrací plný záznam vč
 
 `ACCOUNT_FROZEN` má jeden pevný text v češtině a angličtině, stejný pro každé omezení. Uvádí účet a vyzývá zákazníka, aby kontaktoval podporu. Proměnná `reason` se přijímá, ale nevykresluje. Čtení pro zákazníka vrací tento text, personál čte uložený záznam.
 
+### Text o platbě, která neodešla
+
+Čtení `PAYMENT_RELEASE_FAILED` pro zákazníka uvádí platbu a firmu a říká, že peníze z účtu neodešly. Důvod neuvádí; personál čte uložený záznam.
+
 ## Zařízení (registr push tokenů)
 
 ### `POST /api/v1/devices`

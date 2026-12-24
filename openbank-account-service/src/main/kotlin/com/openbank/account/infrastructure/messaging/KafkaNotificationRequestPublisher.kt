@@ -38,9 +38,10 @@ class KafkaNotificationRequestPublisher(
         send(partyId, "ACCOUNT_FROZEN", mapOf("accountNumber" to accountNumber))
 
     /**
-     * The one place the envelope is built. Every variable map here must match the template's
-     * declared `variables` set exactly — notification-service renders `${vars.v("x")}` and a
-     * missing key surfaces to the customer as a hole in the message, not as an error here.
+     * The one place the envelope is built. Send only keys the template declares in its `variables`
+     * set: notification-service refuses a request that carries any other key. A declared key may be
+     * left out when the copy does not print it, as `reason` is for `ACCOUNT_FROZEN`. A key the copy
+     * does print must be sent, or the customer sees a hole in the message and nothing fails here.
      */
     private fun send(partyId: UUID, template: String, variables: Map<String, String>) {
         val request = mapOf(

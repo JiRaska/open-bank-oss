@@ -34,7 +34,7 @@ enum class NotificationTemplate(val variables: Set<String>) {
     ACCOUNT_OPENED(setOf("accountNumber")),
     ACCOUNT_CLOSED(setOf("accountNumber")),
 
-    // `reason` is accepted so that producers can deploy in any order. It is never rendered
+    // `reason` is accepted so that a request that still carries it is not refused. It is never rendered
     // (AccountRestrictionCopy).
     ACCOUNT_FROZEN(setOf("accountNumber", "reason")),
     TRANSACTION_COMPLETED(setOf("amount", "currency")),
