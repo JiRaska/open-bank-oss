@@ -65,13 +65,13 @@ class DomesticPaymentActivitiesImplTest {
     private lateinit var bookingWrites: DomesticBookingWrites
     private lateinit var eventPublisher: DomesticPaymentEventPublisher
     private lateinit var screeningPort: SanctionsScreeningPort
-    private lateinit var amlCasePort: AmlCasePort
-    private lateinit var fraudScoringPort: FraudScoringPort
+    private val amlCasePort: AmlCasePort = mockk()
+    private val fraudScoringPort: FraudScoringPort = mockk()
 
     // Field initialisers run per test: JUnit 5 creates a fresh instance for every test method.
     private val schemeGatewayPort: SchemeGatewayPort = mockk()
     private val settlementPort: SettlementPort = mockk()
-    private lateinit var accountLookupPort: AccountLookupPort
+    private val accountLookupPort: AccountLookupPort = mockk()
     private val customerNotificationPort: CustomerNotificationPort = mockk()
     private val metrics: DomainMetrics = mockk(relaxed = true)
 
@@ -86,9 +86,6 @@ class DomesticPaymentActivitiesImplTest {
         bookingWrites = mockk()
         eventPublisher = mockk()
         screeningPort = mockk()
-        amlCasePort = mockk()
-        fraudScoringPort = mockk()
-        accountLookupPort = mockk()
         activities = object : DomesticPaymentActivitiesImpl(
             paymentRepository,
             bookingWrites,
