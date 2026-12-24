@@ -21,6 +21,8 @@ data class DisputeRefundRequest(
     val dueDate: LocalDate,
     val makerId: String?,
     val checkerId: String?,
+    /** 1 for the first approval; staff correct a refused claim and approve it again under the next number. */
+    val attempt: Int = 1,
 ) {
     /** A redelivery must ask for the same money; [BigDecimal.equals] would compare the scale too. */
     fun sameFactsAs(other: DisputeRefundRequest): Boolean = amount.compareTo(other.amount) == 0 &&
@@ -35,7 +37,7 @@ enum class DisputeRefundStatus {
     BOOKING,
     POSTED,
 
-    /** Not owed as requested; holds no claim on the payment. The reason says why. */
+    /** Not owed as requested; holds no claim on the payment. The reason says why. A later attempt may follow. */
     REFUSED,
 
     /** Owed, but it could not be booked: a person pays it outside. Still blocks any other refund. */
@@ -53,7 +55,12 @@ enum class DisputeRefundRefusal {
     CURRENCY_MISMATCH,
     AMOUNT_MISMATCH,
     ACCOUNT_NOT_CREDITABLE,
+
+    /** The ledger refused the posting, or the payment workflow ended without one. Nothing was posted. */
     PAYMENT_FAILED,
+
+    /** Both accounts belong to one customer, who still has the money. A person decides. */
+    OWN_ACCOUNT_TRANSFER,
 
     /** The rollout switch is off, so staff pay the refund. */
     AUTOMATIC_REFUND_OFF,

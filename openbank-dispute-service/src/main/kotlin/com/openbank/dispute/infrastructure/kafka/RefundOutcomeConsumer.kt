@@ -56,5 +56,13 @@ internal fun parseRefundOutcome(event: JsonNode): RefundOutcome {
     val reason = event.path("reason").textValue()
     require(status != RefundStatus.POSTED || transactionId != null) { "A posted refund must name its transaction" }
     require(status == RefundStatus.POSTED || reason != null) { "A refund that was not booked must say why" }
-    return RefundOutcome(UUID.fromString(event.required("disputeId").asText()), status, transactionId, reason)
+    val attempt = event.required("refundAttempt")
+    require(attempt.isInt) { "A refund outcome must say which request it answers" }
+    return RefundOutcome(
+        disputeId = UUID.fromString(event.required("disputeId").asText()),
+        attempt = attempt.intValue(),
+        status = status,
+        refundTransactionId = transactionId,
+        reason = reason,
+    )
 }

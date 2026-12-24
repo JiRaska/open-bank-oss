@@ -99,26 +99,28 @@ open class PaymentActivitiesImpl(
 
     override fun postJournal(transactionId: UUID): UUID = runOnVertxContext {
         val transaction = loadTransaction(transactionId)
-        if (listOfNotNull(transaction.sourceBookingContext, transaction.targetBookingContext).any {
-                it.mode == "BRANCH"
-            }
-        ) {
-            postBranchPayment(transaction)
-        } else {
-            val journal = buildJournalRequest(transaction)
-            val booking = bookingProjection.resolve(transaction)
-            val posted = if (booking == null) {
-                ledgerCallGuard.postJournal(journal, synthetic = transaction.synthetic)
+        ledgerCallGuard.postingOrRefusal(transaction) {
+            if (listOfNotNull(transaction.sourceBookingContext, transaction.targetBookingContext).any {
+                    it.mode == "BRANCH"
+                }
+            ) {
+                postBranchPayment(transaction)
             } else {
-                val attribution = JournalBookingInput(
-                    contextVersionId = booking.contextVersionId,
-                    legalEntityId = booking.legalEntityId,
-                    operatingMode = booking.operatingMode.name,
-                    establishmentId = booking.establishmentId,
-                )
-                ledgerCallGuard.postBookedJournal(BookedJournalRequest(journal, attribution, transaction.synthetic))
+                val journal = buildJournalRequest(transaction)
+                val booking = bookingProjection.resolve(transaction)
+                val posted = if (booking == null) {
+                    ledgerCallGuard.postJournal(journal, synthetic = transaction.synthetic)
+                } else {
+                    val attribution = JournalBookingInput(
+                        contextVersionId = booking.contextVersionId,
+                        legalEntityId = booking.legalEntityId,
+                        operatingMode = booking.operatingMode.name,
+                        establishmentId = booking.establishmentId,
+                    )
+                    ledgerCallGuard.postBookedJournal(BookedJournalRequest(journal, attribution, transaction.synthetic))
+                }
+                posted.awaitSuspending().id
             }
-            posted.awaitSuspending().id
         }
     }
 

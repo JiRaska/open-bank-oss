@@ -25,7 +25,9 @@ The REST contract is described in [`openapi.yaml`](../openapi.yaml) (OpenAPI **3
 | `POST` | `/api/v1/disputes/{id}/withdraw` | OPERATOR/ADMIN/SERVICE | Withdraw a dispute |
 | `POST` | `/api/v1/disputes/{id}/escalate` | OPERATOR/ADMIN/SERVICE | Escalate a dispute |
 | `POST` | `/api/v1/disputes/{id}/refund/approve` | OPERATOR/ADMIN | Approve a refund another person decided |
+| `POST` | `/api/v1/disputes/{id}/refund/correct` | OPERATOR/ADMIN | Correct the claimed amount and currency on the same dispute |
 | `POST` | `/api/v1/disputes/{id}/refund/manual-payment` | OPERATOR/ADMIN | Record a refund paid by staff |
+| `POST` | `/api/v1/disputes/{id}/refund/manual-payment/confirm` | OPERATOR/ADMIN | Confirm a manual refund another person recorded |
 | `GET` | `/api/v1/disputes/{id}/timeline` | any role | Get the dispute timeline |
 | `GET` | `/api/v1/disputes/{id}/evidence/verify` | OPERATOR/ADMIN/API | Verify the tamper-evident evidence hash chain |
 
@@ -80,7 +82,13 @@ An `UNAUTHORIZED` dispute carries a `refund` object with a legal deadline: the e
 
 1. `POST /api/v1/disputes/{id}/resolve` with `UPHELD` or `PARTIAL` moves it to `AWAITING_APPROVAL`.
 2. `POST /api/v1/disputes/{id}/refund/approve`, by a different signed-in person, moves it to `REQUESTED` and asks transaction-service to book it.
-3. The outcome comes back as `POSTED`, `REFUSED` or `MANUAL_DUE`. For `MANUAL_DUE`, staff pay the customer and record it with `POST /api/v1/disputes/{id}/refund/manual-payment`.
+3. The outcome comes back as `POSTED`, `REFUSED` or `MANUAL_DUE`. For `MANUAL_DUE`, staff pay the customer and record it with `POST /api/v1/disputes/{id}/refund/manual-payment`; a different person confirms it with `.../manual-payment/confirm`.
+
+A `REFUSED` claim that named a wrong amount or currency is put right with `POST /api/v1/disputes/{id}/refund/correct`, on the same dispute, so the deadline still runs from the first report. The correction is a new decision and goes back to step 2.
+
+An `UNAUTHORIZED` dispute opened before refunds existed gets the same object, due from its original report date. If its claim was already accepted, the refund is `REFUSED` with the reason `DECIDED_BEFORE_REFUNDS` until staff decide it again.
+
+`POST /api/v1/disputes` and `GET /api/v1/disputes/account/{accountId}` answer the customer view: no names of staff, no internal reasons, and only `IN_PROGRESS`, `PAID` or `NOT_DUE` for the refund. The other reads are for staff.
 
 Reopening, escalating or deciding for the merchant before step 2 voids the decision. After step 2 the dispute can no longer be withdrawn or changed. `RESOLVED_CUSTOMER` cannot be set through `PUT` for this type.
 

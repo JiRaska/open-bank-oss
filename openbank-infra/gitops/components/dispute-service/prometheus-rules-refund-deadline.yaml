@@ -2,6 +2,7 @@
 # #15759: refunds of unauthorised payments that missed the end of the business day after the report
 # (Directive 2015/2366 Art. 73). The gauge counts disputes in PostgreSQL, so it covers every way to be
 # late: undecided, unapproved, requested but not booked, refused, or waiting for a manual payment.
+# The warning fires on the last day itself, while the refund can still be on time.
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
@@ -28,4 +29,18 @@ spec:
               {{ $value }} customer(s) reported an unauthorised payment and the business day after the
               report is over without a refund. Find the disputes and what each one waits for with the query in the
               runbook.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/unauthorised-payment-refund.md"
+        - alert: UnauthorisedRefundDueToday
+          expr: max(openbank_disputes_refund_due_today) > 0
+          for: 5m
+          labels:
+            severity: warning
+            service: dispute
+          annotations:
+            absence: "not-applicable:the gauge is registered at 0 at boot (@Startup RefundDeadlineGauge), so it is missing only with the whole dispute-service scrape, which the fleet TargetDown covers; a refresh that stops while the pod runs is covered by the workflow liveness metric of refund-deadline-gauge-refresh"
+            summary: "An unauthorised payment must be refunded today"
+            description: >-
+              {{ $value }} customer(s) reported an unauthorised payment, have no money back, and the legal
+              deadline is the end of today. Find the disputes and what each one waits for with the query in
+              the runbook.
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/unauthorised-payment-refund.md"

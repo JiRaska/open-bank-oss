@@ -19,11 +19,17 @@ enum class RefundStatus {
     REQUESTED,
     POSTED,
 
-    /** transaction-service found the request wrong, [DisputeRefund.reason] says how. It may not be paid. */
+    /**
+     * transaction-service found the request wrong, [DisputeRefund.reason] says how, or the claim was
+     * accepted before refunds existed. Not paid as it stands: staff correct it or decide otherwise.
+     */
     REFUSED,
 
     /** Owed, but it cannot be booked, for example because the account is closed: a person must pay it. */
     MANUAL_DUE,
+
+    /** One person says it was paid outside; a second one must confirm it. */
+    MANUAL_UNCONFIRMED,
     PAID_MANUALLY,
 
     /** The claim was rejected or withdrawn. */
@@ -34,7 +40,14 @@ enum class RefundStatus {
 
     companion object {
         /** The customer has not been given the money yet. */
-        val OPEN: Set<RefundStatus> = setOf(UNDECIDED, AWAITING_APPROVAL, REQUESTED, REFUSED, MANUAL_DUE)
+        val OPEN: Set<RefundStatus> = setOf(
+            UNDECIDED,
+            AWAITING_APPROVAL,
+            REQUESTED,
+            REFUSED,
+            MANUAL_DUE,
+            MANUAL_UNCONFIRMED,
+        )
     }
 }
 
@@ -51,6 +64,11 @@ data class DisputeRefund(
     val approvedBy: String? = null,
     val refundTransactionId: UUID? = null,
     val reason: String? = null,
+    /** Counts the approved requests, so an answer to an earlier one cannot settle a later one. */
+    val attempt: Int = 0,
+    val manualReference: String? = null,
+    val manualRecordedBy: String? = null,
+    val manualConfirmedBy: String? = null,
 ) {
     /**
      * The refund after the dispute's status is set to [status] without a remediation outcome.
@@ -60,8 +78,13 @@ data class DisputeRefund(
     fun onStatus(status: DisputeStatus): DisputeRefund {
         val allowedFrom = when (status) {
             DisputeStatus.WITHDRAWN -> setOf(RefundStatus.UNDECIDED)
-            DisputeStatus.RESOLVED_MERCHANT ->
-                setOf(RefundStatus.UNDECIDED, RefundStatus.AWAITING_APPROVAL, RefundStatus.REFUSED)
+            DisputeStatus.RESOLVED_MERCHANT -> setOfNotNull(
+                RefundStatus.UNDECIDED,
+                RefundStatus.AWAITING_APPROVAL,
+                RefundStatus.REFUSED,
+                // Handed over for a decision, not because the money is known to be owed.
+                RefundStatus.MANUAL_DUE.takeIf { reason == OWN_ACCOUNT_TRANSFER },
+            )
             // Accepting the claim needs an amount and a named decision: that is `resolve`.
             DisputeStatus.RESOLVED_CUSTOMER -> emptySet()
             else -> setOf(RefundStatus.UNDECIDED, RefundStatus.AWAITING_APPROVAL, RefundStatus.NOT_DUE)
@@ -69,7 +92,11 @@ data class DisputeRefund(
         check(this.status in allowedFrom) { "A dispute whose refund is ${this.status} cannot become $status" }
         val over = status == DisputeStatus.WITHDRAWN || status == DisputeStatus.RESOLVED_MERCHANT
         // The earlier decision is void, so the person who made it must decide again.
-        return DisputeRefund(status = if (over) RefundStatus.NOT_DUE else RefundStatus.UNDECIDED, dueDate = dueDate)
+        return DisputeRefund(
+            status = if (over) RefundStatus.NOT_DUE else RefundStatus.UNDECIDED,
+            dueDate = dueDate,
+            attempt = attempt,
+        )
     }
 
     fun isOverdue(today: LocalDate): Boolean = status.isOpen && today.isAfter(dueDate)
@@ -77,14 +104,33 @@ data class DisputeRefund(
     companion object {
         private val CALENDAR = BusinessCalendar.forCurrency("CZK")
 
+        /** Reason transaction-service gives for a transfer between two accounts of one customer. */
+        const val OWN_ACCOUNT_TRANSFER = "OWN_ACCOUNT_TRANSFER"
+
+        /** The claim was accepted before refunds were booked, so nobody was asked to pay it. */
+        const val DECIDED_BEFORE_REFUNDS = "DECIDED_BEFORE_REFUNDS"
+
         /** The clock starts when the customer reports the payment, not when the claim is decided. */
         fun reportedOn(day: LocalDate): DisputeRefund = DisputeRefund(dueDate = CALENDAR.addBusinessDays(day, 1))
+
+        /** The refund of a dispute stored without one: the same clock, and a state somebody must act on. */
+        fun ofEarlierDispute(status: DisputeStatus, reportedOn: LocalDate): DisputeRefund {
+            val refund = reportedOn(reportedOn)
+            return when (status) {
+                DisputeStatus.RESOLVED_CUSTOMER ->
+                    refund.copy(status = RefundStatus.REFUSED, reason = DECIDED_BEFORE_REFUNDS)
+                DisputeStatus.RESOLVED_MERCHANT, DisputeStatus.WITHDRAWN -> refund.copy(status = RefundStatus.NOT_DUE)
+                else -> refund
+            }
+        }
     }
 }
 
 /** What transaction-service reported about a requested refund. */
 data class RefundOutcome(
     val disputeId: UUID,
+    /** The [DisputeRefund.attempt] this answers. */
+    val attempt: Int,
     /** [RefundStatus.POSTED], [RefundStatus.REFUSED] or [RefundStatus.MANUAL_DUE]. */
     val status: RefundStatus,
     val refundTransactionId: UUID?,

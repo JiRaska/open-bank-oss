@@ -3,16 +3,19 @@
 The legal deadline is the end of the business day after the customer reported the payment
 (Directive 2015/2366 Art. 73). dispute-service decides, transaction-service pays.
 
-## The alert
+## The alerts
 
-Alert `UnauthorisedRefundOverdue`: a customer reported an unauthorised payment and has no money back
-after the next business day. Find the disputes and what each one waits for:
+- `UnauthorisedRefundDueToday` (warning): today is the last day. Finish these before the end of the day.
+- `UnauthorisedRefundOverdue` (critical): the last day is over and the customer has no money back.
+
+Find the disputes and what each one waits for. For the warning, use `=` instead of `<`:
 
 ```sql
 SELECT id, reference, refund_status, refund_due_date, refund_reason
 FROM disputes
 WHERE refund_due_date < (now() AT TIME ZONE 'Europe/Prague')::date
-  AND refund_status IN ('UNDECIDED', 'AWAITING_APPROVAL', 'REQUESTED', 'REFUSED', 'MANUAL_DUE')
+  AND refund_status IN ('UNDECIDED', 'AWAITING_APPROVAL', 'REQUESTED', 'REFUSED', 'MANUAL_DUE',
+                        'MANUAL_UNCONFIRMED')
 ORDER BY refund_due_date;
 ```
 
@@ -21,10 +24,38 @@ ORDER BY refund_due_date;
 | `UNDECIDED` | Decide the claim: `POST /api/v1/disputes/{id}/resolve` |
 | `AWAITING_APPROVAL` | A second person approves: `POST /api/v1/disputes/{id}/refund/approve` |
 | `REQUESTED` | Not booked yet. See "The booking" below, and look for a record in `openbank.dlq.dispute-service.refund-outcome-in` |
-| `REFUSED` | The request does not match the payment, see `refund_reason`. Close the dispute with `RESOLVED_MERCHANT`; if the claim itself is right, open a new dispute with the correct facts |
-| `MANUAL_DUE` | Pay the customer outside the automatic refund, then record it: `POST /api/v1/disputes/{id}/refund/manual-payment` |
+| `REFUSED` | See "A refused claim" below |
+| `MANUAL_DUE` | Read `refund_reason` first, see "Manual refund" below |
+| `MANUAL_UNCONFIRMED` | A person other than `refund_manual_recorded_by` checks that the payment arrived and confirms: `POST /api/v1/disputes/{id}/refund/manual-payment/confirm`. A wrong reference is replaced by recording the payment again |
 
 Never pay a refund by hand in any other status: it may be booked at the same time.
+
+## A refused claim
+
+`refund_reason` says what did not match. Stay on this dispute: a new one would start a new deadline,
+and the legal one runs from the first report.
+
+| Reason | What to do |
+|---|---|
+| `AMOUNT_MISMATCH`, `CURRENCY_MISMATCH` | Correct the claim to what was debited (`base_amount` and `base_currency_code` of the transaction): `POST /api/v1/disputes/{id}/refund/correct`. This is a new decision, so another person approves it |
+| `ALREADY_REFUNDED` | The payment was reversed, or another dispute claimed it. Check that the money arrived, then `PUT` the status `RESOLVED_MERCHANT` |
+| `ORIGINAL_NOT_COMPLETED` | Wait until the payment is final, then correct the claim with the same amount to ask again |
+| `DECIDED_BEFORE_REFUNDS` | The claim was accepted before refunds were booked. See "Before switching on" |
+| `FOUR_EYES_MISSING` | dispute-service always sends two people, so this is a defect. Report it, and correct the claim with the same amount to ask again |
+| `ORIGINAL_NOT_FOUND`, `ACCOUNT_MISMATCH`, `ORIGINAL_NOT_A_CUSTOMER_PAYMENT` | The dispute names a wrong payment or account, which cannot be changed. Open a dispute for the right payment, work it against the due date of **this** one, and close this one only after the refund is paid |
+
+`RESOLVED_MERCHANT` is only for a claim that is wrong or already paid, never to clear the alert.
+
+## Manual refund
+
+| Reason | What to do |
+|---|---|
+| `AUTOMATIC_REFUND_OFF`, `ACCOUNT_NOT_CREDITABLE` | Pay the customer |
+| `PAYMENT_FAILED` | The ledger refused the posting, for example because the day was closed. Make sure it has no journal for `refund_transaction_id` (`GET /api/v1/journals/transaction/{id}`), then pay the customer |
+| `OWN_ACCOUNT_TRANSFER` | Both accounts belong to one customer. Decide: pay if somebody else took the money from the other account, otherwise `PUT` the status `RESOLVED_MERCHANT`. The payment stays claimed in transaction-service, so a later dispute about it is refused |
+
+After paying, record it (`POST /api/v1/disputes/{id}/refund/manual-payment` with the payment
+reference), and a different person confirms it. Until then the refund counts as not paid.
 
 ## The booking
 
@@ -40,6 +71,7 @@ dispute-service asks for a refund once two people accepted the claim. The reques
   `stays RECEIVED and is retried`. Nothing is lost.
 - **`BOOKING` for minutes:** the payment workflow `payment-<refund_transaction_id>` is waiting for the
   ledger. Look at it in Temporal.
+- **`REFUSED`** is decided again only when dispute-service sends a higher `attempt`.
 - **No row:** the request was dead-lettered to
   `openbank.dlq.transaction-service.dispute-refund-requests-in`. Fix the cause and replay the record;
   a replay cannot pay twice.
@@ -47,3 +79,15 @@ dispute-service asks for a refund once two people accepted the claim. The reques
   payment also comes back from the scheme, settle that return by hand.
 
 Never delete a row from `dispute_refunds`: it is what stops a second refund.
+
+## Before switching on
+
+Clear the claims accepted before refunds existed while the switch is still off:
+
+```sql
+SELECT id, reference, amount, currency, refund_due_date FROM disputes
+WHERE refund_reason = 'DECIDED_BEFORE_REFUNDS' ORDER BY refund_due_date;
+```
+
+Look up whether each customer was already paid by hand. Then correct the claim with the debited
+amount, approve it, and wait for `MANUAL_DUE`. Record the earlier payment, or pay now and record that.

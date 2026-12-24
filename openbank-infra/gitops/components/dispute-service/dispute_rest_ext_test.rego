@@ -111,7 +111,9 @@ decision_actions := {
 	"dispute.withdraw",
 	"dispute.escalate",
 	"dispute.refund.approve",
+	"dispute.refund.correct",
 	"dispute.refund.recordManual",
+	"dispute.refund.confirmManual",
 }
 
 test_staff_take_lifecycle_and_refund_decisions if {

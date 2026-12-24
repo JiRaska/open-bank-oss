@@ -55,6 +55,7 @@ class DisputeRefundTest {
             RefundStatus.REQUESTED,
             RefundStatus.POSTED,
             RefundStatus.MANUAL_DUE,
+            RefundStatus.MANUAL_UNCONFIRMED,
             RefundStatus.PAID_MANUALLY,
         )
         for (from in moving) {
@@ -63,6 +64,30 @@ class DisputeRefundTest {
         RefundStatus.entries.filterNot { it == RefundStatus.UNDECIDED }.forEach { refused(it, DisputeStatus.WITHDRAWN) }
         // Accepting the claim needs an amount and a named decision.
         RefundStatus.entries.forEach { refused(it, DisputeStatus.RESOLVED_CUSTOMER) }
+    }
+
+    @Test
+    fun `a transfer between a customer's own accounts may be decided for the merchant, but not reopened`() {
+        val own = decided.copy(status = RefundStatus.MANUAL_DUE, reason = DisputeRefund.OWN_ACCOUNT_TRANSFER)
+        assertThat(own.onStatus(DisputeStatus.RESOLVED_MERCHANT).status).isEqualTo(RefundStatus.NOT_DUE)
+        assertThatThrownBy { own.onStatus(DisputeStatus.UNDER_REVIEW) }.isInstanceOf(IllegalStateException::class.java)
+    }
+
+    @Test
+    fun `a dispute from before refunds existed is due from its own report date`() {
+        val reported = LocalDate.of(2026, 6, 1)
+        DisputeStatus.entries.forEach { status ->
+            val refund = DisputeRefund.ofEarlierDispute(status, reported)
+            assertThat(refund.dueDate).`as`("$status").isEqualTo("2026-06-02")
+            val expected = when (status) {
+                DisputeStatus.RESOLVED_CUSTOMER -> RefundStatus.REFUSED
+                DisputeStatus.RESOLVED_MERCHANT, DisputeStatus.WITHDRAWN -> RefundStatus.NOT_DUE
+                else -> RefundStatus.UNDECIDED
+            }
+            assertThat(refund.status).`as`("$status").isEqualTo(expected)
+        }
+        assertThat(DisputeRefund.ofEarlierDispute(DisputeStatus.RESOLVED_CUSTOMER, reported).reason)
+            .isEqualTo(DisputeRefund.DECIDED_BEFORE_REFUNDS)
     }
 
     private fun refused(from: RefundStatus, to: DisputeStatus) {

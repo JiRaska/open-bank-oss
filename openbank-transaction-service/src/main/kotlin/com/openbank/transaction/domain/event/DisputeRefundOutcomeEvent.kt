@@ -13,6 +13,8 @@ import java.util.UUID
 /** Tells dispute-service what happened to the refund it asked for. Keyed by the dispute. */
 data class DisputeRefundOutcomeEvent(
     val disputeId: UUID,
+    /** The attempt of the request this answers. */
+    val refundAttempt: Int,
     /** POSTED, REFUSED or MANUAL_DUE. */
     val outcome: DisputeRefundStatus,
     val reason: DisputeRefundRefusal?,

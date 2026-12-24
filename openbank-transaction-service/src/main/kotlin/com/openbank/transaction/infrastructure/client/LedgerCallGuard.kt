@@ -45,6 +45,10 @@ class LedgerCallGuard(@RestClient private val ledgerClient: LedgerRestClient) {
 
     @Retry(maxRetries = 2, delay = 300)
     @Timeout(2000)
+    fun journalsOf(transactionId: UUID): Uni<List<JournalResponse>> = ledgerClient.getJournalsOf(transactionId)
+
+    @Retry(maxRetries = 2, delay = 300)
+    @Timeout(2000)
     fun reverseJournal(journalId: UUID, request: ReverseJournalRequest): Uni<JournalResponse> =
         ledgerClient.reverseJournal(journalId, request)
 }

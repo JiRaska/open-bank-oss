@@ -17,8 +17,8 @@ import java.time.Instant
  * amount (full claim for UPHELD, the partial amount for PARTIAL); `accountId`/`transactionId` let
  * a consumer resolve which account/payment to compensate.
  *
- * `disputeType` is what lets a consumer act on one category only. The `refundDueDate`, `decidedBy`
- * and `approvedBy` fields are present for an unauthorised payment, whose event is emitted once a
+ * `disputeType` is what lets a consumer act on one category only. The `refundAttempt`, `refundDueDate`,
+ * `decidedBy` and `approvedBy` fields are present for an unauthorised payment, whose event is emitted once a
  * second person approved the refund (#15759).
  *
  * `occurredAt` is the resolution instant for every other type, the same as `dispute.resolved` from
@@ -27,7 +27,7 @@ import java.time.Instant
 internal fun remediationRequestedOutboxMessage(dispute: Dispute, clock: Clock): OutboxMessage {
     val occurredAt = if (dispute.refund == null) dispute.resolvedAt else dispute.updatedAt
     val refund = dispute.refund?.let {
-        """"refundDueDate":"${it.dueDate}","decidedBy":${jsonText(it.decidedBy)},""" +
+        """"refundAttempt":${it.attempt},"refundDueDate":"${it.dueDate}","decidedBy":${jsonText(it.decidedBy)},""" +
             """"approvedBy":${jsonText(it.approvedBy)},"""
     }.orEmpty()
     return OutboxMessage(

@@ -36,8 +36,16 @@ interface RefundUseCase {
     /** The second person confirms the refund, which asks transaction-service to book it. */
     fun approve(id: UUID, approvedBy: String): Uni<Dispute?>
 
-    /** A refund that could not be booked was paid outside. */
+    /**
+     * Puts the claimed amount and currency right on the same dispute, so the deadline still runs from
+     * the first report. For a decided claim this is a new decision by [decidedBy] and needs a new approval.
+     */
+    fun correctClaim(id: UUID, request: CorrectClaimRequest, decidedBy: String): Uni<Dispute?>
+
+    /** A refund that could not be booked was paid outside. Counts only once somebody else confirms it. */
     fun recordManualPayment(id: UUID, reference: String, recordedBy: String): Uni<Dispute?>
+
+    fun confirmManualPayment(id: UUID, confirmedBy: String): Uni<Dispute?>
 
     /** Safe to repeat: only a refund that is still requested takes an outcome. */
     fun recordOutcome(outcome: RefundOutcome): Uni<Dispute?>

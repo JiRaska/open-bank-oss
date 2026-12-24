@@ -8,7 +8,8 @@ info:
     Producer: openbank-transaction-service, through its transactional outbox, at least once.
     The topic openbank.transactions.transaction.initiated carries the whole transaction lifecycle.
     The refund outcome answers a refund that openbank-dispute-service requested for an
-    unauthorised payment (#15759); that service is its only consumer, idempotent by disputeId.
+    unauthorised payment (#15759). That service applies each refundAttempt of a dispute once;
+    audit-service records it too.
 channels:
   transactions:
     address: openbank.transactions.transaction.initiated
@@ -168,10 +169,11 @@ components:
       contentType: application/json
       payload:
         type: object
-        required: [eventType, disputeId, outcome, originalTransactionId, accountId, amount, currencyCode, occurredAt, sourceService]
+        required: [eventType, disputeId, refundAttempt, outcome, originalTransactionId, accountId, amount, currencyCode, occurredAt, sourceService]
         properties:
           eventType: {type: string, const: openbank.transactions.dispute-refund.outcome}
           disputeId: {type: string, format: uuid}
+          refundAttempt: {type: integer, minimum: 1, description: The refundAttempt of the request this answers.}
           outcome: {type: string, enum: [POSTED, REFUSED, MANUAL_DUE]}
           reason: {type: [string, 'null'], description: Set for REFUSED and MANUAL_DUE.}
           originalTransactionId: {type: string, format: uuid}

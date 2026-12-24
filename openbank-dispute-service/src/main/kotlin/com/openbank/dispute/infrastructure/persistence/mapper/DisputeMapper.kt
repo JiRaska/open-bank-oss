@@ -8,6 +8,7 @@ import com.openbank.dispute.domain.model.Dispute
 import com.openbank.dispute.domain.model.DisputeEvidence
 import com.openbank.dispute.domain.model.DisputeRefund
 import com.openbank.dispute.domain.model.DisputeTimelineEvent
+import com.openbank.dispute.domain.model.DisputeType
 import com.openbank.dispute.domain.model.RefundStatus
 import com.openbank.dispute.infrastructure.persistence.entity.DisputeEntity
 import com.openbank.dispute.infrastructure.persistence.entity.DisputeEvidenceEntity
@@ -50,6 +51,10 @@ class DisputeMapper {
         e.refundApprovedBy = refund?.approvedBy
         e.refundTransactionId = refund?.refundTransactionId
         e.refundReason = refund?.reason
+        e.refundAttempt = refund?.attempt ?: 0
+        e.refundManualReference = refund?.manualReference
+        e.refundManualRecordedBy = refund?.manualRecordedBy
+        e.refundManualConfirmedBy = refund?.manualConfirmedBy
     }
 
     private fun refundOf(e: DisputeEntity): DisputeRefund? = e.refundDueDate?.let { dueDate ->
@@ -60,7 +65,16 @@ class DisputeMapper {
             approvedBy = e.refundApprovedBy,
             refundTransactionId = e.refundTransactionId,
             reason = e.refundReason,
+            attempt = e.refundAttempt,
+            manualReference = e.refundManualReference,
+            manualRecordedBy = e.refundManualRecordedBy,
+            manualConfirmedBy = e.refundManualConfirmedBy,
         )
+    } ?: if (e.disputeType == DisputeType.UNAUTHORIZED) {
+        // Never null for this type: a claim without a refund would be paid by nobody and counted by nothing.
+        DisputeRefund.ofEarlierDispute(e.status, e.filingDate)
+    } else {
+        null
     }
 
     fun toDomain(e: DisputeEntity) = Dispute(

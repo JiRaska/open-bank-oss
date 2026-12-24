@@ -34,7 +34,11 @@ paths:
               $ref: '#/components/schemas/OpenDisputeRequest'
       responses:
         '201':
-          description: Dispute opened
+          description: Dispute opened, as its customer may see it
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerDispute'
     get:
       tags: [Disputes]
       summary: List disputes by status
@@ -94,7 +98,10 @@ paths:
   /api/v1/disputes/account/{accountId}:
     get:
       tags: [Disputes]
-      summary: List disputes for an account
+      summary: List disputes for an account, as its customer may see them
+      description: >-
+        The only read that customer-facing callers forward. It names no member of staff and gives no
+        internal reason; staff read the full dispute by id, by reference or by status.
       operationId: listDisputesByAccount
       parameters:
         - name: accountId
@@ -106,6 +113,12 @@ paths:
       responses:
         '200':
           description: Disputes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CustomerDispute'
 
   /api/v1/disputes/{id}/evidence:
     post:
@@ -223,10 +236,44 @@ paths:
         '422':
           description: The same person decided and approves
 
+  /api/v1/disputes/{id}/refund/correct:
+    post:
+      tags: [Disputes]
+      summary: Correct the claimed amount and currency on the same dispute
+      description: >-
+        For a claim that named something else than was debited. The dispute, its first report and the
+        refund deadline stay. A claim that was already decided (AWAITING_APPROVAL or REFUSED) counts as
+        decided again by the signed-in person, and another person must approve it.
+      operationId: correctDisputeClaim
+      parameters:
+        - $ref: '#/components/parameters/disputeId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CorrectClaimRequest'
+      responses:
+        '200':
+          description: Claim corrected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dispute'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The refund was already requested, paid or is not due
+        '422':
+          description: Unusable amount or currency
+
   /api/v1/disputes/{id}/refund/manual-payment:
     post:
       tags: [Disputes]
       summary: Record that a refund handed over to staff was paid
+      description: >-
+        Moves the refund to MANUAL_UNCONFIRMED. It stays open until another person confirms it.
+        Recording it again replaces the reference.
       operationId: recordManualDisputeRefund
       parameters:
         - $ref: '#/components/parameters/disputeId'
@@ -238,7 +285,7 @@ paths:
               $ref: '#/components/schemas/ManualRefundRequest'
       responses:
         '200':
-          description: Manual payment recorded
+          description: Manual payment recorded, waiting for confirmation
           content:
             application/json:
               schema:
@@ -246,9 +293,30 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: The refund is not in MANUAL_DUE
+          description: The refund is not in MANUAL_DUE or MANUAL_UNCONFIRMED
         '422':
           description: Missing or too long payment reference
+
+  /api/v1/disputes/{id}/refund/manual-payment/confirm:
+    post:
+      tags: [Disputes]
+      summary: Confirm the manual payment another person recorded
+      operationId: confirmManualDisputeRefund
+      parameters:
+        - $ref: '#/components/parameters/disputeId'
+      responses:
+        '200':
+          description: Refund closed as PAID_MANUALLY
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dispute'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: No manual payment is waiting for confirmation
+        '422':
+          description: The same person recorded and confirms
 
   /api/v1/disputes/{id}/timeline:
     get:
@@ -552,9 +620,76 @@ components:
           maxLength: 140
           description: Reference of the payment that returned the money.
 
+    CorrectClaimRequest:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount:
+          type: number
+          exclusiveMinimum: 0
+          description: What was debited from the account.
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        remediationAmount:
+          type: [number, 'null']
+          description: Set for a partial refund, less than amount. Only for a claim that was already decided.
+
+    CustomerDispute:
+      type: object
+      description: A dispute without the names of staff and without internal reasons.
+      required: [id, reference, transactionId, accountId, partyId, disputeType, status, resolution, amount, currency, transactionDate, filingDate, createdAt, updatedAt]
+      properties:
+        id: {type: string, format: uuid}
+        reference: {type: string}
+        transactionId: {type: string, format: uuid}
+        accountId: {type: string, format: uuid}
+        partyId: {type: string, format: uuid}
+        disputeType:
+          type: string
+          enum: [UNAUTHORIZED, DUPLICATE, GOODS_NOT_RECEIVED, NOT_AS_DESCRIBED, CREDIT_NOT_PROCESSED, TECHNICAL_ERROR, OTHER]
+        status:
+          type: string
+          enum: [OPEN, UNDER_REVIEW, PENDING_CUSTOMER, PENDING_MERCHANT, RESOLVED_CUSTOMER, RESOLVED_MERCHANT, WITHDRAWN, ESCALATED]
+        resolution:
+          type: string
+          enum: [CHARGEBACK, REPRESENTMENT, ARBITRATION, WITHDRAWN, PENDING]
+        amount: {type: number}
+        currency: {type: string}
+        description: {type: [string, 'null']}
+        merchantName: {type: [string, 'null']}
+        merchantId: {type: [string, 'null']}
+        transactionDate: {type: string, format: date}
+        filingDate: {type: string, format: date}
+        resolutionDeadline: {type: [string, 'null'], format: date}
+        resolvedAt: {type: [string, 'null'], format: date-time}
+        chargebackAmount: {type: [number, 'null']}
+        remediationOutcome:
+          type: [string, 'null']
+          enum: [UPHELD, REJECTED, PARTIAL, null]
+        remediationAmount: {type: [number, 'null']}
+        refund:
+          $ref: '#/components/schemas/CustomerRefund'
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+
+    CustomerRefund:
+      type: [object, 'null']
+      description: The refund of an UNAUTHORIZED dispute; null for every other dispute.
+      required: [status, dueDate]
+      properties:
+        status:
+          type: string
+          enum: [IN_PROGRESS, PAID, NOT_DUE]
+        dueDate:
+          type: string
+          format: date
+          description: The day by which the bank must pay the refund, if it is due.
+
     Dispute:
       type: object
-      description: The fields a client needs to follow a refund; other fields may be present.
+      description: >-
+        The staff view: the fields a client needs to follow a refund; other fields may be present.
       required: [id, status]
       properties:
         id:
@@ -578,8 +713,9 @@ components:
           description: >-
             UNDECIDED, AWAITING_APPROVAL (a second person must approve), REQUESTED (sent to
             transaction-service), POSTED, REFUSED (the request does not match the payment),
-            MANUAL_DUE (owed, but staff must pay it), PAID_MANUALLY, NOT_DUE.
-          enum: [UNDECIDED, AWAITING_APPROVAL, REQUESTED, POSTED, REFUSED, MANUAL_DUE, PAID_MANUALLY, NOT_DUE]
+            MANUAL_DUE (staff must pay it, or decide when the reason is OWN_ACCOUNT_TRANSFER),
+            MANUAL_UNCONFIRMED (recorded as paid, another person must confirm), PAID_MANUALLY, NOT_DUE.
+          enum: [UNDECIDED, AWAITING_APPROVAL, REQUESTED, POSTED, REFUSED, MANUAL_DUE, MANUAL_UNCONFIRMED, PAID_MANUALLY, NOT_DUE]
         dueDate:
           type: string
           format: date
@@ -594,6 +730,15 @@ components:
         reason:
           type: [string, 'null']
           description: Why the refund was refused or handed over to staff.
+        attempt:
+          type: integer
+          description: How many times the refund was approved. Grows when a refused claim is corrected.
+        manualReference:
+          type: [string, 'null']
+        manualRecordedBy:
+          type: [string, 'null']
+        manualConfirmedBy:
+          type: [string, 'null']
 
     EvidenceChainVerification:
       type: object

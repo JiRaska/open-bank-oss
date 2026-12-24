@@ -28,23 +28,26 @@ class DisputeRefundEntity : PanacheEntityBase {
     @Column(name = "account_id", nullable = false, updatable = false)
     var accountId: UUID = UUID(0, 0)
 
-    @Column(name = "full_refund", nullable = false, updatable = false)
+    @Column(name = "full_refund", nullable = false)
     var fullRefund: Boolean = false
 
-    @Column(name = "amount", nullable = false, updatable = false)
+    @Column(name = "amount", nullable = false)
     var amount: BigDecimal = BigDecimal.ZERO
 
-    @Column(name = "currency_code", nullable = false, updatable = false)
+    @Column(name = "currency_code", nullable = false)
     var currencyCode: String = ""
 
-    @Column(name = "due_date", nullable = false, updatable = false)
-    var dueDate: LocalDate = LocalDate.EPOCH
+    @Column(name = "due_date", nullable = false)
+    lateinit var dueDate: LocalDate
 
-    @Column(name = "maker_id", updatable = false)
+    @Column(name = "maker_id")
     var makerId: String? = null
 
-    @Column(name = "checker_id", updatable = false)
+    @Column(name = "checker_id")
     var checkerId: String? = null
+
+    @Column(name = "attempt", nullable = false)
+    var attempt: Int = 1
 
     @Column(name = "status", nullable = false)
     var status: String = ""
@@ -56,8 +59,8 @@ class DisputeRefundEntity : PanacheEntityBase {
     var refundTransactionId: UUID? = null
 
     @Column(name = "received_at", nullable = false, updatable = false)
-    var receivedAt: Instant = Instant.EPOCH
+    lateinit var receivedAt: Instant
 
     @Column(name = "updated_at", nullable = false)
-    var updatedAt: Instant = Instant.EPOCH
+    lateinit var updatedAt: Instant
 }

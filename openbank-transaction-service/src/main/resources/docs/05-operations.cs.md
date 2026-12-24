@@ -109,6 +109,8 @@ zadávání syntetických transakcí a dokončete běžící syntetická workflo
 - `dispute-refund-requests-in` uloží každý požadavek z `openbank.dispute.events` do `dispute_refunds`; plánovač ho zaúčtuje a výsledek ohlásí na `openbank.transactions.dispute-refund.outcome`.
 - `UNAUTHORISED_REFUND_ENABLED` (výchozí `false`) řídí jen zaúčtování. Dokud je vypnutý, dostanou vrácení pracovníci jako `MANUAL_DUE`.
 - Jedna platba má nejvýše jedno platné vrácení, včetně částečných a ručních, a vrácenou platbu nelze stornovat.
+- Zaúčtování, které hlavní kniha trvale odmítne, a převod mezi dvěma účty téhož zákazníka dostanou také pracovníci jako `MANUAL_DUE`.
+- O odmítnutém požadavku se znovu rozhoduje jen s vyšším `refundAttempt`, poté co dispute-service nárok opraví.
 - Stavy a postup: `docs/runbooks/unauthorised-payment-refund.md`.
 
 ## Deploy

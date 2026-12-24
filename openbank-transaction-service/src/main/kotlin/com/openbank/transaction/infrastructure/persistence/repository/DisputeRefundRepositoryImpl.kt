@@ -36,12 +36,12 @@ class DisputeRefundRepositoryImpl(private val outbox: TransactionOutboxRepositor
         // Taken before anything is read: two disputes about one payment, or a refund and a reversal
         // of it, are decided one after the other.
         lockOriginal(request.originalTransactionId).flatMap { original ->
-            findById(request.disputeId).flatMap { stored ->
-                if (stored != null) {
+            findById(request.disputeId, LockModeType.PESSIMISTIC_WRITE).flatMap { stored ->
+                if (stored != null && !stored.mayBeDecidedAgain(request)) {
                     Uni.createFrom().item(stored.toDomain())
                 } else {
                     returned(request.originalTransactionId).flatMap { alreadyRefunded ->
-                        store(request, decide(original?.toDomain(), alreadyRefunded), refused)
+                        store(stored, request, decide(original?.toDomain(), alreadyRefunded), refused)
                     }
                 }
             }
@@ -103,38 +103,22 @@ class DisputeRefundRepositoryImpl(private val outbox: TransactionOutboxRepositor
         }
     }.awaitSuspending()
 
-    private fun lockOriginal(id: UUID): Uni<TransactionEntity?> = Panache.getSession().flatMap { session ->
-        session.createQuery("from TransactionEntity where id = :id", TransactionEntity::class.java)
-            .setParameter("id", id)
-            .setLockMode(LockModeType.PESSIMISTIC_WRITE)
-            .singleResultOrNull
-    }
-
-    private fun returned(originalId: UUID): Uni<Boolean> = Panache.getSession().flatMap { session ->
-        session.createNativeQuery(RETURNED_SQL, Boolean::class.javaObjectType)
-            .setParameter("original", originalId)
-            .singleResult
-    }
-
     private fun store(
+        stored: DisputeRefundEntity?,
         request: DisputeRefundRequest,
         refusal: DisputeRefundRefusal?,
         refused: (DisputeRefundRefusal) -> OutboxMessage,
     ): Uni<DisputeRefund> {
         val now = Instant.now(clock)
-        val row = DisputeRefundEntity().apply {
-            disputeId = request.disputeId
-            originalTransactionId = request.originalTransactionId
-            accountId = request.accountId
+        val row = (stored ?: request.newRow(now)).apply {
             fullRefund = request.fullRefund
             amount = request.amount
             currencyCode = request.currencyCode
-            dueDate = request.dueDate
             makerId = request.makerId
             checkerId = request.checkerId
+            attempt = request.attempt
             status = (if (refusal == null) DisputeRefundStatus.RECEIVED else DisputeRefundStatus.REFUSED).name
             refusalReason = refusal?.name
-            receivedAt = now
             updatedAt = now
         }
         val announced = persistAndFlush(row).flatMap {
@@ -146,39 +130,71 @@ class DisputeRefundRepositoryImpl(private val outbox: TransactionOutboxRepositor
         }
         return announced.map { row.toDomain() }
     }
+}
 
-    // A reversal that read the payment before this refund was accepted must fail its version check.
-    private fun invalidateReaders(originalId: UUID): Uni<Unit> = Panache.getSession().flatMap { session ->
-        session.createNativeMutationQuery("UPDATE transactions SET version = version + 1 WHERE id = :id")
-            .setParameter("id", originalId)
-            .executeUpdate()
-    }.replaceWith(Unit)
+/** Only a refused request is decided again: any other one is, or may be, on its way to the customer. */
+private fun DisputeRefundEntity.mayBeDecidedAgain(request: DisputeRefundRequest): Boolean =
+    status == DisputeRefundStatus.REFUSED.name &&
+        request.attempt > attempt &&
+        // The payment, the account and the deadline belong to the dispute and never change.
+        request.originalTransactionId == originalTransactionId &&
+        request.accountId == accountId &&
+        request.dueDate == dueDate
 
-    private fun DisputeRefundEntity.toDomain() = DisputeRefund(
-        request = DisputeRefundRequest(
-            disputeId = disputeId,
-            originalTransactionId = originalTransactionId,
-            accountId = accountId,
-            fullRefund = fullRefund,
-            amount = amount,
-            currencyCode = currencyCode,
-            dueDate = dueDate,
-            makerId = makerId,
-            checkerId = checkerId,
-        ),
-        status = DisputeRefundStatus.valueOf(status),
-        refusal = refusalReason?.let(DisputeRefundRefusal::valueOf),
-        refundTransactionId = refundTransactionId,
-    )
-
-    private companion object {
-        const val RETURNED_SQL = """
-            SELECT EXISTS (
-                SELECT 1 FROM dispute_refunds
-                WHERE original_transaction_id = :original AND status <> 'REFUSED'
-            ) OR EXISTS (
-                SELECT 1 FROM transactions WHERE reversal_of = :original AND status <> 'FAILED'
-            )
-        """
+private fun DisputeRefundRequest.newRow(now: Instant): DisputeRefundEntity {
+    val request = this
+    return DisputeRefundEntity().apply {
+        disputeId = request.disputeId
+        originalTransactionId = request.originalTransactionId
+        accountId = request.accountId
+        dueDate = request.dueDate
+        receivedAt = now
     }
 }
+
+private fun lockOriginal(id: UUID): Uni<TransactionEntity?> = Panache.getSession().flatMap { session ->
+    session.createQuery("from TransactionEntity where id = :id", TransactionEntity::class.java)
+        .setParameter("id", id)
+        .setLockMode(LockModeType.PESSIMISTIC_WRITE)
+        .singleResultOrNull
+}
+
+private fun returned(originalId: UUID): Uni<Boolean> = Panache.getSession().flatMap { session ->
+    session.createNativeQuery(RETURNED_SQL, Boolean::class.javaObjectType)
+        .setParameter("original", originalId)
+        .singleResult
+}
+
+// A reversal that read the payment before this refund was accepted must fail its version check.
+private fun invalidateReaders(originalId: UUID): Uni<Unit> = Panache.getSession().flatMap { session ->
+    session.createNativeMutationQuery("UPDATE transactions SET version = version + 1 WHERE id = :id")
+        .setParameter("id", originalId)
+        .executeUpdate()
+}.replaceWith(Unit)
+
+private fun DisputeRefundEntity.toDomain() = DisputeRefund(
+    request = DisputeRefundRequest(
+        disputeId = disputeId,
+        originalTransactionId = originalTransactionId,
+        accountId = accountId,
+        fullRefund = fullRefund,
+        amount = amount,
+        currencyCode = currencyCode,
+        dueDate = dueDate,
+        makerId = makerId,
+        checkerId = checkerId,
+        attempt = attempt,
+    ),
+    status = DisputeRefundStatus.valueOf(status),
+    refusal = refusalReason?.let(DisputeRefundRefusal::valueOf),
+    refundTransactionId = refundTransactionId,
+)
+
+private const val RETURNED_SQL = """
+    SELECT EXISTS (
+        SELECT 1 FROM dispute_refunds
+        WHERE original_transaction_id = :original AND status <> 'REFUSED'
+    ) OR EXISTS (
+        SELECT 1 FROM transactions WHERE reversal_of = :original AND status <> 'FAILED'
+    )
+"""

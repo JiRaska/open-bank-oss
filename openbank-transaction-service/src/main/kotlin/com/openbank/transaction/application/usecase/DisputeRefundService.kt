@@ -6,8 +6,6 @@ package com.openbank.transaction.application.usecase
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.error.RuleViolation
-import com.openbank.libs.domain.identifiers.Ids
-import com.openbank.libs.domain.money.Money
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.transaction.application.port.out.AccountBookingPort
 import com.openbank.transaction.application.port.out.DisputeRefundRepository
@@ -23,14 +21,19 @@ import com.openbank.transaction.domain.model.DisputeRefundStatus
 import com.openbank.transaction.domain.model.Transaction
 import com.openbank.transaction.domain.model.TransactionBookingErrorCode
 import com.openbank.transaction.domain.model.TransactionStatus
-import com.openbank.transaction.domain.model.TransactionType
-import com.openbank.transaction.domain.settlement.SettlementDateResolver
 import jakarta.enterprise.context.ApplicationScoped
 import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID
+
+/** A transfer between two accounts of one customer: the money never left them, so it is not refunded unasked. */
+private suspend fun AccountBookingPort.isOwnAccountTransfer(original: Transaction): Boolean {
+    val source = original.sourceAccountId ?: return false
+    val target = original.targetAccountId ?: return false
+    return ownerOf(source, original.synthetic) == ownerOf(target, original.synthetic)
+}
 
 /**
  * Refunds an unauthorised payment exactly once (Directive 2015/2366 Art. 73, #15759).
@@ -43,8 +46,9 @@ import java.util.UUID
  *  - after the refund transaction was committed, before its workflow started: [finishBooked] starts it;
  *  - after the ledger posted, before the outcome was recorded: [finishBooked] reads the transaction.
  *
- * The ledger is idempotent by transaction id and the workflow id is derived from it, so repeating a
- * step cannot post twice. This is an ordinary posting of this service, not a record-only one
+ * The refund's transaction id is random. There is one per dispute because the row is locked and may
+ * leave RECEIVED only once; repeating a later step cannot post twice because the ledger key and the
+ * workflow id both derive from that stored id. This is an ordinary posting of this service, not a record-only one
  * (ADR-0392): no other service has booked anything.
  */
 @ApplicationScoped
@@ -66,6 +70,11 @@ class DisputeRefundService(
             decide = { original, alreadyRefunded -> DisputeRefundPolicy.refusal(request, original, alreadyRefunded) },
             refused = { reason -> outcome(DisputeRefund(request, DisputeRefundStatus.REFUSED, reason)) },
         )
+        if (request.attempt < stored.request.attempt) {
+            log.infof("Attempt %d of dispute %s was already replaced", request.attempt, request.disputeId)
+            return stored
+        }
+        // Also a new attempt while the previous one was not refused: it may be paid at this moment.
         check(stored.request.sameFactsAs(request)) {
             "Dispute ${request.disputeId} already asked for a different refund"
         }
@@ -90,7 +99,9 @@ class DisputeRefundService(
      * automatic refunds on later never pays a refund that a person has already paid.
      */
     suspend fun handOverReceived() = forEachOpen(DisputeRefundStatus.RECEIVED) {
-        handOver(it, DisputeRefundRefusal.AUTOMATIC_REFUND_OFF)
+        // Staff must see why they decide, so the switch does not hide a transfer the customer made to themself.
+        val own = accountBookings.isOwnAccountTransfer(originalOf(it))
+        handOver(it, if (own) DisputeRefundRefusal.OWN_ACCOUNT_TRANSFER else DisputeRefundRefusal.AUTOMATIC_REFUND_OFF)
     }
 
     /** Starts the workflow of a committed refund, or records how it ended. */
@@ -111,18 +122,19 @@ class DisputeRefundService(
 
     private suspend fun book(refund: DisputeRefund) {
         val request = refund.request
-        val original = checkNotNull(transactions.findById(request.originalTransactionId)) {
-            "Payment ${request.originalTransactionId} disappeared after its refund was accepted"
+        val original = originalOf(refund)
+        if (accountBookings.isOwnAccountTransfer(original)) {
+            handOver(refund, DisputeRefundRefusal.OWN_ACCOUNT_TRANSFER)
+            return
         }
         try {
             accountBookings.requireTargetCreditable(request.accountId, original.synthetic)
         } catch (refused: RuleViolation) {
             if (refused.errorCode != TransactionBookingErrorCode.TARGET_ACCOUNT_NOT_CREDITABLE) throw refused
-            val reason = DisputeRefundRefusal.ACCOUNT_NOT_CREDITABLE
-            handOver(refund, reason)
+            handOver(refund, DisputeRefundRefusal.ACCOUNT_NOT_CREDITABLE)
             return
         }
-        val transaction = refundTransaction(request, original)
+        val transaction = refundTransaction(request, original, Instant.now(clock))
         val booked = refunds.book(
             request.disputeId,
             transaction,
@@ -135,6 +147,11 @@ class DisputeRefundService(
         )
         if (booked) dispatch.start(transaction.id)
     }
+
+    private suspend fun originalOf(refund: DisputeRefund): Transaction =
+        checkNotNull(transactions.findById(refund.request.originalTransactionId)) {
+            "Payment ${refund.request.originalTransactionId} disappeared after its refund was accepted"
+        }
 
     private suspend fun finish(refund: DisputeRefund) {
         val id = checkNotNull(refund.refundTransactionId)
@@ -152,44 +169,13 @@ class DisputeRefundService(
         refunds.handOver(refund.request.disputeId, from = refund.status, reason = reason, event = outcome(due))
     }
 
-    private fun refundTransaction(request: DisputeRefundRequest, original: Transaction): Transaction {
-        val now = Instant.now(clock)
-        val id = Ids.newId()
-        val amount = Money.of(request.amount.setScale(original.baseAmount.amount.scale()), request.currencyCode)
-        return Transaction(
-            id = id,
-            referenceNumber = "TXN${id.toString().replace("-", "")}",
-            type = TransactionType.REVERSAL,
-            // The bank pays: the payee of an internal transfer is not debited.
-            sourceAccountId = null,
-            targetAccountId = request.accountId,
-            amount = amount,
-            fxRate = null,
-            baseAmount = amount,
-            status = TransactionStatus.PENDING,
-            description = "Refund of unauthorised payment ${original.referenceNumber}",
-            // Art. 73(1): the credit value date is no later than the date the payment was debited.
-            valueDate = original.valueDate,
-            bookingDate = now.atZone(SettlementDateResolver.BANK_ZONE).toLocalDate(),
-            initiatedAt = now,
-            completedAt = null,
-            failedAt = null,
-            failureReason = null,
-            idempotencyKey = "dispute-refund:${request.disputeId}",
-            version = 0L,
-            reversalOf = original.id,
-            isReversal = true,
-            synthetic = original.synthetic,
-            targetBookingContext = original.sourceBookingContext,
-        )
-    }
-
     private fun outcome(refund: DisputeRefund): OutboxMessage = OutboxMessage(
         aggregateId = refund.request.disputeId,
         eventType = DisputeRefundOutcomeEvent.EVENT_TYPE,
         payload = mapper.writeValueAsString(
             DisputeRefundOutcomeEvent(
                 disputeId = refund.request.disputeId,
+                refundAttempt = refund.request.attempt,
                 outcome = refund.status,
                 reason = refund.refusal,
                 originalTransactionId = refund.request.originalTransactionId,

@@ -61,15 +61,20 @@ class RefundOutcomeKafkaIT {
         val handedOver = requested()
         val transaction = UUID.randomUUID()
 
-        send(paid, """{"outcome":"POSTED","disputeId":"$paid"}""")
-        send(paid, """{"outcome":"POSTED","disputeId":"$paid","reason":null,"refundTransactionId":"$transaction"}""")
-        send(handedOver, """{"outcome":"MANUAL_DUE","disputeId":"$handedOver","reason":"AUTOMATIC_REFUND_OFF"}""")
+        // Neither names a refund transaction nor a request; both must be dead-lettered.
+        send(paid, """{"outcome":"POSTED","disputeId":"$paid","refundAttempt":1}""")
+        send(paid, """{"outcome":"POSTED","disputeId":"$paid","refundTransactionId":"$transaction"}""")
+        send(paid, outcome(paid, "POSTED", """"refundTransactionId":"$transaction""""))
+        send(handedOver, outcome(handedOver, "MANUAL_DUE", """"reason":"AUTOMATIC_REFUND_OFF""""))
 
         assertThat(refundOnceBooked(paid).refundTransactionId).isEqualTo(transaction)
         val manual = refundOnceBooked(handedOver)
         assertThat(manual.status).isEqualTo(RefundStatus.MANUAL_DUE)
         assertThat(manual.reason).isEqualTo("AUTOMATIC_REFUND_OFF")
     }
+
+    private fun outcome(dispute: UUID, outcome: String, detail: String) =
+        """{"outcome":"$outcome","disputeId":"$dispute","refundAttempt":1,$detail}"""
 
     private fun requested(): UUID {
         val dispute = await(

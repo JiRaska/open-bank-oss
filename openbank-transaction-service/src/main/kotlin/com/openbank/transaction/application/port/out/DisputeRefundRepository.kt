@@ -18,7 +18,8 @@ interface DisputeRefundRepository {
     /**
      * Stores [request] once. Under a lock on the original payment it runs [decide] and stores the
      * row as RECEIVED, or as REFUSED together with [refused]'s event. Returns the stored row, which
-     * for a redelivery is the one written the first time.
+     * for a redelivery is the one written the first time. A later attempt of a REFUSED request is
+     * decided again on the same row; an earlier attempt changes nothing.
      */
     suspend fun receive(
         request: DisputeRefundRequest,

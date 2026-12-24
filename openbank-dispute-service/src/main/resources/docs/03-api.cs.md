@@ -25,7 +25,9 @@ REST kontrakt je popsán v [`openapi.yaml`](../openapi.yaml) (OpenAPI **3.1.0**,
 | `POST` | `/api/v1/disputes/{id}/withdraw` | OPERATOR/ADMIN/SERVICE | Stáhnout reklamaci |
 | `POST` | `/api/v1/disputes/{id}/escalate` | OPERATOR/ADMIN/SERVICE | Eskalovat reklamaci |
 | `POST` | `/api/v1/disputes/{id}/refund/approve` | OPERATOR/ADMIN | Schválit vrácení, o kterém rozhodla jiná osoba |
+| `POST` | `/api/v1/disputes/{id}/refund/correct` | OPERATOR/ADMIN | Opravit reklamovanou částku a měnu na téže reklamaci |
 | `POST` | `/api/v1/disputes/{id}/refund/manual-payment` | OPERATOR/ADMIN | Zaznamenat vrácení zaplacené pracovníkem |
+| `POST` | `/api/v1/disputes/{id}/refund/manual-payment/confirm` | OPERATOR/ADMIN | Potvrdit ruční vrácení, které zaznamenala jiná osoba |
 | `GET` | `/api/v1/disputes/{id}/timeline` | jakákoli role | Získat časovou osu reklamace |
 | `GET` | `/api/v1/disputes/{id}/evidence/verify` | OPERATOR/ADMIN/API | Ověřit řetězec hashů důkazů chránící proti manipulaci |
 
@@ -80,7 +82,13 @@ Reklamace typu `UNAUTHORIZED` nese objekt `refund` se zákonnou lhůtou: konec p
 
 1. `POST /api/v1/disputes/{id}/resolve` s výsledkem `UPHELD` nebo `PARTIAL` ji převede do `AWAITING_APPROVAL`.
 2. `POST /api/v1/disputes/{id}/refund/approve` provede jiná přihlášená osoba. Stav se změní na `REQUESTED` a transaction-service dostane pokyn vrácení zaúčtovat.
-3. Výsledek se vrátí jako `POSTED`, `REFUSED` nebo `MANUAL_DUE`. U `MANUAL_DUE` zaplatí zákazníkovi pracovník a zaznamená to přes `POST /api/v1/disputes/{id}/refund/manual-payment`.
+3. Výsledek se vrátí jako `POSTED`, `REFUSED` nebo `MANUAL_DUE`. U `MANUAL_DUE` zaplatí zákazníkovi pracovník a zaznamená to přes `POST /api/v1/disputes/{id}/refund/manual-payment`; jiná osoba to potvrdí přes `.../manual-payment/confirm`.
+
+Odmítnutý nárok (`REFUSED`) se špatnou částkou nebo měnou se opraví přes `POST /api/v1/disputes/{id}/refund/correct` na téže reklamaci, takže lhůta dál běží od prvního oznámení. Oprava je nové rozhodnutí a vrací se do kroku 2.
+
+Reklamace typu `UNAUTHORIZED` otevřená dřív, než vracení existovalo, dostane stejný objekt se lhůtou od původního data oznámení. Pokud byl nárok už uznán, je vrácení ve stavu `REFUSED` s důvodem `DECIDED_BEFORE_REFUNDS`, dokud o něm pracovníci nerozhodnou znovu.
+
+`POST /api/v1/disputes` a `GET /api/v1/disputes/account/{accountId}` vracejí zákaznický pohled: bez jmen pracovníků, bez interních důvodů a u vrácení jen `IN_PROGRESS`, `PAID` nebo `NOT_DUE`. Ostatní čtení jsou pro pracovníky.
 
 Znovuotevření, eskalace nebo rozhodnutí ve prospěch obchodníka před krokem 2 ruší předchozí rozhodnutí. Po kroku 2 už reklamaci nelze stáhnout ani změnit. `RESOLVED_CUSTOMER` nelze u tohoto typu nastavit přes `PUT`.
 

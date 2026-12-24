@@ -5,6 +5,7 @@
 package com.openbank.dispute.infrastructure.rest
 
 import com.openbank.dispute.application.port.`in`.RefundUseCase
+import com.openbank.dispute.domain.model.CorrectClaimRequest
 import com.openbank.dispute.domain.model.Dispute
 import com.openbank.dispute.domain.model.ManualRefundRequest
 import com.openbank.libs.authz.Authorize
@@ -37,11 +38,25 @@ class DisputeRefundResource(private val refunds: RefundUseCase, private val iden
     fun approve(@PathParam("id") id: UUID): Uni<Response> = answer(refunds.approve(id, identity.principal.name))
 
     @POST
+    @Path("/correct")
+    @Authorize(action = "dispute.refund.correct", resource = "#id")
+    @Operation(summary = "Correct the claimed amount and currency on the same dispute")
+    fun correct(@PathParam("id") id: UUID, request: CorrectClaimRequest): Uni<Response> =
+        answer(refunds.correctClaim(id, request, identity.principal.name))
+
+    @POST
     @Path("/manual-payment")
     @Authorize(action = "dispute.refund.recordManual", resource = "#id")
-    @Operation(summary = "Record that a refused refund was paid outside the automatic refund")
+    @Operation(summary = "Record that a refund handed over to staff was paid; another person must confirm it")
     fun recordManualPayment(@PathParam("id") id: UUID, request: ManualRefundRequest): Uni<Response> =
         answer(refunds.recordManualPayment(id, request.reference, identity.principal.name))
+
+    @POST
+    @Path("/manual-payment/confirm")
+    @Authorize(action = "dispute.refund.confirmManual", resource = "#id")
+    @Operation(summary = "Confirm the manual payment another person recorded")
+    fun confirmManualPayment(@PathParam("id") id: UUID): Uni<Response> =
+        answer(refunds.confirmManualPayment(id, identity.principal.name))
 }
 
 private const val UNPROCESSABLE_ENTITY = 422

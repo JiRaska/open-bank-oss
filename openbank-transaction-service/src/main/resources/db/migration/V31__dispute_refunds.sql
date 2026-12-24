@@ -2,7 +2,8 @@
 -- #15759: refunds of unauthorised payments (Directive 2015/2366 Art. 73), one row per dispute.
 -- The row is the durable inbox of dispute.remediation_requested AND the idempotency record: the
 -- primary key makes a second refund for one dispute impossible, and the partial unique index makes
--- a second refund of one payment impossible, whatever dispute asks for it.
+-- a second refund of one payment impossible, whatever dispute asks for it. A REFUSED row may be decided
+-- again under the next attempt, after staff corrected the claim; no other row is.
 CREATE TABLE dispute_refunds (
     dispute_id              UUID           NOT NULL,
     original_transaction_id UUID           NOT NULL,
@@ -13,6 +14,7 @@ CREATE TABLE dispute_refunds (
     due_date                DATE           NOT NULL,
     maker_id                VARCHAR(255),
     checker_id              VARCHAR(255),
+    attempt                 INTEGER        NOT NULL,
     status                  VARCHAR(16)    NOT NULL,
     refusal_reason          VARCHAR(48),
     refund_transaction_id   UUID,

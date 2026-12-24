@@ -68,6 +68,8 @@ internal fun parseDisputeRefundRequest(event: JsonNode): DisputeRefundRequest? {
     require(amount.isNumber && amount.decimalValue().scale() <= MAX_AMOUNT_SCALE) {
         "Refund request has no usable amount"
     }
+    val attempt = event.required("refundAttempt")
+    require(attempt.isInt && attempt.intValue() > 0) { "Refund request has no usable attempt" }
     return DisputeRefundRequest(
         disputeId = event.uuid("disputeId"),
         originalTransactionId = event.uuid("transactionId"),
@@ -82,6 +84,7 @@ internal fun parseDisputeRefundRequest(event: JsonNode): DisputeRefundRequest? {
         dueDate = LocalDate.parse(event.required("refundDueDate").asText()),
         makerId = event.path("decidedBy").textValue(),
         checkerId = event.path("approvedBy").textValue(),
+        attempt = attempt.intValue(),
     )
 }
 

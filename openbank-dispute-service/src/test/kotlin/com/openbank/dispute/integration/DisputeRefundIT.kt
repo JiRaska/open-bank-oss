@@ -9,7 +9,9 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.dispute.application.port.`in`.RefundUseCase
 import com.openbank.dispute.application.port.`in`.UpdateDisputeUseCase
 import com.openbank.dispute.application.port.out.DisputeRepository
+import com.openbank.dispute.application.port.out.RefundDeadlineRepository
 import com.openbank.dispute.domain.model.Dispute
+import com.openbank.dispute.domain.model.DisputeRefund
 import com.openbank.dispute.domain.model.DisputeStatus
 import com.openbank.dispute.domain.model.RefundOutcome
 import com.openbank.dispute.domain.model.RefundStatus
@@ -56,6 +58,9 @@ class DisputeRefundIT {
 
     @Inject
     lateinit var refunds: RefundUseCase
+
+    @Inject
+    lateinit var deadlines: RefundDeadlineRepository
 
     @Inject
     lateinit var dataSource: DataSource
@@ -168,10 +173,10 @@ class DisputeRefundIT {
         val id = openAndResolve()
         await(refunds.approve(id, "checker"))
         val transaction = UUID.randomUUID()
-        val posted = RefundOutcome(id, RefundStatus.POSTED, transaction, null)
+        val posted = RefundOutcome(id, 1, RefundStatus.POSTED, transaction, null)
         await(refunds.recordOutcome(posted))
         await(refunds.recordOutcome(posted))
-        await(refunds.recordOutcome(RefundOutcome(id, RefundStatus.REFUSED, null, "AMOUNT_MISMATCH")))
+        await(refunds.recordOutcome(RefundOutcome(id, 1, RefundStatus.REFUSED, null, "AMOUNT_MISMATCH")))
 
         val refund = checkNotNull(load(id).refund)
         assertThat(refund.status).isEqualTo(RefundStatus.POSTED)
@@ -188,18 +193,132 @@ class DisputeRefundIT {
         await(refunds.approve(id, "checker"))
         // It may be booked at this very moment.
         manualPayment(id).statusCode(409)
-        await(refunds.recordOutcome(RefundOutcome(id, RefundStatus.MANUAL_DUE, null, "ACCOUNT_NOT_CREDITABLE")))
+        await(refunds.recordOutcome(RefundOutcome(id, 1, RefundStatus.MANUAL_DUE, null, "ACCOUNT_NOT_CREDITABLE")))
         manualPayment(id, reference = " ").statusCode(422)
-        manualPayment(id).statusCode(200).body("refund.status", equalTo("PAID_MANUALLY"))
+        post("$id/refund/manual-payment/confirm").statusCode(409)
+        manualPayment(id).statusCode(200).body("refund.status", equalTo("MANUAL_UNCONFIRMED"))
+
+        // One person's word is not a payment: the claim stays open, late, and unreported.
+        post("$id/refund/manual-payment/confirm").statusCode(422).body("error", containsString("different person"))
+        val due = checkNotNull(load(id).refund).dueDate
+        assertThat(load(id).refund?.isOverdue(due.plusDays(1))).isTrue()
+        assertThat(events(id, "dispute.refund_paid_manually")).isEmpty()
+
+        manualPayment(id, reference = "PAY-2").statusCode(200)
+        await(refunds.confirmManualPayment(id, "checker"))
+        val paid = checkNotNull(load(id).refund)
+        assertThat(paid.status).isEqualTo(RefundStatus.PAID_MANUALLY)
+        assertThat(listOf(paid.manualReference, paid.manualRecordedBy, paid.manualConfirmedBy))
+            .containsExactly("PAY-2", "maker", "checker")
         manualPayment(id).statusCode(409)
         assertThat(events(id, "dispute.refund_paid_manually")).hasSize(1)
+    }
+
+    @Test
+    fun `the database refuses a manual payment confirmed by the person who recorded it`() {
+        val id = openAndResolve()
+        val sql = "UPDATE disputes SET refund_status = 'PAID_MANUALLY', refund_manual_recorded_by = 'a', " +
+            "refund_manual_confirmed_by = %s WHERE id = ?"
+        listOf("'a'", "NULL").forEach { confirmed ->
+            assertThatThrownBy { execute(sql.format(confirmed), id) }.`as`(confirmed)
+                .hasMessageContaining("ck_disputes_manual_refund_two_people")
+        }
+        assertThat(execute(sql.format("'b'"), id)).isEqualTo(1)
+    }
+
+    @Test
+    fun `a wrong amount is corrected on the same dispute and the deadline does not move`() {
+        val id = openAndResolve()
+        val reported = load(id)
+        await(refunds.approve(id, "checker"))
+        await(refunds.recordOutcome(RefundOutcome(id, 1, RefundStatus.REFUSED, null, "AMOUNT_MISMATCH")))
+
+        correct(id, """{"amount":0,"currency":"CZK"}""").statusCode(422)
+        correct(id, """{"amount":28.00,"currency":"euro"}""").statusCode(422)
+        correct(id, """{"amount":28.00,"currency":"EUR","remediationAmount":28.00}""").statusCode(422)
+        correct(id, """{"amount":28.00,"currency":"EUR"}""").statusCode(200)
+            .body("refund.status", equalTo("AWAITING_APPROVAL"))
+            .body("refund.decidedBy", equalTo("maker"))
+            .body("refund.approvedBy", nullValue())
+            .body("refund.reason", nullValue())
+
+        val corrected = load(id)
+        assertThat(corrected.amount).isEqualByComparingTo("28.00")
+        assertThat(corrected.currency).isEqualTo("EUR")
+        assertThat(corrected.filingDate).isEqualTo(reported.filingDate)
+        assertThat(corrected.refund?.dueDate).isEqualTo(reported.refund?.dueDate)
+        // The correction is a decision, so whoever made it cannot approve it.
+        post("$id/refund/approve").statusCode(422)
+        await(refunds.approve(id, "checker"))
+        val sent = requests(id).associateBy { it.path("refundAttempt").asInt() }
+        assertThat(sent.keys).containsExactlyInAnyOrder(1, 2)
+        assertThat(sent.getValue(2).path("amount").decimalValue()).isEqualByComparingTo("28.00")
+        assertThat(sent.getValue(2).path("currency").asText()).isEqualTo("EUR")
+        correct(id, """{"amount":29.00,"currency":"EUR"}""").statusCode(409)
+
+        // The first answer again, late: it says nothing about the second request.
+        await(refunds.recordOutcome(RefundOutcome(id, 1, RefundStatus.REFUSED, null, "AMOUNT_MISMATCH")))
+        assertThat(load(id).refund?.status).isEqualTo(RefundStatus.REQUESTED)
+        await(refunds.recordOutcome(RefundOutcome(id, 2, RefundStatus.POSTED, UUID.randomUUID(), null)))
+        assertThat(load(id).refund?.status).isEqualTo(RefundStatus.POSTED)
+    }
+
+    @Test
+    fun `an undecided claim is corrected without deciding it`() {
+        val id = open()
+        correct(id, """{"amount":28.00,"currency":"EUR"}""").statusCode(200)
+            .body("status", equalTo("OPEN"))
+            .body("refund.status", equalTo("UNDECIDED"))
+        assertThat(load(id).amount).isEqualByComparingTo("28.00")
+    }
+
+    @Test
+    fun `disputes from before refunds existed are counted from their report date and can be paid`() {
+        val undecided = open()
+        val accepted = openAndResolve()
+        listOf(undecided, accepted).forEach {
+            execute(
+                "UPDATE disputes SET refund_status = NULL, refund_due_date = NULL, refund_decided_by = NULL, " +
+                    "filing_date = DATE '2026-06-01' WHERE id = ?",
+                it,
+            )
+        }
+        val lateDay = LocalDate.of(2026, 6, 3)
+        val before = await(deadlines.countOverdue(lateDay))
+
+        while (await(deadlines.startMissing(1)) > 0) Unit
+
+        assertThat(await(deadlines.countOverdue(lateDay))).isEqualTo(before + 2)
+        val refund = checkNotNull(load(accepted).refund)
+        assertThat(refund.dueDate).isEqualTo("2026-06-02")
+        assertThat(refund.status).isEqualTo(RefundStatus.REFUSED)
+        assertThat(refund.reason).isEqualTo(DisputeRefund.DECIDED_BEFORE_REFUNDS)
+        assertThat(load(undecided).refund?.status).isEqualTo(RefundStatus.UNDECIDED)
+
+        correct(accepted, """{"amount":700.00,"currency":"CZK"}""").statusCode(200)
+        await(refunds.approve(accepted, "checker"))
+        assertThat(requests(accepted).last().path("refundDueDate").asText()).isEqualTo("2026-06-02")
+    }
+
+    @Test
+    fun `the customer's list names no staff and gives no internal reason`() {
+        val id = openAndResolve()
+        await(refunds.approve(id, "checker"))
+        await(refunds.recordOutcome(RefundOutcome(id, 1, RefundStatus.REFUSED, null, "AMOUNT_MISMATCH")))
+        val body = given().get("/api/v1/disputes/account/${load(id).accountId}").then().statusCode(200)
+            .body("[0].id", equalTo(id.toString()))
+            .body("[0].refund.status", equalTo("IN_PROGRESS"))
+            .extract().asString()
+        assertThat(body).doesNotContain("maker", "checker", "AMOUNT_MISMATCH", "resolvedBy", "decidedBy", "reason")
+        // Staff still see all of it.
+        given().get("/api/v1/disputes/$id").then().statusCode(200).body("refund.reason", equalTo("AMOUNT_MISMATCH"))
     }
 
     @Test
     fun `a refused refund stays owed until the claim is decided for the merchant`() {
         val id = openAndResolve()
         await(refunds.approve(id, "checker"))
-        await(refunds.recordOutcome(RefundOutcome(id, RefundStatus.REFUSED, null, "AMOUNT_MISMATCH")))
+        await(refunds.recordOutcome(RefundOutcome(id, 1, RefundStatus.REFUSED, null, "AMOUNT_MISMATCH")))
         manualPayment(id).statusCode(409)
         await(decisions.update(id, UpdateDisputeRequest(status = DisputeStatus.RESOLVED_MERCHANT)))
         assertThat(load(id).refund?.status).isEqualTo(RefundStatus.NOT_DUE)
@@ -209,9 +328,13 @@ class DisputeRefundIT {
     fun `overdue refunds are counted from the database`() {
         val id = open()
         val due = checkNotNull(load(id).refund).dueDate
-        val onTheDay = await(disputes.countOverdueRefunds(due))
-        assertThat(await(disputes.countOverdueRefunds(due.plusDays(1)))).isGreaterThan(onTheDay)
-        assertThat(await(disputes.countOverdueRefunds(LocalDate.of(2000, 1, 1)))).isZero()
+        val dueThatDay = await(deadlines.countDueOn(due))
+        val onTheDay = await(deadlines.countOverdue(due))
+        assertThat(dueThatDay).isGreaterThan(0)
+        assertThat(await(deadlines.countOverdue(due.plusDays(1)))).isEqualTo(onTheDay + dueThatDay)
+        assertThat(await(deadlines.countOverdue(LocalDate.of(2000, 1, 1)))).isZero()
+        await(decisions.withdraw(id, "maker"))
+        assertThat(await(deadlines.countDueOn(due))).isEqualTo(dueThatDay - 1)
     }
 
     @Test
@@ -228,6 +351,8 @@ class DisputeRefundIT {
         val id = UUID.randomUUID()
         post("$id/refund/approve").statusCode(403)
         manualPayment(id).statusCode(403)
+        post("$id/refund/manual-payment/confirm").statusCode(403)
+        correct(id, """{"amount":1.00,"currency":"CZK"}""").statusCode(403)
     }
 
     @Test
@@ -268,6 +393,16 @@ class DisputeRefundIT {
         .contentType("application/json")
         .body("""{"reference":"$reference"}""")
         .post("/api/v1/disputes/$id/refund/manual-payment").then()
+
+    private fun correct(id: UUID, body: String): ValidatableResponse = given().contentType("application/json")
+        .body(body).post("/api/v1/disputes/$id/refund/correct").then()
+
+    private fun execute(sql: String, id: UUID): Int = dataSource.connection.use { db ->
+        db.prepareStatement(sql).use {
+            it.setObject(1, id)
+            it.executeUpdate()
+        }
+    }
 
     private fun load(id: UUID): Dispute = checkNotNull(await(disputes.findById(id)))
 

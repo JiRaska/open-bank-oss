@@ -186,22 +186,6 @@ class PanacheTransactionRepository(private val outboxRepository: TransactionOutb
             }
         }
 
-    // #15759: a payment refunded to the customer after a dispute stays COMPLETED, so its status
-    // alone would still allow a reversal, which is a second refund. A refund accepted after this
-    // read increments the payment's version, and the flush below then fails.
-    private fun refuseReversalOfRefunded(transaction: Transaction): Uni<Unit> {
-        if (transaction.status != TransactionStatus.REVERSED) return Uni.createFrom().item(Unit)
-        return Panache.getSession().flatMap { session ->
-            session.createNativeQuery(REFUNDED_SQL, Boolean::class.javaObjectType)
-                .setParameter("original", transaction.id)
-                .singleResult
-        }.map { refunded ->
-            if (refunded) {
-                throw TransactionUpdateConflictException("Transaction ${transaction.id} was already refunded")
-            }
-        }
-    }
-
     // Extended search — BIAN aligned
     suspend fun search(query: TransactionSearchQuery): List<com.openbank.transaction.domain.model.Transaction> {
         val conditions = query.toSearchConditions()
@@ -219,13 +203,6 @@ class PanacheTransactionRepository(private val outboxRepository: TransactionOutb
     }
 
     private companion object {
-        const val REFUNDED_SQL = """
-            SELECT EXISTS (
-                SELECT 1 FROM dispute_refunds
-                WHERE original_transaction_id = :original AND status <> 'REFUSED'
-            )
-        """
-
         /**
          * The saga is still in flight in exactly these two states; COMPLETED / FAILED / REVERSED
          * are terminal. Stored as the enum *names* because `TransactionEntity.status` is a String
@@ -307,6 +284,29 @@ data class TransactionSearchQuery(
     val limit: Int = 50,
     val offset: Int = 0,
 )
+
+// #15759: a payment refunded to the customer after a dispute stays COMPLETED, so its status
+// alone would still allow a reversal, which is a second refund. A refund accepted after this
+// read increments the payment's version, and the flush below then fails.
+private fun refuseReversalOfRefunded(transaction: Transaction): Uni<Unit> {
+    if (transaction.status != TransactionStatus.REVERSED) return Uni.createFrom().item(Unit)
+    return Panache.getSession().flatMap { session ->
+        session.createNativeQuery(REFUNDED_SQL, Boolean::class.javaObjectType)
+            .setParameter("original", transaction.id)
+            .singleResult
+    }.map { refunded ->
+        if (refunded) {
+            throw TransactionUpdateConflictException("Transaction ${transaction.id} was already refunded")
+        }
+    }
+}
+
+private const val REFUNDED_SQL = """
+    SELECT EXISTS (
+        SELECT 1 FROM dispute_refunds
+        WHERE original_transaction_id = :original AND status <> 'REFUSED'
+    )
+"""
 
 internal fun TransactionEntity.toDomain(): com.openbank.transaction.domain.model.Transaction {
     val currency = CurrencyCode(currencyCode)

@@ -23,6 +23,7 @@ class DisputeRefundRequestParsingTest {
         assertThat(request.currencyCode).isEqualTo("CZK")
         assertThat(request.dueDate).hasToString("2026-12-03")
         assertThat(listOf(request.makerId, request.checkerId)).containsExactly("maker", "checker")
+        assertThat(request.attempt).isEqualTo(2)
     }
 
     @Test
@@ -49,6 +50,9 @@ class DisputeRefundRequestParsingTest {
             event("currency" to null),
             event("refundDueDate" to null),
             event("outcome" to "\"REJECTED\""),
+            event("refundAttempt" to null),
+            event("refundAttempt" to "0"),
+            event("refundAttempt" to "1.5"),
             event("transactionId" to "\"not-a-uuid\""),
         ).forEach { json ->
             assertThatThrownBy { parse(json) }.`as`(json).isInstanceOf(Exception::class.java)
@@ -79,6 +83,7 @@ class DisputeRefundRequestParsingTest {
             "refundDueDate" to "\"2026-12-03\"",
             "decidedBy" to "\"maker\"",
             "approvedBy" to "\"checker\"",
+            "refundAttempt" to "2",
         )
         fields.putAll(overrides)
         return fields.filterValues { it != null }.entries.joinToString(",", "{", "}") { "\"${it.key}\":${it.value}" }

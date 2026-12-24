@@ -38,7 +38,7 @@ class DisputeResource(
     @Operation(summary = "Open a new dispute")
     @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_API")
     fun open(request: OpenDisputeRequest): Uni<Response> =
-        openUseCase.open(request).map { Response.status(201).entity(it).build() }
+        openUseCase.open(request).map { Response.status(201).entity(CustomerDispute.of(it)).build() }
 
     @GET
     @Authorize(action = "dispute.list")
@@ -70,8 +70,9 @@ class DisputeResource(
     @Path("/account/{accountId}")
     @Authorize(action = "dispute.list", resource = "#accountId")
     @RolesAllowed("ROLE_VIEWER", "ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_API", "ROLE_AUDITOR")
-    @Operation(summary = "List disputes for an account")
-    fun listByAccount(@PathParam("accountId") accountId: UUID): Uni<List<Dispute>> = getUseCase.listByAccount(accountId)
+    @Operation(summary = "List disputes for an account, as its customer may see them")
+    fun listByAccount(@PathParam("accountId") accountId: UUID): Uni<List<CustomerDispute>> =
+        getUseCase.listByAccount(accountId).map { it.map(CustomerDispute::of) }
 
     @PUT
     @Path("/{id}")

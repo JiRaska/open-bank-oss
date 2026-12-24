@@ -119,6 +119,8 @@ worker before running a version that does not understand the origin column.
 - `dispute-refund-requests-in` stores each request from `openbank.dispute.events` in `dispute_refunds`; a schedule books it and reports on `openbank.transactions.dispute-refund.outcome`.
 - `UNAUTHORISED_REFUND_ENABLED` (default `false`) controls only the booking. While it is off, staff get the refund as `MANUAL_DUE`.
 - One payment has at most one live refund, partial and manual ones included, and a refunded payment cannot be reversed.
+- A posting the ledger refuses for good, and a transfer between two accounts of one customer, also go to staff as `MANUAL_DUE`.
+- A refused request is decided again only under a higher `refundAttempt`, after dispute-service corrected the claim.
 - States and what to do: `docs/runbooks/unauthorised-payment-refund.md`.
 
 ## Deploy

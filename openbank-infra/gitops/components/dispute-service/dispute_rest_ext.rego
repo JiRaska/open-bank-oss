@@ -116,7 +116,9 @@
 #
 #   DisputeRefundResource (/api/v1/disputes/{id}/refund, #15759)
 #     POST /approve                 dispute.refund.approve      → dispute-staff-write  (THIS FILE)
+#     POST /correct                 dispute.refund.correct      → dispute-staff-write  (THIS FILE)
 #     POST /manual-payment          dispute.refund.recordManual → dispute-staff-write  (THIS FILE)
+#     POST /manual-payment/confirm  dispute.refund.confirmManual → dispute-staff-write (THIS FILE)
 #     The second person is enforced by the service, which compares both authenticated principals.
 #
 #   ComplaintResource (/api/v1/complaints)
@@ -169,7 +171,9 @@ allowed_reasons contains "dispute-staff-write" if {
 		"dispute.withdraw",
 		"dispute.escalate",
 		"dispute.refund.approve",
+		"dispute.refund.correct",
 		"dispute.refund.recordManual",
+		"dispute.refund.confirmManual",
 		"complaint.update",
 	}
 }

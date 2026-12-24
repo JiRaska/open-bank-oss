@@ -8,6 +8,7 @@ import com.github.tomakehurst.wiremock.client.WireMock.equalTo
 import com.github.tomakehurst.wiremock.client.WireMock.get
 import com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath
 import com.github.tomakehurst.wiremock.client.WireMock.okJson
+import com.github.tomakehurst.wiremock.client.WireMock.post
 import com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor
 import com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo
 import com.openbank.libs.persistence.outbox.OutboxMessage
@@ -19,6 +20,7 @@ import io.smallrye.mutiny.coroutines.uni
 import jakarta.enterprise.context.ApplicationScoped
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import java.sql.ResultSet
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -36,20 +38,10 @@ class DisputeRefundFixture(private val transactions: TransactionRepository, priv
 
     fun transaction(id: UUID): Transaction = checkNotNull(onVertx { transactions.findById(id) })
 
-    fun refund(disputeId: UUID): StoredRefund? = dataSource.connection.use { db ->
-        db.prepareStatement(
-            "SELECT status, refusal_reason, refund_transaction_id FROM dispute_refunds WHERE dispute_id = ?",
-        ).use { query ->
-            query.setObject(1, disputeId)
-            query.executeQuery().use {
-                if (it.next()) {
-                    StoredRefund(it.getString(1), it.getString(2), it.getObject(3, UUID::class.java))
-                } else {
-                    null
-                }
-            }
+    fun refund(disputeId: UUID): StoredRefund? =
+        query("SELECT status, refusal_reason, refund_transaction_id FROM dispute_refunds WHERE dispute_id = ?", disputeId) {
+            if (it.next()) StoredRefund(it.getString(1), it.getString(2), it.getObject(3, UUID::class.java)) else null
         }
-    }
 
     /** Transactions that give this payment back, whoever created them. */
     fun returnsOf(payment: UUID): Int = count("SELECT count(*) FROM transactions WHERE reversal_of = ?", payment)
@@ -65,24 +57,49 @@ class DisputeRefundFixture(private val transactions: TransactionRepository, priv
             .withRequestBody(matchingJsonPath("$.transactionId", equalTo(refundTransactionId.toString()))),
     ).size
 
-    fun closeAccount(id: UUID) {
+    fun closeAccount(id: UUID) = account(id, owner = id, mayCredit = false)
+
+    /** By default every account belongs to somebody else. */
+    fun account(id: UUID, owner: UUID, mayCredit: Boolean = true) {
         LedgerWireMockResource.server.stubFor(
             get(urlEqualTo("/api/v1/accounts/$id")).willReturn(
-                okJson("""{"id":"$id","bookingContext":null,"standing":{"mayCredit":false}}"""),
+                okJson(
+                    """{"id":"$id","partyId":"$owner","bookingContext":null,"standing":{"mayCredit":$mayCredit}}""",
+                ),
             ),
+        )
+    }
+
+    /** The ledger refuses this refund for good and says whether it holds a journal for it. */
+    fun ledgerRefuses(refundTransactionId: UUID, journal: UUID?) {
+        LedgerWireMockResource.server.stubFor(
+            post(urlEqualTo(LedgerWireMockResource.JOURNALS_PATH))
+                .withRequestBody(matchingJsonPath("$.transactionId", equalTo(refundTransactionId.toString())))
+                .willReturn(okJson("""{"error":"closed"}""").withStatus(CONFLICT)),
+        )
+        val held = journal?.let { """{"id":"$it","transactionId":"$refundTransactionId","status":"POSTED"}""" }
+        LedgerWireMockResource.server.stubFor(
+            get(urlEqualTo("${LedgerWireMockResource.JOURNALS_PATH}/transaction/$refundTransactionId"))
+                .willReturn(okJson("[${held.orEmpty()}]")),
         )
     }
 
     fun <T> onVertx(block: suspend () -> T): T =
         VertxContextSupport.subscribeAndAwait { uni(CoroutineScope(Dispatchers.Unconfined)) { block() } }
 
-    private fun count(sql: String, id: UUID): Int = dataSource.connection.use { db ->
+    private fun count(sql: String, id: UUID): Int = query(sql, id) {
+        it.next()
+        it.getInt(1)
+    }
+
+    private fun <T> query(sql: String, id: UUID, read: (ResultSet) -> T): T = dataSource.connection.use { db ->
         db.prepareStatement(sql).use { query ->
             query.setObject(1, id)
-            query.executeQuery().use {
-                it.next()
-                it.getInt(1)
-            }
+            query.executeQuery().use(read)
         }
+    }
+
+    private companion object {
+        const val CONFLICT = 409
     }
 }

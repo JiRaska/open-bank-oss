@@ -17,6 +17,7 @@ import com.openbank.transaction.domain.model.DisputeRefundRefusal
 import com.openbank.transaction.domain.model.DisputeRefundRequest
 import com.openbank.transaction.domain.model.DisputeRefundStatus
 import com.openbank.transaction.domain.model.TransactionStatus
+import com.openbank.transaction.domain.model.TransactionType
 import com.openbank.transaction.domain.model.refundRequest
 import com.openbank.transaction.it.PostgresRedpandaTestResource
 import io.mockk.coEvery
@@ -83,7 +84,7 @@ class DisputeRefundRecoveryIT {
 
         // The restarted process: booking again finds nothing to book, finishing starts the workflow.
         fixture.onVertx { service.bookReceived() }
-        finishUntilPosted(request)
+        finishUntil(request, "POSTED")
         assertPaidOnce(payment.id, request, refundId)
     }
 
@@ -143,6 +144,78 @@ class DisputeRefundRecoveryIT {
         receive(request)
         assertThatThrownBy { receive(request.copy(fullRefund = false, amount = BigDecimal.ONE)) }
             .hasMessageContaining("different refund")
+        // Nor under the next attempt: this one may be paid at any moment.
+        assertThatThrownBy { receive(request.copy(attempt = 2)) }.hasMessageContaining("different refund")
+        assertThat(fixture.refund(request.disputeId)?.status).isEqualTo("RECEIVED")
+    }
+
+    @Test
+    fun `a refused request is decided again when a corrected one arrives, and an old copy changes nothing`() {
+        val payment = fixture.completedPayment()
+        val corrected = refundRequest(payment).copy(attempt = 2)
+        val wrong = corrected.copy(attempt = 1, amount = BigDecimal("700.01"))
+        assertThat(receive(wrong).refusal).isEqualTo(DisputeRefundRefusal.AMOUNT_MISMATCH)
+
+        assertThat(receive(corrected).status).isEqualTo(DisputeRefundStatus.RECEIVED)
+        assertThat(receive(wrong).status).isEqualTo(DisputeRefundStatus.RECEIVED)
+
+        fixture.onVertx { service.bookReceived() }
+        finishUntil(corrected, "POSTED")
+        val refundId = checkNotNull(fixture.refund(corrected.disputeId)?.refundTransactionId)
+        assertThat(fixture.transaction(refundId).amount).isEqualTo(payment.baseAmount)
+        assertThat(fixture.returnsOf(payment.id)).isEqualTo(1)
+        // One for the refusal, one for the payment.
+        assertThat(fixture.outcomes(corrected.disputeId)).isEqualTo(2)
+    }
+
+    @Test
+    fun `a corrected request is still refused when another dispute claimed the payment meanwhile`() {
+        val payment = fixture.completedPayment()
+        val first = refundRequest(payment)
+        receive(first.copy(amount = BigDecimal("700.01")))
+        receive(refundRequest(payment))
+        assertThat(receive(first.copy(attempt = 2)).refusal).isEqualTo(DisputeRefundRefusal.ALREADY_REFUNDED)
+    }
+
+    @Test
+    fun `a posting the ledger refuses for good goes to a person, unless the ledger already holds it`() {
+        listOf(null to "MANUAL_DUE", UUID.randomUUID() to "POSTED").forEach { (journal, end) ->
+            val payment = fixture.completedPayment()
+            val request = refundRequest(payment)
+            receive(request)
+            fixture.onVertx { serviceThatDiesBeforeDispatch().bookReceived() }
+            fixture.ledgerRefuses(checkNotNull(fixture.refund(request.disputeId)?.refundTransactionId), journal)
+
+            finishUntil(request, end)
+
+            assertThat(fixture.refund(request.disputeId)?.reason)
+                .isEqualTo(if (end == "MANUAL_DUE") "PAYMENT_FAILED" else null)
+            // Either way the payment stays claimed.
+            assertThat(receive(refundRequest(payment)).refusal).isEqualTo(DisputeRefundRefusal.ALREADY_REFUNDED)
+        }
+    }
+
+    @Test
+    fun `a transfer between two accounts of one customer goes to a person, whatever the switch says`() {
+        val steps = listOf<suspend () -> Unit>({ service.bookReceived() }, { service.handOverReceived() })
+        steps.forEach { step ->
+            val own = transfer(sameOwner = true)
+            fixture.onVertx { step() }
+            assertThat(fixture.refund(own.disputeId)).isEqualTo(StoredRefund("MANUAL_DUE", "OWN_ACCOUNT_TRANSFER", null))
+        }
+        val toSomebodyElse = transfer(sameOwner = false)
+        fixture.onVertx { service.bookReceived() }
+        assertThat(fixture.refund(toSomebodyElse.disputeId)?.status).isEqualTo("BOOKING")
+    }
+
+    private fun transfer(sameOwner: Boolean): DisputeRefundRequest {
+        val target = UUID.randomUUID()
+        val payment = fixture.completedPayment { it.copy(type = TransactionType.TRANSFER, targetAccountId = target) }
+        if (sameOwner) {
+            val owner = UUID.randomUUID()
+            listOf(checkNotNull(payment.sourceAccountId), target).forEach { fixture.account(it, owner) }
+        }
+        return refundRequest(payment).also(::receive)
     }
 
     @Test
@@ -188,9 +261,9 @@ class DisputeRefundRecoveryIT {
         assertThat(fixture.outcomes(request.disputeId)).isEqualTo(1)
     }
 
-    private fun finishUntilPosted(request: DisputeRefundRequest) = await().atMost(WAIT).untilAsserted {
+    private fun finishUntil(request: DisputeRefundRequest, status: String) = await().atMost(WAIT).untilAsserted {
         fixture.onVertx { service.finishBooked() }
-        assertThat(fixture.refund(request.disputeId)?.status).isEqualTo("POSTED")
+        assertThat(fixture.refund(request.disputeId)?.status).isEqualTo(status)
     }
 
     private fun receive(request: DisputeRefundRequest): DisputeRefund = fixture.onVertx { service.receive(request) }

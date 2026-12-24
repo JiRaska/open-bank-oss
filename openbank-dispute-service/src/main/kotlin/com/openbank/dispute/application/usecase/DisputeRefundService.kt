@@ -7,6 +7,7 @@ package com.openbank.dispute.application.usecase
 import com.openbank.dispute.application.port.`in`.RefundUseCase
 import com.openbank.dispute.application.port.out.DisputeChange
 import com.openbank.dispute.application.port.out.DisputeRepository
+import com.openbank.dispute.domain.model.CorrectClaimRequest
 import com.openbank.dispute.domain.model.Dispute
 import com.openbank.dispute.domain.model.DisputeRefund
 import com.openbank.dispute.domain.model.DisputeStatus
@@ -18,6 +19,7 @@ import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import org.jboss.logging.Logger
+import java.math.BigDecimal
 import java.time.Clock
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -46,10 +48,53 @@ class DisputeRefundService(private val disputes: DisputeRepository, private val 
         }
         val decidedBy = checkNotNull(refund.decidedBy) { "The refund of dispute $id has no recorded decision" }
         require(decidedBy != approvedBy) { "The refund must be approved by a different person" }
-        val approved = dispute.with(refund.copy(status = RefundStatus.REQUESTED, approvedBy = approvedBy))
+        val approved = dispute.with(
+            refund.copy(status = RefundStatus.REQUESTED, approvedBy = approvedBy, attempt = refund.attempt + 1),
+        )
         change(approved, "REFUND_APPROVED", "Refund approved", approvedBy)
             .copy(outbox = listOf(remediationRequestedOutboxMessage(approved, clock)))
     }
+
+    override fun correctClaim(id: UUID, request: CorrectClaimRequest, decidedBy: String): Uni<Dispute?> {
+        requireUsable(request)
+        return disputes.change(id) { dispute ->
+            val refund = checkNotNull(dispute.refund) { "Dispute $id has no refund to correct" }
+            check(refund.status in CORRECTABLE) { "The refund of dispute $id is ${refund.status} and cannot be corrected" }
+            val facts = "from ${dispute.amount} ${dispute.currency} to ${request.amount} ${request.currency}"
+            val claim = dispute.copy(amount = request.amount, currency = request.currency)
+            val corrected = if (refund.status == RefundStatus.UNDECIDED) {
+                require(request.remediationAmount == null) { "A partial refund is decided when the dispute is resolved" }
+                claim.with(refund)
+            } else {
+                claim.decidedAgain(refund, request.remediationAmount, decidedBy)
+            }
+            change(corrected, "CLAIM_CORRECTED", "Claim corrected $facts", decidedBy)
+        }
+    }
+
+    private fun requireUsable(request: CorrectClaimRequest) {
+        val whole = request.amount
+        require(whole.signum() > 0 && whole.scale() <= MAX_SCALE && whole.precision() <= MAX_DIGITS) {
+            "amount must be positive, with at most $MAX_SCALE decimal places"
+        }
+        require(CURRENCY.matches(request.currency)) { "currency must be a three-letter code" }
+        val part = request.remediationAmount ?: return
+        require(part.signum() > 0 && part < whole && part.scale() <= MAX_SCALE) {
+            "remediationAmount must be more than zero and less than amount"
+        }
+    }
+
+    private fun Dispute.decidedAgain(refund: DisputeRefund, part: BigDecimal?, decidedBy: String): Dispute = copy(
+        remediationOutcome = if (part == null) RemediationOutcome.UPHELD else RemediationOutcome.PARTIAL,
+        remediationAmount = part ?: amount,
+    ).with(
+        DisputeRefund(
+            status = RefundStatus.AWAITING_APPROVAL,
+            dueDate = refund.dueDate,
+            decidedBy = decidedBy,
+            attempt = refund.attempt,
+        ),
+    )
 
     override fun recordManualPayment(id: UUID, reference: String, recordedBy: String): Uni<Dispute?> {
         require(reference.isNotBlank() && reference.length <= MAX_REFERENCE) {
@@ -57,21 +102,38 @@ class DisputeRefundService(private val disputes: DisputeRepository, private val 
         }
         return disputes.change(id) { dispute ->
             val refund = checkNotNull(dispute.refund) { "Dispute $id has no refund" }
-            // transaction-service keeps the payment claimed in this state, so no other dispute about
+            // transaction-service keeps the payment claimed in these states, so no other dispute about
             // the same payment can be refunded meanwhile. In any other state it might be.
-            check(refund.status == RefundStatus.MANUAL_DUE) {
+            check(refund.status in MANUAL) {
                 "The refund of dispute $id is ${refund.status}, not due for a manual payment"
             }
-            val paid = dispute.with(refund.copy(status = RefundStatus.PAID_MANUALLY))
-            change(paid, "REFUND_PAID_MANUALLY", "Refund paid manually, reference $reference", recordedBy)
-                .copy(outbox = listOf(refundPaidManuallyOutboxMessage(paid, clock)))
+            // Recording it again replaces a mistaken reference before anybody confirmed it.
+            val recorded = dispute.with(
+                refund.copy(
+                    status = RefundStatus.MANUAL_UNCONFIRMED,
+                    manualReference = reference,
+                    manualRecordedBy = recordedBy,
+                ),
+            )
+            change(recorded, "REFUND_MANUAL_RECORDED", "Manual refund recorded, reference $reference", recordedBy)
         }
+    }
+
+    override fun confirmManualPayment(id: UUID, confirmedBy: String): Uni<Dispute?> = disputes.change(id) { dispute ->
+        val refund = checkNotNull(dispute.refund) { "Dispute $id has no refund" }
+        check(refund.status == RefundStatus.MANUAL_UNCONFIRMED) {
+            "The refund of dispute $id is ${refund.status}, there is no manual payment to confirm"
+        }
+        require(refund.manualRecordedBy != confirmedBy) { "The payment must be confirmed by a different person" }
+        val paid = dispute.with(refund.copy(status = RefundStatus.PAID_MANUALLY, manualConfirmedBy = confirmedBy))
+        change(paid, "REFUND_PAID_MANUALLY", "Manual refund confirmed, reference ${refund.manualReference}", confirmedBy)
+            .copy(outbox = listOf(refundPaidManuallyOutboxMessage(paid, clock)))
     }
 
     override fun recordOutcome(outcome: RefundOutcome): Uni<Dispute?> = disputes.change(outcome.disputeId) { dispute ->
         val refund = dispute.refund
-        if (refund == null || refund.status != RefundStatus.REQUESTED) {
-            log.infof("Refund outcome for dispute %s ignored in state %s", dispute.id, refund?.status)
+        if (refund == null || refund.status != RefundStatus.REQUESTED || refund.attempt != outcome.attempt) {
+            log.infof("Refund outcome %d of dispute %s ignored in %s", outcome.attempt, dispute.id, refund?.status)
             null
         } else {
             val booked = outcome.status == RefundStatus.POSTED
@@ -106,6 +168,13 @@ class DisputeRefundService(private val disputes: DisputeRepository, private val 
 
     private companion object {
         val PAYABLE = setOf(RemediationOutcome.UPHELD, RemediationOutcome.PARTIAL)
+        val CORRECTABLE = setOf(RefundStatus.UNDECIDED, RefundStatus.AWAITING_APPROVAL, RefundStatus.REFUSED)
+        val MANUAL = setOf(RefundStatus.MANUAL_DUE, RefundStatus.MANUAL_UNCONFIRMED)
+        val CURRENCY = Regex("[A-Z]{3}")
+
+        /** `disputes.amount` is NUMERIC(20,4); fewer digits leave room for its scale. */
+        const val MAX_SCALE = 4
+        const val MAX_DIGITS = 16
         const val BOOKING_SERVICE = "transaction-service"
         const val MAX_REFERENCE = 140
 

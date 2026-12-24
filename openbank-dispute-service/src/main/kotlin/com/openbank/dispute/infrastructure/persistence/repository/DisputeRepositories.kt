@@ -17,7 +17,6 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import jakarta.persistence.LockModeType
 import org.hibernate.reactive.mutiny.Mutiny
-import java.time.LocalDate
 import java.util.UUID
 
 @ApplicationScoped
@@ -81,15 +80,10 @@ class DisputeRepositoryImpl @Inject constructor(
         }
     }
 
-    override fun countOverdueRefunds(today: LocalDate): Uni<Long> = sf.withSession { s ->
-        s.createQuery(
-            "SELECT count(d) FROM DisputeEntity d WHERE d.refundStatus IN :open AND d.refundDueDate < :today",
-            Long::class.javaObjectType,
-        ).setParameter("open", RefundStatus.OPEN.map { it.name }).setParameter("today", today).singleResult
-    }
-
     private fun applyUpdate(e: DisputeEntity, dispute: Dispute) {
         mapper.applyRefund(e, dispute.refund)
+        e.amount = dispute.amount
+        e.currency = dispute.currency
         e.status = dispute.status
         e.resolution = dispute.resolution
         e.chargebackAmount = dispute.chargebackAmount

@@ -117,12 +117,16 @@ Trust-boundary crossings:
 
 | STRIDE | Threat | Mitigation | Residual |
 |---|---|---|---|
-| **S/E** | One person accepts a claim and approves the refund, alone or under a second name | Both people are the authenticated principals, compared by the service and by a database CHECK; `resolvedBy` in the request body is never used. OPA grants the four actions to staff only, never to a service account | `resolvedBy` stays client text and is display only |
+| **S/E** | One person accepts a claim and approves the refund, alone or under a second name | Both people are the authenticated principals, compared by the service and by a database CHECK; `resolvedBy` in the request body is never used. OPA grants every refund action to staff only, never to a service account | `resolvedBy` stays client text and is display only |
 | **T** | A decision is approved after the dispute was reopened, or withdrawn while it is being paid | Every transition runs under a row lock. Reopening, escalating or deciding for the merchant voids the decision; once requested, only the booking outcome moves it | |
 | **T** | The same payment is refunded twice: a redelivered event, a second dispute, or a manual payment | transaction-service holds one claim per payment. A manual payment is accepted only after that service handed the refund over, and the claim is kept | Money paid outside without recording it is invisible |
 | **T** | A forged outcome closes a dispute without a refund | Kafka ACL; an outcome is applied only to a refund in `REQUESTED`, and `POSTED` must name its transaction | |
 | **R** | Nobody can say who approved | `refund_decided_by`, `refund_approved_by`, the timeline and the event carry both people | |
-| **D** | A refund gets stuck and misses the legal deadline | `openbank_disputes_refund_overdue` counts every late refund in the database, whatever it waits for, and pages | |
+| **S/E** | One person claims a refund was paid outside, and the customer never gets it | A recorded manual payment stays open and overdue until a different signed-in person confirms it; the service and a database CHECK compare both | Two people acting together |
+| **T** | A correction of the claim pays a different payment, or restarts the deadline | Only amount and currency change, never the payment, the account or the due date; a decided claim needs a new approval; transaction-service compares the new facts with the payment | A wrong payment or account needs a new dispute |
+| **T** | An answer to an earlier request settles a later one | Request and outcome carry `refundAttempt`; another number is ignored | |
+| **I** | The customer sees who decided, or why a refund was refused | The two answers customer-edge forwards are built field by field as `CustomerDispute` | |
+| **D** | A refund gets stuck and misses the legal deadline | `openbank_disputes_refund_overdue` counts every late refund in the database, whatever it waits for, and pages; `openbank_disputes_refund_due_today` warns on the last day. Disputes from before refunds existed are included | |
 
 ---
 

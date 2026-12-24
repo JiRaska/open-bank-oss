@@ -6,6 +6,7 @@ package com.openbank.transaction.integration
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.libs.domain.money.Money
 import com.openbank.transaction.domain.model.DisputeRefundRequest
 import com.openbank.transaction.domain.model.TransactionStatus
 import com.openbank.transaction.domain.model.TransactionType
@@ -62,6 +63,7 @@ class DisputeRefundKafkaIT {
         settle()
 
         assertThat(outcome.path("outcome").asText()).isEqualTo("POSTED")
+        assertThat(outcome.path("refundAttempt").asInt()).isEqualTo(1)
         val refundId = UUID.fromString(outcome.path("refundTransactionId").asText())
         val refund = fixture.transaction(refundId)
         assertThat(refund.status).isEqualTo(TransactionStatus.COMPLETED)
@@ -85,6 +87,25 @@ class DisputeRefundKafkaIT {
 
         assertRefused(request, "AMOUNT_MISMATCH")
         assertThat(fixture.returnsOf(payment.id)).isZero()
+    }
+
+    @Test
+    fun `a converted payment is refunded in what left the account, valued on the day it left`() {
+        val payment = fixture.completedPayment {
+            it.copy(
+                amount = Money.of(BigDecimal("28.00"), "EUR"),
+                fxRate = BigDecimal("25.00"),
+                valueDate = it.bookingDate.plusDays(2),
+            )
+        }
+        val request = refundRequest(payment)
+        send(request.disputeId, event(request))
+
+        val refund = fixture.transaction(
+            UUID.fromString(outcomeOf(request.disputeId).path("refundTransactionId").asText()),
+        )
+        assertThat(refund.amount).isEqualTo(payment.baseAmount)
+        assertThat(refund.valueDate).isEqualTo(payment.bookingDate)
     }
 
     @Test
@@ -157,6 +178,7 @@ class DisputeRefundKafkaIT {
             "refundDueDate" to request.dueDate.toString(),
             "decidedBy" to request.makerId,
             "approvedBy" to request.checkerId,
+            "refundAttempt" to request.attempt,
         ),
     )
 

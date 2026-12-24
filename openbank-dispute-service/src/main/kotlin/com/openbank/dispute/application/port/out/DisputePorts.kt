@@ -42,9 +42,21 @@ interface DisputeRepository {
      * [change] returning null leaves the dispute as it is. The result is null for an unknown id.
      */
     fun change(id: UUID, change: (Dispute) -> DisputeChange?): Uni<Dispute?>
+}
 
-    /** Unauthorised payments whose refund day is over and whose customer has no money back. */
-    fun countOverdueRefunds(today: LocalDate): Uni<Long>
+/** The legal deadline of every refund, wherever the refund is waiting. */
+interface RefundDeadlineRepository {
+    /** Refunds whose day is over and whose customer has no money back. */
+    fun countOverdue(today: LocalDate): Uni<Long>
+
+    /** Refunds that are late tomorrow unless somebody acts today. */
+    fun countDueOn(today: LocalDate): Uni<Long>
+
+    /**
+     * Stores the refund of unauthorised disputes that have none: opened before refunds existed, or by
+     * an older release during a rollout. Returns how many, at most [limit].
+     */
+    fun startMissing(limit: Int): Uni<Int>
 }
 
 data class DisputeChange(

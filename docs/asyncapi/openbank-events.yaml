@@ -216,8 +216,8 @@ channels:
     address: openbank.transactions.dispute-refund.outcome
     description: |
       What transaction-service did with a refund dispute-service asked for: booked, refused, or
-      handed to staff. One record per dispute, keyed by the dispute id. Outbox-relayed; `ce-type` and
-      the body eventType are the same. Consumed by dispute-service.
+      handed to staff. One record per request (`refundAttempt`), keyed by the dispute id. Outbox-relayed; `ce-type` and
+      the body eventType are the same. Consumed by dispute-service and audit-service.
     messages:
       DisputeRefundOutcome:
         $ref: '#/components/messages/DisputeRefundOutcome'
@@ -2352,6 +2352,12 @@ components:
           type: number
         currency:
           type: string
+        refundAttempt:
+          type: integer
+          minimum: 1
+          description: >-
+            UNAUTHORIZED only. Counts the approved requests of one dispute. A higher number replaces a
+            refused request, after staff corrected the claim.
         refundDueDate:
           type: string
           format: date
@@ -2395,7 +2401,7 @@ components:
 
     DisputeRefundOutcomePayload:
       type: object
-      required: [eventType, disputeId, outcome, originalTransactionId, accountId, amount, currencyCode, occurredAt]
+      required: [eventType, disputeId, refundAttempt, outcome, originalTransactionId, accountId, amount, currencyCode, occurredAt]
       properties:
         eventType:
           type: string
@@ -2403,6 +2409,10 @@ components:
         disputeId:
           type: string
           format: uuid
+        refundAttempt:
+          type: integer
+          minimum: 1
+          description: The refundAttempt of the request this answers.
         outcome:
           type: string
           enum: [POSTED, REFUSED, MANUAL_DUE]
