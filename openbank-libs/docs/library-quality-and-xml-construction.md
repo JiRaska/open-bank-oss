@@ -197,21 +197,25 @@ when:
 
 - a declared version differs from the fleet `force()` pin in `openbank.dependency-vulnerability-pins`,
   or, without a pin, from the version the BOM manages, including a version taken from the version catalog;
-- a fleet pin is below the BOM's version, unless the plugin's `fleetPinsBelowBom` names it;
+- a fleet pin is below the BOM's version, unless the plugin's `fleetPinsBelowBom` names it together
+  with that BOM version, so the entry stops applying when the BOM moves;
 - there is no declaration it can compare;
 - an exception no longer matches anything.
 
 Limits: dependencies on other configurations are not read. A version set only through `prefer` or
 another rich constraint without a required version is not seen. Coordinates that neither the BOM
-manages nor a pin covers, and the `org.jetbrains.kotlin` group (its version follows the compiler), are
-not checked. Versions are ordered by their numeric parts, ignoring qualifiers.
+manages nor a pin covers are not checked, nor is an `org.jetbrains.kotlin` declaration at the catalog's
+`kotlin` version (it follows the compiler). Versions are ordered by their leading dot-separated numbers;
+qualifiers are ignored.
 
 Fix a failure by changing the literal; never downgrade to satisfy it. A new version also needs its
 entries in `gradle/verification-metadata.xml`. When a declaration has to differ, add an exception
 with the reason to that module's build file:
 
 ```kotlin
-bomAlignment {
+import com.openbank.buildlogic.BomAlignmentExtension
+
+configure<BomAlignmentExtension> {
     exceptions.put("group:artifact:version", "why this version differs")
 }
 ```

@@ -2,6 +2,8 @@
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
+import com.openbank.buildlogic.BomAlignmentExtension
+
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kover)
@@ -151,7 +153,7 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
-bomAlignment {
+configure<BomAlignmentExtension> {
     exceptions.put(
         "com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.23.1",
         "fleet Jackson line from the version catalog, newer than the BOM",
