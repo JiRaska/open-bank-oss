@@ -343,10 +343,8 @@ class BusinessSigningResource(
 
     private fun paymentAmount(payload: Map<String, Any?>, modeBound: Boolean): SigningAmount {
         val currency = payload["currency"] as? String
-        return MoneyBody(
-            payload["amount"]?.toString()?.toBigDecimalOrNull(),
-            if (modeBound) currency?.trim() else currency,
-        ).toDomain("payload")
+        return MoneyBody.ofPayload(payload["amount"], if (modeBound) currency?.trim() else currency)
+            .toDomain("payload")
     }
 
     private fun debitAccountId(payload: Map<String, Any?>): UUID = UUID.fromString(

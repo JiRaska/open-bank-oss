@@ -111,3 +111,8 @@ mode, or `enforce` with no pinned identity, refuses to start. Annotate new MCP-o
 An amount in an evaluation, a policy proposal or an approval request has at most 30 digits, 30
 decimal places and 18 integer digits. Anything else is answered with 400 before the policy is read.
 Stored policies and approvals are not checked again when they are loaded.
+
+`trustedPayeeCap` has at most 15 integer digits and 4 decimal places, trailing zeros aside, because that
+is what its column keeps. A policy change that was already waiting for signatures with a larger or finer
+cap ends as `REJECTED` with the reason `TRUSTED_PAYEE_CAP_OUT_OF_RANGE` at its last signature. It is never
+applied with a value nobody signed.

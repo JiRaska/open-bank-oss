@@ -46,6 +46,18 @@ class SigningAmountBoundsTest {
     }
 
     @Test
+    fun `an amount text of a payload is measured before it is parsed`() {
+        val longest = "0".repeat(37) + "1.5"
+        assertThat(MoneyBody.ofPayload(longest, "CZK").amount).isEqualByComparingTo("1.5")
+        assertThat(MoneyBody.ofPayload(BigDecimal("12.50"), "CZK").amount).isEqualTo(BigDecimal("12.50"))
+        assertThat(MoneyBody.ofPayload(null, "CZK").amount).isNull()
+        assertThat(MoneyBody.ofPayload("ten", "CZK").amount).isNull()
+        assertThatThrownBy { MoneyBody.ofPayload("0$longest", "CZK") }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessage("payload.amount is out of range")
+    }
+
+    @Test
     fun `ordinary amounts pass unchanged`() {
         listOf("0", "0.01", "1E+3", "50000.0000", "999999999999999999.99").map(::BigDecimal).forEach {
             assertThat(MoneyBody(it, "czk").toDomain("minAmount")).isEqualTo(SigningAmount(it, "CZK"))

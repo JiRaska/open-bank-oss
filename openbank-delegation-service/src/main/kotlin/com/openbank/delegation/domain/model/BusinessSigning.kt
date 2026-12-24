@@ -23,10 +23,19 @@ data class SigningAmount(val amount: BigDecimal, val currency: String) {
         require(CURRENCY.matches(currency)) { "currency must be a 3-letter ISO-4217 code" }
     }
 
+    /** Whether the trusted-payee cap column, NUMERIC(19,4), keeps this amount without changing it. */
+    fun fitsTrustedPayeeCap(): Boolean {
+        val plain = amount.stripTrailingZeros()
+        return plain.scale() <= MAX_CAP_FRACTION_DIGITS &&
+            plain.precision().toLong() - plain.scale() <= MAX_CAP_INTEGER_DIGITS
+    }
+
     companion object {
         private val CURRENCY = Regex("^[A-Z]{3}$")
         private const val MAX_DIGITS = 30
         private const val MAX_INTEGER_DIGITS = 18
+        private const val MAX_CAP_INTEGER_DIGITS = 15
+        private const val MAX_CAP_FRACTION_DIGITS = 4
 
         /**
          * An amount from a request. The bounds hold only here, not in the constructor, so a policy or
