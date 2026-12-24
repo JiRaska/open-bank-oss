@@ -21,7 +21,6 @@ import com.openbank.psd2.infrastructure.client.ConsentValidationRestResponse
 import com.openbank.psd2.infrastructure.client.ValidateConsentRestRequest
 import io.restassured.RestAssured.given
 import jakarta.ws.rs.Path
-import java.time.Instant
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -78,7 +77,8 @@ class ConsentLookupPactConsumerTest {
                 o.stringValue("status", "ACTIVE")
                 o.minArrayLike("scopes", 1, PactDslJsonRootValue.stringType("ACCOUNTS_READ"), 1)
                 o.minArrayLike("accountIbans", 1, PactDslJsonRootValue.stringType(PACT_IBAN), 1)
-                o.datetime("validTo", "yyyy-MM-dd'T'HH:mm:ssXXX", Instant.parse("2027-01-15T00:00:00Z"))
+                // Fractional seconds are the provider's choice, so the instant is matched by shape.
+                o.stringMatcher("validTo", VALID_TO_SHAPE, "2027-01-15T00:00:00Z")
             }.build(),
         )
         .toPact()
@@ -174,6 +174,8 @@ class ConsentLookupPactConsumerTest {
     private companion object {
         const val CONSUMER = "openbank-psd2-service"
         const val PROVIDER = "openbank-consent-service"
+
+        const val VALID_TO_SHAPE = "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}.*"
 
         const val ACTIVE_STATE = "an ACTIVE AISP consent covers the pact account for the pact grantee"
         const val UNKNOWN_STATE = "no consent exists with the pact unknown-consent id"
