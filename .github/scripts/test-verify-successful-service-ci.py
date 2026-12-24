@@ -1563,6 +1563,27 @@ class ResolveReconcileSourceTest(unittest.TestCase):
         self.assertEqual(result, {})
         self.assertIn("token quota remaining 150, reserve 150", str(error))
 
+    def test_a_shared_input_change_costs_no_per_service_tree_call(self):
+        run = self.run_record(30, self.OLDER, "2026-10-17T12:00:00Z")
+
+        def fake_urlopen(request, timeout):
+            del timeout
+            if urlsplit(request.full_url).path.endswith("/services-ci.yml/runs"):
+                return FixtureResponse({"workflow_runs": [run]})
+            raise AssertionError(f"unexpected API request: {request.full_url}")
+
+        with (
+            patch.object(MODULE, "urlopen", fake_urlopen),
+            patch.object(MODULE, "_global_build_inputs_differ", return_value=True),
+            patch.object(MODULE, "_is_gradle_module", return_value=True),
+            patch.object(MODULE, "_own_tree_differs") as own_tree,
+            self.assertRaises(MODULE.UnresolvedServicesError),
+        ):
+            MODULE.resolve_reconcile_service_sources(
+                [SERVICE], self.TIP, REPOSITORY, "fixture-token", "https://api.github.test"
+            )
+        self.assertEqual(own_tree.call_count, 0)
+
     def test_equivalent_source_without_job_evidence_is_refused(self):
         run = self.run_record(30, self.OLDER, "2026-10-17T12:00:00Z", event="workflow_dispatch")
 

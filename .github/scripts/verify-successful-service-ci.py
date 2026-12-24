@@ -1168,12 +1168,10 @@ def _resolve_sources(
                 # Cheapest proof first; the verdict is the same conjunction in any order.
                 # 1. Local git: a commit whose required-equal trees differ from the tip can
                 #    never be proven, so it costs no ancestry, API or comparator work.
-                possible = [
-                    service
-                    for service in sorted(pending)
-                    if not _own_tree_differs(service, sha, tip_sha, deadline=deadline)
-                ]
-                if possible and _global_build_inputs_differ(
+                possible = sorted(pending)
+                # The shared inputs first: one git process per commit rules out every Gradle
+                # member, so history older than such a change costs no per-service call.
+                if _global_build_inputs_differ(
                     sha, tip_sha, deadline=deadline, library_paths=library_paths
                 ):
                     for service in possible:
@@ -1182,6 +1180,11 @@ def _resolve_sources(
                                 service, tip_sha, deadline=deadline
                             )
                     possible = [s for s in possible if not gradle_cache[s]]
+                possible = [
+                    service
+                    for service in possible
+                    if not _own_tree_differs(service, sha, tip_sha, deadline=deadline)
+                ]
                 if possible and run.get("event") == "push":
                     changed = _pushed_paths(sha, deadline)
                     possible = [s for s in possible if _push_could_select(s, changed)]
