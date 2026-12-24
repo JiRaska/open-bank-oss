@@ -44,13 +44,40 @@ class PartyErasureIT {
     }
 
     @Test
+    fun `an employer is reported without the contract of the employee`() {
+        val employer = UUID.randomUUID()
+        val contract = seed(UUID.randomUUID())
+        probe.update(
+            "INSERT INTO pension_employer_enrolments (contract_id, employer_party_id, enrolled_at) VALUES (?, ?, now())",
+            contract,
+            employer,
+        )
+        probe.update(
+            "INSERT INTO pension_contributions (id, contract_id, payment_id, source, channel, amount, currency, " +
+                "value_date, employer_party_id, received_at) " +
+                "VALUES (?, ?, ?, 'EMPLOYER', 'EMPLOYER_BATCH', 1, 'CZK', CURRENT_DATE, ?, now())",
+            UUID.randomUUID(),
+            contract,
+            "it-$contract",
+            employer,
+        )
+
+        assertThat(probe.erase(employer)).isEqualTo(
+            mapOf(
+                "pension_employer_enrolments" to "RETAINED_PENDING_DECISION:1",
+                "pension_contributions" to "RETAINED_PENDING_DECISION:1",
+            ),
+        )
+    }
+
+    @Test
     fun `a party without data here is answered too`() {
         assertThat(probe.erase(UUID.randomUUID())).isEqualTo(mapOf("all" to "NOTHING_HELD:0"))
     }
 
     private fun held(partyId: UUID): List<Long> = HELD.map { probe.count(it, partyId) }
 
-    private fun seed(partyId: UUID) {
+    private fun seed(partyId: UUID): UUID {
         val contract = UUID.randomUUID()
         probe.update(
             "INSERT INTO pension_contracts (contract_id, participant_party_id, product_line, jurisdiction, " +
@@ -73,6 +100,7 @@ class PartyErasureIT {
                 "VALUES (?, 2026, 'it', 1)",
             partyId,
         )
+        return contract
     }
 
     private companion object {

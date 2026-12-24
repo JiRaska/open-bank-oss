@@ -264,6 +264,8 @@ suites remain outside PIT and continue to run in the ordinary test gate. Run the
 On `PARTY_ERASED` nothing is deleted yet. ADR-0334 leaves the retention period to the pension law of each product
 pack and no pack states one, so every dataset is reported as **kept, decision pending** (issue #15755).
 Beneficiaries and claimants named in a contract are other persons; the report does not cover their own rights.
+An employer who is a person is reported too. Files sent to the state in batches and stored API responses name no
+party in a column, so the report cannot count them.
 
 The answer goes to `openbank.party.erasure-outcomes`; party-service alerts when it is missing. A failed run is parked
 in `openbank.dlq.pension.party-events-in` and can be replayed. See `docs/runbooks/party-erasure.md`.
