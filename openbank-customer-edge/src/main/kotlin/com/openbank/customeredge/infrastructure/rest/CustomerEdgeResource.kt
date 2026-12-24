@@ -2052,6 +2052,10 @@ class CustomerEdgeResource(
         if (sellAmount.signum() <= 0) {
             return SweepPlan.Rejected(Response.Status.BAD_REQUEST, "bad_amount", "Amount must be positive")
         }
+        val buyDigits = fractionDigitsOf(toCcy)
+        if (buyDigits == null || CurrencyAmount.parse(sellAmount.toPlainString(), sellCcy) == null) {
+            return SweepPlan.Rejected(Response.Status.BAD_REQUEST, "bad_amount", "Amount not valid for the currency")
+        }
         val supported = supportedCurrenciesFor(accountId, partyId)
         if (supported != null && toCcy !in supported) {
             return SweepPlan.Rejected(
@@ -2071,7 +2075,7 @@ class CustomerEdgeResource(
         }
         val rate = fxBidRate(partyId, sellCcy, toCcy)
             ?: return SweepPlan.Rejected(Response.Status.BAD_GATEWAY, "fx_rate_unavailable", "No FX rate quoted")
-        val buy = sellAmount.multiply(rate).setScale(PRIMARY_MINOR_UNIT_SCALE, java.math.RoundingMode.DOWN)
+        val buy = CurrencyAmount.roundDown(sellAmount.multiply(rate), buyDigits)
         if (buy.signum() <= 0) {
             return SweepPlan.Rejected(Response.Status.CONFLICT, "amount_too_small", "Amount too small to exchange")
         }
@@ -2107,6 +2111,8 @@ class CustomerEdgeResource(
                 "The primary currency cannot be converted",
             )
         }
+        val buyDigits = fractionDigitsOf(primary)
+            ?: return SweepPlan.Rejected(Response.Status.BAD_REQUEST, "invalid_currency", "Invalid currency code")
         val sell = pocketBookedBalance(accountId, partyId, sellCcy)
             ?: return SweepPlan.Rejected(
                 Response.Status.BAD_GATEWAY,
@@ -2120,7 +2126,7 @@ class CustomerEdgeResource(
             ?: return SweepPlan.Rejected(Response.Status.BAD_GATEWAY, "fx_rate_unavailable", "No FX rate quoted")
         // Bank buys the customer's pocket currency at the bid; round the buy down to the primary
         // minor unit (the rounding sub-unit and spread stay in the bank's FX-position GL).
-        val buy = sell.multiply(rate).setScale(PRIMARY_MINOR_UNIT_SCALE, java.math.RoundingMode.DOWN)
+        val buy = CurrencyAmount.roundDown(sell.multiply(rate), buyDigits)
         if (buy.signum() <= 0) {
             return SweepPlan.Rejected(Response.Status.CONFLICT, "amount_too_small", "Balance too small to convert")
         }
@@ -4190,13 +4196,16 @@ class CustomerEdgeResource(
         val receiverBic = extractTextField(objectMapper, body, "bic")
             ?: return badRequest("Missing beneficiary BIC")
         val amount = extractAmountField(objectMapper, body) ?: return badRequest("Missing amount")
-        val currency = extractTextField(objectMapper, body, "currency") ?: "EUR"
+        // Before the hold and SCA: one value is approved, held, sent and audited.
+        val money = CurrencyAmount.parse(amount, extractTextField(objectMapper, body, "currency") ?: "EUR")
+            ?: return badRequest("Unsupported currency, or amount not valid for the currency")
+        val currency = money.currency
+        val key = idempotencyKey?.takeIf { it.isNotBlank() } ?: "swift-$debtor-$beneficiaryIban-$amount"
+        val request = buildSwiftRequest(
+            key, debtor.toString(), debtorIban, debtorName, beneficiaryIban, beneficiaryName,
+            receiverBic, money, extractTextField(objectMapper, body, "reference"),
+        )
         if (customer.actingFor != null) {
-            val held = buildSwiftRequest(
-                idempotencyKey?.takeIf { it.isNotBlank() } ?: "swift-$debtor-$beneficiaryIban-$amount",
-                debtor.toString(), debtorIban, debtorName, beneficiaryIban, beneficiaryName,
-                receiverBic, amount, currency, extractTextField(objectMapper, body, "reference"),
-            )
             holdForApproval(
                 customer,
                 HeldPayment(
@@ -4207,18 +4216,13 @@ class CustomerEdgeResource(
                     beneficiaryName,
                     extractTextField(objectMapper, body, "reference"),
                     debtor.toString(),
-                    held,
+                    request,
                 ),
                 scaChallengeId,
                 "payments.swift",
             )?.let { return it }
         }
         scaGate(scaChallengeId, customer, amount, currency, beneficiaryIban, "payments.swift")?.let { return it }
-        val key = idempotencyKey?.takeIf { it.isNotBlank() } ?: "swift-$debtor-$beneficiaryIban-$amount"
-        val request = buildSwiftRequest(
-            key, debtor.toString(), debtorIban, debtorName, beneficiaryIban, beneficiaryName,
-            receiverBic, amount, currency, extractTextField(objectMapper, body, "reference"),
-        )
         val resp = upstream.post("$swiftServiceUrl/api/v1/swift", customer.partyId.toString(), request, key)
         auditPayment(resp, customer, "payments.swift", amount, currency, beneficiaryIban, scaChallengeId)
         return resp
@@ -4233,11 +4237,9 @@ class CustomerEdgeResource(
         beneficiaryIban: String,
         beneficiaryName: String,
         receiverBic: String,
-        amount: String,
-        currency: String,
+        money: CurrencyAmount,
         reference: String?,
     ): String {
-        val minor = runCatching { java.math.BigDecimal(amount).movePointRight(2).toLong() }.getOrDefault(0L)
         val out = objectMapper.createObjectNode()
         out.put("idempotencyKey", key)
         out.put("messageType", "MT103")
@@ -4247,8 +4249,8 @@ class CustomerEdgeResource(
         out.put("transactionReference", key.filter { it.isLetterOrDigit() }.take(SWIFT_REF_MAX_LEN))
         // swift-service validates valueDate as YYYYMMDD (BASIC_ISO_DATE), not ISO with dashes.
         out.put("valueDate", LocalDate.now(clock).format(DateTimeFormatter.BASIC_ISO_DATE))
-        out.put("currency", currency)
-        out.put("amountMinorUnits", minor)
+        out.put("currency", money.currency)
+        out.put("amountMinorUnits", money.minorUnits)
         out.put("orderingCustomerAccount", debtorIban)
         out.put("orderingCustomerAccountId", debtorAccountId)
         out.put("orderingCustomerName", debtorName)
@@ -6847,10 +6849,6 @@ class CustomerEdgeResource(
 
         // Decimal scale for the FX mid-price projected to the app (rate = (bid+ask)/2).
         private const val FX_RATE_SCALE = 6
-
-        // Minor-unit scale for the buy leg of a pocket conversion (ADR-0107). All currencies the
-        // product allow-list offers (CZK, EUR, USD, GBP, PLN) use 2 fraction digits.
-        private const val PRIMARY_MINOR_UNIT_SCALE = 2
 
         // Extracts the owning party id from an account-service account JSON payload, used for the
         // edge-side ownership check on transaction reads.

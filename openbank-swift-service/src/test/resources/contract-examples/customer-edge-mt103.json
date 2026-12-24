@@ -1,0 +1,68 @@
+[
+  {
+    "customerAmount": "1234.5",
+    "majorUnits": "1234.50",
+    "request": {
+      "idempotencyKey": "example-EUR",
+      "messageType": "MT103",
+      "senderBic": "OPENCZPPXXX",
+      "receiverBic": "COBADEFFXXX",
+      "transactionReference": "exampleEUR",
+      "valueDate": "20260105",
+      "currency": "EUR",
+      "amountMinorUnits": 123450,
+      "orderingCustomerAccount": "CZ6508000000192000145399",
+      "orderingCustomerAccountId": "7a1c0000-0000-4000-8000-000000015724",
+      "orderingCustomerName": "Firma s.r.o.",
+      "beneficiaryAccount": "DE89370400440532013000",
+      "beneficiaryName": "Dodavatel",
+      "remittanceInfo": "INV-7",
+      "chargeCode": "SHA",
+      "priority": "NORMAL"
+    }
+  },
+  {
+    "customerAmount": "100",
+    "majorUnits": "100",
+    "request": {
+      "idempotencyKey": "example-JPY",
+      "messageType": "MT103",
+      "senderBic": "OPENCZPPXXX",
+      "receiverBic": "COBADEFFXXX",
+      "transactionReference": "exampleJPY",
+      "valueDate": "20260105",
+      "currency": "JPY",
+      "amountMinorUnits": 100,
+      "orderingCustomerAccount": "CZ6508000000192000145399",
+      "orderingCustomerAccountId": "7a1c0000-0000-4000-8000-000000015724",
+      "orderingCustomerName": "Firma s.r.o.",
+      "beneficiaryAccount": "DE89370400440532013000",
+      "beneficiaryName": "Dodavatel",
+      "remittanceInfo": "INV-7",
+      "chargeCode": "SHA",
+      "priority": "NORMAL"
+    }
+  },
+  {
+    "customerAmount": "1.234",
+    "majorUnits": "1.234",
+    "request": {
+      "idempotencyKey": "example-KWD",
+      "messageType": "MT103",
+      "senderBic": "OPENCZPPXXX",
+      "receiverBic": "COBADEFFXXX",
+      "transactionReference": "exampleKWD",
+      "valueDate": "20260105",
+      "currency": "KWD",
+      "amountMinorUnits": 1234,
+      "orderingCustomerAccount": "CZ6508000000192000145399",
+      "orderingCustomerAccountId": "7a1c0000-0000-4000-8000-000000015724",
+      "orderingCustomerName": "Firma s.r.o.",
+      "beneficiaryAccount": "DE89370400440532013000",
+      "beneficiaryName": "Dodavatel",
+      "remittanceInfo": "INV-7",
+      "chargeCode": "SHA",
+      "priority": "NORMAL"
+    }
+  }
+]

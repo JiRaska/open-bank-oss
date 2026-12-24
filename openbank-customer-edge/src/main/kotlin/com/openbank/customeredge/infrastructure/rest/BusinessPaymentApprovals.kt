@@ -341,6 +341,9 @@ class BusinessPaymentApprovals(
         if (domestic != (rail == PaymentRail.DOMESTIC)) {
             return invalidRelease(entity, approvalId, "frozen rail does not match the release route")
         }
+        if (rail == PaymentRail.SWIFT && !sendsApprovedAmount(payload, railRequest)) {
+            return invalidRelease(entity, approvalId, "frozen rail amount is not the approved amount")
+        }
         val originalKey = node.get("originalSubmissionKeyDigest")
         val digest = originalKey?.textOrNull()?.takeIf(ORIGINAL_KEY_DIGEST_PATTERN::matches)
         if (originalKey != null && (rail != PaymentRail.DOMESTIC || digest == null)) {
@@ -348,6 +351,15 @@ class BusinessPaymentApprovals(
         }
         val resp = dispatchRelease(rail, entity, approvalId, railRequest, digest)
         return recordReleaseOutcome(entity, approvalId, rail, resp, modeBound = digest != null)
+    }
+
+    /** The signers approved [payload]'s amount; the frozen MT103 states it again in minor units. */
+    private fun sendsApprovedAmount(payload: JsonNode, railRequest: JsonNode): Boolean {
+        val approved = CurrencyAmount.parse(payload.path("amount").textOrNull(), payload.path("currency").textOrNull())
+            ?: return false
+        val sent = railRequest.path("amountMinorUnits").takeIf { it.isIntegralNumber && it.canConvertToLong() }
+        return sent?.asLong() == approved.minorUnits &&
+            approved.currency.equals(railRequest.path("currency").textOrNull(), ignoreCase = true)
     }
 
     private fun recordReleaseOutcome(

@@ -173,7 +173,7 @@ The edge returns small JSON error envelopes of the shape `{"error":"…"}` it ge
 | 502 | upstream transport failure (`{"error":"upstream unavailable"}`) or party-service returned no id on onboarding |
 | *passthrough* | any other status/body returned verbatim from the upstream service |
 
-On the payment, transfer and loan routes an amount may be a JSON number or a decimal string, with at most 30 characters, 15 integer digits and 14 fractional digits. Anything else is a `400`, before any upstream write or SCA.
+On the payment, transfer and loan routes an amount may be a JSON number or a decimal string, with at most 30 characters, 15 integer digits and 14 fractional digits. Anything else is a `400`, before any upstream write or SCA. A SWIFT payment and a pocket exchange use the currency's own number of decimals (EUR 2, JPY 0, KWD 3): an unknown currency or a non-zero digit beyond them is also a `400`.
 
 ## Events
 
