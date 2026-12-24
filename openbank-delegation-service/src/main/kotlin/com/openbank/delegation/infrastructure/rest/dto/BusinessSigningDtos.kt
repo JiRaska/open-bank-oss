@@ -23,7 +23,7 @@ import java.util.UUID
 data class ListEnvelope<T>(val data: List<T>)
 
 data class MoneyBody(val amount: BigDecimal?, val currency: String?) {
-    fun toDomain(field: String): SigningAmount = SigningAmount(
+    fun toDomain(field: String): SigningAmount = SigningAmount.requested(
         requireNotNull(amount) { "$field.amount is required" },
         requireNotNull(currency?.uppercase()) { "$field.currency is required" },
     )

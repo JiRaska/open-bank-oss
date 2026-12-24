@@ -105,3 +105,9 @@ GitOps starts in `report` while the MCP client keeps its original URL. The clien
 separate change after ingress verification, followed by observation before enforcement. The cutover
 runbook is `docs/runbooks/mcp-transport-mtls-cutover.md`. The default mode is `enforce`. An unknown
 mode, or `enforce` with no pinned identity, refuses to start. Annotate new MCP-only endpoints.
+
+## Amounts in business-signing requests
+
+An amount in an evaluation, a policy proposal or an approval request has at most 30 digits, 30
+decimal places and 18 integer digits. Anything else is answered with 400 before the policy is read.
+Stored policies and approvals are not checked again when they are loaded.

@@ -88,7 +88,7 @@ class BusinessSigningResource(
         val amount = if (kind == ApprovalKind.SDD_MANDATE && body.amount == null) {
             null
         } else {
-            SigningAmount(
+            SigningAmount.requested(
                 requireNotNull(body.amount) { "amount is required" },
                 requireNotNull(body.currency?.uppercase()) { "currency is required" },
             )
