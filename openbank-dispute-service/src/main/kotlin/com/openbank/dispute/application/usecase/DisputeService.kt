@@ -25,6 +25,7 @@ import com.openbank.dispute.domain.model.RefundStatus
 import com.openbank.dispute.domain.model.RemediationOutcome
 import com.openbank.dispute.domain.model.ResolveDisputeRequest
 import com.openbank.dispute.domain.model.UpdateDisputeRequest
+import com.openbank.dispute.domain.model.requireDisputeAmount
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
@@ -65,6 +66,7 @@ class DisputeService(
     ) : this(disputeRepo, evidenceRepo, timelineRepo, resolutionSlaDays, chargebackWindowDays, Clock.system(BANK_TIME))
 
     override fun open(request: OpenDisputeRequest): Uni<Dispute> {
+        requireDisputeAmount("amount", request.amount)
         val reference = "DSP-${System.currentTimeMillis()}"
         val now = OffsetDateTime.now(clock)
         val dispute = Dispute(
@@ -106,8 +108,10 @@ class DisputeService(
         }
     }
 
-    override fun update(id: UUID, request: UpdateDisputeRequest): Uni<Dispute> =
-        change(id) { dispute -> updated(dispute, request, request.resolvedBy ?: "SYSTEM") }
+    override fun update(id: UUID, request: UpdateDisputeRequest): Uni<Dispute> {
+        request.chargebackAmount?.let { requireDisputeAmount("chargebackAmount", it) }
+        return change(id) { dispute -> updated(dispute, request, request.resolvedBy ?: "SYSTEM") }
+    }
 
     private fun updated(dispute: Dispute, request: UpdateDisputeRequest, actor: String): DisputeChange {
         val now = OffsetDateTime.now(clock)
@@ -205,8 +209,11 @@ class DisputeService(
      * For [DisputeType.UNAUTHORIZED] the event is what makes transaction-service pay (#15759), so
      * it is not emitted here: the refund waits for a second person, see [DisputeRefundService].
      */
-    override fun resolve(id: UUID, request: ResolveDisputeRequest, decidedBy: String): Uni<Dispute> =
-        change(id) { dispute ->
+    override fun resolve(id: UUID, request: ResolveDisputeRequest, decidedBy: String): Uni<Dispute> {
+        if (request.outcome == RemediationOutcome.PARTIAL) {
+            request.remediationAmount?.let { requireDisputeAmount("remediationAmount", it) }
+        }
+        return change(id) { dispute ->
             check(dispute.status in RESOLVABLE_FROM) {
                 "Dispute $id cannot be resolved from status ${dispute.status}; must be one of $RESOLVABLE_FROM"
             }
@@ -216,6 +223,7 @@ class DisputeService(
             ) { "PARTIAL remediation requires remediationAmount in (0, ${dispute.amount})" }
             resolved(dispute, request, decidedBy)
         }
+    }
 
     private fun resolved(dispute: Dispute, request: ResolveDisputeRequest, decidedBy: String): DisputeChange {
         val now = OffsetDateTime.now(clock)

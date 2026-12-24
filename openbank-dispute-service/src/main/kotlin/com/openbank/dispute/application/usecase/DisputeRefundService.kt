@@ -15,6 +15,7 @@ import com.openbank.dispute.domain.model.DisputeTimelineEvent
 import com.openbank.dispute.domain.model.RefundOutcome
 import com.openbank.dispute.domain.model.RefundStatus
 import com.openbank.dispute.domain.model.RemediationOutcome
+import com.openbank.dispute.domain.model.requireDisputeAmount
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
@@ -82,15 +83,11 @@ class DisputeRefundService(private val disputes: DisputeRepository, private val 
     }
 
     private fun requireUsable(request: CorrectClaimRequest) {
-        val whole = request.amount
-        require(whole.signum() > 0 && whole.scale() <= MAX_SCALE && whole.precision() <= MAX_DIGITS) {
-            "amount must be positive, with at most $MAX_SCALE decimal places"
-        }
+        requireDisputeAmount("amount", request.amount)
         require(CURRENCY.matches(request.currency)) { "currency must be a three-letter code" }
         val part = request.remediationAmount ?: return
-        require(part.signum() > 0 && part < whole && part.scale() <= MAX_SCALE) {
-            "remediationAmount must be more than zero and less than amount"
-        }
+        requireDisputeAmount("remediationAmount", part)
+        require(part < request.amount) { "remediationAmount must be less than amount" }
     }
 
     private fun Dispute.decidedAgain(refund: DisputeRefund, part: BigDecimal?, decidedBy: String): Dispute = copy(
@@ -184,10 +181,6 @@ class DisputeRefundService(private val disputes: DisputeRepository, private val 
         val CORRECTABLE = setOf(RefundStatus.UNDECIDED, RefundStatus.AWAITING_APPROVAL, RefundStatus.REFUSED)
         val MANUAL = setOf(RefundStatus.MANUAL_DUE, RefundStatus.MANUAL_UNCONFIRMED)
         val CURRENCY = Regex("[A-Z]{3}")
-
-        /** `disputes.amount` is NUMERIC(20,4); fewer digits leave room for its scale. */
-        const val MAX_SCALE = 4
-        const val MAX_DIGITS = 16
         const val BOOKING_SERVICE = "transaction-service"
         const val MAX_REFERENCE = 140
 

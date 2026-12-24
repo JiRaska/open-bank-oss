@@ -530,6 +530,7 @@ components:
           enum: [UNAUTHORIZED, DUPLICATE, GOODS_NOT_RECEIVED, NOT_AS_DESCRIBED, CREDIT_NOT_PROCESSED, TECHNICAL_ERROR, OTHER]
         amount:
           type: number
+          description: Positive, with at most 16 digits before the decimal point and 4 after it.
         currency:
           type: string
         description:
@@ -651,7 +652,7 @@ components:
         amount:
           type: number
           exclusiveMinimum: 0
-          description: What was debited from the account.
+          description: What was debited from the account, with at most 16 digits before the decimal point and 4 after it.
         currency:
           type: string
           pattern: '^[A-Z]{3}$'

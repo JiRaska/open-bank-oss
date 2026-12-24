@@ -74,6 +74,8 @@ Legacy rows may only form a prefix of the chain; a legacy row after a versioned 
 { "status": "RESOLVED_CUSTOMER", "resolution": "CHARGEBACK", "chargebackAmount": 129.90, "resolvedBy": "operator-42" }
 ```
 
+An amount in a request is positive, with at most 16 digits before the decimal point and 4 after it. Anything else is a `400`.
+
 `status` ∈ `OPEN | UNDER_REVIEW | PENDING_CUSTOMER | PENDING_MERCHANT | RESOLVED_CUSTOMER | RESOLVED_MERCHANT | WITHDRAWN | ESCALATED`. Reaching `RESOLVED_*` or `WITHDRAWN` stamps `resolvedAt`.
 
 ## Refund of an unauthorised payment
