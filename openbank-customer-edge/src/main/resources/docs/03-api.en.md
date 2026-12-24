@@ -28,7 +28,9 @@ The customer token is **not** forwarded. The edge fetches a service-account toke
 
 ## Reject reasons
 
-A payment answer shows a reject reason only when the customer can act on it: `INSUFFICIENT_FUNDS`, `INVALID_ACCOUNT_NUMBER`, `INVALID_BANK_CODE`, `BENEFICIARY_ACCOUNT_CLOSED`, `INVALID_IBAN`, `INVALID_BIC`, `AMOUNT_LIMIT_EXCEEDED` or `TECHNICAL_ERROR`. Any other reason, including one added to a rail later, reads `DECLINED`. Details and the rail's processing fields (`submittedAt`, `updatedAt`, `aggregateRevision` and similar) are left out. This holds for every rail, domestic included. A refused request (4xx) keeps its field-level validation details; an error text that names an unlisted reason or a control reads `The request was not accepted`.
+A payment answer shows a reject reason only when the customer can act on it: `INSUFFICIENT_FUNDS`, `INVALID_ACCOUNT_NUMBER`, `INVALID_BANK_CODE`, `BENEFICIARY_ACCOUNT_CLOSED`, `INVALID_IBAN`, `INVALID_BIC`, `AMOUNT_LIMIT_EXCEEDED` or `TECHNICAL_ERROR`. Any other reason, including one added to a rail later, reads `DECLINED`. Details and the rail's processing fields (`submittedAt`, `updatedAt`, `aggregateRevision` and similar) are left out. This holds for every rail, domestic included.
+
+An answer that is not a success is built from listed fields and listed codes. An unlisted code reads `DECLINED`. A rail's own sentence is shown only on a 400 and only when it is about the input; field errors stay under the same test.
 
 ## Idempotency
 
@@ -63,6 +65,7 @@ All paths are under `/customer/v1`. Scopes are the OAuth scopes declared in `ope
 | `GET /profile` | `accounts:read` | the caller's own party profile |
 | `POST /domestic-payments` | `payments:initiate` | enriched; `Idempotency-Key` required |
 | `POST /sepa-payments` | `payments:initiate` | enriched; `Idempotency-Key` required |
+| `GET /swift/{paymentId}` | `payments:read` | own payments only, otherwise 404; id, status, amount, currency, creation time and a neutral reason |
 | `POST /sca/parties/{partyId}/devices` | `sca:enroll-device` | 403 if partyId ≠ JWT party |
 | `POST /sca/challenges` | `sca:decide` | partyId injected from JWT |
 | `GET /sca/challenges/{id}` | `sca:decide` | challenge status; the customer's own only, otherwise `404` |

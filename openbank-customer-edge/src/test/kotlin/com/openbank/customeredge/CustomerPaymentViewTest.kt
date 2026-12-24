@@ -13,6 +13,7 @@ import com.openbank.customeredge.infrastructure.rest.ActingForResolver
 import com.openbank.customeredge.infrastructure.rest.BusinessPaymentApprovals
 import com.openbank.customeredge.infrastructure.rest.BusinessSigningHandlers
 import com.openbank.customeredge.infrastructure.rest.CustomerEdgeResource
+import com.openbank.customeredge.infrastructure.rest.CustomerPaymentError
 import com.openbank.customeredge.infrastructure.rest.CustomerPaymentView
 import com.openbank.customeredge.infrastructure.rest.UpstreamClient
 import com.openbank.customeredge.infrastructure.rest.inMemoryPaymentSessionStore
@@ -100,34 +101,81 @@ class CustomerPaymentViewTest {
     }
 
     @Test
-    fun `a refused request keeps its validation details`() {
-        val body = """{"code":"VALIDATION_ERROR","error":"VALIDATION_ERROR","message":"Validation failed",""" +
-            """"detail":"creditorIban is invalid","details":[{"field":"creditorIban","message":"is invalid",""" +
-            """"rejectedValue":"Blocked Street 1"}]}"""
-        assertThat(CustomerPaymentView.of(mapper, Response.status(BAD_REQUEST).entity(body).build()).entity)
-            .isEqualTo(body)
-        // Only a refused request has them: the same fields of an accepted one are the rail's own text.
-        assertThat(view(body).has("detail") || view(body).has("details")).isFalse()
+    fun `a refused request keeps its validation errors and nothing that is not listed`() {
+        val answer = """{"type":"urn:x","title":"t","code":"VALIDATION_ERROR","error":"VALIDATION_ERROR",""" +
+            """"status":400,"message":"Validation failed","detail":"creditorIban is invalid","details":[""" +
+            """{"field":"creditorIban","message":"is invalid","rejectedValue":"Blocked Street 1"}],"extra":"x"}"""
+        assertThat(mapper.readTree(error(BAD_REQUEST, answer))).isEqualTo(
+            mapper.readTree(
+                """{"code":"VALIDATION_ERROR","error":"VALIDATION_ERROR","status":400,""" +
+                    """"message":"Validation failed","detail":"creditorIban is invalid","details":[""" +
+                    """{"field":"creditorIban","message":"is invalid","rejectedValue":"Blocked Street 1"}]}""",
+            ),
+        )
+        assertThat(view(answer).has("detail") || view(answer).has("details")).isFalse()
     }
 
+    /** The same word in every spelling, and one no list of words would catch outside a 400. */
     @ParameterizedTest
     @ValueSource(
         strings = [
-            "payment rejected: AML_HOLD", "A_REASON_ADDED_LATER", "Sanctions screening is pending",
-            "the payment is on hold", "account frozen", "fraud check failed",
+            "payment rejected: AML_HOLD", "payment rejected: amlHold", "payment is on hold", "accountFrozen for payer",
+            "Sanctions screening is pending", "a fraud check failed", "the payer is subject to enforcement",
+            "payment rejected: A_REASON_ADDED_LATER",
         ],
     )
-    fun `no error text names a reason that is not listed`(text: String) {
-        val body = """{"code":"CONFLICT","message":"$text","detail":"$text","rejectDetail":"$text",""" +
+    fun `no error text says why the bank refused`(text: String) {
+        val body = """{"code":"CONFLICT","message":"$text","detail":"$text","title":"$text","rejectDetail":"$text",""" +
             """"details":[{"field":"status","message":"$text"},"$text"]}"""
-        listOf(CONFLICT, BAD_GATEWAY).forEach { status ->
-            val shown = CustomerPaymentView.of(mapper, Response.status(status).entity(body).build()).entity as String
-            assertThat(shown).`as`("$status").doesNotContain(text)
-                .contains("CONFLICT", CustomerPaymentView.NOT_ACCEPTED)
+        listOf(BAD_REQUEST, CONFLICT).forEach { status ->
+            assertThat(error(status, body)).doesNotContain(text).contains("CONFLICT", CustomerPaymentError.NOT_ACCEPTED)
         }
-        val coded = Response.status(CONFLICT).entity("""{"code":"SANCTIONS_HIT","error":"SANCTIONS_HIT"}""").build()
-        assertThat(CustomerPaymentView.of(mapper, coded).entity)
+        // After a server error the payment may exist.
+        assertThat(mapper.readTree(error(BAD_GATEWAY, body)).path("message").textValue())
+            .isEqualTo(CustomerPaymentError.NO_ANSWER)
+        // Outside a 400 a sentence is not shown whatever it says.
+        assertThat(error(CONFLICT, """{"message":"ask your branch about this payer"}""")).doesNotContain("branch")
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["SANCTIONS_HIT", "ACCOUNT_FROZEN", "amlHold", "blocked", "A_CODE_ADDED_LATER"])
+    fun `a code that is not listed is neutral`(code: String) {
+        assertThat(error(CONFLICT, """{"code":"$code","error":"$code"}"""))
             .isEqualTo("""{"code":"DECLINED","error":"DECLINED"}""")
+        assertThat(error(BAD_REQUEST, """{"error":"$code"}""")).isEqualTo("""{"error":"DECLINED"}""")
+    }
+
+    @Test
+    fun `the edge's own answer about an uncertain payment is not rewritten`() {
+        val body = """{"error":"We could not confirm the payment.","code":"PAYMENT_STATUS_UNKNOWN"}"""
+        assertThat(error(503, body)).isEqualTo(body)
+    }
+
+    @ParameterizedTest
+    @CsvSource("EUR, 12050, 120.50", "JPY, 120, 120", "KWD, 120500, 120.500")
+    fun `a SWIFT status has named fields and the exact amount`(currency: String, minor: Long, amount: String) {
+        val answer = edge(swift(account, currency, minor)).getSwiftPaymentStatus(payment.toString())
+        assertThat(answer.status).isEqualTo(OK)
+        assertThat(mapper.readTree(answer.entity as String)).isEqualTo(
+            mapper.readTree(
+                """{"id":"$payment","status":"REJECTED","currency":"$currency","createdAt":"2026-01-05T12:00:00Z",""" +
+                    """"amount":"$amount","rejectReason":"DECLINED"}""",
+            ),
+        )
+    }
+
+    @Test
+    fun `a SWIFT payment that is not the caller's is not found`() {
+        val foreign = UUID.randomUUID()
+        val answers = listOf(
+            edge(swift(foreign, "EUR", 1)).getSwiftPaymentStatus(payment.toString()),
+            edge(swift(null, "EUR", 1)).getSwiftPaymentStatus(payment.toString()),
+            edge(swift(account, "EUR", 1).replace("MT103", "MT202")).getSwiftPaymentStatus(payment.toString()),
+            edge(swift(account, "EUR", 1)).getSwiftPaymentStatus(UUID.randomUUID().toString()),
+            edge(swift(account, "EUR", 1)).getSwiftPaymentStatus("not-a-uuid"),
+        )
+        assertThat(answers.map { it.status }).containsOnly(NOT_FOUND)
+        assertThat(answers.map { it.entity }.toSet()).hasSize(1)
     }
 
     @ParameterizedTest
@@ -246,7 +294,15 @@ class CustomerPaymentViewTest {
         """"rejectionReason":"AML_HOLD","rejectDetail":"internal","schemeDispatchedAt":null,""" +
         """"submittedAt":"2026-01-05T12:00:00Z","updatedAt":"2026-01-05T12:00:01Z","aggregateRevision":3}"""
 
-    private fun edge(): CustomerEdgeResource {
+    private fun error(status: Int, body: String): String =
+        CustomerPaymentView.of(mapper, Response.status(status).entity(body).build()).entity as String
+
+    private fun swift(debtor: UUID?, currency: String, minor: Long) =
+        """{"id":"$payment","messageType":"MT103","status":"REJECTED","currency":"$currency",""" +
+            """"amountMinorUnits":$minor,"orderingCustomerAccountId":${debtor?.let { "\"$it\"" }},""" +
+            """"rejectionReason":"internal","rawMt":"internal","createdAt":"2026-01-05T12:00:00Z","version":3}"""
+
+    private fun edge(read: String = rejected()): CustomerEdgeResource {
         val upstream = mockk<UpstreamClient>()
         every { upstream.get(any(), any()) } answers {
             val url = firstArg<String>()
@@ -258,7 +314,7 @@ class CustomerPaymentViewTest {
 
                 url.endsWith("/parties/$party") -> Response.ok("""{"legalName":"Jana"}""").build()
 
-                url.endsWith("/$payment") -> Response.ok(rejected()).build()
+                url.endsWith("/$payment") -> Response.ok(read).build()
 
                 else -> Response.status(404).build()
             }
@@ -296,6 +352,7 @@ class CustomerPaymentViewTest {
         const val OK = 200
         const val CREATED = 201
         const val BAD_REQUEST = 400
+        const val NOT_FOUND = 404
         const val CONFLICT = 409
         const val BAD_GATEWAY = 502
     }

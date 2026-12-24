@@ -4361,6 +4361,37 @@ class CustomerEdgeResource(
         return CustomerPaymentView.of(objectMapper, resp)
     }
 
+    /**
+     * Status of one of the caller's own SWIFT payments, so that a rejection reaches the app. The twin of
+     * [getSepaPaymentStatus] with the same ownership rule, here on the ordering customer's account. The
+     * answer is built from named fields ([CustomerPaymentView.swiftStatus]).
+     */
+    @GET
+    @Path("/swift/{paymentId}")
+    @Authorize(action = "customer.payments.read")
+    @Blocking
+    fun getSwiftPaymentStatus(@PathParam("paymentId") paymentId: String): Response {
+        val customer = customer()
+        val id = runCatching { UUID.fromString(paymentId) }.getOrNull()
+            ?: return notFound("Payment not found")
+        val resp = upstream.get("$swiftServiceUrl/api/v1/swift/$id", customer.partyId.toString())
+        if (resp.statusInfo.family == Response.Status.Family.SERVER_ERROR) {
+            return Response.status(Response.Status.SERVICE_UNAVAILABLE)
+                .type(MediaType.APPLICATION_JSON)
+                .entity(mapOf("error" to "Payment status temporarily unavailable"))
+                .build()
+        }
+        val message = EdgeJson.parse(resp)
+            ?.takeIf { resp.status == Response.Status.OK.statusCode && it.path("messageType").asText() == "MT103" }
+        val debtorAccountId = message?.path("orderingCustomerAccountId")?.textValue()
+            ?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+        if (message == null || debtorAccountId == null || !ownsAccount(debtorAccountId, customer.partyId)) {
+            return notFound("Payment not found")
+        }
+        val shown = objectMapper.writeValueAsString(CustomerPaymentView.swiftStatus(objectMapper, message))
+        return Response.ok(shown).type(MediaType.APPLICATION_JSON).build()
+    }
+
     // --- Transfers (between the caller's OWN accounts) ---
 
     /**

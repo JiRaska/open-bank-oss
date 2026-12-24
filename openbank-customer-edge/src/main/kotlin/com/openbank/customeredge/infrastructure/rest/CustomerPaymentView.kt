@@ -8,10 +8,10 @@ import com.fasterxml.jackson.core.StreamWriteFeature
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.cfg.JsonNodeFeature
-import com.fasterxml.jackson.databind.node.ArrayNode
 import com.fasterxml.jackson.databind.node.ObjectNode
-import com.fasterxml.jackson.databind.node.TextNode
 import jakarta.ws.rs.core.Response
+import java.math.BigDecimal
+import java.util.Currency
 
 /**
  * What a customer is shown of a payment rail's answer (ADR-0374 D13).
@@ -19,8 +19,7 @@ import jakarta.ws.rs.core.Response
  * A reject reason passes only when it is listed in [SHOWN_REASONS], because the customer can act on
  * it. Every other one reads [NEUTRAL_REASON], so a reason added to a rail later is neutral until
  * someone lists it here. Free-text details and the rail's processing fields are left out. A refused
- * request (4xx) keeps its validation details. An error text that names an unlisted reason or a control
- * is replaced as a whole. Staff and audit read the rail itself and keep the original values.
+ * request is shown through [CustomerPaymentError]. Staff and audit read the rail itself and keep the original values.
  */
 internal object CustomerPaymentView {
     /** The neutral reason the domestic rail already uses. */
@@ -28,9 +27,6 @@ internal object CustomerPaymentView {
 
     /** Shown for an approved payment that was not carried out, whatever the rail answered. */
     const val NOT_CARRIED_OUT = "The payment was not carried out"
-
-    /** Shown instead of an error text that names an unlisted reason or a control. */
-    const val NOT_ACCEPTED = "The request was not accepted"
 
     val SHOWN_REASONS = setOf(
         "INSUFFICIENT_FUNDS",
@@ -49,35 +45,38 @@ internal object CustomerPaymentView {
     private val REASON_FIELD = Regex(".*reason(code)?", RegexOption.IGNORE_CASE)
     private val DETAIL_FIELD = Regex(".*details?", RegexOption.IGNORE_CASE)
 
-    /** The error contract's own detail fields; a payment's `rejectDetail` is not one of them. */
-    private val VALIDATION_DETAIL_FIELDS = setOf("detail", "details")
-
-    /** An error code, or the customer's own input: neither is a text the rail wrote. */
-    private const val CODE_FIELD = "code"
-    private const val INPUT_FIELD = "rejectedValue"
-
-    private val CONSTANT = Regex("[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+")
-    private val CONTROL = Regex(
-        "sanction|screening|fraud|frozen|blocked|restrict|suspicio|compliance|(?<![a-z])(?:aml|hold|held)(?![a-z])",
-        RegexOption.IGNORE_CASE,
-    )
-
     /**
      * [response] with the same status and headers. A body that is not a JSON object or array, and so
      * cannot be projected, is not passed on.
      */
     fun of(mapper: ObjectMapper, response: Response): Response {
         val body = (response.entity as? String)?.takeIf { it.isNotBlank() } ?: return response
-        val node = runCatching {
+        val read = runCatching {
             // Amounts are JSON numbers here: 120.00 must stay 120.00.
             EdgeJson.decimalReader(mapper).without(JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES).readTree(body)
         }.getOrNull()?.takeIf { it.isContainerNode }
-        val refused = response.statusInfo.family == Response.Status.Family.CLIENT_ERROR
-        node?.let { project(it, refused) }
-        if (response.statusInfo.family != Response.Status.Family.SUCCESSFUL) node?.let(::neutraliseTexts)
+        val shown = if (response.statusInfo.family == Response.Status.Family.SUCCESSFUL) {
+            read?.also { project(it) }
+        } else {
+            (read as? ObjectNode)?.let { CustomerPaymentError.of(it, response.status) }
+        }
         val writer = mapper.writer().with(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN)
-        val shown = node?.let(writer::writeValueAsString)
-        return Response.fromResponse(response).entity(shown ?: "{}").build()
+        return Response.fromResponse(response).entity(shown?.let(writer::writeValueAsString) ?: "{}").build()
+    }
+
+    /**
+     * The status of one SWIFT payment. Only these fields leave the edge: swift-service answers with the
+     * whole message. The amount is in major units of its currency.
+     */
+    fun swiftStatus(mapper: ObjectMapper, message: JsonNode): ObjectNode {
+        val out = mapper.createObjectNode()
+        listOf("id", "status", "currency", "createdAt").forEach { out.set<JsonNode>(it, message.path(it)) }
+        val digits = runCatching { Currency.getInstance(message.path("currency").asText()).defaultFractionDigits }
+            .getOrNull()?.takeIf { it >= 0 }
+        val minor = message.path("amountMinorUnits").takeIf { it.isIntegralNumber }?.longValue()
+        if (digits != null && minor != null) out.put("amount", BigDecimal.valueOf(minor, digits).toPlainString())
+        if (message.path("status").asText() == "REJECTED") out.put("rejectReason", NEUTRAL_REASON)
+        return out
     }
 
     /** A company approval as its signers see it: the rail's own error text stays with the bank. */
@@ -89,47 +88,14 @@ internal object CustomerPaymentView {
     fun release(release: Map<String, Any?>): Map<String, Any?> =
         release.mapValues { (key, value) -> if (key == "error" && value != null) NOT_CARRIED_OUT else value }
 
-    private fun project(node: JsonNode, refused: Boolean) {
+    private fun project(node: JsonNode) {
         if (node is ObjectNode) {
-            val names = node.fieldNames().asSequence().toList()
-            node.remove(names.filter { it in PROCESSING_FIELDS || isWithheldDetail(it, refused) })
-            names.filter { REASON_FIELD.matches(it) && node.hasNonNull(it) }.forEach { name ->
-                val reason = node.path(name)
-                if (!reason.isTextual || reason.textValue() !in SHOWN_REASONS) node.put(name, NEUTRAL_REASON)
+            val fields = node.fieldNames().asSequence().toList()
+            node.remove(fields.filter { it in PROCESSING_FIELDS || DETAIL_FIELD.matches(it) })
+            fields.filter { REASON_FIELD.matches(it) && node.hasNonNull(it) }.forEach { field ->
+                node.put(field, node.path(field).textValue()?.takeIf { it in SHOWN_REASONS } ?: NEUTRAL_REASON)
             }
         }
-        node.forEach { project(it, refused) }
+        node.forEach { project(it) }
     }
-
-    private fun isWithheldDetail(name: String, refused: Boolean): Boolean =
-        DETAIL_FIELD.matches(name) && !(refused && name in VALIDATION_DETAIL_FIELDS)
-
-    private fun neutraliseTexts(node: JsonNode) {
-        if (node is ObjectNode) neutraliseFields(node)
-        if (node is ArrayNode) neutraliseItems(node)
-        node.forEach(::neutraliseTexts)
-    }
-
-    private fun neutraliseFields(node: ObjectNode) {
-        // Some rails repeat the code in a text field.
-        val code = node.path(CODE_FIELD).textValue()
-        node.fieldNames().asSequence().filter { it != INPUT_FIELD }.toList().forEach { name ->
-            val text = node.path(name).textValue() ?: return@forEach
-            if (text == code) {
-                if (CONTROL.containsMatchIn(text)) node.put(name, NEUTRAL_REASON)
-            } else if (namesUnlistedReason(text)) {
-                node.put(name, NOT_ACCEPTED)
-            }
-        }
-    }
-
-    private fun neutraliseItems(node: ArrayNode) {
-        for (index in 0 until node.size()) {
-            val text = node.path(index).textValue() ?: continue
-            if (namesUnlistedReason(text)) node.set(index, TextNode(NOT_ACCEPTED))
-        }
-    }
-
-    private fun namesUnlistedReason(text: String): Boolean =
-        CONTROL.containsMatchIn(text) || CONSTANT.findAll(text).any { it.value !in SHOWN_REASONS }
 }

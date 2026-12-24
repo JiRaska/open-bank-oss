@@ -24,7 +24,9 @@ Lazy autentizace (`quarkus.http.auth.proactive=false`) drží veřejnou cestu sk
 
 ## Důvody odmítnutí
 
-Odpověď o platbě ukazuje důvod odmítnutí jen tehdy, když s ním zákazník může něco udělat: `INSUFFICIENT_FUNDS`, `INVALID_ACCOUNT_NUMBER`, `INVALID_BANK_CODE`, `BENEFICIARY_ACCOUNT_CLOSED`, `INVALID_IBAN`, `INVALID_BIC`, `AMOUNT_LIMIT_EXCEEDED` nebo `TECHNICAL_ERROR`. Každý jiný důvod, i ten, který platební služba přidá později, se čte jako `DECLINED`. Podrobnosti a provozní pole platební služby (`submittedAt`, `updatedAt`, `aggregateRevision` a podobná) se vynechávají. Platí to pro všechny platební služby včetně tuzemských plateb. Odmítnutý požadavek (4xx) si ponechává podrobnosti validace jednotlivých polí; chybový text, který jmenuje neuvedený důvod nebo kontrolu, zní `The request was not accepted`.
+Odpověď o platbě ukazuje důvod odmítnutí jen tehdy, když s ním zákazník může něco udělat: `INSUFFICIENT_FUNDS`, `INVALID_ACCOUNT_NUMBER`, `INVALID_BANK_CODE`, `BENEFICIARY_ACCOUNT_CLOSED`, `INVALID_IBAN`, `INVALID_BIC`, `AMOUNT_LIMIT_EXCEEDED` nebo `TECHNICAL_ERROR`. Každý jiný důvod, i ten, který platební služba přidá později, se čte jako `DECLINED`. Podrobnosti a provozní pole platební služby (`submittedAt`, `updatedAt`, `aggregateRevision` a podobná) se vynechávají. Platí to pro všechny platební služby včetně tuzemských plateb.
+
+Odpověď, která není úspěšná, se skládá z vyjmenovaných polí a kódů. Neuvedený kód se čte jako `DECLINED`. Vlastní věta platební služby se ukáže jen u 400 a jen tehdy, když se týká vstupu; chyby jednotlivých polí zůstávají za stejné podmínky.
 
 ## Idempotence
 
@@ -59,6 +61,7 @@ Všechny cesty jsou pod `/customer/v1`. Scopy jsou OAuth scopy deklarované v `o
 | `GET /profile` | `accounts:read` | vlastní profil party volajícího |
 | `POST /domestic-payments` | `payments:initiate` | obohaceno; `Idempotency-Key` vyžadován |
 | `POST /sepa-payments` | `payments:initiate` | obohaceno; `Idempotency-Key` vyžadován |
+| `GET /swift/{paymentId}` | `payments:read` | jen vlastní platby, jinak 404; id, stav, částka, měna, čas vzniku a neutrální důvod |
 | `POST /sca/parties/{partyId}/devices` | `sca:enroll-device` | 403 pokud partyId ≠ party z JWT |
 | `POST /sca/challenges` | `sca:decide` | partyId injektován z JWT |
 | `GET /sca/challenges/{id}` | `sca:decide` | stav challenge; jen vlastní, jinak `404` |
