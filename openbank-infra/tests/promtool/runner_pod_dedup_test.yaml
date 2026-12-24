@@ -1,0 +1,90 @@
+# SPDX-License-Identifier: Apache-2.0
+# CI runner pods: one alert per runner scale set, not one per CI job. Other pods keep their name.
+rule_files:
+  - prometheus-rules-capacity.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "two stuck runner pods are one alert; an ordinary pod keeps its own name"
+    input_series:
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-aaaaa",phase="Pending"}'
+        values: '1x200'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-aaaaa"}'
+        values: '0x200'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-aaaaa",owner_kind="EphemeralRunner"}'
+        values: '1x200'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-bbbbb",phase="Pending"}'
+        values: '1x200'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-bbbbb"}'
+        values: '0x200'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-bbbbb",owner_kind="EphemeralRunner"}'
+        values: '1x200'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="other-6d5f-ccccc",phase="Pending"}'
+        values: '1x200'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="other-6d5f-ccccc"}'
+        values: '0x200'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="other-6d5f-ccccc",owner_kind="EphemeralRunner"}'
+        values: '1x200'
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: PodPendingUnschedulable
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              detector: capacity
+              team: platform
+              namespace: arc-runners
+              pod: "build-runner-*"
+            exp_annotations:
+              summary: "Pod arc-runners/build-runner-* Pending and unschedulable for ~30m"
+              description: "Unschedulable for ~30 minutes (a 15m staleness clause plus a 15m `for:`). Check KarpenterNodePoolAtLimit first (cap bind), then taints/tolerations, then image pull. kubectl describe pod for the scheduler event."
+          - exp_labels:
+              severity: critical
+              detector: capacity
+              team: platform
+              namespace: arc-runners
+              pod: "other-6d5f-ccccc"
+            exp_annotations:
+              summary: "Pod arc-runners/other-6d5f-ccccc Pending and unschedulable for ~30m"
+              description: "Unschedulable for ~30 minutes (a 15m staleness clause plus a 15m `for:`). Check KarpenterNodePoolAtLimit first (cap bind), then taints/tolerations, then image pull. kubectl describe pod for the scheduler event."
+      - eval_time: 3h
+        alertname: KubePodNotReady
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: arc-runners
+              pod: "build-runner-*"
+            exp_annotations:
+              summary: "Pod arc-runners/build-runner-* has been not ready for more than 15 minutes"
+              description: "Pod has been in a non-ready state for longer than 15 minutes. A name ending in -* stands for all pods of that CI runner scale set."
+              runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubepodnotready
+              absence: "not-applicable:pods are ephemeral, so no fixed series can be expected; loss of kube-state-metrics is the mixin TargetDown"
+          - exp_labels:
+              severity: warning
+              namespace: arc-runners
+              pod: "other-6d5f-ccccc"
+            exp_annotations:
+              summary: "Pod arc-runners/other-6d5f-ccccc has been not ready for more than 15 minutes"
+              description: "Pod has been in a non-ready state for longer than 15 minutes. A name ending in -* stands for all pods of that CI runner scale set."
+              runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubepodnotready
+              absence: "not-applicable:pods are ephemeral, so no fixed series can be expected; loss of kube-state-metrics is the mixin TargetDown"
+  - interval: 1m
+    name: "a ready Running pod raises nothing"
+    input_series:
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-aaaaa",phase="Running"}'
+        values: '1x200'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-aaaaa",condition="true"}'
+        values: '1x200'
+      - series: 'kube_pod_owner{job="kube-state-metrics",namespace="arc-runners",pod="build-runner-aaaaa",owner_kind="EphemeralRunner"}'
+        values: '1x200'
+      - series: 'kube_pod_created{namespace="arc-runners",pod="build-runner-aaaaa"}'
+        values: '0x200'
+    alert_rule_test:
+      - eval_time: 3h
+        alertname: PodPendingUnschedulable
+        exp_alerts: []
+      - eval_time: 3h
+        alertname: KubePodNotReady
+        exp_alerts: []

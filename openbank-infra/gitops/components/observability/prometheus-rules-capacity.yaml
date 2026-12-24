@@ -145,16 +145,31 @@ spec:
         # not been measured. If you want a faster page, measure the false-positive rate on
         # rollout churn first — ordinary rolling updates park pods in Pending briefly, and
         # this rule sits one threshold away from alerting on every deploy.
+        # Ephemeral CI runner pods are one pod per CI job, so a runner-capacity shortage paged once
+        # per job. Their random suffix is folded into `*`: one ongoing alert per runner scale set.
+        # Every other pod keeps its own name.
         - alert: PodPendingUnschedulable
           expr: |
             sum by (namespace, pod) (
-              kube_pod_status_phase{phase="Pending"} == 1
-            )
-            and on(namespace, pod)
-            (
-              time() - kube_pod_created > 900
+              label_replace(
+                sum by (namespace, workload) (
+                  label_replace(
+                    label_replace(
+                      kube_pod_status_phase{phase="Pending"} == 1
+                        and on(namespace, pod)
+                      (
+                        time() - kube_pod_created > 900
+                      ),
+                      "workload", "$1", "pod", "(.*)"
+                    ),
+                    "workload", "$1-*", "pod", "(.+-runner)-[a-z0-9]{5}"
+                  )
+                ),
+                "pod", "$1", "workload", "(.*)"
+              )
             )
           for: 15m
+          keep_firing_for: 30m
           labels:
             severity: critical
             detector: capacity
@@ -162,6 +177,49 @@ spec:
           annotations:
             summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} Pending and unschedulable for ~30m"
             description: "Unschedulable for ~30 minutes (a 15m staleness clause plus a 15m `for:`). Check KarpenterNodePoolAtLimit first (cap bind), then taints/tolerations, then image pull. kubectl describe pod for the scheduler event."
+        # Replaces kubernetes-mixin's KubePodNotReady (disabled in apps/kube-prometheus-stack.yaml):
+        # same expression, with CI runner pods folded per scale set as above.
+        - alert: KubePodNotReady
+          expr: |
+            sum by (namespace, pod) (
+              label_replace(
+                sum by (namespace, workload) (
+                  label_replace(
+                    label_replace(
+                      max by (namespace, pod) (
+                        kube_pod_status_phase{job="kube-state-metrics", phase=~"Pending|Unknown"}
+                        or
+                        (
+                          kube_pod_status_phase{job="kube-state-metrics", phase="Running"} == 1
+                            and on (namespace, pod)
+                          kube_pod_status_ready{job="kube-state-metrics", condition="true"} == 0
+                        )
+                      )
+                      * on (namespace, pod) group_left ()
+                      topk by (namespace, pod) (
+                        1, max by (namespace, pod, owner_kind) (kube_pod_owner{owner_kind!="Job"})
+                      )
+                        unless on (namespace, pod)
+                      kube_pod_status_reason{job="kube-state-metrics", reason="SchedulingGated"} == 1,
+                      "workload", "$1", "pod", "(.*)"
+                    ),
+                    "workload", "$1-*", "pod", "(.+-runner)-[a-z0-9]{5}"
+                  )
+                ),
+                "pod", "$1", "workload", "(.*)"
+              )
+            ) > 0
+          for: 15m
+          keep_firing_for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} has been not ready for more than 15 minutes"
+            description: >-
+              Pod has been in a non-ready state for longer than 15 minutes. A name ending in -*
+              stands for all pods of that CI runner scale set.
+            runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubepodnotready
+            absence: "not-applicable:pods are ephemeral, so no fixed series can be expected; loss of kube-state-metrics is the mixin TargetDown"
         # A node that cannot finish draining is the mirror image of the rule above: there, work
         # cannot land; here, work cannot leave. Nothing named this condition, and the cost was
         # three nodes terminating for 9 to 15 days (#9691) — found only because the leftover pods

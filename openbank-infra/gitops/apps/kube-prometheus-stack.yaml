@@ -41,6 +41,9 @@ spec:
         defaultRules:
           disabled:
             KubeJobFailed: true
+            # Redeclared in components/observability/prometheus-rules-capacity.yaml with CI runner
+            # pods folded per scale set (one notification per shortage, not one per CI job).
+            KubePodNotReady: true
         alertmanager:
           enabled: true
           # Single replica -> minAvailable:1 blocks ANY voluntary eviction (Karpenter
@@ -121,6 +124,11 @@ spec:
                 target_matchers: ['severity = info']
                 equal: ['namespace']
               - target_matchers: ['alertname = InfoInhibitor']
+              # One notification per ongoing journey failure: once JourneyFailing pages, the
+              # per-run warning and the staleness warning for the same CronJob add nothing.
+              - source_matchers: ['alertname = JourneyFailing']
+                target_matchers: ['alertname =~ "JourneyRunFailed|JourneyStale"']
+                equal: ['namespace', 'cronjob']
               - source_matchers: ['alertname = SLOBelowVolumeFloor']
                 target_matchers: ['alertname = ErrorBudgetBurn']
                 equal: ['slo']
