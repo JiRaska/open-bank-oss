@@ -72,16 +72,15 @@ class ChallengeAmountBoundsTest {
             .isInstanceOf(IllegalArgumentException::class.java)
     }
 
-    private fun linking(approvalRequestId: String? = null, payloadSha256: String? = null) =
-        DynamicLinkingData(
-            null,
-            null,
-            null,
-            null,
-            null,
-            approvalRequestId = approvalRequestId,
-            payloadSha256 = payloadSha256,
-        )
+    private fun linking(approvalRequestId: String? = null, payloadSha256: String? = null) = DynamicLinkingData(
+        null,
+        null,
+        null,
+        null,
+        null,
+        approvalRequestId = approvalRequestId,
+        payloadSha256 = payloadSha256,
+    )
 
     private fun initiate(purpose: ScaPurpose, linking: DynamicLinkingData): ScaChallenge = runBlocking {
         service.initiate(InitiateScaCommand(party, purpose, null, linking, null))
