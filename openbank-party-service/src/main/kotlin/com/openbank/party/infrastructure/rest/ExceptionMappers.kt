@@ -8,7 +8,6 @@ import com.openbank.libs.api.error.ApiError
 import com.openbank.libs.api.error.ErrorCode
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.flags.FeatureDisabledException
-import com.openbank.libs.security.FieldProtectionException
 import com.openbank.party.application.port.`in`.PartyMandateRejectedException
 import com.openbank.party.application.port.out.GdprAggregationAuthException
 import com.openbank.party.application.usecase.PartyMergeRejectedException
@@ -20,7 +19,6 @@ import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import jakarta.ws.rs.ext.ExceptionMapper
 import jakarta.ws.rs.ext.Provider
-import org.jboss.logging.Logger
 import java.time.Instant
 
 // PartyNotFoundException / PartyAlreadyExistsException: mapped by libs-runtime's
@@ -187,31 +185,6 @@ class AmlProfileNotApplicableMapper : ExceptionMapper<AmlProfileNotApplicableExc
         .entity(mapOf("error" to "AML_PROFILE_NOT_APPLICABLE", "message" to e.message))
         .type(MediaType.APPLICATION_JSON)
         .build()
-}
-
-/**
- * A sealed field could not be written or opened (key service down, or a ciphertext that belongs to another
- * row). 503 with a fixed message: the cause names the key and must not reach the caller.
- */
-@Provider
-class FieldProtectionMapper : ExceptionMapper<FieldProtectionException> {
-    override fun toResponse(e: FieldProtectionException): Response {
-        val trace = Ids.randomId().toString()
-        log.errorf(e, "Field protection failed, trace %s", trace)
-        return Response.status(Response.Status.SERVICE_UNAVAILABLE).entity(
-            ApiError(
-                trace,
-                Response.Status.SERVICE_UNAVAILABLE.statusCode,
-                "FIELD_PROTECTION_UNAVAILABLE",
-                "A protected field is temporarily unavailable",
-                timestamp = Instant.now(),
-            ),
-        ).build()
-    }
-
-    private companion object {
-        val log: Logger = Logger.getLogger(FieldProtectionMapper::class.java)
-    }
 }
 
 private const val UNPROCESSABLE = 422

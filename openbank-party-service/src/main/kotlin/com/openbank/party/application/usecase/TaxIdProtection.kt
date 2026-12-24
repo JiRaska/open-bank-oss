@@ -4,6 +4,7 @@
 
 package com.openbank.party.application.usecase
 
+import com.openbank.libs.domain.error.Unavailable
 import com.openbank.libs.security.FieldProtectionException
 import com.openbank.party.application.port.out.TaxIdMetricsPort
 import com.openbank.party.application.port.out.TaxIdVault
@@ -34,7 +35,7 @@ class TaxIdProtection(
         if (taxId.isNullOrBlank()) return StoredTaxId.NONE
         return when (mode) {
             TaxIdStorageMode.PLAINTEXT -> StoredTaxId(plaintext = taxId)
-            TaxIdStorageMode.ENCRYPTED -> seal(partyId, taxId)
+            TaxIdStorageMode.ENCRYPTED -> orUnavailable { seal(partyId, taxId) }
             TaxIdStorageMode.DUAL -> try {
                 seal(partyId, taxId).copy(plaintext = taxId)
             } catch (e: FieldProtectionException) {
@@ -47,7 +48,7 @@ class TaxIdProtection(
 
     /** The ciphertext wins. A ciphertext that does not open throws: a plaintext is never substituted for it. */
     suspend fun reveal(partyId: UUID, stored: StoredTaxId): String? =
-        stored.ciphertext?.let { vault.open(partyId, it) } ?: stored.plaintext
+        stored.ciphertext?.let { orUnavailable { vault.open(partyId, it) } } ?: stored.plaintext
 
     fun searchIndex(normalized: String): String? = vault.index(StoredTaxId.normalize(normalized))
 
@@ -56,6 +57,13 @@ class TaxIdProtection(
         blindIndex = vault.index(StoredTaxId.normalize(taxId)),
         indexKeyVersion = INDEX_KEY_VERSION,
     )
+
+    /** 503 for the caller. The cause names the key, so it stays in the log. */
+    private suspend fun <T> orUnavailable(block: suspend () -> T): T = try {
+        block()
+    } catch (e: FieldProtectionException) {
+        throw Unavailable("A protected field is temporarily unavailable", internalDetail = e.message, cause = e)
+    }
 
     companion object {
         const val INDEX_KEY_VERSION = 1
