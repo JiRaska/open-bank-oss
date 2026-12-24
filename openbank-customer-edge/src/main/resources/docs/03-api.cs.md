@@ -165,6 +165,7 @@ Edge vrací malé JSON chybové obálky tvaru `{"error":"…"}`, které sám gen
 | 400 | vadné/neúplné tělo, špatná měna / debtorův IBAN / kredit účet, nepodporovaný formát výpisu |
 | 401 | chybějící / neplatný zákaznický token (Quarkus OIDC challenge) |
 | 403 | účet/debtor nevlastněný volajícím, nesoulad `partyId`, chybějící claim `party_id`/`sub` |
+| 403 | `{"code":"SERVICE_NOT_AVAILABLE"}` na kterékoli cestě — party relace je uzavřená; odhlásit, neopakovat |
 | 404 | cesta není v allow-listu; party nenalezena u `POST /onboarding/account` |
 | 422 | `POST /onboarding/account` — KYC neschváleno (stav party ≠ `ACTIVE`) |
 | 502 | selhání transportu upstreamu (`{"error":"upstream unavailable"}`) nebo party-service nevrátil id při onboardingu |

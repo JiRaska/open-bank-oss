@@ -16,6 +16,9 @@ import io.quarkus.test.security.TestSecurity
 import io.quarkus.test.security.oidc.Claim
 import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.RestAssured.given
+import io.smallrye.common.annotation.NonBlocking
+import io.smallrye.mutiny.Multi
+import io.smallrye.mutiny.Uni
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.HttpMethod
 import jakarta.ws.rs.Path
@@ -25,6 +28,7 @@ import org.junit.jupiter.api.Test
 import java.lang.reflect.Method
 import java.nio.file.Files
 import java.nio.file.Paths
+import kotlin.coroutines.Continuation
 
 private const val CLOSED_PARTY = "00000000-0000-4000-8000-00000000c105"
 private const val PENDING_PARTY = "00000000-0000-4000-8000-00000000c106"
@@ -37,6 +41,9 @@ private const val PROFILE = "/customer/v1/profile"
  * Calls EVERY route of this service with the token of a closed party. The routes are read from the
  * compiled classes, so a new route takes part without being listed here, and one that the closed
  * party check does not reach fails the test.
+ *
+ * It says nothing about a call without a customer token. The passkey routes that hand out a session on
+ * such a call ask the guard themselves; `WebAuthnResourceTest` covers each of them.
  */
 @QuarkusTest
 @TestProfile(ClosedPartyRoutesIT.NoRateLimit::class)
@@ -75,6 +82,16 @@ class ClosedPartyRoutesIT {
         }
 
         assertThat(missed).describedAs("routes the closed-party check does not reach").isEmpty()
+    }
+
+    @Test
+    fun `no route runs on the event loop, where the lookup would block it`() {
+        val eventLoop = routes().map { it.method }.filter { method ->
+            method.parameterTypes.lastOrNull() == Continuation::class.java ||
+                method.returnType in setOf(Uni::class.java, Multi::class.java) ||
+                method.isAnnotationPresent(NonBlocking::class.java)
+        }
+        assertThat(eventLoop.map { "${it.declaringClass.simpleName}.${it.name}" }).isEmpty()
     }
 
     @Test

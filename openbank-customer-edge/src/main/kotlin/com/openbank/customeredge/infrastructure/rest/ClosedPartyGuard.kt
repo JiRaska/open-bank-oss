@@ -4,6 +4,7 @@
 
 package com.openbank.customeredge.infrastructure.rest
 
+import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.logging.Log
@@ -14,6 +15,7 @@ import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -34,7 +36,8 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * When party-service cannot answer, the request goes on, as it does in [PartyMergeResolver]:
  * failing closed would lock out every customer. Each failed lookup is counted and logged without
- * the party id, and is not repeated for the same party for thirty seconds.
+ * the party id, and is not repeated for the same party for thirty seconds. The lookup gives up
+ * after one second, and parallel requests of one party share it.
  */
 @ApplicationScoped
 class ClosedPartyGuard(
@@ -42,7 +45,7 @@ class ClosedPartyGuard(
     private val merges: PartyMergeResolver,
     private val objectMapper: ObjectMapper,
     private val clock: Clock,
-    private val metrics: MeterRegistry,
+    metrics: MeterRegistry,
     @ConfigProperty(name = "openbank.edge.party-service-url")
     private val partyServiceUrl: String,
 ) {
@@ -50,12 +53,17 @@ class ClosedPartyGuard(
     private data class Entry(val closed: Boolean, val expiresAt: Instant)
 
     private val cache = ConcurrentHashMap<UUID, Entry>()
+    private val running = ConcurrentHashMap<UUID, CompletableFuture<Boolean>>()
+
+    // Registered before the first event, so that an alert sees the first increase.
+    private val refused = metrics.counter(REFUSED_COUNTER)
+    private val lookupFailed = metrics.counter(LOOKUP_FAILED_COUNTER)
 
     /** The refusal for [claimedPartyId], or null when the request may go on. */
     fun refusalFor(claimedPartyId: String?): Response? {
         val claimed = claimedPartyId?.let { runCatching { UUID.fromString(it) }.getOrNull() } ?: return null
         if (!isClosed(merges.resolve(claimed))) return null
-        metrics.counter(REFUSED_COUNTER).increment()
+        refused.increment()
         return Response.status(Response.Status.FORBIDDEN)
             .type(MediaType.APPLICATION_JSON)
             .entity(mapOf("code" to REFUSAL_CODE, "message" to "This service is not available."))
@@ -63,8 +71,25 @@ class ClosedPartyGuard(
     }
 
     private fun isClosed(party: UUID): Boolean {
+        cached(party)?.let { return it }
+        val mine = CompletableFuture<Boolean>()
+        running.putIfAbsent(party, mine)?.let { return it.join() }
+        var closed = false
+        try {
+            // Another lookup may have finished between the two checks.
+            closed = cached(party) ?: lookUp(party)
+        } finally {
+            running.remove(party, mine)
+            mine.complete(closed)
+        }
+        return closed
+    }
+
+    private fun cached(party: UUID): Boolean? =
+        cache[party]?.takeIf { it.expiresAt.isAfter(Instant.now(clock)) }?.closed
+
+    private fun lookUp(party: UUID): Boolean {
         val now = Instant.now(clock)
-        cache[party]?.takeIf { it.expiresAt.isAfter(now) }?.let { return it.closed }
         val status = readStatus(party)
         val closed = status == CLOSED_STATUS
         val expiresAt = when {
@@ -81,11 +106,9 @@ class ClosedPartyGuard(
     @Suppress("TooGenericExceptionCaught") // hot path: no upstream failure may reach the caller
     private fun readStatus(party: UUID): String? {
         val status = try {
-            val response = upstream.get("$partyServiceUrl/api/v1/parties/$party", party.toString())
+            val response = upstream.get("$partyServiceUrl/api/v1/parties/$party", party.toString(), LOOKUP_TIMEOUT_MS)
             when (response.status) {
-                Response.Status.OK.statusCode ->
-                    objectMapper.readTree(response.entity?.toString().orEmpty())
-                        .path("status").asText("").takeIf { it.isNotBlank() }
+                Response.Status.OK.statusCode -> statusIn(objectMapper.readTree(response.entity?.toString().orEmpty()))
                 Response.Status.NOT_FOUND.statusCode -> NO_PARTY
                 else -> null
             }
@@ -94,11 +117,18 @@ class ClosedPartyGuard(
             null
         }
         if (status == null) {
-            metrics.counter(LOOKUP_FAILED_COUNTER).increment()
+            lookupFailed.increment()
             Log.warn("party status could not be read; the request goes on without the closed-party check")
         }
         return status
     }
+
+    /**
+     * A closed duplicate that still points at another party is not the end of its merge: the resolver
+     * could not follow it. Its status says nothing about the surviving party, so it counts as not read.
+     */
+    private fun statusIn(party: JsonNode): String? = party.path("status").asText("")
+        .takeIf { it.isNotBlank() && !(it == CLOSED_STATUS && party.hasNonNull("mergedIntoPartyId")) }
 
     companion object {
         const val REFUSAL_CODE = "SERVICE_NOT_AVAILABLE"
@@ -106,6 +136,7 @@ class ClosedPartyGuard(
         const val LOOKUP_FAILED_COUNTER = "openbank.edge.closed.party.lookup.failed"
         private const val CLOSED_STATUS = "CLOSED"
         private const val NO_PARTY = "NO_PARTY"
+        private const val LOOKUP_TIMEOUT_MS = 1000L
         private const val OPEN_TTL_SECONDS = 300L
         private const val FAILED_TTL_SECONDS = 30L
         private const val MAX_CACHE_ENTRIES = 50_000

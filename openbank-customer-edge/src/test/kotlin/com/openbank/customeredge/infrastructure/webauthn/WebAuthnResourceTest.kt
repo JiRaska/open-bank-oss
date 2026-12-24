@@ -9,6 +9,8 @@ import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.customeredge.infrastructure.rest.ClosedPartyGuard
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import io.mockk.verify
 import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
@@ -272,6 +274,30 @@ class WebAuthnResourceTest {
         assertThat(resource.registerComplete("Bearer ticket", completion).status).isEqualTo(403)
         verify(exactly = 0) { challengeStore.save(any(), any()) }
         verify(exactly = 0) { keycloakClient.impersonate(any()) }
+    }
+
+    @Test
+    fun `a valid passkey assertion gives a closed party no session`() {
+        val challenge = "A".repeat(43)
+        val clientData = Base64.getUrlEncoder().withoutPadding()
+            .encodeToString("""{"challenge":"$challenge"}""".toByteArray())
+        every { challengeStore.consume(challenge) } returns "authentication"
+        every { credentialStore.find("AA") } returns RegisteredCredential("AA", "closed", "user", "AA==", 6, null)
+        every { credentialStore.recordAssertion(any(), 7L) } returns true
+        every { keycloakClient.impersonate("user") } returns ("access" to "refresh")
+        every { closedParties.refusalFor("closed") } returns refusal
+        mockkObject(WebAuthnAssertionVerifier)
+        try {
+            every { WebAuthnAssertionVerifier.verify(any(), any(), challenge, any(), any()) } returns 7L
+
+            val response = resource.authComplete(AuthCompleteRequestDto("AA", "AA", clientData, "AA", "AA"))
+
+            assertThat(response.status).isEqualTo(403)
+        } finally {
+            unmockkObject(WebAuthnAssertionVerifier)
+        }
+        verify(exactly = 0) { keycloakClient.impersonate(any()) }
+        verify(exactly = 0) { deviceSessions.issue(any()) }
     }
 
     @Test

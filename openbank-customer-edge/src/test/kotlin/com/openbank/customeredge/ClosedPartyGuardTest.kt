@@ -22,6 +22,9 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class ClosedPartyGuardTest {
 
@@ -29,15 +32,18 @@ class ClosedPartyGuardTest {
     private var now = Instant.parse("2026-01-15T10:00:00Z")
     private val clock = mockk<Clock> { every { instant() } answers { now } }
     private val upstream = mockk<UpstreamClient>()
-    private val merges = mockk<PartyMergeResolver> { every { resolve(any()) } answers { firstArg() } }
+    private val merges = PartyMergeResolver(upstream, ObjectMapper(), clock, base, true)
     private val metrics = SimpleMeterRegistry()
     private val guard = ClosedPartyGuard(upstream, merges, ObjectMapper(), clock, metrics, base)
     private val party = UUID.randomUUID()
 
     private fun answer(id: UUID, status: Int, body: String) {
-        every { upstream.get("$base/api/v1/parties/$id", any()) } answers
-            { Response.status(status).entity(body).build() }
+        val url = "$base/api/v1/parties/$id"
+        every { upstream.get(url, any()) } answers { Response.status(status).entity(body).build() }
+        every { upstream.get(url, any(), any()) } answers { Response.status(status).entity(body).build() }
     }
+
+    private fun mergedInto(survivor: UUID, status: String) = """{"status":"$status","mergedIntoPartyId":"$survivor"}"""
 
     private fun failures() = metrics.counter(ClosedPartyGuard.LOOKUP_FAILED_COUNTER).count()
 
@@ -54,7 +60,7 @@ class ClosedPartyGuardTest {
 
     @Test
     fun `every other status passes, and so does a caller without a party`() {
-        listOf("PENDING_KYC", "ACTIVE", "SUSPENDED", "MERGED").forEach { status ->
+        listOf("PENDING_KYC", "ACTIVE", "SUSPENDED").forEach { status ->
             val id = UUID.randomUUID()
             answer(id, 200, """{"status":"$status"}""")
             assertThat(guard.refusalFor(id.toString())).describedAs(status).isNull()
@@ -67,12 +73,74 @@ class ClosedPartyGuardTest {
     }
 
     @Test
-    fun `a party merged into a closed one is refused`() {
-        val survivor = UUID.randomUUID()
-        every { merges.resolve(party) } returns survivor
-        answer(survivor, 200, """{"status":"CLOSED"}""")
+    fun `a duplicate is judged by its surviving party, also when the duplicate itself was closed later`() {
+        listOf("MERGED", "CLOSED").forEach { status ->
+            val served = UUID.randomUUID()
+            val active = UUID.randomUUID()
+            answer(served, 200, mergedInto(active, status))
+            answer(active, 200, """{"status":"ACTIVE"}""")
+            assertThat(guard.refusalFor(served.toString())).describedAs(status).isNull()
+            assertThat(merges.resolve(served)).describedAs(status).isEqualTo(active)
 
-        assertThat(guard.refusalFor(party.toString())?.status).isEqualTo(403)
+            val refused = UUID.randomUUID()
+            val closed = UUID.randomUUID()
+            answer(refused, 200, mergedInto(closed, status))
+            answer(closed, 200, """{"status":"CLOSED"}""")
+            assertThat(guard.refusalFor(refused.toString())?.status).describedAs(status).isEqualTo(403)
+        }
+    }
+
+    @Test
+    fun `closed duplicates that point at each other end the walk and count as not read`() {
+        val other = UUID.randomUUID()
+        answer(party, 200, mergedInto(other, "CLOSED"))
+        answer(other, 200, mergedInto(party, "CLOSED"))
+
+        assertThat(guard.refusalFor(party.toString())).isNull()
+        assertThat(failures()).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `a closed duplicate is not refused while its merge cannot be followed`() {
+        val url = "$base/api/v1/parties/$party"
+        answer(party, 200, mergedInto(UUID.randomUUID(), "CLOSED"))
+        every { upstream.get(url, any()) } answers { Response.status(502).build() }
+
+        assertThat(guard.refusalFor(party.toString())).isNull()
+        assertThat(failures()).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `parallel first requests of a party share one lookup`() {
+        val url = "$base/api/v1/parties/$party"
+        answer(party, 200, """{"status":"CLOSED"}""")
+        merges.resolve(party)
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        every { upstream.get(url, any(), any()) } answers {
+            started.countDown()
+            release.await(10, TimeUnit.SECONDS)
+            Response.ok("""{"status":"CLOSED"}""").build()
+        }
+        val pool = Executors.newFixedThreadPool(4)
+        try {
+            val first = pool.submit<Int?> { guard.refusalFor(party.toString())?.status }
+            assertThat(started.await(10, TimeUnit.SECONDS)).isTrue()
+            val arrived = CountDownLatch(3)
+            val rest = (1..3).map {
+                pool.submit<Int?> {
+                    arrived.countDown()
+                    guard.refusalFor(party.toString())?.status
+                }
+            }
+            assertThat(arrived.await(10, TimeUnit.SECONDS)).isTrue()
+            Thread.sleep(200) // lets the three reach the running lookup
+            release.countDown()
+            assertThat((rest + first).map { it.get(10, TimeUnit.SECONDS) }).containsOnly(403)
+        } finally {
+            pool.shutdownNow()
+        }
+        verify(exactly = 1) { upstream.get(url, any(), 1000L) }
     }
 
     @Test
@@ -92,7 +160,8 @@ class ClosedPartyGuardTest {
         answer(party, 200, "not json")
         assertThat(guard.refusalFor(party.toString())).isNull()
         val other = UUID.randomUUID()
-        every { upstream.get("$base/api/v1/parties/$other", any()) } throws IllegalStateException("down")
+        answer(other, 200, """{"status":"ACTIVE"}""")
+        every { upstream.get("$base/api/v1/parties/$other", any(), any()) } throws IllegalStateException("down")
         assertThat(guard.refusalFor(other.toString())).isNull()
         assertThat(failures()).isEqualTo(2.0)
     }
@@ -111,7 +180,7 @@ class ClosedPartyGuardTest {
         answer(party, 502, "{}")
         now += Duration.ofDays(30)
         assertThat(guard.refusalFor(party.toString())?.status).isEqualTo(403)
-        verify(exactly = 2) { upstream.get(any(), any()) }
+        verify(exactly = 2) { upstream.get(any(), any(), any()) }
     }
 
     @Test
