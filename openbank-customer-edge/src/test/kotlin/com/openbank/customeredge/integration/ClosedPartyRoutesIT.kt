@@ -7,7 +7,6 @@ package com.openbank.customeredge.integration
 import com.openbank.customeredge.contract.StubUpstreamResource
 import com.openbank.customeredge.infrastructure.rest.ClosedPartyAllowed
 import com.openbank.customeredge.infrastructure.rest.ClosedPartyGuard
-import com.openbank.customeredge.infrastructure.rest.CustomerEdgeResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
@@ -22,6 +21,7 @@ import io.smallrye.mutiny.Uni
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.HttpMethod
 import jakarta.ws.rs.Path
+import jakarta.ws.rs.core.MediaType
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -133,7 +133,8 @@ class ClosedPartyRoutesIT {
         StubUpstreamResource.stub("/api/v1/parties/$id", body = """{"id":"$id","status":"$status"}""")
 
     private fun routes(): List<Route> {
-        val root = Paths.get(CustomerEdgeResource::class.java.protectionDomain.codeSource.location.toURI())
+        // Quarkus loads the classes itself and names no source for them, so the build output is read.
+        val root = Paths.get("build/classes/kotlin/main")
         val names = Files.walk(root.resolve("com/openbank/customeredge")).use { files ->
             files.map { root.relativize(it).toString() }.filter { it.endsWith(".class") }.toList()
         }
@@ -152,6 +153,11 @@ class ClosedPartyRoutesIT {
         val path = parts.joinToString("") { "/" + it.value.trim('/') }.trimEnd('/')
             .replace(Regex("\\{[^}]+}"), UNKNOWN_PARTY)
         val consumes = method.getAnnotation(Consumes::class.java) ?: type.getAnnotation(Consumes::class.java)
-        return Route(verb, path, consumes?.value?.firstOrNull() ?: "application/json", method)
+        val contentType = when (val declared = consumes?.value?.firstOrNull()) {
+            null -> "application/json"
+            MediaType.WILDCARD -> "application/octet-stream"
+            else -> declared
+        }
+        return Route(verb, path, contentType, method)
     }
 }
