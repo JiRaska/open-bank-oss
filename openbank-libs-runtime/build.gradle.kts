@@ -57,6 +57,9 @@ dependencies {
     compileOnly("jakarta.interceptor:jakarta.interceptor-api:2.2.0")
     compileOnly("jakarta.inject:jakarta.inject-api:2.0.1")
     compileOnly("org.eclipse.microprofile.config:microprofile-config-api:3.1")
+    // OidcClientRefreshMarginCustomizer (#20421): SmallRye Config is the implementation every Quarkus
+    // service already runs on. Version = what the current quarkus-bom manages.
+    compileOnly("io.smallrye.config:smallrye-config-core:3.17.2")
     compileOnly("org.jboss.logging:jboss-logging:3.6.2.Final")
     compileOnly("io.quarkus:quarkus-redis-client:${libs.versions.quarkus.asProvider().get()}")
     compileOnly("io.smallrye.reactive:mutiny-kotlin:3.1.1")
@@ -151,6 +154,7 @@ dependencies {
     // classification test instantiates the real class so the by-name map key can never drift
     // from the class it names. Already in gradle/verification-metadata.xml (services resolve it).
     testImplementation("io.quarkus.resteasy.reactive:resteasy-reactive:${libs.versions.quarkus.asProvider().get()}")
+    testImplementation("io.smallrye.config:smallrye-config-core:3.17.2")
     testImplementation("org.jboss.logging:jboss-logging:3.6.2.Final")
     testImplementation("jakarta.enterprise:jakarta.enterprise.cdi-api:4.1.0")
     // Kept in sync with the compileOnly pin above — CVE-2026-40984, issue #5482.
