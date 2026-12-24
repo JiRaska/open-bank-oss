@@ -148,7 +148,7 @@ object SigningPolicySummary {
     fun money(node: JsonNode, fallbackCurrency: String?): Money? {
         if (node.isMissingNode || node.isNull) return null
         val raw = if (node.isObject) node.path("amount") else node
-        val amount = raw.asText().toBigDecimalOrNull() ?: return null
+        val amount = DecimalBounds.MONEY.parse(raw) ?: return null
         val currency = if (node.isObject) node.path("currency").textOrNull() ?: fallbackCurrency else fallbackCurrency
         return Money(amount, currency)
     }
