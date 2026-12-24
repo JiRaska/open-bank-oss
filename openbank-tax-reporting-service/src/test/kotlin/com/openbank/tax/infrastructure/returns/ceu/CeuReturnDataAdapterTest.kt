@@ -99,7 +99,7 @@ class CeuReturnDataAdapterTest {
             catalogue, definition, "company", period, revision, data.values, data.lines, "system:ceu", at,
         ).approve("alice", at).submit("SDAT", "alice", at)
         val r = acknowledged?.let { submitted.acknowledge(it, if (it) "ACK" else "rejected", "bob", at) } ?: submitted
-        returns.insert(r)
+        returns.stored.add(r)
         return r
     }
 

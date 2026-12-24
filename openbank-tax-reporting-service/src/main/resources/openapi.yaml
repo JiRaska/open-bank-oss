@@ -269,7 +269,8 @@ paths:
       description: >-
         Unlike /breaches, one undeclared input does not withhold the whole answer. `breaches` is the
         complete list only when `complete` is true; every periodic return whose never-started periods
-        could not be judged is named in `unchecked` with the reason.
+        could not be judged is named in `unchecked` with the reason. A working-day feed with no start of
+        its own is not live and appears in neither list.
       operationId: getStatutoryReturnDeadlineStatus
       responses:
         '200':

@@ -54,6 +54,7 @@ export default function StatutoryReturnsPage() {
           <p>{t('Sestavení, schválení a záznam odeslání provádí pouze operátor (ROLE_OPERATOR). Schválit nesmí ten, kdo revizi sestavil (čtyři oči) — služba to odmítne.',
             'Only an operator (ROLE_OPERATOR) assembles, approves and records submission. The person who assembled a revision may not approve it (four eyes) — the service refuses.')}</p>
         </section>
+        {state.data.truncated && <p role="status">{t('Tato stránka vychází jen z 2 000 naposledy sestavených revizí. Starší najdete v registru podání.', 'This page covers only the 2,000 most recently assembled revisions. Find older ones in the submission register.')}</p>}
         <CatalogueSection catalogues={state.data.catalogues} returns={state.data.returns} onChanged={reload} />
         <section aria-labelledby="breaches-heading" className="card" style={{ padding: 20, marginBottom: 16 }}>
           <h2 id="breaches-heading">{t('Překročené termíny', 'Missed deadlines')}</h2>
@@ -69,7 +70,6 @@ export default function StatutoryReturnsPage() {
         <CeuSection returns={state.data.returns} />
         <section aria-labelledby="returns-heading" className="card" style={{ padding: 20 }}>
           <h2 id="returns-heading">{t('Revize výkazů', 'Return revisions')}</h2>
-          {state.data.truncated && <p role="status">{t('Zobrazeno je jen 2 000 naposledy sestavených revizí. Starší najdete v registru podání.', 'Only the 2,000 most recently assembled revisions are shown. Find older ones in the submission register.')}</p>}
           {state.data.returns.length === 0 ? <p>{t('API zatím nevrátilo žádnou sestavenou revizi.', 'The API has not returned any built revision yet.')}</p> :
             <ul>{state.data.returns.map(item =>
               <li key={item.id} style={{ marginBottom: 8 }}>

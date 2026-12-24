@@ -60,7 +60,7 @@ describe('statutory returns read-only view', () => {
     pages = 0
     vi.stubGlobal('fetch', serve(Infinity))
     render(<LanguageProvider initialLanguage="en"><StatutoryReturnsPage /></LanguageProvider>)
-    expect(await screen.findByText(/Only the 2,000 most recently assembled/)).toBeInTheDocument()
+    expect(await screen.findByText(/covers only the 2,000 most recently assembled/)).toBeInTheDocument()
     expect(pages).toBe(10)
   })
 
