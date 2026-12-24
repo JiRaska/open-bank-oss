@@ -12,4 +12,17 @@
 -- Rollback note: none from this database. The value then exists only in tax_id_ciphertext, or in a
 -- backup taken before this ran.
 
+DO $$
+DECLARE
+    unverified BIGINT;
+BEGIN
+    SELECT count(*) INTO unverified
+      FROM parties
+     WHERE btrim(tax_id) <> ''
+       AND (tax_id_verified_at IS NULL OR tax_id_ciphertext IS NULL OR tax_id_blind_index IS NULL);
+    IF unverified > 0 THEN
+        RAISE EXCEPTION 'tax_id backfill is not verified for % row(s); nothing was removed (runbook 0038)', unverified;
+    END IF;
+END $$;
+
 UPDATE parties SET tax_id = NULL, tax_id_verified_at = NULL WHERE tax_id IS NOT NULL;
