@@ -78,11 +78,15 @@ No migration activation, client cutover or deployment is authorized by these sou
 
 ## Accounting outbox delivery
 
-One dispatch sends up to 16 accounting intents at once, each for a different fund, and the delivery
-bulkhead admits the same number. This service does not publish the shared outbox backlog and
-oldest-age gauges yet; the repository queries behind them count every intent that is neither `SENT`
-nor `DEAD`, including one that is claimed or waiting for a retry. A late failure that finds the row already `SENT` or `DEAD` changes nothing: `markFailed`
-returns `null` and no failure is counted.
+Accounting intents are delivered one at a time. Each claim takes one row, and one run keeps claiming
+until nothing is due or its time budget ends. Delivery stores its receipts in this service's database,
+so two deliveries must not run at once on the same database session.
 
-Purging `DEAD` rows is off by default. Keep `openbank.outbox.retention.dead-enabled` off in this
-service: a `DEAD` row is an accounting intent that was never delivered, and deleting it loses the intent.
+This service does not publish the shared outbox backlog and oldest-age gauges yet; the repository
+queries behind them count every intent that is neither `SENT` nor `DEAD`, including one that is claimed
+or waiting for a retry. A late failure that finds the row already `SENT` or `DEAD` changes nothing:
+`markFailed` returns `null` and no failure is counted.
+
+The shared purge of `DEAD` rows is off by default, and this outbox is exempt from it even when it is
+switched on. The fee payload also survives in `pension_fund_fee_intents`, but the `DEAD` outbox row is
+the only one that can be requeued for delivery, so deleting it would leave the accounting day blocked.

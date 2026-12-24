@@ -5,7 +5,6 @@ package com.openbank.pensionfund.infrastructure.accounting
 
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.persistence.outbox.AbstractOutboxDispatcher
-import com.openbank.libs.persistence.outbox.OutboxDispatch
 import com.openbank.libs.persistence.outbox.OutboxEntry
 import com.openbank.libs.persistence.outbox.OutboxEventPublisher
 import com.openbank.libs.persistence.outbox.OutboxRepository
@@ -30,6 +29,10 @@ class PensionAccountingDispatcher(
     override val outboxRepository: OutboxRepository get() = repo
     override val outboxEventPublisher: OutboxEventPublisher get() = publisher
 
+    // The publisher stores receipts through Panache, whose session lives on the Vert.x context that all
+    // deliveries of one batch share. One row per claim keeps them apart; the drain loop takes the next.
+    override val dispatchBatchSize: Int get() = 1
+
     @Scheduled(
         every = "\${openbank.pension-fund.accounting.poll-interval:5s}",
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
@@ -41,9 +44,7 @@ class PensionAccountingDispatcher(
         if (config.deliveryEnabled()) dispatchScheduledBatch()
     }
 
-    // ADR-0327 D6: the v2 loop starts up to SEND_CONCURRENCY deliveries of one batch at once, each for
-    // a different fund. A smaller bulkhead rejects the overflow, which abandons the whole batch.
-    @Bulkhead(OutboxDispatch.SEND_CONCURRENCY)
+    @Bulkhead(1)
     @Timeout(DELIVERY_TIMEOUT_MS)
     override suspend fun publishWithResilience(entry: OutboxEntry) = publisher.publish(entry)
 }

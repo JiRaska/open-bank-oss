@@ -137,13 +137,15 @@ Publikace NAV uchová záměry nepeněžního poplatku pro samostatnou knihu fon
 
 ## Doručování účetního outboxu
 
-Jedno spuštění odesílá současně až 16 účetních záměrů, každý pro jiný fond, a bulkhead doručování
-připouští stejný počet. Služba zatím nepublikuje sdílené metriky počtu nedoručených řádků a stáří
-nejstaršího z nich; dotazy repository, ze kterých tyto metriky vycházejí, počítají každý záměr, který
-není `SENT` ani `DEAD`, včetně převzatého nebo čekajícího na další pokus. Pozdní selhání,
-které najde řádek už ve stavu `SENT` nebo `DEAD`, nic nezmění: `markFailed` vrátí `null` a selhání
-se nezapočítá.
+Účetní záměry se doručují po jednom. Každé převzetí vezme jeden řádek a jedno spuštění přebírá další,
+dokud není co doručit nebo nevyprší jeho časový limit. Doručení ukládá potvrzení do databáze této
+služby, proto dvě doručení nesmějí běžet současně nad stejnou databázovou session.
 
-Mazání řádků `DEAD` je ve výchozím stavu vypnuté. V této službě nechte
-`openbank.outbox.retention.dead-enabled` vypnuté: řádek `DEAD` je účetní záměr, který nebyl nikdy
-doručen, a jeho smazáním se záměr ztratí.
+Služba zatím nepublikuje sdílené metriky počtu nedoručených řádků a stáří nejstaršího z nich; dotazy
+repository, ze kterých tyto metriky vycházejí, počítají každý záměr, který není `SENT` ani `DEAD`,
+včetně převzatého nebo čekajícího na další pokus. Pozdní selhání, které najde řádek už ve stavu `SENT`
+nebo `DEAD`, nic nezmění: `markFailed` vrátí `null` a selhání se nezapočítá.
+
+Sdílené mazání řádků `DEAD` je ve výchozím stavu vypnuté a tento outbox je z něj vyňatý i po zapnutí.
+Obsah poplatku zůstává také v `pension_fund_fee_intents`, ale řádek `DEAD` v outboxu je jediný, který
+lze znovu zařadit k doručení. Jeho smazání by proto nechalo účetní den zablokovaný.
