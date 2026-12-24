@@ -26,11 +26,18 @@ import java.time.ZoneOffset
 import java.util.UUID
 
 /**
- * The publish gate's synthetic portfolio: a pure function of its arguments, sized by the gate. A port,
- * because the generator speaks movement vocabulary the kernel does not carry (ADR-0257).
+ * The publish gate's synthetic portfolio: a pure function of its arguments, sized by the gate and shaped
+ * for the products [replayed] describe. A port, because the generator speaks movement vocabulary the
+ * kernel does not carry (ADR-0257).
  */
 fun interface SyntheticPortfolioSource {
-    fun generate(seed: Long, size: Int, currency: String, from: LocalDate, to: LocalDate): ReplayPortfolio
+    fun generate(
+        seed: Long,
+        size: Int,
+        currency: String,
+        range: ReplayRange,
+        replayed: List<ProductRevisionIr>,
+    ): ReplayPortfolio
 }
 
 /** What the checker states when the gate requires an acknowledgement (ADR-0352 §11.4). */
@@ -167,7 +174,7 @@ class PublishSimulationGate(
         // One permit from the replica's shared replay pool (backtest, explain, this gate): a run is
         // ~1 GB of short-lived allocation, so the cap bounds GC and CPU pressure; beyond it, 429.
         val result = permits.withPermit {
-            val portfolio = portfolios.generate(seed, PORTFOLIO_SIZE, currency, range.from, range.to)
+            val portfolio = portfolios.generate(seed, PORTFOLIO_SIZE, currency, range, listOfNotNull(baseline, candidate))
             engine.run(baseline ?: candidate, candidate, portfolio, range)
         }
         val changed = result.changedAccounts

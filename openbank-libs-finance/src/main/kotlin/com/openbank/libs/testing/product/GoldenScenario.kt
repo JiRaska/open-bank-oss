@@ -115,7 +115,7 @@ data class GoldenScenario(
                 BalanceSample(LocalDate.parse(it.getValue("on") as String), dec(it["balance"]))
             },
             parameters = (t["parameters"] as? Map<String, Any?> ?: emptyMap()).mapValues { dec(it.value) },
-            loanDue = (t["loanDue"] as? Map<*, *>)?.let { loanDue(it) },
+            loanDue = t["loanDue"]?.let { loanDue(requireNotNull(it as? Map<*, *>) { "loanDue must be an object" }) },
         )
 
         @Suppress("UNCHECKED_CAST")

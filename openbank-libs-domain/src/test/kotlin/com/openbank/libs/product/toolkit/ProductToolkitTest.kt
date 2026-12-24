@@ -100,6 +100,9 @@ class ProductToolkitTest {
                 ProductToolkit.simulate(loan, fixture.replace(interest, wrong), IrFixtures.StubArithmetic)
             }.isInstanceOf(ProductInputException::class.java).hasMessageContaining("loanDue needs exactly")
         }
+        assertThatThrownBy {
+            ProductToolkit.simulate(loan, fixture.replace(due, "\"loanDue\":\"100\""), IrFixtures.StubArithmetic)
+        }.isInstanceOf(ProductInputException::class.java)
     }
 
     private fun postingPortfolio(vararg steps: String) = """

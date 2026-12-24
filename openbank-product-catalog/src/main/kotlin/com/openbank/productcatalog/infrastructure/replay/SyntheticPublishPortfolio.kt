@@ -5,12 +5,15 @@
 package com.openbank.productcatalog.infrastructure.replay
 
 import com.openbank.libs.product.ir.EventKind
+import com.openbank.libs.product.ir.LoanDue
 import com.openbank.libs.product.ir.Posting
 import com.openbank.libs.product.ir.PostingDirection
+import com.openbank.libs.product.ir.ProductRevisionIr
 import com.openbank.libs.product.ir.ProductState
 import com.openbank.libs.product.replay.ReplayAccount
 import com.openbank.libs.product.replay.ReplayPortfolio
 import com.openbank.libs.product.replay.ReplayPosting
+import com.openbank.libs.product.replay.ReplayRange
 import com.openbank.productcatalog.application.SyntheticPortfolioSource
 import jakarta.enterprise.context.ApplicationScoped
 import java.math.BigDecimal
@@ -18,7 +21,7 @@ import java.time.LocalDate
 import java.util.SplittableRandom
 
 /**
- * The publish gate's server-side synthetic portfolio: a pure function of `(seed, size, currency, range)`.
+ * The publish gate's server-side synthetic portfolio: a pure function of its arguments.
  *
  * The phase-4 generator (`SyntheticPortfolio` in openbank-libs-testing) is built on kotest and that
  * module must never reach a service's production classpath, so this is a deliberately small
@@ -26,14 +29,34 @@ import java.util.SplittableRandom
  * tail), some holdings opened inside the range, and four behaviour classes (saver, salaried, spender,
  * dormant) with month-end credits, so schedules and postings meet on the same days. Debits never
  * exceed the running balance: the gate measures the revision, not the overdraft rule.
+ *
+ * When any replayed revision allocates repayments, every holding is a loan instead: it owes fees,
+ * penalty, interest and principal (each component is absent on some holdings) and is repaid monthly,
+ * in part, exactly, or by more than is owed, so allocation, clearance and refusal are all replayed.
+ * Both revisions see the same loans; what is due does not grow during the replay, because the
+ * instalment plan is the consumer's and not part of the revision.
  */
 @ApplicationScoped
 class SyntheticPublishPortfolio : SyntheticPortfolioSource {
 
-    override fun generate(seed: Long, size: Int, currency: String, from: LocalDate, to: LocalDate): ReplayPortfolio {
+    override fun generate(
+        seed: Long,
+        size: Int,
+        currency: String,
+        range: ReplayRange,
+        replayed: List<ProductRevisionIr>,
+    ): ReplayPortfolio {
         require(size > 0) { "size must be positive" }
         val random = SplittableRandom(seed)
-        val holdings = (0 until size).map { i -> holding("syn-%06d".format(i), random.split(), currency, from, to) }
+        val loans = replayed.any { it.repayment != null }
+        val holdings = (0 until size).map { i ->
+            val id = "syn-%06d".format(i)
+            if (loans) {
+                loan(id, random.split(), currency, range.from, range.to)
+            } else {
+                holding(id, random.split(), currency, range.from, range.to)
+            }
+        }
         return ReplayPortfolio(holdings, seed)
     }
 
@@ -61,6 +84,56 @@ class SyntheticPublishPortfolio : SyntheticPortfolioSource {
             ProductState(currency = currency, balance = balance, openedOn = openedOn),
             postings(pattern, balance, salary, start, to, random),
         )
+    }
+
+    private fun loan(
+        id: String,
+        random: SplittableRandom,
+        currency: String,
+        from: LocalDate,
+        to: LocalDate,
+    ): ReplayAccount {
+        val due = LoanDue(
+            fees = sometimes(random, LOAN_FEE_MAX_CENTS),
+            penalty = sometimes(random, LOAN_FEE_MAX_CENTS),
+            interest = sometimes(random, LOAN_INTEREST_MAX_CENTS),
+            principal = cents(random.nextLong(1, LOAN_PRINCIPAL_MAX_CENTS)),
+        )
+        val state = ProductState(
+            currency = currency,
+            balance = BigDecimal.ZERO,
+            openedOn = from.minusDays(random.nextInt(MIN_AGE_DAYS, MAX_AGE_DAYS).toLong()),
+            loanDue = due,
+        )
+        return ReplayAccount(id, state, repayments(due, from, to, random))
+    }
+
+    private fun sometimes(random: SplittableRandom, maxCents: Long): BigDecimal =
+        if (random.nextInt(PERCENT) < COMPONENT_DUE_PERCENT) cents(random.nextLong(1, maxCents)) else cents(0)
+
+    /** Month-end repayments of a random part of the opening debt; the last one is exact or one cent over. */
+    private fun repayments(due: LoanDue, from: LocalDate, to: LocalDate, random: SplittableRandom): List<ReplayPosting> {
+        var left = due.fees + due.penalty + due.interest + due.principal
+        val out = ArrayList<ReplayPosting>()
+        fun repay(on: LocalDate, amount: BigDecimal) {
+            out += ReplayPosting(on, Posting(EventKind.TRANSFER_IN, PostingDirection.CREDIT, amount))
+        }
+        val monthEnds = generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }
+            .filter { it.dayOfMonth == it.lengthOfMonth() }.toList()
+        for ((i, on) in monthEnds.withIndex()) {
+            if (left.signum() == 0) break
+            val leftCents = left.unscaledValue().toLong()
+            if (i == monthEnds.lastIndex || random.nextInt(CLEAR_ONE_IN) == 0) {
+                if (random.nextBoolean()) repay(on, left + ONE_CENT)
+                repay(on, left)
+                left = cents(0)
+            } else {
+                val part = cents(random.nextLong(1, leftCents / REPAYMENT_PARTS + 2).coerceAtMost(leftCents))
+                repay(on, part)
+                left -= part
+            }
+        }
+        return out
     }
 
     private fun postings(
@@ -119,6 +192,13 @@ class SyntheticPublishPortfolio : SyntheticPortfolioSource {
         private const val WITHDRAW_MAX_CENTS = 50_000L
         private const val SALARY_MIN_CENTS = 90_000L
         private const val SALARY_MAX_CENTS = 600_000L
+        private const val COMPONENT_DUE_PERCENT = 60
+        private const val LOAN_FEE_MAX_CENTS = 10_000L
+        private const val LOAN_INTEREST_MAX_CENTS = 100_000L
+        private const val LOAN_PRINCIPAL_MAX_CENTS = 1_000_000L
+        private const val CLEAR_ONE_IN = 12
+        private const val REPAYMENT_PARTS = 4
+        private val ONE_CENT: BigDecimal = BigDecimal.valueOf(1, 2)
 
         /** Cumulative percent, then a balance band in cents: 35 % under 1 000, 40 % to 10 000, 20 % to 100 000, 5 % tail. */
         private val BANDS = listOf(

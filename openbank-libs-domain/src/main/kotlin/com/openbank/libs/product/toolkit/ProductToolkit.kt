@@ -294,7 +294,7 @@ internal object PortfolioFixture {
         },
         parameters = (t["parameters"] as? Map<*, *> ?: emptyMap<String, Any?>())
             .entries.associate { (k, v) -> k as String to dec(v) },
-        loanDue = (t["loanDue"] as? Map<*, *>)?.let { loanDue(it) },
+        loanDue = t["loanDue"]?.let { loanDue(obj(it, "loanDue")) },
     )
 
     private fun event(t: Map<String, Any?>): ProductEvent {

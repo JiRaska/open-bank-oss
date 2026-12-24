@@ -93,4 +93,15 @@ class ProductStateTransitionTest {
         )
         assertThat(d.balance).isEqualByComparingTo("75")
     }
+
+    @Test
+    fun `an accepted repayment of a loan is recorded but is not a deposit`() {
+        val due = LoanDue(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal("20"), BigDecimal("80"))
+        val loan = IrFixtures.state("0").copy(loanDue = due)
+        val repayment = Posting(EventKind.TRANSFER_IN, PostingDirection.CREDIT, BigDecimal("50"))
+        val s = ProductStateTransition.applyPosting(loan, repayment, day)
+        assertThat(s.balance).isEqualByComparingTo("0")
+        assertThat(s.loanDue).isEqualTo(due)
+        assertThat(s.events.single().kind).isEqualTo(EventKind.TRANSFER_IN)
+    }
 }

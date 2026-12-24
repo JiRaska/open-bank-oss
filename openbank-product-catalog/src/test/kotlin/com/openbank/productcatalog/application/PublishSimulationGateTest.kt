@@ -5,16 +5,19 @@
 package com.openbank.productcatalog.application
 
 import com.openbank.libs.finance.deposit.FinanceProductArithmetic
+import com.openbank.libs.product.ir.ProductInterpreter
 import com.openbank.libs.product.ir.ProductIrParser
+import com.openbank.libs.product.replay.ProductReplay
+import com.openbank.libs.product.replay.ReplayRange
 import com.openbank.productcatalog.infrastructure.replay.SyntheticPublishPortfolio
-import org.assertj.core.api.Assertions.assertThat
-import org.assertj.core.api.Assertions.assertThatThrownBy
-import org.junit.jupiter.api.Test
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.UUID
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.Test
 
 /** The ADR-0352 §11.4 simulation gate's decision table, over the real interpreter and generator. */
 class PublishSimulationGateTest {
@@ -116,14 +119,57 @@ class PublishSimulationGateTest {
             .isNotEqualTo(PublishSimulationGate.seedOf(offeringId, raised.revisionHash, null))
             .isNotEqualTo(PublishSimulationGate.seedOf(UUID.randomUUID(), raised.revisionHash, published.revisionHash))
         val generator = SyntheticPublishPortfolio()
-        val p1 = generator.generate(a.portfolioSeed, 25, "EUR", a.rangeFrom, a.rangeTo)
-        val p2 = generator.generate(a.portfolioSeed, 25, "EUR", a.rangeFrom, a.rangeTo)
+        val range = ReplayRange(a.rangeFrom, a.rangeTo, ZoneOffset.UTC)
+        val p1 = generator.generate(a.portfolioSeed, 25, "EUR", range, listOf(published, raised))
+        val p2 = generator.generate(a.portfolioSeed, 25, "EUR", range, listOf(published, raised))
         assertThat(p2).isEqualTo(p1)
         assertThat(p1.accounts).hasSize(25)
         assertThat(p1.accounts.flatMap { it.postings }).isNotEmpty()
         assertThat(p1.accounts.flatMap { it.postings }.map { it.on }).allSatisfy {
             assertThat(it).isBetween(a.rangeFrom, a.rangeTo)
         }
+    }
+
+    private fun loan(vararg order: String) = ProductIrParser.parse(
+        """{"irVersion": 2, "productCode": "LOAN-TEST", "currency": "CZK",
+           "repayment": {"ruleId": "repayment.order", "allocationOrder": [${order.joinToString { "\"$it\"" }}]},
+           "hooks": {"prePosting": [{"ruleId": "pre.allocate", "action": {"type": "ALLOCATE_REPAYMENT"}}]}}""",
+    )
+
+    @Test
+    fun `a first loan publication replays loans that are partly repaid, cleared and overpaid`() {
+        val loan = loan("FEES", "PENALTY", "INTEREST", "PRINCIPAL")
+        val v = gate.evaluate(offeringId, loan, null, null, "CZK")
+        assertThat(v.kind).isEqualTo(PublishSimulationGate.FIRST_PUBLISH)
+        assertThat(v.valid).isTrue()
+
+        val range = ReplayRange(v.rangeFrom, v.rangeTo, ZoneOffset.UTC)
+        val portfolio = SyntheticPublishPortfolio()
+            .generate(v.portfolioSeed, v.portfolioSize, "CZK", range, listOf(loan))
+        val result = ProductReplay(ProductInterpreter(FinanceProductArithmetic)).run(loan, portfolio, range)
+        assertThat(result.conserved).isTrue()
+        // Every generated debt is cleared by its last repayment, so everything accepted equals everything owed.
+        val owed = portfolio.accounts.sumOf {
+            val due = checkNotNull(it.initialState.loanDue)
+            due.fees + due.penalty + due.interest + due.principal
+        }
+        assertThat(result.conservation.getValue("CZK").credit).isEqualByComparingTo(owed)
+        assertThat(result.accounts).allSatisfy { assertThat(it.finalBalance).isEqualByComparingTo("0") }
+        assertThat(result.accounts.sumOf { it.acceptedPostings }).isGreaterThan(v.portfolioSize)
+        assertThat(result.accounts.sumOf { it.rejectedPostings }).isPositive()
+    }
+
+    @Test
+    fun `a changed allocation order changes outcomes and requires an acknowledgement`() {
+        val interestFirst = loan("INTEREST", "FEES", "PENALTY", "PRINCIPAL")
+        val v = gate.evaluate(
+            offeringId, interestFirst, baselineId, loan("FEES", "PENALTY", "INTEREST", "PRINCIPAL"), "CZK",
+        )
+        assertThat(v.kind).isEqualTo(PublishSimulationGate.NEW_CONTRACTS)
+        assertThat(v.valid).isTrue()
+        assertThat(v.identical).isFalse()
+        assertThat(v.changedAccounts).isPositive()
+        assertThat(v.acknowledgementRequired).isTrue()
     }
 
     @Test

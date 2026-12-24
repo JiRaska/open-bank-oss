@@ -72,8 +72,15 @@ object ProductStateTransition {
         }
     }
 
-    /** Applies a customer posting (the thing a `prePosting` hook was asked about) once it is accepted. */
+    /**
+     * Applies a customer posting (the thing a `prePosting` hook was asked about) once it is accepted.
+     * On a loan ([ProductState.loanDue] present) an incoming posting is a repayment: the instruction that
+     * allocated it already moved the due amounts, so it is no deposit and leaves [ProductState.balance].
+     */
     fun applyPosting(state: ProductState, posting: Posting, on: LocalDate): ProductState {
+        if (state.loanDue != null && posting.direction == PostingDirection.CREDIT) {
+            return state.copy(events = state.events + AccountEvent(posting.kind, on, posting.amount))
+        }
         val signed = if (posting.direction == PostingDirection.CREDIT) posting.amount else posting.amount.negate()
         val balance: BigDecimal = state.balance + signed
         return state.copy(
