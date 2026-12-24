@@ -8,13 +8,10 @@ import com.openbank.libs.api.error.ApiError
 import com.openbank.libs.api.error.ErrorCode
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.flags.FeatureDisabledException
-import com.openbank.libs.security.FieldProtectionException
 import com.openbank.party.application.port.`in`.PartyMandateRejectedException
 import com.openbank.party.application.port.out.GdprAggregationAuthException
 import com.openbank.party.application.usecase.PartyMergeRejectedException
 import com.openbank.party.domain.model.AmlProfileNotApplicableException
-import com.openbank.party.domain.model.PartyErasureBlockedException
-import com.openbank.party.domain.model.PartyErasureHoldConflictException
 import io.quarkus.security.AuthenticationFailedException
 import io.quarkus.security.ForbiddenException
 import io.vertx.pgclient.PgException
@@ -22,7 +19,6 @@ import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import jakarta.ws.rs.ext.ExceptionMapper
 import jakarta.ws.rs.ext.Provider
-import org.jboss.logging.Logger
 import java.time.Instant
 
 // PartyNotFoundException / PartyAlreadyExistsException: mapped by libs-runtime's
@@ -189,52 +185,6 @@ class AmlProfileNotApplicableMapper : ExceptionMapper<AmlProfileNotApplicableExc
         .entity(mapOf("error" to "AML_PROFILE_NOT_APPLICABLE", "message" to e.message))
         .type(MediaType.APPLICATION_JSON)
         .build()
-}
-
-/** An erasure guard refused: the message names every condition that has to end first. */
-@Provider
-class PartyErasureBlockedMapper : ExceptionMapper<PartyErasureBlockedException> {
-    override fun toResponse(e: PartyErasureBlockedException) = conflict(e)
-}
-
-@Provider
-class PartyErasureHoldConflictMapper : ExceptionMapper<PartyErasureHoldConflictException> {
-    override fun toResponse(e: PartyErasureHoldConflictException) = conflict(e)
-}
-
-private fun conflict(e: RuntimeException): Response = Response.status(Response.Status.CONFLICT).entity(
-    ApiError(
-        Ids.randomId().toString(),
-        Response.Status.CONFLICT.statusCode,
-        ErrorCode.CONFLICT.code,
-        e.message ?: "Conflict",
-        timestamp = Instant.now(),
-    ),
-).build()
-
-/**
- * A sealed field could not be written or opened (key service down, or a ciphertext that belongs to another
- * row). 503 with a fixed message: the cause names the key and must not reach the caller.
- */
-@Provider
-class FieldProtectionMapper : ExceptionMapper<FieldProtectionException> {
-    override fun toResponse(e: FieldProtectionException): Response {
-        val trace = Ids.randomId().toString()
-        log.errorf(e, "Field protection failed, trace %s", trace)
-        return Response.status(Response.Status.SERVICE_UNAVAILABLE).entity(
-            ApiError(
-                trace,
-                Response.Status.SERVICE_UNAVAILABLE.statusCode,
-                "FIELD_PROTECTION_UNAVAILABLE",
-                "A protected field is temporarily unavailable",
-                timestamp = Instant.now(),
-            ),
-        ).build()
-    }
-
-    private companion object {
-        val log: Logger = Logger.getLogger(FieldProtectionMapper::class.java)
-    }
 }
 
 private const val UNPROCESSABLE = 422

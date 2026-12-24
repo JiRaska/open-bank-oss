@@ -36,8 +36,8 @@ spec:
         # party-service or an older image stays quiet.
         - alert: PartyErasureMetricsAbsent
           expr: >-
-            count(openbank_workflow_last_success_age_seconds{workflow="party-erasure-monitor"}) > 0
-            unless on() count(openbank_party_erasure_missing) > 0
+            absent(openbank_party_erasure_missing)
+            and on() count(openbank_workflow_last_success_age_seconds{workflow="party-erasure-monitor"}) > 0
           for: 30m
           labels:
             severity: warning
