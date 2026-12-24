@@ -133,8 +133,8 @@ enum class NotificationTemplate(val variables: Set<String>) {
     /** The request ran out of time before collecting its signatures (APPROVAL_EXPIRED). */
     APPROVAL_EXPIRED(setOf("entityName", "kind", "amountFormatted", "payeeName")),
 
-    /** A fully approved payment was refused by the payment rail at release (PAYMENT_RELEASE_FAILED). */
-    PAYMENT_RELEASE_FAILED(setOf("entityName", "amountFormatted", "payeeName", "reason")),
+    /** A fully approved payment was not carried out at release (PAYMENT_RELEASE_FAILED). It names no reason. */
+    PAYMENT_RELEASE_FAILED(setOf("entityName", "amountFormatted", "payeeName")),
 
     // ── Pension participant notices (ADR-0334, #12392), produced by `openbank-pension-service` on
     // `openbank.notification.requests`. Copy is rendered in Czech or English by PensionCopy. The

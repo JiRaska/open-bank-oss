@@ -3253,7 +3253,7 @@ class CustomerEdgeResource(
             if (extractTextField(objectMapper, respBody, "status") == "SETTLED") sessions.markPaid(sessionTokenRaw)
         }
         auditPayment(resp, customer, "payments.domestic", amount, currency, creditorRaw, scaChallengeId, debit)
-        return resp
+        return CustomerPaymentView.of(objectMapper, resp)
     }
 
     /**
@@ -3370,7 +3370,7 @@ class CustomerEdgeResource(
      * "accepted" (RECEIVED/VALIDATED/SENT_TO_CLEARING) so the green success screen only appears once the
      * payment is irrevocably in clearing / credited (SETTLED), never on instruction acceptance alone.
      * Proxies domestic-payment GET /api/v1/domestic-payments/{id}, whose DomesticPaymentResponse carries
-     * `status` (and timestamps).
+     * `status`; the answer passes [CustomerPaymentView].
      *
      * Ownership (IDOR guard): domestic-payment's GET is not party-scoped, so the edge enforces it HERE —
      * the payment's debtorAccountId must belong to the JWT party. A malformed id, an upstream miss, and
@@ -3398,7 +3398,7 @@ class CustomerEdgeResource(
             ?.let { runCatching { UUID.fromString(it) }.getOrNull() }
             ?: return notFound("Payment not found")
         if (!ownsAccount(debtorAccountId, customer.partyId)) return notFound("Payment not found")
-        return resp
+        return CustomerPaymentView.of(objectMapper, resp)
     }
 
     // --- ADR-0385: customer review and selection for a pending connect ---
