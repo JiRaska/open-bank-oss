@@ -225,7 +225,9 @@ class ProductIrV2Test {
     fun `an AT_MATURITY schedule after a roll-over in one evaluation uses the new term`() {
         val mature = """{ "ruleId": "scheduled.mature", "trigger": "MATURITY", "action": { "type": "MATURE" } }"""
         val notice = """{ "ruleId": "scheduled.notice", "trigger": "MATURITY", "action":
-            { "type": "SCHEDULE", "hook": "scheduled", "tag": "NOTICE", "cadence": "AT_MATURITY" } }"""
+            { "type": "SCHEDULE", "hook": "scheduled", "tag": "NOTICE", "cadence": "AT_MATURITY" } },
+            { "ruleId": "scheduled.notify", "trigger": "NOTICE", "action":
+            { "type": "NOTIFY", "templateId": "maturity.notice" } }"""
         assertThat(termV2Json).contains(mature)
         val rollOver = ProductIrParser.parse(
             termV2Json.replace("\"maturityAction\": \"CAPITALISE\"", "\"maturityAction\": \"ROLL_OVER\"")
