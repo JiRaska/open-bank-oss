@@ -56,7 +56,11 @@ class PartyErasureRequestEntity {
     lateinit var expectedServices: String
 }
 
-data class PartyErasureOutcomeId(var partyId: UUID? = null, var service: String? = null) : Serializable
+data class PartyErasureOutcomeId(var partyId: UUID? = null, var service: String? = null) : Serializable {
+    private companion object {
+        const val serialVersionUID = 1L
+    }
+}
 
 @Entity
 @IdClass(PartyErasureOutcomeId::class)

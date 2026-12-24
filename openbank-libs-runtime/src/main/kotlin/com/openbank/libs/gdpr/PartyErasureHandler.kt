@@ -7,6 +7,7 @@ package com.openbank.libs.gdpr
 import com.fasterxml.jackson.core.JacksonException
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.libs.messaging.EventRetry
 import org.jboss.logging.Logger
 import java.time.Clock
@@ -77,18 +78,17 @@ object ErasureReportJson {
         put("partyId", report.partyId.toString())
         put("erasedAt", report.erasedAt.toString())
         put("occurredAt", report.reportedAt.toString())
-        putArray("items").apply {
-            report.items.forEach { item ->
-                addObject().apply {
-                    put("dataset", item.dataset)
-                    put("action", item.action.name)
-                    put("records", item.records)
-                    item.basis?.let { put("basis", it) }
-                    item.retainUntil?.let { put("retainUntil", it.toString()) }
-                }
-            }
-        }
+        val items = putArray("items")
+        report.items.forEach { write(items.addObject(), it) }
     }.toString()
+
+    private fun write(node: ObjectNode, item: ErasureItem) {
+        node.put("dataset", item.dataset)
+        node.put("action", item.action.name)
+        node.put("records", item.records)
+        item.basis?.let { node.put("basis", it) }
+        item.retainUntil?.let { node.put("retainUntil", it.toString()) }
+    }
 
     fun read(mapper: ObjectMapper, payload: String): ErasureReport {
         val node = mapper.readTree(payload)

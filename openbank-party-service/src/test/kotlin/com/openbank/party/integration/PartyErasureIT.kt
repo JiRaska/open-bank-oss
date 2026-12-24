@@ -11,7 +11,9 @@ import com.openbank.libs.gdpr.ErasureReport
 import com.openbank.libs.gdpr.ErasureReportJson
 import com.openbank.libs.testing.containers.PostgresRedpandaTestResource
 import com.openbank.party.application.port.out.PartyErasureRepository
+import com.openbank.party.domain.model.PartyEvents
 import com.openbank.party.infrastructure.kafka.ErasureOutcomeConsumer
+import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
 import io.quarkus.test.junit.QuarkusTest
@@ -150,7 +152,7 @@ class PartyErasureIT {
     fun `a hold placed after the guards ran still stops the transaction`() {
         val id = seedParty()
         place(id).then().statusCode(201)
-        val event = com.openbank.party.domain.model.PartyEvents.erased(id, Instant.now())
+        val event = PartyEvents.erased(id, Instant.now())
         val failure = runCatching { onEventLoop { erasures.erase(id, event, emptySet()) } }.exceptionOrNull()
         assertThat(failure).hasStackTraceContaining("legal hold")
         assertUntouched(id)
@@ -230,13 +232,13 @@ class PartyErasureIT {
                 "(gen_random_uuid(), ?, 'Payee', 'CZ6508000000192000145399', now())",
             "INSERT INTO party_documents (document_id, party_id, document_type, document_number, issuing_country) " +
                 "VALUES (gen_random_uuid(), ?, 'PASSPORT', 'TST000', 'CZ')",
-        ).forEach { sql ->
-            dataSource.connection.use { c ->
-                c.prepareStatement(sql).use { s ->
-                    s.setObject(1, id)
-                    s.executeUpdate()
-                }
-            }
+        ).forEach { insert(it, id) }
+    }
+
+    private fun insert(sql: String, id: UUID) = dataSource.connection.use { c ->
+        c.prepareStatement(sql).use { s ->
+            s.setObject(1, id)
+            s.executeUpdate()
         }
     }
 
@@ -268,12 +270,14 @@ class PartyErasureIT {
         }
 
         private fun serve(path: String, reply: () -> Pair<Int, String>) {
-            http.createContext(path) { ex ->
-                val (code, body) = reply()
-                ex.responseHeaders.add("Content-Type", "application/json")
-                ex.sendResponseHeaders(code, body.toByteArray().size.toLong())
-                ex.responseBody.use { it.write(body.toByteArray()) }
-            }
+            http.createContext(path) { answer(it, reply()) }
+        }
+
+        private fun answer(exchange: HttpExchange, reply: Pair<Int, String>) {
+            val body = reply.second.toByteArray()
+            exchange.responseHeaders.add("Content-Type", "application/json")
+            exchange.sendResponseHeaders(reply.first, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
         }
 
         override fun stop() = http.stop(0)
