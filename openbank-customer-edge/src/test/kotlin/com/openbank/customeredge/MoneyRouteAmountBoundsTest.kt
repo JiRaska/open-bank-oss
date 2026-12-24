@@ -5,6 +5,9 @@
 package com.openbank.customeredge
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.customeredge.application.port.out.BusinessSigningPort
+import com.openbank.customeredge.application.port.out.SigningReply
+import com.openbank.customeredge.infrastructure.rest.BusinessSigningHandlers
 import com.openbank.customeredge.infrastructure.rest.CustomerEdgeResource
 import com.openbank.customeredge.infrastructure.rest.DecimalBounds
 import com.openbank.customeredge.infrastructure.rest.EdgeJson
@@ -13,6 +16,7 @@ import com.openbank.customeredge.infrastructure.rest.UpstreamClient
 import com.openbank.customeredge.infrastructure.rest.inMemoryPaymentSessionStore
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -98,6 +102,42 @@ class MoneyRouteAmountBoundsTest {
     }
 
     @Test
+    fun `a signing policy with an amount outside the bounds is not forwarded`() {
+        val company = UUID.randomUUID()
+        val signing = mockk<BusinessSigningPort> {
+            every { changePolicy(company, any()) } returns SigningReply(ACCEPTED, """{"id":"a"}""")
+        }
+        val handlers = BusinessSigningHandlers(
+            signing,
+            mockk(),
+            mockk { every { resolve(any()) } answers { firstArg() } },
+            mockk { every { resolve(any(), any()) } returns company },
+            upstream,
+            mockk(relaxed = true),
+        ).apply {
+            jwt = edge.jwt
+            objectMapper = mapper
+        }
+        val policies = listOf<(String) -> String>(
+            { """{"rules":[{"minAmount":$it,"requiredSignatures":2}]}""" },
+            { """{"rules":[{"requiredSignatures":1},{"maxAmount":$it,"requiredSignatures":2}]}""" },
+            { """{"rules":[{"requiredSignatures":1}],"trustedPayeeCap":$it}""" },
+        )
+        val outside = (OUTSIDE.map { "\"$it\"" } + "1E400").map { """{"amount":$it,"currency":"CZK"}""" }
+        policies.forEach { policy ->
+            outside.forEach {
+                assertThat(handlers.changeSigningPolicy("$company", policy(it)).status).`as`(it).isEqualTo(BAD_REQUEST)
+            }
+        }
+        verify(exactly = 0) { signing.changePolicy(any(), any()) }
+        policies.forEach { policy ->
+            listOf("""{"amount":"50000","currency":"CZK"}""", "null").forEach {
+                assertThat(handlers.changeSigningPolicy("$company", policy(it)).status).`as`(it).isEqualTo(ACCEPTED)
+            }
+        }
+    }
+
+    @Test
     fun `the parser takes ordinary amounts as they were written`() {
         listOf("0.01", "250.00", "1E+3", "999999999999999.99", "-5").forEach { amount ->
             assertThat(DecimalBounds.MONEY.parse(amount)).`as`(amount).isEqualByComparingTo(amount)
@@ -133,6 +173,7 @@ class MoneyRouteAmountBoundsTest {
 
     private companion object {
         const val BAD_REQUEST = 400
+        const val ACCEPTED = 202
         const val TERM_MONTHS = 12
 
         /** Small enough to be harmless where the check is missing. */
