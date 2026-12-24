@@ -10,14 +10,14 @@ import com.openbank.libs.product.ir.ProductIrParser
 import com.openbank.libs.product.replay.ProductReplay
 import com.openbank.libs.product.replay.ReplayRange
 import com.openbank.productcatalog.infrastructure.replay.SyntheticPublishPortfolio
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.Test
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.UUID
-import org.assertj.core.api.Assertions.assertThat
-import org.assertj.core.api.Assertions.assertThatThrownBy
-import org.junit.jupiter.api.Test
 
 /** The ADR-0352 §11.4 simulation gate's decision table, over the real interpreter and generator. */
 class PublishSimulationGateTest {
