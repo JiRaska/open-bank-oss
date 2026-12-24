@@ -50,7 +50,9 @@ info:
   # 1.47.0 -> 1.47.1: descriptions only. The decline review texts state what the review supports.
   # 1.47.1 -> 1.48.0: additive — GET /api/v1/lending/parties/{partyId}/arrears, a boolean for
   #        whether any open loan of the party is past due on the bank accounting day (#19255).
-  version: 1.48.0
+  # 1.48.0 -> 1.49.0: additive — GET /api/v1/lending/parties/{partyId}/open-credit, a boolean that
+  #        party-service reads before a GDPR Art. 17 erasure (#15755).
+  version: 1.49.0
   description: >-
     Loan origination, servicing, collateral and IFRS 9 provisioning (ADR-0028). The loan book posts
     cash events to ledger-service and never owns balances. Credit decisions and collateral
@@ -462,6 +464,29 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PartyArrears' }
+        '403': { description: Caller is not permitted this action }
+
+  /api/v1/lending/parties/{partyId}/open-credit:
+    get:
+      tags: [Lending]
+      operationId: partyOpenCredit
+      summary: Whether this party has a loan or a loan application that is not finished
+      description: >-
+        Asked by party-service before a GDPR Art. 17 erasure. Closed and unwound loans, and
+        disbursed, withdrawn, declined and expired applications, are finished. A written-off loan
+        is not: the debt may still be claimed. The body is one boolean. A caller that cannot reach
+        this route must not erase.
+      parameters:
+        - name: partyId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Whether the party has open credit
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PartyOpenCredit' }
         '403': { description: Caller is not permitted this action }
 
   /api/v1/lending/intake/quotes:
@@ -2461,6 +2486,11 @@ components:
       required: [overdue]
       properties:
         overdue: { type: boolean }
+    PartyOpenCredit:
+      type: object
+      required: [open]
+      properties:
+        open: { type: boolean }
     CreditOfferEligibilityDecision:
       type: object
       required: [allowed, policyVersion]

@@ -1297,6 +1297,28 @@ class LendingServiceTest {
         assertThat(service.partyHasOverdueLoan(partyId).await().indefinitely()).isTrue()
     }
 
+    @Test
+    fun `every loan state but closed and unwound is open credit, a written-off loan included`() {
+        every { applications.findByParty(partyId) } returns Uni.createFrom().item(emptyList())
+        val open = LoanStatus.entries.filter { status ->
+            val loan = activeLoan(LoanId.random()).copy(status = status)
+            every { loans.findByParty(partyId) } returns Uni.createFrom().item(listOf(loan))
+            service.partyHasOpenCredit(partyId).await().indefinitely()
+        }
+        assertThat(LoanStatus.entries - open.toSet()).containsExactlyInAnyOrder(LoanStatus.CLOSED, LoanStatus.UNWOUND)
+    }
+
+    @Test
+    fun `an unfinished application is open credit and a finished one is not`() {
+        every { loans.findByParty(partyId) } returns Uni.createFrom().item(emptyList())
+        OriginationState.entries.forEach { state ->
+            every { applications.findByParty(partyId) } returns
+                Uni.createFrom().item(listOf(proposedApplication().copy(status = state)))
+            assertThat(service.partyHasOpenCredit(partyId).await().indefinitely())
+                .describedAs(state.name).isEqualTo(!state.isTerminal)
+        }
+    }
+
     private fun activeLoan(loanId: LoanId) = Loan(
         id = loanId,
         applicationId = LoanApplicationId.random(),
