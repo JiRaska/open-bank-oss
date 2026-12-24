@@ -4,9 +4,7 @@
 
 package com.openbank.campaign.infrastructure.persistence
 
-import com.openbank.campaign.application.port.out.EnrolmentRepository
 import com.openbank.campaign.application.port.out.JourneySignaller
-import com.openbank.campaign.domain.model.EnrolmentState
 import com.openbank.libs.gdpr.ErasedParties
 import com.openbank.libs.gdpr.ErasureItem
 import com.openbank.libs.gdpr.ErasureStep
@@ -23,16 +21,14 @@ import java.util.UUID
  * reported, because the retention rules contradict each other and the owner has not decided (#15755).
  */
 @ApplicationScoped
-class CampaignPartyDataErasure(private val enrolments: EnrolmentRepository, private val journeys: JourneySignaller) :
-    PartyDataErasure {
+class CampaignPartyDataErasure(private val journeys: JourneySignaller) : PartyDataErasure {
 
     /**
      * The signal only makes a running journey stop sooner. A journey whose signal is lost cannot send either:
-     * delivery needs an active enrolment, and there is none after this.
+     * every channel asks [ErasedParties] before it hands anything off.
      */
     override suspend fun erase(partyId: UUID): List<ErasureItem> {
-        enrolments.listByParty(partyId).filter { it.state == EnrolmentState.ACTIVE }
-            .forEach { journeys.signalConsentRevoked(it.campaignId, partyId) }
+        startedJourneys(partyId).forEach { journeys.signalConsentRevoked(it, partyId) }
         return Panache.withTransaction {
             Panache.getSession().flatMap { session ->
                 ErasedParties.remember(session, partyId)
@@ -44,7 +40,21 @@ class CampaignPartyDataErasure(private val enrolments: EnrolmentRepository, priv
         }.awaitSuspending()
     }
 
+    /** Also those that a start or a bulk run left without an enrolment. */
+    private suspend fun startedJourneys(partyId: UUID): List<UUID> = Panache.withSession {
+        Panache.getSession().flatMap { session ->
+            session.createNativeQuery(STARTED_JOURNEYS, String::class.java).setParameter("partyId", partyId).resultList
+        }
+    }.awaitSuspending().map(UUID::fromString)
+
     private companion object {
+        val STARTED_JOURNEYS = """
+            SELECT CAST(campaign_id AS text) FROM enrolments WHERE party_id = :partyId AND state = 'ACTIVE'
+            UNION SELECT CAST(campaign_id AS text) FROM campaign_journey_start_intents WHERE party_id = :partyId
+            UNION SELECT CAST(run.campaign_id AS text) FROM campaign_bulk_recipients AS recipient
+                JOIN campaign_bulk_runs AS run ON run.id = recipient.run_id
+                WHERE recipient.party_id = :partyId AND recipient.state IN ('STARTING', 'FAILED')
+        """.trimIndent()
         const val QUESTION = "#15755: 5 years (governance.yaml) or removed at erasure (ADR-0240 D5)?"
 
         // A resumed run admits every one of these. ADMITTED and SKIPPED are the only final states.

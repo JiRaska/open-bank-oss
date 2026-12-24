@@ -233,7 +233,11 @@ open class CampaignJourneyActivitiesImpl(
             metrics.sendAttempted(delivery.channel, SendHandoffOutcome.DRY_RUN)
             return StepOutcome.SENT
         }
-        if (!reserveNotificationHandoff(sendId, context, delivery.channel)) {
+        // Persist ownership before publish: notification-service may emit a policy outcome before this
+        // activity has written its final send-log row. Refused when the party was erased meanwhile.
+        val reserved =
+            sendLog.reserveHandoff(sendId, context.campaignId, context.partyId, context.stepOrder, delivery.channel)
+        if (!reserved) {
             return resolved(StepResolution.SUPPRESSED_OTHER, StepOutcome.SUPPRESSED)
         }
         try {
@@ -280,15 +284,6 @@ open class CampaignJourneyActivitiesImpl(
         outcome: SendOutcome,
         channel: Channel,
     ) = sendLog.record(sendId, context.campaignId, context.partyId, context.stepOrder, outcome, channel)
-
-    // Persist ownership before publish: notification-service may emit a policy outcome before this
-    // activity has written its final send-log row. False when the party was erased meanwhile.
-    private suspend fun reserveNotificationHandoff(
-        sendId: UUID,
-        context: StepDeliveryContext,
-        channel: Channel,
-    ): Boolean = channel == Channel.BANNER ||
-        sendLog.reserveHandoff(sendId, context.campaignId, context.partyId, context.stepOrder, channel)
 
     private fun logicalSendId(campaignId: UUID, partyId: UUID, stepOrder: Int): UUID = UUID.nameUUIDFromBytes(
         "campaign-send:v1:$campaignId:$partyId:$stepOrder:$dryRun".toByteArray(StandardCharsets.UTF_8),
