@@ -77,6 +77,28 @@ class InitiatorScopesTest {
     }
 
     @Test
+    fun `psd2-service is a third-party initiator only by its verified client`() {
+        val scopes = InitiatorScopes(Optional.empty())
+        val name = "service-account-openbank-psd2"
+        assertThat(scopes.of(identity(name, "ROLE_API", azp = "openbank-psd2"))).isEqualTo(InitiatorScope.ThirdParty)
+        assertThat(scopes.of(identity(name, "ROLE_API", azp = "openbank-services"))).isEqualTo(InitiatorScope.Undeclared)
+    }
+
+    @Test
+    fun `the third-party key namespace belongs to the third-party initiator alone`() {
+        val key = "psd2-payment:${UUID.randomUUID()}"
+        assertThat(InitiatorScope.ThirdParty.permitsKey(key)).isTrue()
+        listOf("k-1", "psd2-payment:", "psd2-payment:x", "$key ", "x$key").forEach {
+            assertThat(InitiatorScope.ThirdParty.permitsKey(it)).`as`(it).isFalse()
+        }
+        listOf(InitiatorScope.General, InitiatorScope.Scoped("p", payout), InitiatorScope.Undeclared).forEach {
+            assertThat(it.permitsKey(key)).isFalse()
+            assertThat(it.permitsKey(" $key")).isFalse()
+            assertThat(it.permitsKey("k-1")).isTrue()
+        }
+    }
+
+    @Test
     fun `spoofed names and machine staff roles grant no payment scope`() {
         val scopes = InitiatorScopes(Optional.of(payout.toString()))
         assertThat(scopes.of(identity("service-account-openbank-pension", "ROLE_API", azp = "openbank-edge")))
@@ -101,8 +123,12 @@ class InitiatorScopesTest {
             )["scoped_payment_initiators"] as List<Map<String, Any>>
             )
             .filter { it["service"] == "openbank-domestic-payment" }
-        assertThat(declared.associate { it["principal"] as String to it["debtor_account_config"] as String })
+        val (thirdParty, accountBound) = declared.partition { it["principal"] == InitiatorScopes.PSD2_PRINCIPAL }
+        assertThat(accountBound.associate { it["principal"] as String to it["debtor_account_config"] as String })
             .isEqualTo(InitiatorScopes.DECLARED)
-        declared.forEach { assertThat(it["actions"] as List<*>).containsExactly("domestic-payment.create") }
+        accountBound.forEach { assertThat(it["actions"] as List<*>).containsExactly("domestic-payment.create") }
+        assertThat(thirdParty.single()["idempotency_key_prefix"]).isEqualTo(InitiatorScope.ThirdParty.KEY_PREFIX)
+        assertThat(thirdParty.single()["actions"] as List<*>)
+            .containsExactly("domestic-payment.create", "domestic-payment.read")
     }
 }

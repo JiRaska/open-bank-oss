@@ -157,6 +157,23 @@ class DomesticPaymentServiceTest {
     }
 
     @Test
+    fun `a third-party payment needs its own key and a debtor IBAN that is the stated account`() {
+        val base = createCommand()
+        val key = "psd2-payment:${UUID.randomUUID()}"
+        coEvery { accountLookupPort.findAccountIdByIban(any()) } returns AccountIdLookup.Found(base.debtorAccountId)
+        listOf(
+            base.copy(initiatorScope = InitiatorScope.ThirdParty),
+            base.copy(initiatorScope = InitiatorScope.General, idempotencyKey = key),
+            base.copy(initiatorScope = InitiatorScope.ThirdParty, idempotencyKey = key, debtorAccountId = UUID.randomUUID()),
+        ).forEach { command ->
+            assertThatThrownBy { runBlocking { service.createPayment(command) } }
+                .isInstanceOf(InitiatorScopeViolationException::class.java)
+        }
+        coVerify(exactly = 0) { paymentRepository.findByIdempotencyKey(any()) }
+        coVerify(exactly = 0) { paymentRepository.save(any(), any()) }
+    }
+
+    @Test
     fun `a scoped initiator paying from its own account proceeds`(): Unit = runBlocking {
         val base = createCommand(idempotencyKey = "dom-idem-scoped")
         val command = base.copy(

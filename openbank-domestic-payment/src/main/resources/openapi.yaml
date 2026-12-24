@@ -19,7 +19,7 @@ info:
   # owns. No request shape changes.
   # 1.17.0 -> 1.18.0 (#16000 part 3): additive route POST /api/v1/domestic-payments/delegated, a
   # delegated payment bound to its spend reservation, for the verified customer-edge identity only.
-  version: 1.20.0
+  version: 1.21.0
   description: >-
     Czech domestic payment lifecycle (CZ-specific rails, SIPO). On create, debtor and creditor names
     are synchronously screened against the sanctions lists (ADR-0032): a clean payment is returned
@@ -53,7 +53,9 @@ paths:
         The digest binds that release to the same namespace as prior direct payments and is required on exact replay.
         A ROLE_API machine may create only as a scoped initiator declared in rules.yaml
         scoped_payment_initiators (ADR-0335 D5, e.g. pension-service), and only from its one
-        configured debtor account; anything else is 403 before the key is claimed.
+        configured debtor account; anything else is 403 before the key is claimed. psd2-service pays
+        for a PSU from any account, but only under keys `psd2-payment:<uuid>`, which no other caller
+        may use (403).
       operationId: createDomesticPayment
       parameters:
         - name: Idempotency-Key
@@ -290,6 +292,9 @@ paths:
       tags: [Domestic Payments]
       summary: Get domestic payment by ID
       operationId: getDomesticPayment
+      description: >-
+        psd2-service reads only payments created under its own key namespace; any other answers 404. It
+        gets the customer view, in which a held payment reads as RECEIVED.
       parameters:
         - $ref: '#/components/parameters/paymentId'
       responses:
