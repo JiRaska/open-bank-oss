@@ -30,9 +30,10 @@ spec:
     # whose subject is scaled to ZERO REPLICAS BY THAT SCHEDULE has nothing to assert. Both
     # conditions are required: zero desired replicas (a crash-looping service keeps spec > 0, so
     # it still alerts) AND the UTC hours that cover the Prague window in winter and summer
-    # (a daytime scale-to-zero still alerts). The 90m look-back outlasts
-    # the 1h a failed Job keeps counting, so the run that hits a still-starting pod at scale-up
-    # does not alert half an hour later; a service still broken after that alerts again.
+    # (a daytime scale-to-zero still alerts). The 90m look-back is cut off by the hour test at
+    # 07:00 UTC. Winter (scale-up 06:00 UTC): that covers the 1h a Job that failed at 06:00 keeps
+    # counting and no more, so a run that fails after 06:00 can alert from 07:00. Summer
+    # (scale-up 05:00 UTC): the look-back ends at 06:30.
     # Only journeys whose path demonstrably needs a service in DOWNSCALE_TARGETS are listed.
     - name: openbank.journey.planned-down
       rules:
