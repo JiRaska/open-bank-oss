@@ -41,9 +41,10 @@ class AccountStandingAdapterTest {
             "ACTIVE, false, ACCOUNT_RESTRICTION_UNKNOWN, UNAVAILABLE",
             // The status alone is a definite no, whatever the restriction data says.
             "FROZEN, false, ACCOUNT_RESTRICTION_UNKNOWN, REFUSED",
-            // A contradictory yes is not a yes.
-            "FROZEN, true, -, UNAVAILABLE",
+            // A known status other than ACTIVE is a no, even next to a contradictory yes.
+            "FROZEN, true, -, REFUSED",
             "-, true, -, UNAVAILABLE",
+            "-, false, -, UNAVAILABLE",
         ],
     )
     fun `only an ACTIVE account with an explicit yes is allowed`(
@@ -72,7 +73,7 @@ class AccountStandingAdapterTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = [401, 403, 404, 500, 503])
+    @ValueSource(ints = [401, 403, 500, 503])
     fun `an error status is no answer`(status: Int): Unit = runBlocking {
         every { client.getById(accountId) } returns
             Uni.createFrom().failure(WebApplicationException(Response.status(status).build()))
@@ -80,10 +81,11 @@ class AccountStandingAdapterTest {
     }
 
     @Test
-    fun `an unknown account does not count as a failed call`(): Unit = runBlocking {
+    fun `an unknown account is a definite refusal and does not count as a failed call`(): Unit = runBlocking {
         every { client.getById(accountId) } returns
             Uni.createFrom().failure(WebApplicationException(Response.status(404).build()))
         assertThat(adapter.readWithResilience(accountId)).isNull()
+        assertThat(adapter.debtorStanding(accountId)).isEqualTo(DebtorStanding.REFUSED)
     }
 
     @Test

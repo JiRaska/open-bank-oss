@@ -51,14 +51,15 @@ class SwiftDebtorStanding(
                 null
             }
 
-            DebtorStanding.REFUSED -> reject(message, DebtorStandingOutcome.REFUSED)
+            DebtorStanding.REFUSED -> reject(message, REJECTION_REASON, DebtorStandingOutcome.REFUSED)
 
             DebtorStanding.UNAVAILABLE -> defer(message)
         }
     }
 
     /** Ends the retries: no answer was obtained, so [message] is rejected without being sent. */
-    suspend fun exhaust(message: SwiftMessage): SwiftMessage = reject(message, DebtorStandingOutcome.EXHAUSTED)
+    suspend fun exhaust(message: SwiftMessage): SwiftMessage =
+        reject(message, NO_ANSWER_REASON, DebtorStandingOutcome.EXHAUSTED)
 
     /** Takes the message off the retry schedule because something else now holds it. */
     suspend fun cancelRetry(id: UUID) = retry.cancel(id)
@@ -71,10 +72,10 @@ class SwiftDebtorStanding(
         return repo.findById(message.id) ?: message
     }
 
-    private suspend fun reject(message: SwiftMessage, outcome: DebtorStandingOutcome): SwiftMessage {
+    private suspend fun reject(message: SwiftMessage, reason: String, outcome: DebtorStandingOutcome): SwiftMessage {
         val rejected = message.copy(
             status = SwiftStatus.REJECTED,
-            rejectionReason = REJECTION_REASON,
+            rejectionReason = reason,
             updatedAt = Instant.now(clock),
         )
         val stored = repo.rejectUndispatched(rejected, swiftStatusChangedEvent(objectMapper, rejected))
@@ -89,22 +90,34 @@ class SwiftDebtorStanding(
 
     companion object {
         /**
-         * The same text for every rejection made here. It reaches the customer, so it must not say
-         * whether the account is restricted, closed or merely could not be checked.
+         * The same text for every refusal. It reaches the customer, so it must not say whether the
+         * account is restricted, closed or unknown.
          */
         const val REJECTION_REASON = "PAYMENT_NOT_EXECUTED"
+
+        /** The account could not be checked in time: a technical problem, not a finding about the customer. */
+        const val NO_ANSWER_REASON = "TECHNICAL_ERROR"
     }
 }
 
-/** Retry bounds of the standing check: `max-retries` checks after the first one, then rejected. */
+/**
+ * Retry bounds of the standing check: `max-retries` checks after the first one, and never later than
+ * `deadline` after the message was created. Whichever comes first ends in a rejection.
+ */
 @ApplicationScoped
 class DebtorStandingRetryPolicy(
     @ConfigProperty(name = "openbank.swift.debtor-standing-retry.backoff-base", defaultValue = "PT1M")
     private val base: Duration,
-    @ConfigProperty(name = "openbank.swift.debtor-standing-retry.backoff-max", defaultValue = "PT15M")
+    @ConfigProperty(name = "openbank.swift.debtor-standing-retry.backoff-max", defaultValue = "PT4M")
     private val max: Duration,
-    @ConfigProperty(name = "openbank.swift.debtor-standing-retry.max-retries", defaultValue = "6")
+    @ConfigProperty(name = "openbank.swift.debtor-standing-retry.max-retries", defaultValue = "3")
     private val maxRetries: Int,
+    @ConfigProperty(name = "openbank.swift.debtor-standing-retry.deadline", defaultValue = "PT15M")
+    private val deadline: Duration,
 ) {
     fun toBackoff() = RedriveBackoff(base, max, maxRetries)
+
+    /** No further check is allowed: the attempts are used up, or the sweep was stopped for too long. */
+    fun isOver(attempt: Int, createdAt: Instant, now: Instant): Boolean =
+        attempt > maxRetries || now.isAfter(createdAt.plus(deadline))
 }

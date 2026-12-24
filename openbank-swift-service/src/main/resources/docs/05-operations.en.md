@@ -205,13 +205,15 @@ customer's account may be debited.
 | Answer | Result |
 |---|---|
 | ACTIVE and `standing.mayDebit = true` | The message is claimed and submitted. |
-| `standing.mayDebit = false` | `REJECTED`, reason `PAYMENT_NOT_EXECUTED`. Not sent, not booked. |
-| No usable answer: unreachable, unknown account, incomplete response, restriction data not current | Stays `VALIDATED`, unsent, and is checked again. |
+| `standing.mayDebit = false`, a status other than ACTIVE, or an unknown account (404) | `REJECTED`, reason `PAYMENT_NOT_EXECUTED`. Not sent, not booked. |
+| No usable answer: unreachable, incomplete response, restriction data not current | Stays `VALIDATED`, unsent, and is checked again. |
 
-`SwiftDebtorStandingRetryScheduler` checks waiting messages again after 1, 2, 4, 8, 15 and 15
+`SwiftDebtorStandingRetryScheduler` checks waiting messages again after 1, 2 and 4
 minutes (`openbank.swift.debtor-standing-retry.*`), sanctions screening included. After the last
-one the message is `REJECTED` with the same reason. The reason never tells the customer which case
-it was; the metric does: `openbank_swift_debtor_standing_total{outcome}` with `allowed`, `refused`,
+one, about 7 minutes in, the message is `REJECTED` with reason `TECHNICAL_ERROR`, and the customer
+may submit the payment again. The same happens without another check when a message is older than
+15 minutes, for example because the sweep was stopped. `PAYMENT_NOT_EXECUTED` never says why the
+account may not be debited. The metric counts the outcomes: `openbank_swift_debtor_standing_total{outcome}` with `allowed`, `refused`,
 `unavailable`, `exhausted` and `retry-error`. Alerts: `SwiftDebtorStandingUnavailable` and
 `SwiftDebtorStandingExhausted`.
 

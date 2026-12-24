@@ -68,7 +68,8 @@ class SwiftServiceDebtorStandingTest {
     }
     private val standingRetry = mockk<SwiftDebtorStandingRetryPort>(relaxed = true)
     private val outcomes = mutableListOf<DebtorStandingOutcome>()
-    private val policy = DebtorStandingRetryPolicy(Duration.ofMinutes(1), Duration.ofMinutes(15), 6)
+    private val policy =
+        DebtorStandingRetryPolicy(Duration.ofMinutes(1), Duration.ofMinutes(4), 3, Duration.ofMinutes(15))
     private val standing = SwiftDebtorStanding(
         standingPort,
         standingRetry,
@@ -143,15 +144,15 @@ class SwiftServiceDebtorStandingTest {
     }
 
     @Test
-    fun `exhausted retries reject with the same text as a refusal`(): Unit = runBlocking {
+    fun `exhausted retries reject as a technical problem, not as a refusal`(): Unit = runBlocking {
         coEvery { standingPort.debtorStanding(any()) } returns DebtorStanding.UNAVAILABLE
-        coEvery { standingRetry.defer(any(), any(), any()) } returns RescheduleOutcome(6, null, exhausted = true)
+        coEvery { standingRetry.defer(any(), any(), any()) } returns RescheduleOutcome(3, null, exhausted = true)
         coEvery { repo.rejectUndispatched(any(), any()) } answers { firstArg() }
 
         val result = serviceWithFlag.release(message(UUID.randomUUID(), SwiftStatus.VALIDATED))
 
         assertThat(result.status).isEqualTo(SwiftStatus.REJECTED)
-        assertThat(result.rejectionReason).isEqualTo("PAYMENT_NOT_EXECUTED")
+        assertThat(result.rejectionReason).isEqualTo("TECHNICAL_ERROR")
         assertNothingSent()
         assertThat(outcomes)
             .containsExactly(DebtorStandingOutcome.UNAVAILABLE, DebtorStandingOutcome.EXHAUSTED)
@@ -238,6 +239,30 @@ class SwiftServiceDebtorStandingTest {
 
         assertThat(result.status).isEqualTo(SwiftStatus.VALIDATED)
         coVerify(exactly = 0) { schemeGatewayPort.submit(any()) }
+    }
+
+    @Test
+    fun `a retry after the deadline rejects without asking or sending, one before it asks`(): Unit = runBlocking {
+        accepted()
+        coEvery { repo.rejectUndispatched(any(), any()) } answers { firstArg() }
+        val lease = Duration.ofMinutes(5)
+        val retries =
+            SwiftDebtorStandingRetryService(standingRetry, repo, serviceWithFlag, standing, policy, clock, lease)
+        coEvery { standingRetry.claim(any(), any(), any()) } returns 1
+        val now = Instant.now(clock)
+        val stored = message(UUID.randomUUID(), SwiftStatus.VALIDATED)
+
+        coEvery { repo.findById(stored.id) } returns stored.copy(createdAt = now.minus(Duration.ofMinutes(16)))
+        val late = checkNotNull(retries.retry(stored.id))
+        assertThat(late.status).isEqualTo(SwiftStatus.REJECTED)
+        assertThat(late.rejectionReason).isEqualTo("TECHNICAL_ERROR")
+        coVerify(exactly = 0) { standingPort.debtorStanding(any()) }
+        assertNothingSent()
+
+        coEvery { repo.findById(stored.id) } returns stored.copy(createdAt = now.minus(Duration.ofMinutes(14)))
+        retries.retry(stored.id)
+        coVerify(exactly = 1) { standingPort.debtorStanding(ACCOUNT_ID) }
+        coVerify(exactly = 1) { schemeGatewayPort.submit(any()) }
     }
 
     /** Everything after the debtor check would succeed, so only that check can stop the message. */

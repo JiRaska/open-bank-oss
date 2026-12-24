@@ -197,13 +197,14 @@ zatížit.
 | Odpověď | Výsledek |
 |---|---|
 | ACTIVE a `standing.mayDebit = true` | Zpráva se zabere a odešle. |
-| `standing.mayDebit = false` | `REJECTED`, důvod `PAYMENT_NOT_EXECUTED`. Neodesláno, nezaúčtováno. |
-| Žádná použitelná odpověď: nedostupná služba, neznámý účet, neúplná odpověď, neaktuální data o omezeních | Zůstává `VALIDATED`, neodeslaná, a kontrola se opakuje. |
+| `standing.mayDebit = false`, jiný stav než ACTIVE nebo neznámý účet (404) | `REJECTED`, důvod `PAYMENT_NOT_EXECUTED`. Neodesláno, nezaúčtováno. |
+| Žádná použitelná odpověď: nedostupná služba, neúplná odpověď, neaktuální data o omezeních | Zůstává `VALIDATED`, neodeslaná, a kontrola se opakuje. |
 
-`SwiftDebtorStandingRetryScheduler` opakuje kontrolu po 1, 2, 4, 8, 15 a 15 minutách
-(`openbank.swift.debtor-standing-retry.*`), včetně sankčního screeningu. Po poslední je zpráva
-`REJECTED` se stejným důvodem. Důvod zákazníkovi nikdy neprozradí, o který případ šlo; rozliší ho
-metrika `openbank_swift_debtor_standing_total{outcome}`. Alarmy: `SwiftDebtorStandingUnavailable`
+`SwiftDebtorStandingRetryScheduler` opakuje kontrolu po 1, 2 a 4 minutách
+(`openbank.swift.debtor-standing-retry.*`), včetně sankčního screeningu. Po poslední, asi po 7
+minutách, je zpráva `REJECTED` s důvodem `TECHNICAL_ERROR` a zákazník může platbu zadat znovu.
+Stejně, už bez další kontroly, skončí zpráva starší než 15 minut, například když plánovač stál.
+`PAYMENT_NOT_EXECUTED` nikdy neříká, proč účet nelze zatížit. Výsledky počítá metrika `openbank_swift_debtor_standing_total{outcome}`. Alarmy: `SwiftDebtorStandingUnavailable`
 a `SwiftDebtorStandingExhausted`.
 
 Do plánu zařazuje zprávu jen tato kontrola (`debtor_standing_next_at`). Zpráva `VALIDATED` s NULL

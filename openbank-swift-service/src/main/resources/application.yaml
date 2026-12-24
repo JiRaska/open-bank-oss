@@ -209,15 +209,16 @@ openbank:
       max-attempts: 10
       batch-size: 20
     # #15724: an MT103 with no debtor standing answer stays VALIDATED and is checked again after
-    # 1, 2, 4, 8, 15 and 15 minutes, then rejected unsent.
+    # 1, 2 and 4 minutes, then rejected unsent. Never checked later than `deadline` after creation.
     debtor-standing-retry:
       enabled: ${SWIFT_DEBTOR_STANDING_RETRY_ENABLED:true}
       every: 30s
       delayed: 30s
       lease: PT5M
       backoff-base: PT1M
-      backoff-max: PT15M
-      max-retries: 6
+      backoff-max: PT4M
+      max-retries: 3
+      deadline: PT15M
       batch-size: 20
   rate-limit:
     enabled: true

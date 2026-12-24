@@ -10,16 +10,16 @@ import java.util.UUID
 enum class DebtorStanding {
     ALLOWED,
 
-    /** A definite answer: the account may not be debited. */
+    /** A definite answer: the account may not be debited, is not ACTIVE or does not exist. */
     REFUSED,
 
-    /** No usable answer: unreachable, unknown account, incomplete or contradictory response. */
+    /** No usable answer: unreachable, incomplete or contradictory response. */
     UNAVAILABLE,
 }
 
 /**
- * Reads whether the ordering customer's account may be debited (ADR-0374 D4). Every failure is
- * [DebtorStanding.UNAVAILABLE].
+ * Reads whether the ordering customer's account may be debited (ADR-0374 D4). Every failure to get an
+ * answer is [DebtorStanding.UNAVAILABLE].
  */
 interface AccountStandingPort {
     suspend fun debtorStanding(accountId: UUID): DebtorStanding

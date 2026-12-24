@@ -148,7 +148,7 @@ class SwiftDebtorStandingRetryIT {
         // The first check and two retries.
         assertThat(asked.get()).isEqualTo(3)
         assertThat(sentToScheme(id)).isZero()
-        assertThat(count("$ROW and rejection_reason = '${SwiftDebtorStanding.REJECTION_REASON}'", id)).isEqualTo(1)
+        assertThat(count("$ROW and rejection_reason = '${SwiftDebtorStanding.NO_ANSWER_REASON}'", id)).isEqualTo(1)
         assertThat(count(EVENT, id)).isEqualTo(1)
     }
 

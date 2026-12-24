@@ -37,8 +37,8 @@ class SwiftDebtorStandingRetryService(
         val now = Instant.now(clock)
         val attempt = retry.claim(id, now, now.plus(lease)) ?: return null
         val message = repo.findById(id) ?: return null
-        // Reached only when an earlier sweep died during the last allowed check.
-        if (attempt > policy.toBackoff().maxAttempts) return standing.exhaust(message)
+        // Reached when an earlier sweep died during the last allowed check, or none ran for too long.
+        if (policy.isOver(attempt, message.createdAt, now)) return standing.exhaust(message)
         return swift.release(message)
     }
 }

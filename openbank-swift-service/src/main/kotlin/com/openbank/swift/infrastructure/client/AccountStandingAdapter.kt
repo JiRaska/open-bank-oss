@@ -31,7 +31,7 @@ class AccountStandingAdapter(@RestClient private val client: AccountServiceClien
 
     @Suppress("TooGenericExceptionCaught")
     override suspend fun debtorStanding(accountId: UUID): DebtorStanding = try {
-        self.readWithResilience(accountId)?.toDebtorStanding(accountId) ?: DebtorStanding.UNAVAILABLE
+        self.readWithResilience(accountId)?.toDebtorStanding(accountId) ?: DebtorStanding.REFUSED
     } catch (ex: CancellationException) {
         throw ex
     } catch (ex: Exception) {
@@ -70,7 +70,8 @@ private const val STATUS_ACTIVE = "ACTIVE"
 private const val RESTRICTION_UNKNOWN = "ACCOUNT_RESTRICTION_UNKNOWN"
 
 /**
- * ALLOWED needs the requested account, ACTIVE, with an explicit `mayDebit = true`. A `false` that
+ * ALLOWED needs the requested account, ACTIVE, with an explicit `mayDebit = true`. A known status
+ * other than ACTIVE is a refusal, whatever the rest of the answer says. A `false` that
  * account-service gives only because its restriction data is not current is not a finding about
  * the customer, so it is UNAVAILABLE and asked again.
  */
@@ -78,8 +79,10 @@ internal fun AccountStandingResponse.toDebtorStanding(requested: UUID): DebtorSt
     val mayDebit = standing?.mayDebit
     return when {
         id != requested || mayDebit == null -> DebtorStanding.UNAVAILABLE
-        mayDebit -> if (status == STATUS_ACTIVE) DebtorStanding.ALLOWED else DebtorStanding.UNAVAILABLE
-        status == STATUS_ACTIVE && standing?.restrictionReason == RESTRICTION_UNKNOWN -> DebtorStanding.UNAVAILABLE
+        status == null -> DebtorStanding.UNAVAILABLE
+        status != STATUS_ACTIVE -> DebtorStanding.REFUSED
+        mayDebit -> DebtorStanding.ALLOWED
+        standing?.restrictionReason == RESTRICTION_UNKNOWN -> DebtorStanding.UNAVAILABLE
         else -> DebtorStanding.REFUSED
     }
 }
