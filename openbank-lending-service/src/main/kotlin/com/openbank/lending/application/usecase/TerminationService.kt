@@ -15,6 +15,9 @@ import com.openbank.lending.application.port.out.LoanEventEmitter
 import com.openbank.lending.application.port.out.LoanRepaymentRepository
 import com.openbank.lending.application.port.out.LoanRepository
 import com.openbank.lending.application.port.out.PostingKind
+import com.openbank.libs.domain.money.Money
+import com.openbank.lending.domain.model.SettledAmounts
+import com.openbank.lending.domain.model.RepaymentComponent
 import com.openbank.lending.domain.model.ForbearanceAssessment
 import com.openbank.lending.domain.model.Loan
 import com.openbank.lending.domain.model.LoanInstallment
@@ -78,15 +81,19 @@ class TerminationService(
                 )
                 packFor(loan).flatMap { pack ->
                     val cap = pack?.pack?.earlyRepaymentCompensationCap
-                    val quote = Settlement.quote(
+                    fun quoteWith(credit: Money?) = Settlement.quote(
                         schedule = schedule,
                         paidThroughInstallment = paidThrough,
                         asOf = LocalDate.now(clock),
                         contractualCompensationRate = cap ?: BigDecimal.ZERO,
                         legalCompensationCap = cap,
-                        // The schedule math counts whole installments; what was paid on the next ones is credit.
-                        unappliedCredit = partlySettled(loan, rows, paidThrough),
+                        unappliedCredit = credit,
                     )
+                    // The schedule math counts whole installments; what was paid on the next ones is credit.
+                    // Paid interest is credit against interest only: it never reduced the principal owed.
+                    val settled = partlySettled(loan, rows, paidThrough)
+                    val interestCredit = minOf(settled.interest, quoteWith(null).accruedInterest)
+                    val quote = quoteWith(settled.principal + interestCredit)
                     val entity = SettlementQuoteEntity().apply {
                         id = com.openbank.libs.domain.identifiers.Ids.newId()
                         this.loanId = loan.id.value
@@ -96,6 +103,7 @@ class TerminationService(
                         accruedInterest = quote.accruedInterest.amount
                         compensation = quote.compensation.amount
                         unappliedCredit = quote.unappliedCredit.amount
+                        unappliedCreditInterest = interestCredit.amount
                         total = quote.total.amount
                         currency = quote.total.currency.code
                         createdAt = OffsetDateTime.now(clock)
@@ -132,10 +140,9 @@ class TerminationService(
             val total = com.openbank.libs.domain.money.Money.of(quote.total, currency)
             markQuoteSettled(quote).flatMap {
                 // Repayments made on the quoted loan already posted their part of it.
-                repayments.totalCompletedAfter(loan.id, quote.createdAt)
+                repayments.settledAfter(loan.id, quote.createdAt)
             }.flatMap { repaid ->
-                val principalPart =
-                    total - compensation - com.openbank.libs.domain.money.Money.of(repaid, currency)
+                val principalPart = total - compensation - alreadyPosted(quote, repaid)
                 if (principalPart.isPositive()) {
                     ledger.post(
                         posting(loan, principalPart, PostingKind.SETTLEMENT, "settle-${quote.id}-principal"),
@@ -349,11 +356,22 @@ class TerminationService(
         }
     }
 
-    private fun partlySettled(loan: Loan, rows: List<LoanInstallment>, paidThrough: Int) = rows
-        .filter { !it.paid && it.number > paidThrough }
-        .fold(com.openbank.libs.domain.money.Money.zero(loan.principal.currency.code)) { credit, row ->
-            credit + row.settledPrincipal + row.settledInterest
+    private fun partlySettled(loan: Loan, rows: List<LoanInstallment>, paidThrough: Int): SettledAmounts {
+        val zero = Money.zero(loan.principal.currency.code)
+        return rows.filter { !it.paid && it.number > paidThrough }.fold(SettledAmounts(zero, zero)) { credit, row ->
+            SettledAmounts(credit.principal + row.settledPrincipal, credit.interest + row.settledInterest)
         }
+    }
+
+    /**
+     * What repayments made after [quote] took off its amounts. Interest counts only up to the interest the
+     * quote still asks for: any more was owed besides the quote and must not reduce the principal posted.
+     */
+    private fun alreadyPosted(quote: SettlementQuoteEntity, repaid: Map<RepaymentComponent, BigDecimal>): Money {
+        val quotedInterest = quote.accruedInterest - quote.unappliedCreditInterest
+        val interest = minOf(repaid[RepaymentComponent.INTEREST] ?: BigDecimal.ZERO, quotedInterest)
+        return Money.of((repaid[RepaymentComponent.PRINCIPAL] ?: BigDecimal.ZERO) + interest, quote.currency)
+    }
 
     private fun daysPastDue(loanId: LoanId): Int {
         val rows = installments.findByLoan(loanId).await().indefinitely()

@@ -7,6 +7,15 @@
 --     already have happened;
 --   * do not run the previous version while a partly settled installment exists. It would charge the
 --     whole installment again. The trigger refuses that write, but only after the borrower was debited.
+--
+-- Rollout:
+--   * Do not use POST /loans/{id}/repayments until no pod of the previous version is left. Such a pod does
+--     not know partial settlement: asked to repay the installment, it debits all of it a second time.
+--   * Finish installment repayments the previous version left half done (debited or partly posted, not yet
+--     marked paid) first. It could book interest that was not accrued as INTEREST income; this version then
+--     accrues the same interest, and the income is recognized twice.
+--   * The ALTER TABLE statements lock installment exclusively, and the lock is held while every paid row is
+--     updated: loan reads and writes that need the table wait for the whole migration.
 -- Dropping the tables would destroy the receipts of money already taken; that needs its own plan.
 
 -- NULL = no order pinned; the service then uses FEES,PENALTY,INTEREST,PRINCIPAL. Not backfilled: the
@@ -51,6 +60,9 @@ ALTER TABLE lending_accrual_progress
     ADD COLUMN first_requested_date DATE,
     ADD CONSTRAINT chk_accrual_redated_forward
         CHECK (first_requested_date IS NULL OR first_requested_date <= requested_date);
+
+-- Interest repaid before a settlement quote is credit against its interest only, never against principal.
+ALTER TABLE settlement_quote ADD COLUMN unapplied_credit_interest NUMERIC(20, 2) NOT NULL DEFAULT 0;
 
 -- The committed intent of a repayment, and afterwards its receipt. No free text from the caller.
 CREATE TABLE loan_repayment (

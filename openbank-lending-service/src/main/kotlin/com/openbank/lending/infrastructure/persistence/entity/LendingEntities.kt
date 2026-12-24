@@ -462,6 +462,10 @@ class SettlementQuoteEntity : io.quarkus.hibernate.reactive.panache.kotlin.Panac
     @Column(name = "unapplied_credit", precision = 20, scale = 2)
     var unappliedCredit: BigDecimal = BigDecimal.ZERO
 
+    /** The part of [unappliedCredit] that pays [accruedInterest]; the rest reduces the principal. */
+    @Column(name = "unapplied_credit_interest", precision = 20, scale = 2)
+    var unappliedCreditInterest: BigDecimal = BigDecimal.ZERO
+
     @Column(name = "total", precision = 20, scale = 2)
     var total: BigDecimal = BigDecimal.ZERO
 

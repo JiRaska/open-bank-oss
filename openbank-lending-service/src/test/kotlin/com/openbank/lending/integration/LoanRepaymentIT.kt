@@ -283,6 +283,22 @@ class LoanRepaymentIT {
     }
 
     @Test
+    fun `a settlement after a later repayment posts the principal that is left`() {
+        val f = fixture(dueInDays = listOf(-1, 30))
+        fun step(path: String) =
+            given().contentType("application/json").post("/api/v1/lending/loans/${f.loan}/$path")
+        val quote = step("settlement-quote")
+        assertThat(quote.statusCode).describedAs(quote.asString()).isEqualTo(201)
+
+        assertThat(repay(f, "40.00", "k1").statusCode).isEqualTo(201)
+        val settled = step("settle")
+
+        assertThat(settled.statusCode).describedAs(settled.asString()).isEqualTo(200)
+        // 200.00 less the 30.00 of principal repaid; the 10.00 of interest was never part of it.
+        assertThat(journals(f, PostingKind.SETTLEMENT)).containsExactly("170.00")
+    }
+
+    @Test
     fun `a write-off after a partial repayment derecognizes only what is left`() {
         val f = fixture(dueInDays = listOf(-1, 30))
         assertThat(repay(f, "4.00", "k1").statusCode).isEqualTo(201)

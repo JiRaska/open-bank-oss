@@ -121,8 +121,10 @@ class InMemoryLoanRepayments : LoanRepaymentRepository {
         },
     )
 
-    override fun totalCompletedAfter(loanId: LoanId, since: OffsetDateTime): Uni<BigDecimal> = item(
-        completed().filter { it.loanId == loanId && it.finishedAt!!.isAfter(since) }.sumOf { it.amount.amount },
+    override fun settledAfter(loanId: LoanId, since: OffsetDateTime): Uni<Map<RepaymentComponent, BigDecimal>> = item(
+        completed().filter { it.loanId == loanId && it.finishedAt!!.isAfter(since) }
+            .flatMap { it.lines }.map { it.allocated }.groupBy { it.component }
+            .mapValues { (_, parts) -> parts.sumOf { it.amount.amount } },
     )
 
     override fun loansWithRepayments(loanIds: Collection<UUID>): Uni<Set<UUID>> = item(
