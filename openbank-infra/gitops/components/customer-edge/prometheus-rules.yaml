@@ -132,5 +132,7 @@ spec:
           annotations:
             # Subject: incremented on the request path (ClosedPartyGuard), not by any scheduler.
             subject_period: continuous
+            absence: "not-applicable:a replica registers the counter with the first request it checks, so an idle one has none; a lost edge workload is watched by the service inventory alerts"
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-customer-edge.md#customeredgeclosedpartylookupfailing"
             summary: "customer-edge cannot read the party status"
             description: "Party status lookups have been failing for 10 minutes. Requests go on without the closed-party check. Check party-service and the connection from customer-edge to it."

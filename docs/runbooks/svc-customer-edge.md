@@ -53,6 +53,19 @@ triaging an incident that starts on `customer-edge`.
 - **Downstream errors:** verify the upstream dependencies above are healthy before
   assuming the fault is local.
 
+### CustomerEdgeClosedPartyLookupFailing
+
+The edge asks party-service for the status of a caller's party and refuses a closed one. The lookups have failed
+for ten minutes. Requests go on without the check, so customers are not locked out, but a closed party can be
+served until the lookups work again.
+
+1. Check party-service: readiness, restarts, latency of `GET /api/v1/parties/{id}`. The edge gives up after one
+   second, so a slow party-service is enough.
+2. If it is healthy, check the path from the edge: network policy, the edge's service token, and the edge log line
+   `party status could not be read`.
+3. Nothing has to be repaired afterwards. A failed lookup is tried again after 30 seconds, and the alert ends
+   when no lookup has failed for five minutes.
+
 ## Disaster recovery
 
 - **RPO/RTO: not this service's to promise** — it owns no database. Its **Redis** state has its own recovery posture; see the mechanism below before assuming zero impact.
