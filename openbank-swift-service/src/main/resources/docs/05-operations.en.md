@@ -120,7 +120,9 @@ ORDER BY scheme_dispatched_at;
 
 **1. Ask the scheme.** Search its settlement report by the transaction reference, amount and date, or ask its operator. "Not in the report yet" proves nothing. Only a report that covers the whole period after `scheme_dispatched_at`, or a written answer, proves that the message was not received. Never send again to find out.
 
-**2. Record the answer.** `booking_redrive_stopped_at` must be NULL before (a); if it is set, see below. Run exactly one statement as the application owner and expect `UPDATE 1`. On `UPDATE 0` stop and read the row again.
+**2. Record the answer.** `booking_redrive_stopped_at` must be NULL for the statement (a) below; if it is set, use the transaction further down instead. Run exactly one of the two statements below as the application owner and expect `UPDATE 1`. On `UPDATE 0` stop and read the row again.
+
+**Before (a), check that the customer has not been debited yet.** Look up `swift-settlement-<messageId>` in transaction-service (query in [runbook 0032](https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#swift-outbound-booking), step 1), and search the ordering customer's account from `scheme_dispatched_at` onwards for a debit with this amount, currency or reference under any other key, including manual ledger entries. Record both results in the ticket. If there is a debit under another key, do not run (a) and do not clear the stop: reconcile with finance. The stop reason does not prove that nobody booked by hand.
 
 ```sql
 -- (a) The scheme ACCEPTED it.
@@ -142,13 +144,24 @@ WHERE id = '<messageId>' AND message_type = 'MT103' AND status = 'VALIDATED'
 - After (a) the settlement re-drive books the message within a few minutes, under its usual key and without calling the scheme. Check that it is `COMPLETED` and `booking_proven_at` is set. If not, continue with [runbook 0032](https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#swift-outbound-booking). The manual change publishes no `SENT` event; `COMPLETED` is published as usual.
 - After (b), while scheme submission and the debtor standing retry are switched on, the sweep picks the message up within a minute and, because it is older than 15 minutes, rejects it unsent with `TECHNICAL_ERROR` and publishes the event. Check that it is `REJECTED`. If either is off (`SWIFT_SCHEME_SUBMISSION_ENABLED`, `SWIFT_DEBTOR_STANDING_RETRY_ENABLED`), no sweep runs: call `POST /api/v1/swift/{id}/reject` with a neutral reason instead. The customer may then submit the payment again as a new one.
 
-**If `booking_redrive_stopped_at` is set,** the booking does not start after (a). An earlier version could write this stop on a `VALIDATED` message when an operator decision on it was refused. When the reason is `operator-ack` or `operator-reject` and `booking_proven_at` is NULL, run this in the same transaction as (a), under the same approval, and expect `UPDATE 1`. With any other reason somebody has started a manual booking or reversal: do not clear it, and follow [runbook 0032](https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#swift-outbound-booking).
+**If `booking_redrive_stopped_at` is set,** the booking does not start after (a). An earlier version could write this stop on a `VALIDATED` message when an operator decision on it was refused, with the reason `operator-ack` or `operator-reject`. These two reasons alone do not make it safe to clear the stop: somebody may have booked by hand afterwards, and step S1 of runbook 0032 then changes nothing and records no ticket. Clear the stop only when the reason is one of these two, `booking_proven_at` is NULL and the debit check above found nothing under another key. In every other case leave the stop and follow [runbook 0032](https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#swift-outbound-booking). This is the only exception to its rule never to re-arm a stopped message. Run both changes in one transaction, under one approval:
 
 ```sql
+-- Expect UPDATE 1 from BOTH statements. Otherwise run ROLLBACK instead of COMMIT.
+BEGIN;
+
 UPDATE swift_messages
 SET booking_redrive_stopped_at = NULL, booking_redrive_stop_reason = NULL
 WHERE id = '<messageId>' AND booking_redrive_stop_reason IN ('operator-ack', 'operator-reject')
   AND booking_proven_at IS NULL AND booking_waived_at IS NULL;
+
+UPDATE swift_messages
+SET status = 'SENT', booking_first_due_at = scheme_dispatched_at, booking_clock_covered = TRUE,
+    updated_at = now(), version = version + 1
+WHERE id = '<messageId>' AND message_type = 'MT103' AND status = 'VALIDATED'
+  AND scheme_dispatched_at < now() - interval '15 minutes';
+
+COMMIT; -- ROLLBACK; unless both returned UPDATE 1
 ```
 
 **The same message cannot be resubmitted after a hold.** The sweep never sends a message older than 15 minutes. Always set both columns as in (b): with `debtor_standing_next_at` NULL nothing would pick the message up.
