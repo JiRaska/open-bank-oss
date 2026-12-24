@@ -166,6 +166,9 @@ class AccountPactFolderProviderVerificationTest {
     @Inject
     lateinit var testIdentityAssociation: TestIdentityAssociation
 
+    @Inject
+    lateinit var dataSource: javax.sql.DataSource
+
     /**
      * Bridges reactive Panache into Pact-JVM's synchronous `@State` callback — Pact-JVM invokes
      * `@State` by reflection on the JUnit thread, which has no Vert.x context, so a bare
@@ -226,6 +229,12 @@ class AccountPactFolderProviderVerificationTest {
         // requires that verified service-account name.
         if (context != null && TaxReportingReplayIdentity.appliesTo(context.interaction.description)) {
             testIdentityAssociation.setTestIdentity(TaxReportingReplayIdentity.identity())
+        }
+        if (context != null && CustomerEdgeProtectionReplay.appliesTo(context.interaction.description)) {
+            testIdentityAssociation.setTestIdentity(CustomerEdgeProtectionReplay.identity())
+        }
+        if (context != null && PartyMergeProtectionReplay.appliesTo(context.interaction.description)) {
+            testIdentityAssociation.setTestIdentity(PartyMergeProtectionReplay.identity())
         }
         context?.verifyInteraction()
     }
@@ -294,6 +303,19 @@ class AccountPactFolderProviderVerificationTest {
             "variables" to mapOf("amount" to "50.00", "currency" to "CZK"),
         )
         return objectMapper.writeValueAsString(request)
+    }
+
+    /** customer-edge's protected-account status read (see [CustomerEdgeProtectionReplay]). */
+    @State(CustomerEdgeProtectionReplay.STATE)
+    fun partyWithEstablishedProtectedAccount() = CustomerEdgeProtectionReplay.seed(dataSource)
+
+    /** party-service's merge guard (see [PartyMergeProtectionReplay]). */
+    @State(PartyMergeProtectionReplay.STATE)
+    fun partyWithProtectedAccountRequestInProgress() = PartyMergeProtectionReplay.seed(dataSource)
+
+    @State(CustomerEdgeProtectionReplay.UNKNOWN_PARTY_STATE)
+    fun partyUnknownToAccountService() {
+        // The absence is the state: no handler seeds the pact's party id.
     }
 
     /**

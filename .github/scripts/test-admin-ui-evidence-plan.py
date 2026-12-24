@@ -44,6 +44,62 @@ class EvidencePlanGuardTest(unittest.TestCase):
         ]}
         self.assertEqual(len(GUARD.validate_plan(plan)), 4)
 
+    def test_runtime_findings_scope_accepts_only_declared_resources(self):
+        definition = (REPO_ROOT / "openbank-infra/aws/envs/sandbox-platform/vuln-findings.tf").read_text()
+        declared = {f"{kind}.{name}" for kind, name in re.findall(r'^resource "([^"]+)" "([^"]+)"', definition, re.M)}
+        self.assertEqual(GUARD.RUNTIME_FINDINGS, declared)
+        plan = {"resource_changes": [resource(address, ["create"]) for address in sorted(declared)]}
+        self.assertEqual(len(GUARD.validate_plan(plan, "runtime-findings")), len(declared))
+        for address, actions in [("aws_iam_role.admin_ui_evidence", ["update"]),
+                                 ("aws_eks_cluster.platform", ["update"]),
+                                 ("aws_s3_bucket.vuln_findings", ["delete", "create"])]:
+            with self.subTest(address=address), self.assertRaises(ValueError):
+                GUARD.validate_plan({"resource_changes": [resource(address, actions)]}, "runtime-findings")
+
+    def test_rescan_role_cannot_write_primary_inventory_or_access_cluster(self):
+        definition = (REPO_ROOT / "openbank-infra/aws/envs/sandbox-platform/vuln-findings.tf").read_text()
+        policy = hcl_block(definition, 'data "aws_iam_policy_document" "vuln_findings_rescan"')
+        primary = policy_statement(policy, "ReadRuntimeInventory")
+        self.assertIn('["s3:GetObject"]', primary)
+        self.assertIn('runtime/vuln-findings.json.gz', primary)
+        self.assertNotIn('s3:PutObject', primary)
+        cache = policy_statement(policy, "ReadWriteExactScanCache")
+        self.assertIn('runtime/exact-scans.json.gz', cache)
+        self.assertNotIn('runtime/vuln-findings.json.gz', cache)
+        pull = policy_statement(policy, "PullOnlyBankRuntimeImages")
+        self.assertIn('repository/openbank-*', pull)
+        self.assertNotIn('ecr:*', pull)
+        self.assertIn('["ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]', pull)
+        self.assertNotIn('repository/*', pull)
+        mirror_definition = (REPO_ROOT / "openbank-infra/aws/envs/sandbox-platform/ecr-pull-through-cache.tf").read_text()
+        declared = set(re.findall(r'ecr_repository_prefix\s*=\s*"([^"\n]+)"', mirror_definition))
+        prefix_lists = re.findall(r'for prefix in \[([^\]]+)\]', pull)
+        self.assertEqual(len(prefix_lists), 2)
+        self.assertEqual(set(re.findall(r'"([^"\n]+)"', prefix_lists[0])), declared)
+        # Bank-owned mirror namespaces running pinned by digest. Without read
+        # access to them the exact rescan cannot verify every running identity,
+        # coverage never completes, and runtime VEX triage auto-close deadlocks
+        # with every stale issue held open (ADR-0408 D6).
+        self.assertEqual(set(re.findall(r'"([^"\n]+)"', prefix_lists[1])),
+                         {"eks", "karpenter", "mirror-gcr", "reg-kyverno"})
+        self.assertIn('repository/${prefix}/*', pull)
+        managed = re.search(r'for repository in \[([^\]]+)\]', pull)
+        self.assertIsNotNone(managed)
+        repositories = set(re.findall(r'"([^"\n]+)"', managed.group(1)))
+        self.assertEqual(repositories, {
+            "amazon-k8s-cni", "amazon-k8s-cni-init", "amazon/aws-network-policy-agent",
+            "eks/aws-ebs-csi-driver", "eks/coredns", "eks/csi-attacher", "eks/csi-node-driver-registrar",
+            "eks/csi-provisioner", "eks/csi-resizer", "eks/csi-snapshotter", "eks/eks-node-monitoring-agent",
+            "eks/eks-pod-identity-agent", "eks/kube-proxy", "eks/livenessprobe",
+        })
+        self.assertTrue(all('*' not in repository and '?' not in repository for repository in repositories))
+        self.assertIn('602401143452:repository/${repository}', pull)
+        self.assertIn('if local.region == "eu-north-1"', pull)
+        self.assertNotIn('602401143452:repository/*', pull)
+        self.assertNotIn('eks:', policy)
+        assume = hcl_block(definition, 'data "aws_iam_policy_document" "vuln_findings_rescan_assume"')
+        self.assertIn('runtime-digest-rescan.yml@refs/heads/main', assume)
+
     def test_rejects_managed_change_outside_allowlist(self):
         plan = {"resource_changes": [resource("aws_eks_cluster.platform", ["update"])]}
         with self.assertRaisesRegex(ValueError, "outside the admin-ui-evidence allowlist"):

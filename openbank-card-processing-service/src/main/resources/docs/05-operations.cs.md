@@ -10,6 +10,8 @@
 ./gradlew :openbank-card-processing-service:quarkusDev
 ```
 
+Kontejnerový image skládá `.github/workflows/Dockerfile.deploy`, které startuje `FROM openbank-golden-runtime:local`: Temurin 25 jlink s CDS na `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, bez shellu, bez apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe je v `/opt/openbank/health`. Tento dokument popisuje recept v tomto worktree; nenasvědčuje nasazení této báze v clusteru (ADR-0410).
+
 ## Endpointy a porty
 
 | Cesta | Port | Účel |
@@ -150,7 +152,7 @@ Klíče existujících transakcí ve stavu `FAILED`, `REVERSED`, `PENDING` nebo 
 
 ### Každá autorizace je zamítnuta
 
-`CardIssuanceAdapter` selhává uzavřeně. Než začnete zkoumat limity, ověřte health card-issuance a odchozího OIDC klienta. Porovnejte tag `reason` na `openbank.card.processing.authorizations`.
+`CardIssuanceAdapter` selhává uzavřeně. Volání rozhodnutí, které nelze dokončit, je zaznamenané zamítnutí s `ISSUER_UNAVAILABLE`. Vyhledání karty, které nelze dokončit — card-issuance odmítla spojení, nebo je token issuer `card-issuer` nedostupný — odpovídá **503** `ISSUER_UNAVAILABLE` a nic nezaznamená, protože řádek autorizace potřebuje účet, který by vyhledání pojmenovalo. Než začnete zkoumat limity, ověřte health card-issuance a odchozího OIDC klienta. Porovnejte tag `reason` na `openbank.card.processing.authorizations`.
 
 ### Holdy se neuvolňují
 

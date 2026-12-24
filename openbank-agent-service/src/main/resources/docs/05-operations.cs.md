@@ -7,8 +7,10 @@
 ./gradlew detekt ktlintCheck koverVerify build     # lokální brána před PR
 ```
 
-- **Balení:** fast-jar (nikdy uber-jar — runtime stage COPYuje `quarkus-app/`). Generický build/push: `openbank-infra/scripts/build-push-service.sh openbank-agent-service` (host-side `quarkusBuild`, ne Gradle v Dockeru).
-- **Image:** viz [`Dockerfile.deploy`](../../../../.github/workflows/Dockerfile.deploy) — fast-jar runtime stage.
+Kontejnerový image skládá `.github/workflows/Dockerfile.deploy`, které startuje `FROM openbank-golden-runtime:local`: Temurin 25 jlink s CDS na `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, bez shellu, bez apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe je v `/opt/openbank/health`. Tento dokument popisuje recept v tomto worktree; nenasvědčuje nasazení této báze v clusteru (ADR-0410).
+
+- **Balení:** fast-jar (nikdy uber-jar — Dockerfile.deploy COPYuje `quarkus-app/` na golden runtime). Generický build/push: `openbank-infra/scripts/build-push-service.sh openbank-agent-service` (host-side `quarkusBuild`, ne Gradle v Dockeru).
+- **Image:** viz [`Dockerfile.deploy`](../../../../.github/workflows/Dockerfile.deploy) — fast-jar na golden runtime.
 - **DB:** Flyway migrace `V1`–`V6` se aplikují při startu (fronta návrhů, kill-switch, audit outbox, merge záznamy — viz [04 — Data](./04-data.md)); obvyklé Flyway checksum/repair runbooky platí jako u jakékoliv JDBC služby.
 
 ## Konfigurace (prostředí)
@@ -66,7 +68,7 @@ _Toto jsou cílové návrhové SLO pro produkčně tvarované nasazení — v je
 | `/agent/chat` p95 latence | ohraničeno model backendem; smyčka je omezena na 5 iterací × 512 output tokenů |
 | Rozhodnutí policy-gate (OPA dosažitelná) | p95 < 50 ms |
 
-Latenci chatové cesty dominuje upstream model; free Groq tier vynucuje rozpočet ~12k tokenů/min, proto jsou výsledky nástrojů oříznuty (`MAX_TOOL_RESULT_CHARS = 3000`).
+Latenci chatové cesty dominuje upstream model; free Groq tier vynucuje rozpočet ~12k tokenů/min, proto jsou výsledky nástrojů oříznuty (`MAX_TOOL_RESULT_CHARS = 3000`). `ToolResultShaper` nejdřív zúží hlavní seznamové nástroje na klíčová pole, pak vypustí celé koncové řádky a modelu sdělí, kolik z kolika jich vidí. MCP klienti dál dostávají úplný výsledek.
 
 ## Runbooky
 

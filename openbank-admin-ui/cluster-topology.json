@@ -1,12 +1,12 @@
 {
   "schema": "openbank.cluster-topology/v1",
   "source": "derived (GitOps apps + manifests + a representative Dockerfile + Deployment securityContext) — ADR-0081",
-  "generatedAt": "2026-12-18T15:02:57.000Z",
-  "inputFingerprint": "sha256:d18ec20b580eb9cdbb737315601406fade79629ec34910d3dbb41f04c9f54cac",
+  "generatedAt": "2026-12-22T15:44:30.000Z",
+  "inputFingerprint": "sha256:87a62396ab9fe8f06ca267ba0ac5f6486b7bd8a0057727a2d79abeaa7077a896",
   "counts": {
-    "namespaces": 91,
-    "networkPolicies": 180,
-    "externalSecrets": 294,
+    "namespaces": 93,
+    "networkPolicies": 189,
+    "externalSecrets": 295,
     "clusterPolicies": 0
   },
   "groups": [
@@ -264,6 +264,15 @@
       "declared": true
     },
     {
+      "name": "developer-memory",
+      "group": "domain",
+      "role": {
+        "cs": "developer-memory",
+        "en": "developer-memory"
+      },
+      "declared": true
+    },
+    {
       "name": "developer-portal",
       "group": "domain",
       "role": {
@@ -486,7 +495,7 @@
         "cs": "KEDA — autoscaling",
         "en": "KEDA — autoscaling"
       },
-      "declared": false
+      "declared": true
     },
     {
       "name": "kyb",
@@ -759,6 +768,15 @@
       "declared": true
     },
     {
+      "name": "sandbox-posture-poc",
+      "group": "domain",
+      "role": {
+        "cs": "sandbox-posture-poc",
+        "en": "sandbox-posture-poc"
+      },
+      "declared": true
+    },
+    {
       "name": "sca",
       "group": "domain",
       "role": {
@@ -916,11 +934,11 @@
         "en": "Locked doors between floors — without a pass you cannot move between departments."
       },
       "summary": {
-        "cs": "Zero-trust cíl je deny-by-default mezi namespaci. V GitOpsu je deklarováno 180 NetworkPolicy; z tohoto počtu nelze určit pokrytí namespaců ani účinnou izolaci provozu.",
-        "en": "The zero-trust goal is deny-by-default between namespaces. GitOps declares 180 NetworkPolicies; this count cannot establish per-namespace coverage or effective traffic isolation."
+        "cs": "Zero-trust cíl je deny-by-default mezi namespaci. V GitOpsu je deklarováno 189 NetworkPolicy; z tohoto počtu nelze určit pokrytí namespaců ani účinnou izolaci provozu.",
+        "en": "The zero-trust goal is deny-by-default between namespaces. GitOps declares 189 NetworkPolicies; this count cannot establish per-namespace coverage or effective traffic isolation."
       },
       "controls": [
-        "NetworkPolicy manifests (180)",
+        "NetworkPolicy manifests (189)",
         "per-namespace deny-by-default (target)"
       ],
       "adr": [
@@ -993,19 +1011,20 @@
         "en": "A sealed, X-rayed and signed shipment — you know what is inside and that nobody tampered with it."
       },
       "summary": {
-        "cs": "Multi-stage non-root image + CycloneDX SBOM + Cosign podpis (KMS). Kyverno ověřuje, zatím v režimu Audit (ne Enforce).",
-        "en": "Multi-stage non-root image + CycloneDX SBOM + Cosign signature (KMS). Kyverno verifies, for now in Audit mode (not Enforce)."
+        "cs": "Recept Dockerfile.deploy v tomto worktree: vlastní golden runtime openbank-golden-runtime:local (Temurin 25 jlink + CDS na gcr.io/distroless/cc-debian13, uid 100 / gid 101, bez shellu a bez apt) + non-root + CycloneDX SBOM + Cosign podpis (KMS). GitOps deklaruje ImageValidatingPolicy (validationActions: Deny). Deklarované kontroly: podpis KMS, podepsaná CycloneDX SBOM. Tento přehled neověřuje stav admission v clusteru. Lokální start account-service a fraud-service na této bázi prošel na arm64 i amd64. Tento přehled neověřuje, že cluster už na této bázi běží.",
+        "en": "Dockerfile.deploy recipe in this worktree: owned golden runtime openbank-golden-runtime:local (Temurin 25 jlink + CDS on gcr.io/distroless/cc-debian13, uid 100 / gid 101, no shell, no apt) + non-root + CycloneDX SBOM + Cosign signature (KMS). GitOps declares an ImageValidatingPolicy (validationActions: Deny). Declared checks: KMS signature, signed CycloneDX SBOM. This dossier does not verify admission state in the cluster. Local account-service and fraud-service boots on this base passed on arm64 and amd64. This dossier does not verify that the cluster already runs that base."
       },
       "controls": [
-        "multi-stage JRE-only",
+        "owned golden runtime",
         "non-root",
         "CycloneDX SBOM",
         "Cosign signature",
-        "kyverno verify (Audit)"
+        "kyverno ImageValidatingPolicy (Deny, declared)"
       ],
       "adr": [
         "0029",
-        "0030"
+        "0030",
+        "0410"
       ],
       "detailRoute": "#image"
     },
@@ -1022,12 +1041,12 @@
         "en": "A time-locked vault — passwords never sit in the code."
       },
       "summary": {
-        "cs": "OpenBao drží tajemství; 294 ExternalSecret je sype do k8s. Žádný secret v gitu.",
-        "en": "OpenBao holds the secrets; 294 ExternalSecrets feed them into k8s. No secret in git."
+        "cs": "OpenBao drží tajemství; 295 ExternalSecret je sype do k8s. Žádný secret v gitu.",
+        "en": "OpenBao holds the secrets; 295 ExternalSecrets feed them into k8s. No secret in git."
       },
       "controls": [
         "OpenBao",
-        "External Secrets (294)",
+        "External Secrets (295)",
         "KMS unseal"
       ],
       "adr": [
@@ -1038,33 +1057,37 @@
   ],
   "imageAnatomy": {
     "multiStage": false,
-    "buildBase": "eclipse-temurin:25-jre@sha256:dbb43d81099eec91e0800226ed2296d03146ee7857165b95112372ad0d67e87f",
-    "runtimeBase": "eclipse-temurin:25-jre@sha256:dbb43d81099eec91e0800226ed2296d03146ee7857165b95112372ad0d67e87f",
+    "buildBase": "openbank-golden-runtime:local",
+    "runtimeBase": "openbank-golden-runtime:local",
     "steps": [
       {
         "id": "build",
         "label": {
-          "cs": "Build stage (JDK)",
-          "en": "Build stage (JDK)"
+          "cs": "Golden runtime (mimo service image)",
+          "en": "Golden runtime (outside the service image)"
         },
         "status": "live",
-        "adr": [],
+        "adr": [
+          "0410"
+        ],
         "detail": {
-          "cs": "Plný JDK (eclipse-temurin:25-jre@sha256:dbb43d81099eec91e0800226ed2296d03146ee7857165b95112372ad0d67e87f) zkompiluje a sestaví aplikaci. Tento stage se NEDISTRIBUUJE — zůstává v něm jen nářadí.",
-          "en": "The full JDK (eclipse-temurin:25-jre@sha256:dbb43d81099eec91e0800226ed2296d03146ee7857165b95112372ad0d67e87f) compiles and assembles the application. This stage is NOT DISTRIBUTED — only the tooling stays in it."
+          "cs": "Služba se sestaví na hostu jako Quarkus fast-jar. Runtime base v receptu je openbank-golden-runtime:local: Temurin 25 jlink s CDS, JAVA_HOME=/opt/java/openjdk, HealthProbe v /opt/openbank/health, OS vrstva gcr.io/distroless/cc-debian13. JDK a jlink zůstávají v odděleném buildu golden image, ne v distribuovaném service image.",
+          "en": "The service is assembled on the host as a Quarkus fast-jar. The recipe runtime base is openbank-golden-runtime:local: Temurin 25 jlink with CDS, JAVA_HOME=/opt/java/openjdk, HealthProbe at /opt/openbank/health, OS layer gcr.io/distroless/cc-debian13. The JDK and jlink stay in the separate golden-image build, not in the distributed service image."
         }
       },
       {
         "id": "runtime",
         "label": {
-          "cs": "Runtime stage (JRE-only)",
-          "en": "Runtime stage (JRE-only)"
+          "cs": "Service image (golden runtime + aplikace)",
+          "en": "Service image (golden runtime + application)"
         },
         "status": "live",
-        "adr": [],
+        "adr": [
+          "0410"
+        ],
         "detail": {
-          "cs": "Distribuuje se jen štíhlý JRE (eclipse-temurin:25-jre@sha256:dbb43d81099eec91e0800226ed2296d03146ee7857165b95112372ad0d67e87f) + aplikace. Menší image = menší útočná plocha, žádný kompilátor/shell nářadí navíc.",
-          "en": "Only a slim JRE (eclipse-temurin:25-jre@sha256:dbb43d81099eec91e0800226ed2296d03146ee7857165b95112372ad0d67e87f) + the application are distributed. Smaller image = smaller attack surface, no extra compiler/shell tooling."
+          "cs": "Dockerfile.deploy startuje FROM openbank-golden-runtime:local a kopíruje jen quarkus-app/. Image běží jako uid 100 / gid 101, nemá shell ani apt. Nativní knihovny se před pushem ověřují ELF loaderem uvnitř tohoto image.",
+          "en": "Dockerfile.deploy starts FROM openbank-golden-runtime:local and copies only quarkus-app/. The image runs as uid 100 / gid 101, with no shell and no apt. Native libraries are resolved by the ELF loader inside this image before push."
         }
       },
       {
@@ -1078,8 +1101,8 @@
           "0081"
         ],
         "detail": {
-          "cs": "Proces běží jako `openbank` (ne root). I kdyby útočník unikl z aplikace, nemá v kontejneru práva roota.",
-          "en": "The process runs as `openbank` (not root). Even if an attacker escaped the application, they have no root rights in the container."
+          "cs": "Proces běží jako uid 100 / gid 101 (`openbank`, ne root). I kdyby útočník unikl z aplikace, nemá v kontejneru práva roota.",
+          "en": "The process runs as uid 100 / gid 101 (`openbank`, not root). Even if an attacker escaped the application, they have no root rights in the container."
         }
       },
       {
@@ -1152,8 +1175,8 @@
           "0030"
         ],
         "detail": {
-          "cs": "Kyverno při nasazení ověřuje podpis proti veřejnému klíči. Zatím v režimu Audit (reportuje); flip na Enforce (blokovat nepodepsané) až po pokrytí celé flotily.",
-          "en": "At deploy time Kyverno verifies the signature against the public key. For now in Audit mode (reports); the flip to Enforce (block unsigned) comes once the whole fleet is covered."
+          "cs": "GitOps deklaruje ImageValidatingPolicy (validationActions: Deny). Deklarované kontroly: podpis KMS, podepsaná CycloneDX SBOM. Tento přehled neověřuje stav admission v clusteru.",
+          "en": "GitOps declares an ImageValidatingPolicy (validationActions: Deny). Declared checks: KMS signature, signed CycloneDX SBOM. This dossier does not verify admission state in the cluster."
         }
       }
     ]
@@ -1169,8 +1192,8 @@
         "en": "Technical separation of workloads and legal entities"
       },
       "reality": {
-        "cs": "91 namespaců",
-        "en": "91 namespaces"
+        "cs": "93 namespaců",
+        "en": "93 namespaces"
       },
       "status": "live"
     },
@@ -1184,8 +1207,8 @@
         "en": "deny-by-default in every ns"
       },
       "reality": {
-        "cs": "180 NetworkPolicy deklarovaných v GitOpsu; pokrytí namespaců a runtime účinnost neověřeny",
-        "en": "180 NetworkPolicies declared in GitOps; namespace coverage and runtime effectiveness unverified"
+        "cs": "189 NetworkPolicy deklarovaných v GitOpsu; pokrytí namespaců a runtime účinnost neověřeny",
+        "en": "189 NetworkPolicies declared in GitOps; namespace coverage and runtime effectiveness unverified"
       },
       "status": "partial"
     },
@@ -1199,8 +1222,23 @@
         "en": "Enforce — block unsigned"
       },
       "reality": {
-        "cs": "Cosign podpis zapojen, kyverno zatím Audit",
-        "en": "Cosign signing wired, kyverno still Audit"
+        "cs": "GitOps deklaruje ImageValidatingPolicy (validationActions: Deny). Deklarované kontroly: podpis KMS, podepsaná CycloneDX SBOM. Tento přehled neověřuje stav admission v clusteru.",
+        "en": "GitOps declares an ImageValidatingPolicy (validationActions: Deny). Declared checks: KMS signature, signed CycloneDX SBOM. This dossier does not verify admission state in the cluster."
+      },
+      "status": "partial"
+    },
+    {
+      "item": {
+        "cs": "Runtime base",
+        "en": "Runtime base"
+      },
+      "plan": {
+        "cs": "Vlastní golden runtime bez shellu, ADR-0410",
+        "en": "Owned golden runtime with no shell, ADR-0410"
+      },
+      "reality": {
+        "cs": "Recept v tomto worktree je openbank-golden-runtime:local; nasazení v clusteru tento přehled neověřuje",
+        "en": "The recipe in this worktree is openbank-golden-runtime:local; this dossier does not verify cluster deployment"
       },
       "status": "partial"
     },
@@ -1214,8 +1252,8 @@
         "en": "OpenBao + ESO, nothing in git"
       },
       "reality": {
-        "cs": "294 ExternalSecret",
-        "en": "294 ExternalSecrets"
+        "cs": "295 ExternalSecret",
+        "en": "295 ExternalSecrets"
       },
       "status": "live"
     },

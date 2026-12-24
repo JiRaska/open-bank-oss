@@ -48,7 +48,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: audit-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-audit-service:sandbox-fc09b218@sha256:b43a81ca84605abbd63ab303445179f1df07901a477988bfa5bac95092e23646
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-audit-service:sandbox-ace27cab@sha256:a9c32f0dff73026f0c992423bc15107ee1e4bec2cc7c782699d8f84462d43faa
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -219,7 +219,7 @@ spec:
         # gen-audit-opa-bundle.sh. Mirrors statement-service's OPA sidecar (same image, probes,
         # security context, subPath mounts).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run

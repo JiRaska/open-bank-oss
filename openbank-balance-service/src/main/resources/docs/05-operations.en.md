@@ -10,6 +10,8 @@ docker compose -f openbank-infra/docker-compose.yml build balance-service
 docker compose -f openbank-infra/docker-compose.yml up -d balance-service
 ```
 
+The container image is assembled by `.github/workflows/Dockerfile.deploy`, which starts `FROM openbank-golden-runtime:local`: Temurin 25 jlink with CDS on `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, no shell, no apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe sits at `/opt/openbank/health`. This document describes the recipe in this worktree; it does not establish cluster deployment of that base (ADR-0410).
+
 ## Endpoints
 
 | Path | Port | Purpose |
@@ -88,11 +90,11 @@ A daily recon job (see `04-data.md`) emits a `balance.reconciliation.diverged.v1
 
 ### Hold expiry worker stalled
 
-Symptom: `balance_holds WHERE expires_at < now() AND released_at IS NULL` has > 0 rows older than 5 min.
+Symptom: ordinary non-synthetic holds (`reason` not `LEGAL_PROTECTED_WITHDRAWAL` or `LEGAL_REMITTANCE`) with `expires_at < now()` and `released_at IS NULL` remain more than 5 minutes after expiry. Legal holds and synthetic holds are meant to stay: legal holds until booking or the legal maker-checker release, synthetic holds until their own release path.
 
-1. Check `BalanceOutboxDispatcher` logs
+1. Check the `balance-ordinary-hold-expiry` workflow liveness gauge and the scheduler logs
 2. Restart the pod
-3. If the problem persists: run `POST /q/admin/expire-holds` (internal admin endpoint)
+3. There is no admin expire-holds endpoint. The job is `OrdinaryHoldExpiryScheduler`.
 
 ## Tech-stack matrix
 

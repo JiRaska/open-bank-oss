@@ -22,7 +22,7 @@ spec:
         app.kubernetes.io/part-of: payments
         app.kubernetes.io/component: temporal-worker
       annotations:
-        openbank.tech/policy-checksum: "7c912ceed7b34e2b" # transaction-opa-bundle
+        openbank.tech/policy-checksum: "ac2696515a91583a" # transaction-opa-bundle
         openbank.tech/worker-image-digest: 4098cd84fd6c5fd39351c9fe6b94d57bb482fcb1e6e3c7a6874cbc655b4305d1
     spec:
       securityContext:
@@ -191,7 +191,7 @@ spec:
             cpu: '1'
             memory: 768Mi
       - name: opa
-        image: docker.io/openpolicyagent/opa:1.21.1@sha256:d3a9a6bd4fbcb0f4403294b0d0b239b07be163ac118a46df7d50045b52e52053
+        image: docker.io/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
         imagePullPolicy: IfNotPresent
         args:
         - run
@@ -342,7 +342,7 @@ spec:
         app.kubernetes.io/part-of: payments
         app.kubernetes.io/component: temporal-worker
       annotations:
-        openbank.tech/policy-checksum: "7c912ceed7b34e2b" # transaction-opa-bundle
+        openbank.tech/policy-checksum: "ac2696515a91583a" # transaction-opa-bundle
         openbank.tech/worker-image-digest: b776da75fb773d611f99aa69060b53d807adc9e875b879bdccd01a9d39f9c5ae
         openbank.tech/worker-recovery-token: '2026-12-10T16:45:23Z'
     spec:
@@ -463,6 +463,8 @@ spec:
           value: payment-execution
         - name: OPENBANK_TRANSACTION_WORKER_VERSIONING_BUILD_ID
           value: b776da75fb773d611f99aa69060b53d807adc9e875b879bdccd01a9d39f9c5ae
+        - name: QUARKUS_FLYWAY_MIGRATE_AT_START
+          value: 'false'
         startupProbe:
           tcpSocket:
             port: management
@@ -509,7 +511,7 @@ spec:
             cpu: '1'
             memory: 768Mi
       - name: opa
-        image: docker.io/openpolicyagent/opa:1.21.1@sha256:d3a9a6bd4fbcb0f4403294b0d0b239b07be163ac118a46df7d50045b52e52053
+        image: docker.io/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
         imagePullPolicy: IfNotPresent
         args:
         - run

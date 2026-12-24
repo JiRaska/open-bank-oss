@@ -1,0 +1,127 @@
+# SPDX-License-Identifier: Apache-2.0
+# ADR-0358: reviewed platform runtime manifests, seed and historical rollback.
+name: Platform runtime re-pin
+on:
+  push:
+    branches: [main]
+    paths: ['openbank-infra/gitops/components/pyrra/**', 'openbank-infra/gitops/components/presidio-analyzer/**', 'openbank-infra/gitops/components/presidio-anonymizer/**', 'openbank-infra/gitops/components/apicurio-runtime/**']
+  workflow_dispatch:
+    inputs:
+      component:
+        description: Reviewed dedicated component
+        required: true
+        default: pyrra
+        type: choice
+        options: [pyrra, presidio-analyzer, presidio-anonymizer, apicurio-runtime]
+      mode:
+        description: Seed current reviewed image, re-pin manifests, or verify/restore a historical image
+        required: true
+        default: repin
+        type: choice
+        options: [seed, repin, rollback, rollback-check]
+      rollback_image_source_sha:
+        description: Historical pin image source SHA (rollback and rollback-check)
+        required: false
+      rollback_tag:
+        description: Historical pin tag
+        required: false
+      rollback_digest:
+        description: Historical pin digest
+        required: false
+permissions:
+  contents: read
+jobs:
+  repin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: deploy-pin-sandbox
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - name: Refuse any ref but main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo '::error::Platform re-pin runs only from reviewed main'
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Configure AWS credentials (GitHub OIDC)
+        if: github.event_name == 'workflow_dispatch' && inputs.mode != 'repin'
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::265175468565:role/openbank-arc-build-runner
+          aws-region: eu-north-1
+      - uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+        if: github.event_name == 'workflow_dispatch' && inputs.mode != 'repin'
+        id: registry
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        if: github.event_name == 'workflow_dispatch' && (inputs.mode == 'rollback' || inputs.mode == 'rollback-check')
+        with:
+          version: v0.72.0
+      - name: Scan the exact rollback digest with the fresh vulnerability database
+        if: github.event_name == 'workflow_dispatch' && (inputs.mode == 'rollback' || inputs.mode == 'rollback-check')
+        env:
+          REGISTRY: ${{ steps.registry.outputs.registry }}
+          DIGEST: ${{ inputs.rollback_digest }}
+          COMPONENT: ${{ inputs.component }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          image="$(jq -er --arg component "$COMPONENT" ' .[$component].image ' .github/scripts/platform-direct-pin-policy.json)"
+          trivy image --platform linux/arm64 --scanners vuln --format json --exit-code 0 \
+            --output "$RUNNER_TEMP/rollback-scan.json" "$REGISTRY/$image@$DIGEST"
+          trivy --version --format json > "$RUNNER_TEMP/rollback-scanner.json"
+      - name: Mint a GitHub App installation token
+        if: github.event_name != 'workflow_dispatch' || inputs.mode != 'rollback-check'
+        id: app_token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ secrets.GITOPS_APP_ID }}
+          private-key: ${{ secrets.GITOPS_APP_PRIVATE_KEY }}
+      - name: Install pin checker dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/deploy-pin-venv"
+          "$RUNNER_TEMP/deploy-pin-venv/bin/python" -m pip install --quiet --require-hashes -r .github/scripts/pyyaml-requirements.txt
+      - name: Verify and write the protected platform pin
+        env:
+          DEPLOY_PIN_TOKEN: ${{ steps.app_token.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ github.event_name == 'push' && 'repin' || inputs.mode }}
+          COMPONENT: ${{ inputs.component }}
+          BEFORE: ${{ github.event.before }}
+          ROLLBACK_SOURCE: ${{ inputs.rollback_image_source_sha }}
+          ROLLBACK_TAG: ${{ inputs.rollback_tag }}
+          ROLLBACK_DIGEST: ${{ inputs.rollback_digest }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            components=()
+            while IFS= read -r component; do
+              path="openbank-infra/gitops/components/$component"
+              if [ -d "$path" ] && { ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null || ! git diff --quiet "$BEFORE" "$GITHUB_SHA" -- "$path"; }; then
+                components+=("$component")
+              fi
+            done < <(jq -r 'keys[]' .github/scripts/platform-direct-pin-policy.json)
+          else
+            components=("$COMPONENT")
+          fi
+          failed=0
+          for component in "${components[@]}"; do
+            args=(--component "$component" --writer platform-repin.yml --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID")
+            if [ "$MODE" = rollback-check ]; then
+              MODE=rollback; args+=(--dry-run)
+            fi
+            if [ "$MODE" = rollback ]; then
+              args+=(--image-source-sha "$ROLLBACK_SOURCE" --tag "$ROLLBACK_TAG" --digest "$ROLLBACK_DIGEST"
+                --rollback-report "$RUNNER_TEMP/rollback-scan.json" --rollback-scanner "$RUNNER_TEMP/rollback-scanner.json")
+            fi
+            if ! "$RUNNER_TEMP/deploy-pin-venv/bin/python" .github/scripts/publish-deploy-pin.py "$MODE" "${args[@]}"; then
+              failed=1
+            fi
+          done
+          exit "$failed"

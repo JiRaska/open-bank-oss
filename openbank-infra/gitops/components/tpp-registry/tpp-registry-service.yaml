@@ -44,7 +44,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: tpp-registry-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-tpp-registry-service:sandbox-6b4aab2d@sha256:dc3d0a09900b11f3a45c618939f086725b414435ea985266a7a2bc73c660b5a7
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-tpp-registry-service:sandbox-ce7150b5@sha256:a7ab0c2c80a4ce042e622d3b74711884428a6d29d9537f9854f1669e0c76c46d
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -159,7 +159,7 @@ spec:
         # gen-tpp-registry-opa-bundle.sh. Mirrors statement-service's OPA sidecar (same image,
         # probes, security context, subPath mounts).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run

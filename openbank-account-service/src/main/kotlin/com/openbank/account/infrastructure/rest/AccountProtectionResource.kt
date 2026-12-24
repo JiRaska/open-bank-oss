@@ -4,6 +4,7 @@
 
 package com.openbank.account.infrastructure.rest
 
+import com.fasterxml.jackson.annotation.JsonInclude
 import com.openbank.account.application.usecase.ProtectedAccountStatusService
 import com.openbank.account.application.usecase.ProtectionStatus
 import com.openbank.libs.authz.Authorize
@@ -76,6 +77,12 @@ data class ProtectionStatusResponse(
      */
     val protectedAmount: BigDecimal? = null,
     val remaining: BigDecimal? = null,
+    /** Party read only (absent on the account read): customer-edge shows it as "ending". */
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val withdrawalPending: Boolean? = null,
+    /** Party read only: party-service refuses a merge while it is true, and when it is absent. */
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val requestInProgress: Boolean? = null,
 )
 
 internal fun ProtectionStatus.toResponse() =

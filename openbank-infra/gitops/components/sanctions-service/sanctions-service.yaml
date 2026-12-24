@@ -61,7 +61,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: sanctions-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sanctions-service:sandbox-64d8f3ef@sha256:1e867d3817de66c25f778be4b069dc0bb3166b20c90a8a19dbe5e28a5ab581f9
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sanctions-service:sandbox-ce7150b5@sha256:8201b6b7ed5108effc66024b300c237ec1c3dcda741f08036909df987eb16af8
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -236,7 +236,7 @@ spec:
         # sanctions-service (sanctions.*). Bundle mounted from sanctions-opa-bundle
         # ConfigMap (gen-sanctions-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run

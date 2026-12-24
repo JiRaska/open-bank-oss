@@ -6,6 +6,7 @@ package com.openbank.domestic.application.usecase
 
 import com.openbank.domestic.application.port.`in`.CreateDomesticPaymentCommand
 import com.openbank.domestic.application.port.`in`.TransitionDomesticPaymentStatusCommand
+import com.openbank.domestic.application.port.out.AccountIdLookup
 import com.openbank.domestic.application.port.out.AccountLookupPort
 import com.openbank.domestic.application.port.out.DelegatedSpendBindingRepository
 import com.openbank.domestic.application.port.out.DomesticPaymentEventPublisher
@@ -82,6 +83,7 @@ class DomesticPaymentServiceTest {
 
         coEvery { paymentRepository.save(any(), any()) } answers { firstArg() }
         coEvery { paymentRepository.update(any(), any()) } answers { firstArg() }
+        coEvery { paymentRepository.endIfUndispatched(any(), any(), any()) } answers { firstArg() }
         every { eventPublisher.paymentCreatedPayload(any()) } returns "{\"event\":\"created\"}"
         every { eventPublisher.statusChangedPayload(any(), any()) } returns "{\"event\":\"status-changed\"}"
     }
@@ -139,7 +141,11 @@ class DomesticPaymentServiceTest {
         val command = base.copy(
             initiatorScope = InitiatorScope.Scoped("service-account-openbank-pension", base.debtorAccountId),
         )
-        listOf(UUID.randomUUID(), null).forEach { resolved ->
+        listOf(
+            AccountIdLookup.Found(UUID.randomUUID()),
+            AccountIdLookup.NotFound,
+            AccountIdLookup.Unavailable,
+        ).forEach { resolved ->
             coEvery { accountLookupPort.findAccountIdByIban(any()) } returns resolved
             assertThatThrownBy { runBlocking { service.createPayment(command) } }
                 .isInstanceOf(InitiatorScopeViolationException::class.java)
@@ -160,7 +166,8 @@ class DomesticPaymentServiceTest {
         coEvery { paymentRepository.findByIdempotencyKey("dom-idem-scoped") } returns
             existing.copy(idempotencyKey = "dom-idem-scoped")
 
-        coEvery { accountLookupPort.findAccountIdByIban(any()) } returns command.debtorAccountId
+        coEvery { accountLookupPort.findAccountIdByIban(any()) } returns
+            AccountIdLookup.Found(command.debtorAccountId)
 
         val result = service.createPayment(command)
 
@@ -310,7 +317,8 @@ class DomesticPaymentServiceTest {
 
         assertThat(move(stranded, DomesticPaymentStatus.REJECTED).status).isEqualTo(DomesticPaymentStatus.REJECTED)
         assertThat(move(stranded, DomesticPaymentStatus.CANCELLED).status).isEqualTo(DomesticPaymentStatus.CANCELLED)
-        coVerify(exactly = 2) { paymentRepository.update(any(), any()) }
+        coVerify(exactly = 2) { paymentRepository.endIfUndispatched(any(), any(), any()) }
+        coVerify(exactly = 0) { paymentRepository.update(any(), any()) }
     }
 
     @Test
@@ -333,6 +341,34 @@ class DomesticPaymentServiceTest {
                 .hasMessageContaining("a workflow run is open")
         }
         coVerify(exactly = 0) { paymentRepository.update(any(), any()) }
+    }
+
+    @Test
+    fun `an operator cannot reject or cancel a payment whose scheme dispatch was already claimed`() {
+        val validated = payment(status = DomesticPaymentStatus.VALIDATED)
+        coEvery { paymentRepository.findById(validated.id) } returns validated
+        coEvery { paymentRepository.endIfUndispatched(any(), any(), any()) } throws IllegalStateException(
+            "Scheme dispatch of domestic payment ${validated.id} was claimed since it was evaluated",
+        )
+
+        for (target in listOf(DomesticPaymentStatus.REJECTED, DomesticPaymentStatus.CANCELLED)) {
+            assertThatThrownBy { move(validated, target) }
+                .isInstanceOf(InvalidDomesticPaymentStateTransitionException::class.java)
+                .hasMessageContaining("may already have been sent")
+        }
+        coVerify(exactly = 0) { paymentRepository.update(any(), any()) }
+        verify(exactly = 0) { metrics.paymentCompleted(any(), any(), any()) }
+    }
+
+    @Test
+    fun `an operator can reject a SENT_TO_CLEARING payment after the scheme accepted it`() {
+        val accepted = payment(status = DomesticPaymentStatus.SENT_TO_CLEARING)
+            .copy(schemeDispatchedAt = Instant.parse("2026-12-22T12:00:00Z"))
+        coEvery { paymentRepository.findById(accepted.id) } returns accepted
+
+        assertThat(move(accepted, DomesticPaymentStatus.REJECTED).status).isEqualTo(DomesticPaymentStatus.REJECTED)
+        coVerify(exactly = 1) { paymentRepository.update(any(), any()) }
+        coVerify(exactly = 0) { paymentRepository.endIfUndispatched(any(), any(), any()) }
     }
 
     @Test

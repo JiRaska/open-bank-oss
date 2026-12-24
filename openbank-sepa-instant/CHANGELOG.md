@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.2](https://github.com/JiRaska/open-bank-oss/compare/sepa-instant-v0.13.1...sepa-instant-v0.13.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **sepa-instant:** claim an SCT Inst payment before submitting it to the scheme ([#20212](https://github.com/JiRaska/open-bank-oss/issues/20212)) ([79b4a7d](https://github.com/JiRaska/open-bank-oss/commit/79b4a7d44bab25dd74eb8a8466733736143a179f))
+
 ## [0.13.1](https://github.com/JiRaska/open-bank-oss/compare/sepa-instant-v0.13.0...sepa-instant-v0.13.1) (2026-11-16)
 
 

@@ -684,3 +684,22 @@ The worker Deployments are not API Service endpoints. Their worker-specific ingr
 The public API host is now served only through the shared Envoy Gateway HTTPRoute; this service's NGINX Ingress and its `ingress-nginx` namespace peer in the `sepa-payment`-ingress-allow-list NetworkPolicy are removed. This narrows the trust boundary: one fewer namespace can reach the service port, and the Gateway path keeps the same TLS, authentication and OPA authorization controls, which are enforced in the service and not at the edge. No new inbound or outbound call, credential, role, topic or API listener is introduced.
 
 Residual risk: the per-client connection cap that NGINX applied (`limit-connections`) has no Envoy Gateway equivalent, so only the per-client request rate limit remains at the edge. Rollback is a revert of the change, which restores the Ingress and the policy peer; it does not by itself restore DNS.
+
+## 2026-12-18 — Factoring egress names the shared payments namespace
+
+The new egress policy of `factoring-service` names the `payments` namespace, but only for the
+`transaction-service` pods on 8443. It opens no path to this service, whose own ingress policy is unchanged.
+
+## 2026-12-22 — MCP payment-confirmation URL opens a platform ingress peer
+
+`mcp-service` now declares `QUARKUS_REST_CLIENT_SEPA_PAYMENT_SERVICE_URL` as
+`http://sepa-payment.payments.svc:8115`. The derived `sepa-payment-ingress-allow-list`
+therefore admits the `platform` namespace, the same namespace-selector shape already used
+for `customer-edge`. This is a reachability change only. `get_payment_confirmation` stays
+refused at the MCP gate because no charter holds `query.payment_confirmation.readonly`,
+and sepa-payment still grants `service-account-openbank-mcp` nothing. No new credential,
+role, endpoint, or write path. **Residual risk:** sepa-payment has no private-CA mTLS
+listener, so this hop is in-cluster plaintext HTTP, the same shape as the existing
+`customer-edge` caller. The new edge is declared as V9.1 debt in
+`.github/asvs-l3-baseline.txt`. Retiring it means adding an 8443 client-auth listener and
+moving this URL onto it. Rollback: revert the URL and regenerate the NetworkPolicy.

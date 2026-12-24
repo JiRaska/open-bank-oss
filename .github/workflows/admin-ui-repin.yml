@@ -71,10 +71,12 @@ jobs:
       # carries the signature and SBOM attestation Kyverno admits, before it can become a pin.
       - name: Configure AWS credentials (GitHub OIDC)
         if: github.event_name == 'workflow_dispatch' && inputs.mode == 'rollback'
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: arn:aws:iam::265175468565:role/openbank-arc-build-runner
           aws-region: eu-north-1
+      - uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'rollback'
       - name: Verify the rollback image in ECR (signature + SBOM attestation)
         if: github.event_name == 'workflow_dispatch' && inputs.mode == 'rollback'
         env:
@@ -85,7 +87,7 @@ jobs:
             265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-admin-ui "$ROLLBACK_TAG" "$ROLLBACK_DIGEST"
       - name: Mint a GitHub App installation token
         id: app_token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           app-id: ${{ secrets.GITOPS_APP_ID }}
           private-key: ${{ secrets.GITOPS_APP_PRIVATE_KEY }}

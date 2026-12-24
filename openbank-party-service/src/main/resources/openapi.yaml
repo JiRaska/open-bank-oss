@@ -20,7 +20,11 @@ info:
   # the CRS/FATCA TIN boundary: the derived statuses and residencies WITH TINs, readable by
   # service-account-openbank-tax-reporting alone, audit-logged without TINs).
   # 1.30.0 -> 1.31.0: additive — verified statutory representation publication and inspection.
-  version: 1.33.0
+  # 1.33.0 -> 1.34.0 (ADR-0407): additive malware/content errors on KYC binary upload/download.
+  # 1.34.0 -> 1.35.0: document the existing binary upload size-limit response.
+  # 1.35.0 -> 1.35.1 (#19284): description only — merge is also refused while account-service holds
+  # an unfinished request for the duplicate.
+  version: 1.35.1
   description: Legal entity and individual party management with document storage.
   license:
     name: Apache-2.0
@@ -360,7 +364,9 @@ paths:
         erasure (DELETE /api/v1/parties/{id}), which anonymizes instead. Refused with 409 while
         the duplicate still owns an open account: sweep the balances with POST
         /api/v1/transactions/merge-sweep (transaction-service, ADR-0179) and close the account
-        first.
+        first. Also refused with 409 while account-service holds an unfinished request for the
+        duplicate; it must be finished or withdrawn first. When account-service cannot answer, the
+        merge fails and changes nothing.
       operationId: mergeParty
       parameters:
         - $ref: '#/components/parameters/partyId'
@@ -393,7 +399,8 @@ paths:
         '409':
           description: >-
             A merge precondition failed — already merged, the target is itself merged (chains are
-            refused), a party is erased, or the duplicate still owns an open account.
+            refused), a party is erased, or the duplicate still owns an open account or has an
+            unfinished request in account-service.
 
   /api/v1/parties/approvals:
     get:
@@ -837,6 +844,10 @@ paths:
                 format: binary
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          description: Stored document was identified as malware and is not released
+        '503':
+          description: A legacy document cannot be released because malware scanning is unavailable
 
   /api/v1/parties/{id}/documents/upload:
     post:
@@ -859,7 +870,19 @@ paths:
                   format: binary
       responses:
         '201':
-          description: Document uploaded
+          description: Document uploaded after clean malware scan
+        '413':
+          description: >-
+            The multipart HTTP request exceeds the transport limit, or the decoded file exceeds
+            10 MiB. The decoded-file guard returns FILE_TOO_LARGE with maxBytes in JSON. The
+            transport can reject the request before application parsing and does not guarantee
+            that response body.
+        '415':
+          description: Only PDF, JPEG and PNG content is accepted, detected from bytes
+        '422':
+          description: Document rejected by malware scanning
+        '503':
+          description: Document was not stored because malware scanning is unavailable
   /api/v1/parties/resolve:
     post:
       tags: [Parties]

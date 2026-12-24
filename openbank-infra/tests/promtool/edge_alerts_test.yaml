@@ -1,0 +1,105 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# openbank.edge: each alert fires on its fault and stays silent on the healthy shape next to it.
+rule_files:
+  - prometheus-rules-edge.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "healthy edge is silent, and a rollout-length endpoint gap does not page"
+    input_series:
+      - series: 'envoy_listener_manager_lds_update_rejected{pod="a"}'
+        values: "0x40"
+      - series: 'envoy_cluster_manager_cds_update_rejected{pod="a"}'
+        values: "0x40"
+      - series: 'envoy_http_rds_update_rejected{pod="a"}'
+        values: "0x40"
+      - series: 'envoy_cluster_membership_healthy{pod="a",envoy_cluster_name="httproute/payments/payments-api/rule/0"}'
+        values: "2x5 0x11 2x24"
+      - series: 'envoy_http_downstream_rq_xx{pod="a",envoy_http_conn_manager_prefix="https-10443",envoy_response_code_class="5"}'
+        values: "0+1x40"
+      - series: 'envoy_dynamicmodulescustom_waf_tx_total{pod="a"}'
+        values: "0x40"
+      - series: 'container_cpu_usage_seconds_total{namespace="envoy-gateway-system",container="envoy",pod="a"}'
+        values: "0+3x40"
+      - series: 'envoy_server_uptime{pod="a"}'
+        values: "4000+60x40"
+      - series: 'envoy_cluster_upstream_rq_xx{pod="a",envoy_cluster_name="httproute/payments/payments-api/rule/0",envoy_response_code_class="2"}'
+        values: "0+10x40"
+      - series: 'envoy_cluster_upstream_rq_xx{pod="a",envoy_cluster_name="httproute/payments/payments-api/rule/0",envoy_response_code_class="5"}'
+        values: "0+1x40"
+    alert_rule_test:
+      - {eval_time: 30m, alertname: EdgeConfigRejected, exp_alerts: []}
+      - {eval_time: 17m, alertname: EdgeBackendNoHealthyEndpoint, exp_alerts: []}
+      - {eval_time: 30m, alertname: EdgeRouteFailing, exp_alerts: []}
+      - {eval_time: 30m, alertname: EdgeServerErrors, exp_alerts: []}
+      - {eval_time: 30m, alertname: EdgeProxyCpuSaturated, exp_alerts: []}
+      - {eval_time: 30m, alertname: EdgeMetricsAbsent, exp_alerts: []}
+      - {eval_time: 30m, alertname: EdgeWafNotLoaded, exp_alerts: []}
+    promql_expr_test:
+      - expr: count(ALERTS{alertstate="firing"}) or vector(0)
+        eval_time: 30m
+        exp_samples: [{labels: "{}", value: 0}]
+
+  - interval: 1m
+    name: "each fault fires its alert"
+    input_series:
+      - series: 'envoy_listener_manager_lds_update_rejected{pod="a"}'
+        values: "0x25 1x15"
+      - series: 'envoy_cluster_manager_cds_update_rejected{pod="a"}'
+        values: "0x40"
+      - series: 'envoy_http_rds_update_rejected{pod="a"}'
+        values: "0x40"
+      - series: 'envoy_cluster_membership_healthy{pod="a",envoy_cluster_name="httproute/payments/payments-api/rule/0"}'
+        values: "0x40"
+      - series: 'envoy_http_downstream_rq_xx{pod="a",envoy_http_conn_manager_prefix="https-10443",envoy_response_code_class="5"}'
+        values: "0+10x40"
+      - series: 'container_cpu_usage_seconds_total{namespace="envoy-gateway-system",container="envoy",pod="a"}'
+        values: "0+54x40"
+      - series: 'envoy_server_uptime{pod="a"}'
+        values: "4000+60x40"
+      - series: 'envoy_cluster_upstream_rq_xx{pod="a",envoy_cluster_name="httproute/payments/payments-api/rule/0",envoy_response_code_class="2"}'
+        values: "0x40"
+      - series: 'envoy_cluster_upstream_rq_xx{pod="a",envoy_cluster_name="httproute/payments/payments-api/rule/0",envoy_response_code_class="5"}'
+        values: "0+1x40"
+    promql_expr_test:
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 30m
+        exp_samples:
+          - {labels: '{alertname="EdgeConfigRejected"}', value: 1}
+          - {labels: '{alertname="EdgeBackendNoHealthyEndpoint"}', value: 1}
+          - {labels: '{alertname="EdgeRouteFailing"}', value: 1}
+          - {labels: '{alertname="EdgeServerErrors"}', value: 1}
+          - {labels: '{alertname="EdgeProxyCpuSaturated"}', value: 1}
+          - {labels: '{alertname="EdgeWafNotLoaded"}', value: 1}
+
+  - interval: 1m
+    name: "a vanished scrape is reported, not read as healthy"
+    input_series:
+      - series: 'up{pod="other"}'
+        values: "1x40"
+    promql_expr_test:
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 30m
+        exp_samples:
+          - {labels: '{alertname="EdgeMetricsAbsent"}', value: 1}
+
+  - interval: 1m
+    name: "a new proxy that rejects its first config, and one of two proxies without the WAF"
+    input_series:
+      - series: 'envoy_listener_manager_lds_update_rejected{pod="b"}'
+        values: "1x40"
+      - series: 'envoy_server_uptime{pod="a"}'
+        values: "9000+60x40"
+      - series: 'envoy_server_uptime{pod="b"}'
+        values: "0+60x40"
+      - series: 'envoy_dynamicmodulescustom_waf_tx_total{pod="a"}'
+        values: "0x40"
+    promql_expr_test:
+      - expr: count by (alertname, pod) (ALERTS{alertstate="firing",alertname=~"EdgeConfigRejected|EdgeWafNotLoaded"})
+        eval_time: 30m
+        exp_samples:
+          - {labels: '{alertname="EdgeConfigRejected"}', value: 1}
+          - {labels: '{alertname="EdgeWafNotLoaded",pod="b"}', value: 1}

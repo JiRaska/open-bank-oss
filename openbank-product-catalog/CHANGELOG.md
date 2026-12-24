@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.24.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.23.1...product-catalog-v1.24.0) (2026-12-22)
+
+
+### Features
+
+* **product-catalog:** approve governed country-pack manifests behind passport grants ([#18626](https://github.com/JiRaska/open-bank-oss/issues/18626)) ([ce7150b](https://github.com/JiRaska/open-bank-oss/commit/ce7150b514e9f5b5d64625a9d78b838e85712eb5))
+
+## [1.23.1](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.23.0...product-catalog-v1.23.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **product-catalog:** restore native build and runtime smoke ([#20096](https://github.com/JiRaska/open-bank-oss/issues/20096)) ([d263c85](https://github.com/JiRaska/open-bank-oss/commit/d263c8504cfe141ed2248d258ddd15fe8195bee8))
+
 ## [1.23.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.22.0...product-catalog-v1.23.0) (2026-12-19)
 
 

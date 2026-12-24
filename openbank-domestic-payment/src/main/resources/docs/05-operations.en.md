@@ -10,13 +10,12 @@
 ./gradlew :openbank-domestic-payment:detekt :openbank-domestic-payment:ktlintCheck \
           :openbank-domestic-payment:koverVerify :openbank-domestic-payment:build
 
-# Docker (multi-stage; build stage JDK 20, runtime JRE 25 alpine, ZGC)
-docker build -f openbank-domestic-payment/Dockerfile -t openbank-domestic-payment .
-# or the generic helper:
+# Image (golden runtime; Temurin 25 jlink + CDS on distroless/cc, ZGC)
+# Per-service Dockerfile is a declaration stub; production uses Dockerfile.deploy.
 openbank-infra/scripts/build-push-service.sh openbank-domestic-payment
 ```
 
-> Always fast-jar (`-Dquarkus.package.jar.type=fast-jar`) and host-side build — the Dockerfile and the build-push helper already do this. The runtime stage runs as a non-root `openbank` user.
+> Always fast-jar (`-Dquarkus.package.jar.type=fast-jar`) and host-side build — `Dockerfile.deploy` copies `quarkus-app/` onto `openbank-golden-runtime:local`. The golden runtime image runs as uid 100 / gid 101 (`openbank`).
 
 ## Endpoints
 
@@ -83,11 +82,34 @@ These clocks are separate from payment creation, clearing dispatch, refunds and 
 
 ### Unsettled internal booking outcomes
 
-`openbank_payment_unsettled_total{rail="DOMESTIC_CZK",outcome="..."}` counts unsuccessful transaction-service attempts. Its Micrometer name is `openbank.payment.unsettled`. The bounded outcomes are `mismatch`, `failed-replay`, `conflict`, `unexpected-status` and `transport-error`; five zero series are registered before any attempt. Retries count as separate attempts, not unique payments. Cancellation and matched successful responses do not increment it. `failed-replay` denotes a decoded FAILED response, not proof that this call was a replay. The metric rail label is `DOMESTIC_CZK`; the transaction request still uses `rail=DOMESTIC` and `instructionType=ONE_OFF`.
+`openbank_payment_unsettled_total{rail="DOMESTIC_CZK",outcome="..."}` counts unsuccessful settlement attempts. Its Micrometer name is `openbank.payment.unsettled`. The bounded outcomes are `mismatch`, `failed-replay`, `conflict`, `unexpected-status` and `transport-error` for the transaction-service call, and `payee-lookup-unavailable` and `payee-unresolved` for an in-house payee that was not resolved; seven zero series are registered before any attempt. Retries count as separate attempts, not unique payments. Cancellation and matched successful responses do not increment it. `failed-replay` denotes a decoded FAILED response, not proof that this call was a replay. The metric rail label is `DOMESTIC_CZK`; the transaction request still uses `rail=DOMESTIC` and `instructionType=ONE_OFF`.
 
 Settlement requires HTTP 201, a COMPLETED transaction with an id, and a match to the submitted type, account identities, amount, currency, rail and instruction type. A failed or uncertain attempt does not advance the payment from SENT_TO_CLEARING to SETTLED. The existing provider resilience and Temporal activity policies may retry; this counter does not change those policies or count the outer exception wrapper again. Preserve `domestic-settlement-<paymentId>` during investigation: a 409 or uncertain response is not proof that no booking occurred. Establish the transaction outcome through approved reconciliation tooling before corrective action; do not rotate the key or use a new booking POST as a lookup.
 
 The attempt counter alone does not establish durable age or reconciliation. The separate tracked booking clock above adds partial durable coverage, not a public transaction lookup by idempotency key or a recovery endpoint; the age alert is below. The existing stranded-payment gauge remains unchanged and does not establish those missing guarantees. Neither a zero counter nor a successful local build proves reconciliation or deployment readiness.
+
+### In-house transfer whose payee is not resolved
+
+An in-house transfer (`OWN_ACCOUNTS`, `INTERNAL_CLIENT`) is booked with the payee's account or not at all. account-service is asked for that account twice.
+
+**Before submission to the scheme.** If account-service answers that it does not hold the account (404 with the code `ACCOUNT_NOT_FOUND`), or the coordinates denote no issuable Czech account, the payment is `REJECTED` with `INVALID_ACCOUNT_NUMBER`. If the same lookup says the payee may not be credited (`mayCredit: false`), the payment is `REJECTED` with `BENEFICIARY_ACCOUNT_CLOSED`. Nothing is sent or booked, no booking clock opens, and the customer is notified. If account-service gives no answer, or the answer does not say whether the account may be credited, the payment is not rejected; it goes on and settlement asks again. A booking that transaction-service then refuses with `TARGET_ACCOUNT_NOT_CREDITABLE` is terminal: the payment is `REJECTED` rather than retried.
+
+**At settlement**, before the booking is requested:
+
+| Answer | Outcome counted | What happens |
+|---|---|---|
+| Account found | none | One booking: payer debited, payee credited. |
+| Any other error, including a 404 without that code, a refused or dropped connection, an unreadable answer | `payee-lookup-unavailable` | This attempt requests no booking. Temporal asks again with growing pauses, at most 5 minutes apart, for up to 7 days. The payment completes on its own once account-service answers. |
+| No answer within the 8-second limit of one attempt | none (the attempt is cancelled) | This attempt requests no booking. Two more attempts follow at once, then Temporal retries as above. |
+| 404 `ACCOUNT_NOT_FOUND`, or coordinates that denote no issuable Czech account | `payee-unresolved` | This attempt requests no booking. The same retries run, but they succeed only if the account appears. |
+
+The outcome describes one attempt. An earlier attempt, or a pod of an older version, may have booked under the same key, so only a lookup of `domestic-settlement-<paymentId>` in transaction-service shows whether the money moved. While nothing is booked, the payer is not debited and transaction-service holds no cover: the payment stays `SENT_TO_CLEARING` and the payer can still spend the money. `DomesticPaymentBookingUnsettled` fires after 1h in both cases, whatever the outcome label.
+
+For `payee-unresolved`, follow "In-house payment whose payee is not resolved" in runbook 0032. It covers finding the payment, checking for a booking, confirming that the account is absent, and the rejection with finance's agreement: `PATCH /{id}/status` with `{"targetStatus":"REJECTED","rejectReason":"INVALID_ACCOUNT_NUMBER"}` (`rejectReason` is mandatory; roles `ROLE_OPERATOR`, `ROLE_ADMIN`, `ROLE_PAYMENTS`). An attempt in flight can still book after the status change, so check for a booking again once the workflow has ended. The booking clock stays open after the rejection. Do not book the debit by hand.
+
+If the lookup shows a booking without a payee, do not reject. The runbook reverses it and ends the payment as `RETURNED`; the payee is paid only by a new payment. A payment that already reads `SETTLED` has no transition left and is escalated.
+
+An external transfer never asks this question. Its debit has no internal payee.
 
 ### Payments stuck in RECEIVED
 
@@ -204,7 +226,7 @@ The customer is not shown a hold, nor which control rejected a payment: the cust
 
 **Fraud is scored once per payment.** The first real score is stored on the payment and reused by every later evaluation, because fraud-service stores and counts every score it gives.
 
-`PATCH /api/v1/domestic-payments/{id}/status` answers 409 for a `HELD` payment always. With the chain on it also answers 409 for a `RECEIVED` payment while a re-drive attempt is left or a workflow run is open. A `RECEIVED` payment with its re-drive attempts spent and no open run is picked up by nothing; an operator can end it with `REJECTED` or `CANCELLED` (never `VALIDATED`). `openbank_domestic_payments_redrive_exhausted` counts such payments and `DomesticPaymentRedriveExhausted` alerts on them. The endpoint starts no workflow and cannot be used to release a hold.
+`PATCH /api/v1/domestic-payments/{id}/status` answers 409 for a `HELD` payment always. With the chain on it also answers 409 for a `RECEIVED` payment while a re-drive attempt is left or a workflow run is open. A `RECEIVED` payment with its re-drive attempts spent and no open run is picked up by nothing; an operator can end it with `REJECTED` or `CANCELLED` (never `VALIDATED`). `openbank_domestic_payments_redrive_exhausted` counts such payments and `DomesticPaymentRedriveExhausted` alerts on them. The endpoint starts no workflow and cannot be used to release a hold. It also answers 409 for `REJECTED` or `CANCELLED` while `scheme_dispatched_at` is set and the payment is not yet `SENT_TO_CLEARING`: that payment may already have been sent, so the operator change does not land. After the scheme accepts, the `SENT_TO_CLEARING` rejection in the payee-unresolved procedure above still lands.
 
 Metrics: `openbank_payment_admission_decisions_total{rail,decision}`, `openbank_payment_admission_step_unavailable_total{rail,step,cause}` (an outage, as opposed to a suspicious payment), `openbank_payment_admission_hold_ends_total{rail,end}`, `openbank_payment_admission_hold_resolutions_total{rail,decision,delivery}`, `openbank_domestic_payments_held_oldest_age_seconds` (age of the longest-running hold, counted from the hold; `DomesticPaymentHeldPastExpiry` alerts above 50 hours), and `status="HELD"` on the non-terminal payment gauges. `delivery="NOT_WAITING"` means a case decision that was not accepted: the hold already had a decision, had run its term, or had ended; the payment's current status stands.
 

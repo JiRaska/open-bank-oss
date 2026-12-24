@@ -30,6 +30,7 @@ import com.openbank.sca.application.port.`in`.ListDevicesQuery
 import com.openbank.sca.application.port.`in`.ListDevicesUseCase
 import com.openbank.sca.application.port.`in`.RecordDeviceDecisionCommand
 import com.openbank.sca.application.port.`in`.RecordDeviceDecisionUseCase
+import com.openbank.sca.application.port.`in`.RevocationMode
 import com.openbank.sca.application.port.`in`.RevokeDeviceCommand
 import com.openbank.sca.application.port.`in`.RevokeDeviceUseCase
 import com.openbank.sca.application.port.`in`.VerifyScaCommand
@@ -183,6 +184,8 @@ data class PendingScaResponse(
     /** For an APPROVAL challenge: SHA-256 of the frozen payload the signer is shown. */
     val payloadSha256: String? = null,
     val onBehalfOfPartyId: UUID? = null,
+    /** For a DEVICE_REVOCATION challenge: the device the signer is shown and revokes. */
+    val deviceId: UUID? = null,
 ) {
     companion object {
         fun from(c: ScaChallenge) = PendingScaResponse(
@@ -199,6 +202,7 @@ data class PendingScaResponse(
             approvalRequestId = c.dynamicLinkingData?.approvalRequestId,
             payloadSha256 = c.dynamicLinkingData?.payloadSha256,
             onBehalfOfPartyId = c.onBehalfOfPartyId,
+            deviceId = c.dynamicLinkingData?.deviceId,
         )
     }
 }
@@ -379,13 +383,28 @@ class ScaResource(
         return Response.status(201).entity(EnrolledDeviceResponse.from(device)).build()
     }
 
+    /**
+     * Revoke a device credential. Two callers exist, told apart by verified token claims ([revocationMode]):
+     * staff, for whom the challenge header is not read, and the customer edge acting for a customer,
+     * which must present that customer's approved DEVICE_REVOCATION challenge for exactly this device
+     * (#19204). It is spent in the revocation's transaction, and the DEVICE_REVOKED outbox event
+     * committed with it records the challenge and the approving credential.
+     */
     @DELETE
     @Path("/parties/{partyId}/devices/{deviceId}")
-    @RolesAllowed("ROLE_API", "ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_CUSTOMER")
+    @RolesAllowed("ROLE_API", "ROLE_OPERATOR", "ROLE_ADMIN")
     @Authorize(action = "device.revoke", resource = "#partyId")
-    suspend fun revoke(@PathParam("partyId") partyId: UUID, @PathParam("deviceId") deviceId: UUID): Response {
-        identity.requirePartyOwnership(partyId)
-        revokeDevice.revoke(RevokeDeviceCommand(partyId, deviceId, identity.principal.name))
+    suspend fun revoke(
+        @PathParam("partyId") partyId: UUID,
+        @PathParam("deviceId") deviceId: UUID,
+        @HeaderParam(SCA_CHALLENGE_HEADER) scaChallengeId: String?,
+    ): Response {
+        val mode = identity.revocationMode()
+        val challengeId = when (mode) {
+            RevocationMode.STAFF -> null
+            RevocationMode.CUSTOMER_PROOF -> requiredChallengeId(scaChallengeId)
+        }
+        revokeDevice.revoke(RevokeDeviceCommand(partyId, deviceId, identity.principal.name, mode, challengeId))
         return Response.noContent().build()
     }
 
@@ -462,6 +481,17 @@ class ScaResource(
 
     private companion object {
         const val CHALLENGES_PATH = "/api/v1/sca/challenges"
+    }
+}
+
+private const val SCA_CHALLENGE_HEADER = "X-SCA-Challenge-Id"
+
+private fun requiredChallengeId(header: String?): UUID {
+    requireNotNull(header) {
+        "$SCA_CHALLENGE_HEADER header is required: revoking a device for a customer needs their approval"
+    }
+    return requireNotNull(runCatching { UUID.fromString(header) }.getOrNull()) {
+        "$SCA_CHALLENGE_HEADER header must be a UUID"
     }
 }
 
@@ -630,6 +660,20 @@ private fun SecurityIdentity.requirePartyOwnership(partyId: UUID) {
     if (principalPartyId != null && principalPartyId != partyId) {
         throw ForbiddenException("Cannot access another party's SCA data")
     }
+}
+
+private const val CUSTOMER_EDGE_CLIENT = "openbank-edge"
+private val REVOCATION_STAFF_ROLES = setOf("ROLE_OPERATOR", "ROLE_ADMIN")
+
+/**
+ * Who is revoking, from verified token claims and never from the principal name. Anyone who is neither
+ * verified staff nor the verified customer edge is refused here too, so the answer does not depend on
+ * policy enforcement being switched on. The edge also holds a staff role, hence the person check.
+ */
+private fun SecurityIdentity.revocationMode(): RevocationMode = when {
+    ServiceAccountIdentity.isVerifiedPerson(this) && REVOCATION_STAFF_ROLES.any(::hasRole) -> RevocationMode.STAFF
+    ServiceAccountIdentity.isClient(this, setOf(CUSTOMER_EDGE_CLIENT)) -> RevocationMode.CUSTOMER_PROOF
+    else -> throw ForbiddenException("Only staff or the customer edge may revoke a device")
 }
 
 /** ADR-0335 D3: who (the consuming principal) spent whose (the data subject's) approval. */

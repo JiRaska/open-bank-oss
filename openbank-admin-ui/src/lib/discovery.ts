@@ -83,13 +83,10 @@ function isBusinessService(name: string): boolean {
 }
 
 function namespaces(): string[] {
-  return (
-    process.env.OPENBANK_NAMESPACES ??
+  const required = process.env.OPENBANK_NAMESPACES ??
     'accounts,payments,compliance,identity,open-banking,platform'
-  )
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
+  const optional = process.env.OPENBANK_OPTIONAL_NAMESPACES ?? ''
+  return [...new Set(`${required},${optional}`.split(',').map((name) => name.trim()).filter(Boolean))]
 }
 
 function k8sGet<T>(path: string): Promise<T> {
@@ -139,6 +136,26 @@ function k8sGet<T>(path: string): Promise<T> {
     req.on('timeout', () => req.destroy(new Error('k8s api timeout')))
     req.end()
   })
+}
+
+/** Read only the published sandbox posture overview via the console service account. */
+export async function readSandboxPostureOverview(): Promise<unknown> {
+  const snapshot = await k8sGet<{ data?: { "overview.json"?: string } }>(
+    "/api/v1/namespaces/sandbox-posture-poc/secrets/posture-admin-overview",
+  )
+  const encoded = snapshot.data?.["overview.json"]
+  if (!encoded || encoded.length > 240_000) throw new Error("Invalid posture overview")
+  return JSON.parse(Buffer.from(encoded, "base64").toString("utf8"))
+}
+
+/** Read only the published report bundle, separate from the OIDC credentials. */
+export async function readSandboxPostureArtifact(name: "MATRIX.md" | "compliance.json.gz"): Promise<Buffer> {
+  const snapshot = await k8sGet<{ data?: Record<string, string> }>(
+    "/api/v1/namespaces/sandbox-posture-poc/secrets/posture-sso-reports",
+  )
+  const encoded = snapshot.data?.[name]
+  if (!encoded || encoded.length > 1_210_000) throw new Error("Missing posture report artifact")
+  return Buffer.from(encoded, "base64")
 }
 
 interface WorkloadList {

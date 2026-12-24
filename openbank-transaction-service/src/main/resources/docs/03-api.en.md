@@ -12,29 +12,32 @@ The REST contract is defined in [`openapi.yaml`](../openapi.yaml) (OpenAPI 3.1, 
 | `GET` | `/api/v1/transactions/search` | SERVICE, VIEWER, OPERATOR, ADMIN | BIAN-aligned search (IBAN/BBAN/reference/counterparty/amount/date/…) |
 | `GET` | `/api/v1/transactions/{transactionId}` | SERVICE, VIEWER, OPERATOR, ADMIN | Get one transaction by id |
 | `POST` | `/api/v1/transactions` | OPERATOR | Initiate a transaction (drives the payment saga) |
-| `POST` | `/api/v1/transactions/record-only` | API (interest and billing identities only) | Record a COMPLETED transaction for a journal already posted to the ledger (ADR-0392); posts nothing |
+| `POST` | `/api/v1/transactions/record-only` | API (interest, billing and factoring identities only) | Record a COMPLETED transaction for a journal already posted to the ledger (ADR-0392); posts nothing |
 
 All reads are authenticated — there is **no `@PermitAll` endpoint** (K7 / ADR-0018): transaction history is customer financial data and the search endpoint queries by IBAN/amount/counterparty, so it is gated to service callers plus viewers/operators/admins. Enforcement is locked by `TransactionSecurityContractTest`.
 
 ## Record-only — `POST /api/v1/transactions/record-only` (ADR-0392)
 
 For services that post a customer-pocket journal themselves (interest capitalization, billing
-fees) so that the posting becomes a statement entry (ADR-0035). It **never posts**: it reads the
+fees, factoring advances and collections) so that the posting becomes a statement entry (ADR-0035). It **never posts**: it reads the
 journal back from ledger-service by `journalId` and writes one COMPLETED row whose id is the
 journal's `transactionId`.
 
-- Caller: OPA action `transaction.record`, granted only to `service-account-openbank-interest`
-  and `-billing` (settlement is deferred to #17837: its one journal carries two customer pockets
+- Caller: OPA action `transaction.record`, granted only to `service-account-openbank-interest`,
+  `-billing` and `-factoring` (settlement is deferred to #17837: its one journal carries two customer pockets
   under one transactionId and needs a per-leg id scheme first). The producer is derived from the verified client id; any other client is 403.
 - Body: `transactionId` (the journal's producer-minted id; no format required),
   `journalId`, `accountId` (the pocket), `side` (`DEBIT`/`CREDIT` of the pocket line), `amount`
   and `currencyCode` (the line's own currency, not `baseAmount`), `type` bound per producer (interest `INTEREST`; billing `FEE`, `REVERSAL` for a fee
-  reversal; anything else is 422 `RECORD_ONLY_TYPE_NOT_ALLOWED`),
+  reversal; factoring `CREDIT`, `DEBIT`; anything else is 422 `RECORD_ONLY_TYPE_NOT_ALLOWED`),
   `description` (customer-facing, from the producer).
 - Verified: journal `POSTED`, posted by this producer (ledger API 1.36.0 `origin.submitter` must be
   `service-account-openbank-<producer>`; another submitter is always 422 `RECORD_ONLY_JOURNAL_NOT_OWNED`;
   no origin is accepted and counted as `journal_origin_missing` while
   `openbank.transaction.record-only.require-journal-origin` is false (default), and is 422 once it is true),
+  for factoring always with an origin (no grace, whatever the flag) and marked synthetic by the Ledger
+  (a real journal is 422 `RECORD_ONLY_LEDGER_MISMATCH`), and only for the (account, type) pairs in
+  `openbank.transaction.record-only.factoring-bindings` with `type` equal to `side` (else 422 `RECORD_ONLY_TYPE_NOT_ALLOWED`; while none is configured, or one is malformed, every new factoring record is a retryable 503 `SERVICE_UNAVAILABLE`),
   same `journalId` and `transactionId`, and a line with that `subAccountId`, `side`,
   `amount` and `currencyCode`. Booking and value date are the journal's.
 - The verified Ledger journal supplies the synthetic classification. The transaction row and its
@@ -107,6 +110,12 @@ Request body (`InitiateTransactionRequest`):
 
 On success → `201 Created` with `Location: /api/v1/transactions/{id}` and a `TransactionResponse` body. The call runs the payment saga synchronously, so the returned `status` is already terminal (`COMPLETED` or `FAILED`).
 
+A booking that names a `targetAccountId` credits that account. Before anything is persisted, transaction-service reads the account's published standing. The decision follows that standing (#19363): `ACTIVE` and `DORMANT` may be credited; `CLOSED`, `FROZEN` and `PENDING_ACTIVATION` may not. A restriction that sets `mayCredit` false is refused the same way. The refusal is `422` `TARGET_ACCOUNT_NOT_CREDITABLE` and nothing is booked. If standing cannot be read, the answer is `503` and the caller may retry. An identical replay of a booking that already exists is returned without asking standing again.
+
+A reverse credits the original source account. That refund standing is read before the original is marked `REVERSED`. A known `mayCredit: false` answers `422` and the original stays `COMPLETED`. A non-branch reverse answers `503` when that standing cannot be read. A branch reverse keeps the committed route when standing cannot be read, and still refuses a refund account whose standing is known to deny the credit.
+
+Incoming external credits are not taken in by this service today. A future intake must return the payment rather than retry a `422`.
+
 ### TransactionResponse
 
 | Field | Type | Notes |
@@ -139,6 +148,10 @@ Errors follow the shared `openbank-libs` `CommonExceptionMappers`:
 | `TransactionNotFoundException` | `404` | `{ "error": "…" }` (service-local mapper) |
 | `FxRateUnavailableException` | propagated → 5xx | no FX rate for cross-currency settlement |
 | any other `Exception` | `500` | correlation-aware `GenericExceptionMapper` |
+
+## Reverse — `POST /api/v1/transactions/{transactionId}/reverse`
+
+Outside branch mode a reversal credits the original payer and does not debit a payee. A completed booking that has both a source and a target account is therefore refused with 422, and the original stays `COMPLETED`. A completed booking with no target account, such as a rail debit whose payee is outside the bank, still reverses. Branch reversals keep their own path and debit the payee.
 
 Domain invariants that must surface as 422 deliberately throw `IllegalStateException` (`check(...)`), never `IllegalArgumentException`, to route through the shared mapper without colliding with a service-local one (ADR-0049 D4).
 

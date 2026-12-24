@@ -10,6 +10,8 @@ docker compose -f openbank-infra/docker-compose.yml build balance-service
 docker compose -f openbank-infra/docker-compose.yml up -d balance-service
 ```
 
+Kontejnerový image skládá `.github/workflows/Dockerfile.deploy`, které startuje `FROM openbank-golden-runtime:local`: Temurin 25 jlink s CDS na `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, bez shellu, bez apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe je v `/opt/openbank/health`. Tento dokument popisuje recept v tomto worktree; nenasvědčuje nasazení této báze v clusteru (ADR-0410).
+
 ## Endpointy
 
 | Path | Port | Účel |
@@ -88,11 +90,11 @@ Denní recon job (viz `04-data.md`) emituje `balance.reconciliation.diverged.v1`
 
 ### Hold expiry worker zaspal
 
-Symptom: `balance_holds WHERE expires_at < now() AND released_at IS NULL` má > 0 řádků > 5 min staré.
+Symptom: běžné nesyntetické holdy (`reason` není `LEGAL_PROTECTED_WITHDRAWAL` ani `LEGAL_REMITTANCE`) s `expires_at < now()` a `released_at IS NULL` zůstávají déle než 5 minut po expiraci. Právní holdy a syntetické holdy mají zůstat: právní holdy, dokud se nezaúčtují nebo je neuvolní právní maker-checker, syntetické holdy do vlastní cesty uvolnění.
 
-1. Check `BalanceOutboxDispatcher` logy
-2. Restart pod
-3. Pokud problém přetrvává: spusť `POST /q/admin/expire-holds` (interní admin endpoint)
+1. Zkontroluj liveness gauge `balance-ordinary-hold-expiry` a logy scheduleru
+2. Restartuj pod
+3. Admin endpoint expire-holds neexistuje. Job je `OrdinaryHoldExpiryScheduler`.
 
 ## Tech-stack matrix
 

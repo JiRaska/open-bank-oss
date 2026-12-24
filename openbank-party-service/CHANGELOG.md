@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.35.1](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.35.0...party-service-v0.35.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **party:** refuse to merge a party with a protected-account request in progress ([#20215](https://github.com/JiRaska/open-bank-oss/issues/20215)) ([77ad3aa](https://github.com/JiRaska/open-bank-oss/commit/77ad3aa72bb4d45cc3b943a7c7956d4316eed54e))
+
+## [0.35.0](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.34.1...party-service-v0.35.0) (2026-12-19)
+
+
+### Features
+
+* **party:** scan uploaded documents for malware ([#19041](https://github.com/JiRaska/open-bank-oss/issues/19041)) ([17cc1b0](https://github.com/JiRaska/open-bank-oss/commit/17cc1b0ff361b2d2f137b03d38d55171f4e124c5))
+
 ## [0.34.1](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.34.0...party-service-v0.34.1) (2026-11-28)
 
 

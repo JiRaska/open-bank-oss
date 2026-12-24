@@ -8,11 +8,13 @@
 ./gradlew detekt ktlintCheck koverVerify build     # lokální gate před PR
 ```
 
+Kontejnerový image skládá `.github/workflows/Dockerfile.deploy`, které startuje `FROM openbank-golden-runtime:local`: Temurin 25 jlink s CDS na `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, bez shellu, bez apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe je v `/opt/openbank/health`. Tento dokument popisuje recept v tomto worktree; nenasvědčuje nasazení této báze v clusteru (ADR-0410).
+
 - **Tech:** Kotlin / Quarkus 3 LTS / JDK 25 (`jvmToolchain(25)`). Závislosti: SmallRye Reactive Messaging (Kafka), SmallRye Health, Micrometer/Prometheus, OpenTelemetry, OIDC, Scheduler, Fault Tolerance, kotlinx-coroutines.
 - Výchozí task `test` je **pouze unit a bez infry** (zachovává příslib offline-buildovatelnosti); adaptérové ITy s `@Tag("integration")` (ClickHouse / Vault / Apicurio / S3) se samy přeskočí bez Dockeru a běží jen s `-PwithDocker`.
 - **SBOM:** CycloneDX (`cyclonedxBom`, schéma 1.5, runtime classpath).
 
-> **Poznámka k Dockerfile:** aktuální `Dockerfile` builduje s `-Dquarkus.package.type=uber-jar`, přičemž runtime stage COPYuje fast-jar layout `quarkus-app/`. Podle zpevněného build-pravidla repa musí service image používat **fast-jar** (`-Dquarkus.package.jar.type=fast-jar`); uber-jar flag nechá `quarkus-app/` prázdné a pod crashloopuje. **Toto je známý nesoulad k opravě** (sladit build flag Dockerfile s COPYovaným layoutem, nebo použít `openbank-infra/scripts/build-push-service.sh analytics-sink`). Označeno jako follow-up.
+> **Poznámka k Dockerfile:** `openbank-analytics-sink/Dockerfile` je deklarativní stub. Stub službu nestaví; pipeline z něj čte řádek `EXPOSE`.
 
 ## Konfigurace (env)
 
@@ -101,7 +103,7 @@ channel na fallback skupinu a změní vlastnictví offsetů; nenahrazuje vypnut�
 
 - **Hlásí `AnalyticsSinkQuarantinedRecords`:** přečti `dead_letter_events.error` (obvyklá příčina: producent posílá neznámé nebo novější schéma, nebo party-bearing událost bez party), oprav producenta a pak přehraj `raw_payload` běžnou mapovací cestou.
 - **Hlásí `AnalyticsSinkConsumerBacklog`:** zkontroluj lag Kafka consumer-group `analytics-sink` (`kafka_consumergroup_lag`), že consumer má přidělené partitiony, a jeho topic ACL; výpadek ClickHouse je jiný signál: selhaný zápis se zopakuje a pak se NACKne do `openbank.dlq.analytics-sink.analytics-events-in`, offset postoupí a lag zůstane nula, takže se projeví jako `DeadLetterTopicGrowing` (viz `docs/runbooks/dlq-undrained.md`; podrobnosti `docs/runbooks/analytics-sink-alerts.md`); při scale-to-zero ověř, že workload nastartoval a dohání. Readiness zůstává záměrně UP, takže Ready pod neznamená, že sink drénuje. Vysoké `openbank_analytics_ingest_lag_seconds` samo o sobě závada není (přehraná událost je ze své podstaty stará).
-- **Rostoucí dead-lettery:** prozkoumej `dead_letter_events.error`; obvyklou příčinou je producent emitující neznámé/novější schéma. Po opravě producenta operátor přehraje `raw_payload` normální mapovací cestou. Při `ANALYTICS_SCHEMA_STRICT=true` srovnej i katalog schémat (config nebo Apicurio).
+- **Rostoucí dead-lettery:** prozkoumej `dead_letter_events.error`; obvyklou příčinou je producent emitující neznámé/novější schéma. Po opravě producenta operátor přehraje `raw_payload` normální mapovací cestou. U zprávy, kterou nešlo zparsovat, obsahuje `raw_payload` jen topic, partition, offset a velikost (`bytes=`): přečti ji ze zdrojového topicu, dokud ji drží. Při `ANALYTICS_SCHEMA_STRICT=true` srovnej i katalog schémat (config nebo Apicurio).
 - **Záznamy zaparkované v `openbank.dlq.analytics-sink.analytics-events-in`:** trvalé selhání zápisu sinku se NACKne a SmallRye zapíše původní záznam do tohoto topicu (key i value StringSerializer, explicitně v `application.yaml`, ověřeno `AnalyticsEventsDlqIT`), takže uložená hodnota jsou bajty producenta. Záznamy zaparkované PŘED touto opravou nesou hodnotu podruhé JSON-zakódovanou: pokud uložená hodnota začíná uvozovkou, před jakýmkoli přehráním odeber právě jednu vrstvu JSON stringu a `eventId` čti až po odebrání. Viz `docs/runbooks/dlq-undrained.md`.
 - **Rekonciliační neshoda:** přečti `GET /api/v1/analytics/reconciliation/last`; spusť **backfill na čtyři oči** (`POST /backfill/proposals` → schválení jiným operátorem → execute) k zaplnění mezery; řádek `backfill_audit` je evidence.
 - **GDPR žádost o výmaz:** `POST /api/v1/analytics/erasure`; očekávej buď crypto-shred, nebo doložené odmítnutí pod zákonným hold.
@@ -131,7 +133,7 @@ Plán nemaže tabulky ani obchodní řádky.
 
 - Zatím žádný verzovaný `openapi.yaml` + contract test (viz [03 — API](./03-api.md)).
 - Žádný `version.txt` — služba **zatím není release component** (není v `release-please-config.json`); `build.gradle.kts` fixuje `0.1.0-SNAPSHOT`.
-- Nesoulad fast-jar vs uber-jar v Dockerfile (výše).
+- Per-service `Dockerfile` zůstává deklarativní stub; runtime image skládá `Dockerfile.deploy`.
 
 ## Důkazy k vydání
 

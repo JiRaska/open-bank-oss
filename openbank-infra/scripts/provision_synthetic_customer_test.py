@@ -57,6 +57,7 @@ printf '%s\n' "$*" >>"$CALLS"
 case "$*" in
   *"config current-context"*) echo "$TEST_CONTEXT" ;;
   *port-forward*) exec /bin/sleep 15 ;;
+  *'get secret openbao-tls'*) printf '%s' LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCg== ;;
   *'get pods'*) echo keycloak-mock ;;
   *'config credentials'*) cat >/dev/null ;;
   *'get clients/transfer-client/service-account-user'*'--fields id'*) echo transfer-user ;;
@@ -87,6 +88,8 @@ printf 'bao %s\n' "$*" >>"$CALLS"
 case "$*" in
   'login '*) echo mock-login-token ;;
   'kv get '*|'kv put '*)
+    # #18710: the local CLI reaches OpenBao over TLS, verifying against the listener's CA.
+    if [[ "${BAO_ADDR:-}" == http://* ]] || { [[ -n "${BAO_ADDR:-}" ]] && ! grep -q 'BEGIN CERTIFICATE' "${BAO_CACERT:-/dev/null}"; }; then exit 93; fi
     [[ "${BAO_TOKEN:-}" == "$EXPECTED_BAO_TOKEN" ]] || exit 96
     case "$*" in
       'kv get '*)
@@ -228,6 +231,25 @@ esac
         realm = json.loads(json.loads(self.realm_write)["openbank-customers-realm.json"])
         transfer, = [c for c in realm["clients"] if c["clientId"] == TRANSFER]
         self.assertEqual(transfer["secret"], "mock-client-secret")
+
+    def test_stale_client_audience_mapper_fails_with_delete_remedy(self):
+        transfer, = json.loads(PERSONA_TEMPLATE.read_text())["clients"]
+        stale = []
+        for mapper in transfer["protocolMappers"]:
+            mapper = json.loads(json.dumps(mapper))
+            if mapper["name"] == "openbank-edge-audience":
+                mapper["config"] = {
+                    "included.client.audience": "openbank-edge",
+                    "id.token.claim": "false",
+                    "access.token.claim": "true",
+                }
+            stale.append(mapper)
+        result, calls = self.run_provision(self.approved(TRANSFER_MAPPERS_JSON=json.dumps(stale)))
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("stale audience mapper", result.stderr)
+        self.assertIn("delete the stale openbank-edge-audience mapper", result.stderr)
+        self.assertNotIn("bao kv put", calls)
+        self.assertIsNone(self.realm_write)
 
     def test_repeat_for_same_enabled_fixture_preserves_live_state(self):
         transfer, = json.loads(PERSONA_TEMPLATE.read_text())["clients"]

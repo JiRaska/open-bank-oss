@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.22.1](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.22.0...customer-edge-v1.22.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **party:** refuse to merge a party with a protected-account request in progress ([#20215](https://github.com/JiRaska/open-bank-oss/issues/20215)) ([77ad3aa](https://github.com/JiRaska/open-bank-oss/commit/77ad3aa72bb4d45cc3b943a7c7956d4316eed54e))
+
+## [1.22.0](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.21.0...customer-edge-v1.22.0) (2026-12-19)
+
+
+### Features
+
+* **customer-edge:** show the debtor their own protected-account status ([#18797](https://github.com/JiRaska/open-bank-oss/issues/18797)) ([deb6cde](https://github.com/JiRaska/open-bank-oss/commit/deb6cde2adfa5694ee8b16f72d7fb335c242454d))
+
 ## [1.21.0](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.20.4...customer-edge-v1.21.0) (2026-12-19)
 
 

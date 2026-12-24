@@ -123,6 +123,11 @@ spec:
         - record: openbank:expected_service:info
           expr: vector(1)
           labels:
+            namespace: factoring
+            workload: factoring-service
+        - record: openbank:expected_service:info
+          expr: vector(1)
+          labels:
             namespace: fetch-broker
             workload: openbank-fetch-broker
         - record: openbank:expected_service:info
@@ -215,6 +220,11 @@ spec:
           labels:
             namespace: onboarding
             workload: onboarding-service
+        - record: openbank:expected_service:info
+          expr: vector(1)
+          labels:
+            namespace: party
+            workload: clamav
         - record: openbank:expected_service:info
           expr: vector(1)
           labels:

@@ -81,7 +81,7 @@ spec:
           value: 'true'
         - name: PRICING_VIES_ENABLED
           value: 'true'
-        image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-pricing-service:sandbox-09ed6fc@sha256:456454c9ebe62b4d4e160c336a2a09ac68b19a114f97425b67e6297a3a3dafb7
+        image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-pricing-service:sandbox-ce7150b5@sha256:c6f1dcdac580a20503ab455d1eb5d9eae9ac4fb6ebf226f4c598bcbbcad6d25e
         imagePullPolicy: IfNotPresent
         livenessProbe:
           failureThreshold: 3
@@ -136,7 +136,7 @@ spec:
         - --log-level=info
         - --bundle
         - /bundle
-        image: docker.io/openpolicyagent/opa:1.21.1@sha256:d3a9a6bd4fbcb0f4403294b0d0b239b07be163ac118a46df7d50045b52e52053
+        image: docker.io/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
         imagePullPolicy: IfNotPresent
         name: opa
         ports:

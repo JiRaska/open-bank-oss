@@ -9,13 +9,15 @@ export JAVA_HOME=$(/usr/libexec/java_home -v 25)
 ./gradlew detekt ktlintCheck koverVerify build              # local pre-PR gate
 ```
 
+The container image is assembled by `.github/workflows/Dockerfile.deploy`, which starts `FROM openbank-golden-runtime:local`: Temurin 25 jlink with CDS on `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, no shell, no apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe sits at `/opt/openbank/health`. This document describes the recipe in this worktree; it does not establish cluster deployment of that base (ADR-0410).
+
 - The runtime stack is reactive (`io.smallrye.mutiny.Uni`), not Kotlin suspend.
 - Tests use an isolated PostgreSQL per test JVM via Testcontainers (CI infra sweep #578); Kafka is in-memory (`smallrye-reactive-messaging-in-memory`). Local `*ApiIT`/`%test` profile hits `localhost:5432` database `openbank_statement_it`.
 - The `%test` profile disables the scheduler (`quarkus.scheduler.enabled=false`) so the integration test drives `dispatchScheduledBatch()` explicitly and never races assertions (ADR-0050).
 
 ## Image & deploy
 
-- **Always fast-jar, never uber-jar** — the Dockerfile uses `-Dquarkus.package.jar.type=fast-jar` and the runtime stage COPYs `quarkus-app/`. Generic build: `openbank-infra/scripts/build-push-service.sh openbank-statement-service` (host-side `quarkusBuild` first, never in-Docker Gradle).
+- **Always fast-jar, never uber-jar** — the host-side build uses `-Dquarkus.package.jar.type=fast-jar` and `Dockerfile.deploy` COPYs `quarkus-app/` onto the golden runtime. Generic build: `openbank-infra/scripts/build-push-service.sh openbank-statement-service` (host-side `quarkusBuild` first, never in-Docker Gradle).
 - Deployed via GitOps (ArgoCD). The Deployment is pinned to **`replicas: 1`** — this is load-bearing for the single-writer outbox guarantee (ADR-0050 N4).
 - **Serverless tier (ADR-0057):** statement-service is a batch/on-demand workload (monthly cron + interactive renders), a natural candidate for a scale-to-zero / scale-down tier rather than always-hot. Confirm the exact tier in the FinOps classifier; not a latency-critical money-path service.
 

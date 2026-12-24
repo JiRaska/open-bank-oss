@@ -50,7 +50,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: case-coordinator-agent
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-case-coordinator-agent:sandbox-40e48fb4@sha256:dee94400de90b36aa1382954e7db6e348aa8a0f759a5db4009530e7a0e7124a0
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-case-coordinator-agent:sandbox-ce7150b5@sha256:9c28f351b8f42a625ed21a1d7d4bd53255e0975b3c0a6abf49c3aa7b8560bace
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -212,7 +212,7 @@ spec:
         # it yet — the capability-gate adapter is the tracked follow-up — but the sidecar and
         # the bundle ship WITH the deployment so the follow-up is a service-code-only change.
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run

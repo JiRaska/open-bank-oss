@@ -13,7 +13,7 @@ import { parseZoneIndex, publicWorkloads } from '@/lib/security/vulnZones'
 
 const data = parseAllDocuments(readFileSync('../openbank-infra/gitops/components/infra-vuln-scanner/vuln-zones.yaml', 'utf8'))
   .map(d => d.toJS()).find(d => d.metadata.name === 'vuln-zones-script').data as Record<string, string>
-const KINDS = ['pods', 'services', 'namespaces', 'replicasets', 'statefulsets', 'daemonsets', 'jobs', 'netpols', 'ingresses', 'httproutes', 'grpcroutes', 'tcproutes', 'tlsroutes', 'policies', 'scaled']
+const KINDS = ['pods', 'services', 'namespaces', 'replicasets', 'statefulsets', 'daemonsets', 'jobs', 'netpols', 'ingresses', 'httproutes', 'grpcroutes', 'tcproutes', 'tlsroutes', 'policies', 'scaled', 'extensions']
 type Obj = Record<string, unknown>
 const NOW = '2026-12-19T00:00:00Z'
 
@@ -137,4 +137,20 @@ describe('zone map job', () => {
     expect(publicWorkloads(ix).sort()).toEqual(['a/new', 'a/web'])
     expect(Object.keys(JSON.parse(data['audience.json'])).sort()).toEqual(['customer', 'edge', 'tool'])
   })
+})
+
+it('counts only direct route targets whose current policy and route status are accepted', () => {
+  const conditions = [{ type: 'Accepted', status: 'True', observedGeneration: 2 }]
+  const current = { metadata: { name: 'web', namespace: 'a', generation: 2 }, spec: route('web').spec,
+    status: { parents: [{ conditions }] } }
+  const extension = { metadata: { name: 'waf', namespace: 'a', generation: 2 }, status: { ancestors: [{ conditions }] },
+    spec: { targetRefs: [{ kind: 'HTTPRoute', name: 'web' }],
+      dynamicModule: [{ filterName: 'coraza-waf', config: { directives: ['SecRuleEngine On'] } }] } }
+  const auth = { metadata: { name: 'auth', namespace: 'a', generation: 2 }, status: { ancestors: [{ conditions }] },
+    spec: { targetRefs: [{ kind: 'HTTPRoute', name: 'web' }], extAuth: { failOpen: false } } }
+  const cluster = { ...web, replicasets: [rs('web'), rs('public')], services: [svc('web'), svc('public')], httproutes: [current, route('public')], extensions: [extension], policies: [auth] }
+  expect(build(cluster).protection).toEqual({ acceptedHttpRoutes: 1, blockingCorazaTargets: 1, failClosedExtAuthTargets: 1 })
+  expect(build({ ...cluster, extensions: [{ ...extension, metadata: { ...extension.metadata, generation: 3 } }] }).protection?.blockingCorazaTargets).toBe(0)
+  expect(build({ ...cluster, policies: [{ ...auth, spec: { ...auth.spec, extAuth: { failOpen: true } } }] }).protection?.failClosedExtAuthTargets).toBe(0)
+  expect(build({ ...cluster, extensions: [{ ...extension, spec: { ...extension.spec, targetRefs: [{ kind: 'HTTPRoute', name: 'web', sectionName: 'one-rule' }] } }] }).protection?.blockingCorazaTargets).toBe(0)
 })

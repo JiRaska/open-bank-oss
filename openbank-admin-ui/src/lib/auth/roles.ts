@@ -9,6 +9,7 @@ export const ROLES = {
   ADMIN:      "ROLE_ADMIN",
   OPERATOR:   "ROLE_OPERATOR",
   VIEWER:     "ROLE_VIEWER",
+  POSTURE_REPORTS_VIEWER: "POSTURE_REPORTS_CLIENT_VIEWER",
   COMPLIANCE: "ROLE_COMPLIANCE",
   PAYMENTS:   "ROLE_PAYMENTS",
   AUDITOR:    "ROLE_AUDITOR",
@@ -106,6 +107,11 @@ export const PERMISSIONS = {
   // Credit-risk console (ADR-0230 D1): the same set CreditRiskResource admits — the desk that may
   // read the ADR-0214 evidence bundle, and nobody wider (it exposes every applicant's income).
   "lending:risk:view":          [ROLES.ADMIN, ROLES.COMPLIANCE, ROLES.CREDIT_RISK, ROLES.LENDING_OFFICER],
+  // Factoring (#19283): the roles of FactoringResource and factoring_rest_ext.rego. The person who
+  // verified an invoice may not approve it; the service compares the two people, not the roles.
+  "factoring:view":             [ROLES.ADMIN, ROLES.OPERATOR, ROLES.CREDIT_RISK, ROLES.VIEWER],
+  "factoring:operate":          [ROLES.ADMIN, ROLES.OPERATOR],
+  "factoring:approve":          [ROLES.ADMIN, ROLES.CREDIT_RISK],
   "lending:decline-review:manage": [ROLES.ADMIN, ROLES.CREDIT_RISK],
   // Balance sheet & risk (#10618). Reads mirror RiskResource/CurveSetResource's class-level
   // @RolesAllowed minus OPERATOR/API — the section belongs to the two departments and ADMIN. The
@@ -441,6 +447,9 @@ export const PERMISSIONS = {
   // Which zone holds an open critical, and which CVE in which workload, tells an attacker where
   // to start: same audience as keys:expert. Everyone else sees only the estate-wide counts.
   "vulns:detail":             [ROLES.ADMIN, ROLES.OPERATOR],
+  // Private sandbox scan reports. Deliberately not granted to ADMIN: access comes only from the
+  // `viewer` role of the sandbox-posture-reports Keycloak client (mapped in authOptions.ts).
+  "posture-reports:view":     [ROLES.POSTURE_REPORTS_VIEWER],
   // Docs
   "docs:view":                [ROLES.ADMIN, ROLES.OPERATOR, ROLES.VIEWER, ROLES.COMPLIANCE, ROLES.PAYMENTS, ROLES.AUDITOR],
   // Settings — demo user is blocked
@@ -471,6 +480,7 @@ export function hasPermission(roles: string[], permission: Permission): boolean 
  */
 const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[], readonly string[]]> = [
   ['dashboard:view', ['/dashboard']],
+  ['posture-reports:view', ['/tools/posture-reports']],
   ['system:config', ['/system/config']],
   ['catalog:read', ['/product-studio']],
   // Longest prefix wins: /markets/grants/new is the author's form; the rest (lookup, revoke) the publisher's.
@@ -535,6 +545,7 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ['referral:program:create', ['/campaigns/referrals/new']],
   ['lending:compliance:view', ['/lending/compliance-packs']],
   ['lending:risk:view', ['/lending/risk']],
+  ['factoring:view', ['/factoring']],
   ['lending:decline-review:manage', ['/lending/decline-reviews']],
   [['payments:view', 'lending:decline-review:manage'], ['/lending/applications']],
   ['balance-sheet:view', ['/balance-sheet']],

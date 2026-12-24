@@ -147,6 +147,9 @@ interface PartyDocumentFileRepository {
     /** Fetch by id, constrained to [partyId] to prevent cross-party reads. */
     suspend fun findByIdAndPartyId(id: UUID, partyId: UUID): PartyDocumentFile?
 
+    /** Targeted update of legacy scan evidence; never reinserts the application-assigned id. */
+    suspend fun updateScanEvidence(file: PartyDocumentFile): PartyDocumentFile
+
     /** GDPR Art. 17 — delete all document files for [partyId] as part of erasure. */
     suspend fun deleteByPartyId(partyId: UUID)
 }
@@ -218,6 +221,16 @@ interface PartyAccountGuardPort {
      * answer cannot be established. An empty list is the only result that permits a merge.
      */
     suspend fun findOpenAccounts(partyId: UUID): List<String>
+}
+
+/**
+ * ADR-0179: the second merge precondition (#19284). A protected-account request owns no account until
+ * it is completed, so [PartyAccountGuardPort] cannot see it, and account-service does not move it on
+ * PARTY_MERGED. **Fail-closed** in the same way: an answer that cannot be established aborts the merge.
+ */
+interface PartyProtectionGuardPort {
+    /** Whether [partyId] has an unfinished request, or throws when that is not known. */
+    suspend fun hasRequestInProgress(partyId: UUID): Boolean
 }
 
 // The `PartyEventPublisher` port that used to live here — a bare `@Channel("party-events-out")`

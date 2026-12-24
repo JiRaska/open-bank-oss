@@ -444,18 +444,19 @@ test_protected_client_document_grant_does_not_open_court_notice if {
 		with data.rules as rules_mock
 }
 
-# --- party protection status: the same staff as account.protected.status, no machine ---
+# --- party protection status: staff as account.protected.status, plus customer-edge only ---
 
 edge_sa := {"service_account": true, "client_id": "openbank-edge", "type": "HUMAN", "id": "service-account-openbank-edge", "roles": ["ROLE_API"]}
 
-test_party_status_denies_customer_edge_sa if {
-	not rest.allow with input as {"principal": edge_sa, "action": "account.protected.partyStatus", "resource": "p"}
+test_party_status_allows_customer_edge_sa if {
+	rest.allow with input as {"principal": edge_sa, "action": "account.protected.partyStatus", "resource": "p"}
 		with data.rules as rules_mock
-	not rest.allow with input as {"principal": edge, "action": "account.protected.partyStatus", "resource": "p"}
-		with data.rules as rules_mock
+}
 
-	# the veto holds even for a machine that carries a granted staff role
-	not rest.allow with input as {"principal": object.union(edge_sa, {"roles": ["ROLE_API", "ROLE_OPERATOR", "ROLE_LEGAL_COUNSEL"]}), "action": "account.protected.partyStatus", "resource": "p"}
+party_sa := {"service_account": true, "client_id": "openbank-party", "type": "HUMAN", "id": "service-account-openbank-party", "roles": ["ROLE_API"]}
+
+test_party_status_allows_party_service_sa if {
+	rest.allow with input as {"principal": party_sa, "action": "account.protected.partyStatus", "resource": "p"}
 		with data.rules as rules_mock
 }
 
@@ -475,20 +476,30 @@ test_party_status_denies_other_machines if {
 		with data.rules as rules_mock
 	not rest.allow with input as {"principal": sa_api("billing"), "action": "account.protected.partyStatus", "resource": "p"}
 		with data.rules as rules_mock
+
+	# neither a renamed client nor a person named like the edge can borrow the grant
+	not rest.allow with input as {"principal": object.union(edge_sa, {"client_id": "openbank-other"}), "action": "account.protected.partyStatus", "resource": "p"}
+		with data.rules as rules_mock
+	not rest.allow with input as {"principal": object.union(edge_sa, {"service_account": false}), "action": "account.protected.partyStatus", "resource": "p"}
+		with data.rules as rules_mock
+	not rest.allow with input as {"principal": object.union(party_sa, {"client_id": "openbank-other"}), "action": "account.protected.partyStatus", "resource": "p"}
+		with data.rules as rules_mock
+	not rest.allow with input as {"principal": object.union(party_sa, {"service_account": false}), "action": "account.protected.partyStatus", "resource": "p"}
+		with data.rules as rules_mock
 }
 
-test_customer_edge_sa_reaches_nothing_protected if {
-	every action in [
-		"account.protected.status", "account.protected.read", "account.protected.request",
-		"account.protected.notice", "account.protected.client-document", "account.protected.establish",
-	] {
-		not rest.allow with input as {"principal": edge_sa, "action": action, "resource": "r"}
-			with data.rules as rules_mock
+# Enumerated from the policy's own grant table, so an action added later is covered here too.
+test_permitted_machines_reach_nothing_else_protected if {
+	actions := object.keys(rest.protected_account_grants) - {"account.protected.partyStatus"}
+	count(actions) > 10
+	every action in actions | {"account.protected.partyStatus.x", "account.protected.unlisted"} {
+		every role_set in [["ROLE_API"], ["ROLE_API", "ROLE_OPERATOR", "ROLE_LEGAL_COUNSEL"]] {
+			every sa in [edge_sa, party_sa] {
+				not rest.allow with input as {"principal": object.union(sa, {"roles": role_set}), "action": action, "resource": "r"}
+					with data.rules as rules_mock
+			}
+		}
 	}
-
-	# the classic edge principal carrying ROLE_OPERATOR is still a machine
-	not rest.allow with input as {"principal": edge, "action": "account.protected.status", "resource": "r"}
-		with data.rules as rules_mock
 }
 
 # --- protected account: work list and §304c(4) re-designation ---

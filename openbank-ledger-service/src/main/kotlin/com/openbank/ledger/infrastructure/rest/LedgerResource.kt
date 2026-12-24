@@ -18,24 +18,28 @@ import com.openbank.ledger.application.port.`in`.ReplayBookedChangesCommand
 import com.openbank.ledger.application.port.`in`.ReplayBookedChangesResult
 import com.openbank.ledger.application.port.`in`.ReplayBookedChangesUseCase
 import com.openbank.ledger.application.port.`in`.ReverseJournalCommand
+import com.openbank.ledger.application.port.out.FactoringPostingIntent
 import com.openbank.ledger.application.usecase.AccountingClassService
 import com.openbank.ledger.domain.model.AccountCurrencyBalance
 import com.openbank.ledger.domain.model.JournalBookingAttribution
 import com.openbank.ledger.domain.model.JournalBookingMode
 import com.openbank.ledger.domain.model.JournalEntry
 import com.openbank.ledger.domain.model.JournalLine
+import com.openbank.ledger.domain.model.JournalOrigin
 import com.openbank.ledger.domain.model.JournalSide
 import com.openbank.ledger.domain.model.LedgerScope
 import com.openbank.ledger.domain.model.SubLedgerBalance
 import com.openbank.ledger.domain.model.TrialBalance
 import com.openbank.ledger.domain.model.YearEndResultAllocationPlan
 import com.openbank.ledger.infrastructure.security.BranchJournalBooks
+import com.openbank.ledger.infrastructure.security.FactoringJournalBindings
 import com.openbank.libs.api.pagination.CursorPage
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.security.Roles
 import com.openbank.libs.web.SYNTHETIC_TAINT_PROPERTY
 import com.openbank.libs.web.SyntheticTaintContext
+import com.openbank.libs.web.SyntheticTaintRelay
 import jakarta.annotation.security.RolesAllowed
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.DefaultValue
@@ -86,6 +90,9 @@ class LedgerResource(
     @jakarta.inject.Inject
     private lateinit var branchBooks: BranchJournalBooks
 
+    @jakarta.inject.Inject
+    private lateinit var factoringBindings: FactoringJournalBindings
+
     /**
      * Request-scoped taint decision, written by [com.openbank.libs.web.SyntheticTaintRequestFilter]
      * on the CDI request context so a suspended resource method still sees it after the coroutine
@@ -93,6 +100,9 @@ class LedgerResource(
      */
     @jakarta.inject.Inject
     private lateinit var taintContext: SyntheticTaintContext
+
+    @jakarta.inject.Inject
+    private lateinit var syntheticTransferJournalScope: SyntheticTransferJournalScope
 
     @GET
     @RolesAllowed(Roles.API, Roles.AUDITOR, Roles.VIEWER, Roles.OPERATOR, Roles.ADMIN)
@@ -218,6 +228,7 @@ class LedgerResource(
 
     @POST
     @Path("/synthetic")
+    @SyntheticTaintRelay("openbank-transaction", enabledProperty = "openbank.synthetic-transfer.relay-enabled")
     @RolesAllowed(Roles.API, Roles.OPERATOR)
     @Authorize(action = "ledger.create", resource = "")
     @Operation(summary = "Post a journal that requires an authenticated synthetic origin")
@@ -226,11 +237,34 @@ class LedgerResource(
         @Context requestContext: ContainerRequestContext,
     ): Response {
         if (!isSynthetic(requestContext)) throw ForbiddenException("Synthetic journal requires a trusted origin")
+        syntheticTransferJournalScope.requireRelayedJournal(callerIdentity, request)
         return bookJournal(request, synthetic = true)
     }
 
     @POST
+    @Path("/factoring")
+    @RolesAllowed(Roles.API)
+    @Authorize(action = "ledger.create", resource = "")
+    @Operation(summary = "Post a journal through the dedicated Factoring intent")
+    suspend fun postFactoringJournal(
+        request: PostJournalRequest?,
+        @Context requestContext: ContainerRequestContext,
+    ): Response {
+        if (!ServiceAccountIdentity.isPrincipal(callerIdentity, FactoringPostingIntent.PRINCIPAL)) {
+            throw ForbiddenException("Factoring journal intent requires the verified Factoring client")
+        }
+        if (!isSynthetic(
+                requestContext,
+            )
+        ) {
+            throw ForbiddenException("Factoring journal requires a trusted synthetic origin")
+        }
+        return bookJournal(request, synthetic = true, factoringPosting = true)
+    }
+
+    @POST
     @Path("/booked")
+    @SyntheticTaintRelay("openbank-transaction", enabledProperty = "openbank.synthetic-transfer.relay-enabled")
     @RolesAllowed(Roles.API)
     @Authorize(action = "ledger.create", resource = "")
     @Operation(summary = "Post an attributed journal from the transaction workload")
@@ -248,6 +282,7 @@ class LedgerResource(
         val synthetic = isSynthetic(requestContext)
         val suppliedOrigin = requireNotNull(request.synthetic) { "synthetic is required" }
         if (suppliedOrigin != synthetic) throw ForbiddenException("Journal origin does not match the trusted origin")
+        if (synthetic) syntheticTransferJournalScope.requireRelayedJournal(callerIdentity, request.journal)
         return bookJournal(request.journal, synthetic, request.booking.toDomain())
     }
 
@@ -268,6 +303,7 @@ class LedgerResource(
         request: PostJournalRequest?,
         synthetic: Boolean,
         bookingAttribution: JournalBookingAttribution? = null,
+        factoringPosting: Boolean = false,
     ): Response {
         if (ServiceAccountIdentity.verifiedPrincipalName(callerIdentity) ==
             com.openbank.ledger.application.usecase.BillingFeePostingService.BILLING_PRINCIPAL
@@ -281,6 +317,10 @@ class LedgerResource(
         require(!request.idempotencyKey.startsWith(YearEndResultAllocationPlan.KEY_PREFIX)) {
             "idempotency keys starting with '${YearEndResultAllocationPlan.KEY_PREFIX}' are reserved"
         }
+        val factoringOrigin = if (factoringPosting) verifyFactoringOrigin(request) else null
+        factoringBindings.requireAllowed(callerIdentity, synthetic) {
+            request.requireLines().map { it.side to it.subAccountId }
+        }
         request.branchBookId?.let { branchBooks.requireDisbursementBook(it, callerIdentity, request.idempotencyKey) }
         val command = PostJournalCommand(
             idempotencyKey = request.idempotencyKey,
@@ -293,10 +333,11 @@ class LedgerResource(
             synthetic = synthetic,
             bookingAttribution = bookingAttribution,
             branchBookId = request.branchBookId,
-            origin = request.origin?.let { origin ->
+            origin = factoringOrigin ?: request.origin?.let { origin ->
                 check(!callerIdentity.isAnonymous) { "authenticated journal submitter is required" }
                 origin.toDomain(callerIdentity.principal.name)
             },
+            factoringPosting = factoringPosting,
         )
         val outcome = ledgerUseCase.postJournalWithOutcome(command)
         val entry = outcome.entry
@@ -307,6 +348,21 @@ class LedgerResource(
             // original posting. This header is the only thing telling the caller nothing was posted.
             .header(IDEMPOTENT_REPLAYED_HEADER, outcome.replayed.toString())
             .build()
+    }
+
+    private fun verifyFactoringOrigin(request: PostJournalRequest): JournalOrigin {
+        if (!FactoringPostingIntent.isReserved(request.idempotencyKey)) {
+            throw ForbiddenException("Factoring journal intent requires a factoring key")
+        }
+        require(FactoringPostingIntent.validKeyLength(request.idempotencyKey)) {
+            "Factoring journal key exceeds its reserved length or has no operation identifier"
+        }
+        val expected = FactoringPostingIntent.origin(request.transactionId)
+        val supplied = request.origin?.toDomain(FactoringPostingIntent.PRINCIPAL)
+        if (supplied != null && supplied != expected) {
+            throw ForbiddenException("Factoring journal origin does not match its transaction identity")
+        }
+        return expected
     }
 
     @POST

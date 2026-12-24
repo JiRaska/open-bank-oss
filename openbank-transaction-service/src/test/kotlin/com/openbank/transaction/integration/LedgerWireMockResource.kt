@@ -44,7 +44,9 @@ class LedgerWireMockResource : QuarkusTestResourceLifecycleManager {
         server.stubFor(
             com.github.tomakehurst.wiremock.client.WireMock.get(urlPathMatching("/api/v1/accounts/[^/]+"))
                 .willReturn(
-                    okJson("""{"id":"{{request.pathSegments.[3]}}","bookingContext":null}""")
+                    okJson(
+                        """{"id":"{{request.pathSegments.[3]}}","bookingContext":null,"standing":{"mayCredit":true}}""",
+                    )
                         .withTransformers("response-template"),
                 ),
         )
@@ -54,6 +56,7 @@ class LedgerWireMockResource : QuarkusTestResourceLifecycleManager {
             "quarkus.rest-client.ledger-service.url" to base,
             "quarkus.rest-client.account-service.url" to base,
             "quarkus.rest-client.balance-service.url" to base,
+            "openbank.transaction.record-only.factoring-bindings" to "CREDIT:$FACTORING_POCKET",
             "quarkus.oidc-client.auth-server-url" to base,
             "quarkus.oidc-client.discovery-enabled" to "false",
             "quarkus.oidc-client.token-path" to "/token",
@@ -79,6 +82,9 @@ class LedgerWireMockResource : QuarkusTestResourceLifecycleManager {
         lateinit var server: WireMockServer
 
         fun isStarted() = ::server.isInitialized
+
+        /** The one pocket the test configuration lets factoring record a CREDIT against. */
+        const val FACTORING_POCKET = "f0000000-0000-4000-8000-000000000001"
 
         const val JOURNALS_PATH = "/api/v1/journals"
         const val SYNTHETIC_JOURNALS_PATH = "/api/v1/journals/synthetic"

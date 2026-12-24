@@ -59,7 +59,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: agent-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-agent-service:sandbox-fc09b218@sha256:0d7dd5ef2197782f353522650b312bd050eaebbab0c3304a5c4086b73e5faf30
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-agent-service:sandbox-2bc6851f@sha256:6974fc28170fe209c9bc6834649713a79ba819d348c14c6ded4a7242df6950f1
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -359,7 +359,7 @@ spec:
         # agents.rego bundle (agent-opa-bundle ConfigMap) over localhost:8181. The
         # agent-service policy gate queries data.openbank.agents.decision per tool call.
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run

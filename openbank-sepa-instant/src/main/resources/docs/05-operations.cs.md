@@ -9,9 +9,11 @@
 
 Sestaveno přes konvenční plugin `openbank.quarkus-service` (ADR-0049 D1). Kover práh řádkového pokrytí **40 %** (money-path baseline, jen ratchet; cíl 70 %).
 
+Kontejnerový image skládá `.github/workflows/Dockerfile.deploy`, které startuje `FROM openbank-golden-runtime:local`: Temurin 25 jlink s CDS na `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, bez shellu, bez apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe je v `/opt/openbank/health`. Tento dokument popisuje recept v tomto worktree; nenasvědčuje nasazení této báze v clusteru (ADR-0410).
+
 ## Image a deploy
 
-- **Vždy fast-jar, nikdy uber-jar** — Dockerfile kopíruje `quarkus-app/`; uber-jar ho nechá prázdný → crashloop (gotcha repa).
+- **Vždy fast-jar, nikdy uber-jar** — `Dockerfile.deploy` kopíruje `quarkus-app/` na golden runtime; uber-jar ho nechá prázdný → crashloop (gotcha repa).
 - Build na hostiteli, ne in-Docker Gradle: `openbank-infra/scripts/build-push-service.sh openbank-sepa-instant`.
 - Nasazeno přes GitOps/ArgoCD.
 
@@ -69,6 +71,8 @@ Tajemství (`POSTGRES_PASSWORD`, `OIDC_CLIENT_SECRET`) přicházejí z prostřed
 
 ### Platby uvízlé v PENDING
 Nárůst `PENDING` znamená, že sankční brána platby drží — buď skutečné REVIEW výstupy, nebo pravděpodobněji **sanctions-service je nedostupná** (fail-closed, ADR-0032 §C). Zkontroluj health sanctions-service a stav circuit-breakeru. Každá podržená platba má otevřený AML případ (`AML_HOLD` nebo `SCREENING_UNAVAILABLE`); řeš přes aml-service / compliance ops. Platby jsou uloženy, nikdy ztraceny.
+
+Řádek `PENDING` s nastaveným `scheme_dispatched_at` už mohl odejít. Znovu ho neodesílej. Timeout, reset spojení nebo čekající pacs.002 (`RCVD`/`ACSP`) nárok ponechá (`SCHEME_UNAVAILABLE` nebo `SCHEME_PENDING`). Jen selhání, které prokáže, že nic neodešlo — odmítnuté spojení, neznámý hostitel, otevřený circuit breaker nebo lokální chyba sestavení — nárok uvolní, a opakování stejného idempotency klíče smí odeslat stejné payment id, dokud nevypršel instantní limit. Sankční hold nárok nemá a při opakování se neodesílá.
 
 ### Zpoždění publikace událostí
 Ve zdrojovém kandidátu #12181 se platba a řádek události commitují společně; `SctInstOutboxDispatcher` opakuje doručení do `openbank.sepa.instant.events`. Před použitím postupu pro outbox nejdřív ověř nasazenou revizi a migraci Flyway V5: samotná větev není důkaz nasazení. Zkontroluj backlog `PENDING`/`FAILED` v `sct_inst_outbox`, stav relaye a dostupnost brokeru. Řádek `DEAD` je terminální a vyžaduje rozhodnutí vlastníka podle [runbooku obnovy outboxu](../../../../docs/runbooks/sepa-instant-outbox-recovery.md); nulový zpracovatelný backlog nedokazuje doručení. Opakování je at-least-once: potvrzení brokerem před `markSent` může zdvojit Kafka zprávu se stejným `ce-id`. Před zapnutím relaye nejdřív nasaď a ověř deduplikaci `ce-id` v auditním konzumentovi; samotná změna zdroje nedokazuje pořadí nasazení ani neopravuje historické mezery.

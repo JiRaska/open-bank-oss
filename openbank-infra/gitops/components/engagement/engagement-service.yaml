@@ -67,7 +67,7 @@ spec:
           # src/main (this merge itself, first) triggers auto-deploy to build a real image and
           # open a gitops PR replacing this with the actual sha. Until then, Kyverno's
           # cosign-signature/SBOM-attestation admission policies reject a tag nothing ever pushed.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-engagement-service:sandbox-40e48fb4@sha256:9935ea47db8eac1e8602e77f92f6ef81f1e3919124f0ab30f3829dacdcc457a2
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-engagement-service:sandbox-9883e69a@sha256:57b3eb5c9becfe5b86bc6ddbbb95cf7bf87393bb725b7ff5cec61a16d0e47ff5
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -120,6 +120,11 @@ spec:
               value: /mnt/msg-config/override.properties
             - name: CONSENT_SERVICE_URL
               value: http://consent-service.consent.svc:8106
+            # Live arrears read before the marketing exclusion is cleared (#19255). lending's
+            # private-CA mTLS listener (8443, client auth REQUIRED). A new plaintext edge is
+            # refused by ASVS V9.1.
+            - name: LENDING_SERVICE_URL
+              value: https://lending-service.lending.svc:8443
             - name: KEYCLOAK_URL
               value: http://keycloak.iam.svc:8080
             - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
@@ -165,6 +170,9 @@ spec:
             - name: kafka-truststore
               mountPath: /mnt/kafka/truststore
               readOnly: true
+            - name: lending-tls
+              mountPath: /mnt/lending-tls
+              readOnly: true
             - name: msg-override
               mountPath: /mnt/msg-config
               readOnly: true
@@ -172,7 +180,7 @@ spec:
         # interceptor has nothing to ask and fails closed (503/422) — issue #1797, and
         # exactly the state #4054 left this workload in.
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run
@@ -243,6 +251,9 @@ spec:
         - name: kafka-truststore
           secret:
             secretName: kafka-cluster-ca-truststore
+        - name: lending-tls
+          secret:
+            secretName: engagement-internal-tls
         - name: msg-override
           configMap:
             name: engagement-service-msg-override

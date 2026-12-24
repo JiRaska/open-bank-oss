@@ -43,6 +43,8 @@ All paths are under `/customer/v1`. Scopes are the OAuth scopes declared in `ope
 | `POST /credit-applications/{applicationId}/decline-review` | none | Request human review of an automated decline of the applicant's application; the applicant is the caller, or the company in a mandate-checked `X-Acting-For`. Requires an idempotency key. Upstream text is not passed through: 409 carries a `reason` code, and any undocumented Lending answer is a 502. The app must not offer this before #19273 |
 | `GET /accounts` | `accounts:read` | list the caller's accounts; optional `cursor` query parameter (forwarded unchanged to account-service). Accounts shared with the caller (ACTIVE delegation grants with read capability) are appended to `data` on the first page only (no `cursor`), marked `sharedWithMe: true`, and raise `pagination.totalCount`; they sit outside cursor pagination |
 | `GET /accounts/{accountId}` | `accounts:read` | 403 if not owner |
+| `GET /me/protected-account` | `accounts:read` | Only the first-party app's own session; acting-for, delegated and third-party sessions get 403. Own party comes only from the token's `party_id`; strict response projection. An upstream 404 with code `PROTECTION_PARTY_NOT_FOUND` becomes `{"protected":false,"status":"NONE"}`; every other upstream failure, including any other 404 and an unverifiable party merge, becomes a bare 502. `NONE` can lag a party merge by up to 300 seconds, the lifetime of a verified "not merged" answer. |
+| `GET /me/protected-account/accounts/{accountId}` | `accounts:read` | 200 only for the caller's own designated account; other account IDs, including malformed UUIDs, return the same 404 |
 | `GET /balances/{accountId}` | `accounts:read` | 403 if not owner; answers `{"balances": [...]}`, one entry per currency (not a bare array) |
 | `GET, PUT /balances/{accountId}/{currency}/low-balance-alert` | `accounts:read` / `accounts:write` | Owner only; PUT sets `enabled`, `threshold`, `rearmMargin`; GET is 404 until configured. Delivery is default-off and inbox-only. |
 | `GET /transactions?accountId=&limit=&cursor=` | `accounts:read` | ownership-enforced; `cursor` URL-encoded |
@@ -73,6 +75,8 @@ All paths are under `/customer/v1`. Scopes are the OAuth scopes declared in `ope
 | `PUT /holdings/{holdingId}/valuation` | `wealth:write` | revalue; the previous value stays in the history |
 | `GET /holdings/{holdingId}/valuations` | `wealth:read` | valuation history, newest first |
 | `DELETE /holdings/{holdingId}` | `wealth:write` | withdraw; 409 `HOLDING_LOCKED` while pledged |
+
+Customer Edge reports ACTIVE only when Account reports an established status, a true protection flag, and a valid designated account ID. An incoherent Account response returns a non-cacheable 502 on both views. The account-specific view returns 404 for an account other than the verified designation.
 
 MCP payment draft notifications can include a `proposalId` in both lists and in detail requested with the origin `partyId`. This opens the draft in the app for review and signing.
 

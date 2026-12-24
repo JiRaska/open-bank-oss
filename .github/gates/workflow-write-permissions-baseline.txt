@@ -16,6 +16,8 @@ alert-rca-weekly.yml|job:publish|contents
 alert-rca-weekly.yml|job:publish|issues
 alert-rca-weekly.yml|job:publish|pull-requests
 api-contract-post-merge.yml|job:raise-issue|issues
+# Hosted API fuzz reads the CodeArtifact Maven Central proxy; the token is read-only.
+api-fuzz.yml|job:fuzz|id-token
 audit-anchor-attestation.yml|job:attest|id-token
 audit-anchor-attestation.yml|job:close-issue|issues
 audit-anchor-attestation.yml|job:raise-issue|issues
@@ -55,6 +57,12 @@ dependency-submission.yml|job:raise-issue|issues
 deception-drill.yml|job:drill|id-token
 # Opens/refreshes one tracking issue on a CT/CAA finding or an unverifiable CT source (#16292).
 ct-caa-watch.yml|job:watch|issues
+# Opens or refreshes one tracking issue when a newer WAF module release exists.
+edge-waf-smoke.yml|job:module-version|issues
+# Keeps one tracking issue open while the golden runtime snapshot pins risk expiry (ADR-0410).
+golden-runtime-snapshot.yml|job:alert|issues
+# Opens/refreshes one tracking issue when a locked package is listed as malicious (ADR-0409).
+malicious-package-watch.yml|job:scan|issues
 # Opens/refreshes one tracking issue when GitHub /meta API CIDRs drift from the watcher egress allowlist (ADR-0387 D7).
 github-api-cidrs-drift.yml|job:drift|issues
 # Opens/refreshes one tracking issue per class when a CI credential or apt pin needs action (#15483).
@@ -92,12 +100,16 @@ ops-heartbeat.yml|job:watch|issues
 pact-verification-reconcile.yml|job:reconcile|actions
 perf-gate.yml|job:raise-issue|issues
 platform-images.yml|job:build|id-token
+platform-images.yml|job:direct-pin|id-token
+platform-repin.yml|job:repin|id-token
 platform-tofu.yml|job:apply|id-token
 platform-tofu.yml|job:infracost|pull-requests
 platform-tofu.yml|job:plan|id-token
 # Scheduled drift detection (#9725): read-only cloud plan; one isolated durable fleet-health finding.
 platform-tofu-drift.yml|job:plan|id-token
 platform-tofu-drift.yml|job:record-drift|issues
+# ADR-0288: findings open or update governance issues; the lane never writes the cluster.
+reality-checks.yml|job:reality|issues
 record-agent-merge.yml|job:raise-issue|issues
 # ADR-0404 red-team finding router: the route job files a labelled PUBLIC issue (mitigated class)
 # or a PRIVATE security advisory (exploitable/unclassified, fail-closed). Both writes are scoped to
@@ -153,6 +165,7 @@ services-ci.yml|job:build_other_openbank_finops_agent|id-token
 services-ci.yml|job:build_other_openbank_finrep_service|id-token
 services-ci.yml|job:build_other_openbank_flaky_test_hunter|id-token
 services-ci.yml|job:build_other_openbank_fraud_service|id-token
+services-ci.yml|job:build_other_openbank_factoring_service|id-token
 services-ci.yml|job:build_other_openbank_fx_service|id-token
 services-ci.yml|job:build_other_openbank_governance_auditor|id-token
 services-ci.yml|job:build_other_openbank_incentive_service|id-token
@@ -181,6 +194,7 @@ services-ci.yml|job:build_other_openbank_loyalty_service|id-token
 services-ci.yml|job:build_other_openbank_mcp_service|id-token
 services-ci.yml|job:build_other_openbank_notification_service|id-token
 services-ci.yml|job:build_other_openbank_onboarding_service|id-token
+services-ci.yml|job:build_other_openbank_operational_resilience_service|id-token
 services-ci.yml|job:build_other_openbank_party_service|id-token
 services-ci.yml|job:build_other_openbank_pension_fund_service|id-token
 services-ci.yml|job:build_other_openbank_pension_service|id-token
@@ -247,6 +261,7 @@ services-ci-pr.yml|job:build_pr_openbank_finops_agent|id-token
 services-ci-pr.yml|job:build_pr_openbank_finrep_service|id-token
 services-ci-pr.yml|job:build_pr_openbank_flaky_test_hunter|id-token
 services-ci-pr.yml|job:build_pr_openbank_fraud_service|id-token
+services-ci-pr.yml|job:build_pr_openbank_factoring_service|id-token
 services-ci-pr.yml|job:build_pr_openbank_fx_service|id-token
 services-ci-pr.yml|job:build_pr_openbank_governance_auditor|id-token
 services-ci-pr.yml|job:build_pr_openbank_incentive_service|id-token
@@ -275,6 +290,7 @@ services-ci-pr.yml|job:build_pr_openbank_loyalty_service|id-token
 services-ci-pr.yml|job:build_pr_openbank_mcp_service|id-token
 services-ci-pr.yml|job:build_pr_openbank_notification_service|id-token
 services-ci-pr.yml|job:build_pr_openbank_onboarding_service|id-token
+services-ci-pr.yml|job:build_pr_openbank_operational_resilience_service|id-token
 services-ci-pr.yml|job:build_pr_openbank_party_service|id-token
 services-ci-pr.yml|job:build_pr_openbank_pension_fund_service|id-token
 services-ci-pr.yml|job:build_pr_openbank_pension_service|id-token
@@ -313,9 +329,7 @@ upstream-unblock-watch.yml|job:watch|issues
 verification-metadata-drift.yml|job:raise-issue|issues
 verify-provider.yml|job:verify|id-token
 verify-release-evidence.yml|job:verify|id-token
-vex-hotfix.yml|job:vex-hotfix|contents
-vex-hotfix.yml|job:vex-hotfix|issues
-vex-hotfix.yml|job:vex-hotfix|pull-requests
+vex-triage.yml|job:vex-triage|id-token
 vex-triage.yml|job:vex-triage|issues
 test-evidence-reconcile.yml|job:reconcile|id-token
 merge-train-stall-watch.yml|job:watch|issues
@@ -365,6 +379,7 @@ services-ci.yml|job:contract_build_other_openbank_finops_agent|id-token
 services-ci.yml|job:contract_build_other_openbank_finrep_service|id-token
 services-ci.yml|job:contract_build_other_openbank_flaky_test_hunter|id-token
 services-ci.yml|job:contract_build_other_openbank_fraud_service|id-token
+services-ci.yml|job:contract_build_other_openbank_factoring_service|id-token
 services-ci.yml|job:contract_build_other_openbank_fx_service|id-token
 services-ci.yml|job:contract_build_other_openbank_governance_auditor|id-token
 services-ci.yml|job:contract_build_other_openbank_incentive_service|id-token
@@ -393,6 +408,7 @@ services-ci.yml|job:contract_build_other_openbank_markets|id-token
 services-ci.yml|job:contract_build_other_openbank_mcp_service|id-token
 services-ci.yml|job:contract_build_other_openbank_notification_service|id-token
 services-ci.yml|job:contract_build_other_openbank_onboarding_service|id-token
+services-ci.yml|job:contract_build_other_openbank_operational_resilience_service|id-token
 services-ci.yml|job:contract_build_other_openbank_party_service|id-token
 services-ci.yml|job:contract_build_other_openbank_pension_fund_service|id-token
 services-ci.yml|job:contract_build_other_openbank_pension_service|id-token
@@ -459,6 +475,7 @@ services-ci.yml|job:publish_build_other_openbank_finops_agent|id-token
 services-ci.yml|job:publish_build_other_openbank_finrep_service|id-token
 services-ci.yml|job:publish_build_other_openbank_flaky_test_hunter|id-token
 services-ci.yml|job:publish_build_other_openbank_fraud_service|id-token
+services-ci.yml|job:publish_build_other_openbank_factoring_service|id-token
 services-ci.yml|job:publish_build_other_openbank_fx_service|id-token
 services-ci.yml|job:publish_build_other_openbank_governance_auditor|id-token
 services-ci.yml|job:publish_build_other_openbank_incentive_service|id-token
@@ -487,6 +504,7 @@ services-ci.yml|job:publish_build_other_openbank_markets|id-token
 services-ci.yml|job:publish_build_other_openbank_mcp_service|id-token
 services-ci.yml|job:publish_build_other_openbank_notification_service|id-token
 services-ci.yml|job:publish_build_other_openbank_onboarding_service|id-token
+services-ci.yml|job:publish_build_other_openbank_operational_resilience_service|id-token
 services-ci.yml|job:publish_build_other_openbank_party_service|id-token
 services-ci.yml|job:publish_build_other_openbank_pension_fund_service|id-token
 services-ci.yml|job:publish_build_other_openbank_pension_service|id-token
@@ -516,3 +534,6 @@ services-ci.yml|job:publish_build_other_openbank_transaction_service|id-token
 services-ci.yml|job:publish_build_other_openbank_treasury_service|id-token
 services-ci.yml|job:publish_build_other_openbank_vop_service|id-token
 services-ci.yml|job:publish_build_other_openbank_wealth_service|id-token
+
+# ADR-0408 exact rescan: workflow-pinned OIDC, bank ECR pull and one restricted scan-cache object only.
+runtime-digest-rescan.yml|job:exact-rescan|id-token

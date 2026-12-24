@@ -413,6 +413,8 @@ class CampaignService @Inject constructor(
         for (partyId in partyIds) {
             try {
                 if (enrolParty(campaign, partyId)) started++
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 // Per party, so one bad party is local rather than fatal: the loop used to abort on
                 // the first failure, leaving every party after it unenrolled by a fault that had
@@ -477,6 +479,8 @@ class CampaignService @Inject constructor(
                 record(partyId, if (enrolled) RecipientAdmissionState.ADMITTED else RecipientAdmissionState.SKIPPED)
                 if (enrolled) started++
                 cursor = partyId
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 record(partyId, RecipientAdmissionState.FAILED)
                 metrics.enrolmentRecorded(EnrolmentAttempt.FAILED)
@@ -526,6 +530,7 @@ class CampaignService @Inject constructor(
             // Bulk runs use their durable recipient ledger and cursor. Direct requests persist an
             // independent intent so a process crash can be recovered without another HTTP call.
             val intent = if (source == null) candidate else startIntents.begin(candidate)
+            // The adapter moves the blocking Temporal call off this caller's thread (#19357).
             journeys.startJourney(campaign.id, partyId, intent.journeyType)
             enrolments.save(intent.enrolment())
             if (source != null) startIntents.complete(campaign.id, partyId)
@@ -544,7 +549,11 @@ private fun Campaign.journeyType(): JourneyType =
  * Campaign control targets only live journeys. Completed enrolments have no workflow to wake and
  * signalling them turns an O(actively running) operation into O(all historical recipients).
  */
-private suspend fun signalActiveEnrolments(enrolments: EnrolmentRepository, campaignId: UUID, signal: (UUID) -> Unit) {
+private suspend fun signalActiveEnrolments(
+    enrolments: EnrolmentRepository,
+    campaignId: UUID,
+    signal: suspend (UUID) -> Unit,
+) {
     enrolments.listByCampaign(campaignId)
         .asSequence()
         .filter { it.state == EnrolmentState.ACTIVE }

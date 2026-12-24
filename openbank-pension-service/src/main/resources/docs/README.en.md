@@ -185,7 +185,49 @@ validate outgoing requests and parse the documented offer examples.
 
 Exit, onboarding and transfer activities run on Temporal threads and read and write the database on a Vert.x context. After a call that completes on another thread, such as the annuity partner's HTTP answer, the activity returns to that context before it continues, so the write that records the answer is made in the same attempt (#18759). An annuity purchase that stays `SELECTED` after the partner accepted the application, or a transfer-out without a redemption reference after the fund accepted the order, is therefore a fault and not an expected wait.
 
-The partner application carries the key `pension-annuity-<payoutId>-apply`, the same on every attempt. The service relies on the partner to return the existing application for a repeated key, as the reference protocol requires. If the premium payment is cancelled before its outcome is known, the application is kept and the next attempt repeats the payment with its original key. Only a rejection cancels the application at the partner.
+A transfer-out stores `paymentIntentAt` on the transfer before it pays the receiving provider (#19361). The payment is keyed by the transfer id, so a retry pays once. A failure after that claim, including a failed write of `SETTLED`, is `TransferPaymentUnresolvedException` and the workflow retries settlement. The counterparty stub raises `IntegrationUnavailableException` before any request leaves this process. That refusal clears `paymentIntentAt` only when this settlement attempt created the claim, and compensation may then reverse the redemption. If the claim was already stored, the same refusal keeps it. Any other payment failure keeps the claim. Compensation stores `compensationIntentAt` on the same versioned row before it reverses the redemption, and it reverses only when `paymentIntentAt` is absent and the status is still compensable. Settlement pays only a `VALUATED` transfer whose compensation reservation is absent. A compensate that read the row before the claim loses the version check and does not reverse. A late settle after compensation does not pay. A transfer that never reached the claim is still compensated. Rows written before these fields read them as absent.
+
+The partner application carries the key `pension-annuity-<payoutId>-apply`, the same on every attempt. The service relies on the partner to return the existing application for a repeated key, as the reference protocol requires. If the premium payment is cancelled before its outcome is known, the application is kept and the next attempt repeats the payment with its original key. Only a refusal that provably came before any payment cancels the application at the partner.
+
+### Annuity premium: what each stored state means
+
+The premium instruction (key `pension-annuity-<payoutId>-premium`) decides whether the premium is paid or refused (#19354). An attempt that finds no instruction checks that the partner is still active under the quoted terms and that the payment service can ever take the order (its currency and account), and then writes the result: `PENDING` (pay) or `REFUSED` (never pay). The key is unique, so of two overlapping attempts only one writes; the other reads that row and follows it.
+
+| Instruction | Who writes it | Meaning | Next attempt |
+|---|---|---|---|
+| none | | No attempt has decided. While a payout account setting is missing, or its `account-id` is not a UUID, every attempt ends here | Decides as above |
+| `REFUSED`, with `refusal_reason` | The attempt that refuses, before it calls the partner | Final. The premium is never sent under this key | Finishes the cancellation at the partner and returns the money as the pack says |
+| `PENDING`, no payment reference | The attempt that will pay, before it calls the payment service | An attempt may have paid | Repeats the payment with the same key, even if the partner has since been disabled or changed. domestic-payment returns the payment it already has; if it has none, it makes the payment now, to the approved terms stored with the application. If the configured payout account has changed since the first call, domestic-payment refuses the repeated key as a conflict (409); the purchase then waits for an operator |
+| `SENT` | The attempt that paid, from `PENDING` | The premium was handed to the payment service | Uses the reference; no payment is sent |
+| `SETTLED`, `REJECTED` | The settlement events of domestic-payment, matched by payment reference | Outcome of the payment | Uses the reference; no payment is sent |
+
+Nothing turns `PENDING` into `REFUSED` or back: an attempt that has read `PENDING` may be calling the payment service at that moment.
+
+A failure after the payment, for example a failed write of the reference, is reported as `AnnuityPaymentUnresolvedException`. A partner that answers with an error while the application is cancelled after a refusal is reported as `AnnuityStepPendingException`; one that cannot be reached surfaces as the I/O exception itself. A partner HTTP 5xx is `PartnerUnavailableException`. A missing payout account setting (`openbank.pension.payments.payout.*`) is reported as `PaymentRailNotConfiguredException`, and an error in the log names the settings without their values; it refuses and cancels nothing. The workflow retries all of these. `AnnuityPaymentUnresolvedException` also covers a client refund of an annuity, and answers 409 when an operator's sync meets it.
+
+The workflow makes at most 10 attempts and then ends as failed. An operator restarts a purchase that is still `SELECTED` or `APPLIED` with `POST /api/v2/pension/operator/annuity-purchases/{purchaseId}/sync` (#19368). Sync places the purchase only while the payout is `IN_PAYMENT`, with the same keys, so it cannot pay twice. It restarts the payout workflow only when that payout is `CONFIRMED` or `IN_PAYMENT`: a `QUOTED` payout has not been confirmed, and starting it would remit withholding first. A purchase that stays `APPLIED` for more than 2 hours raises `PensionAnnuityPurchaseAppliedStuck`. Until then an operator can:
+
+- no instruction: correct what the log names, for example the payout account settings, and have the confirmation repeated.
+- `REFUSED`: remove the cause, for example restore the connection to the partner, and have the confirmation repeated. The rest is completed automatically.
+- `PENDING`: look up the instruction key in domestic-payment first, and do not return the money by hand, because the premium may have been paid. After a 409 restore the payout account configuration the first call used, then have the confirmation repeated.
+
+Before this version is deployed, and again after the rollout, list the purchases an earlier version cancelled, or may have cancelled, although it had recorded an instruction. The query only reads:
+
+```sql
+SELECT p.aggregate_id, p.status, p.body::jsonb ->> 'compensation' AS compensation,
+       i.status AS instruction, i.payment_ref, p.updated_at
+  FROM pension_annuity_purchases p
+  JOIN pension_payment_instructions i
+    ON i.idempotency_key = 'pension-annuity-' || p.aggregate_id || '-premium'
+ WHERE (p.status = 'FAILED' AND p.body::jsonb ->> 'failureReason' LIKE 'premium not sent%'
+        AND i.status IN ('PENDING', 'SENT', 'SETTLED'))
+    OR (p.status = 'APPLIED' AND i.status = 'PENDING')
+ ORDER BY p.updated_at;
+```
+
+`SENT` or `SETTLED` means the premium left. With `PENDING`, look up the key in domestic-payment: the earlier version left that status after a true refusal too. Resolve each row whose `compensation` is `NONE` and whose premium left before its confirmation is repeated, because any version returns the money of a `FAILED` purchase. Where `compensation` has another value, the money was returned as well. For an `APPLIED` row also ask the partner whether the application still stands: an earlier version may have cancelled it there without saving that, and the next attempt would pay for it.
+
+During the rollout and after a rollback, an earlier version still treats a failure after the payment as a refusal. It also checks the partner before it reads any instruction, so if a partner is disabled after a new pod has paid, an old pod can cancel and compensate. Disable no partner during the rollout, or stop the old pods completely first. An earlier version does follow a stored `REFUSED`: it cannot read that status and takes this as a refusal by the payment service, so it does not pay. Keep the V18 schema when rolling back.
 
 ## Build-time wiring
 

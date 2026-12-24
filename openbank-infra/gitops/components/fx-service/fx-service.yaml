@@ -33,7 +33,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: fx-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-fx-service:sandbox-383ea2f9@sha256:5ffd7e01c84f8702ba3445b3ba27f9211e51043f991e18f6bf721b3128e2e651
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-fx-service:sandbox-ce7150b5@sha256:8985c9d07f65ad2acc00c2d6ae02c0e4b777353b7d7d110cdf965028bb259c08
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8119}
@@ -182,7 +182,7 @@ spec:
         # all @Authorize-annotated endpoints in fx-service (fx.*). Bundle mounted from
         # fx-opa-bundle ConfigMap (gen-fx-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run

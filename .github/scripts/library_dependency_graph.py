@@ -145,6 +145,19 @@ def _declarations(source: str, external_script: bool = False) -> list[tuple[str,
         ):
             configuration = "read-only"
         if (
+            index >= 4
+            and tokens[index - 1] == ("symbol", "(")
+            and tokens[index - 2] == ("identifier", "testFixtures")
+            and tokens[index - 3] == ("symbol", "(")
+            and tokens[index - 4][0] == "identifier"
+            and tokens[index - 4][1] in TEST_CONFIGURATIONS
+            and tokens[argument + 2:argument + 4] == [("symbol", ")"), ("symbol", ")")]
+            and (index < 5 or tokens[index - 5] != ("symbol", "."))
+        ):
+            # Gradle's standard java-test-fixtures notation delegates to the same
+            # project literal. It is a test edge, never a runtime dependency.
+            configuration = tokens[index - 4][1]
+        elif (
             index >= 2
             and tokens[index - 1] == ("symbol", "(")
             and tokens[index - 2][0] == "identifier"

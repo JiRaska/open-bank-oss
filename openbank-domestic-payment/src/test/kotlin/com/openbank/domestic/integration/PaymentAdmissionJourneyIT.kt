@@ -26,6 +26,7 @@ import com.openbank.domestic.application.port.out.SchemeSubmissionOutcome
 import com.openbank.domestic.application.port.out.ScreeningUnavailableException
 import com.openbank.domestic.application.port.out.SettlementOutcome
 import com.openbank.domestic.application.port.out.SettlementPort
+import com.openbank.domestic.application.port.out.SettlementUnavailableException
 import com.openbank.domestic.application.workflow.AdmissionAction
 import com.openbank.domestic.application.workflow.AdmissionRun
 import com.openbank.domestic.application.workflow.DomesticPaymentActivitiesImpl
@@ -105,6 +106,10 @@ private const val AML_TOPIC = "openbank.aml.events"
 private const val WAIT_SECONDS = 60L
 private const val OPERATOR = "00000000-0000-0000-0000-000000000099"
 private const val EDGE = "service-account-openbank-edge"
+
+/** This bank's code and the IBAN of the fixture's creditor account when it is held here. */
+private const val OWN_BANK = "0000"
+private const val OWN_PAYEE_IBAN = "CZ0300000000009876543211"
 private const val SCOPE = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 /**
@@ -227,6 +232,54 @@ class PaymentAdmissionJourneyIT {
             statusTrail(payment),
         ).containsExactly("RECEIVED>VALIDATED", "VALIDATED>SENT_TO_CLEARING", "SENT_TO_CLEARING>SETTLED")
         assertThat(heldEvents(payment)).isEmpty()
+    }
+
+    @Test
+    fun `an in-house payment to an account that does not exist is rejected before anything is sent`() {
+        val payment = submitAdmissionPayment(creditorBankCode = OWN_BANK)
+
+        awaitStatus(payment, "REJECTED")
+
+        assertThat(rejectReason(payment)).isEqualTo("INVALID_ACCOUNT_NUMBER")
+        assertThat(statusTrail(payment)).containsExactly("RECEIVED>VALIDATED", "VALIDATED>REJECTED")
+        assertThat(world.submissions(payment)).isZero()
+        assertThat(column(payment, "scheme_dispatched_at")).isEqualTo("none")
+        assertThat(column(payment, "booking_first_due_at")).isEqualTo("none")
+        assertThat(HeldPaymentBalanceHttpResource.ibanLookups(OWN_PAYEE_IBAN)).isEqualTo(1)
+    }
+
+    @Test
+    fun `an in-house payment is not rejected while account-service cannot answer, and settles after it recovers`() {
+        HeldPaymentBalanceHttpResource.ibanLookupDown.set(true)
+        world.settlementDown.set(true)
+        val payment = submitAdmissionPayment(creditorBankCode = OWN_BANK)
+
+        awaitStatus(payment, "SENT_TO_CLEARING")
+        assertThat(HeldPaymentBalanceHttpResource.ibanLookups(OWN_PAYEE_IBAN)).isEqualTo(1)
+        assertThat(column(payment, "booking_first_due_at")).isNotEqualTo("none")
+
+        HeldPaymentBalanceHttpResource.ibanLookupDown.set(false)
+        world.settlementDown.set(false)
+
+        awaitStatus(payment, "SETTLED")
+        assertThat(world.submissions(payment)).isEqualTo(1)
+        assertThat(statusTrail(payment))
+            .containsExactly("RECEIVED>VALIDATED", "VALIDATED>SENT_TO_CLEARING", "SENT_TO_CLEARING>SETTLED")
+    }
+
+    /** Settlement is a fake here; in production it asks once more, so the happy path has two lookups. */
+    @Test
+    fun `the payee of an in-house payment is looked up once before submission, that of an external one never`() {
+        val external = submitAdmissionPayment()
+        awaitStatus(external, "SETTLED")
+        assertThat(HeldPaymentBalanceHttpResource.anyIbanLookup()).isFalse()
+
+        HeldPaymentBalanceHttpResource.accountsByIban[OWN_PAYEE_IBAN] = UUID.randomUUID()
+        val inHouse = submitAdmissionPayment(creditorBankCode = OWN_BANK)
+        awaitStatus(inHouse, "SETTLED")
+
+        assertThat(HeldPaymentBalanceHttpResource.ibanLookups(OWN_PAYEE_IBAN)).isEqualTo(1)
+        assertThat(world.submissions(inHouse)).isEqualTo(1)
     }
 
     @Test
@@ -580,9 +633,14 @@ class PaymentAdmissionJourneyIT {
         // A RECEIVED payment whose run has closed: the state a run that failed or gave up leaves
         // behind. Reached by letting a payment run to its end and putting the row back, so that no
         // run is ended by force with an activity in flight (that locks the test server's clock).
+        // The settled row carries a scheme dispatch claim. A RECEIVED payment that admission never
+        // finished has none, and an operator may reject only that undispatched payment (#19365).
         val payment = submitAdmissionPayment()
         awaitStatus(payment, "SETTLED")
-        update("UPDATE domestic_payments SET status = 'RECEIVED' WHERE payment_id = ?", payment)
+        update(
+            "UPDATE domestic_payments SET status = 'RECEIVED', scheme_dispatched_at = NULL WHERE payment_id = ?",
+            payment,
+        )
         val reject = """{"targetStatus":"REJECTED","rejectReason":"TECHNICAL_ERROR"}"""
         fun patch(body: String) = RestAssured.given().contentType("application/json").body(body)
             .patch("/api/v1/domestic-payments/$payment/status").then()
@@ -1345,6 +1403,7 @@ class AdmissionWorld {
     val frozen: MutableSet<UUID> = ConcurrentHashMap.newKeySet()
     val standingDown = AtomicBoolean(false)
     val screeningDown = AtomicBoolean(false)
+    val settlementDown = AtomicBoolean(false)
 
     /** When set, the standing answer waits on it: a payment that stays RECEIVED for as long as a test needs. */
     val standingGate = AtomicReference<CompletableDeferred<Unit>?>(null)
@@ -1378,6 +1437,7 @@ class AdmissionWorld {
         frozen.clear()
         standingDown.set(false)
         screeningDown.set(false)
+        settlementDown.set(false)
         schemeAnswersOffContext.set(false)
         standingGate.getAndSet(null)?.complete(Unit)
         standingWaiters.set(0)
@@ -1475,9 +1535,11 @@ class FakeScheme(private val world: AdmissionWorld) : SchemeGatewayPort {
 
 @Alternative
 @ApplicationScoped
-class FakeSettlement : SettlementPort {
-    override suspend fun settle(payment: DomesticPayment) =
-        SettlementOutcome(settled = true, transactionId = UUID.randomUUID())
+class FakeSettlement(private val world: AdmissionWorld) : SettlementPort {
+    override suspend fun settle(payment: DomesticPayment): SettlementOutcome {
+        if (world.settlementDown.get()) throw SettlementUnavailableException("the payee is not resolved")
+        return SettlementOutcome(settled = true, transactionId = UUID.randomUUID())
+    }
 }
 
 @Alternative

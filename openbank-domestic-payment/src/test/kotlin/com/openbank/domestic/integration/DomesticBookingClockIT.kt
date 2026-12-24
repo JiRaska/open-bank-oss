@@ -2,12 +2,16 @@
 
 package com.openbank.domestic.integration
 
+import com.openbank.domestic.application.port.`in`.DomesticPaymentUseCase
+import com.openbank.domestic.application.port.`in`.TransitionDomesticPaymentStatusCommand
 import com.openbank.domestic.application.port.out.DomesticBookingQuery
 import com.openbank.domestic.application.port.out.DomesticBookingWrites
 import com.openbank.domestic.application.port.out.DomesticPaymentEventPublisher
 import com.openbank.domestic.application.port.out.DomesticPaymentRepository
+import com.openbank.domestic.application.usecase.InvalidDomesticPaymentStateTransitionException
 import com.openbank.domestic.domain.model.DomesticPayment
 import com.openbank.domestic.domain.model.DomesticPaymentStatus
+import com.openbank.domestic.domain.model.DomesticRejectReason
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.libs.testing.containers.PostgresRedisTestResource
 import io.quarkus.test.common.QuarkusTestResource
@@ -26,9 +30,11 @@ import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.QueryParam
 import org.assertj.core.api.Assertions.assertThat
+import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.Test
 import java.sql.Connection
 import java.time.Clock
+import java.time.Instant
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -126,6 +132,55 @@ class DomesticBookingClockIT {
         assertThat(history.getLong("unknownLegacyCount")).isEqualTo(before + 4)
     }
 
+    /** #19345: both attempts read the payment before either wrote; the database lets only the first one through. */
+    @Test
+    fun `a dispatch claim and a rejection before dispatch exclude each other, whichever commits first`() {
+        val claimedFirst = create()
+        given().post("/test/booking-clock/$claimedFirst/claim-then-reject").then().statusCode(200)
+            .body(equalTo("claimed=true rejected=false"))
+        assertThat(row(claimedFirst)["status"]).isEqualTo("VALIDATED")
+        assertThat(row(claimedFirst)["scheme_dispatched_at"]).isNotNull()
+        assertThat(rejectionEvents(claimedFirst)).isZero()
+
+        val rejectedFirst = create()
+        given().post("/test/booking-clock/$rejectedFirst/reject-then-claim").then().statusCode(200)
+            .body(equalTo("claimed=false rejected=true"))
+        assertThat(row(rejectedFirst)["status"]).isEqualTo("REJECTED")
+        assertThat(row(rejectedFirst)["scheme_dispatched_at"]).isNull()
+        assertThat(rejectionEvents(rejectedFirst)).isEqualTo(1)
+    }
+
+    /** #19365: the operator status path uses the same dispatch marker as the automatic rejection. */
+    @Test
+    fun `an operator reject and a dispatch claim exclude each other, whichever commits first`() {
+        val claimedFirst = create()
+        given().post("/test/booking-clock/$claimedFirst/claim-then-operator-reject").then().statusCode(200)
+            .body(equalTo("claimed=true rejected=false"))
+        assertThat(row(claimedFirst)["status"]).isEqualTo("VALIDATED")
+        assertThat(row(claimedFirst)["scheme_dispatched_at"]).isNotNull()
+        assertThat(rejectionEvents(claimedFirst)).isZero()
+
+        val rejectedFirst = create()
+        given().post("/test/booking-clock/$rejectedFirst/operator-reject-then-claim").then().statusCode(200)
+            .body(equalTo("claimed=false rejected=true"))
+        assertThat(row(rejectedFirst)["status"]).isEqualTo("REJECTED")
+        assertThat(row(rejectedFirst)["scheme_dispatched_at"]).isNull()
+        assertThat(rejectionEvents(rejectedFirst)).isEqualTo(1)
+    }
+
+    private fun rejectionEvents(id: UUID): Int = sql { connection ->
+        connection.prepareStatement(
+            "SELECT count(*) FROM domestic_payment_outbox WHERE aggregate_id = ? " +
+                "AND payload::jsonb->>'newStatus' = 'REJECTED'",
+        ).use { statement ->
+            statement.setObject(1, id)
+            statement.executeQuery().use { result ->
+                check(result.next())
+                result.getInt(1)
+            }
+        }
+    }
+
     private fun create(): UUID {
         val response = given().contentType("application/json").header("Idempotency-Key", "clock-${UUID.randomUUID()}")
             .body(
@@ -143,13 +198,13 @@ class DomesticBookingClockIT {
     private fun row(id: UUID): Map<String, String?> = sql { connection ->
         connection.prepareStatement(
             "SELECT status, booking_first_due_at, booking_proven_at, booking_transaction_id, " +
-                "xmin::text AS payment_xmin FROM domestic_payments WHERE payment_id = ?",
+                "scheme_dispatched_at, xmin::text AS payment_xmin FROM domestic_payments WHERE payment_id = ?",
         ).use { statement ->
             statement.setObject(1, id)
             statement.executeQuery().use { result ->
                 check(result.next())
-                listOf("status", "booking_first_due_at", "booking_proven_at", "booking_transaction_id", "payment_xmin")
-                    .associateWith { result.getString(it) }
+                val columns = result.metaData
+                (1..columns.columnCount).associate { columns.getColumnLabel(it) to result.getString(it) }
             }
         }
     }
@@ -191,6 +246,7 @@ class DomesticBookingClockIT {
         private val writes: DomesticBookingWrites,
         private val query: DomesticBookingQuery,
         private val events: DomesticPaymentEventPublisher,
+        private val payments: DomesticPaymentUseCase,
     ) {
         private fun event(before: DomesticPayment, next: DomesticPayment) = OutboxMessage(
             aggregateId = next.id,
@@ -212,6 +268,69 @@ class DomesticBookingClockIT {
             val next = before.transitionTo(DomesticPaymentStatus.SENT_TO_CLEARING, clock = Clock.systemUTC())
             writes.acceptForBooking(next, event(before, next))
             return "accepted"
+        }
+
+        @POST
+        @Path("/{id}/claim-then-reject")
+        suspend fun claimThenReject(@PathParam("id") id: UUID): String {
+            val read = validated(id)
+            val claimed = repository.claimSchemeDispatch(id, Instant.now())
+            return "claimed=$claimed rejected=${rejects(read)}"
+        }
+
+        @POST
+        @Path("/{id}/reject-then-claim")
+        suspend fun rejectThenClaim(@PathParam("id") id: UUID): String {
+            val rejected = rejects(validated(id))
+            return "claimed=${repository.claimSchemeDispatch(id, Instant.now())} rejected=$rejected"
+        }
+
+        @POST
+        @Path("/{id}/claim-then-operator-reject")
+        suspend fun claimThenOperatorReject(@PathParam("id") id: UUID): String {
+            validated(id)
+            val claimed = repository.claimSchemeDispatch(id, Instant.now())
+            return "claimed=$claimed rejected=${operatorRejects(id)}"
+        }
+
+        @POST
+        @Path("/{id}/operator-reject-then-claim")
+        suspend fun operatorRejectThenClaim(@PathParam("id") id: UUID): String {
+            validated(id)
+            val rejected = operatorRejects(id)
+            return "claimed=${repository.claimSchemeDispatch(id, Instant.now())} rejected=$rejected"
+        }
+
+        private suspend fun operatorRejects(id: UUID): Boolean = try {
+            payments.transitionStatus(
+                TransitionDomesticPaymentStatusCommand(
+                    paymentId = id,
+                    targetStatus = DomesticPaymentStatus.REJECTED,
+                    rejectReason = DomesticRejectReason.INVALID_ACCOUNT_NUMBER,
+                    rejectDetail = null,
+                ),
+            )
+            true
+        } catch (ex: InvalidDomesticPaymentStateTransitionException) {
+            check(ex.message.orEmpty().contains("may already have been sent")) {
+                "refused for another reason: ${ex.message}"
+            }
+            false
+        }
+
+        private suspend fun rejects(read: DomesticPayment): Boolean {
+            val next = read.transitionTo(
+                DomesticPaymentStatus.REJECTED,
+                DomesticRejectReason.INVALID_ACCOUNT_NUMBER,
+                clock = Clock.systemUTC(),
+            )
+            return try {
+                repository.rejectUndispatched(next, event(read, next))
+                true
+            } catch (ex: IllegalStateException) {
+                check(ex.message.orEmpty().contains("was claimed")) { "refused for another reason: ${ex.message}" }
+                false
+            }
         }
 
         @POST

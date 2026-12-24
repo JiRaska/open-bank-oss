@@ -43,6 +43,7 @@ export const ROLE_DESCRIPTIONS = {
   "ROLE_LEGAL_COUNSEL": {"name": {"cs": "Právník", "en": "Legal counsel"}, "description": {"cs": "Sporné a vyhrazené právní věci včetně trestních a AML případů.", "en": "Contested and restricted legal matters, including criminal and AML cases."}},
   "ROLE_LEGAL_SUPERVISOR": {"name": {"cs": "Vedoucí právního oddělení", "en": "Legal supervisor"}, "description": {"cs": "Dohled nad frontou právních případů a příjmem.", "en": "Oversight of the legal case queue and intake."}},
   "ROLE_TREASURY_REFERENCE_EDITOR": {"name": {"cs": "Editor číselníků treasury", "en": "Treasury reference-data editor"}, "description": {"cs": "Příprava změn referenčních údajů treasury.", "en": "Prepare treasury reference-data changes."}},
+  "POSTURE_REPORTS_CLIENT_VIEWER": {"name": {"cs": "Čtenář privátních reportů", "en": "Private reports viewer"}, "description": {"cs": "Čtení privátních reportů sandboxu.", "en": "Read private sandbox reports."}},
 } satisfies Record<Role, AccessDescription>
 
 export const PERMISSION_DESCRIPTIONS = {
@@ -62,6 +63,9 @@ export const PERMISSION_DESCRIPTIONS = {
   "interest:view": {"name": {"cs": "Prohlížení úroků", "en": "View interest"}, "description": {"cs": "Nahlížení do výpočtů a zpracování úroků.", "en": "Inspect interest calculations and processing."}},
   "lending:compliance:view": {"name": {"cs": "Úvěrové podklady compliance", "en": "View lending compliance packs"}, "description": {"cs": "Nahlížení do kontrolních podkladů k úvěrům.", "en": "Inspect lending compliance evidence packs."}},
   "lending:risk:view": {"name": {"cs": "Prohlížení úvěrových rizik", "en": "View credit risk"}, "description": {"cs": "Nahlížení do posouzení úvěrového rizika.", "en": "Inspect credit-risk assessments."}},
+  "factoring:view": {"name": {"cs": "Prohlížení faktoringu", "en": "View factoring"}, "description": {"cs": "Přehled faktur, plateb a limitů ve faktoringu.", "en": "Inspect factoring invoices, payments and limits."}},
+  "factoring:operate": {"name": {"cs": "Zpracování faktoringu", "en": "Process factoring"}, "description": {"cs": "Příjem a ověření faktur, zaúčtování zálohy a přiřazení plateb.", "en": "Accept and verify invoices, book advances and match payments."}},
+  "factoring:approve": {"name": {"cs": "Schválení financování faktury", "en": "Approve invoice financing"}, "description": {"cs": "Rozhodnutí o financování faktury, kterou ověřil někdo jiný.", "en": "Decide on financing an invoice verified by somebody else."}},
   "lending:decline-review:manage": {"name": {"cs": "Přezkum zamítnutých úvěrů", "en": "Review declined credit applications"}, "description": {"cs": "Čtení a rozhodování o žádostech o lidský přezkum.", "en": "Read and decide requests for human review."}},
   "balance-sheet:view": {"name": {"cs": "Prohlížení rozvahy a rizik", "en": "View balance sheet and risk"}, "description": {"cs": "Nahlížení do rozvahových snímků a křivek.", "en": "Inspect balance-sheet snapshots and curves."}},
   "balance-sheet:snapshot:create": {"name": {"cs": "Vytvoření snímku rozvahy", "en": "Create balance-sheet snapshot"}, "description": {"cs": "Spuštění výpočtu nového rozvahového snímku.", "en": "Trigger calculation of a new balance-sheet snapshot."}},
@@ -187,6 +191,7 @@ export const PERMISSION_DESCRIPTIONS = {
   "vulns:detail": {"name": {"cs": "Zranitelnosti — detail", "en": "Vulnerabilities — detail"}, "description": {"cs": "Nálezy podle zóny, součásti a dopadu.", "en": "Findings by zone, component and impact."}},
   "docs:view": {"name": {"cs": "Prohlížení dokumentace", "en": "View documentation"}, "description": {"cs": "Čtení dokumentace a katalogu služeb.", "en": "Read documentation and the service catalog."}},
   "settings:view": {"name": {"cs": "Prohlížení nastavení", "en": "View settings"}, "description": {"cs": "Přístup k osobnímu nastavení a preview přístupů.", "en": "Access personal settings and the access preview."}},
+  "posture-reports:view": {"name": {"cs": "Privátní reporty", "en": "Private reports"}, "description": {"cs": "Přístup k privátním reportům sandboxu.", "en": "Access private sandbox reports."}},
 } satisfies Record<Permission, AccessDescription>
 
 /** Search both languages and technical IDs, ignoring case and Czech diacritics. */

@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: transaction-service
     app.kubernetes.io/part-of: payments
   annotations:
-    openbank.tech/policy-checksum: "7c912ceed7b34e2b"
+    openbank.tech/policy-checksum: "ac2696515a91583a"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1354,7 +1354,7 @@ data:
     }
 
     # ADR-0392 (#17821) — record-only transactions. A producer that posts a customer-pocket journal
-    # itself (interest capitalization, billing fees) records it here; the operation posts nothing and
+    # itself (interest capitalization, billing fees, factoring advances and collections) records it here; the operation posts nothing and
     # refuses a journal the ledger cannot confirm. Granted to the named producer identities ONLY:
     # never the shared openbank-services / openbank-edge clients (ADR-0223 matrix-grant caution: they
     # hold ROLE_OPERATOR, which is why this is a distinct action and not transaction.create), never a
@@ -1362,12 +1362,15 @@ data:
     # producer from the verified client id and 403s any other client, so this rule and the code agree.
     #   interest-service RecordOnlyTransactionClient (#17822) capitalization journals  transaction.record
     #   billing-service  RecordOnlyTransactionClient (#17823) fee journals             transaction.record
+    #   factoring        TransactionClient      advance credits, collection debits     transaction.record
+    #     (openbank-factoring-service is in this tree; this slice keeps it off money_path_services)
     # settlement-service is deliberately NOT granted (deferred to #17837): its single journal carries
     # two customer pockets (payer DEBIT, payee CREDIT) under one transactionId, which record-only's
     # one-id-per-record rule cannot express until a per-leg id scheme exists.
     record_only_producer_accounts := {
     	"service-account-openbank-interest",
     	"service-account-openbank-billing",
+    	"service-account-openbank-factoring",
     }
 
     allowed_reasons contains "service-record-only-producer" if {

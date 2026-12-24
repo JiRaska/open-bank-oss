@@ -13,7 +13,7 @@
 ./gradlew detekt ktlintCheck koverVerify build
 ```
 
-Docker image: vícestupňový `Dockerfile` (Eclipse Temurin 25 JDK build → JRE-alpine runtime, non-root uživatel `openbank`, fast-jar layout `quarkus-app/`, `-XX:+UseZGC`, `EXPOSE 8122`). Obecný build helper: `openbank-infra/scripts/build-push-service.sh swift-service` (host-side `quarkusBuild`, ne Gradle v Dockeru).
+Docker image: skládá `.github/workflows/Dockerfile.deploy` z fast-jaru sestaveného na hostu do `openbank-golden-runtime` (Temurin 25 jlink + CDS na distroless/cc, non-root uživatel `openbank` uid 100 / gid 101, fast-jar layout `quarkus-app/`, `-XX:+UseZGC`, `EXPOSE 8122`; ADR-0410). Obecný build helper: `openbank-infra/scripts/build-push-service.sh swift-service` (host-side `quarkusBuild`, ne Gradle v Dockeru).
 
 ## Endpointy / porty
 
@@ -102,6 +102,10 @@ Symptom: outbox INSERT selže s `relation "swift_outbox_seq" does not exist`. P�
 ### Konflikt idempotency key
 
 Opakovaný submit se stejným `idempotencyKey` vrátí stávající zprávu. `409` značí duplicitní klíč s konfliktním payloadem — neopakuj; oprav klienta nebo použij nový klíč.
+
+### MT103 zadržená po možném odeslání do schématu
+
+Před předáním MT103 schématu služba zapíše `scheme_dispatched_at`. Zpráva ve stavu `VALIDATED` s tímto sloupcem už mohla být odeslána. Znovu se neodesílá. `GET /api/v1/swift/{id}` vrací `schemeDispatchedAt`. Porovnej ji se záznamem schématu. Sloupec vymaž jen tehdy, když schéma prokáže, že zprávu nikdy nedostalo. Selhání, které prokáže, že nic neodešlo, například odmítnuté spojení, claim vymaže, aby šlo zprávu odeslat později.
 
 ## Testy & pokrytí
 

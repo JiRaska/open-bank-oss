@@ -92,6 +92,11 @@ spec:
                 secretKeyRef:
                   name: admin-ui-oidc
                   key: nextauth-secret
+            # Turns on /tools/posture-reports (private sandbox scan reports). Without it the pages
+            # answer 404 and the Keycloak client role is ignored. The value is the origin of the
+            # standalone report site; links to it inside the matrix are rewritten to the console.
+            - name: OPENBANK_SANDBOX_POSTURE_REPORTS_URL
+              value: https://posture-sandbox.open-bank.tech/
             # BFF tracing (issue #5735 follow-up). Until this, admin-ui had ZERO Prometheus
             # scrape targets and ZERO spans, so an operator hitting a failure on a money-path
             # route like /api/approvals/pending produced a backend trace with nothing linking
@@ -118,7 +123,13 @@ spec:
             #   3. Add a RoleBinding for admin-ui-discovery below.
             # Adding a service *inside* an existing namespace is fully automatic.
             - name: OPENBANK_NAMESPACES
-              value: accounts,payments,compliance,legal-process,identity,open-banking,platform,ledger,balances,audit,sanctions,security-scanner,onboarding,party,sca,statements,customer-edge,kyc,notifications,aml,consent,dispute,fraud,fx,interest,pid,psd2,documents,campaign,anacredit,billing,finrep,lending,sdd,tpp-registry,delegation,engagement,referral,kyb,communication,wealth,context,risk,loyalty,incentive,treasury,pricing,pension,pension-fund,tax-reporting,analytics,authz-policy-auditor,control-liveness-sentinel,devops-agent,docs-truth-agent,finops-agent,flaky-test-hunter,governance-auditor,release-steward,ledger-pension-co,fetch-broker
+              value: accounts,payments,compliance,legal-process,identity,open-banking,platform,ledger,balances,audit,sanctions,security-scanner,onboarding,party,sca,statements,customer-edge,kyc,notifications,aml,consent,dispute,fraud,fx,interest,pid,psd2,documents,campaign,anacredit,billing,finrep,lending,sdd,tpp-registry,delegation,engagement,referral,kyb,communication,wealth,context,risk,loyalty,incentive,treasury,pricing,pension,pension-fund,tax-reporting,analytics,authz-policy-auditor,control-liveness-sentinel,devops-agent,docs-truth-agent,finops-agent,flaky-test-hunter,governance-auditor,release-steward,ledger-pension-co,fetch-broker,factoring
+            - name: OPENBANK_OPTIONAL_NAMESPACES
+              valueFrom:
+                configMapKeyRef:
+                  name: admin-ui-resilience-discovery
+                  key: namespaces
+                  optional: true
             - name: REFERRAL_SERVICE_URL
               value: https://referral-service.referral.svc:8443
             # The referral-ca Secret is issued by openbank-ca, so its ca.crt is the root that also
@@ -1244,6 +1255,24 @@ kind: RoleBinding
 metadata:
   name: admin-ui-discovery
   namespace: referral
+  labels:
+    app.kubernetes.io/name: admin-ui
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin-ui-discovery
+subjects:
+  - kind: ServiceAccount
+    name: admin-ui
+    namespace: admin-ui
+---
+# factoring (#19283). Its namespace already exists in the sandbox; without BOTH this binding and the
+# OPENBANK_NAMESPACES entry above, the console renders "not responding" for a healthy pod.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin-ui-discovery
+  namespace: factoring
   labels:
     app.kubernetes.io/name: admin-ui
 roleRef:

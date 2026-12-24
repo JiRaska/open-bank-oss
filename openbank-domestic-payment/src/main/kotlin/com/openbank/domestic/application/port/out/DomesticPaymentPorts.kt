@@ -70,6 +70,25 @@ interface DomesticPaymentRepository {
     ): DomesticPayment = throw UnsupportedOperationException("This repository does not record consumed approvals")
 
     /**
+     * [update] for a rejection that asserts nothing was sent (#19345). It takes effect only while no
+     * attempt holds the dispatch claim, decided under the row lock, and throws otherwise: a payment
+     * another attempt has claimed may already be with the scheme.
+     */
+    suspend fun rejectUndispatched(payment: DomesticPayment, outboxMessage: OutboxMessage): DomesticPayment =
+        throw UnsupportedOperationException("This repository does not arbitrate the scheme dispatch")
+
+    /**
+     * Operator reject or cancel (#19365). Same row-lock rule as [rejectUndispatched]: while the
+     * dispatch marker is set the payment may already have been sent, so the status must not change.
+     * [consumedApprovalId] is recorded in the same transaction when the change spent a four-eyes approval.
+     */
+    suspend fun endIfUndispatched(
+        payment: DomesticPayment,
+        outboxMessage: OutboxMessage,
+        consumedApprovalId: UUID? = null,
+    ): DomesticPayment = throw UnsupportedOperationException("This repository does not arbitrate the scheme dispatch")
+
+    /**
      * Set or clear the scheme-dispatch marker on [paymentId] (#4218).
      *
      * A non-null [dispatchedAt] records that a `pacs.008` is about to be handed to the scheme. It
@@ -92,8 +111,11 @@ interface DomesticPaymentRepository {
      * observe `null`, both pass, and both hand a pacs.008 to the gateway — the duplicate clearing
      * item #4218 exists to prevent. The predicate lives in the UPDATE so the database arbitrates.
      *
-     * A `false` return means someone else is already dispatching (or has dispatched) this payment.
-     * The caller must NOT submit.
+     * Only a `VALIDATED` payment can be claimed, by the same predicate: an attempt that read the
+     * payment before another one rejected or cancelled it must not send it (#19345).
+     *
+     * A `false` return means someone else is already dispatching (or has dispatched) this payment,
+     * or that it is no longer `VALIDATED`. The caller must NOT submit.
      */
     suspend fun claimSchemeDispatch(paymentId: UUID, dispatchedAt: Instant): Boolean
 

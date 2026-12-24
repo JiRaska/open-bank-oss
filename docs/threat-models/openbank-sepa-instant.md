@@ -375,3 +375,14 @@ The worker Deployments are not API Service endpoints. Their worker-specific ingr
 The public API host is now served only through the shared Envoy Gateway HTTPRoute; this service's NGINX Ingress and its `ingress-nginx` namespace peer in the `sepa-instant`-ingress-allow-list NetworkPolicy are removed. This narrows the trust boundary: one fewer namespace can reach the service port, and the Gateway path keeps the same TLS, authentication and OPA authorization controls, which are enforced in the service and not at the edge. No new inbound or outbound call, credential, role, topic or API listener is introduced.
 
 Residual risk: the per-client connection cap that NGINX applied (`limit-connections`) has no Envoy Gateway equivalent, so only the per-client request rate limit remains at the edge. Rollback is a revert of the change, which restores the Ingress and the policy peer; it does not by itself restore DNS.
+
+## 2026-12-18 — Factoring egress names the shared payments namespace
+
+The new egress policy of `factoring-service` names the `payments` namespace, but only for the
+`transaction-service` pods on 8443. It opens no path to this service, whose own ingress policy is unchanged.
+
+## 2026-12-22 — One scheme submission per SCT Inst payment (#19436)
+
+**Tampering / denial of funds.** The unique idempotency key was checked in memory and the row was inserted only after the scheme call, so two concurrent submits, a client retry, or a failed save after acceptance could send a second pacs.008. `SctInstSchemeDispatch` now inserts the payment and `schemeDispatchedAt` before `SchemeGatewayAdapter` submits. The insert that loses the unique key returns the stored payment and does not submit. A timeout, reset, or other failure that does not prove the request stayed local keeps the claim. The claim is cleared only when `SchemeGatewayUnavailableException.requestLeftThisProcess` is false. A pending pacs.002 (`RCVD`/`ACSP`) is held, not rejected. `submitWithResilience` has no retry. No new endpoint, caller, credential, or listener. Residual risk: a payment held with the claim set needs an operator or reconciliation; this change does not query the scheme for a later verdict. Rollback: drop `scheme_dispatched_at` and `scheme_cleared` only after the binary that writes them is gone; until then a missing column fails startup.
+
+Evidence: `SctInstPaymentServiceTest`, `SchemeGatewayAdapterTest`.

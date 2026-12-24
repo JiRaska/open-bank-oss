@@ -10,6 +10,8 @@
 ./gradlew :openbank-card-processing-service:quarkusDev
 ```
 
+The container image is assembled by `.github/workflows/Dockerfile.deploy`, which starts `FROM openbank-golden-runtime:local`: Temurin 25 jlink with CDS on `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, no shell, no apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe sits at `/opt/openbank/health`. This document describes the recipe in this worktree; it does not establish cluster deployment of that base (ADR-0410).
+
 ## Endpoints & ports
 
 | Path | Port | Purpose |
@@ -150,7 +152,7 @@ Keys already held by a `FAILED`, `REVERSED`, `PENDING` or `PROCESSING` transacti
 
 ### Every authorisation is declined
 
-`CardIssuanceAdapter` fails closed. Check card-issuance health and the outbound OIDC client before looking at limits. Compare the `reason` tag on `openbank.card.processing.authorizations`.
+`CardIssuanceAdapter` fails closed. A decision call that cannot complete is a recorded decline with `ISSUER_UNAVAILABLE`. A card lookup that cannot complete — card-issuance refused the connection, or the `card-issuer` token issuer is unreachable — answers **503** `ISSUER_UNAVAILABLE` and records nothing, because the authorisation row needs the account the lookup would have named. Check card-issuance health and the outbound OIDC client before looking at limits. Compare the `reason` tag on `openbank.card.processing.authorizations`.
 
 ### Holds are not being released
 

@@ -210,4 +210,10 @@ data:
     )
     ENGINE = ReplacingMergeTree(evidence_version)
     ORDER BY (service, deployment_id)
+    TTL toDateTime(exposed_at) + INTERVAL 13 MONTH
     SETTINGS index_granularity = 8192;
+
+    -- CREATE IF NOT EXISTS does not change an already-created table. Keep this
+    -- narrow reconciliation so both first replay and existing deployments converge.
+    ALTER TABLE openbank_analytics.production_delivery_evidence
+        MODIFY TTL toDateTime(exposed_at) + INTERVAL 13 MONTH;

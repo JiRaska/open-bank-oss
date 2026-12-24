@@ -11,7 +11,9 @@ carries a class-level `@RolesAllowed` — `ROLE_OPERATOR`, `ROLE_ADMIN`, and `RO
 read-only oversight — so an unauthenticated (anonymous) caller is refused with 401 regardless of
 `AUTHZ_ENFORCE`; write methods narrow to `ROLE_OPERATOR`/`ROLE_ADMIN`. There is no M2M caller for
 these resources — `CampaignInteractionResource` keeps its own `ROLE_API` gate for the customer-edge
-opaque-reference validation. Before this gate, a resource with `@Authorize` alone reached the PDP as
+opaque-reference validation. That route takes the party from `CustomerContext` (#17843): a
+customer-acting caller without `X-Customer-Party-Id` is refused, and a reference owned by another
+party stays a 404. Before this gate, a resource with `@Authorize` alone reached the PDP as
 an `ANONYMOUS` principal and, with the interceptor advisory, served 200 to a caller with no bearer.
 
 Every endpoint carries `@Authorize`. The build sets `openbank.authz.opa-pdp-producer.enabled: true`,
@@ -90,3 +92,9 @@ This service's `build.gradle.kts` does not list the dependencies every Quarkus s
 ## Datasource password default
 
 The deployed default for `quarkus.datasource.password` is a non-working sentinel, so a pod whose database Secret failed to mount fails authentication instead of booting on a credential baked into the image. The local-only password used by the dev compose stack and the test containers is set in the `%dev,test` profile block. The `appyaml-secret-literals` gate enforces this shape.
+
+## Activities run on the safe Vert.x context
+
+Temporal invokes the journey and enrolment-sweep activities on plain worker threads, so each one bridges onto Vert.x through `runOnSafeVertxContext` (`openbank-libs-runtime`). That helper keeps every coroutine continuation on the safe duplicated context that Hibernate Reactive requires, including the continuation after an awaited call that another thread completed. The earlier bridge, `subscribeAndAwait` with `Dispatchers.Unconfined`, only started on that context. Two paths were exposed. In `deliverStep`, the consent and suppression REST clients are awaited before the send log is read and written. In the sweep, the segment page runs on `Dispatchers.IO` before the enrolment lookup and save. The other journey activities read and write only after repository calls and were latent only. If the bridge is broken, a reactive call that follows an awaited one fails with the message `The current operation requires a safe (isolated) Vert.x sub-context`; the contact gate then fails closed and the activity throws, so no step is delivered until Temporal retries. `DeliverStepSafeVertxContextIT` drives the real `deliverStep` from a plain worker thread against a real database.
+
+Because continuations now run on the event loop, they must not block it. `KafkaNotificationSendAdapter` suspends until the broker acknowledges the record instead of blocking on it, and `CampaignService` starts the Temporal journey on `Dispatchers.IO`. The send hand-off, the per-party enrolment loop and the bulk enrolment page rethrow `CancellationException` ahead of their catch-all handlers, so a cancelled activity is not recorded as a failed send or a failed party.

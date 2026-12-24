@@ -23,6 +23,7 @@ export const REFUSAL_REASONS = [
   'REVISION_NOT_IN_OFFERING',
   'NO_MATCHING_GRANT',
   'GRANT_NOT_APPROVED',
+  'COUNTRY_PACK_NOT_APPROVED',
   'GRANT_REVOKED',
   'GRANT_NOT_YET_EFFECTIVE',
   'GRANT_EXPIRED',
@@ -35,6 +36,7 @@ export type PassportAdmissionRefusalReason = (typeof REFUSAL_REASONS)[number]
 
 export const ADMISSION_CHECKS = [
   'GRANT_APPROVED',
+  'COUNTRY_PACK_APPROVED',
   'GRANT_NOT_REVOKED',
   'GRANT_EFFECTIVE_FROM',
   'GRANT_NOT_EXPIRED',
@@ -78,6 +80,10 @@ export const REASON_TEMPLATES: Record<PassportAdmissionRefusalReason, Bi> = {
     cs: 'Odpovídající povolení existuje, ale dosud nebylo schváleno.',
     en: 'A matching grant exists but has not been approved.',
   },
+  COUNTRY_PACK_NOT_APPROVED: {
+    cs: 'Pro rozsah odpovídajícího povolení není schválen platný country pack.',
+    en: 'The matching grant scope has no approved country pack effective at the evaluation time.',
+  },
   GRANT_REVOKED: {
     cs: 'Odpovídající povolení bylo odvoláno.',
     en: 'The matching grant has been revoked.',
@@ -120,6 +126,7 @@ const ADMIT_TEMPLATE: Bi = {
 
 export const CHECK_LABELS: Record<AdmissionCheck, Bi> = {
   GRANT_APPROVED: { cs: 'Povolení schváleno', en: 'Grant approved' },
+  COUNTRY_PACK_APPROVED: { cs: 'Country pack schválen a platný', en: 'Country pack approved and effective' },
   GRANT_NOT_REVOKED: { cs: 'Povolení neodvoláno', en: 'Grant not revoked' },
   GRANT_EFFECTIVE_FROM: { cs: 'Povolení již účinné', en: 'Grant already effective' },
   GRANT_NOT_EXPIRED: { cs: 'Povolení neskončilo', en: 'Grant not expired' },

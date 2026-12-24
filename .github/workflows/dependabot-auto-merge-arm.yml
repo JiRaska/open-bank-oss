@@ -8,7 +8,11 @@ on:
   workflow_run:
     workflows: ["Dependabot auto-merge"]
     types: [completed]
-    branches: ["dependabot/**"]
+    # A successful run can mean the unprivileged eligibility step was skipped.
+    # Route only branch families that the trusted verifier supports.
+    branches:
+      - "dependabot/gradle/**"
+      - "dependabot/npm_and_yarn/openbank-admin-ui/**"
 
 permissions:
   actions: read
@@ -23,7 +27,8 @@ jobs:
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.actor.login == 'dependabot[bot]' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
-      startsWith(github.event.workflow_run.head_branch, 'dependabot/')
+      (startsWith(github.event.workflow_run.head_branch, 'dependabot/gradle/') ||
+       startsWith(github.event.workflow_run.head_branch, 'dependabot/npm_and_yarn/openbank-admin-ui/'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -46,8 +51,9 @@ jobs:
         run: python3 .github/scripts/verify-dependabot-auto-merge.py
 
       - name: Mint repository-scoped GitHub App token
+        if: steps.verify.outputs.eligible == 'true'
         id: app_token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           app-id: ${{ secrets.GITOPS_APP_ID }}
           private-key: ${{ secrets.GITOPS_APP_PRIVATE_KEY }}
@@ -56,6 +62,7 @@ jobs:
           permission-pull-requests: write
 
       - name: Enable native auto-merge for the classified head
+        if: steps.verify.outputs.eligible == 'true'
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
           PR_NUMBER: ${{ steps.verify.outputs.pr_number }}

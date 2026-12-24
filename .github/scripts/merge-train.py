@@ -169,7 +169,8 @@ BOT_LOGIN = "openbank-gitops-bot[bot]"          # the only creator whose statuse
 # (68c7fffab4, c96091eef2): author openbank-branch-updater[bot], committer web-flow, verified (#16947).
 BRANCH_UPDATER_LOGIN = "openbank-branch-updater[bot]"
 BOT_ID = 305_862_397                             # its numeric user id (carrier #13817); merge_train_carrier pins it too
-EXCLUDED_BRANCH_PREFIXES = ("codex/",)
+EXCLUDED_BRANCH_PREFIXES = ("codex/", "chore/platform-images-")
+PLATFORM_PROMOTION_PREFIX = "chore/platform-images-"
 OWNER_APPROVAL_CONTEXT = "merge-train/owner-approval"
 OWNER_APPROVAL_WORKFLOW = pathlib.Path(".github/workflows/merge-train-owner-approval.yml")
 CARRIER_LABEL = "merge-train"
@@ -543,6 +544,7 @@ FRESHNESS_GATE_CODE = (".github/scripts/check-adr-registry.sh", ".github/scripts
 # real tree and fails when a new script of that kind is missing here.
 PRIVILEGED_GATE_CODE = FRESHNESS_GATE_CODE + (
     ".github/scripts/check-codeql-compile-coverage.py",     # security.yml (extra gate's workflow)
+    ".github/scripts/check-opa-version-parity.py",          # self-test names merge-train.yml, so a lenient copy must not ride a train
     ".github/scripts/check-security-checklist.py",          # passes a carrier on its chain + App record
     ".github/scripts/check-api-contract.py",                # judges a carrier by its members
     ".github/scripts/check-coverage-floor-ratchet.py",      # judges a carrier by its members
@@ -580,6 +582,9 @@ PRIVILEGED_GATE_CODE = FRESHNESS_GATE_CODE + (
     ".github/scripts/test-admin-ui-request-trace.py",       # admin-ui-deploy.yml
     ".github/scripts/test-agent-admission.py",              # agent-issue-worker.yml, agent-pr-steward.yml
     ".github/scripts/check-deploy-pin-monotonic.py",        # judges a carrier by its members' deploy-revert labels
+    ".github/scripts/check-deploy-pin-branch.py",           # protected deploy branch admission contract
+    ".github/scripts/platform-direct-pin.py",               # imported platform direct-pin contract
+    ".github/scripts/platform-direct-pin-policy.json",      # reviewed policy used by that contract
     ".github/scripts/check-flyway-version-commit-order.py", # judges a carrier by its members' migration order (#5628)
     # Tests gates.yaml runs by name (merge of main after #15045): part of the carrier's own verdict.
     ".github/scripts/check_authz_pdp_parity_test.py",
@@ -951,7 +956,7 @@ def extra_verdict(states: list[str | None]) -> str | None:
 
 
 def owner_approval_valid(number: int, ref: str, app: dict | None) -> bool:
-    """Only the App's owner decision on this exact head can admit a codex PR.
+    """Only the App's owner decision can admit a protected PR.
 
     app_statuses() authenticates the producer and SHA. The canonical description additionally
     binds the PR number, so two PRs sharing a head cannot borrow each other's approval.
@@ -962,7 +967,42 @@ def owner_approval_valid(number: int, ref: str, app: dict | None) -> bool:
             and (app or {}).get(OWNER_APPROVAL_CONTEXT) == ("success", f"owner-approved PR #{number}"))
 
 
-APPROVAL_CHAIN_MAX = 16   # heads inspected for live withdrawal; never approval inheritance
+def platform_owner_workflow_complete(gh, number: int, head: str) -> bool:
+    """A platform approval cannot be used until its trusted writer run has completed successfully.
+
+    This also prevents a native auto-merge from racing ahead of the immutable audit evidence.
+    Re-read the latest decision, authenticating the App's numeric ID and workflow identity.
+    """
+    statuses = [status for status in paginate(f"/repos/{gh.repo}/commits/{head}/statuses")
+                if status.get("context") == OWNER_APPROVAL_CONTEXT
+                and (status.get("creator") or {}).get("login") == BOT_LOGIN
+                and (status.get("creator") or {}).get("id") == BOT_ID
+                and type(status.get("id")) is int]
+    if not statuses:
+        return False
+    decision = max(statuses, key=lambda status: status["id"])
+    if decision.get("state") != "success" or decision.get("description") != f"owner-approved PR #{number}":
+        return False
+    url = decision.get("target_url") or ""
+    match = re.fullmatch(re.escape(f"https://github.com/{gh.repo}/actions/runs/") + r"([1-9][0-9]*)", url)
+    if not match:
+        return False
+    run_id = int(match[1])
+    run = get(f"/repos/{gh.repo}/actions/runs/{run_id}/attempts/1")
+    if not isinstance(run, dict):
+        return False
+    owner = gh.repo.split("/")[0]
+    actor, triggering = run.get("actor") or {}, run.get("triggering_actor") or {}
+    return (run.get("id") == run_id and run.get("path") == str(OWNER_APPROVAL_WORKFLOW)
+            and run.get("event") == "workflow_dispatch" and run.get("head_branch") == "main"
+            and run.get("run_attempt") == 1 and run.get("status") == "completed" and run.get("conclusion") == "success"
+            and run.get("html_url") == url and (run.get("repository") or {}).get("full_name") == gh.repo
+            and actor.get("login") == owner and actor.get("type") == "User" and type(actor.get("id")) is int
+            and triggering.get("login") == owner and triggering.get("type") == "User"
+            and triggering.get("id") == actor.get("id"))
+
+
+APPROVAL_CHAIN_MAX = 16   # heads inspected for a proven train update; any other commit stops the walk
 
 
 def approval_chain(git, base: str, head: str) -> list[str]:
@@ -972,10 +1012,9 @@ def approval_chain(git, base: str, head: str) -> list[str]:
     parents, the second reachable from `base` (main brought in nothing but main), and its tree equal to
     the tree `git merge-tree --write-tree` computes from the two parents — conflict-free and with no
     edit smuggled into the merge. The walk stops at the first commit that is anything else (a push, a
-    hand-resolved conflict, a merge of a non-main branch), so only withdrawals on the verified
-    main-update chain are considered. Deterministic and local: commits are immutable, so the chain
-    is a git fact, not approval inheritance. Only the current head may supply an approval;
-    decisions on the walk are read live to preserve newer revocations (owner_decision)."""
+    hand-resolved conflict, a merge of a non-main branch). Deterministic and local: commits are
+    immutable, so the chain is a git fact. Approval carries only when every merge on that chain is
+    also the train App's verified update (owner_decision); a newer revocation still withdraws it."""
     chain, c = [head], head
     while len(chain) < APPROVAL_CHAIN_MAX:
         parents = git("rev-list", "--parents", "-n", "1", c, check=False).stdout.split()
@@ -1002,12 +1041,34 @@ def remember_approval_chain(gh, git, base: str, head: str) -> list[str]:
     return chain
 
 
-def owner_decision(gh, chain: list[str]) -> tuple[str, str] | None:
-    """Current-head approval only; a newer revoke on the proven main-update chain still withdraws it.
+def train_carried_chain(gh, chain: list[str]) -> bool:
+    """True only when every merge on `chain` is the train App's verified two-parent update.
 
-    An ancestor approval never grants admission or overrides a current-head decision. A fresh
-    current-head approval may supersede an older active revoke, but not a later one. As before,
-    each head contributes its latest authenticated decision, not superseded status history."""
+    `chain` is newest first. Missing or unreadable commit metadata fails closed, so a merge the
+    owner or another App made cannot carry an earlier approval.
+    """
+    if not isinstance(chain, list) or len(chain) < 2:
+        return False
+    for newer, older in zip(chain, chain[1:], strict=False):
+        try:
+            meta = gh.commit_meta(newer)
+        except Exception:
+            return False
+        if not hotfix_updater_commit(meta):
+            return False
+        parents = meta.get("parents") or []
+        if len(parents) != 2 or parents[0] != older:
+            return False
+    return True
+
+
+def owner_decision(gh, chain: list[str]) -> tuple[str, str] | None:
+    """Current-head decision wins. A proven train update may carry the approved first parent.
+
+    Carry-over needs the git chain (two parents, second on main, recomputed tree) and the train
+    App's verified merge. A foreign commit, a wrong first parent, a different tree, a hand-resolved
+    conflict, or a newer revoke still needs a fresh approval. A current-head decision is never
+    overridden by an ancestor. Each head contributes its latest authenticated decision."""
     current, revoke = None, None
     for sha in chain:
         rec = gh.app_status_latest(sha, OWNER_APPROVAL_CONTEXT)
@@ -1017,7 +1078,16 @@ def owner_decision(gh, chain: list[str]) -> tuple[str, str] | None:
             current = rec
         if rec[1] == "failure" and (revoke is None or rec[0] > revoke[0]):
             revoke = rec
-    decision = revoke if revoke and (current is None or revoke[0] > current[0]) else current
+    inherited = None
+    if current is None and train_carried_chain(gh, chain):
+        for sha in chain[1:]:
+            rec = gh.app_status_latest(sha, OWNER_APPROVAL_CONTEXT)
+            if rec is None or rec[1] != "success":
+                continue
+            if inherited is None or rec[0] > inherited[0]:
+                inherited = rec
+    base = current if current is not None else inherited
+    decision = revoke if revoke and (base is None or revoke[0] > base[0]) else base
     return (decision[1], decision[2]) if decision else None
 
 
@@ -1056,7 +1126,16 @@ def live_source_intent(gh, number: int, head: str) -> bool:
         if not isinstance(ref, str) or not ref or TRAIN_BRANCH_RE.fullmatch(ref):
             return False
         app = None
-        if any(ref.startswith(pre) for pre in EXCLUDED_BRANCH_PREFIXES):
+        if ref.startswith(PLATFORM_PROMOTION_PREFIX):
+            # Every new platform digest proposal needs an owner decision on this exact head.
+            # Unlike a codex PR, approval is never carried forward through a main update.
+            author = pr.get("user") or {}
+            if author.get("login") != BOT_LOGIN or author.get("id") != BOT_ID:
+                return False
+            app = gh.app_statuses(head)
+            if not owner_approval_valid(number, ref, app) or not platform_owner_workflow_complete(gh, number, head):
+                return False
+        elif any(ref.startswith(pre) for pre in EXCLUDED_BRANCH_PREFIXES):
             # The chain was derived from git by live_candidates in this process; without it only the
             # exact head counts (fail closed). Every decision on it is re-read live here.
             chain = (gh.__dict__.get("approval_chains") or {}).get(head) or [head]
@@ -1131,8 +1210,10 @@ def qualifies(pr: dict, required: list[str], checks: dict[str, str | None],
     if not pr.get("same_repo", True):
         return False, "head is a fork"
     ref = pr.get("head_ref") or ""
+    if ref.startswith(PLATFORM_PROMOTION_PREFIX) and pr.get("author") != BOT_LOGIN:
+        return False, "platform promotion must be authored by the GitOps App"
     if not owner_approval_valid(pr.get("number"), ref, app):
-        return False, "codex PR needs owner approval on this exact head"
+        return False, "PR needs owner approval on this exact head"
     why = path_refusal(pr, untrainable)
     if why:
         return False, why
@@ -3685,7 +3766,11 @@ def owner_approval_error(repo: str, number: int, head: str, decision: str,
             or target.get("sha") != head or (target.get("repo") or {}).get("full_name") != repo
             or base.get("ref") != "main" or (base.get("repo") or {}).get("full_name") != repo
             or not any((target.get("ref") or "").startswith(pre) for pre in EXCLUDED_BRANCH_PREFIXES)):
-        return "decision requires an open, non-draft, same-repository codex PR to main at the supplied head"
+        return "decision requires a same-repository codex or platform promotion PR to main at the supplied head"
+    if target["ref"].startswith(PLATFORM_PROMOTION_PREFIX):
+        author = pr.get("user") or {}
+        if author.get("login") != BOT_LOGIN or author.get("id") != BOT_ID:
+            return "platform promotion must be authored by the GitOps App"
     return None
 
 
@@ -3702,12 +3787,60 @@ def owner_status_line(statuses: list) -> str | None:
     return f"state={re.sub(r'[^a-z_]', '', str(st.get('state')))[:20]} description={desc}"
 
 
+def platform_auto_merge(pr: dict, head: str, enable: bool) -> None:
+    """Request or withdraw native auto-merge without a merge mutation or verdict.
+
+    The App-pinned train status remains required. A concurrent head update invalidates the
+    owner decision, so even an armed new head cannot receive the train's success status.
+    """
+    if bool(pr.get("auto_merge")) == enable or pr.get("state") != "open":
+        return
+    node = pr.get("node_id")
+    if not isinstance(node, str) or not node:
+        raise SystemExit("::error::platform promotion has no GitHub node ID")
+    action = "enablePullRequestAutoMerge" if enable else "disablePullRequestAutoMerge"
+    arguments = "pullRequestId: $id, mergeMethod: SQUASH" if enable else "pullRequestId: $id"
+    query = (f"mutation($id: ID!) {{ {action}(input: {{ {arguments} }}) "
+             "{pullRequest {number headRefOid autoMergeRequest {enabledAt}}}}")
+    code, data = api("POST", "/graphql", {"query": query, "variables": {"id": node}})
+    result = ((data.get("data") or {}).get(action) or {}).get("pullRequest") if isinstance(data, dict) else None
+    if (code != 200 or not result or (data.get("errors") or []) or result.get("number") != pr["number"]
+            or result.get("headRefOid") != head or bool(result.get("autoMergeRequest")) != enable):
+        raise SystemExit("::error::platform auto-merge state could not be confirmed on the reviewed head")
+
+
+def apply_platform_owner_decision(gh, number: int, head: str, decision: str, metadata: dict) -> None:
+    """Approve and arm in one owner action; revocation withdraws approval and arming."""
+    if decision == "approve":
+        why = gh.merge_guard()
+        if why:
+            raise SystemExit(f"::error::platform promotion cannot arm: {why}")
+        # Never reuse a previous train success after a new review. Keep a failure verdict intact:
+        # only a changed head can clear a train culprit.
+        if gh.app_statuses(head).get(STATUS_CONTEXT, (None, ""))[0] == "success":
+            gh.post_status(head, "pending", "platform approval recorded; awaiting train")
+        gh.post_status(head, "success", f"owner-approved PR #{number}", context=OWNER_APPROVAL_CONTEXT)
+    else:
+        gh.post_status(head, "failure", f"owner-revoked PR #{number}", context=OWNER_APPROVAL_CONTEXT)
+        if gh.app_statuses(head).get(STATUS_CONTEXT, (None, ""))[0] == "success":
+            gh.post_status(head, "pending", "platform approval revoked")
+    live = gh.pr(number)
+    error = owner_approval_error(gh.repo, number, head, decision, os.environ, metadata, live)
+    if error:
+        raise SystemExit(f"::error::{error}")
+    platform_auto_merge(live, head, decision == "approve")
+
+
 def mode_owner_approval(gh, number: int, head: str, decision: str) -> None:
     metadata = get(f"/repos/{gh.repo}")
     pr = gh.pr(number)
     error = owner_approval_error(gh.repo, number, head, decision, os.environ, metadata, pr)
     if error:
         raise SystemExit(f"::error::{error}")
+    if pr["head"]["ref"].startswith(PLATFORM_PROMOTION_PREFIX):
+        apply_platform_owner_decision(gh, number, head, decision, metadata)
+        log(f"platform owner decision: {decision} PR #{number} at {head}")
+        return
     state = "success" if decision == "approve" else "failure"
     description = f"owner-{'approved' if decision == 'approve' else 'revoked'} PR #{number}"
     # This is a decision record, never a CI verdict or the required merge-train context.
@@ -4807,7 +4940,11 @@ def live_candidates(gh, git, repo: str, required: list[str], base: str, untraina
                 log(f"#{n:>6} skip      {pwhy}")
                 continue
         app = gh.app_statuses(fetched)
-        if any(p["head"]["ref"].startswith(pre) for pre in EXCLUDED_BRANCH_PREFIXES):
+        ref = p["head"]["ref"]
+        if ref.startswith(PLATFORM_PROMOTION_PREFIX):
+            if owner_approval_valid(n, ref, app) and not platform_owner_workflow_complete(gh, n, fetched):
+                app = {key: value for key, value in app.items() if key != OWNER_APPROVAL_CONTEXT}
+        elif any(ref.startswith(pre) for pre in EXCLUDED_BRANCH_PREFIXES):
             chain = remember_approval_chain(gh, git, base, fetched)
             if len(chain) > 1:   # an exact-head decision is already in `app`: no extra read
                 app = with_owner_decision(gh, app, chain)
@@ -10069,6 +10206,7 @@ class FakeGitHub:
         self.gate_records_by: dict = {}          # (sha, slug) -> --json records of a red shard; default: content
         self.pending_shas: set[str] = set()      # carrier heads whose CI is still running
         self.updates: list[int] = []             # update-branch calls, in order
+        self.updater_shas: set[str] = set()      # heads this fixture attributes to the train App
         self.update_refuse = False               # True: update-branch answers as GitHub does on a refusal
         self.notice_times: dict[str, str] = {}   # head -> when its notice was posted (statuses here have no clock)
         self.stuck_open: tuple = (None, None)    # the tracking issue: (number, body)
@@ -10115,7 +10253,15 @@ class FakeGitHub:
     def commit_parents(self, sha):
         return self.g("rev-list", "--parents", "-n", "1", sha).stdout.split()[1:]
     def head_arrived_at(self, sha, branch): return self.__dict__.get("arrivals", {}).get(sha)
-    def commit_meta(self, sha): return None
+    def commit_meta(self, sha):
+        parents = self.commit_parents(sha)
+        # Only a head the fixture recorded as the train's update carries App identity.
+        # Any other two-parent commit stays a foreign merge, so approval does not travel.
+        if sha in self.updater_shas and len(parents) == 2:
+            return {"parents": parents, "author_login": BRANCH_UPDATER_LOGIN,
+                    "committer_login": "web-flow", "verified": True}
+        return {"parents": parents, "author_login": "someone",
+                "committer_login": "someone", "verified": False}
     def green_since(self, sha): return self.__dict__.get("green_at", {}).get(sha)
     def armed_since(self, n): return self.__dict__.get("armed_at", {}).get(n)
     def unverified(self, sha, guard):
@@ -10256,6 +10402,7 @@ class FakeGitHub:
         self.g("merge", "-q", "--no-edit", "main")
         self.g("checkout", "-q", "-f", "main")
         p["head"]["ref"], p["head"]["sha"] = br, self.g("rev-parse", br).stdout.strip()
+        self.updater_shas.add(p["head"]["sha"])
         self.updates.append(n)
         return True
 
@@ -12759,6 +12906,7 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                 gh.comments.clear()
                 gh.statuses.clear()
                 gh.updates.clear()
+                gh.updater_shas.clear()
                 # Also per-scenario, so no scenario inherits another's (a shard skips scenarios, #17006).
                 gh.reruns.clear()
                 gh.stuck_writes.clear()
@@ -12820,8 +12968,8 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                 reset()
             _sc = _scenario(3)
 
-            # Every new head needs its own approval, including a pure main update. Topology still
-            # bounds inherited revocations; it never grants approval. Negative cases first.
+            # A proven train update may carry the approval of its first parent. Any other commit,
+            # and a newer revoke, still needs a fresh approval. Negative cases first.
             def owner_updated(case):
                 """Approve #70 on H, move main, then give the PR head H' per `case`."""
                 gh.add_pr(70, "codex/owner-feature", "2026-01-01")
@@ -12862,6 +13010,10 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                 gh.g("worktree", "remove", "--force", wt)
                 gh.g("branch", "-f", "codex/owner-feature", h1)
                 gh.prs[70]["head"]["sha"] = h1
+                # The clean case, and the content-negative merges, are the train's own update.
+                # A later ordinary commit or a re-made push is not.
+                if case not in ("extra", "force-push"):
+                    gh.updater_shas.add(h1)
                 if case == "revoke":   # revoked on H after the train moved the PR to H'
                     gh.post_status(h0, "failure", "owner-revoked PR #70", OWNER_APPROVAL_CONTEXT)
                 return h0, h1
@@ -12877,10 +13029,7 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                 check("owner chain: the clean update is a main-only merge of H",
                       remember_approval_chain(gh, Git(clone("chain")), gh.main_sha(), h1)[:2] == [h1, h0])
                 drain()
-                check("owner chain: approval on H does not cover a clean update merge with main", gh.merged == [], str(gh.merged))
-                gh.post_status(h1, "success", "owner-approved PR #70", OWNER_APPROVAL_CONTEXT)
-                drain()
-                check("owner chain: fresh approval on updated H merges through the normal lane", gh.merged == [70], str(gh.merged))
+                check("owner chain: approval on H covers a clean train update merge with main", gh.merged == [70], str(gh.merged))
                 reset()
             _sc = _scenario(4)
             if _sc:

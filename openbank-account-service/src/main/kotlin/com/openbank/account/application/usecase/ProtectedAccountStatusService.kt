@@ -33,6 +33,13 @@ data class ProtectionStatus(
     val status: ProtectedAccountRequestStatus?,
     val designatedAccountId: UUID?,
     val designatedAt: LocalDate?,
+    /** The debtor asked to withdraw the request shown here and a second identity has not decided yet. */
+    val withdrawalPending: Boolean = false,
+    /**
+     * Any request of the party is neither ESTABLISHED nor WITHDRAWN. Not derivable from [status]: an
+     * ESTABLISHED request is shown first and would hide a newer one still in progress.
+     */
+    val requestInProgress: Boolean = false,
 )
 
 @ApplicationScoped
@@ -46,12 +53,12 @@ class ProtectedAccountStatusService(
     internal var clock: Clock = Clock.systemUTC()
 
     suspend fun forAccount(accountId: UUID): ProtectionStatus {
-        val party = reader.accountParty(accountId) ?: throw ProtectionSubjectNotFoundException("account", accountId)
+        val party = reader.accountParty(accountId) ?: throw ProtectionSubjectNotFoundException.account(accountId)
         return selectForAccount(accountId, reader.requestsOfParty(party))
     }
 
     suspend fun forParty(partyId: UUID): ProtectionStatus {
-        if (!reader.partyKnown(partyId)) throw ProtectionSubjectNotFoundException("party", partyId)
+        if (!reader.partyKnown(partyId)) throw ProtectionSubjectNotFoundException.party(partyId)
         return selectForParty(reader.requestsOfParty(partyId))
     }
 
@@ -111,6 +118,9 @@ class ProtectedAccountStatusService(
         const val MAX_FILE_NAME = 255
         val ALLOWED_CONTENT_TYPES = setOf("application/pdf", "image/png", "image/jpeg")
 
+        /** Everything else, including a status added later, counts as in progress. */
+        private val FINAL = setOf(ProtectedAccountRequestStatus.ESTABLISHED, ProtectedAccountRequestStatus.WITHDRAWN)
+
         private val NONE = ProtectionStatus(false, null, null, null, null)
 
         /** [selectForParty]'s rule over only the requests designating [accountId]. */
@@ -125,7 +135,7 @@ class ProtectedAccountStatusService(
             val newest = candidates.sortedByDescending { it.createdAt }
             val pick = newest.firstOrNull { it.status == ProtectedAccountRequestStatus.ESTABLISHED }
                 ?: newest.firstOrNull { it.status != ProtectedAccountRequestStatus.WITHDRAWN }
-            return pick?.toStatus() ?: NONE
+            return (pick?.toStatus() ?: NONE).copy(requestInProgress = candidates.any { it.status !in FINAL })
         }
 
         private fun ProtectionCandidate.toStatus(): ProtectionStatus {
@@ -136,6 +146,7 @@ class ProtectedAccountStatusService(
                 status = status,
                 designatedAccountId = if (established) accountId else null,
                 designatedAt = if (established) establishedOn else null,
+                withdrawalPending = withdrawalPending,
             )
         }
     }
@@ -153,4 +164,19 @@ data class ClientDocumentInput(
     override fun hashCode(): Int = System.identityHashCode(this)
 }
 
-class ProtectionSubjectNotFoundException(kind: String, id: UUID) : ResourceNotFoundException("Unknown $kind: $id")
+/**
+ * Its own error code per subject, so a caller can tell "account-service does not know this party"
+ * from any other 404 (a missing route, a wrong path). customer-edge reads [PARTY_NOT_FOUND] as "no
+ * protected account" and every other 404 as a failure; the code is pinned by its pact.
+ */
+class ProtectionSubjectNotFoundException private constructor(message: String, code: String) :
+    ResourceNotFoundException(message, code) {
+    companion object {
+        const val ACCOUNT_NOT_FOUND = "PROTECTION_ACCOUNT_NOT_FOUND"
+        const val PARTY_NOT_FOUND = "PROTECTION_PARTY_NOT_FOUND"
+
+        fun account(id: UUID) = ProtectionSubjectNotFoundException("Unknown account: $id", ACCOUNT_NOT_FOUND)
+
+        fun party(id: UUID) = ProtectionSubjectNotFoundException("Unknown party: $id", PARTY_NOT_FOUND)
+    }
+}

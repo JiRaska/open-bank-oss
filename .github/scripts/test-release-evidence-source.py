@@ -35,6 +35,26 @@ class ReleaseSourceTest(unittest.TestCase):
         self.assertFalse(any(x.get("name") == "Generate per-component SBOMs" for x in steps))
 
 
+    def test_backfill_signs_before_verifying_and_uploads_after_recheck(self):
+        # The manifest verifier reads the local `.sig` files, so in the backfill workflow it
+        # must run AFTER signing and BEFORE any upload — the same order as release-please.yml.
+        # #18873 put it in the prepare step (before signing existed) and every backfill since
+        # failed on "required ... signature ... is missing or empty" (#16343 evidence gap).
+        import yaml
+        workflow = yaml.safe_load((SCRIPTS.parent / "workflows/backfill-release-evidence.yml").read_text())
+        steps = workflow["jobs"]["backfill"]["steps"]
+        prepare = next(x["run"] for x in steps if x.get("name") == "Prepare evidence from the release commit")
+        self.assertNotIn("verify-release-evidence-manifest.py", prepare)
+        publish = next(x["run"] for x in steps if x.get("name") == "Sign and attach the verified evidence bundle")
+        signed = publish.index('sign "$doc"')
+        verified = publish.index('python3 .github/scripts/verify-release-evidence-manifest.py', signed)
+        rechecked = publish.index('--check-remote "$TAG" "$SOURCE_COMMIT"', verified)
+        uploaded = publish.index('upload_asset "$asset"', rechecked)
+        self.assertLess(signed, verified)
+        self.assertLess(verified, rechecked)
+        self.assertLess(rechecked, uploaded)
+
+
     def test_builder_uses_actual_release_checkout_not_trigger_sha(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

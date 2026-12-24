@@ -81,6 +81,8 @@ class StubPayoutPaymentAdapter(
         orders.putIfAbsent(order.idempotencyKey, order)
         return refs.computeIfAbsent(order.idempotencyKey) { "STUB-PAY-${Ids.randomId()}" }
     }
+
+    override fun refusal(order: PaymentOrder): String? = null
 }
 
 @DefaultBean

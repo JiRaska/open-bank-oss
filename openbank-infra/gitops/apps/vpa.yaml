@@ -24,7 +24,10 @@ spec:
   source:
     repoURL: https://charts.fairwinds.com/stable
     chart: vpa
-    targetRevision: 4.6.0
+    # 4.12.5 ships recommender 1.6.0. 1.0.0 still carries Critical
+    # CVE-2024-24790 and CVE-2025-68121. The chart CRD keeps v1 served and
+    # stops serving v1beta2; every live VerticalPodAutoscaler uses v1.
+    targetRevision: 4.12.5
     helm:
       releaseName: vpa
       valuesObject:

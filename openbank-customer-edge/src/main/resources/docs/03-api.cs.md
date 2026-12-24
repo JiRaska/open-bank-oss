@@ -39,6 +39,8 @@ Všechny cesty jsou pod `/customer/v1`. Scopy jsou OAuth scopy deklarované v `o
 | `POST /credit-applications/{applicationId}/decline-review` | žádný | Žádost o lidský přezkum automatického zamítnutí; žadatelem je volající, nebo firma z `X-Acting-For` s ověřeným mandátem. Vyžaduje idempotency klíč. Text z upstreamu se nepředává: 409 nese kód `reason` a každá nezdokumentovaná odpověď Lendingu je 502. Aplikace to nesmí nabízet před #19273 |
 | `GET /accounts` | `accounts:read` | vypsat účty volajícího; volitelný query parametr `cursor` (beze změny předán account-service). Účty sdílené s volajícím (AKTIVNÍ delegace s právem čtení) se přidají do `data` jen na první stránce (bez `cursor`), mají `sharedWithMe: true` a zvyšují `pagination.totalCount`; jsou mimo kurzorové stránkování |
 | `GET /accounts/{accountId}` | `accounts:read` | 403 pokud není vlastník |
+| `GET /me/protected-account` | `accounts:read` | Pouze vlastní relace aplikace první strany; zastupování, delegované tokeny a cizí klienti dostanou 403. Vlastní party pochází pouze z claimu `party_id`; odpověď má striktní projekci. Upstream 404 s kódem `PROTECTION_PARTY_NOT_FOUND` se změní na `{"protected":false,"status":"NONE"}`, každá jiná upstream chyba včetně jiného 404 a neověřitelného sloučení party na holé 502. `NONE` může být po sloučení stran až 300 sekund neaktuální; tak dlouho platí ověřená odpověď „nesloučeno“. |
+| `GET /me/protected-account/accounts/{accountId}` | `accounts:read` | 200 pouze pro vlastní určený účet volajícího; ostatní ID účtů včetně neplatného UUID vrátí stejné 404 |
 | `GET /balances/{accountId}` | `accounts:read` | 403 pokud není vlastník; odpověď je `{"balances": [...]}`, položka za měnu (ne holé pole) |
 | `GET, PUT /balances/{accountId}/{currency}/low-balance-alert` | `accounts:read` / `accounts:write` | Jen vlastník; PUT nastaví `enabled`, `threshold`, `rearmMargin`; GET je 404 do nastavení. Odesílání je ve výchozím stavu vypnuté a používá jen zprávu v aplikaci. |
 | `GET /transactions?accountId=&limit=&cursor=` | `accounts:read` | vlastnictví vynuceno; `cursor` URL-enkódovaný |
@@ -69,6 +71,8 @@ Všechny cesty jsou pod `/customer/v1`. Scopy jsou OAuth scopy deklarované v `o
 | `PUT /holdings/{holdingId}/valuation` | `wealth:write` | přecenit; předchozí hodnota zůstává v historii |
 | `GET /holdings/{holdingId}/valuations` | `wealth:read` | historie ocenění, nejnovější první |
 | `DELETE /holdings/{holdingId}` | `wealth:write` | stáhnout; 409 `HOLDING_LOCKED`, dokud je zastavené |
+
+Customer Edge vrací ACTIVE pouze tehdy, když služba Account potvrdí stav zřízení, příznak ochrany a platné ID určeného účtu. Nekonzistentní odpověď služby Account vede v obou pohledech k odpovědi 502 bez ukládání do mezipaměti. Pohled na konkrétní účet vrací 404 pro jiný účet než ověřený určený účet.
 
 Oznámení k návrhu platby z AI asistenta mohou v obou seznamech a v detailu s původním `partyId` obsahovat `proposalId`. Podle něj aplikace otevře návrh ke kontrole a podpisu.
 

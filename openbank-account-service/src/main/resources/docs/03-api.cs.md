@@ -146,6 +146,8 @@ Sjednocený přes `openbank-libs.api.ApiError`:
 | 401 | `unauthorized` | chybí / neplatný token |
 | 403 | `forbidden` | role chybí pro endpoint |
 | 404 | `account-not-found` | ID neexistuje |
+| 404 | `PROTECTION_ACCOUNT_NOT_FOUND` | stav chráněného účtu pro neznámý účet |
+| 404 | `PROTECTION_PARTY_NOT_FOUND` | stav chráněného účtu pro neznámou stranu |
 | 409 | `idempotency-key-mismatch` | replay s jiným body |
 | 409 | `account-already-closed` | close již proběhl |
 | 422 | `account-frozen` | mutace na frozen účtu |
@@ -186,3 +188,37 @@ volání za zákazníka, rozhoduje ověřený volající (libs `CustomerContext`
 servisní účet customer-edge bez hlavičky dostane stejné 404. Personál a stroje bez hlavičky mají dosah,
 který určuje jejich OPA oprávnění. Čtení `/authorizations/effective` odpovídá 404 stejně, i pro účet bez
 záznamu vlastníka.
+
+## Stav chráněného účtu (API 1.40.0)
+
+Dvě čtení hlásí, zda je zřízen chráněný účet (o.s.ř. §304c):
+
+| Čtení | Kdo je smí volat |
+|---|---|
+| `GET /api/v1/accounts/{accountId}/protection` | Přihlášený personál s některou z rolí operátor, supervizor, compliance, auditor nebo s jednou ze čtyř právních rolí. Žádný stroj. |
+| `GET /api/v1/parties/{partyId}/protection` | Stejný personál a dva stroje: vlastní klient customer-edge pro zákaznický kanál a vlastní klient party-service před sloučením strany. |
+
+Všichni ostatní dostanou 403, včetně administrátora, role viewer, každého jiného stroje i člověka,
+který má jen `ROLE_API`. K žádné jiné operaci chráněného účtu nemá přístup ani jeden z těchto strojů. To, že se
+zákazník ptá na vlastní stranu, ověřuje customer-edge; account-service tuto kontrolu neopakuje.
+
+Čtení podle strany hlásí zřízenou žádost, pokud existuje, jinak nejnovější žádost, která stále
+probíhá, jinak žádnou žádost. Žádost vzatá zpět se nehlásí.
+
+| Pole | Význam |
+|---|---|
+| `protected` | `true` jen tehdy, když je hlášená žádost ve stavu `ESTABLISHED`. |
+| `requestId`, `status` | Hlášená žádost; obě pole jsou null, když žádná není. |
+| `designatedAccountId`, `designatedAt` | Chráněný účet a datum jeho zřízení; do té doby null. |
+| `protectedAmount`, `remaining` | Zatím se nemodelují, vždy null. |
+| `withdrawalPending` | Jen u čtení podle strany. `true`, když bylo zaznamenáno zpětvzetí hlášené žádosti a čeká na potvrzení druhou identitou. Neříká, kdo je zaznamenal ani proč. |
+| `requestInProgress` | Jen u čtení podle strany. `true`, když aspoň jedna žádost strany není ve stavu `ESTABLISHED` ani `WITHDRAWN`, a to i tehdy, když je hlášená žádost zřízená. Chybějící pole znamená, že to není známo. |
+
+Neznámý účet odpoví 404 s kódem `PROTECTION_ACCOUNT_NOT_FOUND`. Strana, která zde nemá účet ani
+žádost o chráněný účet, odpoví 404 s kódem `PROTECTION_PARTY_NOT_FOUND`. Jakákoli jiná odpověď mimo
+2xx, včetně 404 bez těchto kódů, znamená, že stav není znám. Volající ji nesmí vydávat za ochranu ani
+za její neexistenci.
+
+Při sloučení stran account-service žádost nepřesouvá. Party-service proto sloučení strany odmítne,
+dokud je `requestInProgress` `true` nebo se nedá přečíst. Jak dohledat žádosti, které takto uvázly
+dříve, popisuje runbook `docs/runbooks/protected-account-rollout-rollback.md`.

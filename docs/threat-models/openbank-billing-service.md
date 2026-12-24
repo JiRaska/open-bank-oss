@@ -258,6 +258,8 @@ first departure from "every trust boundary here is OIDC+mTLS REST".
 
 ## 6. Change log
 
+- **2026-12-23** — **Billing SENT retention is no longer exempt (#12187).** The durable `(accountId, year)` issuance key is deployed, so the shared `OutboxSentRetentionJob` may purge old billing SENT rows. A rerun after the purge still appends one annual-summary event. The issuance table stays for the life of the database. No endpoint, caller or privilege changes.
+
 - **2026-10-23** — **Product-IR shadow comparator** (ADR-0352 phase 3, billing first; shadow only, no switch). Each non-skipped assessment queues its frozen inputs and legacy decision in `billing_product_shadow_input` in the same transaction (V11); an asynchronous scheduler re-decides them with the signed IR of the account's pinned revision (local immutable copy in `billing_product_revision_ir`, read from product-catalog once per revision, off the posting path) and records agreement per rule (`openbank_product_shadow_*`, alerts in `prometheus-rules-product-shadow.yaml`). New data: frozen account facts, erased on completion (see Information disclosure). New outbound call: product-catalog `GET /api/v2/revisions/{id}` from the comparator only, same client and identity as the existing revision read. New config: `openbank.billing.product-shadow.*`, verification `disabled` by default.
 
 - **2026-10-03** — **Fleet SENT retention excludes billing pending #12311** (ADR-0329, #12187). The shared `OutboxSentRetentionJob` can purge other services, but `BillingOutboxRepositoryImpl.sentRetentionExempt=true` preserves billing's annual-summary rerun guard. `billing_outbox` SENT payloads therefore remain until a durable account/year issuance key is deployed. The exemption is paired with a reason in the enforced fleet gate; remove both only after the migration and real-DB purge/rerun tests in #12311 are merged. No billing endpoint, caller or privilege changes in this phase.
@@ -459,3 +461,16 @@ Activation requires a separate reviewed grant for the dedicated ledger action an
 mTLS paths. Reversal follows the original stored route and journal receipt. Existing generic
 fees and queued generic intents retain the legacy route. Keep typed-capable consumers while
 typed commands or fees that can still be reversed exist.
+
+## 2026-12-18 — OpenBao listener certificate reload and TLS on 8200 (#18710 phase 2)
+
+Closes the residual recorded for this service's OpenBao leg: OpenBao re-read its listener certificate only on
+restart or SIGHUP, and nothing sent one, so a renewed Secret never reached the running listener. A `tls-reloader`
+sidecar in the OpenBao pod now sends SIGHUP when the mounted certificate changes, and a blackbox probe measures
+the certificate the listener actually serves on 8200 and 8203, with alerts before expiry, when it falls behind the
+Secret, and when the measurement is missing (**D/S**: an expired listener certificate is a total outage of the leg
+and would tempt an operator to skip verification). Both listeners now require TLS 1.3 and prefer the hybrid
+X25519MLKEM768 group; the former plaintext 8200 listener is TLS as well (**I/T**). No new caller, route, role or
+authority; this service's client, CA and port are unchanged. **Residual:** a reloader that stops working is caught
+by the served-certificate alerts, not prevented; the operator reload is in runbook 0027. Rollback: revert and
+restart the OpenBao pod.

@@ -25,13 +25,14 @@ interest-service ──outbox──▶ openbank.interest.accrual.event ──(Ka
                                          openbank.dlq.tax-reporting.withholding-remitted-in ◀──┘      └── OPA sidecar (localhost:8181)
 operator / auditor ──(OIDC)──▶ admin-ui ──(bearer)──▶ tax-reporting-service
 tax-reporting-service ──(OIDC machine bearer; production mTLS prerequisite)──▶ pension-company ledger
-account-service   ──outbox──▶ openbank.accounts.account.created ──(Kafka mTLS, own group)──▶ tax-reporting-service (CEÚ register)
+account-service   ──▶ openbank.accounts.account.created ────────(Kafka mTLS, own group)──▶ tax-reporting-service (CEÚ register)
+account-service   ──▶ openbank.accounts.account.status-changed ─(Kafka mTLS, own group)──▶ tax-reporting-service (CEÚ register)
 delegation-service ──outbox──▶ openbank.delegation.events       ──(Kafka mTLS, own group)──▶ tax-reporting-service (CEÚ register)
 party-service      ──outbox──▶ openbank.party.events            ──(Kafka mTLS, own group)──▶ tax-reporting-service (CEÚ classification)
 ```
 
-Trust boundaries: Kafka (mTLS, the `tax-reporting-service` KafkaUser holds Read on the source topic
-and its own consumer group, Write only on its own dead-letter topic); staff → service (in-cluster,
+Trust boundaries: Kafka (mTLS, the `tax-reporting-service` KafkaUser holds Read on the account
+lifecycle topics and its own consumer group, Write only on its own dead-letter topic); staff → service (in-cluster,
 NetworkPolicy admits admin-ui and the platform scrapers only, no ingress); service → database
 (single-owner CNPG cluster, backed up to S3 via Pod Identity); service → pension-company ledger
 (a separate legal entity's financial evidence, with independently configured instance URL and
@@ -122,7 +123,7 @@ grant and STRIDE rows live in the provider's own model (pension §4b, pension-fu
   delegation events into `ceu_register_fact`, an append-only bitemporal projection holding
   identifiers only (account, party, grant ids; account number; currency). No name, birth number or
   address is stored; CEÚ person data is to be read from party-service at render time. The new
-  KafkaUser grants are Read on both source topics and Write on their two dead-letter topics only.
+  KafkaUser grants are Read on the account lifecycle topics, the delegation topic and the party topic, and Write on their dead-letter topics only.
   Two risks carried forward: (1) **synthetic leakage** — an ADR-0252-tainted account reported to
   ČNB would be a misstatement to a central register; tainted facts are recorded with their flag and
   excluded at snapshot time with a counted drop, and a party-service `SYNTHETIC` classification
@@ -130,6 +131,8 @@ grant and STRIDE rows live in the provider's own model (pension §4b, pension-fu
   malformed header reads as real, so leakage is bounded by canary activity, never suppression of
   real accounts); (2) **dead-lettered register events** — a parked AccountCreated is an account
   missing from the next overview until replayed, the same shape as a parked remittance above.
+  A parked AccountClosed leaves a closed account visible on that overview until replayed.
+  An unreadable account record with no `ce-type` is dead-lettered, not acked as ignored.
 
 ## 2026-11-14 - tax-reporting-service caller wired in the deployed manifest (#16074)
 

@@ -8,11 +8,13 @@
 ./gradlew detekt ktlintCheck koverVerify build     # the local gate before a PR
 ```
 
+The container image is assembled by `.github/workflows/Dockerfile.deploy`, which starts `FROM openbank-golden-runtime:local`: Temurin 25 jlink with CDS on `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, no shell, no apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe sits at `/opt/openbank/health`. This document describes the recipe in this worktree; it does not establish cluster deployment of that base (ADR-0410).
+
 - **Tech:** Kotlin / Quarkus 3 LTS / JDK 25 (`jvmToolchain(25)`). Deps: SmallRye Reactive Messaging (Kafka), SmallRye Health, Micrometer/Prometheus, OpenTelemetry, OIDC, Scheduler, Fault Tolerance, kotlinx-coroutines.
 - The default `test` task is **unit-only and infra-free** (preserves the offline-buildable promise); the `@Tag("integration")` adapter ITs (ClickHouse / Vault / Apicurio / S3) self-skip without Docker and run only with `-PwithDocker`.
 - **SBOM:** CycloneDX (`cyclonedxBom`, schema 1.5, runtime classpath).
 
-> **Dockerfile note:** the current `Dockerfile` builds with `-Dquarkus.package.type=uber-jar` yet the runtime stage COPYs the `quarkus-app/` fast-jar layout. Per the repo's hardened build rule, service images must use **fast-jar** (`-Dquarkus.package.jar.type=fast-jar`); the uber-jar flag leaves `quarkus-app/` empty and crashloops the pod. **This is a known discrepancy to fix** (align the Dockerfile build flag with the COPYed layout, or use `openbank-infra/scripts/build-push-service.sh analytics-sink`). Flagged as a follow-up.
+> **Dockerfile note:** `openbank-analytics-sink/Dockerfile` is a declaration stub. The stub does not build the service; the pipeline reads its `EXPOSE` line.
 
 ## Configuration (env)
 
@@ -102,7 +104,7 @@ fallback group and changes offset ownership; it is not a substitute for disablin
 
 - **`AnalyticsSinkQuarantinedRecords` firing:** read `dead_letter_events.error` (usual cause: a producer emitting an unknown or newer schema, or a party-bearing event without a party), fix the producer, then replay `raw_payload` through the normal mapping path.
 - **`AnalyticsSinkConsumerBacklog` firing:** check Kafka consumer-group `analytics-sink` lag (`kafka_consumergroup_lag`), that the consumer is assigned partitions, and its topic ACLs; if scaled to zero, ensure the workload woke and is draining. A ClickHouse outage is a different signal: a failed write is retried and then NACKED to `openbank.dlq.analytics-sink.analytics-events-in`, the offset advances and lag stays zero, so it shows as `DeadLetterTopicGrowing` (see `docs/runbooks/dlq-undrained.md`). See `docs/runbooks/analytics-sink-alerts.md`. Readiness stays UP on purpose, so a Ready pod does not mean the sink is draining. A high `openbank_analytics_ingest_lag_seconds` alone is not a fault (a replayed event is old by definition).
-- **Dead-letters climbing:** inspect `dead_letter_events.error`; the usual cause is a producer emitting an unknown/newer schema. Once the producer is fixed, an operator replays `raw_payload` through the normal mapping path. If `ANALYTICS_SCHEMA_STRICT=true`, also reconcile the schema catalogue (config or Apicurio).
+- **Dead-letters climbing:** inspect `dead_letter_events.error`; the usual cause is a producer emitting an unknown/newer schema. Once the producer is fixed, an operator replays `raw_payload` through the normal mapping path. For a message that could not be parsed, `raw_payload` holds only its topic, partition, offset and size (`bytes=`): read it from the source topic while that is retained. If `ANALYTICS_SCHEMA_STRICT=true`, also reconcile the schema catalogue (config or Apicurio).
 - **Records parked in `openbank.dlq.analytics-sink.analytics-events-in`:** a persistent sink write failure is NACKed and SmallRye writes the original record there (key and value StringSerializer, explicit in `application.yaml`, proven by `AnalyticsEventsDlqIT`), so the stored value is the producer's bytes. Records parked BEFORE that fix carry a value JSON-encoded a second time: if the stored value starts with a quote, unwrap exactly one JSON string layer before any replay, and read the `eventId` only after unwrapping. See `docs/runbooks/dlq-undrained.md`.
 - **Reconciliation mismatch:** read `GET /api/v1/analytics/reconciliation/last`; raise a **four-eyes backfill** (`POST /backfill/proposals` → approve by a different operator → execute) to refill the gap; the `backfill_audit` row is the evidence.
 - **GDPR erasure request:** `POST /api/v1/analytics/erasure`; expect either a crypto-shred or a documented refusal under statutory hold.
@@ -132,7 +134,7 @@ intermediate view downgrade. This plan does not delete tables or business rows.
 
 - No checked-in `openapi.yaml` + contract test yet (see [03 — API](./03-api.md)).
 - No `version.txt` — the service is **not yet a released component** (not in `release-please-config.json`); `build.gradle.kts` pins `0.1.0-SNAPSHOT`.
-- Dockerfile fast-jar vs uber-jar discrepancy (above).
+- Per-service `Dockerfile` remains a declaration stub; the runtime image is assembled by `Dockerfile.deploy`.
 
 ## Telemetry export settings
 

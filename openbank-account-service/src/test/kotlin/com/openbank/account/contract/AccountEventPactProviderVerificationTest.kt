@@ -142,6 +142,9 @@ class AccountEventPactProviderVerificationTest {
     lateinit var testIdentityAssociation: TestIdentityAssociation
 
     @Inject
+    lateinit var dataSource: javax.sql.DataSource
+
+    @Inject
     lateinit var accountRepository: AccountRepository
 
     @InjectMock
@@ -208,6 +211,12 @@ class AccountEventPactProviderVerificationTest {
         // cannot drift again — see TaxReportingReplayIdentity.
         if (context != null && TaxReportingReplayIdentity.appliesTo(context.interaction.description)) {
             testIdentityAssociation.setTestIdentity(TaxReportingReplayIdentity.identity())
+        }
+        if (context != null && CustomerEdgeProtectionReplay.appliesTo(context.interaction.description)) {
+            testIdentityAssociation.setTestIdentity(CustomerEdgeProtectionReplay.identity())
+        }
+        if (context != null && PartyMergeProtectionReplay.appliesTo(context.interaction.description)) {
+            testIdentityAssociation.setTestIdentity(PartyMergeProtectionReplay.identity())
         }
         context?.verifyInteraction()
     }
@@ -281,6 +290,19 @@ class AccountEventPactProviderVerificationTest {
             "variables" to mapOf("amount" to "50.00", "currency" to "CZK"),
         )
         return objectMapper.writeValueAsString(request)
+    }
+
+    /** customer-edge's protected-account status read (see [CustomerEdgeProtectionReplay]). */
+    @State(CustomerEdgeProtectionReplay.STATE)
+    fun partyWithEstablishedProtectedAccount() = CustomerEdgeProtectionReplay.seed(dataSource)
+
+    /** party-service's merge guard (see [PartyMergeProtectionReplay]). */
+    @State(PartyMergeProtectionReplay.STATE)
+    fun partyWithProtectedAccountRequestInProgress() = PartyMergeProtectionReplay.seed(dataSource)
+
+    @State(CustomerEdgeProtectionReplay.UNKNOWN_PARTY_STATE)
+    fun partyUnknownToAccountService() {
+        // The absence is the state: no handler seeds the pact's party id.
     }
 
     /** Mirror of the git-pact twin's handler — see there for why the findById guard is needed. */

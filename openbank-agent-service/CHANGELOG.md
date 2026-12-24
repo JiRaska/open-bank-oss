@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.39.0](https://github.com/JiRaska/open-bank-oss/compare/agent-service-v1.38.0...agent-service-v1.39.0) (2026-12-23)
+
+
+### Features
+
+* **agent:** show the model whole rows and key fields of list results ([#20263](https://github.com/JiRaska/open-bank-oss/issues/20263)) ([2bc6851](https://github.com/JiRaska/open-bank-oss/commit/2bc6851fed9dd9ecea1e2ae668a4f165f984e916))
+
+## [1.38.0](https://github.com/JiRaska/open-bank-oss/compare/agent-service-v1.37.0...agent-service-v1.38.0) (2026-12-22)
+
+
+### Features
+
+* **agent:** read scoped resilience evaluations ([#20105](https://github.com/JiRaska/open-bank-oss/issues/20105)) ([69c3979](https://github.com/JiRaska/open-bank-oss/commit/69c39791d180651ca99d4ee90fdec41b3480526e))
+
 ## [1.37.0](https://github.com/JiRaska/open-bank-oss/compare/agent-service-v1.36.0...agent-service-v1.37.0) (2026-12-16)
 
 

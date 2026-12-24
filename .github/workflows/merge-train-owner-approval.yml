@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       pr:
-        description: "Exact codex PR number"
+        description: "Exact codex or GitOps platform promotion PR number"
         required: true
         type: string
       head:
@@ -13,7 +13,7 @@ on:
         required: true
         type: string
       decision:
-        description: "Owner decision for this PR and head"
+        description: "Approve/revoke exact head (also arm/disarm GitOps platform promotions)"
         required: true
         type: choice
         options: [approve, revoke]
@@ -81,7 +81,7 @@ jobs:
           persist-credentials: false
       - name: Mint the GitHub App installation token
         id: app_token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           app-id: ${{ secrets.GITOPS_APP_ID }}
           private-key: ${{ secrets.GITOPS_APP_PRIVATE_KEY }}
@@ -97,6 +97,7 @@ jobs:
             -f context=merge-train/owner-approval -f description="owner-revoked PR #$OWNER_PR" >/dev/null
       - name: Record exact-head owner decision (no PR code)
         env:
+          GITOPS_APP_ID: ${{ secrets.GITOPS_APP_ID }}
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
           OWNER_PR: ${{ inputs.pr }}
           OWNER_HEAD: ${{ inputs.head }}

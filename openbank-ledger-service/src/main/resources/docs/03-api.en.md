@@ -74,7 +74,25 @@ Body (`PostJournalRequest`):
 ```
 
 - **Must contain ≥ 2 lines and balance within each base currency** — otherwise the aggregate `init` rejects it (mapped to a `400`-class error).
+- Journals of the `openbank-factoring` client must be synthetic and stay within its configured accounts, otherwise `403`. While those accounts are not configured it gets a retryable `503` (see Operations, "Factoring journal accounts").
 - `201 Created` with `Location: /api/v1/journals/{id}` and the `JournalEntryResponse` body.
+
+### `POST /api/v1/journals/factoring` — reserve and post a Factoring journal
+
+This opt-in endpoint accepts the same journal body from the verified `openbank-factoring` service
+account with `x-openbank-synthetic: true` and the configured Factoring account bindings. The key must
+start with `factoring:` and the transaction ID must be the name-based UUID of the UTF-8 bytes of that
+key (`UUID.nameUUIDFromBytes`). The key and description must be valid UTF-8 Unicode. Entry and
+value dates must match. Currency codes must be canonical
+uppercase ISO 4217, and positive amounts and FX rates must fit the ledger's decimal columns without
+rounding, and the description has a 500-character limit. The ledger validates deterministic journal
+facts before reserving the key, transaction ID, exact financial facts and posting date. A matching historical journal
+may be adopted only when its original Factoring identity and every journal fact agree.
+
+An exact replay returns `201` and the original journal; inconsistent facts or a closed accounting day
+return `409`. A historical mismatch may mean the original journal already posted; reconcile its
+transaction rather than creating a replacement key. No operation moves the reserved posting date. The ordinary and synthetic journal routes
+retain their existing contract, including their replay behavior.
 
 ### `POST /api/v1/journals/{journalId}/reverse` — reverse a posted entry
 

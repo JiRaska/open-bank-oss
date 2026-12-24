@@ -25,7 +25,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: context-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-context-service:sandbox-40e48fb4@sha256:e23928e23279db203f83ecc5efbbb9f967e1f297cbff7dd91789cdf24459935c
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-context-service:sandbox-ce7150b5@sha256:bbea63b05737ac67a42948d9446e192baf7c9a170c23d1bea840c36e3923ff79
           imagePullPolicy: IfNotPresent
           ports:
             - { name: http, containerPort: 8149 }
@@ -83,7 +83,7 @@ spec:
             - { name: kafka-ca, mountPath: /mnt/kafka-ca, readOnly: true }
             - { name: msg-override, mountPath: /mnt/msg-config, readOnly: true }
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           args: [run, --server, --addr=0.0.0.0:8181, --bundle, /bundle]
           ports: [{ name: opa, containerPort: 8181 }]
           readinessProbe: { httpGet: { path: "/health?bundles=true", port: opa }, initialDelaySeconds: 5 }

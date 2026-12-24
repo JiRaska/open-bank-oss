@@ -75,6 +75,7 @@ import {
   TrainFront,
   Rocket,
   KeyRound,
+  HandCoins,
 } from 'lucide-react'
 import { hasPermission, type Permission } from '@/lib/auth/roles'
 import { DOMAIN_GROUPS, domainLabel } from '@/lib/governance/domains'
@@ -107,6 +108,7 @@ export const coreNav: NavItem[] = [
 const revenueNav: NavItem[] = [
   { nameCs: 'Úvěry',        nameEn: 'Lending',      href: '/lending',      icon: TrendingUp,    permission: 'payments:view', owner: 'lending' },
   { nameCs: 'Kreditní riziko', nameEn: 'Credit risk', href: '/lending/risk', icon: ShieldAlert, permission: 'lending:risk:view', owner: 'lending' },
+  { nameCs: 'Faktoring',    nameEn: 'Factoring',    href: '/factoring',    icon: HandCoins,     permission: 'factoring:view', owner: 'factoring' },
   { nameCs: 'Přezkumy zamítnutí úvěrů', nameEn: 'Declined credit reviews', href: '/lending/decline-reviews', icon: ShieldAlert, permission: 'lending:decline-review:manage', owner: 'lending' },
   { nameCs: 'Poplatky',     nameEn: 'Fees',         href: '/fees',         icon: Receipt,         permission: 'payments:view', owner: 'product-catalog' },
 ]
@@ -279,6 +281,7 @@ export const platformNav: NavItem[] = [
 // enforces it, this only decides whether the operator sees the link.
 export const toolsNav: NavItem[] = [
   { nameCs: 'Grafana',        nameEn: 'Grafana',        href: '/tools/grafana',      icon: Activity,    permission: 'system:view', external: true },
+  { nameCs: 'Privátní reporty', nameEn: 'Private reports', href: '/tools/posture-reports', icon: ClipboardCheck, permission: 'posture-reports:view', deniedRole: 'ROLE_DEMO' },
   // Denied to the public demo account: Alertmanager has no role model, so anything
   // that can load its UI can silence alerts platform-wide (gate route.ts).
   { nameCs: 'Alerty',         nameEn: 'Alertmanager',   href: '/tools/alertmanager', icon: Bell,        permission: 'system:view', external: true, deniedRole: 'ROLE_DEMO' },

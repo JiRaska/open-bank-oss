@@ -7,11 +7,13 @@
 ./gradlew detekt ktlintCheck koverVerify build   # the local gate before a PR
 ```
 
+The container image is assembled by `.github/workflows/Dockerfile.deploy`, which starts `FROM openbank-golden-runtime:local`: Temurin 25 jlink with CDS on `gcr.io/distroless/cc-debian13`, uid 100 / gid 101, no shell, no apt, `JAVA_HOME=/opt/java/openjdk`. HealthProbe sits at `/opt/openbank/health`. This document describes the recipe in this worktree; it does not establish cluster deployment of that base (ADR-0410).
+
 Built via the `openbank.quarkus-service` convention plugin (ADR-0049 D1). Kover line-coverage floor **40%** (money-path baseline, ratchet-only; target 70%).
 
 ## Image & deploy
 
-- **Always fast-jar, never uber-jar** — the Dockerfile COPYs `quarkus-app/`; uber-jar leaves it empty → crashloop (repo gotcha).
+- **Always fast-jar, never uber-jar** — `Dockerfile.deploy` COPYs `quarkus-app/` onto the golden runtime; uber-jar leaves it empty → crashloop (repo gotcha).
 - Host-side build, not in-Docker Gradle: `openbank-infra/scripts/build-push-service.sh openbank-sepa-instant`.
 - Deployed via GitOps/ArgoCD.
 
@@ -42,7 +44,6 @@ SmallRye Health (`quarkus-smallrye-health`) on the management port:
 
 _These are design-target SLOs for a production-shaped deployment — they are not measured, guaranteed, or met in the single-node sandbox._
 
-
 | Indicator | Target |
 |---|---|
 | Submit→decision latency (incl. screening) | < 10 s (execution-timeout = 10 s) |
@@ -69,6 +70,8 @@ Secrets (`POSTGRES_PASSWORD`, `OIDC_CLIENT_SECRET`) come from the environment; t
 
 ### Payments stuck in PENDING
 A surge of `PENDING` means the screening gate is holding payments — either genuine REVIEW outcomes or, more likely, **sanctions-service is unreachable** (fail-closed, ADR-0032 §C). Check sanctions-service health and the circuit-breaker state. Each held payment has an open AML case (`AML_HOLD` or `SCREENING_UNAVAILABLE`); resolve via aml-service / compliance ops. Payments are persisted, never lost.
+
+A `PENDING` row with `scheme_dispatched_at` set may already have been sent. Do not resubmit it. A timeout, a connection reset, or a pending pacs.002 (`RCVD`/`ACSP`) leaves that claim in place (`SCHEME_UNAVAILABLE` or `SCHEME_PENDING`). Only a failure that proves nothing left — connection refused, unknown host, open circuit breaker, or a local build failure — clears the claim, and a retry of the same idempotency key may submit the same payment id while the instant time limit is still open. A screening hold has no claim and is not submitted on retry.
 
 ### Event publish lag
 In the #12181 source candidate, payment and event row commit together; `SctInstOutboxDispatcher` retries delivery to `openbank.sepa.instant.events`. First verify the deployed revision and Flyway V5 before using the outbox procedure: this branch alone is not rollout evidence. Check the `sct_inst_outbox` PENDING/FAILED backlog, relay health and broker availability. A `DEAD` row is terminal and requires an owner-reviewed disposition under the [outbox recovery runbook](../../../../docs/runbooks/sepa-instant-outbox-recovery.md); a zero processable backlog does not prove delivery. Retries are at-least-once: a broker acknowledgement before `markSent` can duplicate the Kafka record with the same `ce-id`. Deploy and verify the audit consumer's `ce-id` deduplication before enabling this producer's relay; a source change alone does not prove that order or repair historical gaps.

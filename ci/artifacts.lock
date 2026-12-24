@@ -81,48 +81,48 @@
     {
       "name": "helm-chart/prometheus-blackbox-exporter",
       "kind": "helm-chart",
-      "version": "11.19.1",
+      "version": "12.1.1",
       "repo": "https://prometheus-community.github.io/helm-charts",
       "platforms": {
         "any": {
-          "url": "https://github.com/prometheus-community/helm-charts/releases/download/prometheus-blackbox-exporter-11.19.1/prometheus-blackbox-exporter-11.19.1.tgz",
-          "sha256": "3c1ef041d3ef27e4929dab50b9c9ca0cd68b47acaf5fd15b4abf70f96fdca0a9"
+          "url": "https://github.com/prometheus-community/helm-charts/releases/download/prometheus-blackbox-exporter-12.1.1/prometheus-blackbox-exporter-12.1.1.tgz",
+          "sha256": "b742aa53a2b458e67103f25284b7f1ce5ea2e33ca663e146a132a09e78711e3d"
         }
       }
     },
     {
       "name": "helm-chart/gateway-crds-helm",
       "kind": "helm-chart",
-      "version": "v1.9.2",
+      "version": "v1.9.5",
       "repo": "docker.io/envoyproxy",
       "platforms": {
         "any": {
           "url": "oci://docker.io/envoyproxy/gateway-crds-helm",
-          "sha256": "8e22afc647f10b0c792ac2ee0180a66c65d9d11d3f2ac36eba8cb3c70197820f"
+          "sha256": "7bc3fb6f134e9d8094ad4b74297aafaec1d114314c998268b105032c1739f700"
         }
       }
     },
     {
       "name": "helm-chart/gateway-helm",
       "kind": "helm-chart",
-      "version": "v1.9.2",
+      "version": "v1.9.5",
       "repo": "docker.io/envoyproxy",
       "platforms": {
         "any": {
           "url": "oci://docker.io/envoyproxy/gateway-helm",
-          "sha256": "1079cad009e0885f6e10e5f712257d8e5fdaf911d2ceb3fa1b78632c8f29bbf9"
+          "sha256": "3bbfce55e8c9440554159029e763e27b209044105d33d68d6d99512cb4f087d2"
         }
       }
     },
     {
       "name": "helm-chart/external-secrets",
       "kind": "helm-chart",
-      "version": "2.11.0",
+      "version": "2.12.0",
       "repo": "https://charts.external-secrets.io",
       "platforms": {
         "any": {
-          "url": "https://github.com/external-secrets/external-secrets/releases/download/helm-chart-2.11.0/external-secrets-2.11.0.tgz",
-          "sha256": "8199b42fe80b871c6a86233a80bb14f599fd6e1e6462c1216d836577f845e161"
+          "url": "https://github.com/external-secrets/external-secrets/releases/download/helm-chart-2.12.0/external-secrets-2.12.0.tgz",
+          "sha256": "4b584136b7311c0af8c8719d377cc5b1a7ef12c2de18f1fdb30614eab75bdeb3"
         }
       }
     },
@@ -297,12 +297,12 @@
     {
       "name": "helm-chart/vpa",
       "kind": "helm-chart",
-      "version": "4.6.0",
+      "version": "4.12.5",
       "repo": "https://charts.fairwinds.com/stable",
       "platforms": {
         "any": {
-          "url": "https://charts.fairwinds.com/stable/vpa-4.6.0.tgz",
-          "sha256": "b365de628768dddfe024d66e80b48a36901edea560acef964b17e49b449bb0a5"
+          "url": "https://charts.fairwinds.com/stable/vpa-4.12.5.tgz",
+          "sha256": "7b6dcadf2d3b989f776634f936db031a8ba7390771a802db2c00316af75fe174"
         }
       }
     }

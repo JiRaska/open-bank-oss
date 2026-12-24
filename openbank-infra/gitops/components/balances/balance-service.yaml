@@ -46,7 +46,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: balance-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-balance-service:sandbox-41ceece9@sha256:3e7fa8b1e1db66359ecc637c9a440da9fd2371d623b8ff5d5b09bcde0fdc7644
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-balance-service:sandbox-ed77b420@sha256:7b9b2f265283f108fab4bc83c16b43d5497e4febfbbdfd2db46b2db7a9c527e7
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -267,7 +267,7 @@ spec:
         # all @Authorize-annotated endpoints in balance-service (balance.*). Bundle
         # mounted from balance-opa-bundle ConfigMap (gen-balance-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.23.3
           imagePullPolicy: IfNotPresent
           args:
             - run
