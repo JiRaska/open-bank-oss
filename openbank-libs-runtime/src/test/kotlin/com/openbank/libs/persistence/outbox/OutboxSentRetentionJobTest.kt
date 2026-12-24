@@ -379,6 +379,55 @@ class OutboxSentRetentionJobTest {
     }
 
     @Test
+    fun `the job built from its shipped defaults keeps DEAD rows and has bounded SENT limits`() {
+        val constructor = OutboxSentRetentionJob::class.java.constructors.single()
+        val defaults: List<Any> = constructor.parameters.map { parameter ->
+            val value = parameter.getAnnotation(ConfigProperty::class.java).defaultValue
+            when (parameter.type) {
+                Boolean::class.java -> value.toBooleanStrict()
+                Int::class.java -> value.toInt()
+                else -> value.toLong()
+            }
+        }
+
+        val shipped = constructor.newInstance(*defaults.toTypedArray()) as OutboxSentRetentionJob
+
+        assertThat(shipped.enabled).isTrue()
+        assertThat(shipped.sentDays).isEqualTo(7L)
+        assertThat(shipped.batchSize).isEqualTo(5_000)
+        assertThat(shipped.maxBatches).isEqualTo(200)
+        assertThat(shipped.deadEnabled).isFalse()
+        assertThat(shipped.deadDays).isEqualTo(30L)
+    }
+
+    @Test
+    fun `a DEAD purge that fails while suspended is counted and does not starve the next outbox`(): Unit = runBlocking {
+        supervisorScope {
+            val secondBatch = CompletableDeferred<Int>()
+            val kernel = kernelTarget("kernel")
+            var batches = 0
+            coEvery { kernel.purgeDead(any(), any(), any()) } coAnswers {
+                if (batches++ == 0) 2 else secondBatch.await()
+            }
+            val next = Target("next", rows = 1)
+            val j = job(kernel, next, deadEnabled = true)
+            j.registerLiveness(StartupEvent())
+
+            val run = async(start = CoroutineStart.UNDISPATCHED) { j.purge() }
+            assertThat(run.isCompleted).isFalse()
+            assertThat(next.seen).isNull()
+            secondBatch.completeExceptionally(IllegalStateException("db unavailable"))
+            run.await()
+
+            assertThat(next.seen).isEqualTo(Duration.ofDays(7))
+            assertThat(successRecorded()).isEqualTo(0.0)
+            assertThat(registry.find("openbank.outbox.purge.failed").tag("service", "kernel").counter()?.count())
+                .isEqualTo(1.0)
+            assertThat(loggedText()).contains("outbox.retention.dead_purged service=kernel count=2")
+        }
+    }
+
+    @Test
     fun `an enabled DEAD purge loops until short on kernel targets only and warns with the count`(): Unit =
         runBlocking {
             val kernel = kernelTarget("kernel")

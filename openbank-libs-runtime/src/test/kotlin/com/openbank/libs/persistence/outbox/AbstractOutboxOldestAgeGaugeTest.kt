@@ -11,7 +11,11 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.supervisorScope
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -115,5 +119,39 @@ class AbstractOutboxOldestAgeGaugeTest {
         assertThatThrownBy { runBlocking { gauge.refresh(Instant.now()) } }
             .isInstanceOf(java.util.concurrent.CancellationException::class.java)
         verify(exactly = 0) { metrics.outboxGaugeRefreshFailed(any(), any()) }
+    }
+
+    // A real reactive read suspends, so its result or failure arrives on resume, not from the call.
+    @Test
+    fun `a suspended read is waited for before the gauge changes`(): Unit = runBlocking {
+        val answer = CompletableDeferred<Duration?>()
+        val repo = mockk<OutboxRepositoryV2>()
+        coEvery { repo.oldestProcessableAge(any()) } coAnswers { answer.await() }
+        val gauge = TestGauge("ledger", repo, mockk(relaxed = true))
+
+        val refresh = async(start = CoroutineStart.UNDISPATCHED) { gauge.refresh(Instant.now()) }
+        assertThat(refresh.isCompleted).isFalse()
+        assertThat(gauge.currentAgeSeconds()).isZero()
+        answer.complete(Duration.ofSeconds(42))
+        refresh.await()
+
+        assertThat(gauge.currentAgeSeconds()).isEqualTo(42L)
+    }
+
+    @Test
+    fun `a read cancelled while suspended stays a cancellation and is not counted as a failure`(): Unit = runBlocking {
+        supervisorScope {
+            val answer = CompletableDeferred<Duration?>()
+            val metrics = mockk<DomainMetrics>(relaxed = true)
+            val repo = mockk<OutboxRepositoryV2>()
+            coEvery { repo.oldestProcessableAge(any()) } coAnswers { answer.await() }
+            val gauge = TestGauge("ledger", repo, metrics)
+
+            val refresh = async(start = CoroutineStart.UNDISPATCHED) { gauge.refresh(Instant.now()) }
+            answer.completeExceptionally(kotlinx.coroutines.CancellationException("shutdown"))
+
+            assertThat(runCatching { refresh.await() }.exceptionOrNull()).hasMessage("shutdown")
+            verify(exactly = 0) { metrics.outboxGaugeRefreshFailed(any(), any()) }
+        }
     }
 }
