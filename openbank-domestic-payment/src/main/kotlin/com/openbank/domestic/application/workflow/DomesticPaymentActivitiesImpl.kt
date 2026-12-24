@@ -56,6 +56,7 @@ private const val ALERT_SANCTIONS_HIT = "SANCTIONS_HIT"
 private const val ALERT_SCREENING_UNAVAILABLE = "SCREENING_UNAVAILABLE"
 private const val ALERT_FRAUD_REVIEW = "FRAUD_REVIEW"
 private const val DEBTOR_MAY_NOT_BE_DEBITED = "debtor account may not be debited"
+private const val NOT_FINISHED = "rejected before transmission: processing did not finish in time"
 private const val DEBTOR_NOT_CHECKED = "rejected before transmission: a required check did not complete in time"
 
 /** As long as one settlement attempt, which asks the same question. */
@@ -527,6 +528,17 @@ open class DomesticPaymentActivitiesImpl(
         log.infof("Payment %s REJECTED before submission (%s): %s", payment.id, reason, detail)
         notifyPaymentFailed(updated, reason)
         return updated.status
+    }
+
+    /**
+     * Not an activity: for a payment whose run failed. Rejects it if it is VALIDATED and carries no dispatch
+     * claim, and answers whether it did. Throws if the payment is claimed or changed in the meantime.
+     */
+    open suspend fun rejectNeverSent(paymentId: UUID): Boolean {
+        val payment = paymentRepository.findById(paymentId)
+        if (payment?.status != DomesticPaymentStatus.VALIDATED || payment.schemeDispatchedAt != null) return false
+        rejectUnsent(payment, DomesticRejectReason.TECHNICAL_ERROR, NOT_FINISHED)
+        return true
     }
 
     /**

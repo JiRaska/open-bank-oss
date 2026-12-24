@@ -9,6 +9,7 @@ import com.openbank.domestic.application.port.out.AccountStandingLookup
 import com.openbank.domestic.application.port.out.AccountStandingPort
 import com.openbank.domestic.application.port.out.CustomerNotificationPort
 import com.openbank.domestic.application.port.out.DomesticPaymentRepository
+import com.openbank.domestic.application.port.out.PaymentEndMetricsPort
 import com.openbank.domestic.application.port.out.customerSafeReason
 import com.openbank.domestic.domain.model.DomesticPayment
 import com.openbank.domestic.domain.model.DomesticPaymentStatus
@@ -24,6 +25,7 @@ open class PaymentFailedNoticeActivitiesImpl(
     private val accounts: AccountLookupPort,
     private val standing: AccountStandingPort,
     private val notifications: CustomerNotificationPort,
+    private val metrics: PaymentEndMetricsPort,
 ) : PaymentFailedNoticeActivities {
 
     private val log = Logger.getLogger(PaymentFailedNoticeActivitiesImpl::class.java)
@@ -33,6 +35,11 @@ open class PaymentFailedNoticeActivitiesImpl(
     override fun sendPaymentFailedNotice(paymentId: UUID): Unit = vtx {
         val payment = payments.findById(paymentId)
         if (payment != null && payment.status == DomesticPaymentStatus.REJECTED) send(payment)
+    }
+
+    override fun recordNoticeGivenUp(paymentId: UUID) {
+        metrics.recordNoticeGivenUp()
+        log.errorf("The owner of rejected payment %s was not told: no recipient in time", paymentId)
     }
 
     private suspend fun send(payment: DomesticPayment) {

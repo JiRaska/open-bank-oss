@@ -13,6 +13,7 @@ import com.openbank.domestic.application.port.out.DomesticPaymentEventPublisher
 import com.openbank.domestic.application.port.out.DomesticPaymentRepository
 import com.openbank.domestic.application.port.out.FraudScoreOutcome
 import com.openbank.domestic.application.port.out.FraudScoringPort
+import com.openbank.domestic.application.port.out.PaymentEndMetricsPort
 import com.openbank.domestic.application.port.out.PaymentFailedNoticeRetryPort
 import com.openbank.domestic.application.port.out.SanctionsScreeningPort
 import com.openbank.domestic.application.port.out.SchemeGatewayPort
@@ -23,6 +24,7 @@ import com.openbank.domestic.domain.model.DomesticPaymentStatus
 import com.openbank.domestic.domain.model.DomesticRejectReason
 import com.openbank.domestic.domain.model.DomesticTransferScope
 import com.openbank.domestic.infrastructure.observability.DebtorStandingMetrics
+import com.openbank.domestic.infrastructure.scheduler.AbandonedSubmissionScheduler
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.fincrime.FraudVerdict
 import com.openbank.libs.fincrime.ScreeningMatchStatus
@@ -34,6 +36,8 @@ import io.mockk.coJustRun
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
+import io.temporal.client.WorkflowFailedException
 import io.temporal.client.WorkflowOptions
 import io.temporal.client.WorkflowStub
 import io.temporal.failure.ApplicationFailure
@@ -121,6 +125,8 @@ class DebtorStandingBeforeSubmissionTest {
     }
 
     private val noticeRetry: PaymentFailedNoticeRetryPort = mockk(relaxed = true)
+
+    private val endMetrics: PaymentEndMetricsPort = mockk(relaxed = true)
 
     private open inner class Rail(
         standingPort: AccountStandingPort = port,
@@ -364,7 +370,7 @@ class DebtorStandingBeforeSubmissionTest {
     fun `a notice for an account that does not exist ends without a retry`() {
         payment = payment.copy(status = DomesticPaymentStatus.REJECTED)
         coEvery { lookup.findPartyByAccountId(any()) } returns null
-        val notices = object : PaymentFailedNoticeActivitiesImpl(repository, lookup, port, notifications) {
+        val notices = object : PaymentFailedNoticeActivitiesImpl(repository, lookup, port, notifications, endMetrics) {
             override fun <T> vtx(block: suspend () -> T): T = runBlocking { block() }
         }
 
@@ -374,6 +380,78 @@ class DebtorStandingBeforeSubmissionTest {
         notices.sendPaymentFailedNotice(payment.id)
 
         coVerify(exactly = 0) { notifications.notifyPaymentFailed(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a notice nobody could be named for is given up after seven days and counted`() {
+        val activities: PaymentFailedNoticeActivities = mockk(relaxed = true) {
+            every { sendPaymentFailedNotice(any()) } throws IllegalStateException("no owner")
+        }
+
+        TestWorkflowEnvironment.newInstance().use { env ->
+            val worker = env.newWorker(PaymentFailedNoticeRun.queue(TASK_QUEUE))
+            worker.registerWorkflowImplementationTypes(PaymentFailedNoticeWorkflowImpl::class.java)
+            worker.registerActivitiesImplementations(activities)
+            env.start()
+            TemporalPaymentFailedNoticeRetry(env.workflowClient, TASK_QUEUE).schedule(payment.id)
+            env.workflowClient.newUntypedWorkflowStub(PaymentFailedNoticeRun.workflowId(payment.id))
+                .getResult(Void::class.java)
+        }
+
+        verify(exactly = 1) { activities.recordNoticeGivenUp(payment.id) }
+    }
+
+    /** [attempt] stays at the first one here, so the activity never ends the payment itself and the run fails. */
+    @Test
+    fun `a payment whose run failed before it was sent is rejected by the sweep, an open run is left alone`() {
+        payment = payment.copy(status = DomesticPaymentStatus.RECEIVED)
+        coEvery { fraud.score(any()) } returns FraudScoreOutcome(FraudVerdict.ALLOW, 1, "v1", emptyList())
+        coEvery { repository.findUnsentValidated(any(), any()) } answers { listOf(payment.id) }
+        coJustRun { repository.markRunChecked(any(), any()) }
+        standing = unavailable
+
+        TestWorkflowEnvironment.newInstance().use { env ->
+            val sweep = AbandonedSubmissionScheduler(
+                repository,
+                rail,
+                env.workflowClient,
+                endMetrics,
+                mockk(relaxed = true),
+                Clock.systemUTC(),
+                TASK_QUEUE,
+                submissionEnabled = true,
+            )
+            val worker = env.newWorker(TASK_QUEUE)
+            worker.registerWorkflowImplementationTypes(DomesticPaymentWorkflowImpl::class.java)
+            worker.registerActivitiesImplementations(rail)
+            DomesticPaymentRuns(env.workflowClient, TASK_QUEUE).start(payment.id, chainOn = false)
+            val validated = payment.copy(status = DomesticPaymentStatus.VALIDATED)
+            payment = validated
+            runBlocking { sweep.sweep() }
+            assertThat(payment).isEqualTo(validated)
+            payment = payment.copy(status = DomesticPaymentStatus.RECEIVED)
+
+            env.start()
+            assertThatThrownBy {
+                env.workflowClient.newUntypedWorkflowStub(domesticPaymentWorkflowId(payment.id))
+                    .getResult(DomesticPaymentStatus::class.java)
+            }.isInstanceOf(WorkflowFailedException::class.java)
+            assertThat(payment.status).isEqualTo(DomesticPaymentStatus.VALIDATED)
+
+            val claimed = payment.copy(schemeDispatchedAt = Instant.now())
+            payment = claimed
+            runBlocking { sweep.sweep() }
+            assertThat(payment).isEqualTo(claimed)
+
+            payment = payment.copy(schemeDispatchedAt = null)
+            runBlocking { sweep.sweep() }
+        }
+
+        assertNeverSent()
+        assertThat(payment.status).isEqualTo(DomesticPaymentStatus.REJECTED)
+        assertThat(payment.rejectReason).isEqualTo(DomesticRejectReason.TECHNICAL_ERROR)
+        verify(exactly = 1) { endMetrics.recordAbandonedRejected() }
+        coVerify(exactly = 1) { notifications.notifyPaymentFailed(owner, any(), any(), any()) }
     }
 
     /** The owner is resolved from account-service too, so the outage that ends the payment also takes the recipient. */
@@ -393,7 +471,7 @@ class DebtorStandingBeforeSubmissionTest {
             val notices = env.newWorker(PaymentFailedNoticeRun.queue(TASK_QUEUE))
             notices.registerWorkflowImplementationTypes(PaymentFailedNoticeWorkflowImpl::class.java)
             notices.registerActivitiesImplementations(
-                object : PaymentFailedNoticeActivitiesImpl(repository, lookup, port, notifications) {
+                object : PaymentFailedNoticeActivitiesImpl(repository, lookup, port, notifications, endMetrics) {
                     override fun <T> vtx(block: suspend () -> T): T = runBlocking { block() }
                 },
             )

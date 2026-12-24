@@ -4,8 +4,13 @@
 
 package com.openbank.domestic.application.workflow
 
+import io.grpc.Status
+import io.grpc.StatusRuntimeException
+import io.temporal.api.common.v1.WorkflowExecution
+import io.temporal.api.enums.v1.WorkflowExecutionStatus
 import io.temporal.api.enums.v1.WorkflowIdConflictPolicy
 import io.temporal.api.enums.v1.WorkflowIdReusePolicy
+import io.temporal.api.workflowservice.v1.DescribeWorkflowExecutionRequest
 import io.temporal.client.WorkflowClient
 import io.temporal.client.WorkflowExecutionAlreadyStarted
 import io.temporal.client.WorkflowNotFoundException
@@ -48,6 +53,22 @@ class DomesticPaymentRuns(private val workflowClient: WorkflowClient, private va
             .holdChanged()
         true
     } catch (_: WorkflowNotFoundException) {
+        false
+    }
+
+    /**
+     * Whether the payment's latest run ended as FAILED. False for an open run, for any other end, and when
+     * Temporal does not know a run. Throws when Temporal cannot be asked.
+     */
+    fun hasFailed(paymentId: UUID): Boolean = try {
+        workflowClient.workflowServiceStubs.blockingStub().describeWorkflowExecution(
+            DescribeWorkflowExecutionRequest.newBuilder()
+                .setNamespace(workflowClient.options.namespace)
+                .setExecution(WorkflowExecution.newBuilder().setWorkflowId(domesticPaymentWorkflowId(paymentId)))
+                .build(),
+        ).workflowExecutionInfo.status == WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_FAILED
+    } catch (ex: StatusRuntimeException) {
+        if (ex.status.code != Status.Code.NOT_FOUND) throw ex
         false
     }
 

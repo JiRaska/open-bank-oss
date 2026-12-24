@@ -9,6 +9,7 @@ import io.temporal.activity.ActivityMethod
 import io.temporal.activity.ActivityOptions
 import io.temporal.common.RetryOptions
 import io.temporal.failure.ActivityFailure
+import io.temporal.failure.CanceledFailure
 import io.temporal.workflow.Workflow
 import io.temporal.workflow.WorkflowInterface
 import io.temporal.workflow.WorkflowMethod
@@ -39,6 +40,10 @@ interface PaymentFailedNoticeActivities {
     /** Fails, and so is retried, while the owner cannot be resolved. Ends quietly if the account does not exist. */
     @ActivityMethod
     fun sendPaymentFailedNotice(paymentId: UUID)
+
+    /** Counts a notice that was given up, for the alert. */
+    @ActivityMethod
+    fun recordNoticeGivenUp(paymentId: UUID)
 }
 
 class PaymentFailedNoticeWorkflowImpl : PaymentFailedNoticeWorkflow {
@@ -60,8 +65,8 @@ class PaymentFailedNoticeWorkflowImpl : PaymentFailedNoticeWorkflow {
         try {
             activities.sendPaymentFailedNotice(paymentId)
         } catch (gaveUp: ActivityFailure) {
-            Workflow.getLogger(PaymentFailedNoticeWorkflowImpl::class.java)
-                .error("The owner of rejected payment $paymentId was not told: no recipient in time", gaveUp)
+            if (gaveUp.cause is CanceledFailure) throw gaveUp
+            activities.recordNoticeGivenUp(paymentId)
         }
     }
 

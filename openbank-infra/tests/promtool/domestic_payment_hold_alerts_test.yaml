@@ -228,3 +228,49 @@ tests:
       - eval_time: 60m
         alertname: DomesticDebtorStandingRefusalsHigh
         exp_alerts: []
+
+  - interval: 1m
+    name: "DomesticPaymentAbandonedRejected fires on the first event and is silent before it"
+    input_series:
+      - series: 'openbank_payment_submission_abandoned_total{rail="DOMESTIC", pod="dp-a"}'
+        values: "0x20 1x10"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: DomesticPaymentAbandonedRejected
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: DomesticPaymentAbandonedRejected
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: domestic-payment
+              rail: DOMESTIC
+            exp_annotations:
+              absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+              subject_period: continuous
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payment-debtor-standing-check.md"
+              summary: "Domestic payments rejected because their workflow run had failed"
+              description: "1 domestic payment(s) were rejected unsent in 15 minutes because their run failed before submission. Nothing was booked. Check the payment workers; the payer has to submit the payment again."
+
+  - interval: 1m
+    name: "DomesticPaymentNoticeGivenUp fires on the first event and is silent before it"
+    input_series:
+      - series: 'openbank_payment_failed_notice_given_up_total{rail="DOMESTIC", pod="dp-a"}'
+        values: "0x20 1x10"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: DomesticPaymentNoticeGivenUp
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: DomesticPaymentNoticeGivenUp
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: domestic-payment
+              rail: DOMESTIC
+            exp_annotations:
+              absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+              subject_period: continuous
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payment-debtor-standing-check.md"
+              summary: "The owner of a rejected domestic payment was never told"
+              description: "1 notice(s) about a rejected domestic payment were given up after 7 days. Tell the account owner by another way."

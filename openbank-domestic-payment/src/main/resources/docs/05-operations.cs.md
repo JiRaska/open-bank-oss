@@ -212,7 +212,9 @@ Platba, která už má `scheme_dispatched_at`, mohla být odeslána, a proto se 
 
 Metriky: `openbank_payment_debtor_standing_checks_total{rail="DOMESTIC",outcome="may_debit|may_not_debit|unavailable"}` (jedna za pokus) a `openbank_payment_debtor_standing_given_up_total{rail="DOMESTIC"}`. Alerty: `DomesticDebtorStandingUnavailable`, `DomesticDebtorStandingGivenUp`, `DomesticDebtorStandingRefusalsHigh`. U prvních dvou ověřte, že account-service běží a že má aktuální pokrytí omezení. U třetího zjistěte, zda odmítnuté platby nemají společný účet plátce, například účet, ze kterého vyplácí některá služba.
 
-Když při zamítnutí platby nejde zjistit vlastníka účtu, pošle oznámení samostatný běh `domestic-failed-notice-<id platby>` na frontě `<fronta railu>-notices`. Opakuje pokusy 7 dní.
+Když při zamítnutí platby nejde zjistit vlastníka účtu, pošle oznámení samostatný běh `domestic-failed-notice-<id platby>` na frontě `<fronta railu>-notices`. Opakuje pokusy 7 dní; vzdání se počítá v `openbank_payment_failed_notice_given_up_total`.
+
+Když běh platby selže před odesláním, například proto, že deset minut neběžel žádný worker, zamítne ji úloha spouštěná každých 5 minut s `TECHNICAL_ERROR`. Dělá to jen u platby `VALIDATED` bez `scheme_dispatched_at`, jejíž běh Temporal hlásí jako neúspěšný, a počítá to v `openbank_payment_submission_abandoned_total`.
 
 Nasazení nevyžaduje pořadí: workflow platby ani jeho historie se nemění. Rollback je předchozí image; otevřené běhy oznámení pak čekají na novější worker.
 

@@ -212,7 +212,9 @@ A payment that already carries `scheme_dispatched_at` may have been sent, so it 
 
 Metrics: `openbank_payment_debtor_standing_checks_total{rail="DOMESTIC",outcome="may_debit|may_not_debit|unavailable"}` (one per attempt) and `openbank_payment_debtor_standing_given_up_total{rail="DOMESTIC"}`. Alerts: `DomesticDebtorStandingUnavailable`, `DomesticDebtorStandingGivenUp`, `DomesticDebtorStandingRefusalsHigh`. For the first two, check that account-service is up and that its restriction coverage is current. For the third, check whether the refused payments share one debtor account, for example one that a service pays out from.
 
-If the account owner cannot be resolved when a payment is rejected, the notice is sent by a run of its own, `domestic-failed-notice-<payment id>`, on the task queue `<rail queue>-notices`. It retries for 7 days.
+If the account owner cannot be resolved when a payment is rejected, the notice is sent by a run of its own, `domestic-failed-notice-<payment id>`, on the task queue `<rail queue>-notices`. It retries for 7 days; giving up is counted in `openbank_payment_failed_notice_given_up_total`.
+
+If the run of a payment fails before submission, for example because no worker ran for ten minutes, a sweep every 5 minutes rejects the payment with `TECHNICAL_ERROR`. It does so only for a `VALIDATED` payment without `scheme_dispatched_at` whose run Temporal reports as failed, and counts it in `openbank_payment_submission_abandoned_total`.
 
 Rollout needs no order: the payment workflow and its history are unchanged. Rollback is the previous image; open notice runs then wait until a newer worker is back.
 

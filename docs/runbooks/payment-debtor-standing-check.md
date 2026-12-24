@@ -24,3 +24,24 @@ behaviour is described in the domestic payment service's operations page. Never 
   'DEBTOR_ACCOUNT_BLOCKED'`) by `debtor_account_id`. One shared account that a service pays out from has to be
   `ACTIVE` and unrestricted. Many different accounts point to a wrong answer from account-service. Do not tell
   a customer why the account may not be debited.
+- **`DomesticPaymentAbandonedRejected`** — a payment's run failed before submission, usually because no payment
+  worker ran for ten minutes. The payment was provably not sent and ended `REJECTED` with `TECHNICAL_ERROR`. Check
+  the domestic-payment pods and the Temporal frontend. The payer submits a new payment.
+- **`DomesticPaymentNoticeGivenUp`** — the log line `was not told` names the payment. Find out why its account
+  owner could not be read for 7 days and tell the owner by another way, without naming a control.
+
+## A payment that stays `VALIDATED`
+
+`DomesticPaymentStrandedBeforeClearing` names it. The sweep rejects only what provably was not sent: no
+`scheme_dispatched_at`, and a run that Temporal reports as failed. Read the rest, read-only:
+
+```sql
+SELECT payment_id, scheme_dispatched_at, updated_at FROM domestic_payments
+WHERE status = 'VALIDATED' ORDER BY updated_at LIMIT 50;
+```
+
+- **`scheme_dispatched_at` is set:** the payment may have been sent. Do not reject or resubmit it. Reconcile it
+  with the scheme's own record first.
+- **It is empty:** nothing was sent. Look at the run `domestic-payment-<payment id>` in Temporal. If it is open,
+  leave it. If it completed (the scheme was unreachable), was terminated, or is no longer known, an operator may
+  reject the payment through the status endpoint, which refuses if a claim appeared meanwhile.

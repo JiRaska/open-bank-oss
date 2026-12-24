@@ -330,6 +330,36 @@ spec:
               {{ $value | humanize }} domestic payments were rejected before submission in an hour because
               their debtor account may not be debited, more than a fifth of all checks. Check whether they
               share one debtor account, and whether account-service answers correctly.
+        - alert: DomesticPaymentAbandonedRejected
+          expr: |
+            sum by (rail) (
+              increase(openbank_payment_submission_abandoned_total{rail="DOMESTIC"}[15m])
+            ) > 0
+          for: 1m
+          labels:
+            severity: warning
+            service: domestic-payment
+          annotations:
+            absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+            subject_period: continuous
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payment-debtor-standing-check.md"
+            summary: "Domestic payments rejected because their workflow run had failed"
+            description: "{{ $value | humanize }} domestic payment(s) were rejected unsent in 15 minutes because their run failed before submission. Nothing was booked. Check the payment workers; the payer has to submit the payment again."
+        - alert: DomesticPaymentNoticeGivenUp
+          expr: |
+            sum by (rail) (
+              increase(openbank_payment_failed_notice_given_up_total{rail="DOMESTIC"}[15m])
+            ) > 0
+          for: 1m
+          labels:
+            severity: warning
+            service: domestic-payment
+          annotations:
+            absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+            subject_period: continuous
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payment-debtor-standing-check.md"
+            summary: "The owner of a rejected domestic payment was never told"
+            description: "{{ $value | humanize }} notice(s) about a rejected domestic payment were given up after 7 days. Tell the account owner by another way."
         - alert: DomesticPaymentOutboxBacklogStuck
           # The gauge has been published by DomesticPaymentOutboxBacklogGauge all along; nothing
           # read it. That is why 13 events reaching DEAD on a missing Kafka ACL (#3271) went

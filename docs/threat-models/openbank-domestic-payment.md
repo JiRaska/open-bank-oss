@@ -1430,8 +1430,10 @@ two cannot decide differently about one state of the account.
   7 minutes without occupying a worker, then rejects the payment as `TECHNICAL_ERROR`. Its ten minutes also run
   while no worker is there. An attempt that starts late shortens the next delay, or rejects at once if no time is
   left for another attempt, so a worker that was away for some minutes does not leave the payment `VALIDATED`.
-  Only when no worker runs again before the ten minutes end, or one dies during the last attempt, does the payment
-  stay `VALIDATED`, as with every activity of this workflow. Two alerts cover missing answers.
+  If no worker runs again before the ten minutes end, or one dies during the last attempt, the run fails. A sweep
+  then rejects the payment, but only if it carries no dispatch claim, decided under the row lock. A claimed payment
+  may have been sent and is left for reconciliation. Alerts cover missing answers, abandoned payments and payments
+  that stay `VALIDATED`.
 - **Repudiation:** the owner is told of the rejection even if account-service could not name the owner at that time.
   A separate run retries the notice for 7 days. It holds the payment id only.
 - **Spoofing:** an answer about another account id counts as no answer. A 404 counts as an unknown account, and so

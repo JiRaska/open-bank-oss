@@ -1221,6 +1221,22 @@ class PaymentAdmissionJourneyIT {
         assertThat(world.submissions(payment)).isZero()
     }
 
+    @Test
+    fun `an abandoned payment is found and rejected only while it carries no dispatch claim`() {
+        val unsent = paymentWithoutRun("VALIDATED")
+        val claimed = paymentWithoutRun("VALIDATED")
+        update("UPDATE domestic_payments SET scheme_dispatched_at = now() WHERE payment_id = ?", claimed)
+
+        val found = onVertx { payments.findUnsentValidated(Instant.now().plusSeconds(60), 10_000) }
+
+        assertThat(found).contains(unsent).doesNotContain(claimed)
+        assertThat(onVertx { rail.rejectNeverSent(claimed) }).isFalse()
+        assertThat(onVertx { rail.rejectNeverSent(unsent) }).isTrue()
+        assertThat(status(claimed)).isEqualTo("VALIDATED")
+        assertThat(status(unsent)).isEqualTo("REJECTED")
+        assertThat(statusTrail(unsent)).containsExactly("VALIDATED>REJECTED")
+    }
+
     /**
      * The real admission activity over the real repository, with a standing control that never
      * answers and a short budget, so the chain's own `withTimeoutOrNull` expires on its timer thread.
