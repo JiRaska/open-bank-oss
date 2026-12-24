@@ -1427,8 +1427,15 @@ two cannot decide differently about one state of the account.
 - **Tampering / elevation of privilege:** a payment goes to the scheme only after an explicit `mayDebit: true`.
   The answer is read at submission, so it also covers a change during a hold or a re-drive.
 - **Denial of service:** no usable answer never sends the payment. The activity asks again after about 1 and
-  7 minutes without occupying a worker, then rejects the payment as `TECHNICAL_ERROR`. An account-service outage
-  longer than that rejects payments instead of leaving them without an owner. Two alerts cover it.
+  7 minutes without occupying a worker, then rejects the payment as `TECHNICAL_ERROR`. Its ten minutes also run
+  while no worker is there. An attempt that starts late shortens the next delay, or rejects at once if no time is
+  left for another attempt, so a worker that was away for some minutes does not leave the payment `VALIDATED`.
+  Only when no worker runs again before the ten minutes end, or one dies during the last attempt, does the payment
+  stay `VALIDATED`, as with every activity of this workflow. Two alerts cover missing answers.
+- **Repudiation:** the owner is told of the rejection even if account-service could not name the owner at that time.
+  A separate run retries the notice for 7 days. It holds the payment id only.
+- **Spoofing:** an answer about another account id counts as no answer. A 404 counts as an unknown account, and so
+  as a refusal, only with account-service's own code; any other 404 is no answer.
 - **Information disclosure:** the customer reads `DECLINED` and "we could not complete it". The reason
   account-service gives is not stored, logged by this check, put in an event or used as a metric label.
 - **Repudiation / double effect:** the rejection is written under the row lock and is refused once a dispatch was

@@ -17,6 +17,7 @@ import com.openbank.domestic.application.port.out.FraudEnforcementMetricsPort
 import com.openbank.domestic.application.port.out.FraudScoreCommand
 import com.openbank.domestic.application.port.out.FraudScoringPort
 import com.openbank.domestic.application.port.out.OpenAmlCaseCommand
+import com.openbank.domestic.application.port.out.PaymentFailedNoticeRetryPort
 import com.openbank.domestic.application.port.out.SanctionsScreeningPort
 import com.openbank.domestic.application.port.out.SchemeGatewayPort
 import com.openbank.domestic.application.port.out.SchemeGatewayUnavailableException
@@ -40,8 +41,9 @@ import com.openbank.libs.fincrime.ScreeningRole
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.libs.vertx.runOnSafeVertxContext
-import io.temporal.activity.Activity
 import jakarta.enterprise.context.ApplicationScoped
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
@@ -85,18 +87,15 @@ open class DomesticPaymentActivitiesImpl(
     @ConfigProperty(name = "openbank.domestic.fraud.enforcement-enabled", defaultValue = "false")
     private val fraudEnforcementEnabled: Boolean,
     private val debtorStanding: DebtorStandingCheck,
+    private val noticeRetry: PaymentFailedNoticeRetryPort,
 ) : DomesticPaymentActivities {
 
     private val log = Logger.getLogger(DomesticPaymentActivitiesImpl::class.java)
 
     protected open fun <T> vtx(block: suspend () -> T): T = runOnSafeVertxContext(block)
 
-    /**
-     * Which attempt of the running activity this is, from 1. Read on the activity's own thread, before [vtx]
-     * leaves it. A direct call outside Temporal has no attempts to count and is the first one.
-     */
-    protected open fun currentAttempt(): Int =
-        runCatching { Activity.getExecutionContext().info.attempt }.getOrDefault(1)
+    /** Read on the activity's own thread, before [vtx] leaves it. */
+    protected open fun currentAttempt(): ActivityAttempt = ActivityAttempt.current()
 
     override fun screenPayment(paymentId: UUID): ScreeningDecision = vtx {
         val payment = paymentRepository.findById(paymentId)
@@ -222,6 +221,9 @@ open class DomesticPaymentActivitiesImpl(
      * The recipient is the account OWNER, not [DomesticPayment.actorId]: for a delegated payment
      * the actor is the dispositor, and it is the owner whose money did not move.
      *
+     * An owner that cannot be resolved now, which is the rule while account-service is down, is resolved
+     * later by a run of its own ([PaymentFailedNoticeRetryPort]).
+     *
      * Failure is swallowed. A notification that cannot be published must never fail the activity —
      * Temporal would retry it, and the retry would re-run bookkeeping for a verdict already
      * recorded.
@@ -232,10 +234,10 @@ open class DomesticPaymentActivitiesImpl(
             val ownerPartyId = accountLookupPort.findPartyByAccountId(payment.debtorAccountId)
             if (ownerPartyId == null) {
                 log.warnf(
-                    "Payment %s was rejected but its account owner could not be resolved — " +
-                        "the customer will not be told (#8432)",
+                    "Payment %s was rejected but its account owner could not be resolved; the notice is retried",
                     payment.id,
                 )
+                withContext(Dispatchers.IO) { noticeRetry.schedule(payment.id) }
                 return
             }
             customerNotificationPort.notifyPaymentFailed(
@@ -356,7 +358,7 @@ open class DomesticPaymentActivitiesImpl(
         return vtx { submitOnce(paymentId, attempt) }
     }
 
-    private suspend fun submitOnce(paymentId: UUID, attempt: Int): DomesticPaymentStatus {
+    private suspend fun submitOnce(paymentId: UUID, attempt: ActivityAttempt): DomesticPaymentStatus {
         if (!schemeSubmissionEnabled) return DomesticPaymentStatus.VALIDATED
         val payment = paymentRepository.findById(paymentId)
             ?: error("Payment $paymentId not found during submitScheme activity")
@@ -364,7 +366,7 @@ open class DomesticPaymentActivitiesImpl(
         // Before the claim, so the marker never asserts a dispatch that did not happen. A payment that
         // already carries the marker may have been sent: it is for the claim below, never for a rejection.
         if (payment.schemeDispatchedAt == null) {
-            refusedByDebtorStanding(payment, attempt)?.let { return it }
+            refusedByStanding(payment, attempt)?.let { return it }
             refusedByPayee(payment)?.let { return it }
         }
 
@@ -429,13 +431,14 @@ open class DomesticPaymentActivitiesImpl(
      * delay; the last one rejects the payment as a technical failure, because nothing re-drives a payment
      * left VALIDATED and a delegated spend would stay reserved with it.
      */
-    private suspend fun refusedByDebtorStanding(payment: DomesticPayment, attempt: Int): DomesticPaymentStatus? =
+    private suspend fun refusedByStanding(payment: DomesticPayment, attempt: ActivityAttempt): DomesticPaymentStatus? =
         when (debtorStanding.check(payment.id, payment.debtorAccountId)) {
             DebtorStanding.MAY_DEBIT -> null
             DebtorStanding.MAY_NOT_DEBIT ->
                 rejectUnsent(payment, DomesticRejectReason.DEBTOR_ACCOUNT_BLOCKED, DEBTOR_MAY_NOT_BE_DEBITED)
             DebtorStanding.UNAVAILABLE -> {
-                if (!DebtorStandingRetry.isLast(attempt)) throw DebtorStandingRetry.failure(payment.id, attempt)
+                DebtorStandingRetry.nextDelay(attempt)
+                    ?.let { delay -> throw DebtorStandingRetry.failure(payment.id, attempt, delay) }
                 rejectUnsent(payment, DomesticRejectReason.TECHNICAL_ERROR, DEBTOR_NOT_CHECKED)
                     .also { debtorStanding.recordGivenUp() }
             }

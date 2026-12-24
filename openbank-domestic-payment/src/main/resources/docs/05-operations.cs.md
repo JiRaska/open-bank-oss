@@ -205,14 +205,16 @@ V produkci `/api/*` přijímá pouze bearer autentizaci, a to na prostém HTTP l
 Těsně předtím, než si `submitScheme` platbu zabere k odeslání do schématu, načte z account-service `standing.mayDebit` účtu plátce. Děje se to se zapnutým i vypnutým řetězcem přijetí, pro každý typ převodu a každého volajícího, i po uvolnění z pozdržení. Odpověď se nikdy neuchovává.
 
 - **`true`**: platba pokračuje. `true` vrací jen účet ve stavu `ACTIVE` bez omezení, takže účty `DORMANT`, `FROZEN`, `CLOSED` a `PENDING_ACTIVATION` neprojdou.
-- **`false`**: platba končí `REJECTED` s `DEBTOR_ACCOUNT_BLOCKED`. Nic se neodeslalo ani nezaúčtovalo a událost o změně stavu uvolní delegovanou útratu. Zákazník vidí neutrální text bez důvodu.
-- **Žádná použitelná odpověď** (timeout, chyba, chybějící `standing` nebo `restrictionReason=ACCOUNT_RESTRICTION_UNKNOWN`): platba se neodešle a zůstává `VALIDATED`. Aktivita se zeptá znovu zhruba po 1 a 7 minutách. Když odpověď nedostane ani třetí pokus, platba končí `REJECTED` s `TECHNICAL_ERROR` a plátce ji může zadat znovu.
+- **`false`, jiný stav účtu než `ACTIVE`, nebo účet, který account-service nezná** (404 s `ACCOUNT_NOT_FOUND`): platba končí `REJECTED` s `DEBTOR_ACCOUNT_BLOCKED`. Nic se neodeslalo ani nezaúčtovalo a událost o změně stavu uvolní delegovanou útratu. Zákazník vidí neutrální text bez důvodu.
+- **Žádná použitelná odpověď** (timeout, chyba, chybějící `standing`, jiné id účtu nebo `restrictionReason=ACCOUNT_RESTRICTION_UNKNOWN`): platba se neodešle a zůstává `VALIDATED`. Aktivita se zeptá znovu zhruba po 1 a 7 minutách, dříve, pokud z jejích deseti minut zbývá málo. Když odpověď nedostane ani poslední pokus, platba končí `REJECTED` s `TECHNICAL_ERROR` a plátce ji může zadat znovu.
 
 Platba, která už má `scheme_dispatched_at`, mohla být odeslána, a proto se tu nekontroluje ani neodmítá.
 
 Metriky: `openbank_payment_debtor_standing_checks_total{rail="DOMESTIC",outcome="may_debit|may_not_debit|unavailable"}` (jedna za pokus) a `openbank_payment_debtor_standing_given_up_total{rail="DOMESTIC"}`. Alerty: `DomesticDebtorStandingUnavailable`, `DomesticDebtorStandingGivenUp`, `DomesticDebtorStandingRefusalsHigh`. U prvních dvou ověřte, že account-service běží a že má aktuální pokrytí omezení. U třetího zjistěte, zda odmítnuté platby nemají společný účet plátce, například účet, ze kterého vyplácí některá služba.
 
-Nasazení nevyžaduje pořadí: workflow ani jeho historie se nemění. Rollback je předchozí image.
+Když při zamítnutí platby nejde zjistit vlastníka účtu, pošle oznámení samostatný běh `domestic-failed-notice-<id platby>` na frontě `<fronta railu>-notices`. Opakuje pokusy 7 dní.
+
+Nasazení nevyžaduje pořadí: workflow platby ani jeho historie se nemění. Rollback je předchozí image; otevřené běhy oznámení pak čekají na novější worker.
 
 ## Řetězec přijetí platby (ADR-0374)
 

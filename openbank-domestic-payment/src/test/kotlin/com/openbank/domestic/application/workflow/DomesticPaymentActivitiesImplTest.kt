@@ -63,8 +63,8 @@ import java.util.UUID
 class DomesticPaymentActivitiesImplTest {
     private lateinit var paymentRepository: DomesticPaymentRepository
     private lateinit var bookingWrites: DomesticBookingWrites
-    private lateinit var eventPublisher: DomesticPaymentEventPublisher
-    private lateinit var screeningPort: SanctionsScreeningPort
+    private val eventPublisher: DomesticPaymentEventPublisher = mockk()
+    private val screeningPort: SanctionsScreeningPort = mockk()
     private val amlCasePort: AmlCasePort = mockk()
     private val fraudScoringPort: FraudScoringPort = mockk()
 
@@ -84,8 +84,6 @@ class DomesticPaymentActivitiesImplTest {
     fun setUp() {
         paymentRepository = mockk()
         bookingWrites = mockk()
-        eventPublisher = mockk()
-        screeningPort = mockk()
         activities = object : DomesticPaymentActivitiesImpl(
             paymentRepository,
             bookingWrites,
@@ -103,6 +101,7 @@ class DomesticPaymentActivitiesImplTest {
             fraudEnforcementMetrics = mockk(relaxed = true),
             fraudEnforcementEnabled = false,
             debtorStanding = debtorStandingCheck(),
+            noticeRetry = mockk(relaxed = true),
         ) {
             override fun <T> vtx(block: suspend () -> T): T = runBlocking { block() }
         }
@@ -137,6 +136,7 @@ class DomesticPaymentActivitiesImplTest {
             fraudEnforcementMetrics = mockk(relaxed = true),
             fraudEnforcementEnabled = false,
             debtorStanding = debtorStandingCheck(),
+            noticeRetry = mockk(relaxed = true),
         ) {
             override fun <T> vtx(block: suspend () -> T): T = runBlocking { block() }
         }

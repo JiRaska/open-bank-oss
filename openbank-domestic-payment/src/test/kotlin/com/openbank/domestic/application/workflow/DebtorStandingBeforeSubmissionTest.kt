@@ -13,6 +13,7 @@ import com.openbank.domestic.application.port.out.DomesticPaymentEventPublisher
 import com.openbank.domestic.application.port.out.DomesticPaymentRepository
 import com.openbank.domestic.application.port.out.FraudScoreOutcome
 import com.openbank.domestic.application.port.out.FraudScoringPort
+import com.openbank.domestic.application.port.out.PaymentFailedNoticeRetryPort
 import com.openbank.domestic.application.port.out.SanctionsScreeningPort
 import com.openbank.domestic.application.port.out.SchemeGatewayPort
 import com.openbank.domestic.application.port.out.SchemeSubmissionOutcome
@@ -73,7 +74,7 @@ class DebtorStandingBeforeSubmissionTest {
 
     @Volatile
     private var payment = payment()
-    private var attempt = 1
+    private var attempt = ActivityAttempt(1, null)
     private val asked = AtomicInteger()
     private val registry = SimpleMeterRegistry()
 
@@ -119,33 +120,38 @@ class DebtorStandingBeforeSubmissionTest {
         }
     }
 
-    private open inner class Rail(standingPort: AccountStandingPort = port) :
-        DomesticPaymentActivitiesImpl(
-            repository,
-            bookingWrites,
-            events,
-            screeningPort = screening,
-            amlCasePort = mockk(relaxed = true),
-            fraudScoringPort = fraud,
-            schemeGatewayPort = scheme,
-            settlementPort = mockk(),
-            accountLookupPort = lookup,
-            customerNotificationPort = notifications,
-            clock = Clock.systemUTC(),
-            metrics = mockk(relaxed = true),
-            schemeSubmissionEnabled = true,
-            fraudEnforcementMetrics = mockk(relaxed = true),
-            fraudEnforcementEnabled = true,
-            debtorStanding = DebtorStandingCheck(
-                standingPort,
-                DebtorStandingMetrics().also { it.bindTo(registry) },
-            ),
-        ) {
+    private val noticeRetry: PaymentFailedNoticeRetryPort = mockk(relaxed = true)
+
+    private open inner class Rail(
+        standingPort: AccountStandingPort = port,
+        retryPort: PaymentFailedNoticeRetryPort = noticeRetry,
+    ) : DomesticPaymentActivitiesImpl(
+        repository,
+        bookingWrites,
+        events,
+        screeningPort = screening,
+        amlCasePort = mockk(relaxed = true),
+        fraudScoringPort = fraud,
+        schemeGatewayPort = scheme,
+        settlementPort = mockk(),
+        accountLookupPort = lookup,
+        customerNotificationPort = notifications,
+        clock = Clock.systemUTC(),
+        metrics = mockk(relaxed = true),
+        schemeSubmissionEnabled = true,
+        fraudEnforcementMetrics = mockk(relaxed = true),
+        fraudEnforcementEnabled = true,
+        debtorStanding = DebtorStandingCheck(
+            standingPort,
+            DebtorStandingMetrics().also { it.bindTo(registry) },
+        ),
+        noticeRetry = retryPort,
+    ) {
         override fun <T> vtx(block: suspend () -> T): T = runBlocking { block() }
     }
 
     private val rail = object : Rail() {
-        override fun currentAttempt(): Int = attempt
+        override fun currentAttempt(): ActivityAttempt = attempt
     }
 
     private fun checks(outcome: String) =
@@ -192,7 +198,7 @@ class DebtorStandingBeforeSubmissionTest {
     @CsvSource("1, 1", "2, 6")
     fun `no answer sends nothing and changes nothing, and names its own next delay`(current: Int, minutes: Long) {
         standing = unavailable
-        attempt = current
+        attempt = ActivityAttempt(current, null)
 
         assertThatThrownBy { rail.submitScheme(payment.id) }
             .isInstanceOfSatisfying(ApplicationFailure::class.java) {
@@ -207,17 +213,50 @@ class DebtorStandingBeforeSubmissionTest {
     }
 
     @Test
-    fun `the attempts and their delays leave time to submit inside the activity's ten minutes`() {
-        val waited = (1 until DebtorStandingRetry.MAX_ATTEMPTS).map(DebtorStandingRetry::delayAfter)
-            .fold(Duration.ZERO, Duration::plus)
+    fun `an account that does not exist is a refusal on the first attempt`() {
+        standing = AccountStandingLookup.NoSuchAccount
 
-        assertThat(waited).isBetween(Duration.ofMinutes(5), Duration.ofMinutes(8))
+        assertThat(rail.submitScheme(payment.id)).isEqualTo(DomesticPaymentStatus.REJECTED)
+
+        assertNeverSent()
+        assertThat(asked.get()).isEqualTo(1)
+        assertThat(payment.rejectReason).isEqualTo(DomesticRejectReason.DEBTOR_ACCOUNT_BLOCKED)
+        assertThat(checks("may_not_debit")).isEqualTo(1.0)
+    }
+
+    /** [left]: seconds of the activity's ten minutes left when the attempt started. No delay: it is the last one. */
+    @ParameterizedTest(name = "attempt {0} with {1}s left waits {2}s")
+    @CsvSource(
+        "1, 600, 60",
+        "2, 540, 360",
+        // The worker was away for three minutes: the planned six would end after the deadline.
+        "2, 360, 240",
+        "1, 170, 50",
+        "1, 125,",
+        "2, 60,",
+        "3, 180,",
+    )
+    fun `a delay never ends after the activity's own deadline`(number: Int, left: Long, delay: Long?) {
+        assertThat(DebtorStandingRetry.nextDelay(ActivityAttempt(number, Duration.ofSeconds(left))))
+            .isEqualTo(delay?.let(Duration::ofSeconds))
+    }
+
+    @Test
+    fun `without time for another attempt the payment ends now, not VALIDATED for ever`() {
+        standing = unavailable
+        attempt = ActivityAttempt(2, Duration.ofSeconds(30))
+
+        assertThat(rail.submitScheme(payment.id)).isEqualTo(DomesticPaymentStatus.REJECTED)
+
+        assertNeverSent()
+        assertThat(payment.rejectReason).isEqualTo(DomesticRejectReason.TECHNICAL_ERROR)
+        assertThat(givenUp()).isEqualTo(1.0)
     }
 
     @Test
     fun `the last attempt without an answer ends the payment as a technical failure`() {
         standing = unavailable
-        attempt = DebtorStandingRetry.MAX_ATTEMPTS
+        attempt = ActivityAttempt(DebtorStandingRetry.MAX_ATTEMPTS, null)
 
         assertThat(rail.submitScheme(payment.id)).isEqualTo(DomesticPaymentStatus.REJECTED)
 
@@ -244,7 +283,7 @@ class DebtorStandingBeforeSubmissionTest {
     fun `a payment already claimed for dispatch is never refused, and its debtor is not asked about`() {
         payment = payment.copy(schemeDispatchedAt = Instant.now())
         standing = AccountStandingLookup.Known(owner, mayDebit = false, reason = "ACCOUNT_FROZEN")
-        attempt = DebtorStandingRetry.MAX_ATTEMPTS
+        attempt = ActivityAttempt(DebtorStandingRetry.MAX_ATTEMPTS, null)
 
         assertThat(rail.submitScheme(payment.id)).isEqualTo(DomesticPaymentStatus.VALIDATED)
 
@@ -319,6 +358,61 @@ class DebtorStandingBeforeSubmissionTest {
         assertThat(payment.rejectReason).isEqualTo(DomesticRejectReason.TECHNICAL_ERROR)
         assertThat(asked.get()).isEqualTo(DebtorStandingRetry.MAX_ATTEMPTS)
         assertNeverSent()
+    }
+
+    @Test
+    fun `a notice for an account that does not exist ends without a retry`() {
+        payment = payment.copy(status = DomesticPaymentStatus.REJECTED)
+        coEvery { lookup.findPartyByAccountId(any()) } returns null
+        val notices = object : PaymentFailedNoticeActivitiesImpl(repository, lookup, port, notifications) {
+            override fun <T> vtx(block: suspend () -> T): T = runBlocking { block() }
+        }
+
+        standing = unavailable
+        assertThatThrownBy { notices.sendPaymentFailedNotice(payment.id) }.isInstanceOf(ApplicationFailure::class.java)
+        standing = AccountStandingLookup.NoSuchAccount
+        notices.sendPaymentFailedNotice(payment.id)
+
+        coVerify(exactly = 0) { notifications.notifyPaymentFailed(any(), any(), any(), any()) }
+    }
+
+    /** The owner is resolved from account-service too, so the outage that ends the payment also takes the recipient. */
+    @Test
+    fun `the owner is told once account-service is back, although nobody could be resolved at the rejection`() {
+        payment = payment.copy(status = DomesticPaymentStatus.RECEIVED)
+        coEvery { fraud.score(any()) } returns FraudScoreOutcome(FraudVerdict.ALLOW, 1, "v1", emptyList())
+        coEvery { lookup.findPartyByAccountId(any()) } returns null
+        standing = unavailable
+
+        TestWorkflowEnvironment.newInstance().use { env ->
+            val worker = env.newWorker(TASK_QUEUE)
+            worker.registerWorkflowImplementationTypes(DomesticPaymentWorkflowImpl::class.java)
+            worker.registerActivitiesImplementations(
+                Rail(retryPort = TemporalPaymentFailedNoticeRetry(env.workflowClient, TASK_QUEUE)),
+            )
+            val notices = env.newWorker(PaymentFailedNoticeRun.queue(TASK_QUEUE))
+            notices.registerWorkflowImplementationTypes(PaymentFailedNoticeWorkflowImpl::class.java)
+            notices.registerActivitiesImplementations(
+                object : PaymentFailedNoticeActivitiesImpl(repository, lookup, port, notifications) {
+                    override fun <T> vtx(block: suspend () -> T): T = runBlocking { block() }
+                },
+            )
+            env.start()
+            val options = WorkflowOptions.newBuilder().setTaskQueue(TASK_QUEUE).build()
+
+            val result = env.workflowClient.newWorkflowStub(DomesticPaymentWorkflow::class.java, options)
+                .process(payment.id)
+
+            assertThat(result).isEqualTo(DomesticPaymentStatus.REJECTED)
+            env.sleep(Duration.ofMinutes(30))
+            coVerify(exactly = 0) { notifications.notifyPaymentFailed(any(), any(), any(), any()) }
+
+            coEvery { lookup.findPartyByAccountId(any()) } returns owner
+            env.workflowClient.newUntypedWorkflowStub(PaymentFailedNoticeRun.workflowId(payment.id))
+                .getResult(Void::class.java)
+        }
+
+        coVerify(exactly = 1) { notifications.notifyPaymentFailed(owner, any(), any(), "of a technical problem") }
     }
 
     private fun payment() = DomesticPayment(

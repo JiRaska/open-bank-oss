@@ -5,11 +5,14 @@ behaviour is described in the domestic payment service's operations page. Never 
 
 - **`DomesticDebtorStandingUnavailable`** — payments are waiting. Check that account-service is up and answers
   from the `payments` namespace, then its logs for authorization errors and for restriction coverage that could
-  not be verified (it answers `ACCOUNT_RESTRICTION_UNKNOWN` then). Waiting payments continue by themselves if
-  the answer returns within about 7 minutes of their first attempt.
+  not be verified (it answers `ACCOUNT_RESTRICTION_UNKNOWN` then). If `AccountRestrictionSourceFailureActive` fires
+  too, that is the cause: follow its runbook, a restart does not help. Waiting payments continue by themselves if
+  the answer returns within about 7 minutes of their first attempt, or less if no worker was running meanwhile.
+  Two missed answers in 15 minutes are enough for this alert, so it comes before the first rejection.
 - **`DomesticDebtorStandingGivenUp`** — some payments ended `REJECTED` with `TECHNICAL_ERROR`. They were neither
   sent nor booked, and a delegated spend was released by the status event. Restore account-service as above. The
-  payer submits a new payment; a rejected one cannot be resumed. This finds them, read-only:
+  account owner is told by a run named `domestic-failed-notice-<payment id>`, which retries for 7 days until the
+  owner can be resolved. The payer submits a new payment; a rejected one cannot be resumed. This finds them, read-only:
 
   ```sql
   SELECT payment_id, debtor_account_id, updated_at FROM domestic_payments

@@ -65,6 +65,7 @@ class FraudGateActivityTest {
         fraudEnforcementMetrics = metrics,
         fraudEnforcementEnabled = enforcement,
         debtorStanding = debtorStandingCheck(),
+        noticeRetry = mockk(relaxed = true),
     ) {
         override fun <T> vtx(block: suspend () -> T): T = runBlocking { block() }
     }

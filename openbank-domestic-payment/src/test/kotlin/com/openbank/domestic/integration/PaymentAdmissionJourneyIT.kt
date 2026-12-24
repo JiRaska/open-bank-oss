@@ -20,6 +20,7 @@ import com.openbank.domestic.application.port.out.FraudScoringPort
 import com.openbank.domestic.application.port.out.OpenAmlCaseCommand
 import com.openbank.domestic.application.port.out.PaymentAdmissionMetricsPort
 import com.openbank.domestic.application.port.out.PaymentAdmissionWrites
+import com.openbank.domestic.application.port.out.PaymentFailedNoticeRetryPort
 import com.openbank.domestic.application.port.out.SanctionsScreeningPort
 import com.openbank.domestic.application.port.out.SchemeGatewayPort
 import com.openbank.domestic.application.port.out.SchemeSubmissionOutcome
@@ -37,6 +38,7 @@ import com.openbank.domestic.application.workflow.domesticPaymentWorkflowId
 import com.openbank.domestic.domain.model.DomesticPayment
 import com.openbank.domestic.domain.model.DomesticPaymentStatus
 import com.openbank.domestic.domain.model.DomesticRejectReason
+import com.openbank.domestic.infrastructure.client.AccountServiceClient
 import com.openbank.domestic.infrastructure.scheduler.ScreeningRedriveScheduler
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.fincrime.FraudVerdict
@@ -156,6 +158,7 @@ class PaymentAdmissionJourneyIT {
         override fun getEnabledAlternatives(): Set<Class<*>> = setOf(
             AdmissionJourneyRuntime::class.java,
             FakeStanding::class.java,
+            FakeNoticeRetry::class.java,
             FakeScreening::class.java,
             FakeFraud::class.java,
             FakeScheme::class.java,
@@ -205,6 +208,9 @@ class PaymentAdmissionJourneyIT {
 
     @Inject
     lateinit var balances: AccountBalancePort
+
+    @Inject
+    lateinit var accountClient: AccountServiceClient
 
     @Inject
     lateinit var amlCases: AmlCasePort
@@ -281,6 +287,25 @@ class PaymentAdmissionJourneyIT {
 
         assertThat(HeldPaymentBalanceHttpResource.ibanLookups(OWN_PAYEE_IBAN)).isEqualTo(1)
         assertThat(world.submissions(inHouse)).isEqualTo(1)
+    }
+
+    /** The real client over HTTP; the journeys around this one use a fixture for the standing port. */
+    @Test
+    fun `only account-service's own code makes a 404 an unknown account, and a slow answer is none`() {
+        val id = UUID.randomUUID()
+        fun lookup(answer: AccountAnswer): AccountStandingLookup {
+            HeldPaymentBalanceHttpResource.accounts[id.toString()] = answer
+            return onVertx { accountClient.debtorStanding(id) }
+        }
+        val good = """{"id":"$id","partyId":"$id","status":"ACTIVE","standing":{"mayDebit":true}}"""
+
+        assertThat(lookup(AccountAnswer(200, good))).isEqualTo(AccountStandingLookup.Known(id, true, null))
+        assertThat(lookup(AccountAnswer(404, """{"code":"ACCOUNT_NOT_FOUND"}""")))
+            .isEqualTo(AccountStandingLookup.NoSuchAccount)
+        val none = AccountStandingLookup.Unavailable(UnavailableCause.DEPENDENCY_DOWN)
+        assertThat(lookup(AccountAnswer(404, "{}"))).isEqualTo(none)
+        // Longer than the configured read timeout of 5 seconds, shorter than the client's default of 30.
+        assertThat(lookup(AccountAnswer(200, good, delayMs = 7_000))).isEqualTo(none)
     }
 
     @Test
@@ -1595,6 +1620,13 @@ class FakeSettlement(private val world: AdmissionWorld) : SettlementPort {
 @ApplicationScoped
 class FakeAmlCases : AmlCasePort {
     override suspend fun openCase(command: OpenAmlCaseCommand) = Unit
+}
+
+/** Real notice runs would retry for days of the test server's time; `DebtorStandingBeforeSubmissionTest` runs one. */
+@Alternative
+@ApplicationScoped
+class FakeNoticeRetry : PaymentFailedNoticeRetryPort {
+    override fun schedule(paymentId: UUID) = Unit
 }
 
 /** The REAL workflow and the REAL activity beans on Temporal's in-process, time-skipping server. */

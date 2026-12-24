@@ -205,14 +205,16 @@ In production, `/api/*` accepts only bearer authentication, on both the plain HT
 Right before a payment is claimed for the scheme, `submitScheme` reads `standing.mayDebit` of its debtor account from account-service. This happens with the admission chain on or off, for every transfer scope and every caller, and also after a hold was released. The answer is never kept.
 
 - **`true`**: the payment goes on. Only an `ACTIVE` account without a restriction answers `true`, so `DORMANT`, `FROZEN`, `CLOSED` and `PENDING_ACTIVATION` accounts do not.
-- **`false`**: the payment is `REJECTED` with `DEBTOR_ACCOUNT_BLOCKED`. Nothing was sent or booked, and the status event releases a delegated spend. The customer reads a neutral text without a reason.
-- **No usable answer** (timeout, error, no `standing`, or `restrictionReason=ACCOUNT_RESTRICTION_UNKNOWN`): the payment is not sent and stays `VALIDATED`. The activity asks again after about 1 and 7 minutes. If the third attempt has no answer either, the payment is `REJECTED` with `TECHNICAL_ERROR` and the payer can submit it again.
+- **`false`, an account status other than `ACTIVE`, or an account that account-service does not know** (404 with `ACCOUNT_NOT_FOUND`): the payment is `REJECTED` with `DEBTOR_ACCOUNT_BLOCKED`. Nothing was sent or booked, and the status event releases a delegated spend. The customer reads a neutral text without a reason.
+- **No usable answer** (timeout, error, no `standing`, another account id, or `restrictionReason=ACCOUNT_RESTRICTION_UNKNOWN`): the payment is not sent and stays `VALIDATED`. The activity asks again after about 1 and 7 minutes, sooner if little is left of its ten minutes. If the last attempt has no answer either, the payment is `REJECTED` with `TECHNICAL_ERROR` and the payer can submit it again.
 
 A payment that already carries `scheme_dispatched_at` may have been sent, so it is not checked and never refused here.
 
 Metrics: `openbank_payment_debtor_standing_checks_total{rail="DOMESTIC",outcome="may_debit|may_not_debit|unavailable"}` (one per attempt) and `openbank_payment_debtor_standing_given_up_total{rail="DOMESTIC"}`. Alerts: `DomesticDebtorStandingUnavailable`, `DomesticDebtorStandingGivenUp`, `DomesticDebtorStandingRefusalsHigh`. For the first two, check that account-service is up and that its restriction coverage is current. For the third, check whether the refused payments share one debtor account, for example one that a service pays out from.
 
-Rollout needs no order: the workflow and its history are unchanged. Rollback is the previous image.
+If the account owner cannot be resolved when a payment is rejected, the notice is sent by a run of its own, `domestic-failed-notice-<payment id>`, on the task queue `<rail queue>-notices`. It retries for 7 days.
+
+Rollout needs no order: the payment workflow and its history are unchanged. Rollback is the previous image; open notice runs then wait until a newer worker is back.
 
 ## Payment admission chain (ADR-0374)
 

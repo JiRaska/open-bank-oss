@@ -265,12 +265,14 @@ spec:
         - alert: DomesticDebtorStandingUnavailable
           # Every payment is checked against its debtor account right before submission. Without an
           # answer it is not sent; it waits and asks again at about 1 and 7 minutes. Every series is
-          # registered at 0 at boot, so increase() sees the first event.
+          # registered at 0 at boot, so increase() sees the first event. Two misses are enough, so a
+          # single waiting payment warns before it is rejected. The limit is 1.5 because increase() can
+          # extrapolate one miss to slightly more than 1.
           expr: |
             sum by (rail) (
               increase(openbank_payment_debtor_standing_checks_total{rail="DOMESTIC", outcome="unavailable"}[15m])
-            ) > 2
-          for: 2m
+            ) > 1.5
+          for: 1m
           labels:
             severity: warning
             service: domestic-payment
