@@ -12,6 +12,7 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
+import com.openbank.psd2.application.port.out.TransactionSlice
 import com.openbank.psd2.application.port.out.TransactionWindow
 import com.openbank.psd2.domain.model.BookingStatus
 import com.openbank.psd2.infrastructure.client.RestTransactionHistoryClient
@@ -22,6 +23,7 @@ import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.TestProfile
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import java.net.URI
@@ -67,9 +69,36 @@ class AisTransactionPactConsumerTest {
         )
         .toPact()
 
+    @Pact(consumer = CONSUMER, provider = PROVIDER)
+    fun unauthenticatedPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given("no valid M2M identity is presented")
+        .uponReceiving("GET a consented account's transactions with a missing or expired token")
+        .path("/api/v1/transactions/search")
+        .method("GET")
+        .query("accountId=$ACCOUNT_ID&dateFrom=2026-01-01&dateTo=2026-01-31&limit=50&offset=0")
+        .willRespondWith()
+        .status(401)
+        .toPact()
+
+    @Test
+    @PactTestFor(pactMethod = "unauthenticatedPact")
+    fun `a refused history read is a failure and never an empty history`(mockServer: MockServer) {
+        assertThatThrownBy { history(mockServer) }.isInstanceOf(Exception::class.java)
+    }
+
     @Test
     @PactTestFor(pactMethod = "historyPact")
     fun `an incoming transaction becomes a booked credit`(mockServer: MockServer) {
+        val slice = history(mockServer)
+
+        val entry = slice.transactions.single()
+        assertThat(entry.bookingStatus).isEqualTo("BOOKED")
+        assertThat(entry.bookingDate).isEqualTo(LocalDate.of(2026, 1, 15))
+        assertThat(entry.transactionAmount.amount.signum()).isPositive()
+        assertThat(slice.hasMore).isFalse()
+    }
+
+    private fun history(mockServer: MockServer): TransactionSlice {
         val window = TransactionWindow(
             LocalDate.of(2026, 1, 1),
             LocalDate.of(2026, 1, 31),
@@ -79,7 +108,7 @@ class AisTransactionPactConsumerTest {
         val api = QuarkusRestClientBuilder.newBuilder()
             .baseUri(URI.create(mockServer.getUrl()))
             .build(TransactionServiceRestClient::class.java)
-        val slice = try {
+        return try {
             runBlocking {
                 RestTransactionHistoryClient(TransactionServiceGateway(api))
                     .getTransactions(UUID.fromString(ACCOUNT_ID), window)
@@ -87,12 +116,6 @@ class AisTransactionPactConsumerTest {
         } finally {
             (api as AutoCloseable).close()
         }
-
-        val entry = slice.transactions.single()
-        assertThat(entry.bookingStatus).isEqualTo("BOOKED")
-        assertThat(entry.bookingDate).isEqualTo(LocalDate.of(2026, 1, 15))
-        assertThat(entry.transactionAmount.amount.signum()).isPositive()
-        assertThat(slice.hasMore).isFalse()
     }
 
     private companion object {

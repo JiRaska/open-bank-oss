@@ -21,6 +21,7 @@ import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import java.net.URI
@@ -80,6 +81,39 @@ class AisAccountPactConsumerTest {
         )
         .toPact()
 
+    @Pact(consumer = CONSUMER, provider = PROVIDER)
+    fun unknownIbanPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given("no account exists for the IBAN")
+        .uponReceiving("GET an account by an IBAN the bank does not hold")
+        .path("/api/v1/accounts/iban/$UNKNOWN_IBAN")
+        .method("GET")
+        .willRespondWith()
+        .status(404)
+        .toPact()
+
+    @Pact(consumer = CONSUMER, provider = PROVIDER)
+    fun unauthenticatedPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given("no valid M2M identity is presented")
+        .uponReceiving("GET a consented account's balance with a missing or expired token")
+        .path("/api/v1/accounts/$ACCOUNT_ID/balance")
+        .method("GET")
+        .willRespondWith()
+        .status(401)
+        .toPact()
+
+    @Test
+    @PactTestFor(pactMethod = "unknownIbanPact")
+    fun `an unknown IBAN is no account`(mockServer: MockServer) {
+        assertThat(withAdapter(mockServer) { it.findByIban(UNKNOWN_IBAN) }).isNull()
+    }
+
+    @Test
+    @PactTestFor(pactMethod = "unauthenticatedPact")
+    fun `a refused balance read is a failure and never an empty balance`(mockServer: MockServer) {
+        assertThatThrownBy { withAdapter(mockServer) { it.getBalances(UUID.fromString(ACCOUNT_ID)) } }
+            .isInstanceOf(Exception::class.java)
+    }
+
     @Test
     @PactTestFor(pactMethod = "accountByIbanPact")
     fun `an account is found by IBAN with its owner`(mockServer: MockServer) {
@@ -135,6 +169,7 @@ class AisAccountPactConsumerTest {
         const val ACCOUNT_ID = "11111111-2222-4333-8444-555555555555"
         const val OWNER_ID = "66666666-7777-4888-8999-aaaaaaaaaaaa"
         const val IBAN = "CZ6508000000192000145399"
+        const val UNKNOWN_IBAN = "CZ6508000000192000145981"
     }
 }
 

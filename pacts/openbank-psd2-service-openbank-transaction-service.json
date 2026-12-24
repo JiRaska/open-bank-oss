@@ -1,0 +1,155 @@
+{
+  "consumer": {
+    "name": "openbank-psd2-service"
+  },
+  "interactions": [
+    {
+      "description": "GET a consented account's transactions within a booking-date window",
+      "providerStates": [
+        {
+          "name": "a posted transaction exists for the pact account"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/transactions/search",
+        "query": {
+          "accountId": [
+            "77777777-8888-4999-aaaa-bbbbbbbbbbbb"
+          ],
+          "dateFrom": [
+            "2026-01-01"
+          ],
+          "dateTo": [
+            "2026-01-31"
+          ],
+          "limit": [
+            "50"
+          ],
+          "offset": [
+            "0"
+          ]
+        }
+      },
+      "response": {
+        "body": {
+          "data": [
+            {
+              "amount": 100.0,
+              "bookingDate": "2026-01-15",
+              "currencyCode": "CZK",
+              "description": "pact portability fixture",
+              "id": "88888888-9999-4aaa-bbbb-cccccccccccc",
+              "initiatedAt": "2000-01-31T13:00:00Z",
+              "status": "COMPLETED",
+              "targetAccountId": "77777777-8888-4999-aaaa-bbbbbbbbbbbb"
+            }
+          ]
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.data": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "min": 1
+                }
+              ]
+            },
+            "$.data[*].amount": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "decimal"
+                }
+              ]
+            },
+            "$.data[*].description": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.data[*].id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            },
+            "$.data[*].initiatedAt": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "format": "yyyy-MM-dd'T'HH:mm:ss'Z'",
+                  "match": "timestamp"
+                }
+              ]
+            },
+            "$.data[*].targetAccountId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "GET a consented account's transactions with a missing or expired token",
+      "providerStates": [
+        {
+          "name": "no valid M2M identity is presented"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/transactions/search",
+        "query": {
+          "accountId": [
+            "77777777-8888-4999-aaaa-bbbbbbbbbbbb"
+          ],
+          "dateFrom": [
+            "2026-01-01"
+          ],
+          "dateTo": [
+            "2026-01-31"
+          ],
+          "limit": [
+            "50"
+          ],
+          "offset": [
+            "0"
+          ]
+        }
+      },
+      "response": {
+        "status": 401
+      }
+    }
+  ],
+  "metadata": {
+    "pact-jvm": {
+      "version": "4.7.7"
+    },
+    "pactSpecification": {
+      "version": "3.0.0"
+    }
+  },
+  "provider": {
+    "name": "openbank-transaction-service"
+  }
+}
