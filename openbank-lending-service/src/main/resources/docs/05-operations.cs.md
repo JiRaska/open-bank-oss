@@ -210,7 +210,8 @@ se nový certifikát použije do hodiny, bez restartu. Gate `tls-certificate-rel
 
 ## Nedokončené úhrady úvěru
 
-Úhrada se před stržením z účtu dlužníka zapíše jako `PENDING`. Když není znám výsledek stržení, zápisu do
+Úhrada se před stržením z účtu dlužníka zapíše jako `PENDING`. Splatný úrok, který ještě není časově
+rozlišený, se rozliší jako první; pokud se jeho účetní den mezitím uzavřel, přesune se do otevřeného dne. Když není znám výsledek stržení, zápisu do
 hlavní knihy nebo závěrečného uložení, zůstane `PENDING` a úvěr do jejího dokončení odmítá další úhrady,
 odpis, změnu splátkového kalendáře, vypořádání i odstoupení. Každé opakování použije uložené rozdělení
 i reference, takže se nic nestrhne ani nezaúčtuje dvakrát.
@@ -228,9 +229,23 @@ se stejným `Idempotency-Key` nebo stejné volání úhrady splátky.
 Úhrada přejde do `REFUSED` jen tehdy, když se z účtu prokazatelně nic nestrhlo: transaction-service pod její
 referencí eviduje transakci `FAILED`, nebo odmítla jediný odeslaný požadavek stavem 400 či 404. Odmítnutí po
 předchozím požadavku bez odpovědi o tom předchozím nic neříká, proto úhrada zůstane `PENDING`. Jakmile je
-vyplněné `debit_confirmed_at`, lze úhradu už jen dokončit.
+vyplněné `debit_confirmed_at`, úhradu už nelze odmítnout. Dokončí se, až hlavní kniha přijme všechny řádky;
+do té doby zůstává `PENDING`.
 
-Stáří nad deset minut znamená, že opakování selhávají. Řádky najdete dotazem
+Chybějící krytí se běžně projeví jedním požadavkem bez odpovědi a následným odmítnutím, protože platba to
+vzdává déle, než lending čeká. Tyto případy samy neskončí:
+
+| Případ | `debit_confirmed_at` | Co ověřit |
+|---|---|---|
+| První požadavek na stržení zůstal bez odpovědi a každý další je odmítnut stavem 400 nebo 404 | prázdné | Zda transaction-service eviduje transakci pod `debit_reference` |
+| Transakce zůstává `PENDING` nebo `PROCESSING`, nebo je `REVERSED` | prázdné | Workflow platby, případně kdo a proč transakci stornoval |
+| transaction-service trvale odpovídá 403, 409 nebo 422 | prázdné | Oprávnění, stav účtu a co eviduje pod referencí |
+| Hlavní kniha odmítá časové rozlišení úroku z jiného důvodu než kvůli uzavřenému dni | prázdné | Důvod v logu lendingu. Nic se nestrhlo |
+| Hlavní kniha odmítá některý řádek, například kvůli neaktivnímu účtu | vyplněné | Důvod v logu lendingu. Dlužníkovi se už strhlo |
+| Úvěr opustil knihu, přestože úhrada byla otevřená | obojí | Jak k tomu došlo; žádná známá cesta to nedělá |
+
+`LendingRepaymentPendingTooLong` se spustí, když je nejstarší úhrada starší než 30 minut po dobu pěti minut.
+Řádky najdete dotazem
 `SELECT id, loan_id, source, requested_at, debit_attempts, debit_confirmed_at FROM loan_repayment WHERE status = 'PENDING'`;
 ověřte, co pod jejich referencemi eviduje transaction-service a hlavní kniha. Endpoint pro ruční uzavření
 takové úhrady neexistuje. Řádek neupravujte.

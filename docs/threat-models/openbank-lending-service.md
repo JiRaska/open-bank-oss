@@ -1247,14 +1247,21 @@ action and the class roles. No new caller, credential, topic or outbound service
   unfinished repayment per loan. Write-off, reschedule, settlement quote, settlement and withdrawal refuse
   while one is unfinished, so the same principal cannot leave the ledger twice.
 - **Income recognition.** Interest is accrued in full through the existing accrual intent before any part
-  of it is settled, so neither a partial payment nor the scheduled pass can recognize it again.
+  of it is settled, so neither a partial payment nor the scheduled pass can recognize it again. Interest
+  that is not due yet is accrued only after the debit is confirmed.
+- **Money taken, then stuck.** Due interest is accrued before the debit. An accrual the ledger refuses with
+  exactly `ACCOUNTING_DAY_CLOSED` moves to the open bank day under the same reference, amount and value
+  date, by compare-and-set on the stored request. This cannot book twice: the ledger looks the reference up
+  before its day lock, and a closed day never reopens. Lines after the debit are dated for the open day at
+  each attempt.
 - **Repudiation.** The receipt records the authenticated actor, the bank day and the pinned order.
 - **Debit outcome.** transaction-service answers a failed transaction with 201. A repayment is confirmed
   only by status `COMPLETED`; `FAILED` is a refusal. A 400 or 404 rejection is a refusal only when it
   answers the single debit request ever sent; anything else stays unknown. A confirmed debit is recorded
   and a database check then forbids the refusal.
 - **Availability of the loan.** An unfinished repayment blocks its loan. A bounded job retries it through
-  the same steps, and gauges report the number and the age of unfinished repayments.
+  the same steps, gauges report the number and the age of unfinished repayments, and
+  `LendingRepaymentPendingTooLong` alerts on the age.
 - **Race with a backfill void.** The void compares the loan's legs with the approved plan under the loan
   lock and commits a mark before its first ledger leg, then compares again before the loan is unwound.
   Repayment, accrual, provisioning, write-off, reschedule and every termination step check that mark under
@@ -1262,7 +1269,11 @@ action and the class roles. No new caller, credential, topic or outbound service
 - **Information disclosure.** An unknown outcome answers a fixed text on both repayment endpoints; the
   downstream failure is only logged.
 
-Residual: a repayment whose debit was unanswered once and is rejected ever after stays unfinished and
-blocks the loan until someone investigates; there is no manual override. A partial
+Residual: some repayments stay unfinished and block the loan until someone investigates; there is no manual
+override. Without a confirmed debit: the first request had no answer and every later one is rejected; the
+transaction stays `PENDING` or was `REVERSED`; transaction-service keeps answering 403, 409 or 422. With one:
+the ledger keeps refusing a line, for example for an inactive GL account. While pods of the previous version
+still run, one of them can charge a partly settled installment in full, so the new endpoint must not be used
+until they are gone. A partial
 payment is not visible to consumers of `loan.exposure_fact` until its installment is fully paid. Loans
 originated before the order was pinned use the default order.

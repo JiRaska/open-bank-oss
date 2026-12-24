@@ -226,7 +226,8 @@ The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `applica
 
 ## Unfinished loan repayments
 
-A repayment is committed as `PENDING` before the borrower is debited. If the debit, a ledger posting or
+A repayment is committed as `PENDING` before the borrower is debited. Interest that is due and not yet
+accrued is accrued first; if its accounting day has closed meanwhile, the accrual moves to the open day. If the debit, a ledger posting or
 the final write has no known outcome, it stays `PENDING`, and the loan refuses other repayments,
 write-off, reschedule, settlement and withdrawal until it is finished. Every retry reuses the committed
 split and references, so nothing is charged or posted twice.
@@ -244,9 +245,23 @@ original request with the same `Idempotency-Key`, or the same installment repay 
 A repayment becomes `REFUSED` only when the account was certainly not debited: transaction-service holds
 a `FAILED` transaction under its reference, or it rejected the only request ever sent with 400 or 404. A
 rejection that follows an unanswered request proves nothing about the earlier one, so the repayment stays
-`PENDING`. Once `debit_confirmed_at` is set, the repayment can only be completed.
+`PENDING`. Once `debit_confirmed_at` is set, the repayment can no longer be refused. It completes when the
+ledger has accepted every line; until then it stays `PENDING`.
 
-An age above ten minutes means the retries keep failing. Find the rows with
+Missing cover is normally seen as one unanswered request followed by a refusal, because the payment takes
+longer to give up than lending waits. These cases do not end by themselves:
+
+| Case | `debit_confirmed_at` | What to check |
+|---|---|---|
+| The first debit request had no answer, and every later one is rejected with 400 or 404 | empty | Whether transaction-service holds a transaction under `debit_reference` |
+| The transaction stays `PENDING` or `PROCESSING`, or it was `REVERSED` | empty | The payment workflow, or who reversed the transaction and why |
+| transaction-service keeps answering 403, 409 or 422 | empty | Authorization, the account's state, and what it holds under the reference |
+| The ledger refuses the interest accrual for a reason other than a closed day | empty | The refusal in the lending log. No money was taken |
+| The ledger refuses a line, for example for an inactive GL account | set | The refusal in the lending log. The borrower was debited |
+| The loan left the book although the repayment was open | either | How it got there; no known path does this |
+
+`LendingRepaymentPendingTooLong` fires when the oldest one is older than 30 minutes for five minutes. Find
+the rows with
 `SELECT id, loan_id, source, requested_at, debit_attempts, debit_confirmed_at FROM loan_repayment WHERE status = 'PENDING'`
 and check what transaction-service and the ledger hold under their references. There is no endpoint that
 closes such a repayment by hand. Do not edit the row.

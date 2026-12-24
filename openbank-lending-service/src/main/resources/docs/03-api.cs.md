@@ -137,3 +137,8 @@ dvou složek není nikdy nic splatné.
 | 503 | `REPAYMENT_INCOMPLETE` | Zapsáno, ale nedokončeno; peníze se mohly pohnout. Opakujte se stejným klíčem, nebo ponechte úloze obnovy |
 
 `POST /loans/{id}/installments/{installmentId}/repay` odpoví na nedokončenou úhradu stejným tělem se stavem 503.
+Jakmile ji dokončí úloha obnovy, zopakované volání vrátí 409, protože splátka už je uhrazená.
+
+Chybějící krytí obvykle nejdřív vrátí 503, ne 409. Platba se o blokaci pokouší déle než šest sekund, než to
+vzdá, a lending čeká tři. Zopakujte požadavek se stejným klíčem asi po deseti sekundách: vrátí 409
+`DEBIT_REFUSED`. Když ho nikdo nezopakuje, odmítnutí zapíše úloha obnovy.
