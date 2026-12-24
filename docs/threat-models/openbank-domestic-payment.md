@@ -1430,4 +1430,4 @@ a fixed message and a trace id. The payment id and the stored value go to the lo
   the stored value is corrected. The causes are a direct database write and version skew: an older
   version reading a value that a newer one wrote. No API request can cause it.
 
-No new caller, endpoint, credential, or privilege. Rollback: revert the exception and its mapper.
+No new caller, endpoint, credential, or privilege. Rollback: revert the exception.

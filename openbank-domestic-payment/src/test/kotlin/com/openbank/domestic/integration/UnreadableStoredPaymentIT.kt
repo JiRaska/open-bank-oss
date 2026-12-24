@@ -126,7 +126,7 @@ class UnreadableStoredPaymentIT {
     private companion object {
         const val PAYMENTS = "/api/v1/domestic-payments"
         const val UNKNOWN_REASON = "WRITTEN_BY_HAND"
-        const val MAPPER_LOGGER = "com.openbank.domestic.infrastructure.rest.UnreadableDomesticPaymentMapper"
+        const val MAPPER_LOGGER = "com.openbank.libs.api.error.DomainExceptionMapper"
     }
 }
 

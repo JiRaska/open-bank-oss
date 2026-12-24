@@ -7,15 +7,12 @@ package com.openbank.domestic.infrastructure.rest
 import com.openbank.domestic.application.port.`in`.PaymentNotSettledException
 import com.openbank.domestic.application.port.out.PaymentConfirmationRenderException
 import com.openbank.domestic.application.usecase.DomesticPaymentIdempotencyConflictException
-import com.openbank.domestic.infrastructure.persistence.mapper.UnreadableDomesticPaymentException
 import com.openbank.libs.api.error.ApiError
 import com.openbank.libs.api.error.ErrorCode
 import com.openbank.libs.domain.identifiers.Ids
-import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import jakarta.ws.rs.ext.ExceptionMapper
 import jakarta.ws.rs.ext.Provider
-import org.jboss.logging.Logger
 import java.time.Instant
 
 // DomesticPaymentNotFoundMapper / InvalidDomesticPaymentStateTransitionMapper (404/409) removed
@@ -42,30 +39,6 @@ class DomesticPaymentIdempotencyConflictMapper : ExceptionMapper<DomesticPayment
                 ),
             )
             .type("application/problem+json")
-            .build()
-    }
-}
-
-/** The log names the payment and the unreadable value; the caller gets only a trace id to quote. */
-@Provider
-class UnreadableDomesticPaymentMapper : ExceptionMapper<UnreadableDomesticPaymentException> {
-    private val log = Logger.getLogger(UnreadableDomesticPaymentMapper::class.java)
-
-    override fun toResponse(exception: UnreadableDomesticPaymentException): Response {
-        val traceId = Ids.randomId().toString()
-        log.errorf(exception, "%s (traceId=%s)", exception.message, traceId)
-        return Response.status(ErrorCode.INTERNAL_ERROR.httpStatus)
-            .entity(
-                ApiError(
-                    traceId,
-                    ErrorCode.INTERNAL_ERROR.httpStatus,
-                    ErrorCode.INTERNAL_ERROR.code,
-                    "A stored payment cannot be read. Please contact support with traceId=$traceId.",
-                    timestamp = Instant.now(),
-                ),
-            )
-            // The confirmation endpoint produces HTML; the error is JSON there too.
-            .type(MediaType.APPLICATION_JSON)
             .build()
     }
 }
