@@ -100,6 +100,10 @@ quarkus:
     consent-service:
       url: ${CONSENT_SERVICE_URL:http://localhost:8106}
       connect-timeout: 2000
+      read-timeout: 5000
+    sca-service:
+      url: ${SCA_SERVICE_URL:http://localhost:8110}
+      connect-timeout: 2000
       read-timeout: 3000
 
   # Local/default datasource so the service boots outside the cluster and the

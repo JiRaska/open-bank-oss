@@ -5,22 +5,12 @@
 package com.openbank.psd2.application.usecase
 
 import com.openbank.libs.domain.account.CzechPaymentSymbol
-import com.openbank.psd2.application.port.`in`.ConsentManagementUseCase
-import com.openbank.psd2.application.port.`in`.CreateConsentCommand
-import com.openbank.psd2.application.port.`in`.DeleteConsentCommand
-import com.openbank.psd2.application.port.`in`.GetConsentQuery
 import com.openbank.psd2.application.port.`in`.GetPaymentStatusQuery
 import com.openbank.psd2.application.port.`in`.InitiatePaymentCommand
 import com.openbank.psd2.application.port.`in`.PaymentInitiationUseCase
 import com.openbank.psd2.application.port.out.ConsentServiceClient
-import com.openbank.psd2.application.port.out.ConsentSnapshot
 import com.openbank.psd2.application.port.out.TransactionServiceClient
-import com.openbank.psd2.application.port.out.UpstreamUnavailableException
-import com.openbank.psd2.domain.model.ConsentStatusOb
 import com.openbank.psd2.domain.model.DomesticCzPayment
-import com.openbank.psd2.domain.model.ObAccess
-import com.openbank.psd2.domain.model.ObAccountRef
-import com.openbank.psd2.domain.model.ObConsentResponse
 import com.openbank.psd2.domain.model.ObLinks
 import com.openbank.psd2.domain.model.PaymentInitiation
 import com.openbank.psd2.domain.model.PaymentInitiationResponse
@@ -28,8 +18,6 @@ import com.openbank.psd2.domain.model.PaymentProduct
 import com.openbank.psd2.domain.model.PaymentStatus
 import com.openbank.psd2.domain.model.SipoPayment
 import jakarta.enterprise.context.ApplicationScoped
-import java.time.Clock
-import java.time.LocalDate
 
 class ConsentNotFoundException(id: String) : RuntimeException("Consent not found: $id")
 class ConsentUnauthorizedException(msg: String) : RuntimeException(msg)
@@ -47,125 +35,6 @@ class InvalidPaymentProductException(msg: String) : RuntimeException(msg)
 // array vs libs' generic ApiError envelope), so a TPP client could non-deterministically get
 // either shape depending on which provider JAX-RS happened to pick.
 class Psd2RequestFormatException(msg: String, cause: Throwable? = null) : RuntimeException(msg, cause)
-
-@ApplicationScoped
-class ConsentManagementService(private val consentClient: ConsentServiceClient, private val clock: Clock) :
-    ConsentManagementUseCase {
-
-    override suspend fun createConsent(command: CreateConsentCommand): ObConsentResponse {
-        requireNoNullAccountRefs(command.request.access)
-        val scopes = buildScopes(command.request.access)
-        val ibans = collectIbans(command.request.access)
-        val validUntil = minOf(command.request.validUntil, LocalDate.now(clock).plusDays(90))
-
-        val consentId = consentClient.createConsent(
-            partyId = "",
-            granteeId = command.tppId,
-            granteeName = command.tppName,
-            scopes = scopes,
-            accountIbans = ibans,
-            validUntil = validUntil,
-            redirectUri = command.redirectUri,
-            tppTransactionId = command.tppTransactionId,
-            ipAddress = command.ipAddress,
-        )
-
-        return ObConsentResponse(
-            consentId = consentId,
-            consentStatus = ConsentStatusOb.RECEIVED,
-            access = command.request.access,
-            recurringIndicator = command.request.recurringIndicator,
-            validUntil = validUntil,
-            frequencyPerDay = command.request.frequencyPerDay,
-            lastActionDate = LocalDate.now(clock),
-            links = ObLinks(
-                self = "/open-banking/v2/consents/$consentId",
-                status = "/open-banking/v2/consents/$consentId/status",
-                scaRedirect = "/open-banking/v2/consents/$consentId/authorisations",
-            ),
-        )
-    }
-
-    override suspend fun getConsent(query: GetConsentQuery): ObConsentResponse {
-        val consent = consentClient.requireOwn(query.consentId, query.tppId)
-        return ObConsentResponse(
-            consentId = consent.consentId,
-            consentStatus = statusOf(consent.status),
-            access = accessOf(consent),
-            recurringIndicator = true,
-            validUntil = consent.validTo.toLocalDate(),
-            frequencyPerDay = 4,
-            // consent-service does not report it; absent rather than today's date.
-            lastActionDate = null,
-            links = ObLinks(self = "/open-banking/v2/consents/${consent.consentId}"),
-        )
-    }
-
-    override suspend fun deleteConsent(command: DeleteConsentCommand) {
-        val consent = consentClient.requireOwn(command.consentId, command.tppId)
-        consentClient.revokeConsent(consent.consentId, command.tppId)
-    }
-
-    override suspend fun getConsentStatus(query: GetConsentQuery): ConsentStatusOb =
-        statusOf(consentClient.requireOwn(query.consentId, query.tppId).status)
-
-    private fun accessOf(consent: ConsentSnapshot): ObAccess {
-        val refs = consent.accountIbans.map { ObAccountRef(it, null, null, null, null, null) }
-        return ObAccess(
-            accounts = refs.takeIf { "ACCOUNTS_READ" in consent.scopes },
-            balances = refs.takeIf { "BALANCES_READ" in consent.scopes },
-            transactions = refs.takeIf { "TRANSACTIONS_READ" in consent.scopes },
-            additionalInformation = null,
-        )
-    }
-
-    private fun buildScopes(access: ObAccess): Set<String> {
-        val scopes = mutableSetOf<String>()
-        if (access.accounts != null) scopes.add("ACCOUNTS_READ")
-        if (access.balances != null) scopes.add("BALANCES_READ")
-        if (access.transactions != null) scopes.add("TRANSACTIONS_READ")
-        access.additionalInformation?.standingOrders?.let { scopes.add("STANDING_ORDERS_READ") }
-        access.additionalInformation?.directDebits?.let { scopes.add("DIRECT_DEBITS_READ") }
-        return scopes
-    }
-
-    private fun collectIbans(access: ObAccess): List<String>? {
-        val ibans = mutableSetOf<String>()
-        access.accounts?.mapNotNull { it?.iban }?.let { ibans.addAll(it) }
-        access.balances?.mapNotNull { it?.iban }?.let { ibans.addAll(it) }
-        access.transactions?.mapNotNull { it?.iban }?.let { ibans.addAll(it) }
-        return if (ibans.isEmpty()) null else ibans.toList()
-    }
-
-    /**
-     * Reject a `null` JSON array element with a 400 (#7867). Jackson null-checks constructor
-     * parameters but not collection elements, so `[null]` deserialises into a list holding a
-     * null; without this guard the first dereference was an NPE that `GenericExceptionMapper`
-     * rendered as a 500. `IllegalArgumentException` maps to 400 via libs-runtime.
-     */
-    private fun requireNoNullAccountRefs(access: ObAccess) {
-        mapOf(
-            "accounts" to access.accounts,
-            "balances" to access.balances,
-            "transactions" to access.transactions,
-        ).forEach { (field, refs) ->
-            refs?.forEachIndexed { index, ref ->
-                requireNotNull(ref) { "access.$field[$index] must not be null" }
-            }
-        }
-    }
-
-    private fun statusOf(status: String): ConsentStatusOb = when (status) {
-        "ACTIVE" -> ConsentStatusOb.VALID
-        "PENDING_SCA" -> ConsentStatusOb.RECEIVED
-        "REVOKED" -> ConsentStatusOb.REVOKED_BY_PSU
-        "EXPIRED" -> ConsentStatusOb.EXPIRED
-        "REJECTED" -> ConsentStatusOb.REJECTED
-        "SUPERSEDED" -> ConsentStatusOb.TERMINATED_BY_ASPSP
-        // A state this facade does not know must not be shown to the TPP as one it does.
-        else -> throw UpstreamUnavailableException("consent-service")
-    }
-}
 
 @ApplicationScoped
 class PaymentInitiationService(

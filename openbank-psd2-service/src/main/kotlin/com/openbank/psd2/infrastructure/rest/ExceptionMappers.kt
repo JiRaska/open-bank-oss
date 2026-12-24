@@ -6,8 +6,10 @@ package com.openbank.psd2.infrastructure.rest
 
 import com.openbank.psd2.application.port.out.UpstreamUnavailableException
 import com.openbank.psd2.application.usecase.AccessExceededException
+import com.openbank.psd2.application.usecase.AuthorisationNotFoundException
 import com.openbank.psd2.application.usecase.ConsentExpiredException
 import com.openbank.psd2.application.usecase.ConsentNotFoundException
+import com.openbank.psd2.application.usecase.ConsentNotPendingException
 import com.openbank.psd2.application.usecase.ConsentUnauthorizedException
 import com.openbank.psd2.application.usecase.InvalidPaymentProductException
 import com.openbank.psd2.application.usecase.Psd2RequestFormatException
@@ -24,6 +26,18 @@ private fun tppMsg(category: String, code: String, text: String) =
 class ConsentNotFoundMapper : ExceptionMapper<ConsentNotFoundException> {
     override fun toResponse(e: ConsentNotFoundException): Response =
         Response.status(404).entity(tppMsg("ERROR", "CONSENT_UNKNOWN", e.message ?: "Consent not found")).build()
+}
+
+@Provider
+class AuthorisationNotFoundMapper : ExceptionMapper<AuthorisationNotFoundException> {
+    override fun toResponse(e: AuthorisationNotFoundException): Response =
+        Response.status(404).entity(tppMsg("ERROR", "RESOURCE_UNKNOWN", e.message ?: "Unknown")).build()
+}
+
+@Provider
+class ConsentNotPendingMapper : ExceptionMapper<ConsentNotPendingException> {
+    override fun toResponse(e: ConsentNotPendingException): Response =
+        Response.status(409).entity(tppMsg("ERROR", "STATUS_INVALID", e.message ?: "Conflict")).build()
 }
 
 @Provider
