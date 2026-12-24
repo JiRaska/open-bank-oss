@@ -1291,8 +1291,9 @@ attempts left the older amounts booked.
 - **Concurrency.** While an exit is open, both repayment endpoints, write-off, reschedule, a backfill void
   and every other termination step are refused under the same lock, and no interest accrual can start.
   Two pods that finish the same exit post the same references; only the first completion moves the loan.
-- **Synthetic origin.** Every attempt posts and publishes with the origin stored when the exit was decided, not
-  that of the request that retries it, so a retry cannot turn a real settlement into a synthetic one.
+- **Synthetic origin.** Every attempt posts to the ledger with the origin stored when the exit was decided, not
+  that of the request that retries it, so a retry cannot turn a real settlement into a synthetic one. The loan
+  events do not carry the origin: lending writes them as real whatever the request was, for exits as elsewhere.
 - **Older pods.** Triggers on `loan`, `installment` and `loan_repayment` refuse the same changes from a
   version that does not know the table.
 - **Repudiation.** The row keeps the actor who asked, the time and the bank day. Status changes are

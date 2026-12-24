@@ -191,8 +191,8 @@ class TerminationService(
     }
 
     /**
-     * Runs [work] as synthetic or real as the request that decided [exit], whoever retries it. The ledger binds
-     * a reference to that origin and refuses the other one.
+     * Runs [work] as synthetic or real as the request that decided [exit], whoever retries it, so that calls to
+     * other services carry that origin. The ledger binds a reference to it and refuses the other one.
      */
     private fun <T> withStoredTaint(exit: LoanExit, work: () -> Uni<T>): Uni<T> = Uni.createFrom().deferred {
         CoroutineScope(Dispatchers.Unconfined).async {

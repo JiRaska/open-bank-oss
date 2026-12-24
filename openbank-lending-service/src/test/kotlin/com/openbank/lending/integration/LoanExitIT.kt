@@ -151,7 +151,7 @@ class LoanExitIT {
     }
 
     @Test
-    fun `an exit is posted and published as real or synthetic as it was decided, whoever retries it`() {
+    fun `an exit is posted as real or synthetic as it was decided, whoever retries it`() {
         listOf(false, true).forEach { decidedAs ->
             val f = quoted()
             val quote = quoteOf(f)
@@ -164,13 +164,6 @@ class LoanExitIT {
             assertThat(status(f)).isEqualTo("CLOSED")
             assertThat(ledger.taints["settle-$quote-principal"]).containsExactly(decidedAs, decidedAs)
             assertThat(ledger.taints["settle-$quote-compensation"]).containsExactly(decidedAs, decidedAs)
-            assertThat(
-                one(
-                    "SELECT synthetic::text FROM lending_outbox WHERE aggregate_id = ? " +
-                        "AND event_type = 'credit.loan.transition' AND payload::jsonb->>'toState' = 'CLOSED'",
-                    f.loan,
-                ),
-            ).isEqualTo(decidedAs.toString())
         }
     }
 
