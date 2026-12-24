@@ -128,6 +128,14 @@ quarkus:
       # a dev seal is not evidence of anything and nobody is relying on it (ADR-0172 D2).
       allow-ephemeral-seals: true
 "%test":
+  mp:
+    messaging:
+      incoming:
+        party-events-in:
+          connector: smallrye-in-memory
+      outgoing:
+        erasure-outcomes-out:
+          connector: smallrye-in-memory
   quarkus:
     oidc:
       enabled: false
@@ -214,6 +222,12 @@ mp:
         ssl.truststore.type: ${KAFKA_SSL_TRUSTSTORE_TYPE:PKCS12}
         ssl.truststore.password: ${KAFKA_SSL_TRUSTSTORE_PASSWORD:}
     outgoing:
+      # What this service did with the data of an erased party; party-service alerts on a missing answer.
+      erasure-outcomes-out:
+        connector: smallrye-kafka
+        topic: openbank.party.erasure-outcomes
+        value:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
       document-events-out:
         connector: smallrye-kafka
         client.id: document-service-${quarkus.uuid}
@@ -221,6 +235,17 @@ mp:
         value.serializer: org.apache.kafka.common.serialization.StringSerializer
         key.serializer: org.apache.kafka.common.serialization.StringSerializer
     incoming:
+      # GDPR Art. 17 (#15755). A failed erasure is parked and can be replayed: every step can be repeated.
+      party-events-in:
+        connector: smallrye-kafka
+        topic: openbank.party.events
+        failure-strategy: dead-letter-queue
+        dead-letter-queue:
+          topic: openbank.dlq.document.party-events-in
+          value:
+            serializer: org.apache.kafka.common.serialization.StringSerializer
+        value:
+          deserializer: org.apache.kafka.common.serialization.StringDeserializer
       # ADR-0162 D7: onboarding wiring — consumes account-service's own AccountCreated event
       # (same topic balance-service's BalanceInitConsumer already consumes) so document-service
       # stays off the synchronous account-opening path (ADR-0086) entirely.

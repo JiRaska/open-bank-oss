@@ -319,7 +319,7 @@ openbank:
       # Every service that answers PARTY_ERASED on openbank.party.erasure-outcomes. A service is added in
       # the PR that makes it answer; the gate erasure-handling-declared compares this list with
       # openbank-libs/governance/erasure-handling.yaml.
-      expected-services: "openbank-campaign-service,openbank-consent-service,openbank-loyalty-service,openbank-party-service,openbank-referral-service"
+      expected-services: "openbank-campaign-service,openbank-consent-service,openbank-dispute-service,openbank-document-service,openbank-lending-service,openbank-loyalty-service,openbank-party-service,openbank-pension-service,openbank-referral-service"
       # How long a service may take before the erasure counts as unanswered.
       answer-within: "${PARTY_ERASURE_ANSWER_WITHIN:PT24H}"
       monitor-every: "${PARTY_ERASURE_MONITOR_EVERY:5m}"

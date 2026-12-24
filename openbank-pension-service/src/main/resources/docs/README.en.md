@@ -258,3 +258,12 @@ package follows the feature rather than the mutated class. Quarkus, Pact, migrat
 suites remain outside PIT and continue to run in the ordinary test gate. Run the local measurement with
 `./gradlew :openbank-pension-service:pitest`; the report is written to
 `openbank-pension-service/build/reports/pitest/`.
+
+## Erasure of a party (GDPR Art. 17)
+
+On `PARTY_ERASED` nothing is deleted yet. ADR-0334 leaves the retention period to the pension law of each product
+pack and no pack states one, so every dataset is reported as **kept, decision pending** (issue #15755).
+Beneficiaries and claimants named in a contract are other persons; the report does not cover their own rights.
+
+The answer goes to `openbank.party.erasure-outcomes`; party-service alerts when it is missing. A failed run is parked
+in `openbank.dlq.pension.party-events-in` and can be replayed. See `docs/runbooks/party-erasure.md`.

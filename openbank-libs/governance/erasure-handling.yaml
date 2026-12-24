@@ -79,15 +79,17 @@ services:
     consumer: PartyErasureConsumer
     reports: false
   openbank-dispute-service:
-    handling: not-handled
-    reason: 'Disputes, evidence, timeline and complaints keep the party id or free text.'
+    handling: consumes
+    consumer: PartyErasureConsumer
+    reports: true
     open_decision: 'ADR-0118 says 5 years, governance.yaml and the service docs say 7.'
   openbank-document-renderer:
     handling: no-party-data
     reason: 'Stateless: request-scoped HTML and PDF bytes, no datastore.'
   openbank-document-service:
-    handling: not-handled
-    reason: 'Documents, signer lists and rendered PDFs with names, addresses and IBANs.'
+    handling: consumes
+    consumer: PartyErasureConsumer
+    reports: true
     open_decision: 'The service docs say 10 years, without a start date and without telling contracts from other documents.'
   openbank-domestic-payment:
     handling: not-handled
@@ -128,8 +130,9 @@ services:
     handling: not-handled
     reason: 'Not assessed yet. The schema keeps a party id.'
   openbank-lending-service:
-    handling: not-handled
-    reason: 'Applications, loans, decline reviews and free-text collateral descriptions keep the party id.'
+    handling: consumes
+    consumer: PartyErasureConsumer
+    reports: true
     open_decision: 'Loans have 7 years after closure in the service docs. Nothing decides the period for applications that never became a loan.'
   openbank-loyalty-service:
     handling: consumes
@@ -158,8 +161,9 @@ services:
     reason: 'Unit orders and holdings lead to a party only through a pension contract id.'
     open_decision: 'Follows the pension-service decision.'
   openbank-pension-service:
-    handling: not-handled
-    reason: 'Contracts, beneficiaries, death claims with third-party names and IBANs, suitability answers.'
+    handling: consumes
+    consumer: PartyErasureConsumer
+    reports: true
     open_decision: 'ADR-0334 leaves the period to the pension law of each pack; no pack states one.'
   openbank-pid-service:
     handling: consumes

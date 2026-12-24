@@ -230,3 +230,12 @@ ocenění a reportingu. Tyto testy popisují doménové chování i tam, kde pac
 než mutované třídě. Quarkus, Pact, migrační a infrastrukturní suity zůstávají mimo PIT a nadále
 běží v běžném test gate. Lokální měření spustí `./gradlew :openbank-pension-service:pitest`;
 report zapíše do `openbank-pension-service/build/reports/pitest/`.
+
+## Výmaz party (GDPR čl. 17)
+
+Na `PARTY_ERASED` se zatím nic nemaže. ADR-0334 nechává dobu uchování na penzijním zákonu daného balíčku a žádný
+balíček ji neuvádí, proto se vše hlásí jako **ponechané, čeká na rozhodnutí** (issue #15755).
+Obmyšlené a oprávněné osoby ve smlouvě jsou jiné osoby; hlášení jejich vlastní práva nepokrývá.
+
+Odpověď jde do `openbank.party.erasure-outcomes`; když chybí, party-service vyvolá alert. Neúspěšný běh se odloží do
+`openbank.dlq.pension.party-events-in` a dá se přehrát. Viz `docs/runbooks/party-erasure.md`.

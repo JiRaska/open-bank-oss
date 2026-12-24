@@ -43,6 +43,16 @@ No data leaves the EU/EEA region.
 
 Each evidence entry is chained by hashing its identity, the previous entry's hash and its `submittedAt` timestamp. The timestamp enters the hash in **round-trip-canonical form** — the UTC instant truncated to microseconds, which is exactly what the Postgres `TIMESTAMPTZ` column stores and returns. Hashing the application-side `OffsetDateTime.toString()` verbatim is a latent defect: nanosecond precision and a `+01:00`/`+02:00` offset do not survive a database round trip, so `GET /api/v1/disputes/{id}/evidence/verify` would recompute a different hash and report an intact chain as broken. Canonicalising at record time keeps the chain verifiable over the real persistence path (#16473).
 
+### Erasure of a party (`PARTY_ERASED`)
+
+Nothing is deleted. ADR-0118 states 5 years for disputes and complaints, `governance.yaml` states 7, so all of it is
+reported as **kept, decision pending** (issue #15755). Evidence is hash-chained: redacting one record would break the
+proof of the others. A complaint carries no party id; one that names neither a dispute nor a disputed account of the
+party is not found by the erasure.
+
+The answer goes to `openbank.party.erasure-outcomes`; party-service alerts when it is missing. A failed run is parked
+in `openbank.dlq.dispute.party-events-in` and can be replayed. See `docs/runbooks/party-erasure.md`.
+
 ### Retention (Art. 5(1)(e))
 
 | Record | Retention |
