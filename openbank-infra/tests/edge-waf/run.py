@@ -306,7 +306,9 @@ def run(tag, pols, alloy):
             ms = sorted(t for _, t in res)[2]
             codes = {c for c, _ in res}
             check(ms < BUDGET_MS, f"{name}: {k} costs {ms:.0f} ms, budget {BUDGET_MS}")
-            refused = mode == "On" and (body or r[3] is None)  # a policy that reads no bodies cannot refuse one
+            # A policy cannot refuse input it does not read: a body, or a cookie its header cap leaves out.
+            unread = (r[3] is not None and not body) or ("cookie" in r[2] and any("!REQUEST_HEADERS:Cookie" in d for d in cfg["directives"]))
+            refused = mode == "On" and not unread
             want = OVER_CAP.get(k, 200) if refused else 200
             check(codes == {want}, f"{name}: {k} answers {want} ({codes})")
         got = counters(admin).get(name, {})
