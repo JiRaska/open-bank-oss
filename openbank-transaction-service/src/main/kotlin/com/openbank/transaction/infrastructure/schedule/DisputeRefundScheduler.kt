@@ -27,12 +27,15 @@ class DisputeRefundScheduler(
     private val enabled: Boolean,
     @ConfigProperty(name = "openbank.transaction.dispute-refund.interval", defaultValue = "PT10S")
     private val interval: Duration,
+    @ConfigProperty(name = "quarkus.scheduler.enabled", defaultValue = "true")
+    private val scheduled: Boolean,
 ) {
     private var liveness: WorkflowLivenessRecorder? = null
 
     @PostConstruct
     fun register() {
-        liveness = metrics.registerWorkflowLiveness("dispute-refund", interval)
+        // A Temporal worker pod runs no schedule; a heartbeat there would only ever read as stale.
+        if (scheduled) liveness = metrics.registerWorkflowLiveness("dispute-refund", interval)
     }
 
     @Scheduled(

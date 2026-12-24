@@ -112,7 +112,10 @@ zadávání syntetických transakcí a dokončete běžící syntetická workflo
 - Zaúčtování, které hlavní kniha trvale odmítne, a převod mezi dvěma účty téhož zákazníka dostanou také pracovníci jako `MANUAL_DUE`.
 - O odmítnutém požadavku se znovu rozhoduje jen s vyšším `refundAttempt`, poté co dispute-service nárok opraví.
 - Vyšší `refundAttempt` v jiném stavu dostane odpověď, ale nikdy se nezaúčtuje: znovu `MANUAL_DUE`, dokud platbu dluží pracovník, jinak `REFUSED`.
-- Stavy a postup: `docs/runbooks/unauthorised-payment-refund.md`.
+- Než se přepínač zapne, musí být v Temporalu aktuální (Current) worker z image, který obsahuje kód vracení. Starší worker opakuje zaúčtování, které hlavní kniha trvale odmítla, donekonečna, takže vrácení zůstane `BOOKING`. `temporal worker deployment describe --name payment-execution` musí jako aktuální build ID ukázat digest nového image.
+- Výsledky včetně `MANUAL_DUE` odcházejí přes outbox. Dokud je `OPENBANK_OUTBOX_DISPATCH_ENABLED` `false`, zůstane reklamace `REQUESTED`.
+- Změna přepínače změní i manifest workerů, a tím jednou restartuje každý jejich pod.
+- Stavy, celá kontrola a postup: `docs/runbooks/unauthorised-payment-refund.md`.
 
 ## Deploy
 

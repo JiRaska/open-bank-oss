@@ -80,7 +80,8 @@ dispute-service asks for a refund once two people accepted the claim. The reques
 - **`RECEIVED` for minutes:** account-service or the database is unavailable; the log says
   `stays RECEIVED and is retried`. Nothing is lost.
 - **`BOOKING` for minutes:** the payment workflow `payment-<refund_transaction_id>` is waiting for the
-  ledger. Look at it in Temporal.
+  ledger. Look at it in Temporal. If the ledger refuses the posting for good and the activity is still
+  retried, a worker without the refund code runs it: see "The payment worker" below.
 - **`REFUSED`** is decided again only when dispute-service sends a higher `attempt`. In any other state a
   higher attempt is answered but never booked.
 - **No row:** the request was dead-lettered to
@@ -105,6 +106,48 @@ WHERE refund_reason = 'DECIDED_BEFORE_REFUNDS' ORDER BY refund_due_date;
 
 Look up whether each customer was already paid by hand. Then correct the claim with the debited
 amount, approve it, and wait for `MANUAL_DUE`. Record the earlier payment, or pay now and record that.
+
+### The outcome events
+
+transaction-service reports every outcome through its outbox, also `MANUAL_DUE` while the switch is off.
+While `OPENBANK_OUTBOX_DISPATCH_ENABLED` is `false` on its API, no outcome leaves the service: the dispute
+stays `REQUESTED` until the alert fires. So dispatch must run before staff approve refunds at all. Until
+then read the state in `dispute_refunds`.
+
+### The payment worker
+
+The step that ends a refund after a final refusal by the ledger runs in the retained Temporal worker, not
+in the API pods. Workers are pinned to an image and auto-deploy does not update them. With an older worker
+such a refund stays `BOOKING` and never becomes `MANUAL_DUE`.
+
+1. Prepare a worker from an image that contains the refund code and make its version Current, as described
+   in `openbank-transaction-service/src/main/resources/docs/temporal-worker-versioning.en.md`. The image tag
+   ends with the commit it was built from. This must succeed, with the merge commit of the refund change:
+   `git merge-base --is-ancestor <refund merge commit> <commit of the image>`.
+2. Prove that this worker is Current:
+
+   ```sh
+   temporal --address temporal-frontend.temporal.svc.cluster.local:7233 \
+     --namespace openbank-payments worker deployment describe --name payment-execution
+   temporal --address temporal-frontend.temporal.svc.cluster.local:7233 \
+     --namespace openbank-payments worker deployment describe-version \
+     --deployment-name payment-execution --build-id <digest of the new image>
+   ```
+
+   The current version must have the new digest as its build ID, no other version may be ramping, and
+   the version must list both the workflow and the activity task queue `openbank-payment-execution`.
+3. Only then switch on. After the first refund, `temporal workflow describe --workflow-id
+   payment-<refund_transaction_id>` must show the same build ID.
+
+Routing back to an older worker needs the switch off first. A running workflow stays with the version it
+started on. `test_retained_worker.py` rejects a manifest with the switch on while it has only workers
+from before the refund change. It cannot see which version is Current; step 2 does that.
+
+A change of the switch, like every change of the API pod template, also restarts each retained worker pod
+once, because the workers are rendered from that template. A worker has one replica, so its tasks wait
+in Temporal for the restart and continue afterwards.
+
+### Gaps in the code
 
 Two gaps must be closed in the code first. Until then staff cover them, and the switch stays off:
 

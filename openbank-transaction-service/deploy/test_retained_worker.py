@@ -305,6 +305,25 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
             ))
         self.assertEqual(self.worker_documents, expected, self.rerender_message())
 
+    def refund_switch_refusal(self, api_env, digests):
+        """Refunds end in a workflow activity, so the switch needs a worker that has its code."""
+        built_before_refunds = {self.legacy_digest, self.candidate_digest}
+        if api_env.get("UNAUTHORISED_REFUND_ENABLED") != "true" or set(digests) - built_before_refunds:
+            return None
+        return ("UNAUTHORISED_REFUND_ENABLED needs a retained worker built after the refund change, and it "
+                "must be Current in Temporal: docs/runbooks/unauthorised-payment-refund.md")
+
+    def test_refund_switch_stays_off_while_every_worker_predates_refunds(self):
+        digests = [doc["spec"]["template"]["metadata"]["annotations"]["openbank.tech/worker-image-digest"]
+                   for doc in self.worker_documents if doc["kind"] == "Deployment"]
+        self.assertGreaterEqual(len(digests), 2)
+        self.assertIsNone(self.refund_switch_refusal(self.env(self.rollout), digests))
+
+        on = {"UNAUTHORISED_REFUND_ENABLED": "true"}
+        old = [self.legacy_digest, self.candidate_digest]
+        self.assertIn("built after the refund change", self.refund_switch_refusal(on, old))
+        self.assertIsNone(self.refund_switch_refusal(on, old + ["a" * 64]))
+
     def test_worker_yaml_has_no_aliases_for_security_inventory(self):
         text = (self.repo / "openbank-infra/gitops/components/payments" /
                 "transaction-temporal-workers.yaml").read_text(encoding="utf-8")

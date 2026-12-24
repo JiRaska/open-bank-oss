@@ -122,7 +122,10 @@ worker before running a version that does not understand the origin column.
 - A posting the ledger refuses for good, and a transfer between two accounts of one customer, also go to staff as `MANUAL_DUE`.
 - A refused request is decided again only under a higher `refundAttempt`, after dispute-service corrected the claim.
 - A higher `refundAttempt` in any other state is answered but never booked: `MANUAL_DUE` again while a person owes the payment, otherwise `REFUSED`.
-- States and what to do: `docs/runbooks/unauthorised-payment-refund.md`.
+- Before the switch goes on, a retained Temporal worker built from an image with the refund code must be Current. An older worker retries a posting the ledger refuses for good without end, so the refund stays `BOOKING`. `temporal worker deployment describe --name payment-execution` must show the new image digest as the current build ID.
+- Outcomes, `MANUAL_DUE` included, leave through the outbox. While `OPENBANK_OUTBOX_DISPATCH_ENABLED` is `false`, the dispute stays `REQUESTED`.
+- Changing the switch also changes the worker manifest, which restarts each retained worker pod once.
+- States, the full check and what to do: `docs/runbooks/unauthorised-payment-refund.md`.
 
 ## Deploy
 
