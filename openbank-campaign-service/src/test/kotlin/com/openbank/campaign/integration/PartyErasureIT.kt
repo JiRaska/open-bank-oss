@@ -198,8 +198,8 @@ class PartyErasureIT {
             "campaign_bulk_recipients" to
                 "INSERT INTO campaign_bulk_recipients (run_id, party_id) VALUES ('$held', ?)",
             "campaign_journey_start_intents" to
-                "INSERT INTO campaign_journey_start_intents (campaign_id, party_id, enrolment_id, journey_type, source, " +
-                "experiment_cohort) VALUES ('$campaign', ?, gen_random_uuid(), 'LINEAR', 'DIRECT', 'TREATMENT')",
+                "INSERT INTO campaign_journey_start_intents (campaign_id, party_id, enrolment_id, journey_type, " +
+                "source, experiment_cohort) VALUES ('$campaign', ?, gen_random_uuid(), 'LINEAR', 'DIRECT', 'TREATMENT')",
         ).forEach { (table, insert) ->
             val party = UUID.randomUUID()
             whileOpen(party, "pg_advisory_xact_lock_shared", insert) { probe.erase(party) }
