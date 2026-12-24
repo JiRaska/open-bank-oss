@@ -25,9 +25,11 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Alternative
 import jakarta.inject.Inject
 import org.jboss.logging.Logger
+import java.math.BigDecimal
 import java.time.Clock
 import java.time.LocalDate
 import java.util.UUID
+import java.util.concurrent.CancellationException
 
 /**
  * Real [LedgerPostingPort]: posts the loan book's cash events to ledger-service as balanced
@@ -136,11 +138,22 @@ class RestLedgerPostingAdapter(
             LedgerReceipt(result, bookedAmount(response.entity))
         }
 
-    /** What the stored journal debits: every lending journal is balanced in one currency. */
-    private fun bookedAmount(journal: JournalResponse?): Money? = journal?.lines.orEmpty()
-        .filter { it.side == "DEBIT" }
-        .map { Money.of(it.amount, it.currencyCode) }
-        .reduceOrNull { sum, line -> sum + line }
+    /**
+     * What the stored journal debits: every lending journal is balanced in one currency. Null if that cannot be
+     * told. The journal is booked already, so an unreadable answer must not fail the posting.
+     */
+    @Suppress("TooGenericExceptionCaught") // Whatever is wrong with the lines, the answer is "unknown".
+    private fun bookedAmount(journal: JournalResponse?): Money? = try {
+        journal?.lines.orEmpty()
+            .filter { requireNotNull(it.side) == "DEBIT" }
+            .map { Money.of(BigDecimal(requireNotNull(it.amount)), requireNotNull(it.currencyCode)) }
+            .reduceOrNull { sum, line -> sum + line }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: RuntimeException) {
+        log.warnf("The lines of ledger journal %s cannot be read: %s", journal?.id, e.javaClass.simpleName)
+        null
+    }
 
     private fun buildRequest(posting: LedgerPosting): PostJournalRequest = LendingJournalFactory.buildRequest(
         posting = posting,

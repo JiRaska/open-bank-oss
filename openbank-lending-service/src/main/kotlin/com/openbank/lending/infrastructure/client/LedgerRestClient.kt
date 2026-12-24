@@ -79,4 +79,8 @@ data class JournalResponse(
     val lines: List<JournalLineResponse>? = null,
 )
 
-data class JournalLineResponse(val side: String, val amount: BigDecimal, val currencyCode: String)
+/**
+ * Read only to compare amounts, so it accepts whatever the ledger sends: the journal is booked by then, and a
+ * line that cannot be read must not fail the posting. [amount] is text for the same reason.
+ */
+data class JournalLineResponse(val side: String? = null, val amount: String? = null, val currencyCode: String? = null)

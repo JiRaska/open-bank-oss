@@ -20,6 +20,7 @@ import com.openbank.lending.domain.model.Loan
 import com.openbank.lending.domain.model.LoanApplication
 import com.openbank.lending.domain.model.LoanExitKind
 import com.openbank.lending.domain.model.LoanStatus
+import com.openbank.lending.infrastructure.adapter.UnreadableLedgerAnswers
 import com.openbank.lending.infrastructure.compliance.CompliancePackGuard
 import com.openbank.lending.infrastructure.persistence.entity.SettlementQuoteEntity
 import com.openbank.lending.infrastructure.persistence.repository.SettlementQuoteRepository
@@ -38,6 +39,7 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.assertj.core.api.Assertions.catchThrowable
+import org.assertj.core.api.SoftAssertions
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
@@ -259,6 +261,24 @@ class LoanExitTest {
         journalOfTheOldVersion("11900.00")
         settle()
         assertThat(earlierJournals("different")).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `an exit is completed when the amount in the ledger's answer cannot be read`() {
+        val softly = SoftAssertions()
+        UnreadableLedgerAnswers.lines.forEach { (case, lines) ->
+            loan = loan.copy(status = LoanStatus.SETTLEMENT_QUOTED)
+            quote.settledAt = null
+            receipts.exits.clear()
+            val adapter = UnreadableLedgerAnswers.adapter(lines, clock)
+            every { ledger.postForReceipt(any()) } answers { adapter.postForReceipt(firstArg()) }
+            val before = earlierJournals("unknown")
+
+            softly.assertThatCode { settle() }.describedAs("[$case]").doesNotThrowAnyException()
+            softly.assertThat(loan.status).describedAs("[$case]").isEqualTo(LoanStatus.CLOSED)
+            softly.assertThat(earlierJournals("unknown") - before).describedAs("[$case]").isEqualTo(2.0)
+        }
+        softly.assertAll()
     }
 
     @Test

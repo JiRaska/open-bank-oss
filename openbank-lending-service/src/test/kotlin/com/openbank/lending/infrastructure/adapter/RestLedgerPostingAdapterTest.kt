@@ -23,6 +23,7 @@ import io.mockk.verify
 import io.smallrye.mutiny.Uni
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.assertj.core.api.SoftAssertions
 import org.jboss.resteasy.reactive.RestResponse
 import org.junit.jupiter.api.Test
 import java.time.Clock
@@ -206,6 +207,30 @@ class RestLedgerPostingAdapterTest {
     }
 
     @Test
+    fun `lines that cannot be read fail no posting that the ledger has booked`() {
+        val softly = SoftAssertions()
+        UnreadableLedgerAnswers.lines.forEach { (case, lines) ->
+            val real = UnreadableLedgerAnswers.adapter(lines, clock)
+            val accrual = posting(PostingKind.INTEREST_ACCRUAL)
+                .copy(accountingDate = java.time.LocalDate.parse("2026-05-30"))
+
+            mapOf<String, () -> Any?>(
+                "repayment" to { real.post(posting(PostingKind.PRINCIPAL_REPAYMENT)).await().indefinitely() },
+                "disbursement" to { real.postConfirmedDisbursement(posting()).await().indefinitely() },
+                "accrual" to { real.postPreparedAccrual(real.prepareAccrual(accrual)).await().indefinitely() },
+                "backfill" to { real.postReportingReplay(posting()).await().indefinitely() },
+                "exit" to {
+                    val receipt = real.postForReceipt(posting()).await().indefinitely()
+                    assertThat(receipt).isEqualTo(LedgerReceipt(LedgerPostResult.REPLAYED, null))
+                },
+            ).forEach { (caller, post) ->
+                softly.assertThatCode { post() }.describedAs("[$case/$caller]").doesNotThrowAnyException()
+            }
+        }
+        softly.assertAll()
+    }
+
+    @Test
     fun `the receipt carries the amount of the stored journal, not the requested one`() {
         every { config.systemActorId() } returns actor
         fun receipt(lines: List<JournalLineResponse>?): LedgerReceipt {
@@ -218,8 +243,8 @@ class RestLedgerPostingAdapterTest {
         }
 
         val stored = listOf(
-            JournalLineResponse("DEBIT", java.math.BigDecimal("11900.0000"), "EUR"),
-            JournalLineResponse("CREDIT", java.math.BigDecimal("11900.0000"), "EUR"),
+            JournalLineResponse("DEBIT", "11900.0000", "EUR"),
+            JournalLineResponse("CREDIT", "11900.0000", "EUR"),
         )
 
         assertThat(receipt(stored).result).isEqualTo(LedgerPostResult.REPLAYED)
