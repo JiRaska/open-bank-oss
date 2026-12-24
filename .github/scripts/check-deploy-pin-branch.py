@@ -83,6 +83,8 @@ FLEET_REF = re.compile(r"^(" + re.escape(REGISTRY) + r"/openbank-[a-z0-9-]+)"
 # component's own image. Only the digest-pinned form is recognised; anything else fails closed.
 MIRROR_REF = re.compile(re.escape(REGISTRY) + r"/(?:docker-hub|ecr-public|ghcr|k8s|mirror-gcr|quay)"
                         r"(?:/[a-z0-9][a-z0-9._-]*)+(?::[A-Za-z0-9_][A-Za-z0-9._-]{0,127})?@sha256:[0-9a-f]{64}")
+# Shared tool images of this platform that jobs run next to a service. Exact names, digest only.
+HELPER_REF = re.compile(re.escape(REGISTRY) + r"/openbank-sandbox-(?:alpine-k8s|python)@sha256:[0-9a-f]{64}")
 POD_TEMPLATE_KINDS = {"Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job", "Rollout"}
 CONTAINER_KEYS = ("containers", "initContainers", "ephemeralContainers")
 
@@ -462,7 +464,7 @@ def derived_image(files):
         if data.lower().count(REGISTRY.encode()) != len(fleet):
             return None
         for image in fleet:
-            if MIRROR_REF.fullmatch(image):
+            if MIRROR_REF.fullmatch(image) or HELPER_REF.fullmatch(image):
                 continue
             match = FLEET_REF.fullmatch(image)
             if not match:
@@ -1602,13 +1604,16 @@ def self_test():
         mirror = f"{REGISTRY}/ghcr/cloudnative-pg/postgresql:18.7@sha256:" + "a" * 64
         sidecar = f"{REGISTRY}/docker-hub/openpolicyagent/opa:1.23.3@sha256:" + "b" * 64
 
+        helper = f"{REGISTRY}/openbank-sandbox-python@sha256:" + "c" * 64
+
         def cluster(image, kind="Cluster", api="postgresql.cnpg.io/v1", key="imageName"):
             return {"p.yaml": f"apiVersion: {api}\nkind: {kind}\nspec:\n  {key}: {image}\n".encode()}
 
         def pod(image):
             return {"s.yaml": f"kind: Pod\nspec:\n  containers:\n    - name: x\n      image: {image}\n".encode()}
         for label, extra in (("a mirrored database image", cluster(mirror)),
-                             ("a mirrored sidecar image", pod(sidecar))):
+                             ("a mirrored sidecar image", pod(sidecar)),
+                             ("a shared helper image", pod(helper))):
             if derived_image({**good, **extra}) != svc_image:
                 failures.append(f"derived_image: {label} hid the service image")
         if derived_image({**cluster(mirror), **pod(sidecar)}) is not None:
@@ -1627,6 +1632,9 @@ def self_test():
                     f"kind: ConfigMap\ndata:\n  x: {second}\n").encode()}),
                 ("mirrored sidecar without a digest", pod(sidecar.split("@")[0])),
                 ("mirrored database without a digest", cluster(mirror.split("@")[0])),
+                ("helper image without a digest", pod(helper.split("@")[0] + ":x")),
+                ("image named like a helper", pod(helper.replace("python", "python-x"))),
+                ("helper image as a database image", cluster(helper)),
                 ("unknown mirror namespace", pod(sidecar.replace("docker-hub", "elsewhere"))),
                 ("service image as a database image", cluster(second + "@sha256:" + "a" * 64)),
                 ("mirrored image on another kind", cluster(mirror, kind="ConfigMap")),
@@ -1761,7 +1769,8 @@ def render_real_component():
         manifests = (real / COMPONENTS_DIR / component).glob("*.yaml")
         refs = {m.group(1) for f in manifests
                 for m in re.finditer(r"image:\s*[\"']?(\S+?)(?::[^\s@\"']+)?(?:@[^\s\"']+)?[\"']?\s*$", f.read_text(), re.M)
-                if m.group(1).startswith(REGISTRY + "/openbank-")}
+                if m.group(1).startswith(REGISTRY + "/openbank-")
+                and not HELPER_REF.fullmatch(m.group(0).split("image:", 1)[1].strip().strip("\"'"))}
         if component in PINNABLE and refs != {image}:
             failures.append(f"render {component}: manifest image name(s) {sorted(refs)} != PINNABLE {image!r}")
             continue
