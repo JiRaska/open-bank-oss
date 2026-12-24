@@ -166,7 +166,8 @@ internal class ProductShadowPersistenceIT {
         sql(
             "INSERT INTO interest_product_shadow_input " +
                 "(id, source_kind, source_id, status, attempts, next_attempt_at, created_at) VALUES " +
-                "('$id', 'ACCRUAL', '${UUID.randomUUID()}', 'PENDING', 0, '2000-01-01Z', '2000-01-01Z')",
+                "('$id', 'ACCRUAL', '${UUID.randomUUID()}', 'PENDING', 0, " +
+                "'2000-01-01T00:00:00Z', '2000-01-01T00:00:00Z')",
         )
         val late = onEventLoop { queue.claim(1) }.single()
         assertThat(late.id).isEqualTo(id)
