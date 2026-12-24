@@ -188,6 +188,12 @@ with no `else`, so a template without copy fails to compile. The six `PENSION_*`
 through `PensionCopy`: subjects are constant per template and language, values are HTML-escaped, and
 `PENSION_PAYOUT_ACCOUNT_CHANGED` is a SECURITY notice that cannot be muted.
 
+### A payment that was approved but not carried out
+
+`PAYMENT_RELEASE_FAILED` names the payment and the business and says that no money left the account. It
+gives no reason, and a `reason` in the source event is not used. `APPROVAL_REJECTED` still shows the
+reason, because a signer wrote it.
+
 ### AI assistant connection approval
 
 `MCP_CONNECT_APPROVAL` is a security push with fixed connection-specific copy
