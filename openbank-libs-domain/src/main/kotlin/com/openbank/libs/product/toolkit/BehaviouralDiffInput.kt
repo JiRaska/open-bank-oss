@@ -214,6 +214,7 @@ object BehaviouralDiffInput {
     private val STATE_KEYS = setOf(
         "currency", "balance", "accruedInterest", "openedOn", "segment", "monthlyTurnover",
         "aggregatePocketBalance", "events", "balanceSamples", "parameters",
+        "maturesOn",
     )
 
     @Suppress("UNCHECKED_CAST")

@@ -119,6 +119,9 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
 
         private inner class Running(val start: BigDecimal, var accrued: BigDecimal) {
             var balance: BigDecimal = start
+
+            /** End of the current term; a roll-over in this evaluation moves it. Null is the first term. */
+            var maturesOn: LocalDate? = state.maturesOn
         }
 
         fun finish(): List<Instruction> = out.toList()
@@ -191,7 +194,7 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
         }
 
         /** v1 always measures from [ProductState.openedOn], so it knows the first term only; its semantics are frozen. */
-        private fun maturityDate(): LocalDate = state.maturesOn?.takeIf { v2 }
+        private fun maturityDate(): LocalDate = running?.maturesOn
             ?: state.openedOn.plusMonths(revision.termDeposit!!.termMonths.toLong())
 
         private fun accrue() {
@@ -341,17 +344,21 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
                         )
                     }
                 }
-                MaturityAction.ROLL_OVER -> emit(
-                    Instruction.Schedule(
-                        ruleId,
-                        revision.revisionHash,
-                        revision.irVersion,
-                        Hook.SCHEDULED,
-                        event.tag ?: "",
-                        Cadence.AT_MATURITY,
-                        today.plusMonths(term.termMonths.toLong()),
-                    ),
-                )
+                MaturityAction.ROLL_OVER -> {
+                    val nextMaturity = today.plusMonths(term.termMonths.toLong())
+                    running?.maturesOn = nextMaturity
+                    emit(
+                        Instruction.Schedule(
+                            ruleId,
+                            revision.revisionHash,
+                            revision.irVersion,
+                            Hook.SCHEDULED,
+                            event.tag ?: "",
+                            Cadence.AT_MATURITY,
+                            nextMaturity,
+                        ),
+                    )
+                }
             }
         }
 

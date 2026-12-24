@@ -222,6 +222,27 @@ class ProductIrV2Test {
     }
 
     @Test
+    fun `an AT_MATURITY schedule after a roll-over in one evaluation uses the new term`() {
+        val mature = """{ "ruleId": "scheduled.mature", "trigger": "MATURITY", "action": { "type": "MATURE" } }"""
+        val notice = """{ "ruleId": "scheduled.notice", "trigger": "MATURITY", "action":
+            { "type": "SCHEDULE", "hook": "scheduled", "tag": "NOTICE", "cadence": "AT_MATURITY" } }"""
+        assertThat(termV2Json).contains(mature)
+        val rollOver = ProductIrParser.parse(
+            termV2Json.replace("\"maturityAction\": \"CAPITALISE\"", "\"maturityAction\": \"ROLL_OVER\"")
+                .replace(mature, "$mature, $notice"),
+        )
+        val termMonths = rollOver.termDeposit!!.termMonths.toLong()
+        val state = IrFixtures.state(openedOn = IrFixtures.day.minusMonths(termMonths))
+
+        val out = interpreter.evaluate(rollOver, state, ProductEvent(Hook.SCHEDULED, tag = "MATURITY"), clock)
+
+        val secondMaturity = IrFixtures.day.plusMonths(termMonths)
+        assertThat(out.filterIsInstance<Instruction.Schedule>().map { it.tag to it.at })
+            .containsExactly("MATURITY" to secondMaturity, "NOTICE" to secondMaturity)
+        assertThat(ProductStateTransition.apply(state, out, IrFixtures.day).maturesOn).isEqualTo(secondMaturity)
+    }
+
+    @Test
     fun `PAY_OUT pays the posted interest, never the written-off residue`() {
         val payOut = termV2.copy(termDeposit = termV2.termDeposit!!.copy(maturityAction = MaturityAction.PAY_OUT))
         val state = IrFixtures.state(accrued = "41.096", openedOn = IrFixtures.day.minusMonths(12))

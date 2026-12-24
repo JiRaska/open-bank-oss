@@ -421,10 +421,14 @@ balance:
   check on the same hook;
 - an accrual followed by a capitalisation or forfeiture on the same hook.
 
-This difference is intentional: v1's snapshot reads are the defect this version
-fixes. The (1, 2) row of the determinism gate's equivalence table therefore has kind
+It also differs for a deposit that has rolled over: v1 applies the early-withdrawal
+penalty in the first term only, v2 in every term. That difference is listed as
+`later-term`, with its own test in `GoldenDeterminismTest`.
+
+These differences are intentional: v1's snapshot reads and its first-term-only
+maturity are the defects this version fixes. The (1, 2) row of the determinism gate's equivalence table therefore has kind
 `listed-differences`, not `identical`. Every v1 golden re-tagged as v2 is still
-byte-identical, because none of them does this. The difference is listed as
+byte-identical, because none of them does either. The first difference is listed as
 `running-state`, and `GoldenDeterminismTest` demonstrates it with a v1 revision
 that capitalises then accrues on one hook: it accrues 1.00 under v1 and 1.01 under
 v2. A row of kind `identical` may list no differences, and a `listed-differences`

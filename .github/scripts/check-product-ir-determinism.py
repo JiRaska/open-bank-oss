@@ -76,6 +76,7 @@ EQUIVALENCE: dict[tuple[int, int], dict] = {
         "goldens": "re-tagged as the newer irVersion",
         "differences": {
             "running-state": "capitalise then accrue on one hook differs between v1 and v2",
+            "later-term": "an early withdrawal after a roll-over differs between v1 and v2",
         },
     },
 }

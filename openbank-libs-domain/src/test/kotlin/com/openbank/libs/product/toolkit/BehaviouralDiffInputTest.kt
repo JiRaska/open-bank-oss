@@ -34,6 +34,16 @@ class BehaviouralDiffInputTest {
     }
 
     @Test
+    fun `the initial state carries the maturity of a rolled-over deposit, and rejects a wrong type`() {
+        val opened = "\"openedOn\": \"2026-01-01\""
+        val parsed = BehaviouralDiffInput.parse(good.replace(opened, "$opened, \"maturesOn\": \"2027-01-01\""))
+        assertThat(parsed.portfolio.accounts.single().initialState.maturesOn).isEqualTo(LocalDate.of(2027, 1, 1))
+        assertThatThrownBy { BehaviouralDiffInput.parse(good.replace(opened, "$opened, \"maturesOn\": 20270101")) }
+            .isInstanceOf(ProductInputException::class.java)
+            .hasMessageContaining("portfolio.accounts[0].initialState")
+    }
+
+    @Test
     fun `defaults apply only to the optional members`() {
         val parsed = BehaviouralDiffInput.parse(good.replace("\"materialityThreshold\": \"2.50\", \"seed\": 7,", ""))
         assertThat(parsed.options).isEqualTo(DiffOptions())
