@@ -21,3 +21,8 @@ erDiagram
         timestamptz not_after
         timestamptz expires_at
     }
+    CONSENT_AUTHORISATION {
+        uuid challenge_id PK
+        uuid consent_id
+        timestamptz created_at
+    }

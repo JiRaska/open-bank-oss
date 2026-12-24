@@ -11,11 +11,8 @@ retentionPolicy: 5 years
 evidenceExported: true
 lineage:
   upstream: []
-    # Removed (issue #3982): `psd2-service (api, "triggers")` — the duplicate half of the edge
-    # psd2-service also declared as its own `downstream`. See the note there: psd2-service holds
-    # no sca-service client and no SCA_SERVICE_URL. The callers that really hold a
-    # ScaChallengeClient are account-, consent-, delegation- and document-service, each declared
-    # on its own side.
+    # Callers declare this edge on their own side (issue #3982): account-, consent-, delegation-,
+    # document- and, since #15016, psd2-service.
 databaseLineage:
   ownedDatabases:
     - openbank_sca
