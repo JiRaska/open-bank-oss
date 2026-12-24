@@ -13,9 +13,20 @@ import com.openbank.libs.testing.containers.PostgresRedpandaTestResource
 import com.openbank.libs.vertx.runOnSafeVertxContext
 import com.openbank.party.application.port.`in`.MergePartyCommand
 import com.openbank.party.application.port.`in`.PartyUseCase
+import com.openbank.party.application.port.out.MarketingConsentTracking
+import com.openbank.party.application.port.out.MarketingConsentTrackingRepository
+import com.openbank.party.application.port.out.PartyDocumentFileRepository
+import com.openbank.party.application.port.out.PartyDocumentRepository
 import com.openbank.party.application.port.out.PartyErasureRepository
+import com.openbank.party.application.port.out.PartyPayeeRepository
+import com.openbank.party.domain.model.DocumentType
+import com.openbank.party.domain.model.ErasedPartyException
+import com.openbank.party.domain.model.PartyDocument
+import com.openbank.party.domain.model.PartyDocumentFile
 import com.openbank.party.domain.model.PartyEvents
+import com.openbank.party.domain.model.Payee
 import com.openbank.party.infrastructure.kafka.ErasureOutcomeConsumer
+import com.openbank.party.infrastructure.kafka.MarketingConsentEventConsumer
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
@@ -82,6 +93,16 @@ class PartyErasureIT {
     @Inject lateinit var parties: PartyUseCase
 
     @Inject lateinit var outcomes: ErasureOutcomeConsumer
+
+    @Inject lateinit var consents: MarketingConsentEventConsumer
+
+    @Inject lateinit var tracking: MarketingConsentTrackingRepository
+
+    @Inject lateinit var payees: PartyPayeeRepository
+
+    @Inject lateinit var files: PartyDocumentFileRepository
+
+    @Inject lateinit var documents: PartyDocumentRepository
 
     @Inject lateinit var objectMapper: ObjectMapper
 
@@ -285,6 +306,79 @@ class PartyErasureIT {
         assertThat(onEventLoop { erasures.pendingDecisions() }["openbank-party-service"]).isPositive()
     }
 
+    @Test
+    fun `nothing that arrives for an erased party is stored`() {
+        val erased = seedParty().also { erase(it).then().statusCode(204) }
+        val other = seedParty()
+        val before = LATE_TABLES.map { rows(it, erased) }
+
+        lateWrites(erased).forEach { (name, write) ->
+            assertThat(write()).describedAs(name).isInstanceOf(ErasedPartyException::class.java)
+        }
+        given().contentType("application/json").body("""{"phone":"+420600000009"}""")
+            .patch("/api/v1/parties/$erased").then().statusCode(409)
+
+        assertThat(LATE_TABLES.map { rows(it, erased) }).isEqualTo(before)
+        assertThat(text("SELECT phone FROM parties WHERE party_id = ?", erased)).isNull()
+        // The positive control: the same writes work for a party that is not erased.
+        lateWrites(other).forEach { (name, write) -> assertThat(write()).describedAs(name).isNull() }
+        assertThat(rows("party_payees", other)).isEqualTo(2)
+    }
+
+    @Test
+    fun `a write that meets a running erasure waits for it and is refused`() {
+        lateWrites(UUID.randomUUID()).keys.forEach { name ->
+            val party = seedParty()
+            val before = LATE_TABLES.map { rows(it, party) }
+            val refusal = whileLocked(
+                party,
+                "INSERT INTO party_erasure_requests (party_id, erased_at, expected_services) VALUES (?, now(), 'x')",
+            ) { lateWrites(party).getValue(name)() }
+
+            assertThat(refusal).describedAs(name).isInstanceOf(ErasedPartyException::class.java)
+            assertThat(LATE_TABLES.map { rows(it, party) }).describedAs(name).isEqualTo(before)
+        }
+    }
+
+    @Test
+    fun `a late marketing consent of an erased party is acked and leaves no row`() {
+        val erased = seedParty().also { erase(it).then().statusCode(204) }
+        val other = seedParty()
+        listOf(erased, other).forEach { party ->
+            onEventLoop {
+                consents.consume(
+                    """{"eventType":"ConsentGranted","granteeId":"party-service:marketing-comms",
+                        "partyId":"$party","aggregateId":"${UUID.randomUUID()}",
+                        "occurredAt":"2026-01-01T00:00:00Z"}""",
+                )
+            }
+        }
+        assertThat(rows("party_marketing_consent", erased)).isZero()
+        assertThat(rows("party_marketing_consent", other)).isOne()
+    }
+
+    private fun lateWrites(id: UUID): Map<String, () -> Throwable?> {
+        val now = Instant.now()
+        val payee = Payee(UUID.randomUUID(), id, "Late", "CZ9455000000001011038930", null, now)
+        val file = PartyDocumentFile(
+            id = UUID.randomUUID(),
+            partyId = id,
+            documentType = DocumentType.PASSPORT,
+            fileName = null,
+            mimeType = "image/png",
+            content = byteArrayOf(1),
+            uploadedAt = now,
+        )
+        val document = PartyDocument(UUID.randomUUID(), id, DocumentType.PASSPORT, "TST001", "CZ", null, null, now)
+        val consent = MarketingConsentTracking(id, UUID.randomUUID(), now)
+        return mapOf<String, suspend () -> Unit>(
+            "payee" to { payees.save(payee) },
+            "file" to { files.save(file) },
+            "document" to { documents.save(document) },
+            "consent" to { tracking.upsert(consent) },
+        ).mapValues { (_, write) -> { runCatching { onEventLoop { write() } }.exceptionOrNull() } }
+    }
+
     private fun report(id: UUID, erasedAt: Instant) {
         val items = listOf(ErasureItem("things", ErasureAction.ERASED, 1))
         val payload = ErasureReportJson.write(objectMapper, ErasureReport(OTHER, id, erasedAt, Instant.now(), items))
@@ -446,5 +540,7 @@ class PartyErasureIT {
 
     private companion object {
         const val OTHER = "openbank-other-service"
+        val LATE_TABLES =
+            listOf("party_payees", "party_document_files", "party_documents", "party_marketing_consent")
     }
 }

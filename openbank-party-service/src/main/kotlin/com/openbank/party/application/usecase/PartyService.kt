@@ -50,6 +50,7 @@ import com.openbank.party.application.port.out.PartyWrite
 import com.openbank.party.application.port.out.PortabilityAggregationPort
 import com.openbank.party.domain.model.AmlStatus
 import com.openbank.party.domain.model.DocumentScanStatus
+import com.openbank.party.domain.model.ErasedPartyException
 import com.openbank.party.domain.model.KycStatus
 import com.openbank.party.domain.model.MandateAuthority
 import com.openbank.party.domain.model.MandateStatus
@@ -407,6 +408,7 @@ class PartyService : PartyUseCase {
 
     override suspend fun updateParty(cmd: UpdatePartyCommand): Party {
         val result = partyRepo.modify(cmd.id) { party ->
+            if (party.status == PartyStatus.CLOSED) throw ErasedPartyException()
             val updated = party.copy(
                 email = cmd.email ?: party.email,
                 phone = cmd.phone ?: party.phone,
