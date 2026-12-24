@@ -83,7 +83,7 @@ components:
         startedAt: { type: string, format: date-time }
         finishedAt: { type: [string, 'null'], format: date-time }
         outcome: { type: [string, 'null'], enum: [SUCCEEDED, PARTIAL, DEGRADED, null], description: Null while unfinished; only SUCCEEDED looked up every candidate }
-        reason: { type: [string, 'null'], description: Why the run was blind, or how much it left open }
+        reason: { type: [string, 'null'], description: 'Why the run was blind, or how much it left open' }
     RecordedFinding:
       type: object
       required: [vulnId, matchedOn, advisoryUrl, affectedImages, summary, mitigation, modelId, recordedAt]
@@ -99,12 +99,12 @@ components:
     VulnIntelRunResult:
       type: object
       required: [inventorySeries, candidates, advisoriesFetched, advisoriesUnverified, relevant, notesRecorded, issuesFiled,
-        issuesCommented, deferred, tokensUsed, livenessEarned]
+        issuesCommented, deferred, tokensUsed, outcome, livenessEarned]
       properties:
         inventorySeries: { type: integer, minimum: 0 }
         candidates: { type: integer, minimum: 0 }
         advisoriesFetched: { type: integer, minimum: 0 }
-        advisoriesUnverified: { type: integer, minimum: 0, description: OSV reads that answered DENIED, NOT_RENDERABLE or did not parse }
+        advisoriesUnverified: { type: integer, minimum: 0, description: 'OSV reads that answered DENIED, NOT_RENDERABLE or did not parse' }
         relevant: { type: integer, minimum: 0 }
         notesRecorded: { type: integer, minimum: 0 }
         issuesFiled: { type: integer, minimum: 0, deprecated: true, description: Always 0. The agent no longer writes issues }
@@ -113,4 +113,6 @@ components:
         tokensUsed: { type: integer, minimum: 0 }
         skippedReason: { type: [string, 'null'] }
         blindReason: { type: [string, 'null'] }
+        outcome: { type: string, enum: [SUCCEEDED, PARTIAL, DEGRADED], description: Only SUCCEEDED looked up every candidate }
+        incompleteReason: { type: [string, 'null'], description: 'Why the run was blind, or how much it left open' }
         livenessEarned: { type: boolean }

@@ -34,8 +34,11 @@ class VulnIntelResource(
     @GET
     @Path("/findings")
     @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN")
-    suspend fun findings(): VulnIntelReport =
-        VulnIntelReport(config.enabled() && !runner.service.killed, state.lastRun(), state.recordedFindings(MAX_FINDINGS))
+    suspend fun findings(): VulnIntelReport = VulnIntelReport(
+        config.enabled() && !runner.service.killed,
+        state.lastRun(),
+        state.recordedFindings(MAX_FINDINGS),
+    )
 
     /** Operator trigger for one run, bound by the same limits as the cron (runs_per_day, kill switch, tokens). */
     @POST

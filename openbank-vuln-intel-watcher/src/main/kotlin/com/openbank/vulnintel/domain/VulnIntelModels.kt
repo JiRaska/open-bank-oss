@@ -170,8 +170,7 @@ data class VulnIntelRunResult(
         get() = when {
             blindReason != null -> blindReason
             outcome == RunOutcome.SUCCEEDED -> null
-            else -> "$deferred not examined or not recorded, $advisoriesUnverified advisories unreadable, " +
-                "of $candidates candidates"
+            else -> "$deferred not examined or not recorded, $advisoriesUnverified without a readable advisory"
         }
 
     /** API v1 compatibility: this agent no longer writes to GitHub, so both are always zero. */
