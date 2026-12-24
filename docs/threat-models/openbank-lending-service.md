@@ -567,6 +567,19 @@ What that changes, and what it does not:
 | **D**oS / availability | A campaign sweep drives call volume into lending | Reduced, not solved: the check sits at DELIVERY rather than enrolment, so the volume is what is actually being sent today rather than everyone in a segment. Unit cost (one DB read + one analytics call per party) is unchanged and is recorded in #8918. |
 | **T**ampering | A lending outage is read by the caller as permission to market | campaign-service raises rather than answering "not allowed": an outage is retriable infrastructure state, never a customer-policy suppression, so nothing is sent AND nothing is recorded as a distress refusal. |
 
+## 9e-1. Party-service's open-credit read (#15755) — STRIDE supplement
+
+`GET /api/v1/lending/parties/{partyId}/open-credit` is a NEW inbound REST surface. Party-service asks it before a
+GDPR Art. 17 erasure. It is read-only and answers one boolean: whether a loan or an application is unfinished.
+
+| Threat | Scenario | Mitigation |
+|---|---|---|
+| **S**poofing / **E**levation of privilege | Another backend service uses the route, or party-service reaches other lending actions through it | OPA rule `service-party-open-credit-read` names ONE action and ONE client, party-service's own, not the shared one. Tests assert that the shared client and the risk engine get nothing from it. While `AUTHZ_ENFORCE` is off for a caller, the role check on the resource is what holds. |
+| **I**nformation disclosure | A caller enumerates party ids and learns who has credit | The answer carries no loan id, amount or status. The route is not on the customer edge. |
+| **T**ampering / misleading | An outage or an unknown state is read as "no open credit", and the data of a borrower is erased | The route answers or fails; party-service refuses the erasure on any failure. A written-off loan still counts as open, because the claim still exists. |
+| **R**epudiation | Nobody can show why an erasure was refused | Party-service returns every blocker to the caller and records the erasure requests it accepts. |
+| **D**oS | The read loads lending | One query per erasure request, which is a rare staff action. |
+
 ## 9f. The risk engine's loan-book read (ADR-0314 D4) — STRIDE supplement
 
 `GET /api/v1/lending/loan-book?asOf=` is a NEW inbound REST surface on a money-path service,
