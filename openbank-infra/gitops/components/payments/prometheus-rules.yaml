@@ -277,7 +277,7 @@ spec:
           annotations:
             absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
             subject_period: continuous
-            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-domestic-payment.md#debtor-account-check-before-submission"
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payment-debtor-standing-check.md"
             summary: "Domestic payments are waiting for the debtor account check"
             description: >-
               {{ $value | humanize }} checks of a debtor account got no usable answer in 15 minutes. The
@@ -295,7 +295,7 @@ spec:
           annotations:
             absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
             subject_period: continuous
-            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-domestic-payment.md#debtor-account-check-before-submission"
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payment-debtor-standing-check.md"
             summary: "Domestic payments rejected because the debtor account could not be checked"
             description: >-
               {{ $value | humanize }} domestic payment(s) were rejected unsent in 15 minutes because no attempt
@@ -322,7 +322,7 @@ spec:
           annotations:
             absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
             subject_period: continuous
-            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-domestic-payment.md#debtor-account-check-before-submission"
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payment-debtor-standing-check.md"
             summary: "Unusually many domestic payments refused by the debtor account check"
             description: >-
               {{ $value | humanize }} domestic payments were rejected before submission in an hour because
