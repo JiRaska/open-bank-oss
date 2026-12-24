@@ -389,9 +389,8 @@ class AuthorizeInterceptor {
                 return
             }
             log.warnf(
-                "four-eyes: approval id=%s not valid for action=%s maker=%s " +
-                    "(missing, mismatched, not approved, issued with a shortened summary, or already consumed) " +
-                    "— re-issuing a pending approval",
+                "four-eyes: approval id=%s not valid for action=%s maker=%s (missing, mismatched, not " +
+                    "approved, shortened summary, or already consumed) — re-issuing a pending approval",
                 approvalId,
                 annotation.action,
                 maker,
@@ -469,9 +468,10 @@ class AuthorizeInterceptor {
     }
 
     private fun extractResource(ctx: InvocationContext, annotation: Authorize, expr: String): ResourceRef? {
+        val fault = "resource expression '${annotation.resource}' names no readable parameter or property"
         if ('@' in expr) {
             val parts = expr.split('@')
-            if (parts.size != 2) return onWiringFault(ctx, annotation.action, "misconfigured", unresolvable(annotation))
+            if (parts.size != 2) return onWiringFault(ctx, annotation.action, "misconfigured", fault)
             val name = extractResource(ctx, annotation, parts[0]) ?: return null
             val version = extractResource(ctx, annotation, parts[1]) ?: return null
             return name.copy(id = "${name.id}@${version.id}")
@@ -486,7 +486,7 @@ class AuthorizeInterceptor {
             .drop(1)
             .indexOfFirst { it.name == paramName }
         if (!expr.startsWith("#") || paramIndex !in ctx.parameters.indices) {
-            return onWiringFault(ctx, annotation.action, "misconfigured", unresolvable(annotation))
+            return onWiringFault(ctx, annotation.action, "misconfigured", fault)
         }
         val argValue = ctx.parameters[paramIndex] ?: return null
         val type = annotation.action.substringBefore('.')
@@ -495,7 +495,7 @@ class AuthorizeInterceptor {
         } else {
             resourceField(argValue, fieldName).getOrElse {
                 log.warnf("resource field '%s' could not be read: %s", fieldName, it.javaClass.simpleName)
-                return onWiringFault(ctx, annotation.action, "misconfigured", unresolvable(annotation))
+                return onWiringFault(ctx, annotation.action, "misconfigured", fault)
             } ?: return null
         }
         return ResourceRef(type = type, id = resolvedValue.toString())
@@ -532,9 +532,6 @@ private suspend fun ApprovalStore.createFor(
     binding = binding,
     makerActorKind = makerActorKind(query, maker),
 )
-
-private fun unresolvable(annotation: Authorize) =
-    "resource expression '${annotation.resource}' names no readable parameter or property"
 
 private const val CUSTOMER_ACTION_PREFIX = "customer."
 private const val TOKEN_AZP_ATTRIBUTE = "token_azp"
