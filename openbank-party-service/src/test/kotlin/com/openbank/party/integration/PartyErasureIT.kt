@@ -52,6 +52,7 @@ import java.net.InetSocketAddress
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import javax.sql.DataSource
 
@@ -332,7 +333,7 @@ class PartyErasureIT {
             val before = LATE_TABLES.map { rows(it, party) }
             val refusal = whileLocked(
                 party,
-                "INSERT INTO party_erasure_requests (party_id, erased_at, expected_services) VALUES (?, now(), 'x')",
+                "UPDATE parties SET status = 'CLOSED' WHERE party_id = ?",
             ) { lateWrites(party).getValue(name)() }
 
             assertThat(refusal).describedAs(name).isInstanceOf(ErasedPartyException::class.java)
@@ -355,6 +356,27 @@ class PartyErasureIT {
         }
         assertThat(rows("party_marketing_consent", erased)).isZero()
         assertThat(rows("party_marketing_consent", other)).isOne()
+        assertThat(Upstreams.revocations).singleElement().asString().contains("partyId=$erased")
+    }
+
+    @Test
+    fun `a party erased before requests were recorded is recognised by its status`() {
+        val id = seedParty()
+        insert(
+            "UPDATE parties SET legal_name = 'ANONYMIZED', email = 'erased-' || gen_random_uuid() || " +
+                "'@erased.invalid', phone = NULL, tax_id = NULL, status = 'CLOSED' WHERE party_id = ?",
+            id,
+        )
+
+        lateWrites(id).forEach { (name, write) ->
+            assertThat(write()).describedAs(name).isInstanceOf(ErasedPartyException::class.java)
+        }
+        given().contentType("application/json").body("""{"marketingConsent":true}""")
+            .patch("/api/v1/parties/$id/consent").then().statusCode(409)
+        place(id).then().statusCode(409)
+        // The refusals record nothing that would start an erasure.
+        assertThat(rows("party_erasure_requests", id)).isZero()
+        assertThat(erasedEvents(id)).isEqualTo("0")
     }
 
     private fun lateWrites(id: UUID): Map<String, () -> Throwable?> {
@@ -493,6 +515,10 @@ class PartyErasureIT {
             serve("/token") { 200 to """{"access_token":"t","token_type":"Bearer","expires_in":300}""" }
             serve("/api/v1/accounts") { 200 to accounts }
             serve("/api/v1/parties") { protection }
+            http.createContext("/api/v1/consents") { exchange ->
+                revocations += exchange.requestURI.toString()
+                answer(exchange, 200 to """{"id":"${UUID.randomUUID()}","status":"REVOKED"}""")
+            }
             http.createContext("/api/v1/lending/parties") { exchange ->
                 val merged = creditOpenFor?.let { it.toString() in exchange.requestURI.path } ?: false
                 answer(exchange, if (merged) 200 to """{"open":true}""" else credit)
@@ -502,6 +528,7 @@ class PartyErasureIT {
             return mapOf(
                 "quarkus.rest-client.account-service.url" to url,
                 "quarkus.rest-client.lending-service.url" to url,
+                "quarkus.rest-client.consent-service.url" to url,
                 "quarkus.oidc-client.auth-server-url" to url,
                 "quarkus.oidc-client.m2m.auth-server-url" to url,
             )
@@ -529,7 +556,10 @@ class PartyErasureIT {
 
             @Volatile var creditOpenFor: UUID? = null
 
+            val revocations = CopyOnWriteArrayList<String>()
+
             fun reset() {
+                revocations.clear()
                 accounts = """{"data":[],"pagination":{"hasNextPage":false}}"""
                 protection = 200 to """{"requestInProgress":false}"""
                 credit = 200 to """{"open":false}"""

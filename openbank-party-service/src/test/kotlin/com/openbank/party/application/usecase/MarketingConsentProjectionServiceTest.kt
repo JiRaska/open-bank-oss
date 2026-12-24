@@ -4,14 +4,19 @@
 
 package com.openbank.party.application.usecase
 
+import com.openbank.party.application.port.out.MarketingConsentForwardingException
+import com.openbank.party.application.port.out.MarketingConsentForwardingPort
 import com.openbank.party.application.port.out.MarketingConsentTracking
 import com.openbank.party.application.port.out.MarketingConsentTrackingRepository
 import com.openbank.party.application.port.out.PartyRepository
+import com.openbank.party.domain.model.ErasedPartyException
 import io.mockk.coEvery
+import io.mockk.coJustRun
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.time.Instant
 import java.util.UUID
@@ -21,7 +26,8 @@ class MarketingConsentProjectionServiceTest {
 
     private val trackingRepository = mockk<MarketingConsentTrackingRepository>()
     private val partyRepository = mockk<PartyRepository>()
-    private val service = MarketingConsentProjectionService(trackingRepository, partyRepository)
+    private val forwarding = mockk<MarketingConsentForwardingPort>()
+    private val service = MarketingConsentProjectionService(trackingRepository, partyRepository, forwarding)
 
     private val partyId = UUID.randomUUID()
     private val consentId = UUID.randomUUID()
@@ -38,6 +44,28 @@ class MarketingConsentProjectionServiceTest {
             trackingRepository.upsert(MarketingConsentTracking(partyId, consentId, occurredAt))
         }
         coVerify(exactly = 1) { partyRepository.updateMarketingConsentProjection(partyId, true, occurredAt) }
+    }
+
+    @Test
+    fun `a grant for an erased party is revoked, whichever of the two writes finds out`(): Unit = runBlocking {
+        coJustRun { forwarding.revoke(partyId, consentId, any()) }
+        coEvery { trackingRepository.upsert(any()) } throws ErasedPartyException()
+        assertThat(service.applyGranted(partyId, consentId, occurredAt)).isFalse()
+
+        coEvery { trackingRepository.upsert(any()) } returns Unit
+        coEvery { partyRepository.updateMarketingConsentProjection(any(), true, any()) } throws ErasedPartyException()
+        assertThat(service.applyGranted(partyId, consentId, occurredAt)).isFalse()
+
+        coVerify(exactly = 2) { forwarding.revoke(partyId, consentId, any()) }
+    }
+
+    @Test
+    fun `a revocation that fails is not swallowed`() {
+        coEvery { trackingRepository.upsert(any()) } throws ErasedPartyException()
+        coEvery { forwarding.revoke(any(), any(), any()) } throws MarketingConsentForwardingException("down")
+
+        assertThatThrownBy { runBlocking { service.applyGranted(partyId, consentId, occurredAt) } }
+            .isInstanceOf(MarketingConsentForwardingException::class.java)
     }
 
     @Test
