@@ -79,6 +79,10 @@ _platform_spec.loader.exec_module(platform)
 # than the parse attributes to a container image, the component is not pinnable.
 FLEET_REF = re.compile(r"^(" + re.escape(REGISTRY) + r"/openbank-[a-z0-9-]+)"
                        r"(?::[A-Za-z0-9_][A-Za-z0-9._-]{0,127})?(?:@sha256:[0-9a-f]{64})?$")
+# Third-party images the same registry mirrors under an upstream prefix. They are never the
+# component's own image. Only the digest-pinned form is recognised; anything else fails closed.
+MIRROR_REF = re.compile(re.escape(REGISTRY) + r"/(?:docker-hub|ecr-public|ghcr|k8s|mirror-gcr|quay)"
+                        r"(?:/[a-z0-9][a-z0-9._-]*)+(?::[A-Za-z0-9_][A-Za-z0-9._-]{0,127})?@sha256:[0-9a-f]{64}")
 POD_TEMPLATE_KINDS = {"Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job", "Rollout"}
 CONTAINER_KEYS = ("containers", "initContainers", "ephemeralContainers")
 
@@ -406,6 +410,17 @@ def _doc_images(doc, path=()):
     return out
 
 
+def _database_images(doc):
+    """(position, image) for the mirrored `spec.imageName` of a CloudNativePG Cluster."""
+    if not isinstance(doc, dict) or doc.get("kind") != "Cluster":
+        return []
+    spec = doc.get("spec")
+    if not str(doc.get("apiVersion")).startswith("postgresql.cnpg.io/") or not isinstance(spec, dict):
+        return []
+    image = spec.get("imageName")
+    return [(("spec", "imageName"), image)] if isinstance(image, str) and MIRROR_REF.fullmatch(image) else []
+
+
 def _mentions_registry(text):
     return REGISTRY in text.lower()
 
@@ -413,8 +428,8 @@ def _mentions_registry(text):
 def parse_images(name, data):
     """Every container image the file `name` declares, or None when it cannot be parsed or
     when ANY string scalar anywhere in it mentions the fleet registry at a position that is
-    not an attributed container/initContainer/ephemeralContainer image or kustomize
-    `images:` entry (annotation, env value, ConfigMap data, an alias of an image, a key...)."""
+    not an attributed container/initContainer/ephemeralContainer image, a mirrored
+    CloudNativePG `imageName` or a kustomize `images:` entry (annotation, env value, ConfigMap data, an alias of an image, a key...)."""
     try:
         text = data.decode("utf-8")
         if name.endswith(".json"):
@@ -423,7 +438,7 @@ def parse_images(name, data):
             docs = list(yaml.load_all(text, Loader=StrictLoader))
         images = []
         for d in docs:
-            attributed = dict(_doc_images(d))
+            attributed = dict(_doc_images(d) + _database_images(d))
             for position, scalar in _scalars(d):
                 if _mentions_registry(scalar) and attributed.get(position) != scalar:
                     return None
@@ -447,6 +462,8 @@ def derived_image(files):
         if data.lower().count(REGISTRY.encode()) != len(fleet):
             return None
         for image in fleet:
+            if MIRROR_REF.fullmatch(image):
+                continue
             match = FLEET_REF.fullmatch(image)
             if not match:
                 return None
@@ -1582,6 +1599,20 @@ def self_test():
         good = {"d.yaml": aml_yaml.encode()}
         if derived_image(good) != svc_image:
             failures.append(f"derived_image: block-style single image not derived: {derived_image(good)}")
+        mirror = f"{REGISTRY}/ghcr/cloudnative-pg/postgresql:18.7@sha256:" + "a" * 64
+        sidecar = f"{REGISTRY}/docker-hub/openpolicyagent/opa:1.23.3@sha256:" + "b" * 64
+
+        def cluster(image, kind="Cluster", api="postgresql.cnpg.io/v1", key="imageName"):
+            return {"p.yaml": f"apiVersion: {api}\nkind: {kind}\nspec:\n  {key}: {image}\n".encode()}
+
+        def pod(image):
+            return {"s.yaml": f"kind: Pod\nspec:\n  containers:\n    - name: x\n      image: {image}\n".encode()}
+        for label, extra in (("a mirrored database image", cluster(mirror)),
+                             ("a mirrored sidecar image", pod(sidecar))):
+            if derived_image({**good, **extra}) != svc_image:
+                failures.append(f"derived_image: {label} hid the service image")
+        if derived_image({**cluster(mirror), **pod(sidecar)}) is not None:
+            failures.append("derived_image: mirrored images alone derived a service image")
         second = f"{REGISTRY}/openbank-ledger-service:x"
         same = f"{svc_image}:z"  # same repository: only the differential guards can reject it
         for label, extra in (
@@ -1594,6 +1625,14 @@ def self_test():
                     f"        - name: x\n          image: {second}\n").encode()}),
                 ("unattributed registry mention", {"c.yaml": (
                     f"kind: ConfigMap\ndata:\n  x: {second}\n").encode()}),
+                ("mirrored sidecar without a digest", pod(sidecar.split("@")[0])),
+                ("mirrored database without a digest", cluster(mirror.split("@")[0])),
+                ("unknown mirror namespace", pod(sidecar.replace("docker-hub", "elsewhere"))),
+                ("service image as a database image", cluster(second + "@sha256:" + "a" * 64)),
+                ("mirrored image on another kind", cluster(mirror, kind="ConfigMap")),
+                ("mirrored image on another API group", cluster(mirror, api="example.org/v1")),
+                ("mirrored image in another field", cluster(mirror, key="note")),
+                ("mirrored image in a comment", {"m.yaml": f"# {mirror}\nkind: ConfigMap\n".encode()}),
                 ("unparseable manifest", {"u.yaml": b"kind: [unclosed\n"}),
                 # Parser differentials: the raw byte count and the parse must not be fooled.
                 ("escaped registry string", {"e.yaml": (
