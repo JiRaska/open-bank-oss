@@ -1417,3 +1417,16 @@ not yet `SENT_TO_CLEARING`, the change is refused, because the payment may alrea
 `SENT_TO_CLEARING` means the scheme accepted the payment; the payee-unresolved rejection in runbook
 0032 still lands, and the marker stays set. No new caller, endpoint, credential, or privilege.
 Rollback: revert the status-endpoint write.
+
+## 2026-12-24 — An unreadable stored payment is a server error (#20422)
+
+A stored value the service cannot read (an unknown reject reason, for example) used to answer 400 with
+the exception text, so the caller was blamed and could read the stored value. Reads now answer 500 with
+a fixed message and a trace id. The payment id and the stored value go to the log only.
+
+- **Repudiation / tampering:** the list fails as a whole and never leaves a payment out, so a row changed
+  outside the service is noticed.
+- **Denial of service (residual):** one unreadable row still blocks every list page that contains it until
+  the stored value is corrected. Only someone with direct database write access can cause this.
+
+No new caller, endpoint, credential, or privilege. Rollback: revert the exception and its mapper.
