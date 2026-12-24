@@ -901,6 +901,22 @@ spec:
               value: jdbc:postgresql://domestic-payment-db-rw.payments.svc:5432/openbank_domestic_payment
             - name: QUARKUS_DATASOURCE_REACTIVE_URL
               value: vertx-reactive:postgresql://domestic-payment-db-rw.payments.svc:5432/openbank_domestic_payment
+            # #16630 canary-pilot capacity stage: explicit per-pod DB pool caps so the pilot's
+            # connection budget is a deployed fact, not an inference. Without these the pod runs
+            # application.yaml's reactive max-size 20 plus Quarkus's implicit JDBC default 50; the
+            # pilot plan (10 replicas + surge) would then demand 910 connections against the
+            # domestic-payment-db budget of 80 (max_connections 100 − reserve 20), which
+            # native_pilot_preflight.py refuses. Here (4 + 2) × (10 + 1) = 66 ≤ 80. These values
+            # are the subject of the owner review staged in
+            # openbank-infra/tests/canary/native-pilot-capacity.domestic-payment.json — that
+            # packet stays NO-GO until the review is completed, and this PR is inert meanwhile.
+            # Set via gitops env (not application.yaml) so only deployed pods change and the
+            # service keeps no release axis here; env vars override application.yaml config.
+            # Rollback: delete these two env entries.
+            - name: QUARKUS_DATASOURCE_REACTIVE_MAX_SIZE
+              value: "4"
+            - name: QUARKUS_DATASOURCE_JDBC_MAX_SIZE
+              value: "2"
             - name: POSTGRES_PASSWORD
               valueFrom:
                 secretKeyRef:
