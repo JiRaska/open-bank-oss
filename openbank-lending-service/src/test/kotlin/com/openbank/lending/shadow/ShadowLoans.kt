@@ -26,7 +26,11 @@ class ShadowLoans(private val db: DataSource) {
             "INSERT INTO loan_application(id, party_id, requested_amount, currency, nominal_annual_rate, " +
                 "term_periods, first_due_date, status, proposed_by) " +
                 "VALUES (?, ?, ?, 'EUR', 0.05, ?, ?, 'DISBURSED', 'shadow-it')",
-            application, f.party, principal, dueInDays.size, firstDue,
+            application,
+            f.party,
+            principal,
+            dueInDays.size,
+            firstDue,
         )
         val ir = pin?.identity
         sql(
@@ -42,7 +46,12 @@ class ShadowLoans(private val db: DataSource) {
             sql(
                 "INSERT INTO installment(id, loan_id, number, due_date, currency, opening_balance, principal, " +
                     "interest, payment, closing_balance) VALUES (?, ?, ?, ?, 'EUR', ?, 100, 10, 110, ?)",
-                f.rows[i], f.loan, i + 1, LocalDate.now().plusDays(days.toLong()), opening, opening - PRINCIPAL,
+                f.rows[i],
+                f.loan,
+                i + 1,
+                LocalDate.now().plusDays(days.toLong()),
+                opening,
+                opening - PRINCIPAL,
             )
         }
         return f

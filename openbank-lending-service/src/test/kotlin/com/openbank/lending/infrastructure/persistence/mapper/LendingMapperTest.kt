@@ -247,7 +247,11 @@ class LendingMapperTest {
         val identity = ProductIrIdentity("LOAN", UUID.randomUUID(), 3, 2, "a".repeat(64))
         listOf(ProductIrPin(identity), ProductIrPin.NO_IR, null).forEach { pin ->
             val snapshot = CatalogLoanSnapshot(
-                UUID.randomUUID(), pin?.identity?.revisionId ?: UUID.randomUUID(), "c".repeat(64), 2, productIr = pin,
+                UUID.randomUUID(),
+                pin?.identity?.revisionId ?: UUID.randomUUID(),
+                "c".repeat(64),
+                2,
+                productIr = pin,
             )
             val application = LoanApplication(
                 partyId = partyId, requestedAmount = eur("100.00"), nominalAnnualRate = BigDecimal("0.1"),
@@ -258,7 +262,10 @@ class LendingMapperTest {
             val loan = Loan(
                 applicationId = application.id, partyId = partyId, principal = eur("100.00"),
                 nominalAnnualRate = BigDecimal("0.1"), termPeriods = 1, periodsPerYear = 12,
-                method = AmortizationMethod.ANNUITY, firstDueDate = firstDue, createdAt = createdAt, productIr = pin,
+                method = AmortizationMethod.ANNUITY, firstDueDate = firstDue,
+                disbursedAt = createdAt,
+                createdAt = createdAt,
+                productIr = pin,
             )
 
             assertThat(mapper.toDomain(mapper.toEntity(application)).catalogSnapshot).isEqualTo(snapshot)

@@ -16,6 +16,7 @@ import com.openbank.lending.domain.model.RepaymentComponent
 import com.openbank.lending.domain.model.RepaymentExceedsDueException
 import com.openbank.lending.domain.model.RepaymentShadowInput
 import com.openbank.lending.domain.model.RepaymentSource
+import com.openbank.lending.domain.model.exactMinorUnits
 import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.domain.money.Money
@@ -26,7 +27,6 @@ import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
 import org.jboss.logging.Logger
 import java.math.BigDecimal
-import java.math.RoundingMode
 import java.time.Clock
 import java.util.UUID
 
@@ -133,8 +133,7 @@ class RepaymentShadowCapture(
     private fun List<Money>.total(like: Money): BigDecimal =
         fold(Money.zero(like.currency.code)) { sum, part -> sum + part }.minorUnits()
 
-    private fun Money.minorUnits(): BigDecimal =
-        amount.setScale(currency.defaultFractionDigits, RoundingMode.UNNECESSARY)
+    private fun Money.minorUnits(): BigDecimal = amount.exactMinorUnits(currency)
 }
 
 /** The `consumer` label of every `openbank_product_shadow_*` series lending records. */

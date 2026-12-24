@@ -4,6 +4,8 @@
 
 package com.openbank.lending.domain.model
 
+import com.openbank.libs.domain.money.CurrencyCode
+import com.openbank.libs.domain.money.RoundingPolicy
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID
@@ -63,6 +65,13 @@ data class ComponentAmounts(
             principal = amount(RepaymentComponent.PRINCIPAL),
         )
     }
+}
+
+/** This amount at [currency]'s minor-unit scale. Evidence is never rounded: a finer amount is refused. */
+fun BigDecimal.exactMinorUnits(currency: CurrencyCode): BigDecimal {
+    val scaled = RoundingPolicy.MONEY_SCALE.round(this, currency)
+    require(scaled.compareTo(this) == 0) { "amount is finer than the minor unit of ${currency.code}" }
+    return scaled
 }
 
 /** What lending itself decided about a repayment. */

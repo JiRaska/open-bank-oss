@@ -27,11 +27,11 @@ object ShadowFixtures {
     const val PRODUCT = "LOAN-SHADOW"
     val signer = HmacIrSigner(SECRET.toByteArray(), "product-ir-publish")
 
-    /** [order] is the IR's allocation order; [condition] an optional predicate on its repayment rule. */
-    fun ir(order: String = "FEES,PENALTY,INTEREST,PRINCIPAL", condition: String = "", currency: String = "EUR") =
+    /** [order] is the IR's allocation order; [firstRule] an optional rule before the repayment rule. */
+    fun ir(order: String = "FEES,PENALTY,INTEREST,PRINCIPAL", firstRule: String = "", currency: String = "EUR") =
         """{"irVersion":2,"productCode":"$PRODUCT","currency":"$currency","repayment":{"ruleId":"repayment.order",""" +
             """"allocationOrder":[${order.split(',').joinToString(",") { "\"$it\"" }}]},"hooks":{"prePosting":""" +
-            """[{"ruleId":"pre.allocate",$condition"action":{"type":"ALLOCATE_REPAYMENT"}}]}}"""
+            """[$firstRule{"ruleId":"pre.allocate","action":{"type":"ALLOCATE_REPAYMENT"}}]}}"""
 
     fun parse(ir: String): ProductRevisionIr = ProductIrParser.parse(ir)
 

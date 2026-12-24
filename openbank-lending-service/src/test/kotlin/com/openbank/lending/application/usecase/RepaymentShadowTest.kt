@@ -64,6 +64,7 @@ class RepaymentShadowTest {
         periodsPerYear = 12,
         method = AmortizationMethod.ANNUITY,
         firstDueDate = LocalDate.parse("2026-02-01"),
+        disbursedAt = OffsetDateTime.parse("2026-01-01T00:00:00Z"),
         createdAt = OffsetDateTime.parse("2026-01-01T00:00:00Z"),
         allocationOrder = order,
         productIr = pin,
@@ -72,9 +73,13 @@ class RepaymentShadowTest {
     /** Installments due 1 February, 1 March and 1 April: 100 principal and 3 interest each. */
     private fun schedule(loan: Loan, currency: String = "EUR") = (1..3).map { number ->
         LoanInstallment(
-            loanId = loan.id, number = number, dueDate = LocalDate.parse("2026-01-01").plusMonths(number.toLong()),
-            openingBalance = money("${400 - number * 100}", currency), principal = money("100", currency),
-            interest = money("3", currency), payment = money("103", currency),
+            loanId = loan.id,
+            number = number,
+            dueDate = LocalDate.parse("2026-01-01").plusMonths(number.toLong()),
+            openingBalance = money("${400 - number * 100}", currency),
+            principal = money("100", currency),
+            interest = money("3", currency),
+            payment = money("103", currency),
             closingBalance = money("${300 - number * 100}", currency),
         )
     }
@@ -110,7 +115,9 @@ class RepaymentShadowTest {
             maxAttempts,
         )
 
-    private fun run(service: ProductShadowService = service()) = runBlocking { service.runOnce(100) }
+    private fun run(service: ProductShadowService = service()) {
+        runBlocking { service.runOnce(100) }
+    }
 
     private fun outcomes() = queue.completed.values.map { it.outcome }
 
@@ -272,8 +279,10 @@ class RepaymentShadowTest {
 
     @Test
     fun `a rule that reads a fact lending does not supply is refused, not evaluated`() {
-        val reads = """"when":{"attribute":"PROJECTED_BALANCE","operator":"GTE","threshold":"0.0000","type":"postingComparison"},"""
-        repay(loan(ShadowFixtures.pin(signed(ShadowFixtures.ir(condition = reads)))), money("4.00"))
+        val reads = """{"ruleId":"pre.floor","when":{"attribute":"PROJECTED_BALANCE","operator":"LT",""" +
+            """"threshold":"0.0000","type":"postingComparison"},""" +
+            """"action":{"type":"REJECT","reasonCode":"BELOW_FLOOR"}},"""
+        repay(loan(ShadowFixtures.pin(signed(ShadowFixtures.ir(firstRule = reads)))), money("4.00"))
         run()
 
         assertNotCompared("IR_FACT_UNSUPPORTED")
@@ -321,8 +330,7 @@ class RepaymentShadowTest {
     @Test
     fun `an input that cannot be built is counted and does not fail the repayment`() {
         val loan = loan(null)
-        // Finer than a cent, which no real repayment is: the capture must drop it, not round it.
-        val schedule = schedule(loan).map { it.copy(interest = Money(BigDecimal("3.0001"), it.interest.currency)) }
+        val schedule = schedule(loan).map { it.copy(interest = money("3", "CZK")) }
 
         capture.committed(loan, repayment(loan, money("4.00"), emptyList(), RepaymentSource.AMOUNT), schedule)
             .await().indefinitely()

@@ -12,6 +12,7 @@ import com.openbank.lending.application.port.out.SignedRevisionIr
 import com.openbank.lending.domain.model.ComponentAmounts
 import com.openbank.lending.domain.model.LegacyRepaymentDecision
 import com.openbank.lending.domain.model.RepaymentShadowInput
+import com.openbank.lending.domain.model.exactMinorUnits
 import com.openbank.lending.infrastructure.persistence.entity.ProductRevisionIrEntity
 import com.openbank.lending.infrastructure.persistence.entity.ProductShadowInputEntity
 import com.openbank.lending.infrastructure.persistence.mapper.productIrPin
@@ -27,7 +28,6 @@ import jakarta.persistence.PersistenceException
 import org.hibernate.LockMode
 import org.hibernate.reactive.mutiny.Mutiny
 import java.math.BigDecimal
-import java.math.RoundingMode
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -180,9 +180,8 @@ private fun RepaymentShadowInput.toEntity(now: Instant) = ProductShadowInputEnti
 
 private fun ProductShadowInputEntity.toDomain(): RepaymentShadowInput {
     // The column has a fixed scale; the interpreter posts amounts as given, so they go back to minor units.
-    val scale = CurrencyCode.of(currency).defaultFractionDigits
-    fun units(value: BigDecimal?) =
-        checkNotNull(value) { "amount erased or missing" }.setScale(scale, RoundingMode.UNNECESSARY)
+    val code = CurrencyCode.of(currency)
+    fun units(value: BigDecimal?) = checkNotNull(value) { "amount erased or missing" }.exactMinorUnits(code)
     return RepaymentShadowInput(
         id = id,
         loanId = loanId,

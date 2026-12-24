@@ -21,8 +21,9 @@ class RestCatalogRevisionIrPortTest {
         id: UUID = this.id,
         state: String = "PUBLISHED",
         behaviour: String = signed.irJson,
-        signature: String = """{"revisionHash":"${signed.identity.revisionHash}","keyId":"${signed.signature.keyId}",""" +
-            """"algorithm":"${signed.signature.algorithm}","signature":"${signed.signature.signature}"}""",
+        signature: String = """{"revisionHash":"${signed.identity.revisionHash}",""" +
+            """"keyId":"${signed.signature.keyId}","algorithm":"${signed.signature.algorithm}",""" +
+            """"signature":"${signed.signature.signature}"}""",
     ) = """{"id":"$id","number":1,"state":"$state","content":{"behaviour":$behaviour},"irSignature":$signature}"""
 
     @Test

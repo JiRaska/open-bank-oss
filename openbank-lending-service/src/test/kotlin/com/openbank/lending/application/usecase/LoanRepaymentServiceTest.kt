@@ -263,7 +263,11 @@ class LoanRepaymentServiceTest {
             RepaymentSource.AMOUNT to false,
             RepaymentSource.INSTALLMENT to true,
         )
-        assertThat(shadow.captured.map { it.due.principal.toPlainString() }).containsExactly("200.00", "156.00", "156.00")
+        assertThat(
+            shadow.captured.map {
+                it.due.principal.toPlainString()
+            },
+        ).containsExactly("200.00", "156.00", "156.00")
     }
 
     @Test
