@@ -451,8 +451,10 @@ DISCLOSURE and a MIS-DISCLOSURE.
   non-binding price. Persists nothing.
 
 Both reuse section 9's caller control verbatim: the handler compares `SecurityIdentity.principal.name`
-to `lending.intake.caller-principal` and refuses when it does not match or is unset, and the party id
-comes only from `X-Customer-Party-Id`.
+to `lending.intake.caller-principal` and refuses when it does not match or is unset. On the quote
+route the party is the `CustomerContext.scope` result of the `X-Customer-Party-Id` header, so a
+customer-acting caller that omits the header is refused rather than priced; the journey read still
+takes the party from that header directly.
 
 | Threat | Scenario | Mitigation |
 |---|---|---|
@@ -653,6 +655,7 @@ disbursement controls (§7) are passed.
   bearer-forwarding rule, client certificate, role or outbound destination changes. The threat
   change is reduced transport exposure; an audit outage still fails the evidence read closed with
   no fallback to a partial local bundle.
+- **2026-12-23** — **Customer quote party comes from the verified customer scope (#17843).** `POST /api/v1/lending/intake/quotes` binds `X-Customer-Party-Id` and resolves it through `CustomerContextResolver.scope` before pricing. **Spoofing:** a customer-acting edge call with a missing or malformed header is refused with 400; the nil UUID stays refused. The named customer-edge principal check is unchanged. No new endpoint, caller, privilege, event or migration. Rollback: revert.
 - **2026-11-12** — **Staff decision on a decline review (#15751).** `loan_application.predecessor_application_id`
   (V34), events `credit.decline_review.confirmed|overturned`, endpoints `GET /api/v1/lending/decline-reviews`
   and `POST /api/v1/lending/decline-reviews/{id}/decision`, actions `lending.declineReview.read|decide`
