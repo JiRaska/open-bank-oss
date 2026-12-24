@@ -263,6 +263,10 @@ Verdiktem o IR je jen vyhodnocení, které interpret odmítne (`ProductEvaluatio
 
 Přechodné selhání není důvodem `not_comparable`. Sledujte `openbank_product_shadow_completed_total{outcome}` a výsledky s příponou `_EXHAUSTED`: o tyto důkazy připravil službu výpadek delší než okno opakování. `openbank_product_shadow_persist_failed_total` počítá řádky fronty, které nešlo zapsat, a `openbank_product_shadow_lost_lease_total` nároky, které převzal jiný worker, vše s `consumer="interest"`. Metriky porovnání se započtou až po zápisu řádku.
 
+Nárok platí pro celou dávku, a když vyprší, započte se pokus každému řádku, který v ní zůstal, i těm, ke kterým se worker vůbec nedostal. Asi 12 vypršených nároků za sebou, tedy zhruba 3 hodiny opakovaných pádů workera, proto může uzavřít jako `CLAIM_EXHAUSTED` i řádky, které se nikdy nezpracovaly. Do stejných 12 pokusů se počítají i ty, které už spotřebovalo opakování. Takový výsledek nic neříká o IR ani o daném řádku; nejdřív hledejte příčinu pádů.
+
+Řádky s výsledkem končícím na `_EXHAUSTED` lze znovu porovnat bez časového omezení, dokud existuje časové rozlišení nebo kapitalizace, na které ukazují: řádek fronty sám žádné údaje nedrží a komparátor znovu čte zdrojový řádek i připnutí účtu. Řádek, jehož zdroj už neexistuje, skončí jako `SOURCE_MISSING`. Zdroj se do fronty sám znovu nezařadí, protože jeho řádek ve frontě už existuje. Endpoint pro to není. Jde o zkontrolovanou změnu v databázi, provedenou po odstranění příčiny pádů a v době, kdy frontu žádný worker nezpracovává: nastavte `status = 'PENDING'`, `attempts = 0`, `next_attempt_at = now()` a vymažte `claimed_at`, `completed_at` a `outcome`, jen u řádků, jejichž výsledek končí na `_EXHAUSTED`.
+
 ## Zdrojové důkazy denní uzávěrky
 
 Akruál a kapitalizace jsou samostatné požadované běhy. Chybějící dokončený běh hlásí REFUSED,

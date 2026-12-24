@@ -260,6 +260,10 @@ Only an evaluation the interpreter refuses (`ProductEvaluationException`) is a v
 
 A transient failure is not a `not_comparable` reason. Watch `openbank_product_shadow_completed_total{outcome}` for outcomes ending `_EXHAUSTED`: that evidence was lost to an outage longer than the retry window. `openbank_product_shadow_persist_failed_total` counts queue rows that could not be written and `openbank_product_shadow_lost_lease_total` claims another worker took over, all with `consumer="interest"`. Comparison metrics are counted only after the row is written.
 
+A claim covers a whole batch, and when it expires every row still in it is charged an attempt, including rows the worker never reached. About 12 expired claims in a row, roughly 3 hours of a worker that keeps crashing, can therefore close rows as `CLAIM_EXHAUSTED` that were never processed. Attempts already used by retries count towards the same 12. Such an outcome says nothing about the IR or about that row; look for the crash first.
+
+Rows ending in `_EXHAUSTED` can be compared again without a time limit, as long as the accrual or capitalisation they point at exists: the queue row holds no facts of its own, and the comparator reads the source row and the account's pin again. A row whose source is gone ends as `SOURCE_MISSING`. Intake does not queue the source again by itself, because its queue row already exists. There is no endpoint for this. It is a reviewed database change, made after the crash is fixed and while no worker is processing the queue: set `status = 'PENDING'`, `attempts = 0`, `next_attempt_at = now()` and clear `claimed_at`, `completed_at` and `outcome`, only on rows whose outcome ends in `_EXHAUSTED`.
+
 ## Daily close source evidence
 
 Accrual and capitalization are separate due jobs. A missing completed receipt emits REFUSED,
