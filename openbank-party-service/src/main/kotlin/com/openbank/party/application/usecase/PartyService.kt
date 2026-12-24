@@ -122,6 +122,11 @@ internal fun splitBirthDate(term: String): Pair<List<String>, String> {
     return dates.map { it.toString() } to term.removeRange(match.range).trim().replace(Regex("""\s+"""), " ")
 }
 
+/** CLOSED is set by the erasure only. */
+private fun refuseErased(party: Party) {
+    if (party.status == PartyStatus.CLOSED) throw ErasedPartyException()
+}
+
 /** A party in either terminal state is outside the world a mandate describes (ADR-0284 D3). */
 private val MANDATE_INELIGIBLE = setOf(PartyStatus.CLOSED, PartyStatus.MERGED)
 
@@ -275,6 +280,9 @@ class PartyService : PartyUseCase {
     override suspend fun updateMarketingConsent(cmd: UpdateMarketingConsentCommand): Party {
         val party = partyRepo.findById(cmd.id) ?: throw PartyNotFoundException(cmd.id)
         if (cmd.marketingConsent) {
+            // Before consent-service records anything. An erasure that starts after this check is covered by
+            // the projection, which revokes the grant. Opting out is never refused.
+            refuseErased(party)
             marketingConsentForwarding.grant(cmd.id)
         } else {
             val tracked = marketingConsentTracking.findByPartyId(cmd.id)
@@ -408,7 +416,7 @@ class PartyService : PartyUseCase {
 
     override suspend fun updateParty(cmd: UpdatePartyCommand): Party {
         val result = partyRepo.modify(cmd.id) { party ->
-            if (party.status == PartyStatus.CLOSED) throw ErasedPartyException()
+            refuseErased(party)
             val updated = party.copy(
                 email = cmd.email ?: party.email,
                 phone = cmd.phone ?: party.phone,
@@ -735,7 +743,8 @@ class PartyService : PartyUseCase {
     override suspend fun getMyParty(keycloakSub: String): Party? = partyRepo.findByKeycloakSub(keycloakSub)
 
     override suspend fun uploadDocument(cmd: UploadDocumentCommand): PartyDocumentFile {
-        partyRepo.findById(cmd.partyId) ?: throw PartyNotFoundException(cmd.partyId)
+        // Before the file goes to the scanner; the insert asks again under the lock.
+        refuseErased(partyRepo.findById(cmd.partyId) ?: throw PartyNotFoundException(cmd.partyId))
         val mimeType = DocumentContentPolicy.detectedMimeType(cmd.content)
             ?: throw UnsupportedDocumentContentException()
         val verdict = scan(cmd.content, "upload")

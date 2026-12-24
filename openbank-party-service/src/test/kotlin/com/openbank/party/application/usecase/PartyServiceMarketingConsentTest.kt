@@ -9,6 +9,7 @@ import com.openbank.party.application.port.out.MarketingConsentForwardingExcepti
 import com.openbank.party.application.port.out.MarketingConsentTracking
 import com.openbank.party.domain.model.Address
 import com.openbank.party.domain.model.AmlStatus
+import com.openbank.party.domain.model.ErasedPartyException
 import com.openbank.party.domain.model.KycStatus
 import com.openbank.party.domain.model.Party
 import com.openbank.party.domain.model.PartyStatus
@@ -127,6 +128,25 @@ class PartyServiceMarketingConsentTest {
                 service.updateMarketingConsent(UpdateMarketingConsentCommand(partyId, marketingConsent = false))
             }
         }.isInstanceOf(MarketingConsentForwardingException::class.java)
+    }
+
+    @Test
+    fun `a grant for an erased party never reaches consent-service, an opt-out still does`(): Unit = runBlocking {
+        val service = newService()
+        val tracked = UUID.randomUUID()
+        coEvery { service.partyRepo.findById(partyId) } returns
+            existingParty(consentMarketing = true).copy(status = PartyStatus.CLOSED)
+        coEvery { service.marketingConsentTracking.findByPartyId(partyId) } returns
+            MarketingConsentTracking(partyId, tracked, now)
+        coJustRun { service.marketingConsentForwarding.revoke(partyId, tracked, any()) }
+
+        assertThatThrownBy {
+            runBlocking { service.updateMarketingConsent(UpdateMarketingConsentCommand(partyId, true)) }
+        }.isInstanceOf(ErasedPartyException::class.java)
+        service.updateMarketingConsent(UpdateMarketingConsentCommand(partyId, false))
+
+        coVerify(exactly = 0) { service.marketingConsentForwarding.grant(any()) }
+        coVerify(exactly = 1) { service.marketingConsentForwarding.revoke(partyId, tracked, any()) }
     }
 
     @Test
