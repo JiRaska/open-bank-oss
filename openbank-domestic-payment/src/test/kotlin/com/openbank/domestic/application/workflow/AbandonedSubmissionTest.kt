@@ -22,12 +22,15 @@ import com.openbank.domestic.domain.model.DomesticTransferScope
 import com.openbank.domestic.infrastructure.scheduler.AbandonedSubmissionScheduler
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.fincrime.ScreeningDecision
+import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowLivenessRecorder
 import io.mockk.coEvery
 import io.mockk.coJustRun
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import io.quarkus.runtime.StartupEvent
 import io.temporal.api.failure.v1.Failure
 import io.temporal.api.history.v1.HistoryEvent
 import io.temporal.api.history.v1.WorkflowExecutionFailedEventAttributes
@@ -70,7 +73,7 @@ class AbandonedSubmissionTest {
     private val scheme: SchemeGatewayPort = mockk()
     private val lookup: AccountLookupPort = mockk { coEvery { findPartyByAccountId(any()) } returns owner }
     private val notifications: CustomerNotificationPort = mockk {
-        coJustRun { notifyPaymentFailed(any(), any(), any(), any()) }
+        coJustRun { notifyPaymentFailed(any(), any(), any(), any(), any()) }
     }
     private val noticeRetry: PaymentFailedNoticeRetryPort = mockk(relaxed = true)
     private val fraudMetrics: FraudEnforcementMetricsPort = mockk(relaxed = true)
@@ -129,18 +132,19 @@ class AbandonedSubmissionTest {
         override fun settlePayment(paymentId: UUID): DomesticPaymentStatus = DomesticPaymentStatus.SETTLED
     }
 
-    private fun sweep(client: WorkflowClient) = runBlocking {
+    private fun sweep(client: WorkflowClient) = runBlocking { scheduler(client).sweep() }
+
+    private fun scheduler(client: WorkflowClient, domainMetrics: DomainMetrics = mockk(relaxed = true)) =
         AbandonedSubmissionScheduler(
             repository,
             rail,
             client,
             endMetrics,
-            mockk(relaxed = true),
+            domainMetrics,
             Clock.systemUTC(),
             TASK_QUEUE,
             submissionEnabled = true,
-        ).sweep()
-    }
+        )
 
     private fun afterFailedRun(steps: Steps, block: (WorkflowClient) -> Unit) {
         TestWorkflowEnvironment.newInstance().use { env ->
@@ -158,7 +162,7 @@ class AbandonedSubmissionTest {
     }
 
     private fun assertOwnerNotTold() {
-        coVerify(exactly = 0) { notifications.notifyPaymentFailed(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { notifications.notifyPaymentFailed(any(), any(), any(), any(), any()) }
         verify(exactly = 0) { noticeRetry.schedule(any()) }
     }
 
@@ -186,7 +190,9 @@ class AbandonedSubmissionTest {
         verify(exactly = 1) { endMetrics.recordAbandonedRejected(match { it.label == label }) }
         verify(exactly = if (label == "fraud") 1 else 0) { fraudMetrics.recordRejection(FraudRejectCause.DECLINED) }
         if (told) {
-            coVerify(exactly = 1) { notifications.notifyPaymentFailed(owner, any(), any(), "of a technical problem") }
+            coVerify(exactly = 1) {
+                notifications.notifyPaymentFailed(payment.id, owner, any(), any(), "of a technical problem")
+            }
         } else {
             assertOwnerNotTold()
         }
@@ -228,12 +234,48 @@ class AbandonedSubmissionTest {
         afterFailedRun(Steps(failing, ScreeningDecision.CLEAR, gate), ::sweep)
 
         coVerify(exactly = 1) { repository.rejectUndispatched(any(), any()) }
+        verify(exactly = 1) { endMetrics.recordAbandonedCheckFailed() }
         assertThat(payment).isEqualTo(before)
         verify(exactly = 0) {
             endMetrics.recordAbandonedRejected(any())
             fraudMetrics.recordRejection(any())
         }
         assertOwnerNotTold()
+    }
+
+    /** One payment that cannot be read must not make the whole sweep look dead. */
+    @Test
+    fun `a payment that cannot be settled is counted, the others get their turn and the pass is recorded`() {
+        val unreadable = UUID.randomUUID()
+        coEvery { repository.findUnsentValidated(any(), any()) } answers { listOf(unreadable, payment.id) }
+        coEvery { repository.markRunChecked(unreadable, any()) } throws IllegalStateException("unreadable")
+        val liveness: WorkflowLivenessRecorder = mockk(relaxed = true)
+        val domainMetrics: DomainMetrics = mockk { every { registerWorkflowLiveness(any(), any()) } returns liveness }
+
+        afterFailedRun(Steps("SubmitScheme", ScreeningDecision.CLEAR, FraudGateAction.PROCEED)) { client ->
+            val scheduler = scheduler(client, domainMetrics)
+            scheduler.onStart(StartupEvent())
+            runBlocking { scheduler.sweep() }
+        }
+
+        assertThat(payment.status).isEqualTo(DomesticPaymentStatus.REJECTED)
+        verify(exactly = 1) {
+            endMetrics.recordAbandonedCheckFailed()
+            liveness.recordSuccess()
+        }
+    }
+
+    @Test
+    fun `a pass that could not read the payments at all is not recorded`() {
+        coEvery { repository.findUnsentValidated(any(), any()) } throws IllegalStateException("no database")
+        val liveness: WorkflowLivenessRecorder = mockk(relaxed = true)
+        val domainMetrics: DomainMetrics = mockk { every { registerWorkflowLiveness(any(), any()) } returns liveness }
+        val scheduler = scheduler(mockk(), domainMetrics)
+        scheduler.onStart(StartupEvent())
+
+        assertThatThrownBy { runBlocking { scheduler.sweep() } }.hasMessageContaining("no database")
+
+        verify(exactly = 0) { liveness.recordSuccess() }
     }
 
     @ParameterizedTest
@@ -307,7 +349,22 @@ class AbandonedSubmissionTest {
 
         notices.sendPaymentFailedNotice(payment.id)
 
-        coVerify(exactly = 1) { notifications.notifyPaymentFailed(owner, any(), any(), "of a technical problem") }
+        coVerify(exactly = 1) {
+            notifications.notifyPaymentFailed(payment.id, owner, any(), any(), "of a technical problem")
+        }
+    }
+
+    /** So that the notice run repeats it, and in the end counts it as given up, instead of ending as a success. */
+    @Test
+    fun `a notice that could not be handed over fails the step of the notice run`() {
+        payment = payment.copy(
+            status = DomesticPaymentStatus.REJECTED,
+            rejectReason = DomesticRejectReason.TECHNICAL_ERROR,
+        )
+        coEvery { notifications.notifyPaymentFailed(any(), any(), any(), any(), any()) } throws
+            IllegalStateException("no broker")
+
+        assertThatThrownBy { notices.sendPaymentFailedNotice(payment.id) }.hasMessageContaining("no broker")
     }
 
     @Test

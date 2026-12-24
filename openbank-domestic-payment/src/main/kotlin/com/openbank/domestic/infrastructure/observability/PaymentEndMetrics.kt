@@ -23,6 +23,7 @@ class PaymentEndMetrics : PaymentEndMetricsPort {
     lateinit var registryInstance: Instance<MeterRegistry>
 
     private var abandoned: Map<String, Counter> = emptyMap()
+    private var checkFailed: Counter? = null
     private var noticeGivenUp: Counter? = null
 
     @PostConstruct
@@ -38,6 +39,10 @@ class PaymentEndMetrics : PaymentEndMetricsPort {
                 .description("Payments rejected unsent because their workflow run had failed, by where it failed")
                 .register(registry)
         }
+        checkFailed = Counter.builder(CHECK_FAILED_METRIC)
+            .tag(RAIL_TAG, RAIL)
+            .description("Checks of an unsent payment that could not establish or write its state")
+            .register(registry)
         noticeGivenUp = Counter.builder(NOTICE_GIVEN_UP_METRIC)
             .tag(RAIL_TAG, RAIL)
             .description("Rejected payments whose account owner was never told")
@@ -48,12 +53,17 @@ class PaymentEndMetrics : PaymentEndMetricsPort {
         abandoned[step.label]?.increment()
     }
 
+    override fun recordAbandonedCheckFailed() {
+        checkFailed?.increment()
+    }
+
     override fun recordNoticeGivenUp() {
         noticeGivenUp?.increment()
     }
 
     companion object {
         const val ABANDONED_METRIC = "openbank.payment.submission.abandoned"
+        const val CHECK_FAILED_METRIC = "openbank.payment.submission.abandoned.check.failed"
         const val NOTICE_GIVEN_UP_METRIC = "openbank.payment.failed.notice.given.up"
         const val STEP_TAG = "step"
         private const val RAIL_TAG = "rail"

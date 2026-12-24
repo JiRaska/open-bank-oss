@@ -254,6 +254,29 @@ tests:
               description: "1 domestic payment(s) were rejected unsent in 15 minutes because their run failed before submission (step: unclear). Nothing was booked. Check the payment workers and follow the runbook for the step: except for technical, the payer was told nothing and staff decide."
 
   - interval: 1m
+    name: "DomesticPaymentAbandonedCheckFailing ignores one failed check and names one that keeps failing"
+    input_series:
+      - series: 'openbank_payment_submission_abandoned_check_failed_total{rail="DOMESTIC", pod="dp-a"}'
+        values: "0x20 1x40 2x4 3x4 4x4 5x20"
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: DomesticPaymentAbandonedCheckFailing
+        exp_alerts: []
+      - eval_time: 80m
+        alertname: DomesticPaymentAbandonedCheckFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: domestic-payment
+              rail: DOMESTIC
+            exp_annotations:
+              absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+              subject_period: continuous
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payment-debtor-standing-check.md"
+              summary: "Domestic payments whose state the sweep cannot establish"
+              description: "The sweep that ends unsent domestic payments failed 4.138 time(s) in 30 minutes to read or write the state of a payment. The log line \"could not settle the state of payment\" names it. The payment is not sent and is tried again every 5 minutes."
+
+  - interval: 1m
     name: "DomesticPaymentNoticeGivenUp fires on the first event and is silent before it"
     input_series:
       - series: 'openbank_payment_failed_notice_given_up_total{rail="DOMESTIC", pod="dp-a"}'

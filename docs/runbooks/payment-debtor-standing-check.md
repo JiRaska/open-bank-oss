@@ -34,6 +34,9 @@ behaviour is described in the domestic payment service's operations page. Never 
   - `unclear`: the run failed in the fraud check or in a step that is not known, so a control may have objected.
     `TECHNICAL_ERROR`, and the owner is told nothing. Look for a review case of the payment and at its run in
     Temporal, then the fraud team decides what the owner is told.
+- **`DomesticPaymentAbandonedCheckFailing`** — the sweep keeps failing on one or more payments. The log line `could
+  not settle the state of payment` names each and gives the cause. If every payment is named, look at Temporal and the
+  database first. If it is always the same one, look at its run in Temporal and follow the section below.
 - **`DomesticPaymentNoticeGivenUp`** — the log line `was not told` names the payment. Find out why its account
   owner could not be read for 7 days and tell the owner by another way, without naming a control.
 

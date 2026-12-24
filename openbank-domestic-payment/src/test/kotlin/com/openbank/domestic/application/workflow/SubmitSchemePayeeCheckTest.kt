@@ -78,7 +78,7 @@ class SubmitSchemePayeeCheckTest {
         every { eventPublisher.statusChangedPayload(any(), any()) } returns "{\"event\":\"status-changed\"}"
         coEvery { paymentRepository.claimSchemeDispatch(any(), any()) } returns true
         coEvery { accountLookupPort.findPartyByAccountId(any()) } returns ownerPartyId
-        coJustRun { customerNotificationPort.notifyPaymentFailed(any(), any(), any(), any()) }
+        coJustRun { customerNotificationPort.notifyPaymentFailed(any(), any(), any(), any(), any()) }
     }
 
     private fun inHouse(scope: DomesticTransferScope = DomesticTransferScope.INTERNAL_CLIENT) =
@@ -100,6 +100,7 @@ class SubmitSchemePayeeCheckTest {
         }
         coVerify(exactly = 1) {
             customerNotificationPort.notifyPaymentFailed(
+                payment.id,
                 ownerPartyId,
                 any(),
                 any(),
@@ -217,7 +218,7 @@ class SubmitSchemePayeeCheckTest {
         coVerify(exactly = 0) {
             paymentRepository.update(any(), any())
             schemeGatewayPort.submit(any())
-            customerNotificationPort.notifyPaymentFailed(any(), any(), any(), any())
+            customerNotificationPort.notifyPaymentFailed(any(), any(), any(), any(), any())
         }
     }
 

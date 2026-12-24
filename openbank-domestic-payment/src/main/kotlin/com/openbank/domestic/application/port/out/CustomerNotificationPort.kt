@@ -29,8 +29,17 @@ interface CustomerNotificationPort {
      * did not move.
      *
      * [reason] must already be customer-safe; pass the output of [customerSafeReason].
+     *
+     * Returns once the request is handed over, and fails otherwise. A repeated call for the same
+     * [paymentId] does not notify twice.
      */
-    suspend fun notifyPaymentFailed(partyId: UUID, amount: BigDecimal, currency: String, reason: String)
+    suspend fun notifyPaymentFailed(
+        paymentId: UUID,
+        partyId: UUID,
+        amount: BigDecimal,
+        currency: String,
+        reason: String,
+    )
 }
 
 /**

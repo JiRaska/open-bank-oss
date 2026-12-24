@@ -118,7 +118,7 @@ class DomesticPaymentActivitiesImplTest {
         coEvery { paymentRepository.claimSchemeDispatch(any(), any()) } returns true
         coJustRun { paymentRepository.clearSchemeDispatch(any()) }
         coEvery { accountLookupPort.findPartyByAccountId(any()) } returns ownerPartyId
-        coJustRun { customerNotificationPort.notifyPaymentFailed(any(), any(), any(), any()) }
+        coJustRun { customerNotificationPort.notifyPaymentFailed(any(), any(), any(), any(), any()) }
         activitiesWithScheme = object : DomesticPaymentActivitiesImpl(
             paymentRepository,
             bookingWrites,
@@ -401,6 +401,7 @@ class DomesticPaymentActivitiesImplTest {
         coVerify {
             accountLookupPort.findPartyByAccountId(validated.debtorAccountId)
             customerNotificationPort.notifyPaymentFailed(
+                validated.id,
                 ownerPartyId,
                 validated.amount.amount,
                 validated.currency,
@@ -418,7 +419,7 @@ class DomesticPaymentActivitiesImplTest {
 
         activitiesWithScheme.submitScheme(validated.id)
 
-        coVerify(exactly = 0) { customerNotificationPort.notifyPaymentFailed(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { customerNotificationPort.notifyPaymentFailed(any(), any(), any(), any(), any()) }
     }
 
     /**
@@ -434,7 +435,7 @@ class DomesticPaymentActivitiesImplTest {
 
         activities.rejectPayment(payment.id)
 
-        coVerify(exactly = 0) { customerNotificationPort.notifyPaymentFailed(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { customerNotificationPort.notifyPaymentFailed(any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -448,7 +449,7 @@ class DomesticPaymentActivitiesImplTest {
         val result = activitiesWithScheme.submitScheme(validated.id)
 
         assertThat(result).isEqualTo(DomesticPaymentStatus.REJECTED)
-        coVerify(exactly = 0) { customerNotificationPort.notifyPaymentFailed(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { customerNotificationPort.notifyPaymentFailed(any(), any(), any(), any(), any()) }
     }
 
     /**
@@ -461,7 +462,7 @@ class DomesticPaymentActivitiesImplTest {
         coEvery { paymentRepository.findById(validated.id) } returns validated
         coEvery { schemeGatewayPort.submit(any()) } returns
             SchemeSubmissionOutcome(accepted = false, reasonCode = "AC04")
-        coEvery { customerNotificationPort.notifyPaymentFailed(any(), any(), any(), any()) } throws
+        coEvery { customerNotificationPort.notifyPaymentFailed(any(), any(), any(), any(), any()) } throws
             IllegalStateException("kafka down")
 
         val result = activitiesWithScheme.submitScheme(validated.id)

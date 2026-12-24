@@ -247,6 +247,7 @@ open class DomesticPaymentActivitiesImpl(
                 return
             }
             customerNotificationPort.notifyPaymentFailed(
+                paymentId = payment.id,
                 partyId = ownerPartyId,
                 amount = payment.amount.amount,
                 currency = payment.currency,

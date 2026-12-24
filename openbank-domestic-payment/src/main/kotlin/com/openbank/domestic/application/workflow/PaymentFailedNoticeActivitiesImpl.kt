@@ -52,6 +52,7 @@ open class PaymentFailedNoticeActivitiesImpl(
         val owner = accounts.findPartyByAccountId(payment.debtorAccountId)
         if (owner != null) {
             notifications.notifyPaymentFailed(
+                paymentId = payment.id,
                 partyId = owner,
                 amount = payment.amount.amount,
                 currency = payment.currency,

@@ -345,6 +345,21 @@ spec:
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payment-debtor-standing-check.md"
             summary: "Domestic payments rejected because their workflow run had failed"
             description: "{{ $value | humanize }} domestic payment(s) were rejected unsent in 15 minutes because their run failed before submission (step: {{ $labels.step }}). Nothing was booked. Check the payment workers and follow the runbook for the step: except for technical, the payer was told nothing and staff decide."
+        - alert: DomesticPaymentAbandonedCheckFailing
+          expr: |
+            sum by (rail) (
+              increase(openbank_payment_submission_abandoned_check_failed_total{rail="DOMESTIC"}[30m])
+            ) > 2.5
+          for: 1m
+          labels:
+            severity: warning
+            service: domestic-payment
+          annotations:
+            absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+            subject_period: continuous
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payment-debtor-standing-check.md"
+            summary: "Domestic payments whose state the sweep cannot establish"
+            description: "The sweep that ends unsent domestic payments failed {{ $value | humanize }} time(s) in 30 minutes to read or write the state of a payment. The log line \"could not settle the state of payment\" names it. The payment is not sent and is tried again every 5 minutes."
         - alert: DomesticPaymentNoticeGivenUp
           expr: |
             sum by (rail) (

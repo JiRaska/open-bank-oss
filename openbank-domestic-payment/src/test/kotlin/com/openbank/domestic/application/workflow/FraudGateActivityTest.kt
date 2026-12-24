@@ -163,7 +163,7 @@ class FraudGateActivityTest {
         assertThat(updated.captured.status).isEqualTo(DomesticPaymentStatus.REJECTED)
         assertThat(updated.captured.rejectReason).isEqualTo(DomesticRejectReason.FRAUD_SUSPECTED)
         assertThat(updated.captured.rejectDetail).isNull()
-        coVerify(exactly = 0) { notifications.notifyPaymentFailed(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { notifications.notifyPaymentFailed(any(), any(), any(), any(), any()) }
         assertThat(
             registry.get(FraudEnforcementMetrics.REJECTIONS_METRIC).tag("cause", "HOLD_TIMED_OUT").counter().count(),
         ).isEqualTo(1.0)

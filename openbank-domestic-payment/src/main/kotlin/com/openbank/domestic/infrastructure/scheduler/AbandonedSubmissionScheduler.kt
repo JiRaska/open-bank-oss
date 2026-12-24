@@ -34,9 +34,9 @@ import java.util.UUID
  * It is safe because sending needs the dispatch claim, which only a VALIDATED payment without a claim can get.
  * The rejection is written under the same row lock and only without a claim, so an attempt that is somehow still
  * running can no longer send afterwards. How it is rejected depends on the step that failed ([FailedStep]), so a
- * decision a control had already taken is kept. Only a run that Temporal reports as FAILED counts. An open run, one that
- * completed and kept the payment on purpose (scheme unreachable), one ended by an operator, and one Temporal no
- * longer knows are left alone; `DomesticPaymentStrandedBeforeClearing` names those payments.
+ * decision a control had already taken is kept. Only a run that Temporal reports as FAILED counts. An open
+ * run, one that completed and kept the payment on purpose (scheme unreachable), one ended by an operator, and one
+ * Temporal no longer knows are left alone; `DomesticPaymentStrandedBeforeClearing` names those payments.
  */
 @ApplicationScoped
 class AbandonedSubmissionScheduler(
@@ -69,33 +69,33 @@ class AbandonedSubmissionScheduler(
         if (!submissionEnabled) return
         val runs = DomesticPaymentRuns(workflowClient, railQueue)
         val now = Instant.now(clock)
-        var hadFailure = false
         for (paymentId in payments.findUnsentValidated(now.minus(Duration.ofMinutes(MIN_AGE_MINUTES)), BATCH_LIMIT)) {
-            if (!endIfAbandoned(paymentId, runs, now)) hadFailure = true
+            endIfAbandoned(paymentId, runs, now)
         }
-        if (!hadFailure) liveness?.recordSuccess()
+        // The pass is done, also when single payments could not be settled: those have their own counter and alert.
+        liveness?.recordSuccess()
     }
 
-    /** False when it could not be established or written; the next tick tries again. */
     @Suppress("TooGenericExceptionCaught")
-    private suspend fun endIfAbandoned(paymentId: UUID, runs: DomesticPaymentRuns, now: Instant): Boolean = try {
-        // First, so that payments that stay VALIDATED for long do not keep the others from their turn.
-        payments.markRunChecked(paymentId, now)
-        // A blocking call: never on the event loop.
-        val step = withContext(Dispatchers.IO) { runs.failedStep(paymentId) }
-        if (step != null && rail.rejectNeverSent(paymentId, step)) {
-            metrics.recordAbandonedRejected(step)
-            log.warnf(
-                "[abandoned-submission] payment %s was never sent and its run failed; rejected (%s)",
-                paymentId,
-                step,
-            )
+    private suspend fun endIfAbandoned(paymentId: UUID, runs: DomesticPaymentRuns, now: Instant) {
+        try {
+            // First, so that payments that stay VALIDATED for long do not keep the others from their turn.
+            payments.markRunChecked(paymentId, now)
+            // A blocking call: never on the event loop.
+            val step = withContext(Dispatchers.IO) { runs.failedStep(paymentId) }
+            if (step != null && rail.rejectNeverSent(paymentId, step)) {
+                metrics.recordAbandonedRejected(step)
+                log.warnf(
+                    "[abandoned-submission] payment %s was never sent and its run failed; rejected (%s)",
+                    paymentId,
+                    step,
+                )
+            }
+        } catch (ex: Exception) {
+            // One payment must not stop the others. The next pass tries it again.
+            metrics.recordAbandonedCheckFailed()
+            log.warnf(ex, "[abandoned-submission] could not settle the state of payment %s", paymentId)
         }
-        true
-    } catch (ex: Exception) {
-        // One payment must not stop the others.
-        log.warnf(ex, "[abandoned-submission] could not settle the state of payment %s", paymentId)
-        false
     }
 
     private companion object {

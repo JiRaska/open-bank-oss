@@ -105,7 +105,7 @@ class DebtorStandingBeforeSubmissionTest {
         coEvery { submit(any()) } returns SchemeSubmissionOutcome(accepted = true, reasonCode = null)
     }
     private val notifications: CustomerNotificationPort = mockk {
-        coJustRun { notifyPaymentFailed(any(), any(), any(), any()) }
+        coJustRun { notifyPaymentFailed(any(), any(), any(), any(), any()) }
     }
     private val lookup: AccountLookupPort = mockk { coEvery { findPartyByAccountId(any()) } returns owner }
     private val screening: SanctionsScreeningPort = mockk {
@@ -196,7 +196,7 @@ class DebtorStandingBeforeSubmissionTest {
         assertThat(checks("may_not_debit")).isEqualTo(1.0)
         coVerify(exactly = 1) {
             repository.rejectUndispatched(any(), match { it.eventType == "domestic.payment.status-changed" })
-            notifications.notifyPaymentFailed(owner, any(), any(), "we could not complete it")
+            notifications.notifyPaymentFailed(payment.id, owner, any(), any(), "we could not complete it")
         }
     }
 
@@ -269,7 +269,9 @@ class DebtorStandingBeforeSubmissionTest {
         assertNeverSent()
         assertThat(payment.rejectReason).isEqualTo(DomesticRejectReason.TECHNICAL_ERROR)
         assertThat(givenUp()).isEqualTo(1.0)
-        coVerify(exactly = 1) { notifications.notifyPaymentFailed(owner, any(), any(), "of a technical problem") }
+        coVerify(exactly = 1) {
+            notifications.notifyPaymentFailed(payment.id, owner, any(), any(), "of a technical problem")
+        }
     }
 
     /** Waits out the real eight-second limit. */
@@ -379,7 +381,7 @@ class DebtorStandingBeforeSubmissionTest {
         standing = AccountStandingLookup.NoSuchAccount
         notices.sendPaymentFailedNotice(payment.id)
 
-        coVerify(exactly = 0) { notifications.notifyPaymentFailed(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { notifications.notifyPaymentFailed(any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -451,7 +453,9 @@ class DebtorStandingBeforeSubmissionTest {
         assertThat(payment.status).isEqualTo(DomesticPaymentStatus.REJECTED)
         assertThat(payment.rejectReason).isEqualTo(DomesticRejectReason.TECHNICAL_ERROR)
         verify(exactly = 1) { endMetrics.recordAbandonedRejected(FailedStep.NoObjection) }
-        coVerify(exactly = 1) { notifications.notifyPaymentFailed(owner, any(), any(), any()) }
+        coVerify(exactly = 1) {
+            notifications.notifyPaymentFailed(payment.id, owner, any(), any(), any())
+        }
     }
 
     /** The owner is resolved from account-service too, so the outage that ends the payment also takes the recipient. */
@@ -483,14 +487,16 @@ class DebtorStandingBeforeSubmissionTest {
 
             assertThat(result).isEqualTo(DomesticPaymentStatus.REJECTED)
             env.sleep(Duration.ofMinutes(30))
-            coVerify(exactly = 0) { notifications.notifyPaymentFailed(any(), any(), any(), any()) }
+            coVerify(exactly = 0) { notifications.notifyPaymentFailed(any(), any(), any(), any(), any()) }
 
             coEvery { lookup.findPartyByAccountId(any()) } returns owner
             env.workflowClient.newUntypedWorkflowStub(PaymentFailedNoticeRun.workflowId(payment.id))
                 .getResult(Void::class.java)
         }
 
-        coVerify(exactly = 1) { notifications.notifyPaymentFailed(owner, any(), any(), "of a technical problem") }
+        coVerify(exactly = 1) {
+            notifications.notifyPaymentFailed(payment.id, owner, any(), any(), "of a technical problem")
+        }
     }
 
     private fun payment() = DomesticPayment(
