@@ -254,6 +254,12 @@ ADR-0403 D5 (#18533): `openbank.interest.product-shadow.verification.accepted-ke
 
 **Do not return product-catalog from `dual` to `classical`.** Every later revision of a product that already has a dual one is then signed without a half and is refused here, permanently and by design. Roll a bad dual revision forward with another dual one. Dropping the V25 columns on a rollback is just as final: the local copy is immutable and is read before the catalog, so a dual-required revision without its stored half is refused and never fetched again.
 
+### What the shadow retries
+
+Only an evaluation the interpreter refuses (`ProductEvaluationException`) is a verdict on the IR and closes an input as `IR_EVALUATION_FAILED` on its first attempt. An outage is not: a failed OpenBao login is `VERIFIER_UNAVAILABLE`, and any other unexpected failure (for example a database error) is stored on the row as `TRANSIENT_FAILURE`; both are retried. An input gets 12 attempts with a back-off that grows by 10 minutes, about 11 hours in all, and then ends under its reason with the suffix `_EXHAUSTED`. A claim whose worker died or could not write the row expires after 15 minutes and counts as an attempt; a row that only ever lost its workers ends as `CLAIM_EXHAUSTED`. The worker renews its claim before each input and writes only while it still holds it, so a late worker cannot change a row another one has taken over or finished.
+
+A transient failure is not a `not_comparable` reason. Watch `openbank_product_shadow_completed_total{outcome}` for outcomes ending `_EXHAUSTED`: that evidence was lost to an outage longer than the retry window. `openbank_product_shadow_persist_failed_total` counts queue rows that could not be written and `openbank_product_shadow_lost_lease_total` claims another worker took over, all with `consumer="interest"`. Comparison metrics are counted only after the row is written.
+
 ## Daily close source evidence
 
 Accrual and capitalization are separate due jobs. A missing completed receipt emits REFUSED,

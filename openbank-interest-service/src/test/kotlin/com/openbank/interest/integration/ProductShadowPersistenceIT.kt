@@ -5,6 +5,8 @@
 package com.openbank.interest.integration
 
 import com.openbank.interest.application.port.`in`.AccrueInterestUseCase
+import com.openbank.interest.application.port.out.QueuedShadowInput
+import com.openbank.interest.application.port.out.ShadowCompletion
 import com.openbank.interest.domain.model.AccrualRequest
 import com.openbank.interest.domain.model.DayCount
 import com.openbank.interest.infrastructure.catalog.CatalogInterestEventResolution
@@ -12,6 +14,7 @@ import com.openbank.interest.infrastructure.catalog.CatalogInterestProfile
 import com.openbank.interest.infrastructure.catalog.CatalogInterestSyncOutcome
 import com.openbank.interest.infrastructure.catalog.CatalogInterestSyncRepository
 import com.openbank.interest.infrastructure.client.CatalogEventClientResponse
+import com.openbank.interest.infrastructure.persistence.repository.ProductShadowQueueRepositoryImpl
 import com.openbank.interest.infrastructure.scheduler.ProductShadowScheduler
 import com.openbank.interest.shadow.ShadowFixtures
 import com.openbank.libs.testing.containers.PostgresRedisTestResource
@@ -52,6 +55,8 @@ internal class ProductShadowPersistenceIT {
     @Inject lateinit var accrue: AccrueInterestUseCase
 
     @Inject lateinit var scheduler: ProductShadowScheduler
+
+    @Inject lateinit var queue: ProductShadowQueueRepositoryImpl
 
     @Inject lateinit var dataSource: DataSource
 
@@ -152,6 +157,48 @@ internal class ProductShadowPersistenceIT {
                 }
             }
         }
+    }
+
+    @Test
+    fun `an expired claim counts as an attempt and its worker can no longer write the row`() {
+        val id = UUID.randomUUID()
+        // The oldest row of the queue, so claim(1) takes exactly this one.
+        sql(
+            "INSERT INTO interest_product_shadow_input " +
+                "(id, source_kind, source_id, status, attempts, next_attempt_at, created_at) VALUES " +
+                "('$id', 'ACCRUAL', '${UUID.randomUUID()}', 'PENDING', 0, '2000-01-01Z', '2000-01-01Z')",
+        )
+        val late = onEventLoop { queue.claim(1) }.single()
+        assertThat(late.id).isEqualTo(id)
+        assertThat(onEventLoop { queue.touch(late) }).isTrue()
+        sql("UPDATE interest_product_shadow_input SET claimed_at = now() - interval '1 hour' WHERE id = '$id'")
+        val holder = onEventLoop { queue.claim(1) }.single()
+        assertThat(holder.id).isEqualTo(id)
+        assertThat(holder.attempts).isEqualTo(late.attempts + 1)
+
+        // While the new claim holds the row, and after it has finished it, the late worker changes nothing.
+        assertLateWritesRefused(late)
+        assertThat(onEventLoop { queue.complete(holder, ShadowCompletion("SOURCE_MISSING")) }).isTrue()
+        assertLateWritesRefused(late)
+        assertThat(onEventLoop { queue.retryLater(holder, "TRANSIENT_FAILURE") }).isFalse()
+        dataSource.connection.use { c ->
+            c.createStatement().use { st ->
+                st.executeQuery("SELECT status, outcome FROM interest_product_shadow_input WHERE id = '$id'").use {
+                    assertThat(it.next()).isTrue()
+                    assertThat(listOf(it.getString(1), it.getString(2))).containsExactly("DONE", "SOURCE_MISSING")
+                }
+            }
+        }
+    }
+
+    private fun assertLateWritesRefused(late: QueuedShadowInput) {
+        assertThat(onEventLoop { queue.touch(late) }).isFalse()
+        assertThat(onEventLoop { queue.retryLater(late, "TRANSIENT_FAILURE") }).isFalse()
+        assertThat(onEventLoop { queue.complete(late, ShadowCompletion("AGREED")) }).isFalse()
+    }
+
+    private fun sql(statement: String) = dataSource.connection.use { c ->
+        c.createStatement().use { assertThat(it.executeUpdate(statement)).isEqualTo(1) }
     }
 
     /**
