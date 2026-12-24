@@ -42,8 +42,9 @@ services:
     handling: not-handled
     reason: 'Not assessed yet. The schema keeps a party id.'
   openbank-campaign-service:
-    handling: not-handled
-    reason: 'Enrolments, send log, recipients and journey intents keep the party id.'
+    handling: consumes
+    consumer: PartyErasureConsumer
+    reports: true
     open_decision: 'governance.yaml says 5 years; ADR-0240 says attribution rows go at PARTY_ERASED.'
   openbank-card-issuance-service:
     handling: consumes
@@ -59,8 +60,9 @@ services:
     handling: no-party-data
     reason: 'Personas, styles, playbooks and golden-set questions only; no table links to a party (migrations V1 to V5).'
   openbank-consent-service:
-    handling: not-handled
-    reason: 'Consents, their accounts and suppressions keep the party id, IP address, user agent and IBAN.'
+    handling: consumes
+    consumer: PartyErasureConsumer
+    reports: true
     open_decision: 'Service docs keep ended consents 5 years, analytics erases CONSENT after 3. Does the consent proof keep the IP address and user agent for that time?'
   openbank-context-service:
     handling: not-handled
@@ -130,8 +132,9 @@ services:
     reason: 'Applications, loans, decline reviews and free-text collateral descriptions keep the party id.'
     open_decision: 'Loans have 7 years after closure in the service docs. Nothing decides the period for applications that never became a loan.'
   openbank-loyalty-service:
-    handling: not-handled
-    reason: 'Leaf ledger, grants and outbox keep the party id.'
+    handling: consumes
+    consumer: PartyErasureConsumer
+    reports: true
   openbank-mcp-service:
     handling: not-handled
     reason: 'Not assessed yet. The data is classified as personal or confidential.'
@@ -169,8 +172,9 @@ services:
     handling: not-handled
     reason: 'Not assessed yet. The data is classified as personal or confidential.'
   openbank-referral-service:
-    handling: not-handled
-    reason: 'Invites, rewards, qualifying facts and audit details keep both party ids.'
+    handling: consumes
+    consumer: PartyErasureConsumer
+    reports: true
     open_decision: 'No decision covers the other party of a referral, whose reward stays.'
   openbank-risk-engine:
     handling: not-handled

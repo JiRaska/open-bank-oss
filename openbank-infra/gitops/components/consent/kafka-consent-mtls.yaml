@@ -15,6 +15,31 @@ spec:
   authorization:
     type: simple
     acls:
+      # GDPR Art. 17 (#15755): read the erasure, answer it, park what fails.
+      - resource:
+          type: topic
+          name: openbank.party.events
+          patternType: literal
+        operations: [Read, Describe]
+        host: "*"
+      - resource:
+          type: topic
+          name: openbank.party.erasure-outcomes
+          patternType: literal
+        operations: [Write, Describe]
+        host: "*"
+      - resource:
+          type: topic
+          name: openbank.dlq.consent.party-events-in
+          patternType: literal
+        operations: [Write, Describe]
+        host: "*"
+      - resource:
+          type: group
+          name: openbank-consent-service
+          patternType: literal
+        operations: [Read]
+        host: "*"
       - resource:
           type: topic
           name: openbank.consent.events

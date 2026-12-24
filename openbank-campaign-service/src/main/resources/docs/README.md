@@ -98,3 +98,15 @@ The deployed default for `quarkus.datasource.password` is a non-working sentinel
 Temporal invokes the journey and enrolment-sweep activities on plain worker threads, so each one bridges onto Vert.x through `runOnSafeVertxContext` (`openbank-libs-runtime`). That helper keeps every coroutine continuation on the safe duplicated context that Hibernate Reactive requires, including the continuation after an awaited call that another thread completed. The earlier bridge, `subscribeAndAwait` with `Dispatchers.Unconfined`, only started on that context. Two paths were exposed. In `deliverStep`, the consent and suppression REST clients are awaited before the send log is read and written. In the sweep, the segment page runs on `Dispatchers.IO` before the enrolment lookup and save. The other journey activities read and write only after repository calls and were latent only. If the bridge is broken, a reactive call that follows an awaited one fails with the message `The current operation requires a safe (isolated) Vert.x sub-context`; the contact gate then fails closed and the activity throws, so no step is delivered until Temporal retries. `DeliverStepSafeVertxContextIT` drives the real `deliverStep` from a plain worker thread against a real database.
 
 Because continuations now run on the event loop, they must not block it. `KafkaNotificationSendAdapter` suspends until the broker acknowledges the record instead of blocking on it, and `CampaignService` starts the Temporal journey on `Dispatchers.IO`. The send hand-off, the per-party enrolment loop and the bulk enrolment page rethrow `CancellationException` ahead of their catch-all handlers, so a cancelled activity is not recorded as a failed send or a failed party.
+
+## Erasure of a party (GDPR Art. 17)
+
+On `PARTY_ERASED` the service deletes the party's enrolments, send history, bulk recipients, journey start
+intents and send handoff intents, and clears the party from the cursor of a completed bulk run (ADR-0240 D5).
+Running journeys are signalled to stop; a journey that misses the signal cannot send, because delivery needs an
+active enrolment. Campaign totals counted from these rows shrink accordingly. `governance.yaml` still states five
+years for the service; which of the two rules applies to send history is an open decision in issue #15755.
+
+The answer goes to `openbank.party.erasure-outcomes`; party-service alerts when it is missing. A failed erasure
+changes nothing, is parked in `openbank.dlq.campaign.party-events-in` and can be replayed. See
+`docs/runbooks/party-erasure.md`.
