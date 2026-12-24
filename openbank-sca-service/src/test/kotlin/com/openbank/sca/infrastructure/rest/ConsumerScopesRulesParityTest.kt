@@ -38,14 +38,15 @@ class ConsumerScopesRulesParityTest {
                     it.name
                 },
             ).containsExactlyInAnyOrderElementsOf(entry["purposes"] as List<String>)
-            // Consume always; initiate only for a namespace that owns its purposes outright (MCP_CONNECT,
-            // whose consumer also raises its challenges — the domain refuses it any other purpose).
-            val actions = entry["actions"] as List<*>
-            if (namespace == ReservedNamespace.MCP_CONNECT) {
-                assertThat(actions).containsExactlyInAnyOrder("scaChallenge.initiate", "scaChallenge.consume")
-            } else {
-                assertThat(actions).containsExactly("scaChallenge.consume")
+            // Consume always; initiate only where the domain confines what the consumer may raise
+            // (requireInitiateScope): MCP_CONNECT and PSD2. Never read, which opens every party's list.
+            val expected = when (namespace) {
+                ReservedNamespace.MCP_CONNECT, ReservedNamespace.PSD2 ->
+                    setOf("scaChallenge.initiate", "scaChallenge.consume")
+
+                else -> setOf("scaChallenge.consume")
             }
+            assertThat(entry["actions"] as List<*>).containsExactlyInAnyOrderElementsOf(expected)
         }
     }
 

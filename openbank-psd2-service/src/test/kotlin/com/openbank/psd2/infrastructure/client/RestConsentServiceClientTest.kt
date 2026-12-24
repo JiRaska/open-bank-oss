@@ -4,6 +4,8 @@
 
 package com.openbank.psd2.infrastructure.client
 
+import com.openbank.psd2.application.port.out.ConsentSnapshot
+import com.openbank.psd2.application.port.out.NewConsent
 import com.openbank.psd2.application.port.out.UpstreamUnavailableException
 import io.mockk.coEvery
 import io.mockk.every
@@ -13,10 +15,12 @@ import io.smallrye.mutiny.Uni
 import jakarta.ws.rs.WebApplicationException
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatCode
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import java.time.OffsetDateTime
+import java.util.UUID
 
 /** The adapter reports consent-service's own answer, or that there is none. It never invents one. */
 class RestConsentServiceClientTest {
@@ -88,16 +92,74 @@ class RestConsentServiceClientTest {
         }.isInstanceOf(UpstreamUnavailableException::class.java)
     }
 
+    private val asked = NewConsent(
+        partyId = "party-9",
+        granteeId = "tpp-1",
+        granteeName = "Synthetic Pay",
+        scopes = setOf("ACCOUNTS_READ"),
+        accountIbans = listOf("CZ6508000000192000145399"),
+        validUntil = LocalDate.of(2026, 3, 1),
+        redirectUri = null,
+        requestId = "req-1",
+    )
+
     @Test
-    fun `creating and revoking refuse instead of issuing a false receipt`() {
-        assertThatThrownBy {
-            runBlocking {
-                adapter.createConsent(
-                    "p", "t", "T", setOf("ACCOUNTS_READ"), null, LocalDate.of(2026, 3, 1), null, null, null,
-                )
-            }
-        }.isInstanceOf(UpstreamUnavailableException::class.java)
-        assertThatThrownBy { runBlocking { adapter.revokeConsent("consent-1", "t") } }
+    fun `a new consent names the owner, the grantee and the request it answers`(): Unit = runBlocking {
+        val body = slot<CreateConsentRestRequest>()
+        every { rest.create(capture(body)) } returns Uni.createFrom().item(response.copy(status = "PENDING_SCA"))
+
+        assertThat(adapter.createConsent(asked)).isEqualTo("consent-1")
+
+        assertThat(body.captured.partyId).isEqualTo("party-9")
+        assertThat(body.captured.granteeType).isEqualTo("TPP")
+        assertThat(body.captured.tppTransactionId).isEqualTo("req-1")
+        // The last day counts in full.
+        assertThat(body.captured.validTo).isEqualTo(OffsetDateTime.parse("2026-03-02T00:00:00Z"))
+    }
+
+    @Test
+    fun `a consent that is born valid is an outage, not a receipt`() {
+        every { rest.create(any()) } returns Uni.createFrom().item(response.copy(status = "ACTIVE"))
+
+        assertThatThrownBy { runBlocking { adapter.createConsent(asked) } }
             .isInstanceOf(UpstreamUnavailableException::class.java)
+    }
+
+    @Test
+    fun `a refused activation is an answer, any other error is an outage`() {
+        val challenge = UUID.randomUUID()
+        listOf(409, 422).forEach { status ->
+            every { rest.activate("consent-1", challenge) } returns
+                Uni.createFrom().failure(WebApplicationException(status))
+            assertThatCode { runBlocking { adapter.activateConsent("consent-1", challenge) } }.doesNotThrowAnyException()
+        }
+        listOf(403, 404, 500, 503).forEach { status ->
+            every { rest.activate("consent-1", challenge) } returns
+                Uni.createFrom().failure(WebApplicationException(status))
+            assertThatThrownBy { runBlocking { adapter.activateConsent("consent-1", challenge) } }
+                .describedAs("HTTP %d", status)
+                .isInstanceOf(UpstreamUnavailableException::class.java)
+        }
+    }
+
+    @Test
+    fun `a revocation that consent-service did not confirm is never reported as done`() {
+        val snapshot = ConsentSnapshot(
+            consentId = "consent-1",
+            partyId = "party-9",
+            granteeId = "tpp-1",
+            granteeType = "TPP",
+            status = "ACTIVE",
+            scopes = emptySet(),
+            accountIbans = emptyList(),
+            validTo = response.validTo,
+        )
+        listOf(403, 409, 500).forEach { status ->
+            every { rest.revoke("consent-1", "party-9", "tpp-1", any()) } returns
+                Uni.createFrom().failure(WebApplicationException(status))
+            assertThatThrownBy { runBlocking { adapter.revokeConsent(snapshot) } }
+                .describedAs("HTTP %d", status)
+                .isInstanceOf(UpstreamUnavailableException::class.java)
+        }
     }
 }

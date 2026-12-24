@@ -21,9 +21,8 @@ quarkus:
     credentials:
       secret: ${OIDC_CLIENT_SECRET:CHANGE_ME_LOCAL_DEV_ONLY}
 
-  # Outbound M2M token for the consent-service REST client (issue #1500). client_credentials
-  # on openbank-services (carries ROLE_OPERATOR, required by consent-service's endpoints);
-  # attached per-call by OidcClientRequestReactiveFilter on ConsentServiceRestClient.
+  # Outbound tokens. Every upstream that holds customer data is called as psd2's own principal (the
+  # named client `m2m` below); the default client, shared with other services, carries no such call.
   oidc-client:
     auth-server-url: ${QUARKUS_OIDC_AUTH_SERVER_URL:http://localhost:8080/realms/openbank}
     client-id: openbank-services
@@ -31,8 +30,8 @@ quarkus:
       secret: ${OIDC_CLIENT_SECRET:CHANGE_ME_LOCAL_DEV_ONLY}
     grant:
       type: client
-    # AIS account and transaction reads run as psd2's OWN principal, service-account-openbank-psd2
-    # (ROLE_API only), granted by identity in the upstreams' OPA rego (#10486, #15016).
+    # service-account-openbank-psd2 (ROLE_API only), granted by identity in the upstreams' OPA rego
+    # (#10486, #15016).
     m2m:
       auth-server-url: ${QUARKUS_OIDC_AUTH_SERVER_URL:http://localhost:8080/realms/openbank}
       client-id: openbank-psd2
