@@ -179,3 +179,33 @@ authorization lane retains its own verdict. The local 2026-10-23 report detected
 presented as an assertion kill. The older 192/292 report is not an identical-source baseline.
 The new scoped idempotency transition, post-suspension failure and non-null outbox getter tests
 preserve actual behavior; remaining/equivalent mutations still need review under #11479.
+
+## Library versions and the Quarkus BOM
+
+`openbank-libs-runtime`, `openbank-libs-temporal` and `openbank-libs-testing` write most framework
+versions as literals, because importing the Quarkus BOM would constrain their consumers. A literal
+does not move with a platform bump. The `openbank.quarkus-bom-alignment` convention plugin adds
+`verifyBomAlignment`, which `check` runs:
+
+```bash
+./gradlew :openbank-libs-runtime:verifyBomAlignment
+```
+
+It reads the dependencies and constraints declared on the `api`, `implementation`, `compileOnly`,
+`runtimeOnly` and test configurations. The expected version is the fleet `force()` pin from
+`openbank.dependency-vulnerability-pins` if there is one, otherwise the version the BOM manages. A
+version equal to the one in the version catalog is also accepted. Coordinates the BOM does not
+manage and that have no pin are not checked.
+
+Fix a failure by changing the literal; never downgrade to satisfy it. A new version also needs its
+entries in `gradle/verification-metadata.xml`. When a declaration has to differ, add an exception
+with the reason to that module's build file:
+
+```kotlin
+bomAlignment {
+    exceptions.put("group:artifact:version", "why this version differs")
+}
+```
+
+An exception that no longer matches a differing declaration also fails the task, so remove it once
+the version is aligned.
