@@ -40,13 +40,14 @@ WATCHED_KINDS = {"HTTPRoute", "GRPCRoute", "EnvoyExtensionPolicy", "BackendTraff
                  "Gateway", "ListenerSet", "XListenerSet"}
 CLIENT_ADDRESS = {"clientIPDetection", "proxyProtocol", "enableProxyProtocol"}
 KUSTOMIZATION_NAMES = ("kustomization.yaml", "kustomization.yml", "Kustomization")
+UNSET_NAMESPACE = "<destination namespace>"  # Argo CD fills it in; a route and its policy then still match each other
 # Fields this check applies by reading the listed files. Anything else can change the
 # rendered route or policy, and kubectl is not on the gate runner, so those fail closed.
 FOLLOWED_KUSTOMIZATION_FIELDS = {"apiVersion", "kind", "resources", "components", "namespace"}
 # These cannot add a route or a policy, so they matter only where a build contains one.
+# Patches are not here: a patch can turn any object into a route.
 HARMLESS_WITHOUT_ROUTES = {"metadata", "configMapGenerator", "secretGenerator", "generatorOptions", "images", "replicas",
-                           "labels", "commonLabels", "commonAnnotations", "namePrefix", "nameSuffix",
-                           "patches", "patchesStrategicMerge", "patchesJson6902"}
+                           "labels", "commonLabels", "commonAnnotations", "namePrefix", "nameSuffix"}
 
 
 def docs(path: Path) -> list[dict]:
@@ -201,10 +202,10 @@ def applied_docs(root: Path, path: Path) -> list[dict]:
     for namespace in sorted(namespaces, key=str):
         for doc in found:
             applied = copy.deepcopy(doc)
+            if isinstance(applied.get("metadata"), dict):
+                applied["metadata"].setdefault("namespace", UNSET_NAMESPACE)
             if namespace and isinstance(applied.get("metadata"), dict):
                 applied["metadata"]["namespace"] = namespace
-            elif len(namespaces) > 1 and not (doc.get("metadata") or {}).get("namespace"):
-                continue  # only the build that sets the namespace can be applied
             if applied not in out:  # a parent and its child can apply the same object
                 out.append(applied)
     return out
@@ -587,6 +588,9 @@ def selftest() -> int:
         ("empty kustomization", {"a/kustomization.yaml": ""}, None),
         ("generator in an unrelated component", {"a/kustomization.yaml": head + "resources: [c.yaml]\nconfigMapGenerator: []\n", "a/c.yaml": "kind: ConfigMap\nmetadata: {name: x}\n"}, None),
         ("chart in an unrelated component", {"a/kustomization.yaml": head + "helmCharts: []\n"}, "uses helmCharts"),
+        ("patch that could make a route", {"a/kustomization.yaml": head + "resources: [c.yaml]\npatches: [{path: p.yaml, options: {allowKindChange: true}}]\n", "a/c.yaml": "kind: ConfigMap\nmetadata: {name: x}\n"}, "uses patches"),
+        ("images beside a route", {"a/kustomization.yaml": head + "resources: [r.yaml]\nimages: []\n", "a/r.yaml": route}, "uses images"),
+        ("no namespace, no limit", {"a/kustomization.yaml": head + "namespace: iam\nresources: [b]\n", "a/b/kustomization.yaml": head + "resources: [r.yaml]\n", "a/b/r.yaml": ROGUE_ROUTE.replace(", namespace: iam", "")}, f"{UNSET_NAMESPACE}/rogue on inspected listener https-keycloak has no per-client"),
         ("patch beside a route", {"a/kustomization.yaml": head + "resources: [r.yaml]\npatches: []\n", "a/r.yaml": route}, "uses patches"),
         ("patch in a component of a route", {"a/kustomization.yaml": head + "resources: [r.yaml]\ncomponents: [p]\n", "a/r.yaml": route, "a/p/kustomization.yaml": "kind: Component\npatches: []\n"}, "uses patches"),
         ("patch in the parent of a route", {"a/kustomization.yaml": head + "resources: [b]\npatches: []\n", "a/b/kustomization.yaml": head + "resources: [r.yaml]\n", "a/b/r.yaml": route}, "uses patches"),
