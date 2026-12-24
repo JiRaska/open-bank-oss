@@ -113,6 +113,10 @@ Události onboardingového trychtýře, zpětné vazby a úvěrového trychtýř
 - Build image → push do registry; ArgoCD vyzvedne nový tag.
 - Zákaznický ingress aplikuje rate limit per IP (`limit-rps`) jako první linii obrany proti zneužití (ADR-0065 / ADR-0069); hlubší bot/spam hardening na `/onboarding/start` je follow-up Fáze 2 ADR-0069.
 
+## Ověření kontraktů s ostatními službami
+
+Edge vrací odpovědi o reklamacích beze změny. `CustomerDisputeViewTest` čte kontrakt, který publikuje dispute-service, a ověřuje, že jeho zákaznický pohled neuvádí jména pracovníků ani interní důvody.
+
 ## Tech stack
 
 | Komponenta | Verze |

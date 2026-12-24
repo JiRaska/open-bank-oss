@@ -121,6 +121,8 @@ The onboarding funnel, feedback and credit funnel events now carry a producer-mi
 
 The delegated-payment Pact test checks the authorization request sent to account-service. It constructs the edge with an in-memory payment-session store for the contract run; this is test-only, while the running service uses Redis. Run that contract with `./gradlew :openbank-customer-edge:consumerPactTest --tests '*CustomerEdgeDelegatedPaymentPactConsumerTest*'`.
 
+The edge returns dispute answers unchanged. `CustomerDisputeViewTest` reads the contract that dispute-service publishes and checks that its customer view names no staff and gives no internal reason.
+
 ## Tech stack
 
 | Component | Version |
