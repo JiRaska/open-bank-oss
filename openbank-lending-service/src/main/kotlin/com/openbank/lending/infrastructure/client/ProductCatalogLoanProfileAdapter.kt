@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.lending.application.port.out.CatalogLoanProfile
 import com.openbank.lending.application.port.out.CatalogLoanProfilePort
 import com.openbank.lending.domain.model.CatalogLoanSnapshot
+import com.openbank.lending.domain.model.RepaymentComponent
 import com.openbank.libs.lending.AmortizationMethod
 import com.openbank.libs.market.OfferingMarkets
 import com.openbank.libs.web.SyntheticTaintClientFilter
@@ -61,7 +62,13 @@ internal fun CatalogLoanRevisionResponse.toProfile(expectedOfferingId: UUID): Ca
     val maximum = attributes.optionalDecimal("maxPrincipalAmount")
     require(minimum == null || maximum == null || minimum <= maximum) { "catalog principal range is inverted" }
     return CatalogLoanProfile(
-        snapshot = CatalogLoanSnapshot(expectedOfferingId, id, hash, schemaRef.version),
+        snapshot = CatalogLoanSnapshot(
+            expectedOfferingId,
+            id,
+            hash,
+            schemaRef.version,
+            attributes.requiredAllocationOrder(),
+        ),
         currency = currency,
         tenorMonths = tenor,
         method = method,
@@ -76,6 +83,13 @@ internal fun CatalogLoanRevisionResponse.toProfile(expectedOfferingId: UUID): Ca
 private fun JsonNode.requiredText(field: String): String =
     path(field).takeIf { it.isTextual && it.asText().isNotBlank() }?.asText()
         ?: throw IllegalArgumentException("catalog attribute '$field' is required")
+
+/** Every loan pack version requires it, so a revision without a usable order is not one to lend on. */
+private fun JsonNode.requiredAllocationOrder(): List<RepaymentComponent> {
+    val order = path("allocationOrder")
+    require(order.isArray && order.all(JsonNode::isTextual)) { "catalog attribute 'allocationOrder' is required" }
+    return RepaymentComponent.orderOf(order.map(JsonNode::asText))
+}
 
 private fun JsonNode.requiredInt(field: String): Int = requireNotNull(
     path(field).takeIf { it.isInt }?.intValue(),

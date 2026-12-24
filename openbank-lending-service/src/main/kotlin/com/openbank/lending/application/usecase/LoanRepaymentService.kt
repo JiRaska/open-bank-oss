@@ -1,0 +1,407 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+package com.openbank.lending.application.usecase
+
+import com.openbank.lending.application.port.`in`.RepayLoanUseCase
+import com.openbank.lending.application.port.`in`.RepaymentResult
+import com.openbank.lending.application.port.out.AccrualProgressPort
+import com.openbank.lending.application.port.out.BorrowerAccountLookupPort
+import com.openbank.lending.application.port.out.BorrowerCreditPort
+import com.openbank.lending.application.port.out.BorrowerDebitOutcome
+import com.openbank.lending.application.port.out.InstallmentRepository
+import com.openbank.lending.application.port.out.LedgerPosting
+import com.openbank.lending.application.port.out.LedgerPostingPort
+import com.openbank.lending.application.port.out.LoanEventEmitter
+import com.openbank.lending.application.port.out.LoanRepaymentRepository
+import com.openbank.lending.application.port.out.LoanRepository
+import com.openbank.lending.application.port.out.PostingKind
+import com.openbank.lending.application.port.out.ProvisioningRepository
+import com.openbank.lending.domain.model.AllocatedComponent
+import com.openbank.lending.domain.model.Loan
+import com.openbank.lending.domain.model.LoanInstallment
+import com.openbank.lending.domain.model.LoanRepayment
+import com.openbank.lending.domain.model.LoanStatus
+import com.openbank.lending.domain.model.RepaymentAllocation
+import com.openbank.lending.domain.model.RepaymentComponent
+import com.openbank.lending.domain.model.RepaymentExceedsDueException
+import com.openbank.lending.domain.model.RepaymentLine
+import com.openbank.lending.domain.model.RepaymentSource
+import com.openbank.lending.domain.model.RepaymentStatus
+import com.openbank.libs.domain.calendar.AccountingClock
+import com.openbank.libs.domain.identifiers.Ids
+import com.openbank.libs.domain.identifiers.LoanId
+import com.openbank.libs.domain.money.Money
+import com.openbank.libs.idempotency.IdempotencyKeyReusedException
+import io.smallrye.mutiny.Multi
+import io.smallrye.mutiny.Uni
+import jakarta.enterprise.context.ApplicationScoped
+import org.jboss.logging.Logger
+import java.time.Clock
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
+import java.util.UUID
+
+/**
+ * Loan repayment (ADR-0264 phase D), for an amount and for one whole installment. Both run the same steps:
+ *
+ *  1. under the loan lock, decide the split and COMMIT it with all its references;
+ *  2. outside any transaction: debit the borrower, recognize interest that is not accrued yet, post each
+ *     line of the split;
+ *  3. under the loan lock again, settle the schedule and complete the receipt in one transaction.
+ *
+ * A failure in step 2 or 3 leaves the repayment PENDING. Repeating the request replays the committed
+ * references and never decides anything again, and until then no other operation may settle or
+ * derecognize the loan ([refuseWhilePending]).
+ */
+@ApplicationScoped
+@Suppress("LongParameterList", "TooManyFunctions")
+class LoanRepaymentService(
+    private val loans: LoanRepository,
+    private val installments: InstallmentRepository,
+    private val repayments: LoanRepaymentRepository,
+    private val accrualProgress: AccrualProgressPort,
+    private val ledger: LedgerPostingPort,
+    private val borrowerAccounts: BorrowerAccountLookupPort,
+    private val borrowerCredit: BorrowerCreditPort,
+    private val events: LoanEventEmitter,
+    private val provisioning: ProvisioningRepository,
+    private val clock: Clock,
+) : RepayLoanUseCase {
+
+    private val log = Logger.getLogger(LoanRepaymentService::class.java)
+
+    override fun repay(
+        loanId: LoanId,
+        amount: Money,
+        idempotencyKey: String,
+        requestedBy: String,
+    ): Uni<RepaymentResult> {
+        require(amount.isPositive()) { "Repayment amount must be positive" }
+        require(idempotencyKey.length <= MAX_KEY_LENGTH) {
+            "Idempotency-Key must be at most $MAX_KEY_LENGTH characters"
+        }
+        return loans.withLocked(loanId) { found ->
+            val loan = found ?: throw NoSuchElementException("Loan not found: ${loanId.value}")
+            require(amount.currency == loan.principal.currency) {
+                "Repayment currency must be the loan's, ${loan.principal.currency.code}"
+            }
+            repayments.findByKey(loanId, RepaymentSource.AMOUNT, idempotencyKey).flatMap { earlier ->
+                if (earlier != null) {
+                    if (earlier.amount != amount) throw IdempotencyKeyReusedException()
+                    Uni.createFrom().item(RepaymentResult(earlier, replayed = earlier.status == RepaymentStatus.COMPLETED))
+                } else {
+                    requireRepayable(loan)
+                    repayments.refuseWhilePending(loanId)
+                        .flatMap { installments.findByLoan(loanId) }
+                        .flatMap { repayments.create(split(loan, it, amount, idempotencyKey, requestedBy)) }
+                        .map { RepaymentResult(it, replayed = false) }
+                }
+            }
+        }.flatMap { intent -> finish(intent.repayment).map { intent.copy(repayment = it) } }
+    }
+
+    override fun repayInstallment(loanId: LoanId, installmentId: UUID, requestedBy: String): Uni<LoanInstallment> =
+        loans.withLocked(loanId) { found ->
+            val loan = found ?: throw NoSuchElementException("Loan not found: ${loanId.value}")
+            requireRepayable(loan)
+            installments.findByLoan(loanId).flatMap { schedule ->
+                val target = requireNotNull(schedule.firstOrNull { it.id == installmentId }) {
+                    "Installment not found on loan ${loanId.value}"
+                }
+                check(!target.paid) { "Installment already paid" }
+                repayments.findPending(loanId).flatMap { pending ->
+                    if (pending?.targetInstallmentId == installmentId) {
+                        Uni.createFrom().item(pending)
+                    } else {
+                        repayments.refuseWhilePending(loanId)
+                            .flatMap { repayments.countRefusedFor(installmentId) }
+                            .flatMap { refused -> repayments.create(remainderOf(loan, target, refused, requestedBy)) }
+                    }
+                }
+            }
+        }.flatMap { finish(it) }
+            .flatMap { installments.findByLoan(loanId) }
+            .map { schedule -> schedule.first { it.id == installmentId } }
+
+    // --- Step 1: the split -------------------------------------------------------------------------
+
+    /**
+     * A WRITTEN_OFF loan has no asset left to reduce: its installments still read unpaid and accrued, and
+     * a repayment would credit both receivables a second time. A recovery is recovery income and needs
+     * its own flow (#1245).
+     */
+    private fun requireRepayable(loan: Loan) {
+        val refusal = when (loan.status) {
+            LoanStatus.WRITTEN_OFF ->
+                "Loan ${loan.id.value} is WRITTEN_OFF: a recovery is not a repayment and must be booked as " +
+                    "recovery income, not against a derecognized asset"
+            in NO_EXPOSURE -> "Loan has no recognized exposure"
+            else -> return
+        }
+        throw LoanRepaymentRefusedException(LoanRepaymentRefusedException.LOAN_NOT_REPAYABLE, refusal)
+    }
+
+    private fun split(
+        loan: Loan,
+        schedule: List<LoanInstallment>,
+        amount: Money,
+        idempotencyKey: String,
+        requestedBy: String,
+    ): LoanRepayment {
+        val id = Ids.newId()
+        val today = AccountingClock.bank(clock).today()
+        val order = loan.allocationOrder ?: RepaymentComponent.DEFAULT_ORDER
+        val allocated = try {
+            RepaymentAllocation.allocate(amount, RepaymentAllocation.dueOn(today, schedule), order)
+        } catch (e: RepaymentExceedsDueException) {
+            throw LoanRepaymentRefusedException(
+                LoanRepaymentRefusedException.EXCEEDS_DUE,
+                "Repayment of ${e.offered} exceeds the ${e.payable} due on $today; " +
+                    "early settlement has its own quote",
+            ).apply { initCause(e) }
+        }
+        return LoanRepayment(
+            id = id,
+            loanId = loan.id,
+            source = RepaymentSource.AMOUNT,
+            idempotencyKey = idempotencyKey,
+            amount = amount,
+            allocationOrder = order,
+            lines = allocated.map { it.under(ownReference(loan, id)) },
+            debitReference = "${ownReference(loan, id)}:debit",
+            businessDate = today,
+            requestedBy = requestedBy,
+            requestedAt = now(),
+        )
+    }
+
+    /**
+     * All that is left of [target], due or not. An installment no repayment has touched keeps the
+     * references this endpoint has always used, so a call the previous version left half done is replayed
+     * and not booked again. Once part of it is settled the amount differs, and so must the references. The
+     * debit also gets a new one after a refusal: transaction-service answers the old one with the refusal.
+     */
+    private fun remainderOf(loan: Loan, target: LoanInstallment, refused: Long, requestedBy: String): LoanRepayment {
+        val id = Ids.newId()
+        val own = ownReference(loan, id)
+        val untouched = !target.isPartlySettled()
+        val parts = listOf(
+            RepaymentComponent.PRINCIPAL to target.outstandingPrincipal(),
+            RepaymentComponent.INTEREST to target.outstandingInterest(),
+        ).filter { it.second.isPositive() }
+        return LoanRepayment(
+            id = id,
+            loanId = loan.id,
+            source = RepaymentSource.INSTALLMENT,
+            idempotencyKey = "installment:${target.id}:${refused + 1}",
+            targetInstallmentId = target.id,
+            amount = target.outstandingPrincipal() + target.outstandingInterest(),
+            allocationOrder = parts.map { it.first }.ifEmpty { listOf(RepaymentComponent.PRINCIPAL) },
+            lines = parts.map { (component, amount) ->
+                AllocatedComponent(target.id, target.number, component, amount)
+                    // `${loan.id}` and not its value: this is the string the endpoint has always posted.
+                    .under(if (untouched) "loan:${loan.id}" else own)
+            },
+            debitReference = if (untouched && refused == 0L) {
+                LoanCashReferences.repaymentDebit(loan.id, target.number)
+            } else {
+                "$own:debit"
+            },
+            businessDate = AccountingClock.bank(clock).today(),
+            requestedBy = requestedBy,
+            requestedAt = now(),
+        )
+    }
+
+    private fun ownReference(loan: Loan, repaymentId: UUID) = "loan:${loan.id.value}:repayment:$repaymentId"
+
+    private fun AllocatedComponent.under(prefix: String) =
+        RepaymentLine(this, "$prefix:inst:$installmentNumber:${component.name.lowercase()}")
+
+    // --- Steps 2 and 3: carry it out ---------------------------------------------------------------
+
+    private fun finish(repayment: LoanRepayment): Uni<LoanRepayment> = when (repayment.status) {
+        RepaymentStatus.COMPLETED -> Uni.createFrom().item(repayment)
+        RepaymentStatus.REFUSED -> Uni.createFrom().failure(repayment.refusal())
+        RepaymentStatus.PENDING -> debit(repayment)
+            .flatMap { accrueInterestOf(repayment) }
+            .flatMap { postLines(repayment) }
+            .flatMap { settle(repayment) }
+            .onFailure { it !is LoanRepaymentRefusedException }.transform { failure ->
+                log.warnf(failure, "loan repayment %s is not complete; it stays PENDING for a retry", repayment.id)
+                LoanRepaymentIncompleteException(failure)
+            }
+    }
+
+    private fun LoanRepayment.refusal() = LoanRepaymentRefusedException(
+        refusalCode ?: LoanRepaymentRefusedException.DEBIT_REFUSED,
+        refusalReason ?: "Repayment was refused",
+    )
+
+    private fun debit(repayment: LoanRepayment): Uni<Unit> {
+        if (repayment.amount.isZero()) return Uni.createFrom().item(Unit)
+        return debitAccountOf(repayment).flatMap { account ->
+            borrowerCredit.debitOn(
+                repayment.debitReference,
+                account,
+                repayment.amount,
+                BorrowerCreditPort.REPAYMENT,
+                repayment.businessDate,
+            )
+        }.flatMap { outcome ->
+            when (outcome) {
+                BorrowerDebitOutcome.CONFIRMED -> Uni.createFrom().item(Unit)
+                BorrowerDebitOutcome.REFUSED -> refuse(
+                    repayment,
+                    LoanRepaymentRefusedException.DEBIT_REFUSED,
+                    "The borrower's account was not debited; repayment not recorded",
+                    beforeDebit = false,
+                )
+            }
+        }
+    }
+
+    private fun debitAccountOf(repayment: LoanRepayment): Uni<UUID> {
+        repayment.debitAccountId?.let { return Uni.createFrom().item(it) }
+        val currency = repayment.amount.currency.code
+        return loans.findById(repayment.loanId).flatMap { loan ->
+            val partyId = checkNotNull(loan) { "Loan ${repayment.loanId.value} disappeared" }.partyId
+            borrowerAccounts.findCurrentAccount(partyId, currency)
+        }.flatMap { account ->
+            if (account == null) {
+                refuse(
+                    repayment,
+                    LoanRepaymentRefusedException.NO_DEBIT_ACCOUNT,
+                    "Loan ${repayment.loanId.value}: the borrower has no active CURRENT account in $currency " +
+                        "to debit; repayment not recorded",
+                    beforeDebit = true,
+                )
+            } else {
+                repayments.bindDebitAccount(repayment.id, account)
+            }
+        }
+    }
+
+    /** Records the refusal, then fails with it. */
+    private fun <T> refuse(repayment: LoanRepayment, code: String, reason: String, beforeDebit: Boolean): Uni<T> =
+        loans.withLocked(repayment.loanId) {
+            repayments.refuse(repayment.id, code, reason, now(), beforeDebit)
+        }.map { changed ->
+            // Another caller with the same key got further; its outcome counts, not this one.
+            check(changed == 1) { "Repayment ${repayment.id} changed while it was being refused" }
+            throw LoanRepaymentRefusedException(code, reason)
+        }
+
+    /**
+     * Interest is only ever settled against a receivable. An installment whose interest is not accrued yet
+     * is accrued in full first, so neither a partial payment nor a later pass can recognize it again.
+     */
+    private fun accrueInterestOf(repayment: LoanRepayment): Uni<Unit> {
+        val interestOn = repayment.lines.filter { it.allocated.component == RepaymentComponent.INTEREST }
+            .map { it.allocated.installmentId }.toSet()
+        if (interestOn.isEmpty()) return Uni.createFrom().item(Unit)
+        return installments.findByLoan(repayment.loanId).flatMap { schedule ->
+            inSequence(schedule.filter { it.id in interestOn && !it.interestAccrued }) {
+                accrualProgress.accrueInterest(it, repayment.businessDate, ledger, clock)
+            }
+        }
+    }
+
+    private fun postLines(repayment: LoanRepayment): Uni<Unit> = inSequence(repayment.lines) { line ->
+        ledger.post(
+            LedgerPosting(
+                line.postingReference,
+                repayment.loanId.value,
+                line.allocated.amount,
+                postingKindOf(line.allocated.component),
+                // Booked into the open day even when a retry comes later; the value date stays the request's.
+                accountingDate = AccountingClock.bank(clock).today(),
+                valueDate = repayment.businessDate,
+            ),
+        )
+    }
+
+    private fun postingKindOf(component: RepaymentComponent): PostingKind = when (component) {
+        RepaymentComponent.PRINCIPAL -> PostingKind.PRINCIPAL_REPAYMENT
+        RepaymentComponent.INTEREST -> PostingKind.INTEREST_SETTLEMENT
+        RepaymentComponent.FEES, RepaymentComponent.PENALTY ->
+            error("Lending charges no $component, so none can have been allocated")
+    }
+
+    private fun settle(repayment: LoanRepayment): Uni<LoanRepayment> = loans.withLocked(repayment.loanId) { found ->
+        val loan = checkNotNull(found) { "Loan ${repayment.loanId.value} disappeared" }
+        repayments.findById(repayment.id).flatMap { current ->
+            checkNotNull(current) { "Repayment ${repayment.id} disappeared" }
+            if (current.status != RepaymentStatus.PENDING) {
+                // A concurrent call with the same key finished first.
+                Uni.createFrom().item(current)
+            } else {
+                installments.findByLoan(loan.id).flatMap { schedule -> settleSchedule(loan, current, schedule) }
+            }
+        }
+    }
+
+    private fun settleSchedule(
+        loan: Loan,
+        repayment: LoanRepayment,
+        schedule: List<LoanInstallment>,
+    ): Uni<LoanRepayment> {
+        val at = now()
+        val zero = Money.zero(loan.principal.currency.code)
+        val byInstallment = repayment.lines.map { it.allocated }.groupBy { it.installmentId }
+        fun part(row: LoanInstallment, component: RepaymentComponent) = byInstallment[row.id].orEmpty()
+            .filter { it.component == component }.fold(zero) { total, line -> total + line.amount }
+        // The named installment as well: one that owes nothing has no line and is still paid by this.
+        val touched = byInstallment.keys + setOfNotNull(repayment.targetInstallmentId)
+        check(schedule.map { it.id }.containsAll(touched)) { "A repaid installment is no longer on the loan" }
+        val settled = schedule.filter { it.id in touched }.map { row ->
+            row.settle(part(row, RepaymentComponent.PRINCIPAL), part(row, RepaymentComponent.INTEREST), at)
+        }
+        val after = schedule.map { row -> settled.firstOrNull { it.id == row.id } ?: row }
+        return inSequence(settled) { row ->
+            installments.recordSettlement(row).invoke { changed ->
+                check(changed == 1) { "Repayment did not settle installment ${row.number}" }
+            }
+        }
+            .flatMap { repayments.complete(repayment.id, at) }
+            .invoke { changed -> check(changed == 1) { "Repayment ${repayment.id} was not completed" } }
+            .flatMap { if (after.all { it.paid }) close(loan) else Uni.createFrom().item(loan) }
+            .flatMap { current -> emitRepaid(current, settled.filter { it.paid }, after, at) }
+            .map { repayment.copy(status = RepaymentStatus.COMPLETED, finishedAt = at) }
+    }
+
+    private fun close(loan: Loan): Uni<Loan> = provisioning.releaseAllowance(loan, events, LocalDate.now(clock))
+        .flatMap { loans.update(loan.copy(status = LoanStatus.CLOSED)) }
+
+    /** One fact per installment, when it becomes paid: its v1 reference is the installment's, used once. */
+    private fun emitRepaid(
+        loan: Loan,
+        paid: List<LoanInstallment>,
+        schedule: List<LoanInstallment>,
+        at: OffsetDateTime,
+    ): Uni<Unit> {
+        val unpaid = schedule.filter { !it.paid }
+            .fold(Money.zero(loan.principal.currency.code)) { total, row -> total + row.outstandingPrincipal() }
+        return inSequence(paid) { row ->
+            events.emitExposureFact(loan, LoanExposureChange.Repaid(row, unpaid), at.toInstant())
+        }
+    }
+
+    private fun <T : Any> inSequence(items: List<T>, step: (T) -> Uni<*>): Uni<Unit> = Multi.createFrom()
+        .iterable(items)
+        .onItem().transformToUniAndConcatenate { item -> step(item).replaceWith(Unit) }
+        .collect().asList().replaceWith(Unit)
+
+    /** At the precision the database keeps, so a replayed receipt equals the first answer. */
+    private fun now(): OffsetDateTime =
+        OffsetDateTime.now(clock).withOffsetSameInstant(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS)
+
+    private companion object {
+        const val MAX_KEY_LENGTH = 255
+        val NO_EXPOSURE = setOf(LoanStatus.CLOSED, LoanStatus.UNWOUND, LoanStatus.SETTLED, LoanStatus.WITHDRAWN)
+    }
+}

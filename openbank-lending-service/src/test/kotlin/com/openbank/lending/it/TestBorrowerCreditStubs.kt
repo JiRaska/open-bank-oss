@@ -5,11 +5,13 @@ package com.openbank.lending.it
 
 import com.openbank.lending.application.port.out.BorrowerAccountLookupPort
 import com.openbank.lending.application.port.out.BorrowerCreditPort
+import com.openbank.lending.application.port.out.BorrowerDebitOutcome
 import com.openbank.libs.domain.money.Money
 import io.smallrye.mutiny.Uni
 import jakarta.annotation.Priority
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Alternative
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -27,8 +29,11 @@ import java.util.UUID
 @Alternative
 @Priority(200)
 class TestBorrowerAccountLookupPort : BorrowerAccountLookupPort {
+    /** Parties whose account a test needs to know; everyone else gets a random one. */
+    val known: MutableMap<UUID, UUID> = java.util.concurrent.ConcurrentHashMap()
+
     override fun findCurrentAccount(partyId: UUID, currency: String): Uni<UUID?> =
-        Uni.createFrom().item(UUID.randomUUID())
+        Uni.createFrom().item(known[partyId] ?: UUID.randomUUID())
 }
 
 @ApplicationScoped
@@ -45,6 +50,29 @@ class TestBorrowerCreditPort : BorrowerCreditPort {
     override fun debit(reference: String, borrowerAccountId: UUID, amount: Money, description: String): Uni<Unit> {
         calls += reference
         return Uni.createFrom().item(Unit)
+    }
+
+    data class Debit(val reference: String, val account: UUID, val amount: Money, val valueDate: LocalDate)
+
+    /** One per reference, like transaction-service; [debitAttempts] counts the calls. */
+    val debits: MutableMap<String, Debit> = java.util.concurrent.ConcurrentHashMap()
+    val debitAttempts: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
+
+    /** Accounts without cover. */
+    val refusing: MutableSet<UUID> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    override fun debitOn(
+        reference: String,
+        borrowerAccountId: UUID,
+        amount: Money,
+        description: String,
+        valueDate: LocalDate,
+    ): Uni<BorrowerDebitOutcome> {
+        calls += reference
+        debitAttempts += reference
+        if (borrowerAccountId in refusing) return Uni.createFrom().item(BorrowerDebitOutcome.REFUSED)
+        debits.putIfAbsent(reference, Debit(reference, borrowerAccountId, amount, valueDate))
+        return Uni.createFrom().item(BorrowerDebitOutcome.CONFIRMED)
     }
 }
 
@@ -104,6 +132,32 @@ class TestRecordingLedgerPostingPort : com.openbank.lending.application.port.out
         journals.putIfAbsent(posting.reference, posting)
         return Uni.createFrom().item(Unit)
     }
+
+    private val prepared: MutableMap<String, com.openbank.lending.application.port.out.LedgerPosting> =
+        java.util.concurrent.ConcurrentHashMap()
+
+    override fun prepareAccrual(
+        posting: com.openbank.lending.application.port.out.LedgerPosting,
+    ): com.openbank.lending.application.port.out.PreparedAccrualPosting {
+        prepared[posting.reference] = posting
+        return com.openbank.lending.application.port.out.PreparedAccrualPosting(
+            posting.reference,
+            UUID.nameUUIDFromBytes(posting.reference.toByteArray()),
+            checkNotNull(posting.accountingDate),
+            "{}",
+        )
+    }
+
+    override fun postPreparedAccrual(
+        posting: com.openbank.lending.application.port.out.PreparedAccrualPosting,
+    ): Uni<com.openbank.lending.application.port.out.AccrualPostingReceipt> =
+        post(prepared.getValue(posting.reference)).map {
+            com.openbank.lending.application.port.out.AccrualPostingReceipt(
+                UUID.nameUUIDFromBytes("${posting.reference}:journal".toByteArray()),
+                posting.transactionId,
+                posting.accountingDate,
+            )
+        }
 
     /** Emulates ledger-service's `Idempotent-Replayed` header: a repeated reference is REPLAYED (#10904). */
     override fun postReportingReplay(

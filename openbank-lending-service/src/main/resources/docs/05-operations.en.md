@@ -223,3 +223,16 @@ Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.str
 ## Telemetry export settings
 
 The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.
+
+## Unfinished loan repayments
+
+A repayment is committed as `PENDING` before the borrower is debited. If the debit, a ledger posting or
+the final write fails, it stays `PENDING`, and the loan refuses other repayments, write-off, reschedule,
+settlement and withdrawal until it is finished. There is no background recovery: repeat the original
+request with the same `Idempotency-Key` (or the same installment repay call). The retry reuses the
+committed split and references, so nothing is charged or posted twice.
+
+Find them with `SELECT id, loan_id, source, requested_at FROM loan_repayment WHERE status = 'PENDING'`. One
+that keeps failing, for example because the bound account was closed after the first attempt, needs an
+investigation of what transaction-service and the ledger hold under its references. Do not edit the row
+by hand.

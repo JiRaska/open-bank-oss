@@ -405,12 +405,28 @@ class InstallmentRepositoryImpl @Inject constructor(
             .setParameter("l", loanId.value).resultList
     }.map { it.map(mapper::toDomain) }
 
-    @WithTransaction override fun markPaid(installmentId: UUID, paidAt: OffsetDateTime): Uni<Int> = sf.withTransaction {
-            s,
-            _,
-        ->
-        s.createMutationQuery("UPDATE InstallmentEntity SET paid = true, paidAt = :t WHERE id = :id")
-            .setParameter("t", paidAt).setParameter("id", installmentId).executeUpdate()
+    @WithTransaction override fun recordSettlement(settled: LoanInstallment): Uni<Int> = sf.withTransaction { s, _ ->
+        s.createMutationQuery(
+            "UPDATE InstallmentEntity SET settledPrincipal = :principal, settledInterest = :interest, " +
+                "paid = :paid, paidAt = :at WHERE id = :id AND paid = false",
+        )
+            .setParameter("principal", settled.settledPrincipal.amount)
+            .setParameter("interest", settled.settledInterest.amount)
+            .setParameter("paid", settled.paid)
+            .setParameter("at", settled.paidAt)
+            .setParameter("id", settled.id)
+            .executeUpdate()
+    }
+
+    @WithTransaction
+    override fun closeAtSettled(loanId: LoanId, at: OffsetDateTime): Uni<Int> = sf.withTransaction { s, _ ->
+        s.createMutationQuery(
+            "UPDATE InstallmentEntity SET principal = settledPrincipal, interest = settledInterest, " +
+                "payment = settledPrincipal + settledInterest, " +
+                "closingBalance = openingBalance - settledPrincipal, paid = true, paidAt = :at " +
+                "WHERE loanId = :l AND paid = false AND (settledPrincipal > 0 OR settledInterest > 0)",
+        )
+            .setParameter("at", at).setParameter("l", loanId.value).executeUpdate()
     }
 
     @WithSession override fun findAccruable(asOf: java.time.LocalDate, limit: Int): Uni<List<LoanInstallment>> =

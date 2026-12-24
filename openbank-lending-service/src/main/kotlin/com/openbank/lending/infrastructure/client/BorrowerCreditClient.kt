@@ -4,6 +4,7 @@
 package com.openbank.lending.infrastructure.client
 
 import com.openbank.lending.application.port.out.BorrowerCreditPort
+import com.openbank.lending.application.port.out.BorrowerDebitOutcome
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import io.quarkus.arc.properties.IfBuildProperty
@@ -113,6 +114,32 @@ class BorrowerCreditClient(
             description = description,
         ).map { }
 
+    // transaction-service answers a known key with the transaction it stored, whatever its status and
+    // with 201: a debit that failed for lack of funds is told from a booked one only by that status.
+    @Retry(maxRetries = MAX_RETRIES, delay = RETRY_DELAY_MS, jitter = RETRY_JITTER_MS)
+    @Timeout(CALL_TIMEOUT_MS)
+    override fun debitOn(
+        reference: String,
+        borrowerAccountId: UUID,
+        amount: Money,
+        description: String,
+        valueDate: LocalDate,
+    ): Uni<BorrowerDebitOutcome> = post(
+        reference,
+        type = "DEBIT",
+        targetAccountId = null,
+        sourceAccountId = borrowerAccountId,
+        amount = amount,
+        description = description,
+        valueDate = valueDate,
+    ).map { acknowledgement ->
+        when (acknowledgement.status) {
+            COMPLETED_TRANSACTION_STATUS -> BorrowerDebitOutcome.CONFIRMED
+            FAILED_TRANSACTION_STATUS -> BorrowerDebitOutcome.REFUSED
+            else -> error("Borrower debit is not confirmed")
+        }
+    }
+
     private fun post(
         reference: String,
         type: String,
@@ -136,6 +163,7 @@ class BorrowerCreditClient(
 
     private companion object {
         const val COMPLETED_TRANSACTION_STATUS = "COMPLETED"
+        const val FAILED_TRANSACTION_STATUS = "FAILED"
         const val MAX_RETRIES = 3
         const val RETRY_DELAY_MS = 500L
         const val RETRY_JITTER_MS = 100L

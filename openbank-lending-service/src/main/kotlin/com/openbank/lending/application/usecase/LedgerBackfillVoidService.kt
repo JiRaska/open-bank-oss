@@ -198,10 +198,7 @@ class LedgerBackfillVoidService(
     /** The source's own scope, restricted to loans still ACTIVE: a voided loan is UNWOUND and drops out. */
     private fun plan(source: LedgerBackfillRequestEntity, voidDate: LocalDate): Uni<BackfillPlan> {
         val scope = BackfillScope(voidDate, disbursedBefore(source))
-        return book.load(scope).map { rows ->
-            val active = rows.filter { it.first.status == LoanStatus.ACTIVE }
-            LedgerBackfillPlanner.plan(voidDate, active, LedgerBackfillService.BUSINESS_ZONE)
-        }
+        return book.plan(scope, voidDate) { it.status == LoanStatus.ACTIVE }
     }
 
     private fun guardExecution(entity: LedgerBackfillVoidRequestEntity, plan: BackfillPlan, executor: String) {

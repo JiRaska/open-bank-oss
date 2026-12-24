@@ -45,8 +45,30 @@ interface BorrowerCreditPort {
         description: String = DISBURSEMENT_UNWIND,
     ): Uni<Unit>
 
+    /**
+     * As [debit], but it answers what happened to the money, on a caller-fixed date. Anything that is
+     * neither confirmed nor refused for good is a failure of the [Uni]: retry the same [reference].
+     */
+    fun debitOn(
+        reference: String,
+        borrowerAccountId: UUID,
+        amount: Money,
+        description: String,
+        valueDate: LocalDate,
+    ): Uni<BorrowerDebitOutcome> =
+        Uni.createFrom().failure(UnsupportedOperationException("Borrower credit backend cannot confirm debits"))
+
     companion object {
         const val DISBURSEMENT_UNWIND = "Loan disbursement unwind"
         const val REPAYMENT = "Loan repayment"
     }
+}
+
+/** The two final answers to a debit. */
+enum class BorrowerDebitOutcome {
+    /** The account was debited, by this call or an earlier one with the same reference. */
+    CONFIRMED,
+
+    /** The account was not debited and this reference never will be. */
+    REFUSED,
 }

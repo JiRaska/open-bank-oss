@@ -5,13 +5,16 @@
 package com.openbank.lending.application.usecase
 
 import com.openbank.lending.application.port.out.InstallmentRepository
+import com.openbank.lending.application.port.out.LoanRepaymentRepository
 import com.openbank.lending.application.port.out.LoanRepository
 import com.openbank.lending.application.port.out.ProvisioningRepository
 import com.openbank.lending.domain.model.Loan
 import com.openbank.lending.domain.model.LoanProvisioningRecord
+import com.openbank.lending.domain.model.LoanInstallment
 import io.smallrye.mutiny.Multi
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
+import java.time.LocalDate
 
 /**
  * Read side of the ledger backfill (#10746): the in-scope loans with their full schedule and
@@ -22,7 +25,17 @@ class LedgerBackfillBookReader(
     private val loans: LoanRepository,
     private val installments: InstallmentRepository,
     private val provisioning: ProvisioningRepository,
+    private val repayments: LoanRepaymentRepository,
 ) {
+    /** The dry run over the loans of [scope] that [include] keeps, booked into [cutoverDate]. */
+    fun plan(scope: BackfillScope, cutoverDate: LocalDate, include: (Loan) -> Boolean = { true }): Uni<BackfillPlan> =
+        load(scope).flatMap { rows -> planOver(rows.filter { include(it.first) }, cutoverDate) }
+
+    fun planOver(rows: List<Triple<Loan, List<LoanInstallment>, List<LoanProvisioningRecord>>>, cutoverDate: LocalDate): Uni<BackfillPlan> =
+        repayments.loansWithRepayments(rows.map { it.first.id.value }).map { repaid ->
+            LedgerBackfillPlanner.plan(cutoverDate, rows, LedgerBackfillService.BUSINESS_ZONE, repaid)
+        }
+
     fun load(scope: BackfillScope) = loans.findRecent(LedgerBackfillService.MAX_LOANS + 1).flatMap { all ->
         check(all.size <= LedgerBackfillService.MAX_LOANS) {
             "more than $LedgerBackfillService.MAX_LOANS loans: the backfill refuses rather than truncating"

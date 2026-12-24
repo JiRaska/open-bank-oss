@@ -61,10 +61,11 @@ class TerminationServiceTest {
     private val quotes = mockk<SettlementQuoteRepository>()
     private val clock = Clock.fixed(Instant.parse("2026-08-10T10:00:00Z"), ZoneOffset.UTC)
 
+    private val receipts = InMemoryLoanRepayments()
     private val service = TerminationService(
         loans, applications, installments, collateral, ledger, events, guard, quotes, clock,
         provisioning = provisioning,
-    )
+    ).also { it.repayments = receipts }
 
     private val partyId = UUID.fromString("11111111-1111-1111-1111-111111111111")
     private val applicationId = LoanApplicationId.random()

@@ -4,6 +4,7 @@
 
 package com.openbank.lending.infrastructure.client
 
+import com.openbank.lending.application.port.out.BorrowerDebitOutcome
 import com.openbank.libs.domain.money.Money
 import io.smallrye.mutiny.Uni
 import org.assertj.core.api.Assertions.assertThat
@@ -12,6 +13,7 @@ import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.UUID
 
@@ -44,5 +46,33 @@ class BorrowerCreditClientTest {
         assertThat(originalRequest.idempotencyKey).isEqualTo(reference)
         assertThat(originalRequest.targetAccountId).isEqualTo(accountId)
         assertThat(requests).containsExactly(originalRequest, originalRequest)
+    }
+
+    @Test
+    fun `a debit is judged by the transaction's status and carries the caller's date`() {
+        val requests = mutableListOf<InitiateTransactionBody>()
+        var status = "COMPLETED"
+        val client = object : TransactionServiceRestClient {
+            override fun initiate(request: InitiateTransactionBody): Uni<TransactionAck> {
+                requests += request
+                return Uni.createFrom().item(TransactionAck(UUID.randomUUID(), status))
+            }
+        }
+        val adapter = BorrowerCreditClient(client, Clock.fixed(Instant.parse("2026-10-05T00:00:00Z"), ZoneOffset.UTC))
+        val day = LocalDate.parse("2026-10-01")
+        val account = UUID.randomUUID()
+        fun debit() = adapter.debitOn("ref", account, Money.of(BigDecimal("5.00"), "EUR"), "Loan repayment", day)
+            .await().indefinitely()
+
+        assertThat(debit()).isEqualTo(BorrowerDebitOutcome.CONFIRMED)
+        // transaction-service answers 201 for this one too: only the status says no money moved.
+        status = "FAILED"
+        assertThat(debit()).isEqualTo(BorrowerDebitOutcome.REFUSED)
+        listOf("PENDING", "PROCESSING", "REVERSED").forEach {
+            status = it
+            assertThatThrownBy { debit() }.isInstanceOf(IllegalStateException::class.java)
+        }
+        assertThat(requests.map { it.valueDate }.toSet()).containsExactly(day)
+        assertThat(requests.map { it.sourceAccountId }.toSet()).containsExactly(account)
     }
 }

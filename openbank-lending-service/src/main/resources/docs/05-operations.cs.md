@@ -207,3 +207,15 @@ obnoví před expirací; bez této volby by proces dál předkládal ten starý,
 neodmítla, zatímco všechny signály expirace měřily obnovený Secret a hlásily zelenou. Po obnově
 se nový certifikát použije do hodiny, bez restartu. Gate `tls-certificate-reload` hlídá, aby
 žádná taková konfigurace nevypadla.
+
+## Nedokončené úhrady úvěru
+
+Úhrada se před stržením z účtu dlužníka zapíše jako `PENDING`. Když selže stržení, zápis do hlavní knihy
+nebo závěrečné uložení, zůstane `PENDING` a úvěr do jejího dokončení odmítá další úhrady, odpis, změnu
+splátkového kalendáře, vypořádání i odstoupení. Automatické dokončení neexistuje: zopakujte původní
+požadavek se stejným `Idempotency-Key` (nebo stejné volání úhrady splátky). Opakování použije uložené
+rozdělení i reference, takže se nic nestrhne ani nezaúčtuje dvakrát.
+
+Najdete je dotazem `SELECT id, loan_id, source, requested_at FROM loan_repayment WHERE status = 'PENDING'`.
+Pokud některá selhává trvale, například protože byl účet po prvním pokusu zavřen, je třeba ověřit, co
+pod jejími referencemi eviduje transaction-service a hlavní kniha. Řádek ručně neupravujte.

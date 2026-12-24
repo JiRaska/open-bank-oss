@@ -4,6 +4,9 @@
 
 package com.openbank.lending.application.usecase
 
+import jakarta.inject.Inject
+import com.openbank.lending.domain.model.LoanInstallment
+import com.openbank.lending.application.port.out.LoanRepaymentRepository
 import com.openbank.lending.application.port.`in`.TerminateLoanUseCase
 import com.openbank.lending.application.port.out.CollateralRepository
 import com.openbank.lending.application.port.out.InstallmentRepository
@@ -58,10 +61,13 @@ class TerminationService(
     private val provisioning: com.openbank.lending.application.port.out.ProvisioningRepository,
 ) : TerminateLoanUseCase {
 
+    @Inject
+    lateinit var repayments: LoanRepaymentRepository
+
     override fun requestSettlementQuote(loanId: LoanId, actor: String): Uni<SettlementQuote> =
         withLoanQuote(loanId) { loan ->
             LoanTerminationPolicy.requireAllowed(loan.status, LoanStatus.EARLY_REPAYMENT_REQUESTED)
-            installments.findByLoan(loan.id).flatMap { rows ->
+            repayments.refuseWhilePending(loan.id).flatMap { installments.findByLoan(loan.id) }.flatMap { rows ->
                 val paidThrough = rows.filter { it.paid }.maxOfOrNull { it.number } ?: 0
                 val schedule = Amortization.schedule(
                     principal = loan.principal,
@@ -78,6 +84,8 @@ class TerminationService(
                         asOf = LocalDate.now(clock),
                         contractualCompensationRate = cap ?: BigDecimal.ZERO,
                         legalCompensationCap = cap,
+                        // The schedule math counts whole installments; what was paid on the next ones is credit.
+                        unappliedCredit = partlySettled(loan, rows, paidThrough),
                     )
                     val entity = SettlementQuoteEntity().apply {
                         id = com.openbank.libs.domain.identifiers.Ids.newId()
@@ -113,7 +121,7 @@ class TerminationService(
 
     override fun settle(loanId: LoanId, actor: String): Uni<Loan> = withLoan(loanId) { loan ->
         LoanTerminationPolicy.requireAllowed(loan.status, LoanStatus.SETTLED)
-        latestQuote(loan.id).flatMap { quote ->
+        repayments.refuseWhilePending(loan.id).flatMap { latestQuote(loan.id) }.flatMap { quote ->
             requireNotNull(quote) { "No settlement quote for loan ${loan.id.value}" }
             require(quote.settledAt == null) { "Quote ${quote.id} is already settled" }
             require(!LocalDate.now(clock).isAfter(quote.validUntil)) {
@@ -122,11 +130,19 @@ class TerminationService(
             val currency = quote.currency
             val compensation = com.openbank.libs.domain.money.Money.of(quote.compensation, currency)
             val total = com.openbank.libs.domain.money.Money.of(quote.total, currency)
-            val principalPart = total - compensation
             markQuoteSettled(quote).flatMap {
-                ledger.post(
-                    posting(loan, principalPart, PostingKind.SETTLEMENT, "settle-${quote.id}-principal"),
-                )
+                // Repayments made on the quoted loan already posted their part of it.
+                repayments.totalCompletedAfter(loan.id, quote.createdAt)
+            }.flatMap { repaid ->
+                val principalPart =
+                    total - compensation - com.openbank.libs.domain.money.Money.of(repaid, currency)
+                if (principalPart.isPositive()) {
+                    ledger.post(
+                        posting(loan, principalPart, PostingKind.SETTLEMENT, "settle-${quote.id}-principal"),
+                    )
+                } else {
+                    Uni.createFrom().item(Unit)
+                }
             }.flatMap {
                 if (compensation.isPositive()) {
                     ledger.post(
@@ -163,7 +179,7 @@ class TerminationService(
             require(!LocalDate.now(clock).isAfter(deadline)) {
                 "cooling-off window of $coolingOff days closed on $deadline (ADR-0215 D4)"
             }
-            installments.findByLoan(loan.id).flatMap { rows ->
+            repayments.refuseWhilePending(loan.id).flatMap { installments.findByLoan(loan.id) }.flatMap { rows ->
                 val paidThrough = rows.filter { it.paid }.maxOfOrNull { it.number } ?: 0
                 val schedule = Amortization.schedule(
                     principal = loan.principal,
@@ -172,17 +188,23 @@ class TerminationService(
                     periodsPerYear = loan.periodsPerYear,
                     firstDueDate = loan.firstDueDate,
                 )
-                val outstanding = if (paidThrough == 0) {
+                val scheduled = if (paidThrough == 0) {
                     schedule.installments.first().openingBalance
                 } else {
                     schedule.balanceAfter(paidThrough)
                 }
-                val dayInterest = Settlement.withdrawalInterest(
-                    outstanding,
+                val zero = com.openbank.libs.domain.money.Money.zero(loan.principal.currency.code)
+                val open = rows.filter { !it.paid && it.number > paidThrough }
+                val outstanding = open.fold(scheduled) { owed, row -> owed - row.settledPrincipal }
+                val drawnInterest = Settlement.withdrawalInterest(
+                    scheduled,
                     loan.nominalAnnualRate,
                     loan.disbursedAt.toLocalDate(),
                     LocalDate.now(clock),
                 )
+                // Income these installments already accrued is not recognized a second time.
+                val accrued = open.filter { it.interestAccrued }.fold(zero) { sum, row -> sum + row.interest }
+                val dayInterest = if (drawnInterest > accrued) drawnInterest - accrued else zero
                 transitionLoan(loan, LoanStatus.WITHDRAWN, actor, "statutory withdrawal within cooling-off")
                     .flatMap { withdrawn ->
                         unwindJournal(withdrawn, outstanding, dayInterest).flatMap {
@@ -324,6 +346,12 @@ class TerminationService(
             complianceGuard.resolveOriginationPack(it.jurisdiction, it.productType)
         }
     }
+
+    private fun partlySettled(loan: Loan, rows: List<LoanInstallment>, paidThrough: Int) = rows
+        .filter { !it.paid && it.number > paidThrough }
+        .fold(com.openbank.libs.domain.money.Money.zero(loan.principal.currency.code)) { credit, row ->
+            credit + row.settledPrincipal + row.settledInterest
+        }
 
     private fun daysPastDue(loanId: LoanId): Int {
         val rows = installments.findByLoan(loanId).await().indefinitely()

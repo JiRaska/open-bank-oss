@@ -11,6 +11,7 @@ import com.openbank.lending.domain.model.LoanApplication
 import com.openbank.lending.domain.model.LoanInstallment
 import com.openbank.lending.domain.model.LoanProvisioningRecord
 import com.openbank.lending.domain.model.LoanRateTerms
+import com.openbank.lending.domain.model.RepaymentComponent
 import com.openbank.lending.infrastructure.persistence.entity.CollateralEntity
 import com.openbank.lending.infrastructure.persistence.entity.InstallmentEntity
 import com.openbank.lending.infrastructure.persistence.entity.LoanApplicationEntity
@@ -65,6 +66,7 @@ class LendingMapper {
         it.catalogRevisionId = a.catalogSnapshot?.revisionId
         it.catalogContentHash = a.catalogSnapshot?.contentHash
         it.catalogSchemaVersion = a.catalogSnapshot?.schemaVersion
+        it.catalogAllocationOrder = a.catalogSnapshot?.allocationOrder?.toColumn()
         it.signatureArtefactHash = a.signatureArtefactHash
         it.signatureRecordedAt = a.signatureRecordedAt
         it.predecessorApplicationId = a.predecessorApplicationId
@@ -116,6 +118,7 @@ class LendingMapper {
         it.version = l.version
         it.createdAt = l.createdAt
         it.contractNumber = l.contractNumber
+        it.allocationOrder = l.allocationOrder?.toColumn()
     }
 
     fun toDomain(e: LoanEntity) = Loan(
@@ -126,6 +129,7 @@ class LendingMapper {
         firstDueDate = e.firstDueDate, status = e.status, disbursedAt = e.disbursedAt,
         noticeEndsOn = e.noticeEndsOn, terminatedBy = e.terminatedBy, terminatedAt = e.terminatedAt,
         version = e.version, createdAt = e.createdAt, contractNumber = e.contractNumber,
+        allocationOrder = e.allocationOrder?.toAllocationOrder(),
     )
 
     fun toEntity(i: LoanInstallment) = InstallmentEntity().also {
@@ -143,6 +147,8 @@ class LendingMapper {
         it.paidAt = i.paidAt
         it.interestAccrued = i.interestAccrued
         it.accruedAt = i.accruedAt
+        it.settledPrincipal = i.settledPrincipal.amount
+        it.settledInterest = i.settledInterest.amount
     }
 
     fun toDomain(e: InstallmentEntity) = LoanInstallment(
@@ -151,6 +157,8 @@ class LendingMapper {
         interest = Money.of(e.interest, e.currency), payment = Money.of(e.payment, e.currency),
         closingBalance = Money.of(e.closingBalance, e.currency), paid = e.paid, paidAt = e.paidAt,
         interestAccrued = e.interestAccrued, accruedAt = e.accruedAt,
+        settledPrincipal = Money.of(e.settledPrincipal, e.currency),
+        settledInterest = Money.of(e.settledInterest, e.currency),
     )
 
     fun toEntity(c: Collateral) = CollateralEntity().also {
@@ -220,8 +228,18 @@ private fun LoanApplicationEntity.toCatalogSnapshot(): CatalogLoanSnapshot? {
     val revisionId = catalogRevisionId ?: return null
     val contentHash = catalogContentHash ?: return null
     val schemaVersion = catalogSchemaVersion ?: return null
-    return CatalogLoanSnapshot(offeringId, revisionId, contentHash, schemaVersion)
+    return CatalogLoanSnapshot(
+        offeringId,
+        revisionId,
+        contentHash,
+        schemaVersion,
+        catalogAllocationOrder?.toAllocationOrder(),
+    )
 }
+
+internal fun List<RepaymentComponent>.toColumn(): String = joinToString(",") { it.name }
+
+internal fun String.toAllocationOrder(): List<RepaymentComponent> = RepaymentComponent.orderOf(split(','))
 
 private fun LoanRateTerms.writeTo(e: LoanApplicationEntity) {
     e.rateType = rateType

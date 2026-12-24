@@ -75,6 +75,7 @@ steps:
     lane: core
     apis:
       - POST /api/v1/lending/loans/{id}/installments/{installmentId}/repay
+      - POST /api/v1/lending/loans/{id}/repayments
     relatedServices:
       - lending-service
       - ledger-service

@@ -1233,3 +1233,26 @@ Residual risks are the same as for the source data: no-op bureau and flat PD/LGD
 production-grade credit evidence. A cited brief can faithfully reproduce incomplete source evidence, so
 exact citations are not proof of creditworthiness. Business evaluation and real bureau/model validation
 remain mandatory before any production credit-decision support claim.
+
+## 2026-12-24 — Repayment of an amount, split by the pinned allocation order (ADR-0264 phase D)
+
+`POST /api/v1/lending/loans/{id}/repayments` adds a money-path command under the existing `lending.repay`
+action and the class roles. No new caller, credential, topic or outbound service.
+
+- **Tampering / double charge.** The split, its amounts and every reference are committed before the
+  borrower is debited, and a retry replays them. Because the ledger and transaction-service deduplicate on
+  the reference without comparing the payload, a reference is never used with a second amount: each
+  repayment has its own, and database triggers refuse to rewrite a receipt or its split.
+- **Concurrency.** The split is decided under the loan row lock, and a partial unique index allows one
+  unfinished repayment per loan. Write-off, reschedule, settlement quote, settlement and withdrawal refuse
+  while one is unfinished, so the same principal cannot leave the ledger twice.
+- **Income recognition.** Interest is accrued in full through the existing accrual intent before any part
+  of it is settled, so neither a partial payment nor the scheduled pass can recognize it again.
+- **Repudiation.** The receipt records the authenticated actor, the bank day and the pinned order.
+- **Debit outcome.** transaction-service answers a failed transaction with 201. A repayment is confirmed
+  only by status `COMPLETED`; `FAILED` is a refusal and anything else stays unknown.
+
+Residual: an unfinished repayment has no background recovery and blocks the loan until the same request
+is repeated. A debit that can never succeed under its reference needs a manual investigation. A partial
+payment is not visible to consumers of `loan.exposure_fact` until its installment is fully paid. Loans
+originated before the order was pinned use the default order.
