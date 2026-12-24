@@ -13,6 +13,7 @@ import com.openbank.party.domain.model.PartyErasureGroupChangedException
 import com.openbank.party.domain.model.PartyErasureHold
 import com.openbank.party.domain.model.PartyErasureHoldConflictException
 import com.openbank.party.domain.model.PartyErasureStatus
+import com.openbank.party.domain.model.PartyErasureSurvivorNotConfirmedException
 import com.openbank.party.domain.model.PartyEvent
 import com.openbank.party.domain.model.PartyStatus
 import com.openbank.party.domain.model.RejectedErasureReportException
@@ -34,7 +35,12 @@ class PartyErasureRepositoryImpl(private val parties: PartyRepositoryImpl, priva
     override suspend fun mergeGroup(partyId: UUID): Set<UUID> =
         Panache.withSession { Panache.getSession().flatMap { PartyMergeGroup(it).of(partyId) } }.awaitSuspending()
 
-    override suspend fun erase(events: List<PartyEvent>, expectedServices: Set<String>): Boolean = tx { session ->
+    override suspend fun erase(
+        events: List<PartyEvent>,
+        expectedServices: Set<String>,
+        requested: UUID,
+        survivorId: UUID?,
+    ): Boolean = tx { session ->
         val group = PartyMergeGroup(session)
         val ids = events.map { it.aggregateId }.toSet()
         group.lock(ids).chain { locked ->
@@ -45,6 +51,7 @@ class PartyErasureRepositoryImpl(private val parties: PartyRepositoryImpl, priva
                 group.of(ids.first()).chain { now ->
                     if (now != ids || locked.size != ids.size) throw PartyErasureGroupChangedException()
                     val byId = locked.associateBy { it.partyId }
+                    refuseUnconfirmedSurvivor(byId, requested, survivorId)
                     events.fold(Uni.createFrom().item(true)) { done, event ->
                         done.chain { _ ->
                             eraseOne(session, byId.getValue(event.aggregateId), event, expectedServices)
@@ -182,3 +189,11 @@ private fun PartyErasureHoldEntity.toDomain() = PartyErasureHold(
 )
 
 private const val SELF = "openbank-party-service"
+
+private fun refuseUnconfirmedSurvivor(group: Map<UUID, PartyEntity>, requested: UUID, stated: UUID?) {
+    val survivor = group.values.singleOrNull { it.mergedInto == null } ?: return
+    val survivorInUse = survivor.status != PartyStatus.CLOSED.name
+    val erasedBefore = group.getValue(requested).status == PartyStatus.CLOSED.name
+    val confirmed = if (stated == null) !(erasedBefore && survivorInUse) else stated == survivor.partyId
+    if (!confirmed) throw PartyErasureSurvivorNotConfirmedException(survivor.partyId)
+}

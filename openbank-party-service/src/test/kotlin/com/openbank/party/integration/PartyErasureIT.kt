@@ -258,6 +258,42 @@ class PartyErasureIT {
     }
 
     @Test
+    fun `an erased duplicate does not take its surviving party along unless the request names it`() {
+        val survivor = seedParty()
+        val duplicate = seedParty().also { merge(it, survivor) }
+        val erasedEarlier = "UPDATE parties SET legal_name = 'ANONYMIZED', status = 'CLOSED' WHERE party_id = ?"
+        listOf("ACTIVE", "SUSPENDED", "PENDING_KYC").forEach { status ->
+            insert(erasedEarlier, duplicate)
+            insert("UPDATE parties SET status = '$status' WHERE party_id = ?", survivor)
+
+            val refusal = erase(duplicate).then().statusCode(409).extract().path<String>("message")
+            assertThat(refusal).contains("survivorId=$survivor")
+            listOf(duplicate, UUID.randomUUID()).forEach { wrong ->
+                eraseNaming(duplicate, wrong).then().statusCode(409)
+                eraseNaming(survivor, wrong).then().statusCode(409)
+            }
+            assertUntouched(survivor)
+            assertThat(erasedEvents(duplicate)).isEqualTo("0")
+        }
+
+        repeat(2) { eraseNaming(duplicate, survivor).then().statusCode(204) }
+        assertThat(text("SELECT legal_name FROM parties WHERE party_id = ?", survivor)).isEqualTo("ANONYMIZED")
+        listOf(survivor, duplicate).forEach { assertThat(erasedEvents(it)).isEqualTo("2") }
+        // Nobody is in use any more, so a repeat needs no statement.
+        erase(duplicate).then().statusCode(204)
+    }
+
+    @Test
+    fun `the surviving party can always be erased by its own id`() {
+        val survivor = seedParty()
+        val duplicate = seedParty().also { merge(it, survivor) }
+        insert("UPDATE parties SET status = 'CLOSED' WHERE party_id = ?", duplicate)
+
+        erase(survivor).then().statusCode(204)
+        listOf(survivor, duplicate).forEach { assertThat(erasedEvents(it)).isEqualTo("1") }
+    }
+
+    @Test
     fun `an erasure is complete only when every id of the merge is answered for`() {
         val people = chain()
         val survivor = people.first()
@@ -626,6 +662,9 @@ class PartyErasureIT {
 
     private fun erase(id: UUID): Response = given().delete("/api/v1/parties/$id")
 
+    private fun eraseNaming(id: UUID, survivor: UUID): Response =
+        given().queryParam("survivorId", survivor).delete("/api/v1/parties/$id")
+
     private fun status(id: UUID): Response = given().get("/api/v1/parties/$id/erasure")
 
     private fun place(id: UUID): Response = given().contentType("application/json")
@@ -670,7 +709,7 @@ class PartyErasureIT {
     /** Past the guards: only what the transaction itself checks. */
     private fun eraseDirectly(ids: List<UUID>): Throwable? = runCatching {
         val at = Instant.now()
-        onEventLoop { erasures.erase(ids.map { PartyEvents.erased(it, at) }, emptySet()) }
+        onEventLoop { erasures.erase(ids.map { PartyEvents.erased(it, at) }, emptySet(), ids.first(), null) }
     }.exceptionOrNull()
 
     /** Runs [action] while another transaction holds the row of [id], and commits [change] once it waits. */

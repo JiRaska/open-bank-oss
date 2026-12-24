@@ -23,8 +23,17 @@ interface PartyErasureRepository {
      * payees and consent projection, the request, party-service's own report and the event. All rows are
      * locked first. Refuses when one of them has a hold in force, or when a merge has changed the group since
      * the caller asked for it. False when there is no such party.
+     *
+     * [requested] is the id that the caller named. When it was erased before and the party it was merged into
+     * was not, the caller has to name that party in [survivorId]. A [survivorId] that is not the surviving
+     * party is always refused.
      */
-    suspend fun erase(events: List<PartyEvent>, expectedServices: Set<String>): Boolean
+    suspend fun erase(
+        events: List<PartyEvent>,
+        expectedServices: Set<String>,
+        requested: UUID,
+        survivorId: UUID?,
+    ): Boolean
 
     /** For one id, with what is still missing for the other ids of its [mergeGroup]. */
     suspend fun status(partyId: UUID): PartyErasureStatus?

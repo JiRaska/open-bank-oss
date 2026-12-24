@@ -639,7 +639,7 @@ class PartyService : PartyUseCase {
 
     override suspend fun eraseParty(cmd: ErasePartyCommand): Set<UUID> {
         partyRepo.findById(cmd.id) ?: throw PartyNotFoundException(cmd.id)
-        return erasure.erase(cmd.id)
+        return erasure.erase(cmd.id, cmd.survivorId)
     }
 
     /**

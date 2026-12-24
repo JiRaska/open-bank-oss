@@ -26,6 +26,16 @@ class PartyErasureBlockedException(val blockers: List<ErasureBlocker>) :
 class PartyErasureGroupChangedException :
     Conflict("The party was merged with another one during the request; nothing was erased. Repeat the request")
 
+/**
+ * An erased duplicate still points at a party that is in use, or the request names another survivor than the
+ * merge does. Erasing the one erases the other, so the request has to name it.
+ */
+class PartyErasureSurvivorNotConfirmedException(survivorId: UUID) :
+    Conflict(
+        "The request would also erase party $survivorId, into which this party was merged; nothing was erased. " +
+            "Repeat it with survivorId=$survivorId only if that party is to be erased too",
+    )
+
 /** A report that cannot be the answer to an erasure. It goes to the dead-letter topic, not into the record. */
 class RejectedErasureReportException(message: String) : IllegalArgumentException(message)
 

@@ -134,7 +134,7 @@ DELETE /api/v1/parties/{id}
 → 204 No Content
 ```
 
-Smaže přímé identifikátory party (legal name → `ANONYMIZED`, e-mail → náhodný tombstone `erased-<uuid>@erased.invalid`, phone/address/dob/nationality/taxId/registrationNumber/marketingový souhlas → smazáno), nastaví `status=CLOSED` a emituje `PARTY_ERASED`. Tombstone e-mail zachová unikátní omezení, aniž by byl zpětně korelovatelný na subjekt. Údaje KYC, AML, riziko, sankce, PEP, FATCA a CRS zůstávají, protože pro ně není rozhodnuta doba uchování; viz [Data](04-data.cs.md).
+Smaže přímé identifikátory party (legal name → `ANONYMIZED`, e-mail → náhodný tombstone `erased-<uuid>@erased.invalid`, phone/address/dob/nationality/taxId/registrationNumber/marketingový souhlas → smazáno), nastaví `status=CLOSED` a emituje `PARTY_ERASED`. Tombstone e-mail zachová unikátní omezení, aniž by byl zpětně korelovatelný na subjekt. Dříve vymazaná duplicita, jejíž přeživší party se dál používá, dostane 409, dokud ji požadavek nepojmenuje: `?survivorId=<id>`. Údaje KYC, AML, riziko, sankce, PEP, FATCA a CRS zůstávají, protože pro ně není rozhodnuta doba uchování; viz [Data](04-data.cs.md).
 
 Vrátí **409** a nic nesmaže, dokud má party otevřený účet, otevřený úvěr, nedokončenou žádost o chráněný účet nebo
 právní blokaci. Výmaz se odmítne i tehdy, když některou z odpovědí nelze zjistit.

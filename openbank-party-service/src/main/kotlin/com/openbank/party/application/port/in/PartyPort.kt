@@ -114,7 +114,8 @@ data class AddDocumentCommand(
     val expiryDate: String?,
 )
 
-data class ErasePartyCommand(val id: UUID)
+/** [survivorId]: the surviving party of a merge, when the caller states that it is to be erased as well. */
+data class ErasePartyCommand(val id: UUID, val survivorId: UUID? = null)
 
 data class SavePayeeCommand(val partyId: UUID, val name: String, val iban: String, val bic: String?)
 

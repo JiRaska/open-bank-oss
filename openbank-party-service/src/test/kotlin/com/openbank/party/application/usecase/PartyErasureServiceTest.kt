@@ -56,6 +56,8 @@ class PartyErasureServiceTest {
             erasures.erase(
                 match { it.single().aggregateId == party && it.single().occurredAt == now },
                 setOf("openbank-a-service", "openbank-b-service"),
+                party,
+                null,
             )
         }
     }
@@ -71,12 +73,12 @@ class PartyErasureServiceTest {
 
         assertThatThrownBy { runBlocking { service.erase(party) } }
             .isInstanceOf(PartyErasureBlockedException::class.java)
-        coVerify(exactly = 0) { erasures.erase(any(), any()) }
+        coVerify(exactly = 0) { erasures.erase(any(), any(), any(), any()) }
 
         coEvery { loans.hasOpenCredit(duplicate) } returns false
         assertThat(service.erase(party)).containsExactly(party, duplicate)
         coVerify(exactly = 1) {
-            erasures.erase(match { e -> e.map { it.aggregateId } == listOf(party, duplicate) }, any())
+            erasures.erase(match { e -> e.map { it.aggregateId } == listOf(party, duplicate) }, any(), party, null)
         }
     }
 
@@ -92,7 +94,7 @@ class PartyErasureServiceTest {
                 assertThat(it.blockers).containsExactlyInAnyOrder(*ErasureBlocker.entries.toTypedArray())
                 assertThat(it.message).doesNotContain("CZ00")
             }
-        coVerify(exactly = 0) { erasures.erase(any(), any()) }
+        coVerify(exactly = 0) { erasures.erase(any(), any(), any(), any()) }
     }
 
     @Test
@@ -106,14 +108,14 @@ class PartyErasureServiceTest {
             fail()
             assertThatThrownBy { runBlocking { service.erase(party) } }.hasMessage("down")
         }
-        coVerify(exactly = 0) { erasures.erase(any(), any()) }
+        coVerify(exactly = 0) { erasures.erase(any(), any(), any(), any()) }
     }
 
     @Test
     fun `a released hold does not block`(): Unit = runBlocking {
         coEvery { erasures.holds(party) } returns listOf(hold(released = true))
         service.erase(party)
-        coVerify(exactly = 1) { erasures.erase(any(), any()) }
+        coVerify(exactly = 1) { erasures.erase(any(), any(), any(), any()) }
     }
 
     @Test

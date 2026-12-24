@@ -47,9 +47,10 @@ class PartyErasureService(
 
     /**
      * Erases every id of the person, or none, and returns the ids. Safe to repeat: a second erasure publishes
-     * `PARTY_ERASED` again and every service answers again.
+     * `PARTY_ERASED` again and every service answers again. [survivorId] is needed only when an earlier erasure
+     * covered [partyId] but not the party it was merged into.
      */
-    suspend fun erase(partyId: UUID): Set<UUID> {
+    suspend fun erase(partyId: UUID, survivorId: UUID? = null): Set<UUID> {
         val ids = erasures.mergeGroup(partyId)
         val blockers = buildList {
             if (ids.any { accounts.findOpenAccounts(it).isNotEmpty() }) add(ErasureBlocker.OPEN_ACCOUNT)
@@ -59,7 +60,7 @@ class PartyErasureService(
         }
         if (blockers.isNotEmpty()) throw PartyErasureBlockedException(blockers)
         val at = clock.instant()
-        if (!erasures.erase(ids.map { PartyEvents.erased(it, at) }, expectedServices)) {
+        if (!erasures.erase(ids.map { PartyEvents.erased(it, at) }, expectedServices, partyId, survivorId)) {
             throw PartyNotFoundException(partyId)
         }
         return ids

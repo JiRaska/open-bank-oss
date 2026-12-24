@@ -24,7 +24,6 @@ import com.openbank.party.domain.model.PartyEvent
 import com.openbank.party.domain.model.PartyStatus
 import com.openbank.party.domain.model.PartyType
 import io.mockk.coEvery
-import io.mockk.coJustRun
 import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.slot
@@ -532,13 +531,15 @@ class PartyServiceTest {
 
     @Test
     fun `eraseParty erases through the guarded path`(): Unit = runBlocking {
+        val survivorId = UUID.randomUUID()
         val service = newService()
-        service.erasure = mockk { coJustRun { erase(partyId) } }
+        service.erasure = mockk { coEvery { erase(partyId, survivorId) } returns setOf(partyId, survivorId) }
         coEvery { service.partyRepo.findById(partyId) } returns sampleParty(id = partyId)
 
-        service.eraseParty(ErasePartyCommand(partyId))
+        val erased = service.eraseParty(ErasePartyCommand(partyId, survivorId))
 
-        coVerify(exactly = 1) { service.erasure.erase(partyId) }
+        assertThat(erased).containsExactly(partyId, survivorId)
+        coVerify(exactly = 1) { service.erasure.erase(partyId, survivorId) }
     }
 
     @Test
@@ -551,7 +552,7 @@ class PartyServiceTest {
             runBlocking { service.eraseParty(ErasePartyCommand(partyId)) }
         }.isInstanceOf(PartyNotFoundException::class.java)
 
-        coVerify(exactly = 0) { service.erasure.erase(any()) }
+        coVerify(exactly = 0) { service.erasure.erase(any(), any()) }
     }
 
     // ─── getDocumentContent ─────────────────────────────────────────────────

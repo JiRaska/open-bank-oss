@@ -28,7 +28,8 @@ info:
   # encrypted or opened.
   # 1.36.0 -> 1.37.0 (#15755): additive — an erasure can answer 409, and its outcome per service and
   # the legal holds that prevent it can be read and managed.
-  version: 1.37.0
+  # 1.37.0 -> 1.38.0 (#15755): additive — DELETE /parties/{id} takes survivorId.
+  version: 1.38.0
   description: Legal entity and individual party management with document storage.
   license:
     name: Apache-2.0
@@ -199,9 +200,20 @@ paths:
         unfinished protected-account request or a legal hold, when that cannot be established, and when a
         merge changes the ids during the request. The audit trail records who erased which subject
         (Art. 30).
+
+        An erasure made earlier may have covered a merged duplicate but not the party it was merged into.
+        Repeating it for the duplicate would erase that party too, so it is refused, with the id of the
+        surviving party in the message, until the request names that id in survivorId.
       operationId: eraseParty
       parameters:
         - $ref: '#/components/parameters/partyId'
+        - name: survivorId
+          in: query
+          required: false
+          description: >-
+            The surviving party of the merge, as a statement that it is to be erased as well. Any other id is
+            refused with 409.
+          schema: { type: string, format: uuid }
       responses:
         '204':
           description: Party erased

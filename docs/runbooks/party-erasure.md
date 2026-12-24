@@ -48,6 +48,7 @@ service. The open questions are in `open_decision` in `erasure-handling.yaml`, a
 They have no request row, or a request that did not expect that service, so nothing reports them as missing.
 Repeating the `DELETE` reaches every service that consumes the event now.
 
-Look at `mergedIntoPartyId` first. An earlier erasure covered only the id it named, so a duplicate can be closed
-while the party it was merged into is still in use. A repeated `DELETE` erases all ids of the merge, that party
-included. Repeat it only when the request of the person covers that party too.
+An earlier erasure covered only the id it named, so a duplicate can be closed while the party it was merged into
+is still in use. A repeated `DELETE` erases all ids of the merge, that party included, and cannot be undone. It is
+therefore refused with 409 until `survivorId` names that party. Add it only when the request of the person covers
+that party too.
