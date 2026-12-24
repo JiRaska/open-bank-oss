@@ -150,7 +150,8 @@ class AisRealUpstreamIT {
     fun `reads with the PSU present stop at their own ceiling`() {
         sql(
             """INSERT INTO ais_access (id, consent_id, tpp_id, resource, psu_present, accessed_at)
-               SELECT gen_random_uuid(), '$OWN', '$TPP', 'balances:$ACCOUNT', true, now() FROM generate_series(1, 100)""",
+               SELECT gen_random_uuid(), '$OWN', '$TPP', 'balances:$ACCOUNT', true, now()
+               FROM generate_series(1, 100)""",
         )
 
         read("/v1/accounts/$ACCOUNT/balances", OWN, psuIp = "192.0.2.10").statusCode(429)

@@ -131,7 +131,10 @@ interface AisAccessLedger {
     /** Gives the access back after the read failed and nothing was disclosed. */
     suspend fun release(accessId: UUID)
 
-    /** Issues an opaque cursor for the continuation of a list that was already counted. `expiresAt == null` opens a list. */
+    /**
+     * Issues an opaque cursor for the continuation of a list that was already counted.
+     * `expiresAt == null` opens a list.
+     */
     suspend fun openPage(page: AisPage): UUID
 
     /**

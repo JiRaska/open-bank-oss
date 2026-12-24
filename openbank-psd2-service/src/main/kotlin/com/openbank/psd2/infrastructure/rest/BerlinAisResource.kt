@@ -58,7 +58,8 @@ class BerlinAisResource(private val ais: AccountInformationUseCase) {
     ): Response {
         val tppId = ctx.getProperty("tppId") as? String ?: return tppMissing()
         if (consentId.isNullOrBlank()) return missingConsentId()
-        val balances = ais.getBalances(GetBalancesQuery(consentId, tppId, accountId, AisRequestParams.psuPresent(psuIpAddress)))
+        val psuPresent = AisRequestParams.psuPresent(psuIpAddress)
+        val balances = ais.getBalances(GetBalancesQuery(consentId, tppId, accountId, psuPresent))
         return echo(xRequestId).entity(BerlinXs2aMappers.balances(balances)).build()
     }
 

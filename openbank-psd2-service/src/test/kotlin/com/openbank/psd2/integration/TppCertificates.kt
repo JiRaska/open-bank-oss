@@ -54,7 +54,8 @@ class TppListenerMaterial : QuarkusTestResourceLifecycleManager {
         }
         val trust = dir.resolve("trust.pem")
         val fleet = Files.readString(Path.of(base.getValue(TRUST_FILES)))
-        Files.writeString(trust, fleet + "\n" + listOf(AUTHORIZED, OTHER).joinToString("") { pem(certificates.getValue(it)) })
+        val tppRoots = listOf(AUTHORIZED, OTHER).joinToString("") { pem(certificates.getValue(it)) }
+        Files.writeString(trust, fleet + "\n" + tppRoots)
         System.setProperty(DIR_PROPERTY, dir.toString())
         System.setProperty(PASSWORD_PROPERTY, password)
         System.setProperty(SERVER_PROPERTY, base.getValue("quarkus.http.ssl.certificate.files"))
