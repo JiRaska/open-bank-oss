@@ -51,6 +51,23 @@ class DomesticThirdPartyReadIT {
     }
 
     @Test
+    @TestSecurity(user = PSD2, roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUBJECT),
+            Claim(key = "azp", value = "openbank-psd2"),
+            Claim(key = "preferred_username", value = PSD2),
+        ],
+    )
+    fun `psd2-service finds a payment by its initiation, and is told when there is none`() {
+        val initiation = UUID.randomUUID()
+        find(initiation).statusCode(200).body("outcome", equalTo("UNKNOWN")).body("paymentId", nullValue())
+
+        val made = stored("psd2-payment:$initiation", "RECEIVED")
+        find(initiation).statusCode(200).body("outcome", equalTo("FOUND")).body("paymentId", equalTo("$made"))
+    }
+
+    @Test
     @TestSecurity(user = "service-account-openbank-billing", roles = ["ROLE_API"])
     @OidcSecurity(
         claims = [
@@ -61,6 +78,7 @@ class DomesticThirdPartyReadIT {
     )
     fun `another service account reads no payment`() {
         read(stored(ownKey(), "SETTLED")).statusCode(403)
+        find(UUID.randomUUID()).statusCode(403)
     }
 
     @Test
@@ -80,6 +98,9 @@ class DomesticThirdPartyReadIT {
 
     private fun read(paymentId: UUID): ValidatableResponse =
         RestAssured.given().get("/api/v1/domestic-payments/$paymentId").then()
+
+    private fun find(initiation: UUID): ValidatableResponse =
+        RestAssured.given().get("/api/v1/domestic-payments/third-party/$initiation").then()
 
     private fun stored(key: String, status: String, reason: String = "NULL", detail: String = "NULL"): UUID {
         val id = UUID.randomUUID()
