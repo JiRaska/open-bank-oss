@@ -5,16 +5,12 @@
 package com.openbank.lending.integration
 
 import com.openbank.lending.application.port.out.PostingKind
+import com.openbank.lending.application.usecase.LoanExitIncompleteException
+import com.openbank.lending.application.usecase.TerminationService
 import com.openbank.lending.it.TestRecordingLedgerPostingPort
-import com.openbank.libs.governance.Proposal
-import com.openbank.libs.governance.ProposalState
-import com.openbank.libs.lending.compliance.AprDisclosure
-import com.openbank.libs.lending.compliance.CompliancePack
-import com.openbank.libs.lending.compliance.CompliancePackCompiler
+import com.openbank.libs.domain.identifiers.LoanId
 import com.openbank.libs.lending.compliance.CompliancePackRegistry
-import com.openbank.libs.lending.compliance.PackProductType
-import com.openbank.libs.lending.compliance.TerminationGround
-import com.openbank.libs.lending.compliance.TerminationRules
+import com.openbank.libs.messaging.SyntheticTaintKafkaRail
 import com.openbank.libs.testing.containers.PostgresRedisTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
@@ -22,7 +18,17 @@ import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
 import io.restassured.RestAssured.given
 import io.restassured.response.Response
+import io.smallrye.mutiny.Uni
+import io.smallrye.mutiny.coroutines.asUni
+import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.inject.Inject
+import jakarta.ws.rs.POST
+import jakarta.ws.rs.Path
+import jakarta.ws.rs.PathParam
+import jakarta.ws.rs.QueryParam
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.assertj.core.api.SoftAssertions
@@ -30,7 +36,6 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.sql.SQLException
-import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.util.UUID
@@ -55,31 +60,7 @@ class LoanExitIT {
     private class Fixture(val loan: UUID, val rows: List<UUID>)
 
     @BeforeEach
-    fun activatePack() {
-        val pack = CompliancePack(
-            jurisdiction = JURISDICTION,
-            productType = PackProductType.CONSUMER_CREDIT,
-            version = 1,
-            effectiveFrom = LocalDate.parse("2020-01-01"),
-            coolingOffDays = 14,
-            aprDisclosure = AprDisclosure("APR", "en-GB"),
-            earlyRepaymentCompensationCap = BigDecimal("0.01"),
-            terminationRules = TerminationRules(30, setOf(TerminationGround.DEFAULT_DPD)),
-        )
-        packs.syncFrom(
-            listOf(
-                Proposal(
-                    id = "exit-it",
-                    action = CompliancePackCompiler.compile(pack),
-                    proposedBy = "maker",
-                    proposedAt = Instant.EPOCH,
-                    state = ProposalState.APPROVED,
-                    decidedBy = "checker",
-                    decidedAt = Instant.EPOCH,
-                ),
-            ),
-        )
-    }
+    fun activatePack() = ExitTestPack.activate(packs)
 
     // --- settlement --------------------------------------------------------------------------------
 
@@ -159,6 +140,30 @@ class LoanExitIT {
             // 422: the repayment came first and was not finished yet.
             if (settled.join().statusCode != 200) assertThat(step(f, "settle").statusCode).isEqualTo(200)
             assertThat(principalBooked(f)).isEqualByComparingTo("200.00")
+        }
+    }
+
+    @Test
+    fun `an exit is posted and published as real or synthetic as it was decided, whoever retries it`() {
+        listOf(false, true).forEach { decidedAs ->
+            val f = quoted()
+            val quote = quoteOf(f)
+            ledger.failOnce += "settle-$quote-compensation"
+
+            settleAs(f, synthetic = decidedAs)
+            assertThat(status(f)).isEqualTo("SETTLEMENT_QUOTED")
+            settleAs(f, synthetic = !decidedAs)
+
+            assertThat(status(f)).isEqualTo("CLOSED")
+            assertThat(ledger.taints["settle-$quote-principal"]).containsExactly(decidedAs, decidedAs)
+            assertThat(ledger.taints["settle-$quote-compensation"]).containsExactly(decidedAs, decidedAs)
+            assertThat(
+                one(
+                    "SELECT synthetic::text FROM lending_outbox WHERE aggregate_id = ? " +
+                        "AND event_type = 'credit.loan.transition' AND payload::jsonb->>'toState' = 'CLOSED'",
+                    f.loan,
+                ),
+            ).isEqualTo(decidedAs.toString())
         }
     }
 
@@ -247,6 +252,11 @@ class LoanExitIT {
         assertThat(status(f)).isEqualTo("SETTLEMENT_QUOTED")
     }
 
+    private fun settleAs(f: Fixture, synthetic: Boolean) {
+        given().contentType("application/json").queryParam("synthetic", synthetic)
+            .post("/test/loan-exit/${f.loan}/settle").then().statusCode(204)
+    }
+
     private fun step(f: Fixture, path: String, body: String? = null): Response =
         given().contentType("application/json").apply { if (body != null) body(body) }
             .post("/api/v1/lending/loans/${f.loan}/$path")
@@ -307,7 +317,7 @@ class LoanExitIT {
             party,
             BigDecimal(rate),
             firstDue,
-            JURISDICTION,
+            ExitTestPack.JURISDICTION,
         )
         sql(
             "INSERT INTO loan(id, application_id, party_id, principal, currency, nominal_annual_rate, " +
@@ -354,7 +364,20 @@ class LoanExitIT {
     private fun count(statement: String, vararg args: Any) = one(statement, *args).toInt()
 
     private companion object {
-        const val JURISDICTION = "XE"
         const val CONCURRENT_ROUNDS = 5
     }
+}
+
+/** Settles inside the taint a trusted canary's request would carry; the real edge needs its token. */
+@Path("/test/loan-exit")
+class TaintedExitResource(private val service: TerminationService) {
+    @POST
+    @Path("/{loan}/settle")
+    fun settle(@PathParam("loan") loan: UUID, @QueryParam("synthetic") synthetic: Boolean): Uni<Void> =
+        CoroutineScope(Dispatchers.Unconfined).async {
+            SyntheticTaintKafkaRail.withTaint(synthetic) {
+                service.settle(LoanId(loan), "exit-it").replaceWith(Unit)
+                    .onFailure(LoanExitIncompleteException::class.java).recoverWithItem(Unit).awaitSuspending()
+            }
+        }.asUni().replaceWithVoid()
 }

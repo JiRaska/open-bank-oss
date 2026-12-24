@@ -48,3 +48,20 @@ tests:
               summary: "A loan settlement or withdrawal has been unfinished for over 30 minutes"
               description: "The oldest open loan settlement or withdrawal is older than 30 minutes, so about five background retries did not finish it. Part of it may already be in the ledger, and the loan refuses repayments and every other change until it is finished. Do not edit the row; follow the runbook."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-lending-service/src/main/resources/docs/05-operations.en.md#unfinished-settlements-and-withdrawals"
+  # The series is born at 1; a harmless "same" replay must not fire, and the alert ends after six hours.
+  - interval: 1m
+    input_series:
+      - series: 'openbank_lending_exit_earlier_journal_total{service="lending",amount="different",pod="a"}'
+        values: '_x10 1x600'
+      - series: 'openbank_lending_exit_earlier_journal_total{service="lending",amount="same",pod="a"}'
+        values: '_x10 1x600'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="LendingExitAmountDiffers",alertstate="firing"}) or vector(0)
+        eval_time: 5m
+        exp_samples: [{labels: '{}', value: 0}]
+      - expr: count(ALERTS{alertname="LendingExitAmountDiffers",alertstate="firing"}) or vector(0)
+        eval_time: 15m
+        exp_samples: [{labels: '{}', value: 1}]
+      - expr: count(ALERTS{alertname="LendingExitAmountDiffers",alertstate="firing"}) or vector(0)
+        eval_time: 7h
+        exp_samples: [{labels: '{}', value: 0}]

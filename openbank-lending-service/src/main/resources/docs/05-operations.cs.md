@@ -289,6 +289,7 @@ vypršelé vyčíslení, ani uplynulá lhůta pro odstoupení.
 |---|---|
 | `openbank_lending_exit_open` | Počet nedokončených vypořádání a odstoupení |
 | `openbank_lending_exit_open_oldest_age_seconds` | Stáří nejstaršího z nich, 0 když žádné není |
+| `openbank_lending_exit_earlier_journal_total` | Hlavní kniha už pod referencí zápis měla. Štítek `amount` je `same`, `different` nebo `unknown` |
 
 `LendingExitOpenTooLong` se spustí, když je nejstarší z nich starší než 30 minut po dobu pěti minut. Řádky
 najdete dotazem
@@ -300,3 +301,9 @@ ukončení dokončí. Endpoint pro zrušení neexistuje, protože část už mů
 Verze před `loan_exit` si o neúspěšném pokusu nic neuložila. Než zopakujete vypořádání nebo odstoupení, které
 selhalo na té verzi, porovnejte, co hlavní kniha eviduje pod `settle-<quote>-principal`,
 `settle-<quote>-compensation`, `withdraw-<loan>` a `withdraw-interest-<loan>`, s tím, co se dluží teď.
+
+Když se takový pokus zopakuje bez kontroly, hlavní kniha odpoví starým zápisem a ukončení se přesto dokončí.
+Pak vzroste `openbank_lending_exit_earlier_journal_total{amount="different"}`, spustí se
+`LendingExitAmountDiffers` a log lendingu uvede referenci a úvěr: rozdíl opravte v hlavní knize. Upozornění
+po šesti hodinách samo skončí. `same` a `unknown` se počítají jen při prvním pokusu. Obvykle jsou
+neškodné, protože `same` způsobí i ztracená odpověď nebo druhý pod, a proto na ně není upozornění.

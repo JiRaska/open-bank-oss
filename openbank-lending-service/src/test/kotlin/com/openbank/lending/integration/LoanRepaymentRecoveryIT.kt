@@ -7,6 +7,7 @@ package com.openbank.lending.integration
 import com.openbank.lending.it.TestBorrowerAccountLookupPort
 import com.openbank.lending.it.TestBorrowerCreditPort
 import com.openbank.lending.it.TestRecordingLedgerPostingPort
+import com.openbank.libs.lending.compliance.CompliancePackRegistry
 import com.openbank.libs.testing.containers.PostgresRedisTestResource
 import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.test.common.QuarkusTestResource
@@ -51,6 +52,8 @@ class LoanRepaymentRecoveryIT {
 
     @Inject lateinit var accounts: TestBorrowerAccountLookupPort
 
+    @Inject lateinit var packs: CompliancePackRegistry
+
     @Inject lateinit var meters: MeterRegistry
 
     @Test
@@ -84,6 +87,30 @@ class LoanRepaymentRecoveryIT {
         awaitUntil { loanStatus(due) == "CLOSED" }
         assertThat(loanStatus(fresh)).isEqualTo("SETTLEMENT_QUOTED")
         assertThat(gauge("openbank.lending.exit.open.oldest.age.seconds")).isGreaterThan(0.0)
+    }
+
+    @Test
+    fun `the cron finishes a due withdrawal with the amounts it was accepted with`() {
+        ExitTestPack.activate(packs)
+        val loan = loanOfOneDueInstallment(UUID.randomUUID())
+        update(
+            "UPDATE loan_application SET jurisdiction = '${ExitTestPack.JURISDICTION}', " +
+                "product_type = 'CONSUMER_CREDIT' WHERE id = (SELECT application_id FROM loan WHERE id = ?)",
+            loan,
+        )
+        update("UPDATE loan SET disbursed_at = now() - interval '5 days' WHERE id = ?", loan)
+        ledger.failOnce += "withdraw-interest-$loan"
+        given().contentType("application/json").post("/api/v1/lending/loans/$loan/withdrawal").then().statusCode(503)
+        val interest = rows("SELECT charge_amount::text FROM loan_exit WHERE loan_id = ?", loan).single()
+
+        // After the window has closed, so that a new decision would be refused.
+        update("UPDATE loan SET disbursed_at = disbursed_at - interval '60 days' WHERE id = ?", loan)
+        update("UPDATE loan_exit SET next_recovery_at = now() WHERE loan_id = ?", loan)
+
+        awaitUntil { loanStatus(loan) == "UNWOUND" }
+        assertThat(ledger.journals.getValue("withdraw-interest-$loan").amount.amount).isEqualByComparingTo(interest)
+        assertThat(rows("SELECT (completed_at IS NOT NULL)::text FROM loan_exit WHERE loan_id = ?", loan))
+            .containsExactly("true")
     }
 
     /** A settlement whose first posting failed. */

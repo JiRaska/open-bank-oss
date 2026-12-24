@@ -6,7 +6,9 @@ package com.openbank.lending.infrastructure.adapter
 
 import com.openbank.lending.application.port.out.LedgerPostResult
 import com.openbank.lending.application.port.out.LedgerPosting
+import com.openbank.lending.application.port.out.LedgerReceipt
 import com.openbank.lending.application.port.out.PostingKind
+import com.openbank.lending.infrastructure.client.JournalLineResponse
 import com.openbank.lending.infrastructure.client.JournalResponse
 import com.openbank.lending.infrastructure.client.LedgerCallGuard
 import com.openbank.lending.infrastructure.client.LendingGlChart
@@ -201,5 +203,27 @@ class RestLedgerPostingAdapterTest {
         assertThat(answer("false")).isEqualTo(LedgerPostResult.POSTED)
         assertThat(answer("true")).isEqualTo(LedgerPostResult.REPLAYED)
         assertThat(answer(null)).isEqualTo(LedgerPostResult.UNCONFIRMED)
+    }
+
+    @Test
+    fun `the receipt carries the amount of the stored journal, not the requested one`() {
+        every { config.systemActorId() } returns actor
+        fun receipt(lines: List<JournalLineResponse>?): LedgerReceipt {
+            val body = JournalResponse(UUID.randomUUID(), UUID.randomUUID(), "POSTED", lines = lines)
+            every { guard.postJournalWithHeaders(any()) } returns Uni.createFrom().item(
+                RestResponse.ResponseBuilder.create(RestResponse.Status.CREATED, body)
+                    .header("Idempotent-Replayed", "true").build(),
+            )
+            return adapter.postForReceipt(posting()).await().indefinitely()
+        }
+
+        val stored = listOf(
+            JournalLineResponse("DEBIT", java.math.BigDecimal("11900.0000"), "EUR"),
+            JournalLineResponse("CREDIT", java.math.BigDecimal("11900.0000"), "EUR"),
+        )
+
+        assertThat(receipt(stored).result).isEqualTo(LedgerPostResult.REPLAYED)
+        assertThat(receipt(stored).booked?.amount).isEqualByComparingTo("11900.00")
+        assertThat(receipt(null).booked).isNull()
     }
 }

@@ -7,8 +7,10 @@ package com.openbank.lending.application.usecase
 import com.openbank.lending.application.port.`in`.TerminateLoanUseCase
 import com.openbank.lending.application.port.out.CollateralRepository
 import com.openbank.lending.application.port.out.InstallmentRepository
+import com.openbank.lending.application.port.out.LedgerPostResult
 import com.openbank.lending.application.port.out.LedgerPosting
 import com.openbank.lending.application.port.out.LedgerPostingPort
+import com.openbank.lending.application.port.out.LedgerReceipt
 import com.openbank.lending.application.port.out.LendingOutboxMessage
 import com.openbank.lending.application.port.out.LoanApplicationRepository
 import com.openbank.lending.application.port.out.LoanEventEmitter
@@ -38,9 +40,15 @@ import com.openbank.libs.lending.SettlementQuote
 import com.openbank.libs.lending.compliance.TerminationGround
 import com.openbank.libs.messaging.SyntheticTaintKafkaRail
 import com.openbank.libs.product.ir.RepaymentComponent
+import io.micrometer.core.instrument.MeterRegistry
 import io.smallrye.mutiny.Uni
+import io.smallrye.mutiny.coroutines.asUni
+import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import org.jboss.logging.Logger
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -75,6 +83,9 @@ class TerminationService(
 
     @Inject
     lateinit var repayments: LoanRepaymentRepository
+
+    @Inject
+    lateinit var meters: MeterRegistry
 
     private val log = Logger.getLogger(TerminationService::class.java)
 
@@ -166,27 +177,41 @@ class TerminationService(
         exit(loanId, LoanExitKind.WITHDRAWAL) { loan -> decideWithdrawal(loan, actor) }
 
     /** Carries an open exit on from where it stopped, exactly as its caller's retry would. */
-    fun resume(exit: LoanExit): Uni<Loan> = loans.findById(exit.loanId)
-        .map { checkNotNull(it) { "Loan ${exit.loanId.value} disappeared" } }
-        .flatMap { loan -> postExit(loan, exit) }
-        .flatMap { completeExit(exit) }
-        .onFailure().transform { failure ->
-            log.warnf(failure, "%s of loan %s is not complete; it stays open for a retry", exit.kind, exit.loanId.value)
-            LoanExitIncompleteException(exit.kind, failure)
-        }
+    fun resume(exit: LoanExit): Uni<Loan> = finish(exit, decidedNow = false)
+
+    /** [decidedNow] is true only in the call that wrote the intent, so nobody should have posted it before. */
+    private fun finish(exit: LoanExit, decidedNow: Boolean): Uni<Loan> = withStoredTaint(exit) {
+        loans.findById(exit.loanId)
+            .map { checkNotNull(it) { "Loan ${exit.loanId.value} disappeared" } }
+            .flatMap { loan -> postExit(loan, exit, decidedNow) }
+            .flatMap { completeExit(exit) }
+    }.onFailure().transform { failure ->
+        log.warnf(failure, "%s of loan %s is not complete; it stays open for a retry", exit.kind, exit.loanId.value)
+        LoanExitIncompleteException(exit.kind, failure)
+    }
+
+    /**
+     * Runs [work] as synthetic or real as the request that decided [exit], whoever retries it. The ledger binds
+     * a reference to that origin and refuses the other one.
+     */
+    private fun <T> withStoredTaint(exit: LoanExit, work: () -> Uni<T>): Uni<T> = Uni.createFrom().deferred {
+        CoroutineScope(Dispatchers.Unconfined).async {
+            SyntheticTaintKafkaRail.withTaint(exit.synthetic) { work().awaitSuspending() }
+        }.asUni()
+    }
 
     private fun exit(loanId: LoanId, kind: LoanExitKind, decide: (Loan) -> Uni<LoanExit>): Uni<Loan> =
         loans.withLocked(loanId) { found ->
             val loan = found ?: throw IllegalArgumentException("Loan not found: $loanId")
             repayments.findOpenExit(loanId).flatMap { open ->
                 if (open?.kind == kind) {
-                    Uni.createFrom().item(open)
+                    Uni.createFrom().item(open to false)
                 } else {
                     repayments.refuseWhileInProgress(loanId).flatMap { decide(loan) }
-                        .flatMap { repayments.startExit(it) }
+                        .flatMap { repayments.startExit(it) }.map { it to true }
                 }
             }
-        }.flatMap { resume(it) }
+        }.flatMap { (exit, decidedNow) -> finish(exit, decidedNow) }
 
     private fun decideSettlement(loan: Loan, actor: String): Uni<LoanExit> {
         LoanTerminationPolicy.requireAllowed(loan.status, LoanStatus.SETTLED)
@@ -290,31 +315,62 @@ class TerminationService(
         )
     }
 
-    private fun postExit(loan: Loan, exit: LoanExit): Uni<Unit> {
+    private fun postExit(loan: Loan, exit: LoanExit, decidedNow: Boolean): Uni<Unit> {
         val (principalKind, chargeKind) = when (exit.kind) {
             LoanExitKind.SETTLEMENT -> PostingKind.SETTLEMENT to PostingKind.EARLY_REPAYMENT_COMPENSATION
             LoanExitKind.WITHDRAWAL -> PostingKind.WITHDRAWAL_UNWIND to PostingKind.INTEREST_ACCRUAL
         }
-        return postPart(loan, exit, exit.principal, principalKind)
-            .flatMap { postPart(loan, exit, exit.charge, chargeKind) }
+        fun post(part: LoanExitPart, kind: PostingKind): Uni<Unit> =
+            postPart(loan, exit, part, kind) { reportEarlierJournal(exit, part, it, decidedNow) }
+        return post(exit.principal, principalKind).flatMap { post(exit.charge, chargeKind) }
     }
 
-    private fun postPart(loan: Loan, exit: LoanExit, part: LoanExitPart, kind: PostingKind): Uni<Unit> =
-        if (part.amount.isZero()) {
-            Uni.createFrom().item(Unit)
-        } else {
-            ledger.post(
-                LedgerPosting(
-                    part.postingReference,
-                    loan.partyId,
-                    part.amount,
-                    kind,
-                    // Booked into the open day even when a retry comes later; the value date stays the request's.
-                    accountingDate = AccountingClock.bank(clock).today(),
-                    valueDate = exit.businessDate,
-                ),
-            )
+    private fun postPart(
+        loan: Loan,
+        exit: LoanExit,
+        part: LoanExitPart,
+        kind: PostingKind,
+        onAnswer: (LedgerReceipt) -> Unit,
+    ): Uni<Unit> = if (part.amount.isZero()) {
+        Uni.createFrom().item(Unit)
+    } else {
+        ledger.postForReceipt(
+            LedgerPosting(
+                part.postingReference,
+                loan.partyId,
+                part.amount,
+                kind,
+                // Booked into the open day even when a retry comes later; the value date stays the request's.
+                accountingDate = AccountingClock.bank(clock).today(),
+                valueDate = exit.businessDate,
+            ),
+        ).map { onAnswer(it) }
+    }
+
+    /**
+     * Makes a journal visible that this exit did not book: an attempt of the version before [LoanExit] left no
+     * record, and the ledger answers its reference with the old journal. Another amount is always worth a look,
+     * on any attempt, because every attempt of one exit sends the same. The same amount is reported only on the
+     * first attempt, where it is usually harmless: the ledger client retries a lost answer by itself, and a
+     * second pod may have joined and posted first.
+     */
+    private fun reportEarlierJournal(exit: LoanExit, part: LoanExitPart, receipt: LedgerReceipt, decidedNow: Boolean) {
+        val booked = receipt.booked
+        val amount = when {
+            booked == null -> "unknown"
+            booked.currency == part.amount.currency && booked.amount.compareTo(part.amount.amount) == 0 -> "same"
+            else -> "different"
         }
+        val unexpectedReplay = decidedNow && receipt.result == LedgerPostResult.REPLAYED
+        if (!unexpectedReplay && amount != "different") return
+        log.warnf(
+            "The ledger already held a journal under %s of loan %s; its amount is: %s",
+            part.postingReference,
+            exit.loanId.value,
+            amount,
+        )
+        meters.counter("openbank.lending.exit.earlier.journal", "service", "lending", "amount", amount).increment()
+    }
 
     private fun completeExit(exit: LoanExit): Uni<Loan> = loans.withLocked(exit.loanId) { found ->
         val loan = checkNotNull(found) { "Loan ${exit.loanId.value} disappeared" }

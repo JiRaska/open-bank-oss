@@ -7,8 +7,10 @@ package com.openbank.lending.application.usecase
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.lending.application.port.out.CollateralRepository
 import com.openbank.lending.application.port.out.InstallmentRepository
+import com.openbank.lending.application.port.out.LedgerPostResult
 import com.openbank.lending.application.port.out.LedgerPosting
 import com.openbank.lending.application.port.out.LedgerPostingPort
+import com.openbank.lending.application.port.out.LedgerReceipt
 import com.openbank.lending.application.port.out.LendingOutboxMessage
 import com.openbank.lending.application.port.out.LoanApplicationRepository
 import com.openbank.lending.application.port.out.LoanEventEmitter
@@ -16,6 +18,7 @@ import com.openbank.lending.application.port.out.LoanRepository
 import com.openbank.lending.application.port.out.PostingKind
 import com.openbank.lending.domain.model.Loan
 import com.openbank.lending.domain.model.LoanApplication
+import com.openbank.lending.domain.model.LoanExit
 import com.openbank.lending.domain.model.LoanStatus
 import com.openbank.lending.domain.model.LoanTerminationPolicy
 import com.openbank.lending.infrastructure.compliance.CompliancePackGuard
@@ -34,6 +37,7 @@ import com.openbank.libs.lending.compliance.TerminationGround
 import com.openbank.libs.lending.compliance.TerminationRules
 import com.openbank.libs.lending.origination.OriginationState
 import com.openbank.libs.product.ir.RepaymentComponent
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -67,12 +71,17 @@ class TerminationServiceTest {
     private val service = TerminationService(
         loans, applications, installments, collateral, ledger, events, guard, quotes, clock,
         provisioning = provisioning,
-    ).also { it.repayments = receipts }
+    ).also {
+        it.repayments = receipts
+        it.meters = SimpleMeterRegistry()
+    }
 
     private val partyId = UUID.fromString("11111111-1111-1111-1111-111111111111")
     private val applicationId = LoanApplicationId.random()
 
     private fun eur(v: String) = Money.of(v, "EUR")
+
+    private fun booked() = Uni.createFrom().item(LedgerReceipt(LedgerPostResult.POSTED))
 
     private fun loan(status: LoanStatus, disbursedAt: OffsetDateTime = OffsetDateTime.parse("2026-08-01T00:00:00Z")) =
         Loan(
@@ -133,7 +142,7 @@ class TerminationServiceTest {
 
         every { events.emit(any<LendingOutboxMessage>()) } returns Uni.createFrom().item(Unit)
         every { loans.update(any()) } answers { Uni.createFrom().item(firstArg<Loan>()) }
-        every { ledger.post(any()) } returns Uni.createFrom().item(Unit)
+        every { ledger.postForReceipt(any()) } returns booked()
         every { collateral.findByLoan(any()) } returns Uni.createFrom().item(emptyList())
     }
 
@@ -172,7 +181,7 @@ class TerminationServiceTest {
         every { quotes.findLatestUnsettled(loan.id.value) } returns Uni.createFrom().item(quoteEntity)
         every { quotes.markSettled(any(), any()) } returns Uni.createFrom().item(1)
         val postingSlot = mutableListOf<LedgerPosting>()
-        every { ledger.post(capture(postingSlot)) } returns Uni.createFrom().item(Unit)
+        every { ledger.postForReceipt(capture(postingSlot)) } returns booked()
         stubPack()
 
         val emitted = mutableListOf<LendingOutboxMessage>()
@@ -274,7 +283,7 @@ class TerminationServiceTest {
         every { repayments.isVoidStarted(any()) } returns Uni.createFrom().item(false)
         every { repayments.findPending(any()) } returns Uni.createFrom().nullItem()
         every { repayments.findOpenExit(any()) } returns Uni.createFrom().nullItem()
-        every { repayments.startExit(any()) } answers { Uni.createFrom().item(firstArg()) }
+        every { repayments.startExit(any()) } answers { Uni.createFrom().item(firstArg<LoanExit>()) }
         every { repayments.completeExit(any(), any()) } returns Uni.createFrom().item(1)
         every { repayments.settledAfter(loan.id, quoted.createdAt) } returns Uni.createFrom().item(
             mapOf(
@@ -284,7 +293,7 @@ class TerminationServiceTest {
         )
         service.repayments = repayments
         val postings = mutableListOf<LedgerPosting>()
-        every { ledger.post(capture(postings)) } returns Uni.createFrom().item(Unit)
+        every { ledger.postForReceipt(capture(postings)) } returns booked()
         stubPack()
 
         service.settle(loan.id, "officer-2").await().indefinitely()
@@ -343,7 +352,7 @@ class TerminationServiceTest {
         every { loans.findById(loan.id) } returns Uni.createFrom().item(loan)
         every { installments.findByLoan(loan.id) } returns Uni.createFrom().item(emptyList())
         val postingSlot = mutableListOf<LedgerPosting>()
-        every { ledger.post(capture(postingSlot)) } returns Uni.createFrom().item(Unit)
+        every { ledger.postForReceipt(capture(postingSlot)) } returns booked()
 
         val unwound = service.withdraw(loan.id, "customer-1").await().indefinitely()
 
@@ -492,6 +501,6 @@ class TerminationServiceTest {
             }
         }
         io.mockk.verify(exactly = 0) { loans.update(any()) }
-        io.mockk.verify(exactly = 0) { ledger.post(any()) }
+        io.mockk.verify(exactly = 0) { ledger.postForReceipt(any()) }
     }
 }

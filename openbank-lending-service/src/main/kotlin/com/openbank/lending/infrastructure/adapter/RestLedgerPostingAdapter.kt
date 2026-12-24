@@ -9,12 +9,15 @@ import com.openbank.lending.application.port.out.AccrualPostingReceipt
 import com.openbank.lending.application.port.out.LedgerPostResult
 import com.openbank.lending.application.port.out.LedgerPosting
 import com.openbank.lending.application.port.out.LedgerPostingPort
+import com.openbank.lending.application.port.out.LedgerReceipt
 import com.openbank.lending.application.port.out.PreparedAccrualPosting
+import com.openbank.lending.infrastructure.client.JournalResponse
 import com.openbank.lending.infrastructure.client.LedgerCallGuard
 import com.openbank.lending.infrastructure.client.LendingGlChart
 import com.openbank.lending.infrastructure.client.LendingJournalFactory
 import com.openbank.lending.infrastructure.client.LendingLedgerConfig
 import com.openbank.lending.infrastructure.client.PostJournalRequest
+import com.openbank.libs.domain.money.Money
 import io.quarkus.arc.properties.IfBuildProperty
 import io.smallrye.mutiny.Uni
 import jakarta.annotation.Priority
@@ -121,13 +124,23 @@ class RestLedgerPostingAdapter(
     }
 
     override fun postReportingReplay(posting: LedgerPosting): Uni<LedgerPostResult> =
+        postForReceipt(posting).map { it.result }
+
+    override fun postForReceipt(posting: LedgerPosting): Uni<LedgerReceipt> =
         guard.postJournalWithHeaders(buildRequest(posting)).map { response ->
-            when (response.getHeaderString(IDEMPOTENT_REPLAYED_HEADER)?.lowercase()) {
+            val result = when (response.getHeaderString(IDEMPOTENT_REPLAYED_HEADER)?.lowercase()) {
                 "true" -> LedgerPostResult.REPLAYED
                 "false" -> LedgerPostResult.POSTED
                 else -> LedgerPostResult.UNCONFIRMED
             }
+            LedgerReceipt(result, bookedAmount(response.entity))
         }
+
+    /** What the stored journal debits: every lending journal is balanced in one currency. */
+    private fun bookedAmount(journal: JournalResponse?): Money? = journal?.lines.orEmpty()
+        .filter { it.side == "DEBIT" }
+        .map { Money.of(it.amount, it.currencyCode) }
+        .reduceOrNull { sum, line -> sum + line }
 
     private fun buildRequest(posting: LedgerPosting): PostJournalRequest = LendingJournalFactory.buildRequest(
         posting = posting,

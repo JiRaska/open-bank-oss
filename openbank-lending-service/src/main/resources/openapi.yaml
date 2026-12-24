@@ -898,7 +898,7 @@ paths:
               schema: { $ref: '#/components/schemas/Loan' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/LoanExitInProgress' }
-        '422': { description: Cooling-off window closed or no pack }
+        '422': { description: 'Cooling-off window closed, no pack, or a repayment of the loan is not finished yet' }
         '503': { $ref: '#/components/responses/LoanExitIncomplete' }
   /api/v1/lending/loans/{id}/mark-delinquent:
     post:

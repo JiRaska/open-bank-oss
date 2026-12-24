@@ -304,6 +304,7 @@ also up to 20 per pass. The caller can repeat the original request at any time.
 |---|---|
 | `openbank_lending_exit_open` | Settlements and withdrawals that are not finished |
 | `openbank_lending_exit_open_oldest_age_seconds` | Age of the oldest one, 0 when there is none |
+| `openbank_lending_exit_earlier_journal_total` | The ledger already held a journal under a reference of an exit. `amount` is `same`, `different` or `unknown` |
 
 `LendingExitOpenTooLong` fires when the oldest one is older than 30 minutes for five minutes. Find the rows
 with
@@ -316,3 +317,9 @@ already be booked. Do not edit the row.
 The version before `loan_exit` kept no record of a failed attempt. Before you retry a settlement or
 withdrawal that failed on that version, compare what the ledger holds under `settle-<quote>-principal`,
 `settle-<quote>-compensation`, `withdraw-<loan>` and `withdraw-interest-<loan>` with what is owed now.
+
+If one is retried without that check, the ledger answers with the old journal, and the exit is still completed.
+`openbank_lending_exit_earlier_journal_total{amount="different"}` then rises, `LendingExitAmountDiffers` fires and
+the lending log names the reference and the loan: correct the difference in the ledger. The alert ends after
+six hours by itself. `same` and `unknown` are counted only on the first attempt. They are usually harmless,
+because a lost answer or a second pod causes `same` too, so there is no alert on them.

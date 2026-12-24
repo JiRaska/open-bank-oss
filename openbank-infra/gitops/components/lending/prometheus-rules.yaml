@@ -104,6 +104,24 @@ spec:
             summary: "A loan settlement or withdrawal has been unfinished for over 30 minutes"
             description: "The oldest open loan settlement or withdrawal is older than 30 minutes, so about five background retries did not finish it. Part of it may already be in the ledger, and the loan refuses repayments and every other change until it is finished. Do not edit the row; follow the runbook."
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-lending-service/src/main/resources/docs/05-operations.en.md#unfinished-settlements-and-withdrawals"
+        # A journal that an earlier version booked with another amount (#20399). Every attempt of one exit
+        # sends the same amounts, so no retry, crash or second pod can cause it. The counter's series starts
+        # at 1, which increase() does not see, hence the comparison with six hours ago.
+        - alert: LendingExitAmountDiffers
+          expr: |
+            (openbank_lending_exit_earlier_journal_total{service="lending",amount="different"}
+              > openbank_lending_exit_earlier_journal_total{service="lending",amount="different"} offset 6h)
+              or
+            (openbank_lending_exit_earlier_journal_total{service="lending",amount="different"} > 0
+              unless openbank_lending_exit_earlier_journal_total{service="lending",amount="different"} offset 6h)
+          labels:
+            severity: warning
+            service: lending
+          annotations:
+            absence: "not-applicable:the counter series is created by the first difference, so absent is the normal state"
+            summary: "A loan was settled or withdrawn over a ledger entry with another amount"
+            description: "The ledger already held an entry with a different amount under the reference of a loan settlement or withdrawal. The loan was completed, but the ledger does not match what was owed. The lending log names the reference and the loan; follow the runbook."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-lending-service/src/main/resources/docs/05-operations.en.md#unfinished-settlements-and-withdrawals"
         # Absence companion (#18145). LendingOutboxBacklogStuck, LendingProvisioningPriorDayUnresolved,
         # LendingRepaymentPendingTooLong and LendingExitOpenTooLong compare gauges:
         # LendingOutboxBacklogGauge registers in @PostConstruct of a @Startup bean,

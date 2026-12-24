@@ -75,4 +75,8 @@ data class JournalResponse(
     // Already present in the ledger's JournalEntryResponse/OpenAPI; absent older replies are unproven.
     val entryDate: String? = null,
     val branchBookId: UUID? = null,
+    /** The lines of the stored journal; after a replay these are the first request's, not this one's. */
+    val lines: List<JournalLineResponse>? = null,
 )
+
+data class JournalLineResponse(val side: String, val amount: BigDecimal, val currencyCode: String)

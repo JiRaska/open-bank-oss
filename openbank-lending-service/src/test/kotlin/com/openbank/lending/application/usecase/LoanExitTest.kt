@@ -6,11 +6,14 @@ package com.openbank.lending.application.usecase
 
 import com.openbank.lending.application.port.out.CollateralRepository
 import com.openbank.lending.application.port.out.InstallmentRepository
+import com.openbank.lending.application.port.out.LedgerPostResult
 import com.openbank.lending.application.port.out.LedgerPosting
 import com.openbank.lending.application.port.out.LedgerPostingPort
+import com.openbank.lending.application.port.out.LedgerReceipt
 import com.openbank.lending.application.port.out.LoanApplicationRepository
 import com.openbank.lending.application.port.out.LoanEventEmitter
 import com.openbank.lending.application.port.out.LoanRepository
+import com.openbank.lending.application.port.out.PostingKind
 import com.openbank.lending.application.port.out.ProvisioningRepository
 import com.openbank.lending.domain.model.ForbearanceAssessment
 import com.openbank.lending.domain.model.Loan
@@ -26,9 +29,12 @@ import com.openbank.libs.domain.identifiers.LoanId
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.lending.AmortizationMethod
 import com.openbank.libs.lending.compliance.CompiledCompliancePack
+import com.openbank.libs.messaging.SyntheticTaintKafkaRail
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.every
 import io.mockk.mockk
 import io.smallrye.mutiny.Uni
+import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.assertj.core.api.Assertions.catchThrowable
@@ -43,6 +49,7 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
 
 /** Settlement and withdrawal commit their amounts once and replay them (#20399), over in-memory state. */
 class LoanExitTest {
@@ -79,9 +86,11 @@ class LoanExitTest {
 
     private val receipts = InMemoryLoanRepayments()
     private val attempts = mutableListOf<LedgerPosting>()
+    private val taints = mutableListOf<Boolean>()
     private val booked = linkedMapOf<String, LedgerPosting>()
     private val transitions = mutableListOf<String>()
     private var failing: String? = null
+    private var updateFails = false
     private var ledgerCall: () -> Unit = {}
 
     private val loans = mockk<LoanRepository>()
@@ -93,9 +102,13 @@ class LoanExitTest {
     private val guard = mockk<CompliancePackGuard>()
     private val quotes = mockk<SettlementQuoteRepository>()
     private val provisioning = mockk<ProvisioningRepository>()
+    private val meters = SimpleMeterRegistry()
     private val service = TerminationService(
         loans, applications, installments, collateral, ledger, events, guard, quotes, clock, provisioning,
-    ).also { it.repayments = receipts }
+    ).also {
+        it.repayments = receipts
+        it.meters = meters
+    }
 
     @BeforeEach
     fun stub() {
@@ -105,6 +118,7 @@ class LoanExitTest {
         }
         every { loans.update(any()) } answers {
             val before = loan.status
+            if (updateFails) error("the database is gone")
             loan = firstArg()
             if (loan.status != before) transitions += loan.status.name
             Uni.createFrom().item(loan)
@@ -124,15 +138,17 @@ class LoanExitTest {
             Uni.createFrom().item(1)
         }
         // Like ledger-service: a repeated reference is answered with the first journal, whatever the amount.
-        every { ledger.post(any()) } answers {
+        every { ledger.postForReceipt(any()) } answers {
             val posting = firstArg<LedgerPosting>()
             ledgerCall()
             attempts += posting
+            taints += SyntheticTaintKafkaRail.currentlyTainted()
             if (posting.reference == failing) {
                 Uni.createFrom().failure(IllegalStateException("no answer from internal-host"))
             } else {
-                booked.putIfAbsent(posting.reference, posting)
-                Uni.createFrom().item(Unit)
+                val earlier = booked.putIfAbsent(posting.reference, posting)
+                val result = if (earlier == null) LedgerPostResult.POSTED else LedgerPostResult.REPLAYED
+                Uni.createFrom().item(LedgerReceipt(result, (earlier ?: posting).amount))
             }
         }
     }
@@ -206,14 +222,89 @@ class LoanExitTest {
         ledgerCall = {
             if (!nested) {
                 nested = true
-                settle()
+                CompletableFuture.supplyAsync { settle() }.join()
             }
         }
 
         assertThat(settle().status).isEqualTo(LoanStatus.CLOSED)
 
         assertThat(transitions).containsExactly("SETTLED", "CLOSED")
+        assertThat(earlierJournals("different")).isZero()
         assertThat(booked).hasSize(2)
+    }
+
+    private fun earlierJournals(amount: String) =
+        meters.find("openbank.lending.exit.earlier.journal").tag("amount", amount).counter()?.count() ?: 0.0
+
+    private fun journalOfTheOldVersion(amount: String) {
+        val reference = "settle-${quote.id}-principal"
+        booked[reference] = LedgerPosting(reference, loan.partyId, eur(amount), PostingKind.SETTLEMENT)
+    }
+
+    @Test
+    fun `a journal the previous version left under the reference is reported with whether its amount fits`() {
+        journalOfTheOldVersion("11900.00")
+
+        settle()
+
+        assertThat(earlierJournals("different")).isEqualTo(1.0)
+        assertThat(earlierJournals("same")).isZero()
+    }
+
+    @Test
+    fun `a different amount is reported on a retry too`() {
+        failing = "settle-${quote.id}-principal"
+        assertThatThrownBy { settle() }.isInstanceOf(LoanExitIncompleteException::class.java)
+        failing = null
+        journalOfTheOldVersion("11900.00")
+        settle()
+        assertThat(earlierJournals("different")).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `an equal journal under the reference is reported on the first attempt`() {
+        journalOfTheOldVersion("12000.00")
+
+        settle()
+
+        assertThat(earlierJournals("same")).isEqualTo(1.0)
+        assertThat(earlierJournals("different")).isZero()
+    }
+
+    @Test
+    fun `a retry after a failure between the postings and the completion reports nothing`() {
+        updateFails = true
+        assertThatThrownBy { settle() }.isInstanceOf(LoanExitIncompleteException::class.java)
+        assertThat(booked).hasSize(2)
+        updateFails = false
+
+        // The in-memory receipt has no transaction, so the failed completion is undone by hand.
+        receipts.exits.computeIfPresent(loan.id) { _, exit -> exit.copy(completedAt = null) }
+        assertThat(settle().status).isEqualTo(LoanStatus.CLOSED)
+
+        assertThat(attempts).hasSize(4)
+        assertThat(meters.find("openbank.lending.exit.earlier.journal").counters()).isEmpty()
+    }
+
+    @Test
+    fun `an exit is posted as real or synthetic as it was decided, whoever retries it`() {
+        listOf(true, false).forEach { decidedAs ->
+            loan = loan.copy(status = LoanStatus.SETTLEMENT_QUOTED)
+            quote.settledAt = null
+            receipts.exits.clear()
+            taints.clear()
+            failing = "settle-${quote.id}-compensation"
+            assertThatThrownBy { settleAs(decidedAs) }.isInstanceOf(LoanExitIncompleteException::class.java)
+            failing = null
+
+            settleAs(!decidedAs)
+
+            assertThat(taints).describedAs("decided as synthetic: $decidedAs").hasSize(4).containsOnly(decidedAs)
+        }
+    }
+
+    private fun settleAs(synthetic: Boolean): Loan = runBlocking {
+        SyntheticTaintKafkaRail.withTaint(synthetic) { settle() }
     }
 
     @Test
