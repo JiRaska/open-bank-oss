@@ -208,8 +208,12 @@ object BehaviouralDiffInput {
         (t["balanceSamples"] as? List<*>)?.forEachIndexed { i, e ->
             obj(e, "$path.balanceSamples[$i]", setOf("on", "balance"))
         }
+        // Ahead of the fixture reader's looser bound, so the refusal names the member.
+        STATE_DECIMALS.forEach { key -> t[key]?.let { decimal(it, "$path.$key") } }
         return t
     }
+
+    private val STATE_DECIMALS = listOf("balance", "accruedInterest", "monthlyTurnover", "aggregatePocketBalance")
 
     private val STATE_KEYS = setOf(
         "currency", "balance", "accruedInterest", "openedOn", "segment", "monthlyTurnover",

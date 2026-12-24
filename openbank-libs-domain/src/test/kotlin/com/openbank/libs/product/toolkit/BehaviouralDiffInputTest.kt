@@ -99,7 +99,7 @@ class BehaviouralDiffInputTest {
             good.replace("\"100.00\"", "\"0.0000000000001\"") to "portfolio.accounts[0].postings[0].amount: scale 13",
             good.replace("\"100.00\"", "\"1234567890123456789.00\"") to "integer digits",
             good.replace("\"100.00\"", "\"-5.00\"") to "portfolio.accounts[0].postings[0].amount must not be negative",
-            good.replace("\"500.00\"", "\"5e-999999999\"") to "portfolio.accounts[0].initialState: number out of range",
+            good.replace("\"500.00\"", "\"5e-999999999\"") to "portfolio.accounts[0].initialState.balance: scale",
             good.replace("\"2.50\"", "\"1e400\"") to "portfolio.materialityThreshold: scale",
         )
         cases.forEach { (doc, message) ->
