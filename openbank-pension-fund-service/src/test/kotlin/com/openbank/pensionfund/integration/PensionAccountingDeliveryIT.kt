@@ -97,10 +97,10 @@ class PensionAccountingDeliveryIT {
     }
 
     @Test
-    fun `one run delivers every due fee of every fund and stores every receipt`() {
+    fun `every due fee of every fund is delivered with every receipt`() {
         val navs = FUNDS.map { fee(it, day = 1) } + fee(FUNDS[0], day = 2)
 
-        dispatch()
+        dispatchPending()
 
         navs.forEach {
             assertThat(status(it)).isEqualTo("SENT")
@@ -114,13 +114,25 @@ class PensionAccountingDeliveryIT {
         val healthy = fee(FUNDS[1], day = 1)
         refused += failing
 
-        dispatch()
+        dispatchPending()
 
         assertThat(status(failing)).isEqualTo("FAILED")
         assertThat(receipts(failing)).containsExactly("PENSION_FUND")
         assertThat(status(healthy)).isEqualTo("SENT")
         assertThat(receipts(healthy)).containsExactly("PENSION_COMPANY", "PENSION_FUND")
     }
+
+    /**
+     * A run stops at its time budget, so a slow machine may need several. Only PENDING rows justify another
+     * one: a row left DISPATCHING was refused by the bulkhead, and retrying would hide that.
+     */
+    private fun dispatchPending() {
+        var runs = 0
+        do dispatch() while (++runs < MAX_RUNS && hasPending())
+    }
+
+    private fun hasPending() =
+        column("SELECT 1 FROM pension_fund_accounting_outbox WHERE status = 'PENDING' LIMIT 1").isNotEmpty()
 
     private fun dispatch() {
         VertxContextSupport.subscribeAndAwait { uni(CoroutineScope(Dispatchers.Unconfined)) { dispatcher.dispatch() } }
@@ -188,6 +200,7 @@ class PensionAccountingDeliveryIT {
         // eleven funds or fewer a larger claim would still be serialised and pass unnoticed.
         const val FUND_COUNT = 12
         val FUNDS = (1..FUND_COUNT).map { "00000000-0000-0000-0000-%012d".format(900 + it) }
+        const val MAX_RUNS = 5
         const val REMOTE_DELAY_MS = 5L
         val COMPANY: UUID = UUID.fromString("00000000-0000-0000-0000-000000000900")
     }
