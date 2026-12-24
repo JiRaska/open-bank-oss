@@ -37,8 +37,7 @@ class PartyErasureRepositoryImpl(private val parties: PartyRepositoryImpl, priva
                 Uni.createFrom().item(false)
             } else {
                 rows.refuseWhenHeld()
-                    .chain { _ -> rows.deleteOwnedRows() }
-                    .chain { deleted -> rows.retainedRows().map { deleted + it } }
+                    .chain { _ -> rows.erase() }
                     .chain { items ->
                         parties.anonymize(party)
                         val report = ErasureReport(SELF, id, event.occurredAt, event.occurredAt, ANONYMISED + items)
