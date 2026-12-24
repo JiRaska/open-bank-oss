@@ -27,6 +27,7 @@ import com.openbank.domestic.application.port.out.SettlementPort
 import com.openbank.domestic.application.port.out.SettlementRefusedException
 import com.openbank.domestic.application.port.out.SettlementUnavailableException
 import com.openbank.domestic.application.port.out.customerSafeReason
+import com.openbank.domestic.application.port.out.mayTellOwner
 import com.openbank.domestic.application.usecase.CzechDomesticIban
 import com.openbank.domestic.domain.model.DomesticPayment
 import com.openbank.domestic.domain.model.DomesticPaymentStatus
@@ -216,8 +217,8 @@ open class DomesticPaymentActivitiesImpl(
      * and always records [DomesticRejectReason.SANCTIONS_HIT]; telling the customer their payment
      * was stopped by a financial-crime control is tipping-off. Whether they should instead receive
      * a neutral "we could not complete this, please contact us" is a compliance decision, not a
-     * mapping — see #8432. [customerSafeReason] would render those three reasons harmlessly
-     * anyway, but the guard that matters is this call site, not the string.
+     * mapping — see #8432. [mayTellOwner] holds the same line for a scheme code that maps to one of
+     * those reasons.
      *
      * The recipient is the account OWNER, not [DomesticPayment.actorId]: for a delegated payment
      * the actor is the dispositor, and it is the owner whose money did not move.
@@ -231,6 +232,10 @@ open class DomesticPaymentActivitiesImpl(
      */
     @Suppress("TooGenericExceptionCaught")
     private suspend fun notifyPaymentFailed(payment: DomesticPayment, reason: DomesticRejectReason?) {
+        if (!mayTellOwner(reason)) {
+            log.warnf("Payment %s was rejected without a customer notice; what to tell is a staff decision", payment.id)
+            return
+        }
         try {
             val ownerPartyId = accountLookupPort.findPartyByAccountId(payment.debtorAccountId)
             if (ownerPartyId == null) {
@@ -510,11 +515,13 @@ open class DomesticPaymentActivitiesImpl(
      * #19345: nothing was sent, so no dispatch marker and no booking clock; the payer is told what
      * [customerSafeReason] allows for [reason], which names no control.
      * If another attempt claims the dispatch first, the write throws and the retry reads the row again.
+     * With [tellOwner] false nobody is told, whatever the reason.
      */
     private suspend fun rejectUnsent(
         payment: DomesticPayment,
         reason: DomesticRejectReason,
-        detail: String,
+        detail: String?,
+        tellOwner: Boolean = true,
     ): DomesticPaymentStatus {
         val updated = payment.transitionTo(DomesticPaymentStatus.REJECTED, reason, detail, clock = clock)
         paymentRepository.rejectUndispatched(
@@ -526,18 +533,31 @@ open class DomesticPaymentActivitiesImpl(
             ),
         )
         log.infof("Payment %s REJECTED before submission (%s): %s", payment.id, reason, detail)
-        notifyPaymentFailed(updated, reason)
+        if (tellOwner) notifyPaymentFailed(updated, reason)
         return updated.status
     }
 
     /**
-     * Not an activity: for a payment whose run failed. Rejects it if it is VALIDATED and carries no dispatch
-     * claim, and answers whether it did. Throws if the payment is claimed or changed in the meantime.
+     * Not an activity: for a payment whose run failed at [step]. Rejects it if it is VALIDATED and carries no
+     * dispatch claim, and answers whether it did. Throws if the payment is claimed or changed in the meantime.
+     *
+     * A rejection a control had already decided keeps its reason and, as in the run, tells the customer nothing.
+     * If it is unclear whether one objected, the customer is told nothing either: that is for staff to decide.
      */
-    open suspend fun rejectNeverSent(paymentId: UUID): Boolean {
+    open suspend fun rejectNeverSent(paymentId: UUID, step: FailedStep): Boolean {
         val payment = paymentRepository.findById(paymentId)
         if (payment?.status != DomesticPaymentStatus.VALIDATED || payment.schemeDispatchedAt != null) return false
-        rejectUnsent(payment, DomesticRejectReason.TECHNICAL_ERROR, NOT_FINISHED)
+        when (step) {
+            FailedStep.NoObjection -> rejectUnsent(payment, DomesticRejectReason.TECHNICAL_ERROR, NOT_FINISHED)
+            is FailedStep.FraudRejection -> {
+                rejectUnsent(payment, DomesticRejectReason.FRAUD_SUSPECTED, detail = null, tellOwner = false)
+                fraudEnforcementMetrics.recordRejection(step.cause)
+            }
+            FailedStep.SanctionsRejection ->
+                rejectUnsent(payment, DomesticRejectReason.SANCTIONS_HIT, detail = null, tellOwner = false)
+            is FailedStep.Unclear ->
+                rejectUnsent(payment, DomesticRejectReason.TECHNICAL_ERROR, NOT_FINISHED, tellOwner = false)
+        }
         return true
     }
 
@@ -709,6 +729,8 @@ private fun rejectReasonFor(reasonCode: String?): DomesticRejectReason = when (r
     "AC04", "AC06" -> DomesticRejectReason.BENEFICIARY_ACCOUNT_CLOSED
     "RC01" -> DomesticRejectReason.INVALID_BANK_CODE
     "AM05" -> DomesticRejectReason.INSUFFICIENT_FUNDS
+    // Regulatory reason, as on the SEPA rail: no notice, and the customer channel shows DECLINED without detail.
+    "RR04" -> DomesticRejectReason.AML_HOLD
     else -> DomesticRejectReason.TECHNICAL_ERROR
 }
 

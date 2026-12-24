@@ -4,10 +4,12 @@
 
 package com.openbank.domestic.application.port.out
 
+import com.openbank.domestic.application.workflow.FailedStep
+
 /** Two ends that somebody has to look at. */
 interface PaymentEndMetricsPort {
-    /** A payment was rejected because its run had failed before anything was sent. */
-    fun recordAbandonedRejected()
+    /** A payment was rejected because its run had failed at [step], before anything was sent. */
+    fun recordAbandonedRejected(step: FailedStep)
 
     /** The owner of a rejected payment was never told. */
     fun recordNoticeGivenUp()

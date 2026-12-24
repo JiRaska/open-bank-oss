@@ -32,6 +32,8 @@ import com.openbank.domestic.application.workflow.AdmissionAction
 import com.openbank.domestic.application.workflow.AdmissionRun
 import com.openbank.domestic.application.workflow.DomesticPaymentActivitiesImpl
 import com.openbank.domestic.application.workflow.DomesticPaymentWorkflowImpl
+import com.openbank.domestic.application.workflow.FailedStep
+import com.openbank.domestic.application.workflow.FraudRejectCause
 import com.openbank.domestic.application.workflow.PaymentAdmissionActivitiesImpl
 import com.openbank.domestic.application.workflow.PaymentHoldPolicy
 import com.openbank.domestic.application.workflow.domesticPaymentWorkflowId
@@ -734,6 +736,15 @@ class PaymentAdmissionJourneyIT {
 
         assertThat(one).doesNotContain("BLOCKED", "AML", "SANCTIONS", "FRAUD")
         assertThat(listed).contains(payment.toString()).doesNotContain("BLOCKED", "AML", "SANCTIONS", "FRAUD")
+
+        update(
+            "UPDATE domestic_payments SET reject_reason = 'TECHNICAL_ERROR', reject_detail = 'scheme reject: XX99' " +
+                "WHERE payment_id = ?",
+            payment,
+        )
+        RestAssured.given().get("/api/v1/domestic-payments/$payment").then().statusCode(200)
+            .body("rejectReason", equalTo("TECHNICAL_ERROR"))
+            .body("rejectDetail", nullValue())
     }
 
     @Test
@@ -1230,9 +1241,11 @@ class PaymentAdmissionJourneyIT {
         val found = onVertx { payments.findUnsentValidated(Instant.now().plusSeconds(60), 10_000) }
 
         assertThat(found).contains(unsent).doesNotContain(claimed)
-        assertThat(onVertx { rail.rejectNeverSent(claimed) }).isFalse()
-        assertThat(onVertx { rail.rejectNeverSent(unsent) }).isTrue()
+        val fraud = FailedStep.FraudRejection(FraudRejectCause.DECLINED)
+        assertThat(onVertx { rail.rejectNeverSent(claimed, fraud) }).isFalse()
+        assertThat(onVertx { rail.rejectNeverSent(unsent, fraud) }).isTrue()
         assertThat(status(claimed)).isEqualTo("VALIDATED")
+        assertThat(column(unsent, "reject_reason")).isEqualTo("FRAUD_SUSPECTED")
         assertThat(status(unsent)).isEqualTo("REJECTED")
         assertThat(statusTrail(unsent)).containsExactly("VALIDATED>REJECTED")
     }

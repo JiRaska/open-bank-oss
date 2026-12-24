@@ -57,19 +57,24 @@ class DomesticPaymentRuns(private val workflowClient: WorkflowClient, private va
     }
 
     /**
-     * Whether the payment's latest run ended as FAILED. False for an open run, for any other end, and when
+     * The step at which the payment's latest run FAILED. Null for an open run, for any other end, and when
      * Temporal does not know a run. Throws when Temporal cannot be asked.
      */
-    fun hasFailed(paymentId: UUID): Boolean = try {
-        workflowClient.workflowServiceStubs.blockingStub().describeWorkflowExecution(
-            DescribeWorkflowExecutionRequest.newBuilder()
-                .setNamespace(workflowClient.options.namespace)
-                .setExecution(WorkflowExecution.newBuilder().setWorkflowId(domesticPaymentWorkflowId(paymentId)))
-                .build(),
-        ).workflowExecutionInfo.status == WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_FAILED
-    } catch (ex: StatusRuntimeException) {
-        if (ex.status.code != Status.Code.NOT_FOUND) throw ex
-        false
+    fun failedStep(paymentId: UUID): FailedStep? {
+        val run = try {
+            workflowClient.workflowServiceStubs.blockingStub().describeWorkflowExecution(
+                DescribeWorkflowExecutionRequest.newBuilder()
+                    .setNamespace(workflowClient.options.namespace)
+                    .setExecution(WorkflowExecution.newBuilder().setWorkflowId(domesticPaymentWorkflowId(paymentId)))
+                    .build(),
+            ).workflowExecutionInfo
+        } catch (ex: StatusRuntimeException) {
+            if (ex.status.code != Status.Code.NOT_FOUND) throw ex
+            return null
+        }
+        if (run.status != WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_FAILED) return null
+        val history = workflowClient.fetchHistory(run.execution.workflowId, run.execution.runId)
+        return FailedStep.of(history.events, workflowClient.options.dataConverter)
     }
 
     private fun startUnlessOpen(paymentId: UUID, chainOn: Boolean): Boolean = try {

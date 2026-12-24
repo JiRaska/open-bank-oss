@@ -332,7 +332,7 @@ spec:
               share one debtor account, and whether account-service answers correctly.
         - alert: DomesticPaymentAbandonedRejected
           expr: |
-            sum by (rail) (
+            sum by (rail, step) (
               increase(openbank_payment_submission_abandoned_total{rail="DOMESTIC"}[15m])
             ) > 0
           for: 1m
@@ -344,7 +344,7 @@ spec:
             subject_period: continuous
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payment-debtor-standing-check.md"
             summary: "Domestic payments rejected because their workflow run had failed"
-            description: "{{ $value | humanize }} domestic payment(s) were rejected unsent in 15 minutes because their run failed before submission. Nothing was booked. Check the payment workers; the payer has to submit the payment again."
+            description: "{{ $value | humanize }} domestic payment(s) were rejected unsent in 15 minutes because their run failed before submission (step: {{ $labels.step }}). Nothing was booked. Check the payment workers and follow the runbook for the step: except for technical, the payer was told nothing and staff decide."
         - alert: DomesticPaymentNoticeGivenUp
           expr: |
             sum by (rail) (

@@ -450,7 +450,7 @@ class DebtorStandingBeforeSubmissionTest {
         assertNeverSent()
         assertThat(payment.status).isEqualTo(DomesticPaymentStatus.REJECTED)
         assertThat(payment.rejectReason).isEqualTo(DomesticRejectReason.TECHNICAL_ERROR)
-        verify(exactly = 1) { endMetrics.recordAbandonedRejected() }
+        verify(exactly = 1) { endMetrics.recordAbandonedRejected(FailedStep.NoObjection) }
         coVerify(exactly = 1) { notifications.notifyPaymentFailed(owner, any(), any(), any()) }
     }
 

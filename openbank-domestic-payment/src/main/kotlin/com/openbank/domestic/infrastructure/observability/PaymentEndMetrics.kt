@@ -5,6 +5,7 @@
 package com.openbank.domestic.infrastructure.observability
 
 import com.openbank.domestic.application.port.out.PaymentEndMetricsPort
+import com.openbank.domestic.application.workflow.FailedStep
 import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.runtime.Startup
@@ -21,7 +22,7 @@ class PaymentEndMetrics : PaymentEndMetricsPort {
     @Inject
     lateinit var registryInstance: Instance<MeterRegistry>
 
-    private var abandoned: Counter? = null
+    private var abandoned: Map<String, Counter> = emptyMap()
     private var noticeGivenUp: Counter? = null
 
     @PostConstruct
@@ -30,18 +31,21 @@ class PaymentEndMetrics : PaymentEndMetricsPort {
     }
 
     fun bindTo(registry: MeterRegistry) {
-        abandoned = Counter.builder(ABANDONED_METRIC)
-            .tag(RAIL_TAG, RAIL)
-            .description("Payments rejected unsent because their workflow run had failed")
-            .register(registry)
+        abandoned = FailedStep.LABELS.associateWith { step ->
+            Counter.builder(ABANDONED_METRIC)
+                .tag(RAIL_TAG, RAIL)
+                .tag(STEP_TAG, step)
+                .description("Payments rejected unsent because their workflow run had failed, by where it failed")
+                .register(registry)
+        }
         noticeGivenUp = Counter.builder(NOTICE_GIVEN_UP_METRIC)
             .tag(RAIL_TAG, RAIL)
             .description("Rejected payments whose account owner was never told")
             .register(registry)
     }
 
-    override fun recordAbandonedRejected() {
-        abandoned?.increment()
+    override fun recordAbandonedRejected(step: FailedStep) {
+        abandoned[step.label]?.increment()
     }
 
     override fun recordNoticeGivenUp() {
@@ -51,6 +55,7 @@ class PaymentEndMetrics : PaymentEndMetricsPort {
     companion object {
         const val ABANDONED_METRIC = "openbank.payment.submission.abandoned"
         const val NOTICE_GIVEN_UP_METRIC = "openbank.payment.failed.notice.given.up"
+        const val STEP_TAG = "step"
         private const val RAIL_TAG = "rail"
         private const val RAIL = "DOMESTIC"
     }

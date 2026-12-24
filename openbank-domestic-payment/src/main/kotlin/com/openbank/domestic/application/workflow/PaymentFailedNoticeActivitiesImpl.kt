@@ -11,6 +11,7 @@ import com.openbank.domestic.application.port.out.CustomerNotificationPort
 import com.openbank.domestic.application.port.out.DomesticPaymentRepository
 import com.openbank.domestic.application.port.out.PaymentEndMetricsPort
 import com.openbank.domestic.application.port.out.customerSafeReason
+import com.openbank.domestic.application.port.out.mayTellOwner
 import com.openbank.domestic.domain.model.DomesticPayment
 import com.openbank.domestic.domain.model.DomesticPaymentStatus
 import com.openbank.libs.vertx.runOnSafeVertxContext
@@ -34,7 +35,12 @@ open class PaymentFailedNoticeActivitiesImpl(
 
     override fun sendPaymentFailedNotice(paymentId: UUID): Unit = vtx {
         val payment = payments.findById(paymentId)
-        if (payment != null && payment.status == DomesticPaymentStatus.REJECTED) send(payment)
+        if (payment?.status != DomesticPaymentStatus.REJECTED) return@vtx
+        if (mayTellOwner(payment.rejectReason)) {
+            send(payment)
+        } else {
+            log.warnf("Payment %s was rejected without a customer notice; what to tell is a staff decision", paymentId)
+        }
     }
 
     override fun recordNoticeGivenUp(paymentId: UUID) {

@@ -232,7 +232,7 @@ tests:
   - interval: 1m
     name: "DomesticPaymentAbandonedRejected fires on the first event and is silent before it"
     input_series:
-      - series: 'openbank_payment_submission_abandoned_total{rail="DOMESTIC", pod="dp-a"}'
+      - series: 'openbank_payment_submission_abandoned_total{rail="DOMESTIC", step="unclear", pod="dp-a"}'
         values: "0x20 1x10"
     alert_rule_test:
       - eval_time: 20m
@@ -245,12 +245,13 @@ tests:
               severity: warning
               service: domestic-payment
               rail: DOMESTIC
+              step: unclear
             exp_annotations:
               absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
               subject_period: continuous
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payment-debtor-standing-check.md"
               summary: "Domestic payments rejected because their workflow run had failed"
-              description: "1 domestic payment(s) were rejected unsent in 15 minutes because their run failed before submission. Nothing was booked. Check the payment workers; the payer has to submit the payment again."
+              description: "1 domestic payment(s) were rejected unsent in 15 minutes because their run failed before submission (step: unclear). Nothing was booked. Check the payment workers and follow the runbook for the step: except for technical, the payer was told nothing and staff decide."
 
   - interval: 1m
     name: "DomesticPaymentNoticeGivenUp fires on the first event and is silent before it"

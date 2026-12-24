@@ -3,6 +3,7 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.domestic.application.port.out
 
+import com.openbank.domestic.domain.model.CustomerFacingRejectReason
 import com.openbank.domestic.domain.model.DomesticRejectReason
 import java.math.BigDecimal
 import java.util.UUID
@@ -41,25 +42,41 @@ interface CustomerNotificationPort {
  * [DomesticRejectReason.FRAUD_SUSPECTED]. Disclosing those is tipping-off, and the enum constant
  * name would go straight onto a lock screen.
  *
- * So the mapping is a closed `when` over the enum with no `else`: adding a reason forces a
- * customer-facing decision at compile time rather than defaulting one. The three sensitive reasons
- * map to a neutral sentence that names no control — and, belt and braces, the only path that can
- * currently produce them does not call this at all.
+ * What is withheld is decided in one place, [DomesticRejectReason.customerFacing], which the payment
+ * read uses too, so the notice cannot say more than the read. Both mappings are a closed `when`
+ * with no `else`: adding a reason forces a customer-facing decision at compile time. The three sensitive reasons
+ * map to a neutral sentence that names no control — and, belt and braces, [mayTellOwner] keeps a
+ * payment rejected for one of them from being announced at all.
  */
-fun customerSafeReason(reason: DomesticRejectReason?): String = when (reason) {
-    DomesticRejectReason.INSUFFICIENT_FUNDS -> "there was not enough money in the account"
-    DomesticRejectReason.BENEFICIARY_ACCOUNT_CLOSED -> "the recipient's account is closed"
-    DomesticRejectReason.INVALID_ACCOUNT_NUMBER -> "an account number in the payment was not accepted"
-    DomesticRejectReason.INVALID_BANK_CODE -> "the recipient's bank code was not accepted"
-    DomesticRejectReason.AMOUNT_LIMIT_EXCEEDED -> "the amount is above the limit for this payment"
-    DomesticRejectReason.TECHNICAL_ERROR -> "of a technical problem"
-    // Names no control, for the same customer-facing reason in all three cases.
+fun customerSafeReason(reason: DomesticRejectReason?): String = when (reason?.customerFacing) {
+    CustomerFacingRejectReason.INSUFFICIENT_FUNDS -> "there was not enough money in the account"
+    CustomerFacingRejectReason.BENEFICIARY_ACCOUNT_CLOSED -> "the recipient's account is closed"
+    CustomerFacingRejectReason.INVALID_ACCOUNT_NUMBER -> "an account number in the payment was not accepted"
+    CustomerFacingRejectReason.INVALID_BANK_CODE -> "the recipient's bank code was not accepted"
+    CustomerFacingRejectReason.AMOUNT_LIMIT_EXCEEDED -> "the amount is above the limit for this payment"
+    CustomerFacingRejectReason.TECHNICAL_ERROR -> "of a technical problem"
+    CustomerFacingRejectReason.DECLINED, null -> "we could not complete it"
+}
+
+/**
+ * Whether the owner is told of a rejection for [reason] at all. Not for a financial-crime decision: staff may have
+ * rejected the payment while it waited, or the scheme may have answered a regulatory code, and a notice of any
+ * wording could then tell the customer about the control. Closed, without `else`, like [customerSafeReason].
+ */
+fun mayTellOwner(reason: DomesticRejectReason?): Boolean = when (reason) {
     DomesticRejectReason.SANCTIONS_HIT,
     DomesticRejectReason.AML_HOLD,
     DomesticRejectReason.FRAUD_SUSPECTED,
-    // A freeze can be an AML block on the party; saying "your account is frozen" would say so.
-    DomesticRejectReason.DEBTOR_ACCOUNT_BLOCKED,
+    // Stands in for those three on a customer channel.
     DomesticRejectReason.DECLINED,
+    -> false
+    DomesticRejectReason.INVALID_ACCOUNT_NUMBER,
+    DomesticRejectReason.INVALID_BANK_CODE,
+    DomesticRejectReason.BENEFICIARY_ACCOUNT_CLOSED,
+    DomesticRejectReason.INSUFFICIENT_FUNDS,
+    DomesticRejectReason.AMOUNT_LIMIT_EXCEEDED,
+    DomesticRejectReason.DEBTOR_ACCOUNT_BLOCKED,
+    DomesticRejectReason.TECHNICAL_ERROR,
     null,
-    -> "we could not complete it"
+    -> true
 }

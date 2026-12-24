@@ -1434,8 +1434,12 @@ two cannot decide differently about one state of the account.
   then rejects the payment, but only if it carries no dispatch claim, decided under the row lock. A claimed payment
   may have been sent and is left for reconciliation. Alerts cover missing answers, abandoned payments and payments
   that stay `VALIDATED`.
-- **Repudiation:** the owner is told of the rejection even if account-service could not name the owner at that time.
-  A separate run retries the notice for 7 days. It holds the payment id only.
+- **Information disclosure (tipping-off):** the reject reason follows from the step at which the run ended. No notice is
+  sent for `SANCTIONS_HIT`, `AML_HOLD` or `FRAUD_SUSPECTED`, or if the step does not establish the reason; staff are
+  alerted instead. The scheme code `RR04` maps to `AML_HOLD`. The notice text and the customer's read of a payment
+  follow from one mapping, and the customer edge does not read `rejectDetail`.
+- **Repudiation:** otherwise the owner is told of the rejection even if account-service could not name the owner at
+  that time. A separate run retries the notice for 7 days. It holds the payment id only.
 - **Spoofing:** an answer about another account id counts as no answer. A 404 counts as an unknown account, and so
   as a refusal, only with account-service's own code; any other 404 is no answer.
 - **Information disclosure:** the customer reads `DECLINED` and "we could not complete it". The reason
