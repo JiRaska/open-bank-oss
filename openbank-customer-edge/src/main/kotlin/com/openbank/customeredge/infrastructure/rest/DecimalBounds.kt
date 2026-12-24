@@ -13,8 +13,7 @@ import java.math.BigDecimal
  * like a value that is no decimal at all.
  */
 internal data class DecimalBounds(val length: Int, val integerDigits: Int, val fractionDigits: Int) {
-    fun parse(text: String): BigDecimal? =
-        text.takeIf { it.length <= length }?.toBigDecimalOrNull()?.takeIf(::holds)
+    fun parse(text: String): BigDecimal? = text.takeIf { it.length <= length }?.toBigDecimalOrNull()?.takeIf(::holds)
 
     /** A JSON number or a decimal string. */
     fun parse(node: JsonNode?): BigDecimal? = when {
