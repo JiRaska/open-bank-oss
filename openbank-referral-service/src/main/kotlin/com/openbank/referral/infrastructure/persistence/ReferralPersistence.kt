@@ -194,16 +194,22 @@ private fun ReferralRewardEntity.toDomain() = ReferralReward(
     override suspend fun findByIdempotencyKey(k: String) = Panache.withSession {
         find("idempotencyKey", k).firstResult<ReferralInviteEntity>()
     }.awaitSuspending()?.toDomain("stored")
-    override suspend fun attribute(id: UUID, refereePartyId: UUID, at: Instant) = storeFor(refereePartyId) {
-        find("id = ?1 and status = ?2", id, InviteStatus.ISSUED.name).firstResult<ReferralInviteEntity>().map { e ->
-            requireNotNull(e)
-            e.status =
-                InviteStatus.ATTRIBUTED.name
-            e.refereePartyId = refereePartyId
-            e.attributedAt = at
-            e.toDomain(e.tokenHash)
-        }
-    }.awaitSuspending()
+
+    // Only the changed columns: a managed entity would write the referrer it read back over an erasure.
+    override suspend fun attribute(invite: ReferralInvite, refereePartyId: UUID, at: Instant) =
+        storeFor(invite.referrerPartyId, refereePartyId) {
+            update(
+                "status = ?1, refereePartyId = ?2, attributedAt = ?3 where id = ?4 and status = ?5",
+                InviteStatus.ATTRIBUTED.name,
+                refereePartyId,
+                at,
+                invite.id,
+                InviteStatus.ISSUED.name,
+            ).chain { changed ->
+                if (changed == 0) throw ReferralConflictException("invite is no longer open")
+                find("id", invite.id).firstResult<ReferralInviteEntity>()
+            }.map { it.toDomain(it.tokenHash) }
+        }.awaitSuspending()
 
     // The `token` field carries the stored HASH here, as findByToken does; the referrer view
     // built from this never exposes it.
@@ -254,14 +260,17 @@ private fun ReferralRewardEntity.toDomain() = ReferralReward(
 
     override suspend fun outcome(ref: String, status: String, at: Instant, outbox: OutboxMessage) =
         Panache.withTransaction {
-            find("rewardReference", ref).firstResult<ReferralRewardEntity>()
-                .call { _ -> outboxRepo.persistInTransaction(outbox) }
-                .map { e ->
-                    requireNotNull(e)
-                    e.status = status
-                    if (status == RewardStatus.REWARDED.name) e.rewardedAt = at
-                    e.toDomain()
-                }
+            // Only the changed columns, so the parties stay as an erasure left them. An erased party does not
+            // stop the outcome: the reward of the other one is still settled, and nothing here names a person.
+            val changed = if (status == RewardStatus.REWARDED.name) {
+                update("status = ?1, rewardedAt = ?2 where rewardReference = ?3", status, at, ref)
+            } else {
+                update("status = ?1 where rewardReference = ?2", status, ref)
+            }
+            changed.invoke { rows -> check(rows == 1) { "reward $ref has disappeared" } }
+                .chain { _ -> outboxRepo.persistInTransaction(outbox) }
+                .chain { _ -> find("rewardReference", ref).firstResult<ReferralRewardEntity>() }
+                .map { it.toDomain() }
         }.awaitSuspending()
 
     private fun persistOutbox(messages: List<OutboxMessage>): Uni<Void> =

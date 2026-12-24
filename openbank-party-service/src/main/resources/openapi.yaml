@@ -181,6 +181,7 @@ paths:
       responses:
         '200':
           description: Updated
+        '409': {description: The party has been erased; nothing was stored}
     delete:
       tags: [Parties]
       summary: Erase party — GDPR Art. 17 right to erasure
@@ -624,6 +625,7 @@ paths:
                 $ref: '#/components/schemas/PartyMandate'
         '404':
           description: Principal or agent party not found
+        '409': {description: The party has been erased; nothing was stored}
         '422':
           description: Mandate precondition failed (principal is an INDIVIDUAL, agent is not, a party is CLOSED/MERGED)
     get:
@@ -741,6 +743,7 @@ paths:
           description: The caller is not the customer channel
         '404':
           description: Unknown party
+        '409': {description: The party has been erased; nothing was stored}
         '422':
           description: The party is not a natural person, or is closed or merged
 
@@ -808,6 +811,7 @@ paths:
                 $ref: '#/components/schemas/Payee'
         '400':
           description: Missing name or iban
+        '409': {description: The party has been erased; nothing was stored}
         '422':
           description: Party already has the maximum of 30 saved payees
 
@@ -890,6 +894,7 @@ paths:
       responses:
         '201':
           description: Document added
+        '409': {description: The party has been erased; nothing was stored}
     get:
       tags: [Parties]
       summary: List party documents
@@ -978,6 +983,7 @@ paths:
       responses:
         '201':
           description: Document uploaded after clean malware scan
+        '409': {description: The party has been erased; nothing was stored}
         '413':
           description: >-
             The multipart HTTP request exceeds the transport limit, or the decoded file exceeds
@@ -1177,6 +1183,7 @@ paths:
               schema: {$ref: '#/components/schemas/StatutoryRepresentationRule'}
         '400': {description: Evidence is invalid, incomplete, or conflicts with the existing attestation revision}
         '403': {description: Caller is outside the statutory representation publishing boundary}
+        '409': {description: The party has been erased; nothing was stored}
     get:
       summary: Get the latest published statutory representation revision
       description: Only the verified delegation service identity may read. A consumer verifies current attestation status with KYB before using this snapshot as authority.
