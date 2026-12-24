@@ -232,6 +232,8 @@ private class FrozenPredicateFacts(
  * Only one unconditional ON_OPEN registration is supported. Opening guards cannot be re-evaluated
  * with today's facts, and any possible opening rejection discards emitted schedule instructions.
  * Duplicate registrations retain their multiplicity; neither cadence nor a shared tag resolves it.
+ * A billing cycle fires fee schedules only, so a tag that charges no fee (interest capitalisation)
+ * does not compete for the cadence; two fee tags sharing one cadence stay ambiguous (#20316).
  */
 internal fun ProductRevisionIr.uniqueScheduledTag(cadence: String?): String? {
     if (cadence == null || hooks[Hook.ON_OPEN].orEmpty().any { it.action is Action.Reject }) return null
@@ -240,7 +242,12 @@ internal fun ProductRevisionIr.uniqueScheduledTag(cadence: String?): String? {
             (rule.action as? Action.Schedule)?.takeIf { it.hook == Hook.SCHEDULED }?.let { Triple(hook, rule, it) }
         }
     }
-    val producer = producers.filter { it.third.cadence.name == cadence }.singleOrNull() ?: return null
+    val feeTags = hooks[Hook.SCHEDULED].orEmpty()
+        .filter { it.action is Action.ChargeFee }
+        .mapNotNull { it.trigger }
+        .toSet()
+    val producer = producers.filter { it.third.cadence.name == cadence && it.third.tag in feeTags }
+        .singleOrNull() ?: return null
     if (producer.first != Hook.ON_OPEN || producer.second.whenPredicate != null) return null
     return producer.third.tag.takeIf { tag -> producers.count { it.third.tag == tag } == 1 }
 }

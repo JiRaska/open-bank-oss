@@ -366,7 +366,9 @@ first departure from "every trust boundary here is OIDC+mTLS REST".
 Shadow comparison rejects mismatched IR/input currencies and ambiguous fee-code mappings as
 unknown. When the recorded cycle has no explicit tag, counterfactual dispatch is supported only
 for a unique unconditional ON_OPEN schedule registration of the same cadence, with no potential
-opening Reject or duplicate producer. This does not establish that the IR's own calendar fired.
+opening Reject or duplicate producer. A schedule whose tag charges no fee, such as a monthly interest
+capitalisation, does not compete with the fee schedule (#20316); two fee-charging tags on one cadence
+stay unknown. This does not establish that the IR's own calendar fired.
 Opening predicates are not reconstructed from today's balances; unsupported registrations and
 historical facts stay unknown. These guards cannot change a legacy fee or grant posting authority.
 

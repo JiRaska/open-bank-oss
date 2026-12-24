@@ -51,13 +51,39 @@ class ScheduleRegistrationFallbackTest {
             .isInstanceOf(FeeShadowResult.UnknownInput::class.java)
     }
 
+    private val monthlyOther = registration.copy(
+        ruleId = "open.other",
+        action = Action.Schedule(Hook.SCHEDULED, "OTHER", Cadence.MONTHLY),
+    )
+
+    private fun withScheduled(ir: ProductRevisionIr, action: Action) = ir.copy(
+        hooks = ir.hooks + (
+            Hook.SCHEDULED to
+                ir.hooks.getValue(Hook.SCHEDULED) + HookRule("scheduled.other", "OTHER", null, action)
+            ),
+    )
+
     @Test
-    fun `multiple same cadence tags do not choose a producer`() {
-        val other = registration.copy(
-            ruleId = "open.other",
-            action = Action.Schedule(Hook.SCHEDULED, "OTHER", Cadence.MONTHLY),
+    fun `multiple same cadence fee tags do not choose a producer`() {
+        val twoFeeTags = withScheduled(
+            opening(registration, monthlyOther),
+            Action.ChargeFee(revision.fees.single().ruleId),
         )
-        assertThat(result(opening(registration, other))).isInstanceOf(FeeShadowResult.UnknownInput::class.java)
+        assertThat(result(twoFeeTags)).isInstanceOf(FeeShadowResult.UnknownInput::class.java)
+    }
+
+    @Test
+    fun `monthly capitalisation next to a monthly fee does not make the fee schedule ambiguous`() {
+        val savings = withScheduled(opening(registration, monthlyOther), Action.CapitaliseInterest)
+        val compared = result(savings)
+        assertThat(compared).isInstanceOf(FeeShadowResult.Compared::class.java)
+        assertThat((compared as FeeShadowResult.Compared).diverged).isFalse()
+    }
+
+    @Test
+    fun `a cadence that only a non-fee tag registers establishes no fee schedule`() {
+        val capitalisationOnly = withScheduled(opening(monthlyOther), Action.CapitaliseInterest)
+        assertThat(result(capitalisationOnly)).isInstanceOf(FeeShadowResult.UnknownInput::class.java)
     }
 
     @Test
