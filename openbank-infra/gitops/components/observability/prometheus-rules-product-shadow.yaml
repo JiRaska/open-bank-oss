@@ -62,7 +62,14 @@ spec:
               openbank_product_shadow_not_comparable_total by reason. A shadow that compares nothing must
               never read as agreement (ADR-0352 §6).
         - alert: ProductShadowDiverged
-          expr: sum by (consumer, product, rule_id) (increase(openbank_product_shadow_diverged_total[1h])) > 0
+          # The series is created by the first divergence, so it starts at 1 and increase() sees no change.
+          # The second half catches that: a series that did not exist an hour ago.
+          expr: |
+            sum by (consumer, product, rule_id) (increase(openbank_product_shadow_diverged_total[1h])) > 0
+            or
+            sum by (consumer, product, rule_id) (
+              openbank_product_shadow_diverged_total unless openbank_product_shadow_diverged_total offset 1h
+            ) > 0
           labels:
             severity: warning
           annotations:

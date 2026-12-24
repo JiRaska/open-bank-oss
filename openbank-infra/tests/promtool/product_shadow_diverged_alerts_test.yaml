@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: Apache-2.0
+# ProductShadowDiverged against the shipped expression. The counter series is created by the first
+# divergence and starts at 1, so increase() alone never sees that one.
+rule_files:
+  - prometheus-rules-product-shadow.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "the first divergence of a rule fires, then the alert ends after an hour"
+    input_series:
+      - series: 'openbank_product_shadow_diverged_total{consumer="interest", product="p1", rule_id="r1", pod="a"}'
+        values: "_x9 1+0x120"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowDiverged", alertstate="firing"})
+        eval_time: 8m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ProductShadowDiverged", alertstate="firing", consumer="interest", product="p1", rule_id="r1"})
+        eval_time: 15m
+        exp_samples:
+          - labels: "{}"
+            value: 1
+      - expr: count(ALERTS{alertname="ProductShadowDiverged", alertstate="firing"})
+        eval_time: 90m
+        exp_samples: []
+
+  - interval: 1m
+    name: "a later divergence on an existing series fires"
+    input_series:
+      - series: 'openbank_product_shadow_diverged_total{consumer="interest", product="p1", rule_id="r1", pod="a"}'
+        values: "1+0x99 2+0x60"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowDiverged", alertstate="firing"})
+        eval_time: 95m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="ProductShadowDiverged", alertstate="firing"})
+        eval_time: 105m
+        exp_samples:
+          - labels: "{}"
+            value: 1
+
+  - interval: 1m
+    name: "comparisons that agree never fire"
+    input_series:
+      - series: 'openbank_product_shadow_compared_total{consumer="interest", product="p1", rule_id="r1", pod="a"}'
+        values: "1+1x120"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowDiverged"})
+        eval_time: 60m
+        exp_samples: []
