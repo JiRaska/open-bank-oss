@@ -1,0 +1,49 @@
+# PromQL unit tests for ProductShadowComparedNothing (prometheus-rules-product-shadow.yaml, ADR-0352 §6).
+#
+# Run via openbank-infra/tests/promtool/run.sh, which unwraps `.spec` out of the SHIPPED PrometheusRule CR.
+#
+# The quiet cases are the reasons that never met an IR: a revision without one, a contract older than the
+# pin, and an operation outside the IR's rules. A consumer whose old contracts all lack a pin would
+# otherwise fire this alert for as long as they live.
+evaluation_interval: 5m
+rule_files:
+  - prometheus-rules-product-shadow.yaml
+
+tests:
+  # 1. An IR was met and nothing was compared.
+  - interval: 5m
+    input_series:
+      - series: 'openbank_product_shadow_not_comparable_total{consumer="lending",reason="verification_disabled"}'
+        values: "0+1x60"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowComparedNothing",alertstate="firing",consumer="lending"})
+        eval_time: 4h
+        exp_samples:
+          - labels: '{}'
+            value: 1
+
+  # 2. The three reasons that never met an IR stay quiet, also together.
+  - interval: 5m
+    input_series:
+      - series: 'openbank_product_shadow_not_comparable_total{consumer="lending",reason="no_ir"}'
+        values: "0+1x60"
+      - series: 'openbank_product_shadow_not_comparable_total{consumer="lending",reason="pin_unknown"}'
+        values: "0+1x60"
+      - series: 'openbank_product_shadow_not_comparable_total{consumer="lending",reason="out_of_scope"}'
+        values: "0+1x60"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowComparedNothing"})
+        eval_time: 4h
+        exp_samples: []
+
+  # 3. Something was compared as well.
+  - interval: 5m
+    input_series:
+      - series: 'openbank_product_shadow_not_comparable_total{consumer="lending",reason="rule_unmapped"}'
+        values: "0+1x60"
+      - series: 'openbank_product_shadow_compared_total{consumer="lending",product="P",rule_id="r"}'
+        values: "0+1x60"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowComparedNothing"})
+        eval_time: 4h
+        exp_samples: []

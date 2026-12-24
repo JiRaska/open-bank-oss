@@ -1936,6 +1936,8 @@ public final class com/openbank/libs/productrevision/shadow/ShadowNotComparable 
 	public static final field IR_EVALUATION_FAILED Lcom/openbank/libs/productrevision/shadow/ShadowNotComparable;
 	public static final field IR_FACT_UNSUPPORTED Lcom/openbank/libs/productrevision/shadow/ShadowNotComparable;
 	public static final field NO_IR Lcom/openbank/libs/productrevision/shadow/ShadowNotComparable;
+	public static final field OUT_OF_SCOPE Lcom/openbank/libs/productrevision/shadow/ShadowNotComparable;
+	public static final field PIN_UNKNOWN Lcom/openbank/libs/productrevision/shadow/ShadowNotComparable;
 	public static final field REVISION_UNAVAILABLE Lcom/openbank/libs/productrevision/shadow/ShadowNotComparable;
 	public static final field RULE_UNMAPPED Lcom/openbank/libs/productrevision/shadow/ShadowNotComparable;
 	public static final field VERIFICATION_DISABLED Lcom/openbank/libs/productrevision/shadow/ShadowNotComparable;

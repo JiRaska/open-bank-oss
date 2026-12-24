@@ -45,6 +45,15 @@ enum class ShadowNotComparable {
      * every such input, so in shadow this is the pre-switch signal that the switch is not yet safe.
      */
     IR_FACT_UNSUPPORTED,
+
+    /**
+     * The contract predates the IR pin, so which IR it was sold under is not known, and is not guessed.
+     * Expected for every old contract; it is not [NO_IR], which is a recorded fact about the revision.
+     */
+    PIN_UNKNOWN,
+
+    /** The legacy operation answers a question the IR has no rule for, so there is nothing to compare. */
+    OUT_OF_SCOPE,
     ;
 
     val tag: String get() = name.lowercase()
