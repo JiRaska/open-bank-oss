@@ -1,8 +1,11 @@
 # GDPR erasure of a party
 
-`DELETE /api/v1/parties/{id}` anonymises the party and publishes `PARTY_ERASED` in one transaction. Each
-service that holds data of the party acts on the event and reports what it did on
-`openbank.party.erasure-outcomes`. What a service is expected to do is declared in
+`DELETE /api/v1/parties/{id}` clears the identifying data of the party, keeps and reports the data whose
+retention is not decided, and publishes `PARTY_ERASED` in one transaction. The services that already handle the
+event act on it, and those that are expected to answer report what they did on `openbank.party.erasure-outcomes`.
+It is not a proof that the person is erased everywhere: `notCovered` in the answer of
+`GET /api/v1/parties/{id}/erasure` names every other module with personal data, and the sign-in account at the
+identity provider is not covered either. What a service is expected to do is declared in
 `openbank-libs/governance/erasure-handling.yaml`.
 
 ## The erasure was refused (409)
@@ -21,7 +24,8 @@ reference, not the facts of the case.
 ## PartyErasureUnanswered
 
 `GET /api/v1/parties/{id}/erasure` lists the services that have not answered in `missing`.
-`mergedParties` shows the same for every other id of the person. The erasure is complete when all of them are.
+`mergedParties` shows the same for every other id of the person. When nothing is missing, `allExpectedAnswered` is
+true: every service that is expected to answer has answered. The modules in `notCovered` have not.
 
 1. Is the service running, and does its consumer of `openbank.party.events` keep up?
 2. Is the event in its dead-letter topic? Fix the cause and replay it. Every handler can be repeated.
@@ -42,4 +46,8 @@ service. The open questions are in `open_decision` in `erasure-handling.yaml`, a
 ## Parties erased before a service had a consumer
 
 They have no request row, or a request that did not expect that service, so nothing reports them as missing.
-Repeating the `DELETE` for such a party is safe and reaches every service that consumes the event now.
+Repeating the `DELETE` reaches every service that consumes the event now.
+
+Look at `mergedIntoPartyId` first. An earlier erasure covered only the id it named, so a duplicate can be closed
+while the party it was merged into is still in use. A repeated `DELETE` erases all ids of the merge, that party
+included. Repeat it only when the request of the person covers that party too.

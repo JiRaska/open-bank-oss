@@ -28,6 +28,7 @@ import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.openapi.annotations.Operation
 import org.eclipse.microprofile.openapi.annotations.tags.Tag
 import java.time.Instant
+import java.util.Optional
 import java.util.UUID
 
 /**
@@ -42,9 +43,13 @@ class PartyErasureResource(
     private val erasures: PartyErasureService,
     private val audit: AuditEventPublisher,
     private val identity: SecurityIdentity,
-    @ConfigProperty(name = "openbank.party.erasure.act-without-answering") private val silent: List<String>,
-    @ConfigProperty(name = "openbank.party.erasure.kept-by-decision") private val keptByDecision: List<String>,
-    @ConfigProperty(name = "openbank.party.erasure.not-handled") private val notHandled: List<String>,
+    // Optional, because an empty list is a missing value: the last module to leave one must not stop the boot.
+    @ConfigProperty(name = "openbank.party.erasure.act-without-answering")
+    private val silent: Optional<List<String>>,
+    @ConfigProperty(name = "openbank.party.erasure.kept-by-decision")
+    private val keptByDecision: Optional<List<String>>,
+    @ConfigProperty(name = "openbank.party.erasure.not-handled")
+    private val notHandled: Optional<List<String>>,
 ) {
     @GET
     @Path("/erasure")
@@ -60,7 +65,11 @@ class PartyErasureResource(
             missing = status.missing,
             reports = status.reports.map { it.toResponse() },
             earlierReports = status.earlierReports.map { it.toResponse() },
-            notCovered = ErasureNotCoveredResponse(silent, keptByDecision, notHandled),
+            notCovered = ErasureNotCoveredResponse(
+                actWithoutAnswering = silent.orElse(emptyList()),
+                keptByDecision = keptByDecision.orElse(emptyList()),
+                notHandled = notHandled.orElse(emptyList()),
+            ),
             mergedParties = status.mergedParties.map {
                 MergedErasureResponse(it.partyId, it.missing != null, it.missing)
             },

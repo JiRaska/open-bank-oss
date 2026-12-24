@@ -30,6 +30,7 @@ import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.asCoroutineDispatcher
 import org.assertj.core.api.Assertions.assertThat
+import org.hamcrest.Matchers.empty
 import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -61,6 +62,10 @@ class PartyTaxIdProtectionIT {
         override fun getConfigOverrides() = mapOf(
             "openbank.outbox.dispatch-enabled" to "false",
             "openbank.party.tax-id.storage-mode" to "dual",
+            // This profile also proves that the service starts when one of these lists has become empty.
+            "openbank.party.erasure.act-without-answering" to "",
+            "openbank.party.erasure.kept-by-decision" to "",
+            "openbank.party.erasure.not-handled" to "",
             "quarkus.oidc-client.enabled" to "true",
             "quarkus.oidc-client.discovery-enabled" to "false",
             "quarkus.oidc-client.token-path" to "/token",
@@ -192,6 +197,17 @@ class PartyTaxIdProtectionIT {
         assertThat(row(id)).isEqualTo(Row(null, null, null, null))
         assertThat(keyVersion(id)).isNull()
         assertThat(searchHits(taxId)).doesNotContain(id)
+    }
+
+    @Test
+    fun `an erasure report with empty lists of modules is served`() {
+        val id = create(newTaxId())
+        given().delete("/api/v1/parties/$id").then().statusCode(204)
+
+        given().get("/api/v1/parties/$id/erasure").then().statusCode(200)
+            .body("notCovered.actWithoutAnswering", empty<String>())
+            .body("notCovered.keptByDecision", empty<String>())
+            .body("notCovered.notHandled", empty<String>())
     }
 
     @Test
