@@ -95,13 +95,13 @@ internal fun CatalogLoanRevisionResponse.toProfile(expectedOfferingId: UUID): Ca
 
 /**
  * The identity of the revision's signed IR (ADR-0352 §4), read from the same answer the terms come from. An
- * identity that is not complete is recorded as unknown and does not refuse the application: only the shadow
+ * identity that is not complete is recorded as such and does not refuse the application: only the shadow
  * comparison needs it, and that must not stop lending.
  */
-internal fun CatalogLoanRevisionResponse.productIrPin(): ProductIrPin? {
+internal fun CatalogLoanRevisionResponse.productIrPin(): ProductIrPin {
     val behaviour = content.behaviour?.takeUnless { it.isNull || it.isMissingNode } ?: return ProductIrPin.NO_IR
     return runCatching {
-        ProductIrPin(
+        ProductIrPin.signed(
             ProductIrIdentity(
                 productCode = behaviour.requiredText("productCode"),
                 revisionId = id,
@@ -111,7 +111,10 @@ internal fun CatalogLoanRevisionResponse.productIrPin(): ProductIrPin? {
                     .requiredText("revisionHash"),
             ),
         )
-    }.onFailure { log.warnf("catalog revision %s: product IR identity not pinned (%s)", id, it.message) }.getOrNull()
+    }.getOrElse { e ->
+        log.warnf("catalog revision %s: product IR identity is incomplete (%s)", id, e.message)
+        ProductIrPin.INCOMPLETE
+    }
 }
 
 private fun JsonNode.requiredText(field: String): String =

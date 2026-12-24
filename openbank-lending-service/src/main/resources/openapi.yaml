@@ -53,7 +53,9 @@ info:
   # 1.48.0 -> 1.49.0: additive — POST /api/v1/lending/loans/{id}/repayments (repayment of an amount,
   #        split by the loan's pinned allocation order, ADR-0264 phase D), its schemas, and
   #        settledPrincipal / settledInterest on LoanInstallment.
-  version: 1.49.0
+  # 1.49.0 -> 1.50.0: additive — productIr on Loan, the signed product IR the loan was originated with
+  #        (ADR-0352 phase 3). Optional and nullable; the decision on a repayment does not use it.
+  version: 1.50.0
   description: >-
     Loan origination, servicing, collateral and IFRS 9 provisioning (ADR-0028). The loan book posts
     cash events to ledger-service and never owns balances. Credit decisions and collateral
@@ -2896,6 +2898,39 @@ components:
             Human contract number (#11107): UV-<origination year (UTC)>-<per-year sequence,
             zero-padded to at least six digits>. Unique, assigned at creation, immutable; the
             sequence is gap-tolerant (a rolled-back creation may leave a hole).
+        productIr:
+          description: >-
+            What was recorded at origination about the product IR of the loan's catalog revision
+            (ADR-0352). Null means unknown, as for every loan older than this field.
+          anyOf:
+            - { $ref: '#/components/schemas/ProductIrPin' }
+            - { type: 'null' }
+    ProductIrPin:
+      type: object
+      required: [state]
+      properties:
+        state: { $ref: '#/components/schemas/ProductIrState' }
+        identity:
+          description: The pinned identity; null unless the state is SIGNED
+          anyOf:
+            - { $ref: '#/components/schemas/ProductIrIdentity' }
+            - { type: 'null' }
+    ProductIrState:
+      type: string
+      description: >-
+        SIGNED: the revision carries a signed IR. NONE: it was published without IR. INCOMPLETE: it carried
+        an IR without a complete signed identity, so it can never be verified.
+      enum: [SIGNED, NONE, INCOMPLETE]
+    ProductIrIdentity:
+      type: object
+      description: The five fields the revision's publish signature covers
+      required: [productCode, revisionId, revisionNumber, irVersion, revisionHash]
+      properties:
+        productCode: { type: string, maxLength: 128 }
+        revisionId: { type: string, format: uuid }
+        revisionNumber: { type: integer, format: int64, minimum: 1 }
+        irVersion: { type: integer, minimum: 1 }
+        revisionHash: { type: string, pattern: '^[0-9a-f]{64}$' }
     LoanInstallment:
       type: object
       description: One persisted contractual installment; all five monetary fields use the lending Money response form.

@@ -73,11 +73,11 @@ class CatalogLoanProfileAdapterTest {
             .isEqualTo(ProductIrIdentity("LOAN", revision().id, 7, 2, hash))
         assertThat(pin(null, null)).isEqualTo(ProductIrPin.NO_IR)
         assertThat(pin(json("null"), null)).isEqualTo(ProductIrPin.NO_IR)
-        // Published with IR, but the identity is not complete: unknown, and the loan is still priced.
-        assertThat(pin(behaviour, null)).isNull()
-        assertThat(pin(behaviour, json("""{"revisionHash":"short"}"""))).isNull()
-        assertThat(pin(behaviour, signature, number = null)).isNull()
-        assertThat(pin(json("""{"irVersion":2}"""), signature)).isNull()
+        // Published with IR, but the identity is not complete: its own state, and the loan is still priced.
+        assertThat(pin(behaviour, null)).isEqualTo(ProductIrPin.INCOMPLETE)
+        assertThat(pin(behaviour, json("""{"revisionHash":"short"}"""))).isEqualTo(ProductIrPin.INCOMPLETE)
+        assertThat(pin(behaviour, signature, number = null)).isEqualTo(ProductIrPin.INCOMPLETE)
+        assertThat(pin(json("""{"irVersion":2}"""), signature)).isEqualTo(ProductIrPin.INCOMPLETE)
     }
 
     @Test

@@ -41,7 +41,7 @@ object ShadowFixtures {
         return SignedRevisionIr(identity, ir, signer.sign(identity))
     }
 
-    fun pin(copy: SignedRevisionIr) = ProductIrPin(
+    fun pin(copy: SignedRevisionIr) = ProductIrPin.signed(
         ProductIrIdentity(
             copy.identity.productCode,
             copy.identity.revisionId,
@@ -52,6 +52,7 @@ object ShadowFixtures {
     )
 }
 
+/** Claims are fenced as in the database: a write lands only with the token the row was claimed with. */
 class InMemoryShadowQueue : RepaymentShadowQueuePort {
     val pending = linkedMapOf<UUID, QueuedRepaymentShadow>()
     val captured = mutableListOf<RepaymentShadowInput>()
@@ -59,43 +60,92 @@ class InMemoryShadowQueue : RepaymentShadowQueuePort {
     val retried = mutableListOf<String>()
     var failure: RuntimeException? = null
 
+    /** Thrown by every write of an outcome. */
+    var writeFailure: Exception? = null
+    var touchFailure: Exception? = null
+
+    /** What [enqueue] answers instead of storing anything. */
+    var stuck: Uni<Boolean>? = null
+    private val claimed = mutableSetOf<UUID>()
+
     override fun enqueue(input: RepaymentShadowInput): Uni<Boolean> {
+        stuck?.let { return it }
         failure?.let { return Uni.createFrom().failure(it) }
         if (captured.any { it.id == input.id }) return Uni.createFrom().item(false)
         captured += input
-        pending[input.id] = QueuedRepaymentShadow(input.id, input, 0)
+        pending[input.id] = QueuedRepaymentShadow(input.id, input, 0, UUID.randomUUID())
         return Uni.createFrom().item(true)
     }
 
-    override suspend fun claim(limit: Int) = pending.values.take(limit)
-
-    override suspend fun complete(id: UUID, completion: RepaymentShadowCompletion) {
-        pending.remove(id)
-        completed[id] = completion
+    override suspend fun claim(limit: Int) = pending.values.filter { it.id !in claimed }.take(limit).map { row ->
+        claimed += row.id
+        row.copy(claimToken = UUID.randomUUID()).also { pending[row.id] = it }
     }
 
-    override suspend fun retryLater(id: UUID, outcome: String) {
-        pending.computeIfPresent(id) { _, row -> row.copy(attempts = row.attempts + 1) }
+    /** The lease of every claim runs out. */
+    fun expireLeases() {
+        claimed.forEach { id -> pending.computeIfPresent(id) { _, row -> row.copy(attempts = row.attempts + 1) } }
+        claimed.clear()
+    }
+
+    private fun holds(item: QueuedRepaymentShadow) =
+        item.id in claimed && pending[item.id]?.claimToken == item.claimToken
+
+    override suspend fun touch(item: QueuedRepaymentShadow): Boolean {
+        touchFailure?.let { throw it }
+        return holds(item)
+    }
+
+    override suspend fun complete(item: QueuedRepaymentShadow, completion: RepaymentShadowCompletion): Boolean {
+        writeFailure?.let { throw it }
+        if (!holds(item)) return false
+        claimed -= item.id
+        pending.remove(item.id)
+        completed[item.id] = completion
+        return true
+    }
+
+    override suspend fun retryLater(item: QueuedRepaymentShadow, outcome: String): Boolean {
+        writeFailure?.let { throw it }
+        if (!holds(item)) return false
+        claimed -= item.id
+        pending[item.id] = item.copy(attempts = item.attempts + 1)
         retried += outcome
+        return true
     }
 
     override suspend fun eraseExpiredFacts(maxAge: Duration, limit: Int) = 0
+
+    override suspend fun purgeFinished(maxAge: Duration, limit: Int) = 0
 }
 
 class InMemoryRevisionCopies : RevisionIrCopyPort {
     val rows = mutableMapOf<UUID, SignedRevisionIr>()
     override suspend fun find(revisionId: UUID) = rows[revisionId]
-    override suspend fun store(copy: SignedRevisionIr) = rows.getOrPut(copy.identity.revisionId) { copy }
+    var storeFailure: Exception? = null
+
+    override suspend fun store(copy: SignedRevisionIr): SignedRevisionIr {
+        storeFailure?.let { throw it }
+        return rows.getOrPut(copy.identity.revisionId) { copy }
+    }
+
     override suspend fun firstDualRevisionNumber(productCode: String): Long? = null
 }
 
 class FakeRevisionCatalog : CatalogRevisionIrPort {
     val revisions = mutableMapOf<UUID, SignedRevisionIr>()
-    var failure: RuntimeException? = null
+    var failure: Exception? = null
     var calls = 0
+
+    /** Runs once, in the middle of the next fetch. */
+    var during: (suspend () -> Unit)? = null
 
     override suspend fun fetch(revisionId: UUID): SignedRevisionIr {
         calls++
+        during?.let {
+            during = null
+            it()
+        }
         failure?.let { throw it }
         return revisions.getValue(revisionId)
     }

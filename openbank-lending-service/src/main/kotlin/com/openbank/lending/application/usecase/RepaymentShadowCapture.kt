@@ -26,6 +26,7 @@ import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
 import java.math.BigDecimal
 import java.time.Clock
+import java.time.Duration
 import java.util.UUID
 import org.jboss.logging.Logger
 
@@ -103,7 +104,8 @@ class RepaymentShadowCapture(
 
     /**
      * Stores a refusal in its own transaction, after the refused one is gone. Best effort: a failure is
-     * logged and dropped, so the caller always gets the refusal itself.
+     * logged and dropped, so the caller always gets the refusal itself, and gets it within [REFUSAL_WAIT].
+     * An insert slower than that is left to finish: cancelling it would abandon its database session.
      */
     fun refused(input: RepaymentShadowInput?): Uni<Unit> {
         if (input == null) return Uni.createFrom().item(Unit)
@@ -114,6 +116,8 @@ class RepaymentShadowCapture(
                 log.warnf("product shadow: a refused repayment was not captured (%s)", e.javaClass.simpleName)
                 recorder.notComparable(ShadowNotComparable.INPUT_UNKNOWN)
             }
+            .memoize().indefinitely()
+            .ifNoItem().after(REFUSAL_WAIT).recoverWithItem(Unit)
     }
 
     @Suppress("TooGenericExceptionCaught") // whatever goes wrong here must not reach the repayment
@@ -133,6 +137,10 @@ class RepaymentShadowCapture(
         fold(Money.zero(like.currency.code)) { sum, part -> sum + part }.minorUnits()
 
     private fun Money.minorUnits(): BigDecimal = amount.exactMinorUnits(currency)
+
+    private companion object {
+        val REFUSAL_WAIT: Duration = Duration.ofSeconds(2)
+    }
 }
 
 /** The `consumer` label of every `openbank_product_shadow_*` series lending records. */

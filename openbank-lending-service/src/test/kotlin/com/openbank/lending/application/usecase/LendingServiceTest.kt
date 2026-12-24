@@ -2813,7 +2813,7 @@ class LendingServiceTest {
     @Test
     fun `disbursement carries the product IR pin of the application's revision onto the loan`() {
         val identity = ProductIrIdentity("LOAN", UUID.randomUUID(), 3, 2, "a".repeat(64))
-        listOf(ProductIrPin(identity), ProductIrPin.NO_IR, null).forEach { pin ->
+        listOf(ProductIrPin.signed(identity), ProductIrPin.NO_IR, ProductIrPin.INCOMPLETE, null).forEach { pin ->
             val app = proposedApplication().copy(
                 status = OriginationState.READY_TO_DISBURSE,
                 decidedBy = "bob",

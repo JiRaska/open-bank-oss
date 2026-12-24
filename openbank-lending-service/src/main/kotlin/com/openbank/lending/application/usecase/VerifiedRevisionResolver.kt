@@ -19,6 +19,7 @@ import com.openbank.libs.productrevision.RevisionIdentity
 import com.openbank.libs.productrevision.RevisionLoadOutcome
 import com.openbank.libs.productrevision.SignedRevisionCopy
 import com.openbank.libs.productrevision.shadow.ShadowNotComparable
+import com.openbank.libs.security.FieldProtectionException
 import io.micrometer.core.instrument.MeterRegistry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -74,6 +75,10 @@ class VerifiedRevisionResolver(
             } else {
                 Resolution.Refused(ShadowNotComparable.VERIFICATION_FAILED)
             }
+        } catch (e: FieldProtectionException) {
+            // The verifier's OpenBao login throws this, and the loader maps only a failed signature check.
+            log.warnf("product IR of revision %s: the verifier could not log in: %s", pinned.revisionId, e.message)
+            return Resolution.Refused(ShadowNotComparable.VERIFIER_UNAVAILABLE, retry = true)
         }
         if (copies.store(copy) != copy) return Resolution.Refused(ShadowNotComparable.VERIFICATION_FAILED)
         return Resolution.Loaded(revision)

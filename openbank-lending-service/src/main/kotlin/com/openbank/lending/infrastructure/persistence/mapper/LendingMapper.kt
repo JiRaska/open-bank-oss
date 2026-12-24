@@ -13,6 +13,7 @@ import com.openbank.lending.domain.model.LoanProvisioningRecord
 import com.openbank.lending.domain.model.LoanRateTerms
 import com.openbank.lending.domain.model.ProductIrIdentity
 import com.openbank.lending.domain.model.ProductIrPin
+import com.openbank.lending.domain.model.ProductIrState
 import com.openbank.lending.domain.model.RepaymentAllocation
 import com.openbank.lending.infrastructure.persistence.entity.CollateralEntity
 import com.openbank.lending.infrastructure.persistence.entity.InstallmentEntity
@@ -270,12 +271,9 @@ private fun LoanApplicationEntity.toCatalogSnapshot(): CatalogLoanSnapshot? {
     )
 }
 
-private const val IR_SIGNED = "SIGNED"
-private const val IR_NONE = "NONE"
+internal fun ProductIrPin?.toStateColumn(): String? = this?.state?.name
 
-internal fun ProductIrPin?.toStateColumn(): String? = this?.let { if (it.identity == null) IR_NONE else IR_SIGNED }
-
-/** Anything but a complete identity or an explicit NONE reads as unknown, never as "no IR". */
+/** Null is unknown. A recorded state whose identity does not read back whole is incomplete, never "no IR". */
 @Suppress("LongParameterList") // the pin's own columns, one each
 internal fun productIrPin(
     state: String?,
@@ -285,13 +283,14 @@ internal fun productIrPin(
     irVersion: Int?,
     revisionHash: String?,
 ): ProductIrPin? = when (state) {
-    IR_NONE -> ProductIrPin.NO_IR
-    IR_SIGNED -> runCatching {
-        ProductIrPin(
+    null -> null
+    ProductIrState.NONE.name -> ProductIrPin.NO_IR
+    ProductIrState.SIGNED.name -> runCatching {
+        ProductIrPin.signed(
             ProductIrIdentity(productCode!!, revisionId!!, revisionNumber!!, irVersion!!, revisionHash!!),
         )
-    }.getOrNull()
-    else -> null
+    }.getOrDefault(ProductIrPin.INCOMPLETE)
+    else -> ProductIrPin.INCOMPLETE
 }
 
 internal fun List<RepaymentComponent>.toColumn(): String = joinToString(",") { it.name }

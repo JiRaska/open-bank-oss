@@ -168,8 +168,8 @@ class LoanApplicationEntity : PanacheEntityBase() {
     @Column(name = "catalog_allocation_order", length = 64)
     var catalogAllocationOrder: String? = null
 
-    /** V40: SIGNED or NONE; null = nothing recorded, so the revision's IR is unknown. */
-    @Column(name = "catalog_ir_state", length = 8)
+    /** V40: a ProductIrState; null = nothing recorded, so the revision's IR is unknown. */
+    @Column(name = "catalog_ir_state", length = 16)
     var catalogIrState: String? = null
 
     @Column(name = "catalog_ir_product_code", length = 128)
@@ -290,8 +290,8 @@ class LoanEntity : PanacheEntityBase() {
     @Column(name = "allocation_order", length = 64)
     var allocationOrder: String? = null
 
-    /** V40: SIGNED or NONE; null = nothing recorded, so the revision's IR is unknown. */
-    @Column(name = "product_ir_state", length = 8)
+    /** V40: a ProductIrState; null = nothing recorded, so the revision's IR is unknown. */
+    @Column(name = "product_ir_state", length = 16)
     var productIrState: String? = null
 
     @Column(name = "product_ir_product_code", length = 128)

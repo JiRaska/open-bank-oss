@@ -123,6 +123,7 @@ class ProductShadowSchedulerIT {
     fun `what cannot be compared says why`() {
         val unknown = loan(null).also { repaid(it, "40.00") }
         val none = loan(ProductIrPin.NO_IR).also { repaid(it, "40.00") }
+        val incomplete = loan(ProductIrPin.INCOMPLETE).also { repaid(it, "40.00") }
         val tampered = pinned(TAMPERED).also { repaid(it, "40.00") }
         val installment = pinned(AGREEING).also {
             given().contentType("application/json")
@@ -132,6 +133,7 @@ class ProductShadowSchedulerIT {
 
         awaitOutcomes(unknown, "PIN_UNKNOWN")
         awaitOutcomes(none, "NO_IR")
+        awaitOutcomes(incomplete, "PIN_INCOMPLETE")
         awaitOutcomes(tampered, "VERIFICATION_FAILED")
         awaitOutcomes(installment, "OUT_OF_SCOPE")
         assertThat(

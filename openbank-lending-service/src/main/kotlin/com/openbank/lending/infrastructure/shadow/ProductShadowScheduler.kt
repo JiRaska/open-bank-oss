@@ -37,7 +37,15 @@ class ProductShadowScheduler(
     private val maxBatches: Int,
     @ConfigProperty(name = "openbank.lending.product-shadow.fact-retention")
     private val factRetention: Duration,
+    @ConfigProperty(name = "openbank.lending.product-shadow.evidence-retention")
+    private val evidenceRetention: Duration,
 ) {
+    init {
+        require(evidenceRetention >= MIN_EVIDENCE_RETENTION) {
+            "openbank.lending.product-shadow.evidence-retention must be at least $MIN_EVIDENCE_RETENTION"
+        }
+    }
+
     private val log = Logger.getLogger(ProductShadowScheduler::class.java)
 
     // Only when enabled, so switching the shadow off does not report a stale workflow for ever.
@@ -57,11 +65,14 @@ class ProductShadowScheduler(
     }
 
     /**
-     * Erases expired amounts, then compares up to [maxBatches] batches. The erasure runs with the comparator
-     * disabled too: repayments are captured either way, and their amounts must not be kept for ever.
+     * Erases expired amounts and deletes old finished rows, then compares, each up to [maxBatches] batches. The
+     * first two run with the comparator disabled too: repayments are captured either way.
      */
     suspend fun runOnce(): Int {
-        eraseExpired()
+        val erased = inBatches { queue.eraseExpiredFacts(factRetention, batchSize) }
+        if (erased > 0) log.infof("product shadow: erased the amounts of %d expired inputs", erased)
+        val deleted = inBatches { queue.purgeFinished(evidenceRetention, batchSize) }
+        if (deleted > 0) log.infof("product shadow: deleted %d finished inputs", deleted)
         if (!enabled) return 0
         var total = 0
         for (batch in 1..maxBatches) {
@@ -74,18 +85,21 @@ class ProductShadowScheduler(
         return total
     }
 
-    private suspend fun eraseExpired() {
-        var erased = 0
+    private suspend fun inBatches(step: suspend () -> Int): Int {
+        var total = 0
         for (batch in 1..maxBatches) {
-            val n = queue.eraseExpiredFacts(factRetention, batchSize)
-            erased += n
+            val n = step()
+            total += n
             if (n < batchSize) break
         }
-        if (erased > 0) log.infof("product shadow: erased the amounts of %d expired inputs", erased)
+        return total
     }
 
     companion object {
         const val WORKFLOW_NAME = "lending-product-shadow"
         private const val EXPECTED_INTERVAL_MINUTES = 5L
+
+        /** The switch needs evidence over a full cadence of every rule (ADR-0352 §9); a quarter is the least. */
+        val MIN_EVIDENCE_RETENTION: Duration = Duration.ofDays(90)
     }
 }

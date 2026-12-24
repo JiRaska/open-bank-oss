@@ -13,11 +13,17 @@ import java.time.Duration
 import java.util.UUID
 
 /**
- * A captured decision, claimed by one comparator run. [attempts] counts earlier retries. [input] is null
- * when the stored row does not map back; it is still handed over, so it is finished instead of being
- * claimed again ahead of every other row for ever.
+ * A captured decision, claimed by one comparator run. [attempts] counts earlier retries and claims whose lease
+ * ran out. [claimToken] is this claim's own: once another run takes the row over, nothing written with it
+ * lands. [input] is null when the stored row does not map back; it is still handed over, so it is finished
+ * instead of being claimed again ahead of every other row for ever.
  */
-data class QueuedRepaymentShadow(val id: UUID, val input: RepaymentShadowInput?, val attempts: Int)
+data class QueuedRepaymentShadow(
+    val id: UUID,
+    val input: RepaymentShadowInput?,
+    val attempts: Int,
+    val claimToken: UUID,
+)
 
 /** What a finished comparison leaves on its row. [divergedComponents] names components, never amounts. */
 data class RepaymentShadowCompletion(
@@ -35,19 +41,25 @@ interface RepaymentShadowQueuePort {
      */
     fun enqueue(input: RepaymentShadowInput): Uni<Boolean>
 
-    /** Claims up to [limit] due inputs; a claim not finished within the lease is offered again. */
+    /** Claims up to [limit] due inputs; one not finished within the lease is offered again, one attempt older. */
     suspend fun claim(limit: Int): List<QueuedRepaymentShadow>
 
-    suspend fun complete(id: UUID, completion: RepaymentShadowCompletion)
+    /** Renews the lease of [item]. False = another run holds the row now; the same holds for the writes below. */
+    suspend fun touch(item: QueuedRepaymentShadow): Boolean
+
+    suspend fun complete(item: QueuedRepaymentShadow, completion: RepaymentShadowCompletion): Boolean
 
     /** Transient failure: offered again after a back-off. */
-    suspend fun retryLater(id: UUID, outcome: String)
+    suspend fun retryLater(item: QueuedRepaymentShadow, outcome: String): Boolean
 
     /**
      * Erases the amounts of up to [limit] rows captured more than [maxAge] ago. A row that is not finished is
      * closed as `FACTS_EXPIRED`; one under a live claim is left for the next run. Returns how many it erased.
      */
     suspend fun eraseExpiredFacts(maxAge: Duration, limit: Int): Int
+
+    /** Deletes up to [limit] rows finished more than [maxAge] ago. Returns how many. */
+    suspend fun purgeFinished(maxAge: Duration, limit: Int): Int
 }
 
 /** A revision's signed product IR as the catalog published it, and as lending keeps its immutable copy. */

@@ -287,10 +287,11 @@ v samostatné transakci; když tento zápis selže, volající dostane stejné o
 
 | Vlastnost pod `openbank.lending.product-shadow` | Výchozí | Význam |
 |---|---|---|
-| `enabled` (`LENDING_PRODUCT_SHADOW_ENABLED`) | `true` | Zapíná porovnávání. Záznam rozhodnutí a mazání částek běží i při vypnutí |
+| `enabled` (`LENDING_PRODUCT_SHADOW_ENABLED`) | `true` | Zapíná porovnávání. Záznam rozhodnutí, mazání částek a mazání starých řádků běží i při vypnutí |
 | `every` (`LENDING_PRODUCT_SHADOW_EVERY`) | `5m` | Interval úlohy |
 | `batch-size`, `max-batches-per-run` | `200`, `10` | Vstupů v dávce a dávek v jednom běhu |
 | `fact-retention` | `P30D` | Stáří, po kterém se zaznamenané částky smažou bez ohledu na výsledek |
+| `evidence-retention` | `P180D` | Jak dlouho po výsledku zůstává dokončený řádek. Pod `P90D` služba odmítne start: řádky jsou důkazem pro pozdější přepnutí |
 | `verification.mode` | `disabled` | `openbao` ověřuje přes Transit rolí `lending-ir-verify`, která smí jen ověřovat (runbook 0027). `hmac` je pro vývoj a testy a v produkci odmítne start |
 
 Výsledky na řádku a `reason` metriky `openbank_product_shadow_not_comparable_total{consumer="lending"}`:
@@ -301,12 +302,21 @@ Výsledky na řádku a `reason` metriky `openbank_product_shadow_not_comparable_
 | `DIVERGED` | IR rozhodla jinak. `diverged_components` jmenuje složky; `DECISION` znamená, že jedna strana odmítla, `OTHER_POSTING`, že IR pohnula penězi, kterými lending nehýbe. Spustí `ProductShadowDiverged`. Částky zůstanou do konce retence |
 | `PIN_UNKNOWN` | Úvěr vznikl dřív, než se identita IR začala připínat. U starých úvěrů je to očekávané; nikdy ji nedoplňujte |
 | `NO_IR` | Revize byla vydaná bez IR |
-| `OUT_OF_SCOPE` | Úhrada jedné splátky. Platí celou určenou splátku, splatnou i nesplatnou, a pořadí rozdělení nepoužívá, takže pravidlo IR o ní nic neříká |
+| `PIN_INCOMPLETE` | Revize při sjednání měla IR, ale bez úplné podepsané identity (chybí podpis nebo je některé pole vadné). Úvěr nepůjde porovnat nikdy. Revizi najdete v logu služby; opravte její vydání, aby se nové úvěry připnuly |
+| `OUT_OF_SCOPE` | Úhrada jedné splátky. Platí celou určenou splátku, splatnou i nesplatnou, a pořadí rozdělení nepoužívá, takže pravidlo IR o ní nic neříká. Když jsou týden jen takové úhrady, `ProductShadowOnlyOutOfScope` (info) hlásí, že důkazy nepřibývají |
 | `VERIFICATION_DISABLED` | `verification.mode` je `disabled`: neporovnává se nic |
 | `VERIFICATION_FAILED` | Podpis není platný, nebo revize z katalogu není ta, na kterou je úvěr připnutý. Prověřte jako první |
-| `REVISION_UNAVAILABLE`, `VERIFIER_UNAVAILABLE` | Katalog nebo OpenBao neodpověděly. Opakuje se až 12krát s rostoucím odstupem, potom `…_EXHAUSTED` |
+| `REVISION_UNAVAILABLE`, `VERIFIER_UNAVAILABLE` | Katalog nebo OpenBao neodpověděly, nebo se lending do OpenBao nepřihlásil. Opakuje se, potom `…_EXHAUSTED` |
+| `TRANSIENT_FAILURE_EXHAUSTED`, `CLAIM_EXHAUSTED` | Na vstupu opakovaně selhalo samo porovnání (důvod `processing_failed`); třídu výjimky uvádí log služby |
 | `RULE_UNMAPPED`, `IR_FACT_UNSUPPORTED`, `IR_EVALUATION_FAILED` | IR nemá pravidlo pro úhradu, čte údaj, který lending nedodává, nebo ji nešlo vyhodnotit |
 | `INPUT_UNKNOWN`, `FACTS_EXPIRED` | Uložený vstup je nepoužitelný, nebo byl smazán dřív, než se porovnal |
 
+Každý vstup se zkouší nejvýš 16krát. Odstup se zdvojnásobuje od 10 minut nejvýš na 12 hodin, takže poslední
+pokus přijde asi 5 dnů po prvním. Pokus spotřebuje i běh, který spadne nebo ztratí zábor (15 minut).
+`compared` a `not_comparable` započtou vstup jednou, až když je jeho řádek hotový; každý dřívější pokus počítá
+`openbank_product_shadow_retried_total{reason}`. `openbank_product_shadow_persist_failed_total`,
+`…_lost_lease_total` a `…_touch_failed_total` počítají výsledky, které se nezapsaly, zábory, které převzal jiný
+běh, a neúspěšná prodloužení záboru.
+
 Žádný z důvodů se nepočítá jako shoda. Úloha se hlásí jako workflow `lending-product-shadow`; společné
-alerty `ProductShadowStalled`, `ProductShadowComparedNothing` a `ProductShadowDiverged` ji pokrývají přes štítek.
+alerty `ProductShadowStalled`, `ProductShadowComparedNothing`, `ProductShadowOnlyOutOfScope` a `ProductShadowDiverged` ji pokrývají přes štítek.

@@ -302,10 +302,11 @@ rolled back, in a transaction of its own; if that insert fails, the caller still
 
 | Property under `openbank.lending.product-shadow` | Default | Meaning |
 |---|---|---|
-| `enabled` (`LENDING_PRODUCT_SHADOW_ENABLED`) | `true` | Runs the comparator. Capture and the erasure of amounts go on when it is off |
+| `enabled` (`LENDING_PRODUCT_SHADOW_ENABLED`) | `true` | Runs the comparator. Capture, the erasure of amounts and the deletion of old rows go on when it is off |
 | `every` (`LENDING_PRODUCT_SHADOW_EVERY`) | `5m` | Interval of the job |
 | `batch-size`, `max-batches-per-run` | `200`, `10` | Inputs per batch and batches per run |
 | `fact-retention` | `P30D` | Age at which captured amounts are erased, whatever the outcome |
+| `evidence-retention` | `P180D` | How long a finished row is kept after its outcome. Under `P90D` the service refuses to boot: the rows are the evidence for a later switch |
 | `verification.mode` | `disabled` | `openbao` verifies through Transit with the verify-only role `lending-ir-verify` (runbook 0027). `hmac` is for dev and test and refuses to boot in production |
 
 Outcomes on the row, and `reason` of `openbank_product_shadow_not_comparable_total{consumer="lending"}`:
@@ -316,12 +317,21 @@ Outcomes on the row, and `reason` of `openbank_product_shadow_not_comparable_tot
 | `DIVERGED` | The IR decided differently. `diverged_components` names the components; `DECISION` means one side refused, `OTHER_POSTING` that the IR moved money lending does not. Fires `ProductShadowDiverged`. Amounts are kept until retention |
 | `PIN_UNKNOWN` | The loan was booked before the IR identity was pinned. Expected for old loans; never backfill it |
 | `NO_IR` | The revision was published without IR |
-| `OUT_OF_SCOPE` | An installment repayment. It pays one named installment in full, due or not, and ignores the allocation order, so the IR rule has nothing to say about it |
+| `PIN_INCOMPLETE` | The revision had an IR at origination but no complete signed identity (no signature, or a malformed field). The loan can never be compared. Find the revision in the service log and correct how it was published, so new loans are pinned |
+| `OUT_OF_SCOPE` | An installment repayment. It pays one named installment in full, due or not, and ignores the allocation order, so the IR rule has nothing to say about it. When these are the only repayments for a week, `ProductShadowOnlyOutOfScope` (info) says that no evidence accrues |
 | `VERIFICATION_DISABLED` | `verification.mode` is `disabled`: nothing is compared |
 | `VERIFICATION_FAILED` | The signature is not valid, or the catalog's revision is not the one the loan is pinned to. Investigate before anything else |
-| `REVISION_UNAVAILABLE`, `VERIFIER_UNAVAILABLE` | The catalog or OpenBao did not answer. Retried up to 12 times with a growing delay, then `…_EXHAUSTED` |
+| `REVISION_UNAVAILABLE`, `VERIFIER_UNAVAILABLE` | The catalog or OpenBao did not answer, or lending could not log in to OpenBao. Retried, then `…_EXHAUSTED` |
+| `TRANSIENT_FAILURE_EXHAUSTED`, `CLAIM_EXHAUSTED` | The comparator itself kept failing on the input (reason `processing_failed`); the service log names the exception class |
 | `RULE_UNMAPPED`, `IR_FACT_UNSUPPORTED`, `IR_EVALUATION_FAILED` | The IR has no repayment rule, reads a fact lending does not supply, or could not be evaluated |
 | `INPUT_UNKNOWN`, `FACTS_EXPIRED` | The stored input is unusable, or was erased before it was compared |
 
+An input is attempted up to 16 times. The wait doubles from 10 minutes to at most 12 hours, so the last attempt
+is about 5 days after the first. A run that dies or loses its lease (15 minutes) also uses up an attempt.
+`compared` and `not_comparable` count an input once, when its row is finished; every earlier attempt counts in
+`openbank_product_shadow_retried_total{reason}`. `openbank_product_shadow_persist_failed_total`,
+`…_lost_lease_total` and `…_touch_failed_total` count outcomes that were not written, claims another run took
+over, and lease renewals that failed.
+
 None of the reasons counts as agreement. The job reports as workflow `lending-product-shadow`; the shared
-alerts `ProductShadowStalled`, `ProductShadowComparedNothing` and `ProductShadowDiverged` cover it by label.
+alerts `ProductShadowStalled`, `ProductShadowComparedNothing`, `ProductShadowOnlyOutOfScope` and `ProductShadowDiverged` cover it by label.

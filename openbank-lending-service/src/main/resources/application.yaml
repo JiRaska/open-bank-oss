@@ -236,6 +236,9 @@ openbank:
       # When captured amounts are erased, whatever the outcome. The job erases in batches, so a backlog or
       # a stopped scheduler can delay it. It runs with enabled=false too: repayments are captured either way.
       fact-retention: ${LENDING_PRODUCT_SHADOW_FACT_RETENTION:P30D}
+      # When a finished row is deleted, counted from its outcome. Under P90D the service refuses to boot: the
+      # rows are the evidence a later switch needs over a full cadence of every rule (ADR-0352 §9).
+      evidence-retention: ${LENDING_PRODUCT_SHADOW_EVIDENCE_RETENTION:P180D}
       verification:
         # disabled (nothing is compared, counted as verification_disabled) | openbao (Transit verify,
         # lending's role holds verify only) | hmac (dev/test only; refused at boot in a production launch).

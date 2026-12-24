@@ -243,9 +243,9 @@ class LendingMapperTest {
     }
 
     @Test
-    fun `the product IR pin keeps signed, none and unknown apart`() {
+    fun `the product IR pin keeps signed, none, incomplete and unknown apart`() {
         val identity = ProductIrIdentity("LOAN", UUID.randomUUID(), 3, 2, "a".repeat(64))
-        listOf(ProductIrPin(identity), ProductIrPin.NO_IR, null).forEach { pin ->
+        listOf(ProductIrPin.signed(identity), ProductIrPin.NO_IR, ProductIrPin.INCOMPLETE, null).forEach { pin ->
             val snapshot = CatalogLoanSnapshot(
                 UUID.randomUUID(),
                 pin?.identity?.revisionId ?: UUID.randomUUID(),

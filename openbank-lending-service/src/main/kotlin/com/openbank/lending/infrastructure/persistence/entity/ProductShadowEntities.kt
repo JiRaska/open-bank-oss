@@ -36,8 +36,8 @@ class ProductShadowInputEntity : PanacheEntityBase() {
     @Column(name = "source", length = 16)
     lateinit var source: RepaymentSource
 
-    /** SIGNED or NONE; null = the loan's IR identity is unknown. */
-    @Column(name = "ir_state", length = 8)
+    /** A ProductIrState; null = the loan's IR identity is unknown. */
+    @Column(name = "ir_state", length = 16)
     var irState: String? = null
 
     @Column(name = "ir_product_code", length = 128)
@@ -65,31 +65,31 @@ class ProductShadowInputEntity : PanacheEntityBase() {
     var legacyRefused: Boolean = false
 
     // The amounts: null once erased.
-    @Column(name = "amount", precision = 20, scale = 4)
+    @Column(name = "amount", precision = 22, scale = 4)
     var amount: BigDecimal? = null
 
-    @Column(name = "due_fees", precision = 20, scale = 4)
+    @Column(name = "due_fees", precision = 22, scale = 4)
     var dueFees: BigDecimal? = null
 
-    @Column(name = "due_penalty", precision = 20, scale = 4)
+    @Column(name = "due_penalty", precision = 22, scale = 4)
     var duePenalty: BigDecimal? = null
 
-    @Column(name = "due_interest", precision = 20, scale = 4)
+    @Column(name = "due_interest", precision = 22, scale = 4)
     var dueInterest: BigDecimal? = null
 
-    @Column(name = "due_principal", precision = 20, scale = 4)
+    @Column(name = "due_principal", precision = 22, scale = 4)
     var duePrincipal: BigDecimal? = null
 
-    @Column(name = "paid_fees", precision = 20, scale = 4)
+    @Column(name = "paid_fees", precision = 22, scale = 4)
     var paidFees: BigDecimal? = null
 
-    @Column(name = "paid_penalty", precision = 20, scale = 4)
+    @Column(name = "paid_penalty", precision = 22, scale = 4)
     var paidPenalty: BigDecimal? = null
 
-    @Column(name = "paid_interest", precision = 20, scale = 4)
+    @Column(name = "paid_interest", precision = 22, scale = 4)
     var paidInterest: BigDecimal? = null
 
-    @Column(name = "paid_principal", precision = 20, scale = 4)
+    @Column(name = "paid_principal", precision = 22, scale = 4)
     var paidPrincipal: BigDecimal? = null
 
     @Column(name = "status", length = 16)
@@ -103,6 +103,9 @@ class ProductShadowInputEntity : PanacheEntityBase() {
 
     @Column(name = "claimed_at")
     var claimedAt: Instant? = null
+
+    @Column(name = "claim_token", columnDefinition = "uuid")
+    var claimToken: UUID? = null
 
     @Column(name = "outcome", length = 64)
     var outcome: String? = null

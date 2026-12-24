@@ -11,15 +11,36 @@ import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID
 
+/** What was known, at origination, about the product IR of the catalog revision a contract is pinned to. */
+enum class ProductIrState {
+    /** The revision carries a signed IR and its complete identity is pinned. */
+    SIGNED,
+
+    /** The revision was published WITHOUT IR. */
+    NONE,
+
+    /**
+     * The revision carried an IR, but its answer did not give a complete signed identity (no signature, or a
+     * malformed field). That is a defect in the published revision, and such a contract can never be compared.
+     */
+    INCOMPLETE,
+}
+
 /**
- * What lending recorded, at origination, about the signed product IR of the catalog revision a contract is
- * pinned to (ADR-0352 §4). A null [identity] says the revision was published WITHOUT IR. Where nothing was
- * recorded the whole pin is null, which means unknown: every contract that predates the pin, and one whose
- * revision answered with an incomplete identity. Unknown is never backfilled and never read as "no IR".
+ * The product IR a contract was originated with (ADR-0352 §4). Where nothing was recorded the whole pin is
+ * null, which means unknown: every contract that predates the pin. Unknown is never backfilled, and it is
+ * neither [ProductIrState.NONE] nor [ProductIrState.INCOMPLETE], which are both recorded facts.
  */
-data class ProductIrPin(val identity: ProductIrIdentity?) {
+data class ProductIrPin(val state: ProductIrState, val identity: ProductIrIdentity? = null) {
+    init {
+        require((state == ProductIrState.SIGNED) == (identity != null)) { "only a signed IR has an identity" }
+    }
+
     companion object {
-        val NO_IR = ProductIrPin(null)
+        val NO_IR = ProductIrPin(ProductIrState.NONE)
+        val INCOMPLETE = ProductIrPin(ProductIrState.INCOMPLETE)
+
+        fun signed(identity: ProductIrIdentity) = ProductIrPin(ProductIrState.SIGNED, identity)
     }
 }
 

@@ -83,12 +83,13 @@ erDiagram
         UUID loan_id
         UUID repayment_id FK
         VARCHAR source "AMOUNT|INSTALLMENT"
-        VARCHAR ir_state "SIGNED|NONE or null"
+        VARCHAR ir_state "SIGNED|NONE|INCOMPLETE or null"
         UUID ir_revision_id
         DATE business_date
         NUMERIC amount
         BOOLEAN legacy_refused
         VARCHAR status "PENDING|CLAIMED|DONE"
+        UUID claim_token
         VARCHAR outcome
     }
 

@@ -1292,20 +1292,24 @@ loan's catalog revision and records whether the two agree. New outbound edges, b
   The local copy is written after that check, and a trigger refuses to change it. An accepted key that is
   neither dual-required nor declared classical-only refuses the boot.
 - **False evidence.** What cannot be compared is counted by reason and never as agreement: an unknown pin, a
-  revision without IR, failed or disabled verification, a rule reading a fact lending does not supply, and
+  revision without IR, an incomplete signed identity, failed or disabled verification, a rule reading a fact lending does not supply, and
   an installment repayment, which the IR's rule does not describe. Loans older than the pin stay unknown.
+  Only the run that holds an input's claim can write its outcome, and an outcome is counted only once written,
+  so a stalled run can neither overwrite a finished comparison nor count it twice. A failure of lending's own
+  database, the catalog or the OpenBao login is retried for about 5 days and never recorded as a verdict.
 - **Denial of service.** The input is one more insert in the transaction that commits the intent, before any
   money moves; if it fails, that repayment fails with nothing debited. The catalog, OpenBao and the
   comparator are never called from a repayment. A refused amount is recorded in a separate transaction after
-  the rollback, which adds one insert to the latency of that refusal and cannot change it.
+  the rollback, which adds one insert, or at most 2 seconds, to the latency of that refusal and cannot change it.
 - **Information disclosure.** The queue holds loan amounts but no party id. They are erased when the
-  comparison agrees or can never be made, and otherwise after 30 days. Metrics and logs carry product codes,
+  comparison agrees or can never be made, and otherwise after 30 days; the finished row itself is deleted after 180 days. Metrics and logs carry product codes,
   rule ids and component names, never amounts or loan ids beyond a failed capture's warning.
 - **Elevation of privilege.** The OpenBao role `lending-ir-verify` is bound to the ServiceAccount
   `lending-service` in namespace `lending` and may only verify under the two publish keys. A consumer that
   could sign could forge the revision it checks.
 
 Residual: a caller that repeats refused amounts under new keys adds one small row per request; the endpoint
-needs a credit role, and the rows' amounts expire. A shadow that is disabled or cannot verify collects no
-evidence; `ProductShadowComparedNothing` reports it. Rollback: `LENDING_PRODUCT_SHADOW_ENABLED=false`, or
+needs a credit role, and the rows' amounts expire. A shadow that is switched off processes nothing, which
+`ProductShadowStalled` reports; one that cannot verify compares nothing, which `ProductShadowComparedNothing`
+reports. Neither collects evidence. Rollback: `LENDING_PRODUCT_SHADOW_ENABLED=false`, or
 the previous version, which ignores V40.

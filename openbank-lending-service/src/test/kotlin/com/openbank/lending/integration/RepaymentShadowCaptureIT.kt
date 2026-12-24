@@ -139,6 +139,7 @@ class RepaymentShadowCaptureIT {
             "UPDATE loan SET product_ir_hash = NULL WHERE id = ?",
             "UPDATE loan SET product_ir_state = NULL WHERE id = ?",
             "UPDATE loan SET product_ir_state = 'NONE' WHERE id = ?",
+            "UPDATE loan SET product_ir_state = 'INCOMPLETE' WHERE id = ?",
             "UPDATE loan SET product_ir_state = 'OTHER' WHERE id = ?",
         ).forEach { statement ->
             assertThatThrownBy { loans.sql(statement, f.loan) }.describedAs(statement)

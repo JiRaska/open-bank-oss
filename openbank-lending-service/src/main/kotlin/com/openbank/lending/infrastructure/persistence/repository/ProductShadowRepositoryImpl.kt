@@ -17,6 +17,7 @@ import com.openbank.lending.infrastructure.persistence.entity.ProductRevisionIrE
 import com.openbank.lending.infrastructure.persistence.entity.ProductShadowInputEntity
 import com.openbank.lending.infrastructure.persistence.mapper.productIrPin
 import com.openbank.lending.infrastructure.persistence.mapper.toStateColumn
+import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.domain.money.CurrencyCode
 import com.openbank.libs.productrevision.IrSignature
 import com.openbank.libs.productrevision.MlDsaIrSignature
@@ -36,25 +37,45 @@ import java.util.UUID
 /**
  * The shadow queue over `lending_product_shadow_input` (V40). [enqueue] joins the transaction it is called
  * in; [claim] takes due rows with `SKIP LOCKED`, so two pods never compare one decision twice, and offers a
- * claim older than the lease again.
+ * claim older than the lease again, counted as an attempt. Every later write is fenced by the claim token.
  */
 @ApplicationScoped
 class ProductShadowQueueRepositoryImpl(private val sf: Mutiny.SessionFactory, private val clock: Clock) :
     RepaymentShadowQueuePort {
 
     private val lease: Duration = Duration.ofMinutes(LEASE_MINUTES)
-    private val backoff: Duration = Duration.ofMinutes(BACKOFF_MINUTES)
 
     override fun enqueue(input: RepaymentShadowInput): Uni<Boolean> = sf.withTransaction { s ->
         if (input.repaymentId != null) {
             insert(s, input)
         } else {
-            // Only a refusal has an id that can come twice; a repayment gets the insert and nothing else.
-            s.find(ProductShadowInputEntity::class.java, input.id).flatMap { existing ->
-                if (existing != null) Uni.createFrom().item(false) else insert(s, input)
-            }
+            // Only a refusal has an id that can come twice, also twice at once.
+            insertRefusal(s, input.toEntity(clock.instant()))
         }
     }
+
+    private fun insertRefusal(s: Mutiny.Session, e: ProductShadowInputEntity): Uni<Boolean> =
+        s.createNativeQuery<Int>(INSERT_REFUSAL)
+            .setParameter("id", e.id)
+            .setParameter("loan", e.loanId)
+            .setParameter("source", e.source.name)
+            .setParameter("state", e.irState)
+            .setParameter("product", e.irProductCode)
+            .setParameter("revision", e.irRevisionId)
+            .setParameter("number", e.irRevisionNumber)
+            .setParameter("version", e.irVersion)
+            .setParameter("hash", e.irRevisionHash)
+            .setParameter("day", e.businessDate)
+            .setParameter("currency", e.currency)
+            .setParameter("amount", e.amount)
+            .setParameter("fees", e.dueFees)
+            .setParameter("penalty", e.duePenalty)
+            .setParameter("interest", e.dueInterest)
+            .setParameter("principal", e.duePrincipal)
+            .setParameter("status", e.status)
+            .setParameter("now", e.createdAt)
+            .executeUpdate()
+            .map { it == 1 }
 
     private fun insert(s: Mutiny.Session, input: RepaymentShadowInput): Uni<Boolean> =
         s.persist(input.toEntity(clock.instant())).flatMap { s.flush() }.replaceWith(true)
@@ -75,29 +96,37 @@ class ProductShadowQueueRepositoryImpl(private val sf: Mutiny.SessionFactory, pr
                 .resultList
                 .map { rows ->
                     rows.map { row ->
+                        if (row.status == STATUS_CLAIMED) row.attempts += 1
+                        val token = Ids.randomId()
                         row.status = STATUS_CLAIMED
                         row.claimedAt = now
-                        QueuedRepaymentShadow(row.id, runCatching { row.toDomain() }.getOrNull(), row.attempts)
+                        row.claimToken = token
+                        QueuedRepaymentShadow(row.id, runCatching { row.toDomain() }.getOrNull(), row.attempts, token)
                     }
                 }
         }.awaitSuspending()
     }
 
-    override suspend fun complete(id: UUID, completion: RepaymentShadowCompletion) = update(id) { row ->
-        row.status = STATUS_DONE
-        row.outcome = completion.outcome
-        row.ruleId = completion.ruleId
-        row.divergedComponents = completion.divergedComponents.takeIf { it.isNotEmpty() }?.joinToString(",")
-        row.completedAt = clock.instant()
-        if (completion.eraseAmounts) row.eraseAmounts()
-    }
+    override suspend fun touch(item: QueuedRepaymentShadow) = fenced(item) { row -> row.claimedAt = clock.instant() }
 
-    override suspend fun retryLater(id: UUID, outcome: String) = update(id) { row ->
+    override suspend fun complete(item: QueuedRepaymentShadow, completion: RepaymentShadowCompletion): Boolean =
+        fenced(item) { row ->
+            row.status = STATUS_DONE
+            row.outcome = completion.outcome
+            row.ruleId = completion.ruleId
+            row.divergedComponents = completion.divergedComponents.takeIf { it.isNotEmpty() }?.joinToString(",")
+            row.completedAt = clock.instant()
+            row.claimToken = null
+            if (completion.eraseAmounts) row.eraseAmounts()
+        }
+
+    override suspend fun retryLater(item: QueuedRepaymentShadow, outcome: String) = fenced(item) { row ->
         row.status = STATUS_PENDING
         row.attempts += 1
         row.outcome = outcome
         row.claimedAt = null
-        row.nextAttemptAt = clock.instant().plus(backoff.multipliedBy(row.attempts.toLong()))
+        row.claimToken = null
+        row.nextAttemptAt = clock.instant().plus(retryDelay(row.attempts))
     }
 
     override suspend fun eraseExpiredFacts(maxAge: Duration, limit: Int): Int {
@@ -112,21 +141,63 @@ class ProductShadowQueueRepositoryImpl(private val sf: Mutiny.SessionFactory, pr
         }.awaitSuspending()
     }
 
-    private suspend fun update(id: UUID, change: (ProductShadowInputEntity) -> Unit) {
+    override suspend fun purgeFinished(maxAge: Duration, limit: Int): Int = sf.withTransaction { s ->
+        s.createNativeQuery<Int>(PURGE_FINISHED)
+            .setParameter("cutoff", clock.instant().minus(maxAge))
+            .setParameter("limit", limit)
+            .executeUpdate()
+    }.awaitSuspending()
+
+    /** Applies [change] under the row lock, only while the row still carries this claim's token. */
+    private suspend fun fenced(item: QueuedRepaymentShadow, change: (ProductShadowInputEntity) -> Unit): Boolean =
         sf.withTransaction { s ->
-            s.find(ProductShadowInputEntity::class.java, id).map { row -> row?.let(change) }
+            s.find(ProductShadowInputEntity::class.java, item.id, LockMode.PESSIMISTIC_WRITE).map { row ->
+                val held = row != null && row.status == STATUS_CLAIMED && row.claimToken == item.claimToken
+                if (held) change(row)
+                held
+            }
         }.awaitSuspending()
-    }
 
     companion object {
         private const val LEASE_MINUTES = 15L
-        private const val BACKOFF_MINUTES = 10L
+        private const val FIRST_DELAY_MINUTES = 10L
+        private const val MAX_DELAY_MINUTES = 720L
+        private const val MAX_DOUBLINGS = 10
         const val STATUS_PENDING = "PENDING"
         const val STATUS_CLAIMED = "CLAIMED"
         const val STATUS_DONE = "DONE"
         const val OUTCOME_FACTS_EXPIRED = "FACTS_EXPIRED"
 
-        // SKIP LOCKED, so the purge never waits for a comparator that holds the same rows. `amount` is
+        /** The wait after the [attempts]-th attempt: 10 minutes, doubling up to 12 hours. */
+        fun retryDelay(attempts: Int): Duration {
+            val doublings = (attempts - 1).coerceIn(0, MAX_DOUBLINGS)
+            return Duration.ofMinutes(minOf(FIRST_DELAY_MINUTES shl doublings, MAX_DELAY_MINUTES))
+        }
+
+        // The columns a refusal never has (repayment_id, paid_*) stay null.
+        private val INSERT_REFUSAL = """
+            INSERT INTO lending_product_shadow_input (
+                id, loan_id, source, ir_state, ir_product_code, ir_revision_id, ir_revision_number, ir_version,
+                ir_revision_hash, business_date, currency, legacy_refused, amount, due_fees, due_penalty,
+                due_interest, due_principal, status, next_attempt_at, created_at
+            ) VALUES (
+                :id, :loan, :source, :state, :product, :revision, :number, :version,
+                :hash, :day, :currency, TRUE, :amount, :fees, :penalty,
+                :interest, :principal, :status, :now, :now
+            ) ON CONFLICT (id) DO NOTHING
+        """.trimIndent()
+
+        private val PURGE_FINISHED = """
+            DELETE FROM lending_product_shadow_input WHERE id IN (
+                SELECT id FROM lending_product_shadow_input
+                WHERE status = 'DONE' AND completed_at < :cutoff
+                ORDER BY completed_at
+                LIMIT :limit
+                FOR UPDATE SKIP LOCKED
+            )
+        """.trimIndent()
+
+        // SKIP LOCKED, so the erasure never waits for a comparator that holds the same rows. `amount` is
         // written and erased with every other amount, so it stands for all of them.
         private val ERASE_EXPIRED = """
             UPDATE lending_product_shadow_input SET
@@ -135,6 +206,7 @@ class ProductShadowQueueRepositoryImpl(private val sf: Mutiny.SessionFactory, pr
                 outcome = CASE WHEN status = 'DONE' THEN outcome ELSE '$OUTCOME_FACTS_EXPIRED' END,
                 completed_at = COALESCE(completed_at, :now),
                 claimed_at = NULL,
+                claim_token = NULL,
                 status = 'DONE'
             WHERE id IN (
                 SELECT id FROM lending_product_shadow_input

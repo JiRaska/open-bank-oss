@@ -31,11 +31,13 @@ import com.openbank.libs.productrevision.shadow.ProductShadowRecorder
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import java.math.BigDecimal
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.UUID
+import io.smallrye.mutiny.Uni
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -112,6 +114,7 @@ class RepaymentShadowTest {
             VerifiedRevisionResolver(copies, catalog, verifier),
             RepaymentShadowComparator(ProductInterpreter(FinanceProductArithmetic)),
             ProductShadowRecorder(meters, SHADOW_CONSUMER),
+            meters,
             maxAttempts,
         )
 
@@ -207,12 +210,13 @@ class RepaymentShadowTest {
     // --- never agreement -----------------------------------------------------------------------------
 
     @Test
-    fun `an unknown pin and a revision without IR are separate reasons and never agreement`() {
+    fun `an unknown pin, a revision without IR and an incomplete identity are separate reasons`() {
         repay(loan(null), money("4.00"))
         repay(loan(ProductIrPin.NO_IR), money("4.00"))
+        repay(loan(ProductIrPin.INCOMPLETE), money("4.00"))
         run()
 
-        assertNotCompared("PIN_UNKNOWN", "NO_IR")
+        assertNotCompared("PIN_UNKNOWN", "NO_IR", "PIN_INCOMPLETE")
         assertThat(catalog.calls).isZero()
         assertThat(queue.completed.values).allMatch { it.eraseAmounts }
     }
@@ -292,7 +296,7 @@ class RepaymentShadowTest {
     fun `one input that cannot be evaluated does not stop the batch`() {
         val foreign = loan(ShadowFixtures.pin(signed(ShadowFixtures.ir(currency = "CZK"))))
         repay(foreign, money("4.00"))
-        queue.pending[UUID(0, 1)] = QueuedRepaymentShadow(UUID(0, 1), null, 0)
+        queue.pending[UUID(0, 1)] = QueuedRepaymentShadow(UUID(0, 1), null, 0, UUID.randomUUID())
         repay(loan(ShadowFixtures.pin(signed())), money("4.00"))
         run()
 
@@ -305,7 +309,7 @@ class RepaymentShadowTest {
         assertThat(divergedTotal()).isZero()
         outcomes.map { it.removeSuffix("_EXHAUSTED").lowercase() }.forEach { reason ->
             assertThat(count(ProductShadowRecorder.NOT_COMPARABLE, "reason", reason)).describedAs(reason)
-                .isGreaterThan(0.0)
+                .isEqualTo(1.0)
         }
     }
 
@@ -348,6 +352,18 @@ class RepaymentShadowTest {
         queue.failure = IllegalStateException("no database")
         refuse(loan, "500.00", key = "other")
         assertThat(queue.captured).hasSize(1)
+    }
+
+    @Test
+    fun `a refusal whose insert hangs is answered in time and the insert is not cancelled`() {
+        var cancelled = false
+        queue.stuck = Uni.createFrom().emitter<Boolean> { }.onCancellation().invoke { cancelled = true }
+        val loan = loan(null)
+
+        capture.refused(capture.refusal(loan, schedule(loan), money("500.00"), "k"))
+            .await().atMost(Duration.ofSeconds(20))
+
+        assertThat(cancelled).describedAs("a cancelled insert abandons its session").isFalse()
     }
 
     @Test
