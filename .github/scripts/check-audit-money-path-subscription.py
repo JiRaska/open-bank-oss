@@ -106,6 +106,13 @@ _GAP_TOPICS: dict[str, str] = {}
 # service produces any more is reported - so the exclusion is the thing a human has to justify,
 # and it cannot outlive its reason.
 OUT_OF_SCOPE: dict[str, str] = {
+    "openbank.party.erasure-outcomes": (
+        "not one producer's domain-event stream: it is party-service's own inbox, which every "
+        "service holding personal data writes its erasure answer onto. The audit table attributes a "
+        "topic to ONE producer, so subscribing would file every answer under one service. The fact "
+        "that caused them, PARTY_ERASED, is audited on openbank.party.events, and party-service "
+        "stores each answer."
+    ),
     "openbank.notification.requests": (
         "not a domain-event stream: it is notification-service's own INBOX, a fan-in command "
         "topic four services write onto (account, sca, campaign, and notification itself). "
