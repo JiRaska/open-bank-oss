@@ -4,9 +4,9 @@
 
 package com.openbank.lending.infrastructure.persistence.entity
 
-import com.openbank.lending.domain.model.RepaymentComponent
 import com.openbank.lending.domain.model.RepaymentSource
 import com.openbank.lending.domain.model.RepaymentStatus
+import com.openbank.libs.product.ir.RepaymentComponent
 import io.quarkus.hibernate.reactive.panache.PanacheEntityBase
 import jakarta.persistence.Column
 import jakarta.persistence.Embeddable

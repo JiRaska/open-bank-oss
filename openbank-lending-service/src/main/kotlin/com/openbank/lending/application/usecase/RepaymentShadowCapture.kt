@@ -12,7 +12,6 @@ import com.openbank.lending.domain.model.Loan
 import com.openbank.lending.domain.model.LoanInstallment
 import com.openbank.lending.domain.model.LoanRepayment
 import com.openbank.lending.domain.model.RepaymentAllocation
-import com.openbank.lending.domain.model.RepaymentComponent
 import com.openbank.lending.domain.model.RepaymentExceedsDueException
 import com.openbank.lending.domain.model.RepaymentShadowInput
 import com.openbank.lending.domain.model.RepaymentSource
@@ -25,10 +24,10 @@ import com.openbank.libs.productrevision.shadow.ShadowNotComparable
 import io.micrometer.core.instrument.MeterRegistry
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
-import org.jboss.logging.Logger
 import java.math.BigDecimal
 import java.time.Clock
 import java.util.UUID
+import org.jboss.logging.Logger
 
 /**
  * Freezes what lending decided about a repayment, for the product-IR shadow (ADR-0352 phase 3).
@@ -82,7 +81,7 @@ class RepaymentShadowCapture(
         val today = AccountingClock.bank(clock).today()
         val due = RepaymentAllocation.dueOn(today, schedule)
         try {
-            RepaymentAllocation.allocate(amount, due, loan.allocationOrder ?: RepaymentComponent.DEFAULT_ORDER)
+            RepaymentAllocation.allocate(amount, due, loan.allocationOrder ?: RepaymentAllocation.DEFAULT_ORDER)
             null
         } catch (expected: RepaymentExceedsDueException) {
             log.debugf(expected, "loan %s: refusal captured for the product-IR shadow", loan.id.value)

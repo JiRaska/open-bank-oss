@@ -14,7 +14,6 @@ import com.openbank.lending.domain.model.LoanInstallment
 import com.openbank.lending.domain.model.LoanRepayment
 import com.openbank.lending.domain.model.ProductIrPin
 import com.openbank.lending.domain.model.RepaymentAllocation
-import com.openbank.lending.domain.model.RepaymentComponent
 import com.openbank.lending.domain.model.RepaymentLine
 import com.openbank.lending.domain.model.RepaymentSource
 import com.openbank.lending.shadow.FakeRevisionCatalog
@@ -26,12 +25,10 @@ import com.openbank.libs.domain.money.Money
 import com.openbank.libs.finance.deposit.FinanceProductArithmetic
 import com.openbank.libs.lending.AmortizationMethod
 import com.openbank.libs.product.ir.ProductInterpreter
+import com.openbank.libs.product.ir.RepaymentComponent
 import com.openbank.libs.productrevision.IrSignatureVerifierPort
 import com.openbank.libs.productrevision.shadow.ProductShadowRecorder
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
-import kotlinx.coroutines.runBlocking
-import org.assertj.core.api.Assertions.assertThat
-import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
@@ -39,6 +36,9 @@ import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.UUID
+import kotlinx.coroutines.runBlocking
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
 
 /**
  * Capture and comparison together, over in-memory ports: lending's real split on one side, the real loader,
@@ -89,7 +89,7 @@ class RepaymentShadowTest {
 
     private fun repay(loan: Loan, amount: Money, source: RepaymentSource = RepaymentSource.AMOUNT) {
         val schedule = schedule(loan, amount.currency.code)
-        val order = loan.allocationOrder ?: RepaymentComponent.DEFAULT_ORDER
+        val order = loan.allocationOrder ?: RepaymentAllocation.DEFAULT_ORDER
         val split = RepaymentAllocation.allocate(amount, RepaymentAllocation.dueOn(today, schedule), order)
         capture.committed(loan, repayment(loan, amount, split.map { RepaymentLine(it, "ref") }, source), schedule)
             .await().indefinitely()
@@ -98,7 +98,7 @@ class RepaymentShadowTest {
     private fun repayment(loan: Loan, amount: Money, lines: List<RepaymentLine>, source: RepaymentSource) =
         LoanRepayment(
             id = UUID.randomUUID(), loanId = loan.id, source = source, idempotencyKey = "k", amount = amount,
-            allocationOrder = RepaymentComponent.DEFAULT_ORDER, lines = lines, debitReference = "debit",
+            allocationOrder = RepaymentAllocation.DEFAULT_ORDER, lines = lines, debitReference = "debit",
             businessDate = today, requestedBy = "officer", requestedAt = OffsetDateTime.now(clock),
         )
 

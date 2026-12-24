@@ -297,7 +297,12 @@ class LoanRepaymentIT {
 
         assertThat(settled.statusCode).describedAs(settled.asString()).isEqualTo(200)
         // 200.00 less the 30.00 of principal repaid; the 10.00 of interest was never part of it.
-        assertThat(journals(f, PostingKind.SETTLEMENT)).containsExactly("170.00")
+        // The settlement is booked under the quote, not under the loan.
+        val quoteId = rows("SELECT id::text FROM settlement_quote WHERE loan_id = ?", f.loan).single()
+        val booked = ledger.journals.values.single { it.reference.startsWith("settle-$quoteId") }
+        assertThat(booked.reference).isEqualTo("settle-$quoteId-principal")
+        assertThat(booked.kind).isEqualTo(PostingKind.SETTLEMENT)
+        assertThat(booked.amount.amount.toPlainString()).isEqualTo("170.00")
     }
 
     @Test
@@ -449,8 +454,15 @@ class LoanRepaymentIT {
     @Test
     fun `a repayment whose debit is confirmed cannot be refused`() {
         val f = fixture(dueInDays = listOf(-1))
-        ledger.failOnce += "loan:${f.loan}:inst:1:accrual"
-        assertThat(repay(f, "40.00", "k1").statusCode).isEqualTo(503)
+        fun repayInstallment() = given().contentType("application/json")
+            .post("/api/v1/lending/loans/${f.loan}/installments/${f.rows.single()}/repay").statusCode
+        // Posting the principal comes after the debit, so failing it leaves a confirmed debit behind.
+        // This endpoint's references carry LoanId's toString; LoanRepaymentServiceTest pins that format.
+        ledger.failOnce += "loan:LoanId(value=${f.loan}):inst:1:principal"
+        assertThat(repayInstallment()).isEqualTo(503)
+        assertThat(
+            count("SELECT count(*) FROM loan_repayment WHERE loan_id = ? AND debit_confirmed_at IS NOT NULL", f.loan),
+        ).isEqualTo(1)
 
         assertThatThrownBy {
             sql(
@@ -459,7 +471,7 @@ class LoanRepaymentIT {
                 f.loan,
             )
         }.isInstanceOf(SQLException::class.java)
-        assertThat(repay(f, "40.00", "k1").statusCode).isEqualTo(201)
+        assertThat(repayInstallment()).isEqualTo(200)
     }
 
     // --- helpers -----------------------------------------------------------------------------------

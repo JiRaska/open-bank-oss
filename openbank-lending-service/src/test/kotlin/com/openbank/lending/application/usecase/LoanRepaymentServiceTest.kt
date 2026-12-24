@@ -22,7 +22,6 @@ import com.openbank.lending.application.port.out.ProvisioningRepository
 import com.openbank.lending.domain.model.Loan
 import com.openbank.lending.domain.model.LoanInstallment
 import com.openbank.lending.domain.model.LoanStatus
-import com.openbank.lending.domain.model.RepaymentComponent
 import com.openbank.lending.domain.model.RepaymentSource
 import com.openbank.lending.domain.model.RepaymentStatus
 import com.openbank.lending.shadow.InMemoryShadowQueue
@@ -31,6 +30,7 @@ import com.openbank.libs.domain.identifiers.LoanId
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.idempotency.IdempotencyKeyReusedException
 import com.openbank.libs.lending.AmortizationMethod
+import com.openbank.libs.product.ir.RepaymentComponent
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.every
 import io.mockk.mockk

@@ -6,6 +6,7 @@ package com.openbank.lending.domain.model
 
 import com.openbank.libs.domain.money.CurrencyCode
 import com.openbank.libs.domain.money.RoundingPolicy
+import com.openbank.libs.product.ir.RepaymentComponent
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID

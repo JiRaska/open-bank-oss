@@ -33,6 +33,7 @@ import com.openbank.libs.lending.compliance.PackProductType
 import com.openbank.libs.lending.compliance.TerminationGround
 import com.openbank.libs.lending.compliance.TerminationRules
 import com.openbank.libs.lending.origination.OriginationState
+import com.openbank.libs.product.ir.RepaymentComponent
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -241,7 +242,16 @@ class TerminationServiceTest {
     }
 
     /** Quoted: principal 9,300.00, day interest [dayInterest]. Paid since: principal 100.00, interest 30.00. */
-    private fun principalPostedAfterRepayment(dayInterest: String, creditInterest: String = "0.00"): Money {
+    private fun principalPostedAfterRepayment(dayInterest: String, creditInterest: String = "0.00"): Money =
+        settledAfterRepayment(dayInterest, creditInterest).single { it.kind == PostingKind.SETTLEMENT }.amount
+
+    private fun settledAfterRepayment(
+        dayInterest: String = "0.00",
+        creditInterest: String = "0.00",
+        fee: String = "0.00",
+        creditPrincipal: String = "0.00",
+        repaidPrincipal: String = "100.00",
+    ): List<LedgerPosting> {
         val loan = loan(LoanStatus.SETTLEMENT_QUOTED)
         val quoted = SettlementQuoteEntity().apply {
             id = UUID.randomUUID()
@@ -249,9 +259,10 @@ class TerminationServiceTest {
             validUntil = LocalDate.parse("2026-09-09")
             outstandingPrincipal = BigDecimal("9300.00")
             accruedInterest = BigDecimal(dayInterest)
-            unappliedCredit = BigDecimal(creditInterest)
+            compensation = BigDecimal(fee)
+            unappliedCredit = BigDecimal(creditInterest) + BigDecimal(creditPrincipal)
             unappliedCreditInterest = BigDecimal(creditInterest)
-            total = outstandingPrincipal + accruedInterest - unappliedCredit
+            total = outstandingPrincipal + accruedInterest + compensation - unappliedCredit
             currency = "EUR"
             createdAt = java.time.OffsetDateTime.parse("2026-08-01T00:00:00Z")
         }
@@ -264,8 +275,8 @@ class TerminationServiceTest {
         every { repayments.findPending(any()) } returns Uni.createFrom().nullItem()
         every { repayments.settledAfter(loan.id, quoted.createdAt) } returns Uni.createFrom().item(
             mapOf(
-                com.openbank.lending.domain.model.RepaymentComponent.PRINCIPAL to BigDecimal("100.00"),
-                com.openbank.lending.domain.model.RepaymentComponent.INTEREST to BigDecimal("30.00"),
+                RepaymentComponent.PRINCIPAL to BigDecimal(repaidPrincipal),
+                RepaymentComponent.INTEREST to BigDecimal("30.00"),
             ),
         )
         service.repayments = repayments
@@ -275,7 +286,26 @@ class TerminationServiceTest {
 
         service.settle(loan.id, "officer-2").await().indefinitely()
 
-        return postings.single { it.kind == PostingKind.SETTLEMENT }.amount
+        return postings
+    }
+
+    private fun feeAndPrincipal(postings: List<LedgerPosting>) =
+        listOf(PostingKind.EARLY_REPAYMENT_COMPENSATION, PostingKind.SETTLEMENT)
+            .map { kind -> postings.singleOrNull { it.kind == kind }?.amount }
+
+    @Test
+    fun `principal repaid after the quote lowers the compensation in proportion`() {
+        assertThat(feeAndPrincipal(settledAfterRepayment(fee = "93.00"))).containsExactly(eur("92.00"), eur("9200.00"))
+        // 100.00 was already credited in the quote, so the fee was charged on 9,200.00.
+        assertThat(feeAndPrincipal(settledAfterRepayment(fee = "92.00", creditPrincipal = "100.00")))
+            .containsExactly(eur("91.00"), eur("9100.00"))
+        // 93.00 * 9,299.99 / 9,300.00 is 92.9999: rounded down.
+        assertThat(feeAndPrincipal(settledAfterRepayment(fee = "93.0000", repaidPrincipal = "0.01")).first())
+            .isEqualTo(eur("92.99"))
+        assertThat(feeAndPrincipal(settledAfterRepayment(fee = "93.00", repaidPrincipal = "0.00")).first())
+            .isEqualTo(eur("93.00"))
+        assertThat(feeAndPrincipal(settledAfterRepayment(fee = "93.00", repaidPrincipal = "9300.00")))
+            .containsExactly(null, null)
     }
 
     @Test

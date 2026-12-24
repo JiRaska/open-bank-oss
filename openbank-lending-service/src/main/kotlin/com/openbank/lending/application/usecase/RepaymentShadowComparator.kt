@@ -6,7 +6,6 @@ package com.openbank.lending.application.usecase
 
 import com.openbank.lending.domain.model.ComponentAmounts
 import com.openbank.lending.domain.model.LegacyRepaymentDecision
-import com.openbank.lending.domain.model.RepaymentComponent
 import com.openbank.lending.domain.model.RepaymentShadowInput
 import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.product.ir.AccountingClass
@@ -25,6 +24,7 @@ import com.openbank.libs.product.ir.ProductEvent
 import com.openbank.libs.product.ir.ProductInterpreter
 import com.openbank.libs.product.ir.ProductRevisionIr
 import com.openbank.libs.product.ir.ProductState
+import com.openbank.libs.product.ir.RepaymentComponent
 import java.math.BigDecimal
 
 /** The IR decided the repayment again. [diverged] names what differs; empty means the two agree. */
@@ -96,18 +96,10 @@ class RepaymentShadowComparator(private val interpreter: ProductInterpreter) {
     }
 
     private fun PostingLine.isCreditOf(component: RepaymentComponent) =
-        direction == PostingDirection.CREDIT && accountingClass == receivableOf(component)
+        direction == PostingDirection.CREDIT && accountingClass == component.accountingClass
 
     private fun PostingLine.isSettlementDebit() =
         direction == PostingDirection.DEBIT && accountingClass == AccountingClass.SETTLEMENT
-
-    /** Lending's component to the IR's receivable, spelled out: the two vocabularies are separate types. */
-    private fun receivableOf(component: RepaymentComponent): AccountingClass = when (component) {
-        RepaymentComponent.FEES -> AccountingClass.LOAN_FEE_RECEIVABLE
-        RepaymentComponent.PENALTY -> AccountingClass.LOAN_PENALTY_RECEIVABLE
-        RepaymentComponent.INTEREST -> AccountingClass.LOAN_INTEREST_RECEIVABLE
-        RepaymentComponent.PRINCIPAL -> AccountingClass.LOAN_PRINCIPAL_RECEIVABLE
-    }
 
     companion object {
         /** One side took the money and the other refused it. */

@@ -5,37 +5,9 @@
 package com.openbank.lending.domain.model
 
 import com.openbank.libs.domain.money.Money
+import com.openbank.libs.product.ir.RepaymentComponent
 import java.time.LocalDate
 import java.util.UUID
-
-/**
- * What a repayment can settle: the loan pack's closed `allocationOrder` vocabulary (ADR-0264).
- *
- * Lending charges no loan fee and no penalty today, so [FEES] and [PENALTY] never have anything due.
- * They exist because a catalog revision may name them, and a pinned order must be kept as published.
- */
-enum class RepaymentComponent {
-    FEES,
-    PENALTY,
-    INTEREST,
-    PRINCIPAL,
-    ;
-
-    companion object {
-        /** The order for a loan that pins none: not originated from a catalog revision, or before pinning. */
-        val DEFAULT_ORDER: List<RepaymentComponent> = listOf(FEES, PENALTY, INTEREST, PRINCIPAL)
-
-        /** An order as published or stored: at least one component, each named once. */
-        fun orderOf(names: List<String>): List<RepaymentComponent> {
-            val order = names.map { name ->
-                requireNotNull(entries.firstOrNull { it.name == name }) { "Unknown repayment component '$name'" }
-            }
-            require(order.isNotEmpty()) { "A repayment allocation order names at least one component" }
-            require(order.toSet().size == order.size) { "A repayment allocation order names a component once" }
-            return order
-        }
-    }
-}
 
 /** The unpaid part of one component of one installment that has fallen due. */
 data class DueComponent(
@@ -60,6 +32,29 @@ class RepaymentExceedsDueException(val offered: Money, val payable: Money) :
 
 /** Pure repayment allocation (ADR-0264 phase D). No I/O and no clock: the caller supplies the day. */
 object RepaymentAllocation {
+
+    /**
+     * The order for a loan that pins none: not originated from a catalog revision, or before pinning.
+     * Lending charges no loan fee and no penalty today, so those two never have anything due.
+     */
+    val DEFAULT_ORDER: List<RepaymentComponent> = listOf(
+        RepaymentComponent.FEES,
+        RepaymentComponent.PENALTY,
+        RepaymentComponent.INTEREST,
+        RepaymentComponent.PRINCIPAL,
+    )
+
+    /** An order as published or stored: at least one component, each named once. */
+    fun orderOf(names: List<String>): List<RepaymentComponent> {
+        val order = names.map { name ->
+            requireNotNull(RepaymentComponent.entries.firstOrNull { it.name == name }) {
+                "Unknown repayment component '$name'"
+            }
+        }
+        require(order.isNotEmpty()) { "A repayment allocation order names at least one component" }
+        require(order.toSet().size == order.size) { "A repayment allocation order names a component once" }
+        return order
+    }
 
     /** The unpaid part, per component, of every installment due on or before [asOf]. */
     fun dueOn(asOf: LocalDate, installments: List<LoanInstallment>): List<DueComponent> = installments

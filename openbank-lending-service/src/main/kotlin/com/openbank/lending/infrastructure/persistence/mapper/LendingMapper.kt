@@ -13,7 +13,7 @@ import com.openbank.lending.domain.model.LoanProvisioningRecord
 import com.openbank.lending.domain.model.LoanRateTerms
 import com.openbank.lending.domain.model.ProductIrIdentity
 import com.openbank.lending.domain.model.ProductIrPin
-import com.openbank.lending.domain.model.RepaymentComponent
+import com.openbank.lending.domain.model.RepaymentAllocation
 import com.openbank.lending.infrastructure.persistence.entity.CollateralEntity
 import com.openbank.lending.infrastructure.persistence.entity.InstallmentEntity
 import com.openbank.lending.infrastructure.persistence.entity.LoanApplicationEntity
@@ -23,6 +23,7 @@ import com.openbank.libs.domain.identifiers.CollateralId
 import com.openbank.libs.domain.identifiers.LoanApplicationId
 import com.openbank.libs.domain.identifiers.LoanId
 import com.openbank.libs.domain.money.Money
+import com.openbank.libs.product.ir.RepaymentComponent
 import jakarta.enterprise.context.ApplicationScoped
 import java.util.UUID
 
@@ -295,7 +296,7 @@ internal fun productIrPin(
 
 internal fun List<RepaymentComponent>.toColumn(): String = joinToString(",") { it.name }
 
-internal fun String.toAllocationOrder(): List<RepaymentComponent> = RepaymentComponent.orderOf(split(','))
+internal fun String.toAllocationOrder(): List<RepaymentComponent> = RepaymentAllocation.orderOf(split(','))
 
 private fun LoanRateTerms.writeTo(e: LoanApplicationEntity) {
     e.rateType = rateType
