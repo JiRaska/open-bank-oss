@@ -121,6 +121,5 @@ class RestTransactionHistoryClient(private val gateway: TransactionServiceGatewa
             bookingStatus = bookingStatus.name,
         )
 
-    private fun BookingStatus.covers(entry: ObTransaction) =
-        this == BookingStatus.BOTH || name == entry.bookingStatus
+    private fun BookingStatus.covers(entry: ObTransaction) = this == BookingStatus.BOTH || name == entry.bookingStatus
 }

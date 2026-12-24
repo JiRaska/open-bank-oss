@@ -80,11 +80,10 @@ class Psd2PisTraceContractIT {
             "quarkus.http.test-port" to "0",
         )
 
-        override fun getEnabledAlternatives(): MutableSet<Class<*>> =
-            mutableSetOf(
-                PisIdempotencyFingerprintIT.AllowAllTppGuard::class.java,
-                AcceptingRail::class.java,
-            )
+        override fun getEnabledAlternatives(): MutableSet<Class<*>> = mutableSetOf(
+            PisIdempotencyFingerprintIT.AllowAllTppGuard::class.java,
+            AcceptingRail::class.java,
+        )
     }
 
     /**
