@@ -49,7 +49,4 @@ interface SwiftRepository : SwiftBookingWrites {
      * VALIDATED and unclaimed. Otherwise nothing is written. Returns the message as stored.
      */
     suspend fun rejectUndispatched(msg: SwiftMessage, outbox: SwiftOutboxMessage): SwiftMessage
-
-    /** Clears the claim only after the gateway proved the request never left. */
-    suspend fun clearSchemeDispatch(id: UUID)
 }

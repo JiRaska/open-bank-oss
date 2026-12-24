@@ -173,8 +173,8 @@ spec:
             absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
             for_zero_reason: "each increase is one payment that was finally rejected; a for: would only delay the page"
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-swift-service/src/main/resources/docs/05-operations.en.md#debtor-standing-before-an-mt103-release-15724"
-            summary: "An MT103 was rejected unsent because no account answer arrived"
-            description: "swift-service rejected at least one MT103 after its bounded retries got no answer from account-service. Nothing was sent or booked. Restore the account read first; the customer may then submit the payment again."
+            summary: "An MT103 was rejected unsent because its retries ran out"
+            description: "swift-service rejected at least one MT103 after its bounded retries got no answer from account-service or no connection to the scheme. Nothing was sent or booked. Restore the failing connection first; the customer may then submit the payment again."
         # SwiftMtMessageProcessingStalled was REMOVED in #5733, for the same reason as
         # ClearingSettlementWindowMissed above. It watched `openbank_swift_messages_processed_total`,
         # which nothing emits, and swift-service does not ingest messages on a cadence: every entry

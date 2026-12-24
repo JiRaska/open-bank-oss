@@ -131,7 +131,7 @@ WHERE id = '<messageId>' AND message_type = 'MT103' AND status = 'VALIDATED'
 
 -- (b) The scheme REJECTED it, or PROVABLY has no such message.
 UPDATE swift_messages
-SET scheme_dispatched_at = NULL
+SET scheme_dispatched_at = NULL, debtor_standing_next_at = now()
 WHERE id = '<messageId>' AND message_type = 'MT103' AND status = 'VALIDATED'
   AND scheme_dispatched_at < now() - interval '15 minutes';
 ```
@@ -139,11 +139,11 @@ WHERE id = '<messageId>' AND message_type = 'MT103' AND status = 'VALIDATED'
 **3. Finish it.**
 
 - After (a) the settlement re-drive books the message within a few minutes, under its usual key and without calling the scheme. Check that it is `COMPLETED` and `booking_proven_at` is set. If not, continue with [runbook 0032](https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#swift-outbound-booking). The manual change publishes no `SENT` event; `COMPLETED` is published as usual.
-- After (b) call `POST /api/v1/swift/{id}/reject`. This records the rejection and publishes its event. The customer may then submit the payment again as a new one.
+- After (b) the debtor standing sweep picks the message up within a minute and, because it is older than 15 minutes, rejects it unsent with `TECHNICAL_ERROR` and publishes the event. Check that it is `REJECTED`. The customer may then submit the payment again as a new one.
 
-**Do not try to resubmit the same message.** Clearing the column leaves `debtor_standing_next_at` NULL, so nothing picks the message up. The sweep would need that time to be set, but it rejects every message older than 15 minutes with `TECHNICAL_ERROR` instead of sending it.
+**The same message cannot be resubmitted after a hold.** The sweep never sends a message older than 15 minutes. Always set both columns as in (b): with `debtor_standing_next_at` NULL nothing would pick the message up.
 
-A failure that proves nothing left, such as a refused connection, clears the claim automatically. That message stays `VALIDATED` with no retry time: it is not sent later on its own, and no alert reports it. Close it with `reject`.
+A failure that proves nothing was sent, such as a refused connection or an open circuit breaker, is not a hold. The claim is cleared and the next check is scheduled in one write, so the message is checked and submitted again within the bounded retry below. If the scheme stays unreachable, the message is rejected with `TECHNICAL_ERROR`. Any other failure, such as a timeout, keeps the claim.
 
 ## Bank-own transfers released by treasury
 

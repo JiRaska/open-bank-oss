@@ -21,7 +21,8 @@ import java.util.UUID
 
 /**
  * Claims an MT103 before the scheme call (#19437). A message that may already have been sent
- * stays VALIDATED. The claim is cleared only when the gateway proves the request never left.
+ * stays VALIDATED. The claim is cleared only when the gateway proves the request never left, and the
+ * message is then checked and submitted again within the bounded retry (#15724).
  *
  * The debtor standing check (#15724) is the last thing before the claim. A message that already
  * carries a claim is returned before that check, so it can never be rejected by it.
@@ -54,7 +55,7 @@ class SwiftSchemeDispatch(
         } catch (ex: CancellationException) {
             throw ex
         } catch (ex: SchemeGatewayUnavailableException) {
-            if (!ex.requestLeftThisProcess) repo.clearSchemeDispatch(message.id)
+            if (!ex.requestLeftThisProcess) standing.reopen(message.id)
             log.warnf(ex, "SWIFT message %s held after scheme submission failure", message.id)
             return repo.findById(message.id) ?: message
         } catch (ex: Exception) {

@@ -97,7 +97,6 @@ class SwiftServiceTest {
     @BeforeEach
     fun stubDispatchClaim() {
         coEvery { repo.claimSchemeDispatch(any(), any()) } returns true
-        coEvery { repo.clearSchemeDispatch(any()) } returns Unit
         coEvery { repo.findById(any()) } returns null
     }
 
@@ -542,7 +541,7 @@ class SwiftServiceTest {
 
         assertThat(result.status).isEqualTo(SwiftStatus.VALIDATED)
         coVerify(exactly = 1) { repo.claimSchemeDispatch(any(), any()) }
-        coVerify(exactly = 0) { repo.clearSchemeDispatch(any()) }
+        coVerify(exactly = 0) { standing.reopen(any()) }
         coVerify(exactly = 0) {
             repo.saveWithOutbox(
                 match { it.status == SwiftStatus.SENT || it.status == SwiftStatus.REJECTED },

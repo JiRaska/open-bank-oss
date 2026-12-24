@@ -78,6 +78,25 @@ class SwiftDebtorStandingRetryRepository : SwiftDebtorStandingRetryPort {
             }
         }.awaitSuspending()
 
+    override suspend fun reopen(id: UUID, now: Instant, backoff: RedriveBackoff) {
+        Panache.withTransaction {
+            Panache.getSession().chain { session ->
+                session.createNativeQuery<Any>("$ATTEMPTS_SQL AND $CLAIMED FOR UPDATE")
+                    .setParameter("id", id)
+                    .resultList
+                    .chain { rows ->
+                        val counted = rows.firstOrNull() ?: return@chain Uni.createFrom().item(0)
+                        val attempts = (counted as Number).toInt()
+                        val spent = attempts >= backoff.maxAttempts
+                        session.createNativeMutationQuery(REOPEN_SQL)
+                            .setParameter("id", id)
+                            .setParameter("nextAt", if (spent) now else now.plus(backoff.delayAfter(attempts + 1)))
+                            .executeUpdate()
+                    }
+            }
+        }.awaitSuspending()
+    }
+
     override suspend fun cancel(id: UUID) {
         Panache.withTransaction {
             Panache.getSession().chain { session ->
@@ -88,6 +107,7 @@ class SwiftDebtorStandingRetryRepository : SwiftDebtorStandingRetryPort {
 
     private companion object {
         const val UNSENT = "message_type = 'MT103' AND status = 'VALIDATED' AND scheme_dispatched_at IS NULL"
+        const val CLAIMED = "message_type = 'MT103' AND status = 'VALIDATED' AND scheme_dispatched_at IS NOT NULL"
         const val DUE = "$UNSENT AND debtor_standing_next_at IS NOT NULL AND debtor_standing_next_at <= :now"
 
         const val DUE_SQL = "SELECT id FROM swift_messages WHERE $DUE ORDER BY debtor_standing_next_at LIMIT :limit"
@@ -95,6 +115,9 @@ class SwiftDebtorStandingRetryRepository : SwiftDebtorStandingRetryPort {
         const val ATTEMPTS_SQL = "SELECT debtor_standing_attempts FROM swift_messages WHERE id = :id"
 
         const val SCHEDULE_SQL = "UPDATE swift_messages SET debtor_standing_attempts = :attempts, " +
+            "debtor_standing_next_at = :nextAt WHERE id = :id"
+
+        const val REOPEN_SQL = "UPDATE swift_messages SET scheme_dispatched_at = NULL, " +
             "debtor_standing_next_at = :nextAt WHERE id = :id"
 
         const val CANCEL_SQL = "UPDATE swift_messages SET debtor_standing_next_at = NULL " +

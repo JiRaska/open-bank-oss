@@ -64,6 +64,9 @@ class SwiftDebtorStanding(
     /** Takes the message off the retry schedule because something else now holds it. */
     suspend fun cancelRetry(id: UUID) = retry.cancel(id)
 
+    /** The submission provably never left: the claim goes and the next check is scheduled in one write. */
+    suspend fun reopen(id: UUID) = retry.reopen(id, Instant.now(clock), policy.toBackoff())
+
     fun leaseUntil(now: Instant): Instant = policy.leaseUntil(now)
 
     private suspend fun defer(message: SwiftMessage): SwiftMessage {
@@ -97,7 +100,7 @@ class SwiftDebtorStanding(
          */
         const val REJECTION_REASON = "PAYMENT_NOT_EXECUTED"
 
-        /** The account could not be checked in time: a technical problem, not a finding about the customer. */
+        /** The account could not be checked, or the scheme not reached, in time: a technical problem, not a finding about the customer. */
         const val NO_ANSWER_REASON = "TECHNICAL_ERROR"
     }
 }

@@ -93,12 +93,6 @@ class SwiftRepositoryImpl(
             }
         }.awaitSuspending()?.toDomain() ?: error("SWIFT message not found: ${msg.id}")
 
-    override suspend fun clearSchemeDispatch(id: UUID) {
-        Panache.withTransaction {
-            update("schemeDispatchedAt = null where id = ?1", id)
-        }.awaitSuspending()
-    }
-
     private companion object {
         const val UNSENT = "id = :id AND scheme_dispatched_at IS NULL AND status = 'VALIDATED'"
 

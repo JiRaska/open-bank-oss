@@ -9,8 +9,8 @@ import java.util.UUID
 
 /**
  * Durable retry of the debtor standing check (#15724). A message is put on the schedule when it
- * is stored for release ([SwiftRepository.save]) and again by [defer], only while it is VALIDATED and
- * not handed to the scheme. A VALIDATED message without a scheduled time is invisible here.
+ * is stored for release ([SwiftRepository.save]) and again by [defer] and [reopen], only while it is
+ * VALIDATED and not handed to the scheme. A VALIDATED message without a scheduled time is invisible here.
  */
 interface SwiftDebtorStandingRetryPort {
 
@@ -28,6 +28,12 @@ interface SwiftDebtorStandingRetryPort {
      * written. Null when the message is no longer VALIDATED and unsent.
      */
     suspend fun defer(id: UUID, now: Instant, backoff: RedriveBackoff): RescheduleOutcome?
+
+    /**
+     * Clears the scheme claim and schedules the next check in one write. Only for a submission that provably
+     * never left. When the retries are used up the message is due at once, and the sweep then rejects it.
+     */
+    suspend fun reopen(id: UUID, now: Instant, backoff: RedriveBackoff)
 
     /** Takes the message off the schedule. */
     suspend fun cancel(id: UUID)

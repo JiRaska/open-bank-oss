@@ -7,6 +7,7 @@ package com.openbank.swift.integration
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.swift.application.port.out.DebtorStanding
 import com.openbank.swift.application.port.out.SchemeGatewayPort
+import com.openbank.swift.application.port.out.SchemeGatewayUnavailableException
 import com.openbank.swift.application.port.out.SchemeSubmissionOutcome
 import com.openbank.swift.application.port.out.SettlementOutcome
 import com.openbank.swift.application.port.out.SettlementPort
@@ -70,6 +71,7 @@ class SwiftDebtorStandingRetryIT {
     class CountingScheme : SchemeGatewayPort {
         override suspend fun submit(message: SwiftMessage): SchemeSubmissionOutcome {
             submissions.computeIfAbsent(message.id) { AtomicInteger() }.incrementAndGet()
+            message.orderingCustomerAccountId?.let { schemeFailures[it] }?.invoke()
             return SchemeSubmissionOutcome(true, null, "<pacs.008/>")
         }
     }
@@ -96,7 +98,10 @@ class SwiftDebtorStandingRetryIT {
     lateinit var held: SwiftSchemeDispatchQuery
 
     @AfterEach
-    fun reset() = StubAccountStandingPort.answers.clear()
+    fun reset() {
+        StubAccountStandingPort.answers.clear()
+        schemeFailures.clear()
+    }
 
     @Test
     fun `an account that may not be debited rejects the message unsent, with a neutral reason and one event`() {
@@ -213,8 +218,44 @@ class SwiftDebtorStandingRetryIT {
         val id = UUID.fromString(send(account)["id"] as String)
         update("update swift_messages set debtor_standing_next_at = now() + interval '1 hour' where id = ?", id)
         assertThat(onContext { repository.claimSchemeDispatch(id, Instant.now()) }).isTrue()
-        onContext { repository.clearSchemeDispatch(id) }
-        assertThat(count("$ROW and status = 'VALIDATED' and debtor_standing_next_at is null", id)).isEqualTo(1)
+        assertThat(count("$ROW and debtor_standing_next_at is null", id)).isEqualTo(1)
+    }
+
+    @Test
+    fun `a refused scheme connection reopens the message and the sweep submits it again`() {
+        val account = accountAnswering { DebtorStanding.ALLOWED }
+        schemeFailures[account] = { refuse(leftThisProcess = false) }
+        val id = UUID.fromString(send(account)["id"] as String)
+        assertThat(stranded(id)).isZero()
+
+        schemeFailures.remove(account)
+        await(id, "COMPLETED")
+        assertThat(count("$ROW and scheme_dispatched_at is not null", id)).isEqualTo(1)
+    }
+
+    @Test
+    fun `a scheme that stays unreachable ends in one rejection with the technical reason`() {
+        val account = accountAnswering { DebtorStanding.ALLOWED }
+        schemeFailures[account] = { refuse(leftThisProcess = false) }
+        val id = UUID.fromString(send(account)["id"] as String)
+        await(id, "REJECTED")
+        assertThat(count("$ROW and rejection_reason = 'TECHNICAL_ERROR' and scheme_dispatched_at is null", id))
+            .isEqualTo(1)
+        assertThat(count(EVENT, id)).isEqualTo(1)
+        // The first submission and the two retries of this profile.
+        assertThat(sentToScheme(id)).isEqualTo(3)
+        assertThat(stranded(id)).isZero()
+    }
+
+    @Test
+    fun `a scheme failure that may have sent the message keeps the claim and is not retried`() {
+        val account = accountAnswering { DebtorStanding.ALLOWED }
+        schemeFailures[account] = { refuse(leftThisProcess = true) }
+        val id = UUID.fromString(send(account)["id"] as String)
+        schemeFailures.remove(account)
+        Thread.sleep(SETTLE_MS)
+        assertThat(count("$ROW and status = 'VALIDATED' and scheme_dispatched_at is not null", id)).isEqualTo(1)
+        assertThat(sentToScheme(id)).isEqualTo(1)
     }
 
     /** The release breaks off after the message was stored, as in a crash before any answer. */
@@ -277,9 +318,11 @@ class SwiftDebtorStandingRetryIT {
 
     /** The two manual ways out in the operations page, statement by statement. */
     @Test
-    fun `a held message that was sent is booked once, and one that was not is closed by a reject`() {
+    fun `a held message that was sent is booked once, and one that was not is rejected by the sweep`() {
         val source = UUID.fromString(send(accountAnswering { DebtorStanding.UNAVAILABLE })["id"] as String)
         val claimedAt = Instant.now().minusSeconds(3_600)
+        // As in the operations page: a held message is always older than the retry deadline.
+        update("update swift_messages set created_at = now() - interval '2 hours' where id = ?", source)
         val accepted = copyAsUnscheduled(source)
         val neverReceived = copyAsUnscheduled(source)
         listOf(accepted, neverReceived).forEach { id ->
@@ -297,13 +340,12 @@ class SwiftDebtorStandingRetryIT {
         assertThat(sentToScheme(accepted)).isZero()
 
         update(
-            "update swift_messages set scheme_dispatched_at = null where id = ? " +
+            "update swift_messages set scheme_dispatched_at = null, debtor_standing_next_at = now() where id = ? " +
                 "and status = 'VALIDATED' and scheme_dispatched_at < now() - interval '15 minutes'",
             neverReceived,
         )
-        given().contentType("application/json").body("""{"reason":"not received by the scheme"}""")
-            .post("/api/v1/swift/$neverReceived/reject").then().statusCode(200)
-        assertThat(count("$ROW and status = 'REJECTED'", neverReceived)).isEqualTo(1)
+        await(neverReceived, "REJECTED")
+        assertThat(count(EVENT, neverReceived)).isEqualTo(1)
         assertThat(sentToScheme(neverReceived)).isZero()
     }
 
@@ -333,6 +375,15 @@ class SwiftDebtorStandingRetryIT {
         }
         assertThat(stored).isZero()
     }
+
+    private fun refuse(leftThisProcess: Boolean): Nothing =
+        throw SchemeGatewayUnavailableException(RuntimeException("no answer"), leftThisProcess)
+
+    /** VALIDATED with neither a claim nor a retry time: nothing would move the message any more. */
+    private fun stranded(id: UUID): Int = count(
+        "$ROW and status = 'VALIDATED' and scheme_dispatched_at is null and debtor_standing_next_at is null",
+        id,
+    )
 
     private fun assertDecisionRefused(seen: SwiftMessage, decision: SwiftStatus) {
         val event = OutboxMessage(aggregateId = seen.id, eventType = "swift.message.status-changed", payload = "{}")
@@ -413,5 +464,8 @@ class SwiftDebtorStandingRetryIT {
         private const val EVENT = "select count(*) from swift_outbox where aggregate_id = ?"
 
         val submissions = ConcurrentHashMap<UUID, AtomicInteger>()
+
+        /** Per ordering account: throws in place of the scheme's answer. */
+        val schemeFailures = ConcurrentHashMap<UUID, () -> Unit>()
     }
 }

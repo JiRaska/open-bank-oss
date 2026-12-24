@@ -501,7 +501,8 @@ components:
           description: >-
             Why the message is REJECTED. `PAYMENT_NOT_EXECUTED` means it was not sent and nothing
             was booked; no further detail is given. `TECHNICAL_ERROR` means the same, because a
-            check could not be completed in time; the payment may be submitted again.
+            check could not be completed or the scheme not be reached in time; the payment may be
+            submitted again.
         schemeDispatchedAt:
           type: string
           format: date-time

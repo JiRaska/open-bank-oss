@@ -131,7 +131,7 @@ WHERE id = '<messageId>' AND message_type = 'MT103' AND status = 'VALIDATED'
 
 -- (b) The scheme REJECTED it, or PROVABLY has no such message.
 UPDATE swift_messages
-SET scheme_dispatched_at = NULL
+SET scheme_dispatched_at = NULL, debtor_standing_next_at = now()
 WHERE id = '<messageId>' AND message_type = 'MT103' AND status = 'VALIDATED'
   AND scheme_dispatched_at < now() - interval '15 minutes';
 ```
@@ -139,11 +139,11 @@ WHERE id = '<messageId>' AND message_type = 'MT103' AND status = 'VALIDATED'
 **3. Dokonči ji.**
 
 - Po (a) zprávu během několika minut zaúčtuje opakování zaúčtování, pod obvyklým klíčem a bez volání schématu. Ověř stav `COMPLETED` a vyplněné `booking_proven_at`. Jinak pokračuj podle [runbooku 0032](https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#swift-outbound-booking). Ruční změna nepublikuje událost `SENT`; `COMPLETED` se publikuje jako obvykle.
-- Po (b) zavolej `POST /api/v1/swift/{id}/reject`. Zapíše odmítnutí a publikuje událost. Zákazník pak může platbu zadat znovu jako novou.
+- Po (b) zprávu do minuty převezme plánovač kontroly účtu, a protože je starší než 15 minut, odmítne ji neodeslanou s důvodem `TECHNICAL_ERROR` a publikuje událost. Ověř stav `REJECTED`. Zákazník pak může platbu zadat znovu jako novou.
 
-**Stejnou zprávu se nepokoušej odeslat znovu.** Po vymazání sloupce zůstane `debtor_standing_next_at` NULL, takže zprávu nic nepřevezme. Plánovač by potřeboval tento čas nastavit, ale zprávu starší než 15 minut místo odeslání odmítne s `TECHNICAL_ERROR`.
+**Zadrženou zprávu nelze odeslat znovu.** Plánovač nikdy neodešle zprávu starší než 15 minut. Vždy nastav oba sloupce jako v (b): s `debtor_standing_next_at` NULL by zprávu nic nepřevzalo.
 
-Selhání, které prokáže, že nic neodešlo, například odmítnuté spojení, claim vymaže samo. Taková zpráva zůstane `VALIDATED` bez času opakování: sama se později neodešle a žádný alarm ji nehlásí. Uzavři ji voláním `reject`.
+Selhání, které prokáže, že nic neodešlo, například odmítnuté spojení nebo otevřený circuit breaker, není zadržení. Claim se vymaže a další kontrola se naplánuje jedním zápisem, takže se zpráva zkontroluje a odešle znovu v rámci omezeného opakování níže. Zůstane-li schéma nedostupné, zpráva se odmítne s `TECHNICAL_ERROR`. Každé jiné selhání, například timeout, claim ponechá.
 
 ## Testy & pokrytí
 

@@ -101,7 +101,6 @@ class SwiftServiceDebtorStandingTest {
     @BeforeEach
     fun stubDispatchClaim() {
         coEvery { repo.claimSchemeDispatch(any(), any()) } returns true
-        coEvery { repo.clearSchemeDispatch(any()) } returns Unit
         coEvery { repo.findById(any()) } returns null
     }
 
@@ -218,7 +217,7 @@ class SwiftServiceDebtorStandingTest {
     }
 
     @Test
-    fun `a scheme call that proved nothing was sent clears the dispatch claim`(): Unit = runBlocking {
+    fun `a scheme call that proved nothing was sent reopens the message for the bounded retry`(): Unit = runBlocking {
         coEvery { repo.findByIdempotencyKey("idem-1") } returns null
         coEvery { repo.save(match { it.status == SwiftStatus.VALIDATED }, any()) } answers { firstArg() }
         coEvery { schemeGatewayPort.submit(any()) } throws
@@ -227,7 +226,19 @@ class SwiftServiceDebtorStandingTest {
         val result = serviceWithFlag.send(command())
 
         assertThat(result.status).isEqualTo(SwiftStatus.VALIDATED)
-        coVerify(exactly = 1) { repo.clearSchemeDispatch(any()) }
+        coVerify(exactly = 1) { standingRetry.reopen(result.id, Instant.now(clock), policy.toBackoff()) }
+        coVerify(exactly = 1) { schemeGatewayPort.submit(any()) }
+    }
+
+    @Test
+    fun `a scheme call that may have been sent keeps the claim`(): Unit = runBlocking {
+        coEvery { repo.findByIdempotencyKey("idem-1") } returns null
+        coEvery { repo.save(match { it.status == SwiftStatus.VALIDATED }, any()) } answers { firstArg() }
+        coEvery { schemeGatewayPort.submit(any()) } throws
+            SchemeGatewayUnavailableException(RuntimeException("timeout"), requestLeftThisProcess = true)
+
+        assertThat(serviceWithFlag.send(command()).status).isEqualTo(SwiftStatus.VALIDATED)
+        coVerify(exactly = 0) { standingRetry.reopen(any(), any(), any()) }
     }
 
     @Test
