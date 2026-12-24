@@ -51,11 +51,24 @@ class SafeVertxContextTest {
         return dup
     }
 
+    /**
+     * Returns once a caller is suspended on [f]. A fixed delay is not enough: on a loaded machine the
+     * stage could complete before `await()` was reached, and `await()` then returns without suspending,
+     * so there is no resume to test.
+     */
+    private fun awaitSuspendedCaller(f: CompletableFuture<*>) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (f.numberOfDependents == 0 && System.nanoTime() < deadline) Thread.sleep(1)
+    }
+
     /** Stands in for an async REST client: completes on ANOTHER Vert.x context's thread. */
     private fun completedOnAnotherContext(): CompletionStage<String> {
         val f = CompletableFuture<String>()
         val other = VertxContext.createNewDuplicatedContext(vertx.orCreateContext)
-        vertx.setTimer(20) { other.runOnContext { f.complete("rest") } }
+        Thread({
+            awaitSuspendedCaller(f)
+            other.runOnContext { f.complete("rest") }
+        }, "rest-client-like").start()
         return f
     }
 
@@ -63,7 +76,7 @@ class SafeVertxContextTest {
     private fun completedOnPlainThread(): CompletionStage<String> {
         val f = CompletableFuture<String>()
         Thread({
-            Thread.sleep(20)
+            awaitSuspendedCaller(f)
             f.complete("jdk")
         }, "jdk-http-like").start()
         return f
