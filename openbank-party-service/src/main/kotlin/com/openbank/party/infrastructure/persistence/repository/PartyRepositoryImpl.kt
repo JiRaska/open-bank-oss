@@ -393,7 +393,7 @@ class PartyDocumentRepositoryImpl :
             it.verifiedAt = doc.verifiedAt
             it.createdAt = doc.createdAt
         }
-        Panache.withTransaction { persist(e) }.awaitSuspending()
+        storeForParty(doc.partyId) { persist(e) }.awaitSuspending()
         return doc
     }
 
@@ -431,7 +431,7 @@ class PartyDocumentFileRepositoryImpl :
             it.scannedAt = file.scannedAt
             it.scanSignature = file.scanSignature
         }
-        Panache.withTransaction { persist(e) }.awaitSuspending()
+        storeForParty(file.partyId) { persist(e) }.awaitSuspending()
         return file
     }
 
@@ -487,7 +487,7 @@ class PartyPayeeRepositoryImpl :
     // constraint to fail an INSERT and catching that, so a re-save is a normal managed-entity
     // flush (bumps createdAt, keeps payeeId stable) instead of exception-driven control flow.
     override suspend fun save(payee: Payee): Payee {
-        Panache.withTransaction {
+        storeForParty(payee.partyId) {
             find("partyId = ?1 AND iban = ?2", payee.partyId, payee.iban).firstResult().flatMap { existing ->
                 if (existing != null) {
                     existing.name = payee.name

@@ -26,6 +26,9 @@ class PartyErasureBlockedException(val blockers: List<ErasureBlocker>) :
 class PartyErasureGroupChangedException :
     Conflict("The party was merged with another one during the request; nothing was erased. Repeat the request")
 
+/** Data that arrives for a party after its erasure is refused, so that it does not come back. */
+class ErasedPartyException : Conflict("The party has been erased")
+
 class PartyErasureHoldConflictException(message: String) : Conflict(message)
 
 enum class ErasureHoldReason { LITIGATION, COMPLAINT_OR_DISPUTE, AUTHORITY_REQUEST, AML_INVESTIGATION }
