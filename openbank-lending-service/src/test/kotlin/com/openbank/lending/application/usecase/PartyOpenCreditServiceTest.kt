@@ -7,13 +7,13 @@ package com.openbank.lending.application.usecase
 import com.openbank.lending.application.port.out.DeclineReviewRepository
 import com.openbank.lending.application.port.out.LoanApplicationRepository
 import com.openbank.lending.application.port.out.LoanRepository
-import com.openbank.lending.domain.model.AmortizationMethod
 import com.openbank.lending.domain.model.Loan
 import com.openbank.lending.domain.model.LoanApplication
 import com.openbank.lending.domain.model.LoanStatus
 import com.openbank.libs.domain.identifiers.LoanApplicationId
 import com.openbank.libs.domain.identifiers.LoanId
 import com.openbank.libs.domain.money.Money
+import com.openbank.libs.lending.AmortizationMethod
 import com.openbank.libs.lending.origination.OriginationState
 import io.mockk.every
 import io.mockk.mockk
