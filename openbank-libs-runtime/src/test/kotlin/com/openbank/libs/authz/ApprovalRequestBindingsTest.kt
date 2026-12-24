@@ -336,7 +336,7 @@ class ApprovalRequestBindingsTest {
         override suspend fun render(action: String, resourceId: String?, arguments: Map<String, Any?>) = text
     }
 
-    private fun bindRendered(text: String, note: String = "rent") = runBlocking {
+    private fun bindRendered(text: String, note: String = "rent"): ApprovalRequestBinding = runBlocking {
         ApprovalRequestBindings.of(
             makeCtx(twoArgsMethod, BigDecimal.ONE, note),
             "payment.create",
