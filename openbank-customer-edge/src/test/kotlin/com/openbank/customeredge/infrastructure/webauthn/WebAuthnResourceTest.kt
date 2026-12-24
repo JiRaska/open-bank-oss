@@ -6,12 +6,15 @@ package com.openbank.customeredge.infrastructure.webauthn
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.openbank.customeredge.infrastructure.rest.ClosedPartyGuard
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import java.util.Base64
 
 /**
  * Unit tests for [WebAuthnResource]'s gates that don't require exercising real webauthn4j crypto
@@ -27,6 +30,8 @@ class WebAuthnResourceTest {
     private val keycloakClient = mockk<WebAuthnKeycloakClient>()
     private val deviceSessions = mockk<DeviceSessionStore>(relaxed = true)
 
+    private val closedParties = mockk<ClosedPartyGuard> { every { refusalFor(any()) } returns null }
+
     private val resource = WebAuthnResource(
         ticketService,
         challengeStore,
@@ -34,6 +39,7 @@ class WebAuthnResourceTest {
         keycloakClient,
         deviceSessions,
         ObjectMapper(),
+        closedParties,
     ).apply {
         rpId = "open-bank.tech"
         origin = "https://open-bank.tech"
@@ -250,5 +256,36 @@ class WebAuthnResourceTest {
 
         assertThat(resp.status).isEqualTo(401)
         verify(exactly = 0) { keycloakClient.impersonate(any()) }
+    }
+
+    // ---- closed party: no credential and no session ----------------------------------------
+
+    private val refusal = Response.status(403).entity(mapOf("code" to ClosedPartyGuard.REFUSAL_CODE)).build()
+
+    @Test
+    fun `a closed party cannot start or finish enrolling a credential`() {
+        every { ticketService.verify("ticket") } returns "closed"
+        every { closedParties.refusalFor("closed") } returns refusal
+
+        val completion = RegistrationCompleteRequestDto("credential", "client-data", "attestation")
+        assertThat(resource.registerBegin("Bearer ticket").status).isEqualTo(403)
+        assertThat(resource.registerComplete("Bearer ticket", completion).status).isEqualTo(403)
+        verify(exactly = 0) { challengeStore.save(any(), any()) }
+        verify(exactly = 0) { keycloakClient.impersonate(any()) }
+    }
+
+    @Test
+    fun `a session refresh gives a closed party neither a token nor a new device session`() {
+        val claims = Base64.getUrlEncoder().withoutPadding()
+            .encodeToString("""{"sub":"user","party_id":"closed"}""".toByteArray())
+        every { deviceSessions.consume("device") } returns "user"
+        every { keycloakClient.impersonate("user") } returns ("header.$claims.signature" to "refresh")
+        every { closedParties.refusalFor("closed") } returns refusal
+
+        val response = resource.sessionRefresh(SessionRefreshRequestDto("device"))
+
+        assertThat(response.status).isEqualTo(403)
+        assertThat(response.entity.toString()).doesNotContain(claims, "refresh")
+        verify(exactly = 0) { deviceSessions.issue(any()) }
     }
 }

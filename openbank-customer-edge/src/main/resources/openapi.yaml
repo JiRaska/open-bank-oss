@@ -79,7 +79,9 @@ info:
   # 1.109.0 -> 1.110.0 (#15751): additive, POST /credit-applications/{applicationId}/decline-review.
   # 1.110.0 -> 1.111.0: additive — GET /me/protected-account and
   # /me/protected-account/accounts/{accountId} (debtor's own §304c protected-account status).
-  version: 1.111.0
+  # 1.111.0 -> 1.113.0: additive — the 403 code SERVICE_NOT_AVAILABLE on any route (1.112.0 is claimed
+  # by an open change to this file).
+  version: 1.113.0
   description: >-
     Customer-facing edge proxy (ADR-0065). Single internet-facing entry point for the
     retail customer app. Validates JWTs from the openbank-customers Keycloak realm,
@@ -89,6 +91,10 @@ info:
     Onboarding (ADR-0069): /onboarding/start is unauthenticated (party creation before
     Keycloak user exists). /onboarding/account requires a valid customer session and
     enforces the KYC gate (party must be ACTIVE) before opening a bank account.
+
+    Any route may answer 403 with the code SERVICE_NOT_AVAILABLE when the party of the session is
+    closed. The answer is final for that session; the client should sign out and not retry. Signing
+    in and refreshing a session answer the same.
   license:
     name: Apache-2.0
     url: https://www.apache.org/licenses/LICENSE-2.0
