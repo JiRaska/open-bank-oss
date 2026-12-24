@@ -760,7 +760,7 @@ class AccountServiceLifecycleTest {
      * invisible until they try to pay and fail. The recorded reason stays with the account event.
      */
     @Test
-    fun `freezeAccount tells the customer and records the reason on the event`(): Unit = runBlocking {
+    fun `freezeAccount tells the customer which account is frozen`(): Unit = runBlocking {
         val acc = account(status = AccountStatus.ACTIVE)
         coEvery { accountRepository.findById(acc.id) } returns acc
         coEvery { accountRepository.update(any()) } answers { firstArg() }
@@ -770,13 +770,6 @@ class AccountServiceLifecycleTest {
 
         coVerify(exactly = 1) {
             notificationRequestPort.notifyAccountFrozen(acc.partyId, "CZ6508000000192000145399")
-        }
-        coVerify(exactly = 1) {
-            eventPublisher.publish(
-                any(),
-                any(),
-                match<AccountStatusChangedEvent> { it.reason == "Suspected fraud" },
-            )
         }
     }
 

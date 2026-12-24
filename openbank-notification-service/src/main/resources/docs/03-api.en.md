@@ -33,6 +33,10 @@ Party-scoped history includes an optional `proposalId` for `MCP_PAYMENT_DRAFT` w
 
 Get a single notification by `notificationId` (uuid). Returns the full record including `body`. `404` if not found.
 
+### Account restriction text
+
+`ACCOUNT_FROZEN` has one fixed text in Czech and English, the same for every restriction. It names the account and asks the customer to contact support. The `reason` variable is accepted and not rendered. A read for a customer returns this text; staff read the stored record.
+
 ## Devices (push token registry)
 
 ### `POST /api/v1/devices`

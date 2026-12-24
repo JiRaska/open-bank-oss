@@ -33,6 +33,10 @@ Historie omezená na konkrétní profil vrací nepovinné `proposalId` u oznáme
 
 Získá jednu notifikaci podle `notificationId` (uuid). Vrací plný záznam včetně `body`. `404`, pokud nenalezeno.
 
+### Text o omezení účtu
+
+`ACCOUNT_FROZEN` má jeden pevný text v češtině a angličtině, stejný pro každé omezení. Uvádí účet a vyzývá zákazníka, aby kontaktoval podporu. Proměnná `reason` se přijímá, ale nevykresluje. Čtení pro zákazníka vrací tento text, personál čte uložený záznam.
+
 ## Zařízení (registr push tokenů)
 
 ### `POST /api/v1/devices`
