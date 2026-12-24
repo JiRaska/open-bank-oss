@@ -1921,6 +1921,7 @@ public final class com/openbank/libs/productrevision/shadow/ProductShadowRecorde
 	public static final field DIVERGED Ljava/lang/String;
 	public static final field INPUTS Ljava/lang/String;
 	public static final field NOT_COMPARABLE Ljava/lang/String;
+	public static final field RETRIED Ljava/lang/String;
 	public fun <init> (Lio/micrometer/core/instrument/MeterRegistry;Ljava/lang/String;)V
 	public final fun compared (Ljava/lang/String;Ljava/lang/String;Z)V
 	public final fun inputQueued ()V
