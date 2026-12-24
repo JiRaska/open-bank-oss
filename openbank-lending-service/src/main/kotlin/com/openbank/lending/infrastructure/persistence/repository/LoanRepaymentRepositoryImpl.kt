@@ -32,12 +32,12 @@ import java.util.UUID
 
 @ApplicationScoped
 // One adapter method per port method (hexagonal), like the fleet's other *RepositoryImpl.
-@Suppress("TooManyFunctions", "SpreadOperator") // persistAll takes only varargs
+@Suppress("TooManyFunctions")
 class LoanRepaymentRepositoryImpl(private val sf: Mutiny.SessionFactory) : LoanRepaymentRepository {
 
     override fun create(repayment: LoanRepayment): Uni<LoanRepayment> = sf.withTransaction { s ->
-        s.persist(repayment.toEntity())
-            .flatMap { s.persistAll(*repayment.lineEntities().toTypedArray()) }
+        repayment.lineEntities()
+            .fold(s.persist(repayment.toEntity())) { saved, line -> saved.flatMap { s.persist(line) } }
             // Flushed here so a broken uniqueness rule fails this call and not some later statement.
             .flatMap { s.flush() }
             .replaceWith(repayment)
