@@ -22,11 +22,10 @@ data class BomAlignmentInputs(
 fun bomAlignmentProblems(inputs: BomAlignmentInputs): List<String> = with(inputs) {
     val checked = declared.sorted().mapNotNull { gav ->
         val module = gav.substringBeforeLast(':')
-        // The compiler's own version, which the Kotlin plugin also adds as stdlib by itself.
-        if (module.startsWith("org.jetbrains.kotlin:") && gav.substringAfterLast(':') == kotlinVersion) {
-            return@mapNotNull null
-        }
-        (pins[module] ?: managed[module])?.let { gav to it }
+        // Kotlin follows the compiler, not the BOM; the plugin also adds stdlib at that version by itself.
+        val kotlin = module.startsWith("org.jetbrains.kotlin:")
+        if (kotlin && gav.substringAfterLast(':') == kotlinVersion) return@mapNotNull null
+        (pins[module] ?: managed[module]?.let { if (kotlin) kotlinVersion else it })?.let { gav to it }
     }
     if (checked.isEmpty()) return listOf("no hard-coded declaration to compare: the check would pass on nothing")
     val drift = checked.filter { (gav, expected) -> gav.substringAfterLast(':') != expected }.toMap()

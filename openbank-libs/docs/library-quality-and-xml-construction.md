@@ -205,7 +205,7 @@ when:
 Limits: dependencies on other configurations are not read. A version set only through `prefer` or
 another rich constraint without a required version is not seen. Coordinates that neither the BOM
 manages nor a pin covers are not checked, nor is an `org.jetbrains.kotlin` declaration at the catalog's
-`kotlin` version (it follows the compiler). Versions are ordered by their leading dot-separated numbers;
+`kotlin` version (it follows the compiler; one at another version is reported against the catalog's). Versions are ordered by their leading dot-separated numbers;
 qualifiers are ignored.
 
 Fix a failure by changing the literal; never downgrade to satisfy it. A new version also needs its
