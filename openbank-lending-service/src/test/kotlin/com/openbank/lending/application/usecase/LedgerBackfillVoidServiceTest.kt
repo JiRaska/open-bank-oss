@@ -19,7 +19,7 @@ import com.openbank.lending.domain.model.Loan
 import com.openbank.lending.domain.model.LoanInstallment
 import com.openbank.lending.domain.model.LoanRepayment
 import com.openbank.lending.domain.model.LoanStatus
-import com.openbank.lending.domain.model.RepaymentComponent
+import com.openbank.lending.domain.model.RepaymentAllocation
 import com.openbank.lending.domain.model.RepaymentSource
 import com.openbank.lending.infrastructure.persistence.entity.LedgerBackfillRequestEntity
 import com.openbank.lending.infrastructure.persistence.entity.LedgerBackfillVoidRequestEntity
@@ -144,7 +144,7 @@ class LedgerBackfillVoidServiceTest {
 
     private fun pendingRepayment() = LoanRepayment(
         id = UUID.randomUUID(), loanId = loan.id, source = RepaymentSource.AMOUNT, idempotencyKey = "k",
-        amount = eur("10.00"), allocationOrder = RepaymentComponent.DEFAULT_ORDER, lines = emptyList(),
+        amount = eur("10.00"), allocationOrder = RepaymentAllocation.DEFAULT_ORDER, lines = emptyList(),
         debitReference = "debit", businessDate = today, requestedBy = "officer", requestedAt = at,
     )
 

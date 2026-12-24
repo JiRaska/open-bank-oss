@@ -6,6 +6,7 @@ package com.openbank.lending.domain.model
 
 import com.openbank.libs.domain.identifiers.LoanId
 import com.openbank.libs.domain.money.Money
+import com.openbank.libs.product.ir.RepaymentComponent
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.util.UUID

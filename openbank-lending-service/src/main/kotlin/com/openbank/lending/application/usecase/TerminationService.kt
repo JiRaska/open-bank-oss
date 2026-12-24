@@ -20,7 +20,6 @@ import com.openbank.lending.domain.model.Loan
 import com.openbank.lending.domain.model.LoanInstallment
 import com.openbank.lending.domain.model.LoanStatus
 import com.openbank.lending.domain.model.LoanTerminationPolicy
-import com.openbank.lending.domain.model.RepaymentComponent
 import com.openbank.lending.domain.model.SettledAmounts
 import com.openbank.lending.infrastructure.compliance.CompliancePackGuard
 import com.openbank.lending.infrastructure.persistence.entity.SettlementQuoteEntity
@@ -33,6 +32,7 @@ import com.openbank.libs.lending.Delinquency
 import com.openbank.libs.lending.Settlement
 import com.openbank.libs.lending.SettlementQuote
 import com.openbank.libs.lending.compliance.TerminationGround
+import com.openbank.libs.product.ir.RepaymentComponent
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject

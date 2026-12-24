@@ -24,7 +24,6 @@ import com.openbank.lending.domain.model.LoanInstallment
 import com.openbank.lending.domain.model.LoanRepayment
 import com.openbank.lending.domain.model.LoanStatus
 import com.openbank.lending.domain.model.RepaymentAllocation
-import com.openbank.lending.domain.model.RepaymentComponent
 import com.openbank.lending.domain.model.RepaymentExceedsDueException
 import com.openbank.lending.domain.model.RepaymentLine
 import com.openbank.lending.domain.model.RepaymentSource
@@ -35,6 +34,7 @@ import com.openbank.libs.domain.identifiers.LoanId
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.idempotency.IdempotencyKeyReusedException
 import com.openbank.libs.messaging.SyntheticTaintKafkaRail
+import com.openbank.libs.product.ir.RepaymentComponent
 import io.smallrye.mutiny.Multi
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
@@ -164,7 +164,7 @@ class LoanRepaymentService(
     ): LoanRepayment {
         val id = Ids.newId()
         val today = AccountingClock.bank(clock).today()
-        val order = loan.allocationOrder ?: RepaymentComponent.DEFAULT_ORDER
+        val order = loan.allocationOrder ?: RepaymentAllocation.DEFAULT_ORDER
         val allocated = try {
             RepaymentAllocation.allocate(amount, RepaymentAllocation.dueOn(today, schedule), order)
         } catch (e: RepaymentExceedsDueException) {

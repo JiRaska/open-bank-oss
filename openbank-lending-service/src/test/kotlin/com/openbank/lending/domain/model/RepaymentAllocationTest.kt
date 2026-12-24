@@ -6,6 +6,7 @@ package com.openbank.lending.domain.model
 
 import com.openbank.libs.domain.identifiers.LoanId
 import com.openbank.libs.domain.money.Money
+import com.openbank.libs.product.ir.RepaymentComponent
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -32,7 +33,7 @@ class RepaymentAllocationTest {
     private val future = row(3, today.plusDays(1), "120.00", "8.00", "790.00")
     private val schedule = listOf(second, future, first)
 
-    private fun allocate(amount: String, order: List<RepaymentComponent> = RepaymentComponent.DEFAULT_ORDER) =
+    private fun allocate(amount: String, order: List<RepaymentComponent> = RepaymentAllocation.DEFAULT_ORDER) =
         RepaymentAllocation.allocate(eur(amount), RepaymentAllocation.dueOn(today, schedule), order)
             .map { Triple(it.installmentNumber, it.component, it.amount.amount.toPlainString()) }
 
@@ -90,7 +91,7 @@ class RepaymentAllocationTest {
         val fee = DueComponent(first.id, 1, first.dueDate, RepaymentComponent.FEES, eur("5.00"))
         val penalty = fee.copy(component = RepaymentComponent.PENALTY, outstanding = eur("2.00"))
 
-        val split = RepaymentAllocation.allocate(eur("6.00"), listOf(penalty, fee), RepaymentComponent.DEFAULT_ORDER)
+        val split = RepaymentAllocation.allocate(eur("6.00"), listOf(penalty, fee), RepaymentAllocation.DEFAULT_ORDER)
 
         assertThat(split.map { it.component to it.amount }).containsExactly(
             RepaymentComponent.FEES to eur("5.00"),
@@ -106,10 +107,10 @@ class RepaymentAllocationTest {
 
     @Test
     fun `an order is a non-empty list of distinct known components`() {
-        assertThat(RepaymentComponent.orderOf(listOf("INTEREST", "PRINCIPAL")))
+        assertThat(RepaymentAllocation.orderOf(listOf("INTEREST", "PRINCIPAL")))
             .containsExactly(RepaymentComponent.INTEREST, RepaymentComponent.PRINCIPAL)
         listOf(emptyList(), listOf("INTEREST", "INTEREST"), listOf("interest"), listOf("TIPS")).forEach {
-            assertThatThrownBy { RepaymentComponent.orderOf(it) }.isInstanceOf(IllegalArgumentException::class.java)
+            assertThatThrownBy { RepaymentAllocation.orderOf(it) }.isInstanceOf(IllegalArgumentException::class.java)
         }
     }
 

@@ -33,6 +33,7 @@ import com.openbank.libs.lending.compliance.PackProductType
 import com.openbank.libs.lending.compliance.TerminationGround
 import com.openbank.libs.lending.compliance.TerminationRules
 import com.openbank.libs.lending.origination.OriginationState
+import com.openbank.libs.product.ir.RepaymentComponent
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -274,8 +275,8 @@ class TerminationServiceTest {
         every { repayments.findPending(any()) } returns Uni.createFrom().nullItem()
         every { repayments.settledAfter(loan.id, quoted.createdAt) } returns Uni.createFrom().item(
             mapOf(
-                com.openbank.lending.domain.model.RepaymentComponent.PRINCIPAL to BigDecimal(repaidPrincipal),
-                com.openbank.lending.domain.model.RepaymentComponent.INTEREST to BigDecimal("30.00"),
+                RepaymentComponent.PRINCIPAL to BigDecimal(repaidPrincipal),
+                RepaymentComponent.INTEREST to BigDecimal("30.00"),
             ),
         )
         service.repayments = repayments

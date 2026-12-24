@@ -8,11 +8,11 @@ import com.openbank.lending.application.port.`in`.RepayLoanUseCase
 import com.openbank.lending.application.usecase.LoanRepaymentIncompleteException
 import com.openbank.lending.application.usecase.LoanRepaymentRefusedException
 import com.openbank.lending.domain.model.LoanRepayment
-import com.openbank.lending.domain.model.RepaymentComponent
 import com.openbank.lending.domain.model.RepaymentStatus
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.domain.identifiers.LoanId
 import com.openbank.libs.domain.money.Money
+import com.openbank.libs.product.ir.RepaymentComponent
 import io.quarkus.security.identity.SecurityIdentity
 import io.smallrye.mutiny.Uni
 import jakarta.annotation.security.RolesAllowed

@@ -8,9 +8,10 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.lending.application.port.out.CatalogLoanProfile
 import com.openbank.lending.application.port.out.CatalogLoanProfilePort
 import com.openbank.lending.domain.model.CatalogLoanSnapshot
-import com.openbank.lending.domain.model.RepaymentComponent
+import com.openbank.lending.domain.model.RepaymentAllocation
 import com.openbank.libs.lending.AmortizationMethod
 import com.openbank.libs.market.OfferingMarkets
+import com.openbank.libs.product.ir.RepaymentComponent
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import io.quarkus.oidc.client.filter.OidcClientFilter
 import io.smallrye.mutiny.Uni
@@ -88,7 +89,7 @@ private fun JsonNode.requiredText(field: String): String =
 private fun JsonNode.requiredAllocationOrder(): List<RepaymentComponent> {
     val order = path("allocationOrder")
     require(order.isArray && order.all(JsonNode::isTextual)) { "catalog attribute 'allocationOrder' is required" }
-    return RepaymentComponent.orderOf(order.map(JsonNode::asText))
+    return RepaymentAllocation.orderOf(order.map(JsonNode::asText))
 }
 
 private fun JsonNode.requiredInt(field: String): Int = requireNotNull(

@@ -8,7 +8,6 @@ import com.openbank.lending.application.port.out.LoanRepaymentRepository
 import com.openbank.lending.application.port.out.PendingRepayments
 import com.openbank.lending.domain.model.AllocatedComponent
 import com.openbank.lending.domain.model.LoanRepayment
-import com.openbank.lending.domain.model.RepaymentComponent
 import com.openbank.lending.domain.model.RepaymentLine
 import com.openbank.lending.domain.model.RepaymentSource
 import com.openbank.lending.domain.model.RepaymentStatus
@@ -20,6 +19,7 @@ import com.openbank.lending.infrastructure.persistence.mapper.toAllocationOrder
 import com.openbank.lending.infrastructure.persistence.mapper.toColumn
 import com.openbank.libs.domain.identifiers.LoanId
 import com.openbank.libs.domain.money.Money
+import com.openbank.libs.product.ir.RepaymentComponent
 import io.smallrye.mutiny.Multi
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped

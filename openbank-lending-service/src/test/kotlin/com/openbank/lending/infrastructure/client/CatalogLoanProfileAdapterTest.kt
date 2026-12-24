@@ -4,9 +4,9 @@
 package com.openbank.lending.infrastructure.client
 
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.openbank.lending.domain.model.RepaymentComponent
 import com.openbank.libs.lending.AmortizationMethod
 import com.openbank.libs.market.MarketCountry
+import com.openbank.libs.product.ir.RepaymentComponent
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test

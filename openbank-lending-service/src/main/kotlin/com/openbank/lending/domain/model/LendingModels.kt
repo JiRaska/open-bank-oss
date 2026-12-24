@@ -16,6 +16,7 @@ import com.openbank.libs.lending.Ifrs9Stage
 import com.openbank.libs.lending.origination.CreditProductKind
 import com.openbank.libs.lending.origination.OriginationState
 import com.openbank.libs.market.PassportMode
+import com.openbank.libs.product.ir.RepaymentComponent
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -198,7 +199,7 @@ data class Loan(
     /**
      * The repayment allocation order of the catalog revision this loan was originated against
      * (ADR-0264), copied at booking and never re-read from the catalog. Null = none pinned, which
-     * means [RepaymentComponent.DEFAULT_ORDER].
+     * means [RepaymentAllocation.DEFAULT_ORDER].
      */
     val allocationOrder: List<RepaymentComponent>? = null,
 )
