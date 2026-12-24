@@ -359,13 +359,7 @@ class WebApplicationExceptionMapper public constructor() : ExceptionMapper<WebAp
         val thrownStatus = exception.response?.status ?: SERVER_ERROR_FLOOR
         val downstream = exception.isRestClientProblem()
         val status = if (downstream && downstreamAsBadGateway) BAD_GATEWAY else thrownStatus
-        val code = when (status) {
-            401 -> ErrorCode.UNAUTHORIZED.code
-            403 -> ErrorCode.FORBIDDEN.code
-            404 -> ErrorCode.NOT_FOUND.code
-            409 -> ErrorCode.CONFLICT.code
-            else -> "HTTP_$status"
-        }
+        val code = codeFor(status)
         // ADR-0399: the ONE deny reason a caller is told. `step_up_required` is not a judgement about
         // who the caller is or what they may do (that stays anonymous below); it is an instruction
         // the client must act on — re-authenticate with a passkey and retry — and it cannot do so
@@ -386,6 +380,14 @@ class WebApplicationExceptionMapper public constructor() : ExceptionMapper<WebAp
         return Response.status(status)
             .entity(error)
             .build()
+    }
+
+    private fun codeFor(status: Int): String = when (status) {
+        401 -> ErrorCode.UNAUTHORIZED.code
+        403 -> ErrorCode.FORBIDDEN.code
+        404 -> ErrorCode.NOT_FOUND.code
+        409 -> ErrorCode.CONFLICT.code
+        else -> "HTTP_$status"
     }
 
     private fun logFailure(exception: WebApplicationException, status: Int, downstream: Boolean, id: String) {
