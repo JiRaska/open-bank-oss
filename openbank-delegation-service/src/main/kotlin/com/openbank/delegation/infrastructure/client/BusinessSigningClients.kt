@@ -203,7 +203,7 @@ class RestApprovalScaVerifier(@RestClient private val client: ApprovalScaRestCli
         val c = client.getChallenge(challengeId)
         val ok =
             c.partyId == partyId &&
-                c.purpose in INITIATOR_PURPOSES &&
+                c.purpose == PAYMENT_PURPOSE &&
                 c.status == COMPLETED &&
                 !c.consumedAt.isNullOrBlank()
         if (ok) ScaVerdict.VERIFIED else ScaVerdict.REFUSED
@@ -244,13 +244,6 @@ class RestApprovalScaVerifier(@RestClient private val client: ApprovalScaRestCli
     private companion object {
         const val PAYMENT_PURPOSE = "PAYMENT_INITIATION"
         const val APPROVAL_PURPOSE = "APPROVAL"
-
-        /**
-         * The initiator's own payment authentication. APPROVAL is how a SEPA payment is authenticated
-         * once payee verification is bound into it (#15759): the edge consumed it over the amount, the
-         * creditor and the hash of the verified result.
-         */
-        val INITIATOR_PURPOSES = setOf(PAYMENT_PURPOSE, APPROVAL_PURPOSE)
         const val COMPLETED = "COMPLETED"
         val CLIENT_ERRORS = 400..499
     }

@@ -53,8 +53,7 @@ interface ApprovalScaVerifier {
     /**
      * The initiator's payment SCA was consumed by customer-edge with dynamic linking to amount,
      * currency and creditor before the request is created. Verified by READ: the challenge must be
-     * the initiator's, a payment initiation (or, with payee verification bound in, an approval,
-     * #15759), completed AND consumed.
+     * the initiator's, a payment initiation, completed AND consumed.
      */
     suspend fun verifyConsumedInitiatorChallenge(challengeId: UUID, partyId: UUID): ScaVerdict
 
