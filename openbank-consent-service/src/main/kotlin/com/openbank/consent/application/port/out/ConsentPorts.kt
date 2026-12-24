@@ -68,7 +68,14 @@ interface ConsentRepository {
 }
 
 /** Read-model snapshot of an SCA challenge as fetched from the sca-service. */
-data class ScaChallengeSnapshot(val id: UUID, val partyId: UUID, val purpose: String, val status: String)
+data class ScaChallengeSnapshot(
+    val id: UUID,
+    val partyId: UUID,
+    val purpose: String,
+    val status: String,
+    /** The object the PSU signed for; null when the challenge names none. */
+    val approvalRequestId: String? = null,
+)
 
 /** Outbound port to the sca-service for resolving the state of an SCA challenge. */
 interface ScaChallengeClient {

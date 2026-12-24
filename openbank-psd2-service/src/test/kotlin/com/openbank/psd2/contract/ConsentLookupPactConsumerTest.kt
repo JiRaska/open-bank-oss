@@ -6,12 +6,14 @@ package com.openbank.psd2.contract
 
 import au.com.dius.pact.consumer.MockServer
 import au.com.dius.pact.consumer.dsl.LambdaDsl.newJsonBody
+import au.com.dius.pact.consumer.dsl.PactDslJsonRootValue
 import au.com.dius.pact.consumer.dsl.PactDslWithProvider
 import au.com.dius.pact.consumer.junit5.PactConsumerTestExt
 import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.psd2.infrastructure.client.ConsentRestResponse
 import com.openbank.psd2.infrastructure.client.ConsentServiceRestClient
@@ -29,7 +31,7 @@ import org.junit.jupiter.api.extension.ExtendWith
  * and `validateConsent` (`POST /api/v1/consents/{id}/validate`).
  *
  * Pinned by value where the value is the decision: `status` (ACTIVE) and `valid` (true / false).
- * [ConsentRestResponse] binds `id`, `partyId` and `status` non-null, so a rename fails to construct;
+ * [ConsentRestResponse] binds every field but `accountIbans` non-null, so a rename fails to construct;
  * [ConsentValidationRestResponse.valid] is what the AISP gate branches on, so a provider that
  * answered `valid: false` for a live consent would be caught here, not in production.
  *
@@ -46,7 +48,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 @PactTestFor(providerName = "openbank-consent-service", pactVersion = PactSpecVersion.V3)
 class ConsentLookupPactConsumerTest {
 
-    private val mapper = jacksonObjectMapper()
+    private val mapper = jacksonObjectMapper().registerModule(JavaTimeModule())
 
     private val validateBody: String = mapper.writeValueAsString(
         ValidateConsentRestRequest(
@@ -69,7 +71,14 @@ class ConsentLookupPactConsumerTest {
             newJsonBody { o ->
                 o.stringValue("id", PACT_CONSENT_ID)
                 o.stringValue("partyId", PACT_PARTY_ID)
+                // The TPP binding and the validity decision read these; a rename must fail here.
+                o.stringValue("granteeId", PACT_GRANTEE_ID)
+                o.stringType("granteeType", "BANK_AGENT")
                 o.stringValue("status", "ACTIVE")
+                o.minArrayLike("scopes", 1, PactDslJsonRootValue.stringType("ACCOUNTS_READ"), 1)
+                o.minArrayLike("accountIbans", 1, PactDslJsonRootValue.stringType(PACT_IBAN), 1)
+                // Fractional seconds are the provider's choice, so the instant is matched by shape.
+                o.stringMatcher("validTo", VALID_TO_SHAPE, "2027-01-15T00:00:00Z")
             }.build(),
         )
         .toPact()
@@ -126,6 +135,9 @@ class ConsentLookupPactConsumerTest {
         val consent = mapper.readValue(raw, ConsentRestResponse::class.java)
         assertThat(consent.partyId).isEqualTo(PACT_PARTY_ID)
         assertThat(consent.status).isEqualTo("ACTIVE")
+        assertThat(consent.granteeId).isEqualTo(PACT_GRANTEE_ID)
+        assertThat(consent.scopes).isNotEmpty()
+        assertThat(consent.accountIbans).isNotEmpty()
     }
 
     @Test
@@ -162,6 +174,8 @@ class ConsentLookupPactConsumerTest {
     private companion object {
         const val CONSUMER = "openbank-psd2-service"
         const val PROVIDER = "openbank-consent-service"
+
+        const val VALID_TO_SHAPE = "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}.*"
 
         const val ACTIVE_STATE = "an ACTIVE AISP consent covers the pact account for the pact grantee"
         const val UNKNOWN_STATE = "no consent exists with the pact unknown-consent id"

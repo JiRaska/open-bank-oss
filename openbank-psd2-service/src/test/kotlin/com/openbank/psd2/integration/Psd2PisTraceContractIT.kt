@@ -7,6 +7,8 @@ package com.openbank.psd2.integration
 import com.openbank.libs.testing.containers.PostgresRedisTestResource
 import com.openbank.libs.testing.trace.RecordingSpanExporter
 import com.openbank.libs.testing.trace.TraceContractProfile
+import com.openbank.psd2.application.port.out.TransactionServiceClient
+import com.openbank.psd2.domain.model.PaymentStatus
 import com.sun.net.httpserver.HttpServer
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
@@ -14,9 +16,12 @@ import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.TestProfile
 import io.restassured.RestAssured.given
+import jakarta.enterprise.context.ApplicationScoped
+import jakarta.enterprise.inject.Alternative
 import jakarta.inject.Inject
 import org.hamcrest.Matchers.notNullValue
 import org.junit.jupiter.api.Test
+import java.math.BigDecimal
 import java.net.InetSocketAddress
 import java.util.UUID
 
@@ -26,7 +31,7 @@ import java.util.UUID
  * psd2 is a gateway: V5 dropped its last own table (`psd2_outbox`), so unlike the other money-path
  * services there is no local INSERT to put in the same trace as the request. Its money-path write
  * is delegated — `PaymentInitiationService.initiatePayment` must first pass the consent gate
- * (`ResilientConsentServiceClient` → `RestConsentServiceClient` → real HTTP `POST
+ * (`ConsentServiceGateway` → `RestConsentServiceClient` → real HTTP `POST
  * /api/v1/consents/{id}/validate` on consent-service, M2M bearer from `OidcClientRequestReactiveFilter`)
  * before `TransactionServiceClient.initiatePayment` hands the instruction downstream. The
  * load-bearing evidence here is therefore *cross-service context propagation*: the consent
@@ -76,13 +81,37 @@ class Psd2PisTraceContractIT {
         )
 
         override fun getEnabledAlternatives(): MutableSet<Class<*>> =
-            mutableSetOf(PisIdempotencyFingerprintIT.AllowAllTppGuard::class.java)
+            mutableSetOf(
+                PisIdempotencyFingerprintIT.AllowAllTppGuard::class.java,
+                AcceptingRail::class.java,
+            )
+    }
+
+    /**
+     * The production rail refuses every payment until it is connected (#15016). This contract is about
+     * the consent check inside the request trace, so the submission after it is replaced.
+     */
+    @Alternative
+    @ApplicationScoped
+    class AcceptingRail : TransactionServiceClient {
+        override suspend fun initiatePayment(
+            debtorIban: String,
+            creditorIban: String,
+            creditorName: String,
+            amount: BigDecimal,
+            currency: String,
+            endToEndId: String?,
+            remittanceInfo: String?,
+            idempotencyKey: String,
+        ): String = UUID.randomUUID().toString()
+
+        override suspend fun getPaymentStatus(paymentId: String) = PaymentStatus.RCVD
     }
 
     /**
      * Stands in for consent-service (validate endpoint) and Keycloak (client-credentials token
      * endpoint) on one loopback port. Both endpoints answer 200 immediately: the
-     * `ResilientConsentServiceClient` retry/circuit-breaker then takes a single happy path, and
+     * `ConsentServiceGateway` retry/circuit-breaker then takes a single happy path, and
      * `hasNoErrorSpan()` asserts about the real flow rather than about fallback noise. The URLs
      * are wired through the same config keys the deployed pod uses, so no production code path is
      * bypassed.

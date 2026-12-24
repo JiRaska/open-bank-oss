@@ -93,6 +93,9 @@ class ConsentPactBrokerProviderVerificationTest {
         if (context != null && context.interaction.providerStates.any { it.name == NEGATIVE_AUTH_STATE }) {
             testIdentityAssociation.setTestIdentity(null)
         }
+        if (context?.interaction?.providerStates?.any { it.name in ThirdPartyConsentPactFixture.STATES } == true) {
+            testIdentityAssociation.setTestIdentity(ThirdPartyConsentPactFixture.identity)
+        }
         // context is null on the @IgnoreNoPactsToVerify dummy invocation — skip gracefully.
         context?.verifyInteraction()
     }
@@ -101,6 +104,16 @@ class ConsentPactBrokerProviderVerificationTest {
     fun stateNoValidM2mIdentity() {
         // verifyPacts clears the authenticated test identity for this interaction.
     }
+
+    /** #15016: psd2-service's consent writes; see [ThirdPartyConsentPactFixture]. */
+    @State(ThirdPartyConsentPactFixture.CREATE_STATE)
+    fun psd2MayRecordConsent() = Unit
+
+    @State(ThirdPartyConsentPactFixture.PENDING_STATE)
+    fun pendingThirdPartyConsentExists() = ThirdPartyConsentPactFixture.seedPending(dataSource)
+
+    @State(ThirdPartyConsentPactFixture.ACTIVE_STATE)
+    fun activeThirdPartyConsentExists() = ThirdPartyConsentPactFixture.seedActive(dataSource)
 
     /**
      * State for mcp-service's `ConsentValidatePactConsumerTest` (ADR-0195): the live-validate call

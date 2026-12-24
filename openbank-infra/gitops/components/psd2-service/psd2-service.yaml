@@ -27,7 +27,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-psd2-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "8aba082cebcf3d8e"
+        openbank.tech/policy-checksum: "9855150cb7676085"
       labels: {app.kubernetes.io/name: psd2-service, app.kubernetes.io/part-of: psd2}
     spec:
       securityContext:
@@ -96,6 +96,19 @@ spec:
                   name: psd2-service-oidc
                   key: OIDC_CLIENT_SECRET
                   optional: false
+            # #15016: psd2-service's OWN Keycloak client (openbank-psd2, ROLE_API only) for the AIS
+            # reads - the named oidc-client `m2m`. optional: false so an unseeded Vault entry is a
+            # loud CreateContainerConfigError. Provision the client (runbook 0009) BEFORE this syncs.
+            - name: OIDC_M2M_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: psd2-service-m2m-oidc
+                  key: OIDC_M2M_CLIENT_SECRET
+                  optional: false
+            - name: ACCOUNT_SERVICE_URL
+              value: https://account-service.accounts.svc:8443
+            - name: TRANSACTION_SERVICE_URL
+              value: https://transaction-service.payments.svc:8443
             # eIDAS QSEAL message signing stays advisory in the sandbox (no TPP certs / truststore).
             - name: OPENBANK_PSD2_QSEAL_ENFORCE
               value: "false"
@@ -109,10 +122,11 @@ spec:
             # The failing lookup looked accounted-for for as long as anyone read this file.
             - name: TPP_REGISTRY_SERVICE_URL
               value: http://tpp-registry-service.tpp-registry.svc:8108
-            # Real consent-service client backing the AIS consent/validate gate (issue #1500).
-            # M2M bearer via oidc-client openbank-services (OIDC_CLIENT_SECRET already set above).
+            # Consent lifecycle and the PSU's approval, as psd2's own client (oidc-client `m2m`, #15016).
             - name: CONSENT_SERVICE_URL
               value: http://consent-service.consent.svc:8106
+            - name: SCA_SERVICE_URL
+              value: http://sca-service.sca.svc:8110
             - name: QUARKUS_FLYWAY_MIGRATE_AT_START
               value: "true"
             - name: QUARKUS_OTEL_EXPORTER_OTLP_ENDPOINT
@@ -144,6 +158,9 @@ spec:
               readOnly: true
             - name: kafka-truststore
               mountPath: /mnt/kafka-truststore
+              readOnly: true
+            - name: upstream-tls
+              mountPath: /mnt/upstream-tls
               readOnly: true
           resources:
             requests: {cpu: 250m, memory: 430Mi}
@@ -223,6 +240,9 @@ spec:
           emptyDir: {}
         - name: opa-tmp
           emptyDir: {}
+        - name: upstream-tls
+          secret:
+            secretName: psd2-service-client-tls
         - name: opa-bundle
           configMap:
             name: psd2-opa-bundle

@@ -1,0 +1,134 @@
+{
+  "consumer": {
+    "name": "openbank-psd2-service"
+  },
+  "interactions": [
+    {
+      "description": "POST consume a consent approval the PSU has given",
+      "providerStates": [
+        {
+          "name": "a consent approval the PSU has given to psd2-service exists"
+        }
+      ],
+      "request": {
+        "body": {
+          "approvalRequestId": "psd2-consent:a5016001-0000-4000-8000-000000000001",
+          "partyId": "b5016002-0000-4000-8000-000000000001",
+          "reference": "psd2-consent:a5016001-0000-4000-8000-000000000001"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/api/v1/sca/challenges/b5016001-0000-4000-8000-000000000001/consume"
+      },
+      "response": {
+        "body": {
+          "consumedAt": "2026-12-24T08:00:00Z",
+          "status": "COMPLETED"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.consumedAt": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "POST consume a consent approval the PSU has not decided yet",
+      "providerStates": [
+        {
+          "name": "a consent approval the PSU has not decided yet exists"
+        }
+      ],
+      "request": {
+        "body": {
+          "approvalRequestId": "psd2-consent:a5016001-0000-4000-8000-000000000001",
+          "partyId": "b5016002-0000-4000-8000-000000000001",
+          "reference": "psd2-consent:a5016001-0000-4000-8000-000000000001"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/api/v1/sca/challenges/b5016001-0000-4000-8000-000000000002/consume"
+      },
+      "response": {
+        "body": {
+          "code": "SCA_CHALLENGE_PENDING"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 400
+      }
+    },
+    {
+      "description": "POST a challenge for a third-party consent",
+      "providerStates": [
+        {
+          "name": "psd2-service may ask the PSU to approve a consent"
+        }
+      ],
+      "request": {
+        "body": {
+          "dynamicLinkingData": {
+            "approvalRequestId": "psd2-consent:a5016001-0000-4000-8000-000000000001",
+            "reference": "psd2-consent:a5016001-0000-4000-8000-000000000001"
+          },
+          "partyId": "b5016002-0000-4000-8000-000000000001",
+          "purpose": "CONSENT_GRANT"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/api/v1/sca/challenges"
+      },
+      "response": {
+        "body": {
+          "id": "b5016001-0000-4000-8000-000000000001"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            }
+          }
+        },
+        "status": 201
+      }
+    }
+  ],
+  "metadata": {
+    "pact-jvm": {
+      "version": "4.7.7"
+    },
+    "pactSpecification": {
+      "version": "3.0.0"
+    }
+  },
+  "provider": {
+    "name": "openbank-sca-service"
+  }
+}

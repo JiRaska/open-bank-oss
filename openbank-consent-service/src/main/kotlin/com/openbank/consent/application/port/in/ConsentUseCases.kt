@@ -81,6 +81,10 @@ interface ValidateConsentUseCase {
 data class CheckConsentCommand(val partyId: UUID, val granteeId: String, val requiredScope: ConsentScope)
 
 interface ActivateConsentUseCase {
-    suspend fun activateConsent(consentId: UUID, scaSessionId: UUID): Consent
+    /**
+     * @param requireBoundChallenge the challenge must name exactly this consent (`psd2-consent:<id>`).
+     *   A challenge that names a third-party consent is held to that whatever the caller asks.
+     */
+    suspend fun activateConsent(consentId: UUID, scaSessionId: UUID, requireBoundChallenge: Boolean = false): Consent
     suspend fun rejectConsent(consentId: UUID, reason: String): Consent
 }

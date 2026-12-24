@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: psd2-service
     app.kubernetes.io/part-of: psd2
   annotations:
-    openbank.tech/policy-checksum: "8aba082cebcf3d8e"
+    openbank.tech/policy-checksum: "9855150cb7676085"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1037,8 +1037,8 @@ data:
     # The PSD2 surface has ONE real caller class, and it is NOT a Keycloak identity.
     #
     # 1. THIRD-PARTY PROVIDERS (TPPs) — AISP/PISP — the only caller of all 21 @Authorize
-    #    endpoints. A TPP authenticates with an eIDAS QWAC (mutual TLS), surfaced to the app as
-    #    `SSL-CLIENT-S-DN` (or `X-TPP-ID` in the sandbox). It carries NO OIDC bearer token.
+    #    endpoints. A TPP authenticates with an eIDAS QWAC (mutual TLS), verified by
+    #    the app's own TLS listener; no request header names a TPP. It carries NO OIDC bearer token.
     #    AuthorizeInterceptor.principalType() reads SecurityContext.userPrincipal, which is null
     #    for a bearer-less request, so every TPP call arrives at OPA as
     #        {"type": "ANONYMOUS", "id": "anonymous", "roles": []}
@@ -2445,6 +2445,7 @@ data:
           - service-account-openbank-services                          # delegation grant-accept, document-signing (#3734)
           - service-account-openbank-pension                           # ADR-0335: scope is DATA, see scoped_sca_consumers
           - service-account-openbank-keycloak-mcp                      # ADR-0385 D3: connect ceremony only, see scoped_sca_consumers
+          - service-account-openbank-psd2                              # #15016: XS2A consent/payment ceremony only, see scoped_sca_consumers
         # ADR-0397 D2 / #16324: Balance revokes an expired, unconsumed legal permit only after its OWN
         # maker/checker release (ROLE_LEGAL_SUPERVISOR requests, a different ROLE_LEGAL_APPROVER
         # approves), so the four eyes already happened upstream; a second human gate here would park
@@ -2893,6 +2894,16 @@ data:
         purposes: [MCP_CLIENT_CONNECT]
         approval_request_prefix: "mcp-connect:"
         adr: ADR-0385
+      # #15016 — psd2-service: the PSU's approval of a third party's consent (`psd2-consent:<id>`) or
+      # payment (`psd2-payment:<id>`). sca-service refuses it any other challenge to raise
+      # (requirePsd2InitiateScope) or spend (ConsumerScope), and refuses `psd2-` ids to everyone else.
+      - principal: service-account-openbank-psd2
+        # No scaChallenge.read: it also opens every party's pending list, with amounts and creditors.
+        # psd2-service learns the outcome from consume (SCA_CHALLENGE_PENDING until the PSU decides).
+        actions: [scaChallenge.initiate, scaChallenge.consume]
+        purposes: [APPROVAL, CONSENT_GRANT]
+        approval_request_prefix: "psd2-"
+        adr: ADR-0335
 
     scoped_payment_initiators:
       - principal: service-account-openbank-pension

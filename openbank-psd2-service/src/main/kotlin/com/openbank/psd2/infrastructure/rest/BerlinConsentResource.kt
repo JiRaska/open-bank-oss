@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.idempotency.IdempotencyStore
 import com.openbank.libs.idempotency.RequestFingerprints
+import com.openbank.psd2.application.port.`in`.AuthorisationQuery
 import com.openbank.psd2.application.port.`in`.ConsentManagementUseCase
 import com.openbank.psd2.application.port.`in`.CreateConsentCommand
 import com.openbank.psd2.application.port.`in`.DeleteConsentCommand
@@ -53,7 +54,8 @@ class BerlinConsentResource(
     ): Response {
         val tppId = ctx.getProperty("tppId") as? String ?: return tppMissing()
         if (xRequestId.isNullOrBlank()) return missingRequestId()
-        val tppName = ctx.getHeaderString("TPP-Name") ?: tppId
+        // From the certificate, never from a header: it is the name the PSU decides on.
+        val tppName = ctx.getProperty("tppName") as? String ?: tppId
 
         val idempotencyKey = "psd2:v1:consent:$tppId:$xRequestId"
         val requestHash = RequestFingerprints.of(
@@ -77,8 +79,7 @@ class BerlinConsentResource(
                     tppName = tppName,
                     request = request,
                     redirectUri = redirectUri,
-                    tppTransactionId = xRequestId,
-                    ipAddress = psuIp,
+                    requestId = xRequestId,
                 ),
             )
             val body = BerlinXs2aMappers.consentCreated(consent)
@@ -86,6 +87,7 @@ class BerlinConsentResource(
                 Response.status(Response.Status.CREATED)
                     .header("X-Request-ID", xRequestId)
                     .header("Location", "/v1/consents/${consent.consentId}")
+                    .header("ASPSP-SCA-Approach", "DECOUPLED")
                     .entity(body)
                     .build(),
                 Response.Status.CREATED.statusCode,
@@ -118,6 +120,37 @@ class BerlinConsentResource(
         val tppId = ctx.getProperty("tppId") as? String ?: return tppMissing()
         val status = consentMgmt.getConsentStatus(GetConsentQuery(consentId, tppId))
         return echo(xRequestId).entity(mapOf("consentStatus" to BerlinXs2aMappers.consentStatus(status))).build()
+    }
+
+    @POST
+    @Path("/{consentId}/authorisations")
+    @Authorize(action = "psd2.create", resource = "#consentId")
+    suspend fun startAuthorisation(
+        @PathParam("consentId") consentId: String,
+        @HeaderParam("X-Request-ID") xRequestId: String?,
+        @Context ctx: ContainerRequestContext,
+    ): Response {
+        val tppId = ctx.getProperty("tppId") as? String ?: return tppMissing()
+        if (xRequestId.isNullOrBlank()) return missingRequestId()
+        val started = consentMgmt.startAuthorisation(GetConsentQuery(consentId, tppId))
+        return echo(xRequestId).status(Response.Status.CREATED)
+            .header("ASPSP-SCA-Approach", "DECOUPLED")
+            .entity(BerlinXs2aMappers.authorisationStarted("/v1/consents/$consentId", started))
+            .build()
+    }
+
+    @GET
+    @Path("/{consentId}/authorisations/{authorisationId}")
+    @Authorize(action = "psd2.read", resource = "#consentId")
+    suspend fun getAuthorisation(
+        @PathParam("consentId") consentId: String,
+        @PathParam("authorisationId") authorisationId: String,
+        @HeaderParam("X-Request-ID") xRequestId: String?,
+        @Context ctx: ContainerRequestContext,
+    ): Response {
+        val tppId = ctx.getProperty("tppId") as? String ?: return tppMissing()
+        val found = consentMgmt.getAuthorisation(AuthorisationQuery(consentId, authorisationId, tppId))
+        return echo(xRequestId).entity(mapOf("scaStatus" to found.scaStatus.wire)).build()
     }
 
     @DELETE

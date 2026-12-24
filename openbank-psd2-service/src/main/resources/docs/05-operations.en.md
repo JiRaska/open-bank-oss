@@ -38,7 +38,6 @@ Management interface is enabled on a separate port (`quarkus.management.port=808
 | `quarkus.smallrye-reactive-messaging.kafka.bootstrap-servers` | `localhost:29092` | Kafka brokers |
 | `quarkus.redis.hosts` | `redis://localhost:6379` | idempotency cache |
 | `quarkus.oidc.auth-server-url` | `http://localhost:8080/realms/openbank` | Keycloak realm |
-| `openbank.psd2.sandbox-mode` | `true` | sandbox surface enabled |
 | `openbank.psd2.idempotency-ttl-seconds` | `86400` | idempotency cache TTL |
 | `openbank.rate-limit.max-concurrent-requests` | `100` | concurrency cap |
 | `openbank.outbox.poll-interval` / `initial-delay` | `5s` / `5s` | outbox dispatcher cadence |
@@ -46,7 +45,7 @@ Management interface is enabled on a separate port (`quarkus.management.port=808
 
 Resilience knobs live under `openbank.resilience.{circuit-breaker,retry,timeout}` and the topic mapping under `mp.messaging.outgoing.psd2-events-out` (topic `openbank.psd2.events`, String serializers).
 
-Security response headers are set globally (`X-Content-Type-Options`, `X-Frame-Options: DENY`, CSP `default-src 'self'`, HSTS, `Referrer-Policy`, `Permissions-Policy`). CORS is restricted to `http://localhost:3000` with the Open Banking header allowlist (`Consent-ID`, `Idempotency-Key`, `TPP-*`, `X-TPP-ID`, `SSL-CLIENT-S-DN`, …).
+Security response headers are set globally (`X-Content-Type-Options`, `X-Frame-Options: DENY`, CSP `default-src 'self'`, HSTS, `Referrer-Policy`, `Permissions-Policy`). CORS is restricted to `http://localhost:3000` with the Open Banking header allowlist (`Consent-ID`, `Idempotency-Key`, `TPP-*`, …).
 
 ## Health checks
 
@@ -81,8 +80,8 @@ Cause: `tpp-registry` circuit breaker open or registry unreachable.
 
 ### TPP getting 401 CONSENT_INVALID unexpectedly
 
-Cause: `consent-service` returned not-valid, **or** the consent-validate fallback fired (fails closed, returns `false`).
-1. Check consent-service health — a downstream outage degrades to deny.
+Cause: `consent-service` returned not-valid, the consent was given to another TPP, or the account is outside it. An outage gives `503`, not `401`.
+1. Compare the consent's grantee with the TPP identity in the request.
 2. Verify the consent scope matches the operation (`ACCOUNTS_READ` / `BALANCES_READ` / `TRANSACTIONS_READ` / `*_INITIATE`).
 3. Confirm the consent is not expired (capped at 90 days at creation).
 

@@ -45,7 +45,7 @@ class ConsentResourceTest {
     private fun ctxWithTpp(tppId: String?, tppName: String? = null): ContainerRequestContext {
         val ctx = mockk<ContainerRequestContext>()
         every { ctx.getProperty("tppId") } returns tppId
-        every { ctx.getHeaderString("TPP-Name") } returns tppName
+        every { ctx.getProperty("tppName") } returns tppName
         return ctx
     }
 
@@ -104,8 +104,7 @@ class ConsentResourceTest {
                     tppName = "My TPP",
                     request = sampleRequest(),
                     redirectUri = "https://tpp.example/cb",
-                    tppTransactionId = "req-2",
-                    ipAddress = null,
+                    requestId = "req-2",
                 ),
             )
         } returns sampleConsentResponse("c-1")
@@ -124,7 +123,7 @@ class ConsentResourceTest {
     }
 
     @Test
-    fun `createConsent defaults tppName to tppId when TPP-Name header absent`(): Unit = runBlocking {
+    fun `createConsent defaults tppName to tppId when the certificate names no organisation`(): Unit = runBlocking {
         coEvery { idempotencyStore.reserve("psd2:consent:tpp-2:req-3", any(), any()) } returns ReserveResult.Reserved
         coEvery {
             consentMgmt.createConsent(

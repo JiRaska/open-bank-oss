@@ -1,12 +1,12 @@
 {
   "schema": "openbank.cluster-topology/v1",
   "source": "derived (GitOps apps + manifests + a representative Dockerfile + Deployment securityContext) — ADR-0081",
-  "generatedAt": "2026-12-22T15:44:30.000Z",
-  "inputFingerprint": "sha256:87a62396ab9fe8f06ca267ba0ac5f6486b7bd8a0057727a2d79abeaa7077a896",
+  "generatedAt": "2026-12-24T07:21:58.000Z",
+  "inputFingerprint": "sha256:e6b691e89856448f8700ba7e3657bb9a93a9cc559aa427b284cbde38ed35741f",
   "counts": {
     "namespaces": 93,
     "networkPolicies": 189,
-    "externalSecrets": 295,
+    "externalSecrets": 296,
     "clusterPolicies": 0
   },
   "groups": [
@@ -1041,12 +1041,12 @@
         "en": "A time-locked vault — passwords never sit in the code."
       },
       "summary": {
-        "cs": "OpenBao drží tajemství; 295 ExternalSecret je sype do k8s. Žádný secret v gitu.",
-        "en": "OpenBao holds the secrets; 295 ExternalSecrets feed them into k8s. No secret in git."
+        "cs": "OpenBao drží tajemství; 296 ExternalSecret je sype do k8s. Žádný secret v gitu.",
+        "en": "OpenBao holds the secrets; 296 ExternalSecrets feed them into k8s. No secret in git."
       },
       "controls": [
         "OpenBao",
-        "External Secrets (295)",
+        "External Secrets (296)",
         "KMS unseal"
       ],
       "adr": [
@@ -1252,8 +1252,8 @@
         "en": "OpenBao + ESO, nothing in git"
       },
       "reality": {
-        "cs": "295 ExternalSecret",
-        "en": "295 ExternalSecrets"
+        "cs": "296 ExternalSecret",
+        "en": "296 ExternalSecrets"
       },
       "status": "live"
     },

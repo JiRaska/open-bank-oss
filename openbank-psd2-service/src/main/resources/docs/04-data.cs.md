@@ -2,56 +2,52 @@
 
 ## Datový postoj
 
-`openbank-psd2-service` nevlastní **žádná byznysová data**. Dle svého governance manifestu je primární datastore *PostgreSQL* (`databaseName: openbank_psd2`) a role v datové lineáži je *consumer*. Jedinou perzistovanou tabulkou je **transakční outbox** používaný k publikaci asynchronních notifikací do Kafky; nad tím Redis drží idempotency store. Všechna doménová data (účty, zůstatky, transakce, souhlasy, platby) žijí ve vlastnících službách a čtou se on-demand:
+`openbank-psd2-service` nevlastní **žádná byznysová data**. Účty a zůstatky čte na požádání z `account-service`, transakce z `transaction-service` a souhlasy z `consent-service`. Její databáze `openbank_psd2` (PostgreSQL, `dataClassification: confidential`) drží jen to, co potřebuje pro limit AIS přístupů a pro nalezení schválení souhlasu; Redis drží idempotency store.
 
-- účty / zůstatky / transakce → `account-service`
-- souhlasy → `consent-service`
-- stav platby → `transaction-service`
-
-Neexistují žádné byznysové tabulky; služba používá Hibernate Reactive (Panache) jen pro entitu outboxu. Schéma vlastní Flyway — tři migrace (`V1__create_psd2_outbox.sql`, `V2__hibernate_sequences.sql`, `V3__psd2_outbox_claimed_at.sql`) — a tabulky žijí ve schématu `public` databáze `openbank_psd2`. (`databaseName: openbank_psd2`, `dataClassification: confidential`.)
-
-## Schéma outboxu
+## Schéma
 
 ```mermaid
 erDiagram
-  PSD2_OUTBOX {
-    bigint id PK
-    uuid event_id UK
-    uuid aggregate_id
-    varchar event_type "≤128"
-    text payload "serializovaný JSON události"
-    varchar status "PENDING|SENT|FAILED"
-    integer attempt_count "výchozí 0"
-    timestamptz sent_at
-    text last_error
-    timestamptz created_at "výchozí NOW()"
-    timestamptz updated_at "výchozí NOW()"
+  AIS_ACCESS {
+    uuid id PK
+    uuid consent_id
+    varchar tpp_id
+    varchar resource "accounts, balances:id, transactions:id"
+    boolean psu_present
+    timestamptz accessed_at "hodiny databáze"
+  }
+  AIS_TRANSACTION_PAGE {
+    uuid cursor PK
+    uuid consent_id
+    varchar tpp_id
+    uuid account_id
+    date date_from
+    date date_to
+    varchar booking_status
+    integer page_size
+    integer next_offset
+    timestamptz not_after
+    timestamptz expires_at "15 minut"
+  }
+  CONSENT_AUTHORISATION {
+    uuid challenge_id PK
+    uuid consent_id
+    timestamptz created_at
   }
 ```
 
-Životní cyklus stavu (`Psd2OutboxStatus`): `PENDING → SENT` při úspěšné publikaci do Kafky, `PENDING → FAILED` při chybě (se zaznamenaným `last_error`). Dispatcher čte zpracovatelné řádky v dávkách po 25 každých 5 s.
+- `ais_access`: jeden řádek na jeden AIS přístup. Bez přítomnosti klienta smí do libovolných 24 hodin spadnout nejvýš čtyři řádky pro jeden souhlas a jeden zdroj, s klientem nejvýš 100. Spočítání i zápis proběhnou v jedné transakci pod advisory zámkem, takže souběžné požadavky limit nepřekročí. Neúspěšné čtení svůj řádek smaže.
+- `ais_transaction_page`: kde seznam transakcí pokračuje. Kurzor platí jednou a jen pro souhlas, TPP a účet, pro které vznikl. Expirace se nastaví při otevření seznamu a kopíruje se na další stránky. `not_after` drží mimo seznam položky, které přibyly později. Pokračování není nový přístup.
+- `consent_authorisation`: která výzva v `sca-service` patří ke kterému souhlasu. Samotné rozhodnutí zůstává v `sca-service`.
 
 ## Migrace
 
-Flyway, neměnné forward-only skripty:
-
-| Skript | Co dělá |
-|---|---|
-| `V1__create_psd2_outbox.sql` | Tabulka `psd2_outbox` + indexy `idx_psd2_outbox_status_created_at` (status, created_at ASC) a `idx_psd2_outbox_aggregate_id` |
-| `V2__hibernate_sequences.sql` | `CREATE SEQUENCE psd2_outbox_seq INCREMENT BY 50` — nutné, protože Panache alokuje id ze sekvence `<table>_seq`, zatímco tabulka používá `BIGSERIAL`; bez ní každý INSERT selže s `relation "psd2_outbox_seq" does not exist`. Rollback: `DROP SEQUENCE psd2_outbox_seq;` |
-
-Existuje CI gate (`hibernate-sequence-guard`), který chrání konvenci sekvence z V2.
-
-## Indexy
-
-- `psd2_outbox(event_id)` — UNIQUE, deduplikace emitovaných událostí.
-- `psd2_outbox(status, created_at ASC)` — poll dispatcheru pro `PENDING` řádky od nejstaršího.
-- `psd2_outbox(aggregate_id)` — vyhledávání podle agregátu.
+Flyway, neměnné skripty jen dopředu. `V1` až `V4` vytvořily transakční outbox, který `V5` zase odstranila (#8510); `V6__ais_access_ledger.sql` vytváří obě tabulky AIS a `V7__consent_authorisation.sql` třetí. Rollback je v hlavičce skriptu.
 
 ## Retence
 
 - **Governance retenční politika:** 5 let (`retentionPolicy: 5 years`), odráží PSD2/AML důkazní horizont pro události, které tato fasáda emituje.
-- **Řádky outboxu:** provozně krátkodobé — jakmile jsou `SENT`, jsou drženy jen pro troubleshooting/replay a lze je prořezat. (V aktuálním kódu není automatizovaná purge úloha; viz [05 — Provoz](./05-operations.md).)
+- **Řádky přístupů:** rozhoduje jen posledních 24 hodin; starší řádky jsou doklad o přístupu. Automatické mazání zatím není. Prošlé kurzory se mažou při vydání dalšího pro stejný souhlas.
 
 ## Zpracování PII
 
@@ -59,12 +55,10 @@ Tato služba neukládá PII držitelů účtů. PII prochází službou za letu 
 
 | Data za letu | Klasifikace | Zacházení |
 |---|---|---|
-| IBAN (plátce / příjemce) | PII (přímý identifikátor) | maskováno v logu — stub transaction klient loguje jen `****<last4>`; nikdy se neloguje celé |
+| IBAN (plátce / příjemce) | PII (přímý identifikátor) | nikdy se neloguje |
 | `creditorName`, adresa | PII | neloguje se na úrovni INFO |
 | `Consent-ID`, `tppId` | identifikátory | logováno pro trasovatelnost |
 | payloady účtů/zůstatků/transakcí | confidential | předávány, neukládají se |
-
-Outbox `payload` může obsahovat důvěrná data událostí; je drženo přechodně a chráněno stejnými in-cluster kontrolami jako zbytek platformy.
 
 ## Poznámka ke GDPR
 

@@ -1305,6 +1305,23 @@
       "attributes": {}
     },
     {
+      "clientId": "openbank-psd2",
+      "name": "OpenBank PSD2 Service",
+      "enabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "CHANGE_ME_LOCAL_DEV_ONLY",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "protocol": "openid-connect",
+      "defaultClientScopes": [
+        "openid",
+        "profile",
+        "roles"
+      ],
+      "attributes": {}
+    },
+    {
       "clientId": "openbank-party",
       "name": "OpenBank Party Service",
       "enabled": true,
@@ -1918,6 +1935,14 @@
       "username": "service-account-openbank-document",
       "enabled": true,
       "serviceAccountClientId": "openbank-document",
+      "realmRoles": [
+        "ROLE_API"
+      ]
+    },
+    {
+      "username": "service-account-openbank-psd2",
+      "enabled": true,
+      "serviceAccountClientId": "openbank-psd2",
       "realmRoles": [
         "ROLE_API"
       ]

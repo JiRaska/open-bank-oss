@@ -128,7 +128,11 @@ class ConsentService(
         }
     }
 
-    override suspend fun activateConsent(consentId: UUID, scaSessionId: UUID): Consent {
+    override suspend fun activateConsent(
+        consentId: UUID,
+        scaSessionId: UUID,
+        requireBoundChallenge: Boolean,
+    ): Consent {
         val consent = consentRepository.findById(consentId)
             ?: throw ConsentNotFoundException(consentId)
 
@@ -145,6 +149,12 @@ class ConsentService(
         }
 
         if (scaChallenge.partyId != consent.partyId || scaChallenge.purpose != "CONSENT_GRANT") {
+            throw ConsentScaChallengeMismatchException(consentId, scaSessionId)
+        }
+
+        val signedFor = scaChallenge.approvalRequestId
+        val namesThirdPartyConsent = signedFor?.startsWith(THIRD_PARTY_CONSENT_PREFIX) == true
+        if ((requireBoundChallenge || namesThirdPartyConsent) && signedFor != "$THIRD_PARTY_CONSENT_PREFIX$consentId") {
             throw ConsentScaChallengeMismatchException(consentId, scaSessionId)
         }
 
@@ -302,5 +312,10 @@ class ConsentService(
         }
 
         return ConsentValidationResult.Valid(consent)
+    }
+
+    private companion object {
+        /** sca-service's namespace for a third-party consent; the full id is `psd2-consent:<consent id>`. */
+        const val THIRD_PARTY_CONSENT_PREFIX = "psd2-consent:"
     }
 }

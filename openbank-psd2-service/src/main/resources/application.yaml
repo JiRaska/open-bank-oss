@@ -8,7 +8,7 @@ quarkus:
       ~: true
       origins: "http://localhost:3000"
       methods: GET,POST,PUT,DELETE,OPTIONS
-      headers: Content-Type,Authorization,Consent-ID,X-Request-ID,TPP-Redirect-URI,TPP-Name,Idempotency-Key,X-TPP-ID,SSL-CLIENT-S-DN
+      headers: Content-Type,Authorization,Consent-ID,X-Request-ID,TPP-Redirect-URI,TPP-Name,Idempotency-Key
 
     limits:
       max-body-size: 10M
@@ -21,9 +21,8 @@ quarkus:
     credentials:
       secret: ${OIDC_CLIENT_SECRET:CHANGE_ME_LOCAL_DEV_ONLY}
 
-  # Outbound M2M token for the consent-service REST client (issue #1500). client_credentials
-  # on openbank-services (carries ROLE_OPERATOR, required by consent-service's endpoints);
-  # attached per-call by OidcClientRequestReactiveFilter on ConsentServiceRestClient.
+  # Outbound tokens. Every upstream that holds customer data is called as psd2's own principal (the
+  # named client `m2m` below); the default client, shared with other services, carries no such call.
   oidc-client:
     auth-server-url: ${QUARKUS_OIDC_AUTH_SERVER_URL:http://localhost:8080/realms/openbank}
     client-id: openbank-services
@@ -31,6 +30,15 @@ quarkus:
       secret: ${OIDC_CLIENT_SECRET:CHANGE_ME_LOCAL_DEV_ONLY}
     grant:
       type: client
+    # service-account-openbank-psd2 (ROLE_API only), granted by identity in the upstreams' OPA rego
+    # (#10486, #15016).
+    m2m:
+      auth-server-url: ${QUARKUS_OIDC_AUTH_SERVER_URL:http://localhost:8080/realms/openbank}
+      client-id: openbank-psd2
+      credentials:
+        secret: ${OIDC_M2M_CLIENT_SECRET:CHANGE_ME_LOCAL_DEV_ONLY}
+      grant:
+        type: client
 
   smallrye-reactive-messaging:
     kafka:
@@ -71,13 +79,29 @@ quarkus:
   redis:
     hosts: redis://localhost:6379
 
+  # ADR-0319: a field a provider adds must never fail a bind (Quarkus' default, pinned).
+  jackson:
+    fail-on-unknown-properties: false
+
   rest-client:
+    account-service:
+      url: ${ACCOUNT_SERVICE_URL:http://localhost:8100}
+      connect-timeout: 2000
+      read-timeout: 3000
+    transaction-service:
+      url: ${TRANSACTION_SERVICE_URL:http://localhost:8102}
+      connect-timeout: 2000
+      read-timeout: 5000
     tpp-registry:
       url: ${TPP_REGISTRY_SERVICE_URL:http://localhost:8108}
       connect-timeout: 2000
       read-timeout: 2000
     consent-service:
       url: ${CONSENT_SERVICE_URL:http://localhost:8106}
+      connect-timeout: 2000
+      read-timeout: 5000
+    sca-service:
+      url: ${SCA_SERVICE_URL:http://localhost:8110}
       connect-timeout: 2000
       read-timeout: 3000
 
@@ -101,6 +125,44 @@ quarkus:
 
   dev-ui:
     enabled: false
+
+"%prod":
+  quarkus:
+    # Client identity for the internal mTLS listeners of account-service and transaction-service.
+    tls:
+      upstream-authority:
+        reload-period: 1h
+        key-store:
+          pem:
+            client:
+              cert: /mnt/upstream-tls/tls.crt
+              key: /mnt/upstream-tls/tls.key
+        trust-store:
+          pem:
+            certs: /mnt/upstream-tls/ca.crt
+        protocols: TLSv1.3
+    rest-client:
+      account-service:
+        tls-configuration-name: upstream-authority
+      transaction-service:
+        tls-configuration-name: upstream-authority
+    http:
+      # #15016: the TPP is identified by the client certificate (eIDAS QWAC) this listener verifies
+      # against its trust store, and by nothing else. BUILD-TIME property, so it cannot come from the
+      # container env. `request`, not `required`: the plain port stays for probes and the sandbox
+      # surface, and an XS2A call without a verified certificate is refused by EidasMtlsFilter.
+      ssl:
+        client-auth: request
+      insecure-requests: enabled
+      # With client-auth on, Quarkus would also turn a trusted certificate into a login of its own
+      # (#12511). The certificate identifies the TPP to EidasMtlsFilter only; OPA keeps seeing the
+      # anonymous eIDAS plane that psd2_rest_ext.rego grants.
+      auth:
+        permission:
+          bearer-only:
+            paths: /v1/*,/open-banking/*,/api/*
+            policy: permit
+            auth-mechanism: bearer
 
 "%dev":
   quarkus:
@@ -145,7 +207,6 @@ openbank:
     opa-pdp-producer:
       enabled: true
   psd2:
-    sandbox-mode: true
     idempotency-ttl-seconds: 86400
   rate-limit:
     enabled: true
