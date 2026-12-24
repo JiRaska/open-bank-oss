@@ -38,8 +38,6 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.time.Instant
 import java.util.UUID
-import java.util.concurrent.CompletableFuture
-import java.util.concurrent.TimeUnit
 import javax.sql.DataSource
 
 /** `PARTY_ERASED` against a real PostgreSQL: what stops, what stays, replay and partial failure (#15755). */
@@ -180,11 +178,7 @@ class PartyErasureIT {
         )
         writes.forEach { (table, write) ->
             val party = UUID.randomUUID()
-            whileOpen(
-                party,
-                "pg_advisory_xact_lock",
-                "INSERT INTO erased_parties (party_id, erased_at) VALUES (?, now())",
-            ) { runOnSafeVertxContext { write(party) } }
+            probe.writeDuringErasure(party) { runOnSafeVertxContext { write(party) } }
             assertThat(probe.count("$table WHERE party_id = ?", party)).describedAs(table).isZero()
         }
         assertThat(probe.count("campaign_bulk_recipients WHERE party_id = ?", other)).isOne()
@@ -220,35 +214,10 @@ class PartyErasureIT {
                 "source, experiment_cohort) VALUES ('$campaign', ?, gen_random_uuid(), 'LINEAR', 'DIRECT', 'TREATMENT')",
         ).forEach { (table, insert) ->
             val party = UUID.randomUUID()
-            whileOpen(party, "pg_advisory_xact_lock_shared", insert) { probe.erase(party) }
+            probe.eraseDuringWrite(party, insert)
             assertThat(probe.count("$table WHERE party_id = ?", party)).describedAs(table).isZero()
         }
     }
-
-    /** Runs [action] against an open transaction that holds the lock of [party] and has made [change]. */
-    private fun whileOpen(party: UUID, lock: String, change: String, action: () -> Unit) =
-        dataSource.connection.use { other ->
-            other.autoCommit = false
-            other.prepareStatement("SELECT $lock(hashtextextended('party-erasure:' || ?, 0))").use {
-                it.setString(1, party.toString())
-                it.executeQuery()
-            }
-            other.prepareStatement(change).use {
-                it.setObject(1, party)
-                it.executeUpdate()
-            }
-            val running = CompletableFuture.runAsync(action)
-            val giveUp = Instant.now().plusSeconds(WAIT_SECONDS)
-            while (!waiting() && !running.isDone && Instant.now().isBefore(giveUp)) Thread.sleep(50)
-            val waited = waiting()
-            other.commit()
-            running.get(WAIT_SECONDS, TimeUnit.SECONDS)
-            assertThat(waited).describedAs("it has to wait for the lock").isTrue()
-        }
-
-    private fun waiting(): Boolean = probe.count(
-        "pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND wait_event = 'advisory'",
-    ) > 0
 
     private fun intent(campaign: UUID, party: UUID) = JourneyStartIntent(
         campaign,
@@ -372,7 +341,6 @@ class PartyErasureIT {
     )
 
     private companion object {
-        const val WAIT_SECONDS = 20L
         const val ACTIVE = "enrolments WHERE state = 'ACTIVE' AND party_id = ?"
         const val WAITING = "campaign_bulk_recipients WHERE state IN ('PENDING', 'STARTING', 'FAILED') AND party_id = ?"
         val QUEUED = mapOf(

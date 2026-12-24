@@ -53,6 +53,45 @@ class PartyErasureProbe(private val connector: InMemoryConnector, private val da
         return sink().received().size - before
     }
 
+    /**
+     * Runs [write] while an erasure of [partyId] is open and has not committed. Fails when the write does not
+     * wait for it, which means that it does not take the lock of `ErasedParties`.
+     */
+    fun writeDuringErasure(partyId: UUID, write: () -> Unit) = whileOpen(
+        partyId,
+        "pg_advisory_xact_lock",
+        "INSERT INTO erased_parties (party_id, erased_at) VALUES (?, now())",
+        write,
+    )
+
+    /** Erases [partyId] while [insert], whose only parameter is the party, is open and has not committed. */
+    fun eraseDuringWrite(partyId: UUID, insert: String) =
+        whileOpen(partyId, "pg_advisory_xact_lock_shared", insert) { erase(partyId) }
+
+    private fun whileOpen(partyId: UUID, lock: String, change: String, action: () -> Unit) =
+        dataSource.connection.use { other ->
+            other.autoCommit = false
+            other.prepareStatement("SELECT $lock(hashtextextended('party-erasure:' || ?, 0))").use {
+                it.setString(1, partyId.toString())
+                it.executeQuery()
+            }
+            other.prepareStatement(change).use {
+                it.setObject(1, partyId)
+                it.executeUpdate()
+            }
+            val running = CompletableFuture.runAsync(action)
+            val giveUp = Instant.now().plusSeconds(LOCK_SECONDS)
+            while (!waiting() && !running.isDone && Instant.now().isBefore(giveUp)) Thread.sleep(POLL_MILLIS)
+            val waited = waiting()
+            other.commit()
+            running.get(SETTLE_SECONDS, TimeUnit.SECONDS)
+            check(waited) { "it did not wait for the other transaction" }
+        }
+
+    private fun waiting(): Boolean = count(
+        "pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND wait_event = 'advisory'",
+    ) > 0
+
     fun update(sql: String, vararg parameters: Any?) {
         dataSource.connection.use { connection ->
             connection.prepareStatement(sql).use { statement ->
@@ -95,5 +134,7 @@ class PartyErasureProbe(private val connector: InMemoryConnector, private val da
 
     private companion object {
         const val SETTLE_SECONDS = 60L
+        const val LOCK_SECONDS = 20L
+        const val POLL_MILLIS = 50L
     }
 }
