@@ -8,6 +8,8 @@ import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessMetrics
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.quarkus.runtime.StartupEvent
@@ -20,6 +22,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.supervisorScope
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -104,6 +107,8 @@ class OutboxSentRetentionJobTest {
         batchSize: Int = 2,
         maxBatches: Int = 100,
         sentDays: Long = 7,
+        deadEnabled: Boolean = false,
+        deadDays: Long = 30,
     ): OutboxSentRetentionJob {
         val regInst = mockk<Instance<MeterRegistry>>()
         every { regInst.isResolvable } returns true
@@ -116,6 +121,8 @@ class OutboxSentRetentionJobTest {
             sentDays = sentDays,
             batchSize = batchSize,
             maxBatches = maxBatches,
+            deadEnabled = deadEnabled,
+            deadDays = deadDays,
         ).apply {
             this.targets = targetInst
             metrics = DomainMetrics().apply { registryInstance = regInst }
@@ -266,6 +273,7 @@ class OutboxSentRetentionJobTest {
             "sent-days" to job(Target("sca", rows = 1), sentDays = 0),
             "batch-size" to job(Target("sca", rows = 1), batchSize = 0),
             "max-batches" to job(Target("sca", rows = 1), maxBatches = 0),
+            "dead-days" to job(Target("sca", rows = 1), deadDays = 0),
         )
         for ((name, invalid) in invalidLimits) {
             assertThatThrownBy { invalid.registerLiveness(StartupEvent()) }
@@ -345,6 +353,75 @@ class OutboxSentRetentionJobTest {
             // capReached guard: the mutant that warns when the cap was NOT reached fails here.
             assertThat(loggedText()).doesNotContain("outbox.retention.cap_reached")
         }
+
+    private fun kernelTarget(label: String, exempt: Boolean = false) = mockk<OutboxRepositoryV2> {
+        every { retentionLabel } returns label
+        every { sentRetentionExempt } returns exempt
+        coEvery { purgeSent(any(), any(), any()) } returns 0
+    }
+
+    @Test
+    fun `DEAD rows are kept unless the purge is switched on`(): Unit = runBlocking {
+        val kernel = kernelTarget("kernel")
+
+        job(kernel).purge()
+
+        coVerify(exactly = 1) { kernel.purgeSent(Duration.ofDays(7), 2, now) }
+        coVerify(exactly = 0) { kernel.purgeDead(any(), any(), any()) }
+        val shipped = OutboxSentRetentionJob::class.java.constructors.single().parameters
+            .mapNotNull { it.getAnnotation(ConfigProperty::class.java) }
+            .associate { it.name to it.defaultValue }
+        assertThat(shipped)
+            .containsEntry("openbank.outbox.retention.dead-enabled", "false")
+            .containsEntry("openbank.outbox.retention.dead-days", "30")
+    }
+
+    @Test
+    fun `an enabled DEAD purge loops until short on kernel targets only and warns with the count`(): Unit =
+        runBlocking {
+            val kernel = kernelTarget("kernel")
+            coEvery { kernel.purgeDead(any(), any(), any()) } returnsMany listOf(2, 1)
+            val quiet = kernelTarget("quiet")
+            coEvery { quiet.purgeDead(any(), any(), any()) } returns 0
+            val exempt = kernelTarget("exempt", exempt = true)
+            val v1 = Target("v1", rows = 0)
+
+            job(kernel, quiet, exempt, v1, deadEnabled = true).purge()
+
+            coVerify(exactly = 2) { kernel.purgeDead(Duration.ofDays(30), 2, now) }
+            coVerify(exactly = 1) { quiet.purgeDead(Duration.ofDays(30), 2, now) }
+            coVerify(exactly = 0) { exempt.purgeDead(any(), any(), any()) }
+            assertThat(v1.seen).isEqualTo(Duration.ofDays(7))
+            val warnings = captured.filter { it.level.intValue() == Level.WARNING.intValue() }
+            assertThat(warnings).hasSize(1)
+            assertThat(loggedText())
+                .contains("outbox.retention.dead_purged service=kernel count=3")
+                .doesNotContain("service=quiet")
+        }
+
+    @Test
+    fun `a DEAD purge that fails part way is counted and still reports what it deleted`(): Unit = runBlocking {
+        val kernel = kernelTarget("kernel")
+        coEvery { kernel.purgeDead(any(), any(), any()) } returns 2 andThenThrows IllegalStateException("db down")
+        val j = job(kernel, deadEnabled = true)
+        j.registerLiveness(StartupEvent())
+
+        j.purge()
+
+        assertThat(registry.find("openbank.outbox.purge.failed").tag("service", "kernel").counter()?.count())
+            .isEqualTo(1.0)
+        assertThat(successRecorded()).isEqualTo(0.0)
+        assertThat(loggedText()).contains("outbox.retention.dead_purged service=kernel count=2")
+    }
+
+    @Test
+    fun `switching retention off also switches off an enabled DEAD purge`(): Unit = runBlocking {
+        val kernel = kernelTarget("kernel")
+
+        job(kernel, enabled = false, deadEnabled = true).purge()
+
+        coVerify(exactly = 0) { kernel.purgeDead(any(), any(), any()) }
+    }
 }
 
 class PanacheOutboxRetentionLabelTest {

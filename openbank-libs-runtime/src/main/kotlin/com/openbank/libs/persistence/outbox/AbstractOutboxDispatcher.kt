@@ -32,7 +32,7 @@ import java.time.Duration
  *     @Timeout(5000)
  *     suspend fun dispatch(): Unit = dispatchScheduledBatch()
  *
- *     @Bulkhead(1)
+ *     @Bulkhead(OutboxDispatch.SEND_CONCURRENCY)
  *     @CircuitBreaker(requestVolumeThreshold = 5)
  *     @Retry(maxRetries = 3)
  *     @Timeout(5000)
@@ -40,6 +40,12 @@ import java.time.Duration
  *         outboxEventPublisher.publish(entry)
  * }
  * ```
+ *
+ * ### Bulkhead size (ADR-0327 D6)
+ * With an [OutboxRepositoryV2] the loop has up to [OutboxDispatch.SEND_CONCURRENCY] publishes in
+ * flight, so the per-publish bulkhead must admit that many. A smaller one rejects the overflow, and
+ * the loop reads a rejection as an unavailable transport and abandons the batch. `@Bulkhead(1)`
+ * belongs on the scheduled method only.
  *
  * ### CDI proxying constraint (ADR-0013)
  * The `@Scheduled`, `@Bulkhead`, `@CircuitBreaker`, `@Retry`, and `@Timeout` annotations

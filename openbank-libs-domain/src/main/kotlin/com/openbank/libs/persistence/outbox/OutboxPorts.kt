@@ -35,14 +35,16 @@ interface OutboxRepository {
         listProcessable(limit)
 
     /**
-     * Count of processable (PENDING + FAILED) rows — the outbox **backlog**, the single most
-     * important operational signal (ADR-0077 / ADR-0079). Backs the `openbank.outbox.backlog`
+     * The outbox **backlog**: every row not yet relayed and not DEAD, the single most important
+     * operational signal (ADR-0077 / ADR-0079). Backs the `openbank.outbox.backlog`
      * gauge via [com.openbank.libs.observability.DomainMetrics.registerOutboxBacklog]. DEAD (N5)
-     * and SENT rows are excluded, matching [listProcessable]'s status filter.
+     * and SENT rows are excluded. A gauge input only; dispatch never decides anything from it.
      *
-     * The default counts by materialising [listProcessable]; that is correct but O(backlog) in
-     * rows loaded, so every concrete repository **should** override it with a `SELECT count(*)
-     * WHERE status IN ('PENDING','FAILED')` for an O(1) read on a hot outbox.
+     * The default counts by materialising [listProcessable]; that is correct only for a repository
+     * that never claims, and O(backlog) in rows loaded. A repository with a real
+     * [claimProcessable] **should** override it with a `SELECT count(*) WHERE status IN
+     * ('PENDING','FAILED','DISPATCHING')`: a claimed row is still undelivered, and while the broker
+     * is down the claimed rows can be the whole backlog.
      */
     suspend fun countProcessable(): Long = listProcessable(Int.MAX_VALUE).size.toLong()
 
@@ -69,9 +71,10 @@ interface OutboxRepository {
      * `DomainMetrics.outboxDead` correctly instead of independently recomputing
      * [OutboxFailurePolicy.statusAfterFailure] and hoping it agrees with what this call actually
      * wrote (#5128 finding 3). Every implementation must return the status it persisted, not a
-     * value predicted before the write.
+     * value predicted before the write. `null` means nothing was persisted: the row is already SENT
+     * or DEAD, or gone, because another dispatcher settled it after this one's claim went stale.
      */
-    suspend fun markFailed(eventId: UUID, error: String, failedAt: Instant = Instant.now()): OutboxStatus
+    suspend fun markFailed(eventId: UUID, error: String, failedAt: Instant = Instant.now()): OutboxStatus?
 }
 
 /**
@@ -98,14 +101,15 @@ interface OutboxRepositoryV2 :
     /**
      * One `UPDATE … WHERE event_id IN (…)` for every row in [eventIds] (D6): status SENT,
      * `sent_at = updated_at = sentAt`, `attempt_count + 1`, `last_error` cleared. Transactions per
-     * batch: one, not one per row. An empty [eventIds] is a no-op.
+     * batch: one, not one per row. An empty [eventIds] is a no-op, and a row already SENT is left as is.
      */
     suspend fun markSentBatch(eventIds: Collection<UUID>, sentAt: Instant = Instant.now())
 
     /**
-     * Age of the oldest row that is eligible for dispatch **right now** (PENDING, FAILED past its
-     * `next_attempt_at`, or stale DISPATCHING), measured from its `created_at` to [now]; `null`
-     * when nothing is eligible. Backs `openbank_outbox_oldest_age_seconds` (D10) — the gauge that
+     * Age of the oldest row not yet relayed and not DEAD, measured from its `created_at` to [now];
+     * `null` when there is none. A claim or a pending backoff does not hide a row: it is undelivered
+     * either way, and during a broker outage nearly every row is in one of those two states.
+     * Backs `openbank_outbox_oldest_age_seconds` (D10) — the gauge that
      * makes a backlog of 99 three-day-old rows visible where `openbank_outbox_backlog > 100` is
      * not. A cold pod with an empty table reads 0, never a 1970-derived age (the ADR-0237 lesson).
      */

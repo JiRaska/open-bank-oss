@@ -13,6 +13,7 @@ import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.time.Duration
 import java.time.Instant
@@ -86,5 +87,33 @@ class AbstractOutboxOldestAgeGaugeTest {
         // "nothing eligible" must render as 0 on the scrape, or OutboxOldestRowStale fires on an
         // empty table — the ADR-0237 epoch-sentinel failure this gauge was built to avoid.
         assertThat(supplier.captured().toLong()).isEqualTo(0L)
+    }
+
+    @Test
+    fun `a failing refresh does not throw, keeps the last good value and counts the failure`() {
+        val metrics = mockk<DomainMetrics>(relaxed = true)
+        val repo = mockk<OutboxRepositoryV2>()
+        val now = Instant.parse("2026-10-14T12:00:00Z")
+        coEvery { repo.oldestProcessableAge(now) } returns Duration.ofSeconds(42) andThenThrows
+            java.net.ConnectException("Connection refused")
+        val gauge = TestGauge("ledger", repo, metrics)
+
+        runBlocking { gauge.refresh(now) }
+        runBlocking { gauge.refresh(now) }
+
+        assertThat(gauge.currentAgeSeconds()).isEqualTo(42L)
+        verify(exactly = 1) { metrics.outboxGaugeRefreshFailed("ledger", "oldest_age") }
+    }
+
+    @Test
+    fun `cancellation is not swallowed`() {
+        val metrics = mockk<DomainMetrics>(relaxed = true)
+        val repo = mockk<OutboxRepositoryV2>()
+        coEvery { repo.oldestProcessableAge(any()) } throws kotlinx.coroutines.CancellationException("stop")
+        val gauge = TestGauge("ledger", repo, metrics)
+
+        assertThatThrownBy { runBlocking { gauge.refresh(Instant.now()) } }
+            .isInstanceOf(java.util.concurrent.CancellationException::class.java)
+        verify(exactly = 0) { metrics.outboxGaugeRefreshFailed(any(), any()) }
     }
 }

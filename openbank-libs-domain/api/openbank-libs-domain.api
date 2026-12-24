@@ -3769,6 +3769,7 @@ public final class com/openbank/libs/persistence/outbox/OutboxRetention {
 	public static final field DEFAULT_SENT_DAYS J
 	public static final field INSTANCE Lcom/openbank/libs/persistence/outbox/OutboxRetention;
 	public final fun deriveLabel (Ljava/lang/String;)Ljava/lang/String;
+	public final fun purgeDeadUntilShort (Lcom/openbank/libs/persistence/outbox/OutboxRepositoryV2;Ljava/time/Duration;IILjava/time/Instant;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun purgeSentUntilShort (Lcom/openbank/libs/persistence/outbox/SentOutboxRetention;Ljava/time/Duration;IILjava/time/Instant;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
