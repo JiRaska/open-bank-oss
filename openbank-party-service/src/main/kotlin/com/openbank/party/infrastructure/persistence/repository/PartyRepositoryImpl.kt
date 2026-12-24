@@ -14,6 +14,7 @@ import com.openbank.party.application.port.out.PartyOutboxRepository
 import com.openbank.party.application.port.out.PartyPayeeRepository
 import com.openbank.party.application.port.out.PartyRepository
 import com.openbank.party.application.port.out.PartyWrite
+import com.openbank.party.application.usecase.TaxIdProtection
 import com.openbank.party.domain.model.Address
 import com.openbank.party.domain.model.AmlStatus
 import com.openbank.party.domain.model.DocumentScanStatus
@@ -26,7 +27,6 @@ import com.openbank.party.domain.model.PartyDocumentFile
 import com.openbank.party.domain.model.PartyEvent
 import com.openbank.party.domain.model.PartyStatus
 import com.openbank.party.domain.model.PartyType
-import com.openbank.party.application.usecase.TaxIdProtection
 import com.openbank.party.domain.model.Payee
 import com.openbank.party.domain.model.PhoneDirectory
 import com.openbank.party.domain.model.StoredTaxId
