@@ -31,7 +31,7 @@ services:
     reason: 'Not assessed yet. The data is classified as personal or confidential.'
   openbank-analytics-sink:
     handling: not-handled
-    reason: 'Not assessed yet. The data is classified as personal or confidential.'
+    reason: 'It consumes PARTY_ERASED for the MCP pseudonym only, and no key backend is built in. Event payloads are not encrypted per subject, so destroying a key would not erase them. It reports nothing yet.'
   openbank-ap2-service:
     handling: not-handled
     reason: 'Not assessed yet. The data is classified as personal or confidential.'
