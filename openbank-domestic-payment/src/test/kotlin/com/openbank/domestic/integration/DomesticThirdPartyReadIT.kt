@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+package com.openbank.domestic.integration
+
+import com.openbank.libs.testing.containers.PostgresRedisTestResource
+import io.quarkus.test.common.QuarkusTestResource
+import io.quarkus.test.common.ResourceArg
+import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.security.TestSecurity
+import io.quarkus.test.security.oidc.Claim
+import io.quarkus.test.security.oidc.OidcSecurity
+import io.restassured.RestAssured
+import io.restassured.response.ValidatableResponse
+import jakarta.inject.Inject
+import org.hamcrest.Matchers.equalTo
+import org.hamcrest.Matchers.not
+import org.hamcrest.Matchers.nullValue
+import org.junit.jupiter.api.Test
+import java.util.UUID
+import javax.sql.DataSource
+
+/** The read boundary of third-party payments (#15016) over real HTTP, roles and rows. */
+@QuarkusTest
+@QuarkusTestResource(DomesticPaymentOutboxAtomicityIT.NoDispatchInMemoryKafkaResource::class)
+@QuarkusTestResource(
+    value = PostgresRedisTestResource::class,
+    initArgs = [ResourceArg(name = "db", value = "openbank_domestic_payment_it")],
+)
+class DomesticThirdPartyReadIT {
+    @Inject
+    lateinit var dataSource: DataSource
+
+    @Test
+    @TestSecurity(user = PSD2, roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUBJECT),
+            Claim(key = "azp", value = "openbank-psd2"),
+            Claim(key = "preferred_username", value = PSD2),
+        ],
+    )
+    fun `psd2-service reads its own payment in the customer view and no other`() {
+        read(stored(ownKey(), "HELD")).statusCode(200).body("status", equalTo("RECEIVED"))
+        read(stored(ownKey(), "REJECTED", "'SANCTIONS_HIT'", "'list entry 42'")).statusCode(200)
+            .body("rejectReason", equalTo("DECLINED"))
+            .body("rejectDetail", nullValue())
+        read(stored("customer-${UUID.randomUUID()}", "SETTLED")).statusCode(404)
+            .body("status", not(equalTo("SETTLED")))
+    }
+
+    @Test
+    @TestSecurity(user = "service-account-openbank-billing", roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUBJECT),
+            Claim(key = "azp", value = "openbank-billing"),
+            Claim(key = "preferred_username", value = "service-account-openbank-billing"),
+        ],
+    )
+    fun `another service account reads no payment`() {
+        read(stored(ownKey(), "SETTLED")).statusCode(403)
+    }
+
+    @Test
+    @TestSecurity(user = PSD2, roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUBJECT),
+            Claim(key = "azp", value = "openbank-billing"),
+            Claim(key = "preferred_username", value = PSD2),
+        ],
+    )
+    fun `the psd2 name on another client's token reads no payment`() {
+        read(stored(ownKey(), "SETTLED")).statusCode(403)
+    }
+
+    private fun ownKey() = "psd2-payment:${UUID.randomUUID()}"
+
+    private fun read(paymentId: UUID): ValidatableResponse =
+        RestAssured.given().get("/api/v1/domestic-payments/$paymentId").then()
+
+    private fun stored(key: String, status: String, reason: String = "NULL", detail: String = "NULL"): UUID {
+        val id = UUID.randomUUID()
+        dataSource.connection.use { connection ->
+            connection.createStatement().executeUpdate(
+                """
+                INSERT INTO domestic_payments (payment_id, idempotency_key, status, debtor_account_id,
+                    debtor_account_number, debtor_bank_code, debtor_name, creditor_account_number,
+                    creditor_bank_code, creditor_name, amount, currency, priority, transfer_scope,
+                    end_to_end_id, reject_reason, reject_detail)
+                VALUES ('$id', '$key', '$status', '${UUID.randomUUID()}', '1234567899', '0800', 'Alice Example',
+                    '9876543211', '0100', 'Brno Utility', 100.00, 'CZK', 'STANDARD', 'EXTERNAL',
+                    'E2E-$id', $reason, $detail)
+                """.trimIndent(),
+            )
+        }
+        return id
+    }
+
+    private companion object {
+        const val PSD2 = "service-account-openbank-psd2"
+        const val SUBJECT = "5f0c2a8e-7d1b-4c3e-9a6f-2b8d4e1c7a92"
+    }
+}
