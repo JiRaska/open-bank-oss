@@ -137,7 +137,7 @@ object ProductIrParser {
         }
 
         private fun rejectedOutOfRange(d: BigDecimal, path: String): Boolean =
-            isOutOfRange(d).also { if (it) problem(path, "number out of range") }
+            IrJson.isOutOfRange(d).also { if (it) problem(path, "number out of range") }
 
         inline fun <reified E : Enum<E>> enum(
             o: Map<String, Any?>,
@@ -642,16 +642,6 @@ object ProductIrParser {
             return adj.keys.any { dfs(it) }
         }
     }
-
-    /**
-     * Must be asked before any rescaling or integer conversion: a few characters of exponent expand to
-     * an arbitrarily large number. The scale bound leaves room for zero-padded decimals.
-     */
-    internal fun isOutOfRange(d: BigDecimal): Boolean =
-        d.scale() > MAX_AUTHORED_SCALE || d.precision().toLong() - d.scale() > MAX_INTEGER_DIGITS
-
-    private const val MAX_AUTHORED_SCALE = 32
-    private const val MAX_INTEGER_DIGITS = 18
 
     /** IR key of each hook, in canonical order (`onOpen` … `onClose`). */
     val HOOK_KEYS: Map<String, Hook> = linkedMapOf(

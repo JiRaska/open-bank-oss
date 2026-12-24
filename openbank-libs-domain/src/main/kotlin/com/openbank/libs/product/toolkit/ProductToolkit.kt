@@ -141,6 +141,8 @@ object ProductToolkit {
         sourceOf: (String) -> String? = { null },
     ): Map<String, Any?> {
         val instruction = PortfolioFixture.instruction(instructionJson)
+        val kind = instruction["type"]
+        if (kind != null && kind !is String) throw ProductInputException("instruction type must be a string")
         val ruleId = instruction["ruleId"] as? String
             ?: return mapOf("ok" to false, "message" to "instruction carries no ruleId")
         val hash = instruction["revisionHash"] as? String
@@ -151,7 +153,7 @@ object ProductToolkit {
                 "message" to "instruction was emitted by revision $hash, not ${rev.revisionHash}",
             )
         }
-        return explainRule(rev, ruleId, sourceOf) + ("instructionKind" to instruction["type"])
+        return explainRule(rev, ruleId, sourceOf) + ("instructionKind" to kind)
     }
 
     /**
@@ -219,7 +221,7 @@ internal object PortfolioFixture {
             ZoneId.of(root["zone"] as? String ?: "UTC"),
             list(root["accounts"]).map { obj(it, "account") }.map { account ->
                 Account(
-                    account["id"],
+                    account["id"]?.let { it as? String ?: throw ProductInputException("account id must be a string") },
                     state(obj(account["state"], "state")),
                     list(account["steps"]).map { obj(it, "step") }.map {
                         Step(Instant.parse(it.getValue("at") as String), event(it))
@@ -265,7 +267,7 @@ internal object PortfolioFixture {
             null -> BigDecimal.ZERO
             else -> throw IllegalArgumentException("not a decimal: $v")
         }
-        require(!ProductIrParser.isOutOfRange(d)) { "number out of range" }
+        require(!IrJson.isOutOfRange(d)) { "number out of range" }
         return d
     }
 

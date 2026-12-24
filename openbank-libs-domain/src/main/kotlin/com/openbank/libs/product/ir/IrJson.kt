@@ -39,6 +39,15 @@ object IrJson {
     }
 
     private const val MAX_NESTING = 64
+    private const val MAX_AUTHORED_SCALE = 32
+    private const val MAX_INTEGER_DIGITS = 18
+
+    /**
+     * Must be asked before any rescaling or integer conversion: a few characters of exponent expand to
+     * an arbitrarily large number. The scale bound leaves room for zero-padded decimals.
+     */
+    internal fun isOutOfRange(d: BigDecimal): Boolean =
+        d.scale() > MAX_AUTHORED_SCALE || d.precision().toLong() - d.scale() > MAX_INTEGER_DIGITS
 
     private class Reader(private val s: String) {
         private var i = 0
@@ -187,11 +196,13 @@ object IrJson {
                 if (atEnd() || s[i] !in '0'..'9') fail("invalid number")
                 while (i < s.length && s[i] in '0'..'9') i++
             }
-            return try {
+            val value = try {
                 BigDecimal(s.substring(start, i))
             } catch (e: NumberFormatException) {
                 fail("number out of range")
             }
+            if (isOutOfRange(value)) fail("number out of range")
+            return value
         }
     }
 }

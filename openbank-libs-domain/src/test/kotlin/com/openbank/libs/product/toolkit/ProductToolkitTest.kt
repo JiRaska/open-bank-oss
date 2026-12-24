@@ -47,6 +47,20 @@ class ProductToolkitTest {
     }
 
     @Test
+    fun `an echoed value cannot carry an unbounded or non-string value`() {
+        listOf("1e1000", "7", "{}").forEach {
+            assertThatThrownBy {
+                ProductToolkit.simulate(rev, portfolio.replace("\"a1\"", it), IrFixtures.StubArithmetic)
+            }
+                .describedAs(it)
+                .isInstanceOf(ProductInputException::class.java)
+            assertThatThrownBy { ProductToolkit.explainInstruction(rev, "{\"ruleId\":\"x\",\"type\":$it}") }
+                .describedAs(it)
+                .isInstanceOf(ProductInputException::class.java)
+        }
+    }
+
+    @Test
     fun `lint of a valid document carries its hash and ruleId count`() {
         val report = ProductToolkit.lint(IrFixtures.savingsJson)
         assertThat(report["ok"]).isEqualTo(true)

@@ -22,7 +22,13 @@ class ProductIrNumberBoundsTest {
 
     @Test
     fun `a decimal outside the bounds is a parse problem, as a number or a string`() {
-        listOf("1e1000", "\"1234567890123456789\"", "0e1000", "0e-1000", "\"0.${"0".repeat(40)}\"").forEach {
+        // A JSON number is refused by the reader, a decimal string by the parser at its path.
+        listOf("1e1000", "0e1000", "0e-1000").forEach {
+            assertThat(problems { ProductIrParser.parse(savingsWithRate(it)) })
+                .describedAs(it)
+                .anyMatch { p -> p.startsWith("/: number out of range") }
+        }
+        listOf("\"1234567890123456789\"", "\"0.${"0".repeat(40)}\"").forEach {
             assertThat(problems { ProductIrParser.parse(savingsWithRate(it)) })
                 .describedAs(it)
                 .anyMatch { p -> p.startsWith("/interest/rate: number out of range") }
@@ -32,7 +38,7 @@ class ProductIrNumberBoundsTest {
     @Test
     fun `an integer outside the bounds is a parse problem`() {
         val json = IrFixtures.savingsJson.replace("\"days\": 30", "\"days\": 1e1000")
-        assertThat(problems { ProductIrParser.parse(json) }).anyMatch { it.contains("days: number out of range") }
+        assertThat(problems { ProductIrParser.parse(json) }).anyMatch { it.startsWith("/: number out of range") }
     }
 
     @Test

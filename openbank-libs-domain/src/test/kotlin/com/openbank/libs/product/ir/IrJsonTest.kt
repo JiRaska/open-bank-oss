@@ -75,6 +75,17 @@ class IrJsonTest {
     }
 
     @Test
+    fun `numbers are bounded where the text becomes a number`() {
+        listOf("1e40", "[1e19]", "{\"a\":5e-40}", "1e99999999999").forEach {
+            assertThatThrownBy { IrJson.parse(it) }
+                .describedAs(it)
+                .isInstanceOf(ProductIrValidationException::class.java)
+                .hasMessageContaining("number out of range")
+        }
+        assertThat(IrJson.parse("3e2") as java.math.BigDecimal).isEqualByComparingTo("300")
+    }
+
+    @Test
     fun `rejects a plus signed unicode escape`() = assertBadUnicodeEscape("+041")
 
     @Test

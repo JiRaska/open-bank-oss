@@ -4,6 +4,7 @@
 
 package com.openbank.libs.product
 
+import com.openbank.libs.product.ir.IrJson
 import java.math.BigDecimal
 
 /**
@@ -70,6 +71,8 @@ object WaiveConditionParser {
     private val trailingCurrencyRegex = Regex("([A-Za-z]{3})\\s*$")
 
     private val whitespaceRegex = Regex("\\s+")
+
+    private val plainDecimalRegex = Regex("[+-]?\\d+(\\.\\d+)?")
 
     // A leading-zero group ("0,500") is a decimal comma, not a thousands grouping.
     private val thousandsGroupedRegex = Regex("[+-]?[1-9]\\d{0,2}(,\\d{3})+(\\.\\d+)?")
@@ -144,8 +147,11 @@ object WaiveConditionParser {
         }
         val digits = value.replace(" ", "").trim()
         // Dropping any other comma would silently multiply a decimal-comma threshold.
-        val commaIsSafe = ',' !in digits || thousandsGroupedRegex.matches(digits)
-        val threshold = digits.takeIf { commaIsSafe }?.replace(",", "")?.toBigDecimalOrNull()
+        val ungrouped = if (thousandsGroupedRegex.matches(digits)) digits.replace(",", "") else digits
+        // Plain digits only: an exponent would let a few characters stand for an unbounded number.
+        val threshold = ungrouped.takeIf { plainDecimalRegex.matches(it) }
+            ?.let(::BigDecimal)
+            ?.takeUnless { IrJson.isOutOfRange(it) }
             ?: return WaivePredicate.Unparseable(raw, "unrecognised numeric value '${right.trim()}'")
         return WaivePredicate.Comparison(attribute, operator, threshold = threshold, currency = currency)
     }

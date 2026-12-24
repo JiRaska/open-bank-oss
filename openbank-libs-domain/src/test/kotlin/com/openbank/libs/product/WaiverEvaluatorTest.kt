@@ -146,6 +146,15 @@ class WaiverEvaluatorTest {
     }
 
     @Test
+    fun `an exponent or an absurd magnitude is unparseable`() {
+        listOf("1e40", "1E3", "5e-40", ".5", "5.", "1234567890123456789", "1,234,567,890,123,456,789").forEach {
+            assertThat(WaiveConditionParser.parse("Balance > $it EUR"))
+                .describedAs(it)
+                .isInstanceOf(WaivePredicate.Unparseable::class.java)
+        }
+    }
+
+    @Test
     fun `trailing clauses or a comma after a text operator are unparseable`() {
         listOf(
             "segment == PREMIUM and balance",
