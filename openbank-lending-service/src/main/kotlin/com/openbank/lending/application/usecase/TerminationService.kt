@@ -26,6 +26,7 @@ import com.openbank.lending.infrastructure.compliance.CompliancePackGuard
 import com.openbank.lending.infrastructure.persistence.entity.SettlementQuoteEntity
 import com.openbank.lending.infrastructure.persistence.repository.SettlementQuoteRepository
 import com.openbank.libs.domain.identifiers.LoanId
+import com.openbank.libs.domain.money.CurrencyCode
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.lending.Amortization
 import com.openbank.libs.lending.Delinquency
@@ -394,7 +395,7 @@ class TerminationService(
         val charged = quote.outstandingPrincipal - (quote.unappliedCredit - quote.unappliedCreditInterest)
         if (since.signum() == 0 || charged.signum() <= 0) return Money.of(quote.compensation, quote.currency)
         val left = (charged - since).max(BigDecimal.ZERO)
-        val scale = java.util.Currency.getInstance(quote.currency).defaultFractionDigits // not the column's scale
+        val scale = CurrencyCode.of(quote.currency).defaultFractionDigits // not the column's scale
         return Money.of((quote.compensation * left).divide(charged, scale, RoundingMode.DOWN), quote.currency)
     }
 
