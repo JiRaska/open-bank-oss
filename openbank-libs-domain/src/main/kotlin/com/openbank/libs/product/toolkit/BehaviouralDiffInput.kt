@@ -203,6 +203,7 @@ object BehaviouralDiffInput {
     private fun initialState(v: Any?, path: String): Map<String, Any?> {
         val t = obj(v, path, STATE_KEYS)
         text(t["currency"], "$path.currency")
+        t["maturesOn"]?.let { date(it, "$path.maturesOn") }
         if (t["balance"] == null) throw ProductInputException("$path.balance is required")
         (t["events"] as? List<*>)?.forEachIndexed { i, e -> obj(e, "$path.events[$i]", setOf("kind", "at", "amount")) }
         (t["balanceSamples"] as? List<*>)?.forEachIndexed { i, e ->

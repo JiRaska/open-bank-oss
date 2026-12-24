@@ -38,9 +38,11 @@ class BehaviouralDiffInputTest {
         val opened = "\"openedOn\": \"2026-01-01\""
         val parsed = BehaviouralDiffInput.parse(good.replace(opened, "$opened, \"maturesOn\": \"2027-01-01\""))
         assertThat(parsed.portfolio.accounts.single().initialState.maturesOn).isEqualTo(LocalDate.of(2027, 1, 1))
-        assertThatThrownBy { BehaviouralDiffInput.parse(good.replace(opened, "$opened, \"maturesOn\": 20270101")) }
-            .isInstanceOf(ProductInputException::class.java)
-            .hasMessageContaining("portfolio.accounts[0].initialState")
+        listOf("20270101", "\"2027-13-01\"").forEach { bad ->
+            assertThatThrownBy { BehaviouralDiffInput.parse(good.replace(opened, "$opened, \"maturesOn\": $bad")) }
+                .isInstanceOf(ProductInputException::class.java)
+                .hasMessageContaining("portfolio.accounts[0].initialState.maturesOn")
+        }
     }
 
     @Test
