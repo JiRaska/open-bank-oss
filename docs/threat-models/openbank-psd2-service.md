@@ -174,8 +174,8 @@ requests, but the irreversible action lives downstream.
   Read-only + consent reuse, no money path. Extended `EidasMtlsFilter` to gate `v1/`. Risk class =
   **confidentiality**, mitigated by per-consent scoping.
 
-- **2026-09-26** — **`sanitizeForLog` de-duplication (#10937), no behavior change.** `StubClients.kt`
-  (outbound client edge), `EidasMtlsFilter.kt` and `QsealSignatureFilter.kt` (inbound REST surface)
+- **2026-09-26** — **`sanitizeForLog` de-duplication (#10937), no behavior change.** The outbound
+  client adapters, `EidasMtlsFilter.kt` and `QsealSignatureFilter.kt` (inbound REST surface)
   drop their locally-copied `String?.sanitizeForLog()` helper for the single shared implementation in
   `openbank-libs-domain`. The function only replaces CR/LF with `_` (log-forging / CWE-117
   mitigation) — there is no length cap in either the shared function or the copies it replaces; an
