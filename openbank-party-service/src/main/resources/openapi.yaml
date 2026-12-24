@@ -24,7 +24,9 @@ info:
   # 1.34.0 -> 1.35.0: document the existing binary upload size-limit response.
   # 1.35.0 -> 1.35.1 (#19284): description only — merge is also refused while account-service holds
   # an unfinished request for the duplicate.
-  version: 1.35.1
+  # 1.35.1 -> 1.36.0 (#15755): additive — an erasure can answer 409, and its outcome per service and
+  # the legal holds that prevent it can be read and managed.
+  version: 1.36.0
   description: Legal entity and individual party management with document storage.
   license:
     name: Apache-2.0
@@ -173,15 +175,109 @@ paths:
       tags: [Parties]
       summary: Erase party — GDPR Art. 17 right to erasure
       description: >-
-        Anonymises all PII held for the party. Requires ROLE_ADMIN. The erasure itself is recorded
-        for the Art. 30 records-of-processing trail (who erased which subject), so the action is
-        auditable after the data is gone.
+        Anonymises the party and publishes PARTY_ERASED, on which other services act. Requires
+        ROLE_ADMIN. Refused while the party has an open account, open credit, an unfinished
+        protected-account request or a legal hold, and when that cannot be established. The erasure
+        itself is recorded for the Art. 30 records-of-processing trail (who erased which subject), so
+        the action is auditable after the data is gone. What each service did, and what is still
+        kept, is at GET /api/v1/parties/{id}/erasure.
       operationId: eraseParty
       parameters:
         - $ref: '#/components/parameters/partyId'
       responses:
         '204':
           description: Party erased
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: A condition named in the message has to end first; nothing was erased
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+
+  /api/v1/parties/{id}/erasure:
+    get:
+      tags: [Parties]
+      operationId: getPartyErasure
+      summary: What each service did when this party was erased, and which have not answered
+      description: Staff with ROLE_ADMIN, ROLE_DPO or ROLE_COMPLIANCE.
+      parameters:
+        - $ref: '#/components/parameters/partyId'
+      responses:
+        '200':
+          description: The latest erasure of this party
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PartyErasure' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/parties/{id}/erasure-holds:
+    get:
+      tags: [Parties]
+      operationId: listErasureHolds
+      summary: Legal holds of this party, released ones included
+      parameters:
+        - $ref: '#/components/parameters/partyId'
+      responses:
+        '200':
+          description: Oldest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ErasureHold' }
+    post:
+      tags: [Parties]
+      operationId: placeErasureHold
+      summary: Place a legal hold; the party cannot be erased until it is released
+      description: >-
+        Staff with ROLE_COMPLIANCE. Not idempotent: a repeated request places a second hold, and each
+        has to be released.
+      parameters:
+        - $ref: '#/components/parameters/partyId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ErasureHoldRequest' }
+      responses:
+        '201':
+          description: Hold placed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErasureHold' }
+        '400':
+          description: The reason or the reference is missing or too long
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The party has already been erased
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+
+  /api/v1/parties/{id}/erasure-holds/{holdId}/release:
+    post:
+      tags: [Parties]
+      operationId: releaseErasureHold
+      summary: Release a legal hold
+      description: Staff with ROLE_COMPLIANCE. Releasing a released hold changes nothing.
+      parameters:
+        - $ref: '#/components/parameters/partyId'
+        - name: holdId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: The released hold
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErasureHold' }
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -1744,6 +1840,69 @@ components:
           type: string
           description: Czech rodné číslo (RČ) in any locally accepted format (slashes optional).
 
+    PartyErasure:
+      type: object
+      required: [partyId, erasedAt, complete, missing, reports]
+      properties:
+        partyId: { type: string, format: uuid }
+        erasedAt: { type: string, format: date-time }
+        complete:
+          type: boolean
+          description: Every service that had to answer has answered. Data can still be kept; see the items.
+        missing:
+          type: array
+          items: { type: string }
+          description: Services that had to answer this erasure and have not.
+        reports:
+          type: array
+          items:
+            type: object
+            required: [service, reportedAt, items]
+            properties:
+              service: { type: string }
+              reportedAt: { type: string, format: date-time }
+              items:
+                type: array
+                items: { $ref: '#/components/schemas/ErasureItem' }
+    ErasureItem:
+      type: object
+      required: [dataset, action, records]
+      properties:
+        dataset: { type: string }
+        action:
+          type: string
+          enum: [ERASED, ANONYMISED, RETAINED, RETAINED_PENDING_DECISION, NOTHING_HELD]
+          description: RETAINED_PENDING_DECISION means that no retention period has been decided.
+        records: { type: integer, format: int64, minimum: 0 }
+        basis:
+          type: [string, 'null']
+          description: The decision that allows keeping the data, or the one that is missing.
+        retainUntil: { type: [string, 'null'], format: date }
+    ErasureHoldRequest:
+      type: object
+      required: [reason, reference]
+      properties:
+        reason:
+          type: string
+          enum: [LITIGATION, COMPLAINT_OR_DISPUTE, AUTHORITY_REQUEST, AML_INVESTIGATION]
+        reference:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: A case or file number, never the facts of the case.
+    ErasureHold:
+      type: object
+      required: [id, reason, reference, placedBy, placedAt]
+      properties:
+        id: { type: string, format: uuid }
+        reason:
+          type: string
+          enum: [LITIGATION, COMPLAINT_OR_DISPUTE, AUTHORITY_REQUEST, AML_INVESTIGATION]
+        reference: { type: string }
+        placedBy: { type: string }
+        placedAt: { type: string, format: date-time }
+        releasedBy: { type: [string, 'null'] }
+        releasedAt: { type: [string, 'null'], format: date-time }
     ApiError:
       type: object
       properties:

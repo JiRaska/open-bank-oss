@@ -44,7 +44,7 @@ class PartyErasureResource(
     @GET
     @Path("/erasure")
     @RolesAllowed("ROLE_ADMIN", "ROLE_DPO", "ROLE_COMPLIANCE")
-    @Authorize(action = "party.erasure.read", resource = "#id")
+    @Authorize(action = "party.erasure.inspect", resource = "#id")
     @Operation(summary = "What each service did when this party was erased, and which have not answered")
     suspend fun status(@PathParam("id") id: UUID): PartyErasureResponse {
         val status = erasures.status(id) ?: throw NotFoundException("no erasure is recorded for party $id")
@@ -60,7 +60,7 @@ class PartyErasureResource(
     @GET
     @Path("/erasure-holds")
     @RolesAllowed("ROLE_COMPLIANCE")
-    @Authorize(action = "party.erasureHold.read", resource = "#id")
+    @Authorize(action = "party.erasureHold.inspect", resource = "#id")
     @Operation(summary = "Legal holds of this party, released ones included")
     suspend fun holds(@PathParam("id") id: UUID): List<ErasureHoldResponse> = erasures.holds(id).map { it.toResponse() }
 

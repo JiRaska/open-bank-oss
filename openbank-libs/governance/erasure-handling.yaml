@@ -1,0 +1,219 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+#
+# What each service does when a party is erased (GDPR Art. 17, ADR-0118, #15755).
+# Enforced by .github/scripts/check-erasure-handling.py (gate erasure-handling-declared).
+#
+# In scope: every module whose governance.yaml says confidential or restricted, and every module whose
+# migrations mention a party id. A module that is in scope and not listed here fails CI.
+#
+# handling:
+#   consumes       has a PARTY_ERASED consumer (`consumer`). `reports: true` when it also answers on
+#                  openbank.party.erasure-outcomes; that set must equal
+#                  openbank.party.erasure.expected-services in party-service.
+#   retained       a decision says this service must not act on the event (`basis` cites it).
+#   no-party-data  holds nothing that leads to a party (`reason` says how that was established).
+#   not-handled    a known gap: data stays after an erasure. The set may only shrink (#15755).
+#
+# open_decision names a retention question that only the owner can answer. It never carries a proposal
+# as if it were decided.
+services:
+  openbank-account-service:
+    handling: consumes
+    consumer: PartyEventConsumer
+    reports: false
+  openbank-aml-service:
+    handling: consumes
+    consumer: PartyEventConsumer
+    reports: false
+  openbank-anacredit-service:
+    handling: not-handled
+    reason: 'Not assessed yet. The data is classified as personal or confidential.'
+  openbank-analytics-sink:
+    handling: not-handled
+    reason: 'Not assessed yet. The data is classified as personal or confidential.'
+  openbank-ap2-service:
+    handling: not-handled
+    reason: 'Not assessed yet. The data is classified as personal or confidential.'
+  openbank-audit-service:
+    handling: retained
+    basis: 'ADR-0118 section 4: must not subscribe; AML and accounting retention overrides Art. 17.'
+  openbank-balance-service:
+    handling: not-handled
+    reason: 'Not assessed yet. The schema keeps a party id.'
+  openbank-campaign-service:
+    handling: not-handled
+    reason: 'Enrolments, send log, recipients and journey intents keep the party id.'
+    open_decision: 'governance.yaml says 5 years; ADR-0240 says attribution rows go at PARTY_ERASED.'
+  openbank-card-issuance-service:
+    handling: consumes
+    consumer: PartyEventConsumer
+    reports: false
+  openbank-card-processing-service:
+    handling: not-handled
+    reason: 'Not assessed yet. The schema keeps a party id.'
+  openbank-clearing-service:
+    handling: not-handled
+    reason: 'Not assessed yet. The data is classified as personal or confidential.'
+  openbank-communication-service:
+    handling: no-party-data
+    reason: 'Personas, styles, playbooks and golden-set questions only; no table links to a party (migrations V1 to V5).'
+  openbank-consent-service:
+    handling: not-handled
+    reason: 'Consents, their accounts and suppressions keep the party id, IP address, user agent and IBAN.'
+    open_decision: 'Service docs keep ended consents 5 years, analytics erases CONSENT after 3. Does the consent proof keep the IP address and user agent for that time?'
+  openbank-context-service:
+    handling: not-handled
+    reason: 'Not assessed yet. The schema keeps a party id.'
+  openbank-copilot-service:
+    handling: consumes
+    consumer: PartyErasureConsumer
+    reports: false
+  openbank-customer-edge:
+    handling: not-handled
+    reason: 'Not assessed yet. The data is classified as personal or confidential.'
+  openbank-delegation-service:
+    handling: consumes
+    consumer: PartyErasureConsumer
+    reports: false
+  openbank-dispute-service:
+    handling: not-handled
+    reason: 'Disputes, evidence, timeline and complaints keep the party id or free text.'
+    open_decision: 'ADR-0118 says 5 years, governance.yaml and the service docs say 7.'
+  openbank-document-renderer:
+    handling: no-party-data
+    reason: 'Stateless: request-scoped HTML and PDF bytes, no datastore.'
+  openbank-document-service:
+    handling: not-handled
+    reason: 'Documents, signer lists and rendered PDFs with names, addresses and IBANs.'
+    open_decision: 'The service docs say 10 years, without a start date and without telling contracts from other documents.'
+  openbank-domestic-payment:
+    handling: not-handled
+    reason: 'Not assessed yet. The schema keeps a party id.'
+  openbank-engagement-service:
+    handling: consumes
+    consumer: PartyErasureConsumer
+    reports: false
+  openbank-factoring-service:
+    handling: not-handled
+    reason: 'Not assessed yet. The data is classified as personal or confidential.'
+  openbank-finrep-service:
+    handling: not-handled
+    reason: 'Not assessed yet. The data is classified as personal or confidential.'
+  openbank-fraud-service:
+    handling: not-handled
+    reason: 'Not assessed yet. The schema keeps a party id.'
+  openbank-fx-service:
+    handling: not-handled
+    reason: 'Not assessed yet. The schema keeps a party id.'
+  openbank-incentive-service:
+    handling: not-handled
+    reason: 'Not assessed yet. The schema keeps a party id.'
+  openbank-interest-service:
+    handling: not-handled
+    reason: 'Not assessed yet. The schema keeps a party id.'
+  openbank-kyb-service:
+    handling: not-handled
+    reason: 'Not assessed yet. The schema keeps a party id.'
+  openbank-kyc-service:
+    handling: consumes
+    consumer: PartyEventConsumer
+    reports: false
+  openbank-ledger-service:
+    handling: retained
+    basis: 'ADR-0118 section 4: must not subscribe; AML and accounting retention overrides Art. 17.'
+  openbank-legal-process-service:
+    handling: not-handled
+    reason: 'Not assessed yet. The schema keeps a party id.'
+  openbank-lending-service:
+    handling: not-handled
+    reason: 'Applications, loans, decline reviews and free-text collateral descriptions keep the party id.'
+    open_decision: 'Loans have 7 years after closure in the service docs. Nothing decides the period for applications that never became a loan.'
+  openbank-loyalty-service:
+    handling: not-handled
+    reason: 'Leaf ledger, grants and outbox keep the party id.'
+  openbank-mcp-service:
+    handling: not-handled
+    reason: 'Not assessed yet. The data is classified as personal or confidential.'
+  openbank-notification-service:
+    handling: consumes
+    consumer: PartyErasureConsumer
+    reports: false
+  openbank-onboarding-service:
+    handling: consumes
+    consumer: OnboardingEventConsumer
+    reports: false
+  openbank-operational-resilience-service:
+    handling: not-handled
+    reason: 'Not assessed yet. The data is classified as personal or confidential.'
+  openbank-party-service:
+    handling: publishes
+    reports: true
+    open_decision: 'No period is decided for identity document numbers, AML profiles (declared foreign tax numbers in clear), mandates and statutory snapshots. governance.yaml says 10 years, openbank.gdpr.retention-days says 2555.'
+  openbank-pension-fund-service:
+    handling: not-handled
+    reason: 'Unit orders and holdings lead to a party only through a pension contract id.'
+    open_decision: 'Follows the pension-service decision.'
+  openbank-pension-service:
+    handling: not-handled
+    reason: 'Contracts, beneficiaries, death claims with third-party names and IBANs, suitability answers.'
+    open_decision: 'ADR-0334 leaves the period to the pension law of each pack; no pack states one.'
+  openbank-pid-service:
+    handling: consumes
+    consumer: PartyErasureConsumer
+    reports: false
+  openbank-product-catalog:
+    handling: not-handled
+    reason: 'Not assessed yet. The schema keeps a party id.'
+  openbank-psd2-service:
+    handling: not-handled
+    reason: 'Not assessed yet. The data is classified as personal or confidential.'
+  openbank-referral-service:
+    handling: not-handled
+    reason: 'Invites, rewards, qualifying facts and audit details keep both party ids.'
+    open_decision: 'No decision covers the other party of a referral, whose reward stays.'
+  openbank-risk-engine:
+    handling: not-handled
+    reason: 'Not assessed yet. The data is classified as personal or confidential.'
+  openbank-sanctions-service:
+    handling: not-handled
+    reason: 'Not assessed yet. The data is classified as personal or confidential.'
+  openbank-sca-service:
+    handling: not-handled
+    reason: 'Not assessed yet. The schema keeps a party id.'
+  openbank-sdd-service:
+    handling: not-handled
+    reason: 'Not assessed yet. The data is classified as personal or confidential.'
+  openbank-sepa-instant:
+    handling: not-handled
+    reason: 'Not assessed yet. The data is classified as personal or confidential.'
+  openbank-sepa-payment:
+    handling: not-handled
+    reason: 'Not assessed yet. The data is classified as personal or confidential.'
+  openbank-settlement-service:
+    handling: not-handled
+    reason: 'Not assessed yet. The data is classified as personal or confidential.'
+  openbank-standing-order-service:
+    handling: not-handled
+    reason: 'Not assessed yet. The schema keeps a party id.'
+  openbank-statement-service:
+    handling: not-handled
+    reason: 'Not assessed yet. The schema keeps a party id.'
+  openbank-swift-service:
+    handling: not-handled
+    reason: 'Not assessed yet. The data is classified as personal or confidential.'
+  openbank-tax-reporting-service:
+    handling: not-handled
+    reason: 'Not assessed yet. The schema keeps a party id.'
+  openbank-transaction-service:
+    handling: retained
+    basis: 'ADR-0118 section 4: must not subscribe; AML and accounting retention overrides Art. 17.'
+  openbank-treasury-service:
+    handling: not-handled
+    reason: 'Not assessed yet. The data is classified as personal or confidential.'
+  openbank-vop-service:
+    handling: not-handled
+    reason: 'Not assessed yet. The data is classified as personal or confidential.'
+  openbank-wealth-service:
+    handling: not-handled
+    reason: 'Not assessed yet. The schema keeps a party id.'

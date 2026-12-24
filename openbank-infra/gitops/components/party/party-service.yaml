@@ -22,7 +22,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-party-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "b5c3a0a92cafbbeb"
+        openbank.tech/policy-checksum: "44664f5b7782b226"
       labels:
         app.kubernetes.io/name: party-service
         app.kubernetes.io/part-of: party
@@ -120,6 +120,10 @@ spec:
             # even when the M2M bearer is correct.
             - name: OPENBANK_KYC_SERVICE_URL
               value: http://kyc-service.kyc.svc:8114
+            # GDPR Art. 17 guard (#15755): open credit blocks an erasure. Declared here for the same
+            # reason: without the edge the call is dropped and every erasure is refused.
+            - name: LENDING_SERVICE_URL
+              value: http://lending-service.lending.svc:8126
             - name: OPENBANK_CARD_SERVICE_URL
               value: http://card-issuance-service.payments.svc:8118
             - name: QUARKUS_OTEL_EXPORTER_OTLP_ENDPOINT

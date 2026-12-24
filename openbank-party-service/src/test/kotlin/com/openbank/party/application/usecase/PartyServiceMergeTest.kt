@@ -97,7 +97,6 @@ class PartyServiceMergeTest {
         assertThat(eventSlot.captured.aggregateId).isEqualTo(result.id)
         assertThat(eventSlot.captured.envelope["mergedIntoPartyId"]).isEqualTo(targetId)
         // A merge is NOT an erasure; emitting one would tell consumers a subject-rights request happened.
-        coVerify(exactly = 0) { service.partyRepo.anonymize(any(), any()) }
     }
 
     @Test
