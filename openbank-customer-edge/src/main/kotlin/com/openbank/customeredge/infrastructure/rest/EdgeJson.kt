@@ -65,6 +65,18 @@ internal object EdgeJson {
 }
 
 /**
+ * [EdgeJson.decimalString] of an optional field in a request. A value that is there but is no decimal within
+ * the bounds is refused, never read as "not sent".
+ */
+internal fun JsonNode.optionalDecimal(field: String): String? {
+    val value = path(field)
+    val sent = value.isNumber || (value.isTextual && value.textValue().isNotBlank())
+    val decimal = with(EdgeJson) { decimalString(field) }
+    require(decimal != null || !sent) { "$field is not a valid decimal" }
+    return decimal
+}
+
+/**
  * The rows of a list answer, whichever envelope the owner used: a bare array, the paged
  * `{"data": [...], "pagination": {...}}` account-service returns, or an `{"items": [...]}` body.
  * A body with none of them yields an empty node, never null.

@@ -12,6 +12,7 @@ import com.openbank.customeredge.infrastructure.rest.CustomerEdgeResource
 import com.openbank.customeredge.infrastructure.rest.DecimalBounds
 import com.openbank.customeredge.infrastructure.rest.EdgeJson
 import com.openbank.customeredge.infrastructure.rest.EdgeJson.decimalString
+import com.openbank.customeredge.infrastructure.rest.SigningPolicySummary
 import com.openbank.customeredge.infrastructure.rest.UpstreamClient
 import com.openbank.customeredge.infrastructure.rest.inMemoryPaymentSessionStore
 import io.mockk.every
@@ -24,7 +25,7 @@ import java.math.BigDecimal
 import java.time.Clock
 import java.util.UUID
 
-/** Every route that takes an amount refuses one outside the bounds, before it writes anything upstream. */
+/** A route that takes an amount refuses one outside the bounds, before it writes anything upstream. */
 class MoneyRouteAmountBoundsTest {
     private val party = UUID.randomUUID()
     private val account = UUID.randomUUID()
@@ -166,6 +167,18 @@ class MoneyRouteAmountBoundsTest {
             CustomerEdgeResource.parseLimits(mapper, """{"dailyLimitMinorUnits":1,"monthlyLimitMinorUnits":$monthly}""")
         assertThat(limits("5")).isEqualTo(1L to 5L)
         assertThat(limits(wraps)).isNull()
+        val goal = edge.updateSavingsGoal(account, """{"name":"Trip","targetMinorUnits":$wraps}""")
+        assertThat(goal.status).isEqualTo(BAD_REQUEST)
+        assertThat(goal.entity.toString()).contains("targetMinorUnits")
+    }
+
+    @Test
+    fun `a co-signer sees the amount of a held order larger than a payment may be`() {
+        val held = mapper.readTree(
+            """{"kind":"STANDING_ORDER","payload":{"amount":"90000000000000000.00","currency":"CZK"}}""",
+        )
+        assertThat(SigningPolicySummary.approvalSummary(held, SigningPolicySummary.Lang.EN))
+            .contains("CZK 90,000,000,000,000,000")
     }
 
     private fun request(amount: String): Map<String, Any?> =
