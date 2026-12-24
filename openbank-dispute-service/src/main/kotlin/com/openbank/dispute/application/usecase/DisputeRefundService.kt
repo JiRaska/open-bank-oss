@@ -16,6 +16,7 @@ import com.openbank.dispute.domain.model.RefundOutcome
 import com.openbank.dispute.domain.model.RefundStatus
 import com.openbank.dispute.domain.model.RemediationOutcome
 import com.openbank.dispute.domain.model.requireDisputeAmount
+import com.openbank.libs.domain.money.CurrencyCode
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
@@ -84,7 +85,7 @@ class DisputeRefundService(private val disputes: DisputeRepository, private val 
 
     private fun requireUsable(request: CorrectClaimRequest) {
         requireDisputeAmount("amount", request.amount)
-        require(CURRENCY.matches(request.currency)) { "currency must be a three-letter code" }
+        require(CurrencyCode.isCanonical(request.currency)) { "currency must be an ISO 4217 code" }
         val part = request.remediationAmount ?: return
         requireDisputeAmount("remediationAmount", part)
         require(part < request.amount) { "remediationAmount must be less than amount" }
@@ -180,7 +181,6 @@ class DisputeRefundService(private val disputes: DisputeRepository, private val 
         val PAYABLE = setOf(RemediationOutcome.UPHELD, RemediationOutcome.PARTIAL)
         val CORRECTABLE = setOf(RefundStatus.UNDECIDED, RefundStatus.AWAITING_APPROVAL, RefundStatus.REFUSED)
         val MANUAL = setOf(RefundStatus.MANUAL_DUE, RefundStatus.MANUAL_UNCONFIRMED)
-        val CURRENCY = Regex("[A-Z]{3}")
         const val BOOKING_SERVICE = "transaction-service"
         const val MAX_REFERENCE = 140
 

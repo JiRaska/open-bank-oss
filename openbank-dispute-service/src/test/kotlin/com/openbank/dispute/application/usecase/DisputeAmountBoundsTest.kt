@@ -62,6 +62,16 @@ class DisputeAmountBoundsTest {
     }
 
     @Test
+    fun `a corrected claim names a real currency`() {
+        listOf("czk", "XYZ", "CZ", "").forEach {
+            assertThatThrownBy { refunds.correctClaim(id, CorrectClaimRequest(BigDecimal.TEN, it), "operator") }
+                .`as`(it)
+                .isInstanceOf(IllegalArgumentException::class.java)
+                .hasMessage("currency must be an ISO 4217 code")
+        }
+    }
+
+    @Test
     fun `amounts the database keeps exactly are accepted`() {
         listOf("0.0001", "25", "129.90", "1E15", "9999999999999999.9999").forEach {
             assertThatCode { requireDisputeAmount("amount", BigDecimal(it)) }.`as`(it).doesNotThrowAnyException()
