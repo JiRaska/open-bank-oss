@@ -205,8 +205,8 @@ customer's account may be debited.
 | Answer | Result |
 |---|---|
 | ACTIVE and `standing.mayDebit = true` | The message is claimed and submitted. |
-| `standing.mayDebit = false`, a status other than ACTIVE, or an unknown account (404) | `REJECTED`, reason `PAYMENT_NOT_EXECUTED`. Not sent, not booked. |
-| No usable answer: unreachable, incomplete response, restriction data not current | Stays `VALIDATED`, unsent, and is checked again. |
+| `standing.mayDebit = false`, a status other than ACTIVE, or an unknown account (404 with the code `ACCOUNT_NOT_FOUND`) | `REJECTED`, reason `PAYMENT_NOT_EXECUTED`. Not sent, not booked. |
+| No usable answer: unreachable, any other 404, incomplete response, restriction data not current | Stays `VALIDATED`, unsent, and is checked again. |
 
 `SwiftDebtorStandingRetryScheduler` checks waiting messages again after 1, 2 and 4
 minutes (`openbank.swift.debtor-standing-retry.*`), sanctions screening included. After the last

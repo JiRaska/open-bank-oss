@@ -10,6 +10,7 @@ import com.openbank.swift.application.port.out.DebtorStanding
 import io.mockk.every
 import io.mockk.mockk
 import io.smallrye.mutiny.Uni
+import jakarta.ws.rs.ProcessingException
 import jakarta.ws.rs.WebApplicationException
 import jakarta.ws.rs.core.Response
 import kotlinx.coroutines.runBlocking
@@ -82,10 +83,26 @@ class AccountStandingAdapterTest {
 
     @Test
     fun `an unknown account is a definite refusal and does not count as a failed call`(): Unit = runBlocking {
-        every { client.getById(accountId) } returns
-            Uni.createFrom().failure(WebApplicationException(Response.status(404).build()))
+        notFound { AccountErrorResponse("ACCOUNT_NOT_FOUND") }
         assertThat(adapter.readWithResilience(accountId)).isNull()
         assertThat(adapter.debtorStanding(accountId)).isEqualTo(DebtorStanding.REFUSED)
+    }
+
+    @Test
+    fun `a 404 without the account code is no answer and counts as a failed call`() {
+        listOf<() -> AccountErrorResponse?>(
+            { null },
+            { AccountErrorResponse() },
+            { AccountErrorResponse("NOT_FOUND") },
+            { AccountErrorResponse("PROTECTION_ACCOUNT_NOT_FOUND") },
+            // An HTML page, as a proxy would answer.
+            { throw ProcessingException("unreadable") },
+        ).forEach { body ->
+            notFound(body)
+            assertThat(runBlocking { adapter.debtorStanding(accountId) }).isEqualTo(DebtorStanding.UNAVAILABLE)
+            assertThatThrownBy { runBlocking { adapter.readWithResilience(accountId) } }
+                .isInstanceOf(WebApplicationException::class.java)
+        }
     }
 
     @Test
@@ -96,6 +113,15 @@ class AccountStandingAdapterTest {
         every { client.getById(accountId) } throws CancellationException("shutdown")
         assertThatThrownBy { runBlocking { adapter.debtorStanding(accountId) } }
             .isInstanceOf(CancellationException::class.java)
+    }
+
+    private fun notFound(body: () -> AccountErrorResponse?) {
+        val response = mockk<Response> {
+            every { status } returns 404
+            every { statusInfo } returns Response.Status.NOT_FOUND
+            every { readEntity(AccountErrorResponse::class.java) } answers { body() }
+        }
+        every { client.getById(accountId) } returns Uni.createFrom().failure(WebApplicationException(response))
     }
 
     private fun answer(response: AccountStandingResponse) {

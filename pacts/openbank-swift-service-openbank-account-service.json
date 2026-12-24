@@ -40,6 +40,12 @@
         "path": "/api/v1/accounts/7d7d7d7d-0000-4000-8000-7d7d7d7d7d7d"
       },
       "response": {
+        "body": {
+          "code": "ACCOUNT_NOT_FOUND"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
         "status": 404
       }
     },

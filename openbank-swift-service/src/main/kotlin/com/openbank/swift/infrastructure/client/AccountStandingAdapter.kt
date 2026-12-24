@@ -4,6 +4,7 @@
 
 package com.openbank.swift.infrastructure.client
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.openbank.libs.resilience.ResilienceProfile
 import com.openbank.libs.resilience.ResilienceProfiles
 import com.openbank.swift.application.port.out.AccountStandingPort
@@ -12,6 +13,7 @@ import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import jakarta.ws.rs.WebApplicationException
+import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.faulttolerance.CircuitBreaker
 import org.eclipse.microprofile.faulttolerance.Retry
 import org.eclipse.microprofile.faulttolerance.Timeout
@@ -58,13 +60,24 @@ class AccountStandingAdapter(@RestClient private val client: AccountServiceClien
     open suspend fun readWithResilience(accountId: UUID): AccountStandingResponse? = try {
         client.getById(accountId).awaitSuspending()
     } catch (ex: WebApplicationException) {
-        if (ex.response.status == HTTP_NOT_FOUND) null else throw ex
-    }
-
-    private companion object {
-        const val HTTP_NOT_FOUND = 404
+        if (ex.response.saysAccountNotFound()) null else throw ex
     }
 }
+
+private const val HTTP_NOT_FOUND = 404
+
+/** The code account-service gives when it looked and holds no such account. */
+private const val ACCOUNT_NOT_FOUND = "ACCOUNT_NOT_FOUND"
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+internal data class AccountErrorResponse(val code: String? = null)
+
+/**
+ * A bare 404 can also come from a wrong route or a proxy. Only the code proves that account-service
+ * looked; an unreadable body proves nothing.
+ */
+private fun Response.saysAccountNotFound(): Boolean = status == HTTP_NOT_FOUND &&
+    runCatching { readEntity(AccountErrorResponse::class.java)?.code }.getOrNull() == ACCOUNT_NOT_FOUND
 
 private const val STATUS_ACTIVE = "ACTIVE"
 private const val RESTRICTION_UNKNOWN = "ACCOUNT_RESTRICTION_UNKNOWN"

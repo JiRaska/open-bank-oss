@@ -26,7 +26,8 @@ import java.util.UUID
 
 /**
  * Consumer contract for the account read made right before an MT103 release (#15724). If the
- * provider stopped sending `id`, `status` or `standing.mayDebit`, no MT103 would ever be sent.
+ * provider stopped sending `id`, `status` or `standing.mayDebit`, no MT103 would ever be sent. An
+ * unknown account must answer 404 with the code `ACCOUNT_NOT_FOUND`: a bare 404 is no answer.
  *
  * The expected path is a literal; only the outgoing request is read off the client's `@Path`. A
  * wrong path is caught by the provider replay on a pull request:
@@ -63,6 +64,8 @@ class AccountStandingPactConsumerTest {
         .method("GET")
         .willRespondWith()
         .status(404)
+        .headers(mapOf("Content-Type" to "application/json"))
+        .body(newJsonBody { o -> o.stringValue("code", "ACCOUNT_NOT_FOUND") }.build())
         .toPact()
 
     @Pact(consumer = CONSUMER, provider = PROVIDER)
@@ -86,9 +89,10 @@ class AccountStandingPactConsumerTest {
 
     @Test
     @PactTestFor(pactMethod = "accountMissingPact")
-    fun `an unknown account answers 404`(mockServer: MockServer) {
-        given().baseUri(mockServer.getUrl()).accept("application/json")
-            .get(pathOnClient(MISSING_ACCOUNT_ID)).then().statusCode(404)
+    fun `an unknown account answers 404 with ACCOUNT_NOT_FOUND`(mockServer: MockServer) {
+        val body = given().baseUri(mockServer.getUrl()).accept("application/json")
+            .get(pathOnClient(MISSING_ACCOUNT_ID)).then().statusCode(404).extract().asString()
+        assertThat(jacksonObjectMapper().readTree(body).path("code").asText()).isEqualTo("ACCOUNT_NOT_FOUND")
     }
 
     @Test

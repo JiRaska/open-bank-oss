@@ -197,8 +197,8 @@ zatížit.
 | Odpověď | Výsledek |
 |---|---|
 | ACTIVE a `standing.mayDebit = true` | Zpráva se zabere a odešle. |
-| `standing.mayDebit = false`, jiný stav než ACTIVE nebo neznámý účet (404) | `REJECTED`, důvod `PAYMENT_NOT_EXECUTED`. Neodesláno, nezaúčtováno. |
-| Žádná použitelná odpověď: nedostupná služba, neúplná odpověď, neaktuální data o omezeních | Zůstává `VALIDATED`, neodeslaná, a kontrola se opakuje. |
+| `standing.mayDebit = false`, jiný stav než ACTIVE nebo neznámý účet (404 s kódem `ACCOUNT_NOT_FOUND`) | `REJECTED`, důvod `PAYMENT_NOT_EXECUTED`. Neodesláno, nezaúčtováno. |
+| Žádná použitelná odpověď: nedostupná služba, jakékoli jiné 404, neúplná odpověď, neaktuální data o omezeních | Zůstává `VALIDATED`, neodeslaná, a kontrola se opakuje. |
 
 `SwiftDebtorStandingRetryScheduler` opakuje kontrolu po 1, 2 a 4 minutách
 (`openbank.swift.debtor-standing-retry.*`), včetně sankčního screeningu. Po poslední, asi po 7
