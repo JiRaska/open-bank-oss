@@ -131,7 +131,9 @@ class CampaignJourneyActivitiesTest {
             override suspend fun listByCampaign(campaignId: UUID) = emptyList<Enrolment>()
             override suspend fun countAllByCampaign() = emptyList<CampaignEnrolmentCount>()
             override suspend fun listByParty(partyId: UUID) = emptyList<Enrolment>()
-            override suspend fun save(enrolment: Enrolment) = enrolment
+            override suspend fun enrol(enrolment: Enrolment) = true
+            override suspend fun update(enrolment: Enrolment) = true
+            override suspend fun isErased(partyId: UUID) = false
         }
         val sendLog = object : SendLogRepository {
             // ADR-0245: this fake asserts nothing about conversion, so nothing ever converted.
@@ -144,7 +146,7 @@ class CampaignJourneyActivitiesTest {
                 partyId: UUID,
                 stepOrder: Int,
                 channel: Channel,
-            ) = Unit
+            ) = true
 
             override suspend fun record(send: SendRecord) {
                 recorded += send

@@ -26,8 +26,10 @@ import java.util.UUID
  * GDPR Art. 17 erasure of one party (#15755, ADR-0118): what must be true before, and whether every
  * service answered after.
  *
- * The guards ask other services and fail closed, because the erasure cannot be undone. They run before
- * the transaction; an account opened in between is not seen. A legal hold is checked again under the lock.
+ * One person can have several ids after a merge. The guards ask for all of them and the erasure covers all of
+ * them. The guards ask other services and fail closed, because the erasure cannot be undone. They run before
+ * the transaction; an account opened in between is not seen. The legal holds and the ids themselves are
+ * checked again under the locks.
  */
 @ApplicationScoped
 class PartyErasureService(
@@ -41,18 +43,24 @@ class PartyErasureService(
 ) {
     private val expectedServices = expected.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
 
-    /** Safe to repeat: a second erasure publishes `PARTY_ERASED` again and every service answers again. */
-    suspend fun erase(partyId: UUID) {
+    /**
+     * Erases every id of the person, or none, and returns the ids. Safe to repeat: a second erasure publishes
+     * `PARTY_ERASED` again and every service answers again.
+     */
+    suspend fun erase(partyId: UUID): Set<UUID> {
+        val ids = erasures.mergeGroup(partyId)
         val blockers = buildList {
-            if (accounts.findOpenAccounts(partyId).isNotEmpty()) add(ErasureBlocker.OPEN_ACCOUNT)
-            if (protection.hasRequestInProgress(partyId)) add(ErasureBlocker.REQUEST_IN_PROGRESS)
-            if (loans.hasOpenCredit(partyId)) add(ErasureBlocker.OPEN_LOAN)
-            if (erasures.holds(partyId).any { it.releasedAt == null }) add(ErasureBlocker.LEGAL_HOLD)
+            if (ids.any { accounts.findOpenAccounts(it).isNotEmpty() }) add(ErasureBlocker.OPEN_ACCOUNT)
+            if (ids.any { protection.hasRequestInProgress(it) }) add(ErasureBlocker.REQUEST_IN_PROGRESS)
+            if (ids.any { loans.hasOpenCredit(it) }) add(ErasureBlocker.OPEN_LOAN)
+            if (ids.any { id -> erasures.holds(id).any { it.releasedAt == null } }) add(ErasureBlocker.LEGAL_HOLD)
         }
         if (blockers.isNotEmpty()) throw PartyErasureBlockedException(blockers)
-        if (!erasures.erase(partyId, PartyEvents.erased(partyId, clock.instant()), expectedServices)) {
+        val at = clock.instant()
+        if (!erasures.erase(ids.map { PartyEvents.erased(it, at) }, expectedServices)) {
             throw PartyNotFoundException(partyId)
         }
+        return ids
     }
 
     suspend fun status(partyId: UUID): PartyErasureStatus? = erasures.status(partyId)

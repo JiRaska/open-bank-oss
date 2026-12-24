@@ -31,8 +31,9 @@ class PartyErasureServiceTest {
     private val protection = mockk<PartyProtectionGuardPort> { coEvery { hasRequestInProgress(party) } returns false }
     private val loans = mockk<PartyLoanGuardPort> { coEvery { hasOpenCredit(party) } returns false }
     private val erasures = mockk<PartyErasureRepository> {
+        coEvery { mergeGroup(party) } returns setOf(party)
         coEvery { holds(party) } returns emptyList()
-        coEvery { erase(party, any(), any()) } returns true
+        coEvery { erase(any(), any()) } returns true
     }
     private val service = PartyErasureService(
         erasures,
@@ -49,10 +50,29 @@ class PartyErasureServiceTest {
         service.erase(party)
         coVerify(exactly = 1) {
             erasures.erase(
-                party,
-                match { it.eventType == "PARTY_ERASED" && it.occurredAt == now },
+                match { it.single().aggregateId == party && it.single().occurredAt == now },
                 setOf("openbank-a-service", "openbank-b-service"),
             )
+        }
+    }
+
+    @Test
+    fun `every id of a merged person is asked for and erased`(): Unit = runBlocking {
+        val duplicate = UUID.randomUUID()
+        coEvery { erasures.mergeGroup(party) } returns setOf(party, duplicate)
+        coEvery { erasures.holds(duplicate) } returns emptyList()
+        coEvery { accounts.findOpenAccounts(duplicate) } returns emptyList()
+        coEvery { protection.hasRequestInProgress(duplicate) } returns false
+        coEvery { loans.hasOpenCredit(duplicate) } returns true
+
+        assertThatThrownBy { runBlocking { service.erase(party) } }
+            .isInstanceOf(PartyErasureBlockedException::class.java)
+        coVerify(exactly = 0) { erasures.erase(any(), any()) }
+
+        coEvery { loans.hasOpenCredit(duplicate) } returns false
+        assertThat(service.erase(party)).containsExactly(party, duplicate)
+        coVerify(exactly = 1) {
+            erasures.erase(match { e -> e.map { it.aggregateId } == listOf(party, duplicate) }, any())
         }
     }
 
@@ -68,7 +88,7 @@ class PartyErasureServiceTest {
                 assertThat(it.blockers).containsExactlyInAnyOrder(*ErasureBlocker.entries.toTypedArray())
                 assertThat(it.message).doesNotContain("CZ00")
             }
-        coVerify(exactly = 0) { erasures.erase(any(), any(), any()) }
+        coVerify(exactly = 0) { erasures.erase(any(), any()) }
     }
 
     @Test
@@ -82,14 +102,14 @@ class PartyErasureServiceTest {
             fail()
             assertThatThrownBy { runBlocking { service.erase(party) } }.hasMessage("down")
         }
-        coVerify(exactly = 0) { erasures.erase(any(), any(), any()) }
+        coVerify(exactly = 0) { erasures.erase(any(), any()) }
     }
 
     @Test
     fun `a released hold does not block`(): Unit = runBlocking {
         coEvery { erasures.holds(party) } returns listOf(hold(released = true))
         service.erase(party)
-        coVerify(exactly = 1) { erasures.erase(party, any(), any()) }
+        coVerify(exactly = 1) { erasures.erase(any(), any()) }
     }
 
     private fun hold(released: Boolean) = PartyErasureHold(

@@ -81,7 +81,7 @@ class DeliverStepSafeVertxContextIT {
         val now = Instant.now()
         onWorkerThread {
             runOnSafeVertxContext {
-                enrolments.save(
+                enrolments.enrol(
                     Enrolment(UUID.randomUUID(), campaignId, partyId, EnrolmentState.ACTIVE, 0, now, null),
                 )
             }

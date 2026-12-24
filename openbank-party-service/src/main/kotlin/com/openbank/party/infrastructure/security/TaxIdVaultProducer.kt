@@ -20,6 +20,7 @@ import jakarta.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import org.jboss.logging.Logger
 import java.net.URI
 import java.nio.file.Path
 import java.util.Optional
@@ -52,12 +53,13 @@ class FieldProtectorTaxIdVault(private val protector: FieldProtector?) : TaxIdVa
 }
 
 /**
- * Wires the tax id key. No address means no key service, which only mode `plaintext` accepts. The
- * mode is checked at startup, so a pod that could not protect a tax id does not take traffic.
+ * Wires the tax id key. Without an address or an index pepper there is no key service, which only mode
+ * `plaintext` accepts: that mode writes no ciphertext and must start without either. The mode is checked
+ * at startup, so a pod that could not protect a tax id does not take traffic.
  */
 class TaxIdVaultProducer(
     @ConfigProperty(name = "openbank.party.tax-id.storage-mode", defaultValue = "plaintext")
-    private val mode: String,
+    mode: String,
     @ConfigProperty(name = "openbank.party.tax-id.openbao.address")
     private val address: Optional<String>,
     @ConfigProperty(name = "openbank.party.tax-id.openbao.ca-file")
@@ -69,20 +71,30 @@ class TaxIdVaultProducer(
     @ConfigProperty(name = "openbank.party.tax-id.index-pepper")
     private val indexPepper: Optional<String>,
 ) {
+    private val log = Logger.getLogger(TaxIdVaultProducer::class.java)
+    private val storageMode = TaxIdStorageMode.valueOf(mode.trim().uppercase())
+
     @Produces
     @Singleton
-    fun vault(): TaxIdVault = FieldProtectorTaxIdVault(address.filter { it.isNotBlank() }.map(::protector).orElse(null))
+    fun vault(): TaxIdVault {
+        val openBao = address.filter { it.isNotBlank() }.orElse(null)
+        val pepper = indexPepper.filter { it.length >= MIN_PEPPER_LENGTH }.orElse(null)
+        if (openBao != null && pepper == null) {
+            check(storageMode == TaxIdStorageMode.PLAINTEXT) {
+                "openbank.party.tax-id.index-pepper needs at least $MIN_PEPPER_LENGTH characters"
+            }
+            log.warn("No usable tax id index pepper: a tax id that is already encrypted cannot be read")
+        }
+        return FieldProtectorTaxIdVault(if (openBao != null && pepper != null) protector(openBao, pepper) else null)
+    }
 
     @Produces
     @Singleton
     @Startup
     fun protection(vault: TaxIdVault, metrics: TaxIdMetricsPort): TaxIdProtection =
-        TaxIdProtection(vault, TaxIdStorageMode.valueOf(mode.trim().uppercase()), metrics)
+        TaxIdProtection(vault, storageMode, metrics)
 
-    private fun protector(openBao: String): FieldProtector {
-        val pepper = indexPepper.filter { it.length >= MIN_PEPPER_LENGTH }.orElseThrow {
-            IllegalStateException("openbank.party.tax-id.index-pepper needs at least $MIN_PEPPER_LENGTH characters")
-        }
+    private fun protector(openBao: String, pepper: String): FieldProtector {
         val trust = caFile.filter { it.isNotBlank() }.map { OpenBaoTransport.pemTrustSslContext(Path.of(it)) }
         val transport = OpenBaoTransport(URI.create(openBao), trust.orElse(null))
         val tokens = CachingOpenBaoTokenSource(OpenBaoKubernetesLogin(transport, role)::login)

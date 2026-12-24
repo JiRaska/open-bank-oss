@@ -148,7 +148,7 @@ class CampaignJourneyMetricsTest {
         coEvery { sendLog.conversionContextFor(campaignId, partyId) } returns ConversionContext(null, false)
         coEvery { consentCheck.hasActiveConsent(partyId, any()) } returns true
         coEvery { sendLog.record(any()) } just Runs
-        coEvery { sendLog.reserveHandoff(any(), any(), any(), any(), any()) } just Runs
+        coEvery { sendLog.reserveHandoff(any(), any(), any(), any(), any()) } returns true
         coEvery { sendLog.wasHandedOff(any()) } returns false
     }
 
@@ -237,7 +237,7 @@ class CampaignJourneyMetricsTest {
             completedAt = null,
         )
         coEvery { enrolments.findByCampaignAndParty(campaignId, partyId) } returns enrolment
-        coEvery { enrolments.save(any()) } answers { firstArg() }
+        coEvery { enrolments.update(any()) } returns true
         val activities = activities(dryRun = false)
 
         activities.markCompleted(campaignId, partyId)
@@ -248,6 +248,17 @@ class CampaignJourneyMetricsTest {
         // A revocation is not a completion — the two must never be the same number.
         assertThat(terminal("completed_goal_reached")).isEqualTo(0.0)
         assertThat(terminal("stopped_max_sends")).isEqualTo(0.0)
+    }
+
+    @Test
+    fun `an enrolment that ended before is not counted a second time`() {
+        val read = Enrolment(UUID.randomUUID(), campaignId, partyId, EnrolmentState.ACTIVE, 1, Instant.now(), null)
+        coEvery { enrolments.findByCampaignAndParty(campaignId, partyId) } returns read
+        coEvery { enrolments.update(any()) } returns false
+
+        activities(dryRun = false).markCompleted(campaignId, partyId)
+
+        assertThat(terminal("completed")).isEqualTo(0.0)
     }
 
     @Test

@@ -51,9 +51,12 @@ class PartyErasureResource(
         return PartyErasureResponse(
             partyId = status.partyId,
             erasedAt = status.erasedAt,
-            complete = status.missing.isEmpty(),
+            complete = status.complete,
             missing = status.missing,
             reports = status.reports.map { ServiceErasureResponse(it.service, it.reportedAt, it.items) },
+            mergedParties = status.mergedParties.map {
+                MergedErasureResponse(it.partyId, it.missing != null, it.missing)
+            },
         )
     }
 
@@ -111,7 +114,10 @@ data class PartyErasureResponse(
     val complete: Boolean,
     val missing: List<String>,
     val reports: List<ServiceErasureResponse>,
+    val mergedParties: List<MergedErasureResponse>,
 )
+
+data class MergedErasureResponse(val partyId: UUID, val erased: Boolean, val missing: List<String>?)
 
 data class ServiceErasureResponse(val service: String, val reportedAt: Instant, val items: List<ErasureItem>)
 
