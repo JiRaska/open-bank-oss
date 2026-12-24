@@ -14,7 +14,6 @@ import com.openbank.vulnintel.domain.FindingDisposition
 import com.openbank.vulnintel.domain.InventoryEntry
 import com.openbank.vulnintel.domain.InventorySnapshot
 import com.openbank.vulnintel.domain.RelevanceRule
-import com.openbank.vulnintel.domain.RunOutcome
 import com.openbank.vulnintel.domain.SourceOutcome
 import com.openbank.vulnintel.domain.TriageNote
 import com.openbank.vulnintel.domain.VulnFinding
