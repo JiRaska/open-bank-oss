@@ -115,6 +115,14 @@ interface OutboxRepositoryV2 :
      */
     suspend fun oldestProcessableAge(now: Instant = Instant.now()): Duration?
 
+    /**
+     * True when a DEAD row must outlive any retention window, for example because it is the only row
+     * an operator can requeue. The shared job then skips [purgeDead] for this outbox even when the
+     * DEAD purge is switched on. SENT retention is unaffected.
+     */
+    val deadRetentionExempt: Boolean
+        get() = false
+
     /** Delete up to [batch] DEAD rows whose `updated_at` is older than [olderThan] (D8, 30 d). */
     suspend fun purgeDead(olderThan: Duration, batch: Int, now: Instant = Instant.now()): Int
 }

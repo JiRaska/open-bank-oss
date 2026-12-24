@@ -41,7 +41,8 @@ import java.time.Instant
  * - `dead-enabled` (default **`false`**), `dead-days` (default 30) — purge DEAD rows too. A DEAD row
  *   is an event that was never delivered, so deleting it loses the event for good. That is a
  *   per-service decision: the default keeps every DEAD row, and a purge that deletes any logs the
- *   count at WARN. Applies to kernel [OutboxRepositoryV2] targets only, and never when `enabled` is off.
+ *   count at WARN. Applies to kernel [OutboxRepositoryV2] targets only, never to one that is
+ *   [OutboxRepositoryV2.deadRetentionExempt], and never when `enabled` is off.
  * - `cron` (`0 17 3 * * ?`) — nightly, off the hour so it does not stack on other 03:00 jobs.
  *
  * ## Failure and liveness (ADR-0237)
@@ -149,7 +150,9 @@ class OutboxSentRetentionJob(
                 ) {
                     log.infof("outbox.retention.purged service=%s count=%d older_than=%s", label, count, retention)
                 }
-                if (deadEnabled && target is OutboxRepositoryV2) purgeDead(target, label, now)
+                if (deadEnabled && target is OutboxRepositoryV2 && !target.deadRetentionExempt) {
+                    purgeDead(target, label, now)
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {

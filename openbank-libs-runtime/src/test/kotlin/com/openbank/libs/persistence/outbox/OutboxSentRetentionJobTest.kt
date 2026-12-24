@@ -354,11 +354,13 @@ class OutboxSentRetentionJobTest {
             assertThat(loggedText()).doesNotContain("outbox.retention.cap_reached")
         }
 
-    private fun kernelTarget(label: String, exempt: Boolean = false) = mockk<OutboxRepositoryV2> {
-        every { retentionLabel } returns label
-        every { sentRetentionExempt } returns exempt
-        coEvery { purgeSent(any(), any(), any()) } returns 0
-    }
+    private fun kernelTarget(label: String, exempt: Boolean = false, deadExempt: Boolean = false) =
+        mockk<OutboxRepositoryV2> {
+            every { retentionLabel } returns label
+            every { sentRetentionExempt } returns exempt
+            every { deadRetentionExempt } returns deadExempt
+            coEvery { purgeSent(any(), any(), any()) } returns 0
+        }
 
     @Test
     fun `DEAD rows are kept unless the purge is switched on`(): Unit = runBlocking {
@@ -397,6 +399,17 @@ class OutboxSentRetentionJobTest {
             assertThat(loggedText())
                 .contains("outbox.retention.dead_purged service=kernel count=3")
                 .doesNotContain("service=quiet")
+        }
+
+    @Test
+    fun `an enabled DEAD purge skips an outbox that must keep its DEAD rows but still purges SENT`(): Unit =
+        runBlocking {
+            val keeper = kernelTarget("keeper", deadExempt = true)
+
+            job(keeper, deadEnabled = true).purge()
+
+            coVerify(exactly = 1) { keeper.purgeSent(Duration.ofDays(7), 2, now) }
+            coVerify(exactly = 0) { keeper.purgeDead(any(), any(), any()) }
         }
 
     @Test

@@ -43,4 +43,5 @@ Pro repository postavená na `AbstractPanacheOutboxRepository`:
 - `OutboxSentRetentionJob` řádky `DEAD` ve výchozím stavu ponechává. `openbank.outbox.retention.dead-enabled=true`
   smaže řádky starší než `openbank.outbox.retention.dead-days` (30) a počet zapíše do logu na úrovni WARN.
   Řádek `DEAD` je událost, která nebyla nikdy doručena, proto volbu zapněte jen tam, kde je její ztráta
-  přijatelná. Nezapínejte ji pro pension-fund, jehož řádky jsou záměry účetního doručení.
+  přijatelná. Repository, jehož řádky `DEAD` musí zůstat, nastaví `deadRetentionExempt = true` a mazání
+  ho přeskočí; dělá to pension-fund.

@@ -51,4 +51,5 @@ For repositories built on `AbstractPanacheOutboxRepository`:
 - `OutboxSentRetentionJob` keeps `DEAD` rows by default. `openbank.outbox.retention.dead-enabled=true`
   deletes those older than `openbank.outbox.retention.dead-days` (30) and logs the count at WARN.
   A `DEAD` row is an event that was never delivered, so enable this only where losing it is acceptable.
-  Do not enable it for pension-fund, whose rows are accounting delivery intents.
+  A repository whose `DEAD` rows must survive sets `deadRetentionExempt = true` and is then skipped;
+  pension-fund does.
