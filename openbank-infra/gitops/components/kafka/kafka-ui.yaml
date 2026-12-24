@@ -59,7 +59,7 @@ spec:
             - name: KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS
               value: openbank-cluster-kafka-bootstrap.messaging.svc:9093
             - name: KAFKA_CLUSTERS_0_SCHEMAREGISTRY
-              value: http://apicurio-registry.messaging.svc:8080/apis/ccompat/v7
+              value: http://apicurio-registry.messaging.svc:8080/apis/ccompat/v6
             # Everything under KAFKA_CLUSTERS_0_PROPERTIES_* is passed verbatim to the underlying
             # Kafka AdminClient/Consumer (Spring relaxed binding turns the underscores into the
             # dots of a real client property: …_SECURITY_PROTOCOL -> `security.protocol`). That is
