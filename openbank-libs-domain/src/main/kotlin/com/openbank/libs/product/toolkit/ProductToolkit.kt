@@ -12,6 +12,7 @@ import com.openbank.libs.product.ir.Hook
 import com.openbank.libs.product.ir.Instruction
 import com.openbank.libs.product.ir.InstructionCanonical
 import com.openbank.libs.product.ir.IrJson
+import com.openbank.libs.product.ir.LoanDue
 import com.openbank.libs.product.ir.Posting
 import com.openbank.libs.product.ir.PostingDirection
 import com.openbank.libs.product.ir.ProductArithmetic
@@ -285,6 +286,9 @@ internal object PortfolioFixture {
         },
         parameters = (t["parameters"] as? Map<*, *> ?: emptyMap<String, Any?>())
             .entries.associate { (k, v) -> k as String to dec(v) },
+        loanDue = (t["loanDue"] as? Map<*, *>)?.let {
+            LoanDue(dec(it["fees"]), dec(it["penalty"]), dec(it["interest"]), dec(it["principal"]))
+        },
     )
 
     private fun event(t: Map<String, Any?>): ProductEvent {

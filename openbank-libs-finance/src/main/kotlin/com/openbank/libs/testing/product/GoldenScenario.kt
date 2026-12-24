@@ -14,6 +14,7 @@ import com.openbank.libs.product.ir.Instruction
 import com.openbank.libs.product.ir.InstructionCanonical
 import com.openbank.libs.product.ir.IrJson
 import com.openbank.libs.product.ir.IrLimits
+import com.openbank.libs.product.ir.LoanDue
 import com.openbank.libs.product.ir.Posting
 import com.openbank.libs.product.ir.PostingDirection
 import com.openbank.libs.product.ir.ProductClock
@@ -106,6 +107,9 @@ data class GoldenScenario(
                 BalanceSample(LocalDate.parse(it.getValue("on") as String), dec(it["balance"]))
             },
             parameters = (t["parameters"] as? Map<String, Any?> ?: emptyMap()).mapValues { dec(it.value) },
+            loanDue = (t["loanDue"] as? Map<*, *>)?.let {
+                LoanDue(dec(it["fees"]), dec(it["penalty"]), dec(it["interest"]), dec(it["principal"]))
+            },
         )
 
         @Suppress("UNCHECKED_CAST")

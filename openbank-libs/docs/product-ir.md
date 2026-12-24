@@ -348,6 +348,22 @@ revision yet.
 | `interest.finalResidue` | `CARRY` \| `WRITE_OFF` (`CARRY`) | Applies only to the final capitalisation: `MATURE` with `CAPITALISE` or `PAY_OUT` (a `ROLL_OVER` is not final), or `CAPITALISE_INTEREST` on `onClose`. `WRITE_OFF` posts the residue `r = accrued - posted` as `ACCRUED_INTEREST_PAYABLE` against `INTEREST_EXPENSE`: debit the liability when `r > 0`, credit it when `r < 0`. Accrued interest ends at exactly 0, also when nothing could be posted. A pay-out pays the posted interest, never the residue |
 | `fees[].floor` | amount >= 0 (absent) | `CHARGE_FEE` posts `min(amount, max(balance - floor, 0))`. A non-zero uncollected part is emitted as `Notify` with template `product.fee.uncollected` and variables `feeCode`, `charged`, `uncollected` (scale-free decimal strings), so it is never dropped silently. Absent: the fee posts in full, as v1 |
 
+**Loan repayments (#20317).** Added to v2 before any v2 revision was published, so no signed
+document changed meaning. A v2 document without the section keeps its canonical bytes and hash.
+`repayment.allocationOrder` lists `FEES`, `PENALTY`, `INTEREST` and `PRINCIPAL` (1 to 4, each
+once): the ADR-0264 vocabulary. `ALLOCATE_REPAYMENT` on `prePosting` walks that order over
+`ProductState.loanDue` and emits one balanced `Post`: debit `SETTLEMENT`, credit the matching
+`LOAN_*_RECEIVABLE` per settled component.
+
+- `loanDue` holds only what is already due, before the repayment. Early settlement is a separate flow.
+- Money beyond the listed due components is a `Reject` with `REPAYMENT_EXCEEDS_DUE`. This includes a
+  debt on a component the order leaves out.
+- Missing `loanDue` fails the evaluation. It never lets a repayment through unallocated.
+- An outgoing posting is not a repayment and produces nothing.
+- The parser requires exactly one `ALLOCATE_REPAYMENT` rule without a `when`, and no `interest`,
+  `fees` or `termDeposit` section, because those post to deposit accounts.
+- Amortisation, restructuring and loan interest are not in the IR yet, and no consumer uses this section.
+
 **Running state within one evaluation (v2 only).** A v2 evaluation keeps a running
 deposit balance and a running accrued interest. Each emitted `Post` updates them, so
 the floor of a second `CHARGE_FEE`, or of a fee charged after a capitalisation or
