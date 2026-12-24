@@ -125,7 +125,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: goalert
-          image: docker.io/goalert/goalert:v0.35.0@sha256:f090a90538d7e61446aad245c21a7a1694d36d7b4f6c56fc55e9cc7405d9c03f
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/goalert/goalert@sha256:450e7f78a380c1b1977f057ad6f03c7351005594211af7e658c20d744cf26305
           # GoAlert serves + auto-runs DB migrations on start.
           env:
             - name: GOALERT_LISTEN

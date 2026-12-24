@@ -46,7 +46,7 @@ spec:
           env:
             - name: SNAPSHOT_REF
               value: main
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-ci-runner@sha256:9f227805610d42bb0f3ace66248c7aba271c78fe6f0e8c5e26fc5d9ca53a32f9
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-ci-runner@sha256:138e5433cf64533720554c31f33dcbcd48a43d3e6bd5c9714198a8b68eacc6e8
           command: [/bin/bash, -ec]
           args:
             - |

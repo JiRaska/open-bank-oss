@@ -219,7 +219,7 @@ spec:
             - name: clickhouse-sweep
               # The exact image langfuse-clickhouse.yaml runs, for its clickhouse-client — so the
               # client and server versions can never drift apart.
-              image: docker.io/clickhouse/clickhouse-server:26.8-alpine@sha256:e08c778ff91f382a15bd0ce9c0fa21e8edc9aa8acc30c4666160000d9a918454
+              image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/clickhouse/clickhouse-server:26.8-alpine@sha256:f45abbed713ff5d37203f0ea6767af837e2f25b545e46cc3f68107250ef9caf8
               imagePullPolicy: IfNotPresent
               command: ["/bin/sh", "/scripts/clickhouse-sweep.sh"]
               env:
