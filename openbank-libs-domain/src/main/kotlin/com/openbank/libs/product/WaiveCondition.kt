@@ -149,7 +149,7 @@ object WaiveConditionParser {
         // Dropping any other comma would silently multiply a decimal-comma threshold.
         val ungrouped = if (thousandsGroupedRegex.matches(digits)) digits.replace(",", "") else digits
         // Plain digits only: an exponent would let a few characters stand for an unbounded number.
-        val threshold = ungrouped.takeIf { plainDecimalRegex.matches(it) }
+        val threshold = ungrouped.takeIf { !IrJson.isTooLong(it) && plainDecimalRegex.matches(it) }
             ?.let(::BigDecimal)
             ?.takeUnless { IrJson.isOutOfRange(it) }
             ?: return WaivePredicate.Unparseable(raw, "unrecognised numeric value '${right.trim()}'")

@@ -118,6 +118,10 @@ object ProductIrParser {
                 if (required) problem("$path/$key", "required")
                 return null
             }
+            if (v is String && IrJson.isTooLong(v)) {
+                problem("$path/$key", "number out of range")
+                return null
+            }
             val d = when (v) {
                 is BigDecimal -> v
                 is Int, is Long -> BigDecimal.valueOf((v as Number).toLong())

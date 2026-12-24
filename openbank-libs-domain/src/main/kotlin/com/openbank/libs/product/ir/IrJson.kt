@@ -41,6 +41,16 @@ object IrJson {
     private const val MAX_NESTING = 64
     private const val MAX_AUTHORED_SCALE = 32
     private const val MAX_INTEGER_DIGITS = 18
+    private const val MAX_NUMBER_CHARS = 64
+
+    /** Asked before `BigDecimal(text)`, whose cost grows much faster than the text does. */
+    internal fun isTooLong(text: CharSequence): Boolean = text.length > MAX_NUMBER_CHARS
+
+    /** [text] as a decimal within the length and magnitude bounds. */
+    fun boundedDecimal(text: String): BigDecimal {
+        require(!isTooLong(text)) { "number out of range" }
+        return BigDecimal(text).also { require(!isOutOfRange(it)) { "number out of range" } }
+    }
 
     /**
      * Must be asked before any rescaling or integer conversion: a few characters of exponent expand to
@@ -196,6 +206,7 @@ object IrJson {
                 if (atEnd() || s[i] !in '0'..'9') fail("invalid number")
                 while (i < s.length && s[i] in '0'..'9') i++
             }
+            if (i - start > MAX_NUMBER_CHARS) fail("number out of range")
             val value = try {
                 BigDecimal(s.substring(start, i))
             } catch (e: NumberFormatException) {

@@ -37,7 +37,7 @@ class ProductToolkitTest {
 
     @Test
     fun `simulate rejects a fixture decimal outside the bounds`() {
-        listOf("\"1e1000\"", "1e1000", "\"5e-1000\"").forEach {
+        listOf("\"1e1000\"", "1e1000", "\"5e-1000\"", "\"${"0".repeat(100)}1\"").forEach {
             val fixture = portfolio.replace("\"500.00\"", it)
             assertThatThrownBy { ProductToolkit.simulate(rev, fixture, IrFixtures.StubArithmetic) }
                 .describedAs(it)

@@ -263,7 +263,7 @@ internal object PortfolioFixture {
     private fun dec(v: Any?): BigDecimal {
         val d = when (v) {
             is BigDecimal -> v
-            is String -> BigDecimal(v)
+            is String -> IrJson.boundedDecimal(v)
             null -> BigDecimal.ZERO
             else -> throw IllegalArgumentException("not a decimal: $v")
         }

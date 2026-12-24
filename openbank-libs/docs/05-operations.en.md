@@ -79,8 +79,8 @@ execution as its cause, and these measurements do not certify workload capacity.
 ## Fail-closed input and maintenance results
 
 - A fee-waiver condition is evaluated only when its threshold is plain decimal
-  digits, optionally grouped by thousands (`1,500`). A decimal comma, an
-  exponent, or text after a segment or currency value makes it unparseable, so
-  the fee is not waived.
+  digits, optionally with well formed thousands grouping. A decimal comma, an
+  exponent, an out-of-range value, or further text after a segment or currency
+  value makes it unparseable, so the fee is not waived.
 - Partition maintenance does not treat a failed default-partition row count as
   zero rows: the pass fails, the caller logs it and records no success.

@@ -36,6 +36,12 @@ class ProductIrNumberBoundsTest {
     }
 
     @Test
+    fun `an over long decimal string is a parse problem at its path`() {
+        assertThat(problems { ProductIrParser.parse(savingsWithRate("\"${"0".repeat(100)}1\"")) })
+            .anyMatch { it.startsWith("/interest/rate: number out of range") }
+    }
+
+    @Test
     fun `an integer outside the bounds is a parse problem`() {
         val json = IrFixtures.savingsJson.replace("\"days\": 30", "\"days\": 1e1000")
         assertThat(problems { ProductIrParser.parse(json) }).anyMatch { it.startsWith("/: number out of range") }

@@ -243,7 +243,10 @@ private fun decimal(v: Any?, path: String, nonNegative: Boolean = false): BigDec
     val d = field(path) {
         when (v) {
             is BigDecimal -> v
-            is String -> BigDecimal(v)
+            is String -> {
+                if (IrJson.isTooLong(v)) throw ProductInputException("$path: number out of range")
+                BigDecimal(v)
+            }
             is Number -> BigDecimal(v.toString())
             else -> throw ProductInputException("$path must be a decimal string")
         }

@@ -86,6 +86,19 @@ class IrJsonTest {
     }
 
     @Test
+    fun `an over long number is refused before it is converted`() {
+        val zeros = "0".repeat(100)
+        listOf("1e${zeros}1", "1".repeat(10_000)).forEach {
+            assertThatThrownBy { IrJson.parse(it) }
+                .isInstanceOf(ProductIrValidationException::class.java)
+                .hasMessageContaining("number out of range")
+        }
+        assertThatThrownBy { IrJson.boundedDecimal("${zeros}1") }.hasMessageContaining("number out of range")
+        assertThatThrownBy { IrJson.boundedDecimal("1e19") }.hasMessageContaining("number out of range")
+        assertThat(IrJson.boundedDecimal("12.50")).isEqualByComparingTo("12.5")
+    }
+
+    @Test
     fun `rejects a plus signed unicode escape`() = assertBadUnicodeEscape("+041")
 
     @Test

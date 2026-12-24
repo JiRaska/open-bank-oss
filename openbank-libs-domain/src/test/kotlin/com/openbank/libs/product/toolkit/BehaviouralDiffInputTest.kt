@@ -95,6 +95,8 @@ class BehaviouralDiffInputTest {
     fun `decimals outside monetary bounds are rejected before any arithmetic`() {
         val cases = mapOf(
             good.replace("\"100.00\"", "1e999999999") to "portfolio is not valid JSON: number out of range",
+            good.replace("\"100.00\"", "\"${"0".repeat(100)}1\"") to
+                "portfolio.accounts[0].postings[0].amount: number out of range",
             good.replace("\"100.00\"", "\"1E+5\"") to "portfolio.accounts[0].postings[0].amount: scale",
             good.replace("\"100.00\"", "\"0.0000000000001\"") to "portfolio.accounts[0].postings[0].amount: scale 13",
             good.replace("\"100.00\"", "\"1234567890123456789.00\"") to "integer digits",
