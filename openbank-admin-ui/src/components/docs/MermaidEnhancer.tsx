@@ -4,9 +4,11 @@
 
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import DOMPurify from 'dompurify'
 import { getMermaid } from '@/lib/docs/mermaidClient'
+import { SketchButton } from '@/components/docs/SketchButton'
 
 // Tiny client-side enhancer. Wraps server-rendered markdown content and,
 // after mount, scans for the `<pre data-mermaid>` placeholders the
@@ -22,6 +24,8 @@ function escapeHtml(s: string): string {
 
 export function MermaidEnhancer({ children, contentKey }: { children: React.ReactNode; contentKey: string }) {
   const ref = useRef<HTMLDivElement>(null)
+  // One entry per rendered diagram: the DOM node the sketch button is portalled into.
+  const [diagrams, setDiagrams] = useState<{ id: string; host: HTMLElement; source: string }[]>([])
 
   useEffect(() => {
     if (!ref.current) return
@@ -46,7 +50,10 @@ export function MermaidEnhancer({ children, contentKey }: { children: React.Reac
             // innerHTML anyway so a crafted diagram can't smuggle a
             // <script>/event-handler payload into the page.
             wrap.innerHTML = DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true } })
+            const host = document.createElement('div')
+            wrap.append(host)
             block.replaceWith(wrap)
+            setDiagrams(current => [...current, { id, host, source: src }])
           } catch (err) {
             const msg = err instanceof Error ? err.message : String(err)
             const wrap = document.createElement('div')
@@ -61,8 +68,16 @@ export function MermaidEnhancer({ children, contentKey }: { children: React.Reac
         // mermaid load failed — leave the source visible in <pre data-mermaid>
       }
     })()
-    return () => { cancelled = true }
+    return () => {
+      cancelled = true
+      setDiagrams([])
+    }
   }, [contentKey])
 
-  return <div ref={ref}>{children}</div>
+  return (
+    <>
+      <div ref={ref}>{children}</div>
+      {diagrams.map(({ id, host, source }) => createPortal(<SketchButton source={source} />, host, id))}
+    </>
+  )
 }

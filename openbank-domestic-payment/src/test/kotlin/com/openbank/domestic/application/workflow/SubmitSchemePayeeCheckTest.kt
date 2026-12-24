@@ -153,8 +153,36 @@ class SubmitSchemePayeeCheckTest {
     }
 
     @Test
+    fun `submitScheme rejects an in-house payee that may not be credited, unclaimed and unsent`() {
+        val payment = inHouse()
+        coEvery { accountLookupPort.findAccountIdByIban(any()) } returns
+            AccountIdLookup.Found(UUID.randomUUID(), mayCredit = false)
+        val updated = slot<DomesticPayment>()
+        coEvery { paymentRepository.findById(payment.id) } returns payment
+        coEvery { paymentRepository.rejectUndispatched(capture(updated), any()) } answers { firstArg() }
+
+        assertThat(activities.submitScheme(payment.id)).isEqualTo(DomesticPaymentStatus.REJECTED)
+
+        assertThat(updated.captured.rejectReason).isEqualTo(DomesticRejectReason.BENEFICIARY_ACCOUNT_CLOSED)
+        assertThat(updated.captured.rejectDetail).isEqualTo("rejected before transmission: AC04")
+        coVerify(exactly = 0) {
+            paymentRepository.claimSchemeDispatch(any(), any())
+            schemeGatewayPort.submit(any())
+        }
+    }
+
+    @Test
+    fun `submitScheme does not reject an in-house payee whose standing does not say mayCredit`() {
+        coEvery { accountLookupPort.findAccountIdByIban(any()) } returns
+            AccountIdLookup.Found(UUID.randomUUID(), mayCredit = null)
+
+        assertSubmitted(inHouse())
+    }
+
+    @Test
     fun `submitScheme looks up an existing in-house payee once, and an external payee never`() {
-        coEvery { accountLookupPort.findAccountIdByIban(any()) } returns AccountIdLookup.Found(UUID.randomUUID())
+        coEvery { accountLookupPort.findAccountIdByIban(any()) } returns
+            AccountIdLookup.Found(UUID.randomUUID(), mayCredit = true)
 
         assertSubmitted(payment())
         coVerify(exactly = 0) { accountLookupPort.findAccountIdByIban(any()) }

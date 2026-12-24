@@ -451,8 +451,10 @@ DISCLOSURE and a MIS-DISCLOSURE.
   non-binding price. Persists nothing.
 
 Both reuse section 9's caller control verbatim: the handler compares `SecurityIdentity.principal.name`
-to `lending.intake.caller-principal` and refuses when it does not match or is unset, and the party id
-comes only from `X-Customer-Party-Id`.
+to `lending.intake.caller-principal` and refuses when it does not match or is unset. On the quote
+route the party is the `CustomerContext.scope` result of the `X-Customer-Party-Id` header, so a
+customer-acting caller that omits the header is refused rather than priced; the journey read still
+takes the party from that header directly.
 
 | Threat | Scenario | Mitigation |
 |---|---|---|
@@ -631,8 +633,20 @@ disbursement controls (§7) are passed.
   restructuring of intake, not part of this change. Follow-up.
 - **No SLA timer on a pending review**; only the successor's four-eyes wait has the 5-day escalation.
 
+## 9h. Party arrears read for the engagement exclusion (#19255) — STRIDE supplement
+
+`GET /api/v1/lending/parties/{partyId}/arrears` is a new inbound REST surface. Engagement calls it on lending's private-CA mTLS listener (8443, client auth required) before it clears the marketing `ARREARS` exclusion. The body is one boolean. Days past due use the Prague accounting day, the same day the provisioning cycle uses. Loan ids and amounts stay inside lending.
+
+| Threat | Scenario | Mitigation |
+|---|---|---|
+| **E**levation of privilege | The shared `openbank-services` identity uses this door to reach other lending actions | OPA rule `service-party-arrears-read` is scoped to `lending.arrears.read` only. Tests deny another `ROLE_API` client and deny the same identity on `lending.list`. |
+| **I**nformation disclosure | A caller learns whether a named party is past due | The route is not on the customer edge. The answer is a boolean, not the loan book. The shared client still cannot tell engagement from any other backend service; that limit is the existing M2M model, and this route does not widen it. |
+| **T**ampering | An unreachable lending read is treated as a cure | Engagement clears `ARREARS` only when the read succeeds and `overdue` is false. A missing `overdue` field, a failed call, or a timeout keeps the exclusion and retries the event. |
+| **S**poofing | A plaintext or undeclared caller reaches the route | The deployed URL is HTTPS on 8443. The generated lending ingress admits the `engagement` namespace on 8126 and 8443; an undeclared namespace is still dropped. |
+
 ## 10. Change log
 
+- **2026-12-23** — **Party arrears read and engagement ingress (#19255).** New inbound route `GET /api/v1/lending/parties/{partyId}/arrears`, OPA action `lending.arrears.read` for `service-account-openbank-services`, and generated lending ingress for the `engagement` namespace. Engagement dials 8443 with `engagement-internal-tls`. STRIDE is in §9h. Rollback: revert the route, the rule, and the regenerated NetworkPolicy.
 - **2026-12-15** — **Audit evidence mTLS NetworkPolicy alignment (#18968).** The generated audit
   ingress rule now places lending-service's existing evidence-bundle caller on audit-service 8443
   only, matching the private-CA mTLS edge already recorded below, instead of also admitting legacy
@@ -641,6 +655,7 @@ disbursement controls (§7) are passed.
   bearer-forwarding rule, client certificate, role or outbound destination changes. The threat
   change is reduced transport exposure; an audit outage still fails the evidence read closed with
   no fallback to a partial local bundle.
+- **2026-12-23** — **Customer quote party comes from the verified customer scope (#17843).** `POST /api/v1/lending/intake/quotes` binds `X-Customer-Party-Id` and resolves it through `CustomerContextResolver.scope` before pricing. **Spoofing:** a customer-acting edge call with a missing or malformed header is refused with 400; the nil UUID stays refused. The named customer-edge principal check is unchanged. No new endpoint, caller, privilege, event or migration. Rollback: revert.
 - **2026-11-12** — **Staff decision on a decline review (#15751).** `loan_application.predecessor_application_id`
   (V34), events `credit.decline_review.confirmed|overturned`, endpoints `GET /api/v1/lending/decline-reviews`
   and `POST /api/v1/lending/decline-reviews/{id}/decision`, actions `lending.declineReview.read|decide`

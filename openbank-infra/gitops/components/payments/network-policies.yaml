@@ -237,6 +237,9 @@ spec:
               kubernetes.io/metadata.name: pension
         - namespaceSelector:
             matchLabels:
+              kubernetes.io/metadata.name: platform
+        - namespaceSelector:
+            matchLabels:
               kubernetes.io/metadata.name: admin-ui
       ports:
         - protocol: TCP
@@ -371,6 +374,9 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: customer-edge
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: platform
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: security-scanner

@@ -734,3 +734,17 @@ The new egress policy of `factoring-service` names the `payments` namespace, but
     Only a payment validated while submission was provably off may be released without the scheme's evidence.
   - An operator with database write access who records a wrong answer can cause a second submission or a
     missing debit. The control is the second person and the scheme's evidence on the ticket.
+
+## 2026-12-22 — MCP payment-confirmation URL opens a platform ingress peer
+
+`mcp-service` now declares `QUARKUS_REST_CLIENT_SEPA_PAYMENT_SERVICE_URL` as
+`http://sepa-payment.payments.svc:8115`. The derived `sepa-payment-ingress-allow-list`
+therefore admits the `platform` namespace, the same namespace-selector shape already used
+for `customer-edge`. This is a reachability change only. `get_payment_confirmation` stays
+refused at the MCP gate because no charter holds `query.payment_confirmation.readonly`,
+and sepa-payment still grants `service-account-openbank-mcp` nothing. No new credential,
+role, endpoint, or write path. **Residual risk:** sepa-payment has no private-CA mTLS
+listener, so this hop is in-cluster plaintext HTTP, the same shape as the existing
+`customer-edge` caller. The new edge is declared as V9.1 debt in
+`.github/asvs-l3-baseline.txt`. Retiring it means adding an 8443 client-auth listener and
+moving this URL onto it. Rollback: revert the URL and regenerate the NetworkPolicy.

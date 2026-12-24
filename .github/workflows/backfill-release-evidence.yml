@@ -94,8 +94,11 @@ jobs:
         run: |
           set -euo pipefail
           commit="$(python3 .github/scripts/prepare-release-evidence.py --validated-wrapper .backfill-wrapper-source "$MOD" "$COMP" "$VER" "$TAG")"
-          python3 .github/scripts/verify-release-evidence-manifest.py "$TAG" \
-            --expected-component "$COMP" --expected-version "$VER" --expected-commit "$commit"
+          # The manifest verifier requires the four `.sig` files to exist locally, so it runs
+          # in the publish step AFTER signing and BEFORE any upload — the same
+          # prepare → sign → verify → recheck → upload order release-please.yml pins in
+          # test-release-evidence-source.py. Verifying here (before the signatures exist)
+          # failed every backfill unconditionally (#16343 evidence gap).
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
 
       - name: Configure AWS credentials (OIDC)
@@ -109,6 +112,8 @@ jobs:
         env:
           SOURCE_COMMIT: ${{ steps.prepare.outputs.commit }}
           UPURL: ${{ steps.map.outputs.upurl }}
+          COMP: ${{ steps.map.outputs.comp }}
+          VER: ${{ steps.map.outputs.ver }}
         run: |
           set -euo pipefail
           # cosign v2 + KMS (same as release-please.yml).
@@ -153,6 +158,11 @@ jobs:
             sign "$doc"
             assets+=("$doc" "$doc.sig")
           done
+          # Bind the bundle to the released source BEFORE anything is published: same
+          # sign → verify → recheck → upload order as release-please.yml (#18873's binding,
+          # moved after signing because the verifier reads the local `.sig` files).
+          python3 .github/scripts/verify-release-evidence-manifest.py "$TAG" \
+            --expected-component "$COMP" --expected-version "$VER" --expected-commit "$SOURCE_COMMIT"
           python3 .github/scripts/prepare-release-evidence.py --check-remote "$TAG" "$SOURCE_COMMIT"
           release="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets)"
           for asset in "${assets[@]}"; do

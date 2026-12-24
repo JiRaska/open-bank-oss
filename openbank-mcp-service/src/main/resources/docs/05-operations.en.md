@@ -14,6 +14,8 @@ The read ports call account-service through the client generated from its `opena
 
 `get_payment_confirmation` gets a payment id without a rail. It asks sepa-payment first and goes on to domestic-payment only when the first answer is HTTP 404. The payment is reported as not found only when both answer 404. Any other status, or a failed call, fails the tool call and is never read as "not found". The caller sees the generic `tool error` in both cases; the service log tells them apart.
 
+In the cluster, domestic-payment is called at `https://domestic-payment.payments.svc:8443`, its private-CA mTLS listener, which requires a client certificate. mcp-service presents `mcp-service-internal-tls`. The TLS bucket `domestic-payment-authority` is defined only in the `mcp-bound-read-tls` ConfigMap and named by `MCP_DOMESTIC_TLS_CONFIGURATION`. Locally and in tests that variable is empty and the client speaks plain HTTP to `localhost:8116`. statement-service and sepa-payment have no 8443 listener, so those two clients stay on in-cluster HTTP (`:8136` and `:8115`).
+
 ## Test profile configuration
 
 `application.yaml` has a `%test` section that turns off the OIDC resource server (`quarkus.oidc.tenant-enabled`) and the outbound `oidc-client`, because `@QuarkusTest` classes run without Keycloak. It applies only under the test profile and does not change deployed behaviour.

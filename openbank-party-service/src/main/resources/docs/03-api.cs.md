@@ -113,6 +113,20 @@ PUT /api/v1/parties/{id}/kyc-status
 
 `kycStatus` ∈ NOT_STARTED / IN_PROGRESS / APPROVED / REJECTED / EXPIRED. Přepočítá `status` party přes dvouklíčovou bránu a emituje `KYC_STATUS_CHANGED`.
 
+### Sloučení duplicitní party (ADR-0179)
+
+```http
+POST /api/v1/parties/{id}/merge
+{ "mergedIntoPartyId": "...", "reason": "duplicate identity" }
+```
+
+Nastaví `{id}` na `MERGED`, zachová její data a emituje `PARTY_MERGED`. Předtím se zeptá account-service na dvě věci a při kladné odpovědi na kteroukoli z nich sloučení odmítne s 409:
+
+- Vlastní duplicita ještě otevřený účet? Nejdřív převeďte zůstatek a účet zavřete.
+- Má nedokončenou žádost o chráněný účet? Account-service nechává takovou žádost u party, pro kterou byla podána, takže po sloučení by ji neviděl zákazník ani personál, který pracuje s nástupnickou party. Žádost je nutné nejdřív dokončit nebo vzít zpět. Chyba neříká, o jakou žádost jde, protože stav ochrany nesmí číst každý, kdo smí slučovat.
+
+Když account-service neodpoví, nebo odpoví bez očekávaného pole, sloučení selže a nic se nezmění.
+
 ### Výmaz party (GDPR čl. 17)
 
 ```http
@@ -132,7 +146,7 @@ Jednotný přes `openbank-libs.api.error.ApiError`, mapovaný v `ExceptionMapper
 | 401 | chybějící / neplatný token |
 | 403 | chybějící role pro endpoint; nebo vypnutý feature flag (`@FeatureFlag` mapuje na chybu „feature disabled") |
 | 404 | `PartyNotFoundException` — id neexistuje |
-| 409 | `PartyAlreadyExistsException` — e-mail už registrován |
+| 409 | `PartyAlreadyExistsException` — e-mail už registrován; `PartyMergeRejectedException` — není splněna podmínka sloučení |
 | 429 | rate limit per token (`openbank.rate-limit`, 150 souběžných) |
 | 500 | neočekávaná chyba |
 

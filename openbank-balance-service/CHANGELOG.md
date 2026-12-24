@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.27.3](https://github.com/JiRaska/open-bank-oss/compare/balance-service-v1.27.2...balance-service-v1.27.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **balance:** refuse a direct credit when account standing denies it ([#20233](https://github.com/JiRaska/open-bank-oss/issues/20233)) ([6fdae8a](https://github.com/JiRaska/open-bank-oss/commit/6fdae8a0aac3f2e4ac1e6c0a5bdd352b0788add8))
+
+## [1.27.2](https://github.com/JiRaska/open-bank-oss/compare/balance-service-v1.27.1...balance-service-v1.27.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **balance:** bound the hold lock wait and release expired ordinary holds ([#20220](https://github.com/JiRaska/open-bank-oss/issues/20220)) ([ed77b42](https://github.com/JiRaska/open-bank-oss/commit/ed77b420415c54a42e889019e5407e1a8fc91479))
+
 ## [1.27.1](https://github.com/JiRaska/open-bank-oss/compare/balance-service-v1.27.0...balance-service-v1.27.1) (2026-12-18)
 
 

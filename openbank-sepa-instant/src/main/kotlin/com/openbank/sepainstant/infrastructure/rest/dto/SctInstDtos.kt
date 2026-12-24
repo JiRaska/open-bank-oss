@@ -34,5 +34,6 @@ data class SctInstPaymentResponse(
     val endToEndId: String,
     val executionTimeoutAt: OffsetDateTime?,
     val settledAt: OffsetDateTime?,
-    val createdAt: OffsetDateTime
+    val createdAt: OffsetDateTime,
+    val schemeDispatchedAt: OffsetDateTime? = null,
 )

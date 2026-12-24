@@ -28,7 +28,7 @@
         "classification": "MONEY_PATH",
         "owner": "copilot-team",
         "fourEyes": true,
-        "expiresAt": "2026-12-31T00:00:00Z",
+        "expiresAt": "2027-06-30T00:00:00Z",
         "description": "Customer-facing AI assistant (ADR-0089). Off by default; READ tools land Phase 1, ACTION tools (payment/card-freeze/dispute) Phase 2 behind HITL + SCA. Money-path flip is four-eyes."
       }
     },
@@ -40,7 +40,7 @@
         "classification": "COSMETIC",
         "owner": "admin-ui-team",
         "fourEyes": false,
-        "expiresAt": "2026-12-31T00:00:00Z",
+        "expiresAt": "2027-06-30T00:00:00Z",
         "description": "Dark theme for the operator console — UI only, no behavioural risk."
       }
     }

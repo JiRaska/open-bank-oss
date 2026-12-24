@@ -239,6 +239,17 @@ class DomesticPaymentRepositoryImpl(private val outboxRepository: DomesticPaymen
     override suspend fun rejectUndispatched(payment: DomesticPayment, outboxMessage: OutboxMessage): DomesticPayment =
         writeLifecycle(payment, listOf(outboxMessage), onlyUndispatched = true)
 
+    override suspend fun endIfUndispatched(
+        payment: DomesticPayment,
+        outboxMessage: OutboxMessage,
+        consumedApprovalId: UUID?,
+    ): DomesticPayment = writeLifecycle(
+        payment,
+        listOf(outboxMessage),
+        consumedApprovalId = consumedApprovalId,
+        onlyUndispatched = true,
+    )
+
     override suspend fun updateUnderApproval(
         payment: DomesticPayment,
         outboxMessage: OutboxMessage,

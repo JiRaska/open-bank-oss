@@ -248,7 +248,7 @@ change_requirements:
       - "every declared day-close participant is waited for by the ledger, with the same principal, and reported by its service (ADR-0342 D2)"
     gate: close-participants-declared
     enforced: advisory
-    target_enforce_date: "2027-01-17"   # ADR-0342: enforce once billing and lending participants have landed through it
+    target_enforce_date: "2027-03-31"   # ADR-0342; moved 2026-12-23: billing and lending ARE declared (gate green: 4 participants, 0 findings) but LEDGER_CLOSE_PARTICIPANTS_MODE still defaults to shadow and #13167 is open — "landed through it" (a real day-close waited on them) is not yet demonstrable
     ci_producer: ".github/scripts/check-close-participants.py"
   kafka_acl_coverage_deployed:
     detect: ["channel config of each service's application.yaml/properties AT its gitops sandbox image pin, plus its msg-override ConfigMap, vs the KafkaUser ACLs and KafkaTopic CRs under openbank-infra/gitops"]
@@ -648,7 +648,7 @@ change_requirements:
     # non-nullable field is a real replay break. A ruling plus a 40-finding burn-down is not three
     # days of work, and leaving the date would have failed EVERY PR in the repo via
     # gate-graduation-guard rather than failing this rule.
-    target_enforce_date: "2026-12-31"   # ADR-0144; moved 2026-11-01: replay ruling and measured finding burn-down still pending
+    target_enforce_date: "2027-03-31"   # ADR-0144; moved 2026-12-23: the replay ruling (is an added non-nullable field a real replay break?) is still an owner decision and the 40-finding burn-down has not started — the 2026-11-01 note's own logic applies: leaving the date fails EVERY PR via gate-graduation-guard
     # GRADUATION EVIDENCE, CORRECTED 2026-09-05 by a second-agent replay. The first pass
     # recorded "0 findings on 20 commits"; both numbers were wrong and the verdict inverted.
     # Replaying TODAY'S checker as an imported module over the REAL population — the 22 commits
@@ -954,7 +954,7 @@ change_requirements:
       - "test added/updated for new behavior"
     gate: version-bump
     enforced: advisory
-    target_enforce_date: "2026-12-31"   # ADR-0144; moved 2026-10-01: no diff-aware test-added detector exists (#11692)
+    target_enforce_date: "2027-03-31"   # ADR-0144; moved 2026-12-23: #11692 (diff-aware test-added detector) re-verified still open today; the redefine-to-coverage-ratchet option recorded in blocked_on is an undecided rule change
     blocked_on: "the version-bump half is effectively covered by release-please + check-app-version-override.sh; 'test added for new behavior' has no automated diff-aware detector (not yet written) — may get redefined to lean on the coverage ratchet gate instead of a literal test-added check"
   release_scope_mismatch:
     # Release-please requires BOTH a releasing type and a package path outside its
@@ -1032,7 +1032,10 @@ change_requirements:
     enforced: advisory
     # Moved 2026-09-30 -> 2026-12-31 (#11683): re-measured 2026-10-01 at 185 occurrences (still
     # growing); retirement needs a ruling on the ~170 keys the enforced ratchet never reads.
-    target_enforce_date: "2026-12-31"   # ADR-0144
+    # Moved 2026-12-31 -> 2027-03-31 (#9020): #11683 is still open and the owner ruling per key
+    # family (retire this gate vs widen the enforced kafka-dotted-key-ratchet) is still pending —
+    # the gates.yaml `verified` note of 2026-10-17 records the same blocker as current.
+    target_enforce_date: "2027-03-31"   # ADR-0144
     # RE-MEASURED 2026-09-05, and this note had gone stale in exactly the way it warns about.
     # Both issues it sequences on are CLOSED (#3928, #3931), and the count is not 16:
     # `check-dotted-mp-messaging-keys.sh --enforce` reports 171 occurrences today.
@@ -1110,7 +1113,7 @@ change_requirements:
       - "test added/updated for new behavior"
     gate: version-bump
     enforced: advisory
-    target_enforce_date: "2026-12-31"   # ADR-0144; moved 2026-10-01: no diff-aware test-added detector exists (#11692)
+    target_enforce_date: "2027-03-31"   # ADR-0144; moved 2026-12-23: same gap as service_code_change — #11692 re-verified still open today
     blocked_on: "the version.txt==package.json half is already enforced (check-admin-ui-version-sync.sh, ci.yml); 'test added for new behavior' has no automated detector, same gap as service_code_change"
   admin_ui_docs_currency:
     # Documentation must stay current. Any change to a process or an admin-ui
@@ -2068,7 +2071,12 @@ coverage:
     enforced: advisory                  # weekly advisory runs are live; blocking flip pending sustained >=70%
     # Moved 2026-09-30 -> 2026-12-31 (#11684): pitest run 36545321433 (2026-09-29) has balance
     # 69.7% and sepa-payment 69.6% below 70, ledger at 70.0; not "sustained".
-    target_enforce_date: "2026-12-31"   # ADR-0144
+    # Moved 2026-12-31 -> 2027-03-31 (#9020): run 50604527847 (2026-12-20) still has SIX
+    # services below 70 — psd2 33, clearing 54, billing 60, balance 61, settlement 61,
+    # account 64. Four of them are the thin-domain modules wired into the matrix only on
+    # 2026-12-10, so the rollout itself reset the sustained-score clock. Leaving the date
+    # would fail every PR in the repo via gate-graduation-guard from 2027-01-01.
+    target_enforce_date: "2027-03-31"   # ADR-0144
     ci_producer: .github/workflows/pitest.yml
     # Current state (2026-12-10): all 28 money-path modules have pitest configuration and a place
     # in the weekly matrix; check-pitest-money-path-coverage.py's EXCLUDED is empty, making the
@@ -2106,11 +2114,11 @@ coverage:
     # So the flip is blocked by FIVE services, not four, and the two the record has been
     # pointing at for a month are no longer among them. Read the weekly run before quoting a
     # number here; these move.
-    blocked_on: "blocking flip requires each service to sustain >=70% mutation kill score on the weekly run; balance 60, interest 60, ledger 63, sanctions 69 and sepa-payment 69 are below it as of run 33289385445 (2026-08-30)"
+    blocked_on: "blocking flip requires each service to sustain >=70% mutation kill score on the weekly run; psd2 33, clearing 54, billing 60, balance 61, settlement 61 and account 64 are below it as of run 50604527847 (2026-12-20) — interest, ledger, sanctions and sepa-payment have since cleared (92, 85, 78, 90)"
   dast:
     tool: "OWASP ZAP API scan (zaproxy/action-api-scan), authenticated, OpenAPI-driven"   # ADR-0030 D3, #12097
     enforced: advisory                  # FINDINGS are report-only; a NON-SCAN (no token, never ready, 0 ops, >=95% 401/403) fails the run
-    target_enforce_date: "2026-12-31"   # revisit once findings are triaged via the D1 lifecycle
+    target_enforce_date: "2027-03-31"   # moved 2026-12-23: weekly scans green (last scheduled run 2026-12-20) and no DAST finding issue is open, but the D1-lifecycle decision on what the enforce flip changes for a report-only findings lane is unmade, and readiness attestations are being re-verified under the #9020 horizon watch
     ci_producer: .github/workflows/dast-zap-baseline.yml
     # Scope decision (2026-07-07, issue #265 D3): customer-edge is the true internet-facing edge
     # (ADR-0065) but is a gitops-only Rollout/proxy with no Gradle module or image build in this
@@ -4546,7 +4554,7 @@ product_ir_authoring_parity:
     - "the Studio form surface is declared PENDING until product-catalog has a draft-from-form path (phase 6)"
   gate: product-ir-authoring-parity
   enforced: advisory
-  target_enforce_date: "2026-12-31"   # ADR-0144; CLI+MCP surfaces in scope since phase 5a, Studio joins in phase 6
+  target_enforce_date: "2027-03-31"   # ADR-0144; moved 2026-12-23: the Studio form surface is still declared PENDING — phase 6 (#14227) has not landed product-catalog's draft-from-form path; enforcing before phase 6 would fail on a surface the rule itself declares pending
   ci_producer: ".github/scripts/check-product-ir-authoring-parity.py"
 
 product_ir_formal_properties:
@@ -4624,7 +4632,7 @@ product_bearing_services:
     - "every service whose migrations declare a catalog product reference column is listed under services or not_product_bearing"
   gate: product-revision-pinned
   enforced: advisory
-  target_enforce_date: "2026-12-31"   # ADR-0144; enforce once lending and card-issuance have each decided pinned or out of scope
+  target_enforce_date: "2027-03-31"   # ADR-0144; moved 2026-12-23: lending and card-issuance are both still adoption: pending in product_bearing_services (measured today — neither has a pin_column migration), so the enforce condition is unchanged and unmet
   ci_producer: ".github/scripts/check-product-revision-pinned.py"
 
 realm_devci_artifact_parity:
@@ -5013,6 +5021,7 @@ security_sensitive_paths:
       - "src/main/kotlin/com/openbank/cardprocessing/application/usecase/CardDisputeService.kt"
       - "src/main/kotlin/com/openbank/cardprocessing/domain/policy/AuthorizationLifecycle.kt"
       - "src/main/kotlin/com/openbank/cardprocessing/infrastructure/client/CardIssuanceClient.kt"
+      - "src/main/kotlin/com/openbank/cardprocessing/infrastructure/client/CardIssuanceAdapter.kt"
       - "src/main/kotlin/com/openbank/cardprocessing/infrastructure/client/FraudScoringAdapter.kt"
       - "src/main/kotlin/com/openbank/cardprocessing/infrastructure/processor/SandboxAcquirerResource.kt"
     pii:
@@ -6121,6 +6130,12 @@ signing_algorithm_exceptions:
       counterparty: "Apple (APNs)"
       review_date: "2027-06-30"
       reason: "APNs provider tokens must be ES256."
+      owner: platform-security
+      issue: "#18533"
+    - id: "code-signer:openbank-operational-resilience-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Foperationalresilience%2Finfrastructure%2Fpack%2FRegimeSignatureVerifier.kt"
+      pq_status: pending-dual
+      review_date: "2027-06-30"
+      reason: "EdDSA (Ed25519) verification of governed operational-resilience regime pack envelopes and institutional fact snapshots; ML-DSA dual-sign follows ADR-0403."
       owner: platform-security
       issue: "#18533"
     - id: "code-signer:openbank-notification-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fnotification%2Finfrastructure%2Fpush%2FFcmPushSender.kt"

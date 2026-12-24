@@ -1,0 +1,182 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:openbank:schema:operational-resilience-regime:1",
+  "title": "Operational resilience regime pack payload",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "regimeId",
+    "authorityId",
+    "profileKind",
+    "scope",
+    "sources",
+    "requirements"
+  ],
+  "properties": {
+    "regimeId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "authorityId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "profileKind": {
+      "enum": [
+        "SUPRANATIONAL",
+        "NATIONAL",
+        "SUBNATIONAL",
+        "VOLUNTARY"
+      ]
+    },
+    "scope": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 128,
+      "items": {
+        "$ref": "#/$defs/scopePredicate"
+      }
+    },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 128,
+      "items": {
+        "$ref": "#/$defs/source"
+      }
+    },
+    "requirements": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 128,
+      "items": {
+        "$ref": "#/$defs/requirement"
+      }
+    }
+  },
+  "$defs": {
+    "scopePredicate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "dimension",
+        "allowedValues"
+      ],
+      "properties": {
+        "dimension": {
+          "enum": [
+            "INSTITUTION_TYPE",
+            "LICENSE_TYPE",
+            "SUPERVISOR",
+            "ESTABLISHMENT_JURISDICTION",
+            "ACTIVITY",
+            "ARRANGEMENT_KIND",
+            "MATERIALITY"
+          ]
+        },
+        "allowedValues": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 128,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "authorityId",
+        "revision",
+        "locator"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "authorityId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "revision": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "locator": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      }
+    },
+    "requirement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "nature",
+        "sourceRevisionIds",
+        "controlRefs",
+        "conflictsWith"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "nature": {
+          "enum": [
+            "LAW",
+            "SUPERVISORY_GUIDANCE",
+            "VOLUNTARY_POLICY"
+          ]
+        },
+        "sourceRevisionIds": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 128,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "controlRefs": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 128,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "conflictsWith": {
+          "type": "array",
+          "maxItems": 128,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        }
+      }
+    }
+  }
+}

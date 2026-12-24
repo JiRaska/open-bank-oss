@@ -7,6 +7,7 @@ package com.openbank.cardprocessing.infrastructure.rest
 import com.openbank.cardprocessing.application.port.`in`.AuthorizationCommand
 import com.openbank.cardprocessing.application.port.`in`.CardProcessingUseCase
 import com.openbank.cardprocessing.application.port.`in`.PresentmentCommand
+import com.openbank.cardprocessing.application.port.out.CardIssuerUnavailableException
 import com.openbank.cardprocessing.domain.model.PresentmentOutcome
 import com.openbank.cardprocessing.domain.model.PresentmentRefusal
 import com.openbank.cardprocessing.infrastructure.rest.dto.AuthorizationListResponse
@@ -56,24 +57,39 @@ class CardProcessingResource(private val useCase: CardProcessingUseCase) {
     ): Response {
         requireNotNull(idempotencyKey) { "header 'Idempotency-Key' is required" }
         require(idempotencyKey.isNotBlank()) { "header 'Idempotency-Key' must not be blank" }
-        val authorization = useCase.authorize(
-            AuthorizationCommand(
-                cardId = request.cardId,
-                amountMinorUnits = request.amountMinorUnits,
-                currencyCode = request.currencyCode,
-                channel = request.channel,
-                mcc = request.mcc,
-                merchantName = request.merchantName,
-                merchantCountry = request.merchantCountry,
-                networkReference = request.networkReference,
-                idempotencyKey = idempotencyKey,
-            ),
-        )
+        val authorization = try {
+            useCase.authorize(
+                AuthorizationCommand(
+                    cardId = request.cardId,
+                    amountMinorUnits = request.amountMinorUnits,
+                    currencyCode = request.currencyCode,
+                    channel = request.channel,
+                    mcc = request.mcc,
+                    merchantName = request.merchantName,
+                    merchantCountry = request.merchantCountry,
+                    networkReference = request.networkReference,
+                    idempotencyKey = idempotencyKey,
+                ),
+            )
+        } catch (e: CardIssuerUnavailableException) {
+            // The card lookup never completed, so no authorisation row can be written. 503, not 500.
+            return issuerUnavailable(e)
+        }
         // 201 for both outcomes: a decline is a created record of a decision, not a failed request.
         // Answering 4xx for a decline would make "the card was refused" indistinguishable from "the
         // request was malformed" to every acquirer and every dashboard.
         return Response.status(Response.Status.CREATED).entity(AuthorizationResponseDto.of(authorization)).build()
     }
+
+    private fun issuerUnavailable(cause: CardIssuerUnavailableException): Response =
+        Response.status(Response.Status.SERVICE_UNAVAILABLE)
+            .entity(
+                mapOf(
+                    "reason" to "ISSUER_UNAVAILABLE",
+                    "message" to (cause.message ?: "card-issuance could not be reached"),
+                ),
+            )
+            .build()
 
     @POST
     @Path("/{id}/clearing")

@@ -22,6 +22,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
@@ -141,6 +142,39 @@ class AgentChatServiceTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun `an oversized list reaches the model as whole rows with the shown count`(): Unit = runBlocking {
+        val rows = (1..200).joinToString(",", "[", "]") { """{"id":"case-$it","idempotencyKey":"key-$it"}""" }
+        val call = ToolInvocation("1", "aml_list_cases", mapper.createObjectNode())
+        coEvery { gateway.complete(any(), any(), any(), any()) } returnsMany listOf(
+            ModelResponse(toolInvocations = listOf(call), stopReason = StopReason.TOOL_USE, modelId = "mock-echo"),
+            ModelResponse(content = "Done.", stopReason = StopReason.END, modelId = "mock-echo"),
+        )
+        val fed = slot<String>()
+        val guard = mockk<PromptInjectionGuard>().also {
+            coEvery { it.scanUserInput(any(), any()) } returns null
+            coEvery { it.sanitizeToolResult(any(), capture(fed)) } answers { secondArg() }
+            every { it.blocks() } returns true
+        }
+        val service = toolFreeService().apply {
+            registry = mockk {
+                every { tools } returns listOf(ToolDefinition("aml_list_cases", "list cases", emptyMap()))
+                every { capabilityOf(any()) } returns "query.aml.readonly"
+                every { call("aml_list_cases", any(), any()) } returns
+                    ToolCallResult(content = listOf(ToolContent(text = rows)))
+            }
+            policyGate = mockk { every { authorize(any(), any(), any(), any()) } returns outcome(true) }
+            injectionGuard = guard
+        }
+
+        service.chat(listOf(ChatMessage(ChatRole.USER, "list cases")), null, "/aml")
+
+        val shown = mapper.readTree(fed.captured.lineSequence().first())
+        assertThat(shown.size()).isBetween(1, 199)
+        assertThat(shown[0].has("idempotencyKey")).isFalse()
+        assertThat(fed.captured).contains("showing the first ${shown.size()} of 200 returned rows")
     }
 
     @Test
