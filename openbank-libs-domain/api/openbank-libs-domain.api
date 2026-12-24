@@ -2784,6 +2784,10 @@ public final class com/openbank/libs/gdpr/ErasureReport {
 	public fun toString ()Ljava/lang/String;
 }
 
+public abstract interface class com/openbank/libs/gdpr/PartyDataErasure {
+	public abstract fun erase (Ljava/util/UUID;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
 public final class com/openbank/libs/governance/MakerCheckerViolation : java/lang/IllegalStateException {
 	public fun <init> (Ljava/lang/String;)V
 }
