@@ -274,7 +274,15 @@ class AuthorizeInterceptorTest {
         assertThat(capturedQuery).isEmpty()
         io.mockk.verify(exactly = 0) { ctx.proceed() }
         assertThat(
-            counter("openbank.authz.decisions", "action", "party.read", "outcome", "misconfigured", "enforced", "true"),
+            counter(
+                "openbank.authz.decisions",
+                "action",
+                "consent.grant",
+                "outcome",
+                "misconfigured",
+                "enforced",
+                "true",
+            ),
         ).isEqualTo(1.0)
     }
 

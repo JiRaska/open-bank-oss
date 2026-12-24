@@ -91,8 +91,7 @@ class ApprovalEndpointSupportTest {
         }
     }
 
-    private fun support(requirePerson: Boolean) =
-        ApprovalEndpointSupport(store, { requirePerson }, { domainMetrics })
+    private fun support(requirePerson: Boolean) = ApprovalEndpointSupport(store, { requirePerson }, { domainMetrics })
 
     private fun decidedWithoutPerson() =
         registry.find("openbank.authz.four_eyes").tag("outcome", "decided_without_person").counter()?.count() ?: 0.0
@@ -110,16 +109,15 @@ class ApprovalEndpointSupportTest {
         store.createByPerson("opsmessage.compose", null, "maker-1", person, makerActorKind = kind)
 
     @Test
-    fun `the checker's person comes from the token, so a second account of the maker is refused`(): Unit =
-        runBlocking {
-            val approval = pendingBy("EMP-1")
-            assertThatThrownBy {
-                runBlocking {
-                    support.decide(approval.id, DecideApprovalRequest(approve = true)) { staff("maker-1b", "EMP-1") }
-                }
-            }.isInstanceOf(SelfApprovalNotAllowedException::class.java)
-            assertThat(store.find(approval.id)!!.status).isEqualTo(ApprovalStatus.PENDING)
-        }
+    fun `the checker's person comes from the token, so a second account of the maker is refused`(): Unit = runBlocking {
+        val approval = pendingBy("EMP-1")
+        assertThatThrownBy {
+            runBlocking {
+                support.decide(approval.id, DecideApprovalRequest(approve = true)) { staff("maker-1b", "EMP-1") }
+            }
+        }.isInstanceOf(SelfApprovalNotAllowedException::class.java)
+        assertThat(store.find(approval.id)!!.status).isEqualTo(ApprovalStatus.PENDING)
+    }
 
     @Test
     fun `by default a decision without a person on either side is allowed and counted`(): Unit = runBlocking {
@@ -137,19 +135,18 @@ class ApprovalEndpointSupportTest {
     }
 
     @Test
-    fun `when a person id is required a decision missing one is refused and nothing is written`(): Unit =
-        runBlocking {
-            val strict = support(requirePerson = true)
-            for ((maker, checker) in listOf(null to "EMP-2", "EMP-1" to null)) {
-                val approval = pendingBy(maker)
-                assertThatThrownBy {
-                    runBlocking {
-                        strict.decide(approval.id, DecideApprovalRequest(true)) { staff("checker-1", checker) }
-                    }
-                }.isInstanceOf(ForbiddenException::class.java)
-                assertThat(store.find(approval.id)!!.status).isEqualTo(ApprovalStatus.PENDING)
-            }
+    fun `when a person id is required a decision missing one is refused and nothing is written`(): Unit = runBlocking {
+        val strict = support(requirePerson = true)
+        for ((maker, checker) in listOf(null to "EMP-2", "EMP-1" to null)) {
+            val approval = pendingBy(maker)
+            assertThatThrownBy {
+                runBlocking {
+                    strict.decide(approval.id, DecideApprovalRequest(true)) { staff("checker-1", checker) }
+                }
+            }.isInstanceOf(ForbiddenException::class.java)
+            assertThat(store.find(approval.id)!!.status).isEqualTo(ApprovalStatus.PENDING)
         }
+    }
 
     @Test
     fun `when a person id is required two persons decide, and a machine maker needs none`(): Unit = runBlocking {

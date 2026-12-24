@@ -93,25 +93,24 @@ class InMemoryApprovalStore(
         decidedBy: String,
         decidedByPersonId: String?,
         approve: Boolean,
-    ): PendingApproval? =
-        synchronized(lock) {
-            val approval = backing[key(id)] ?: return null
-            // Segregation of duties, checked BEFORE the status guard — same order as RedisApprovalStore,
-            // and the contract test asserts that order rather than assuming it.
-            if (decidedBy == approval.makerId) throw SelfApprovalNotAllowedException(approval.makerId)
-            if (decidedByPersonId != null && decidedByPersonId == approval.makerPersonId) {
-                throw SelfApprovalNotAllowedException(approval.makerId)
-            }
-            if (approval.status != ApprovalStatus.PENDING) {
-                throw InvalidApprovalStateException(id, ApprovalStatus.PENDING, approval.status)
-            }
-            val decided = approval.copy(
-                status = if (approve) ApprovalStatus.APPROVED else ApprovalStatus.REJECTED,
-                decidedBy = decidedBy,
-            )
-            backing[key(id)] = decided
-            decided
+    ): PendingApproval? = synchronized(lock) {
+        val approval = backing[key(id)] ?: return null
+        // Segregation of duties, checked BEFORE the status guard — same order as RedisApprovalStore,
+        // and the contract test asserts that order rather than assuming it.
+        if (decidedBy == approval.makerId) throw SelfApprovalNotAllowedException(approval.makerId)
+        if (decidedByPersonId != null && decidedByPersonId == approval.makerPersonId) {
+            throw SelfApprovalNotAllowedException(approval.makerId)
         }
+        if (approval.status != ApprovalStatus.PENDING) {
+            throw InvalidApprovalStateException(id, ApprovalStatus.PENDING, approval.status)
+        }
+        val decided = approval.copy(
+            status = if (approve) ApprovalStatus.APPROVED else ApprovalStatus.REJECTED,
+            decidedBy = decidedBy,
+        )
+        backing[key(id)] = decided
+        decided
+    }
 
     override suspend fun markExecuted(id: String): PendingApproval? = synchronized(lock) {
         val approval = backing[key(id)] ?: return null
