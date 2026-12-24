@@ -5,6 +5,7 @@
 package com.openbank.lending.application.port.out
 
 import com.openbank.lending.domain.model.LoanInstallment
+import com.openbank.libs.domain.error.Conflict
 import com.openbank.libs.domain.identifiers.LoanId
 import io.smallrye.mutiny.Uni
 import java.time.LocalDate
@@ -17,6 +18,8 @@ data class PreparedAccrualPosting(
     val transactionId: UUID,
     val accountingDate: LocalDate,
     val requestJson: String,
+    /** The day it was first sent for; earlier than [accountingDate] only after [AccrualProgressPort.redate]. */
+    val firstAccountingDate: LocalDate = accountingDate,
 )
 
 /** A POSTED ledger response bound to the persisted request, including its actual entry date. */
@@ -29,6 +32,14 @@ data class AccrualIntent(
     val completed: Boolean,
 )
 
+/**
+ * The ledger refused a journal because its accounting day is closed. It looks the idempotency key up
+ * first, so this also says that it holds no journal under that key yet. An endpoint that lets it through
+ * answers 409 with this text; the ledger's own answer stays in the cause.
+ */
+class AccountingDayClosedException(cause: Throwable) :
+    Conflict("The ledger refused a posting into a closed accounting day", cause = cause)
+
 /** The loan is being voided, so no accrual may begin on it. */
 class LoanBeingVoidedException(loanId: UUID) : IllegalStateException("Loan $loanId is being voided")
 
@@ -40,6 +51,13 @@ interface AccrualProgressPort {
         businessDate: LocalDate,
         prepare: () -> PreparedAccrualPosting?,
     ): Uni<AccrualIntent>
+
+    /**
+     * Moves an unfinished intent to the later day of [posting], because the ledger refused its day as
+     * closed. Compare-and-set on the request [intent] carries: of concurrent callers one wins, and all get
+     * the intent that is stored now, which may also be completed.
+     */
+    fun redate(intent: AccrualIntent, posting: PreparedAccrualPosting): Uni<AccrualIntent>
 
     /**
      * One actual local transaction: confirm receipt once, mark the installment accrued, write its

@@ -161,11 +161,12 @@ class LoanRepaymentRepositoryImpl(private val sf: Mutiny.SessionFactory) : LoanR
             }
         }
 
-    override fun totalCompletedAfter(loanId: LoanId, since: OffsetDateTime): Uni<BigDecimal> = sf.withSession { s ->
-        s.createQuery(TOTAL_AFTER, BigDecimal::class.java)
-            .setParameter("loan", loanId.value).setParameter("since", since)
-            .setParameter("completed", RepaymentStatus.COMPLETED).singleResultOrNull
-    }.map { it ?: BigDecimal.ZERO }
+    override fun settledAfter(loanId: LoanId, since: OffsetDateTime): Uni<Map<RepaymentComponent, BigDecimal>> =
+        sf.withSession { s ->
+            s.createQuery(SETTLED_AFTER, Array<Any>::class.java)
+                .setParameter("loan", loanId.value).setParameter("since", since)
+                .setParameter("completed", RepaymentStatus.COMPLETED).resultList
+        }.map { rows -> rows.associate { it[0] as RepaymentComponent to it[1] as BigDecimal } }
 
     override fun loansWithRepayments(loanIds: Collection<UUID>): Uni<Set<UUID>> = if (loanIds.isEmpty()) {
         Uni.createFrom().item(emptySet())
@@ -205,8 +206,9 @@ class LoanRepaymentRepositoryImpl(private val sf: Mutiny.SessionFactory) : LoanR
         const val SETTLED = "SELECT a.installmentId, r.currency, a.component, a.amount " +
             "FROM LoanRepaymentAllocationEntity a, LoanRepaymentEntity r WHERE r.id = a.id.repaymentId " +
             "AND r.loanId IN :loans AND r.status = :completed AND r.finishedAt < :before"
-        const val TOTAL_AFTER = "SELECT sum(r.amount) FROM LoanRepaymentEntity r " +
-            "WHERE r.loanId = :loan AND r.status = :completed AND r.finishedAt > :since"
+        const val SETTLED_AFTER = "SELECT a.component, sum(a.amount) " +
+            "FROM LoanRepaymentAllocationEntity a, LoanRepaymentEntity r WHERE r.id = a.id.repaymentId " +
+            "AND r.loanId = :loan AND r.status = :completed AND r.finishedAt > :since GROUP BY a.component"
         const val LOANS_WITH_REPAYMENTS = "SELECT DISTINCT r.loanId FROM LoanRepaymentEntity r " +
             "WHERE r.loanId IN :loans AND r.status <> :refused"
     }

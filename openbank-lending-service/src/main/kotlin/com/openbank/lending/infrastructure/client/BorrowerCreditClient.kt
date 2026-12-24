@@ -123,6 +123,11 @@ class BorrowerCreditClient(
     // else stays unknown: 409 says the key IS stored, 422 covers every illegal state and can be raised
     // after the save, and 401, 403, 408 and 429 come before the key is looked at.
     //
+    // The timeout is NOT above the payment workflow's worst case, because there is no usable one: the service
+    // answers when the workflow ends, a refused hold (missing cover) is retried for more than six seconds
+    // first, and one activity may take ten minutes. The call then fails here, the repayment stays PENDING,
+    // and the next request under the same reference gets the stored outcome.
+    //
     // No @Retry: a rejection of the second request would hide that the first one may have landed.
     @Timeout(CALL_TIMEOUT_MS)
     override fun debitOn(

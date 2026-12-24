@@ -190,6 +190,104 @@ class TerminationServiceTest {
     }
 
     @Test
+    fun `paid interest is credited to the quote only up to the interest it asks for`() {
+        val loan = loan(LoanStatus.ACTIVE)
+        stubPack()
+        every { loans.findById(loan.id) } returns Uni.createFrom().item(loan)
+        val row = com.openbank.lending.domain.model.LoanInstallment(
+            loanId = loan.id, number = 1, dueDate = loan.firstDueDate, openingBalance = eur("12000.00"),
+            principal = eur("946.19"), interest = eur("5000.00"), payment = eur("5946.19"),
+            closingBalance = eur("11053.81"), settledPrincipal = eur("100.00"), settledInterest = eur("5000.00"),
+        )
+        every { installments.findByLoan(loan.id) } returns Uni.createFrom().item(listOf(row))
+        val saved = slot<SettlementQuoteEntity>()
+        every { quotes.save(capture(saved)) } answers { Uni.createFrom().item(saved.captured) }
+
+        val quote = service.requestSettlementQuote(loan.id, "officer-1").await().indefinitely()
+
+        assertThat(quote.accruedInterest.isPositive()).isTrue()
+        assertThat(quote.total - quote.compensation).isEqualTo(eur("11900.00"))
+        assertThat(saved.captured.unappliedCreditInterest).isEqualByComparingTo(quote.accruedInterest.amount)
+    }
+
+    private fun quoteAfterRepaying(settledPrincipal: String): com.openbank.libs.lending.SettlementQuote {
+        val loan = loan(LoanStatus.ACTIVE).copy(principal = eur("10000.00"))
+        stubPack()
+        every { loans.findById(loan.id) } returns Uni.createFrom().item(loan)
+        val row = com.openbank.lending.domain.model.LoanInstallment(
+            loanId = loan.id, number = 1, dueDate = loan.firstDueDate, openingBalance = eur("10000.00"),
+            principal = eur("900.00"), interest = eur("100.00"), payment = eur("1000.00"),
+            closingBalance = eur("9100.00"), settledPrincipal = eur(settledPrincipal),
+        )
+        every { installments.findByLoan(loan.id) } returns Uni.createFrom().item(listOf(row))
+        val saved = slot<SettlementQuoteEntity>()
+        every { quotes.save(capture(saved)) } answers { Uni.createFrom().item(saved.captured) }
+
+        val quote = service.requestSettlementQuote(loan.id, "officer-1").await().indefinitely()
+
+        assertThat(saved.captured.compensation).isEqualByComparingTo(quote.compensation.amount)
+        assertThat(saved.captured.total).isEqualByComparingTo(quote.total.amount)
+        return quote
+    }
+
+    @Test
+    fun `compensation is charged only on principal that is still outstanding`() {
+        val untouched = quoteAfterRepaying("0.00")
+        val partlyRepaid = quoteAfterRepaying("800.00")
+
+        assertThat(untouched.compensation).isEqualTo(eur("100.00"))
+        assertThat(partlyRepaid.compensation).isEqualTo(eur("92.00"))
+        assertThat(untouched.total - partlyRepaid.total).isEqualTo(eur("808.00"))
+    }
+
+    /** Quoted: principal 9,300.00, day interest [dayInterest]. Paid since: principal 100.00, interest 30.00. */
+    private fun principalPostedAfterRepayment(dayInterest: String, creditInterest: String = "0.00"): Money {
+        val loan = loan(LoanStatus.SETTLEMENT_QUOTED)
+        val quoted = SettlementQuoteEntity().apply {
+            id = UUID.randomUUID()
+            loanId = loan.id.value
+            validUntil = LocalDate.parse("2026-09-09")
+            outstandingPrincipal = BigDecimal("9300.00")
+            accruedInterest = BigDecimal(dayInterest)
+            unappliedCredit = BigDecimal(creditInterest)
+            unappliedCreditInterest = BigDecimal(creditInterest)
+            total = outstandingPrincipal + accruedInterest - unappliedCredit
+            currency = "EUR"
+            createdAt = java.time.OffsetDateTime.parse("2026-08-01T00:00:00Z")
+        }
+        every { loans.findById(loan.id) } returns Uni.createFrom().item(loan)
+        every { quotes.findLatestUnsettled(loan.id.value) } returns Uni.createFrom().item(quoted)
+        every { quotes.markSettled(any(), any()) } returns Uni.createFrom().item(1)
+        val repayments = mockk<com.openbank.lending.application.port.out.LoanRepaymentRepository>(relaxed = true)
+        every { repayments.voidsStarted(any()) } returns Uni.createFrom().item(emptySet())
+        every { repayments.isVoidStarted(any()) } returns Uni.createFrom().item(false)
+        every { repayments.findPending(any()) } returns Uni.createFrom().nullItem()
+        every { repayments.settledAfter(loan.id, quoted.createdAt) } returns Uni.createFrom().item(
+            mapOf(
+                com.openbank.lending.domain.model.RepaymentComponent.PRINCIPAL to BigDecimal("100.00"),
+                com.openbank.lending.domain.model.RepaymentComponent.INTEREST to BigDecimal("30.00"),
+            ),
+        )
+        service.repayments = repayments
+        val postings = mutableListOf<LedgerPosting>()
+        every { ledger.post(capture(postings)) } returns Uni.createFrom().item(Unit)
+        stubPack()
+
+        service.settle(loan.id, "officer-2").await().indefinitely()
+
+        return postings.single { it.kind == PostingKind.SETTLEMENT }.amount
+    }
+
+    @Test
+    fun `interest repaid after the quote never reduces the principal the settlement posts`() {
+        assertThat(principalPostedAfterRepayment(dayInterest = "0.00")).isEqualTo(eur("9200.00"))
+        assertThat(principalPostedAfterRepayment(dayInterest = "20.00")).isEqualTo(eur("9200.00"))
+        assertThat(principalPostedAfterRepayment(dayInterest = "40.00")).isEqualTo(eur("9210.00"))
+        assertThat(principalPostedAfterRepayment(dayInterest = "40.00", creditInterest = "25.00"))
+            .isEqualTo(eur("9200.00"))
+    }
+
+    @Test
     fun `settle against an expired quote is refused fail-closed`() {
         val loan = loan(LoanStatus.SETTLEMENT_QUOTED)
         val expired = SettlementQuoteEntity().apply {

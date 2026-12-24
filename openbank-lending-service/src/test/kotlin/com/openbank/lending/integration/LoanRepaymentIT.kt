@@ -210,6 +210,49 @@ class LoanRepaymentIT {
     }
 
     @Test
+    fun `missing cover is known only on a later request, which then refuses and frees the loan`() {
+        val f = fixture(dueInDays = listOf(-1))
+        credit.undecided += f.account
+        assertThat(repay(f, "40.00", "k1").statusCode).isEqualTo(503)
+        credit.undecided -= f.account
+        credit.refusing += f.account
+
+        assertThat(repay(f, "40.00", "k1").jsonPath().getString("error")).isEqualTo("DEBIT_REFUSED")
+
+        credit.refusing -= f.account
+        assertThat(repay(f, "110.00", "k2").statusCode).isEqualTo(201)
+        assertThat(debited(f)).isEqualByComparingTo("110.00")
+    }
+
+    @Test
+    fun `an accrual intent stuck on a closed day is re-dated and the repayment completes`() {
+        val f = fixture(dueInDays = listOf(-1))
+        ledger.failOnce += "loan:${f.loan}:inst:1:accrual"
+        assertThat(repay(f, "40.00", "k1").statusCode).isEqualTo(503)
+        assertThat(debited(f)).isZero()
+        val opened = one("SELECT requested_date FROM lending_accrual_progress WHERE loan_id = ?", f.loan)
+        sql("UPDATE lending_accrual_progress SET requested_date = requested_date - 1 WHERE loan_id = ?", f.loan)
+        val closed = LocalDate.parse(opened).minusDays(1)
+        ledger.closedDays += closed
+
+        try {
+            assertThat(repay(f, "40.00", "k1").statusCode).isEqualTo(201)
+        } finally {
+            ledger.closedDays -= closed
+        }
+
+        assertThat(
+            one(
+                "SELECT first_requested_date || '/' || (booked_date > first_requested_date) " +
+                    "FROM lending_accrual_progress WHERE loan_id = ?",
+                f.loan,
+            ),
+        ).isEqualTo("$closed/true")
+        assertThat(journals(f, PostingKind.INTEREST_ACCRUAL)).containsExactly("10.00")
+        assertThat(debited(f)).isEqualByComparingTo("40.00")
+    }
+
+    @Test
     fun `a request without a key, amount or known loan is refused`() {
         val f = fixture(dueInDays = listOf(-1))
 
@@ -240,6 +283,21 @@ class LoanRepaymentIT {
         assertThat(settled(f)).containsExactly("100.00/10.00/t", "0.00/0.00/f")
         assertThat(debited(f)).isEqualByComparingTo("110.00")
         assertThat(legTotal(f)).isEqualByComparingTo("110.00")
+    }
+
+    @Test
+    fun `a settlement after a later repayment posts the principal that is left`() {
+        val f = fixture(dueInDays = listOf(-1, 30))
+        fun step(path: String) = given().contentType("application/json").post("/api/v1/lending/loans/${f.loan}/$path")
+        val quote = step("settlement-quote")
+        assertThat(quote.statusCode).describedAs(quote.asString()).isEqualTo(201)
+
+        assertThat(repay(f, "40.00", "k1").statusCode).isEqualTo(201)
+        val settled = step("settle")
+
+        assertThat(settled.statusCode).describedAs(settled.asString()).isEqualTo(200)
+        // 200.00 less the 30.00 of principal repaid; the 10.00 of interest was never part of it.
+        assertThat(journals(f, PostingKind.SETTLEMENT)).containsExactly("170.00")
     }
 
     @Test

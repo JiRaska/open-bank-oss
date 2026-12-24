@@ -5,6 +5,7 @@
 package com.openbank.lending.application.port.out
 
 import com.openbank.lending.domain.model.LoanRepayment
+import com.openbank.lending.domain.model.RepaymentComponent
 import com.openbank.lending.domain.model.RepaymentSource
 import com.openbank.lending.domain.model.SettledAmounts
 import com.openbank.libs.domain.identifiers.LoanId
@@ -71,8 +72,8 @@ interface LoanRepaymentRepository {
     /** Per installment of [loanIds], what repayments completed on or before [asOf] (UTC date) settled. */
     fun settledOn(loanIds: Collection<UUID>, asOf: LocalDate): Uni<Map<UUID, SettledAmounts>>
 
-    /** Total of the repayments of [loanId] completed after [since]. */
-    fun totalCompletedAfter(loanId: LoanId, since: OffsetDateTime): Uni<BigDecimal>
+    /** Per component, what the repayments of [loanId] completed after [since] settled. */
+    fun settledAfter(loanId: LoanId, since: OffsetDateTime): Uni<Map<RepaymentComponent, BigDecimal>>
 
     /** Which of [loanIds] have a repayment that was not refused. */
     fun loansWithRepayments(loanIds: Collection<UUID>): Uni<Set<UUID>>

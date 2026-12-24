@@ -133,6 +133,15 @@ class LendingServiceTest {
                     },
                 )
             }
+            override fun redate(
+                intent: com.openbank.lending.application.port.out.AccrualIntent,
+                posting: com.openbank.lending.application.port.out.PreparedAccrualPosting,
+            ): Uni<com.openbank.lending.application.port.out.AccrualIntent> {
+                intents.computeIfPresent(intent.installmentId) { _, stored ->
+                    if (stored == intent) stored.copy(posting = posting) else stored
+                }
+                return Uni.createFrom().item(intents.getValue(intent.installmentId))
+            }
             override fun complete(
                 i: com.openbank.lending.application.port.out.AccrualIntent,
                 receipt: com.openbank.lending.application.port.out.AccrualPostingReceipt?,
@@ -1050,6 +1059,58 @@ class LendingServiceTest {
             .containsOnly(com.openbank.libs.domain.calendar.AccountingClock.bank(clock).today())
         verify(exactly = 2) { installments.markAccrued(any(), any()) }
         verify(exactly = 2) { events.emit(any<LendingOutboxMessage>()) }
+    }
+
+    @Test
+    fun `the scheduled pass moves an intent stuck on a closed day to the open one`() {
+        val today = com.openbank.libs.domain.calendar.AccountingClock.bank(clock).today()
+        val closed = today.minusDays(1)
+        val row = LoanInstallment(
+            loanId = LoanId.random(),
+            number = 1,
+            dueDate = firstDue,
+            openingBalance = eur("12000.00"),
+            principal = eur("946.19"),
+            interest = eur("120.00"),
+            payment = eur("1066.19"),
+            closingBalance = eur("11053.81"),
+        )
+        val stuck = com.openbank.lending.application.port.out.PreparedAccrualPosting(
+            "loan:${row.loanId.value}:inst:1:accrual",
+            UUID.randomUUID(),
+            closed,
+            "{}",
+        )
+        intents[row.id] = com.openbank.lending.application.port.out.AccrualIntent(row.id, closed, stuck, false)
+        val sent = mutableListOf<com.openbank.lending.application.port.out.PreparedAccrualPosting>()
+        every { ledger.redateAccrual(any(), any()) } answers {
+            firstArg<com.openbank.lending.application.port.out.PreparedAccrualPosting>()
+                .copy(accountingDate = secondArg())
+        }
+        every { ledger.postPreparedAccrual(capture(sent)) } answers {
+            val posting = sent.last()
+            if (posting.accountingDate == closed) {
+                Uni.createFrom().failure(
+                    com.openbank.lending.application.port.out.AccountingDayClosedException(RuntimeException("409")),
+                )
+            } else {
+                Uni.createFrom().item(
+                    com.openbank.lending.application.port.out.AccrualPostingReceipt(
+                        UUID.randomUUID(),
+                        posting.transactionId,
+                        posting.accountingDate,
+                    ),
+                )
+            }
+        }
+        every { installments.findAccruable(any(), any()) } returns Uni.createFrom().item(listOf(row))
+        every { installments.markAccrued(any(), any()) } returns Uni.createFrom().item(1)
+
+        assertThat(service.accrueDueInterest(today, 500).await().indefinitely().installmentsAccrued).isEqualTo(1)
+
+        assertThat(sent.map { it.accountingDate }).containsExactly(closed, today)
+        assertThat(sent.map { it.reference }.toSet()).hasSize(1)
+        assertThat(intents.getValue(row.id).completed).isTrue()
     }
 
     @Test

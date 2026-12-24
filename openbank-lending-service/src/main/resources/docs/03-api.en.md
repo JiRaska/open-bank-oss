@@ -171,3 +171,8 @@ due for those two.
 | 503 | `REPAYMENT_INCOMPLETE` | Committed but not finished; money may have moved. Retry with the same key, or leave it to the recovery job |
 
 `POST /loans/{id}/installments/{installmentId}/repay` answers an unfinished repayment with the same 503 body.
+Once the recovery job has finished it, repeating that call answers 409, because the installment is paid.
+
+Missing cover usually answers 503 first and not 409. The payment retries the hold for more than six seconds
+before it gives up, and lending waits three. Repeat the request with the same key after about ten seconds:
+it then answers 409 `DEBIT_REFUSED`. If nobody repeats it, the recovery job records the refusal.
