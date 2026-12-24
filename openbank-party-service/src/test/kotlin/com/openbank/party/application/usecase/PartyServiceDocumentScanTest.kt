@@ -11,8 +11,10 @@ import com.openbank.party.application.port.`in`.UploadDocumentCommand
 import com.openbank.party.domain.model.DocumentScanStatus
 import com.openbank.party.domain.model.DocumentType
 import com.openbank.party.domain.model.PartyDocumentFile
+import com.openbank.party.domain.model.PartyStatus
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.runBlocking
@@ -41,7 +43,7 @@ class PartyServiceDocumentScanTest {
             metrics = mockk(relaxed = true)
             clock = Clock.fixed(now, ZoneOffset.UTC)
         }
-        coEvery { service.partyRepo.findById(partyId) } returns mockk()
+        coEvery { service.partyRepo.findById(partyId) } returns mockk { every { status } returns PartyStatus.ACTIVE }
         coEvery { service.malwareScanner.scan(any()) } returns MalwareScanResult(MalwareScanStatus.CLEAN, "OK")
         coEvery { service.documentFileRepo.save(any()) } answers { firstArg() }
         coEvery { service.documentFileRepo.updateScanEvidence(any()) } answers { firstArg() }

@@ -651,8 +651,9 @@ class PartyErasureIT {
                 "scan_status) VALUES (gen_random_uuid(), ?, 'PASSPORT', 'image/png', 'x', now(), 'PENDING')",
             "INSERT INTO party_payees (payee_id, party_id, name, iban, created_at) VALUES " +
                 "(gen_random_uuid(), ?, 'Payee', 'CZ6508000000192000145399', now())",
-            "INSERT INTO party_documents (document_id, party_id, document_type, document_number, issuing_country) " +
-                "VALUES (gen_random_uuid(), ?, 'PASSPORT', 'TST000', 'CZ')",
+            "INSERT INTO party_documents (id, document_id, party_id, document_type, document_number, " +
+                "issuing_country) VALUES (-nextval('party_documents_seq'), gen_random_uuid(), ?, " +
+                "'PASSPORT', 'TST000', 'CZ')",
         ).forEach { insert(it, id) }
         return id
     }

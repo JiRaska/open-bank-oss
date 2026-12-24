@@ -61,12 +61,19 @@ class PartyTaxIdProtectionIT {
         override fun getConfigOverrides() = mapOf(
             "openbank.outbox.dispatch-enabled" to "false",
             "openbank.party.tax-id.storage-mode" to "dual",
+            "quarkus.oidc-client.enabled" to "true",
+            "quarkus.oidc-client.discovery-enabled" to "false",
+            "quarkus.oidc-client.token-path" to "/token",
+            "quarkus.oidc-client.m2m.discovery-enabled" to "false",
+            "quarkus.oidc-client.m2m.token-path" to "/token",
         )
         override fun testResources() = listOf(
             QuarkusTestProfile.TestResourceEntry(
                 PostgresRedpandaTestResource::class.java,
                 mapOf("db" to "openbank_party_tax_id_it"),
             ),
+            // An erasure asks these services first; they answer that nothing is open.
+            QuarkusTestProfile.TestResourceEntry(PartyErasureIT.Upstreams::class.java),
         )
     }
 
@@ -103,6 +110,7 @@ class PartyTaxIdProtectionIT {
     @BeforeEach
     fun emptyWorkList() {
         vault.down.clear()
+        PartyErasureIT.Upstreams.reset()
         execute("UPDATE parties SET tax_id = NULL WHERE tax_id_verified_at IS NULL")
     }
 
