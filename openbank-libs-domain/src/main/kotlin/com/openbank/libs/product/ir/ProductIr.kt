@@ -25,6 +25,9 @@ object IrVersion {
      * IR v2 (#14210): v1 plus three constructs — [InterestTerms.capitalisationRounding],
      * [InterestTerms.finalResidue] and [FeeTerms.floor]. A v1 document cannot carry them (the parser
      * rejects the keys as unknown), so every v1 revision keeps its canonical bytes and its hash.
+     *
+     * [RepaymentTerms] joined v2 later (#20317), before any v2 revision was published. It is optional and
+     * absent from the canonical form when unset, so v2 documents without it keep their bytes and hash too.
      */
     const val V2: Int = 2
 
@@ -189,7 +192,41 @@ enum class AccountingClass {
     FEE_INCOME,
     PENALTY_INCOME,
     SETTLEMENT,
+
+    /** The four loan receivables a repayment settles; IR v2 only, and never a fee's income class. */
+    LOAN_FEE_RECEIVABLE,
+    LOAN_PENALTY_RECEIVABLE,
+    LOAN_INTEREST_RECEIVABLE,
+    LOAN_PRINCIPAL_RECEIVABLE,
+    ;
+
+    companion object {
+        /** The classes `fees[].accountingClass` may name: the closed enum of both published schemas. */
+        val FEE_CLASSES: Set<AccountingClass> = setOf(
+            CUSTOMER_DEPOSIT,
+            ACCRUED_INTEREST_PAYABLE,
+            INTEREST_EXPENSE,
+            FEE_INCOME,
+            PENALTY_INCOME,
+            SETTLEMENT,
+        )
+    }
 }
+
+/** The components of a loan debt a repayment can settle: the ADR-0264 `allocationOrder` vocabulary. */
+enum class RepaymentComponent(val accountingClass: AccountingClass) {
+    FEES(AccountingClass.LOAN_FEE_RECEIVABLE),
+    PENALTY(AccountingClass.LOAN_PENALTY_RECEIVABLE),
+    INTEREST(AccountingClass.LOAN_INTEREST_RECEIVABLE),
+    PRINCIPAL(AccountingClass.LOAN_PRINCIPAL_RECEIVABLE),
+}
+
+/**
+ * How a loan repayment is split (IR v2 only, #20317). [allocationOrder] is walked in list order, each
+ * component taking what is due on it until the repayment is used up. A component left out of the order
+ * is never paid by a repayment, so money beyond the listed components is an excess and is rejected.
+ */
+data class RepaymentTerms(val ruleId: String, val allocationOrder: List<RepaymentComponent>)
 
 data class FeeTerms(
     val ruleId: String,
@@ -243,6 +280,9 @@ sealed interface Action {
     data object Mature : Action
 
     data object EarlyWithdrawalPenalty : Action
+
+    /** IR v2 only: split the incoming repayment by [RepaymentTerms.allocationOrder]. */
+    data object AllocateRepayment : Action
 }
 
 /**
@@ -261,6 +301,8 @@ data class ProductRevisionIr(
     val termDeposit: TermDepositTerms?,
     val hooks: Map<Hook, List<HookRule>>,
     val revisionHash: String,
+    /** IR v2 only; a v1 revision never has one. */
+    val repayment: RepaymentTerms? = null,
 ) {
     val allRuleIds: List<String>
         get() = buildList {
@@ -273,6 +315,7 @@ data class ProductRevisionIr(
                 add(it.ruleId)
                 it.earlyWithdrawal?.let { e -> add(e.ruleId) }
             }
+            repayment?.let { add(it.ruleId) }
             hooks.values.flatten().forEach { add(it.ruleId) }
         }
 }
