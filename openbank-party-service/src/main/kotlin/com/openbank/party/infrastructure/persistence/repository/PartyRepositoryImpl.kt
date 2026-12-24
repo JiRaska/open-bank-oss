@@ -26,8 +26,10 @@ import com.openbank.party.domain.model.PartyDocumentFile
 import com.openbank.party.domain.model.PartyEvent
 import com.openbank.party.domain.model.PartyStatus
 import com.openbank.party.domain.model.PartyType
+import com.openbank.party.application.usecase.TaxIdProtection
 import com.openbank.party.domain.model.Payee
 import com.openbank.party.domain.model.PhoneDirectory
+import com.openbank.party.domain.model.StoredTaxId
 import com.openbank.party.infrastructure.persistence.entity.PartyDocumentEntity
 import com.openbank.party.infrastructure.persistence.entity.PartyDocumentFileEntity
 import com.openbank.party.infrastructure.persistence.entity.PartyEntity
@@ -52,8 +54,10 @@ class PartyRepositoryImpl(
     PanacheRepository<PartyEntity> {
     @Inject lateinit var clock: Clock
 
+    @Inject lateinit var taxIds: TaxIdProtection
+
     override suspend fun save(party: Party): Party {
-        val e = party.toEntity()
+        val e = party.toEntity(taxIds.forWrite(party.id, party.taxId))
         Panache.withTransaction { persist(e) }.awaitSuspending()
         return party.copy()
     }
@@ -64,7 +68,8 @@ class PartyRepositoryImpl(
     // is generated, so this is a genuine INSERT; the app-assigned-id trap that forces merge()
     // elsewhere in the fleet does not apply. `party_id` is the business key, not the @Id.
     override suspend fun save(party: Party, event: PartyEvent): Party {
-        val e = party.toEntity()
+        // Sealed before the transaction opens: a slow key service must not hold a connection.
+        val e = party.toEntity(taxIds.forWrite(party.id, party.taxId))
         Panache.withTransaction {
             persist(e).flatMap { outboxRepository.persistInTransaction(event.toOutboxMessage()) }
         }.awaitSuspending()
@@ -73,6 +78,11 @@ class PartyRepositoryImpl(
 
     override suspend fun findById(id: UUID): Party? =
         Panache.withSession { find("partyId", id).firstResult() }.awaitSuspending()?.toDomain()
+
+    override suspend fun revealTaxId(id: UUID): String? {
+        val row = Panache.withSession { find("partyId", id).firstResult() }.awaitSuspending() ?: return null
+        return taxIds.reveal(id, StoredTaxId(plaintext = row.taxId, ciphertext = row.taxIdCiphertext))
+    }
 
     override suspend fun findByEmail(email: String): Party? =
         Panache.withSession { find("email", email).firstResult() }.awaitSuspending()?.toDomain()
@@ -134,12 +144,14 @@ class PartyRepositoryImpl(
 
     override suspend fun findByIdentifier(normalized: String, limit: Int): List<Party> = Panache.withSession {
         find(
-            "function('regexp_replace', lower(taxId), '[^a-z0-9]', '', 'g') = ?1 " +
+            // ?3 finds sealed rows; the taxId comparison only those the backfill has not reached (#16898)
+            "taxIdBlindIndex = ?3 or function('regexp_replace', lower(taxId), '[^a-z0-9]', '', 'g') = ?1 " +
                 "or function('regexp_replace', lower(registrationNumber), '[^a-z0-9]', '', 'g') = ?1 " +
                 // a phone typed as digits lands here too; match its national/international tail
                 "or cast(function('regexp_replace', phone, '[^0-9]', '', 'g') as String) like ?2 order by partyId",
             normalized,
             "%" + normalized.filter { it.isDigit() }.takeLast(PHONE_TAIL_DIGITS).ifEmpty { "-" },
+            taxIds.searchIndex(normalized) ?: "-",
         ).page(0, limit).list()
     }.awaitSuspending().map { it.toDomain() }
 
@@ -171,6 +183,10 @@ class PartyRepositoryImpl(
             e.dateOfBirth = null
             e.nationality = null
             e.taxId = null
+            e.taxIdCiphertext = null
+            e.taxIdBlindIndex = null
+            e.taxIdIndexKeyVersion = null
+            e.taxIdVerifiedAt = null
             e.registrationNumber = null
             e.addressLine1 = null
             e.addressLine2 = null
@@ -269,7 +285,7 @@ class PartyRepositoryImpl(
         createdAt = occurredAt,
     )
 
-    private fun Party.toEntity() = PartyEntity().also {
+    private fun Party.toEntity(storedTaxId: StoredTaxId) = PartyEntity().also {
         it.partyId = id
         it.partyType = partyType.name
         it.classification = classification.name
@@ -278,7 +294,10 @@ class PartyRepositoryImpl(
         it.tradingName = tradingName
         it.dateOfBirth = dateOfBirth
         it.nationality = nationality
-        it.taxId = taxId
+        it.taxId = storedTaxId.plaintext
+        it.taxIdCiphertext = storedTaxId.ciphertext
+        it.taxIdBlindIndex = storedTaxId.blindIndex
+        it.taxIdIndexKeyVersion = storedTaxId.indexKeyVersion
         it.registrationNumber = registrationNumber
         it.legalForm = legalForm
         it.registrationCountry = registrationCountry
@@ -313,7 +332,8 @@ class PartyRepositoryImpl(
         id = partyId, partyType = PartyType.valueOf(partyType),
         classification = PartyClassification.valueOf(classification), status = PartyStatus.valueOf(status),
         legalName = legalName, tradingName = tradingName, dateOfBirth = dateOfBirth,
-        nationality = nationality, taxId = taxId, registrationNumber = registrationNumber,
+        // Never loaded with the aggregate (#16898): revealTaxId is the one read of the clear value.
+        nationality = nationality, taxId = null, registrationNumber = registrationNumber,
         legalForm = legalForm, registrationCountry = registrationCountry,
         email = email, phone = phone, discoverable = discoverable, kycStatus = KycStatus.valueOf(kycStatus),
         address = if (addressLine1 !=
