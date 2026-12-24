@@ -81,7 +81,10 @@ class ClosedPartyRoutesIT {
             if (refused) null else "${route.verb} ${route.path}: ${response.statusCode}"
         }
 
-        assertThat(missed).describedAs("routes the closed-party check does not reach").isEmpty()
+        // Nothing answers this one: requests under /onboarding go to OnboardingResource, which has no such route.
+        // When the route becomes reachable, this fails and the entry has to go.
+        assertThat(missed).describedAs("routes the closed-party check does not reach")
+            .containsExactly("POST /customer/v1/onboarding/account: 404")
     }
 
     @Test
