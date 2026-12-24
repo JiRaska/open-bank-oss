@@ -101,7 +101,7 @@ internal fun refundablePayment(): Transaction {
         fxRate = null,
         baseAmount = Money.of(BigDecimal("700.00"), "CZK"),
         status = TransactionStatus.COMPLETED,
-        description = "Card-not-present payment",
+        description = "Online shop",
         valueDate = day,
         bookingDate = day,
         initiatedAt = now,
