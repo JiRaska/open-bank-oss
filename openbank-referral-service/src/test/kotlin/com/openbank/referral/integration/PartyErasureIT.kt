@@ -4,6 +4,7 @@
 
 package com.openbank.referral.integration
 
+import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.libs.testing.gdpr.PartyErasureProbe
 import com.openbank.libs.vertx.runOnSafeVertxContext
@@ -111,7 +112,7 @@ class PartyErasureIT {
 
         val writes = mapOf<String, suspend (UUID) -> Unit>(
             "referral_invite WHERE referrer_party_id = ?" to { invites.create(invite(program, it)) },
-            "referral_invite WHERE referee_party_id = ?" to { invites.attribute(open.id, it, Instant.now()) },
+            "referral_invite WHERE referee_party_id = ?" to { invites.attribute(open, it, Instant.now()) },
             "referral_qualifying_fact WHERE party_id = ?" to { facts.recordIfAbsent(fact(it)) },
             "referral_reward WHERE referee_party_id = ?" to { rewards.create(reward(attributed, it), emptyList()) },
         )
@@ -126,7 +127,7 @@ class PartyErasureIT {
         }
         assertThat(probe.count("referral_invite WHERE referrer_party_id = ?", overlapping)).isZero()
         // The positive control: the same invite takes a party that is not erased.
-        runOnSafeVertxContext { invites.attribute(open.id, UUID.randomUUID(), Instant.now()) }
+        runOnSafeVertxContext { invites.attribute(open, UUID.randomUUID(), Instant.now()) }
         assertThat(probe.count("referral_invite WHERE status = 'ATTRIBUTED' AND id = ?", open.id)).isOne()
     }
 
@@ -155,6 +156,81 @@ class PartyErasureIT {
 
         assertThat(probe.count("referral_invite WHERE status = 'EXPIRED' AND id = ?", open.id)).isOne()
     }
+
+    @Test
+    fun `an erasure of the referrer between the read and the attribution is not undone`() {
+        val friend = UUID.randomUUID()
+        val before = UUID.randomUUID()
+        val read = invite(program(), before)
+        runOnSafeVertxContext { invites.create(read) }
+        probe.erase(before)
+        assertThatThrownBy { runOnSafeVertxContext { invites.attribute(read, friend, Instant.now()) } }
+            .hasStackTraceContaining("has been erased")
+
+        val during = UUID.randomUUID()
+        val open = invite(program(), during)
+        runOnSafeVertxContext { invites.create(open) }
+        probe.writeDuringErasure(during) {
+            assertThatThrownBy { runOnSafeVertxContext { invites.attribute(open, friend, Instant.now()) } }
+                .hasStackTraceContaining("has been erased")
+        }
+
+        assertThat(probe.count("referral_invite WHERE referrer_party_id = ?", before)).isZero()
+        assertThat(probe.count("referral_invite WHERE referee_party_id = ?", friend)).isZero()
+    }
+
+    @Test
+    fun `an erasure that waits for an attribution removes the referrer and keeps the referee`() {
+        val referrer = UUID.randomUUID()
+        val friend = UUID.randomUUID()
+        val open = invite(program(), referrer)
+        runOnSafeVertxContext { invites.create(open) }
+
+        probe.eraseDuringWrite(
+            referrer,
+            "UPDATE referral_invite SET status = 'ATTRIBUTED', referee_party_id = '$friend' WHERE referrer_party_id = ?",
+        )
+
+        assertThat(probe.count("referral_invite WHERE referrer_party_id = ?", referrer)).isZero()
+        assertThat(probe.count("referral_invite WHERE status = 'ATTRIBUTED' AND referee_party_id = ?", friend)).isOne()
+    }
+
+    @Test
+    fun `an outcome that overlaps an erasure settles the reward and restores neither party`() {
+        val referrer = UUID.randomUUID()
+        val friend = UUID.randomUUID()
+        val invite = invite(program(), referrer)
+        val reward = reward(invite, friend)
+        runOnSafeVertxContext { invites.create(invite) }
+        runOnSafeVertxContext { rewards.create(reward, emptyList()) }
+
+        // The outcome starts while the row still names the referrer and has to wait for the change of it.
+        probe.whileChanging(
+            "UPDATE referral_reward SET referrer_party_id = gen_random_uuid() WHERE referrer_party_id = ?",
+            referrer,
+        ) {
+            runOnSafeVertxContext {
+                rewards.outcome(reward.rewardReference, "REWARDED", Instant.now(), outcome(reward))
+            }
+        }
+
+        assertThat(probe.count("referral_reward WHERE referrer_party_id = ?", referrer)).isZero()
+        assertThat(probe.count("referral_reward WHERE status = 'REWARDED' AND referee_party_id = ?", friend)).isOne()
+        assertThat(probe.count("referral_reward WHERE rewarded_at IS NOT NULL AND id = ?", reward.id)).isOne()
+
+        probe.erase(friend)
+        runOnSafeVertxContext { rewards.outcome(reward.rewardReference, "REVERSED", Instant.now(), outcome(reward)) }
+        assertThat(probe.count("referral_reward WHERE referee_party_id = ?", friend)).isZero()
+        assertThat(probe.count("referral_reward WHERE status = 'REVERSED' AND id = ?", reward.id)).isOne()
+    }
+
+    private fun outcome(reward: ReferralReward) = OutboxMessage(
+        eventId = UUID.randomUUID(),
+        aggregateId = reward.id,
+        eventType = "RewardOutcome",
+        payload = "{}",
+        createdAt = Instant.now(),
+    )
 
     private fun program(): UUID = UUID.randomUUID().also { program ->
         probe.update(
