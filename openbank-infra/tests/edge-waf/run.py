@@ -103,6 +103,14 @@ BASELINE_LEGIT = {
     "registry layer chunk": ("PATCH", "/v2/openbank/developer-memory/blobs/uploads/859223a4-3c3a-44aa-9d1f-5a2f1c0e7b11",
                              {**H, "content-type": "application/octet-stream"}, "x"),
 }
+# What the contract broker's clients send.
+PACT_LEGIT = {
+    "publish a contract": ("PUT", "/pacts/provider/ledger/consumer/transaction/version/1.2.3%2Bsha.abc123", J, json.dumps({"a": "x" * 20_000})),
+    "record a verification": ("POST", "/pacts/provider/ledger/consumer/transaction/pact-version/ab12/verification-results", J, "{}"),
+    "deploy check": ("GET", "/can-i-deploy?pacticipant=ledger&version=1.2.3&to=sandbox", {**H, "accept": "application/hal+json"}, None),
+    "deploy matrix": ("GET", "/matrix?q[][pacticipant]=ledger&q[][version]=1.2.3&latestby=cvpv", {**H, "accept": "application/hal+json"}, None),
+    "tag a version": ("PUT", "/pacticipants/ledger/versions/1.2.3/tags/main", J, "{}"),
+}
 # The exclusions must stay narrow: the same rules still match next to the excluded input.
 BASELINE_ATTACK = {
     "shell expression in a chunk query": ("GET", f"/_next/static/x.js?c=$(id)&d={CANARY}", H, None),
@@ -274,7 +282,7 @@ def run(tag, pols, alloy):
         body = "SecRequestBodyAccess On" in cfg["directives"]
         baseline = name == "edge-waf-baseline"
         attacks = {**ATTACK, **(BODY_ATTACK if body else {}), **(BASELINE_ATTACK if baseline else {})}
-        for k, r in {**LEGIT, **(BASELINE_LEGIT if baseline else {})}.items():
+        for k, r in {**LEGIT, **(BASELINE_LEGIT if baseline else {}), **(PACT_LEGIT if name == "pact-broker-waf" else {})}.items():
             code, _ = send(port[name], *r)
             check(code == 200, f"{name}: {k} passes ({code})")
         after_legit = sum(v for i, v in counters(admin).get(name, {}).items() if i in ("949110", "949111"))
@@ -298,7 +306,8 @@ def run(tag, pols, alloy):
             ms = sorted(t for _, t in res)[2]
             codes = {c for c, _ in res}
             check(ms < BUDGET_MS, f"{name}: {k} costs {ms:.0f} ms, budget {BUDGET_MS}")
-            want = OVER_CAP.get(k, 200) if mode == "On" else 200
+            refused = mode == "On" and (body or r[3] is None)  # a policy that reads no bodies cannot refuse one
+            want = OVER_CAP.get(k, 200) if refused else 200
             check(codes == {want}, f"{name}: {k} answers {want} ({codes})")
         got = counters(admin).get(name, {})
         check(got.get("10010", 0) and got.get("10011", 0), f"{name}: oversized URL and header are recorded")
