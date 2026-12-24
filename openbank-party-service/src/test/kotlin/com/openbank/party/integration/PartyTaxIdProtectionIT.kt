@@ -24,7 +24,6 @@ import io.quarkus.vertx.VertxContextSupport
 import io.restassured.RestAssured.given
 import io.smallrye.mutiny.coroutines.uni
 import io.vertx.core.Vertx
-import jakarta.annotation.Priority
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Alternative
 import jakarta.inject.Inject
@@ -73,7 +72,6 @@ class PartyTaxIdProtectionIT {
 
     /** Real AES-GCM with the party as associated data; sealing fails for the parties in [down]. */
     @Alternative
-    @Priority(1)
     @ApplicationScoped
     class FaultyVault : TaxIdVault {
         private val real = FieldProtectorTaxIdVault(
@@ -175,6 +173,20 @@ class PartyTaxIdProtectionIT {
     }
 
     @Test
+    fun `an erasure over HTTP leaves no form of a sealed tax id`() {
+        val taxId = newTaxId()
+        val id = create(taxId)
+        run(maxRows = 100)
+        assertThat(listOf(row(id).plain, row(id).cipher, row(id).index, row(id).verified)).doesNotContainNull()
+
+        given().delete("/api/v1/parties/$id").then().statusCode(204)
+
+        assertThat(row(id)).isEqualTo(Row(null, null, null, null))
+        assertThat(keyVersion(id)).isNull()
+        assertThat(searchHits(taxId)).doesNotContain(id)
+    }
+
+    @Test
     fun `a row erased after it was read stays erased`() {
         val id = seedLegacy(newTaxId())
         val read = onEventLoop { rows.nextUnverified(0, 10) }.single { it.partyId == id }
@@ -233,6 +245,13 @@ class PartyTaxIdProtectionIT {
         ).let {
             check(it.next())
             Row(it.getString(1), it.getString(2), it.getString(3), it.getString(4))
+        }
+    }
+
+    private fun keyVersion(id: UUID): Int? = dataSource.connection.use { c ->
+        c.createStatement().executeQuery("SELECT tax_id_index_key_version FROM parties WHERE party_id = '$id'").let {
+            check(it.next())
+            it.getObject(1) as? Int
         }
     }
 

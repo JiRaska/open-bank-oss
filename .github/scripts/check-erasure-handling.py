@@ -13,7 +13,9 @@ WHAT IT CHECKS
     openbank-libs/governance/erasure-handling.yaml must hold an entry, and the entry must be true:
       publishes      party-service only.
       consumes       the named class has @Incoming, the module handles PARTY_ERASED, and its
-                     application.yaml reads openbank.party.events.
+                     application.yaml reads openbank.party.events. With `reports: true`, every table
+                     with a party id is also named in the module's PartyDataErasure, so a new table
+                     cannot be left out of the erasure and its report without a decision.
       retained       `basis` cites an ADR, and the module does not consume the event.
       no-party-data  `reason` is given, and no migration mentions a party id.
       not-handled    `reason` is given, the module is in KNOWN_GAPS, and it does not consume the event.
@@ -41,6 +43,14 @@ REGISTRY = "openbank-libs/governance/erasure-handling.yaml"
 PUBLISHER = "openbank-party-service"
 OUTCOMES = "openbank.party.erasure-outcomes"
 PARTY_COLUMN = re.compile(r"\b(?:\w+_)?party_(?:id|ref)\b", re.IGNORECASE)
+_NAME = r"(?:\w+\.)?\"?(\w+)\"?"
+TABLE_STATEMENT = re.compile(
+    rf"\b(?:create\s+table\s+(?:if\s+not\s+exists\s+)?|alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?){_NAME}([^;]*)",
+    re.IGNORECASE,
+)
+DROPPED_TABLE = re.compile(rf"\bdrop\s+table\s+(?:if\s+exists\s+)?{_NAME}", re.IGNORECASE)
+# Written by ErasedParties in openbank-libs-runtime: the ids that must not come back.
+MARKER_TABLE = "erased_parties"
 HANDLINGS = {"publishes", "consumes", "retained", "no-party-data", "not-handled"}
 
 # Shrink only. A new service does not join this set: it declares a real handling.
@@ -94,12 +104,27 @@ def kotlin(module: Path) -> list[Path]:
     return sorted((module / "src/main").rglob("*.kt"))
 
 
+def migrations(module: Path) -> str:
+    files = sorted((module / "src/main/resources/db").rglob("*.sql"))
+    return "\n".join(line.split("--", 1)[0] for sql in files for line in text(sql).splitlines())
+
+
 def has_party_column(module: Path) -> bool:
-    for sql in sorted((module / "src/main/resources/db").rglob("*.sql")):
-        code = "\n".join(line.split("--", 1)[0] for line in text(sql).splitlines())
-        if PARTY_COLUMN.search(code):
-            return True
-    return False
+    return PARTY_COLUMN.search(migrations(module)) is not None
+
+
+def tables_outside_erasure(module: Path) -> list[str]:
+    """Tables with a party id that no string in a PartyDataErasure of the module names."""
+    sql = migrations(module)
+    found = {
+        match.group(1).lower()
+        for match in TABLE_STATEMENT.finditer(sql)
+        if PARTY_COLUMN.search(match.group(2))
+    }
+    dropped = {name.lower() for name in DROPPED_TABLE.findall(sql)}
+    erasures = [text(f) for f in kotlin(module) if re.search(r":\s*PartyDataErasure\b", text(f))]
+    named = " ".join(literal for source in erasures for literal in re.findall(r'"([^"\n]*)"', source))
+    return sorted(t for t in found - dropped - {MARKER_TABLE} if not re.search(rf"\b{re.escape(t)}\b", named))
 
 
 def in_scope(repo: Path) -> dict[str, bool]:
@@ -141,6 +166,11 @@ def check_entry(module: Path, entry: dict, column: bool, gaps: set[str]) -> list
             errors.append(f"{name}: declared as consuming, but it does not handle PARTY_ERASED from openbank.party.events")
         if entry.get("reports") and OUTCOMES not in text(module / "src/main/resources/application.yaml"):
             errors.append(f"{name}: reports: true, but application.yaml has no channel to {OUTCOMES}")
+        if entry.get("reports"):
+            errors += [
+                f"{name}: table {table} has a party id, but no PartyDataErasure of the module names it"
+                for table in tables_outside_erasure(module)
+            ]
     if handling in {"retained", "no-party-data", "not-handled"} and consuming:
         errors.append(f"{name}: declared {handling}, but it consumes PARTY_ERASED")
     if handling == "retained" and not re.search(r"\bADR-\d{4}\b", str(entry.get("basis", ""))):
@@ -191,6 +221,11 @@ def self_test() -> int:
                 "openbank-a/governance.yaml": "dataClassification: confidential\n",
                 "openbank-a/src/main/kotlin/AConsumer.kt": incoming,
                 "openbank-a/src/main/resources/application.yaml": channel + f"topic: {OUTCOMES}\n",
+                "openbank-a/src/main/kotlin/AErasure.kt": 'class AErasure : PartyDataErasure { val t = "kept" }',
+                "openbank-a/src/main/resources/db/migration/V1.sql": (
+                    "CREATE TABLE kept (party_id uuid); CREATE TABLE erased_parties (party_id uuid);\n"
+                    "CREATE TABLE plain (id uuid); CREATE TABLE gone (party_id uuid); DROP TABLE gone;"
+                ),
                 "openbank-gap/governance.yaml": "dataClassification: internal\n",
                 "openbank-gap/src/main/resources/db/migration/V1.sql": "CREATE TABLE t (owner_party_id uuid);",
                 "openbank-kept/governance.yaml": "dataClassification: restricted\n",
@@ -219,6 +254,9 @@ def self_test() -> int:
         ("a consistent tree passes", {}, None),
         ("a new service with personal data", {"openbank-new/governance.yaml": ("", "dataClassification: restricted\n")}, "openbank-new: holds personal data"),
         ("an internal service that gains a party column", {"openbank-out/src/main/resources/db/migration/V1.sql": ("SELECT 1;", "ALTER TABLE t ADD party_id uuid;")}, "openbank-out: holds personal data"),
+        ("a new table the erasure does not name", {"openbank-a/src/main/resources/db/migration/V2.sql": ("", "create table if not exists fresh (\n  id uuid,\n  owner_party_id uuid\n);")}, "table fresh has a party id"),
+        ("a party column added to a table the erasure does not name", {"openbank-a/src/main/resources/db/migration/V2.sql": ("", "ALTER TABLE plain ADD COLUMN party_id uuid;")}, "table plain has a party id"),
+        ("an erasure that names the table only in a comment", {"openbank-a/src/main/kotlin/AErasure.kt": ('val t = "kept"', "/* kept */")}, "table kept has a party id"),
         ("a consumer whose channel is gone", {"openbank-a/src/main/resources/application.yaml": (channel, "")}, "does not handle PARTY_ERASED"),
         ("a consumer class that was renamed", {REGISTRY: ("consumer: AConsumer", "consumer: Gone")}, "'Gone' is not a class"),
         ("a reporter without an outcome channel", {"openbank-a/src/main/resources/application.yaml": (OUTCOMES, "x")}, "no channel to"),

@@ -11,12 +11,17 @@ The message names every condition that has to end first: an open account, open c
 protected-account request, or a legal hold. Nothing was erased. A 5xx means that one of these could not be
 established; the erasure is refused then as well, so repeat it when the other service is back.
 
+A person can have several party ids after a merge. They are erased together, in one transaction with one event
+each, whichever of the ids the request names. An open item of any of them refuses the whole request. If a merge
+changes the set during the request, the answer is 409 as well, and repeating the request is enough.
+
 Compliance staff place and release legal holds at `/api/v1/parties/{id}/erasure-holds`. Give a case number as the
 reference, not the facts of the case.
 
 ## PartyErasureUnanswered
 
 `GET /api/v1/parties/{id}/erasure` lists the services that have not answered in `missing`.
+`mergedParties` shows the same for every other id of the person. The erasure is complete when all of them are.
 
 1. Is the service running, and does its consumer of `openbank.party.events` keep up?
 2. Is the event in its dead-letter topic? Fix the cause and replay it. Every handler can be repeated.

@@ -15,7 +15,6 @@ import com.openbank.party.domain.model.PartyGdprExport
 import com.openbank.party.domain.model.PartyStatus
 import com.openbank.party.domain.model.PartyType
 import io.mockk.coEvery
-import io.mockk.coJustRun
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
@@ -84,7 +83,7 @@ class PartyResourceAuditTest {
     fun `eraseParty emits a party_erase audit event with the actor and subject`(): Unit = runBlocking {
         val events = mutableListOf<AuditEvent>()
         val res = resource(events)
-        coJustRun { res.partyUseCase.eraseParty(ErasePartyCommand(partyId)) }
+        coEvery { res.partyUseCase.eraseParty(ErasePartyCommand(partyId)) } returns setOf(partyId)
 
         res.eraseParty(partyId)
 

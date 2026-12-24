@@ -39,7 +39,9 @@ second Quarkus application shares the test fork, `build.gradle.kts` raises the t
 On `PARTY_ERASED` the erased person is replaced by a random id in invites, rewards, qualifying facts and audit
 events, and the share link of their invites is removed. The other person of the referral keeps their own rows,
 also when a reward is still open. The event id of a qualifying fact stays, so a repeated account event is still
-recognised. Outbox rows already sent are removed by the normal retention job.
+recognised. Outbox rows already sent are removed by the normal retention job. Open invites of the erased person
+end. The bare party id stays in `erased_parties`: a late event or a request that was already running is refused, and
+an audit entry written later says `erased` instead of the id.
 
 The answer goes to `openbank.party.erasure-outcomes`; party-service alerts when it is missing. A failed erasure
 changes nothing, is parked in `openbank.dlq.referral.party-events-in` and can be replayed. See

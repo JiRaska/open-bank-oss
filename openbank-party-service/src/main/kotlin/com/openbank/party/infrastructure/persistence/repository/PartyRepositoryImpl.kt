@@ -213,6 +213,23 @@ class PartyRepositoryImpl(
         }
     }.awaitSuspending()
 
+    override suspend fun retire(id: UUID, survivorId: UUID, change: (Party, Party) -> PartyWrite): PartyModification? =
+        Panache.withTransaction {
+            Panache.getSession().flatMap { PartyMergeGroup(it).lock(setOf(id, survivorId)) }.flatMap { rows ->
+                val party = rows.find { it.partyId == id }
+                val survivor = rows.find { it.partyId == survivorId }
+                if (party == null || survivor == null) {
+                    Uni.createFrom().nullItem()
+                } else {
+                    val before = party.toDomain()
+                    val write = change(before, survivor.toDomain())
+                    party.applyFrom(write.party)
+                    outboxRepository.persistInTransaction(write.event.toOutboxMessage())
+                        .replaceWith(PartyModification(before, write.party))
+                }
+            }
+        }.awaitSuspending()
+
     private fun PartyEntity.applyFrom(party: Party) {
         status = party.status.name
         email = party.email

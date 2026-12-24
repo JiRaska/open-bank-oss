@@ -1172,6 +1172,15 @@ public final class com/openbank/libs/flags/FlagdProvider : com/openbank/libs/fla
 	public fun string (Ljava/lang/String;Ljava/lang/String;Lcom/openbank/libs/flags/EvalContext;)Lcom/openbank/libs/flags/FlagEvaluation;
 }
 
+public final class com/openbank/libs/gdpr/ErasedParties {
+	public static final field INSTANCE Lcom/openbank/libs/gdpr/ErasedParties;
+	public final fun erasedAmong (Lorg/hibernate/reactive/mutiny/Mutiny$Session;Ljava/util/Collection;)Lio/smallrye/mutiny/Uni;
+	public final fun isErased (Ljava/util/UUID;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun refuseErased (Lorg/hibernate/reactive/mutiny/Mutiny$Session;Ljava/util/Collection;Lkotlin/jvm/functions/Function0;)Lio/smallrye/mutiny/Uni;
+	public final fun remember (Lorg/hibernate/reactive/mutiny/Mutiny$Session;Ljava/util/UUID;)Lio/smallrye/mutiny/Uni;
+	public final fun unlessErased (Lorg/hibernate/reactive/mutiny/Mutiny$Session;Ljava/util/Collection;Lkotlin/jvm/functions/Function0;)Lio/smallrye/mutiny/Uni;
+}
+
 public final class com/openbank/libs/gdpr/ErasureReportJson {
 	public static final field EVENT_TYPE Ljava/lang/String;
 	public static final field INSTANCE Lcom/openbank/libs/gdpr/ErasureReportJson;
@@ -1206,6 +1215,10 @@ public final class com/openbank/libs/gdpr/PartyErased {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/openbank/libs/gdpr/PartyErasedException : com/openbank/libs/domain/error/Conflict {
+	public fun <init> ()V
+}
+
 public final class com/openbank/libs/gdpr/PartyErasureHandler {
 	public fun <init> (Ljava/lang/String;Lcom/fasterxml/jackson/databind/ObjectMapper;Ljava/time/Clock;Lorg/jboss/logging/Logger;)V
 	public synthetic fun <init> (Ljava/lang/String;Lcom/fasterxml/jackson/databind/ObjectMapper;Ljava/time/Clock;Lorg/jboss/logging/Logger;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -1215,6 +1228,7 @@ public final class com/openbank/libs/gdpr/PartyErasureHandler {
 public final class com/openbank/libs/gdpr/PartyErasureSteps {
 	public fun <init> ([Lcom/openbank/libs/gdpr/ErasureStep;)V
 	public final fun erase (Ljava/util/UUID;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun eraseAndRemember (Ljava/util/UUID;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun on (Lorg/hibernate/reactive/mutiny/Mutiny$Session;Ljava/util/UUID;)Lio/smallrye/mutiny/Uni;
 }
 

@@ -624,9 +624,9 @@ class PartyService : PartyUseCase {
         else -> PartyStatus.PENDING_KYC
     }
 
-    override suspend fun eraseParty(cmd: ErasePartyCommand) {
+    override suspend fun eraseParty(cmd: ErasePartyCommand): Set<UUID> {
         partyRepo.findById(cmd.id) ?: throw PartyNotFoundException(cmd.id)
-        erasure.erase(cmd.id)
+        return erasure.erase(cmd.id)
     }
 
     /**
@@ -683,11 +683,11 @@ class PartyService : PartyUseCase {
             )
         }
 
-        // Re-checked on the LOCKED row: the checks above ran on an unlocked read, and a
-        // concurrent merge or erasure of the same source must not be overwritten by this one.
-        val result = partyRepo.modify(source.id) { current ->
-            if (current.status == PartyStatus.MERGED || current.status == PartyStatus.CLOSED) {
-                throw PartyMergeRejectedException("Party ${current.id} changed to ${current.status} during the merge")
+        // Re-checked on the LOCKED rows: the checks above ran on an unlocked read. A concurrent merge or
+        // erasure of the source must not be overwritten, and nobody may join a party that is being erased.
+        val result = partyRepo.retire(source.id, target.id) { current, survivor ->
+            listOf(current, survivor).find { it.status == PartyStatus.MERGED || it.status == PartyStatus.CLOSED }?.let {
+                throw PartyMergeRejectedException("Party ${it.id} changed to ${it.status} during the merge")
             }
             val merged = current.copy(
                 status = PartyStatus.MERGED,

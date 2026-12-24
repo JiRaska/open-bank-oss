@@ -6,13 +6,26 @@ package com.openbank.referral.integration
 
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.libs.testing.gdpr.PartyErasureProbe
+import com.openbank.libs.vertx.runOnSafeVertxContext
+import com.openbank.referral.application.port.out.ReferralAuditRepository
+import com.openbank.referral.application.port.out.ReferralInviteRepository
+import com.openbank.referral.application.port.out.ReferralQualifyingFactRepository
+import com.openbank.referral.application.port.out.ReferralRewardRepository
+import com.openbank.referral.domain.InviteStatus
+import com.openbank.referral.domain.QualifyingFact
+import com.openbank.referral.domain.ReferralInvite
+import com.openbank.referral.domain.ReferralReward
+import com.openbank.referral.domain.RewardStatus
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.smallrye.reactive.messaging.memory.InMemoryConnector
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.eclipse.microprofile.reactive.messaging.spi.Connector
 import org.junit.jupiter.api.Test
+import java.math.BigDecimal
+import java.time.Instant
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -27,6 +40,18 @@ class PartyErasureIT {
     @Inject
     @field:Connector("smallrye-in-memory")
     lateinit var connector: InMemoryConnector
+
+    @Inject
+    lateinit var invites: ReferralInviteRepository
+
+    @Inject
+    lateinit var rewards: ReferralRewardRepository
+
+    @Inject
+    lateinit var facts: ReferralQualifyingFactRepository
+
+    @Inject
+    lateinit var audit: ReferralAuditRepository
 
     private val probe by lazy { PartyErasureProbe(connector, dataSource) }
 
@@ -73,6 +98,115 @@ class PartyErasureIT {
         ).isOne()
     }
 
+    @Test
+    fun `nothing is stored under the id of an erased party, before or while the erasure commits`() {
+        val erased = UUID.randomUUID()
+        val friend = UUID.randomUUID()
+        val program = program()
+        val open = invite(program, friend)
+        val attributed = invite(program, friend)
+        runOnSafeVertxContext { invites.create(open) }
+        probe.erase(erased)
+        val overlapping = UUID.randomUUID()
+
+        val writes = mapOf<String, suspend (UUID) -> Unit>(
+            "referral_invite WHERE referrer_party_id = ?" to { invites.create(invite(program, it)) },
+            "referral_invite WHERE referee_party_id = ?" to { invites.attribute(open.id, it, Instant.now()) },
+            "referral_qualifying_fact WHERE party_id = ?" to { facts.recordIfAbsent(fact(it)) },
+            "referral_reward WHERE referee_party_id = ?" to { rewards.create(reward(attributed, it), emptyList()) },
+        )
+        writes.forEach { (rows, write) ->
+            assertThatThrownBy { runOnSafeVertxContext { write(erased) } }.describedAs(rows)
+                .hasStackTraceContaining("has been erased")
+            assertThat(probe.count(rows, erased)).describedAs(rows).isZero()
+        }
+        probe.writeDuringErasure(overlapping) {
+            assertThatThrownBy { runOnSafeVertxContext { invites.create(invite(program, overlapping)) } }
+                .hasStackTraceContaining("has been erased")
+        }
+        assertThat(probe.count("referral_invite WHERE referrer_party_id = ?", overlapping)).isZero()
+        // The positive control: the same invite takes a party that is not erased.
+        runOnSafeVertxContext { invites.attribute(open.id, UUID.randomUUID(), Instant.now()) }
+        assertThat(probe.count("referral_invite WHERE status = 'ATTRIBUTED' AND id = ?", open.id)).isOne()
+    }
+
+    @Test
+    fun `a late audit entry is written without the erased party`() {
+        val erased = UUID.randomUUID()
+        val friend = UUID.randomUUID()
+        val invite = UUID.randomUUID()
+        probe.erase(erased)
+
+        runOnSafeVertxContext { audit.append("INVITE_ATTRIBUTED", invite, "$erased", "referee=$erased", Instant.now()) }
+        runOnSafeVertxContext { audit.append("INVITE_ATTRIBUTED", invite, "$friend", "referee=$friend", Instant.now()) }
+
+        val entry = "referral_audit_event WHERE aggregate_id = ? AND actor = ? AND details = ?"
+        assertThat(probe.count(entry, invite, "erased", "referee=erased")).isOne()
+        assertThat(probe.count(entry, invite, "$friend", "referee=$friend")).isOne()
+    }
+
+    @Test
+    fun `an open invite of an erased party ends`() {
+        val erased = UUID.randomUUID()
+        val open = invite(program(), erased)
+        runOnSafeVertxContext { invites.create(open) }
+
+        probe.erase(erased)
+
+        assertThat(probe.count("referral_invite WHERE status = 'EXPIRED' AND id = ?", open.id)).isOne()
+    }
+
+    private fun program(): UUID = UUID.randomUUID().also { program ->
+        probe.update(
+            "INSERT INTO referral_program (id, name, version, reward_amount, currency, qualifying_event, " +
+                "attribution_window_ends_at, status, maker, created_at) " +
+                "VALUES (?, ?, 1, 10, 'CZK', 'account.created', now() + interval '1 day', 'PUBLISHED', 'it', now())",
+            program,
+            "it-$program",
+        )
+    }
+
+    private fun invite(program: UUID, referrer: UUID) = UUID.randomUUID().let { id ->
+        ReferralInvite(
+            id = id,
+            programId = program,
+            token = "token-$id",
+            referrerPartyId = referrer,
+            refereePartyId = null,
+            status = InviteStatus.ISSUED,
+            expiresAt = Instant.now().plusSeconds(3600),
+            idempotencyKey = "key-$id",
+            attributedAt = null,
+            referralLink = null,
+        )
+    }
+
+    private fun fact(partyId: UUID) = QualifyingFact(
+        id = UUID.randomUUID(),
+        partyId = partyId,
+        eventName = "account.opened",
+        eventId = "event-${UUID.randomUUID()}",
+        sourceRef = null,
+        occurredAt = Instant.now(),
+        recordedAt = Instant.now(),
+    )
+
+    private fun reward(invite: ReferralInvite, referee: UUID) = ReferralReward(
+        id = UUID.randomUUID(),
+        inviteId = invite.id,
+        programId = invite.programId,
+        referrerPartyId = invite.referrerPartyId,
+        refereePartyId = referee,
+        qualificationEventId = "event",
+        rewardReference = "reward-${invite.id}",
+        amount = BigDecimal.TEN,
+        currency = "CZK",
+        status = RewardStatus.REWARD_REQUESTED,
+        createdAt = Instant.now(),
+        requestedAt = Instant.now(),
+        rewardedAt = null,
+    )
+
     private fun held(partyId: UUID): List<Long> = HELD.map { probe.count(it, partyId) }
 
     private fun seed(partyId: UUID) {
@@ -81,15 +215,8 @@ class PartyErasureIT {
     }
 
     private fun refer(referrer: UUID, referee: UUID) {
-        val program = UUID.randomUUID()
+        val program = program()
         val invite = UUID.randomUUID()
-        probe.update(
-            "INSERT INTO referral_program (id, name, version, reward_amount, currency, qualifying_event, " +
-                "attribution_window_ends_at, status, maker, created_at) " +
-                "VALUES (?, ?, 1, 10, 'CZK', 'account.created', now() + interval '1 day', 'PUBLISHED', 'it', now())",
-            program,
-            "it-$program",
-        )
         probe.update(
             "INSERT INTO referral_invite (id, program_id, token_hash, referrer_party_id, referee_party_id, status, " +
                 "expires_at, idempotency_key, referral_link) " +

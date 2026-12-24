@@ -4,6 +4,7 @@
 
 package com.openbank.lending.infrastructure.rest
 
+import com.openbank.lending.application.port.`in`.PartyOpenCreditUseCase
 import com.openbank.lending.application.port.`in`.ServicingUseCase
 import com.openbank.libs.authz.Authorize
 import io.smallrye.mutiny.Uni
@@ -28,7 +29,10 @@ import java.util.UUID
 @Produces(MediaType.APPLICATION_JSON)
 @Tag(name = "Lending", description = "Loan origination, servicing, collateral and IFRS 9 provisioning")
 @RolesAllowed("ROLE_API")
-class PartyArrearsResource(private val servicing: ServicingUseCase) {
+class PartyArrearsResource(
+    private val servicing: ServicingUseCase,
+    private val openCredit: PartyOpenCreditUseCase,
+) {
 
     @GET
     @Path("/{partyId}/arrears")
@@ -44,7 +48,7 @@ class PartyArrearsResource(private val servicing: ServicingUseCase) {
     @GET
     @Path("/{partyId}/open-credit")
     @Authorize(action = "lending.openCredit.read", resource = "")
-    @Operation(summary = "Whether this party has a loan or loan application that is not finished")
+    @Operation(summary = "Whether this party has a loan, a loan application or a decline review that is not finished")
     fun openCredit(@PathParam("partyId") partyId: UUID): Uni<Map<String, Boolean>> =
-        servicing.partyHasOpenCredit(partyId).map { open -> mapOf("open" to open) }
+        openCredit.partyHasOpenCredit(partyId).map { open -> mapOf("open" to open) }
 }
