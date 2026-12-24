@@ -196,7 +196,7 @@ class DisputeServiceTest {
             createdAt = now,
             updatedAt = now,
         )
-        stored(existing)
+        val written = stored(existing)
 
         val result = service.update(
             id,
