@@ -77,7 +77,7 @@ class PartyErasureProbe(private val connector: InMemoryConnector, private val da
     private fun deliver(partyId: UUID, erasedAt: Instant): Throwable? {
         val settled = CompletableFuture<Result<Unit>>()
         val payload = """{"eventType":"PARTY_ERASED","partyId":"$partyId","erasedAt":"$erasedAt",""" +
-            """"occurredAt":"$erasedAt","sourceService":"openbank-party-service"}"""
+            """"occurredAt":"$erasedAt"}"""
         val message = Message.of(
             payload,
             Supplier<CompletionStage<Void>> {
