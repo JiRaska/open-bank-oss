@@ -40,11 +40,11 @@ import jakarta.ws.rs.container.ContainerRequestContext
 import jakarta.ws.rs.core.Context
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
-import java.net.URI
-import java.util.UUID
 import org.eclipse.microprofile.jwt.JsonWebToken
 import org.eclipse.microprofile.openapi.annotations.Operation
 import org.eclipse.microprofile.openapi.annotations.tags.Tag
+import java.net.URI
+import java.util.UUID
 
 @Path("/api/v1/domestic-payments")
 @Produces(MediaType.APPLICATION_JSON)
