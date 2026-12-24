@@ -210,16 +210,27 @@ class ApprovalRequestBindingsTest {
     }
 
     @Test
-    fun `the summary is control-character free and capped at the stored limit`() {
+    fun `the summary is control-character free and never cut`() {
+        val note = "x".repeat(5000)
         val binding = ApprovalRequestBindings.of(
-            makeCtx(twoArgsMethod, BigDecimal.ONE, "line1\nline2\t" + "x".repeat(5000)),
+            makeCtx(twoArgsMethod, BigDecimal.ONE, "line1\nline2\t$note"),
             "payment.create",
             null,
         )
-        val summary = binding.summary!!
-        assertThat(summary).doesNotContain("\n", "\t")
-        assertThat(summary.length).isEqualTo(ApprovalRequestBinding.MAX_SUMMARY_LENGTH)
-        assertThat(summary.endsWith("…")).isTrue()
+        assertThat(binding.summary).doesNotContain("\n", "\t").contains(note)
+    }
+
+    @Test
+    fun `a generic summary over the limit refuses the approval instead of being cut`() {
+        assertThatThrownBy {
+            ApprovalRequestBindings.of(
+                makeCtx(twoArgsMethod, BigDecimal.ONE, "x".repeat(ApprovalRequestBinding.MAX_SUMMARY_LENGTH)),
+                "payment.create",
+                null,
+            )
+        }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("payment.create")
     }
 
     @Test
@@ -321,21 +332,29 @@ class ApprovalRequestBindingsTest {
             .hasMessageContaining("could not be rendered")
     }
 
+    private fun rendererOf(text: String) = object : ApprovalSummaryRenderer {
+        override suspend fun render(action: String, resourceId: String?, arguments: Map<String, Any?>) = text
+    }
+
+    private fun bindRendered(text: String, note: String = "rent") = runBlocking {
+        ApprovalRequestBindings.of(
+            makeCtx(twoArgsMethod, BigDecimal.ONE, note),
+            "payment.create",
+            null,
+            rendererOf(text),
+        )
+    }
+
     @Test
-    fun `a renderer output is flattened and capped like the generic summary`() {
-        val renderer = object : ApprovalSummaryRenderer {
-            override suspend fun render(action: String, resourceId: String?, arguments: Map<String, Any?>) =
-                "y\n" + "y".repeat(5000)
-        }
-        val binding = runBlocking {
-            ApprovalRequestBindings.of(
-                makeCtx(twoArgsMethod, BigDecimal.ONE, "rent"),
-                "payment.create",
-                null,
-                renderer,
-            )
-        }
-        assertThat(binding.summary).doesNotContain("\n")
-        assertThat(binding.summary!!.length).isEqualTo(ApprovalRequestBinding.MAX_SUMMARY_LENGTH)
+    fun `a renderer output is flattened, and refused rather than cut when over the limit`() {
+        assertThat(bindRendered("y\ny").summary).isEqualTo("y y")
+        assertThatThrownBy { bindRendered("y".repeat(ApprovalRequestBinding.MAX_SUMMARY_LENGTH + 1)) }
+            .isInstanceOf(IllegalStateException::class.java)
+    }
+
+    @Test
+    fun `a covering renderer lets a request through whose generic summary would not fit`() {
+        val huge = "x".repeat(ApprovalRequestBinding.MAX_SUMMARY_LENGTH)
+        assertThat(bindRendered("recognisable", note = huge).summary).isEqualTo("recognisable")
     }
 }

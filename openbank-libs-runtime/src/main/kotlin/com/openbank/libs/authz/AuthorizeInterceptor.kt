@@ -4,6 +4,7 @@
 
 package com.openbank.libs.authz
 
+import com.openbank.libs.approval.ApprovalRequestBinding
 import com.openbank.libs.approval.ApprovalStatus
 import com.openbank.libs.approval.ApprovalStore
 import com.openbank.libs.approval.MakerActorKind
@@ -11,6 +12,7 @@ import com.openbank.libs.approval.PendingApproval
 import com.openbank.libs.interceptor.GuardedInvocation
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.security.SecurityTelemetry
+import com.openbank.libs.security.StaffIdentities
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.Priority
 import jakarta.enterprise.inject.Instance
@@ -70,6 +72,8 @@ import kotlin.reflect.jvm.kotlinFunction
  * Failure modes (enforce=true):
  *   - PDP returns `deny`  → `ForbiddenException` (HTTP 403) — the user is
  *     authenticated, the role check passed, but the policy denied.
+ *   - binding only on the class, or `resource` naming no parameter → the same 503: there is no
+ *     decision to ask for ([Authorize]).
  *   - PDP unreachable     → `PolicyDecisionException` → HTTP 503 (via its
  *     ExceptionMapper in openbank-libs-runtime; issue #1797) — do
  *     NOT fail open, do NOT pretend the user was forbidden. Distinct
@@ -193,9 +197,14 @@ class AuthorizeInterceptor {
     @AroundInvoke
     fun authorize(ctx: InvocationContext): Any? {
         val annotation = ctx.method.getAnnotation(Authorize::class.java)
-            ?: return ctx.proceed()
-
-        return GuardedInvocation.proceed(ctx) { decide(ctx, annotation) }
+        return GuardedInvocation.proceed(ctx) {
+            // Only a bound method gets here, so no method annotation means the binding is the class's.
+            if (annotation == null) {
+                onWiringFault(ctx, UNKNOWN, "misconfigured", "@Authorize is declared on the class, not the method")
+            } else {
+                decide(ctx, annotation)
+            }
+        }
     }
 
     /**
@@ -207,7 +216,8 @@ class AuthorizeInterceptor {
     @Suppress("ThrowsCount")
     private suspend fun decide(ctx: InvocationContext, annotation: Authorize) {
         if (!pdp.isResolvable) {
-            return onMissingPdp(ctx, annotation)
+            onWiringFault(ctx, annotation.action, "pdp_unconfigured", "policy decision point not configured")
+            return
         }
         val decisionPoint = pdp.get()
 
@@ -263,28 +273,21 @@ class AuthorizeInterceptor {
     }
 
     /**
-     * An `@Authorize` method exists but the service wired no [PolicyDecisionPoint]. Advisory
-     * proceeds; enforce fails CLOSED with 503 (not 403) — an authorization point that cannot reach
-     * a decision must not silently allow, and an outage must not read as a flurry of policy denials
-     * in the audit trail.
+     * The endpoint cannot be decided at all: no [PolicyDecisionPoint] is wired, the annotation is only
+     * on the class, or its `resource` names no parameter. Advisory proceeds; enforce fails CLOSED with
+     * 503 (not 403) — an authorization point that cannot reach a decision must not silently allow, and
+     * a wiring fault must not read as a flurry of policy denials in the audit trail.
      */
-    private fun onMissingPdp(ctx: InvocationContext, annotation: Authorize) {
+    private fun onWiringFault(ctx: InvocationContext, action: String, outcome: String, fault: String): Nothing? {
         // No query was built yet, so the principal type is not yet known — hence the "unknown" tag.
-        record(annotation.action, "pdp_unconfigured", "unknown")
+        record(action, outcome, UNKNOWN)
+        val method = "${ctx.method.declaringClass.simpleName}.${ctx.method.name}"
         if (!enforce) {
-            log.warnf(
-                "advisory: no PolicyDecisionPoint bean for @Authorize %s.%s — proceeding (enforce=false)",
-                ctx.method.declaringClass.simpleName,
-                ctx.method.name,
-            )
-            return
+            log.warnf("advisory: %s for @Authorize method %s — proceeding (enforce=false)", fault, method)
+            return null
         }
-        log.errorf(
-            "no PolicyDecisionPoint bean for @Authorize method %s.%s — failing closed",
-            ctx.method.declaringClass.simpleName,
-            ctx.method.name,
-        )
-        throw PolicyDecisionException("policy decision point not configured")
+        log.errorf("%s for @Authorize method %s — failing closed", fault, method)
+        throw PolicyDecisionException(fault)
     }
 
     /**
@@ -302,7 +305,7 @@ class AuthorizeInterceptor {
      * `reason` and also stamped on the trace — "is somebody being refused, and why?".
      *
      * [securityReason] is non-null on a real ALLOW or a real DENY only — the caller passes it as
-     * `null` for `pdp_unconfigured` (see [onMissingPdp]), and it is deliberately excluded there:
+     * `null` for a wiring fault (see [onWiringFault]), and it is deliberately excluded there:
      * a missing PolicyDecisionPoint is a wiring fault, not a verdict, and folding it into DENY
      * would make any misconfigured service read as a 100% deny ratio — an alert that says "under
      * enumeration attack" about a deployment mistake. Two such services were live on the sandbox
@@ -331,8 +334,9 @@ class AuthorizeInterceptor {
      * carries `X-Approval-Id` must hit the same endpoint with the same arguments, or the approval
      * does not apply and a fresh one is issued. Consumption is atomic in the store, so a
      * concurrent second retry with the same id gets 409 rather than a second execution. A call
-     * whose arguments cannot be fingerprinted is refused with 503; a maker at the store's
-     * pending-approval limit gets [com.openbank.libs.approval.ApprovalLimitExceededException]
+     * whose arguments cannot be fingerprinted is refused with 503, and one whose summary the store
+     * cannot hold in full with [com.openbank.libs.approval.ApprovalSummaryTooLongException] (422); a
+     * maker at the store's pending-approval limit gets [com.openbank.libs.approval.ApprovalLimitExceededException]
      * (an IllegalStateException, so 422 with its message).
      */
     private suspend fun requireFourEyes(ctx: InvocationContext, annotation: Authorize, query: AuthzQuery) {
@@ -370,7 +374,8 @@ class AuthorizeInterceptor {
         val store = approvalStore.get()
         val maker = query.principal.id
         val resourceId = query.resource?.id
-        val binding = ApprovalRequestBindings.of(ctx, annotation.action, resourceId, summaryRendererOrNull)
+        val limit = store.maxSummaryLength
+        val binding = ApprovalRequestBindings.of(ctx, annotation.action, resourceId, summaryRendererOrNull, limit)
 
         val approvalId = resolveApprovalIdHeader()
         if (approvalId != null) {
@@ -391,8 +396,7 @@ class AuthorizeInterceptor {
             )
         }
 
-        val actorKind = makerActorKind(query, identity.get())
-        val pending = store.create(annotation.action, resourceId, maker, binding = binding, makerActorKind = actorKind)
+        val pending = store.createFor(annotation.action, query, identity.get(), binding)
         meters?.authzFourEyes(annotation.action, "pending_approval")
         log.infof(
             "four-eyes: action=%s resource=%s maker=%s requires a second approver — approvalId=%s",
@@ -463,10 +467,9 @@ class AuthorizeInterceptor {
     }
 
     private fun extractResource(ctx: InvocationContext, annotation: Authorize, expr: String): ResourceRef? {
-        if (!expr.startsWith("#")) return null
         if ('@' in expr) {
             val parts = expr.split('@')
-            if (parts.size != 2 || parts.any { !it.startsWith("#") }) return null
+            if (parts.size != 2) return onWiringFault(ctx, annotation.action, "misconfigured", unresolvable(annotation))
             val name = extractResource(ctx, annotation, parts[0]) ?: return null
             val version = extractResource(ctx, annotation, parts[1]) ?: return null
             return name.copy(id = "${name.id}@${version.id}")
@@ -474,14 +477,15 @@ class AuthorizeInterceptor {
         // "#param" -> whole parameter; "#param.field" -> one property of that parameter
         // (ADR-0206), resolved via the parameter's own primary-constructor properties —
         // one level deep only, no nested paths.
-        val (paramName, fieldName) = expr.substring(1).split('.', limit = 2)
+        val (paramName, fieldName) = expr.removePrefix("#").split('.', limit = 2)
             .let { it[0] to it.getOrNull(1) }
-        val kFunction = ctx.method.kotlinFunction ?: return null
         // First parameter on instance functions is the receiver; skip it.
-        val paramIndex = kFunction.parameters
+        val paramIndex = ctx.method.kotlinFunction?.parameters.orEmpty()
             .drop(1)
             .indexOfFirst { it.name == paramName }
-        if (paramIndex < 0 || paramIndex >= ctx.parameters.size) return null
+        if (!expr.startsWith("#") || paramIndex !in ctx.parameters.indices) {
+            return onWiringFault(ctx, annotation.action, "misconfigured", unresolvable(annotation))
+        }
         val argValue = ctx.parameters[paramIndex] ?: return null
         val type = annotation.action.substringBefore('.')
         val resolvedValue = if (fieldName == null) {
@@ -506,8 +510,25 @@ class AuthorizeInterceptor {
     private companion object {
         const val APPROVAL_ID_HEADER = "X-Approval-Id"
         const val PENDING_APPROVAL_STATUS = 202
+        const val UNKNOWN = "unknown"
     }
 }
+
+private suspend fun ApprovalStore.createFor(
+    action: String,
+    query: AuthzQuery,
+    maker: SecurityIdentity,
+    binding: ApprovalRequestBinding,
+) = createByPerson(
+    action,
+    query.resource?.id,
+    query.principal.id,
+    makerPersonId = StaffIdentities.personOf(maker),
+    binding = binding,
+    makerActorKind = makerActorKind(query, maker),
+)
+
+private fun unresolvable(annotation: Authorize) = "resource expression '${annotation.resource}' names no parameter"
 
 private const val CUSTOMER_ACTION_PREFIX = "customer."
 private const val TOKEN_AZP_ATTRIBUTE = "token_azp"

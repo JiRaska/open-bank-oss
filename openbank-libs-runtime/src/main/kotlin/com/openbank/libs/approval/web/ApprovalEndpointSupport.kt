@@ -5,12 +5,18 @@
 package com.openbank.libs.approval.web
 
 import com.openbank.libs.approval.ApprovalStore
+import com.openbank.libs.approval.MakerActorKind
 import com.openbank.libs.approval.PendingApproval
 import com.openbank.libs.approval.toApprovalItem
+import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.security.StaffIdentities
+import io.quarkus.arc.Arc
 import io.quarkus.security.identity.SecurityIdentity
+import jakarta.ws.rs.ForbiddenException
 import jakarta.ws.rs.NotFoundException
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.config.ConfigProvider
+import org.jboss.logging.Logger
 
 /**
  * The shared BODY of a service's checker-facing maker-checker endpoint (ADR-0155, ADR-0227 D1/D2).
@@ -21,9 +27,8 @@ import org.eclipse.microprofile.config.ConfigProvider
  *   `@Authorize` would carry one action string for every service; overriding the method to change
  *   it would re-declare everything anyway. So each service keeps a thin resource that owns its
  *   annotations and nullable parameters, and delegates here.
- *   Worse than redundant, a base resource would FAIL OPEN: `AuthorizeInterceptor` reads `@Authorize`
- *   from the invoked method only and proceeds without an OPA decision when it finds none, so an
- *   inherited method with a class-level `@Authorize` skips authorization silently.
+ *   A class-level `@Authorize` would not help: `AuthorizeInterceptor` reads the invoked method only and
+ *   refuses the call (503) when the binding is on the class alone.
  * - It is not a bean, so adding it to libs-runtime changes no service's CDI graph. That matters:
  *   `AuthorizeInterceptor` keys four-eyes behaviour off `ApprovalStore` bean PRESENCE, so an
  *   unconditional libs-level producer would silently switch four-eyes on in every consumer — which
@@ -32,6 +37,8 @@ import org.eclipse.microprofile.config.ConfigProvider
  * Security properties kept here, once:
  * - The checker id comes from [SecurityIdentity] (`principal.name`, the same form
  *   `AuthorizeInterceptor` records as the maker id), never from the request body.
+ * - The checker's person id comes from the verified token ([StaffIdentities]); the store refuses the
+ *   maker's own person on a second account. See `openbank-libs/docs/four-eyes-person-identity.md`.
  * - Self-approval is refused by [ApprovalStore.decide] (`SelfApprovalNotAllowedException`); this
  *   class does not catch it, so the service's existing exception mapping is unchanged.
  *
@@ -44,7 +51,12 @@ import org.eclipse.microprofile.config.ConfigProvider
  * Nothing here creates a CDI bean or touches config beyond reading `quarkus.application.name` —
  * reading a config value is not a bean presence, so the four-eyes invariant above is untouched.
  */
-class ApprovalEndpointSupport(private val approvalStore: ApprovalStore) {
+class ApprovalEndpointSupport internal constructor(
+    private val approvalStore: ApprovalStore,
+    private val requirePerson: () -> Boolean,
+    private val metrics: () -> DomainMetrics?,
+) {
+    constructor(approvalStore: ApprovalStore) : this(approvalStore, ::personRequired, ::domainMetrics)
 
     /** Pending queue, oldest first; `limit` is clamped to `1..MAX_PENDING_LIMIT` (Redis scan amplification). */
     suspend fun listPending(limit: Int): Response {
@@ -86,13 +98,71 @@ class ApprovalEndpointSupport(private val approvalStore: ApprovalStore) {
         identityProvider: () -> SecurityIdentity,
     ): Response {
         requireNotNull(request) { "request body is required" }
-        val decided = approvalStore.decide(id, checkerId(identityProvider()), request.approve)
+        val identity = identityProvider()
+        val checker = checkerId(identity)
+        val checkerPerson = StaffIdentities.personOf(identity)
+        if (requirePerson()) refuseWithoutPersons(id, checker, checkerPerson)
+        val decided = record(id, checker, checkerPerson, request.approve)
             ?: throw NotFoundException("no pending approval with id=$id")
+        reportAccountOnly(decided, checkerPerson)
         return Response.ok(decided.toApprovalResponse()).build()
     }
 
+    private suspend fun record(id: String, checker: String, checkerPerson: String?, approve: Boolean) =
+        if (checkerPerson == null) {
+            approvalStore.decide(id, checker, approve)
+        } else {
+            approvalStore.decideByPerson(id, checker, checkerPerson, approve)
+        }
+
+    /**
+     * The maker's person never changes after creation, so reading it ahead of the store's atomic
+     * decision is not a race. The maker themselves is left to the store, which names the real reason.
+     */
+    private suspend fun refuseWithoutPersons(id: String, checker: String, checkerPerson: String?) {
+        val pending = approvalStore.find(id) ?: return
+        if (pending.makerId == checker) return
+        if (checkerPerson == null || pending.lacksMakerPerson()) {
+            throw ForbiddenException("this decision requires a verified person id for both maker and checker")
+        }
+    }
+
+    private fun reportAccountOnly(decided: PendingApproval, checkerPerson: String?) {
+        if (checkerPerson != null && !decided.lacksMakerPerson()) return
+        metrics()?.authzFourEyes(decided.action, "decided_without_person")
+        log.infof(
+            "four-eyes: approval id=%s action=%s decided by comparing accounts only (maker person known=%s, " +
+                "checker person known=%s)",
+            decided.id,
+            decided.action,
+            decided.makerPersonId != null,
+            checkerPerson != null,
+        )
+    }
+
+    /** A verified machine maker is not a person, so it cannot be the checker on another account. */
+    private fun PendingApproval.lacksMakerPerson() = makerPersonId == null && makerActorKind !in MACHINE_MAKERS
+
     companion object {
         const val MAX_PENDING_LIMIT = 200
+
+        /**
+         * `true` refuses (403) a decision unless both the maker and the checker carry a verified person
+         * id. Default `false`: accounts without one keep deciding by account comparison, reported as
+         * `openbank.authz.four_eyes{outcome="decided_without_person"}`.
+         */
+        const val REQUIRE_PERSON_CONFIG_KEY = "openbank.approval.require-person-id"
+
+        private val MACHINE_MAKERS = setOf(MakerActorKind.AI_AGENT, MakerActorKind.SERVICE_ACCOUNT)
+        private val log = Logger.getLogger(ApprovalEndpointSupport::class.java)
+
+        private fun personRequired(): Boolean = ConfigProvider.getConfig()
+            .getOptionalValue(REQUIRE_PERSON_CONFIG_KEY, Boolean::class.javaObjectType)
+            .orElse(false)
+
+        /** This class is not a bean, so it looks the meter up; no container (a unit test) means none. */
+        private fun domainMetrics(): DomainMetrics? =
+            Arc.container()?.instance(DomainMetrics::class.java)?.takeIf { it.isAvailable }?.get()
 
         /**
          * `principal.name` (preferred_username), NOT the subject UUID — it MUST match how

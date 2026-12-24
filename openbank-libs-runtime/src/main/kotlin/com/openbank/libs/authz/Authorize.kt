@@ -38,6 +38,14 @@ import jakarta.interceptor.InterceptorBinding
  * single-token form to keep the parser obvious — anything richer goes
  * into the Rego policy.
  *
+ * An expression that names no parameter of the method is a wiring fault: the call is refused (503)
+ * when enforcing and only reported in advisory mode. A parameter whose value is `null` is not a
+ * fault; the policy is then asked without a resource.
+ *
+ * Annotate METHODS. `CLASS` is a permitted target only because the interceptor itself must carry the
+ * binding; a class-level use on a bean has no per-method action to decide on, so the interceptor
+ * refuses every call it covers that has no annotation of its own.
+ *
  * Lives in openbank-libs-**runtime**, not libs-domain: `@InterceptorBinding` is CDI, and
  * ADR-0122 puts framework-touching code on the runtime side of the split (#3670). The
  * package name is unchanged (`com.openbank.libs.authz`), so no consumer import moved.
