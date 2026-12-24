@@ -11,8 +11,11 @@ import java.util.UUID
 internal class InMemoryJourneyStartIntentStore : JourneyStartIntentStore {
     val pending = mutableMapOf<Pair<UUID, UUID>, JourneyStartIntent>()
 
-    override suspend fun begin(intent: JourneyStartIntent): JourneyStartIntent =
-        pending.getOrPut(intent.campaignId to intent.partyId) { intent }
+    /** Parties erased after the caller asked and before it stored its intent. */
+    val erased = mutableSetOf<UUID>()
+
+    override suspend fun begin(intent: JourneyStartIntent): JourneyStartIntent? =
+        if (intent.partyId in erased) null else pending.getOrPut(intent.campaignId to intent.partyId) { intent }
 
     override suspend fun complete(campaignId: UUID, partyId: UUID) {
         pending.remove(campaignId to partyId)

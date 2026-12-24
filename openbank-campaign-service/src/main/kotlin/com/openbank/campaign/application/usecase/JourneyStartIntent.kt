@@ -38,8 +38,11 @@ data class JourneyStartIntent(
 enum class JourneyStartSource { DIRECT, TRIGGER }
 
 interface JourneyStartIntentStore {
-    /** Conflict returns the original identity and content choice, never a fresh revision. */
-    suspend fun begin(intent: JourneyStartIntent): JourneyStartIntent
+    /**
+     * Conflict returns the original identity and content choice, never a fresh revision.
+     * Null means that the party is erased: nothing was stored and no journey may start.
+     */
+    suspend fun begin(intent: JourneyStartIntent): JourneyStartIntent?
 
     suspend fun complete(campaignId: UUID, partyId: UUID)
 

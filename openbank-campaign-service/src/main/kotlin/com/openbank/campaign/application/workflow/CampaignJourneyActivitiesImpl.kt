@@ -127,7 +127,7 @@ open class CampaignJourneyActivitiesImpl(
         )
         metrics.stepResolved(StepResolution.SKIPPED_CONDITION)
         enrolments.findByCampaignAndParty(campaignId, partyId)?.let {
-            enrolments.save(it.copy(currentStep = stepOrder + 1))
+            enrolments.update(it.copy(currentStep = stepOrder + 1))
         }
         Unit
     }
@@ -233,7 +233,9 @@ open class CampaignJourneyActivitiesImpl(
             metrics.sendAttempted(delivery.channel, SendHandoffOutcome.DRY_RUN)
             return StepOutcome.SENT
         }
-        reserveNotificationHandoff(sendId, context, delivery.channel)
+        if (!reserveNotificationHandoff(sendId, context, delivery.channel)) {
+            return resolved(StepResolution.SUPPRESSED_OTHER, StepOutcome.SUPPRESSED)
+        }
         try {
             if (delivery.channel == Channel.BANNER) {
                 bannerPlacement.place(
@@ -279,13 +281,14 @@ open class CampaignJourneyActivitiesImpl(
         channel: Channel,
     ) = sendLog.record(sendId, context.campaignId, context.partyId, context.stepOrder, outcome, channel)
 
-    private suspend fun reserveNotificationHandoff(sendId: UUID, context: StepDeliveryContext, channel: Channel) {
-        if (channel != Channel.BANNER) {
-            // Persist ownership before publish: notification-service may emit a policy outcome
-            // before this activity has written its final send-log row.
-            sendLog.reserveHandoff(sendId, context.campaignId, context.partyId, context.stepOrder, channel)
-        }
-    }
+    // Persist ownership before publish: notification-service may emit a policy outcome before this
+    // activity has written its final send-log row. False when the party was erased meanwhile.
+    private suspend fun reserveNotificationHandoff(
+        sendId: UUID,
+        context: StepDeliveryContext,
+        channel: Channel,
+    ): Boolean = channel == Channel.BANNER ||
+        sendLog.reserveHandoff(sendId, context.campaignId, context.partyId, context.stepOrder, channel)
 
     private fun logicalSendId(campaignId: UUID, partyId: UUID, stepOrder: Int): UUID = UUID.nameUUIDFromBytes(
         "campaign-send:v1:$campaignId:$partyId:$stepOrder:$dryRun".toByteArray(StandardCharsets.UTF_8),
@@ -311,14 +314,14 @@ open class CampaignJourneyActivitiesImpl(
 
     override fun advanceStep(campaignId: UUID, partyId: UUID, stepOrder: Int) = runBlockingOnWorker {
         enrolments.findByCampaignAndParty(campaignId, partyId)?.let {
-            enrolments.save(it.copy(currentStep = stepOrder + 1))
+            enrolments.update(it.copy(currentStep = stepOrder + 1))
         }
         Unit
     }
 
     override fun advanceToStep(campaignId: UUID, partyId: UUID, stepOrder: Int) = runBlockingOnWorker {
         enrolments.findByCampaignAndParty(campaignId, partyId)?.let {
-            enrolments.save(it.copy(currentStep = stepOrder))
+            enrolments.update(it.copy(currentStep = stepOrder))
         }
         Unit
     }
@@ -341,18 +344,19 @@ open class CampaignJourneyActivitiesImpl(
             // so replacing the same record is idempotent and cannot inflate a person's path.
             val selection = DecisionPathSelection(sourceStepOrder, path, nextStepOrder, Instant.now(), observedStatus)
             val updatedPath = enrolment.decisionPath.filterNot { it.sourceStepOrder == sourceStepOrder } + selection
-            enrolments.save(enrolment.copy(currentStep = nextStepOrder, decisionPath = updatedPath))
+            enrolments.update(enrolment.copy(currentStep = nextStepOrder, decisionPath = updatedPath))
         }
         Unit
     }
 
     override fun markCompleted(campaignId: UUID, partyId: UUID) = runBlockingOnWorker {
         enrolments.findByCampaignAndParty(campaignId, partyId)?.let {
-            enrolments.save(it.copy(state = EnrolmentState.COMPLETED, completedAt = Instant.now()))
+            val ended = enrolments.update(it.copy(state = EnrolmentState.COMPLETED, completedAt = Instant.now()))
             // Inside the `let`: an enrolment that is not there was not moved to a terminal state,
             // and counting the call rather than the transition would report journeys finishing on a
             // service whose repository is returning nothing.
-            metrics.enrolmentTerminal(EnrolmentState.COMPLETED)
+            // The same holds for one that had already ended.
+            if (ended) metrics.enrolmentTerminal(EnrolmentState.COMPLETED)
         }
         Unit
     }
@@ -366,8 +370,7 @@ open class CampaignJourneyActivitiesImpl(
             TerminationReason.STOPPED_MAX_SENDS -> EnrolmentState.STOPPED_MAX_SENDS
         }
         enrolments.findByCampaignAndParty(campaignId, partyId)?.let {
-            enrolments.save(it.copy(state = state, completedAt = Instant.now()))
-            metrics.enrolmentTerminal(state)
+            if (enrolments.update(it.copy(state = state, completedAt = Instant.now()))) metrics.enrolmentTerminal(state)
         }
         Unit
     }

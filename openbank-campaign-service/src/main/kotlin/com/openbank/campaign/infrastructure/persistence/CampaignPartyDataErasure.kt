@@ -7,6 +7,7 @@ package com.openbank.campaign.infrastructure.persistence
 import com.openbank.campaign.application.port.out.EnrolmentRepository
 import com.openbank.campaign.application.port.out.JourneySignaller
 import com.openbank.campaign.domain.model.EnrolmentState
+import com.openbank.libs.gdpr.ErasedParties
 import com.openbank.libs.gdpr.ErasureItem
 import com.openbank.libs.gdpr.ErasureStep
 import com.openbank.libs.gdpr.PartyDataErasure
@@ -17,7 +18,8 @@ import jakarta.enterprise.context.ApplicationScoped
 import java.util.UUID
 
 /**
- * Contact stops: active enrolments end, and work that is queued but never ran is removed. History is kept and
+ * Contact stops: active enrolments end, work that a journey start or a bulk run could still pick up is
+ * removed, and a later enrolment of this party is refused ([ErasedParties]). History is kept and
  * reported, because the retention rules contradict each other and the owner has not decided (#15755).
  */
 @ApplicationScoped
@@ -33,20 +35,26 @@ class CampaignPartyDataErasure(private val enrolments: EnrolmentRepository, priv
             .forEach { journeys.signalConsentRevoked(it.campaignId, partyId) }
         return Panache.withTransaction {
             Panache.getSession().flatMap { session ->
-                session.createNativeQuery<Any>(END_ENROLMENTS).setParameter(1, partyId).executeUpdate()
-                    .flatMap { STEPS.on(session, partyId) }
+                ErasedParties.remember(session, partyId)
+                    .chain { _ ->
+                        session.createNativeQuery<Any>(END_ENROLMENTS).setParameter(1, partyId).executeUpdate()
+                    }
+                    .chain { _ -> STEPS.on(session, partyId) }
             }
         }.awaitSuspending()
     }
 
     private companion object {
         const val QUESTION = "#15755: 5 years (governance.yaml) or removed at erasure (ADR-0240 D5)?"
+
+        // A resumed run admits every one of these. ADMITTED and SKIPPED are the only final states.
+        const val ADMISSIBLE = "party_id = ?1 AND state IN ('PENDING', 'STARTING', 'FAILED')"
         const val END_ENROLMENTS = "UPDATE enrolments SET state = 'TERMINATED_CONSENT_REVOKED', completed_at = now() " +
             "WHERE party_id = ?1 AND state = 'ACTIVE'"
 
         val STEPS = PartyErasureSteps(
             ErasureStep.delete("campaign_journey_start_intents", "party_id = ?1"),
-            ErasureStep.delete("campaign_bulk_recipients", "party_id = ?1 AND state = 'PENDING'"),
+            ErasureStep.delete("campaign_bulk_recipients", ADMISSIBLE),
             ErasureStep.pending(
                 "campaign_bulk_recipients",
                 "party_id = ?1",
