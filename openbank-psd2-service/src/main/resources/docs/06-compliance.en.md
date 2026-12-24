@@ -84,5 +84,5 @@ No data leaves the EU/EEA region. The external boundary is the TPP, reached only
 - ✅ PII minimisation: IBANs masked in logs; no PII at rest.
 - ✅ Audit: notifications emitted via the outbox → Kafka for the audit pipeline.
 - ✅ TLS: mTLS in-cluster; QWAC terminated at the gateway.
-- ⚠️ **Stub downstream clients:** the current account/consent/transaction clients are stubs (`StubClients.kt`); real REST clients are a pending follow-up before production TPP traffic.
+- ⚠️ **Payment initiation and consent changes are not connected (#15016):** they answer `503` until they reach the real services. The bank does not yet enforce the RTS Art. 10 limits on transaction history (90 days without a new SCA).
 - ⚠️ **OpenAPI ↔ code drift:** header names and the server port differ between `openapi.yaml` and the resources (see [03 — API](./03-api.md)); reconcile before publishing the contract to TPPs.

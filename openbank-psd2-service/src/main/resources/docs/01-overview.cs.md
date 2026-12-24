@@ -14,7 +14,7 @@ Služba je **bezstavová** kromě transakčního outboxu; nevlastní žádná da
 
 ## Co služba **NEDĚLÁ**
 
-- ❌ Neukládá účty, zůstatky ani transakce — čte je z `account-service` (přes výstupní port `AccountServiceClient`).
+- ❌ Neukládá účty, zůstatky ani transakce — účty a zůstatky čte z `account-service`, transakce z `transaction-service`.
 - ❌ Neukládá souhlasy — autoritativním úložištěm je `consent-service`; tato fasáda přes něj vytváří/ověřuje/ruší.
 - ❌ Neprovádí ani nezúčtovává platby — iniciaci přeposílá do `transaction-service` (která směruje na SEPA/instant/tuzemské exekutory, clearing a ledger).
 - ❌ Neregistruje ani neprověřuje TPP — `tpp-registry-service` drží eIDAS role (`AISP`/`PISP`); tato služba se ho jen dotazuje.
@@ -53,7 +53,7 @@ Služba je **bezstavová** kromě transakčního outboxu; nevlastní žádná da
 |---|---|---|
 | Seznam dostupných účtů (AIS) | `GET /open-banking/v2/accounts` | ověření souhlasu → `account-service` |
 | Získat zůstatky (AIS) | `GET /open-banking/v2/accounts/{id}/balances` | ověření souhlasu → `account-service` |
-| Získat transakce (AIS, stránkované) | `GET /open-banking/v2/accounts/{id}/transactions` | ověření souhlasu → `account-service` |
+| Získat transakce (AIS, stránkované) | `GET /open-banking/v2/accounts/{id}/transactions` | ověření souhlasu → `transaction-service` |
 | Vytvořit souhlas | `POST /open-banking/v2/consents` | `consent-service` (scope odvozen z `access`) |
 | Číst / stav / zrušit souhlas | `GET`/`DELETE /open-banking/v2/consents/{id}` | `consent-service` |
 | Iniciovat SEPA / instant / domestic-CZ / SIPO platbu | `POST /open-banking/v2/payments/{product}` | ověření souhlasu → `transaction-service` |
@@ -70,15 +70,15 @@ Outbox topic `openbank.psd2.events` nese asynchronní notifikace (např. zrušen
 ## Závislosti
 
 - **consent-service** (REST, přes port `ConsentServiceClient`) — vytvoření / ověření / stav / zrušení souhlasu.
-- **account-service** (REST, přes port `AccountServiceClient`) — čtení účtů, zůstatků, transakcí.
-- **transaction-service** (REST, přes port `TransactionServiceClient`) — iniciace platby, dotaz na stav.
+- **account-service** (REST, přes port `AccountServiceClient`) — čtení účtů a zůstatků.
+- **transaction-service** (REST, přes port `TransactionHistoryClient`) — čtení transakcí. Iniciace plateb zatím není napojená (#15016).
 - **tpp-registry-service** (REST klient `tpp-registry`, výchozí `http://localhost:8108`) — autorizace / kontrola role TPP.
 - **Kafka** (`openbank-kafka`, topic `openbank.psd2.events`) — drain outboxu.
 - **Redis (Valkey)** — idempotenční cache.
 - **Keycloak** — OIDC je nakonfigurován (service-to-service), ale neautorizuje Open Banking cesty.
 - **openbank-libs** — `IdempotencyStore` (Redis impl), outbox plumbing, `DocsResource`, build/service-info, bezpečnostní hlavičky.
 
-> Všechna mezislužbová volání jsou obalena MicroProfile Fault Tolerance (timeout / retry / circuit breaker / fallback). Aktuální downstream klienti jsou **stub implementace** (`StubClients.kt`); odolné obaly (`ResilientClients.kt`) na ně delegují, dokud nepřijdou skuteční REST klienti.
+> Každé volání do jiné služby má timeout, omezený retry a circuit breaker a **žádnou náhradní hodnotu**: když služba nedá jednoznačnou odpověď, TPP dostane `503 SERVICE_UNAVAILABLE`, nikdy prázdný seznam nebo vymyšlený stav.
 
 ## Obchodní hodnota
 

@@ -96,6 +96,19 @@ spec:
                   name: psd2-service-oidc
                   key: OIDC_CLIENT_SECRET
                   optional: false
+            # #15016: psd2-service's OWN Keycloak client (openbank-psd2, ROLE_API only) for the AIS
+            # reads - the named oidc-client `m2m`. optional: false so an unseeded Vault entry is a
+            # loud CreateContainerConfigError. Provision the client (runbook 0009) BEFORE this syncs.
+            - name: OIDC_M2M_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: psd2-service-m2m-oidc
+                  key: OIDC_M2M_CLIENT_SECRET
+                  optional: false
+            - name: ACCOUNT_SERVICE_URL
+              value: http://account-service.accounts.svc:8100
+            - name: TRANSACTION_SERVICE_URL
+              value: http://transaction-service.payments.svc:8102
             # eIDAS QSEAL message signing stays advisory in the sandbox (no TPP certs / truststore).
             - name: OPENBANK_PSD2_QSEAL_ENFORCE
               value: "false"

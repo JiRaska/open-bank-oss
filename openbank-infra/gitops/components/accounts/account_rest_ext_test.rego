@@ -136,6 +136,7 @@ b5_grants := {
 	"document": {"reason": "service-document-account-read", "actions": {"account.list"}},
 	"lending": {"reason": "service-lending-account-read", "actions": {"account.list"}},
 	"party": {"reason": "service-party-account-read", "actions": {"account.list"}},
+	"psd2": {"reason": "service-psd2-account-read", "actions": {"account.read"}},
 	"tax-reporting": {"reason": "service-tax-reporting-account-read", "actions": {"account.list"}},
 }
 

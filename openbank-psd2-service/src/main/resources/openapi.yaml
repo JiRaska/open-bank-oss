@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: PSD2 Open Banking API
-  version: 2.9.0
+  version: 2.10.0
   description: |
     PSD2-compliant open banking — Account Information Service (AIS) and
     Payment Initiation Service (PIS) for Third Party Providers.
@@ -88,9 +88,22 @@ paths:
       parameters:
         - { name: Consent-ID, in: header, required: true, schema: { type: string } }
         - { name: X-Request-ID, in: header, required: true, schema: { type: string, format: uuid } }
+        - name: PSU-IP-Address
+          in: header
+          required: false
+          description: >-
+            Send it when the PSU is asking now. An access without it counts towards the limit of four
+            accesses per resource in 24 hours.
+          schema: { type: string }
       responses:
         '200': { description: Account list with per-account balances/transactions _links }
         '401': { description: Missing TPP credentials or Consent-ID }
+        '429':
+          description: '`ACCESS_EXCEEDED` - four accesses to this resource without the PSU present in the last 24 hours'
+          content: { application/json: { schema: { $ref: '#/components/schemas/TppMessages' } } }
+        '503':
+          description: '`SERVICE_UNAVAILABLE` - an upstream gave no authoritative answer; nothing is known, retry later'
+          content: { application/json: { schema: { $ref: '#/components/schemas/TppMessages' } } }
   /v1/accounts/{accountId}/balances:
     get:
       tags: [Berlin-XS2A]
@@ -100,9 +113,22 @@ paths:
         - { name: accountId, in: path, required: true, schema: { type: string } }
         - { name: Consent-ID, in: header, required: true, schema: { type: string } }
         - { name: X-Request-ID, in: header, required: true, schema: { type: string, format: uuid } }
+        - name: PSU-IP-Address
+          in: header
+          required: false
+          description: >-
+            Send it when the PSU is asking now. An access without it counts towards the limit of four
+            accesses per resource in 24 hours.
+          schema: { type: string }
       responses:
         '200': { description: 'Balances — balanceAmount.amount is a string per spec' }
         '401': { description: Missing TPP credentials or Consent-ID }
+        '429':
+          description: '`ACCESS_EXCEEDED` - four accesses to this resource without the PSU present in the last 24 hours'
+          content: { application/json: { schema: { $ref: '#/components/schemas/TppMessages' } } }
+        '503':
+          description: '`SERVICE_UNAVAILABLE` - an upstream gave no authoritative answer; nothing is known, retry later'
+          content: { application/json: { schema: { $ref: '#/components/schemas/TppMessages' } } }
   /v1/accounts/{accountId}/transactions:
     get:
       tags: [Berlin-XS2A]
@@ -112,6 +138,13 @@ paths:
         - { name: accountId, in: path, required: true, schema: { type: string } }
         - { name: Consent-ID, in: header, required: true, schema: { type: string } }
         - { name: X-Request-ID, in: header, required: true, schema: { type: string, format: uuid } }
+        - name: PSU-IP-Address
+          in: header
+          required: false
+          description: >-
+            Send it when the PSU is asking now. An access without it counts towards the limit of four
+            accesses per resource in 24 hours.
+          schema: { type: string }
         - { name: dateFrom, in: query, required: false, schema: { type: string, format: date } }
         - { name: dateTo, in: query, required: false, schema: { type: string, format: date } }
         - { name: bookingStatus, in: query, required: false, schema: { type: string, enum: [booked, pending, both] } }
@@ -119,7 +152,14 @@ paths:
         - { name: afterCursor, in: query, required: false, schema: { type: string } }
       responses:
         '200': { description: 'transactions.booked/pending + _links (next, account)' }
+        '400': { description: Malformed date, bookingStatus, limit or afterCursor }
         '401': { description: Missing TPP credentials or Consent-ID }
+        '429':
+          description: '`ACCESS_EXCEEDED` - four accesses to this resource without the PSU present in the last 24 hours'
+          content: { application/json: { schema: { $ref: '#/components/schemas/TppMessages' } } }
+        '503':
+          description: '`SERVICE_UNAVAILABLE` - an upstream gave no authoritative answer; nothing is known, retry later'
+          content: { application/json: { schema: { $ref: '#/components/schemas/TppMessages' } } }
 
   # ─── Berlin Group PIS (ADR-0090 P2) — money-path; PISP role via EidasMtlsFilter ──────────────
   /v1/payments/{paymentProduct}:
@@ -185,6 +225,12 @@ paths:
           description: Account list
         '401':
           description: Missing or invalid TPP credentials
+        '429':
+          description: '`ACCESS_EXCEEDED` - four accesses to this resource without the PSU present in the last 24 hours'
+          content: { application/json: { schema: { $ref: '#/components/schemas/TppMessages' } } }
+        '503':
+          description: '`SERVICE_UNAVAILABLE` - an upstream gave no authoritative answer; nothing is known, retry later'
+          content: { application/json: { schema: { $ref: '#/components/schemas/TppMessages' } } }
 
   /open-banking/v2/accounts/{accountId}/balances:
     get:
@@ -212,6 +258,12 @@ paths:
           description: Balance data
         '401':
           description: Missing or invalid TPP credentials
+        '429':
+          description: '`ACCESS_EXCEEDED` - four accesses to this resource without the PSU present in the last 24 hours'
+          content: { application/json: { schema: { $ref: '#/components/schemas/TppMessages' } } }
+        '503':
+          description: '`SERVICE_UNAVAILABLE` - an upstream gave no authoritative answer; nothing is known, retry later'
+          content: { application/json: { schema: { $ref: '#/components/schemas/TppMessages' } } }
 
   /open-banking/v2/accounts/{accountId}/transactions:
     get:
@@ -247,8 +299,15 @@ paths:
       responses:
         '200':
           description: Transaction list
+        '400': { description: Malformed date, bookingStatus, limit or afterCursor }
         '401':
           description: Missing or invalid TPP credentials
+        '429':
+          description: '`ACCESS_EXCEEDED` - four accesses to this resource without the PSU present in the last 24 hours'
+          content: { application/json: { schema: { $ref: '#/components/schemas/TppMessages' } } }
+        '503':
+          description: '`SERVICE_UNAVAILABLE` - an upstream gave no authoritative answer; nothing is known, retry later'
+          content: { application/json: { schema: { $ref: '#/components/schemas/TppMessages' } } }
 
   /open-banking/v2/payments/sepa-credit-transfers:
     post:
@@ -427,7 +486,7 @@ components:
             type: object
             properties:
               category: { type: string, enum: [ERROR, WARNING] }
-              code: { type: string, examples: [IDEMPOTENCY_KEY_REUSED, IDEMPOTENCY_REQUEST_IN_PROGRESS] }
+              code: { type: string, examples: [CONSENT_INVALID, CONSENT_EXPIRED, ACCESS_EXCEEDED, SERVICE_UNAVAILABLE, IDEMPOTENCY_KEY_REUSED, IDEMPOTENCY_REQUEST_IN_PROGRESS] }
               text: { type: string }
     PisPaymentRequest:
       type: object

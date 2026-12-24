@@ -31,6 +31,15 @@ quarkus:
       secret: ${OIDC_CLIENT_SECRET:CHANGE_ME_LOCAL_DEV_ONLY}
     grant:
       type: client
+    # AIS account and transaction reads run as psd2's OWN principal, service-account-openbank-psd2
+    # (ROLE_API only), granted by identity in the upstreams' OPA rego (#10486, #15016).
+    m2m:
+      auth-server-url: ${QUARKUS_OIDC_AUTH_SERVER_URL:http://localhost:8080/realms/openbank}
+      client-id: openbank-psd2
+      credentials:
+        secret: ${OIDC_M2M_CLIENT_SECRET:CHANGE_ME_LOCAL_DEV_ONLY}
+      grant:
+        type: client
 
   smallrye-reactive-messaging:
     kafka:
@@ -71,7 +80,19 @@ quarkus:
   redis:
     hosts: redis://localhost:6379
 
+  # ADR-0319: a field a provider adds must never fail a bind (Quarkus' default, pinned).
+  jackson:
+    fail-on-unknown-properties: false
+
   rest-client:
+    account-service:
+      url: ${ACCOUNT_SERVICE_URL:http://localhost:8100}
+      connect-timeout: 2000
+      read-timeout: 3000
+    transaction-service:
+      url: ${TRANSACTION_SERVICE_URL:http://localhost:8102}
+      connect-timeout: 2000
+      read-timeout: 5000
     tpp-registry:
       url: ${TPP_REGISTRY_SERVICE_URL:http://localhost:8108}
       connect-timeout: 2000
@@ -145,7 +166,6 @@ openbank:
     opa-pdp-producer:
       enabled: true
   psd2:
-    sandbox-mode: true
     idempotency-ttl-seconds: 86400
   rate-limit:
     enabled: true

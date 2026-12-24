@@ -19,8 +19,8 @@ Tato dokumentace je publikována přímo službou na management endpointu `/q/op
 
 - **Tech stack:** Kotlin / Quarkus 3.x / JDK 25 / Hibernate Reactive (Panache) — pouze outbox tabulka; jinak je služba bezstavová.
 - **Port:** 8107 (aplikace), 8085 (management, root-path `/q`). *(Pozn.: `openapi.yaml` aktuálně uvádí jako lokální server port `8122` — viz [03 — API](./03-api.md).)*
-- **Perzistence:** jediná transakční outbox tabulka `psd2_outbox`; žádná doménová data zde nejsou ukládána (souhlasy jsou v `consent-service`, účty v `account-service`).
+- **Perzistence:** evidence AIS přístupů a kurzory seznamu transakcí (`V6__ais_access_ledger.sql`); účty, zůstatky, transakce a souhlasy zůstávají ve službách, které je vlastní.
 - **Outbox:** `psd2_outbox` → Kafka topic `openbank.psd2.events` (dispatcher pollu je každých 5 s).
 - **Idempotence:** hlavička `Idempotency-Key` u PIS (platby), `X-Request-ID` u vytvoření souhlasu → Redis (Valkey), TTL 24 h.
 - **Autentizace:** autentizace TPP přes eIDAS QWAC (`SSL-CLIENT-S-DN`) nebo `X-TPP-ID`, ověřená proti `tpp-registry-service` pro roli `AISP` / `PISP`. Přístup k jednotlivým zdrojům vynucuje `consent-service`. (Keycloak OIDC je zapojen, ale nehlídá Open Banking cesty.)
-- **Režim:** sandbox režim ve výchozím stavu zapnutý (`openbank.psd2.sandbox-mode=true`); downstream klienti jsou aktuálně stub implementace.
+- **Režim:** informace o účtu (AIS) čtou skutečné `account-service` a `transaction-service`. Iniciace plateb a vytvoření/odvolání souhlasu zatím nejsou napojené (#15016) a vrací `503`.

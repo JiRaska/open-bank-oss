@@ -14,7 +14,7 @@ It is **stateless** apart from a transactional outbox; it owns no account, balan
 
 ## What the service **does NOT** do
 
-- ❌ Does not store accounts, balances or transactions — it reads them from `account-service` (via an outbound `AccountServiceClient` port).
+- ❌ Does not store accounts, balances or transactions — it reads accounts and balances from `account-service` and transactions from `transaction-service`.
 - ❌ Does not store consents — `consent-service` is the authoritative store; this facade creates/validates/revokes through it.
 - ❌ Does not execute or settle payments — it forwards initiation to `transaction-service` (which routes to the SEPA/instant/domestic executors, clearing and the ledger).
 - ❌ Does not register or vet TPPs — `tpp-registry-service` holds the eIDAS roles (`AISP`/`PISP`); this service only queries it.
@@ -53,7 +53,7 @@ It is **stateless** apart from a transactional outbox; it owns no account, balan
 |---|---|---|
 | List accessible accounts (AIS) | `GET /open-banking/v2/accounts` | validate consent → `account-service` |
 | Get balances (AIS) | `GET /open-banking/v2/accounts/{id}/balances` | validate consent → `account-service` |
-| Get transactions (AIS, paged) | `GET /open-banking/v2/accounts/{id}/transactions` | validate consent → `account-service` |
+| Get transactions (AIS, paged) | `GET /open-banking/v2/accounts/{id}/transactions` | validate consent → `transaction-service` |
 | Create consent | `POST /open-banking/v2/consents` | `consent-service` (scopes derived from `access`) |
 | Read / status / revoke consent | `GET`/`DELETE /open-banking/v2/consents/{id}` | `consent-service` |
 | Initiate SEPA / instant / domestic-CZ / SIPO payment | `POST /open-banking/v2/payments/{product}` | validate consent → `transaction-service` |
@@ -70,15 +70,15 @@ The outbox topic `openbank.psd2.events` carries asynchronous notifications (e.g.
 ## Dependencies
 
 - **consent-service** (REST, via `ConsentServiceClient` port) — consent create / validate / status / revoke.
-- **account-service** (REST, via `AccountServiceClient` port) — read accounts, balances, transactions.
-- **transaction-service** (REST, via `TransactionServiceClient` port) — initiate payment, poll status.
+- **account-service** (REST, via `AccountServiceClient` port) — read accounts and balances.
+- **transaction-service** (REST, via `TransactionHistoryClient` port) — read transactions. Payment initiation is not connected yet (#15016).
 - **tpp-registry-service** (REST client `tpp-registry`, default `http://localhost:8108`) — TPP authorization / role check.
 - **Kafka** (`openbank-kafka`, topic `openbank.psd2.events`) — outbox drain.
 - **Redis (Valkey)** — idempotency cache.
 - **Keycloak** — OIDC is configured (service-to-service), but does not authorize the Open Banking paths.
 - **openbank-libs** — `IdempotencyStore` (Redis impl), outbox plumbing, `DocsResource`, build/service-info, security headers.
 
-> All cross-service calls are wrapped in MicroProfile Fault Tolerance (timeout / retry / circuit breaker / fallback). The current downstream clients are **stub implementations** (`StubClients.kt`); the resilient wrappers (`ResilientClients.kt`) delegate to them until the real REST clients land.
+> Every upstream call has a timeout, a bounded retry and a circuit breaker, and **no fallback value**: when an upstream gives no authoritative answer the TPP gets `503 SERVICE_UNAVAILABLE`, never an empty list or an invented status.
 
 ## Business value
 

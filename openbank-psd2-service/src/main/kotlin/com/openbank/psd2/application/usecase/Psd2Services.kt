@@ -5,26 +5,21 @@
 package com.openbank.psd2.application.usecase
 
 import com.openbank.libs.domain.account.CzechPaymentSymbol
-import com.openbank.psd2.application.port.`in`.AccountInformationUseCase
 import com.openbank.psd2.application.port.`in`.ConsentManagementUseCase
 import com.openbank.psd2.application.port.`in`.CreateConsentCommand
 import com.openbank.psd2.application.port.`in`.DeleteConsentCommand
-import com.openbank.psd2.application.port.`in`.GetAccountsQuery
-import com.openbank.psd2.application.port.`in`.GetBalancesQuery
 import com.openbank.psd2.application.port.`in`.GetConsentQuery
 import com.openbank.psd2.application.port.`in`.GetPaymentStatusQuery
-import com.openbank.psd2.application.port.`in`.GetTransactionsQuery
 import com.openbank.psd2.application.port.`in`.InitiatePaymentCommand
 import com.openbank.psd2.application.port.`in`.PaymentInitiationUseCase
-import com.openbank.psd2.application.port.`in`.TransactionPage
-import com.openbank.psd2.application.port.out.AccountServiceClient
 import com.openbank.psd2.application.port.out.ConsentServiceClient
+import com.openbank.psd2.application.port.out.ConsentSnapshot
 import com.openbank.psd2.application.port.out.TransactionServiceClient
+import com.openbank.psd2.application.port.out.UpstreamUnavailableException
 import com.openbank.psd2.domain.model.ConsentStatusOb
 import com.openbank.psd2.domain.model.DomesticCzPayment
 import com.openbank.psd2.domain.model.ObAccess
-import com.openbank.psd2.domain.model.ObAccount
-import com.openbank.psd2.domain.model.ObBalance
+import com.openbank.psd2.domain.model.ObAccountRef
 import com.openbank.psd2.domain.model.ObConsentResponse
 import com.openbank.psd2.domain.model.ObLinks
 import com.openbank.psd2.domain.model.PaymentInitiation
@@ -38,6 +33,9 @@ import java.time.LocalDate
 
 class ConsentNotFoundException(id: String) : RuntimeException("Consent not found: $id")
 class ConsentUnauthorizedException(msg: String) : RuntimeException(msg)
+class ConsentExpiredException : RuntimeException("The consent has expired")
+class AccessExceededException(limit: Int) :
+    RuntimeException("More than $limit accesses in 24 hours without the PSU present")
 class PaymentNotFoundException(id: String) : RuntimeException("Payment not found: $id")
 class TppNotAuthorizedException(tppId: String) : RuntimeException("TPP not authorized: $tppId")
 class InvalidPaymentProductException(msg: String) : RuntimeException(msg)
@@ -49,44 +47,6 @@ class InvalidPaymentProductException(msg: String) : RuntimeException(msg)
 // array vs libs' generic ApiError envelope), so a TPP client could non-deterministically get
 // either shape depending on which provider JAX-RS happened to pick.
 class Psd2RequestFormatException(msg: String, cause: Throwable? = null) : RuntimeException(msg, cause)
-
-@ApplicationScoped
-class AccountInformationService(
-    private val accountClient: AccountServiceClient,
-    private val consentClient: ConsentServiceClient,
-) : AccountInformationUseCase {
-
-    override suspend fun getAccounts(query: GetAccountsQuery): List<ObAccount> {
-        val valid = consentClient.validateConsent(query.consentId, query.tppId, "ACCOUNTS_READ", null)
-        if (!valid) throw ConsentUnauthorizedException("Consent ${query.consentId} does not allow ACCOUNTS_READ")
-        val partyId = resolvePartyFromConsent(query.consentId)
-        return accountClient.getAccountsByParty(partyId)
-    }
-
-    override suspend fun getBalances(query: GetBalancesQuery): List<ObBalance> {
-        val valid = consentClient.validateConsent(query.consentId, query.tppId, "BALANCES_READ", query.accountId)
-        if (!valid) throw ConsentUnauthorizedException("Consent ${query.consentId} does not allow BALANCES_READ")
-        return accountClient.getBalances(query.accountId)
-    }
-
-    override suspend fun getTransactions(query: GetTransactionsQuery): TransactionPage {
-        val valid = consentClient.validateConsent(query.consentId, query.tppId, "TRANSACTIONS_READ", query.accountId)
-        if (!valid) throw ConsentUnauthorizedException("Consent ${query.consentId} does not allow TRANSACTIONS_READ")
-        val (txns, nextCursor) = accountClient.getTransactions(
-            query.accountId,
-            query.dateFrom,
-            query.dateTo,
-            query.bookingStatus,
-            query.limit,
-            query.afterCursor,
-        )
-        val booked = txns.filter { it.bookingStatus == "BOOKED" }
-        val pending = txns.filter { it.bookingStatus == "PENDING" }
-        return TransactionPage(booked, pending, nextCursor)
-    }
-
-    private suspend fun resolvePartyFromConsent(consentId: String): String = consentClient.getConsent(consentId).partyId
-}
 
 @ApplicationScoped
 class ConsentManagementService(private val consentClient: ConsentServiceClient, private val clock: Clock) :
@@ -127,26 +87,36 @@ class ConsentManagementService(private val consentClient: ConsentServiceClient, 
     }
 
     override suspend fun getConsent(query: GetConsentQuery): ObConsentResponse {
-        val consent = consentClient.getConsent(query.consentId)
+        val consent = consentClient.requireOwn(query.consentId, query.tppId)
         return ObConsentResponse(
-            consentId = query.consentId,
-            consentStatus = ConsentStatusOb.valueOf(mapStatus(consent.status)),
-            access = ObAccess(null, null, null, null),
+            consentId = consent.consentId,
+            consentStatus = statusOf(consent.status),
+            access = accessOf(consent),
             recurringIndicator = true,
-            validUntil = LocalDate.now(clock).plusDays(90),
+            validUntil = consent.validTo.toLocalDate(),
             frequencyPerDay = 4,
-            lastActionDate = LocalDate.now(clock),
-            links = ObLinks(self = "/open-banking/v2/consents/${query.consentId}"),
+            // consent-service does not report it; absent rather than today's date.
+            lastActionDate = null,
+            links = ObLinks(self = "/open-banking/v2/consents/${consent.consentId}"),
         )
     }
 
     override suspend fun deleteConsent(command: DeleteConsentCommand) {
-        consentClient.revokeConsent(command.consentId, command.tppId)
+        val consent = consentClient.requireOwn(command.consentId, command.tppId)
+        consentClient.revokeConsent(consent.consentId, command.tppId)
     }
 
-    override suspend fun getConsentStatus(query: GetConsentQuery): ConsentStatusOb {
-        val status = consentClient.getConsentStatus(query.consentId)
-        return ConsentStatusOb.valueOf(mapStatus(status))
+    override suspend fun getConsentStatus(query: GetConsentQuery): ConsentStatusOb =
+        statusOf(consentClient.requireOwn(query.consentId, query.tppId).status)
+
+    private fun accessOf(consent: ConsentSnapshot): ObAccess {
+        val refs = consent.accountIbans.map { ObAccountRef(it, null, null, null, null, null) }
+        return ObAccess(
+            accounts = refs.takeIf { "ACCOUNTS_READ" in consent.scopes },
+            balances = refs.takeIf { "BALANCES_READ" in consent.scopes },
+            transactions = refs.takeIf { "TRANSACTIONS_READ" in consent.scopes },
+            additionalInformation = null,
+        )
     }
 
     private fun buildScopes(access: ObAccess): Set<String> {
@@ -185,13 +155,15 @@ class ConsentManagementService(private val consentClient: ConsentServiceClient, 
         }
     }
 
-    private fun mapStatus(s: String): String = when (s) {
-        "ACTIVE" -> "VALID"
-        "PENDING_SCA" -> "RECEIVED"
-        "REVOKED" -> "REVOKED_BY_PSU"
-        "EXPIRED" -> "EXPIRED"
-        "REJECTED" -> "REJECTED"
-        else -> "RECEIVED"
+    private fun statusOf(status: String): ConsentStatusOb = when (status) {
+        "ACTIVE" -> ConsentStatusOb.VALID
+        "PENDING_SCA" -> ConsentStatusOb.RECEIVED
+        "REVOKED" -> ConsentStatusOb.REVOKED_BY_PSU
+        "EXPIRED" -> ConsentStatusOb.EXPIRED
+        "REJECTED" -> ConsentStatusOb.REJECTED
+        "SUPERSEDED" -> ConsentStatusOb.TERMINATED_BY_ASPSP
+        // A state this facade does not know must not be shown to the TPP as one it does.
+        else -> throw UpstreamUnavailableException("consent-service")
     }
 }
 

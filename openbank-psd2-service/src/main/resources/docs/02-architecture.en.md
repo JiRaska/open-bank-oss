@@ -39,7 +39,7 @@ graph TB
     filt[EidasMtlsFilter<br/>AUTHENTICATION priority]
     uc[Application<br/>AccountInformationService<br/>ConsentManagementService<br/>PaymentInitiationService]
     dom[Domain<br/>Open Banking models<br/>PaymentProduct / ConsentStatusOb / …]
-    cli[Outbound clients<br/>Resilient* → Stub*<br/>account / consent / transaction]
+    cli[Outbound clients<br/>account / consent / transaction<br/>no fallback values]
     guard[TppAuthorizationGuard<br/>RestClient → tpp-registry]
     outbox["Outbox<br/>Psd2OutboxDispatcher<br/>@Scheduled every 5s"]
     msg[Messaging<br/>KafkaPsd2OutboxEventPublisher]
@@ -69,13 +69,13 @@ com.openbank.psd2/
 │   └── model/                    ObModels.kt: ObAccount, ObBalance, ObTransaction,
 │                                 PaymentInitiation, DomesticCzPayment, SipoPayment,
 │                                 ObConsentRequest/Response, PaymentProduct,
-│                                 PaymentStatus, ConsentStatusOb, TppWebhookEvent
+│                                 PaymentStatus, ConsentStatusOb
 │
 ├── application/                  ◄── use-case orchestration
 │   ├── port/in/                  inbound ports + commands/queries (Psd2UseCases.kt)
 │   ├── port/out/                 outbound ports: AccountServiceClient,
 │   │                             ConsentServiceClient, TransactionServiceClient,
-│   │                             TppWebhookPublisher, Psd2Outbox* (repo/publisher)
+│   │                             AisAccessLedger
 │   └── usecase/                  AccountInformationService, ConsentManagementService,
 │                                 PaymentInitiationService (Psd2Services.kt)
 │
@@ -83,7 +83,7 @@ com.openbank.psd2/
     ├── rest/                     AisResource, PisResource, ConsentResource,
     │   │                         SandboxResource, ExceptionMappers
     │   └── filter/               EidasMtlsFilter (TPP auth)
-    ├── client/                   TppRegistryClient, ResilientClients, StubClients
+    ├── client/                   TppRegistryClient, ConsentServiceRestClient, AccountServiceClients, TransactionHistoryClients
     ├── outbox/                   Psd2OutboxDispatcher (@Scheduled)
     ├── messaging/                KafkaPsd2OutboxEventPublisher
     ├── persistence/              Psd2OutboxEntity, Psd2OutboxRepositoryImpl
@@ -152,9 +152,9 @@ Every outbound dependency call is wrapped in MicroProfile Fault Tolerance:
 | Caller | Pattern | Notable behavior |
 |---|---|---|
 | `TppAuthorizationGuard` → tpp-registry | timeout 2 s, retry 2, circuit breaker | circuit-open ⇒ `503 SERVICE_UNAVAILABLE` to the TPP |
-| `ResilientAccountServiceClient` → account-service | CB + retry + timeout 3–5 s, fallback | fallback returns empty list / null (degrade reads gracefully) |
-| `ResilientConsentServiceClient` → consent-service | CB + retry + timeout 2–3 s, fallback | **`validateConsent` fallback returns `false` — fail closed** |
-| `ResilientTransactionServiceClient` → transaction-service | CB (failureRatio 0.3) + retry + timeout 10 s | `initiatePayment` has **no fallback** — a failure propagates (never silently "succeed") |
+| `AccountServiceGateway` → account-service | CB + retry + timeout 3 s | no fallback: `503` to the TPP |
+| `ConsentServiceGateway` → consent-service | CB + retry + timeout 2–3 s | no fallback: `503`; `401` only when consent-service itself refuses |
+| `TransactionServiceGateway` → transaction-service | CB + retry + timeout 5 s | history search only; no fallback |
 | `Psd2OutboxDispatcher.publishWithResilience` | bulkhead 1, CB, retry, timeout 3 s | protects the Kafka publish path |
 
 These knobs are mirrored in `application.yaml` under `openbank.resilience.*`.
@@ -170,7 +170,7 @@ These knobs are mirrored in `application.yaml` under `openbank.resilience.*`.
 
 ## Principles
 
-1. **Stateless facade** — no domain data persisted; the only table is the outbox.
+1. **Facade without business data** — it stores only AIS accesses and list cursors.
 2. **Consent-gated** — every AIS read and PIS initiation validates consent first; on doubt, deny.
 3. **Translate, don't duplicate** — Open Banking models map to internal calls; no second copy of accounts/consents/payments.
 4. **Idempotence at the edge** — PIS requires `Idempotency-Key`; consent creation keys on `X-TPP-ID` + `X-Request-ID`.

@@ -38,7 +38,6 @@ Management rozhraní je zapnuté na samostatném portu (`quarkus.management.port
 | `quarkus.smallrye-reactive-messaging.kafka.bootstrap-servers` | `localhost:29092` | Kafka brokeři |
 | `quarkus.redis.hosts` | `redis://localhost:6379` | idempotenční cache |
 | `quarkus.oidc.auth-server-url` | `http://localhost:8080/realms/openbank` | Keycloak realm |
-| `openbank.psd2.sandbox-mode` | `true` | sandbox povrch zapnut |
 | `openbank.psd2.idempotency-ttl-seconds` | `86400` | TTL idempotenční cache |
 | `openbank.rate-limit.max-concurrent-requests` | `100` | strop souběhu |
 | `openbank.outbox.poll-interval` / `initial-delay` | `5s` / `5s` | kadence dispatcheru outboxu |
@@ -81,8 +80,8 @@ Příčina: circuit breaker `tpp-registry` otevřen nebo registr nedostupný.
 
 ### TPP nečekaně dostává 401 CONSENT_INVALID
 
-Příčina: `consent-service` vrátil neplatné, **nebo** se spustil fallback ověření souhlasu (selhává uzavřeně, vrací `false`).
-1. Zkontrolujte zdraví consent-service — downstream výpadek degraduje na odepření.
+Příčina: `consent-service` vrátil neplatné, souhlas patří jinému TPP, nebo je účet mimo souhlas. Výpadek vrací `503`, ne `401`.
+1. Porovnejte příjemce souhlasu s identitou TPP v požadavku.
 2. Ověřte, že scope souhlasu odpovídá operaci (`ACCOUNTS_READ` / `BALANCES_READ` / `TRANSACTIONS_READ` / `*_INITIATE`).
 3. Potvrďte, že souhlas neexpiroval (při vytvoření omezeno na 90 dní).
 

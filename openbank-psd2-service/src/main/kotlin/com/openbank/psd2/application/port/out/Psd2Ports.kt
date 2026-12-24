@@ -5,45 +5,78 @@
 package com.openbank.psd2.application.port.out
 
 import com.openbank.psd2.domain.model.BookingStatus
-import com.openbank.psd2.domain.model.ObAccount
 import com.openbank.psd2.domain.model.ObBalance
 import com.openbank.psd2.domain.model.ObTransaction
 import com.openbank.psd2.domain.model.PaymentStatus
-import com.openbank.psd2.domain.model.TppWebhookEvent
 import java.math.BigDecimal
 import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.util.UUID
 
 /**
- * Outbound port to account-service, exposing the read endpoints the PSD2 AISP facade projects into
- * the Open Banking account/balance/transaction resources.
+ * An upstream could not give an authoritative answer: refused, timed out, answered an error, or sent
+ * a body that cannot be read. Every adapter in this service raises THIS and nothing softer: an empty
+ * account list, a `false` or a "pending" would each be a statement about the customer that nobody made.
  */
+class UpstreamUnavailableException(val upstream: String, cause: Throwable? = null) :
+    RuntimeException("$upstream gave no authoritative answer", cause)
+
+/** An account as account-service describes it, reduced to what the AIS decisions and projection need. */
+data class LinkedAccount(
+    val id: UUID,
+    val iban: String,
+    val partyId: String,
+    val currency: String,
+    val accountType: String?,
+    val nickname: String?,
+    val open: Boolean,
+)
+
+/** Outbound port to account-service. `null` means account-service answered that there is no such account. */
 interface AccountServiceClient {
-    suspend fun getAccountsByParty(partyId: String): List<ObAccount>
+    suspend fun findByIban(iban: String): LinkedAccount?
 
-    suspend fun getAccountById(accountId: String): ObAccount?
+    suspend fun findById(accountId: UUID): LinkedAccount?
 
-    suspend fun getBalances(accountId: String): List<ObBalance>
-
-    /** Returns the page of transactions plus the next-page cursor (null when exhausted). */
-    suspend fun getTransactions(
-        accountId: String,
-        dateFrom: LocalDate?,
-        dateTo: LocalDate?,
-        bookingStatus: BookingStatus,
-        limit: Int,
-        afterCursor: String?,
-    ): Pair<List<ObTransaction>, String?>
+    suspend fun getBalances(accountId: UUID): List<ObBalance>
 }
 
-/** A minimal projection of a consent as seen by the PSD2 facade. */
-data class ConsentSnapshot(val consentId: String, val partyId: String, val status: String)
+/** One window over an account's transaction history, newest first. */
+data class TransactionWindow(
+    val dateFrom: LocalDate?,
+    val dateTo: LocalDate?,
+    val bookingStatus: BookingStatus,
+    val limit: Int,
+    val offset: Int = 0,
+)
+
+/** [hasMore] is true when the upstream filled the window, so another one may follow. */
+data class TransactionSlice(val transactions: List<ObTransaction>, val hasMore: Boolean)
+
+/** Outbound port to transaction-service's account history. */
+interface TransactionHistoryClient {
+    suspend fun getTransactions(accountId: UUID, window: TransactionWindow): TransactionSlice
+}
+
+/** A consent as consent-service holds it, reduced to what the XS2A decisions need. */
+data class ConsentSnapshot(
+    val consentId: String,
+    val partyId: String,
+    val granteeId: String,
+    val granteeType: String,
+    val status: String,
+    val scopes: Set<String>,
+    val accountIbans: List<String>,
+    val validTo: OffsetDateTime,
+)
 
 /**
  * Outbound port to consent-service, backing the PSD2 consent (AIS) lifecycle: creation, status
  * lookup, per-resource validation enforced before every AISP read, and revocation.
  */
 interface ConsentServiceClient {
-    suspend fun getConsent(consentId: String): ConsentSnapshot
+    /** `null` means consent-service answered that there is no such consent. */
+    suspend fun getConsent(consentId: String): ConsentSnapshot?
 
     @Suppress("LongParameterList")
     suspend fun createConsent(
@@ -58,17 +91,36 @@ interface ConsentServiceClient {
         ipAddress: String?,
     ): String
 
-    suspend fun getConsentStatus(consentId: String): String
-
     suspend fun validateConsent(consentId: String, granteeId: String, scope: String, iban: String?): Boolean
 
     suspend fun revokeConsent(consentId: String, granteeId: String)
 }
 
+/** One AIS access a TPP makes to one resource of one consent. */
+data class AisAccess(val consentId: UUID, val tppId: String, val resource: String, val psuPresent: Boolean)
+
+/** Where a transaction list continues; bound to the consent and account it was issued for. */
+data class AisPage(val consentId: UUID, val accountId: UUID, val window: TransactionWindow)
+
 /**
- * Outbound port to transaction-service, backing the PSD2 payment-initiation (PIS) flow: submit a
- * payment and poll its settlement status.
+ * Durable record of AIS accesses. [tryRecord] is the access limit itself, so it counts and records in
+ * ONE atomic step: two concurrent requests can never both take the last access of the day.
  */
+interface AisAccessLedger {
+    /** Records the access and returns its id, or `null` when [limit] accesses already fall in the last 24 hours. */
+    suspend fun tryRecord(access: AisAccess, limit: Int): UUID?
+
+    /** Gives the access back after the read failed and nothing was disclosed. */
+    suspend fun release(accessId: UUID)
+
+    /** Issues an opaque cursor for the continuation of a list that was already counted. */
+    suspend fun openPage(page: AisPage): UUID
+
+    /** The window behind [cursor], or `null` when it is unknown, expired, or issued for something else. */
+    suspend fun findPage(cursor: UUID, consentId: UUID, accountId: UUID): TransactionWindow?
+}
+
+/** Outbound port backing the PSD2 payment-initiation (PIS) flow: submit a payment and read its status. */
 interface TransactionServiceClient {
     suspend fun initiatePayment(
         debtorIban: String,
@@ -82,9 +134,4 @@ interface TransactionServiceClient {
     ): String
 
     suspend fun getPaymentStatus(paymentId: String): PaymentStatus
-}
-
-/** Outbound port for delivering asynchronous event notifications to a registered TPP webhook. */
-interface TppWebhookPublisher {
-    suspend fun publish(tppId: String, event: TppWebhookEvent)
 }

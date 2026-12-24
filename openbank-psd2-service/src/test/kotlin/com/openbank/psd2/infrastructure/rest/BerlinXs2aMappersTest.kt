@@ -4,6 +4,7 @@
 
 package com.openbank.psd2.infrastructure.rest
 
+import com.openbank.psd2.application.port.`in`.AccountBalances
 import com.openbank.psd2.domain.model.ConsentStatusOb
 import com.openbank.psd2.domain.model.ObAccess
 import com.openbank.psd2.domain.model.ObAccount
@@ -60,17 +61,15 @@ class BerlinXs2aMappersTest {
 
     @Test
     fun `balances render amount as a string, not a JSON number`() {
-        val out = BerlinXs2aMappers.balances(
-            "CZ6508000000192000145399",
-            listOf(
-                ObBalance(
-                    balanceAmount = ObAmount("CZK", BigDecimal("1234.50")),
-                    balanceType = "closingBooked",
-                    lastChangeDateTime = null,
-                    referenceDate = LocalDate.parse("2026-06-15"),
-                ),
-            ),
+        val balance = ObBalance(
+            balanceAmount = ObAmount("CZK", BigDecimal("1234.50")),
+            balanceType = "interimBooked",
+            lastChangeDateTime = null,
+            referenceDate = LocalDate.parse("2026-06-15"),
         )
+        val out = BerlinXs2aMappers.balances(AccountBalances("CZ6508000000192000145399", listOf(balance)))
+
+        assertThat(out["account"]).isEqualTo(mapOf("iban" to "CZ6508000000192000145399"))
 
         @Suppress("UNCHECKED_CAST")
         val balances = out["balances"] as List<Map<String, Any?>>
@@ -80,7 +79,7 @@ class BerlinXs2aMappersTest {
         assertThat(amount["amount"]).isInstanceOf(String::class.java)
         assertThat(amount["amount"]).isEqualTo("1234.50")
         assertThat(amount["currency"]).isEqualTo("CZK")
-        assertThat(balances[0]["balanceType"]).isEqualTo("closingBooked")
+        assertThat(balances[0]["balanceType"]).isEqualTo("interimBooked")
     }
 
     @Test

@@ -84,5 +84,5 @@ Pro PSD2 přístupový kanál je OpenBank **správcem** podkladových dat; tato 
 - ✅ Minimalizace PII: IBANy maskovány v logu; žádné PII v klidu.
 - ✅ Audit: notifikace emitovány přes outbox → Kafka do audit pipeline.
 - ✅ TLS: mTLS v clusteru; QWAC terminované na bráně.
-- ⚠️ **Stub downstream klienti:** aktuální account/consent/transaction klienti jsou stuby (`StubClients.kt`); skuteční REST klienti jsou čekající follow-up před produkčním provozem TPP.
+- ⚠️ **Iniciace plateb a změny souhlasu nejsou napojené (#15016):** dokud nevedou do skutečných služeb, vrací `503`. Banka zatím nevynucuje omezení historie transakcí podle čl. 10 RTS (90 dní bez nového SCA).
 - ⚠️ **Drift OpenAPI ↔ kód:** názvy hlaviček a port serveru se liší mezi `openapi.yaml` a zdroji (viz [03 — API](./03-api.md)); sladit před publikací kontraktu TPP.

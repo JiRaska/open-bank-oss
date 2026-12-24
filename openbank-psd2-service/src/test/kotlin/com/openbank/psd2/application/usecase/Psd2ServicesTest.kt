@@ -6,29 +6,21 @@ package com.openbank.psd2.application.usecase
 
 import com.openbank.psd2.application.port.`in`.CreateConsentCommand
 import com.openbank.psd2.application.port.`in`.DeleteConsentCommand
-import com.openbank.psd2.application.port.`in`.GetAccountsQuery
-import com.openbank.psd2.application.port.`in`.GetBalancesQuery
 import com.openbank.psd2.application.port.`in`.GetConsentQuery
 import com.openbank.psd2.application.port.`in`.GetPaymentStatusQuery
-import com.openbank.psd2.application.port.`in`.GetTransactionsQuery
 import com.openbank.psd2.application.port.`in`.InitiatePaymentCommand
-import com.openbank.psd2.application.port.`in`.TransactionPage
-import com.openbank.psd2.application.port.out.AccountServiceClient
 import com.openbank.psd2.application.port.out.ConsentServiceClient
 import com.openbank.psd2.application.port.out.ConsentSnapshot
 import com.openbank.psd2.application.port.out.TransactionServiceClient
-import com.openbank.psd2.domain.model.BookingStatus
+import com.openbank.psd2.application.port.out.UpstreamUnavailableException
 import com.openbank.psd2.domain.model.ConsentStatusOb
 import com.openbank.psd2.domain.model.DomesticCzPayment
 import com.openbank.psd2.domain.model.ObAccess
-import com.openbank.psd2.domain.model.ObAccount
 import com.openbank.psd2.domain.model.ObAccountRef
 import com.openbank.psd2.domain.model.ObAdditionalInformation
 import com.openbank.psd2.domain.model.ObAmount
-import com.openbank.psd2.domain.model.ObBalance
 import com.openbank.psd2.domain.model.ObConsentRequest
 import com.openbank.psd2.domain.model.ObLinks
-import com.openbank.psd2.domain.model.ObTransaction
 import com.openbank.psd2.domain.model.PaymentInitiation
 import com.openbank.psd2.domain.model.PaymentProduct
 import com.openbank.psd2.domain.model.PaymentStatus
@@ -45,6 +37,7 @@ import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.time.ZoneOffset
 
 class Psd2ServicesTest {
@@ -52,108 +45,11 @@ class Psd2ServicesTest {
     private val fixedClock = Clock.fixed(Instant.parse("2024-01-15T10:00:00Z"), ZoneOffset.UTC)
     private val fixedToday = LocalDate.of(2024, 1, 15)
 
-    private val accountClient = mockk<AccountServiceClient>()
     private val consentClient = mockk<ConsentServiceClient>()
     private val transactionClient = mockk<TransactionServiceClient>()
 
-    private val accountInformationService = AccountInformationService(accountClient, consentClient)
     private val consentManagementService = ConsentManagementService(consentClient, fixedClock)
     private val paymentInitiationService = PaymentInitiationService(transactionClient, consentClient)
-
-    @Test
-    fun `getAccounts validates consent and returns accounts`(): Unit = runBlocking {
-        val query = GetAccountsQuery(consentId = "consent-1", tppId = "tpp-1")
-        val consent = ConsentSnapshot(consentId = "consent-1", partyId = "party-1", status = "ACTIVE")
-        val accounts = listOf(sampleAccount("acc-1"), sampleAccount("acc-2"))
-
-        coEvery { consentClient.validateConsent("consent-1", "tpp-1", "ACCOUNTS_READ", null) } returns true
-        coEvery { consentClient.getConsent("consent-1") } returns consent
-        coEvery { accountClient.getAccountsByParty("party-1") } returns accounts
-
-        val result = accountInformationService.getAccounts(query)
-
-        assertThat(result).isEqualTo(accounts)
-        coVerify(exactly = 1) { consentClient.validateConsent("consent-1", "tpp-1", "ACCOUNTS_READ", null) }
-        coVerify(exactly = 1) { consentClient.getConsent("consent-1") }
-        coVerify(exactly = 1) { accountClient.getAccountsByParty("party-1") }
-    }
-
-    @Test
-    fun `getAccounts throws ConsentUnauthorizedException when consent invalid`(): Unit = runBlocking {
-        coEvery { consentClient.validateConsent("consent-1", "tpp-1", "ACCOUNTS_READ", null) } returns false
-
-        assertThatThrownBy {
-            runBlocking { accountInformationService.getAccounts(GetAccountsQuery("consent-1", "tpp-1")) }
-        }
-            .isInstanceOf(ConsentUnauthorizedException::class.java)
-            .hasMessageContaining("ACCOUNTS_READ")
-
-        coVerify(exactly = 1) { consentClient.validateConsent("consent-1", "tpp-1", "ACCOUNTS_READ", null) }
-    }
-
-    @Test
-    fun `getBalances validates consent with account scope`(): Unit = runBlocking {
-        val query = GetBalancesQuery(consentId = "consent-1", tppId = "tpp-1", accountId = "acc-1")
-        val balances = listOf(sampleBalance())
-
-        coEvery { consentClient.validateConsent("consent-1", "tpp-1", "BALANCES_READ", "acc-1") } returns true
-        coEvery { accountClient.getBalances("acc-1") } returns balances
-
-        val result = accountInformationService.getBalances(query)
-
-        assertThat(result).isEqualTo(balances)
-        coVerify(exactly = 1) { consentClient.validateConsent("consent-1", "tpp-1", "BALANCES_READ", "acc-1") }
-        coVerify(exactly = 1) { accountClient.getBalances("acc-1") }
-    }
-
-    @Test
-    fun `getTransactions returns paged results with booked and pending separation`(): Unit = runBlocking {
-        val query = GetTransactionsQuery(
-            consentId = "consent-1",
-            tppId = "tpp-1",
-            accountId = "acc-1",
-            dateFrom = LocalDate.of(2024, 1, 1),
-            dateTo = LocalDate.of(2024, 1, 31),
-            bookingStatus = BookingStatus.BOTH,
-            limit = 25,
-            afterCursor = "cursor-1",
-        )
-        val booked = sampleTransaction("tx-booked", "BOOKED")
-        val pending = sampleTransaction("tx-pending", "PENDING")
-
-        coEvery { consentClient.validateConsent("consent-1", "tpp-1", "TRANSACTIONS_READ", "acc-1") } returns true
-        coEvery {
-            accountClient.getTransactions(
-                accountId = "acc-1",
-                dateFrom = LocalDate.of(2024, 1, 1),
-                dateTo = LocalDate.of(2024, 1, 31),
-                bookingStatus = BookingStatus.BOTH,
-                limit = 25,
-                afterCursor = "cursor-1",
-            )
-        } returns (listOf(booked, pending) to "next-cursor")
-
-        val result = accountInformationService.getTransactions(query)
-
-        assertThat(result).isEqualTo(
-            TransactionPage(
-                booked = listOf(booked),
-                pending = listOf(pending),
-                nextCursor = "next-cursor",
-            ),
-        )
-        coVerify(exactly = 1) { consentClient.validateConsent("consent-1", "tpp-1", "TRANSACTIONS_READ", "acc-1") }
-        coVerify(exactly = 1) {
-            accountClient.getTransactions(
-                accountId = "acc-1",
-                dateFrom = LocalDate.of(2024, 1, 1),
-                dateTo = LocalDate.of(2024, 1, 31),
-                bookingStatus = BookingStatus.BOTH,
-                limit = 25,
-                afterCursor = "cursor-1",
-            )
-        }
-    }
 
     @Test
     fun `createConsent clamps validUntil to 90 days`(): Unit = runBlocking {
@@ -280,57 +176,6 @@ class Psd2ServicesTest {
     }
 
     @Test
-    fun `deleteConsent delegates to consentClient`(): Unit = runBlocking {
-        coEvery { consentClient.revokeConsent("consent-1", "tpp-1") } returns Unit
-
-        consentManagementService.deleteConsent(DeleteConsentCommand("consent-1", "tpp-1"))
-
-        coVerify(exactly = 1) { consentClient.revokeConsent("consent-1", "tpp-1") }
-    }
-
-    @Test
-    fun `getConsentStatus maps ACTIVE to VALID`(): Unit = runBlocking {
-        coEvery { consentClient.getConsentStatus("consent-1") } returns "ACTIVE"
-
-        val result = consentManagementService.getConsentStatus(GetConsentQuery("consent-1", "tpp-1"))
-
-        assertThat(result).isEqualTo(ConsentStatusOb.VALID)
-    }
-
-    @Test
-    fun `getConsentStatus maps every upstream status to its Berlin equivalent`(): Unit = runBlocking {
-        val expected = mapOf(
-            "ACTIVE" to ConsentStatusOb.VALID,
-            "PENDING_SCA" to ConsentStatusOb.RECEIVED,
-            "REVOKED" to ConsentStatusOb.REVOKED_BY_PSU,
-            "EXPIRED" to ConsentStatusOb.EXPIRED,
-            "REJECTED" to ConsentStatusOb.REJECTED,
-            "SOMETHING_UNKNOWN" to ConsentStatusOb.RECEIVED,
-        )
-        expected.forEach { (upstream, obStatus) ->
-            coEvery { consentClient.getConsentStatus("consent-x") } returns upstream
-            assertThat(consentManagementService.getConsentStatus(GetConsentQuery("consent-x", "tpp-1")))
-                .isEqualTo(obStatus)
-        }
-    }
-
-    @Test
-    fun `getConsent maps status and defaults access to all-null`(): Unit = runBlocking {
-        coEvery { consentClient.getConsent("consent-1") } returns
-            ConsentSnapshot(consentId = "consent-1", partyId = "party-1", status = "REVOKED")
-
-        val result = consentManagementService.getConsent(GetConsentQuery("consent-1", "tpp-1"))
-
-        assertThat(result.consentId).isEqualTo("consent-1")
-        assertThat(result.consentStatus).isEqualTo(ConsentStatusOb.REVOKED_BY_PSU)
-        assertThat(result.access).isEqualTo(ObAccess(null, null, null, null))
-        assertThat(result.recurringIndicator).isTrue()
-        assertThat(result.frequencyPerDay).isEqualTo(4)
-        assertThat(result.validUntil).isEqualTo(fixedToday.plusDays(90))
-        assertThat(result.links).isEqualTo(ObLinks(self = "/open-banking/v2/consents/consent-1"))
-    }
-
-    @Test
     fun `createConsent aggregates scopes from accounts, balances, transactions and additional info`(): Unit =
         runBlocking {
             val access = ObAccess(
@@ -438,6 +283,69 @@ class Psd2ServicesTest {
                 ipAddress = any(),
             )
         }
+    }
+
+    @Test
+    fun `deleteConsent revokes only the TPP's own consent`(): Unit = runBlocking {
+        coEvery { consentClient.getConsent(OWN_CONSENT) } returns sampleConsent()
+        coEvery { consentClient.revokeConsent(OWN_CONSENT, "tpp-1") } returns Unit
+
+        consentManagementService.deleteConsent(DeleteConsentCommand(OWN_CONSENT, "tpp-1"))
+        assertThatThrownBy {
+            runBlocking { consentManagementService.deleteConsent(DeleteConsentCommand(OWN_CONSENT, "tpp-2")) }
+        }.isInstanceOf(ConsentUnauthorizedException::class.java)
+
+        coVerify(exactly = 1) { consentClient.revokeConsent(any(), any()) }
+    }
+
+    @Test
+    fun `getConsentStatus maps every upstream status to its Berlin equivalent`(): Unit = runBlocking {
+        val expected = mapOf(
+            "ACTIVE" to ConsentStatusOb.VALID,
+            "PENDING_SCA" to ConsentStatusOb.RECEIVED,
+            "REVOKED" to ConsentStatusOb.REVOKED_BY_PSU,
+            "EXPIRED" to ConsentStatusOb.EXPIRED,
+            "REJECTED" to ConsentStatusOb.REJECTED,
+            "SUPERSEDED" to ConsentStatusOb.TERMINATED_BY_ASPSP,
+        )
+        expected.forEach { (upstream, obStatus) ->
+            coEvery { consentClient.getConsent(OWN_CONSENT) } returns sampleConsent().copy(status = upstream)
+            assertThat(consentManagementService.getConsentStatus(GetConsentQuery(OWN_CONSENT, "tpp-1")))
+                .isEqualTo(obStatus)
+        }
+    }
+
+    @Test
+    fun `a status this facade does not know is not reported as one it does`() {
+        coEvery { consentClient.getConsent(OWN_CONSENT) } returns sampleConsent().copy(status = "SOMETHING_NEW")
+
+        assertThatThrownBy {
+            runBlocking { consentManagementService.getConsentStatus(GetConsentQuery(OWN_CONSENT, "tpp-1")) }
+        }.isInstanceOf(UpstreamUnavailableException::class.java)
+    }
+
+    @Test
+    fun `getConsent reports what consent-service holds`(): Unit = runBlocking {
+        coEvery { consentClient.getConsent(OWN_CONSENT) } returns sampleConsent()
+
+        val result = consentManagementService.getConsent(GetConsentQuery(OWN_CONSENT, "tpp-1"))
+
+        assertThat(result.consentStatus).isEqualTo(ConsentStatusOb.VALID)
+        assertThat(result.access.accounts?.map { it?.iban }).containsExactly("CZ6508000000192000145399")
+        assertThat(result.access.balances).isNull()
+        assertThat(result.access.transactions).isNull()
+        assertThat(result.validUntil).isEqualTo(LocalDate.of(2024, 3, 1))
+    }
+
+    @Test
+    fun `another TPP can read neither the consent nor its status`() {
+        coEvery { consentClient.getConsent(OWN_CONSENT) } returns sampleConsent()
+        val query = GetConsentQuery(OWN_CONSENT, "tpp-2")
+
+        assertThatThrownBy { runBlocking { consentManagementService.getConsent(query) } }
+            .isInstanceOf(ConsentUnauthorizedException::class.java)
+        assertThatThrownBy { runBlocking { consentManagementService.getConsentStatus(query) } }
+            .isInstanceOf(ConsentUnauthorizedException::class.java)
     }
 
     @Test
@@ -677,23 +585,6 @@ class Psd2ServicesTest {
         coVerify(exactly = 1) { transactionClient.getPaymentStatus("payment-1") }
     }
 
-    private fun sampleAccount(id: String) = ObAccount(
-        resourceId = id,
-        iban = "CZ6508000000192000145399",
-        currency = "CZK",
-        ownerName = "Alice",
-        name = "Main",
-        product = "Current",
-        cashAccountType = "CACC",
-    )
-
-    private fun sampleBalance() = ObBalance(
-        balanceAmount = ObAmount(currency = "CZK", amount = BigDecimal("123.45")),
-        balanceType = "interimAvailable",
-        lastChangeDateTime = null,
-        referenceDate = null,
-    )
-
     private fun sampleAccountRef(iban: String?) = ObAccountRef(
         iban = iban,
         bban = null,
@@ -703,18 +594,18 @@ class Psd2ServicesTest {
         currency = "CZK",
     )
 
-    private fun sampleTransaction(id: String, bookingStatus: String) = ObTransaction(
-        transactionId = id,
-        entryReference = null,
-        bookingDate = LocalDate.of(2024, 1, 10),
-        valueDate = LocalDate.of(2024, 1, 10),
-        transactionAmount = ObAmount(currency = "CZK", amount = BigDecimal("10.00")),
-        creditorName = null,
-        creditorAccount = null,
-        debtorName = null,
-        debtorAccount = null,
-        remittanceInformationUnstructured = null,
-        bankTransactionCode = null,
-        bookingStatus = bookingStatus,
+    private fun sampleConsent() = ConsentSnapshot(
+        consentId = OWN_CONSENT,
+        partyId = "party-1",
+        granteeId = "tpp-1",
+        granteeType = "TPP",
+        status = "ACTIVE",
+        scopes = setOf("ACCOUNTS_READ"),
+        accountIbans = listOf("CZ6508000000192000145399"),
+        validTo = OffsetDateTime.parse("2024-03-01T00:00:00Z"),
     )
+
+    private companion object {
+        const val OWN_CONSENT = "11111111-1111-4111-8111-111111111111"
+    }
 }

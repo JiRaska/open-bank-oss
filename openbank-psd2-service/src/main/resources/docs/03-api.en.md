@@ -26,7 +26,7 @@ Outcomes from the filter:
 |---|---|---|
 | 401 | `CERTIFICATE_MISSING` | no QWAC and no `X-TPP-ID` |
 | 401 | `CERTIFICATE_INVALID` | TPP not authorized for the required role |
-| 503 | `SERVICE_UNAVAILABLE` | tpp-registry unreachable / circuit open |
+| 503 | `SERVICE_UNAVAILABLE` | an upstream (tpp-registry, consent, account, transaction) gave no authoritative answer |
 
 Sandbox paths skip the filter entirely.
 
@@ -146,6 +146,8 @@ Errors use the Open Banking / Berlin-Group `tppMessages` envelope (not the gener
 | 401 | `CERTIFICATE_MISSING` | no TPP identity (filter) |
 | 401 | `CERTIFICATE_INVALID` | `TppNotAuthorizedException` / role rejected |
 | 401 | `CONSENT_INVALID` | `ConsentUnauthorizedException` |
+| 401 | `CONSENT_EXPIRED` | `ConsentExpiredException` |
+| 429 | `ACCESS_EXCEEDED` | more than four AIS reads of one resource in 24 hours without `PSU-IP-Address` |
 | 404 | `CONSENT_UNKNOWN` | `ConsentNotFoundException` |
 | 404 | — | unknown payment product on status lookup |
 | 503 | `SERVICE_UNAVAILABLE` | tpp-registry circuit open / unreachable |

@@ -26,7 +26,7 @@ Výsledky z filtru:
 |---|---|---|
 | 401 | `CERTIFICATE_MISSING` | žádný QWAC ani `X-TPP-ID` |
 | 401 | `CERTIFICATE_INVALID` | TPP neautorizován pro požadovanou roli |
-| 503 | `SERVICE_UNAVAILABLE` | tpp-registry nedostupný / circuit open |
+| 503 | `SERVICE_UNAVAILABLE` | některá služba (tpp-registry, consent, account, transaction) nedala jednoznačnou odpověď |
 
 Sandbox cesty filtr zcela přeskakují.
 
@@ -146,6 +146,8 @@ Chyby používají Open Banking / Berlin-Group obálku `tppMessages` (nikoli gen
 | 401 | `CERTIFICATE_MISSING` | žádná identita TPP (filtr) |
 | 401 | `CERTIFICATE_INVALID` | `TppNotAuthorizedException` / role odmítnuta |
 | 401 | `CONSENT_INVALID` | `ConsentUnauthorizedException` |
+| 401 | `CONSENT_EXPIRED` | `ConsentExpiredException` |
+| 429 | `ACCESS_EXCEEDED` | víc než čtyři AIS čtení jednoho zdroje za 24 hodin bez `PSU-IP-Address` |
 | 404 | `CONSENT_UNKNOWN` | `ConsentNotFoundException` |
 | 404 | — | neznámý platební produkt při dotazu na stav |
 | 503 | `SERVICE_UNAVAILABLE` | tpp-registry circuit open / nedostupný |

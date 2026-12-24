@@ -38,7 +38,6 @@ Management interface is enabled on a separate port (`quarkus.management.port=808
 | `quarkus.smallrye-reactive-messaging.kafka.bootstrap-servers` | `localhost:29092` | Kafka brokers |
 | `quarkus.redis.hosts` | `redis://localhost:6379` | idempotency cache |
 | `quarkus.oidc.auth-server-url` | `http://localhost:8080/realms/openbank` | Keycloak realm |
-| `openbank.psd2.sandbox-mode` | `true` | sandbox surface enabled |
 | `openbank.psd2.idempotency-ttl-seconds` | `86400` | idempotency cache TTL |
 | `openbank.rate-limit.max-concurrent-requests` | `100` | concurrency cap |
 | `openbank.outbox.poll-interval` / `initial-delay` | `5s` / `5s` | outbox dispatcher cadence |
@@ -81,8 +80,8 @@ Cause: `tpp-registry` circuit breaker open or registry unreachable.
 
 ### TPP getting 401 CONSENT_INVALID unexpectedly
 
-Cause: `consent-service` returned not-valid, **or** the consent-validate fallback fired (fails closed, returns `false`).
-1. Check consent-service health — a downstream outage degrades to deny.
+Cause: `consent-service` returned not-valid, the consent was given to another TPP, or the account is outside it. An outage gives `503`, not `401`.
+1. Compare the consent's grantee with the TPP identity in the request.
 2. Verify the consent scope matches the operation (`ACCOUNTS_READ` / `BALANCES_READ` / `TRANSACTIONS_READ` / `*_INITIATE`).
 3. Confirm the consent is not expired (capped at 90 days at creation).
 
