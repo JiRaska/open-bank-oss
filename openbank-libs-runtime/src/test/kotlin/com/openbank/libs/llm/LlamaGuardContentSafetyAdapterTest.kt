@@ -183,4 +183,31 @@ class LlamaGuardContentSafetyAdapterTest {
         assertThat(verdict.decision).isEqualTo(ContentSafetyPort.Decision.UNAVAILABLE)
         assertThat(verdict.isBlocking(failClosed = true)).isTrue()
     }
+
+    private class RecordingCallMetrics : LlmCallMetricsPort {
+        val tokens = mutableListOf<Pair<Int, Int>>()
+
+        override fun recordCall(
+            model: String,
+            outcome: String,
+            promptTokens: Int,
+            completionTokens: Int,
+            durationNanos: Long,
+            provider: String,
+        ) {
+            tokens += promptTokens to completionTokens
+        }
+    }
+
+    @Test
+    fun `a verdict without a usage block reports tokens as unknown`(): Unit = runBlocking {
+        val metrics = RecordingCallMetrics()
+        val url = startStub(200, """{"choices":[{"message":{"role":"assistant","content":"safe"}}]}""")
+
+        LlamaGuardContentSafetyAdapter(url, "guard", "k", callMetrics = metrics)
+            .classify(ContentSafetyPort.SafetyRole.USER, "hello")
+
+        assertThat(metrics.tokens)
+            .containsExactly(LlmCallMetricsPort.TOKENS_UNKNOWN to LlmCallMetricsPort.TOKENS_UNKNOWN)
+    }
 }

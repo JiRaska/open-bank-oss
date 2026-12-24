@@ -327,10 +327,38 @@ class UnauthorizedExceptionMapper : ExceptionMapper<UnauthorizedException> {
             .build()
 }
 
+internal const val DOWNSTREAM_AS_BAD_GATEWAY_PROPERTY =
+    "openbank.api.errors.downstream.as-bad-gateway"
+
+private const val BAD_GATEWAY = 502
+private const val SERVER_ERROR_FLOOR = 500
+
+// Matched by name: a consumer without a REST client has no such class to load.
+private const val REST_CLIENT_PROBLEM = "org.jboss.resteasy.reactive.ResteasyReactiveClientProblem"
+
+private fun Throwable.isRestClientProblem(): Boolean =
+    generateSequence<Class<*>>(javaClass) { it.superclass }.any { type ->
+        type.interfaces.any { it.name == REST_CLIENT_PROBLEM }
+    }
+
 @Provider
-class WebApplicationExceptionMapper : ExceptionMapper<WebApplicationException> {
+class WebApplicationExceptionMapper public constructor() : ExceptionMapper<WebApplicationException> {
+    private val log = Logger.getLogger(WebApplicationExceptionMapper::class.java)
+
+    internal var downstreamAsBadGateway: Boolean = false
+
+    @Inject
+    internal constructor(
+        @ConfigProperty(name = DOWNSTREAM_AS_BAD_GATEWAY_PROPERTY, defaultValue = "false")
+        downstreamAsBadGateway: Boolean,
+    ) : this() {
+        this.downstreamAsBadGateway = downstreamAsBadGateway
+    }
+
     override fun toResponse(exception: WebApplicationException): Response {
-        val status = exception.response?.status ?: 500
+        val thrownStatus = exception.response?.status ?: SERVER_ERROR_FLOOR
+        val downstream = exception.isRestClientProblem()
+        val status = if (downstream && downstreamAsBadGateway) BAD_GATEWAY else thrownStatus
         val code = when (status) {
             401 -> ErrorCode.UNAUTHORIZED.code
             403 -> ErrorCode.FORBIDDEN.code
@@ -347,10 +375,27 @@ class WebApplicationExceptionMapper : ExceptionMapper<WebApplicationException> {
         }
         // A policy deny's reason is for the log and the trace, never the caller (PolicyDecisionPoint
         // KDoc), so that subtype gets a constant message. Every other exception keeps its own.
-        val message = if (exception is PolicyDeniedException) "Forbidden" else exception.message ?: "Request failed"
+        // A REST client's message names the outbound call, so it is logged and never returned.
+        val message = when {
+            exception is PolicyDeniedException -> "Forbidden"
+            downstream -> "Downstream request failed"
+            else -> exception.message ?: "Request failed"
+        }
+        val error = apiError(status, code, message)
+        logFailure(exception, thrownStatus, downstream, error.traceId)
         return Response.status(status)
-            .entity(apiError(status, code, message))
+            .entity(error)
             .build()
+    }
+
+    private fun logFailure(exception: WebApplicationException, status: Int, downstream: Boolean, id: String) {
+        val source = if (downstream) "downstream call" else "request"
+        when {
+            status >= SERVER_ERROR_FLOOR ->
+                log.errorf(exception, "%s failed with HTTP %d (traceId=%s)", source, status, id)
+            downstream ->
+                log.warnf(exception, "%s failed with HTTP %d (traceId=%s)", source, status, id)
+        }
     }
 }
 

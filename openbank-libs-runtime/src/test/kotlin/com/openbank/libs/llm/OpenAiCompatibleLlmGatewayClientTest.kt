@@ -200,4 +200,33 @@ class OpenAiCompatibleLlmGatewayClientTest {
         // An unrecognised endpoint must not invent a series of its own (the stub is on 127.0.0.1).
         assertThat(call.provider).isEqualTo(LlmCallMetricsPort.PROVIDER_OTHER)
     }
+
+    @Test
+    fun `a completion without a usage block reports tokens as unknown`(): Unit = runBlocking {
+        val metrics = RecordingMetrics()
+        val base = startStub(200, """{"choices":[{"message":{"role":"assistant","content":"ok"}}]}""")
+
+        assertThat(client(base, metrics = metrics).chat("s", "u")).isEqualTo("ok")
+
+        val call = metrics.calls.single()
+        assertThat(call.promptTokens).isEqualTo(LlmCallMetricsPort.TOKENS_UNKNOWN)
+        assertThat(call.completionTokens).isEqualTo(LlmCallMetricsPort.TOKENS_UNKNOWN)
+    }
+
+    @Test
+    fun `a null content yields no answer but still records the reported usage`(): Unit = runBlocking {
+        val metrics = RecordingMetrics()
+        val base = startStub(
+            200,
+            """{"choices":[{"message":{"role":"assistant","content":null}}],""" +
+                """"usage":{"prompt_tokens":9,"completion_tokens":4}}""",
+        )
+
+        assertThat(client(base, metrics = metrics).chat("s", "u")).isNull()
+
+        val call = metrics.calls.single()
+        assertThat(call.outcome).isEqualTo(LlmCallMetricsPort.OUTCOME_SUCCESS)
+        assertThat(call.promptTokens).isEqualTo(9)
+        assertThat(call.completionTokens).isEqualTo(4)
+    }
 }

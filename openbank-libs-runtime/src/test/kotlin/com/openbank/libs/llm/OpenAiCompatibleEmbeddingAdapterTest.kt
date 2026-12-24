@@ -104,4 +104,30 @@ class OpenAiCompatibleEmbeddingAdapterTest {
     fun `the disabled port produces nothing`(): Unit = runBlocking {
         assertThat(EmbeddingPort.DISABLED.embed(listOf("a"))).isNull()
     }
+
+    private class RecordingCallMetrics : LlmCallMetricsPort {
+        val tokens = mutableListOf<Pair<Int, Int>>()
+
+        override fun recordCall(
+            model: String,
+            outcome: String,
+            promptTokens: Int,
+            completionTokens: Int,
+            durationNanos: Long,
+            provider: String,
+        ) {
+            tokens += promptTokens to completionTokens
+        }
+    }
+
+    @Test
+    fun `a response without a usage block reports prompt tokens as unknown`(): Unit = runBlocking {
+        val metrics = RecordingCallMetrics()
+        val url = startStub(200, """{"data":[{"index":0,"embedding":[0.1,0.2,0.3]}]}""")
+
+        OpenAiCompatibleEmbeddingAdapter(url, "BAAI/bge-m3", 3, "k", metrics = metrics).embed(listOf("a"))
+
+        // Completion stays a real zero: an embedding call has no completion to report.
+        assertThat(metrics.tokens).containsExactly(LlmCallMetricsPort.TOKENS_UNKNOWN to 0)
+    }
 }

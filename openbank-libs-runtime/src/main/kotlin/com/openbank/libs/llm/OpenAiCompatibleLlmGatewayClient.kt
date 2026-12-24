@@ -135,8 +135,8 @@ class OpenAiCompatibleLlmGatewayClient(
             metrics.recordCall(
                 model,
                 LlmCallMetricsPort.OUTCOME_SUCCESS,
-                parsed.usage?.promptTokens ?: 0,
-                parsed.usage?.completionTokens ?: 0,
+                parsed.usage?.promptTokens ?: LlmCallMetricsPort.TOKENS_UNKNOWN,
+                parsed.usage?.completionTokens ?: LlmCallMetricsPort.TOKENS_UNKNOWN,
                 System.nanoTime() - startedAt,
                 provider,
             )
@@ -202,7 +202,7 @@ internal data class ChatMetadata(@JsonProperty("trace_id") val traceId: String)
 // It surfaced only because the verdict is three-valued: had `unavailable` been folded into `safe`,
 // a guardrail answering nothing would have looked exactly like a guardrail seeing nothing wrong.
 @JsonIgnoreProperties(ignoreUnknown = true)
-internal data class ChatMessage(val role: String, val content: String)
+internal data class ChatMessage(val role: String, val content: String?)
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 internal data class ChatResponse(
@@ -217,8 +217,8 @@ internal data class ChatResponse(
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 internal data class ChatUsage(
-    @JsonProperty("prompt_tokens") val promptTokens: Int = 0,
-    @JsonProperty("completion_tokens") val completionTokens: Int = 0,
+    @JsonProperty("prompt_tokens") val promptTokens: Int = LlmCallMetricsPort.TOKENS_UNKNOWN,
+    @JsonProperty("completion_tokens") val completionTokens: Int = LlmCallMetricsPort.TOKENS_UNKNOWN,
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
