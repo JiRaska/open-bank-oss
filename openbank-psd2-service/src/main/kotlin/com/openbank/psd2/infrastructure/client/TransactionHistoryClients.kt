@@ -39,13 +39,15 @@ import java.util.UUID
 @OidcClientFilter("m2m")
 interface TransactionServiceRestClient : TransactionsApi
 
+private const val SEARCH_TIMEOUT_MS = 5000L
+
 @ApplicationScoped
 class TransactionServiceGateway(@RestClient rest: TransactionServiceRestClient) {
     private val client = TransactionClient(rest)
 
     @CircuitBreaker(requestVolumeThreshold = 10, failureRatio = 0.5, delay = 5000, successThreshold = 2)
     @Retry(maxRetries = 1, delay = 300, jitter = 100)
-    @Timeout(5000)
+    @Timeout(SEARCH_TIMEOUT_MS)
     suspend fun search(accountId: UUID, window: TransactionWindow): TransactionSearchResult {
         val outcome = client.search(accountId, window.dateFrom, window.dateTo, window.limit, window.offset)
             .awaitSuspending()

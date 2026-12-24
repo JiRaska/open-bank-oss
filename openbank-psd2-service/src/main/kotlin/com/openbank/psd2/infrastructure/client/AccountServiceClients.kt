@@ -37,6 +37,8 @@ import java.util.UUID
 @OidcClientFilter("m2m")
 interface AccountServiceRestClient : AccountsApi
 
+private const val TIMEOUT_MS = 3000L
+
 /** The guarded calls: reads only, so a retry can repeat nothing but the question. No fallbacks. */
 @ApplicationScoped
 class AccountServiceGateway(@RestClient rest: AccountServiceRestClient) {
@@ -44,17 +46,17 @@ class AccountServiceGateway(@RestClient rest: AccountServiceRestClient) {
 
     @CircuitBreaker(requestVolumeThreshold = 10, failureRatio = 0.5, delay = 5000, successThreshold = 2)
     @Retry(maxRetries = 2, delay = 200, jitter = 100)
-    @Timeout(3000)
+    @Timeout(TIMEOUT_MS)
     suspend fun byIban(iban: String): AccountLookup = client.getAccountByIban(iban).awaitSuspending()
 
     @CircuitBreaker(requestVolumeThreshold = 10, failureRatio = 0.5, delay = 5000, successThreshold = 2)
     @Retry(maxRetries = 2, delay = 200, jitter = 100)
-    @Timeout(3000)
+    @Timeout(TIMEOUT_MS)
     suspend fun byId(accountId: UUID): AccountLookup = client.getAccount(accountId).awaitSuspending()
 
     @CircuitBreaker(requestVolumeThreshold = 10, failureRatio = 0.5, delay = 5000, successThreshold = 2)
     @Retry(maxRetries = 2, delay = 200, jitter = 100)
-    @Timeout(3000)
+    @Timeout(TIMEOUT_MS)
     suspend fun balance(accountId: UUID): AccountBalanceResponse = client.getAccountBalance(accountId).awaitSuspending()
 }
 

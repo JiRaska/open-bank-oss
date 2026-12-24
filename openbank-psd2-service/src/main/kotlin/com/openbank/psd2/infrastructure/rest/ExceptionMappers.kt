@@ -34,14 +34,14 @@ class ConsentUnauthorizedMapper : ExceptionMapper<ConsentUnauthorizedException> 
 
 @Provider
 class ConsentExpiredMapper : ExceptionMapper<ConsentExpiredException> {
-    override fun toResponse(e: ConsentExpiredException): Response =
-        Response.status(401).entity(tppMsg("ERROR", "CONSENT_EXPIRED", e.message ?: "Consent expired")).build()
+    override fun toResponse(e: ConsentExpiredException): Response = Response.status(Response.Status.UNAUTHORIZED)
+        .entity(tppMsg("ERROR", "CONSENT_EXPIRED", e.message ?: "Consent expired")).build()
 }
 
 @Provider
 class AccessExceededMapper : ExceptionMapper<AccessExceededException> {
-    override fun toResponse(e: AccessExceededException): Response =
-        Response.status(429).entity(tppMsg("ERROR", "ACCESS_EXCEEDED", e.message ?: "Access exceeded")).build()
+    override fun toResponse(e: AccessExceededException): Response = Response.status(Response.Status.TOO_MANY_REQUESTS)
+        .entity(tppMsg("ERROR", "ACCESS_EXCEEDED", e.message ?: "Access exceeded")).build()
 }
 
 /** Fail closed and say so: the TPP may retry, and must not read an outage as an answer about the PSU. */

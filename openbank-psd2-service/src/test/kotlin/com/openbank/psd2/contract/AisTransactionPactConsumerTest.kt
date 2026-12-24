@@ -12,6 +12,7 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
+import com.openbank.clients.transaction.TransactionHttpException
 import com.openbank.psd2.application.port.out.TransactionSlice
 import com.openbank.psd2.application.port.out.TransactionWindow
 import com.openbank.psd2.application.port.out.UpstreamUnavailableException
@@ -87,7 +88,10 @@ class AisTransactionPactConsumerTest {
         assertThatThrownBy { history(mockServer) }
             .isInstanceOf(UpstreamUnavailableException::class.java)
             // The provider's refusal, not a connection or token failure on the way to it.
-            .hasRootCauseMessage("transaction search was refused")
+            .satisfies({ failure ->
+                val causes = generateSequence(failure) { it.cause }
+                assertThat(causes.filterIsInstance<TransactionHttpException>().first().status).isEqualTo(401)
+            })
     }
 
     @Test

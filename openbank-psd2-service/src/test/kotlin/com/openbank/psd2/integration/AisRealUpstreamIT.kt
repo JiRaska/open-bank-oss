@@ -19,6 +19,7 @@ import com.openbank.psd2.infrastructure.client.RestAccountServiceClient
 import com.openbank.psd2.infrastructure.client.RestConsentServiceClient
 import com.openbank.psd2.infrastructure.client.RestTransactionHistoryClient
 import com.openbank.psd2.infrastructure.client.UnconnectedPaymentRail
+import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import io.quarkus.arc.ClientProxy
 import io.quarkus.test.common.QuarkusTestResource
@@ -281,24 +282,12 @@ class AisRealUpstreamIT {
         override fun start(): Map<String, String> {
             val http = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
             val base = "http://127.0.0.1:${http.address.port}"
-            http.createContext("/") { exchange ->
-                exchange.requestBody.readAllBytes()
-                val body = answer(base, exchange.requestURI.path)
-                val bytes = (body ?: "{}").toByteArray()
-                exchange.responseHeaders.set("Content-Type", "application/json")
-                exchange.sendResponseHeaders(if (body == null) 404 else 200, bytes.size.toLong())
-                exchange.responseBody.use { it.write(bytes) }
-            }
+            http.createContext("/") { exchange -> reply(exchange, answer(base, exchange.requestURI.path)) }
             // Accounts and transactions can be taken down; consent-service keeps answering.
             listOf("/api/v1/accounts", "/api/v1/transactions").forEach { context ->
                 http.createContext(context) { exchange ->
                     DATA_READS.incrementAndGet()
-                    val body = answer(base, exchange.requestURI.path)
-                    val status = if (DOWN.get()) 503 else if (body == null) 404 else 200
-                    val bytes = (body ?: "{}").toByteArray()
-                    exchange.responseHeaders.set("Content-Type", "application/json")
-                    exchange.sendResponseHeaders(status, bytes.size.toLong())
-                    exchange.responseBody.use { it.write(bytes) }
+                    reply(exchange, answer(base, exchange.requestURI.path), down = DOWN.get())
                 }
             }
             http.start()
@@ -314,6 +303,19 @@ class AisRealUpstreamIT {
 
         override fun stop() {
             server?.stop(0)
+        }
+
+        private fun reply(exchange: HttpExchange, body: String?, down: Boolean = false) {
+            exchange.requestBody.readAllBytes()
+            val status = when {
+                down -> 503
+                body == null -> 404
+                else -> 200
+            }
+            val bytes = (body ?: "{}").toByteArray()
+            exchange.responseHeaders.set("Content-Type", "application/json")
+            exchange.sendResponseHeaders(status, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
         }
 
         private fun answer(base: String, path: String): String? = when {

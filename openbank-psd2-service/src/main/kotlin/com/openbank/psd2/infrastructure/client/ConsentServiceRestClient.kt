@@ -75,6 +75,9 @@ data class ValidateConsentRestRequest(val granteeId: String, val requiredScope: 
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class ConsentValidationRestResponse(val valid: Boolean, val reason: String?, val code: String?)
 
+private const val READ_TIMEOUT_MS = 3000L
+private const val VALIDATE_TIMEOUT_MS = 2000L
+
 /** The guarded calls: both are questions, so a retry repeats nothing. No fallback answers. */
 @ApplicationScoped
 class ConsentServiceGateway(@RestClient private val rest: ConsentServiceRestClient) {
@@ -82,7 +85,7 @@ class ConsentServiceGateway(@RestClient private val rest: ConsentServiceRestClie
     /** `null` for consent-service's own 404; decided here so that an unknown id never opens the circuit. */
     @CircuitBreaker(requestVolumeThreshold = 10, failureRatio = 0.5, delay = 5000, successThreshold = 2)
     @Retry(maxRetries = 2, delay = 200, jitter = 100)
-    @Timeout(3000)
+    @Timeout(READ_TIMEOUT_MS)
     suspend fun find(consentId: String): ConsentRestResponse? = try {
         rest.getById(consentId).awaitSuspending()
     } catch (e: WebApplicationException) {
@@ -92,7 +95,7 @@ class ConsentServiceGateway(@RestClient private val rest: ConsentServiceRestClie
 
     @CircuitBreaker(requestVolumeThreshold = 10, failureRatio = 0.5, delay = 5000, successThreshold = 2)
     @Retry(maxRetries = 2, delay = 200, jitter = 100)
-    @Timeout(2000)
+    @Timeout(VALIDATE_TIMEOUT_MS)
     suspend fun validate(consentId: String, request: ValidateConsentRestRequest): ConsentValidationRestResponse =
         rest.validate(consentId, request).awaitSuspending()
 }
