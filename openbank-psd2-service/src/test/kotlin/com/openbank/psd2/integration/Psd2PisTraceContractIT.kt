@@ -56,7 +56,7 @@ import java.util.UUID
     PostgresRedisTestResource::class,
     initArgs = [ResourceArg(name = "db", value = "openbank_psd2_trace_it")],
 )
-@QuarkusTestResource(Psd2PisTraceContractIT.ConsentAndTokenStubResource::class)
+@QuarkusTestResource(Psd2PisTraceContractIT.ConsentAndTokenStubResource::class, restrictToAnnotatedClass = true)
 class Psd2PisTraceContractIT {
 
     /**

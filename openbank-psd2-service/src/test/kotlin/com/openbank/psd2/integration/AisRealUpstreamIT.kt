@@ -43,8 +43,6 @@ import java.net.InetSocketAddress
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import javax.sql.DataSource
 
 /**
@@ -81,7 +79,7 @@ class AisRealUpstreamIT {
 
     @BeforeEach
     fun freshDay() {
-        DOWN.set(false)
+        STATE.clear()
         sql("DELETE FROM ais_access")
     }
 
@@ -161,7 +159,7 @@ class AisRealUpstreamIT {
 
     @Test
     fun `an outage is a 503 that costs no access, never an empty answer`() {
-        DOWN.set(true)
+        STATE["down"] = "true"
         listOf("/v1/accounts", "/v1/accounts/$ACCOUNT/balances", "/v1/accounts/$ACCOUNT/transactions").forEach {
             read(it, OWN).statusCode(503).body("tppMessages[0].code", equalTo("SERVICE_UNAVAILABLE"))
         }
@@ -303,8 +301,8 @@ class AisRealUpstreamIT {
         }
 
         private fun replyData(exchange: HttpExchange, base: String) {
-            DATA_READS.incrementAndGet()
-            reply(exchange, answer(base, exchange.requestURI.path), down = DOWN.get())
+            STATE["data.read"] = "true"
+            reply(exchange, answer(base, exchange.requestURI.path), down = "down" in STATE)
         }
 
         private fun reply(exchange: HttpExchange, body: String?, down: Boolean = false) {
@@ -359,12 +357,7 @@ class AisRealUpstreamIT {
         const val FOREIGN = "c0000000-0000-4000-8000-000000000002"
         const val EXPIRED = "c0000000-0000-4000-8000-000000000003"
 
-        /** A JDK-loaded holder: the test resource and the test class live in different classloaders. */
-        val DOWN: AtomicBoolean = System.getProperties()
-            .computeIfAbsent("openbank.psd2.it.upstream-down") { AtomicBoolean(false) } as AtomicBoolean
-
-        /** Requests that reached account- or transaction-service. */
-        val DATA_READS: AtomicInteger = System.getProperties()
-            .computeIfAbsent("openbank.psd2.it.data-reads") { AtomicInteger() } as AtomicInteger
+        /** `down` takes accounts and transactions away; `data.read` says that a request reached them. */
+        val STATE = JvmTestState("ais")
     }
 }

@@ -59,8 +59,7 @@ class TppCertificateIdentityIT {
 
     @BeforeEach
     fun noReadsYet() {
-        AisRealUpstreamIT.DOWN.set(false)
-        AisRealUpstreamIT.DATA_READS.set(0)
+        AisRealUpstreamIT.STATE.clear()
     }
 
     @Test
@@ -82,7 +81,7 @@ class TppCertificateIdentityIT {
                 assertThat(response.body()).contains("CERTIFICATE_MISSING")
             }
         }
-        assertThat(AisRealUpstreamIT.DATA_READS.get()).isZero()
+        assertThat(AisRealUpstreamIT.STATE).doesNotContainKey("data.read")
     }
 
     @Test
@@ -90,7 +89,7 @@ class TppCertificateIdentityIT {
         val response = get(client(TppListenerMaterial.sslContext(TppListenerMaterial.AUTHORIZED)), "https", BALANCES)
 
         assertThat(response.statusCode()).describedAs(response.body()).isEqualTo(200)
-        assertThat(AisRealUpstreamIT.DATA_READS.get()).isPositive()
+        assertThat(AisRealUpstreamIT.STATE).containsKey("data.read")
     }
 
     @Test
@@ -101,7 +100,7 @@ class TppCertificateIdentityIT {
 
         assertThat(response.statusCode()).isEqualTo(401)
         assertThat(response.body()).contains("CERTIFICATE_INVALID")
-        assertThat(AisRealUpstreamIT.DATA_READS.get()).isZero()
+        assertThat(AisRealUpstreamIT.STATE).doesNotContainKey("data.read")
     }
 
     @Test
@@ -119,7 +118,7 @@ class TppCertificateIdentityIT {
         val untrusted = client(TppListenerMaterial.sslContext(TppListenerMaterial.UNTRUSTED))
 
         assertThatThrownBy { get(untrusted, "https", BALANCES, spoof = true) }.isInstanceOf(IOException::class.java)
-        assertThat(AisRealUpstreamIT.DATA_READS.get()).isZero()
+        assertThat(AisRealUpstreamIT.STATE).doesNotContainKey("data.read")
     }
 
     private fun client(context: SSLContext): HttpClient =
