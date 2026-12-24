@@ -14,6 +14,7 @@ import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
 import com.openbank.psd2.application.port.out.TransactionSlice
 import com.openbank.psd2.application.port.out.TransactionWindow
+import com.openbank.psd2.application.port.out.UpstreamUnavailableException
 import com.openbank.psd2.domain.model.BookingStatus
 import com.openbank.psd2.infrastructure.client.RestTransactionHistoryClient
 import com.openbank.psd2.infrastructure.client.TransactionServiceGateway
@@ -83,7 +84,10 @@ class AisTransactionPactConsumerTest {
     @Test
     @PactTestFor(pactMethod = "unauthenticatedPact")
     fun `a refused history read is a failure and never an empty history`(mockServer: MockServer) {
-        assertThatThrownBy { history(mockServer) }.isInstanceOf(Exception::class.java)
+        assertThatThrownBy { history(mockServer) }
+            .isInstanceOf(UpstreamUnavailableException::class.java)
+            // The provider's refusal, not a connection or token failure on the way to it.
+            .hasRootCauseMessage("transaction search was refused")
     }
 
     @Test

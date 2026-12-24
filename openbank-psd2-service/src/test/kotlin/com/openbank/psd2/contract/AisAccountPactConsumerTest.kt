@@ -12,6 +12,8 @@ import au.com.dius.pact.consumer.junit5.PactTestFor
 import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
+import com.openbank.clients.account.AccountHttpException
+import com.openbank.psd2.application.port.out.UpstreamUnavailableException
 import com.openbank.psd2.infrastructure.client.AccountServiceGateway
 import com.openbank.psd2.infrastructure.client.AccountServiceRestClient
 import com.openbank.psd2.infrastructure.client.RestAccountServiceClient
@@ -111,7 +113,9 @@ class AisAccountPactConsumerTest {
     @PactTestFor(pactMethod = "unauthenticatedPact")
     fun `a refused balance read is a failure and never an empty balance`(mockServer: MockServer) {
         assertThatThrownBy { withAdapter(mockServer) { it.getBalances(UUID.fromString(ACCOUNT_ID)) } }
-            .isInstanceOf(Exception::class.java)
+            .isInstanceOf(UpstreamUnavailableException::class.java)
+            // The provider's own 401, not a connection or token failure on the way to it.
+            .satisfies({ e -> assertThat(httpStatusBehind(e)).isEqualTo(401) })
     }
 
     @Test
@@ -140,6 +144,9 @@ class AisAccountPactConsumerTest {
 
         assertThat(balances.map { it.balanceType }).containsExactly("interimBooked", "interimAvailable")
     }
+
+    private fun httpStatusBehind(e: Throwable): Int? =
+        generateSequence(e) { it.cause }.filterIsInstance<AccountHttpException>().firstOrNull()?.status
 
     private fun accountBody() = newJsonBody { o ->
         o.uuid("id", UUID.fromString(ACCOUNT_ID))
@@ -174,5 +181,9 @@ class AisAccountPactConsumerTest {
 }
 
 class NoPersistencePactProfile : QuarkusTestProfile {
-    override fun getConfigOverrides(): Map<String, String> = mapOf("quarkus.flyway.migrate-at-start" to "false")
+    override fun getConfigOverrides(): Map<String, String> = mapOf(
+        "quarkus.flyway.migrate-at-start" to "false",
+        // No token endpoint here: a disabled client lets the request through without a bearer.
+        "quarkus.oidc-client.m2m.client-enabled" to "false",
+    )
 }
