@@ -1,0 +1,9 @@
+{
+  "irVersion": 2,
+  "productCode": "LOAN-V2",
+  "currency": "EUR",
+  "repayment": { "ruleId": "repayment.order", "allocationOrder": ["FEES", "PENALTY", "INTEREST", "PRINCIPAL"] },
+  "hooks": {
+    "prePosting": [ { "ruleId": "pre.allocate", "action": { "type": "ALLOCATE_REPAYMENT" } } ]
+  }
+}
