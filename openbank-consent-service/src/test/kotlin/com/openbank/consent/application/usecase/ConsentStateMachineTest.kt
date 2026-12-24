@@ -105,9 +105,9 @@ class ConsentStateMachineTest {
         assertThat((missing as ConsentValidationResult.Invalid).code).isEqualTo("CONSENT_NOT_FOUND")
     }
 
-    private fun activate() = runBlocking { service.activateConsent(consentId, challengeId) }
+    private fun activate(): Consent = runBlocking { service.activateConsent(consentId, challengeId) }
 
-    private fun reject() = runBlocking { service.rejectConsent(consentId, "declined") }
+    private fun reject(): Consent = runBlocking { service.rejectConsent(consentId, "declined") }
 
     private fun challengeCompleted() {
         coEvery { scaChallengeClient.getChallenge(challengeId) } returns
