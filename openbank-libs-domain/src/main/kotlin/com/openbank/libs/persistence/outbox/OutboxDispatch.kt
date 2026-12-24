@@ -346,10 +346,10 @@ object OutboxDispatch {
             val eventId = failure.entry.eventId
             val message = ex.message ?: ex.javaClass.simpleName
             val persistedStatus = if (repository is ClaimFencedOutboxRepositoryV2) {
-                repository.markClaimFailed(fencedClaims.getValue(eventId), message) ?: continue
+                repository.markClaimFailed(fencedClaims.getValue(eventId), message)
             } else {
-                repository.markFailed(eventId, message) ?: continue
-            }
+                repository.markFailed(eventId, message)
+            } ?: continue
             outcomes += OutboxDispatchOutcome.Failed(failure.entry, terminal = persistedStatus == OutboxStatus.DEAD)
         }
         return outcomes

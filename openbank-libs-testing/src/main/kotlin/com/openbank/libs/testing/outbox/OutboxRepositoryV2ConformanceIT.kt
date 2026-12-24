@@ -59,7 +59,7 @@ import java.util.concurrent.TimeUnit
 // @Test methods live in src/main so testImplementation(project(":openbank-libs-testing")) can inherit them;
 // detekt excludes **/test/** from FunctionNaming and MagicNumber, and these are test fixtures (sequence
 // numbers, aggregate counts, seconds of seed skew) that only read as magic because of where they live.
-@Suppress("FunctionNaming", "MagicNumber")
+@Suppress("FunctionNaming", "MagicNumber", "TooManyFunctions") // one @Test per conformance case
 abstract class OutboxRepositoryV2ConformanceIT {
 
     /** The service's repository on the kernel base. */
@@ -311,15 +311,17 @@ abstract class OutboxRepositoryV2ConformanceIT {
         val dispatching = message(Ids.newId(), 1, "v2.purge.dispatching", Instant.now().minus(OLDEST))
         onEventLoop { seed(dispatching) }
         onEventLoop { repository.claimProcessable(BATCH) }
-        val (pending, failed, sent, dead) = listOf("pending", "failed", "sent", "dead").map { state ->
-            message(Ids.newId(), 1, "v2.purge.$state", Instant.now().minusSeconds(60))
-                .also { onEventLoop { seed(it) } }
-        }
+        fun seeded(state: String) = message(Ids.newId(), 1, "v2.purge.$state", Instant.now().minusSeconds(60))
+            .also { onEventLoop { seed(it) } }
+        val pending = seeded("pending")
+        val failed = seeded("failed")
+        val sent = seeded("sent")
+        val dead = seeded("dead")
         onEventLoop { repository.markFailed(failed.eventId, "fail it") }
         onEventLoop { repository.markSent(sent.eventId) }
         failUntilDead(dead.eventId)
-        val seeded = listOf(dispatching, pending, failed, sent, dead).map { it.eventId }
-        fun surviving() = seeded.mapNotNull { id -> onEventLoop { findEntry(id) }?.status }
+        val eventIds = listOf(dispatching, pending, failed, sent, dead).map { it.eventId }
+        fun surviving() = eventIds.mapNotNull { id -> onEventLoop { findEntry(id) }?.status }
 
         assertThat(surviving()).containsExactly(
             OutboxStatus.DISPATCHING,
