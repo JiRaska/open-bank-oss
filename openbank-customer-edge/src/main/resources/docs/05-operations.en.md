@@ -222,3 +222,19 @@ The inbound `quarkus.oidc` block (customer JWTs from the customers realm) names 
 ## Audit event identity
 
 `EdgeAuditPublisher` mints one UUIDv7 `eventId` per audit event (`Ids.newId()`) and serialises it into the single body sent to `openbank.customer.audit`. audit-service uses a producer `eventId` as the immutable audit entry id (it wins over `ce-id` and over the Kafka topic/partition/offset address), so a broker redelivery or a body-only dead-letter replay lands on the same row instead of appending a duplicate to the append-only store. A `details` entry named `eventId` is ignored; the minted id cannot be overridden by a caller.
+
+## Raising the minimum app version
+
+The values behind `GET /customer/v1/app/version-policy` are environment variables of the `customer-edge` container in `openbank-infra/gitops/components/customer-edge/customer-edge.yaml`. All are optional. `ANDROID` takes the place of `IOS` for the other platform.
+
+| Variable | Value |
+|---|---|
+| `OPENBANK_EDGE_APP_VERSION_POLICY_IOS_MINIMUM_VERSION` | the lowest supported version, `x.y.z`; unset means no minimum |
+| `OPENBANK_EDGE_APP_VERSION_POLICY_IOS_LATEST_VERSION` | the version in the store, `x.y.z`; information only |
+| `OPENBANK_EDGE_APP_VERSION_POLICY_IOS_STORE_URL` | https address of the store page |
+
+Quote the values in YAML. Raise a minimum only when that version is in the store for everybody: customers below it cannot use the app until they update. Set the latest version in the same change, so that a mistyped minimum above it is caught.
+
+A malformed version, a minimum above the latest version, or a store address that is not https stops the new pod at startup. The rollout then does not proceed and the running pods keep the old values. A misspelled variable name is not detected; read the public route after the rollout.
+
+The change takes effect after the merge, the Argo CD sync and the canary rollout, which pauses for five minutes with one new pod beside an old one. Until it ends, the answer depends on the pod. Clients may then keep a cached answer for five more minutes. Lowering or removing a minimum takes the same way. Installed app versions without this check are not affected by it.

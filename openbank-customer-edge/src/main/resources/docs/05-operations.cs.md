@@ -200,3 +200,19 @@ Příchozí blok `quarkus.oidc` (JWT zákazníků z realmu zákazníků) neuvád
 ## Identita auditní události
 
 `EdgeAuditPublisher` vygeneruje pro každou auditní událost jedno UUIDv7 `eventId` (`Ids.newId()`) a zapíše ho do jediného těla odeslaného na `openbank.customer.audit`. audit-service používá `eventId` od producenta jako neměnné ID auditního záznamu (má přednost před `ce-id` i před adresou Kafka topic/partition/offset), takže opakované doručení z brokeru nebo replay z dead-letter fronty podle samotného těla skončí na stejném řádku a nevznikne duplicita v append-only úložišti. Položka `details` pojmenovaná `eventId` se ignoruje; vygenerované ID nelze přepsat.
+
+## Zvýšení minimální verze aplikace
+
+Hodnoty pro `GET /customer/v1/app/version-policy` jsou proměnné prostředí kontejneru `customer-edge` v `openbank-infra/gitops/components/customer-edge/customer-edge.yaml`. Všechny jsou volitelné. Pro druhou platformu je místo `IOS` v názvu `ANDROID`.
+
+| Proměnná | Hodnota |
+|---|---|
+| `OPENBANK_EDGE_APP_VERSION_POLICY_IOS_MINIMUM_VERSION` | nejnižší podporovaná verze `x.y.z`; bez hodnoty žádné minimum neplatí |
+| `OPENBANK_EDGE_APP_VERSION_POLICY_IOS_LATEST_VERSION` | verze v obchodě `x.y.z`; jen informace |
+| `OPENBANK_EDGE_APP_VERSION_POLICY_IOS_STORE_URL` | https adresa stránky v obchodě |
+
+Hodnoty v YAML pište v uvozovkách. Minimum zvyšte až ve chvíli, kdy je daná verze v obchodě pro všechny: zákazníci pod ním aplikaci nepoužijí, dokud ji neaktualizují. Ve stejné změně nastavte i poslední verzi, aby se odhalil překlep, který by minimum posunul nad ni.
+
+Chybný tvar verze, minimum vyšší než poslední verze nebo adresa bez https zastaví nový pod při startu. Rollout pak nepokračuje a běžící pody drží staré hodnoty. Překlep v názvu proměnné se nepozná; po rolloutu si přečtěte veřejnou cestu.
+
+Změna platí po merge, synchronizaci Argo CD a canary rolloutu, který na pět minut čeká s jedním novým podem vedle starého. Do jeho konce závisí odpověď na podu. Klienti pak mohou ještě pět minut držet odpověď v cache. Snížení nebo zrušení minima jde stejnou cestou. Nainstalovaných verzí aplikace bez této kontroly se nic z toho netýká.

@@ -17,6 +17,7 @@ A **Keycloak Bearer token** from the `openbank-customers` realm. The issuer is p
 | Route | Auth |
 |---|---|
 | `POST /onboarding/start` | **anonymous** (`@PermitAll`, hosted in `OnboardingResource`) |
+| `GET /app/version-policy`, `GET /app-copy` | **anonymous** (`@PermitAll`, own resource classes) |
 | everything else | `ROLE_CUSTOMER` required (`@RolesAllowed`, class-level on `CustomerEdgeResource`) |
 
 Lazy authentication (`quarkus.http.auth.proactive=false`) keeps the public route truly anonymous while all other routes still 401 without a valid customer token.
@@ -190,6 +191,16 @@ It does publish customer-audit and telemetry records, described in `openbank-con
 `GET /customer/v1/app-copy` is anonymous and returns only `{version, messages}` projected from the published customer communication style. It exposes no customer information or internal persona instructions. Successful published responses are cacheable for 60 seconds. An absent or retired publication returns version zero and an empty map, explicitly clearing client overrides.
 
 The communication upstream is supplied through `COMMUNICATION_SERVICE_URL` at runtime. A missing configuration or unavailable upstream returns 503; an invalid upstream document returns 502. Clients retain validated cached or bundled copy on either error and must not delay startup waiting for this optional request. The upstream read uses the edge service identity without a customer party header.
+
+## Supported app versions
+
+`GET /customer/v1/app/version-policy` is anonymous. The app calls it before sign-in to learn whether its version is still supported. It returns the same answer to every caller, reads nothing from the request and calls no upstream. Responses are cacheable for five minutes.
+
+```json
+{"ios": {"minimumVersion": "1.4.0", "latestVersion": "1.10.2", "storeUrl": "https://apps.example/openbank"}, "android": {}}
+```
+
+The app compares `minimumVersion` with its own marketing version, part by part as numbers, and blocks only when its own is lower. An absent field means no requirement. The app must stay usable when the call fails or the answer is unreadable. Without configuration both platforms are empty. How to raise a minimum: [Operations](05-operations.en.md#raising-the-minimum-app-version).
 
 ## Customer pension API (ADR-0334 S6)
 
