@@ -4,6 +4,7 @@
 
 package com.openbank.lending.infrastructure.adapter
 
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.lending.application.port.out.LedgerPostResult
 import com.openbank.lending.application.port.out.LedgerPosting
 import com.openbank.lending.application.port.out.LedgerReceipt
@@ -14,6 +15,7 @@ import com.openbank.lending.infrastructure.client.LedgerCallGuard
 import com.openbank.lending.infrastructure.client.LendingGlChart
 import com.openbank.lending.infrastructure.client.LendingLedgerConfig
 import com.openbank.lending.infrastructure.client.PostJournalRequest
+import com.openbank.libs.api.error.NulByteObjectMapperCustomizer
 import com.openbank.libs.domain.money.Money
 import io.mockk.CapturingSlot
 import io.mockk.every
@@ -206,11 +208,22 @@ class RestLedgerPostingAdapterTest {
         assertThat(answer(null)).isEqualTo(LedgerPostResult.UNCONFIRMED)
     }
 
+    // With the fleet's own String deserializer; LoanExitIT repeats it with the service's injected mapper.
+    @Test
+    fun `an amount sent as a number is read as the booked amount`() {
+        val mapper = jacksonObjectMapper().also { NulByteObjectMapperCustomizer().customize(it) }
+
+        val receipt = LedgerAnswers.adapter(LedgerAnswers.READABLE, clock, mapper)
+            .postForReceipt(posting()).await().indefinitely()
+
+        assertThat(receipt).isEqualTo(LedgerReceipt(LedgerPostResult.REPLAYED, Money.of("11900.00", "EUR")))
+    }
+
     @Test
     fun `lines that cannot be read fail no posting that the ledger has booked`() {
         val softly = SoftAssertions()
-        UnreadableLedgerAnswers.lines.forEach { (case, lines) ->
-            val real = UnreadableLedgerAnswers.adapter(lines, clock)
+        LedgerAnswers.unreadable.forEach { (case, lines) ->
+            val real = LedgerAnswers.adapter(lines, clock)
             val accrual = posting(PostingKind.INTEREST_ACCRUAL)
                 .copy(accountingDate = java.time.LocalDate.parse("2026-05-30"))
 

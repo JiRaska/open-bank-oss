@@ -20,7 +20,7 @@ import com.openbank.lending.domain.model.Loan
 import com.openbank.lending.domain.model.LoanApplication
 import com.openbank.lending.domain.model.LoanExitKind
 import com.openbank.lending.domain.model.LoanStatus
-import com.openbank.lending.infrastructure.adapter.UnreadableLedgerAnswers
+import com.openbank.lending.infrastructure.adapter.LedgerAnswers
 import com.openbank.lending.infrastructure.compliance.CompliancePackGuard
 import com.openbank.lending.infrastructure.persistence.entity.SettlementQuoteEntity
 import com.openbank.lending.infrastructure.persistence.repository.SettlementQuoteRepository
@@ -266,11 +266,11 @@ class LoanExitTest {
     @Test
     fun `an exit is completed when the amount in the ledger's answer cannot be read`() {
         val softly = SoftAssertions()
-        UnreadableLedgerAnswers.lines.forEach { (case, lines) ->
+        LedgerAnswers.unreadable.forEach { (case, lines) ->
             loan = loan.copy(status = LoanStatus.SETTLEMENT_QUOTED)
             quote.settledAt = null
             receipts.exits.clear()
-            val adapter = UnreadableLedgerAnswers.adapter(lines, clock)
+            val adapter = LedgerAnswers.adapter(lines, clock)
             every { ledger.postForReceipt(any()) } answers { adapter.postForReceipt(firstArg()) }
             val before = earlierJournals("unknown")
 

@@ -4,11 +4,15 @@
 
 package com.openbank.lending.integration
 
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.lending.application.port.out.LedgerPosting
 import com.openbank.lending.application.port.out.PostingKind
 import com.openbank.lending.application.usecase.LoanExitIncompleteException
 import com.openbank.lending.application.usecase.TerminationService
+import com.openbank.lending.infrastructure.adapter.LedgerAnswers
 import com.openbank.lending.it.TestRecordingLedgerPostingPort
 import com.openbank.libs.domain.identifiers.LoanId
+import com.openbank.libs.domain.money.Money
 import com.openbank.libs.lending.compliance.CompliancePackRegistry
 import com.openbank.libs.messaging.SyntheticTaintKafkaRail
 import com.openbank.libs.testing.containers.PostgresRedisTestResource
@@ -36,6 +40,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.sql.SQLException
+import java.time.Clock
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.util.UUID
@@ -53,6 +58,8 @@ class LoanExitIT {
     @Inject lateinit var db: DataSource
 
     @Inject lateinit var ledger: TestRecordingLedgerPostingPort
+
+    @Inject lateinit var mapper: ObjectMapper
 
     @Inject lateinit var packs: CompliancePackRegistry
 
@@ -165,6 +172,16 @@ class LoanExitIT {
                 ),
             ).isEqualTo(decidedAs.toString())
         }
+    }
+
+    @Test
+    fun `the service's own mapper reads the amount the ledger sends as a number`() {
+        val posting = LedgerPosting("it-ref", UUID.randomUUID(), Money.of("1.00", "EUR"), PostingKind.SETTLEMENT)
+
+        val receipt = LedgerAnswers.adapter(LedgerAnswers.READABLE, Clock.systemUTC(), mapper)
+            .postForReceipt(posting).await().indefinitely()
+
+        assertThat(receipt.booked).isEqualTo(Money.of("11900.00", "EUR"))
     }
 
     // --- withdrawal --------------------------------------------------------------------------------

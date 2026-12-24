@@ -80,7 +80,8 @@ data class JournalResponse(
 )
 
 /**
- * Read only to compare amounts, so it accepts whatever the ledger sends: the journal is booked by then, and a
- * line that cannot be read must not fail the posting. [amount] is text for the same reason.
+ * Read only to compare amounts. Every caller parses it after the journal is booked, so a missing field or an
+ * [amount] that is not a number must not fail the parsing. The ledger sends the amount as a JSON number, which
+ * Jackson turns into its text unchanged.
  */
 data class JournalLineResponse(val side: String? = null, val amount: String? = null, val currencyCode: String? = null)

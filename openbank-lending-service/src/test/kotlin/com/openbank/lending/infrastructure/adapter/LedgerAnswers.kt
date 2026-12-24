@@ -4,6 +4,7 @@
 
 package com.openbank.lending.infrastructure.adapter
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
 import com.openbank.lending.infrastructure.client.JournalResponse
@@ -17,9 +18,9 @@ import org.jboss.resteasy.reactive.RestResponse
 import java.time.Clock
 import java.util.UUID
 
-/** Answers of a ledger that has booked the journal but describes its lines in a way lending cannot read. */
-internal object UnreadableLedgerAnswers {
-    val lines = mapOf(
+/** Answers of a ledger that has booked the journal, most of them with lines that lending cannot read. */
+internal object LedgerAnswers {
+    val unreadable = mapOf(
         "not a number" to """[{"side":"DEBIT","amount":"abc","currencyCode":"EUR"}]""",
         "needs rounding" to """[{"side":"DEBIT","amount":1.005,"currencyCode":"EUR"}]""",
         "unknown currency" to """[{"side":"DEBIT","amount":1.00,"currencyCode":"?"}]""",
@@ -31,11 +32,15 @@ internal object UnreadableLedgerAnswers {
         "null line" to "[null]",
     )
 
+    /** As the ledger writes them: a number with the scale of its column. */
+    const val READABLE = """[{"side":"DEBIT","amount":11900.000000,"currencyCode":"EUR"},""" +
+        """{"side":"CREDIT","amount":11900.000000,"currencyCode":"EUR"}]"""
+
     /** The real adapter; every posting is answered as a replay with [lines], read as the REST client reads it. */
-    fun adapter(lines: String, clock: Clock): RestLedgerPostingAdapter {
+    fun adapter(lines: String, clock: Clock, mapper: ObjectMapper = jacksonObjectMapper()): RestLedgerPostingAdapter {
         val guard = mockk<LedgerCallGuard>()
         val config = mockk<LendingLedgerConfig> { every { systemActorId() } returns UUID(0, 1) }
-        fun answer(request: PostJournalRequest): JournalResponse = jacksonObjectMapper().readValue(
+        fun answer(request: PostJournalRequest): JournalResponse = mapper.readValue(
             """{"id":"${UUID.randomUUID()}","transactionId":"${request.transactionId}","status":"POSTED",""" +
                 """"entryDate":"${request.entryDate}","lines":$lines}""",
         )
@@ -46,6 +51,6 @@ internal object UnreadableLedgerAnswers {
                     .header("Idempotent-Replayed", "true").build(),
             )
         }
-        return RestLedgerPostingAdapter(guard, config, clock).also { it.objectMapper = jacksonObjectMapper() }
+        return RestLedgerPostingAdapter(guard, config, clock).also { it.objectMapper = mapper }
     }
 }
