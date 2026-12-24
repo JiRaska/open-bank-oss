@@ -68,15 +68,14 @@ class DisputeRefundService(
         val stored = refunds.receive(
             request = request,
             decide = { original, alreadyRefunded -> DisputeRefundPolicy.refusal(request, original, alreadyRefunded) },
-            refused = { reason ->
-                outcome(DisputeRefund(request, DisputeRefundStatus.REFUSED, reason), mapper, clock)
-            },
+            answer = { outcome(it, mapper, clock) },
         )
-        if (request.attempt < stored.request.attempt) {
-            log.infof("Attempt %d of dispute %s was already replaced", request.attempt, request.disputeId)
+        if (request.attempt != stored.request.attempt) {
+            // An older copy, or a later attempt that was refused without touching the stored one.
+            log.infof("Attempt %d of dispute %s changed nothing", request.attempt, request.disputeId)
             return stored
         }
-        // Also a new attempt while the previous one was not refused: it may be paid at this moment.
+        // Its outcome was or will be reported for the stored facts, so the dispute does not hang.
         check(stored.request.sameFactsAs(request)) {
             "Dispute ${request.disputeId} already asked for a different refund"
         }

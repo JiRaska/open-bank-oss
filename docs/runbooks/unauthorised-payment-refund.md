@@ -41,12 +41,22 @@ and the legal one runs from the first report.
 | `ALREADY_REFUNDED` | The payment was reversed, or another dispute claimed it. Check that the money arrived, then `PUT` the status `RESOLVED_MERCHANT` |
 | `ORIGINAL_NOT_COMPLETED` | Wait until the payment is final, then correct the claim with the same amount to ask again |
 | `DECIDED_BEFORE_REFUNDS` | The claim was accepted before refunds were booked. See "Before switching on" |
+| `REQUEST_CHANGED` | A later request named another payment, account or deadline than the first one. dispute-service never does that, so this is a defect. Report it, and correct the claim with the same amount to ask again |
 | `FOUR_EYES_MISSING` | dispute-service always sends two people, so this is a defect. Report it, and correct the claim with the same amount to ask again |
 | `ORIGINAL_NOT_FOUND`, `ACCOUNT_MISMATCH`, `ORIGINAL_NOT_A_CUSTOMER_PAYMENT` | The dispute names a wrong payment or account, which cannot be changed. Open a dispute for the right payment, work it against the due date of **this** one, and close this one only after the refund is paid |
 
 `RESOLVED_MERCHANT` is only for a claim that is wrong or already paid, never to clear the alert.
 
 ## Manual refund
+
+Before every manual payment:
+
+1. Read the timeline of the dispute. If an earlier request was already paid by hand, record that payment
+   instead of paying again. A claim that was closed and reopened comes back here for that reason.
+2. Look for a booking: `SELECT refund_transaction_id FROM dispute_refunds WHERE dispute_id = '<id>';`. If
+   there is one, `GET /api/v1/journals/transaction/{refund_transaction_id}` must return no journal. The
+   service checks this too, but a posting that timed out can still arrive after its check. If there is a
+   journal, do not pay: the customer has the money. Report it.
 
 | Reason | What to do |
 |---|---|
@@ -71,10 +81,14 @@ dispute-service asks for a refund once two people accepted the claim. The reques
   `stays RECEIVED and is retried`. Nothing is lost.
 - **`BOOKING` for minutes:** the payment workflow `payment-<refund_transaction_id>` is waiting for the
   ledger. Look at it in Temporal.
-- **`REFUSED`** is decided again only when dispute-service sends a higher `attempt`.
+- **`REFUSED`** is decided again only when dispute-service sends a higher `attempt`. In any other state a
+  higher attempt is answered but never booked.
 - **No row:** the request was dead-lettered to
   `openbank.dlq.transaction-service.dispute-refund-requests-in`. Fix the cause and replay the record;
   a replay cannot pay twice.
+- **Old records in that topic:** on its first start the consumer reads `UNAUTHORIZED` requests sent before
+  refunds existed. They have no `refundAttempt` and are dead-lettered. Do not replay them: their claims
+  are the `DECIDED_BEFORE_REFUNDS` ones below.
 - **A payment that was refunded cannot be reversed** (409), and a reversed one is not refunded. If the
   payment also comes back from the scheme, settle that return by hand.
 
@@ -91,3 +105,10 @@ WHERE refund_reason = 'DECIDED_BEFORE_REFUNDS' ORDER BY refund_due_date;
 
 Look up whether each customer was already paid by hand. Then correct the claim with the debited
 amount, approve it, and wait for `MANUAL_DUE`. Record the earlier payment, or pay now and record that.
+
+Two gaps must be closed in the code first. Until then staff cover them, and the switch stays off:
+
+- A final refusal by the ledger can race an earlier posting that timed out: the journal arrives after the
+  check, and a person pays as well.
+- When account-service cannot name the owner of the receiving account of a transfer, the own-account
+  check cannot finish and the refund stays `RECEIVED`.

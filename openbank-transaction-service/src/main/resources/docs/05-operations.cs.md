@@ -111,6 +111,7 @@ zadávání syntetických transakcí a dokončete běžící syntetická workflo
 - Jedna platba má nejvýše jedno platné vrácení, včetně částečných a ručních, a vrácenou platbu nelze stornovat.
 - Zaúčtování, které hlavní kniha trvale odmítne, a převod mezi dvěma účty téhož zákazníka dostanou také pracovníci jako `MANUAL_DUE`.
 - O odmítnutém požadavku se znovu rozhoduje jen s vyšším `refundAttempt`, poté co dispute-service nárok opraví.
+- Vyšší `refundAttempt` v jiném stavu dostane odpověď, ale nikdy se nezaúčtuje: znovu `MANUAL_DUE`, dokud platbu dluží pracovník, jinak `REFUSED`.
 - Stavy a postup: `docs/runbooks/unauthorised-payment-refund.md`.
 
 ## Deploy

@@ -31,18 +31,23 @@ class DisputeRefundRepositoryImpl(private val outbox: TransactionOutboxRepositor
     override suspend fun receive(
         request: DisputeRefundRequest,
         decide: (original: Transaction?, alreadyRefunded: Boolean) -> DisputeRefundRefusal?,
-        refused: (DisputeRefundRefusal) -> OutboxMessage,
+        answer: (DisputeRefund) -> OutboxMessage,
     ): DisputeRefund = Panache.withTransaction {
         // Taken before anything is read: two disputes about one payment, or a refund and a reversal
         // of it, are decided one after the other.
         lockOriginal(request.originalTransactionId).flatMap { original ->
             findById(request.disputeId, LockModeType.PESSIMISTIC_WRITE).flatMap { stored ->
-                if (stored != null && !stored.mayBeDecidedAgain(request)) {
-                    Uni.createFrom().item(stored.toDomain())
-                } else {
-                    returned(request.originalTransactionId).flatMap { alreadyRefunded ->
-                        store(stored, request, decide(original?.toDomain(), alreadyRefunded), refused)
+                when {
+                    stored == null || stored.mayBeDecidedAgain(request) ->
+                        returned(request.originalTransactionId).flatMap { alreadyRefunded ->
+                            store(stored, request, decide(original?.toDomain(), alreadyRefunded), answer)
+                        }
+                    request.attempt > stored.attempt -> {
+                        // The claim a MANUAL_DUE row holds is this dispute's own.
+                        val held = stored.status == DisputeRefundStatus.MANUAL_DUE.name
+                        answerLater(stored, request, decide(original?.toDomain(), !held), answer)
                     }
+                    else -> Uni.createFrom().item(stored.toDomain())
                 }
             }
         }
@@ -107,16 +112,11 @@ class DisputeRefundRepositoryImpl(private val outbox: TransactionOutboxRepositor
         stored: DisputeRefundEntity?,
         request: DisputeRefundRequest,
         refusal: DisputeRefundRefusal?,
-        refused: (DisputeRefundRefusal) -> OutboxMessage,
+        answer: (DisputeRefund) -> OutboxMessage,
     ): Uni<DisputeRefund> {
         val now = Instant.now(clock)
         val row = (stored ?: request.newRow(now)).apply {
-            fullRefund = request.fullRefund
-            amount = request.amount
-            currencyCode = request.currencyCode
-            makerId = request.makerId
-            checkerId = request.checkerId
-            attempt = request.attempt
+            take(request)
             status = (if (refusal == null) DisputeRefundStatus.RECEIVED else DisputeRefundStatus.REFUSED).name
             refusalReason = refusal?.name
             updatedAt = now
@@ -125,21 +125,58 @@ class DisputeRefundRepositoryImpl(private val outbox: TransactionOutboxRepositor
             if (refusal == null) {
                 invalidateReaders(request.originalTransactionId)
             } else {
-                outbox.persistMessageUni(refused(refusal))
+                outbox.persistMessageUni(answer(row.toDomain()))
             }
         }
         return announced.map { row.toDomain() }
     }
+
+    /**
+     * Answers a later attempt whose row is not REFUSED, so the dispute never waits for nothing. It
+     * books nothing: a person may already have paid the earlier attempt. A MANUAL_DUE row stays
+     * MANUAL_DUE and keeps its claim on the payment, also when the new request itself is [refusal].
+     */
+    private fun answerLater(
+        stored: DisputeRefundEntity,
+        request: DisputeRefundRequest,
+        refusal: DisputeRefundRefusal?,
+        answer: (DisputeRefund) -> OutboxMessage,
+    ): Uni<DisputeRefund> {
+        val reason = if (stored.isAbout(request)) refusal else DisputeRefundRefusal.REQUEST_CHANGED
+        if (stored.status == DisputeRefundStatus.MANUAL_DUE.name && stored.isAbout(request)) {
+            stored.take(request)
+            stored.updatedAt = Instant.now(clock)
+        }
+        val answered = if (reason == null) {
+            stored.toDomain()
+        } else {
+            DisputeRefund(request, DisputeRefundStatus.REFUSED, reason)
+        }
+        return outbox.persistMessageUni(answer(answered)).map { stored.toDomain() }
+    }
 }
 
-/** Only a refused request is decided again: any other one is, or may be, on its way to the customer. */
+/** Only a refused request is decided again and may be booked: any other one is, or may be, on its way to the customer. */
 private fun DisputeRefundEntity.mayBeDecidedAgain(request: DisputeRefundRequest): Boolean =
     status == DisputeRefundStatus.REFUSED.name &&
         request.attempt > attempt &&
-        // The payment, the account and the deadline belong to the dispute and never change.
-        request.originalTransactionId == originalTransactionId &&
+        isAbout(request)
+
+/** The payment, the account and the deadline belong to the dispute and never change. */
+private fun DisputeRefundEntity.isAbout(request: DisputeRefundRequest): Boolean =
+    request.originalTransactionId == originalTransactionId &&
         request.accountId == accountId &&
         request.dueDate == dueDate
+
+/** What another attempt may ask for differently. */
+private fun DisputeRefundEntity.take(request: DisputeRefundRequest) {
+    fullRefund = request.fullRefund
+    amount = request.amount
+    currencyCode = request.currencyCode
+    makerId = request.makerId
+    checkerId = request.checkerId
+    attempt = request.attempt
+}
 
 private fun DisputeRefundRequest.newRow(now: Instant): DisputeRefundEntity {
     val request = this

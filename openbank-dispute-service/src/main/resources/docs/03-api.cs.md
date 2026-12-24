@@ -74,7 +74,7 @@ Legacy záznamy smějí tvořit pouze počáteční část řetězce; legacy zá
 { "status": "RESOLVED_CUSTOMER", "resolution": "CHARGEBACK", "chargebackAmount": 129.90, "resolvedBy": "operator-42" }
 ```
 
-Částka v požadavku je kladná, nejvýše se 16 číslicemi před desetinnou čárkou a 4 za ní. Cokoli jiného je `400`.
+Částka v požadavku je kladná, nejvýše se 16 číslicemi před desetinnou čárkou a 4 za ní. Cokoli jiného je `400`, u `.../refund/correct` je to `422`.
 
 `status` ∈ `OPEN | UNDER_REVIEW | PENDING_CUSTOMER | PENDING_MERCHANT | RESOLVED_CUSTOMER | RESOLVED_MERCHANT | WITHDRAWN | ESCALATED`. Dosažení `RESOLVED_*` nebo `WITHDRAWN` orazítkuje `resolvedAt`.
 

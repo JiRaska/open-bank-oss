@@ -54,6 +54,9 @@ enum class DisputeRefundRefusal {
     ACCOUNT_MISMATCH,
     CURRENCY_MISMATCH,
     AMOUNT_MISMATCH,
+
+    /** A later attempt names another payment, account or deadline than the dispute's first one. */
+    REQUEST_CHANGED,
     ACCOUNT_NOT_CREDITABLE,
 
     /** The ledger refused the posting, or the payment workflow ended without one. Nothing was posted. */

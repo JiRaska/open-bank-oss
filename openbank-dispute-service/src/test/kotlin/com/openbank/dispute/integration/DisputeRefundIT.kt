@@ -226,6 +226,26 @@ class DisputeRefundIT {
     }
 
     @Test
+    fun `a handed-over refund decided for the merchant can be reopened, and only the new answer counts`() {
+        val id = openAndResolve()
+        approve(id)
+        val own = RefundOutcome(id, 1, RefundStatus.MANUAL_DUE, null, DisputeRefund.OWN_ACCOUNT_TRANSFER)
+        await(refunds.recordOutcome(own))
+        listOf(DisputeStatus.RESOLVED_MERCHANT, DisputeStatus.UNDER_REVIEW).forEach {
+            await(decisions.update(id, UpdateDisputeRequest(status = it)))
+        }
+        resolveOverHttp(id, "UPHELD").statusCode(200)
+        approve(id)
+        assertThat(requests(id).map { it.path("refundAttempt").asInt() }).containsExactlyInAnyOrder(1, 2)
+
+        await(refunds.recordOutcome(own))
+        assertThat(load(id).refund?.status).isEqualTo(RefundStatus.REQUESTED)
+        await(refunds.recordOutcome(own.copy(attempt = 2)))
+        assertThat(load(id).refund?.status).isEqualTo(RefundStatus.MANUAL_DUE)
+        manualPayment(id).statusCode(200)
+    }
+
+    @Test
     fun `the database refuses a manual payment confirmed by the person who recorded it`() {
         val id = openAndResolve()
         val sql = "UPDATE disputes SET refund_status = 'PAID_MANUALLY', refund_manual_recorded_by = 'a', " +

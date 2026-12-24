@@ -44,14 +44,18 @@ class DisputeRefundResource(private val refunds: RefundUseCase, private val iden
     @Authorize(action = "dispute.refund.correct", resource = "#id")
     @Operation(summary = "Correct the claimed amount and currency on the same dispute")
     fun correct(@PathParam("id") id: UUID, request: CorrectClaimRequest): Uni<Response> =
-        answer(refunds.correctClaim(id, request, identity.principal.name))
+        answer(Uni.createFrom().deferred { refunds.correctClaim(id, request, identity.principal.name) })
 
     @POST
     @Path("/manual-payment")
     @Authorize(action = "dispute.refund.recordManual", resource = "#id")
     @Operation(summary = "Record that a refund handed over to staff was paid; another person must confirm it")
     fun recordManualPayment(@PathParam("id") id: UUID, request: ManualRefundRequest): Uni<Response> =
-        answer(refunds.recordManualPayment(id, request.reference, identity.principal.name))
+        answer(
+            Uni.createFrom().deferred {
+                refunds.recordManualPayment(id, request.reference, identity.principal.name)
+            },
+        )
 
     @POST
     @Path("/manual-payment/confirm")
@@ -70,7 +74,10 @@ class DisputeRefundResource(private val refunds: RefundUseCase, private val iden
 
 private const val UNPROCESSABLE_ENTITY = 422
 
-/** 404 for an unknown dispute, 422 for a decision that breaks a rule, 409 for one that comes at the wrong time. */
+/**
+ * 404 for an unknown dispute, 422 for a decision that breaks a rule, 409 for one that comes at the wrong time.
+ * A call that checks its arguments before it returns a Uni must be deferred, or its refusal passes by.
+ */
 internal fun answer(result: Uni<out Dispute?>): Uni<Response> = result
     .map { dispute -> dispute?.let { Response.ok(it).build() } ?: Response.status(Response.Status.NOT_FOUND).build() }
     .onFailure(IllegalArgumentException::class.java).recoverWithItem { e -> refusal(UNPROCESSABLE_ENTITY, e) }

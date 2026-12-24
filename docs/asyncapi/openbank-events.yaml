@@ -2455,7 +2455,7 @@ components:
         refundTransactionId:
           type: [string, 'null']
           format: uuid
-          description: Set for POSTED.
+          description: The booked refund. Set for POSTED, and for MANUAL_DUE after a failed booking.
         accountId:
           type: string
           format: uuid

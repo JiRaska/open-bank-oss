@@ -144,9 +144,58 @@ class DisputeRefundRecoveryIT {
         receive(request)
         assertThatThrownBy { receive(request.copy(fullRefund = false, amount = BigDecimal.ONE)) }
             .hasMessageContaining("different refund")
-        // Nor under the next attempt: this one may be paid at any moment.
-        assertThatThrownBy { receive(request.copy(attempt = 2)) }.hasMessageContaining("different refund")
+        assertThat(fixture.answers(request.disputeId)).isEmpty()
+        // Nor under the next attempt, because this one may be paid at any moment. That one is answered.
+        receive(request.copy(attempt = 2, fullRefund = false, amount = BigDecimal.ONE))
+        assertThat(fixture.answers(request.disputeId)).containsExactly("2 REFUSED ALREADY_REFUNDED")
+        assertThat(receive(request).request.amount).isEqualByComparingTo(request.amount)
         assertThat(fixture.refund(request.disputeId)?.status).isEqualTo("RECEIVED")
+    }
+
+    @Test
+    fun `a later attempt after a hand-over goes to a person again and is never booked`() {
+        val first = transfer(sameOwner = true)
+        fixture.onVertx { service.handOverReceived() }
+        val second = first.copy(attempt = 2, makerId = "third", checkerId = "fourth")
+
+        val answered = listOf("1 MANUAL_DUE OWN_ACCOUNT_TRANSFER", "2 MANUAL_DUE OWN_ACCOUNT_TRANSFER")
+        // The second attempt, its duplicate, and an old copy of the first one that arrives after it.
+        listOf(second, second, first).forEach {
+            assertThat(receive(it).request.attempt).isEqualTo(2)
+            assertThat(fixture.answers(first.disputeId)).isEqualTo(answered)
+        }
+        fixture.onVertx { service.bookReceived() }
+        assertThat(fixture.refund(first.disputeId))
+            .isEqualTo(StoredRefund("MANUAL_DUE", "OWN_ACCOUNT_TRANSFER", null))
+        assertThat(fixture.returnsOf(first.originalTransactionId)).isZero()
+
+        fixture.onVertx { service.recordManualPayment(first.disputeId) }
+        receive(second.copy(attempt = 3))
+        assertThat(fixture.answers(first.disputeId)).isEqualTo(answered + "3 REFUSED ALREADY_REFUNDED")
+        assertThat(fixture.refund(first.disputeId)?.status).isEqualTo("PAID_MANUALLY")
+    }
+
+    @Test
+    fun `a later attempt with other facts is refused visibly and the payment stays claimed`() {
+        val payment = fixture.completedPayment()
+        val request = refundRequest(payment)
+        receive(request)
+        fixture.onVertx { service.handOverReceived() }
+
+        receive(request.copy(attempt = 2, amount = BigDecimal("700.01")))
+        receive(request.copy(attempt = 3, dueDate = request.dueDate.plusDays(1)))
+        receive(request.copy(attempt = 3, originalTransactionId = fixture.completedPayment().id))
+        receive(request.copy(attempt = 4))
+
+        assertThat(fixture.answers(request.disputeId)).containsExactly(
+            "1 MANUAL_DUE AUTOMATIC_REFUND_OFF",
+            "2 REFUSED AMOUNT_MISMATCH",
+            "3 REFUSED REQUEST_CHANGED",
+            "3 REFUSED REQUEST_CHANGED",
+            "4 MANUAL_DUE AUTOMATIC_REFUND_OFF",
+        )
+        assertThat(receive(refundRequest(payment)).refusal).isEqualTo(DisputeRefundRefusal.ALREADY_REFUNDED)
+        assertThat(fixture.returnsOf(payment.id)).isZero()
     }
 
     @Test

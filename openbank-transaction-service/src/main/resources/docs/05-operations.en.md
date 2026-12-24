@@ -121,6 +121,7 @@ worker before running a version that does not understand the origin column.
 - One payment has at most one live refund, partial and manual ones included, and a refunded payment cannot be reversed.
 - A posting the ledger refuses for good, and a transfer between two accounts of one customer, also go to staff as `MANUAL_DUE`.
 - A refused request is decided again only under a higher `refundAttempt`, after dispute-service corrected the claim.
+- A higher `refundAttempt` in any other state is answered but never booked: `MANUAL_DUE` again while a person owes the payment, otherwise `REFUSED`.
 - States and what to do: `docs/runbooks/unauthorised-payment-refund.md`.
 
 ## Deploy

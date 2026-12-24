@@ -177,7 +177,7 @@ components:
           outcome: {type: string, enum: [POSTED, REFUSED, MANUAL_DUE]}
           reason: {type: [string, 'null'], description: Set for REFUSED and MANUAL_DUE.}
           originalTransactionId: {type: string, format: uuid}
-          refundTransactionId: {type: [string, 'null'], format: uuid, description: Set for POSTED.}
+          refundTransactionId: {type: [string, 'null'], format: uuid, description: The booked refund. Set for POSTED, and for MANUAL_DUE after a failed booking.}
           accountId: {type: string, format: uuid}
           amount: {type: number}
           currencyCode: {type: string}

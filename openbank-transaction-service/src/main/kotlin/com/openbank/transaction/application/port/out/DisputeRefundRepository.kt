@@ -17,14 +17,15 @@ interface DisputeRefundRepository {
 
     /**
      * Stores [request] once. Under a lock on the original payment it runs [decide] and stores the
-     * row as RECEIVED, or as REFUSED together with [refused]'s event. Returns the stored row, which
-     * for a redelivery is the one written the first time. A later attempt of a REFUSED request is
-     * decided again on the same row; an earlier attempt changes nothing.
+     * row as RECEIVED, or as REFUSED together with [answer]'s event. Returns the stored row, which
+     * for a redelivery is the one written the first time. An earlier attempt changes nothing. A later
+     * attempt of a REFUSED request is decided again on the same row. In any other state a later attempt
+     * is only answered: MANUAL_DUE again while a person owes the payment, otherwise REFUSED.
      */
     suspend fun receive(
         request: DisputeRefundRequest,
         decide: (original: Transaction?, alreadyRefunded: Boolean) -> DisputeRefundRefusal?,
-        refused: (DisputeRefundRefusal) -> OutboxMessage,
+        answer: (DisputeRefund) -> OutboxMessage,
     ): DisputeRefund
 
     suspend fun findOpen(status: DisputeRefundStatus, limit: Int): List<DisputeRefund>

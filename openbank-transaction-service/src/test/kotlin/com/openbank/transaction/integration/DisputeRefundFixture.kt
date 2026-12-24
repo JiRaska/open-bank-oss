@@ -51,6 +51,11 @@ class DisputeRefundFixture(private val transactions: TransactionRepository, priv
         disputeId,
     )
 
+    /** "attempt outcome reason" of every reported outcome. */
+    fun answers(disputeId: UUID): List<String> = query(ANSWERS, disputeId) { rows ->
+        generateSequence { if (rows.next()) rows.getString(1) else null }.toList()
+    }
+
     fun ledgerPostings(refundTransactionId: UUID): Int = LedgerWireMockResource.server.findAll(
         postRequestedFor(urlEqualTo(LedgerWireMockResource.JOURNALS_PATH))
             .withRequestBody(matchingJsonPath("$.transactionId", equalTo(refundTransactionId.toString()))),
@@ -100,6 +105,10 @@ class DisputeRefundFixture(private val transactions: TransactionRepository, priv
 
     private companion object {
         const val CONFLICT = 409
+        const val ANSWERS =
+            "SELECT concat_ws(' ', payload::jsonb ->> 'refundAttempt', payload::jsonb ->> 'outcome', " +
+                "payload::jsonb ->> 'reason') FROM transaction_outbox WHERE aggregate_id = ? " +
+                "AND event_type = 'openbank.transactions.dispute-refund.outcome' ORDER BY 1"
         const val REFUND =
             "SELECT status, refusal_reason, refund_transaction_id FROM dispute_refunds WHERE dispute_id = ?"
     }
