@@ -134,10 +134,14 @@ class LoanRepaymentRepositoryImpl(private val sf: Mutiny.SessionFactory) : LoanR
                 .setParameter("request", voidRequestId).setParameter("at", at).executeUpdate()
         }.replaceWith(Unit)
 
-    override fun isVoidStarted(loanId: LoanId): Uni<Boolean> = sf.withSession { s ->
-        s.createNativeQuery("SELECT count(*) FROM loan_ledger_void WHERE loan_id = :loan", Long::class.javaObjectType)
-            .setParameter("loan", loanId.value).singleResult
-    }.map { it > 0 }
+    override fun voidsStarted(loanIds: Collection<UUID>): Uni<Set<UUID>> = if (loanIds.isEmpty()) {
+        Uni.createFrom().item(emptySet())
+    } else {
+        sf.withSession { s ->
+            s.createQuery("SELECT v.loanId FROM LoanLedgerVoidEntity v WHERE v.loanId IN :loans", UUID::class.java)
+                .setParameter("loans", loanIds).resultList
+        }.map { it.toSet() }
+    }
 
     override fun settledOn(loanIds: Collection<UUID>, asOf: LocalDate): Uni<Map<UUID, SettledAmounts>> =
         if (loanIds.isEmpty()) {

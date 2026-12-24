@@ -4,6 +4,8 @@
 
 package com.openbank.lending.application.usecase
 
+import com.openbank.lending.application.port.out.AccrualProgressPort
+import com.openbank.lending.application.port.out.InstallmentRepository
 import com.openbank.lending.application.port.out.LedgerBackfillRequestRepository
 import com.openbank.lending.application.port.out.LedgerBackfillVoidRequestRepository
 import com.openbank.lending.application.port.out.LedgerPostResult
@@ -12,6 +14,7 @@ import com.openbank.lending.application.port.out.LedgerPostingPort
 import com.openbank.lending.application.port.out.LendingOutboxMessage
 import com.openbank.lending.application.port.out.LoanEventEmitter
 import com.openbank.lending.application.port.out.LoanRepository
+import com.openbank.lending.application.port.out.ProvisioningRepository
 import com.openbank.lending.domain.model.Loan
 import com.openbank.lending.domain.model.LoanApplicationId
 import com.openbank.lending.domain.model.LoanInstallment
@@ -36,7 +39,6 @@ import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
-import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.UUID
 
@@ -54,11 +56,17 @@ class LedgerBackfillVoidServiceTest {
         method = AmortizationMethod.ANNUITY, firstDueDate = LocalDate.parse("2026-02-01"),
         status = LoanStatus.ACTIVE, disbursedAt = at, createdAt = at,
     )
-    private val row = LoanInstallment(
+    private var row = LoanInstallment(
         loanId = loan.id, number = 1, dueDate = loan.firstDueDate, openingBalance = eur("100.00"),
         principal = eur("100.00"), interest = eur("1.00"), payment = eur("101.00"), closingBalance = eur("0.00"),
     )
-    private val plan = LedgerBackfillPlanner.plan(today, listOf(Triple(loan, listOf(row), emptyList())), ZoneId.of("UTC"))
+    private val other = loan.copy(id = LoanId.random())
+    private var others = emptyList<Loan>()
+    private val plan = LedgerBackfillPlanner.plan(
+        today,
+        listOf(Triple(loan, listOf(row), emptyList())),
+        LedgerBackfillService.BUSINESS_ZONE,
+    )
     private val source = LedgerBackfillRequestEntity().apply {
         state = ProposalState.EXECUTED
         cutoverDate = today
@@ -74,20 +82,38 @@ class LedgerBackfillVoidServiceTest {
     private val posted = mutableListOf<String>()
     private var duringPosting: () -> Unit = {}
 
-    private val book = mockk<LedgerBackfillBookReader>()
+    /** Runs between the void's unlocked plan and its first locked step. */
+    private var afterPlan: () -> Unit = {}
+
+    private var accrualUnfinished = false
+    private var legFails = false
+
+    private val installments = mockk<InstallmentRepository>()
+    private val provisioning = mockk<ProvisioningRepository>()
+    private val accruals = mockk<AccrualProgressPort>()
     private val ledger = mockk<LedgerPostingPort>()
     private val backfills = mockk<LedgerBackfillRequestRepository>()
     private val voids = mockk<LedgerBackfillVoidRequestRepository>()
     private val loans = mockk<LoanRepository>()
     private val events = mockk<LoanEventEmitter>()
+    private val book = LedgerBackfillBookReader(loans, installments, provisioning, repayments, accruals)
     private val service = LedgerBackfillVoidService(book, ledger, backfills, voids, loans, repayments, events, clock)
 
     @BeforeEach
     fun stub() {
-        every { book.plan(any(), any(), any()) } returns Uni.createFrom().item(plan)
+        every { loans.findRecent(any()) } answers { Uni.createFrom().item(listOf(loan) + others) }
+        every { installments.findByLoans(any()) } answers {
+            Uni.createFrom().item(listOf(row) + others.map { row.copy(loanId = it.id) })
+        }
+        every { installments.findByLoan(any()) } answers { Uni.createFrom().item(listOf(row)) }
+        every { provisioning.findLatestByLoan(any()) } returns Uni.createFrom().nullItem()
+        every { accruals.hasUnfinished(any()) } answers { Uni.createFrom().item(accrualUnfinished) }
         every { backfills.findById(any()) } returns Uni.createFrom().item(source)
         every { voids.findById(any()) } returns Uni.createFrom().item(request)
-        every { voids.claimExecution(any(), any(), any(), any()) } returns Uni.createFrom().item(1)
+        every { voids.claimExecution(any(), any(), any(), any()) } answers {
+            afterPlan()
+            Uni.createFrom().item(1)
+        }
         every { voids.recordExecution(any(), any(), any(), any()) } returns Uni.createFrom().item(1)
         every { events.emit(any<LendingOutboxMessage>()) } returns Uni.createFrom().item(Unit)
         every { loans.withLocked<Any>(any(), any()) } answers {
@@ -98,9 +124,13 @@ class LedgerBackfillVoidServiceTest {
             Uni.createFrom().item(loan)
         }
         every { ledger.postReportingReplay(any()) } answers {
-            posted += firstArg<LedgerPosting>().reference
-            duringPosting()
-            Uni.createFrom().item(LedgerPostResult.POSTED)
+            if (legFails) {
+                Uni.createFrom().failure(IllegalStateException("no answer"))
+            } else {
+                posted += firstArg<LedgerPosting>().reference
+                duringPosting()
+                Uni.createFrom().item(LedgerPostResult.POSTED)
+            }
         }
     }
 
@@ -128,7 +158,7 @@ class LedgerBackfillVoidServiceTest {
 
     @Test
     fun `a pending repayment that arrived after the plan stops the void before any leg`() {
-        repayments.create(pendingRepayment()).await().indefinitely()
+        afterPlan = { repayments.create(pendingRepayment()).await().indefinitely() }
 
         val execution = execute()
 
@@ -142,7 +172,9 @@ class LedgerBackfillVoidServiceTest {
     @Test
     fun `a completed repayment that arrived after the plan stops the void as well`() {
         val repayment = pendingRepayment()
-        repayments.create(repayment).flatMap { repayments.complete(repayment.id, at) }.await().indefinitely()
+        afterPlan = {
+            repayments.create(repayment).flatMap { repayments.complete(repayment.id, at) }.await().indefinitely()
+        }
 
         assertThat(execute().complete).isFalse()
 
@@ -158,5 +190,67 @@ class LedgerBackfillVoidServiceTest {
         assertThat(execute().complete).isFalse()
 
         assertThat(loan.status).isEqualTo(LoanStatus.ACTIVE)
+    }
+
+    @Test
+    fun `interest accrued after the plan stops the void before any leg and leaves no mark`() {
+        afterPlan = { row = row.copy(interestAccrued = true, accruedAt = at) }
+
+        assertThat(execute().complete).isFalse()
+
+        assertThat(posted).isEmpty()
+        assertThat(repayments.isVoidStarted(loan.id).await().indefinitely()).isFalse()
+    }
+
+    @Test
+    fun `an accrual without a receipt stops the void as well, because its journal may exist`() {
+        accrualUnfinished = true
+
+        assertThat(execute().complete).isFalse()
+
+        assertThat(posted).isEmpty()
+        assertThat(repayments.isVoidStarted(loan.id).await().indefinitely()).isFalse()
+    }
+
+    @Test
+    fun `the last step compares the legs again`() {
+        duringPosting = { row = row.copy(interestAccrued = true, accruedAt = at) }
+
+        assertThat(execute().complete).isFalse()
+
+        assertThat(loan.status).isEqualTo(LoanStatus.ACTIVE)
+    }
+
+    @Test
+    fun `a void that failed half way is finished by running it again`() {
+        legFails = true
+        assertThat(execute().complete).isFalse()
+        assertThat(repayments.isVoidStarted(loan.id).await().indefinitely()).isTrue()
+        legFails = false
+
+        assertThat(execute().complete).isTrue()
+
+        assertThat(loan.status).isEqualTo(LoanStatus.UNWOUND)
+    }
+
+    @Test
+    fun `a loan left half way can still be voided after another loan stopped being voidable`() {
+        legFails = true
+        execute()
+        others = listOf(other)
+        repayments.create(pendingRepayment().copy(loanId = other.id)).await().indefinitely()
+
+        val resumed = service.dryRun(source.id).await().indefinitely()
+
+        assertThat(resumed.executable).isTrue()
+        assertThat(resumed.loans.map { it.loanId }).containsExactly(loan.id.value.toString())
+    }
+
+    @Test
+    fun `without a loan left half way, one that is not voidable still refuses the whole plan`() {
+        others = listOf(other)
+        repayments.create(pendingRepayment().copy(loanId = other.id)).await().indefinitely()
+
+        assertThat(service.dryRun(source.id).await().indefinitely().executable).isFalse()
     }
 }

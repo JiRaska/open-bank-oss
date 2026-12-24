@@ -251,6 +251,11 @@ An age above ten minutes means the retries keep failing. Find the rows with
 and check what transaction-service and the ledger hold under their references. There is no endpoint that
 closes such a repayment by hand. Do not edit the row.
 
-A ledger backfill void marks each loan in `loan_ledger_void` before it offsets the first leg. A marked loan
-takes no repayment, write-off, reschedule, settlement or withdrawal, also after a void that stopped half
-way: run the void again to finish it. The void refuses a loan with a pending or completed repayment.
+A ledger backfill void marks each loan in `loan_ledger_void` before it offsets the first leg. Just before
+the mark, and again before the loan becomes `UNWOUND`, the void compares the loan's ledger legs with the
+approved plan under the loan lock. A loan that differs, has a repayment or has an accrual without a
+receipt fails and is not marked. A marked loan takes no repayment, accrual, provisioning, write-off,
+reschedule or termination step. The mark is never removed: a leg without an answer may be in the ledger.
+If a void stops half way, run the same request again, or propose a new void when its date has passed or
+the plan changed. When another loan can no longer be voided, the new plan covers only the marked loans.
+Until then they also show as unprovisioned.

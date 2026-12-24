@@ -30,6 +30,7 @@ import com.openbank.lending.application.port.out.InstallmentRepository
 import com.openbank.lending.application.port.out.LedgerPosting
 import com.openbank.lending.application.port.out.LedgerPostingPort
 import com.openbank.lending.application.port.out.LendingOutboxMessage
+import com.openbank.lending.application.port.out.LoanBeingVoidedException
 import com.openbank.lending.application.port.out.LoanApplicationRepository
 import com.openbank.lending.application.port.out.LoanEventEmitter
 import com.openbank.lending.application.port.out.LoanRepaymentRepository
@@ -1514,6 +1515,8 @@ class LendingService @Inject constructor(
                         Uni.createFrom().nullItem<LoanInstallment>()
                     } else {
                         accrueOne(installment, asOf).map<LoanInstallment?> { it }
+                            // A void started after the selection; the rest of the batch goes on.
+                            .onFailure(LoanBeingVoidedException::class.java).recoverWithNull()
                     }
                 }
                 .collect().asList()
@@ -2076,8 +2079,14 @@ class LendingService @Inject constructor(
                     if (already != null) {
                         Uni.createFrom().item(false)
                     } else {
-                        snapshotFor(current, asOf).flatMap { snapshot ->
-                            postProvisioningDelta(current, period, snapshot)
+                        repayments.isVoidStarted(current.id).flatMap { voiding ->
+                            if (voiding) {
+                                Uni.createFrom().item(false)
+                            } else {
+                                snapshotFor(current, asOf).flatMap { snapshot ->
+                                    postProvisioningDelta(current, period, snapshot)
+                                }
+                            }
                         }
                     }
                 }

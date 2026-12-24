@@ -9,6 +9,7 @@ import com.openbank.lending.application.port.out.AccrualPostingReceipt
 import com.openbank.lending.application.port.out.AccrualProgressPort
 import com.openbank.lending.application.port.out.CloseJobRunPort
 import com.openbank.lending.application.port.out.InstallmentRepository
+import com.openbank.lending.application.port.out.LoanRepository
 import com.openbank.lending.application.port.out.PreparedAccrualPosting
 import com.openbank.libs.close.CloseJobRun
 import com.openbank.libs.domain.identifiers.LoanId
@@ -365,6 +366,7 @@ data class DayRequest(val day: LocalDate)
 @Produces("application/json")
 class AccrualProgressProofResource(
     private val installments: InstallmentRepository,
+    private val loans: LoanRepository,
     private val progress: AccrualProgressPort,
     private val runs: CloseJobRunPort,
 ) {
@@ -387,6 +389,16 @@ class AccrualProgressProofResource(
                 }
             }
         }
+
+    @POST
+    @Path("/accruable")
+    fun accruable(request: DayRequest): Uni<List<String>> = installments.findAccruable(request.day, Int.MAX_VALUE)
+        .map { rows -> rows.map { it.loanId.value.toString() }.distinct() }
+
+    @POST
+    @Path("/unprovisioned")
+    fun unprovisioned(): Uni<List<String>> = loans.findUnprovisioned("2098-01-01", Int.MAX_VALUE)
+        .map { rows -> rows.map { it.id.value.toString() } }
 
     @POST
     @Path("/complete")

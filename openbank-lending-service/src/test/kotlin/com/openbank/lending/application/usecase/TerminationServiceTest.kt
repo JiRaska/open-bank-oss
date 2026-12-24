@@ -336,4 +336,30 @@ class TerminationServiceTest {
         assertThat(LoanTerminationPolicy.isAllowed(LoanStatus.ACTIVE, LoanStatus.WITHDRAWN)).isTrue()
         assertThat(LoanTerminationPolicy.isAllowed(LoanStatus.SETTLEMENT_QUOTED, LoanStatus.CLOSED)).isFalse()
     }
+
+    @Test
+    fun `no termination step changes a loan that is being voided`() {
+        val steps = mapOf<LoanStatus, List<(LoanId) -> Uni<*>>>(
+            LoanStatus.ACTIVE to listOf(
+                { id -> service.requestSettlementQuote(id, "risk") },
+                { id -> service.markDelinquent(id, "risk") },
+                { id -> service.withdraw(id, "risk") },
+            ),
+            LoanStatus.DELINQUENT to listOf({ id -> service.markDefaulted(id, "risk") }),
+            LoanStatus.SETTLEMENT_QUOTED to listOf({ id -> service.settle(id, "risk") }),
+            LoanStatus.FORBEARANCE_ASSESSED to listOf({ id -> service.proposeTermination(id, "DEFAULT_DPD", "risk") }),
+            LoanStatus.TERMINATION_NOTICED to listOf({ id -> service.accelerate(id, "risk") }),
+        )
+        steps.forEach { (status, calls) ->
+            val loan = loan(status)
+            every { loans.findById(loan.id) } returns Uni.createFrom().item(loan)
+            receipts.startVoid(loan.id, UUID.randomUUID(), OffsetDateTime.now(clock)).await().indefinitely()
+            calls.forEach { call ->
+                org.assertj.core.api.Assertions.assertThatThrownBy { call(loan.id).await().indefinitely() }
+                    .hasMessageContaining("is being voided")
+            }
+        }
+        io.mockk.verify(exactly = 0) { loans.update(any()) }
+        io.mockk.verify(exactly = 0) { ledger.post(any()) }
+    }
 }

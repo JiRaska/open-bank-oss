@@ -189,6 +189,10 @@ object LedgerBackfillPlanner {
 
     private fun java.time.OffsetDateTime.dateIn(zone: ZoneId): LocalDate = atZoneSameInstant(zone).toLocalDate()
 
+    /** Whether two plans of one loan book the same legs, whatever day they are booked into. */
+    fun sameLegs(a: LoanBackfillPlan, b: LoanBackfillPlan): Boolean =
+        hash(LocalDate.EPOCH, listOf(a)) == hash(LocalDate.EPOCH, listOf(b))
+
     /** Binds an approval to the exact legs and cut-over; any change in lending's book changes it. */
     fun hash(cutoverDate: LocalDate, loans: List<LoanBackfillPlan>): String {
         val canonical = buildString {

@@ -93,6 +93,8 @@ class LoanRepaymentServiceTest {
     private val provisioning = mockk<ProvisioningRepository>()
 
     private val accrual = object : AccrualProgressPort {
+        override fun hasUnfinished(loanId: LoanId): Uni<Boolean> = Uni.createFrom().item(false)
+
         override fun begin(
             installment: LoanInstallment,
             businessDate: LocalDate,

@@ -200,7 +200,7 @@ class LedgerBackfillVoidService(
     /** The source's own scope, restricted to loans still ACTIVE: a voided loan is UNWOUND and drops out. */
     private fun plan(source: LedgerBackfillRequestEntity, voidDate: LocalDate): Uni<BackfillPlan> {
         val scope = BackfillScope(voidDate, disbursedBefore(source))
-        return book.plan(scope, voidDate) { it.status == LoanStatus.ACTIVE }
+        return book.planVoid(scope, voidDate)
     }
 
     private fun guardExecution(entity: LedgerBackfillVoidRequestEntity, plan: BackfillPlan, executor: String) {
@@ -272,57 +272,87 @@ class LedgerBackfillVoidService(
         originalDate: LocalDate,
         request: LedgerBackfillVoidRequestEntity,
         executor: String,
-    ): Uni<VoidLoanOutcome> = startVoid(LoanId(UUID.fromString(loan.loanId)), request.id)
-        .flatMap { domain ->
-            var failed = false
-            Multi.createFrom().iterable(loan.legs)
-                .onItem().transformToUniAndConcatenate { leg ->
-                    if (failed) {
-                        Uni.createFrom().item(VoidLegOutcome(leg.reference, leg.kind.name, SKIPPED))
-                    } else {
-                        offsetLeg(leg, domain, originalDate, request.voidDate).onFailure().recoverWithItem { e ->
-                            failed = true
-                            log.warnf("backfill void: %s failed for %s: %s", leg.kind, leg.reference, e.message)
-                            VoidLegOutcome(leg.reference, leg.kind.name, FAILED, error = e.message)
-                        }
-                    }
-                }
-                .collect().asList()
-                .flatMap { legs ->
-                    if (legs.any { it.original == FAILED || it.original == SKIPPED }) {
-                        Uni.createFrom().item(VoidLoanOutcome(loan.loanId, FAILED, legs))
-                    } else {
-                        unwind(domain, executor).map { VoidLoanOutcome(loan.loanId, VOIDED, legs) }
-                    }
-                }
-        }
+    ): Uni<VoidLoanOutcome> = startVoid(loan, request.id)
+        .map { it as Loan? }
         .onFailure(IllegalStateException::class.java).recoverWithItem { e ->
             log.warnf("backfill void: loan %s not voided: %s", loan.loanId, e.message)
-            VoidLoanOutcome(
-                loan.loanId,
-                FAILED,
-                loan.legs.map { VoidLegOutcome(it.reference, it.kind.name, SKIPPED, error = e.message) },
-            )
+            null
+        }
+        .flatMap { domain ->
+            if (domain == null) {
+                val skipped = loan.legs.map {
+                    VoidLegOutcome(it.reference, it.kind.name, SKIPPED, error = "the loan cannot be voided now")
+                }
+                Uni.createFrom().item(VoidLoanOutcome(loan.loanId, FAILED, skipped))
+            } else {
+                offsetLegs(loan, domain, originalDate, request.voidDate, executor)
+            }
         }
 
-    /**
-     * Commits the mark that keeps repayments off the loan, before its first leg is offset. The plan was
-     * read without the loan lock, so everything it assumed about the loan is checked again under it.
-     */
-    private fun startVoid(loanId: LoanId, requestId: UUID): Uni<Loan> = loans.withLocked(loanId) { current ->
-        checkNotNull(current) { "loan ${loanId.value} is gone" }
-        requireVoidable(current)
-            .flatMap { repayments.startVoid(loanId, requestId, OffsetDateTime.now(clock)) }
-            .replaceWith(current)
+    private fun offsetLegs(
+        loan: LoanBackfillPlan,
+        domain: Loan,
+        originalDate: LocalDate,
+        voidDate: LocalDate,
+        executor: String,
+    ): Uni<VoidLoanOutcome> {
+        var failed = false
+        return Multi.createFrom().iterable(loan.legs)
+            .onItem().transformToUniAndConcatenate { leg ->
+                if (failed) {
+                    Uni.createFrom().item(VoidLegOutcome(leg.reference, leg.kind.name, SKIPPED))
+                } else {
+                    offsetLeg(leg, domain, originalDate, voidDate).onFailure().recoverWithItem { e ->
+                        failed = true
+                        log.warnf("backfill void: %s failed for %s: %s", leg.kind, leg.reference, e.message)
+                        VoidLegOutcome(leg.reference, leg.kind.name, FAILED, error = e.message)
+                    }
+                }
+            }
+            .collect().asList()
+            .flatMap { legs ->
+                if (failed) {
+                    Uni.createFrom().item(VoidLoanOutcome(loan.loanId, FAILED, legs))
+                } else {
+                    // The legs did post, so they keep their outcome when only this last step fails.
+                    unwind(loan, domain, executor).map { VoidLoanOutcome(loan.loanId, VOIDED, legs) }
+                        .onFailure(IllegalStateException::class.java).recoverWithItem { e ->
+                            log.errorf("backfill void: loan %s offset but not unwound: %s", loan.loanId, e.message)
+                            VoidLoanOutcome(loan.loanId, FAILED, legs)
+                        }
+                }
+            }
     }
 
-    /** A repayment's own ledger legs are not in the plan, so offsetting the planned ones would not net to zero. */
-    private fun requireVoidable(loan: Loan): Uni<Unit> {
-        check(loan.status == LoanStatus.ACTIVE) {
-            "loan ${loan.id.value} is ${loan.status}; only an ACTIVE synthetic loan is voided"
+    /**
+     * Commits the mark that freezes the loan, before its first leg is offset. The plan was read without the
+     * loan lock, so it is compared again under it, and a loan that differs is neither marked nor posted.
+     * From the commit on, [refuseWhileVoiding] keeps every other posting and status change away.
+     *
+     * The mark is never taken back: a leg without an answer may be in the ledger. The way out is to run
+     * the void to its end, by this request or a new one, and [LedgerBackfillBookReader.planVoid] keeps
+     * that possible whatever happens to the other loans.
+     */
+    private fun startVoid(plan: LoanBackfillPlan, requestId: UUID): Uni<Loan> {
+        val loanId = LoanId(UUID.fromString(plan.loanId))
+        return loans.withLocked(loanId) { current ->
+            checkNotNull(current) { "loan ${plan.loanId} is gone" }
+            requireAsPlanned(current, plan)
+                .flatMap { repayments.startVoid(loanId, requestId, OffsetDateTime.now(clock)) }
+                .replaceWith(current)
         }
-        return repayments.loansWithRepayments(listOf(loan.id.value)).map { repaid ->
-            check(repaid.isEmpty()) { "loan ${loan.id.value} has a repayment that is pending or complete" }
+    }
+
+    /** A leg that is not in [plan] would stay in the ledger after the void, so the loan would not net to zero. */
+    private fun requireAsPlanned(loan: Loan, plan: LoanBackfillPlan): Uni<Unit> {
+        check(loan.status == LoanStatus.ACTIVE) {
+            "loan ${plan.loanId} is ${loan.status}; only an ACTIVE synthetic loan is voided"
+        }
+        return book.planLocked(loan).map { now ->
+            check(LedgerBackfillPlanner.sameLegs(now, plan)) {
+                "the ledger legs of loan ${plan.loanId} differ from the approved plan" +
+                    now.unsupportedReason?.let { ": $it" }.orEmpty()
+            }
         }
     }
 
@@ -343,12 +373,12 @@ class LedgerBackfillVoidService(
         valueDate = voidDate,
     )
 
-    private fun unwind(loan: Loan, executor: String): Uni<Unit> = loans.withLocked(loan.id) { current ->
+    private fun unwind(plan: LoanBackfillPlan, loan: Loan, executor: String): Uni<Unit> = loans.withLocked(loan.id) { current ->
         checkNotNull(current) { "loan ${loan.id.value} is gone" }
         if (current.status == LoanStatus.UNWOUND) {
             Uni.createFrom().item(Unit)
         } else {
-            requireVoidable(current)
+            requireAsPlanned(current, plan)
                 .flatMap { loans.update(current.copy(status = LoanStatus.UNWOUND)) }
                 .call { unwound ->
                     events.emit(evidence(current, executor)).call { _ ->

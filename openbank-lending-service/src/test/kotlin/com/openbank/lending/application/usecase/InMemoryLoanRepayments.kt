@@ -80,7 +80,8 @@ class InMemoryLoanRepayments : LoanRepaymentRepository {
         return item(Unit)
     }
 
-    override fun isVoidStarted(loanId: LoanId): Uni<Boolean> = item(loanId in voids)
+    override fun voidsStarted(loanIds: Collection<UUID>): Uni<Set<UUID>> =
+        item(voids.map { it.value }.filter { it in loanIds }.toSet())
 
     override fun complete(id: UUID, at: OffsetDateTime): Uni<Int> =
         finish(id) { it.copy(status = RepaymentStatus.COMPLETED, finishedAt = at) }

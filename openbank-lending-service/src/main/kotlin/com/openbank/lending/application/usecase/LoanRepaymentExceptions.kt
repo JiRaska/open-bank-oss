@@ -60,7 +60,13 @@ internal fun LoanRepaymentRepository.refuseWhileInProgress(loanId: LoanId): Uni<
             )
         }
     }
-    .flatMap { isVoidStarted(loanId) }
+    .flatMap { refuseWhileVoiding(loanId) }
+
+/**
+ * The one guard of a backfill void: every path that posts for a loan or changes its status calls it under
+ * the loan lock. The void offsets exactly the legs it compared under that lock, so nothing may add one.
+ */
+internal fun LoanRepaymentRepository.refuseWhileVoiding(loanId: LoanId): Uni<Unit> = isVoidStarted(loanId)
     .map { voiding ->
         if (voiding) {
             throw LoanRepaymentRefusedException(

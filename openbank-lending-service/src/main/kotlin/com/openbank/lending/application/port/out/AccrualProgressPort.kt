@@ -5,6 +5,7 @@
 package com.openbank.lending.application.port.out
 
 import com.openbank.lending.domain.model.LoanInstallment
+import com.openbank.libs.domain.identifiers.LoanId
 import io.smallrye.mutiny.Uni
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -28,6 +29,9 @@ data class AccrualIntent(
     val completed: Boolean,
 )
 
+/** The loan is being voided, so no accrual may begin on it. */
+class LoanBeingVoidedException(loanId: UUID) : IllegalStateException("Loan $loanId is being voided")
+
 /** Durable per-installment hand-off; no financial call is allowed before [begin] commits. */
 interface AccrualProgressPort {
     /** The supplier runs only when no prior intent exists; retries reuse its complete dated request. */
@@ -43,4 +47,7 @@ interface AccrualProgressPort {
      * all four back, leaving the previously committed intent visible and unresolved.
      */
     fun complete(intent: AccrualIntent, receipt: AccrualPostingReceipt?, at: OffsetDateTime): Uni<Unit>
+
+    /** Whether an accrual of [loanId] has begun without a confirmed receipt: its journal may exist. */
+    fun hasUnfinished(loanId: LoanId): Uni<Boolean>
 }

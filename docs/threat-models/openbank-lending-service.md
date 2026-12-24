@@ -1255,9 +1255,10 @@ action and the class roles. No new caller, credential, topic or outbound service
   and a database check then forbids the refusal.
 - **Availability of the loan.** An unfinished repayment blocks its loan. A bounded job retries it through
   the same steps, and gauges report the number and the age of unfinished repayments.
-- **Race with a backfill void.** The void commits a mark under the loan lock before its first ledger leg.
-  No repayment or other servicing posting starts on a marked loan, and the void refuses a loan with a
-  repayment, both before the first leg and in its last step.
+- **Race with a backfill void.** The void compares the loan's legs with the approved plan under the loan
+  lock and commits a mark before its first ledger leg, then compares again before the loan is unwound.
+  Repayment, accrual, provisioning, write-off, reschedule and every termination step check that mark under
+  the same lock. A void that stopped half way stays marked and can always be resumed.
 - **Information disclosure.** An unknown outcome answers a fixed text on both repayment endpoints; the
   downstream failure is only logged.
 

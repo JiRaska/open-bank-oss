@@ -235,7 +235,11 @@ Stáří nad deset minut znamená, že opakování selhávají. Řádky najdete 
 ověřte, co pod jejich referencemi eviduje transaction-service a hlavní kniha. Endpoint pro ruční uzavření
 takové úhrady neexistuje. Řádek neupravujte.
 
-Storno zpětného zaúčtování označí každý úvěr v `loan_ledger_void` ještě před prvním protizápisem. Označený
-úvěr nepřijme úhradu, odpis, změnu kalendáře, vypořádání ani odstoupení, a to ani po stornu, které
-skončilo v půlce: dokončete ho opakovaným spuštěním. Úvěr s nedokončenou nebo dokončenou úhradou storno
-odmítne.
+Storno zpětného zaúčtování označí každý úvěr v `loan_ledger_void` ještě před prvním protizápisem. Těsně
+před označením a znovu před přechodem do `UNWOUND` porovná pod zámkem úvěru jeho zápisy se schváleným
+plánem. Úvěr, který se liší, má úhradu nebo časové rozlišení úroku bez potvrzení, selže a neoznačí se.
+Označený úvěr nepřijme úhradu, časové rozlišení úroku, opravné položky, odpis, změnu kalendáře ani žádný
+krok ukončení. Značka se neodstraňuje: zápis bez odpovědi už může být v hlavní knize. Když storno skončí
+v půlce, spusťte stejný požadavek znovu, nebo navrhněte nové storno, pokud jeho datum uplynulo nebo se
+plán změnil. Pokud už některý jiný úvěr stornovat nelze, nový plán obsahuje jen označené úvěry. Do té doby
+se vykazují také jako úvěry bez opravné položky.

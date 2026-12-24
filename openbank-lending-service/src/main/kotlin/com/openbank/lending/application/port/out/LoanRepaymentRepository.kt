@@ -62,7 +62,10 @@ interface LoanRepaymentRepository {
     /** Marks [loanId] as being voided. Joins the caller's transaction, which holds the loan lock. */
     fun startVoid(loanId: LoanId, voidRequestId: UUID, at: OffsetDateTime): Uni<Unit>
 
-    fun isVoidStarted(loanId: LoanId): Uni<Boolean>
+    /** Which of [loanIds] carry the mark. */
+    fun voidsStarted(loanIds: Collection<UUID>): Uni<Set<UUID>>
+
+    fun isVoidStarted(loanId: LoanId): Uni<Boolean> = voidsStarted(listOf(loanId.value)).map { it.isNotEmpty() }
 
     /** Per installment of [loanIds], what repayments completed on or before [asOf] (UTC date) settled. */
     fun settledOn(loanIds: Collection<UUID>, asOf: LocalDate): Uni<Map<UUID, SettledAmounts>>

@@ -119,6 +119,7 @@ class LendingServiceTest {
         }
         service.repayments = InMemoryLoanRepayments()
         service.accrualProgress = object : com.openbank.lending.application.port.out.AccrualProgressPort {
+            override fun hasUnfinished(loanId: LoanId): Uni<Boolean> = Uni.createFrom().item(false)
             override fun begin(
                 i: LoanInstallment,
                 day: LocalDate,
@@ -2158,6 +2159,21 @@ class LendingServiceTest {
             .hasMessageContaining("made no progress")
 
         verify(exactly = 2) { loans.findUnprovisioned("2026-06", 1) }
+        verify(exactly = 0) { provisioning.save(any()) }
+    }
+
+    @Test
+    fun `provisioning leaves a loan alone whose void began after the selection`() {
+        val (loan, _) = currentLoanWithSchedule(LoanId.random())
+        every { loans.findUnprovisioned("2026-06", 500) } returns Uni.createFrom().item(listOf(loan))
+        every { loans.findById(loan.id) } returns Uni.createFrom().item(loan)
+        every { provisioning.findByLoanAndPeriod(loan.id, "2026-06") } returns Uni.createFrom().nullItem()
+        service.repayments.startVoid(loan.id, UUID.randomUUID(), OffsetDateTime.now()).await().indefinitely()
+
+        val outcome = service.runProvisioningCycle("2026-06", LocalDate.parse("2026-06-01"), 500)
+            .await().indefinitely()
+
+        assertThat(outcome.journalsPosted).isZero()
         verify(exactly = 0) { provisioning.save(any()) }
     }
 

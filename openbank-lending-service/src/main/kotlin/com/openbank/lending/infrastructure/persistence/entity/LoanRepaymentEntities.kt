@@ -128,3 +128,18 @@ class LoanRepaymentAllocationEntity : PanacheEntityBase() {
     @Column(name = "posting_reference", length = 160)
     var postingReference: String = ""
 }
+
+/** V39: the loan's backfilled ledger legs are being offset, or were. Written once, never removed. */
+@Entity
+@Table(name = "loan_ledger_void")
+class LoanLedgerVoidEntity : PanacheEntityBase() {
+    @Id
+    @Column(name = "loan_id", columnDefinition = "uuid")
+    lateinit var loanId: UUID
+
+    @Column(name = "void_request_id", columnDefinition = "uuid")
+    lateinit var voidRequestId: UUID
+
+    @Column(name = "started_at")
+    lateinit var startedAt: OffsetDateTime
+}

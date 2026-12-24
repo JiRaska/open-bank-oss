@@ -358,6 +358,7 @@ class LoanRepositoryImpl @Inject constructor(private val sf: Mutiny.SessionFacto
         s.createQuery(
             "FROM LoanEntity l WHERE l.status NOT IN :closed AND NOT EXISTS " +
                 "(SELECT p.id FROM LoanProvisioningEntity p WHERE p.loanId = l.id AND p.period = :period) " +
+                "AND NOT EXISTS (SELECT 1 FROM LoanLedgerVoidEntity v WHERE v.loanId = l.id) " +
                 "ORDER BY l.disbursedAt ASC, l.id ASC",
             LoanEntity::class.java,
         )
@@ -437,6 +438,7 @@ class InstallmentRepositoryImpl @Inject constructor(
                 FROM InstallmentEntity i
                 WHERE i.dueDate <= :asOf AND i.paid = false AND i.interestAccrued = false
                   AND EXISTS (SELECT 1 FROM LoanEntity l WHERE l.id = i.loanId AND l.status = :active)
+                  AND NOT EXISTS (SELECT 1 FROM LoanLedgerVoidEntity v WHERE v.loanId = i.loanId)
                 ORDER BY i.dueDate ASC, i.number ASC
                 """.trimIndent(),
                 InstallmentEntity::class.java,

@@ -287,9 +287,37 @@ class LoanRepaymentIT {
 
         assertThat(repay(f, "40.00", "k1").jsonPath().getString("error")).isEqualTo("LOAN_NOT_REPAYABLE")
         writeOff(f, 409)
+        val delinquent = given().contentType("application/json")
+            .post("/api/v1/lending/loans/${f.loan}/mark-delinquent")
 
+        assertThat(delinquent.statusCode).describedAs(delinquent.asString()).isIn(409, 422)
+        assertThat(one("SELECT status FROM loan WHERE id = ?", f.loan)).isEqualTo("ACTIVE")
         assertThat(debited(f)).isZero()
         assertThat(journalsOf(f)).isEmpty()
+    }
+
+    @Test
+    fun `accrual and provisioning neither select nor start on a loan marked as being voided`() {
+        val f = fixture(dueInDays = listOf(-1))
+        fun probe(path: String, body: String = "{}") =
+            given().contentType("application/json").body(body).post("/test/accrual-progress/$path")
+        val day = LocalDate.now()
+        fun accruable() = probe("accruable", """{"day":"$day"}""").jsonPath().getList<String>("")
+        fun unprovisioned() = probe("unprovisioned").jsonPath().getList<String>("")
+        assertThat(accruable()).contains(f.loan.toString())
+        assertThat(unprovisioned()).contains(f.loan.toString())
+
+        sql("INSERT INTO loan_ledger_void VALUES (?, ?, now())", f.loan, UUID.randomUUID())
+
+        assertThat(accruable()).doesNotContain(f.loan.toString())
+        assertThat(unprovisioned()).doesNotContain(f.loan.toString())
+        // A pass that selected the installment before the mark is stopped where the intent would begin.
+        val begin = probe(
+            "begin",
+            """{"loan":"${f.loan}","installment":"${f.rows.single()}","work":"$day","booked":"$day"}""",
+        )
+        assertThat(begin.statusCode).isGreaterThanOrEqualTo(400)
+        assertThat(count("SELECT count(*) FROM lending_accrual_progress WHERE loan_id = ?", f.loan)).isZero()
     }
 
     @Test

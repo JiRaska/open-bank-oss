@@ -334,11 +334,11 @@ class TerminationService(
 
     private fun withLoanQuote(loanId: LoanId, block: (Loan) -> Uni<SettlementQuote>): Uni<SettlementQuote> =
         loans.withLocked(loanId) { loan ->
-            loan?.let(block) ?: Uni.createFrom().failure(IllegalArgumentException("Loan not found: $loanId"))
+            loan?.let { repayments.refuseWhileVoiding(it.id).flatMap { _ -> block(loan) } } ?: Uni.createFrom().failure(IllegalArgumentException("Loan not found: $loanId"))
         }
 
     private fun withLoan(loanId: LoanId, block: (Loan) -> Uni<Loan>): Uni<Loan> = loans.withLocked(loanId) { loan ->
-        loan?.let(block) ?: Uni.createFrom().failure(IllegalArgumentException("Loan not found: $loanId"))
+        loan?.let { repayments.refuseWhileVoiding(it.id).flatMap { _ -> block(loan) } } ?: Uni.createFrom().failure(IllegalArgumentException("Loan not found: $loanId"))
     }
 
     private fun packFor(loan: Loan) = applications.findById(loan.applicationId).map { application ->
