@@ -386,8 +386,14 @@ class DebtorStandingBeforeSubmissionTest {
 
     @Test
     fun `a notice nobody could be named for is given up after seven days and counted`() {
-        val activities: PaymentFailedNoticeActivities = mockk(relaxed = true) {
-            every { sendPaymentFailedNotice(any()) } throws IllegalStateException("no owner")
+        val givenUp = AtomicInteger()
+        val activities = object : PaymentFailedNoticeActivities {
+            override fun sendPaymentFailedNotice(paymentId: UUID): Unit = throw IllegalStateException("no owner")
+
+            override fun recordNoticeGivenUp(paymentId: UUID) {
+                assertThat(paymentId).isEqualTo(payment.id)
+                givenUp.incrementAndGet()
+            }
         }
 
         TestWorkflowEnvironment.newInstance().use { env ->
@@ -400,7 +406,7 @@ class DebtorStandingBeforeSubmissionTest {
                 .getResult(Void::class.java)
         }
 
-        verify(exactly = 1) { activities.recordNoticeGivenUp(payment.id) }
+        assertThat(givenUp.get()).isEqualTo(1)
     }
 
     /** [attempt] stays at the first one here, so the activity never ends the payment itself and the run fails. */
