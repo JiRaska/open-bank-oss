@@ -6,6 +6,7 @@ plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kover)
     id("openbank.static-analysis")
+    id("openbank.quarkus-bom-alignment")
     // Same gap as openbank-simulation (see the pins file's own comment): force() is
     // project-local, so a project(...) consumer's force never reaches this module's OWN
     // standalone resolution. This module isn't a Quarkus service (no openbank.quarkus-service
@@ -83,10 +84,10 @@ dependencies {
     api("io.quarkus:quarkus-messaging-kafka:${libs.versions.quarkus.asProvider().get()}")
     // Bridges a Kotlin suspend block into the Uni VertxContextSupport.subscribeAndAwait expects
     // (io.smallrye.mutiny.coroutines.uni), matching LedgerOutboxDispatchIT's own pattern.
-    api("io.smallrye.reactive:mutiny-kotlin:3.1.1")
+    api("io.smallrye.reactive:mutiny-kotlin:3.3.0")
     // Same version-pin situation as quarkus-vertx/quarkus-messaging-kafka above — this catalog
     // alias also has no version.ref (every other consumer relies on the Quarkus BOM).
-    api("io.smallrye.reactive:smallrye-reactive-messaging-in-memory:4.33.0")
+    api("io.smallrye.reactive:smallrye-reactive-messaging-in-memory:4.37.0")
 
     // Testcontainers resource kit — QuarkusTestResourceLifecycleManager (from quarkus-junit5,
     // which transitively brings quarkus-test-common) + the container types the canonical
@@ -120,7 +121,7 @@ dependencies {
     // Declared version matches the same patched line openbank.dependency-vulnerability-pins
     // forces fleet-wide (issue #461, now applied to this module too — see the plugins block
     // above) purely for readability; force() would win over any version requested here anyway.
-    testImplementation("org.postgresql:postgresql:42.7.12")
+    testImplementation("org.postgresql:postgresql:42.7.13")
 
     // Listener-auth parity kit (#12511): QuarkusTestProfile and the SmallRye YAML source that reads
     // the service's own %prod keys. compileOnly — every consuming service already carries
