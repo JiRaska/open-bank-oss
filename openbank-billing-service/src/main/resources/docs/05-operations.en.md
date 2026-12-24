@@ -91,6 +91,10 @@ Only an evaluation the interpreter refuses (`ProductEvaluationException`) is a v
 
 A transient failure is not a `not_comparable` reason. Watch `openbank_product_shadow_completed_total{outcome}` for outcomes ending `_EXHAUSTED`: that evidence was lost to an outage longer than the retry window. `openbank_product_shadow_persist_failed_total` counts queue rows that could not be written and `openbank_product_shadow_lost_lease_total` claims another worker took over, all with `consumer="billing"`. Comparison metrics are counted only after the row is written.
 
+A claim covers a whole batch, and when it expires every row still in it is charged an attempt, including rows the worker never reached. About 12 expired claims in a row, roughly 3 hours of a worker that keeps crashing, can therefore close rows as `CLAIM_EXHAUSTED` that were never processed. Attempts already used by retries count towards the same 12. Such an outcome says nothing about the IR or about that row; look for the crash first.
+
+Rows ending in `_EXHAUSTED` can be compared again only while their frozen facts exist, that is until `openbank.billing.product-shadow.fact-retention` (default `P30D`, counted from when the row was queued) erases them. `evaluated_at IS NOT NULL` shows that the facts are still there. Without them a reopened row only ends as `INPUT_UNKNOWN`, and that evidence is lost. There is no endpoint for this. It is a reviewed database change, made after the crash is fixed and while no worker is processing the queue: set `status = 'PENDING'`, `attempts = 0`, `next_attempt_at = now()` and clear `claimed_at`, `completed_at` and `outcome`, only on rows whose outcome ends in `_EXHAUSTED`.
+
 ### Shadow pre-switch signal: unsupported facts
 
 In `decision-mode: shadow`, a pinned revision whose billing rules read a fact billing has no read port

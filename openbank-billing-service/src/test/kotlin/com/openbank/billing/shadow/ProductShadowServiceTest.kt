@@ -495,10 +495,12 @@ class ProductShadowServiceTest {
 
     @Test
     fun `an item taken over by another claim is neither processed nor written nor measured`(): Unit = runBlocking {
+        var fetches = 0
         // Taken over before processing: the renewal says so and the catalog is never asked.
         val early = Queue(ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged())))
         early.takenOverAfter = 0
-        service(early, { error("must not be processed") }).runOnce(10)
+        service(early, { signed(it).also { fetches++ } }).runOnce(10)
+        assertThat(fetches).describedAs("catalog reads of a row already taken over").isZero()
         // Taken over while it was processed: the write is refused and its comparison is not counted.
         val late = Queue(ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged())))
         late.takenOverAfter = 1
@@ -520,7 +522,9 @@ class ProductShadowServiceTest {
     fun `a failed lease renewal is retried without processing the item`(): Unit = runBlocking {
         val queue = Queue(ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged())))
         queue.failTouch = true
-        service(queue, { error("must not be processed") }).runOnce(10)
+        var fetches = 0
+        service(queue, { signed(it).also { fetches++ } }).runOnce(10)
+        assertThat(fetches).describedAs("catalog reads without a renewed lease").isZero()
         assertThat(queue.retried.values).containsExactly("TRANSIENT_FAILURE")
     }
 
