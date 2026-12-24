@@ -88,8 +88,6 @@ interface StatutoryReturnRepository {
         period: ReportingPeriod,
     ): StatutoryReturn?
 
-    suspend fun listReturns(): List<StatutoryReturn>
-
     /** Conditional update guarded on the expected version, so two operators cannot both win. */
     suspend fun save(statutoryReturn: StatutoryReturn, expectedVersion: Long): StatutoryReturn
 }

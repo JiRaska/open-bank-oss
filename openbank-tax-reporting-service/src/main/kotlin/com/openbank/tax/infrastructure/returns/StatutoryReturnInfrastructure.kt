@@ -116,13 +116,21 @@ class ReportingEntitiesProducer {
         @ConfigProperty(name = "openbank.statutory-returns.fund-ids") fundIds: Optional<List<String>>,
         @ConfigProperty(name = "openbank.statutory-returns.reporting-start") reportingStart: Optional<String>,
         @ConfigProperty(name = "openbank.ceu.reporting-start") ceuStart: Optional<String>,
+        @ConfigProperty(name = "openbank.statutory-returns.company-books.opened") booksOpened: Optional<String>,
     ): ReportingEntities = ReportingEntities(
         catalogueStarts = ceuStart.map { mapOf(CeuReturnDataAdapter.CATALOGUE_ID to LocalDate.parse(it)) }
+            .orElse(emptyMap()),
+        companyBooksOpened = booksOpened.map { mapOf(PENSION_CATALOGUE_ID to LocalDate.parse(it)) }
             .orElse(emptyMap()),
         companyId = companyId,
         fundIds = fundIds.orElse(emptyList()).map { it.trim() }.filter { it.isNotEmpty() },
         reportingStart = reportingStart.map { LocalDate.parse(it) }.orElse(null),
     )
+
+    private companion object {
+        /** The catalogue whose company returns are summed from the company's own books (ADR-0337). */
+        const val PENSION_CATALOGUE_ID = "cz-pension-cnb"
+    }
 }
 
 @ApplicationScoped

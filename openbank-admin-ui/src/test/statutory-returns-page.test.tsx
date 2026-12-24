@@ -5,6 +5,7 @@
 import { render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import StatutoryReturnsPage from '@/app/regulatory/statutory-returns/page'
+import { loadStatutoryReturns } from '@/components/regulatory/statutoryReturns'
 import { LanguageProvider } from '@/lib/i18n/LanguageContext'
 import { fireEvent, waitFor, within } from '@testing-library/react'
 
@@ -21,16 +22,57 @@ const response = (value: unknown, status = 200) => new Response(JSON.stringify(v
 
 afterEach(() => { vi.unstubAllGlobals(); session.roles = ['ROLE_VIEWER']; session.id = 'checker-sub' })
 
+const history = (data: unknown[], nextCursor: string | null = null) =>
+  response({ data, pagination: { limit: 200, hasNextPage: nextCursor !== null, nextCursor } })
+const deadlines = (breaches: unknown[], unchecked: unknown[] = []) => ({ complete: unchecked.length === 0, breaches, unchecked })
+
 describe('statutory returns read-only view', () => {
+  it('names the returns the deadline check could not judge and does not call the list clean', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/capability')) return response({ dataSourceAvailable: true, wireFormatAvailable: false, note: 'n' })
+      if (url.endsWith('/catalogues')) return response([])
+      if (url.endsWith('/deadline-status')) return response(deadlines([], [
+        { catalogueId: 'cz-pension-cnb', returnCode: 'PSP10-12-FUND', reason: 'FUND_ROSTER_NOT_DECLARED' }]))
+      return history([])
+    }))
+    render(<LanguageProvider initialLanguage="cs"><StatutoryReturnsPage /></LanguageProvider>)
+
+    expect(await screen.findByText(/není nastaven seznam fondů.*PSP10-12-FUND/)).toBeInTheDocument()
+    expect(screen.queryByText('API nehlásí žádný překročený termín.')).not.toBeInTheDocument()
+  })
+
+  it('reads every history page, newest period first, and says so when the list is cut', async () => {
+    const item = (n: number, period: string) => ({ id: `0bb2d245-c3b8-4bbb-9ea6-${String(n).padStart(12, '0')}`, catalogueId: 'cz-ceu',
+      returnCode: 'X', entityId: 'company', period, revision: 1, status: 'ASSEMBLED', dueDate: '2026-11-10', submittedAt: null, submissionReference: null })
+    let pages = 0
+    const serve = (last: number) => vi.fn(async (url: string) => {
+      if (url.endsWith('/capability')) return response({ dataSourceAvailable: true, wireFormatAvailable: false, note: 'n' })
+      if (url.endsWith('/catalogues')) return response([])
+      if (url.endsWith('/deadline-status')) return response(deadlines([]))
+      pages++
+      expect(url.includes('cursor=')).toBe(pages > 1)
+      return history([item(pages, `2026-0${Math.min(pages, 9)}`)], pages < last ? 'next' : null)
+    })
+    vi.stubGlobal('fetch', serve(2))
+    const whole = await loadStatutoryReturns()
+    expect(whole.ok && [whole.data.truncated, whole.data.returns.map(r => r.period)]).toEqual([false, ['2026-02', '2026-01']])
+
+    pages = 0
+    vi.stubGlobal('fetch', serve(Infinity))
+    render(<LanguageProvider initialLanguage="en"><StatutoryReturnsPage /></LanguageProvider>)
+    expect(await screen.findByText(/Only the 2,000 most recently assembled/)).toBeInTheDocument()
+    expect(pages).toBe(10)
+  })
+
   it('shows real capability, breaches and revisions without exposing mutation actions', async () => {
     const fetchMock = vi.fn(async (url: string) => {
       if (url.endsWith('/capability')) return response({
         dataSourceAvailable: false, wireFormatAvailable: false, note: 'Source not bound',
       })
       if (url.endsWith('/catalogues')) return response([])
-      if (url.endsWith('/breaches')) return response([{ catalogueId: 'cz-pension-cnb', returnCode: 'PSP10-12-FUND',
-        entityId: 'fund-a', period: '2026-09', dueDate: '2026-10-20', kind: 'NOT_ASSEMBLED' }])
-      return response([{ id: '0bb2d245-c3b8-4bbb-9ea6-70f24f3732e7', catalogueId: 'cz-pension-cnb',
+      if (url.endsWith('/deadline-status')) return response(deadlines([{ catalogueId: 'cz-pension-cnb', returnCode: 'PSP10-12-FUND',
+        entityId: 'fund-a', period: '2026-09', dueDate: '2026-10-20', kind: 'NOT_ASSEMBLED' }]))
+      return history([{ id: '0bb2d245-c3b8-4bbb-9ea6-70f24f3732e7', catalogueId: 'cz-pension-cnb',
         returnCode: 'PSP10-12-FUND', entityId: 'fund-a', period: '2026-08', revision: 1,
         status: 'ASSEMBLED', assembledBy: 'checker-sub', dueDate: '2026-09-20', submittedAt: null, submissionReference: null }])
     })
@@ -65,8 +107,8 @@ describe('statutory returns read-only view', () => {
     })
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       if (url.endsWith('/capability')) return response({ dataSourceAvailable: true, wireFormatAvailable: false, note: 'n' })
-      if (url.endsWith('/breaches')) return response([])
-      return response([
+      if (url.endsWith('/deadline-status')) return response(deadlines([]))
+      return history([
         ceu('11111111-1111-4111-8111-111111111111', '2026-11-09', 1, 'REJECTED', { acknowledgement: 'XSD error' }),
         ceu('22222222-2222-4222-8222-222222222222', '2026-11-09', 2, 'ACKNOWLEDGED',
           { submissionReference: 'SDAT-77', acknowledgement: 'CEU-ACK-1' }),
@@ -92,8 +134,8 @@ describe('statutory returns read-only view', () => {
   it('keeps the returns visible when only deadline monitoring is unavailable, and never reads it as "none missed"', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       if (url.endsWith('/capability')) return response({ dataSourceAvailable: true, wireFormatAvailable: false, note: 'Bound' })
-      if (url.endsWith('/breaches')) return response({ error: 'Statutory return reporting start is not configured' }, 503)
-      return response([])
+      if (url.endsWith('/deadline-status')) return response({ error: 'Statutory return reporting start is not configured' }, 503)
+      return history([])
     }))
     render(<LanguageProvider initialLanguage="cs"><StatutoryReturnsPage /></LanguageProvider>)
 
@@ -105,9 +147,9 @@ describe('statutory returns read-only view', () => {
   it('reports the backend reason for an unknown deadline status and expects an empty CEÚ list before its start', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       if (url.endsWith('/capability')) return response({ dataSourceAvailable: true, wireFormatAvailable: true, note: 'n' })
-      if (url.endsWith('/breaches')) return response({ error: 'fund roster is not configured' }, 503)
+      if (url.endsWith('/deadline-status')) return response({ error: 'fund roster is not configured' }, 503)
       if (url.endsWith('/catalogues')) return response([])
-      return response([])
+      return history([])
     }))
     render(<LanguageProvider initialLanguage="en"><StatutoryReturnsPage /></LanguageProvider>)
 
@@ -140,9 +182,9 @@ function stub(returns: unknown[], post: (url: string, body: unknown) => Response
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === 'POST') return post(url, init.body ? JSON.parse(String(init.body)) : undefined)
     if (url.endsWith('/capability')) return response({ dataSourceAvailable: true, wireFormatAvailable: true, note: 'n' })
-    if (url.endsWith('/breaches')) return response([])
+    if (url.endsWith('/deadline-status')) return response(deadlines([]))
     if (url.endsWith('/catalogues')) return response(catalogues)
-    return response(returns)
+    return history(returns)
   })
   vi.stubGlobal('fetch', fetchMock)
   return fetchMock

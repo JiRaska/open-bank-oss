@@ -9,6 +9,7 @@ import com.openbank.libs.security.Roles
 import com.openbank.tax.application.port.out.ReturnDataPort
 import com.openbank.tax.application.port.out.ReturnDataUnavailableException
 import com.openbank.tax.application.port.out.ReturnWireRendererPort
+import com.openbank.tax.application.usecase.DeadlineStatus
 import com.openbank.tax.application.usecase.ReturnBreach
 import com.openbank.tax.application.usecase.StatutoryReturnHistoryService
 import com.openbank.tax.application.usecase.StatutoryReturnNotFoundException
@@ -92,6 +93,15 @@ class StatutoryReturnResource(
         summary = "Returns past their statutory deadline without a submitted revision, including never-assembled ones",
     )
     suspend fun breaches(): Response = Response.ok(service.breaches().map { it.toResponse() }).build()
+
+    @GET
+    @Path("/deadline-status")
+    @RolesAllowed(Roles.API, Roles.AUDITOR, Roles.VIEWER, Roles.OPERATOR, Roles.ADMIN, Roles.COMPLIANCE)
+    @Authorize(action = "tax.statutory-return.inspect")
+    @Operation(
+        summary = "Missed deadlines as far as the declared configuration reaches, and the returns it could not judge",
+    )
+    suspend fun deadlineStatus(): Response = Response.ok(service.deadlineStatus().toResponse()).build()
 
     @GET
     @Path("/capability")
@@ -257,6 +267,21 @@ data class ReturnBreachResponse(
     val period: String,
     val dueDate: String,
     val kind: String,
+)
+
+data class UncheckedReturnResponse(val catalogueId: String, val returnCode: String, val reason: String)
+
+/** [complete] is false while any return is in [unchecked]: [breaches] is then not the whole list. */
+data class DeadlineStatusResponse(
+    val complete: Boolean,
+    val breaches: List<ReturnBreachResponse>,
+    val unchecked: List<UncheckedReturnResponse>,
+)
+
+private fun DeadlineStatus.toResponse() = DeadlineStatusResponse(
+    complete = unchecked.isEmpty(),
+    breaches = breaches.map { it.toResponse() },
+    unchecked = unchecked.map { UncheckedReturnResponse(it.catalogueId, it.returnCode, it.reason.name) },
 )
 
 internal fun StatutoryReturn.toResponse() = StatutoryReturnResponse(
