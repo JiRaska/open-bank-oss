@@ -56,8 +56,8 @@ internal class PartyErasureRows(private val session: Mutiny.Session, private val
             basis = "#15755: no retention period is decided for " +
                 "kyc_status, aml_status, risk_rating, risk_rated_at, last_review_at, next_review_due, " +
                 "sanctions_checked_at, sanctions_list_version, pep_flag, pep_category, fatca_status, crs_status, " +
-                "consent_gdpr, consent_captured_at, gdpr_consent_at, gdpr_consent_version. " +
-                "The other personal columns are cleared",
+                "consent_gdpr, consent_captured_at, gdpr_consent_at, gdpr_consent_version; " +
+                "keycloak_sub is kept until the sign-in account is removed. The other personal columns are cleared",
         )
 
         // Deleted: the uploaded files (kyc-service holds the reviewed evidence), the saved payees, and the

@@ -186,10 +186,11 @@ paths:
       tags: [Parties]
       summary: Erase party — GDPR Art. 17 right to erasure
       description: >-
-        Clears the name, contact, address, identifiers, sign-in link and marketing choice of the party,
+        Clears the name, contact, address, identifiers and marketing choice of the party,
         deletes its uploaded files and saved payees, and publishes PARTY_ERASED. It does not erase everything
         the bank holds. Party-service keeps the KYC, AML, risk, sanctions, PEP, FATCA and CRS facts, identity
-        document numbers, AML profiles and mandates, because no retention period is decided. Other services
+        document numbers, AML profiles and mandates, because no retention period is decided, and the link to
+        the sign-in account, which is not removed. Other services
         act on the event later and on their own, and some do not act on it yet. What was done, what is kept
         and which modules are not covered is at GET /api/v1/parties/{id}/erasure.
 

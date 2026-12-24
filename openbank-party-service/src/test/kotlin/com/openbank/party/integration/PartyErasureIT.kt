@@ -178,7 +178,7 @@ class PartyErasureIT {
             .doesNotHaveDuplicates().containsExactlyInAnyOrderElementsOf(before.keys)
         val cleared = declared.getValue("cleared")
         val replaced = declared.getValue("replaced")
-        val pending = declared.getValue("pending")
+        val pending = declared.getValue("pending") + declared.getValue("linked")
         val kept = declared.getValue("kept")
         assertThat(
             before.filterKeys {
@@ -595,7 +595,7 @@ class PartyErasureIT {
     private fun declaredColumns(): Map<String, List<String>> {
         val registry = Yaml().load<Any>(File("../openbank-libs/governance/erasure-handling.yaml").readText())
         val columns = listOf("services", "openbank-party-service", "columns", "parties")
-            .fold(registry) { node, key -> (node as Map<*, *>).getValue(key)!! }
+            .fold(registry) { node, key -> checkNotNull((node as Map<*, *>)[key]) { key } }
         return (columns as Map<*, *>).entries.associate { (group, names) ->
             "$group" to (names as List<*>).map { "$it" }
         }

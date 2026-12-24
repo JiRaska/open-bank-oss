@@ -193,9 +193,8 @@ class PartyRepositoryImpl(
         e.rcIndexKeyVersion = null
         e.legalForm = null
         e.registrationCountry = null
-        // Only the lookup of a signed-in customer reads it, and that must not find an erased party.
-        e.keycloakSub = null
-        e.consentMarketing = null
+        // keycloakSub stays: it can be the only way to find the sign-in account, which nothing removes yet.
+        e.consentMarketing = false
         e.consentMarketingUpdatedAt = null
         e.status = "CLOSED"
         e.updatedAt = java.time.Instant.now(clock)

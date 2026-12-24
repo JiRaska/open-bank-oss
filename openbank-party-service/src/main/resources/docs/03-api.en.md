@@ -150,7 +150,7 @@ DELETE /api/v1/parties/{id}
 → 204 No Content
 ```
 
-Clears the direct identifiers of the party (legal name → `ANONYMIZED`, email → random `erased-<uuid>@erased.invalid` tombstone, phone/address/dob/nationality/taxId/registrationNumber/sign-in link/marketing consent → null), sets `status=CLOSED`, and emits `PARTY_ERASED`. The tombstone email preserves the unique constraint without being correlatable back to the subject. KYC, AML, risk, sanctions, PEP, FATCA and CRS facts stay, because no retention period is decided; see [Data](04-data.en.md).
+Clears the direct identifiers of the party (legal name → `ANONYMIZED`, email → random `erased-<uuid>@erased.invalid` tombstone, phone/address/dob/nationality/taxId/registrationNumber/marketing consent → cleared), sets `status=CLOSED`, and emits `PARTY_ERASED`. The tombstone email preserves the unique constraint without being correlatable back to the subject. KYC, AML, risk, sanctions, PEP, FATCA and CRS facts stay, because no retention period is decided; see [Data](04-data.en.md).
 
 Answers **409** and erases nothing while the party has an open account, open credit, an unfinished protected-account
 request or a legal hold. An answer that cannot be established refuses the erasure as well.

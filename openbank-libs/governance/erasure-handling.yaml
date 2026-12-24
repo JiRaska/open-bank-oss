@@ -23,6 +23,7 @@
 #   cleared   set to null
 #   replaced  overwritten with a value that says nothing about the person
 #   pending   kept, because no retention period is decided
+#   linked    kept until what it leads to is removed: here the sign-in account at the identity provider
 #   kept      technical, or a pointer that other records need
 #
 # open_decision names a retention question that only the owner can answer. It never carries a proposal
@@ -165,12 +166,13 @@ services:
         cleared: [trading_name, date_of_birth, nationality, tax_id, tax_id_ciphertext, tax_id_blind_index,
                   tax_id_index_key_version, tax_id_verified_at, registration_number, legal_form,
                   registration_country, phone, phone_hash, address_line1, address_line2, address_city,
-                  address_postal_code, address_country_code, keycloak_sub, rc_blind_index, rc_index_key_version,
-                  consent_marketing, consent_marketing_updated_at, onboarding_agent_id]
-        replaced: [legal_name, email, discoverable, marketing_consent, status, updated_at]
+                  address_postal_code, address_country_code, rc_blind_index, rc_index_key_version,
+                  consent_marketing_updated_at, onboarding_agent_id]
+        replaced: [legal_name, email, discoverable, consent_marketing, marketing_consent, status, updated_at]
         pending: [kyc_status, aml_status, risk_rating, risk_rated_at, last_review_at, next_review_due,
                   sanctions_checked_at, sanctions_list_version, pep_flag, pep_category, fatca_status, crs_status,
                   consent_gdpr, consent_captured_at, gdpr_consent_at, gdpr_consent_version]
+        linked: [keycloak_sub]
         kept: [id, party_id, party_type, classification, created_at, merged_into, onboarding_channel,
                data_retention_until, deleted_at, deletion_reason]
   openbank-pension-fund-service:
