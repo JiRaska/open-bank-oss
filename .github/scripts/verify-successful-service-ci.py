@@ -32,7 +32,14 @@ from urllib.request import Request, urlopen
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 MAX_API_PAGES = 20
-JOBS_PER_PAGE = 20
+# A run lists a few hundred jobs, so the page size decides the request count. Large pages
+# have failed with 5xx and truncated bodies (#12165), so those reads are redone at the small size.
+JOBS_PER_PAGE = 100
+JOBS_FALLBACK_PER_PAGE = 20
+# A workflow token gets 1000 requests an hour, shared by every run in the repository. One
+# resolution takes at most this many, and never drives the remainder below the reserve.
+RECONCILE_REQUEST_BUDGET = 400
+RECONCILE_QUOTA_RESERVE = 150
 API_READ_ATTEMPTS = 3
 RECONCILE_RESOLUTION_SECONDS = 420
 CANDIDATE_WORKERS = 8
@@ -70,6 +77,62 @@ class ResolutionBudgetExceeded(VerificationError):
 
     def __init__(self) -> None:
         super().__init__("reconcile source resolution exceeded its time budget")
+
+
+class RequestBudgetExceeded(ResolutionBudgetExceeded):
+    """The resolver stopped itself before spending the hourly API quota. Proven stays proven."""
+
+    def __init__(self, used: int, remaining: int | None) -> None:
+        left = "unknown" if remaining is None else str(remaining)
+        VerificationError.__init__(
+            self,
+            f"reconcile source resolution stopped at its API request budget (used {used} of "
+            f"{RECONCILE_REQUEST_BUDGET}, token quota remaining {left}, reserve "
+            f"{RECONCILE_QUOTA_RESERVE}); retry after the quota resets",
+        )
+
+
+class UnreadablePageError(VerificationError):
+    """GitHub could not deliver this page (5xx, truncated body, timeout): smaller may work."""
+
+
+class RequestMeter:
+    """Counts every request one resolution sends and stops before the quota is gone."""
+
+    def __init__(self) -> None:
+        self.used = 0
+        self.remaining: int | None = None
+        self.jobs_reads: dict[str, int] = {}
+        self.jobs_share: dict[str, float] = {}
+
+    def charge(self) -> None:
+        if self.used >= RECONCILE_REQUEST_BUDGET or (
+            self.remaining is not None and self.remaining <= RECONCILE_QUOTA_RESERVE
+        ):
+            raise RequestBudgetExceeded(self.used, self.remaining)
+        self.used += 1
+
+    def observe(self, headers) -> None:
+        value = headers.get("X-RateLimit-Remaining") if headers else None
+        if value is not None and re.fullmatch(r"[0-9]{1,12}", str(value)):
+            self.remaining = int(value)
+
+    def attribute(self, services: list[str], requests: int) -> None:
+        for service in services:
+            self.jobs_reads[service] = self.jobs_reads.get(service, 0) + 1
+            self.jobs_share[service] = self.jobs_share.get(service, 0.0) + requests / len(services)
+
+    def report(self, services: list[str]) -> str:
+        lines = [f"reconcile source resolution used {self.used} API request(s)"]
+        lines += [
+            f"  {service}: {self.jobs_share.get(service, 0.0):.1f} request(s) as its share of "
+            f"{self.jobs_reads.get(service, 0)} jobs read(s)"
+            for service in services
+        ]
+        return "\n".join(lines)
+
+
+_METER: RequestMeter | None = None
 
 
 class TransientApiError(VerificationError):
@@ -124,7 +187,11 @@ def _read_json_page(request: Request, deadline: float | None) -> tuple[dict, str
             timeout = 20 if deadline is None else min(20, deadline - time.monotonic())
             if timeout <= 0:
                 raise ResolutionBudgetExceeded()
+            if _METER is not None:
+                _METER.charge()
             with urlopen(request, timeout=timeout) as response:
+                if _METER is not None:
+                    _METER.observe(response.headers)
                 body = json.loads(response.read())
                 link_header = response.headers.get("Link", "")
             return body, link_header
@@ -159,20 +226,21 @@ def _read_json_page(request: Request, deadline: float | None) -> tuple[dict, str
                 raise TransientApiError(
                     f"{message}: API quota exhausted, retry later"
                 ) from None
+            if exc.code in {500, 502, 503, 504}:
+                raise UnreadablePageError(message) from None
             raise VerificationError(message) from None
         except IncompleteRead:
             if request.get_method() != "GET" or attempt + 1 == API_READ_ATTEMPTS:
-                raise VerificationError(
+                raise UnreadablePageError(
                     "GitHub Actions API request failed: IncompleteRead"
                 ) from None
             _read_backoff(attempt, deadline)
             continue
-        except (
-            URLError,
-            TimeoutError,
-            OSError,
-            json.JSONDecodeError,
-        ) as exc:
+        except (URLError, TimeoutError, OSError) as exc:
+            raise UnreadablePageError(
+                f"GitHub Actions API request failed: {type(exc).__name__}"
+            ) from exc
+        except json.JSONDecodeError as exc:
             raise VerificationError(
                 f"GitHub Actions API request failed: {type(exc).__name__}"
             ) from exc
@@ -186,9 +254,10 @@ def _iter_json_pages(
     origin = urlsplit(url)[:2]
     visited: set[str] = set()
     # Preserve the existing 2,000-row ceiling for jobs with smaller responses.
+    size = re.search(r"(?:^|&)per_page=([1-9][0-9]*)", urlsplit(url).query)
     max_pages = (
-        MAX_API_PAGES * (100 // JOBS_PER_PAGE)
-        if urlsplit(url).path.endswith("/jobs")
+        MAX_API_PAGES * (100 // int(size.group(1)))
+        if urlsplit(url).path.endswith("/jobs") and size
         else MAX_API_PAGES
     )
     while next_url:
@@ -242,6 +311,21 @@ def _json_pages(url: str, token: str, *, deadline: float | None = None) -> list[
     ]
 
 
+def _run_jobs(
+    jobs_url: str, token: str, *, deadline: float | None = None
+) -> list[dict]:
+    """Every job of one run attempt; the whole listing is redone small if a large page fails.
+
+    The two sizes are never mixed: page numbers mean different rows at each size.
+    """
+    try:
+        return _json_pages(f"{jobs_url}?per_page={JOBS_PER_PAGE}", token, deadline=deadline)
+    except UnreadablePageError:
+        return _json_pages(
+            f"{jobs_url}?per_page={JOBS_FALLBACK_PER_PAGE}", token, deadline=deadline
+        )
+
+
 def verify_successful_service_ci(
     service: str, sha: str, repository: str, token: str, api_url: str
 ) -> tuple[str, int]:
@@ -282,12 +366,11 @@ def verify_successful_service_ci(
     for run in candidates:
         run_id = run["id"]
         attempt = run["run_attempt"]
-        jobs_query = urlencode({"per_page": JOBS_PER_PAGE})
         jobs_url = urljoin(
             base,
-            f"repos/{encoded_repo}/actions/runs/{run_id}/attempts/{attempt}/jobs?{jobs_query}",
+            f"repos/{encoded_repo}/actions/runs/{run_id}/attempts/{attempt}/jobs",
         )
-        jobs = _json_pages(jobs_url, token)
+        jobs = _run_jobs(jobs_url, token)
         observed: dict[str, list[str | None]] = {}
         for job in jobs:
             name = job.get("name")
@@ -354,13 +437,12 @@ def verify_successful_services_ci(
                 continue
             run_id = run["id"]
             attempt = run["run_attempt"]
-            jobs_query = urlencode({"per_page": JOBS_PER_PAGE})
             jobs_url = urljoin(
                 base,
-                f"repos/{repository}/actions/runs/{run_id}/attempts/{attempt}/jobs?{jobs_query}",
+                f"repos/{repository}/actions/runs/{run_id}/attempts/{attempt}/jobs",
             )
             observed: dict[str, list[str | None]] = {}
-            for job in _json_pages(jobs_url, token):
+            for job in _run_jobs(jobs_url, token):
                 name = job.get("name")
                 if isinstance(name, str):
                     observed.setdefault(name, []).append(job.get("conclusion"))
@@ -391,12 +473,11 @@ def _jobs_prove_services(
     if not isinstance(run_id, int) or not isinstance(attempt, int) or attempt < 1:
         return set()
     base = api_url.rstrip("/") + "/"
-    jobs_query = urlencode({"per_page": JOBS_PER_PAGE})
     jobs_url = urljoin(
         base,
-        f"repos/{repository}/actions/runs/{run_id}/attempts/{attempt}/jobs?{jobs_query}",
+        f"repos/{repository}/actions/runs/{run_id}/attempts/{attempt}/jobs",
     )
-    jobs = _json_pages(jobs_url, token, deadline=deadline)
+    jobs = _run_jobs(jobs_url, token, deadline=deadline)
     expected = {
         name
         for service in services
@@ -1003,6 +1084,20 @@ def resolve_reconcile_service_source(
 def resolve_reconcile_service_sources(
     services: list[str], tip_sha: str, repository: str, token: str, api_url: str
 ) -> dict[str, dict[str, str | int]]:
+    """Resolve a batch under one request budget and say what each member cost."""
+    global _METER
+    meter = _METER = RequestMeter()
+    try:
+        return _resolve_sources(services, tip_sha, repository, token, api_url)
+    finally:
+        _METER = None
+        if meter.used:
+            print(meter.report(services), file=sys.stderr)
+
+
+def _resolve_sources(
+    services: list[str], tip_sha: str, repository: str, token: str, api_url: str
+) -> dict[str, dict[str, str | int]]:
     """Resolve exact historical Sources CI/Pact versions for a batch of services.
 
     The workflow run listing is newest-first. Each selected source must be an ancestor
@@ -1098,9 +1193,13 @@ def resolve_reconcile_service_sources(
                     continue
                 _require_time_remaining(deadline)
                 # 2. One jobs read for the whole batch: who was actually built and contracted.
-                built = _jobs_prove_services(
-                    run, set(possible), repository, token, api_url, deadline=deadline
-                )
+                before = _METER.used
+                try:
+                    built = _jobs_prove_services(
+                        run, set(possible), repository, token, api_url, deadline=deadline
+                    )
+                finally:
+                    _METER.attribute(possible, _METER.used - before)
                 if not built:
                     continue
                 # 3. The multi-second comparator, only for the services step 2 named.

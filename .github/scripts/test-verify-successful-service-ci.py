@@ -257,9 +257,63 @@ class VerifySuccessfulServiceCiTest(unittest.TestCase):
                 MODULE._json_pages("https://api.github.test/jobs", "fixture-token")
         self.assertEqual(request.call_count, 1)
 
-    def test_jobs_use_smaller_pages(self):
+    def test_jobs_are_read_in_large_pages(self):
         _, requested = self.verify()
-        self.assertEqual(parse_qs(urlsplit(requested[1]).query)["per_page"], ["20"])
+        self.assertEqual(parse_qs(urlsplit(requested[1]).query)["per_page"], ["100"])
+
+    def test_unreadable_large_jobs_page_is_redone_small_without_mixing(self):
+        url = "https://api.github.test/repos/o/r/actions/runs/1/attempts/1/jobs"
+        for failure in (
+            HTTPError(url, 502, "bad gateway", {}, None),
+            TimeoutError(),
+            URLError("reset"),
+        ):
+            requested = []
+
+            def respond(request, timeout, failure=failure, requested=requested):
+                del timeout
+                query = parse_qs(urlsplit(request.full_url).query)
+                requested.append((query["per_page"][0], query.get("page", ["1"])[0]))
+                if query["per_page"] == ["100"]:
+                    if "page" not in query:
+                        following = f"{url}?per_page=100&page=2"
+                        return FixtureResponse(
+                            {"jobs": [{"id": 999}]}, {"Link": f'<{following}>; rel="next"'}
+                        )
+                    raise failure
+                return FixtureResponse({"jobs": [{"id": 1}]})
+
+            with (
+                self.subTest(failure=type(failure).__name__),
+                patch.object(MODULE, "urlopen", respond),
+                patch.object(MODULE.time, "sleep"),
+            ):
+                # The row from the large page 1 must not survive into the small listing.
+                self.assertEqual(MODULE._run_jobs(url, "fixture-token"), [{"id": 1}])
+                self.assertEqual(requested[-1], ("20", "1"))
+
+    def test_refusals_and_malformed_bodies_do_not_fall_back(self):
+        url = "https://api.github.test/repos/o/r/actions/runs/1/attempts/1/jobs"
+        for side_effect in (
+            HTTPError(url, 403, "denied", {}, None),
+            [FixtureResponse({"jobs": "invalid"})],
+        ):
+            with (
+                self.subTest(side_effect=type(side_effect).__name__),
+                patch.object(MODULE, "urlopen", side_effect=side_effect) as request,
+                self.assertRaises(MODULE.VerificationError),
+            ):
+                MODULE._run_jobs(url, "fixture-token")
+            self.assertEqual(request.call_count, 1)
+
+    def test_small_page_failure_after_fallback_still_refuses(self):
+        url = "https://api.github.test/repos/o/r/actions/runs/1/attempts/1/jobs"
+        with (
+            patch.object(MODULE, "urlopen", side_effect=TimeoutError()) as request,
+            self.assertRaises(MODULE.VerificationError),
+        ):
+            MODULE._run_jobs(url, "fixture-token")
+        self.assertEqual(request.call_count, 2)
 
     def test_http_failure_omits_untrusted_quota_headers(self):
         error = HTTPError("https://api.github.test/jobs", 403, "reason", {
@@ -1452,6 +1506,62 @@ class ResolveReconcileSourceTest(unittest.TestCase):
         self.assertFalse(
             MODULE._push_could_select(SERVICE, ["openbank-other-service/src/A.kt", "docs/a.md"])
         )
+
+    def _resolve_two_runs(self, *, budget=400, reserve=150, headers=None):
+        """SERVICE is proven by the newer run; the peer only by the older one."""
+        peer = "openbank-anacredit-service"
+        newer = self.run_record(40, self.OLDER, "2026-10-17T12:00:00Z", event="workflow_dispatch")
+        older = self.run_record(39, self.OLDEST, "2026-10-16T12:00:00Z", event="workflow_dispatch")
+
+        def fake_urlopen(request, timeout):
+            del timeout
+            path = urlsplit(request.full_url).path
+            if path.endswith("/services-ci.yml/runs"):
+                return FixtureResponse({"workflow_runs": [newer, older]}, headers)
+            if path.endswith("/runs/40/attempts/1/jobs"):
+                return FixtureResponse({"jobs": job_fixture()["jobs"][:3]}, headers)
+            return FixtureResponse({"jobs": job_fixture(peer)["jobs"][:3]}, headers)
+
+        errors = io.StringIO()
+        with (
+            patch.object(MODULE, "urlopen", fake_urlopen),
+            patch.object(MODULE, "RECONCILE_REQUEST_BUDGET", budget),
+            patch.object(MODULE, "RECONCILE_QUOTA_RESERVE", reserve),
+            patch.object(MODULE, "_expected_verification_jobs", return_value=set()),
+            patch.object(MODULE, "_is_ancestor", return_value=True),
+            patch.object(MODULE, "_tree_equivalent", return_value=True),
+            patch.object(MODULE, "_exact_pact_exists", return_value=True),
+            patch.object(MODULE.sys, "stderr", errors),
+        ):
+            try:
+                result, error = MODULE.resolve_reconcile_service_sources(
+                    [SERVICE, peer], self.TIP, REPOSITORY, "fixture-token",
+                    "https://api.github.test",
+                ), None
+            except MODULE.UnresolvedServicesError as caught:
+                result, error = caught.resolved, caught
+        return result, error, errors.getvalue()
+
+    def test_requests_are_reported_per_service(self):
+        result, error, report = self._resolve_two_runs()
+        self.assertIsNone(error)
+        self.assertEqual(len(result), 2)
+        self.assertIn("used 3 API request(s)", report)
+        self.assertIn(f"{SERVICE}: 0.5 request(s) as its share of 1 jobs read(s)", report)
+        self.assertIn("anacredit-service: 1.5 request(s) as its share of 2 jobs read(s)", report)
+        self.assertIsNone(MODULE._METER)
+
+    def test_request_budget_stops_cleanly_and_keeps_the_proven_half(self):
+        result, error, report = self._resolve_two_runs(budget=2)
+        self.assertEqual(set(result), {SERVICE})
+        self.assertEqual(error.missing, ["openbank-anacredit-service"])
+        self.assertIn("API request budget (used 2 of 2", str(error))
+        self.assertIn("used 2 API request(s)", report)
+
+    def test_quota_reserve_stops_before_the_token_runs_out(self):
+        result, error, _ = self._resolve_two_runs(headers={"X-RateLimit-Remaining": "150"})
+        self.assertEqual(result, {})
+        self.assertIn("token quota remaining 150, reserve 150", str(error))
 
     def test_equivalent_source_without_job_evidence_is_refused(self):
         run = self.run_record(30, self.OLDER, "2026-10-17T12:00:00Z", event="workflow_dispatch")
