@@ -82,7 +82,7 @@ class LoanRepaymentRepositoryImpl(private val sf: Mutiny.SessionFactory) : LoanR
             .setParameter("pending", RepaymentStatus.PENDING).executeUpdate()
             .flatMap { changed ->
                 if (changed == 0) {
-                    Uni.createFrom().nullItem<UUID>()
+                    Uni.createFrom().nullItem()
                 } else {
                     // A scalar read, so an entity this session already holds cannot answer with its old state.
                     s.createQuery(BOUND_ACCOUNT, UUID::class.java).setParameter("id", id).singleResultOrNull
