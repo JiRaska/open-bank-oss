@@ -84,6 +84,12 @@ Každý IR `Post` se před porovnáním kontroluje na zachování peněz; nevyv�
 
 Chybějící zůstatek se při vyhodnocení plánovaného triggeru závislého na zůstatku nikdy nenahrazuje naměřenou nulou. Takový poplatek zaznamená `input_unknown` v čítači neporovnatelných vstupů a stav fronty `INPUT_UNKNOWN`, bez zvýšení čítačů porovnání či odchylek. Poplatky, jejichž trigger zůstatek nepotřebuje, zůstávají porovnatelné.
 
+### Co shadow opakuje
+
+Verdiktem o IR je jen vyhodnocení, které interpret odmítne (`ProductEvaluationException`); to uzavře vstup jako `IR_EVALUATION_FAILED` hned při prvním pokusu. Výpadek verdiktem není: neúspěšné přihlášení k OpenBao je `VERIFIER_UNAVAILABLE` a každé jiné neočekávané selhání (například chyba databáze) se do řádku zapíše jako `TRANSIENT_FAILURE`; obojí se opakuje. Vstup má 12 pokusů s odstupem, který roste po 10 minutách, dohromady asi 11 hodin, a potom skončí pod svým důvodem s příponou `_EXHAUSTED`. Nárok, jehož worker skončil nebo nedokázal řádek zapsat, vyprší po 15 minutách a počítá se jako pokus; řádek, který jen opakovaně přišel o workera, skončí jako `CLAIM_EXHAUSTED`. Worker svůj nárok před každým vstupem obnoví a zapisuje jen tehdy, když ho stále drží, takže opožděný worker nezmění řádek, který jiný převzal nebo dokončil.
+
+Přechodné selhání není důvodem `not_comparable`. Sledujte `openbank_product_shadow_completed_total{outcome}` a výsledky s příponou `_EXHAUSTED`: o tyto důkazy připravil službu výpadek delší než okno opakování. `openbank_product_shadow_persist_failed_total` počítá řádky fronty, které nešlo zapsat, a `openbank_product_shadow_lost_lease_total` nároky, které převzal jiný worker, vše s `consumer="billing"`. Metriky porovnání se započtou až po zápisu řádku.
+
 ### Signál před přepnutím ve shadow: nepodporovaná fakta
 
 V `decision-mode: shadow` se pinnutá revize, jejíž pravidla billingu čtou fakt, pro který billing nemá

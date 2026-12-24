@@ -114,6 +114,8 @@ class ProductShadowQueueRepositoryImpl(private val sf: Mutiny.SessionFactory, pr
                 .resultList
                 .map { rows ->
                     rows.map { row ->
+                        // An expired claim means its worker died or could not write the row: that is an attempt.
+                        if (row.status == ProductShadowRows.STATUS_CLAIMED) row.attempts += 1
                         row.status = ProductShadowRows.STATUS_CLAIMED
                         row.claimedAt = now
                         // An unmappable row is still claimed and handed over, so it completes instead of
@@ -125,6 +127,10 @@ class ProductShadowQueueRepositoryImpl(private val sf: Mutiny.SessionFactory, pr
         }.awaitSuspending()
     }
 
+    override suspend fun touch(item: QueuedShadowInput): Boolean = fenced(item) { row ->
+        row.claimedAt = clock.instant()
+    }
+
     /**
      * Data minimisation: the frozen account facts (balance, turnover, pocket balance, segment) exist only
      * so the comparator can re-decide; once it has ([compared]), they are erased and only the outcome
@@ -132,12 +138,13 @@ class ProductShadowQueueRepositoryImpl(private val sf: Mutiny.SessionFactory, pr
      * re-decided yet, and erasing them would make the input uncomparable for good. The legacy decision
      * itself is already held in `assessed_fee`.
      */
-    override suspend fun complete(id: UUID, outcome: String, compared: Boolean) = update(id) { row ->
-        row.status = ProductShadowRows.STATUS_DONE
-        row.outcome = outcome
-        row.completedAt = clock.instant()
-        if (compared) eraseFacts(row)
-    }
+    override suspend fun complete(item: QueuedShadowInput, outcome: String, compared: Boolean): Boolean =
+        fenced(item) { row ->
+            row.status = ProductShadowRows.STATUS_DONE
+            row.outcome = outcome
+            row.completedAt = clock.instant()
+            if (compared) eraseFacts(row)
+        }
 
     private fun eraseFacts(row: ProductShadowInputEntity) {
         row.balance = null
@@ -151,7 +158,7 @@ class ProductShadowQueueRepositoryImpl(private val sf: Mutiny.SessionFactory, pr
         row.scheduledTrigger = null
     }
 
-    override suspend fun retryLater(id: UUID, outcome: String) = update(id) { row ->
+    override suspend fun retryLater(item: QueuedShadowInput, outcome: String): Boolean = fenced(item) { row ->
         row.status = ProductShadowRows.STATUS_PENDING
         row.attempts += 1
         row.outcome = outcome
@@ -171,11 +178,19 @@ class ProductShadowQueueRepositoryImpl(private val sf: Mutiny.SessionFactory, pr
         }.awaitSuspending()
     }
 
-    private suspend fun update(id: UUID, change: (ProductShadowInputEntity) -> Unit) {
+    /**
+     * Applies [change] under a row lock, only while [item]'s claim still holds the row. Every retry and every
+     * reclaim raises `attempts`, so a worker whose lease expired no longer matches and writes nothing.
+     */
+    private suspend fun fenced(item: QueuedShadowInput, change: (ProductShadowInputEntity) -> Unit): Boolean =
         sf.withTransaction { s ->
-            s.find(ProductShadowInputEntity::class.java, id).map { row -> row?.let(change) }
+            s.find(ProductShadowInputEntity::class.java, item.id, LockMode.PESSIMISTIC_WRITE).map { row ->
+                val held = row != null && row.attempts == item.attempts &&
+                    row.status == ProductShadowRows.STATUS_CLAIMED
+                if (held) change(row!!)
+                held
+            }
         }.awaitSuspending()
-    }
 
     companion object {
         private const val LEASE_MINUTES = 15L

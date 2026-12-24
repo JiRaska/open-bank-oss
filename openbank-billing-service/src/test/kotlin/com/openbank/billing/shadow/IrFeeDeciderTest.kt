@@ -23,6 +23,7 @@ import com.openbank.libs.product.ir.ProductIrParser
 import com.openbank.libs.productrevision.HmacIrSigner
 import com.openbank.libs.productrevision.IrSignature
 import com.openbank.libs.productrevision.IrSignatureVerifierPort
+import com.openbank.libs.security.FieldProtectionException
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
@@ -132,6 +133,14 @@ class IrFeeDeciderTest {
         val manual = ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged()))
             .copy(scheduledCadence = null, scheduledTrigger = null)
         assertThat(decider({ signed(it) }).decide(manual)).isEqualTo(IrFeeOutcome.Refused("PRODUCT_IR_INPUT_UNKNOWN"))
+    }
+
+    @Test
+    fun `a failed verifier login refuses the fee and is retried, never decided on another path`(): Unit = runBlocking {
+        val input = ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged()))
+        val loginFails = IrSignatureVerifierPort { _, _ -> throw FieldProtectionException("login refused") }
+        assertThat(decider({ signed(it) }, loginFails).decide(input))
+            .isEqualTo(IrFeeOutcome.Refused("PRODUCT_IR_VERIFIER_UNAVAILABLE", retry = true))
     }
 
     @Test
