@@ -145,7 +145,35 @@ class AllowanceDeliveryRetentionIT {
     fun `actual V30 upgrades a populated V29 database without fabricating purged deliveries`() {
         sql(
             // Reconstruct the actual V29 fixture, including removal of later additive observations.
-            "DROP TRIGGER lending_guard_fos_transition ON loan_application; " +
+            "DROP TABLE lending_product_shadow_input; " +
+                "DROP TABLE lending_product_revision_ir; " +
+                "DROP FUNCTION forbid_lending_revision_ir_mutation(); " +
+                "ALTER TABLE loan " +
+                "DROP COLUMN product_ir_state, " +
+                "DROP COLUMN product_ir_product_code, " +
+                "DROP COLUMN product_ir_revision_id, " +
+                "DROP COLUMN product_ir_revision_number, " +
+                "DROP COLUMN product_ir_version, " +
+                "DROP COLUMN product_ir_hash; " +
+                "ALTER TABLE loan_application " +
+                "DROP COLUMN catalog_ir_state, " +
+                "DROP COLUMN catalog_ir_product_code, " +
+                "DROP COLUMN catalog_ir_revision_number, " +
+                "DROP COLUMN catalog_ir_version, " +
+                "DROP COLUMN catalog_ir_hash; " +
+                "DROP TABLE loan_ledger_void; " +
+                "DROP TABLE loan_repayment_allocation; " +
+                "DROP FUNCTION refuse_loan_repayment_allocation_rewrite(); " +
+                "DROP TABLE loan_repayment; " +
+                "DROP FUNCTION refuse_loan_repayment_rewrite(); " +
+                "ALTER TABLE settlement_quote DROP COLUMN unapplied_credit_interest; " +
+                "ALTER TABLE lending_accrual_progress DROP COLUMN first_requested_date; " +
+                "DROP TRIGGER installment_paid_means_settled ON installment; " +
+                "DROP FUNCTION installment_paid_means_settled(); " +
+                "ALTER TABLE installment DROP COLUMN settled_principal, DROP COLUMN settled_interest; " +
+                "ALTER TABLE loan DROP COLUMN allocation_order; " +
+                "ALTER TABLE loan_application DROP COLUMN catalog_allocation_order; " +
+                "DROP TRIGGER lending_guard_fos_transition ON loan_application; " +
                 "DROP FUNCTION lending_guard_fos_transition(); " +
                 "DROP TABLE lending_fos_operation; " +
                 "DROP TABLE lending_fos_route; " +
@@ -161,7 +189,7 @@ class AllowanceDeliveryRetentionIT {
                 "DROP TABLE loan_decline_review; " +
                 "DROP TABLE lending_close_required_job; " +
                 "DELETE FROM flyway_schema_history " +
-                "WHERE version IN ('31', '32', '33', '34', '35', '36', '37', '38'); " +
+                "WHERE version IN ('31', '32', '33', '34', '35', '36', '37', '38', '39', '40'); " +
                 "DROP TRIGGER record_lending_allowance_delivery ON lending_outbox; " +
                 "DROP FUNCTION record_lending_allowance_delivery(); " +
                 "DROP INDEX idx_lending_allowance_outbox_date_status; " +
