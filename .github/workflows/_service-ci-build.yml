@@ -111,9 +111,8 @@ jobs:
     - name: Normalize DOCKER_HOST for Testcontainers (#873)
       run: bash -e "$SERVICE_CI_HELPERS/normalize-docker-host.sh"
     - name: Pre-warm pinned public images for hosted PR builds
-      if: github.event_name == 'pull_request' && runner.environment == 'github-hosted' && contains(fromJSON('["openbank-statement-service","openbank-lending-service","openbank-customer-edge","openbank-kyb-service"]'),
-        inputs.service)
-      timeout-minutes: 8
+      if: github.event_name == 'pull_request' && runner.environment == 'github-hosted'
+      timeout-minutes: 12
       env:
         SERVICE: ${{ inputs.service }}
       run: bash -e "$SERVICE_CI_HELPERS/prewarm-public-images.sh"
@@ -150,6 +149,10 @@ jobs:
         DEPLOY_ARTIFACT_PILOT: ${{ inputs.service == 'openbank-context-service' && github.event_name == 'push' && github.ref
           == 'refs/heads/main' && inputs.ref == '' }}
       run: bash -e "$SERVICE_CI_HELPERS/build-test.sh"
+    - name: Compile providerPactTest (:${{ inputs.service }})
+      env:
+        SERVICE: ${{ inputs.service }}
+      run: bash -e "$SERVICE_CI_HELPERS/compile-provider-pact-test.sh"
     - name: Retain Gradle task profile
       if: always() && (inputs.service == 'openbank-lending-service' || inputs.service == 'openbank-pension-service')
       continue-on-error: true

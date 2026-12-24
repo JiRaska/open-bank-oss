@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.22.1](https://github.com/JiRaska/open-bank-oss/compare/billing-service-v0.22.0...billing-service-v0.22.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **billing:** purge SENT outbox rows after the annual-summary issuance key ([#20221](https://github.com/JiRaska/open-bank-oss/issues/20221)) ([9de4873](https://github.com/JiRaska/open-bank-oss/commit/9de4873d78e24d171e4abe1d19b85b244729d778))
+
 ## [0.22.0](https://github.com/JiRaska/open-bank-oss/compare/billing-service-v0.21.1...billing-service-v0.22.0) (2026-12-18)
 
 

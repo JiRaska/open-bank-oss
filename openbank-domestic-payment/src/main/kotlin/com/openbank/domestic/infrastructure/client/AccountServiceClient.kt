@@ -57,7 +57,11 @@ interface AccountServiceRestClient {
 data class AccountDto(val id: String, val partyId: String, val standing: AccountStandingDto? = null)
 
 /** account-service's `AccountStandingResponse`; the rail reads whether the account may be debited. */
-data class AccountStandingDto(val mayDebit: Boolean? = null, val reason: String? = null)
+data class AccountStandingDto(
+    val mayDebit: Boolean? = null,
+    val mayCredit: Boolean? = null,
+    val reason: String? = null,
+)
 
 data class AccountBalanceDto(
     val availableBalance: BigDecimal? = null,
@@ -182,7 +186,7 @@ class AccountServiceClient(
     override suspend fun findAccountIdByIban(iban: String): AccountIdLookup = try {
         val token = oidcClient.get().tokens.awaitSuspending().accessToken
         val dto = httpClient.getByIban("Bearer $token", iban).awaitSuspending()
-        AccountIdLookup.Found(UUID.fromString(dto.id))
+        AccountIdLookup.Found(UUID.fromString(dto.id), dto.standing?.mayCredit)
     } catch (ex: CancellationException) {
         throw ex
     } catch (ex: jakarta.ws.rs.WebApplicationException) {

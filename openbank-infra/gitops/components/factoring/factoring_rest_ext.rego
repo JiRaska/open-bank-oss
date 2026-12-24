@@ -3,7 +3,7 @@ package openbank.rest
 
 import rego.v1
 
-factoring_reads := {"factoring.receivable", "factoring.receivableEvents", "factoring.receiptRead", "factoring.availability", "factoring.aging", "factoring.dilution"}
+factoring_reads := {"factoring.receivable", "factoring.receivableEvents", "factoring.receiptRead", "factoring.availability", "factoring.aging", "factoring.dilution", "factoring.overview", "factoring.receivableList", "factoring.accountingList", "factoring.facilityList", "factoring.debtorLimitList", "factoring.receiptList"}
 factoring_maker_writes := {"factoring.createFacility", "factoring.setDebtorLimit", "factoring.submit", "factoring.verify", "factoring.fund", "factoring.creditNote", "factoring.recourse", "factoring.receiveCash", "factoring.allocate", "factoring.propose"}
 factoring_checker_writes := {"factoring.approve"}
 factoring_recovery_writes := {"factoring.retryAccounting"}

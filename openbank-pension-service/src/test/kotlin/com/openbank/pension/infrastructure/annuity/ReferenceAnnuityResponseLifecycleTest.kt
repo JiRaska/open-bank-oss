@@ -5,6 +5,7 @@
 package com.openbank.pension.infrastructure.annuity
 
 import com.openbank.pension.application.annuity.PartnerPolicyState
+import com.openbank.pension.application.annuity.PartnerUnavailableException
 import com.openbank.pension.domain.annuity.AnnuityProviderTerms
 import com.openbank.pension.domain.annuity.AnnuityType
 import com.openbank.pension.domain.annuity.ApprovedPartner
@@ -42,7 +43,7 @@ class ReferenceAnnuityResponseLifecycleTest {
             val call = async { runCatching { adapter.status(provider, "APP-77") } }
             withTimeout(3000) { headers.await() }
             val result = withTimeout(1500) { call.await() }
-            assertThat(result.exceptionOrNull()).isInstanceOf(IllegalStateException::class.java)
+            assertThat(result.exceptionOrNull()).isInstanceOf(PartnerUnavailableException::class.java)
                 .hasMessage("partner ref-partner answered HTTP 503 on GET /annuity/v1/policies/APP-77")
             assertThat(closed.get(3, TimeUnit.SECONDS)).isEqualTo(-1)
         }
@@ -119,7 +120,7 @@ class ReferenceAnnuityResponseLifecycleTest {
             val successful = async { runCatching { adapter.status(provider("$base/success"), "APP-77") } }
             withTimeout(3000) { successHeaders.await() }
             val failed = runCatching { adapter.status(provider("$base/error"), "APP-77") }
-            assertThat(failed.exceptionOrNull()).isInstanceOf(IllegalStateException::class.java)
+            assertThat(failed.exceptionOrNull()).isInstanceOf(PartnerUnavailableException::class.java)
                 .hasMessage("partner ref-partner answered HTTP 503 on GET /annuity/v1/policies/APP-77")
             releaseSuccess.countDown()
             assertThat(withTimeout(3000) { successful.await() }.exceptionOrNull()).isInstanceOf(IOException::class.java)

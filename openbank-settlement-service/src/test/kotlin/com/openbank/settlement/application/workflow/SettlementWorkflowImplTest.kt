@@ -122,6 +122,22 @@ class SettlementWorkflowImplTest {
     }
 
     @Test
+    fun `a payee that cannot be credited reverses the debit and rejects`() {
+        val calls = RecordingActivities(refuseCreditPayee = true)
+        worker.registerActivitiesImplementations(calls)
+        env.start()
+
+        val result = newWorkflow().settle(UUID.randomUUID())
+
+        assertThat(result).isEqualTo(SettlementStatus.REJECTED)
+        assertThat(calls.creditPayee.get()).isEqualTo(1)
+        assertThat(calls.reverseDebit.get()).isEqualTo(1)
+        assertThat(calls.reverseCredit.get()).isZero()
+        assertThat(calls.recordBalanceStateUnknown.get()).isZero()
+        assertThat(calls.rejectSettlement.get()).isEqualTo(1)
+    }
+
+    @Test
     fun `a failed debit requires reconciliation before rejection`() {
         val calls = RecordingActivities(failDebitPayer = true)
         worker.registerActivitiesImplementations(calls)
@@ -332,6 +348,7 @@ class SettlementWorkflowImplTest {
         private val failAfterDebit: Boolean = false,
         private val failAfterCredit: Boolean = false,
         private val failCreditPayee: Boolean = false,
+        private val refuseCreditPayee: Boolean = false,
         private val failBookToLedger: Boolean = false,
         private val failReverseCredit: Boolean = false,
         private val failReverseBookToLedger: Boolean = false,
@@ -366,6 +383,12 @@ class SettlementWorkflowImplTest {
             order += "creditPayee"
             creditPayee.incrementAndGet()
             if (failCreditPayee) throw ApplicationFailure.newNonRetryableFailure("balance down", "BalanceError")
+            if (refuseCreditPayee) {
+                throw ApplicationFailure.newNonRetryableFailure(
+                    "payee cannot be credited",
+                    SettlementWorkflowImpl.PAYEE_NOT_CREDITABLE_TYPE,
+                )
+            }
             if (!creditApplied) {
                 payeeBalance.addAndGet(100)
                 creditApplied = true

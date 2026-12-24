@@ -1,13 +1,13 @@
 {
   "name": "openbank-admin-ui",
-  "version": "6.6.0",
+  "version": "6.9.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "predev": "npm run generate:catalog-types && node scripts/generate-sdlc-evidence.mjs && node scripts/generate-domain-taxonomy.mjs && node scripts/generate-gate-catalog.mjs && node scripts/generate-platform-versions.mjs && node scripts/generate-markets.mjs && node scripts/generate-markets-grounding.mjs && node scripts/generate-vex-index.mjs",
+    "predev": "node scripts/copy-excalidraw-fonts.mjs && npm run generate:catalog-types && node scripts/generate-sdlc-evidence.mjs && node scripts/generate-domain-taxonomy.mjs && node scripts/generate-gate-catalog.mjs && node scripts/generate-platform-versions.mjs && node scripts/generate-markets.mjs && node scripts/generate-markets-grounding.mjs && node scripts/generate-vex-index.mjs",
     "dev": "next dev -p 3000",
     "prebuild": "node scripts/collect-prod-readiness.mjs && npm run prebuild:image",
-    "prebuild:image": "node scripts/generate-sdlc-evidence.mjs && node scripts/generate-domain-taxonomy.mjs && node scripts/generate-product-catalog-v2-types.mjs && node scripts/generate-origination-graph.mjs && node scripts/generate-events.mjs && node scripts/generate-card-capabilities.mjs && node scripts/generate-regulatory-obligations.mjs && node scripts/generate-gate-catalog.mjs && node scripts/generate-platform-versions.mjs && node scripts/generate-markets.mjs && node scripts/generate-markets-grounding.mjs && node scripts/generate-vex-index.mjs",
+    "prebuild:image": "node scripts/copy-excalidraw-fonts.mjs && node scripts/generate-sdlc-evidence.mjs && node scripts/generate-domain-taxonomy.mjs && node scripts/generate-product-catalog-v2-types.mjs && node scripts/generate-origination-graph.mjs && node scripts/generate-events.mjs && node scripts/generate-card-capabilities.mjs && node scripts/generate-regulatory-obligations.mjs && node scripts/generate-gate-catalog.mjs && node scripts/generate-platform-versions.mjs && node scripts/generate-markets.mjs && node scripts/generate-markets-grounding.mjs && node scripts/generate-vex-index.mjs",
     "build": "next build --webpack",
     "start": "next start -p 3000",
     "lint": "eslint .",
@@ -30,6 +30,8 @@
     "poc:studio": "playwright test --config playwright.studio-demo.config.ts --headed"
   },
   "dependencies": {
+    "@excalidraw/excalidraw": "0.18.1",
+    "@excalidraw/mermaid-to-excalidraw": "3.6.0",
     "@hookform/resolvers": "7.0.16",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/core": "^3.1.2",
@@ -77,6 +79,9 @@
     "zod": "4.6.7"
   },
   "overrides": {
+    "@excalidraw/excalidraw": {
+      "@excalidraw/mermaid-to-excalidraw": "$@excalidraw/mermaid-to-excalidraw"
+    },
     "katex": "0.18.2",
     "lodash-es": "4.18.1",
     "postcss": "8.5.35",

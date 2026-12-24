@@ -78,6 +78,17 @@ interface DomesticPaymentRepository {
         throw UnsupportedOperationException("This repository does not arbitrate the scheme dispatch")
 
     /**
+     * Operator reject or cancel (#19365). Same row-lock rule as [rejectUndispatched]: while the
+     * dispatch marker is set the payment may already have been sent, so the status must not change.
+     * [consumedApprovalId] is recorded in the same transaction when the change spent a four-eyes approval.
+     */
+    suspend fun endIfUndispatched(
+        payment: DomesticPayment,
+        outboxMessage: OutboxMessage,
+        consumedApprovalId: UUID? = null,
+    ): DomesticPayment = throw UnsupportedOperationException("This repository does not arbitrate the scheme dispatch")
+
+    /**
      * Set or clear the scheme-dispatch marker on [paymentId] (#4218).
      *
      * A non-null [dispatchedAt] records that a `pacs.008` is about to be handed to the scheme. It

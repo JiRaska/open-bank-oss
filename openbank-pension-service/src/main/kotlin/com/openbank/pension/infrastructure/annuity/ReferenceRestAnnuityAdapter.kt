@@ -17,6 +17,7 @@ import com.openbank.pension.application.annuity.AnnuityQuoteRequest
 import com.openbank.pension.application.annuity.PartnerCancellationReason
 import com.openbank.pension.application.annuity.PartnerPolicyState
 import com.openbank.pension.application.annuity.PartnerPolicyStatus
+import com.openbank.pension.application.annuity.PartnerUnavailableException
 import com.openbank.pension.domain.annuity.AnnuityOffer
 import com.openbank.pension.domain.annuity.AnnuityType
 import com.openbank.pension.domain.annuity.ApprovedPartner
@@ -175,15 +176,19 @@ class ReferenceRestAnnuityAdapter internal constructor(
             throw cancelled
         } catch (failure: IOException) {
             // Closing a chunked error body may race the JDK body reader. Preserve status semantics.
-            check(status.get() == 0 || status.get() in HTTP_OK_RANGE) {
-                "partner ${provider.partnerId} answered HTTP ${status.get()} on $method $path"
-            }
+            refusePartnerAnswer(provider, status.get(), method, path)
             throw failure
         }
-        check(response.statusCode() in HTTP_OK_RANGE) {
-            "partner ${provider.partnerId} answered HTTP ${response.statusCode()} on $method $path"
-        }
+        refusePartnerAnswer(provider, response.statusCode(), method, path)
         return MAPPER.readValue(response.body())
+    }
+
+    private fun refusePartnerAnswer(provider: ApprovedPartner, status: Int, method: String, path: String) {
+        if (status == 0 || status in HTTP_OK_RANGE) return
+        val message = "partner ${provider.partnerId} answered HTTP $status on $method $path"
+        // 5xx is an outage the workflow can retry. Any other refusal stays final.
+        if (status >= HTTP_SERVER_ERROR) throw PartnerUnavailableException(message)
+        error(message)
     }
 
     private fun segment(ref: String) = URLEncoder.encode(ref, StandardCharsets.UTF_8)
@@ -194,6 +199,7 @@ class ReferenceRestAnnuityAdapter internal constructor(
         private val CONNECT_TIMEOUT: Duration = Duration.ofSeconds(2)
         private val REQUEST_TIMEOUT: Duration = Duration.ofSeconds(10)
         private val HTTP_OK_RANGE = 200..299
+        private const val HTTP_SERVER_ERROR = 500
 
         /** Wire mapper: tolerant of fields a partner adds (forward compatibility), strict on types. */
         internal val MAPPER: ObjectMapper = jacksonObjectMapper()

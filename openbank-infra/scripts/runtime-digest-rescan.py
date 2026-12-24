@@ -275,6 +275,9 @@ def existing_json(path, command):
 
 MAX_EXPORT_AGE = timedelta(hours=3)
 MAX_SCAN_AGE = timedelta(hours=24)
+# Evidence expires with its database, and most scans share one. Renew it well
+# before MAX_SCAN_AGE so a new database never expires the whole estate at once.
+REFRESH_AFTER = timedelta(hours=8)
 
 
 def export_candidates(findings, now, kev=None):
@@ -312,14 +315,11 @@ def export_candidates(findings, now, kev=None):
     return [(ref, platform, counts[(ref, platform)]) for ref, platform in ordered]
 
 
-def fresh_cache(cache, candidates, database_updated=None, now=None):
+def fresh_cache(cache, candidates, now=None):
     now = now or datetime.now(timezone.utc)
     if cache.get("version") != 1 or not isinstance(cache.get("scans"), list):
         raise EvidenceError("invalid exact scan cache")
     active = {(ref, platform): count for ref, platform, count in candidates}
-    # Cache timestamps have second precision; Trivy may report fractional seconds.
-    if database_updated is not None:
-        database_updated = database_updated.replace(microsecond=0)
     valid = {}
     for item in cache["scans"]:
         if not isinstance(item, dict):
@@ -336,7 +336,6 @@ def fresh_cache(cache, candidates, database_updated=None, now=None):
                 or not timedelta(0) <= now - scanned <= MAX_SCAN_AGE
                 or not timedelta(0) <= scanned - db <= MAX_SCAN_AGE
                 or not timedelta(0) <= now - db <= MAX_SCAN_AGE
-                or (database_updated is not None and db < database_updated)
                 or not isinstance(item.get("report"), dict) or not isinstance(item["report"].get("Results"), list)):
             continue
         current = valid.get((ref, platform))
@@ -345,9 +344,21 @@ def fresh_cache(cache, candidates, database_updated=None, now=None):
     return valid
 
 
-def retry_candidates(candidates, valid, failed_attempts, max_images, now):
-    """Keep priority while rotating failed identities out of each new batch."""
+def refresh_due(item, now, database_updated=None):
+    """Valid evidence that is old enough to renew, when a newer database can renew it."""
+    db = timestamp(item["databaseUpdatedAt"])
+    # Cache timestamps have second precision; Trivy may report fractional seconds.
+    return now - db >= REFRESH_AFTER and (
+        database_updated is None or db < database_updated.replace(microsecond=0))
+
+
+def retry_candidates(candidates, valid, failed_attempts, max_images, now, database_updated=None):
+    """Scan missing identities first, then renew the oldest evidence before it expires.
+
+    Priority order holds within each tier, and failed identities rotate out of each new batch.
+    """
     active = {(ref, platform) for ref, platform, _ in candidates}
+    due = {key for key, item in valid.items() if refresh_due(item, now, database_updated)}
     retry = {}
     for item in failed_attempts:
         if not isinstance(item, dict):
@@ -357,9 +368,11 @@ def retry_candidates(candidates, valid, failed_attempts, max_images, now):
         if not isinstance(ref, str) or not isinstance(platform, str) or not attempted:
             continue
         key = ref, tuple(platform.split("/"))
-        if key in active and key not in valid and timedelta(0) <= now - attempted <= MAX_SCAN_AGE:
+        if key in active and (key not in valid or key in due) and timedelta(0) <= now - attempted <= MAX_SCAN_AGE:
             retry[key] = attempted
     pending = [candidate for candidate in candidates if candidate[:2] not in valid]
+    pending += sorted((candidate for candidate in candidates if candidate[:2] in due),
+                      key=lambda candidate: timestamp(valid[candidate[:2]]["databaseUpdatedAt"]))
     # Python's stable sort preserves KEV/public/critical ordering within each tier.
     # Recently failed images retry after never-attempted work, but are eligible
     # immediately when there is no other work to scan.
@@ -412,8 +425,9 @@ def scan_batch(candidates, args, cached=None, auth_config=None):
             database_updated = updated.strftime("%Y-%m-%dT%H:%M:%SZ")
         if cached is not None:
             attempts = cached.get("failedAttempts") or []
-            cached = fresh_cache(cached, candidates, updated if candidates else None)
-            selected, retry = retry_candidates(candidates, cached, attempts, args.max_images, datetime.now(timezone.utc))
+            cached = fresh_cache(cached, candidates)
+            selected, retry = retry_candidates(candidates, cached, attempts, args.max_images,
+                                               datetime.now(timezone.utc), updated)
         else:
             selected = candidates[:args.max_images]
         if selected and workers > 1:
@@ -471,7 +485,8 @@ def main():
         valid = fresh_cache(cache, candidates, now=now)
         checked = timestamp(cache.get("lastDatabaseCheckAt"))
         due = checked is None or not timedelta(0) <= now - checked <= timedelta(hours=6)
-        print("true" if due or len(valid) < len(candidates) else "false")
+        renew = any(refresh_due(item, now) for item in valid.values())
+        print("true" if due or renew or len(valid) < len(candidates) else "false")
         return 0
     if not args.output:
         parser.error("--output is required for a scan")
