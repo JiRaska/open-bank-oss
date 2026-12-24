@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: audit-service
     app.kubernetes.io/part-of: audit
   annotations:
-    openbank.tech/policy-checksum: "f676a75b967cf4c8"
+    openbank.tech/policy-checksum: "53bf907671bb998e"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2226,10 +2226,10 @@ data:
                                              # caller today and stays human-only") — see the guardrail note below before adding
                                              # any further verb here.
         - grant                             # consent: create a new TPP<->customer data-access consent (renamed from consent.create,
-                                             # issue #938 follow-up). Confirmed no M2M caller (consent-service's own rego: "consent.grant
-                                             # and consent.revoke are NOT granted to M2M clients").
-        - revoke                            # consent: operator-initiated revocation of a customer's active consent. Confirmed no M2M caller
-                                             # (same rego note as consent.grant above).
+                                             # issue #938 follow-up). Has M2M callers, each confined by consent-service's own rego
+                                             # and code; the four_eyes_enforcement allowlist lists them.
+        - revoke                            # consent: operator-initiated revocation of a customer's active consent. Has M2M callers
+                                             # (same note as consent.grant above).
         - sweep                             # transaction: move a duplicate party's balance to the surviving party during an
                                              # identity merge (ADR-0179). Confirmed no M2M caller — POST /transactions/merge-sweep
                                              # is a NEW endpoint introduced with this verb, admits only ROLE_OPERATOR/ROLE_ADMIN
