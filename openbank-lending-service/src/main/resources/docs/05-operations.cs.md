@@ -243,3 +243,41 @@ krok ukončení. Značka se neodstraňuje: zápis bez odpovědi už může být 
 v půlce, spusťte stejný požadavek znovu, nebo navrhněte nové storno, pokud jeho datum uplynulo nebo se
 plán změnil. Pokud už některý jiný úvěr stornovat nelze, nový plán obsahuje jen označené úvěry. Do té doby
 se vykazují také jako úvěry bez opravné položky.
+
+## Stínové porovnání s produktovou IR (ADR-0352 fáze 3)
+
+O rozdělení každé úhrady rozhoduje lending sám. Každé rozhodnutí se navíc zapíše do
+`lending_product_shadow_input`, a to ve stejné transakci, která potvrzuje úhradu. `ProductShadowScheduler`
+o něm později rozhodne znovu podle produktové IR s ověřeným podpisem z té revize katalogu, na kterou je úvěr
+připnutý, a počítá shody a rozdíly. Nic neúčtuje a neexistuje režim, ve kterém by rozhodovala IR.
+
+Úhrada nikdy nečeká na katalog, OpenBao ani na porovnání. Jediný nový důvod, proč může selhat, je samotný
+zápis řádku, a to ještě před pohybem peněz. Vstup, který nelze sestavit, se zahodí a započte jako
+`input_unknown`. Úhrada odmítnutá s `REPAYMENT_EXCEEDS_DUE` se zaznamená až po vrácení své transakce,
+v samostatné transakci; když tento zápis selže, volající dostane stejné odmítnutí.
+
+| Vlastnost pod `openbank.lending.product-shadow` | Výchozí | Význam |
+|---|---|---|
+| `enabled` (`LENDING_PRODUCT_SHADOW_ENABLED`) | `true` | Zapíná porovnávání. Záznam rozhodnutí a mazání částek běží i při vypnutí |
+| `every` (`LENDING_PRODUCT_SHADOW_EVERY`) | `5m` | Interval úlohy |
+| `batch-size`, `max-batches-per-run` | `200`, `10` | Vstupů v dávce a dávek v jednom běhu |
+| `fact-retention` | `P30D` | Stáří, po kterém se zaznamenané částky smažou bez ohledu na výsledek |
+| `verification.mode` | `disabled` | `openbao` ověřuje přes Transit rolí `lending-ir-verify`, která smí jen ověřovat (runbook 0027). `hmac` je pro vývoj a testy a v produkci odmítne start |
+
+Výsledky na řádku a `reason` metriky `openbank_product_shadow_not_comparable_total{consumer="lending"}`:
+
+| Výsledek | Význam a postup |
+|---|---|
+| `AGREED` | Stejné rozdělení podle složek, nebo částku odmítly obě strany. Částky se hned smažou |
+| `DIVERGED` | IR rozhodla jinak. `diverged_components` jmenuje složky; `DECISION` znamená, že jedna strana odmítla, `OTHER_POSTING`, že IR pohnula penězi, kterými lending nehýbe. Spustí `ProductShadowDiverged`. Částky zůstanou do konce retence |
+| `PIN_UNKNOWN` | Úvěr vznikl dřív, než se identita IR začala připínat. U starých úvěrů je to očekávané; nikdy ji nedoplňujte |
+| `NO_IR` | Revize byla vydaná bez IR |
+| `OUT_OF_SCOPE` | Úhrada jedné splátky. Platí celou určenou splátku, splatnou i nesplatnou, a pořadí rozdělení nepoužívá, takže pravidlo IR o ní nic neříká |
+| `VERIFICATION_DISABLED` | `verification.mode` je `disabled`: neporovnává se nic |
+| `VERIFICATION_FAILED` | Podpis není platný, nebo revize z katalogu není ta, na kterou je úvěr připnutý. Prověřte jako první |
+| `REVISION_UNAVAILABLE`, `VERIFIER_UNAVAILABLE` | Katalog nebo OpenBao neodpověděly. Opakuje se až 12krát s rostoucím odstupem, potom `…_EXHAUSTED` |
+| `RULE_UNMAPPED`, `IR_FACT_UNSUPPORTED`, `IR_EVALUATION_FAILED` | IR nemá pravidlo pro úhradu, čte údaj, který lending nedodává, nebo ji nešlo vyhodnotit |
+| `INPUT_UNKNOWN`, `FACTS_EXPIRED` | Uložený vstup je nepoužitelný, nebo byl smazán dřív, než se porovnal |
+
+Žádný z důvodů se nepočítá jako shoda. Úloha se hlásí jako workflow `lending-product-shadow`; společné
+alerty `ProductShadowStalled`, `ProductShadowComparedNothing` a `ProductShadowDiverged` ji pokrývají přes štítek.

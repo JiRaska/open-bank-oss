@@ -1266,3 +1266,35 @@ Residual: a repayment whose debit was unanswered once and is rejected ever after
 blocks the loan until someone investigates; there is no manual override. A partial
 payment is not visible to consumers of `loan.exposure_fact` until its installment is fully paid. Loans
 originated before the order was pinned use the default order.
+
+## 2026-12-24 — Product-IR shadow comparison of repayments (ADR-0352 phase 3)
+
+Lending keeps deciding every repayment. A background job decides it again with the signed product IR of the
+loan's catalog revision and records whether the two agree. New outbound edges, both from the job only:
+`GET /api/v2/revisions/{id}` on product-catalog with the existing client identity, and OpenBao Transit
+`verify` over TLS. No new endpoint, topic or caller. The service gets its own Kubernetes ServiceAccount.
+
+- **Tampering with the decision.** No repayment reads the shadow's tables or its result, and there is no
+  setting that lets the IR decide.
+- **Forged or swapped IR.** An IR is evaluated only after its publish signature verified and only when it is
+  exactly the identity recorded on the loan at origination (product, revision, number, IR version, hash).
+  The local copy is written after that check, and a trigger refuses to change it. An accepted key that is
+  neither dual-required nor declared classical-only refuses the boot.
+- **False evidence.** What cannot be compared is counted by reason and never as agreement: an unknown pin, a
+  revision without IR, failed or disabled verification, a rule reading a fact lending does not supply, and
+  an installment repayment, which the IR's rule does not describe. Loans older than the pin stay unknown.
+- **Denial of service.** The input is one more insert in the transaction that commits the intent, before any
+  money moves; if it fails, that repayment fails with nothing debited. The catalog, OpenBao and the
+  comparator are never called from a repayment. A refused amount is recorded in a separate transaction after
+  the rollback, which adds one insert to the latency of that refusal and cannot change it.
+- **Information disclosure.** The queue holds loan amounts but no party id. They are erased when the
+  comparison agrees or can never be made, and otherwise after 30 days. Metrics and logs carry product codes,
+  rule ids and component names, never amounts or loan ids beyond a failed capture's warning.
+- **Elevation of privilege.** The OpenBao role `lending-ir-verify` is bound to the ServiceAccount
+  `lending-service` in namespace `lending` and may only verify under the two publish keys. A consumer that
+  could sign could forge the revision it checks.
+
+Residual: a caller that repeats refused amounts under new keys adds one small row per request; the endpoint
+needs a credit role, and the rows' amounts expire. A shadow that is disabled or cannot verify collects no
+evidence; `ProductShadowComparedNothing` reports it. Rollback: `LENDING_PRODUCT_SHADOW_ENABLED=false`, or
+the previous version, which ignores V40.

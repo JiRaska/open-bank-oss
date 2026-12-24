@@ -3,7 +3,10 @@
 
 package com.openbank.lending.infrastructure.client
 
+import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.openbank.lending.domain.model.ProductIrIdentity
+import com.openbank.lending.domain.model.ProductIrPin
 import com.openbank.lending.domain.model.RepaymentComponent
 import com.openbank.libs.lending.AmortizationMethod
 import com.openbank.libs.market.MarketCountry
@@ -54,6 +57,27 @@ class CatalogLoanProfileAdapterTest {
             assertThatThrownBy { revision(order = order).toProfile(offeringId) }
                 .describedAs(order).isInstanceOf(IllegalArgumentException::class.java)
         }
+    }
+
+    @Test
+    fun `the signed IR identity is pinned, a revision without IR is not the same as an unknown one`() {
+        fun json(text: String) = jacksonObjectMapper().readTree(text)
+        val hash = "d".repeat(64)
+        val behaviour = json("""{"productCode":"LOAN","irVersion":2}""")
+        val signature = json("""{"revisionHash":"$hash"}""")
+        fun pin(ir: JsonNode?, sig: JsonNode?, number: Long? = 7) = revision().let {
+            it.copy(content = it.content.copy(behaviour = ir), irSignature = sig, number = number)
+        }.toProfile(offeringId).snapshot.productIr
+
+        assertThat(pin(behaviour, signature)?.identity)
+            .isEqualTo(ProductIrIdentity("LOAN", revision().id, 7, 2, hash))
+        assertThat(pin(null, null)).isEqualTo(ProductIrPin.NO_IR)
+        assertThat(pin(json("null"), null)).isEqualTo(ProductIrPin.NO_IR)
+        // Published with IR, but the identity is not complete: unknown, and the loan is still priced.
+        assertThat(pin(behaviour, null)).isNull()
+        assertThat(pin(behaviour, json("""{"revisionHash":"short"}"""))).isNull()
+        assertThat(pin(behaviour, signature, number = null)).isNull()
+        assertThat(pin(json("""{"irVersion":2}"""), signature)).isNull()
     }
 
     @Test

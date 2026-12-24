@@ -1147,6 +1147,7 @@ class LendingService @Inject constructor(
             createdAt = now,
             // Pinned with the revision at application time; servicing never asks the catalog again.
             allocationOrder = application.catalogSnapshot?.allocationOrder,
+            productIr = application.catalogSnapshot?.productIr,
         )
     }
 

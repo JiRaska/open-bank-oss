@@ -23,12 +23,15 @@ import com.openbank.lending.domain.model.Loan
 import com.openbank.lending.domain.model.LoanInstallment
 import com.openbank.lending.domain.model.LoanStatus
 import com.openbank.lending.domain.model.RepaymentComponent
+import com.openbank.lending.domain.model.RepaymentSource
 import com.openbank.lending.domain.model.RepaymentStatus
+import com.openbank.lending.shadow.InMemoryShadowQueue
 import com.openbank.libs.domain.identifiers.LoanApplicationId
 import com.openbank.libs.domain.identifiers.LoanId
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.idempotency.IdempotencyKeyReusedException
 import com.openbank.libs.lending.AmortizationMethod
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.every
 import io.mockk.mockk
 import io.smallrye.mutiny.Uni
@@ -107,9 +110,12 @@ class LoanRepaymentServiceTest {
         }
     }
 
+    private val shadow = InMemoryShadowQueue()
+
     private val service =
         LoanRepaymentService(
             loans, installments, receipts, accrual, ledger, accounts, credit, events, provisioning, clock,
+            RepaymentShadowCapture(shadow, clock, SimpleMeterRegistry()),
         )
 
     private fun row(number: Int, opening: String, accrued: Boolean = false) = LoanInstallment(
@@ -243,6 +249,28 @@ class LoanRepaymentServiceTest {
         assertThat(posted.groupBy { it.reference }.values.map { same -> same.map { it.amount }.toSet().size })
             .containsOnly(1)
         assertThat(schedule.first().settledPrincipal).isEqualTo(eur("44.00"))
+    }
+
+    @Test
+    fun `each decision is captured once for the shadow, a replay not again`() {
+        repay("50.00")
+        repay("50.00")
+        refusalOf { repay("500.00", "key-2") }
+        repayRow(1)
+
+        assertThat(shadow.captured.map { it.source to (it.repaymentId != null) }).containsExactly(
+            RepaymentSource.AMOUNT to true,
+            RepaymentSource.AMOUNT to false,
+            RepaymentSource.INSTALLMENT to true,
+        )
+        assertThat(shadow.captured.map { it.due.principal.toPlainString() }).containsExactly("200.00", "156.00", "156.00")
+    }
+
+    @Test
+    fun `a refusal reaches the caller when its capture fails`() {
+        shadow.failure = IllegalStateException("no database")
+
+        assertThat(refusalOf { repay("206.01") }).isEqualTo(LoanRepaymentRefusedException.EXCEEDS_DUE)
     }
 
     @Test

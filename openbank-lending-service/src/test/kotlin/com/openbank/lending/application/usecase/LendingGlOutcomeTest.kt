@@ -32,6 +32,7 @@ import com.openbank.lending.infrastructure.client.LendingGlAccounts
 import com.openbank.lending.infrastructure.client.LendingJournalFactory
 import com.openbank.lending.infrastructure.compliance.CompliancePackGuard
 import com.openbank.lending.infrastructure.compliance.OriginationConfig
+import com.openbank.lending.shadow.InMemoryShadowQueue
 import com.openbank.libs.domain.identifiers.LoanApplicationId
 import com.openbank.libs.domain.identifiers.LoanId
 import com.openbank.libs.domain.money.Money
@@ -39,6 +40,7 @@ import com.openbank.libs.lending.AmortizationMethod
 import com.openbank.libs.lending.DelinquencyBucket
 import com.openbank.libs.lending.Ifrs9Stage
 import com.openbank.libs.lending.compliance.CompliancePackRegistry
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -130,6 +132,7 @@ class LendingGlOutcomeTest {
     private val receipts = InMemoryLoanRepayments().also { service.repayments = it }
     private val repaymentService = LoanRepaymentService(
         loans, installments, receipts, mockk(), ledger, borrowerAccounts, borrowerCredit, events, provisioning, clock,
+        RepaymentShadowCapture(InMemoryShadowQueue(), clock, SimpleMeterRegistry()),
     )
 
     private val partyId = UUID.fromString("11111111-1111-1111-1111-111111111111")

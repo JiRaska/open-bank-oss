@@ -27,6 +27,8 @@ dependencies {
     implementation(libs.jackson.module.kotlin)
     implementation(libs.jackson.datatype.jsr310)
     implementation(project(":openbank-libs-domain"))
+    // The product interpreter's arithmetic, for the ADR-0352 shadow comparison only.
+    implementation(project(":openbank-libs-finance"))
     implementation(project(":openbank-libs-lending"))
     implementation(project(":openbank-libs-market"))
     implementation(project(":openbank-libs-runtime"))

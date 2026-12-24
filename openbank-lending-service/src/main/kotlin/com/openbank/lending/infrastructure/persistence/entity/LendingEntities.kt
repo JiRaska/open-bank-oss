@@ -168,6 +168,22 @@ class LoanApplicationEntity : PanacheEntityBase() {
     @Column(name = "catalog_allocation_order", length = 64)
     var catalogAllocationOrder: String? = null
 
+    /** V40: SIGNED or NONE; null = nothing recorded, so the revision's IR is unknown. */
+    @Column(name = "catalog_ir_state", length = 8)
+    var catalogIrState: String? = null
+
+    @Column(name = "catalog_ir_product_code", length = 128)
+    var catalogIrProductCode: String? = null
+
+    @Column(name = "catalog_ir_revision_number")
+    var catalogIrRevisionNumber: Long? = null
+
+    @Column(name = "catalog_ir_version")
+    var catalogIrVersion: Int? = null
+
+    @Column(name = "catalog_ir_hash", length = 64)
+    var catalogIrHash: String? = null
+
     @Column(name = "proposed_by")
     var proposedBy: String = ""
 
@@ -273,6 +289,25 @@ class LoanEntity : PanacheEntityBase() {
     /** V39: comma separated; null = no order pinned. */
     @Column(name = "allocation_order", length = 64)
     var allocationOrder: String? = null
+
+    /** V40: SIGNED or NONE; null = nothing recorded, so the revision's IR is unknown. */
+    @Column(name = "product_ir_state", length = 8)
+    var productIrState: String? = null
+
+    @Column(name = "product_ir_product_code", length = 128)
+    var productIrProductCode: String? = null
+
+    @Column(name = "product_ir_revision_id", columnDefinition = "uuid")
+    var productIrRevisionId: UUID? = null
+
+    @Column(name = "product_ir_revision_number")
+    var productIrRevisionNumber: Long? = null
+
+    @Column(name = "product_ir_version")
+    var productIrVersion: Int? = null
+
+    @Column(name = "product_ir_hash", length = 64)
+    var productIrHash: String? = null
 
     @Column(name = "created_at")
     var createdAt: OffsetDateTime = OffsetDateTime.MIN

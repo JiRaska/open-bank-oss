@@ -16,6 +16,8 @@
 | `installment` | Smluvní splátkový kalendář, jeden řádek na splátku | `id`, `loan_id` → `loan`, `number`, `due_date`, `currency`, `opening_balance`, `principal`, `interest`, `payment`, `closing_balance`, `paid`+`paid_at`, `interest_accrued`+`accrued_at`, `settled_principal`+`settled_interest` (V39; `paid` platí právě tehdy, když se obě rovnají předepsaným částkám); `UNIQUE(loan_id, number)` |
 | `loan_repayment` | Jedna úhrada: záměr potvrzený před pohybem peněz, potom její doklad (V39). Trigger brání přepsání | `id`, `loan_id` → `loan`, `source` (`AMOUNT`/`INSTALLMENT`), `idempotency_key`, `amount`, `currency`, `allocation_order`, `debit_reference`, `debit_account_id`, `debit_attempts`, `debit_confirmed_at`, `next_recovery_at`, `synthetic`, `business_date`, `status` (`PENDING`/`COMPLETED`/`REFUSED`); `UNIQUE(loan_id, source, idempotency_key)`; nejvýše jedna `PENDING` na úvěr |
 | `loan_repayment_allocation` | Rozdělení úhrady, jeden řádek na zápis do hlavní knihy (V39). Trigger brání přepsání | `repayment_id` → `loan_repayment`, `line_number`, `installment_id`, `installment_number`, `component`, `amount`, `posting_reference` |
+| `lending_product_shadow_input` | Jedno rozhodnutí o úhradě pro stínové porovnání s produktovou IR (ADR-0352, V40). Úhrada ji nikdy nečte | `id`, `loan_id`, `repayment_id` → `loan_repayment` (null u odmítnutí), `source`, připnutá identita IR úvěru, `business_date`, `currency`, `amount`, `due_*` (před úhradou) a `paid_*` podle složek, `legacy_refused`, `status` (`PENDING`/`CLAIMED`/`DONE`), `attempts`, `outcome`, `rule_id`, `diverged_components` |
+| `lending_product_revision_ir` | Neměnná kopie podepsané produktové IR revize katalogu, uložená až po ověření podpisu (V40) | `revision_id` PK, `product_code`, `revision_number`, `ir_version`, `revision_hash`, `ir_json`, `key_id`, `algorithm`, `signature`, `ml_dsa_key_id`+`ml_dsa_signature` |
 | `loan_ledger_void` | Označuje úvěr, jehož zpětně zaúčtované zápisy se právě ruší, aby nezačal jiný zápis (V39) | `loan_id` PK → `loan`, `void_request_id`, `started_at` |
 | `collateral` | Zajištění evidované k úvěru (kategorie AnaCredit) | `id`, `loan_id` → `loan`, `type`, `description`, `market_value`+`currency`, `haircut` (`[0,1]`), `valued_at` |
 | `lending_outbox` | Transakční outbox (ADR-0003) | `id` (BIGSERIAL), `event_id` (unikát), `aggregate_id`, `event_type`, `payload`, `status`, `attempt_count`, `sent_at`, `last_error`, `created_at`, `updated_at` |
@@ -48,6 +50,7 @@ Peněžní částky jsou `NUMERIC(20,2)` se samostatnou `CHAR(3)` ISO-4217 `curr
 | **V32** | `V32__loan_decline_review.sql` | Přidá `loan_decline_review` (CHECK: rozhodnuto ⇒ posuzovatel + důvod ≥ 10 znaků; nástupce ⇔ `OVERTURNED`). Rollback: `DROP TABLE loan_decline_review;` — jen před prvním zapsaným přezkumem |
 | **V34** | `V34__loan_application_predecessor.sql` | Přidá `loan_application.predecessor_application_id` (zpětný odkaz z nástupce přezkumu). Rollback: `ALTER TABLE loan_application DROP COLUMN predecessor_application_id;` |
 | **V39** | `V39__loan_repayment_allocation.sql` | Rozdělení úhrad (ADR-0264 fáze D): `settled_principal`/`settled_interest` na `installment`, doplněné pro uhrazené řádky; `allocation_order` na `loan` a `catalog_allocation_order` na `loan_application`; `loan_repayment`, `loan_repayment_allocation` a `loan_ledger_void`. Postup návratu je v souboru: schéma ponechat a nejdřív dokončit úhrady `PENDING` |
+| **V40** | `V40__product_ir_shadow.sql` | Stín produktové IR (ADR-0352 fáze 3): identita podepsané IR na `loan_application` (`catalog_ir_*`) a `loan` (`product_ir_*`); `lending_product_shadow_input` a `lending_product_revision_ir`. Stavový sloupec je `SIGNED`, `NONE` (revize vydaná bez IR) nebo null = neznámo, což zůstává všem dřívějším úvěrům. Postup návratu je v souboru: předchozí verze to celé ignoruje |
 
 **Pravidlo (CLAUDE.md):** nikdy needituj migraci po jejím nasazení do živé DB — přidej novou verzovanou migraci. `validate-on-migrate` je vypnuto; `QUARKUS_FLYWAY_REPAIR_AT_START` použij jen jako dočasné zotavovací opatření.
 
@@ -61,6 +64,7 @@ Peněžní částky jsou `NUMERIC(20,2)` se samostatnou `CHAR(3)` ISO-4217 `curr
 | `decision_reason` | Confidential | Volný text; může nést odůvodnění úvěrového rozhodnutí |
 | `lending_outbox.payload` | Confidential | JSON události obsahující `loanId`, `partyId`, částky |
 | `loan_provisioning.*` | Confidential finanční | Historie IFRS 9 stage/ECL napájí AnaCredit/FINREP; žádné přímé PII, ale agregovaná znehodnocení na úrovni úvěru jsou citlivá z pohledu dohledu |
+| částky v `lending_product_shadow_input` | Confidential finanční | Co bylo při jedné úhradě splatné a zaplacené. Mažou se hned, když se porovnání shoduje nebo je nelze nikdy provést, jinak po `fact-retention` (výchozí 30 dnů) |
 
 V této službě se neukládá žádné jméno klienta, adresa, IBAN ani rodné číslo — pouze pseudonymní `party_id`.
 

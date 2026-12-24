@@ -37,6 +37,8 @@ import com.openbank.lending.domain.model.LoanRateIndex
 import com.openbank.lending.domain.model.LoanRateTerms
 import com.openbank.lending.domain.model.LoanRateType
 import com.openbank.lending.domain.model.LoanStatus
+import com.openbank.lending.domain.model.ProductIrIdentity
+import com.openbank.lending.domain.model.ProductIrPin
 import com.openbank.lending.domain.model.RescheduleRequest
 import com.openbank.lending.domain.model.WriteOffRequest
 import com.openbank.lending.infrastructure.adapter.NoOpOriginationWorkflowPort
@@ -2745,6 +2747,33 @@ class LendingServiceTest {
         assertThat(json["spread"].asText()).isEqualTo("0.025")
         assertThat(json["resetFrequencyMonths"].asInt()).isEqualTo(3)
         assertThat(json["nextResetDate"].asText()).isEqualTo(firstDue.plusMonths(3).toString())
+    }
+
+    @Test
+    fun `disbursement carries the product IR pin of the application's revision onto the loan`() {
+        val identity = ProductIrIdentity("LOAN", UUID.randomUUID(), 3, 2, "a".repeat(64))
+        listOf(ProductIrPin(identity), ProductIrPin.NO_IR, null).forEach { pin ->
+            val app = proposedApplication().copy(
+                status = OriginationState.READY_TO_DISBURSE,
+                decidedBy = "bob",
+                catalogSnapshot = CatalogLoanSnapshot(
+                    UUID.randomUUID(),
+                    identity.revisionId,
+                    "c".repeat(64),
+                    2,
+                    productIr = pin,
+                ),
+            )
+            every { applications.findById(app.id) } returns Uni.createFrom().item(app)
+            every { loans.save(any()) } answers { Uni.createFrom().item(firstArg<Loan>()) }
+            every { installments.saveAll(any()) } answers { Uni.createFrom().item(firstArg<List<LoanInstallment>>()) }
+            stubClaim()
+            every { ledger.post(any()) } returns Uni.createFrom().item(Unit)
+            every { events.emit(any<LendingOutboxMessage>()) } returns Uni.createFrom().item(Unit)
+            stubBorrowerCreditSucceeds()
+
+            assertThat(service.disburse(app.id, "dave").await().indefinitely().productIr).isEqualTo(pin)
+        }
     }
 
     @Test

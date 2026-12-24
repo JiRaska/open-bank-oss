@@ -16,6 +16,8 @@
 | `installment` | Contractual repayment schedule, one row per installment | `id`, `loan_id` → `loan`, `number`, `due_date`, `currency`, `opening_balance`, `principal`, `interest`, `payment`, `closing_balance`, `paid`+`paid_at`, `interest_accrued`+`accrued_at`, `settled_principal`+`settled_interest` (V39; `paid` holds exactly when both equal the scheduled amounts); `UNIQUE(loan_id, number)` |
 | `loan_repayment` | One repayment: the intent committed before any money moves, then its receipt (V39). Append-only by trigger | `id`, `loan_id` → `loan`, `source` (`AMOUNT`/`INSTALLMENT`), `idempotency_key`, `amount`, `currency`, `allocation_order`, `debit_reference`, `debit_account_id`, `debit_attempts`, `debit_confirmed_at`, `next_recovery_at`, `synthetic`, `business_date`, `status` (`PENDING`/`COMPLETED`/`REFUSED`); `UNIQUE(loan_id, source, idempotency_key)`; at most one `PENDING` per loan |
 | `loan_repayment_allocation` | The split of a repayment, one row per ledger posting (V39). Append-only by trigger | `repayment_id` → `loan_repayment`, `line_number`, `installment_id`, `installment_number`, `component`, `amount`, `posting_reference` |
+| `lending_product_shadow_input` | One repayment decision for the product-IR shadow (ADR-0352, V40). Never read by a repayment | `id`, `loan_id`, `repayment_id` → `loan_repayment` (null for a refusal), `source`, the loan's IR pin, `business_date`, `currency`, `amount`, `due_*` (before the repayment) and `paid_*` per component, `legacy_refused`, `status` (`PENDING`/`CLAIMED`/`DONE`), `attempts`, `outcome`, `rule_id`, `diverged_components` |
+| `lending_product_revision_ir` | Immutable copy of a catalog revision's signed product IR, written only after its signature verified (V40) | `revision_id` PK, `product_code`, `revision_number`, `ir_version`, `revision_hash`, `ir_json`, `key_id`, `algorithm`, `signature`, `ml_dsa_key_id`+`ml_dsa_signature` |
 | `loan_ledger_void` | Marks a loan whose backfilled ledger legs are being offset, so that no other posting starts (V39) | `loan_id` PK → `loan`, `void_request_id`, `started_at` |
 | `collateral` | Security registered against a loan (AnaCredit categories) | `id`, `loan_id` → `loan`, `type`, `description`, `market_value`+`currency`, `haircut` (`[0,1]`), `valued_at` |
 | `lending_outbox` | Transactional outbox (ADR-0003) | `id` (BIGSERIAL), `event_id` (unique), `aggregate_id`, `event_type`, `payload`, `status`, `attempt_count`, `sent_at`, `last_error`, `created_at`, `updated_at` |
@@ -48,6 +50,7 @@ Monetary amounts are `NUMERIC(20,2)` with a separate `CHAR(3)` ISO-4217 `currenc
 | **V32** | `V32__loan_decline_review.sql` | Adds `loan_decline_review` (CHECK constraints: decided ⇒ reviewer + reason ≥ 10 chars; successor ⇔ `OVERTURNED`). Rollback: `DROP TABLE loan_decline_review;` — only before the first review is written |
 | **V34** | `V34__loan_application_predecessor.sql` | Adds `loan_application.predecessor_application_id` (back link from a decline-review successor). Rollback: `ALTER TABLE loan_application DROP COLUMN predecessor_application_id;` |
 | **V39** | `V39__loan_repayment_allocation.sql` | Repayment allocation (ADR-0264 phase D): `settled_principal`/`settled_interest` on `installment`, backfilled for paid rows; `allocation_order` on `loan` and `catalog_allocation_order` on `loan_application`; `loan_repayment`, `loan_repayment_allocation` and `loan_ledger_void`. Rollback note in the file: keep the schema and finish `PENDING` repayments first |
+| **V40** | `V40__product_ir_shadow.sql` | Product-IR shadow (ADR-0352 phase 3): the signed IR identity on `loan_application` (`catalog_ir_*`) and `loan` (`product_ir_*`); `lending_product_shadow_input` and `lending_product_revision_ir`. The state column is `SIGNED`, `NONE` (published without IR) or null = unknown, which every earlier loan keeps. Rollback note in the file: the previous version ignores all of it |
 
 **Rule (CLAUDE.md):** never edit a migration after it is applied to a live DB — add a new versioned migration. `validate-on-migrate` is off; use `QUARKUS_FLYWAY_REPAIR_AT_START` only as a transient recovery measure.
 
@@ -61,6 +64,7 @@ Monetary amounts are `NUMERIC(20,2)` with a separate `CHAR(3)` ISO-4217 `currenc
 | `decision_reason` | Confidential | Free text; may carry credit-decision rationale |
 | `lending_outbox.payload` | Confidential | Event JSON containing `loanId`, `partyId`, amounts |
 | `loan_provisioning.*` | Confidential financial | IFRS 9 stage/ECL history feeds AnaCredit/FINREP; no direct PII, but the aggregate loan-level impairment is examiner-sensitive |
+| `lending_product_shadow_input` amounts | Confidential financial | What was due and paid at one repayment. Erased as soon as the comparison agrees or can never be made, otherwise after `fact-retention` (default 30 days) |
 
 No customer name, address, IBAN or national ID is stored in this service — only the pseudonymous `party_id`.
 

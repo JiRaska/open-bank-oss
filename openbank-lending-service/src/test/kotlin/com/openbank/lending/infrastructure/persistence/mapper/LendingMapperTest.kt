@@ -13,6 +13,8 @@ import com.openbank.lending.domain.model.LoanApplication
 import com.openbank.lending.domain.model.LoanInstallment
 import com.openbank.lending.domain.model.LoanProvisioningRecord
 import com.openbank.lending.domain.model.LoanStatus
+import com.openbank.lending.domain.model.ProductIrIdentity
+import com.openbank.lending.domain.model.ProductIrPin
 import com.openbank.libs.domain.identifiers.CollateralId
 import com.openbank.libs.domain.identifiers.LoanApplicationId
 import com.openbank.libs.domain.identifiers.LoanId
@@ -238,5 +240,35 @@ class LendingMapperTest {
         assertThat(entity.expectedCreditLoss).isEqualTo(BigDecimal("221.08"))
 
         assertThat(mapper.toDomain(entity)).isEqualTo(record)
+    }
+
+    @Test
+    fun `the product IR pin keeps signed, none and unknown apart`() {
+        val identity = ProductIrIdentity("LOAN", UUID.randomUUID(), 3, 2, "a".repeat(64))
+        listOf(ProductIrPin(identity), ProductIrPin.NO_IR, null).forEach { pin ->
+            val snapshot = CatalogLoanSnapshot(
+                UUID.randomUUID(), pin?.identity?.revisionId ?: UUID.randomUUID(), "c".repeat(64), 2, productIr = pin,
+            )
+            val application = LoanApplication(
+                partyId = partyId, requestedAmount = eur("100.00"), nominalAnnualRate = BigDecimal("0.1"),
+                termPeriods = 1, periodsPerYear = 12, method = AmortizationMethod.ANNUITY, firstDueDate = firstDue,
+                status = OriginationState.DRAFT, proposedBy = "alice", createdAt = createdAt,
+                catalogSnapshot = snapshot,
+            )
+            val loan = Loan(
+                applicationId = application.id, partyId = partyId, principal = eur("100.00"),
+                nominalAnnualRate = BigDecimal("0.1"), termPeriods = 1, periodsPerYear = 12,
+                method = AmortizationMethod.ANNUITY, firstDueDate = firstDue, createdAt = createdAt, productIr = pin,
+            )
+
+            assertThat(mapper.toDomain(mapper.toEntity(application)).catalogSnapshot).isEqualTo(snapshot)
+            assertThat(mapper.toDomain(mapper.toEntity(loan)).productIr).isEqualTo(pin)
+        }
+    }
+
+    @Test
+    fun `an incomplete stored identity reads as unknown, not as no IR`() {
+        assertThat(productIrPin("SIGNED", "LOAN", UUID.randomUUID(), null, 2, "a".repeat(64))).isNull()
+        assertThat(productIrPin("OTHER", null, null, null, null, null)).isNull()
     }
 }
