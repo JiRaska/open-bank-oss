@@ -72,7 +72,7 @@ class DomesticPaymentActivitiesImplTest {
     private val schemeGatewayPort: SchemeGatewayPort = mockk()
     private val settlementPort: SettlementPort = mockk()
     private lateinit var accountLookupPort: AccountLookupPort
-    private lateinit var customerNotificationPort: CustomerNotificationPort
+    private val customerNotificationPort: CustomerNotificationPort = mockk()
     private val metrics: DomainMetrics = mockk(relaxed = true)
 
     private val ownerPartyId: UUID = UUID.randomUUID()
@@ -89,7 +89,6 @@ class DomesticPaymentActivitiesImplTest {
         amlCasePort = mockk()
         fraudScoringPort = mockk()
         accountLookupPort = mockk()
-        customerNotificationPort = mockk()
         activities = object : DomesticPaymentActivitiesImpl(
             paymentRepository,
             bookingWrites,

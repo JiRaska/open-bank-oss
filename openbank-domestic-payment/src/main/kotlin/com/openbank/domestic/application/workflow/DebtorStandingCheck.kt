@@ -63,12 +63,13 @@ class DebtorStandingCheck(
 internal object DebtorStandingRetry {
     const val MAX_ATTEMPTS = DomesticPaymentWorkflowImpl.MAX_ATTEMPTS
     const val FAILURE_TYPE = "DebtorStandingUnavailable"
-    private val AFTER_FIRST: Duration = Duration.ofMinutes(1)
-    private val AFTER_LATER: Duration = Duration.ofMinutes(6)
+    private const val MINUTES_AFTER_FIRST = 1L
+    private const val MINUTES_AFTER_LATER = 6L
 
     fun isLast(attempt: Int): Boolean = attempt >= MAX_ATTEMPTS
 
-    fun delayAfter(attempt: Int): Duration = if (attempt <= 1) AFTER_FIRST else AFTER_LATER
+    fun delayAfter(attempt: Int): Duration =
+        Duration.ofMinutes(if (attempt <= 1) MINUTES_AFTER_FIRST else MINUTES_AFTER_LATER)
 
     fun failure(paymentId: UUID, attempt: Int): ApplicationFailure = ApplicationFailure.newFailureWithCauseAndDelay(
         "Payment $paymentId is not submitted: its debtor standing could not be read (attempt $attempt)",
