@@ -14,7 +14,6 @@ openbank-account-service:openbank.notification.requests
 openbank-card-issuance-service:openbank.cards.events
 openbank-clearing-service:openbank.clearing.batch.event
 openbank-dispute-service:openbank.dispute.events
-openbank-document-service:openbank.documents.document.event
 openbank-interest-service:openbank.interest.accrual.event
 openbank-kyc-service:openbank.kyc.events
 openbank-ledger-service:openbank.ledger.journal.posted
