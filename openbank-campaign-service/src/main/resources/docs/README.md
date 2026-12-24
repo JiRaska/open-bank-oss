@@ -101,11 +101,11 @@ Because continuations now run on the event loop, they must not block it. `KafkaN
 
 ## Erasure of a party (GDPR Art. 17)
 
-On `PARTY_ERASED` the service deletes the party's enrolments, send history, bulk recipients, journey start
-intents and send handoff intents, and clears the party from the cursor of a completed bulk run (ADR-0240 D5).
-Running journeys are signalled to stop; a journey that misses the signal cannot send, because delivery needs an
-active enrolment. Campaign totals counted from these rows shrink accordingly. `governance.yaml` still states five
-years for the service; which of the two rules applies to send history is an open decision in issue #15755.
+On `PARTY_ERASED` contact stops: running journeys are signalled, active enrolments end, and queued work that never
+ran (journey start intents and waiting bulk recipients) is removed. A journey that misses the signal cannot send,
+because delivery needs an active enrolment. Enrolments, send history, handoff intents and processed recipients are
+kept and reported as `RETAINED_PENDING_DECISION`: `governance.yaml` states five years, ADR-0240 D5 says that
+attribution rows go at erasure, and the owner has not decided between them (issue #15755).
 
 The answer goes to `openbank.party.erasure-outcomes`; party-service alerts when it is missing. A failed erasure
 changes nothing, is parked in `openbank.dlq.campaign.party-events-in` and can be replayed. See

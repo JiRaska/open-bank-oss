@@ -23,7 +23,7 @@ import org.junit.jupiter.api.Test
 import java.util.UUID
 import javax.sql.DataSource
 
-/** `PARTY_ERASED` against a real PostgreSQL: what goes, what stays, replay and partial failure (#15755). */
+/** `PARTY_ERASED` against a real PostgreSQL: what stops, what stays, replay and partial failure (#15755). */
 @QuarkusTest
 @QuarkusTestResource(CampaignRestContractIT.NoBrokerNoWorkerResource::class)
 @QuarkusTestResource(CampaignPostgresRedisTestResource::class)
@@ -47,7 +47,7 @@ class PartyErasureIT {
     }
 
     @Test
-    fun `an erasure removes this party only, and a second delivery finds nothing`() {
+    fun `an erasure stops contact and keeps the history, and a second delivery changes nothing`() {
         val party = UUID.randomUUID()
         val other = UUID.randomUUID()
         seed(party)
@@ -55,23 +55,26 @@ class PartyErasureIT {
         val before = held(other)
         assertThat(held(party)).doesNotContain(0L)
 
-        assertThat(probe.erase(party)).isEqualTo(REPORT)
+        assertThat(probe.erase(party)).isEqualTo(QUEUED + KEPT)
 
-        assertThat(held(party)).containsOnly(0L)
+        assertThat(probe.count(ACTIVE, party)).isZero()
+        assertThat(probe.count("enrolments WHERE completed_at IS NOT NULL AND party_id = ?", party)).isEqualTo(1L)
+        assertThat(probe.count("campaign_journey_start_intents WHERE party_id = ?", party)).isZero()
+        assertThat(probe.count(WAITING, party)).isZero()
         assertThat(held(other)).isEqualTo(before)
-        assertThat(probe.erase(party)).isEqualTo(mapOf("all" to "NOTHING_HELD:0"))
+        assertThat(probe.erase(party)).isEqualTo(KEPT)
     }
 
     @Test
-    fun `a failure in the last step undoes all of it and reports nothing`() {
+    fun `a failure in the last write undoes all of it and reports nothing`() {
         val party = UUID.randomUUID()
         seed(party)
         val before = held(party)
 
-        assertThat(probe.reportsWhileWritesFail("campaign_bulk_runs", party)).isZero()
+        assertThat(probe.reportsWhileWritesFail("campaign_bulk_recipients", party)).isZero()
 
         assertThat(held(party)).isEqualTo(before)
-        assertThat(probe.erase(party)).isEqualTo(REPORT)
+        assertThat(probe.erase(party)).isEqualTo(QUEUED + KEPT)
     }
 
     @Test
@@ -129,24 +132,38 @@ class PartyErasureIT {
             campaign,
             partyId,
         )
-        probe.update("INSERT INTO campaign_bulk_recipients (run_id, party_id) VALUES (?, ?)", run, partyId)
+        probe.update("INSERT INTO campaign_bulk_recipients (run_id, party_id, state) VALUES (?, ?, 'ADMITTED')", run, partyId)
+        val waiting = UUID.randomUUID()
+        probe.update(
+            "INSERT INTO campaign_bulk_runs (id, campaign_id, state, page_size, created_by, created_at, updated_at) " +
+                "VALUES (?, ?, 'HELD', 10, 'it', now(), now())",
+            waiting,
+            campaign,
+        )
+        probe.update("INSERT INTO campaign_bulk_recipients (run_id, party_id) VALUES (?, ?)", waiting, partyId)
     }
 
     private companion object {
-        val REPORT = mapOf(
+        const val ACTIVE = "enrolments WHERE state = 'ACTIVE' AND party_id = ?"
+        const val WAITING = "campaign_bulk_recipients WHERE state = 'PENDING' AND party_id = ?"
+        val QUEUED = mapOf(
             "campaign_journey_start_intents" to "ERASED:1",
-            "campaign_send_handoff_intents" to "ERASED:1",
             "campaign_bulk_recipients" to "ERASED:1",
-            "send_log" to "ERASED:1",
-            "enrolments" to "ERASED:1",
-            "campaign_bulk_runs" to "ANONYMISED:1",
         )
+        val KEPT = listOf(
+            "campaign_bulk_recipients_processed",
+            "campaign_send_handoff_intents",
+            "send_log",
+            "enrolments",
+            "campaign_bulk_runs",
+        ).associateWith { "RETAINED_PENDING_DECISION:1" }
         val HELD = listOf(
             "campaign_journey_start_intents WHERE party_id = ?",
             "campaign_send_handoff_intents WHERE party_id = ?",
-            "campaign_bulk_recipients WHERE party_id = ?",
+            WAITING,
+            "campaign_bulk_recipients WHERE state = 'ADMITTED' AND party_id = ?",
             "send_log WHERE party_id = ?",
-            "enrolments WHERE party_id = ?",
+            ACTIVE,
             "campaign_bulk_runs WHERE cursor_party_id = ?",
         )
     }
