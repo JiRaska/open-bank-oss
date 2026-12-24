@@ -4,6 +4,7 @@
 
 package com.openbank.lending.infrastructure.persistence.entity
 
+import com.openbank.lending.domain.model.LoanExitKind
 import com.openbank.lending.domain.model.RepaymentSource
 import com.openbank.lending.domain.model.RepaymentStatus
 import com.openbank.libs.product.ir.RepaymentComponent
@@ -142,4 +143,53 @@ class LoanLedgerVoidEntity : PanacheEntityBase() {
 
     @Column(name = "started_at")
     lateinit var startedAt: OffsetDateTime
+}
+
+/** V41: the committed intent of a settlement or withdrawal; the database refuses to rewrite it. */
+@Entity
+@Table(name = "loan_exit")
+class LoanExitEntity : PanacheEntityBase() {
+    @Id
+    @Column(name = "loan_id", columnDefinition = "uuid")
+    var loanId: UUID = UUID(0, 0)
+
+    @Column(name = "kind", length = 16)
+    @Enumerated(EnumType.STRING)
+    var kind: LoanExitKind = LoanExitKind.SETTLEMENT
+
+    @Column(name = "settlement_quote_id", columnDefinition = "uuid")
+    var settlementQuoteId: UUID? = null
+
+    @Column(name = "currency", length = 3, columnDefinition = "char(3)")
+    var currency: String = "EUR"
+
+    @Column(name = "principal_amount", precision = 20, scale = 2)
+    var principalAmount: BigDecimal = BigDecimal.ZERO
+
+    @Column(name = "principal_reference", length = 160)
+    var principalReference: String = ""
+
+    @Column(name = "charge_amount", precision = 20, scale = 2)
+    var chargeAmount: BigDecimal = BigDecimal.ZERO
+
+    @Column(name = "charge_reference", length = 160)
+    var chargeReference: String = ""
+
+    @Column(name = "business_date")
+    var businessDate: LocalDate = LocalDate.EPOCH
+
+    @Column(name = "requested_by")
+    var requestedBy: String = ""
+
+    @Column(name = "requested_at")
+    var requestedAt: OffsetDateTime = OffsetDateTime.MIN
+
+    @Column(name = "synthetic")
+    var synthetic: Boolean = false
+
+    @Column(name = "next_recovery_at")
+    var nextRecoveryAt: OffsetDateTime = OffsetDateTime.MIN
+
+    @Column(name = "completed_at")
+    var completedAt: OffsetDateTime? = null
 }

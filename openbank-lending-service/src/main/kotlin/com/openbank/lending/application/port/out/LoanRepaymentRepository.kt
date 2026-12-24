@@ -4,6 +4,7 @@
 
 package com.openbank.lending.application.port.out
 
+import com.openbank.lending.domain.model.LoanExit
 import com.openbank.lending.domain.model.LoanRepayment
 import com.openbank.lending.domain.model.RepaymentSource
 import com.openbank.lending.domain.model.SettledAmounts
@@ -17,7 +18,8 @@ import java.time.OffsetDateTime
 import java.util.UUID
 
 /**
- * Repayment intents and receipts (ADR-0264 phase D). [create], [complete] and [refuse] join the
+ * Repayment intents and receipts (ADR-0264 phase D), and what else holds a loan: a backfill void and an
+ * open settlement or withdrawal. [create], [complete] and [refuse] join the
  * caller's transaction and are only correct under [LoanRepository.withLocked]: the loan lock is what
  * keeps two repayments from being split over the same due amount.
  */
@@ -68,6 +70,24 @@ interface LoanRepaymentRepository {
     fun voidsStarted(loanIds: Collection<UUID>): Uni<Set<UUID>>
 
     fun isVoidStarted(loanId: LoanId): Uni<Boolean> = voidsStarted(listOf(loanId.value)).map { it.isNotEmpty() }
+
+    /** The settlement or withdrawal of [loanId] that is committed but not finished, if any. */
+    fun findOpenExit(loanId: LoanId): Uni<LoanExit?>
+
+    /**
+     * Writes the intent. Joins the caller's transaction, which holds the loan lock and must commit before
+     * the first posting that carries its references.
+     */
+    fun startExit(exit: LoanExit): Uni<LoanExit>
+
+    /** Rows changed: 1, or 0 when it was already complete. While it is open the loan row cannot change. */
+    fun completeExit(loanId: LoanId, at: OffsetDateTime): Uni<Int>
+
+    /** As [claimForRecovery], for open settlements and withdrawals. */
+    fun claimExitsForRecovery(now: OffsetDateTime, next: OffsetDateTime, limit: Int): Uni<List<LoanExit>>
+
+    /** As [pendingBacklog], for open settlements and withdrawals. */
+    fun openExitBacklog(): Uni<PendingRepayments>
 
     /** Per installment of [loanIds], what repayments completed on or before [asOf] (UTC date) settled. */
     fun settledOn(loanIds: Collection<UUID>, asOf: LocalDate): Uni<Map<UUID, SettledAmounts>>

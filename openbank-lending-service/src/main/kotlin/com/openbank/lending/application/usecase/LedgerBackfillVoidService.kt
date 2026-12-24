@@ -337,7 +337,8 @@ class LedgerBackfillVoidService(
         val loanId = LoanId(UUID.fromString(plan.loanId))
         return loans.withLocked(loanId) { current ->
             checkNotNull(current) { "loan ${plan.loanId} is gone" }
-            requireAsPlanned(current, plan)
+            repayments.refuseWhileExiting(loanId)
+                .flatMap { requireAsPlanned(current, plan) }
                 .flatMap { repayments.startVoid(loanId, requestId, OffsetDateTime.now(clock)) }
                 .replaceWith(current)
         }

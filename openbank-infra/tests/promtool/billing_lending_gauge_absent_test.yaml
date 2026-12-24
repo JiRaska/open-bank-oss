@@ -73,6 +73,8 @@ tests:
         values: "0x40"
       - series: 'openbank_lending_repayment_pending_oldest_age_seconds{service="lending", pod="lending-service-a"}'
         values: "0x40"
+      - series: 'openbank_lending_exit_open_oldest_age_seconds{service="lending", pod="lending-service-a"}'
+        values: "0x40"
     alert_rule_test:
       - eval_time: 10m
         alertname: LendingGaugeAbsent
@@ -82,8 +84,8 @@ tests:
         exp_alerts:
           - exp_labels: {service: lending, severity: warning}
             exp_annotations:
-              summary: "Lending gauge missing: outbox, provisioning or repayment alert is blind"
-              description: "lending-service is scraped (up == 1) but openbank_outbox_backlog{service=\"lending\"}, openbank_lending_provisioning_unresolved_prior_days{service=\"lending\"} or openbank_lending_repayment_pending_oldest_age_seconds{service=\"lending\"} is missing, so LendingOutboxBacklogStuck, LendingProvisioningPriorDayUnresolved or LendingRepaymentPendingTooLong cannot fire. Check LendingOutboxBacklogGauge, ProvisioningCycleScheduler and LoanRepaymentRecoveryScheduler."
+              summary: "Lending gauge missing: outbox, provisioning, repayment or exit alert is blind"
+              description: "lending-service is scraped (up == 1) but openbank_outbox_backlog{service=\"lending\"}, openbank_lending_provisioning_unresolved_prior_days{service=\"lending\"}, openbank_lending_repayment_pending_oldest_age_seconds{service=\"lending\"} or openbank_lending_exit_open_oldest_age_seconds{service=\"lending\"} is missing, so LendingOutboxBacklogStuck, LendingProvisioningPriorDayUnresolved, LendingRepaymentPendingTooLong or LendingExitOpenTooLong cannot fire. Check LendingOutboxBacklogGauge, ProvisioningCycleScheduler and LoanRepaymentRecoveryScheduler."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payments-outbox-gauge-absent.md#billing-and-lending"
   - interval: 1m
     name: "lending scraped, provisioning gauge missing -> fires"
@@ -91,6 +93,54 @@ tests:
       - series: 'up{job="observability/openbank-services", namespace="lending", container="lending-service", pod="lending-service-a"}'
         values: "1x40"
       - series: 'openbank_outbox_backlog{service="lending", pod="lending-service-a"}'
+        values: "0x40"
+      - series: 'openbank_lending_repayment_pending_oldest_age_seconds{service="lending", pod="lending-service-a"}'
+        values: "0x40"
+      - series: 'openbank_lending_exit_open_oldest_age_seconds{service="lending", pod="lending-service-a"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: LendingGaugeAbsent
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: LendingGaugeAbsent
+        exp_alerts:
+          - exp_labels: {service: lending, severity: warning}
+            exp_annotations:
+              summary: "Lending gauge missing: outbox, provisioning, repayment or exit alert is blind"
+              description: "lending-service is scraped (up == 1) but openbank_outbox_backlog{service=\"lending\"}, openbank_lending_provisioning_unresolved_prior_days{service=\"lending\"}, openbank_lending_repayment_pending_oldest_age_seconds{service=\"lending\"} or openbank_lending_exit_open_oldest_age_seconds{service=\"lending\"} is missing, so LendingOutboxBacklogStuck, LendingProvisioningPriorDayUnresolved, LendingRepaymentPendingTooLong or LendingExitOpenTooLong cannot fire. Check LendingOutboxBacklogGauge, ProvisioningCycleScheduler and LoanRepaymentRecoveryScheduler."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payments-outbox-gauge-absent.md#billing-and-lending"
+  - interval: 1m
+    name: "lending scraped, repayment gauge missing -> fires"
+    input_series:
+      - series: 'up{job="observability/openbank-services", namespace="lending", container="lending-service", pod="lending-service-a"}'
+        values: "1x40"
+      - series: 'openbank_outbox_backlog{service="lending", pod="lending-service-a"}'
+        values: "0x40"
+      - series: 'openbank_lending_provisioning_unresolved_prior_days{service="lending", pod="lending-service-a"}'
+        values: "0x40"
+      - series: 'openbank_lending_exit_open_oldest_age_seconds{service="lending", pod="lending-service-a"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: LendingGaugeAbsent
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: LendingGaugeAbsent
+        exp_alerts:
+          - exp_labels: {service: lending, severity: warning}
+            exp_annotations:
+              summary: "Lending gauge missing: outbox, provisioning, repayment or exit alert is blind"
+              description: "lending-service is scraped (up == 1) but openbank_outbox_backlog{service=\"lending\"}, openbank_lending_provisioning_unresolved_prior_days{service=\"lending\"}, openbank_lending_repayment_pending_oldest_age_seconds{service=\"lending\"} or openbank_lending_exit_open_oldest_age_seconds{service=\"lending\"} is missing, so LendingOutboxBacklogStuck, LendingProvisioningPriorDayUnresolved, LendingRepaymentPendingTooLong or LendingExitOpenTooLong cannot fire. Check LendingOutboxBacklogGauge, ProvisioningCycleScheduler and LoanRepaymentRecoveryScheduler."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payments-outbox-gauge-absent.md#billing-and-lending"
+  - interval: 1m
+    name: "lending scraped, exit gauge missing -> fires"
+    input_series:
+      - series: 'up{job="observability/openbank-services", namespace="lending", container="lending-service", pod="lending-service-a"}'
+        values: "1x40"
+      - series: 'openbank_outbox_backlog{service="lending", pod="lending-service-a"}'
+        values: "0x40"
+      - series: 'openbank_lending_provisioning_unresolved_prior_days{service="lending", pod="lending-service-a"}'
         values: "0x40"
       - series: 'openbank_lending_repayment_pending_oldest_age_seconds{service="lending", pod="lending-service-a"}'
         values: "0x40"
@@ -103,29 +153,8 @@ tests:
         exp_alerts:
           - exp_labels: {service: lending, severity: warning}
             exp_annotations:
-              summary: "Lending gauge missing: outbox, provisioning or repayment alert is blind"
-              description: "lending-service is scraped (up == 1) but openbank_outbox_backlog{service=\"lending\"}, openbank_lending_provisioning_unresolved_prior_days{service=\"lending\"} or openbank_lending_repayment_pending_oldest_age_seconds{service=\"lending\"} is missing, so LendingOutboxBacklogStuck, LendingProvisioningPriorDayUnresolved or LendingRepaymentPendingTooLong cannot fire. Check LendingOutboxBacklogGauge, ProvisioningCycleScheduler and LoanRepaymentRecoveryScheduler."
-              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payments-outbox-gauge-absent.md#billing-and-lending"
-  - interval: 1m
-    name: "lending scraped, repayment gauge missing -> fires"
-    input_series:
-      - series: 'up{job="observability/openbank-services", namespace="lending", container="lending-service", pod="lending-service-a"}'
-        values: "1x40"
-      - series: 'openbank_outbox_backlog{service="lending", pod="lending-service-a"}'
-        values: "0x40"
-      - series: 'openbank_lending_provisioning_unresolved_prior_days{service="lending", pod="lending-service-a"}'
-        values: "0x40"
-    alert_rule_test:
-      - eval_time: 10m
-        alertname: LendingGaugeAbsent
-        exp_alerts: []
-      - eval_time: 20m
-        alertname: LendingGaugeAbsent
-        exp_alerts:
-          - exp_labels: {service: lending, severity: warning}
-            exp_annotations:
-              summary: "Lending gauge missing: outbox, provisioning or repayment alert is blind"
-              description: "lending-service is scraped (up == 1) but openbank_outbox_backlog{service=\"lending\"}, openbank_lending_provisioning_unresolved_prior_days{service=\"lending\"} or openbank_lending_repayment_pending_oldest_age_seconds{service=\"lending\"} is missing, so LendingOutboxBacklogStuck, LendingProvisioningPriorDayUnresolved or LendingRepaymentPendingTooLong cannot fire. Check LendingOutboxBacklogGauge, ProvisioningCycleScheduler and LoanRepaymentRecoveryScheduler."
+              summary: "Lending gauge missing: outbox, provisioning, repayment or exit alert is blind"
+              description: "lending-service is scraped (up == 1) but openbank_outbox_backlog{service=\"lending\"}, openbank_lending_provisioning_unresolved_prior_days{service=\"lending\"}, openbank_lending_repayment_pending_oldest_age_seconds{service=\"lending\"} or openbank_lending_exit_open_oldest_age_seconds{service=\"lending\"} is missing, so LendingOutboxBacklogStuck, LendingProvisioningPriorDayUnresolved, LendingRepaymentPendingTooLong or LendingExitOpenTooLong cannot fire. Check LendingOutboxBacklogGauge, ProvisioningCycleScheduler and LoanRepaymentRecoveryScheduler."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payments-outbox-gauge-absent.md#billing-and-lending"
   - interval: 1m
     name: "lending target down -> silent"
@@ -146,6 +175,8 @@ tests:
       - series: 'openbank_lending_provisioning_unresolved_prior_days{service="lending", pod="lending-service-a"}'
         values: "0x40"
       - series: 'openbank_lending_repayment_pending_oldest_age_seconds{service="lending", pod="lending-service-a"}'
+        values: "0x40"
+      - series: 'openbank_lending_exit_open_oldest_age_seconds{service="lending", pod="lending-service-a"}'
         values: "0x40"
     alert_rule_test:
       - eval_time: 30m

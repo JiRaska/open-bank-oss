@@ -273,6 +273,9 @@ class TerminationServiceTest {
         every { repayments.voidsStarted(any()) } returns Uni.createFrom().item(emptySet())
         every { repayments.isVoidStarted(any()) } returns Uni.createFrom().item(false)
         every { repayments.findPending(any()) } returns Uni.createFrom().nullItem()
+        every { repayments.findOpenExit(any()) } returns Uni.createFrom().nullItem()
+        every { repayments.startExit(any()) } answers { Uni.createFrom().item(firstArg()) }
+        every { repayments.completeExit(any(), any()) } returns Uni.createFrom().item(1)
         every { repayments.settledAfter(loan.id, quoted.createdAt) } returns Uni.createFrom().item(
             mapOf(
                 RepaymentComponent.PRINCIPAL to BigDecimal(repaidPrincipal),

@@ -8,7 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.lending.application.port.out.AccrualIntent
 import com.openbank.lending.application.port.out.AccrualPostingReceipt
 import com.openbank.lending.application.port.out.AccrualProgressPort
-import com.openbank.lending.application.port.out.LoanBeingVoidedException
+import com.openbank.lending.application.port.out.LoanFrozenException
 import com.openbank.lending.application.port.out.PreparedAccrualPosting
 import com.openbank.lending.domain.model.LoanInstallment
 import com.openbank.libs.domain.identifiers.LoanId
@@ -32,7 +32,7 @@ class AccrualProgressRepository(private val sf: Mutiny.SessionFactory, private v
         prepare: () -> PreparedAccrualPosting?,
     ): Uni<AccrualIntent> = sf.withTransaction { s ->
         // Loan before installment, as everywhere else.
-        refuseVoided(s, installment.loanId.value).flatMap { lockInstallment(s, installment.id) }.flatMap { source ->
+        refuseFrozen(s, installment.loanId.value).flatMap { lockInstallment(s, installment.id) }.flatMap { source ->
             require(source[0] == installment.loanId.value && (source[1] as Number).toInt() == installment.number)
             require(
                 date(source[2]) == installment.dueDate &&
@@ -186,12 +186,12 @@ class AccrualProgressRepository(private val sf: Mutiny.SessionFactory, private v
      * Two statements on purpose: one that locks and looks at once would look with the snapshot taken
      * before it waited, and miss a mark committed by the transaction it waited for.
      */
-    private fun refuseVoided(s: Mutiny.Session, loanId: UUID): Uni<Unit> =
+    private fun refuseFrozen(s: Mutiny.Session, loanId: UUID): Uni<Unit> =
         s.createNativeQuery(LOCK_LOAN, UUID::class.java).setParameter("loan", loanId).singleResult
             .flatMap {
-                s.createNativeQuery(VOIDED, Long::class.javaObjectType).setParameter("loan", loanId).singleResult
+                s.createNativeQuery(FROZEN, Long::class.javaObjectType).setParameter("loan", loanId).singleResult
             }
-            .map { marks -> if (marks > 0) throw LoanBeingVoidedException(loanId) }
+            .map { marks -> if (marks > 0) throw LoanFrozenException(loanId) }
 
     override fun hasUnfinished(loanId: LoanId): Uni<Boolean> = sf.withSession { s ->
         s.createNativeQuery(UNFINISHED, Long::class.javaObjectType).setParameter("loan", loanId.value).singleResult
@@ -266,7 +266,9 @@ class AccrualProgressRepository(private val sf: Mutiny.SessionFactory, private v
         fun date(value: Any?) = if (value is LocalDate) value else LocalDate.parse(value.toString())
         fun transactionId(reference: String) = UUID.nameUUIDFromBytes(reference.toByteArray(Charsets.UTF_8))
         const val LOCK_LOAN = "SELECT id FROM loan WHERE id=:loan FOR UPDATE"
-        const val VOIDED = "SELECT count(*) FROM loan_ledger_void WHERE loan_id=:loan"
+        const val FROZEN =
+            "SELECT (SELECT count(*) FROM loan_ledger_void WHERE loan_id=:loan) + " +
+                "(SELECT count(*) FROM loan_exit WHERE loan_id=:loan AND completed_at IS NULL)"
         const val UNFINISHED =
             "SELECT count(*) FROM lending_accrual_progress WHERE loan_id=:loan AND completed_at IS NULL"
         const val SOURCE =

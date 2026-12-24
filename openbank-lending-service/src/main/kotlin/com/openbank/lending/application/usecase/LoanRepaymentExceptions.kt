@@ -5,6 +5,7 @@
 package com.openbank.lending.application.usecase
 
 import com.openbank.lending.application.port.out.LoanRepaymentRepository
+import com.openbank.lending.domain.model.LoanExitKind
 import com.openbank.libs.domain.identifiers.LoanId
 import io.smallrye.mutiny.Uni
 
@@ -22,6 +23,12 @@ class LoanRepaymentRefusedException(val code: String, message: String) : Illegal
 
         /** Another repayment of the loan has no known outcome yet; it must be retried to its end first. */
         const val IN_PROGRESS: String = "REPAYMENT_IN_PROGRESS"
+
+        /** A settlement of the loan is committed but not finished; its amounts must stay what is owed. */
+        const val SETTLEMENT_IN_PROGRESS: String = "SETTLEMENT_IN_PROGRESS"
+
+        /** As [SETTLEMENT_IN_PROGRESS], for a statutory withdrawal. */
+        const val WITHDRAWAL_IN_PROGRESS: String = "WITHDRAWAL_IN_PROGRESS"
 
         const val NO_DEBIT_ACCOUNT: String = "NO_DEBIT_ACCOUNT"
 
@@ -47,9 +54,22 @@ class LoanRepaymentIncompleteException(cause: Throwable) : RuntimeException(MESS
 }
 
 /**
- * Fails while [loanId] has a repayment without a known outcome or is being voided. Every operation that
- * settles or derecognizes the loan calls this under the loan lock: the other one may already have posted
- * part of its legs, and booking the same principal again would take it off the ledger twice.
+ * The settlement or withdrawal is committed but a later step failed or gave no answer, so it may be partly
+ * posted. The same request carries on from there, with the same amounts.
+ */
+class LoanExitIncompleteException(kind: LoanExitKind, cause: Throwable) :
+    RuntimeException("The ${kind.name.lowercase()} was accepted but is not complete; $RETRY", cause) {
+    val code: String = "${kind.name}_INCOMPLETE"
+
+    private companion object {
+        const val RETRY = "repeat the same request to finish it"
+    }
+}
+
+/**
+ * Fails while [loanId] has a repayment without a known outcome or is frozen ([refuseWhileFrozen]). Every
+ * operation that settles or derecognizes the loan calls this under the loan lock: the other one may already
+ * have posted part of its legs, and booking the same principal again would take it off the ledger twice.
  */
 internal fun LoanRepaymentRepository.refuseWhileInProgress(loanId: LoanId): Uni<Unit> = findPending(loanId)
     .invoke { pending ->
@@ -60,7 +80,30 @@ internal fun LoanRepaymentRepository.refuseWhileInProgress(loanId: LoanId): Uni<
             )
         }
     }
-    .flatMap { refuseWhileVoiding(loanId) }
+    .flatMap { refuseWhileFrozen(loanId) }
+
+/** What every change of a loan's status or debt checks under the loan lock. */
+internal fun LoanRepaymentRepository.refuseWhileFrozen(loanId: LoanId): Uni<Unit> =
+    refuseWhileVoiding(loanId).flatMap { refuseWhileExiting(loanId) }
+
+/**
+ * Fails while a settlement or withdrawal of [loanId] is open. Its amounts are committed and may be posted
+ * already, so nothing may change what is owed until it is finished.
+ */
+internal fun LoanRepaymentRepository.refuseWhileExiting(loanId: LoanId): Uni<Unit> = findOpenExit(loanId)
+    .map { exit ->
+        when (exit?.kind) {
+            null -> Unit
+            LoanExitKind.SETTLEMENT -> throw LoanRepaymentRefusedException(
+                LoanRepaymentRefusedException.SETTLEMENT_IN_PROGRESS,
+                "A settlement of loan ${loanId.value} is not complete; repeat the settle request to finish it",
+            )
+            LoanExitKind.WITHDRAWAL -> throw LoanRepaymentRefusedException(
+                LoanRepaymentRefusedException.WITHDRAWAL_IN_PROGRESS,
+                "A withdrawal of loan ${loanId.value} is not complete; repeat the withdrawal request to finish it",
+            )
+        }
+    }
 
 /**
  * The one guard of a backfill void: every path that posts for a loan or changes its status calls it under

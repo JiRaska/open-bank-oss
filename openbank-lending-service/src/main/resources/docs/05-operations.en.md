@@ -287,3 +287,32 @@ reschedule or termination step. The mark is never removed: a leg without an answ
 If a void stops half way, run the same request again, or propose a new void when its date has passed or
 the plan changed. When another loan can no longer be voided, the new plan covers only the marked loans.
 Until then they also show as unprovisioned.
+
+## Unfinished settlements and withdrawals
+
+A settlement or withdrawal commits its amounts and references to `loan_exit` before the first ledger
+posting. If a posting or the final write fails, the row stays open (`completed_at IS NULL`), and the loan
+refuses repayments, write-off, reschedule, a backfill void and every other termination step. No interest
+accrual starts on it; provisioning goes on, because the loan is still on the book. The loan keeps its
+previous status until the exit is finished. Every retry books the committed amounts under the committed
+references; an expired quote or a closed cooling-off window does not stop it.
+
+The `lending-repayment-recovery` job retries open exits in the same pass and at the same pace as repayments,
+also up to 20 per pass. The caller can repeat the original request at any time.
+
+| Metric (tag `service="lending"`) | Meaning |
+|---|---|
+| `openbank_lending_exit_open` | Settlements and withdrawals that are not finished |
+| `openbank_lending_exit_open_oldest_age_seconds` | Age of the oldest one, 0 when there is none |
+
+`LendingExitOpenTooLong` fires when the oldest one is older than 30 minutes for five minutes. Find the rows
+with
+`SELECT loan_id, kind, requested_at, principal_reference, charge_reference FROM loan_exit WHERE completed_at IS NULL`,
+read the refusal in the lending log, and check what the ledger holds under both references. The usual cause
+of a permanent refusal is the ledger's own configuration, for example an inactive GL account. Fix it there;
+the next retry finishes the exit. There is no endpoint that cancels an open exit, because part of it may
+already be booked. Do not edit the row.
+
+The version before `loan_exit` kept no record of a failed attempt. Before you retry a settlement or
+withdrawal that failed on that version, compare what the ledger holds under `settle-<quote>-principal`,
+`settle-<quote>-compensation`, `withdraw-<loan>` and `withdraw-interest-<loan>` with what is owed now.

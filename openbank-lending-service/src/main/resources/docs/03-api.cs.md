@@ -132,6 +132,7 @@ dvou složek není nikdy nic splatné.
 | 201 | | Dokončeno. Opakování stejného klíče vrátí stejný doklad s `X-Idempotency-Replayed: true` |
 | 409 | `REPAYMENT_EXCEEDS_DUE` | Více, než je splatné; nic se nestrhlo. Pro předčasné splacení je vyčíslení |
 | 409 | `REPAYMENT_IN_PROGRESS` | Jiná úhrada úvěru není dokončená; nejdřív zopakujte tu |
+| 409 | `SETTLEMENT_IN_PROGRESS`, `WITHDRAWAL_IN_PROGRESS` | Vypořádání nebo odstoupení úvěru není dokončené; nejdřív ho dokončete |
 | 409 | `LOAN_NOT_REPAYABLE` | Úvěr je uzavřený, vypořádaný, odstoupený, zrušený, odepsaný nebo se právě stornuje |
 | 409 | `NO_DEBIT_ACCOUNT`, `DEBIT_REFUSED` | Dlužníkovi se nic nestrhlo. Pro daný klíč konečné; použijte nový |
 | 409 | `IDEMPOTENCY_KEY_REUSED` | Klíč patří úhradě jiné částky |
@@ -143,3 +144,19 @@ Jakmile ji dokončí úloha obnovy, zopakované volání vrátí 409, protože s
 Chybějící krytí obvykle nejdřív vrátí 503, ne 409. Platba se o blokaci pokouší déle než šest sekund, než to
 vzdá, a lending čeká tři. Zopakujte požadavek se stejným klíčem asi po deseti sekundách: vrátí 409
 `DEBIT_REFUSED`. Když ho nikdo nezopakuje, odmítnutí zapíše úloha obnovy.
+
+## Opakování vypořádání nebo odstoupení
+
+`POST /loans/{id}/settle` a `POST /loans/{id}/withdrawal` určí částky jednou a uloží je před prvním zápisem
+do hlavní knihy. Stav 503 znamená, že jsou uložené a možná zčásti zaúčtované. Zopakujte stejný požadavek,
+nebo ho ponechte úloze obnovy: zaúčtuje přesně uložené částky, i když mezitím vypršelo vyčíslení nebo lhůta
+pro odstoupení.
+
+| Stav | `error` | Význam |
+|---|---|---|
+| 503 | `SETTLEMENT_INCOMPLETE`, `WITHDRAWAL_INCOMPLETE` | Uloženo, ale nedokončeno; požadavek zopakujte |
+| 409 | `SETTLEMENT_IN_PROGRESS`, `WITHDRAWAL_IN_PROGRESS` | Mezitím přišel jiný krok ukončení; nic se nezměnilo |
+
+Do té doby vracejí 409 také oba endpointy pro úhradu, odpis a změna splátkového kalendáře. Každé jiné
+odmítnutí kroku ukončení zůstává 422. Jakmile vypořádání dokončí úloha obnovy, zopakovaný požadavek vrátí
+422, protože úvěr už je uzavřený; ověřte to čtením úvěru.

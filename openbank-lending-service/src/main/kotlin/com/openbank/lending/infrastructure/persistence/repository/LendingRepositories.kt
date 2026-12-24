@@ -439,6 +439,8 @@ class InstallmentRepositoryImpl @Inject constructor(
                 WHERE i.dueDate <= :asOf AND i.paid = false AND i.interestAccrued = false
                   AND EXISTS (SELECT 1 FROM LoanEntity l WHERE l.id = i.loanId AND l.status = :active)
                   AND NOT EXISTS (SELECT 1 FROM LoanLedgerVoidEntity v WHERE v.loanId = i.loanId)
+                  AND NOT EXISTS
+                    (SELECT 1 FROM LoanExitEntity e WHERE e.loanId = i.loanId AND e.completedAt IS NULL)
                 ORDER BY i.dueDate ASC, i.number ASC
                 """.trimIndent(),
                 InstallmentEntity::class.java,

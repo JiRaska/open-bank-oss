@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: Apache-2.0
+# LendingExitOpenTooLong (#20399): fires when a loan settlement or withdrawal stays unfinished, stays
+# silent for one the background job finishes and for none at all, and fires per service, not per pod.
+rule_files:
+  - lending-prometheus-rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "no open exit -> silent"
+    input_series:
+      - series: 'openbank_lending_exit_open_oldest_age_seconds{service="lending", pod="lending-service-a"}'
+        values: "0x60"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: LendingExitOpenTooLong
+        exp_alerts: []
+  - interval: 1m
+    name: "finished by the third retry -> silent"
+    input_series:
+      - series: 'openbank_lending_exit_open_oldest_age_seconds{service="lending", pod="lending-service-a"}'
+        values: "0+60x16 0x43"
+    alert_rule_test:
+      - eval_time: 17m
+        alertname: LendingExitOpenTooLong
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: LendingExitOpenTooLong
+        exp_alerts: []
+  - interval: 1m
+    name: "still unfinished after 30 minutes -> fires once for two pods"
+    input_series:
+      - series: 'openbank_lending_exit_open_oldest_age_seconds{service="lending", pod="lending-service-a"}'
+        values: "0+60x60"
+      - series: 'openbank_lending_exit_open_oldest_age_seconds{service="lending", pod="lending-service-b"}'
+        values: "0+60x60"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: LendingExitOpenTooLong
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: LendingExitOpenTooLong
+        exp_alerts:
+          - exp_labels: {service: lending, severity: critical}
+            exp_annotations:
+              absence: "covered-by:LendingGaugeAbsent"
+              summary: "A loan settlement or withdrawal has been unfinished for over 30 minutes"
+              description: "The oldest open loan settlement or withdrawal is older than 30 minutes, so about five background retries did not finish it. Part of it may already be in the ledger, and the loan refuses repayments and every other change until it is finished. Do not edit the row; follow the runbook."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-lending-service/src/main/resources/docs/05-operations.en.md#unfinished-settlements-and-withdrawals"

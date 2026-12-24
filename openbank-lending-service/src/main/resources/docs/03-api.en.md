@@ -166,6 +166,7 @@ due for those two.
 | 201 | | Complete. A replay of the same key returns the same receipt with `X-Idempotency-Replayed: true` |
 | 409 | `REPAYMENT_EXCEEDS_DUE` | More than is due; nothing was taken. Use a settlement quote to repay early |
 | 409 | `REPAYMENT_IN_PROGRESS` | Another repayment of the loan is not finished; retry that one first |
+| 409 | `SETTLEMENT_IN_PROGRESS`, `WITHDRAWAL_IN_PROGRESS` | The settlement or withdrawal of the loan is not finished; finish it first |
 | 409 | `LOAN_NOT_REPAYABLE` | The loan is closed, settled, withdrawn, unwound, written off or being voided |
 | 409 | `NO_DEBIT_ACCOUNT`, `DEBIT_REFUSED` | The borrower was not debited. Final for the key; use a new one |
 | 409 | `IDEMPOTENCY_KEY_REUSED` | The key belongs to a repayment of another amount |
@@ -177,3 +178,19 @@ Once the recovery job has finished it, repeating that call answers 409, because 
 Missing cover usually answers 503 first and not 409. The payment retries the hold for more than six seconds
 before it gives up, and lending waits three. Repeat the request with the same key after about ten seconds:
 it then answers 409 `DEBIT_REFUSED`. If nobody repeats it, the recovery job records the refusal.
+
+## Retrying a settlement or withdrawal
+
+`POST /loans/{id}/settle` and `POST /loans/{id}/withdrawal` decide their amounts once and commit them
+before the first ledger posting. A 503 means they are committed and perhaps partly posted. Repeat the same
+request, or leave it to the recovery job: it books exactly the committed amounts, even when the quote has
+expired or the cooling-off window has closed since.
+
+| Status | `error` | Meaning |
+|---|---|---|
+| 503 | `SETTLEMENT_INCOMPLETE`, `WITHDRAWAL_INCOMPLETE` | Committed but not finished; repeat the request |
+| 409 | `SETTLEMENT_IN_PROGRESS`, `WITHDRAWAL_IN_PROGRESS` | Another termination step was asked for meanwhile; nothing changed |
+
+Meanwhile both repayment endpoints, write-off and reschedule answer 409 as well. Every other refusal of a
+termination step stays 422. Once the job has finished the settlement, repeating the request answers 422,
+because the loan is already closed; read the loan to confirm it.

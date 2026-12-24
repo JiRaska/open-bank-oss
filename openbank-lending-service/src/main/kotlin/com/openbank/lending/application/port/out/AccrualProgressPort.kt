@@ -40,8 +40,8 @@ data class AccrualIntent(
 class AccountingDayClosedException(cause: Throwable) :
     Conflict("The ledger refused a posting into a closed accounting day", cause = cause)
 
-/** The loan is being voided, so no accrual may begin on it. */
-class LoanBeingVoidedException(loanId: UUID) : IllegalStateException("Loan $loanId is being voided")
+/** The loan is being voided or withdrawn from, so no accrual may begin on it. */
+class LoanFrozenException(loanId: UUID) : IllegalStateException("Loan $loanId is being voided or withdrawn from")
 
 /** Durable per-installment hand-off; no financial call is allowed before [begin] commits. */
 interface AccrualProgressPort {

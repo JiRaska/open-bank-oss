@@ -6,6 +6,7 @@ package com.openbank.lending.application.usecase
 
 import com.openbank.lending.application.port.out.LoanRepaymentRepository
 import com.openbank.lending.application.port.out.PendingRepayments
+import com.openbank.lending.domain.model.LoanExit
 import com.openbank.lending.domain.model.LoanRepayment
 import com.openbank.lending.domain.model.RepaymentSource
 import com.openbank.lending.domain.model.RepaymentStatus
@@ -82,6 +83,30 @@ class InMemoryLoanRepayments : LoanRepaymentRepository {
 
     override fun voidsStarted(loanIds: Collection<UUID>): Uni<Set<UUID>> =
         item(voids.map { it.value }.filter { it in loanIds }.toSet())
+
+    val exits = linkedMapOf<LoanId, LoanExit>()
+
+    override fun findOpenExit(loanId: LoanId): Uni<LoanExit?> =
+        item(exits[loanId]?.takeIf { it.completedAt == null })
+
+    override fun startExit(exit: LoanExit): Uni<LoanExit> {
+        check(exits.putIfAbsent(exit.loanId, exit) == null)
+        return item(exit)
+    }
+
+    override fun completeExit(loanId: LoanId, at: OffsetDateTime): Uni<Int> {
+        val open = exits[loanId]?.takeIf { it.completedAt == null } ?: return item(0)
+        exits[loanId] = open.copy(completedAt = at)
+        return item(1)
+    }
+
+    override fun claimExitsForRecovery(now: OffsetDateTime, next: OffsetDateTime, limit: Int): Uni<List<LoanExit>> =
+        item(exits.values.filter { it.completedAt == null }.take(limit))
+
+    override fun openExitBacklog(): Uni<PendingRepayments> {
+        val open = exits.values.filter { it.completedAt == null }
+        return item(PendingRepayments(open.size.toLong(), open.minOfOrNull { it.requestedAt }))
+    }
 
     override fun complete(id: UUID, at: OffsetDateTime): Uni<Int> =
         finish(id) { it.copy(status = RepaymentStatus.COMPLETED, finishedAt = at) }
