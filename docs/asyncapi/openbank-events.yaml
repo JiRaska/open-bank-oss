@@ -306,7 +306,7 @@ channels:
     description: |
       What each service did when a party was erased (#15755). Every service that consumes `PARTY_ERASED`
       and is listed as reporting in `erasure-handling.yaml` publishes here; only party-service reads.
-      Written by a direct emitter: the producer serialises its own envelope, before it acks the erasure, so a redelivery can
+      Written by a direct emitter (`ErasureReportJson`), which sets the body eventType, before it acks the erasure, so a redelivery can
       repeat a report.
     messages:
       PartyErasureReported:
