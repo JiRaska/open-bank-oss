@@ -86,8 +86,7 @@ class InMemoryLoanRepayments : LoanRepaymentRepository {
 
     val exits = linkedMapOf<LoanId, LoanExit>()
 
-    override fun findOpenExit(loanId: LoanId): Uni<LoanExit?> =
-        item(exits[loanId]?.takeIf { it.completedAt == null })
+    override fun findOpenExit(loanId: LoanId): Uni<LoanExit?> = item(exits[loanId]?.takeIf { it.completedAt == null })
 
     override fun startExit(exit: LoanExit): Uni<LoanExit> {
         check(exits.putIfAbsent(exit.loanId, exit) == null)

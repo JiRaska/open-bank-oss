@@ -13,6 +13,8 @@ import com.openbank.libs.lending.compliance.CompliancePack
 import com.openbank.libs.lending.compliance.CompliancePackCompiler
 import com.openbank.libs.lending.compliance.CompliancePackRegistry
 import com.openbank.libs.lending.compliance.PackProductType
+import com.openbank.libs.lending.compliance.TerminationGround
+import com.openbank.libs.lending.compliance.TerminationRules
 import com.openbank.libs.testing.containers.PostgresRedisTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
@@ -62,6 +64,7 @@ class LoanExitIT {
             coolingOffDays = 14,
             aprDisclosure = AprDisclosure("APR", "en-GB"),
             earlyRepaymentCompensationCap = BigDecimal("0.01"),
+            terminationRules = TerminationRules(30, setOf(TerminationGround.DEFAULT_DPD)),
         )
         packs.syncFrom(
             listOf(
