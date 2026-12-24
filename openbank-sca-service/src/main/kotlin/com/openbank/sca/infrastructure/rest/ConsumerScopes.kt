@@ -17,11 +17,15 @@ import com.openbank.sca.domain.model.ReservedNamespace
  * authenticator alone: Keycloak's `openbank-keycloak-mcp` client (openbank realm, ROLE_API only).
  * It may initiate and consume connect challenges and nothing else — the domain refuses it any
  * other purpose at initiate (ScaService.requireInitiateScope) and at consume (ConsumerScope).
+ *
+ * [ReservedNamespace.PSD2] (#15016) is held by psd2-service alone: it raises and consumes the
+ * PSU's approval of a third party's consent or payment, and can touch no other challenge.
  */
 object ConsumerScopes {
     private val reserved: Map<String, ReservedNamespace> = mapOf(
         "service-account-openbank-pension" to ReservedNamespace.PENSION,
         "service-account-openbank-keycloak-mcp" to ReservedNamespace.MCP_CONNECT,
+        "service-account-openbank-psd2" to ReservedNamespace.PSD2,
     )
 
     /** The principals holding a reservation (held to rules.yaml by ConsumerScopesRulesParityTest). */

@@ -85,6 +85,14 @@ anything except that namespace. A refused attempt answers 403 before the compare
 never burns the challenge. `rules.yaml: scoped_sca_consumers` declares the scope, and
 `ConsumerScopesRulesParityTest` holds the code to it. Flyway V17 widens the approval id column.
 
+## Third-party consents and payments (#15016)
+
+`service-account-openbank-psd2` is `Reserved(PSD2)`. It raises and consumes challenges of its
+own namespace and can touch no other: `psd2-consent:<id>` is a `CONSENT_GRANT` whose `reference`
+repeats the id, so the device signature covers it; `psd2-payment:<id>` is an `APPROVAL` that carries
+the amount. A mismatch of id and purpose is refused 403 at initiate, and nobody else may raise or
+spend a `psd2-` challenge.
+
 ## MCP client connect (ADR-0385 D3)
 
 `MCP_CLIENT_CONNECT` is the in-app approval that connects a customer MCP client. It is bound to one
