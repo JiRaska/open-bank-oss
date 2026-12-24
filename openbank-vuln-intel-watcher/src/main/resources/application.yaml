@@ -66,6 +66,7 @@ quarkus:
       # The ITs exercise a live run; production defaults to off.
       enabled: true
       runs-per-day: 1000
+      fetch-interval: PT0.05S
       # broker.mcp-url / identity.token-url / inventory.findings-file come from the StubUpstreams test resource.
       identity:
         client-secret: test-only-not-a-secret
@@ -87,6 +88,8 @@ openbank:
     max-notes-per-run: 5
     max-lookups-per-run: 25
     lookback: P30D
+    # Above the fetch broker's per-host-min-interval (PT2S), which refuses an earlier request.
+    fetch-interval: PT2.5S
     osv-base-url: https://api.osv.dev
     inventory:
       findings-file: ${VULN_FINDINGS_FILE:/config/vuln-findings/vuln-findings.json.gz}
