@@ -4,9 +4,9 @@
 
 package com.openbank.lending.application.usecase
 
+import com.openbank.lending.application.port.out.AccountingDayClosedException
 import com.openbank.lending.application.port.out.AccrualIntent
 import com.openbank.lending.application.port.out.AccrualPostingReceipt
-import com.openbank.lending.application.port.out.AccrualProgressPort
 import com.openbank.lending.application.port.out.BorrowerAccountLookupPort
 import com.openbank.lending.application.port.out.BorrowerCreditPort
 import com.openbank.lending.application.port.out.BorrowerDebitOutcome
@@ -31,6 +31,7 @@ import com.openbank.libs.idempotency.IdempotencyKeyReusedException
 import com.openbank.libs.lending.AmortizationMethod
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import io.smallrye.mutiny.Uni
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -81,6 +82,9 @@ class LoanRepaymentServiceTest {
     private val accrued = mutableListOf<String>()
     private val messages = mutableListOf<LendingOutboxMessage>()
     private val failPosting = mutableSetOf<String>()
+    private val accrualDays = mutableListOf<LocalDate>()
+    private val closedDays = mutableSetOf<LocalDate>()
+    private var accrualUnanswered = false
     private var debitAnswer: () -> Uni<BorrowerDebitOutcome> =
         { Uni.createFrom().item(BorrowerDebitOutcome.CONFIRMED) }
 
@@ -92,19 +96,8 @@ class LoanRepaymentServiceTest {
     private val events = mockk<LoanEventEmitter>()
     private val provisioning = mockk<ProvisioningRepository>()
 
-    private val accrual = object : AccrualProgressPort {
-        override fun hasUnfinished(loanId: LoanId): Uni<Boolean> = Uni.createFrom().item(false)
-
-        override fun begin(
-            installment: LoanInstallment,
-            businessDate: LocalDate,
-            prepare: () -> PreparedAccrualPosting?,
-        ) = Uni.createFrom().item { AccrualIntent(installment.id, businessDate, prepare(), false) }
-
-        override fun complete(intent: AccrualIntent, receipt: AccrualPostingReceipt?, at: OffsetDateTime): Uni<Unit> {
-            schedule = schedule.map { if (it.id == intent.installmentId) it.copy(interestAccrued = true) else it }
-            return Uni.createFrom().item(Unit)
-        }
+    private val accrual = InMemoryAccrualProgress { id ->
+        schedule = schedule.map { if (it.id == id) it.copy(interestAccrued = true) else it }
     }
 
     private val service =
@@ -154,10 +147,21 @@ class LoanRepaymentServiceTest {
             val p = firstArg<LedgerPosting>()
             PreparedAccrualPosting(p.reference, UUID.randomUUID(), p.accountingDate!!, "{}")
         }
+        every { ledger.redateAccrual(any(), any()) } answers {
+            firstArg<PreparedAccrualPosting>().copy(accountingDate = secondArg())
+        }
         every { ledger.postPreparedAccrual(any()) } answers {
             val p = firstArg<PreparedAccrualPosting>()
-            accrued += p.reference
-            Uni.createFrom().item(AccrualPostingReceipt(UUID.randomUUID(), p.transactionId, p.accountingDate))
+            when {
+                accrualUnanswered -> Uni.createFrom().failure(IllegalStateException("no answer"))
+                p.accountingDate in closedDays ->
+                    Uni.createFrom().failure(AccountingDayClosedException(IllegalStateException("409")))
+                else -> {
+                    accrued += p.reference
+                    accrualDays += p.accountingDate
+                    Uni.createFrom().item(AccrualPostingReceipt(UUID.randomUUID(), p.transactionId, p.accountingDate))
+                }
+            }
         }
         every { events.emit(any<LendingOutboxMessage>()) } answers {
             messages += firstArg<LendingOutboxMessage>()
@@ -464,5 +468,101 @@ class LoanRepaymentServiceTest {
 
         assertThat(failure).isInstanceOf(LoanRepaymentIncompleteException::class.java)
             .hasMessage(LoanRepaymentIncompleteException.MESSAGE).hasRootCauseMessage("secret-host refused")
+    }
+
+    /** The bank day of the clock ends: the ledger refuses it from now on, for good. */
+    private fun closeTheDay() {
+        closedDays += LocalDate.parse("2026-03-10")
+        clock.now = Instant.parse("2026-03-11T08:00:00Z")
+    }
+
+    @Test
+    fun `no money is taken while due interest is not accrued, and a closed day does not stop the retry`() {
+        accrualUnanswered = true
+        assertThatThrownBy { repay("50.00") }.isInstanceOf(LoanRepaymentIncompleteException::class.java)
+        assertThat(debits).isEmpty()
+
+        accrualUnanswered = false
+        closeTheDay()
+
+        assertThat(repay("50.00").repayment.status).isEqualTo(RepaymentStatus.COMPLETED)
+        assertThat(accrualDays).containsExactly(LocalDate.parse("2026-03-11"))
+        assertThat(debits).hasSize(1)
+    }
+
+    @Test
+    fun `interest that is not due is accrued after the debit and survives the close of its day`() {
+        accrualUnanswered = true
+        assertThatThrownBy { repayRow(3) }.isInstanceOf(LoanRepaymentIncompleteException::class.java)
+        assertThat(debits).hasSize(1)
+
+        accrualUnanswered = false
+        closeTheDay()
+
+        assertThat(repayRow(3).paid).isTrue()
+        assertThat(accrued).containsExactly("loan:${loanId.value}:inst:3:accrual")
+        assertThat(accrualDays).containsExactly(LocalDate.parse("2026-03-11"))
+        assertThat(debits).hasSize(1)
+    }
+
+    @Test
+    fun `a refused debit recognizes no interest that is not due yet`() {
+        debitAnswer = { Uni.createFrom().item(BorrowerDebitOutcome.REFUSED) }
+
+        assertThat(refusalOf { repayRow(3) }).isEqualTo(LoanRepaymentRefusedException.DEBIT_REFUSED)
+
+        assertThat(accrued).isEmpty()
+    }
+
+    @Test
+    fun `an accrual the nightly pass left unfinished on a closed day does not block the repayment`() {
+        val closed = LocalDate.parse("2026-03-01")
+        closedDays += closed
+        val reference = "loan:${loanId.value}:inst:2:accrual"
+        accrual.intents[schedule[1].id] = AccrualIntent(
+            schedule[1].id, closed, PreparedAccrualPosting(reference, UUID.randomUUID(), closed, "{}"), false,
+        )
+
+        assertThat(repay("50.00").repayment.status).isEqualTo(RepaymentStatus.COMPLETED)
+
+        assertThat(accrued).containsExactly(reference)
+        assertThat(accrualDays).containsExactly(LocalDate.parse("2026-03-10"))
+        assertThat(accrual.intents.getValue(schedule[1].id).posting!!.firstAccountingDate).isEqualTo(closed)
+    }
+
+    @Test
+    fun `an accrual the open day refuses is not re-dated and takes no money`() {
+        closedDays += LocalDate.parse("2026-03-10")
+
+        assertThatThrownBy { repay("50.00") }.isInstanceOf(LoanRepaymentIncompleteException::class.java)
+
+        assertThat(debits).isEmpty()
+        verify(exactly = 0) { ledger.redateAccrual(any(), any()) }
+    }
+
+    @Test
+    fun `a loan that is off the book when a retry starts is not debited`() {
+        accrualUnanswered = true
+        runCatching { repay("50.00") }
+        accrualUnanswered = false
+        loan = loan.copy(status = LoanStatus.UNWOUND)
+
+        assertThatThrownBy { repay("50.00") }.isInstanceOf(LoanRepaymentIncompleteException::class.java)
+
+        assertThat(debits).isEmpty()
+        assertThat(accrued).isEmpty()
+    }
+
+    @Test
+    fun `a refusal that comes after an unanswered request closes the repayment and frees the loan`() {
+        debitAnswer = { Uni.createFrom().failure(IllegalStateException("timeout")) }
+        assertThatThrownBy { repay("50.00") }.isInstanceOf(LoanRepaymentIncompleteException::class.java)
+        debitAnswer = { Uni.createFrom().item(BorrowerDebitOutcome.REFUSED) }
+
+        assertThat(refusalOf { repay("50.00") }).isEqualTo(LoanRepaymentRefusedException.DEBIT_REFUSED)
+
+        assertThat(debits.map { it.reference }.toSet()).hasSize(1)
+        debitAnswer = { Uni.createFrom().item(BorrowerDebitOutcome.CONFIRMED) }
+        assertThat(repay("50.00", "key-2").repayment.status).isEqualTo(RepaymentStatus.COMPLETED)
     }
 }

@@ -45,6 +45,13 @@ $$;
 CREATE TRIGGER installment_paid_means_settled BEFORE INSERT OR UPDATE ON installment
     FOR EACH ROW EXECUTE FUNCTION installment_paid_means_settled();
 
+-- An accrual whose day closed before the ledger answered is moved to the open day. This keeps the day it was
+-- first sent for, because a request for that day may still prove to be the one the ledger booked.
+ALTER TABLE lending_accrual_progress
+    ADD COLUMN first_requested_date DATE,
+    ADD CONSTRAINT chk_accrual_redated_forward
+        CHECK (first_requested_date IS NULL OR first_requested_date <= requested_date);
+
 -- The committed intent of a repayment, and afterwards its receipt. No free text from the caller.
 CREATE TABLE loan_repayment (
     id                    UUID           PRIMARY KEY,

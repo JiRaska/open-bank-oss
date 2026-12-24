@@ -273,6 +273,42 @@ class AccrualProgressAtomicityIT {
         }
     }
 
+    @Test
+    fun `a re-date moves only the stored day, once for all callers, and an earlier journal still completes it`() {
+        val f = fixture()
+        try {
+            val first = begin(f, day, day)
+            val moved = redate(first, day.plusDays(1))
+            assertThat(moved.posting!!.accountingDate).isEqualTo(day.plusDays(1))
+            assertThat(moved.posting.firstAccountingDate).isEqualTo(day)
+            assertThat(moved.posting.reference).isEqualTo(first.posting!!.reference)
+            // A caller that still holds the first request changes nothing and is told the stored day.
+            assertThat(redate(first, day.plusDays(2))).isEqualTo(moved)
+            assertThat(begin(f, day, day)).isEqualTo(moved)
+
+            complete(moved, receipt(moved).copy(accountingDate = day.plusDays(2)), 400)
+            val late = receipt(first)
+            complete(moved, late, 204)
+            complete(first, late, 204)
+
+            assertThat(
+                rows(
+                    "SELECT requested_date::text FROM lending_accrual_progress WHERE installment_id=? " +
+                        "AND booked_date=requested_date",
+                    f.installment,
+                ),
+            ).containsExactly(day.toString())
+            assertThat(redate(moved, day.plusDays(2)).completed).isTrue()
+            assertThat(count("SELECT count(*) FROM lending_outbox WHERE aggregate_id=?", f.loan)).isEqualTo(1)
+        } finally {
+            cleanup(f)
+        }
+    }
+
+    private fun redate(intent: AccrualIntent, to: LocalDate): AccrualIntent =
+        given().contentType("application/json").body(RedateRequest(intent, to))
+            .post("/test/accrual-progress/redate").then().statusCode(200).extract().`as`(AccrualIntent::class.java)
+
     private fun assertEventPayload(f: Fixture) {
         val payload = rows("SELECT payload FROM lending_outbox WHERE aggregate_id=?", f.loan).single()
         assertThat(payload).contains(
@@ -358,6 +394,7 @@ class AccrualProgressAtomicityIT {
 
 data class BeginRequest(val loan: UUID, val installment: UUID, val work: LocalDate, val booked: LocalDate)
 data class CompleteRequest(val intent: AccrualIntent, val receipt: AccrualPostingReceipt?)
+data class RedateRequest(val intent: AccrualIntent, val to: LocalDate)
 data class DayRequest(val day: LocalDate)
 
 /** Test-only transport for exercising the real repository transaction, not a production API. */
@@ -389,6 +426,13 @@ class AccrualProgressProofResource(
                 }
             }
         }
+
+    @POST
+    @Path("/redate")
+    fun redate(request: RedateRequest): Uni<AccrualIntent> = progress.redate(
+        request.intent,
+        request.intent.posting!!.copy(accountingDate = request.to, requestJson = "request for ${request.to}"),
+    )
 
     @POST
     @Path("/accruable")

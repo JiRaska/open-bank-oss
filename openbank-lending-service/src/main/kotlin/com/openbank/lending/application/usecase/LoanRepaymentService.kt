@@ -50,8 +50,8 @@ import java.util.UUID
  * Loan repayment (ADR-0264 phase D), for an amount and for one whole installment. Both run the same steps:
  *
  *  1. under the loan lock, decide the split and COMMIT it with all its references;
- *  2. outside any transaction: debit the borrower, recognize interest that is not accrued yet, post each
- *     line of the split;
+ *  2. outside any transaction: recognize the due interest that is not accrued yet, debit the borrower, post
+ *     each line of the split;
  *  3. under the loan lock again, settle the schedule and complete the receipt in one transaction.
  *
  * A failure in step 2 or 3 leaves the repayment PENDING. Repeating the request replays the committed
@@ -239,9 +239,14 @@ class LoanRepaymentService(
     private fun finish(repayment: LoanRepayment): Uni<LoanRepayment> = when (repayment.status) {
         RepaymentStatus.COMPLETED -> Uni.createFrom().item(repayment)
         RepaymentStatus.REFUSED -> Uni.createFrom().failure(repayment.refusal())
-        RepaymentStatus.PENDING -> debit(repayment)
+        // Everything that can fail for good comes before the debit. After it: the ledger looks a reference up
+        // before its day lock, the lines are dated for the open day at each attempt, and settling is local.
+        RepaymentStatus.PENDING -> requireLoanOnBook(repayment)
+            .flatMap { accrueInterestOf(repayment) { !it.dueDate.isAfter(repayment.businessDate) } }
+            .flatMap { debit(repayment) }
             .flatMap { requireLoanOnBook(repayment) }
-            .flatMap { accrueInterestOf(repayment) }
+            // Interest that is not due yet is earned by being paid: a refused debit must not recognize it.
+            .flatMap { accrueInterestOf(repayment) { true } }
             .flatMap { postLines(repayment) }
             .flatMap { settle(repayment) }
             .onFailure { it !is LoanRepaymentRefusedException }.transform { failure ->
@@ -323,16 +328,16 @@ class LoanRepaymentService(
         }
 
     /**
-     * Money was taken for this repayment, so it is neither dropped nor posted against an asset that is no
-     * longer there: it stays PENDING with its confirmed debit, is counted by the backlog gauge and needs a
-     * person. The loan lock and [refuseWhileInProgress] keep every known path from getting here.
+     * Money may have been taken for this repayment, so it is neither dropped nor posted against an asset that
+     * is no longer there: it stays PENDING, is counted by the backlog gauge and needs a person. The loan lock and [refuseWhileInProgress] keep every known path from getting here.
      */
     private fun requireOnBook(loan: Loan?, repayment: LoanRepayment): Loan {
         checkNotNull(loan) { "Loan ${repayment.loanId.value} disappeared" }
         if (loan.status == LoanStatus.WRITTEN_OFF || loan.status in NO_EXPOSURE) {
             log.errorf(
-                "loan repayment %s was debited but its loan is %s; it needs manual resolution",
+                "loan repayment %s (debit confirmed at %s) is open but its loan is %s; it needs manual resolution",
                 repayment.id,
+                repayment.debitConfirmedAt,
                 loan.status,
             )
             error("Loan ${loan.id.value} is ${loan.status} and cannot take repayment ${repayment.id}")
@@ -347,12 +352,12 @@ class LoanRepaymentService(
      * Interest is only ever settled against a receivable. An installment whose interest is not accrued yet
      * is accrued in full first, so neither a partial payment nor a later pass can recognize it again.
      */
-    private fun accrueInterestOf(repayment: LoanRepayment): Uni<Unit> {
+    private fun accrueInterestOf(repayment: LoanRepayment, which: (LoanInstallment) -> Boolean): Uni<Unit> {
         val interestOn = repayment.lines.filter { it.allocated.component == RepaymentComponent.INTEREST }
             .map { it.allocated.installmentId }.toSet()
         if (interestOn.isEmpty()) return Uni.createFrom().item(Unit)
         return installments.findByLoan(repayment.loanId).flatMap { schedule ->
-            inSequence(schedule.filter { it.id in interestOn && !it.interestAccrued }) {
+            inSequence(schedule.filter { it.id in interestOn && !it.interestAccrued && which(it) }) {
                 accrualProgress.accrueInterest(it, repayment.businessDate, ledger, clock)
             }
         }

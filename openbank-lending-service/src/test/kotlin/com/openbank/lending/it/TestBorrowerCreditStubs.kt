@@ -64,6 +64,9 @@ class TestBorrowerCreditPort : BorrowerCreditPort {
     /** Accounts transaction-service does not know: the request is turned away and nothing is stored. */
     val rejecting: MutableSet<UUID> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
+    /** Accounts whose payment workflow has not decided yet when the caller stops waiting: nothing is booked. */
+    val undecided: MutableSet<UUID> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
     /** Accounts whose debit is booked but never answered. */
     val silent: MutableSet<UUID> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
@@ -76,6 +79,9 @@ class TestBorrowerCreditPort : BorrowerCreditPort {
     ): Uni<BorrowerDebitOutcome> {
         calls += reference
         debitAttempts += reference
+        if (borrowerAccountId in undecided) {
+            return Uni.createFrom().failure(IllegalStateException("Borrower debit is not confirmed"))
+        }
         if (borrowerAccountId in refusing) return Uni.createFrom().item(BorrowerDebitOutcome.REFUSED)
         if (borrowerAccountId in rejecting) return Uni.createFrom().item(BorrowerDebitOutcome.REJECTED)
         debits.putIfAbsent(reference, Debit(reference, borrowerAccountId, amount, valueDate))
@@ -158,10 +164,22 @@ class TestRecordingLedgerPostingPort : com.openbank.lending.application.port.out
         )
     }
 
+    /** Accounting days the ledger refuses for keys it does not hold yet, as in its enforce mode. */
+    val closedDays: MutableSet<LocalDate> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    override fun redateAccrual(
+        posting: com.openbank.lending.application.port.out.PreparedAccrualPosting,
+        accountingDate: LocalDate,
+    ): com.openbank.lending.application.port.out.PreparedAccrualPosting = posting.copy(accountingDate = accountingDate)
+
     override fun postPreparedAccrual(
         posting: com.openbank.lending.application.port.out.PreparedAccrualPosting,
     ): Uni<com.openbank.lending.application.port.out.AccrualPostingReceipt> =
-        post(prepared.getValue(posting.reference)).map {
+        if (posting.accountingDate in closedDays && posting.reference !in journals) {
+            Uni.createFrom().failure(
+                com.openbank.lending.application.port.out.AccountingDayClosedException(IllegalStateException("409")),
+            )
+        } else post(prepared.getValue(posting.reference)).map {
             com.openbank.lending.application.port.out.AccrualPostingReceipt(
                 UUID.nameUUIDFromBytes("${posting.reference}:journal".toByteArray()),
                 posting.transactionId,

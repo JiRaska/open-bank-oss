@@ -4,15 +4,66 @@
 
 package com.openbank.lending.infrastructure.client
 
+import com.openbank.lending.application.port.out.AccountingDayClosedException
+import com.openbank.lending.infrastructure.servicing.LendingCloseJobs
 import io.mockk.every
 import io.mockk.mockk
 import io.smallrye.mutiny.Uni
+import jakarta.ws.rs.WebApplicationException
+import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
+import org.eclipse.microprofile.faulttolerance.CircuitBreaker
+import org.eclipse.microprofile.faulttolerance.Retry
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.util.UUID
 
 class LedgerCallGuardTest {
+
+    private val request = PostJournalRequest(
+        idempotencyKey = "loan:42:inst:1:accrual",
+        transactionId = UUID.randomUUID(),
+        entryDate = "2026-05-30",
+        valueDate = "2026-05-30",
+        description = null,
+        lines = emptyList(),
+        createdBy = UUID.randomUUID(),
+    )
+
+    private fun failureFor(status: Int, body: String): Throwable? {
+        val client = mockk<LedgerRestClient>()
+        every { client.postJournal(any()) } returns Uni.createFrom().failure(
+            WebApplicationException(Response.status(status).entity(body).build()),
+        )
+        return runCatching { LedgerCallGuard(client).postJournal(request).await().indefinitely() }.exceptionOrNull()
+    }
+
+    @Test
+    fun `only the closed-day refusal gets its own type`() {
+        val closed = failureFor(409, """{"error":"closed","code":"ACCOUNTING_DAY_CLOSED"}""")
+
+        assertThat(closed).isInstanceOf(AccountingDayClosedException::class.java)
+        assertThat(LendingCloseJobs.isClosedDayRejection(RuntimeException(closed))).isTrue()
+        for ((status, body) in listOf(
+            409 to """{"code":"ACCOUNTING_PERIOD_FROZEN"}""",
+            409 to """{"code":"ACCOUNTING_YEAR_CLOSED"}""",
+            409 to "",
+            503 to """{"code":"ACCOUNTING_DAY_CLOSED"}""",
+        )) {
+            assertThat(failureFor(status, body)).isInstanceOf(WebApplicationException::class.java)
+        }
+    }
+
+    @Test
+    fun `a closed day is neither retried nor counted against the ledger`() {
+        for (name in listOf("postJournal", "postJournalWithHeaders")) {
+            val method = LedgerCallGuard::class.java.getMethod(name, PostJournalRequest::class.java)
+            assertThat(method.getAnnotation(Retry::class.java).abortOn.toList())
+                .containsExactly(AccountingDayClosedException::class)
+            assertThat(method.getAnnotation(CircuitBreaker::class.java).skipOn.toList())
+                .containsExactly(AccountingDayClosedException::class)
+        }
+    }
 
     @Test
     fun `delegates the journal post to the ledger rest client unchanged`() {
