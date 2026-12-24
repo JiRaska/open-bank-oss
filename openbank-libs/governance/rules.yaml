@@ -4553,8 +4553,10 @@ product_ir_authoring_parity:
     - "IrLintContractTest calls the catalog lint endpoint used by the Studio JSON editor for every committed IR and checks both canonical bytes and revision hash"
     - "the Studio form surface is declared PENDING until product-catalog has a draft-from-form path (phase 6)"
   gate: product-ir-authoring-parity
-  enforced: advisory
-  target_enforce_date: "2027-03-31"   # ADR-0144; moved 2026-12-23: the Studio form surface is still declared PENDING — phase 6 (#14227) has not landed product-catalog's draft-from-form path; enforcing before phase 6 would fail on a surface the rule itself declares pending
+  # Enforced for every surface that exists. The Studio form surface is only printed as PENDING: it does
+  # not fail the gate, and it needs its own parity test when a draft-from-form path lands.
+  enforced: enforce
+  enforced_since: "2026-12-24"
   ci_producer: ".github/scripts/check-product-ir-authoring-parity.py"
 
 product_ir_formal_properties:
