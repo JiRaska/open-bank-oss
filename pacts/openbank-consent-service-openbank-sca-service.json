@@ -115,6 +115,21 @@
         },
         "status": 200
       }
+    },
+    {
+      "description": "GET an unknown SCA challenge",
+      "providerStates": [
+        {
+          "name": "no SCA challenge exists for the id"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/sca/challenges/00000000-0000-4000-8000-0000000015a6"
+      },
+      "response": {
+        "status": 404
+      }
     }
   ],
   "metadata": {

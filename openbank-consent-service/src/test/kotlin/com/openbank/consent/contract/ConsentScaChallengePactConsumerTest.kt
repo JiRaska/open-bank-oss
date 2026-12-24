@@ -30,6 +30,7 @@ class ConsentScaChallengePactConsumerTest {
 
     // Fixed UUID — must match the @State seed in ScaPactProviderVerificationTest.
     private val challengeId = "99999999-9999-9999-9999-999999999999"
+    private val unknownChallengeId = "00000000-0000-4000-8000-0000000015a6"
     private val boundChallengeId = "99999999-9999-9999-9999-9999999915a6"
 
     @Pact(consumer = "openbank-consent-service", provider = "openbank-sca-service")
@@ -57,6 +58,23 @@ class ConsentScaChallengePactConsumerTest {
             }.build(),
         )
         .toPact()
+
+    /** An unknown challenge activates nothing: consent-service turns this 404 into its own refusal. */
+    @Pact(consumer = "openbank-consent-service", provider = "openbank-sca-service")
+    fun getUnknownChallengePact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given("no SCA challenge exists for the id")
+        .uponReceiving("GET an unknown SCA challenge")
+        .path("/api/v1/sca/challenges/$unknownChallengeId")
+        .method("GET")
+        .willRespondWith()
+        .status(404)
+        .toPact()
+
+    @Test
+    @PactTestFor(pactMethod = "getUnknownChallengePact")
+    fun `an unknown challenge is a 404`(mockServer: MockServer) {
+        given().baseUri(mockServer.getUrl()).get("/api/v1/sca/challenges/$unknownChallengeId").then().statusCode(404)
+    }
 
     /** #15016: activation compares `approvalRequestId` with the consent, so its exact value is the contract. */
     @Pact(consumer = "openbank-consent-service", provider = "openbank-sca-service")

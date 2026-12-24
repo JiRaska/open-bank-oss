@@ -149,6 +149,10 @@ class ScaPactProviderVerificationTest {
         // verifyPacts clears the authenticated test identity for this interaction.
     }
 
+    /** Nothing to seed: no fixture uses the id the pact asks for. */
+    @State("no SCA challenge exists for the id")
+    fun stateNoChallengeForId() = Unit
+
     @State("a PENDING SCA challenge exists")
     fun statePendingChallengeExists() = runOnVertxContext {
         challengeRepo.save(
