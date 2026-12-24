@@ -187,9 +187,9 @@ paths:
       description: >-
         Anonymises the party and publishes PARTY_ERASED, on which other services act. Requires
         ROLE_ADMIN. Refused while the party has an open account, open credit, an unfinished
-        protected-account request or a legal hold, and when that cannot be established. The erasure
-        itself is recorded for the Art. 30 records-of-processing trail (who erased which subject), so
-        the action is auditable after the data is gone. What each service did, and what is still
+        protected-account request or a legal hold, also under the id of a party merged into it, and
+        when that cannot be established. The erasure itself is recorded for the Art. 30
+        records-of-processing trail (who erased which subject), so the action is auditable after the data is gone. What each service did, and what is still
         kept, is at GET /api/v1/parties/{id}/erasure.
       operationId: eraseParty
       parameters:

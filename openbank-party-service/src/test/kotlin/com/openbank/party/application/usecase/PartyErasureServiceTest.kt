@@ -31,6 +31,7 @@ class PartyErasureServiceTest {
     private val protection = mockk<PartyProtectionGuardPort> { coEvery { hasRequestInProgress(party) } returns false }
     private val loans = mockk<PartyLoanGuardPort> { coEvery { hasOpenCredit(party) } returns false }
     private val erasures = mockk<PartyErasureRepository> {
+        coEvery { withPredecessors(party) } returns setOf(party)
         coEvery { holds(party) } returns emptyList()
         coEvery { erase(party, any(), any()) } returns true
     }

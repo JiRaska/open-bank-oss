@@ -13,6 +13,12 @@ import java.util.UUID
 
 interface PartyErasureRepository {
     /**
+     * The party and every party merged into it, directly or through another one. A merge moves nothing in
+     * other services: a loan of the duplicate stays under the duplicate's id.
+     */
+    suspend fun withPredecessors(partyId: UUID): Set<UUID>
+
+    /**
      * Erases the party in ONE transaction: the row, its files, payees and consent projection, the
      * request, party-service's own report and the outbox event. Refuses under the row lock when a hold
      * is in force, so a hold placed at the same moment is not missed. False when there is no such party.
@@ -37,11 +43,6 @@ interface PartyErasureRepository {
     suspend fun releaseHold(partyId: UUID, holdId: UUID, by: String, at: Instant): PartyErasureHold?
 
     suspend fun holds(partyId: UUID): List<PartyErasureHold>
-}
-
-/** Lending's answer for the erasure guard. **Fail-closed**: an answer that cannot be established throws. */
-interface PartyLoanGuardPort {
-    suspend fun hasOpenCredit(partyId: UUID): Boolean
 }
 
 interface PartyErasureMetricsPort {

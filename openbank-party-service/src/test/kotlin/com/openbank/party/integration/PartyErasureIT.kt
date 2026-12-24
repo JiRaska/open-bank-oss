@@ -125,6 +125,26 @@ class PartyErasureIT {
     }
 
     @Test
+    fun `credit or a hold left under a merged id blocks the erasure of the surviving party`() {
+        val survivor = seedParty()
+        val middle = seedParty().also { merge(it, survivor) }
+        val first = seedParty().also { merge(it, middle) }
+
+        Upstreams.creditOpenFor = first
+        assertThat(erase(survivor).then().statusCode(409).extract().path<String>("message")).contains("loan")
+        assertUntouched(survivor)
+
+        Upstreams.creditOpenFor = null
+        val hold = place(first).then().statusCode(201).extract().path<String>("id")
+        assertThat(erase(survivor).then().statusCode(409).extract().path<String>("message")).contains("legal hold")
+        assertUntouched(survivor)
+
+        given().contentType("application/json").post("/api/v1/parties/$first/erasure-holds/$hold/release")
+            .then().statusCode(200)
+        erase(survivor).then().statusCode(204)
+    }
+
+    @Test
     fun `an answer that cannot be established blocks the erasure`() {
         val unknown = listOf(500 to "{}", 403 to "{}", 404 to "{}", 200 to "{}", 200 to """{"open":null}""")
         unknown.forEach { answer ->
@@ -235,6 +255,9 @@ class PartyErasureIT {
         ).forEach { insert(it, id) }
     }
 
+    private fun merge(id: UUID, survivor: UUID) =
+        insert("UPDATE parties SET status = 'MERGED', merged_into = '$survivor' WHERE party_id = ?", id)
+
     private fun insert(sql: String, id: UUID) = dataSource.connection.use { c ->
         c.prepareStatement(sql).use { s ->
             s.setObject(1, id)
@@ -258,7 +281,10 @@ class PartyErasureIT {
             serve("/token") { 200 to """{"access_token":"t","token_type":"Bearer","expires_in":300}""" }
             serve("/api/v1/accounts") { 200 to accounts }
             serve("/api/v1/parties") { protection }
-            serve("/api/v1/lending/parties") { credit }
+            http.createContext("/api/v1/lending/parties") { exchange ->
+                val merged = creditOpenFor?.let { it.toString() in exchange.requestURI.path } ?: false
+                answer(exchange, if (merged) 200 to """{"open":true}""" else credit)
+            }
             http.start()
             val url = "http://127.0.0.1:${http.address.port}"
             return mapOf(
@@ -289,10 +315,13 @@ class PartyErasureIT {
 
             @Volatile var credit = 0 to ""
 
+            @Volatile var creditOpenFor: UUID? = null
+
             fun reset() {
                 accounts = """{"data":[],"pagination":{"hasNextPage":false}}"""
                 protection = 200 to """{"requestInProgress":false}"""
                 credit = 200 to """{"open":false}"""
+                creditOpenFor = null
             }
         }
     }
