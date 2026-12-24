@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: audit-service
     app.kubernetes.io/part-of: audit
   annotations:
-    openbank.tech/policy-checksum: "b1c38e9bb0f7b4a7"
+    openbank.tech/policy-checksum: "c81e88f5ec7cc5eb"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2483,6 +2483,10 @@ data:
         - legal.case.timeline.inspect
         - legal.restriction.inspect
         - account.protected.read
+        - account.protected.queue
+        - account.protected.status
+        - account.protected.partyStatus
+        - account.protected.client-document-inventory   # ids, kinds and times; no content
       # Only a WRITE elevation reaches these. An action granted to an elevatable role must be in exactly
       # one of the three lists: the policy refuses an unlisted one. Two-person rules in the services
       # still apply.
@@ -2501,10 +2505,24 @@ data:
         - legal.case.instrument.revise
         - legal.restriction.propose
         - legal.restriction.confirm
+        - account.protected.request
+        - account.protected.client-document
+        - account.protected.notice
+        - account.protected.propose
+        - account.protected.establish
+        - account.protected.withdraw
+        - account.protected.withdrawDecide
+        - account.protected.redesignationRequest
+        - account.protected.redesignate
+        - account.protected.redesignationDecide
+        - balance.legal.release.request
+        - balance.legal.release.approve
       # Refused even under an elevation: tipping-off and AML surfaces. OPEN QUESTION for the owner
       # (ADR-0406 "Open questions"): keep excluded, or admit under a separate, stricter elevation.
       excluded_actions:
         - legal.court-notification.unmatched.read
+        # Irreversible, and one person is enough: compliance or counsel acts under their own role.
+        - account.protected.client-document-erase
 
     step_up:
       gate: step-up-actions
