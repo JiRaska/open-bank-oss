@@ -299,7 +299,8 @@ class LoanRepaymentIT {
         // 200.00 less the 30.00 of principal repaid; the 10.00 of interest was never part of it.
         // The settlement is booked under the quote, not under the loan.
         val quoteId = rows("SELECT id::text FROM settlement_quote WHERE loan_id = ?", f.loan).single()
-        val booked = ledger.journals.getValue("settle-$quoteId-principal")
+        val booked = ledger.journals.values.single { it.reference.startsWith("settle-$quoteId") }
+        assertThat(booked.reference).isEqualTo("settle-$quoteId-principal")
         assertThat(booked.kind).isEqualTo(PostingKind.SETTLEMENT)
         assertThat(booked.amount.amount.toPlainString()).isEqualTo("170.00")
     }
@@ -456,7 +457,8 @@ class LoanRepaymentIT {
         fun repayInstallment() = given().contentType("application/json")
             .post("/api/v1/lending/loans/${f.loan}/installments/${f.rows.single()}/repay").statusCode
         // Posting the principal comes after the debit, so failing it leaves a confirmed debit behind.
-        ledger.failOnce += "loan:${f.loan}:inst:1:principal"
+        // This endpoint's references carry LoanId's toString; LoanRepaymentServiceTest pins that format.
+        ledger.failOnce += "loan:LoanId(value=${f.loan}):inst:1:principal"
         assertThat(repayInstallment()).isEqualTo(503)
         assertThat(
             count("SELECT count(*) FROM loan_repayment WHERE loan_id = ? AND debit_confirmed_at IS NOT NULL", f.loan),

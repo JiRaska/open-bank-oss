@@ -298,7 +298,7 @@ class TerminationServiceTest {
         // 100.00 was already credited in the quote, so the fee was charged on 9,200.00.
         assertThat(feeAndPrincipal(settledAfterRepayment(fee = "92.00", creditPrincipal = "100.00")))
             .containsExactly(eur("91.00"), eur("9100.00"))
-        // 93.00 * 9,299.99 / 9,300.00 is 92.9999: rounded down, never above the cap.
+        // 93.00 * 9,299.99 / 9,300.00 is 92.9999: rounded down.
         assertThat(feeAndPrincipal(settledAfterRepayment(fee = "93.0000", repaidPrincipal = "0.01")).first())
             .isEqualTo(eur("92.99"))
         assertThat(feeAndPrincipal(settledAfterRepayment(fee = "93.00", repaidPrincipal = "0.00")).first())
