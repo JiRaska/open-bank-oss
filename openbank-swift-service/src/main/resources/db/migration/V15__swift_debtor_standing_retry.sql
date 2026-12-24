@@ -2,7 +2,7 @@
 -- account may be debited. When there is no answer the message stays VALIDATED and is checked again
 -- a bounded number of times.
 --
--- debtor_standing_next_at is set only by that check. NULL means "not on the retry schedule", so
+-- debtor_standing_next_at is set when a new MT103 is stored and by that check. NULL means "not on the retry schedule", so
 -- every row that exists when this migration runs, VALIDATED ones included, is never picked up.
 --
 -- ROLLBACK: DROP INDEX idx_swift_messages_debtor_standing_due;

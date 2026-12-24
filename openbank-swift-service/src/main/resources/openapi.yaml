@@ -200,7 +200,9 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
         "409":
-          description: Message is not in a state that can be acknowledged
+          description: >-
+            Nothing was written. The message changed since it was read, may already have been sent to the
+            scheme, or is being re-driven for settlement. Read it again.
           content:
             application/json:
               schema:
@@ -243,7 +245,9 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
         "409":
-          description: Message is not in a state that can be rejected
+          description: >-
+            Nothing was written. The message changed since it was read, may already have been sent to the
+            scheme, or is being re-driven for settlement. Read it again.
           content:
             application/json:
               schema:

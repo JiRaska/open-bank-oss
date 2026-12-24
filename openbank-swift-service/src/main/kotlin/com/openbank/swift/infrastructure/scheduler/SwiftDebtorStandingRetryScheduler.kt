@@ -19,8 +19,8 @@ import org.jboss.logging.Logger
 import java.time.Duration
 
 /**
- * Sweeps the MT103s waiting for a debtor standing answer (#15724). It sees only messages the check
- * itself put on the schedule, never any other VALIDATED message, and does nothing while scheme
+ * Sweeps the MT103s waiting for a debtor standing answer (#15724). It sees only messages with a
+ * scheduled time, never any other VALIDATED message, and does nothing while scheme
  * submission is switched off. A failing database ends the tick without a heartbeat, so
  * `WorkflowLivenessStale` (`swift-debtor-standing-retry`) reports a stopped sweep.
  */

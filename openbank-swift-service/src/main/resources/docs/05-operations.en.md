@@ -105,7 +105,7 @@ A repeated submit with the same `idempotencyKey` returns the existing message. A
 
 ### MT103 held after a possible scheme send
 
-Before an MT103 is handed to the scheme, the service commits `scheme_dispatched_at`. A `VALIDATED` message with that column set may already have been sent. It is not submitted again. `GET /api/v1/swift/{id}` returns `schemeDispatchedAt`. Reconcile it against the scheme record. Clear the column only when the scheme proves the message was never received. A failure that proves nothing left, such as a refused connection, clears the claim so the message can be submitted later.
+Before an MT103 is handed to the scheme, the service commits `scheme_dispatched_at`. A `VALIDATED` message with that column set may already have been sent. It is not submitted again. `GET /api/v1/swift/{id}` returns `schemeDispatchedAt`. Reconcile it against the scheme record. While it is in that state, `ack` and `reject` answer 409. Clear the column only when the scheme proves the message was never received. A failure that proves nothing left, such as a refused connection, clears the claim so the message can be submitted later.
 
 ## Bank-own transfers released by treasury
 
@@ -215,10 +215,17 @@ may submit the payment again. The same happens without another check when a mess
 15 minutes, for example because the sweep was stopped. `PAYMENT_NOT_EXECUTED` never says why the
 account may not be debited. The metric counts the outcomes: `openbank_swift_debtor_standing_total{outcome}` with `allowed`, `refused`,
 `unavailable`, `exhausted` and `retry-error`. Alerts: `SwiftDebtorStandingUnavailable` and
-`SwiftDebtorStandingExhausted`.
+`SwiftDebtorStandingExhausted`. The first one fires at the second missing answer, about 3 minutes after the
+first, so it comes before the rejection.
 
-Only the check itself puts a message on the schedule (`debtor_standing_next_at`). A `VALIDATED`
-message with NULL there is held for another reason and is never picked up. A message with
+**Rollout order:** the account-service policy that grants `service-account-openbank-swift` the action
+`account.read` must be live before this version of swift-service. Without it every account read is denied,
+and every MT103 is rejected with `TECHNICAL_ERROR` after about 7 minutes. Keep the grant in place until
+the last pod of this version is gone when rolling back.
+
+An MT103 is stored together with its first retry time (`debtor_standing_next_at`, 5 minutes ahead), so a
+message whose release broke off, for example in a restart, is picked up by the same sweep. A `VALIDATED`
+message with NULL there is held for another reason, or is older than this check, and is never picked up. A message with
 `scheme_dispatched_at` set is never checked, retried or rejected by this. Bank-own transfers
 (pacs.009) debit no customer account and are not checked.
 

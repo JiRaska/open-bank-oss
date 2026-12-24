@@ -64,6 +64,8 @@ class SwiftDebtorStanding(
     /** Takes the message off the retry schedule because something else now holds it. */
     suspend fun cancelRetry(id: UUID) = retry.cancel(id)
 
+    fun leaseUntil(now: Instant): Instant = policy.leaseUntil(now)
+
     private suspend fun defer(message: SwiftMessage): SwiftMessage {
         metrics.record(DebtorStandingOutcome.UNAVAILABLE)
         val outcome = retry.defer(message.id, Instant.now(clock), policy.toBackoff())
@@ -114,7 +116,12 @@ class DebtorStandingRetryPolicy(
     private val maxRetries: Int,
     @ConfigProperty(name = "openbank.swift.debtor-standing-retry.deadline", defaultValue = "PT15M")
     private val deadline: Duration,
+    @ConfigProperty(name = "openbank.swift.debtor-standing-retry.lease", defaultValue = "PT5M")
+    private val lease: Duration,
 ) {
+    /** Until then a check that is running keeps the message to itself. */
+    fun leaseUntil(now: Instant): Instant = now.plus(lease)
+
     fun toBackoff() = RedriveBackoff(base, max, maxRetries)
 
     /** No further check is allowed: the attempts are used up, or the sweep was stopped for too long. */

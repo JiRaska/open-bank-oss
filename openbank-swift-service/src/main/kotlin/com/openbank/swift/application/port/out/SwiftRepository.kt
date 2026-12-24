@@ -6,15 +6,29 @@ package com.openbank.swift.application.port.out
 
 import com.openbank.swift.domain.model.SwiftMessage
 import com.openbank.swift.domain.model.SwiftStatus
+import java.time.Instant
 import java.util.UUID
 
 /** Outbound persistence port for the SWIFT message aggregate. */
 interface SwiftRepository : SwiftBookingWrites {
 
-    suspend fun save(msg: SwiftMessage): SwiftMessage
+    /**
+     * Persists [msg]. A non-null [standingCheckAt] puts it on the debtor standing retry schedule in the
+     * same transaction, so a message whose release never finished is picked up again (#15724).
+     */
+    suspend fun save(msg: SwiftMessage, standingCheckAt: Instant? = null): SwiftMessage
 
     /** Atomically persist [msg] and write [outbox] in the same transaction (transactional-outbox pattern). */
     suspend fun saveWithOutbox(msg: SwiftMessage, outbox: SwiftOutboxMessage): SwiftMessage
+
+    /**
+     * Stores an operator's decision [msg] and [outbox] in one transaction, only while the stored message
+     * still has the status [from] the operator saw. A VALIDATED message claimed for the scheme may
+     * already have been sent, so it is refused too.
+     *
+     * @throws com.openbank.libs.domain.error.ResourceConflictException when nothing was written
+     */
+    suspend fun decideByOperator(msg: SwiftMessage, from: SwiftStatus, outbox: SwiftOutboxMessage): SwiftMessage
 
     suspend fun findById(id: UUID): SwiftMessage?
 
@@ -28,7 +42,7 @@ interface SwiftRepository : SwiftBookingWrites {
      * Commits the dispatch claim before the scheme call. True only for the winner, and only while
      * the message is still VALIDATED and unclaimed.
      */
-    suspend fun claimSchemeDispatch(id: UUID, dispatchedAt: java.time.Instant): Boolean
+    suspend fun claimSchemeDispatch(id: UUID, dispatchedAt: Instant): Boolean
 
     /**
      * Stores the REJECTED [msg] and [outbox] in one transaction, only while the stored message is

@@ -4,6 +4,7 @@
 
 package com.openbank.swift.integration
 
+import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.swift.application.port.out.DebtorStanding
 import com.openbank.swift.application.port.out.SchemeGatewayPort
 import com.openbank.swift.application.port.out.SchemeSubmissionOutcome
@@ -28,6 +29,7 @@ import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import java.time.Instant
@@ -207,6 +209,60 @@ class SwiftDebtorStandingRetryIT {
         assertThat(count("$ROW and status = 'VALIDATED' and debtor_standing_next_at is null", id)).isEqualTo(1)
     }
 
+    /** The release breaks off after the message was stored, as in a crash before any answer. */
+    @Test
+    fun `a message whose release broke off is picked up by the sweep and sent once`() {
+        val account = accountAnswering { error("process died") }
+        val key = UUID.randomUUID()
+        val answer = given().contentType("application/json").body(payload(key, account)).post("/api/v1/swift")
+        assertThat(answer.statusCode).isGreaterThanOrEqualTo(400)
+        val id = onContext { checkNotNull(repository.findByIdempotencyKey(key.toString())) }.id
+        assertThat(count("$ROW and status = 'VALIDATED' and debtor_standing_next_at > now()", id)).isEqualTo(1)
+
+        StubAccountStandingPort.answers[account] = { DebtorStanding.ALLOWED }
+        update("update swift_messages set debtor_standing_next_at = now() where id = ?", id)
+        await(id, "COMPLETED")
+        assertThat(sentToScheme(id)).isEqualTo(1)
+    }
+
+    @Test
+    fun `an operator who read the message before it was claimed can neither reject nor acknowledge it`() {
+        val sent = send(accountAnswering { DebtorStanding.UNAVAILABLE })
+        val id = copyAsUnscheduled(UUID.fromString(sent["id"] as String))
+        val seen = onContext { checkNotNull(repository.findById(id)) }
+        assertThat(onContext { repository.claimSchemeDispatch(id, Instant.now()) }).isTrue()
+        val before = rowVersion(id)
+
+        listOf(SwiftStatus.REJECTED, SwiftStatus.ACKNOWLEDGED).forEach { assertDecisionRefused(seen, it) }
+        given().contentType("application/json").body("""{"reason":"operator"}""")
+            .post("/api/v1/swift/$id/reject").then().statusCode(409)
+
+        assertThat(rowVersion(id)).isEqualTo(before)
+        assertThat(count(EVENT, id)).isZero()
+    }
+
+    @Test
+    fun `an operator who read the message before it was sent cannot overwrite the result`() {
+        val id = UUID.fromString(send(accountAnswering { DebtorStanding.ALLOWED })["id"] as String)
+        await(id, "COMPLETED")
+        val before = rowVersion(id)
+        val seen = onContext { checkNotNull(repository.findById(id)) }
+            .copy(status = SwiftStatus.VALIDATED, schemeDispatchedAt = null)
+        assertDecisionRefused(seen, SwiftStatus.REJECTED)
+        assertThat(rowVersion(id)).isEqualTo(before)
+    }
+
+    @Test
+    fun `an operator can still reject a waiting message, and it can then no longer be claimed`() {
+        val sent = send(accountAnswering { DebtorStanding.UNAVAILABLE })
+        val id = copyAsUnscheduled(UUID.fromString(sent["id"] as String))
+        given().contentType("application/json").body("""{"reason":"operator"}""")
+            .post("/api/v1/swift/$id/reject").then().statusCode(200)
+        assertThat(onContext { repository.claimSchemeDispatch(id, Instant.now()) }).isFalse()
+        assertThat(count("$ROW and status = 'REJECTED'", id)).isEqualTo(1)
+        assertThat(count(EVENT, id)).isEqualTo(1)
+    }
+
     @Test
     fun `an MT103 without an ordering account id is a 400 and stores nothing`() {
         val key = UUID.randomUUID()
@@ -221,6 +277,13 @@ class SwiftDebtorStandingRetryIT {
             }
         }
         assertThat(stored).isZero()
+    }
+
+    private fun assertDecisionRefused(seen: SwiftMessage, decision: SwiftStatus) {
+        val event = OutboxMessage(aggregateId = seen.id, eventType = "swift.message.status-changed", payload = "{}")
+        assertThatThrownBy {
+            onContext { repository.decideByOperator(seen.copy(status = decision), seen.status, event) }
+        }.hasStackTraceContaining("ResourceConflictException")
     }
 
     private fun accountAnswering(answer: () -> DebtorStanding): UUID =

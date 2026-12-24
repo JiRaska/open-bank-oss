@@ -105,7 +105,7 @@ Opakovaný submit se stejným `idempotencyKey` vrátí stávající zprávu. `40
 
 ### MT103 zadržená po možném odeslání do schématu
 
-Před předáním MT103 schématu služba zapíše `scheme_dispatched_at`. Zpráva ve stavu `VALIDATED` s tímto sloupcem už mohla být odeslána. Znovu se neodesílá. `GET /api/v1/swift/{id}` vrací `schemeDispatchedAt`. Porovnej ji se záznamem schématu. Sloupec vymaž jen tehdy, když schéma prokáže, že zprávu nikdy nedostalo. Selhání, které prokáže, že nic neodešlo, například odmítnuté spojení, claim vymaže, aby šlo zprávu odeslat později.
+Před předáním MT103 schématu služba zapíše `scheme_dispatched_at`. Zpráva ve stavu `VALIDATED` s tímto sloupcem už mohla být odeslána. Znovu se neodesílá. `GET /api/v1/swift/{id}` vrací `schemeDispatchedAt`. Porovnej ji se záznamem schématu. V tomto stavu odpovídají `ack` i `reject` 409. Sloupec vymaž jen tehdy, když schéma prokáže, že zprávu nikdy nedostalo. Selhání, které prokáže, že nic neodešlo, například odmítnuté spojení, claim vymaže, aby šlo zprávu odeslat později.
 
 ## Testy & pokrytí
 
@@ -205,10 +205,17 @@ zatížit.
 minutách, je zpráva `REJECTED` s důvodem `TECHNICAL_ERROR` a zákazník může platbu zadat znovu.
 Stejně, už bez další kontroly, skončí zpráva starší než 15 minut, například když plánovač stál.
 `PAYMENT_NOT_EXECUTED` nikdy neříká, proč účet nelze zatížit. Výsledky počítá metrika `openbank_swift_debtor_standing_total{outcome}`. Alarmy: `SwiftDebtorStandingUnavailable`
-a `SwiftDebtorStandingExhausted`.
+a `SwiftDebtorStandingExhausted`. První se spustí při druhé chybějící odpovědi, asi 3 minuty po první, tedy
+dřív než dojde k odmítnutí.
 
-Do plánu zařazuje zprávu jen tato kontrola (`debtor_standing_next_at`). Zpráva `VALIDATED` s NULL
-čeká z jiného důvodu a plánovač ji nikdy nevezme. Zpráva s vyplněným `scheme_dispatched_at` se
+**Pořadí nasazení:** politika account-service, která dává `service-account-openbank-swift` akci
+`account.read`, musí běžet dřív než tato verze swift-service. Bez ní je každé čtení účtu zamítnuto a každá
+MT103 skončí asi po 7 minutách jako `REJECTED` s důvodem `TECHNICAL_ERROR`. Při návratu nechte oprávnění
+v platnosti, dokud neskončí poslední pod této verze.
+
+MT103 se ukládá rovnou s časem prvního opakování (`debtor_standing_next_at`, za 5 minut), takže zprávu,
+jejíž zpracování se přerušilo, třeba restartem, převezme stejný plánovač. Zpráva `VALIDATED` s NULL
+čeká z jiného důvodu, nebo je starší než tato kontrola, a plánovač ji nikdy nevezme. Zpráva s vyplněným `scheme_dispatched_at` se
 nekontroluje, neopakuje ani neodmítá. Vlastní převody banky (pacs.009) nezatěžují účet zákazníka a
 nekontrolují se.
 

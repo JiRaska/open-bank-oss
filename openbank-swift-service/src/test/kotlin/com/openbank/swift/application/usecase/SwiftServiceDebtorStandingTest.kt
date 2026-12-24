@@ -68,8 +68,13 @@ class SwiftServiceDebtorStandingTest {
     }
     private val standingRetry = mockk<SwiftDebtorStandingRetryPort>(relaxed = true)
     private val outcomes = mutableListOf<DebtorStandingOutcome>()
-    private val policy =
-        DebtorStandingRetryPolicy(Duration.ofMinutes(1), Duration.ofMinutes(4), 3, Duration.ofMinutes(15))
+    private val policy = DebtorStandingRetryPolicy(
+        base = Duration.ofMinutes(1),
+        max = Duration.ofMinutes(4),
+        maxRetries = 3,
+        deadline = Duration.ofMinutes(15),
+        lease = Duration.ofMinutes(5),
+    )
     private val standing = SwiftDebtorStanding(
         standingPort,
         standingRetry,
@@ -198,7 +203,7 @@ class SwiftServiceDebtorStandingTest {
         assertThatThrownBy {
             runBlocking { serviceWithFlag.send(command().copy(orderingCustomerAccountId = null)) }
         }.isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining("orderingCustomerAccountId")
-        coVerify(exactly = 0) { repo.save(any()) }
+        coVerify(exactly = 0) { repo.save(any(), any()) }
         assertNothingSent()
     }
 
@@ -215,7 +220,7 @@ class SwiftServiceDebtorStandingTest {
     @Test
     fun `a scheme call that proved nothing was sent clears the dispatch claim`(): Unit = runBlocking {
         coEvery { repo.findByIdempotencyKey("idem-1") } returns null
-        coEvery { repo.save(match { it.status == SwiftStatus.VALIDATED }) } answers { firstArg() }
+        coEvery { repo.save(match { it.status == SwiftStatus.VALIDATED }, any()) } answers { firstArg() }
         coEvery { schemeGatewayPort.submit(any()) } throws
             SchemeGatewayUnavailableException(RuntimeException("connection refused"), requestLeftThisProcess = false)
 
@@ -228,7 +233,7 @@ class SwiftServiceDebtorStandingTest {
     @Test
     fun `a message that already carries a dispatch claim is not submitted again`(): Unit = runBlocking {
         coEvery { repo.findByIdempotencyKey("idem-1") } returns null
-        coEvery { repo.save(match { it.status == SwiftStatus.VALIDATED }) } answers { firstArg() }
+        coEvery { repo.save(match { it.status == SwiftStatus.VALIDATED }, any()) } answers { firstArg() }
         coEvery { repo.claimSchemeDispatch(any(), any()) } returns false
         coEvery { repo.findById(any()) } answers {
             // The winner of the claim is the row that must be returned, still unsent from this caller.
@@ -245,9 +250,7 @@ class SwiftServiceDebtorStandingTest {
     fun `a retry after the deadline rejects without asking or sending, one before it asks`(): Unit = runBlocking {
         accepted()
         coEvery { repo.rejectUndispatched(any(), any()) } answers { firstArg() }
-        val lease = Duration.ofMinutes(5)
-        val retries =
-            SwiftDebtorStandingRetryService(standingRetry, repo, serviceWithFlag, standing, policy, clock, lease)
+        val retries = SwiftDebtorStandingRetryService(standingRetry, repo, serviceWithFlag, standing, policy, clock)
         coEvery { standingRetry.claim(any(), any(), any()) } returns 1
         val now = Instant.now(clock)
         val stored = message(UUID.randomUUID(), SwiftStatus.VALIDATED)
@@ -268,7 +271,7 @@ class SwiftServiceDebtorStandingTest {
     /** Everything after the debtor check would succeed, so only that check can stop the message. */
     private fun accepted() {
         coEvery { repo.findByIdempotencyKey("idem-1") } returns null
-        coEvery { repo.save(any()) } answers { firstArg() }
+        coEvery { repo.save(any(), any()) } answers { firstArg() }
         coEvery { schemeGatewayPort.submit(any()) } returns SchemeSubmissionOutcome(true, null, "<pacs.008/>")
         coEvery { repo.acceptForBooking(any(), any()) } answers { firstArg() }
         coEvery { settlementPort.settle(any()) } returns SettlementOutcome(true, UUID.randomUUID())

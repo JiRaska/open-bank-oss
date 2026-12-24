@@ -78,6 +78,9 @@ class SwiftSchemeDispatch(
         }
     }
 
+    /** When the sweep may take over a message whose release started at [now] and did not finish. */
+    fun leaseUntil(now: Instant): Instant = standing.leaseUntil(now)
+
     /** Screening holds [id] for a person, so the standing retry must not pick it up again. */
     suspend fun cancelStandingRetry(id: UUID) = standing.cancelRetry(id)
 

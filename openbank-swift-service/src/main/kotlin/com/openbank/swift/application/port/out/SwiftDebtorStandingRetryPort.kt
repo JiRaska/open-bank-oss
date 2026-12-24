@@ -8,9 +8,9 @@ import java.time.Instant
 import java.util.UUID
 
 /**
- * Durable retry of the debtor standing check (#15724). Only [defer] puts a message on the retry
- * schedule, and only while it is VALIDATED and not handed to the scheme. A VALIDATED message that
- * was never deferred is invisible here.
+ * Durable retry of the debtor standing check (#15724). A message is put on the schedule when it
+ * is stored for release ([SwiftRepository.save]) and again by [defer], only while it is VALIDATED and
+ * not handed to the scheme. A VALIDATED message without a scheduled time is invisible here.
  */
 interface SwiftDebtorStandingRetryPort {
 
