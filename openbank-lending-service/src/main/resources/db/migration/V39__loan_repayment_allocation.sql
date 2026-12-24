@@ -60,7 +60,13 @@ CREATE TABLE loan_repayment (
     requested_by          VARCHAR(255)   NOT NULL,
     requested_at          TIMESTAMPTZ    NOT NULL,
     status                VARCHAR(16)    NOT NULL CHECK (status IN ('PENDING', 'COMPLETED', 'REFUSED')),
+    -- Raised and committed before every debit request, so a rejection can be told from the answer to a
+    -- request that was not the only one sent.
+    debit_attempts        INTEGER        NOT NULL DEFAULT 0 CHECK (debit_attempts >= 0),
     debit_account_id      UUID,
+    debit_confirmed_at    TIMESTAMPTZ,
+    synthetic             BOOLEAN        NOT NULL,
+    next_recovery_at      TIMESTAMPTZ    NOT NULL,
     finished_at           TIMESTAMPTZ,
     refusal_code          VARCHAR(64),
     refusal_reason        VARCHAR(512),
@@ -68,11 +74,15 @@ CREATE TABLE loan_repayment (
     CHECK (source = 'INSTALLMENT' OR amount > 0),
     CHECK ((source = 'INSTALLMENT') = (target_installment_id IS NOT NULL)),
     CHECK ((status = 'PENDING') = (finished_at IS NULL)),
-    CHECK ((status = 'REFUSED') = (refusal_code IS NOT NULL))
+    CHECK ((status = 'REFUSED') = (refusal_code IS NOT NULL)),
+    -- Once the borrower was debited the only way is forward.
+    CHECK (status <> 'REFUSED' OR debit_confirmed_at IS NULL),
+    CHECK (debit_attempts = 0 OR debit_account_id IS NOT NULL)
 );
 
 -- One repayment of a loan at a time: a second one must not be split over amounts the first has claimed.
 CREATE UNIQUE INDEX uq_loan_repayment_pending ON loan_repayment (loan_id) WHERE status = 'PENDING';
+CREATE INDEX idx_loan_repayment_recovery ON loan_repayment (next_recovery_at) WHERE status = 'PENDING';
 
 -- installment_id has no foreign key: a reschedule deletes untouched unpaid installments, and a refused
 -- repayment may name one of them.
@@ -101,6 +111,9 @@ BEGIN
            (OLD.id, OLD.loan_id, OLD.source, OLD.idempotency_key, OLD.amount, OLD.currency,
             OLD.allocation_order, OLD.debit_reference, OLD.business_date, OLD.requested_by, OLD.requested_at)
         OR NEW.target_installment_id IS DISTINCT FROM OLD.target_installment_id
+        OR NEW.synthetic <> OLD.synthetic
+        OR NEW.debit_attempts < OLD.debit_attempts
+        OR (OLD.debit_confirmed_at IS NOT NULL AND NEW.debit_confirmed_at IS DISTINCT FROM OLD.debit_confirmed_at)
     THEN
         RAISE EXCEPTION 'A loan repayment receipt cannot be rewritten' USING ERRCODE = '23514';
     END IF;
@@ -117,3 +130,13 @@ END;
 $$;
 CREATE TRIGGER loan_repayment_allocation_append_only BEFORE UPDATE ON loan_repayment_allocation
     FOR EACH ROW EXECUTE FUNCTION refuse_loan_repayment_allocation_rewrite();
+
+-- A backfill void offsets a loan's ledger legs over several remote calls, during which no database lock
+-- can be held. This row is committed under the loan lock before the first of them; while the loan is
+-- marked, no repayment or other servicing posting starts. It stays: a half-offset loan must be voided
+-- to the end, and a voided one never returns to the book.
+CREATE TABLE loan_ledger_void (
+    loan_id         UUID        PRIMARY KEY REFERENCES loan (id) ON DELETE CASCADE,
+    void_request_id UUID        NOT NULL,
+    started_at      TIMESTAMPTZ NOT NULL
+);

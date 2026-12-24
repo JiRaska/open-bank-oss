@@ -131,7 +131,9 @@ dvou složek není nikdy nic splatné.
 | 201 | | Dokončeno. Opakování stejného klíče vrátí stejný doklad s `X-Idempotency-Replayed: true` |
 | 409 | `REPAYMENT_EXCEEDS_DUE` | Více, než je splatné; nic se nestrhlo. Pro předčasné splacení je vyčíslení |
 | 409 | `REPAYMENT_IN_PROGRESS` | Jiná úhrada úvěru není dokončená; nejdřív zopakujte tu |
-| 409 | `LOAN_NOT_REPAYABLE` | Úvěr je uzavřený, vypořádaný, odstoupený, zrušený nebo odepsaný |
+| 409 | `LOAN_NOT_REPAYABLE` | Úvěr je uzavřený, vypořádaný, odstoupený, zrušený, odepsaný nebo se právě stornuje |
 | 409 | `NO_DEBIT_ACCOUNT`, `DEBIT_REFUSED` | Dlužníkovi se nic nestrhlo. Pro daný klíč konečné; použijte nový |
 | 409 | `IDEMPOTENCY_KEY_REUSED` | Klíč patří úhradě jiné částky |
-| 503 | `REPAYMENT_INCOMPLETE` | Zapsáno, ale nedokončeno; peníze se mohly pohnout. Opakujte se stejným klíčem |
+| 503 | `REPAYMENT_INCOMPLETE` | Zapsáno, ale nedokončeno; peníze se mohly pohnout. Opakujte se stejným klíčem, nebo ponechte úloze obnovy |
+
+`POST /loans/{id}/installments/{installmentId}/repay` odpoví na nedokončenou úhradu stejným tělem se stavem 503.

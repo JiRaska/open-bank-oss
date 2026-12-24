@@ -68,8 +68,21 @@ class LoanRepaymentEntity : PanacheEntityBase() {
     @Enumerated(EnumType.STRING)
     var status: RepaymentStatus = RepaymentStatus.PENDING
 
+    @Column(name = "debit_attempts")
+    var debitAttempts: Int = 0
+
     @Column(name = "debit_account_id", columnDefinition = "uuid")
     var debitAccountId: UUID? = null
+
+    @Column(name = "debit_confirmed_at")
+    var debitConfirmedAt: OffsetDateTime? = null
+
+    @Column(name = "synthetic")
+    var synthetic: Boolean = false
+
+    /** When the recovery job may next pick the repayment up while it is PENDING. */
+    @Column(name = "next_recovery_at")
+    var nextRecoveryAt: OffsetDateTime = OffsetDateTime.MIN
 
     @Column(name = "finished_at")
     var finishedAt: OffsetDateTime? = null

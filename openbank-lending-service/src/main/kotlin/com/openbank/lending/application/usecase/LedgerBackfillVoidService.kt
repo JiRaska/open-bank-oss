@@ -12,6 +12,7 @@ import com.openbank.lending.application.port.out.LedgerPosting
 import com.openbank.lending.application.port.out.LedgerPostingPort
 import com.openbank.lending.application.port.out.LendingOutboxMessage
 import com.openbank.lending.application.port.out.LoanEventEmitter
+import com.openbank.lending.application.port.out.LoanRepaymentRepository
 import com.openbank.lending.application.port.out.LoanRepository
 import com.openbank.lending.domain.model.Loan
 import com.openbank.lending.domain.model.LoanStatus
@@ -100,6 +101,7 @@ class LedgerBackfillVoidService(
     private val backfills: LedgerBackfillRequestRepository,
     private val voids: LedgerBackfillVoidRequestRepository,
     private val loans: LoanRepository,
+    private val repayments: LoanRepaymentRepository,
     private val events: LoanEventEmitter,
     private val clock: Clock,
 ) {
@@ -231,7 +233,7 @@ class LedgerBackfillVoidService(
                     .flatMap {
                         Multi.createFrom().iterable(plan.loans)
                             .onItem().transformToUniAndConcatenate { loan ->
-                                voidLoan(loan, source.cutoverDate, entity.voidDate, executor)
+                                voidLoan(loan, source.cutoverDate, entity, executor)
                             }
                             .collect().asList()
                     }
@@ -268,18 +270,17 @@ class LedgerBackfillVoidService(
     private fun voidLoan(
         loan: LoanBackfillPlan,
         originalDate: LocalDate,
-        voidDate: LocalDate,
+        request: LedgerBackfillVoidRequestEntity,
         executor: String,
-    ): Uni<VoidLoanOutcome> = loans.findById(LoanId(UUID.fromString(loan.loanId)))
+    ): Uni<VoidLoanOutcome> = startVoid(LoanId(UUID.fromString(loan.loanId)), request.id)
         .flatMap { domain ->
-            checkNotNull(domain) { "loan ${loan.loanId} is gone" }
             var failed = false
             Multi.createFrom().iterable(loan.legs)
                 .onItem().transformToUniAndConcatenate { leg ->
                     if (failed) {
                         Uni.createFrom().item(VoidLegOutcome(leg.reference, leg.kind.name, SKIPPED))
                     } else {
-                        offsetLeg(leg, domain, originalDate, voidDate).onFailure().recoverWithItem { e ->
+                        offsetLeg(leg, domain, originalDate, request.voidDate).onFailure().recoverWithItem { e ->
                             failed = true
                             log.warnf("backfill void: %s failed for %s: %s", leg.kind, leg.reference, e.message)
                             VoidLegOutcome(leg.reference, leg.kind.name, FAILED, error = e.message)
@@ -295,6 +296,35 @@ class LedgerBackfillVoidService(
                     }
                 }
         }
+        .onFailure(IllegalStateException::class.java).recoverWithItem { e ->
+            log.warnf("backfill void: loan %s not voided: %s", loan.loanId, e.message)
+            VoidLoanOutcome(
+                loan.loanId,
+                FAILED,
+                loan.legs.map { VoidLegOutcome(it.reference, it.kind.name, SKIPPED, error = e.message) },
+            )
+        }
+
+    /**
+     * Commits the mark that keeps repayments off the loan, before its first leg is offset. The plan was
+     * read without the loan lock, so everything it assumed about the loan is checked again under it.
+     */
+    private fun startVoid(loanId: LoanId, requestId: UUID): Uni<Loan> = loans.withLocked(loanId) { current ->
+        checkNotNull(current) { "loan ${loanId.value} is gone" }
+        requireVoidable(current)
+            .flatMap { repayments.startVoid(loanId, requestId, OffsetDateTime.now(clock)) }
+            .replaceWith(current)
+    }
+
+    /** A repayment's own ledger legs are not in the plan, so offsetting the planned ones would not net to zero. */
+    private fun requireVoidable(loan: Loan): Uni<Unit> {
+        check(loan.status == LoanStatus.ACTIVE) {
+            "loan ${loan.id.value} is ${loan.status}; only an ACTIVE synthetic loan is voided"
+        }
+        return repayments.loansWithRepayments(listOf(loan.id.value)).map { repaid ->
+            check(repaid.isEmpty()) { "loan ${loan.id.value} has a repayment that is pending or complete" }
+        }
+    }
 
     private fun offsetLeg(leg: BackfillLeg, loan: Loan, originalDate: LocalDate, voidDate: LocalDate) =
         ledger.postReportingReplay(LedgerBackfillPlanner.toPosting(leg, loan.partyId, originalDate))
@@ -318,10 +348,8 @@ class LedgerBackfillVoidService(
         if (current.status == LoanStatus.UNWOUND) {
             Uni.createFrom().item(Unit)
         } else {
-            check(current.status == LoanStatus.ACTIVE) {
-                "loan ${loan.id.value} is ${current.status}; only an ACTIVE synthetic loan is voided"
-            }
-            loans.update(current.copy(status = LoanStatus.UNWOUND))
+            requireVoidable(current)
+                .flatMap { loans.update(current.copy(status = LoanStatus.UNWOUND)) }
                 .call { unwound ->
                     events.emit(evidence(current, executor)).call { _ ->
                         events.emitExposureFact(

@@ -37,6 +37,10 @@ data class LoanRepayment(
     val status: RepaymentStatus = RepaymentStatus.PENDING,
     /** Bound once, before the debit, so a retry cannot debit another account. */
     val debitAccountId: UUID? = null,
+    /** Set when the debit is known to have happened; from then on the repayment can only be completed. */
+    val debitConfirmedAt: OffsetDateTime? = null,
+    /** The request's synthetic taint, so that a recovery carries it on. */
+    val synthetic: Boolean = false,
     val finishedAt: OffsetDateTime? = null,
     val refusalCode: String? = null,
     val refusalReason: String? = null,

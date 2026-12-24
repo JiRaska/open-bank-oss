@@ -77,20 +77,10 @@ class LoanRepaymentResource(private val repayments: RepayLoanUseCase, private va
                     .build()
             }
             .onFailure(LoanRepaymentRefusedException::class.java).recoverWithItem { e ->
-                refusal(Response.Status.CONFLICT, (e as LoanRepaymentRefusedException).code, e.message)
+                repaymentRefusal(Response.Status.CONFLICT, (e as LoanRepaymentRefusedException).code, e.message)
             }
-            // The cause is in the log: it may name another service's internals.
-            .onFailure(LoanRepaymentIncompleteException::class.java).recoverWithItem { _ ->
-                refusal(
-                    Response.Status.SERVICE_UNAVAILABLE,
-                    "REPAYMENT_INCOMPLETE",
-                    "The repayment was accepted but is not complete; repeat the request with the same Idempotency-Key",
-                )
-            }
+            .onFailure(LoanRepaymentIncompleteException::class.java).recoverWithItem { _ -> repaymentIncomplete() }
     }
-
-    private fun refusal(status: Response.Status, code: String, message: String?): Response =
-        Response.status(status).entity(mapOf("error" to code, "message" to message)).build()
 
     private fun LoanRepayment.toReceipt() = LoanRepaymentReceiptDto(
         id = id,
@@ -106,3 +96,13 @@ class LoanRepaymentResource(private val repayments: RepayLoanUseCase, private va
         completedAt = finishedAt,
     )
 }
+
+private fun repaymentRefusal(status: Response.Status, code: String, message: String?): Response =
+    Response.status(status).entity(mapOf("error" to code, "message" to message)).build()
+
+/** The one answer of both repayment endpoints when the outcome is not known; the cause is in the log only. */
+internal fun repaymentIncomplete(): Response = repaymentRefusal(
+    Response.Status.SERVICE_UNAVAILABLE,
+    LoanRepaymentIncompleteException.CODE,
+    LoanRepaymentIncompleteException.MESSAGE,
+)

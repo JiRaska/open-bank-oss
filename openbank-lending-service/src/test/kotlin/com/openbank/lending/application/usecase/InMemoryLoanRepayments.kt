@@ -5,6 +5,7 @@
 package com.openbank.lending.application.usecase
 
 import com.openbank.lending.application.port.out.LoanRepaymentRepository
+import com.openbank.lending.application.port.out.PendingRepayments
 import com.openbank.lending.domain.model.LoanRepayment
 import com.openbank.lending.domain.model.RepaymentComponent
 import com.openbank.lending.domain.model.RepaymentSource
@@ -47,18 +48,51 @@ class InMemoryLoanRepayments : LoanRepaymentRepository {
         rows.values.count { it.targetInstallmentId == installmentId && it.status == RepaymentStatus.REFUSED }.toLong(),
     )
 
-    override fun bindDebitAccount(id: UUID, accountId: UUID): Uni<UUID> {
+    private val debitAttempts = mutableMapOf<UUID, Int>()
+    private val voids = mutableSetOf<LoanId>()
+
+    override fun startDebit(id: UUID, accountId: UUID): Uni<UUID?> {
         val row = rows.getValue(id)
+        if (row.status != RepaymentStatus.PENDING || row.debitConfirmedAt != null) return item(null)
         val bound = row.debitAccountId ?: accountId
+        debitAttempts.merge(id, 1, Int::plus)
         rows[id] = row.copy(debitAccountId = bound)
         return item(bound)
     }
 
+    override fun confirmDebit(id: UUID, at: OffsetDateTime): Uni<Int> {
+        val row = rows.getValue(id)
+        if (row.status != RepaymentStatus.PENDING || row.debitConfirmedAt != null) return item(0)
+        rows[id] = row.copy(debitConfirmedAt = at)
+        return item(1)
+    }
+
+    override fun claimForRecovery(now: OffsetDateTime, next: OffsetDateTime, limit: Int): Uni<List<LoanRepayment>> =
+        item(rows.values.filter { it.status == RepaymentStatus.PENDING }.take(limit))
+
+    override fun pendingBacklog(): Uni<PendingRepayments> {
+        val pending = rows.values.filter { it.status == RepaymentStatus.PENDING }
+        return item(PendingRepayments(pending.size.toLong(), pending.minOfOrNull { it.requestedAt }))
+    }
+
+    override fun startVoid(loanId: LoanId, voidRequestId: UUID, at: OffsetDateTime): Uni<Unit> {
+        voids += loanId
+        return item(Unit)
+    }
+
+    override fun isVoidStarted(loanId: LoanId): Uni<Boolean> = item(loanId in voids)
+
     override fun complete(id: UUID, at: OffsetDateTime): Uni<Int> =
         finish(id) { it.copy(status = RepaymentStatus.COMPLETED, finishedAt = at) }
 
-    override fun refuse(id: UUID, code: String, reason: String, at: OffsetDateTime, beforeDebit: Boolean): Uni<Int> =
-        if (beforeDebit && rows.getValue(id).debitAccountId != null) {
+    override fun refuse(
+        id: UUID,
+        code: String,
+        reason: String,
+        at: OffsetDateTime,
+        maxDebitAttempts: Int,
+    ): Uni<Int> =
+        if (rows.getValue(id).debitConfirmedAt != null || (debitAttempts[id] ?: 0) > maxDebitAttempts) {
             item(0)
         } else {
             finish(id) {

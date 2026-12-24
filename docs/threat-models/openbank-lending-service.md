@@ -1250,9 +1250,18 @@ action and the class roles. No new caller, credential, topic or outbound service
   of it is settled, so neither a partial payment nor the scheduled pass can recognize it again.
 - **Repudiation.** The receipt records the authenticated actor, the bank day and the pinned order.
 - **Debit outcome.** transaction-service answers a failed transaction with 201. A repayment is confirmed
-  only by status `COMPLETED`; `FAILED` is a refusal and anything else stays unknown.
+  only by status `COMPLETED`; `FAILED` is a refusal. A 400 or 404 rejection is a refusal only when it
+  answers the single debit request ever sent; anything else stays unknown. A confirmed debit is recorded
+  and a database check then forbids the refusal.
+- **Availability of the loan.** An unfinished repayment blocks its loan. A bounded job retries it through
+  the same steps, and gauges report the number and the age of unfinished repayments.
+- **Race with a backfill void.** The void commits a mark under the loan lock before its first ledger leg.
+  No repayment or other servicing posting starts on a marked loan, and the void refuses a loan with a
+  repayment, both before the first leg and in its last step.
+- **Information disclosure.** An unknown outcome answers a fixed text on both repayment endpoints; the
+  downstream failure is only logged.
 
-Residual: an unfinished repayment has no background recovery and blocks the loan until the same request
-is repeated. A debit that can never succeed under its reference needs a manual investigation. A partial
+Residual: a repayment whose debit was unanswered once and is rejected ever after stays unfinished and
+blocks the loan until someone investigates; there is no manual override. A partial
 payment is not visible to consumers of `loan.exposure_fact` until its installment is fully paid. Loans
 originated before the order was pinned use the default order.

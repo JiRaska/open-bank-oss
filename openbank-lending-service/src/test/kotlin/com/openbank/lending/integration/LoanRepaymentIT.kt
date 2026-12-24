@@ -280,6 +280,55 @@ class LoanRepaymentIT {
         assertThat(journals(f, PostingKind.WRITE_OFF)).containsExactly("70.00")
     }
 
+    @Test
+    fun `a loan marked as being voided takes no repayment and no write-off`() {
+        val f = fixture(dueInDays = listOf(-1))
+        sql("INSERT INTO loan_ledger_void VALUES (?, ?, now())", f.loan, UUID.randomUUID())
+
+        assertThat(repay(f, "40.00", "k1").jsonPath().getString("error")).isEqualTo("LOAN_NOT_REPAYABLE")
+        writeOff(f, 409)
+
+        assertThat(debited(f)).isZero()
+        assertThat(journalsOf(f)).isEmpty()
+    }
+
+    @Test
+    fun `a debit that was turned away frees the loan, one without an answer does not`() {
+        val f = fixture(dueInDays = listOf(-1))
+        credit.rejecting += f.account
+        assertThat(repay(f, "40.00", "k1").jsonPath().getString("error")).isEqualTo("DEBIT_REFUSED")
+        credit.rejecting -= f.account
+
+        credit.silent += f.account
+        assertThat(repay(f, "50.00", "k2").statusCode).isEqualTo(503)
+        credit.rejecting += f.account
+        assertThat(repay(f, "50.00", "k2").statusCode).isEqualTo(503)
+        assertThat(one("SELECT status FROM loan_repayment WHERE loan_id = ? AND idempotency_key = 'k2'", f.loan))
+            .isEqualTo("PENDING")
+        credit.rejecting -= f.account
+        credit.silent -= f.account
+
+        assertThat(repay(f, "50.00", "k2").statusCode).isEqualTo(201)
+        assertThat(debited(f)).isEqualByComparingTo("50.00")
+        assertThat(legTotal(f)).isEqualByComparingTo("50.00")
+    }
+
+    @Test
+    fun `both endpoints answer an unknown outcome with the same body and no internals`() {
+        val answers = listOf(fixture(dueInDays = listOf(-1)), fixture(dueInDays = listOf(-1))).let { (a, b) ->
+            credit.silent += listOf(a.account, b.account)
+            listOf(
+                repay(a, "40.00", "k1"),
+                given().contentType("application/json")
+                    .post("/api/v1/lending/loans/${b.loan}/installments/${b.rows.single()}/repay"),
+            ).also { credit.silent -= setOf(a.account, b.account) }
+        }
+
+        assertThat(answers.map { it.statusCode }).containsExactly(503, 503)
+        assertThat(answers.map { it.asString() }.toSet()).hasSize(1)
+        assertThat(answers.first().asString()).contains("REPAYMENT_INCOMPLETE").doesNotContain("internal-host")
+    }
+
     // --- the database's own rules --------------------------------------------------------------------
 
     @Test
@@ -303,11 +352,28 @@ class LoanRepaymentIT {
         listOf(
             "UPDATE loan_repayment SET amount = 1 WHERE loan_id = ?",
             "UPDATE loan_repayment SET status = 'PENDING', finished_at = NULL WHERE loan_id = ?",
+            "UPDATE loan_repayment SET debit_confirmed_at = NULL WHERE loan_id = ?",
             "UPDATE loan_repayment_allocation SET amount = 1 WHERE repayment_id IN " +
                 "(SELECT id FROM loan_repayment WHERE loan_id = ?)",
         ).forEach { statement ->
             assertThatThrownBy { sql(statement, f.loan) }.describedAs(statement).isInstanceOf(SQLException::class.java)
         }
+    }
+
+    @Test
+    fun `a repayment whose debit is confirmed cannot be refused`() {
+        val f = fixture(dueInDays = listOf(-1))
+        ledger.failOnce += "loan:${f.loan}:inst:1:accrual"
+        assertThat(repay(f, "40.00", "k1").statusCode).isEqualTo(503)
+
+        assertThatThrownBy {
+            sql(
+                "UPDATE loan_repayment SET status = 'REFUSED', finished_at = now(), refusal_code = 'X' " +
+                    "WHERE loan_id = ?",
+                f.loan,
+            )
+        }.isInstanceOf(SQLException::class.java)
+        assertThat(repay(f, "40.00", "k1").statusCode).isEqualTo(201)
     }
 
     // --- helpers -----------------------------------------------------------------------------------

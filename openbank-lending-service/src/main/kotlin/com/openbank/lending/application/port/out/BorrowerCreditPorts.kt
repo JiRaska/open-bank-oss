@@ -47,7 +47,8 @@ interface BorrowerCreditPort {
 
     /**
      * As [debit], but it answers what happened to the money, on a caller-fixed date. Anything that is
-     * neither confirmed nor refused for good is a failure of the [Uni]: retry the same [reference].
+     * none of them (a timeout, a lost connection, a server error) is a failure of the [Uni]: the account
+     * may or may not be debited, so retry the same [reference]. One call sends one request.
      */
     fun debitOn(
         reference: String,
@@ -71,4 +72,10 @@ enum class BorrowerDebitOutcome {
 
     /** The account was not debited and this reference never will be. */
     REFUSED,
+
+    /**
+     * THIS request was turned away and stored nothing. It says nothing about any other request sent with
+     * the same reference, so it is final only when there was none.
+     */
+    REJECTED,
 }

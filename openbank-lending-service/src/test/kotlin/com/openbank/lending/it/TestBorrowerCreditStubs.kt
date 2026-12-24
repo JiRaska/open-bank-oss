@@ -61,6 +61,12 @@ class TestBorrowerCreditPort : BorrowerCreditPort {
     /** Accounts without cover. */
     val refusing: MutableSet<UUID> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
+    /** Accounts transaction-service does not know: the request is turned away and nothing is stored. */
+    val rejecting: MutableSet<UUID> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** Accounts whose debit is booked but never answered. */
+    val silent: MutableSet<UUID> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
     override fun debitOn(
         reference: String,
         borrowerAccountId: UUID,
@@ -71,7 +77,11 @@ class TestBorrowerCreditPort : BorrowerCreditPort {
         calls += reference
         debitAttempts += reference
         if (borrowerAccountId in refusing) return Uni.createFrom().item(BorrowerDebitOutcome.REFUSED)
+        if (borrowerAccountId in rejecting) return Uni.createFrom().item(BorrowerDebitOutcome.REJECTED)
         debits.putIfAbsent(reference, Debit(reference, borrowerAccountId, amount, valueDate))
+        if (borrowerAccountId in silent) {
+            return Uni.createFrom().failure(IllegalStateException("no answer from internal-host"))
+        }
         return Uni.createFrom().item(BorrowerDebitOutcome.CONFIRMED)
     }
 }

@@ -210,12 +210,32 @@ se nový certifikát použije do hodiny, bez restartu. Gate `tls-certificate-rel
 
 ## Nedokončené úhrady úvěru
 
-Úhrada se před stržením z účtu dlužníka zapíše jako `PENDING`. Když selže stržení, zápis do hlavní knihy
-nebo závěrečné uložení, zůstane `PENDING` a úvěr do jejího dokončení odmítá další úhrady, odpis, změnu
-splátkového kalendáře, vypořádání i odstoupení. Automatické dokončení neexistuje: zopakujte původní
-požadavek se stejným `Idempotency-Key` (nebo stejné volání úhrady splátky). Opakování použije uložené
-rozdělení i reference, takže se nic nestrhne ani nezaúčtuje dvakrát.
+Úhrada se před stržením z účtu dlužníka zapíše jako `PENDING`. Když není znám výsledek stržení, zápisu do
+hlavní knihy nebo závěrečného uložení, zůstane `PENDING` a úvěr do jejího dokončení odmítá další úhrady,
+odpis, změnu splátkového kalendáře, vypořádání i odstoupení. Každé opakování použije uložené rozdělení
+i reference, takže se nic nestrhne ani nezaúčtuje dvakrát.
 
-Najdete je dotazem `SELECT id, loan_id, source, requested_at FROM loan_repayment WHERE status = 'PENDING'`.
-Pokud některá selhává trvale, například protože byl účet po prvním pokusu zavřen, je třeba ověřit, co
-pod jejími referencemi eviduje transaction-service a hlavní kniha. Řádek ručně neupravujte.
+Úloha `lending-repayment-recovery` běží každých `lending.repayment.recovery-interval` (proměnná
+`LENDING_REPAYMENT_RECOVERY_INTERVAL`, výchozí `60s`) a v jednom průchodu zopakuje nejvýše 20 úhrad. Každou
+zkusí pět minut po přijetí a pak každých pět minut. Volající může kdykoli sám zopakovat původní požadavek
+se stejným `Idempotency-Key` nebo stejné volání úhrady splátky.
+
+| Metrika (štítek `service="lending"`) | Význam |
+|---|---|
+| `openbank_lending_repayment_pending` | Počet úhrad ve stavu `PENDING` |
+| `openbank_lending_repayment_pending_oldest_age_seconds` | Stáří nejstarší z nich, 0 když žádná není |
+
+Úhrada přejde do `REFUSED` jen tehdy, když se z účtu prokazatelně nic nestrhlo: transaction-service pod její
+referencí eviduje transakci `FAILED`, nebo odmítla jediný odeslaný požadavek stavem 400 či 404. Odmítnutí po
+předchozím požadavku bez odpovědi o tom předchozím nic neříká, proto úhrada zůstane `PENDING`. Jakmile je
+vyplněné `debit_confirmed_at`, lze úhradu už jen dokončit.
+
+Stáří nad deset minut znamená, že opakování selhávají. Řádky najdete dotazem
+`SELECT id, loan_id, source, requested_at, debit_attempts, debit_confirmed_at FROM loan_repayment WHERE status = 'PENDING'`;
+ověřte, co pod jejich referencemi eviduje transaction-service a hlavní kniha. Endpoint pro ruční uzavření
+takové úhrady neexistuje. Řádek neupravujte.
+
+Storno zpětného zaúčtování označí každý úvěr v `loan_ledger_void` ještě před prvním protizápisem. Označený
+úvěr nepřijme úhradu, odpis, změnu kalendáře, vypořádání ani odstoupení, a to ani po stornu, které
+skončilo v půlce: dokončete ho opakovaným spuštěním. Úvěr s nedokončenou nebo dokončenou úhradou storno
+odmítne.

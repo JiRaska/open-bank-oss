@@ -34,6 +34,7 @@ import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.domain.identifiers.LoanId
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.idempotency.IdempotencyKeyReusedException
+import com.openbank.libs.messaging.SyntheticTaintKafkaRail
 import io.smallrye.mutiny.Multi
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
@@ -55,7 +56,7 @@ import java.util.UUID
  *
  * A failure in step 2 or 3 leaves the repayment PENDING. Repeating the request replays the committed
  * references and never decides anything again, and until then no other operation may settle or
- * derecognize the loan ([refuseWhilePending]).
+ * derecognize the loan ([refuseWhileInProgress]).
  */
 @ApplicationScoped
 @Suppress("LongParameterList", "TooManyFunctions")
@@ -92,10 +93,11 @@ class LoanRepaymentService(
             repayments.findByKey(loanId, RepaymentSource.AMOUNT, idempotencyKey).flatMap { earlier ->
                 if (earlier != null) {
                     if (earlier.amount != amount) throw IdempotencyKeyReusedException()
-                    Uni.createFrom().item(RepaymentResult(earlier, replayed = earlier.status == RepaymentStatus.COMPLETED))
+                    val replayed = earlier.status == RepaymentStatus.COMPLETED
+                    Uni.createFrom().item(RepaymentResult(earlier, replayed))
                 } else {
                     requireRepayable(loan)
-                    repayments.refuseWhilePending(loanId)
+                    repayments.refuseWhileInProgress(loanId)
                         .flatMap { installments.findByLoan(loanId) }
                         .flatMap { repayments.create(split(loan, it, amount, idempotencyKey, requestedBy)) }
                         .map { RepaymentResult(it, replayed = false) }
@@ -106,18 +108,23 @@ class LoanRepaymentService(
 
     override fun repayInstallment(loanId: LoanId, installmentId: UUID, requestedBy: String): Uni<LoanInstallment> =
         loans.withLocked(loanId) { found ->
-            val loan = found ?: throw NoSuchElementException("Loan not found: ${loanId.value}")
+            val loan = requireNotNull(found) { "Loan not found: ${loanId.value}" }
             requireRepayable(loan)
             installments.findByLoan(loanId).flatMap { schedule ->
                 val target = requireNotNull(schedule.firstOrNull { it.id == installmentId }) {
                     "Installment not found on loan ${loanId.value}"
                 }
-                check(!target.paid) { "Installment already paid" }
+                if (target.paid) {
+                    throw LoanRepaymentRefusedException(
+                        LoanRepaymentRefusedException.INSTALLMENT_PAID,
+                        "Installment already paid",
+                    )
+                }
                 repayments.findPending(loanId).flatMap { pending ->
                     if (pending?.targetInstallmentId == installmentId) {
                         Uni.createFrom().item(pending)
                     } else {
-                        repayments.refuseWhilePending(loanId)
+                        repayments.refuseWhileInProgress(loanId)
                             .flatMap { repayments.countRefusedFor(installmentId) }
                             .flatMap { refused -> repayments.create(remainderOf(loan, target, refused, requestedBy)) }
                     }
@@ -126,6 +133,9 @@ class LoanRepaymentService(
         }.flatMap { finish(it) }
             .flatMap { installments.findByLoan(loanId) }
             .map { schedule -> schedule.first { it.id == installmentId } }
+
+    /** Carries a claimed PENDING repayment on from where it stopped, exactly as its caller's retry would. */
+    fun resume(repayment: LoanRepayment): Uni<LoanRepayment> = finish(repayment)
 
     // --- Step 1: the split -------------------------------------------------------------------------
 
@@ -176,6 +186,7 @@ class LoanRepaymentService(
             businessDate = today,
             requestedBy = requestedBy,
             requestedAt = now(),
+            synthetic = SyntheticTaintKafkaRail.currentlyTainted(),
         )
     }
 
@@ -214,6 +225,7 @@ class LoanRepaymentService(
             businessDate = AccountingClock.bank(clock).today(),
             requestedBy = requestedBy,
             requestedAt = now(),
+            synthetic = SyntheticTaintKafkaRail.currentlyTainted(),
         )
     }
 
@@ -228,6 +240,7 @@ class LoanRepaymentService(
         RepaymentStatus.COMPLETED -> Uni.createFrom().item(repayment)
         RepaymentStatus.REFUSED -> Uni.createFrom().failure(repayment.refusal())
         RepaymentStatus.PENDING -> debit(repayment)
+            .flatMap { requireLoanOnBook(repayment) }
             .flatMap { accrueInterestOf(repayment) }
             .flatMap { postLines(repayment) }
             .flatMap { settle(repayment) }
@@ -242,35 +255,49 @@ class LoanRepaymentService(
         refusalReason ?: "Repayment was refused",
     )
 
+    /** Fails unless the borrower was debited; a definitive "no" also closes the repayment as REFUSED. */
     private fun debit(repayment: LoanRepayment): Uni<Unit> {
-        if (repayment.amount.isZero()) return Uni.createFrom().item(Unit)
-        return debitAccountOf(repayment).flatMap { account ->
-            borrowerCredit.debitOn(
-                repayment.debitReference,
-                account,
-                repayment.amount,
-                BorrowerCreditPort.REPAYMENT,
-                repayment.businessDate,
-            )
-        }.flatMap { outcome ->
-            when (outcome) {
-                BorrowerDebitOutcome.CONFIRMED -> Uni.createFrom().item(Unit)
-                BorrowerDebitOutcome.REFUSED -> refuse(
-                    repayment,
-                    LoanRepaymentRefusedException.DEBIT_REFUSED,
-                    "The borrower's account was not debited; repayment not recorded",
-                    beforeDebit = false,
-                )
-            }
+        if (repayment.amount.isZero() || repayment.debitConfirmedAt != null) return Uni.createFrom().item(Unit)
+        return debitAccountOf(repayment)
+            .flatMap { account -> repayments.startDebit(repayment.id, account) }
+            .flatMap { bound -> if (bound == null) requireDebited(repayment.id) else sendDebit(repayment, bound) }
+    }
+
+    private fun sendDebit(repayment: LoanRepayment, account: UUID): Uni<Unit> = borrowerCredit.debitOn(
+        repayment.debitReference,
+        account,
+        repayment.amount,
+        BorrowerCreditPort.REPAYMENT,
+        repayment.businessDate,
+    ).flatMap { outcome ->
+        when (outcome) {
+            BorrowerDebitOutcome.CONFIRMED -> repayments.confirmDebit(repayment.id, now()).replaceWith(Unit)
+            BorrowerDebitOutcome.REFUSED -> refuseDebit(repayment, Int.MAX_VALUE)
+            // Final only if no other request was ever sent: an earlier one may still have landed.
+            BorrowerDebitOutcome.REJECTED -> refuseDebit(repayment, maxDebitAttempts = 1)
         }
+    }
+
+    private fun refuseDebit(repayment: LoanRepayment, maxDebitAttempts: Int): Uni<Unit> = refuse(
+        repayment,
+        LoanRepaymentRefusedException.DEBIT_REFUSED,
+        "The borrower's account was not debited; repayment not recorded",
+        maxDebitAttempts,
+    )
+
+    /** Another caller with the same key got ahead: go on only if it confirmed the debit. */
+    private fun requireDebited(id: UUID): Uni<Unit> = repayments.findById(id).map { current ->
+        checkNotNull(current) { "Repayment $id disappeared" }
+        if (current.status == RepaymentStatus.REFUSED) throw current.refusal()
+        check(current.debitConfirmedAt != null) { "The debit of repayment $id is not confirmed" }
     }
 
     private fun debitAccountOf(repayment: LoanRepayment): Uni<UUID> {
         repayment.debitAccountId?.let { return Uni.createFrom().item(it) }
         val currency = repayment.amount.currency.code
         return loans.findById(repayment.loanId).flatMap { loan ->
-            val partyId = checkNotNull(loan) { "Loan ${repayment.loanId.value} disappeared" }.partyId
-            borrowerAccounts.findCurrentAccount(partyId, currency)
+            checkNotNull(loan) { "Loan ${repayment.loanId.value} disappeared" }
+            borrowerAccounts.findCurrentAccount(loan.partyId, currency)
         }.flatMap { account ->
             if (account == null) {
                 refuse(
@@ -278,23 +305,43 @@ class LoanRepaymentService(
                     LoanRepaymentRefusedException.NO_DEBIT_ACCOUNT,
                     "Loan ${repayment.loanId.value}: the borrower has no active CURRENT account in $currency " +
                         "to debit; repayment not recorded",
-                    beforeDebit = true,
+                    maxDebitAttempts = 0,
                 )
             } else {
-                repayments.bindDebitAccount(repayment.id, account)
+                Uni.createFrom().item(account)
             }
         }
     }
 
-    /** Records the refusal, then fails with it. */
-    private fun <T> refuse(repayment: LoanRepayment, code: String, reason: String, beforeDebit: Boolean): Uni<T> =
+    /** Records the refusal, then fails with it; stays PENDING if the refusal does not hold any more. */
+    private fun <T> refuse(repayment: LoanRepayment, code: String, reason: String, maxDebitAttempts: Int): Uni<T> =
         loans.withLocked(repayment.loanId) {
-            repayments.refuse(repayment.id, code, reason, now(), beforeDebit)
+            repayments.refuse(repayment.id, code, reason, now(), maxDebitAttempts)
         }.map { changed ->
-            // Another caller with the same key got further; its outcome counts, not this one.
-            check(changed == 1) { "Repayment ${repayment.id} changed while it was being refused" }
+            check(changed == 1) { "Repayment ${repayment.id} may have been debited by another request" }
             throw LoanRepaymentRefusedException(code, reason)
         }
+
+    /**
+     * Money was taken for this repayment, so it is neither dropped nor posted against an asset that is no
+     * longer there: it stays PENDING with its confirmed debit, is counted by the backlog gauge and needs a
+     * person. The loan lock and [refuseWhileInProgress] keep every known path from getting here.
+     */
+    private fun requireOnBook(loan: Loan?, repayment: LoanRepayment): Loan {
+        checkNotNull(loan) { "Loan ${repayment.loanId.value} disappeared" }
+        if (loan.status == LoanStatus.WRITTEN_OFF || loan.status in NO_EXPOSURE) {
+            log.errorf(
+                "loan repayment %s was debited but its loan is %s; it needs manual resolution",
+                repayment.id,
+                loan.status,
+            )
+            error("Loan ${loan.id.value} is ${loan.status} and cannot take repayment ${repayment.id}")
+        }
+        return loan
+    }
+
+    private fun requireLoanOnBook(repayment: LoanRepayment): Uni<Unit> =
+        loans.findById(repayment.loanId).map { requireOnBook(it, repayment) }.replaceWith(Unit)
 
     /**
      * Interest is only ever settled against a receivable. An installment whose interest is not accrued yet
@@ -333,13 +380,13 @@ class LoanRepaymentService(
     }
 
     private fun settle(repayment: LoanRepayment): Uni<LoanRepayment> = loans.withLocked(repayment.loanId) { found ->
-        val loan = checkNotNull(found) { "Loan ${repayment.loanId.value} disappeared" }
         repayments.findById(repayment.id).flatMap { current ->
             checkNotNull(current) { "Repayment ${repayment.id} disappeared" }
             if (current.status != RepaymentStatus.PENDING) {
                 // A concurrent call with the same key finished first.
                 Uni.createFrom().item(current)
             } else {
+                val loan = requireOnBook(found, repayment)
                 installments.findByLoan(loan.id).flatMap { schedule -> settleSchedule(loan, current, schedule) }
             }
         }

@@ -5,6 +5,7 @@
 package com.openbank.lending.infrastructure.persistence.repository
 
 import com.openbank.lending.application.port.out.LoanRepaymentRepository
+import com.openbank.lending.application.port.out.PendingRepayments
 import com.openbank.lending.domain.model.AllocatedComponent
 import com.openbank.lending.domain.model.LoanRepayment
 import com.openbank.lending.domain.model.RepaymentComponent
@@ -19,6 +20,7 @@ import com.openbank.lending.infrastructure.persistence.mapper.toAllocationOrder
 import com.openbank.lending.infrastructure.persistence.mapper.toColumn
 import com.openbank.libs.domain.identifiers.LoanId
 import com.openbank.libs.domain.money.Money
+import io.smallrye.mutiny.Multi
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
 import org.hibernate.reactive.mutiny.Mutiny
@@ -75,15 +77,22 @@ class LoanRepaymentRepositoryImpl(private val sf: Mutiny.SessionFactory) : LoanR
             .singleResult
     }
 
-    override fun bindDebitAccount(id: UUID, accountId: UUID): Uni<UUID> = sf.withTransaction { s ->
-        s.createMutationQuery(BIND).setParameter("id", id).setParameter("account", accountId)
+    override fun startDebit(id: UUID, accountId: UUID): Uni<UUID?> = sf.withTransaction { s ->
+        s.createMutationQuery(START_DEBIT).setParameter("id", id).setParameter("account", accountId)
             .setParameter("pending", RepaymentStatus.PENDING).executeUpdate()
-            // A scalar read, so an entity this session already holds cannot answer with its old state.
-            .flatMap {
-                s.createQuery("SELECT r.debitAccountId FROM LoanRepaymentEntity r WHERE r.id = :id", UUID::class.java)
-                    .setParameter("id", id).singleResultOrNull
+            .flatMap { changed ->
+                if (changed == 0) {
+                    Uni.createFrom().nullItem<UUID>()
+                } else {
+                    // A scalar read, so an entity this session already holds cannot answer with its old state.
+                    s.createQuery(BOUND_ACCOUNT, UUID::class.java).setParameter("id", id).singleResultOrNull
+                }
             }
-            .map { bound -> checkNotNull(bound) { "Repayment $id ended before an account was bound" } }
+    }
+
+    override fun confirmDebit(id: UUID, at: OffsetDateTime): Uni<Int> = sf.withTransaction { s ->
+        s.createMutationQuery(CONFIRM_DEBIT).setParameter("id", id).setParameter("at", at)
+            .setParameter("pending", RepaymentStatus.PENDING).executeUpdate()
     }
 
     override fun complete(id: UUID, at: OffsetDateTime): Uni<Int> = sf.withTransaction { s ->
@@ -92,14 +101,43 @@ class LoanRepaymentRepositoryImpl(private val sf: Mutiny.SessionFactory) : LoanR
             .executeUpdate()
     }
 
-    override fun refuse(id: UUID, code: String, reason: String, at: OffsetDateTime, beforeDebit: Boolean): Uni<Int> =
+    override fun refuse(
+        id: UUID,
+        code: String,
+        reason: String,
+        at: OffsetDateTime,
+        maxDebitAttempts: Int,
+    ): Uni<Int> = sf.withTransaction { s ->
+        s.createMutationQuery(REFUSE)
+            .setParameter("id", id).setParameter("at", at).setParameter("attempts", maxDebitAttempts)
+            .setParameter("code", code).setParameter("reason", reason.take(MAX_REASON))
+            .setParameter("refused", RepaymentStatus.REFUSED).setParameter("pending", RepaymentStatus.PENDING)
+            .executeUpdate()
+    }
+
+    override fun claimForRecovery(now: OffsetDateTime, next: OffsetDateTime, limit: Int): Uni<List<LoanRepayment>> =
         sf.withTransaction { s ->
-            s.createMutationQuery(if (beforeDebit) "$REFUSE AND debitAccountId IS NULL" else REFUSE)
-                .setParameter("id", id).setParameter("at", at)
-                .setParameter("code", code).setParameter("reason", reason.take(MAX_REASON))
-                .setParameter("refused", RepaymentStatus.REFUSED).setParameter("pending", RepaymentStatus.PENDING)
-                .executeUpdate()
-        }
+            s.createNativeQuery(CLAIM, UUID::class.java)
+                .setParameter("now", now).setParameter("next", next).setParameter("limit", limit).resultList
+        }.flatMap { ids ->
+            Multi.createFrom().iterable(ids).onItem().transformToUniAndConcatenate { findById(it) }
+                .collect().asList()
+        }.map { it.filterNotNull() }
+
+    override fun pendingBacklog(): Uni<PendingRepayments> = sf.withSession { s ->
+        s.createQuery(BACKLOG, Array<Any?>::class.java).setParameter("pending", RepaymentStatus.PENDING).singleResult
+    }.map { PendingRepayments(it[0] as Long, it[1] as OffsetDateTime?) }
+
+    override fun startVoid(loanId: LoanId, voidRequestId: UUID, at: OffsetDateTime): Uni<Unit> =
+        sf.withTransaction { s ->
+            s.createNativeQuery<Int>(START_VOID).setParameter("loan", loanId.value)
+                .setParameter("request", voidRequestId).setParameter("at", at).executeUpdate()
+        }.replaceWith(Unit)
+
+    override fun isVoidStarted(loanId: LoanId): Uni<Boolean> = sf.withSession { s ->
+        s.createNativeQuery("SELECT count(*) FROM loan_ledger_void WHERE loan_id = :loan", Long::class.javaObjectType)
+            .setParameter("loan", loanId.value).singleResult
+    }.map { it > 0 }
 
     override fun settledOn(loanIds: Collection<UUID>, asOf: LocalDate): Uni<Map<UUID, SettledAmounts>> =
         if (loanIds.isEmpty()) {
@@ -145,12 +183,26 @@ class LoanRepaymentRepositoryImpl(private val sf: Mutiny.SessionFactory) : LoanR
         const val LINES = "FROM LoanRepaymentAllocationEntity a WHERE a.id.repaymentId = :id ORDER BY a.id.lineNumber"
         const val COUNT_REFUSED = "SELECT count(r) FROM LoanRepaymentEntity r " +
             "WHERE r.targetInstallmentId = :installment AND r.status = :refused"
-        const val BIND = "UPDATE LoanRepaymentEntity SET debitAccountId = :account " +
-            "WHERE id = :id AND status = :pending AND debitAccountId IS NULL"
+        const val START_DEBIT = "UPDATE LoanRepaymentEntity SET debitAttempts = debitAttempts + 1, " +
+            "debitAccountId = coalesce(debitAccountId, :account) " +
+            "WHERE id = :id AND status = :pending AND debitConfirmedAt IS NULL"
+        const val BOUND_ACCOUNT = "SELECT r.debitAccountId FROM LoanRepaymentEntity r WHERE r.id = :id"
+        const val CONFIRM_DEBIT = "UPDATE LoanRepaymentEntity SET debitConfirmedAt = :at " +
+            "WHERE id = :id AND status = :pending AND debitConfirmedAt IS NULL"
         const val COMPLETE = "UPDATE LoanRepaymentEntity SET status = :completed, finishedAt = :at " +
             "WHERE id = :id AND status = :pending"
         const val REFUSE = "UPDATE LoanRepaymentEntity SET status = :refused, finishedAt = :at, " +
-            "refusalCode = :code, refusalReason = :reason WHERE id = :id AND status = :pending"
+            "refusalCode = :code, refusalReason = :reason WHERE id = :id AND status = :pending " +
+            "AND debitConfirmedAt IS NULL AND debitAttempts <= :attempts"
+        const val CLAIM = """
+            UPDATE loan_repayment SET next_recovery_at = :next WHERE id IN (
+                SELECT id FROM loan_repayment WHERE status = 'PENDING' AND next_recovery_at <= :now
+                ORDER BY next_recovery_at LIMIT :limit FOR UPDATE SKIP LOCKED
+            ) RETURNING id
+        """
+        const val BACKLOG = "SELECT count(r), min(r.requestedAt) FROM LoanRepaymentEntity r WHERE r.status = :pending"
+        const val START_VOID = "INSERT INTO loan_ledger_void (loan_id, void_request_id, started_at) " +
+            "VALUES (:loan, :request, :at) ON CONFLICT (loan_id) DO NOTHING"
         const val SETTLED = "SELECT a.installmentId, r.currency, a.component, a.amount " +
             "FROM LoanRepaymentAllocationEntity a, LoanRepaymentEntity r WHERE r.id = a.id.repaymentId " +
             "AND r.loanId IN :loans AND r.status = :completed AND r.finishedAt < :before"
@@ -175,6 +227,8 @@ private fun LoanRepayment.toEntity() = LoanRepaymentEntity().also {
     it.requestedBy = requestedBy
     it.requestedAt = requestedAt
     it.status = status
+    it.synthetic = synthetic
+    it.nextRecoveryAt = requestedAt.plus(LoanRepaymentRepository.RECOVERY_DELAY)
 }
 
 private fun LoanRepayment.lineEntities() = lines.mapIndexed { index, line ->
@@ -213,6 +267,8 @@ private fun LoanRepaymentEntity.toDomain(lines: List<LoanRepaymentAllocationEnti
     requestedAt = requestedAt,
     status = status,
     debitAccountId = debitAccountId,
+    debitConfirmedAt = debitConfirmedAt,
+    synthetic = synthetic,
     finishedAt = finishedAt,
     refusalCode = refusalCode,
     refusalReason = refusalReason,

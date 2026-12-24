@@ -227,12 +227,30 @@ The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `applica
 ## Unfinished loan repayments
 
 A repayment is committed as `PENDING` before the borrower is debited. If the debit, a ledger posting or
-the final write fails, it stays `PENDING`, and the loan refuses other repayments, write-off, reschedule,
-settlement and withdrawal until it is finished. There is no background recovery: repeat the original
-request with the same `Idempotency-Key` (or the same installment repay call). The retry reuses the
-committed split and references, so nothing is charged or posted twice.
+the final write has no known outcome, it stays `PENDING`, and the loan refuses other repayments,
+write-off, reschedule, settlement and withdrawal until it is finished. Every retry reuses the committed
+split and references, so nothing is charged or posted twice.
 
-Find them with `SELECT id, loan_id, source, requested_at FROM loan_repayment WHERE status = 'PENDING'`. One
-that keeps failing, for example because the bound account was closed after the first attempt, needs an
-investigation of what transaction-service and the ledger hold under its references. Do not edit the row
-by hand.
+The `lending-repayment-recovery` job runs every `lending.repayment.recovery-interval` (env
+`LENDING_REPAYMENT_RECOVERY_INTERVAL`, default `60s`) and retries up to 20 repayments per pass. Each is
+tried five minutes after it was requested and then every five minutes. The caller can also repeat the
+original request with the same `Idempotency-Key`, or the same installment repay call, at any time.
+
+| Metric (tag `service="lending"`) | Meaning |
+|---|---|
+| `openbank_lending_repayment_pending` | Repayments that are `PENDING` |
+| `openbank_lending_repayment_pending_oldest_age_seconds` | Age of the oldest one, 0 when there is none |
+
+A repayment becomes `REFUSED` only when the account was certainly not debited: transaction-service holds
+a `FAILED` transaction under its reference, or it rejected the only request ever sent with 400 or 404. A
+rejection that follows an unanswered request proves nothing about the earlier one, so the repayment stays
+`PENDING`. Once `debit_confirmed_at` is set, the repayment can only be completed.
+
+An age above ten minutes means the retries keep failing. Find the rows with
+`SELECT id, loan_id, source, requested_at, debit_attempts, debit_confirmed_at FROM loan_repayment WHERE status = 'PENDING'`
+and check what transaction-service and the ledger hold under their references. There is no endpoint that
+closes such a repayment by hand. Do not edit the row.
+
+A ledger backfill void marks each loan in `loan_ledger_void` before it offsets the first leg. A marked loan
+takes no repayment, write-off, reschedule, settlement or withdrawal, also after a void that stopped half
+way: run the void again to finish it. The void refuses a loan with a pending or completed repayment.

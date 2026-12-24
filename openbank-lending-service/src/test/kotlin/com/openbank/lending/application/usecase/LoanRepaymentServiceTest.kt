@@ -376,4 +376,91 @@ class LoanRepaymentServiceTest {
         assertThat(messages.filter { it.eventType == "loan.exposure_fact" }).hasSize(3)
         assertThat(posted.fold(eur("0.00")) { sum, p -> sum + p.amount }).isEqualTo(eur("309.00"))
     }
+
+    @Test
+    fun `the only debit request being rejected closes the repayment and frees the loan`() {
+        debitAnswer = { Uni.createFrom().item(BorrowerDebitOutcome.REJECTED) }
+
+        assertThat(refusalOf { repay("50.00") }).isEqualTo(LoanRepaymentRefusedException.DEBIT_REFUSED)
+
+        assertThat(receipts.rows.values.single().status).isEqualTo(RepaymentStatus.REFUSED)
+        debitAnswer = { Uni.createFrom().item(BorrowerDebitOutcome.CONFIRMED) }
+        assertThat(repay("50.00", "key-2").repayment.status).isEqualTo(RepaymentStatus.COMPLETED)
+    }
+
+    @Test
+    fun `a rejection after an unanswered request is not a refusal, because that one may have landed`() {
+        debitAnswer = { Uni.createFrom().failure(IllegalStateException("timeout")) }
+        assertThatThrownBy { repay("50.00") }.isInstanceOf(LoanRepaymentIncompleteException::class.java)
+        debitAnswer = { Uni.createFrom().item(BorrowerDebitOutcome.REJECTED) }
+
+        assertThatThrownBy { repay("50.00") }.isInstanceOf(LoanRepaymentIncompleteException::class.java)
+
+        assertThat(receipts.rows.values.single().status).isEqualTo(RepaymentStatus.PENDING)
+        debitAnswer = { Uni.createFrom().item(BorrowerDebitOutcome.CONFIRMED) }
+        assertThat(repay("50.00").repayment.status).isEqualTo(RepaymentStatus.COMPLETED)
+        assertThat(debits.map { it.reference }.toSet()).hasSize(1)
+    }
+
+    @Test
+    fun `a confirmed debit is never asked for again and only goes forward`() {
+        failPosting += "interest"
+        runCatching { repay("50.00") }
+        // Would refuse the repayment if it were asked.
+        debitAnswer = { Uni.createFrom().item(BorrowerDebitOutcome.REFUSED) }
+
+        assertThat(repay("50.00").repayment.status).isEqualTo(RepaymentStatus.COMPLETED)
+
+        assertThat(debits).hasSize(1)
+    }
+
+    @Test
+    fun `a loan that left the book after the debit keeps the repayment open and gets no posting`() {
+        debitAnswer = {
+            loan = loan.copy(status = LoanStatus.UNWOUND)
+            Uni.createFrom().item(BorrowerDebitOutcome.CONFIRMED)
+        }
+
+        assertThatThrownBy { repay("50.00") }.isInstanceOf(LoanRepaymentIncompleteException::class.java)
+
+        val kept = receipts.rows.values.single()
+        assertThat(kept.status).isEqualTo(RepaymentStatus.PENDING)
+        assertThat(kept.debitConfirmedAt).isNotNull()
+        assertThat(posted).isEmpty()
+        assertThat(schedule.none { it.isPartlySettled() }).isTrue()
+    }
+
+    @Test
+    fun `a loan that left the book while the split was posted is not settled`() {
+        every { ledger.post(any()) } answers {
+            posted += firstArg<LedgerPosting>()
+            loan = loan.copy(status = LoanStatus.UNWOUND)
+            Uni.createFrom().item(Unit)
+        }
+
+        assertThatThrownBy { repay("50.00") }.isInstanceOf(LoanRepaymentIncompleteException::class.java)
+
+        assertThat(receipts.rows.values.single().status).isEqualTo(RepaymentStatus.PENDING)
+        assertThat(loan.status).isEqualTo(LoanStatus.UNWOUND)
+        assertThat(schedule.none { it.isPartlySettled() }).isTrue()
+    }
+
+    @Test
+    fun `no repayment starts on a loan that is being voided`() {
+        receipts.startVoid(loanId, UUID.randomUUID(), OffsetDateTime.now(clock)).await().indefinitely()
+
+        assertThat(refusalOf { repay("50.00") }).isEqualTo(LoanRepaymentRefusedException.LOAN_NOT_REPAYABLE)
+        assertThat(refusalOf { repayRow(1) }).isEqualTo(LoanRepaymentRefusedException.LOAN_NOT_REPAYABLE)
+        assertThat(debits).isEmpty()
+    }
+
+    @Test
+    fun `the failure of another service is the cause and never the message`() {
+        debitAnswer = { Uni.createFrom().failure(IllegalStateException("secret-host refused")) }
+
+        val failure = runCatching { repay("50.00") }.exceptionOrNull()
+
+        assertThat(failure).isInstanceOf(LoanRepaymentIncompleteException::class.java)
+            .hasMessage(LoanRepaymentIncompleteException.MESSAGE).hasRootCauseMessage("secret-host refused")
+    }
 }

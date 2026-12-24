@@ -27,6 +27,8 @@ class LoanRepaymentRefusedException(val code: String, message: String) : Illegal
 
         /** The borrower's account was not debited, e.g. for insufficient funds. */
         const val DEBIT_REFUSED: String = "DEBIT_REFUSED"
+
+        const val INSTALLMENT_PAID: String = "INSTALLMENT_PAID"
     }
 }
 
@@ -34,19 +36,36 @@ class LoanRepaymentRefusedException(val code: String, message: String) : Illegal
  * The repayment is committed but a later step failed or gave no answer, so money may have moved. The
  * same request with the same key carries on from there.
  */
-class LoanRepaymentIncompleteException(cause: Throwable) :
-    RuntimeException("Repayment is not complete; retry the same request: ${cause.message}", cause)
+class LoanRepaymentIncompleteException(cause: Throwable) : RuntimeException(MESSAGE, cause) {
+    companion object {
+        const val CODE: String = "REPAYMENT_INCOMPLETE"
 
-/**
- * Fails while [loanId] has a repayment without a known outcome. Every other operation that settles or
- * derecognizes the loan calls this under the loan lock: the pending repayment may already have posted its
- * split, and booking the same principal again would take it off the ledger twice.
- */
-internal fun LoanRepaymentRepository.refuseWhilePending(loanId: LoanId): Uni<Unit> = findPending(loanId).map {
-    if (it != null) {
-        throw LoanRepaymentRefusedException(
-            LoanRepaymentRefusedException.IN_PROGRESS,
-            "Repayment ${it.id} of this loan is not complete; retry it before changing the loan",
-        )
+        /** Fixed: the cause may name another service's internals, so it is for the log only. */
+        const val MESSAGE: String =
+            "The repayment was accepted but is not complete; repeat the same request to finish it"
     }
 }
+
+/**
+ * Fails while [loanId] has a repayment without a known outcome or is being voided. Every operation that
+ * settles or derecognizes the loan calls this under the loan lock: the other one may already have posted
+ * part of its legs, and booking the same principal again would take it off the ledger twice.
+ */
+internal fun LoanRepaymentRepository.refuseWhileInProgress(loanId: LoanId): Uni<Unit> = findPending(loanId)
+    .invoke { pending ->
+        if (pending != null) {
+            throw LoanRepaymentRefusedException(
+                LoanRepaymentRefusedException.IN_PROGRESS,
+                "Repayment ${pending.id} of this loan is not complete; it must finish before the loan can change",
+            )
+        }
+    }
+    .flatMap { isVoidStarted(loanId) }
+    .map { voiding ->
+        if (voiding) {
+            throw LoanRepaymentRefusedException(
+                LoanRepaymentRefusedException.LOAN_NOT_REPAYABLE,
+                "Loan ${loanId.value} is being voided",
+            )
+        }
+    }

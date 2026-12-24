@@ -1263,8 +1263,7 @@ paths:
       summary: Record a repayment against an installment
       description: >-
         Settles all that is left of the installment, due or not: an earlier partial repayment is not
-        charged again. After a 409 whose outcome is not known, repeating the call finishes the same
-        repayment.
+        charged again. After a 503 repeating the call finishes the same repayment.
       parameters:
         - $ref: '#/components/parameters/IdPath'
         - name: installmentId
@@ -1281,6 +1280,13 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '409':
           $ref: '#/components/responses/Conflict'
+        '503':
+          description: >-
+            REPAYMENT_INCOMPLETE. The repayment is committed but not finished, and money may have moved.
+            Repeat the call.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoanRepaymentRefusal' }
   /api/v1/lending/loans/{id}/repayments:
     post:
       tags: [Lending]

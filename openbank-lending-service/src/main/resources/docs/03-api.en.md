@@ -165,7 +165,9 @@ due for those two.
 | 201 | | Complete. A replay of the same key returns the same receipt with `X-Idempotency-Replayed: true` |
 | 409 | `REPAYMENT_EXCEEDS_DUE` | More than is due; nothing was taken. Use a settlement quote to repay early |
 | 409 | `REPAYMENT_IN_PROGRESS` | Another repayment of the loan is not finished; retry that one first |
-| 409 | `LOAN_NOT_REPAYABLE` | The loan is closed, settled, withdrawn, unwound or written off |
+| 409 | `LOAN_NOT_REPAYABLE` | The loan is closed, settled, withdrawn, unwound, written off or being voided |
 | 409 | `NO_DEBIT_ACCOUNT`, `DEBIT_REFUSED` | The borrower was not debited. Final for the key; use a new one |
 | 409 | `IDEMPOTENCY_KEY_REUSED` | The key belongs to a repayment of another amount |
-| 503 | `REPAYMENT_INCOMPLETE` | Committed but not finished; money may have moved. Retry with the same key |
+| 503 | `REPAYMENT_INCOMPLETE` | Committed but not finished; money may have moved. Retry with the same key, or leave it to the recovery job |
+
+`POST /loans/{id}/installments/{installmentId}/repay` answers an unfinished repayment with the same 503 body.

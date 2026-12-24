@@ -67,7 +67,7 @@ class TerminationService(
     override fun requestSettlementQuote(loanId: LoanId, actor: String): Uni<SettlementQuote> =
         withLoanQuote(loanId) { loan ->
             LoanTerminationPolicy.requireAllowed(loan.status, LoanStatus.EARLY_REPAYMENT_REQUESTED)
-            repayments.refuseWhilePending(loan.id).flatMap { installments.findByLoan(loan.id) }.flatMap { rows ->
+            repayments.refuseWhileInProgress(loan.id).flatMap { installments.findByLoan(loan.id) }.flatMap { rows ->
                 val paidThrough = rows.filter { it.paid }.maxOfOrNull { it.number } ?: 0
                 val schedule = Amortization.schedule(
                     principal = loan.principal,
@@ -121,7 +121,7 @@ class TerminationService(
 
     override fun settle(loanId: LoanId, actor: String): Uni<Loan> = withLoan(loanId) { loan ->
         LoanTerminationPolicy.requireAllowed(loan.status, LoanStatus.SETTLED)
-        repayments.refuseWhilePending(loan.id).flatMap { latestQuote(loan.id) }.flatMap { quote ->
+        repayments.refuseWhileInProgress(loan.id).flatMap { latestQuote(loan.id) }.flatMap { quote ->
             requireNotNull(quote) { "No settlement quote for loan ${loan.id.value}" }
             require(quote.settledAt == null) { "Quote ${quote.id} is already settled" }
             require(!LocalDate.now(clock).isAfter(quote.validUntil)) {
@@ -179,7 +179,7 @@ class TerminationService(
             require(!LocalDate.now(clock).isAfter(deadline)) {
                 "cooling-off window of $coolingOff days closed on $deadline (ADR-0215 D4)"
             }
-            repayments.refuseWhilePending(loan.id).flatMap { installments.findByLoan(loan.id) }.flatMap { rows ->
+            repayments.refuseWhileInProgress(loan.id).flatMap { installments.findByLoan(loan.id) }.flatMap { rows ->
                 val paidThrough = rows.filter { it.paid }.maxOfOrNull { it.number } ?: 0
                 val schedule = Amortization.schedule(
                     principal = loan.principal,

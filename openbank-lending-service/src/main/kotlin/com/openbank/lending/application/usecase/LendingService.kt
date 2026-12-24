@@ -1541,7 +1541,7 @@ class LendingService @Inject constructor(
                 Uni.createFrom().failure(
                     IllegalStateException("A derecognized loan cannot be written off: ${loan.status}"),
                 )
-            else -> repayments.refuseWhilePending(loanId).flatMap { installments.findByLoan(loanId) }.flatMap { schedule ->
+            else -> repayments.refuseWhileInProgress(loanId).flatMap { installments.findByLoan(loanId) }.flatMap { schedule ->
                 val outstanding = outstandingBalance(loan, schedule)
                 if (!outstanding.isPositive()) {
                     Uni.createFrom().failure(
@@ -1658,7 +1658,7 @@ class LendingService @Inject constructor(
                     Uni.createFrom().failure(IllegalArgumentException("New nominal rate cannot be negative"))
                 request.principalForgiveness.amount.signum() < 0 ->
                     Uni.createFrom().failure(IllegalArgumentException("Principal forgiveness cannot be negative"))
-                else -> repayments.refuseWhilePending(loanId).flatMap { installments.findByLoan(loanId) }
+                else -> repayments.refuseWhileInProgress(loanId).flatMap { installments.findByLoan(loanId) }
                     .flatMap { schedule -> rescheduleAgainst(loan, schedule, request) }
             }
         }
