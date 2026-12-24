@@ -15,7 +15,10 @@ the pinned-revision loader (below) and the `openbank-products` content module.
 - `IrJson` is the strict JSON reader beneath the parser. A `\u` escape must be
   followed by exactly four hex digits (`[0-9a-fA-F]`); a signed (`\u+041`,
   `\u-001`) or non-hex (`\u00G1`) escape is rejected with `invalid \u escape`
-  rather than decoded.
+  rather than decoded. A number may have at most 18 integer digits and a scale of
+  at most 32; the parser holds decimal strings and `fromTree` input to the same
+  bound. `3e2` is legal. Portfolio fixtures follow it too, and an account `id` or
+  instruction `type`, when present, must be a string.
 - `ProductIrCanonical` writes the canonical form: `CanonicalJson` key order, no
   whitespace, fixed-scale decimal strings, null members dropped.
   `revisionHash` is the SHA-256 of those bytes.
