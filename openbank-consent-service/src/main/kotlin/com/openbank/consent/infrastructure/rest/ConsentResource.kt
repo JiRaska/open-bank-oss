@@ -15,7 +15,6 @@ import com.openbank.consent.application.port.`in`.RevokeConsentUseCase
 import com.openbank.consent.application.port.`in`.ValidateConsentCommand
 import com.openbank.consent.application.port.`in`.ValidateConsentUseCase
 import com.openbank.consent.domain.model.ConsentScope
-import com.openbank.consent.domain.model.ConsentValidationResult
 import com.openbank.consent.infrastructure.rest.dto.ConsentResponse
 import com.openbank.consent.infrastructure.rest.dto.ConsentValidationResponse
 import com.openbank.consent.infrastructure.rest.dto.CreateConsentRequest
@@ -189,6 +188,9 @@ class ConsentResource(
         // RevokeConsentCommand as null and answered 500 instead of 400.
         requireNotNull(partyId) { "query parameter 'partyId' is required" }
         thirdPartyScope.requireVisible(id)
+        // Without it the grantee cross-check below would be skipped for the one caller that acts for
+        // many third parties.
+        require(granteeId != null || !thirdPartyScope.applies()) { "query parameter 'granteeId' is required" }
         val consent = revokeConsent.revokeConsent(RevokeConsentCommand(id, partyId, request.reason, granteeId))
         return ConsentResponse.from(consent)
     }
@@ -224,10 +226,14 @@ class ConsentResource(
     suspend fun validate(@PathParam("id") id: UUID, request: ValidateConsentRequest?): ConsentValidationResponse {
         requireNotNull(request) { "request body is required" }
         val result = validateConsent.validateConsent(
-            ValidateConsentCommand(id, request.granteeId, request.requiredScope, request.accountIban),
+            ValidateConsentCommand(
+                id,
+                request.granteeId,
+                request.requiredScope,
+                request.accountIban,
+                thirdPartyScope.visibleGranteeType(),
+            ),
         )
-        // Only a positive answer says anything about a consent, so only that is confined.
-        if (result is ConsentValidationResult.Valid) thirdPartyScope.requireVisible(id)
         return ConsentValidationResponse.from(result)
     }
 

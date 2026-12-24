@@ -64,6 +64,9 @@ escalating a consent is a direct path to unauthorized data access or payment ini
 - **2026-12-24** — **psd2-service runs the third-party consent ceremony with its own identity (#15016).** `service-account-openbank-psd2` may read, validate, create, revoke, activate and reject consents.
   - **E**oP: policy sees only the grantee id of a request, so the service confines this identity itself (`ThirdPartyConsentScope`): grantee type `TPP` and PSD2 scopes only, and a consent of any other kind answers as not found. `consent.list` and the per-party check are refused.
   - **T**ampering: the challenge names the consent it was signed for (`psd2-consent:<id>`), and activation by this identity requires exactly that id. A challenge naming a third-party consent is held to it for every caller.
+  - **T**ampering: activation and rejection are possible only from `PENDING_SCA`. The status check and the write are one conditional update, so a decision made on an outdated read changes nothing and publishes nothing. Repeating the activation that succeeded returns its result.
+  - **I**nfo disclosure: `/validate` answers `CONSENT_NOT_FOUND` to this identity for a consent of another kind, the same as for one that does not exist.
+  - Trust assumption: this identity acts for every third party, and consent-service cannot tell them apart. psd2-service authenticates the third party by certificate and compares it with the consent's grantee before each call. As a second check, `/validate` and revoke by this identity must name the grantee; read, activate and reject do not.
   - **S**poofing: the grant needs the verified service-account marker and client id, not a matching user name.
 
 - **2026-12-02** — `/validate` request schema corrected to the served DTO (#16877). The spec

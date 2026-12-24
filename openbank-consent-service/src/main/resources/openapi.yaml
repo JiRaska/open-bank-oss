@@ -211,9 +211,11 @@ paths:
         - $ref: '#/components/parameters/consentId'
       responses:
         '200':
-          description: Activated
+          description: Activated. Repeating the activation with the same challenge answers the same.
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          description: The consent no longer awaits approval.
         '422':
           description: The SCA challenge is unknown, not completed, or was not signed for this consent.
 
@@ -229,6 +231,8 @@ paths:
           description: Rejected
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          description: The consent no longer awaits approval. An active consent is revoked, not rejected.
 
   /api/v1/consents/{id}/validate:
     post:

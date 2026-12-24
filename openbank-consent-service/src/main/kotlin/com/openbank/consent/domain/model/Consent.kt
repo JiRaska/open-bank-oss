@@ -151,16 +151,20 @@ data class Consent(
         updatedAt = now,
     )
 
-    fun activate(scaSessionId: UUID, now: OffsetDateTime): Consent = copy(
-        status = ConsentStatus.ACTIVE,
-        scaSessionId = scaSessionId,
-        updatedAt = now,
-    )
+    /** Only a consent still waiting for its approval can be activated. */
+    fun activate(scaSessionId: UUID, now: OffsetDateTime): Consent {
+        checkAwaitingApproval()
+        return copy(status = ConsentStatus.ACTIVE, scaSessionId = scaSessionId, updatedAt = now)
+    }
 
-    fun reject(now: OffsetDateTime): Consent = copy(
-        status = ConsentStatus.REJECTED,
-        updatedAt = now,
-    )
+    /** Only a consent still waiting for its approval can be rejected; an ACTIVE one is revoked. */
+    fun reject(now: OffsetDateTime): Consent {
+        checkAwaitingApproval()
+        return copy(status = ConsentStatus.REJECTED, updatedAt = now)
+    }
+
+    private fun checkAwaitingApproval() =
+        check(status == ConsentStatus.PENDING_SCA) { "Consent $id is $status, not PENDING_SCA" }
 
     /**
      * Replaced by a newer consent covering the same grantee and the same scopes (issue #6487).

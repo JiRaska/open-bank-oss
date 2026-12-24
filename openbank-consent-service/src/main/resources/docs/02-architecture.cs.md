@@ -64,14 +64,14 @@ Aktivace je bezpečnostně kritický přechod (ADR 0021 — *žádné auto-appro
 ```
 POST /consents/{id}/activate?scaSessionId=S
    → načti souhlas (404 pokud chybí)
-   → odmítni pokud již ACTIVE (409)
+   → již ACTIVE s tímto S: vrať ho; jiný stav než PENDING_SCA: 409
    → ScaChallengeClient.getChallenge(S)        (REST → sca-service)
        · NotFound        → 422 SCA výzva nenalezena
        · jiná chyba      → 503 ověření nedostupné
    → vyžaduj challenge.partyId == consent.partyId
         AND challenge.purpose == "CONSENT_GRANT"  (jinak 422 mismatch)
    → vyžaduj challenge.status == "COMPLETED"       (jinak 422 not completed)
-   → consent.activate(S); save; publish ConsentGranted
+   → consent.activate(S); ulož, jen pokud je řádek stále PENDING_SCA (jinak 409); publikuj ConsentGranted
 ```
 
 SCA klient je vyztužen `@Timeout(2000)`, `@Retry(maxRetries=2)` a `@CircuitBreaker`, takže nestabilní SCA služba degraduje do čisté 503 místo zaseknutí.

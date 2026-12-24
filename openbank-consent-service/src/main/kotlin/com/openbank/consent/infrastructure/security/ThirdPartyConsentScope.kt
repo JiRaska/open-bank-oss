@@ -34,6 +34,9 @@ class ThirdPartyConsentScope(private val identity: SecurityIdentity, private val
         }
     }
 
+    /** The only grantee type the caller may learn about, or `null` when it is not confined. */
+    fun visibleGranteeType(): GranteeType? = if (applies()) GranteeType.TPP else null
+
     /** Answers as if a consent of another kind did not exist, so its presence is not disclosed. */
     suspend fun requireVisible(consentId: UUID) {
         if (applies() && consents.getConsent(consentId).granteeType != GranteeType.TPP) {
