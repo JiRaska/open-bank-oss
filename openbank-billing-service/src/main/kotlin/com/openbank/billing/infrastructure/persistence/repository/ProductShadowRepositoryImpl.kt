@@ -185,7 +185,8 @@ class ProductShadowQueueRepositoryImpl(private val sf: Mutiny.SessionFactory, pr
     private suspend fun fenced(item: QueuedShadowInput, change: (ProductShadowInputEntity) -> Unit): Boolean =
         sf.withTransaction { s ->
             s.find(ProductShadowInputEntity::class.java, item.id, LockMode.PESSIMISTIC_WRITE).map { row ->
-                val held = row != null && row.attempts == item.attempts &&
+                val held = row != null &&
+                    row.attempts == item.attempts &&
                     row.status == ProductShadowRows.STATUS_CLAIMED
                 if (held) change(row!!)
                 held
