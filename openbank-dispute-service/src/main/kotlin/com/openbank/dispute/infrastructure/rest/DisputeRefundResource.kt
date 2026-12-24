@@ -50,12 +50,9 @@ class DisputeRefundResource(private val refunds: RefundUseCase, private val iden
     @Path("/manual-payment")
     @Authorize(action = "dispute.refund.recordManual", resource = "#id")
     @Operation(summary = "Record that a refund handed over to staff was paid; another person must confirm it")
-    fun recordManualPayment(@PathParam("id") id: UUID, request: ManualRefundRequest): Uni<Response> =
-        answer(
-            Uni.createFrom().deferred {
-                refunds.recordManualPayment(id, request.reference, identity.principal.name)
-            },
-        )
+    fun recordManualPayment(@PathParam("id") id: UUID, request: ManualRefundRequest): Uni<Response> = answer(
+        Uni.createFrom().deferred { refunds.recordManualPayment(id, request.reference, identity.principal.name) },
+    )
 
     @POST
     @Path("/manual-payment/confirm")
