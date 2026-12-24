@@ -52,33 +52,27 @@ class SafeVertxContextTest {
     }
 
     /**
-     * Returns once a caller is suspended on [f]. A fixed delay is not enough: on a loaded machine the
-     * stage could complete before `await()` was reached, and `await()` then returns without suspending,
-     * so there is no resume to test.
+     * Runs [complete] only after the caller's current event-loop task has returned. A caller that goes
+     * straight on to `await()` in that task has therefore suspended, so there is always a resume to
+     * test. A delay cannot guarantee that, and neither can watching for a registered dependent, because
+     * `await()` registers it before it suspends.
      */
-    private fun awaitSuspendedCaller(f: CompletableFuture<*>) {
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-        while (f.numberOfDependents == 0 && System.nanoTime() < deadline) Thread.sleep(1)
+    private fun afterCallerSuspends(complete: () -> Unit) {
+        Vertx.currentContext().runOnContext { complete() }
     }
 
     /** Stands in for an async REST client: completes on ANOTHER Vert.x context's thread. */
     private fun completedOnAnotherContext(): CompletionStage<String> {
         val f = CompletableFuture<String>()
         val other = VertxContext.createNewDuplicatedContext(vertx.orCreateContext)
-        Thread({
-            awaitSuspendedCaller(f)
-            other.runOnContext { f.complete("rest") }
-        }, "rest-client-like").start()
+        afterCallerSuspends { other.runOnContext { f.complete("rest") } }
         return f
     }
 
     /** Stands in for `HttpClient.sendAsync`: completes on a plain non-Vert.x thread. */
     private fun completedOnPlainThread(): CompletionStage<String> {
         val f = CompletableFuture<String>()
-        Thread({
-            awaitSuspendedCaller(f)
-            f.complete("jdk")
-        }, "jdk-http-like").start()
+        afterCallerSuspends { Thread({ f.complete("jdk") }, "jdk-http-like").start() }
         return f
     }
 
