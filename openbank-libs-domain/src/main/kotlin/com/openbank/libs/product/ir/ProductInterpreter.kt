@@ -193,7 +193,7 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
             emit(Instruction.Schedule(ruleId, revision.revisionHash, revision.irVersion, a.hook, a.tag, a.cadence, at))
         }
 
-        /** v1 always measures from [ProductState.openedOn], so it knows the first term only; its semantics are frozen. */
+        /** v1 is frozen: it always measures from [ProductState.openedOn], so it knows the first term only. */
         private fun maturityDate(): LocalDate = running?.maturesOn
             ?: state.openedOn.plusMonths(revision.termDeposit!!.termMonths.toLong())
 
