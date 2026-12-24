@@ -111,3 +111,7 @@ Zákazník, jehož žádost rozhodovací engine zamítl, může požádat o poso
 - **Co vidí zákazník**: jen stav přezkumu. Opakovaná žádost s novým klíčem vrátí aktuální stav.
 - **Než to nabídne aplikace**: zákaznická aplikace nesmí přezkum nabízet, dokud zákazník nemůže připojit vyjádření, které posuzovatel uvidí.
 - **Klienti**: tyto endpointy slouží customer-edge a nástrojům pro zaměstnance. Zda jsou v daném prostředí dostupné zákazníkům nebo posuzovatelům, záleží na tam nasazených verzích customer-edge a admin-ui.
+
+## Identita volajícího customer-edge
+
+`POST /api/v1/lending/intake/quotes` bere stranu zákazníka z `CustomerContext.scope` nad hlavičkou `X-Customer-Party-Id`. Volající jednající za zákazníka, který hlavičku vynechá nebo pošle hodnotu, jež není UUID, dostane 400 a cenu nedostane. Kontrola pojmenovaného principála customer-edge se nemění.

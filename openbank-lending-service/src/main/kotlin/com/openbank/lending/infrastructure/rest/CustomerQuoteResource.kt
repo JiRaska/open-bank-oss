@@ -10,6 +10,8 @@ import com.openbank.lending.domain.model.FirstDueDate
 import com.openbank.lending.domain.model.OfferSurface
 import com.openbank.lending.infrastructure.intake.CustomerIntakeConfig
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.CustomerContext
+import com.openbank.libs.authz.CustomerContextResolver
 import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.domain.money.CurrencyCode
 import com.openbank.libs.domain.money.Money
@@ -75,18 +77,20 @@ class CustomerQuoteResource(
     private val eligibility: CreditOfferEligibilityService,
     private val identity: SecurityIdentity,
     private val clock: Clock,
+    private val customerContext: CustomerContextResolver,
 ) {
     @POST
     @Path("/quotes")
     @Authorize(action = "lending.intake", resource = "")
     @Operation(summary = "Indicative, non-binding price for a requested amount and term (edge only)")
     fun quote(
-        @HeaderParam(CustomerIntakeResource.PARTY_HEADER) partyHeader: String?,
+        @HeaderParam(CustomerContext.HEADER) partyHeader: String?,
         request: CustomerQuoteRequest,
     ): Uni<Response> {
-        val refusal = refuse(partyHeader, request)
+        val scope = customerContext.scope(partyHeader?.let { runCatching { UUID.fromString(it) }.getOrNull() })
+        val refusal = refuse(scope.customerPartyIdOrNull, request)
         if (refusal != null) return Uni.createFrom().item(refusal)
-        val partyId = UUID.fromString(partyHeader)
+        val partyId = requireNotNull(scope.customerPartyIdOrNull)
 
         return CoroutineScope(Dispatchers.Unconfined).async {
             when (val decision = eligibility.evaluate(partyId, OfferSurface.PULL)) {
@@ -117,18 +121,17 @@ class CustomerQuoteResource(
         .build()
 
     @Suppress("ReturnCount")
-    private fun refuse(partyHeader: String?, request: CustomerQuoteRequest): Response? {
+    private fun refuse(partyId: UUID?, request: CustomerQuoteRequest): Response? {
         if (!config.enabled) return error(HTTP_FORBIDDEN, "customer self-service intake is disabled")
         val permitted = config.callerPrincipal.orElse("")
         if (!ServiceAccountIdentity.isPrincipal(identity, permitted)) {
             return error(HTTP_FORBIDDEN, "caller is not the customer-edge intake principal")
         }
-        val partyId = partyHeader?.let { runCatching { UUID.fromString(it) }.getOrNull() }
-            ?: return error(HTTP_BAD_REQUEST, "${CustomerIntakeResource.PARTY_HEADER} is missing or not a UUID")
-        if (partyId ==
-            ZERO_UUID
-        ) {
-            return error(HTTP_BAD_REQUEST, "${CustomerIntakeResource.PARTY_HEADER} is the nil UUID")
+        if (partyId == null) {
+            return error(HTTP_BAD_REQUEST, "customer party is missing or not a UUID")
+        }
+        if (partyId == ZERO_UUID) {
+            return error(HTTP_BAD_REQUEST, "customer party is the nil UUID")
         }
         if (config.nominalAnnualRate.isEmpty) {
             return error(HTTP_FORBIDDEN, "self-service product has no configured price")

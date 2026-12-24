@@ -117,6 +117,8 @@ A customer whose application the decision engine declined can request human revi
 
 Customer intake, quote, credit journey and financial-health routes bind their configured customer-edge workload to the verified JWT client id (`azp`), subject and matching Keycloak service-account username. A username or role alone cannot authorize an M2M request; missing caller configuration fails closed.
 
+`POST /api/v1/lending/intake/quotes` takes the customer party from `CustomerContext.scope` over the `X-Customer-Party-Id` header. A customer-acting caller that omits the header, or sends a value that is not a UUID, is refused with 400 and is not priced. The named customer-edge principal check is unchanged.
+
 ### Recorded signature receipt
 
 The explicit `POST /api/v1/lending/applications/{id}/sign` command stores `signatureRecordedAt`
