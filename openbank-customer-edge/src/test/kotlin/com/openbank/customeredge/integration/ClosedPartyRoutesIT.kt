@@ -82,7 +82,8 @@ class ClosedPartyRoutesIT {
         }
 
         // Nothing answers this one: requests under /onboarding go to OnboardingResource, which has no such route.
-        // When the route becomes reachable, this fails and the entry has to go.
+        // https://github.com/JiRaska/open-bank-oss/issues/20394. Once a request reaches the route, this fails, the
+        // entry has to go, and the route has to refuse like all others.
         assertThat(missed).describedAs("routes the closed-party check does not reach")
             .containsExactly("POST /customer/v1/onboarding/account: 404")
     }
