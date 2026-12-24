@@ -25,6 +25,7 @@ import com.openbank.consent.domain.model.ConsentStatus
 import com.openbank.consent.domain.model.ConsentValidationResult
 import com.openbank.libs.domain.error.ResourceConflictException
 import com.openbank.libs.domain.error.ResourceNotFoundException
+import com.openbank.libs.domain.event.DomainEvent
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import jakarta.ws.rs.NotFoundException
@@ -41,6 +42,8 @@ class ConsentNotFoundException(id: UUID) : ResourceNotFoundException("Consent no
 class ConsentNotOwnedByPartyException(id: UUID, partyId: UUID) :
     RuntimeException("Consent $id does not belong to party $partyId")
 class ConsentAlreadyActiveException(id: UUID) : ResourceConflictException("Consent $id is already active")
+class ConsentNotPendingException(id: UUID, status: ConsentStatus) :
+    ResourceConflictException("Consent $id is $status and no longer awaits approval")
 class ConsentScaChallengeNotFoundException(id: UUID, scaSessionId: UUID) :
     RuntimeException("SCA challenge $scaSessionId not found for consent $id")
 class ConsentScaVerificationUnavailableException(id: UUID, scaSessionId: UUID) :
@@ -122,7 +125,7 @@ class ConsentService(
         // PENDING_SCA reasoning in persistActivation does not apply where there is no SCA to wait
         // for. Every other consent supersedes at activateConsent, not here.
         return if (allGdprOnly) {
-            persistActivation(consent, now)
+            persistActivation(consent, now, consentRepository::saveSuperseding)
         } else {
             consentRepository.save(consent)
         }
@@ -136,9 +139,7 @@ class ConsentService(
         val consent = consentRepository.findById(consentId)
             ?: throw ConsentNotFoundException(consentId)
 
-        if (consent.status == ConsentStatus.ACTIVE) {
-            throw ConsentAlreadyActiveException(consentId)
-        }
+        if (consent.status != ConsentStatus.PENDING_SCA) return alreadyActivated(consent, scaSessionId)
 
         val scaChallenge = try {
             scaChallengeClient.getChallenge(scaSessionId)
@@ -164,7 +165,15 @@ class ConsentService(
 
         val now = OffsetDateTime.now(clock)
         val activated = consent.activate(scaSessionId, now)
-        return persistActivation(activated, now)
+        return persistActivation(activated, now, consentRepository::saveDecision)
+            ?: alreadyActivated(getConsent(consentId), scaSessionId)
+    }
+
+    /** Repeating the activation that succeeded returns its result; every other late one is refused. */
+    private fun alreadyActivated(consent: Consent, scaSessionId: UUID): Consent = when {
+        consent.status != ConsentStatus.ACTIVE -> throw ConsentNotPendingException(consent.id, consent.status)
+        consent.scaSessionId != scaSessionId -> throw ConsentAlreadyActiveException(consent.id)
+        else -> consent
     }
 
     /**
@@ -179,7 +188,11 @@ class ConsentService(
      * constraint, `revokeConsent` revokes one row by id, and `hasActiveConsent` answers over a
      * LIST — so duplicates accumulated and withdrawing access left the older ones granting it.
      */
-    private suspend fun persistActivation(activated: Consent, now: OffsetDateTime): Consent {
+    private suspend fun <T : Consent?> persistActivation(
+        activated: Consent,
+        now: OffsetDateTime,
+        store: suspend (Consent, DomainEvent, List<Pair<Consent, DomainEvent>>) -> T,
+    ): T {
         val granted = ConsentGranted(
             aggregateId = activated.id,
             partyId = activated.partyId,
@@ -208,15 +221,17 @@ class ConsentService(
 
         // No log line here on purpose: this class logs nothing, and the durable record is the
         // ConsentSuperseded outbox event, which is queryable long after a log line has aged out.
-        return consentRepository.saveSuperseding(activated, granted, superseded)
+        return store(activated, granted, superseded)
     }
 
     override suspend fun rejectConsent(consentId: UUID, reason: String): Consent {
         val consent = consentRepository.findById(consentId)
             ?: throw ConsentNotFoundException(consentId)
 
+        if (consent.status != ConsentStatus.PENDING_SCA) throw ConsentNotPendingException(consentId, consent.status)
+
         val rejected = consent.reject(OffsetDateTime.now(clock))
-        return consentRepository.save(
+        return consentRepository.saveDecision(
             rejected,
             ConsentRejected(
                 aggregateId = rejected.id,
@@ -226,7 +241,8 @@ class ConsentService(
                 occurredAt = clock.instant(),
                 sourceService = "consent-service",
             ),
-        )
+            emptyList(),
+        ) ?: throw ConsentNotPendingException(consentId, getConsent(consentId).status)
     }
 
     override suspend fun revokeConsent(command: RevokeConsentCommand): Consent {
@@ -284,6 +300,7 @@ class ConsentService(
 
     override suspend fun validateConsent(command: ValidateConsentCommand): ConsentValidationResult {
         val consent = consentRepository.findById(command.consentId)
+            ?.takeIf { command.onlyGranteeType == null || it.granteeType == command.onlyGranteeType }
             ?: return ConsentValidationResult.Invalid("Consent not found", "CONSENT_NOT_FOUND")
 
         if (consent.granteeId != command.granteeId) {

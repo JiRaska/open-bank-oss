@@ -40,6 +40,19 @@ interface ConsentRepository {
         superseded: List<Pair<Consent, DomainEvent>>,
     ): Consent
 
+    /**
+     * Commits [decided] with [event] and [superseded], but only while the stored consent is still
+     * PENDING_SCA. The check and the write are one database statement, so a decision taken on a
+     * snapshot that another request has changed meanwhile writes nothing and enqueues nothing.
+     *
+     * @return the stored consent, or `null` when it was no longer PENDING_SCA.
+     */
+    suspend fun saveDecision(
+        decided: Consent,
+        event: DomainEvent,
+        superseded: List<Pair<Consent, DomainEvent>>,
+    ): Consent?
+
     suspend fun findById(id: UUID): Consent?
 
     suspend fun findByPartyId(partyId: UUID): List<Consent>

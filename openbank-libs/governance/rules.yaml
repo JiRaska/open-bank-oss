@@ -1675,10 +1675,10 @@ four_eyes:
                                          # caller today and stays human-only") — see the guardrail note below before adding
                                          # any further verb here.
     - grant                             # consent: create a new TPP<->customer data-access consent (renamed from consent.create,
-                                         # issue #938 follow-up). Confirmed no M2M caller (consent-service's own rego: "consent.grant
-                                         # and consent.revoke are NOT granted to M2M clients").
-    - revoke                            # consent: operator-initiated revocation of a customer's active consent. Confirmed no M2M caller
-                                         # (same rego note as consent.grant above).
+                                         # issue #938 follow-up). Has M2M callers, each confined by consent-service's own rego
+                                         # and code; the four_eyes_enforcement allowlist lists them.
+    - revoke                            # consent: operator-initiated revocation of a customer's active consent. Has M2M callers
+                                         # (same note as consent.grant above).
     - sweep                             # transaction: move a duplicate party's balance to the surviving party during an
                                          # identity merge (ADR-0179). Confirmed no M2M caller — POST /transactions/merge-sweep
                                          # is a NEW endpoint introduced with this verb, admits only ROLE_OPERATOR/ROLE_ADMIN
@@ -1903,7 +1903,7 @@ four_eyes_enforcement:
       reason: "clearingBatch.settle: no admin-ui checker workbench for the clearing approval queue and no maker retry with X-Approval-Id."
     openbank-consent-service:
       expires: "2027-03-10"
-      reason: "consent.grant/revoke are granted to machines (service-consent-m2m-marketing, service-consent-m2m-credit, edge-service-consent); enforcing would park those automated flows. Needs four_eyes.exemptions for the verified identities."
+      reason: "consent.grant/revoke are granted to machines (service-consent-m2m-marketing, service-consent-m2m-credit, edge-service-consent, service-consent-psd2); enforcing would park those automated flows. Needs four_eyes.exemptions for the verified identities."
     openbank-delegation-service:
       expires: "2027-03-10"
       reason: "delegation.revoke/disclosure.release/reserve.release are granted to the edge M2M identity (edge-service-delegation) and the service wires no shared ApprovalStore; enforcing would 503 or park customer self-service."

@@ -58,7 +58,7 @@ class ThirdPartyConsentActivationTest {
         )
         coEvery { consentRepository.findById(consentId) } returns pending
         coEvery { consentRepository.findActiveByGranteeAndParty(any(), any()) } returns emptyList()
-        coEvery { consentRepository.saveSuperseding(any(), any(), any()) } answers { firstArg() }
+        coEvery { consentRepository.saveDecision(any(), any(), any()) } answers { firstArg() }
         coEvery { scaChallengeClient.getChallenge(scaSessionId) } returns
             ScaChallengeSnapshot(scaSessionId, partyId, "CONSENT_GRANT", "COMPLETED", signedFor)
     }
@@ -76,14 +76,15 @@ class ThirdPartyConsentActivationTest {
 
     @Test
     fun `a bound activation refuses a challenge that names no consent or another one`(): Unit = runBlocking {
-        listOf(null, "psd2-consent:${UUID.randomUUID()}", "psd2-payment:$consentId", "$consentId").forEach { signedFor ->
+        val others = listOf(null, "psd2-consent:${UUID.randomUUID()}", "psd2-payment:$consentId", "$consentId")
+        others.forEach { signedFor ->
             val sca = UUID.randomUUID()
             pendingWithChallenge(signedFor, sca)
             assertThrows<ConsentScaChallengeMismatchException>("$signedFor") {
                 runBlocking { service.activateConsent(consentId, sca, requireBoundChallenge = true) }
             }
         }
-        coVerify(exactly = 0) { consentRepository.saveSuperseding(any(), any(), any()) }
+        coVerify(exactly = 0) { consentRepository.saveDecision(any(), any(), any()) }
     }
 
     @Test
@@ -94,6 +95,6 @@ class ThirdPartyConsentActivationTest {
         assertThrows<ConsentScaChallengeMismatchException> {
             runBlocking { service.activateConsent(consentId, sca) }
         }
-        coVerify(exactly = 0) { consentRepository.saveSuperseding(any(), any(), any()) }
+        coVerify(exactly = 0) { consentRepository.saveDecision(any(), any(), any()) }
     }
 }

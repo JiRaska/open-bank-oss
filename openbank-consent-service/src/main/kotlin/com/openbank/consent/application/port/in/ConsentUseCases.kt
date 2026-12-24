@@ -41,6 +41,8 @@ data class ValidateConsentCommand(
     val granteeId: String,
     val requiredScope: ConsentScope,
     val accountIban: String?,
+    /** When set, a consent of any other grantee type is answered as not found. */
+    val onlyGranteeType: GranteeType? = null,
 )
 
 interface CreateConsentUseCase {
