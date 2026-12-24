@@ -4032,7 +4032,7 @@ class CustomerEdgeResource(
     @Authorize(action = "customer.payments.initiate")
     @Blocking
     // + the #10281 multi-signature hold branch; the rail steps stay inline and in order.
-    @Suppress("CyclomaticComplexMethod")
+    @Suppress("CyclomaticComplexMethod", "LongMethod")
     fun createSepaInstant(
         body: String,
         @HeaderParam("Idempotency-Key") idempotencyKey: String?,

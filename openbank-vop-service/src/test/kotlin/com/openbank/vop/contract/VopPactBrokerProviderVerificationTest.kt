@@ -30,7 +30,7 @@ import org.junit.jupiter.api.extension.ExtendWith
  * Broker twin of [VopPactProviderVerificationTest]: it publishes the verification result that
  * `can-i-deploy` reads, which a folder replay cannot. Gated on `pactbroker.url`, so it is skipped
  * locally and on pull requests and runs on main. The broker serves every consumer's pact, so every
- * state of the folder classes is handled here, including the missing identity.
+ * state of the folder classes is handled here, including the missing identity (401).
  */
 @QuarkusTest
 @QuarkusTestResource(PostgresTestResource::class)

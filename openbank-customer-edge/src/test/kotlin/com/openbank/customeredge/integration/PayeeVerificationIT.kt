@@ -72,8 +72,7 @@ class PayeeVerificationIT {
         signed(null)
     }
 
-    private fun stub(method: String, path: String, body: String) =
-        BusinessApprovalStubs.stub(method, path, 200, body)
+    private fun stub(method: String, path: String, body: String) = BusinessApprovalStubs.stub(method, path, 200, body)
 
     private fun account(id: String, owner: String) = stub(
         "GET",

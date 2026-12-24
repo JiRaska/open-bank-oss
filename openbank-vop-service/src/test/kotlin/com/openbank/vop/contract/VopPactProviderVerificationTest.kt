@@ -28,7 +28,8 @@ import org.junit.jupiter.api.extension.ExtendWith
  * (ADR-0063). Without it a consumer pact proves nothing about the path or the answer.
  *
  * Shares [VopVerifyTraceContractIT.VopTraceProfile] so that it adds no further Quarkus boot to this
- * module's test JVM. The missing-identity interactions run in [VopNegativeAuthProviderVerificationTest].
+ * module's test JVM. The missing-identity interactions (401) run in
+ * [VopNegativeAuthProviderVerificationTest].
  *
  * Any `@State` added here must be added to [VopPactBrokerProviderVerificationTest] too.
  */

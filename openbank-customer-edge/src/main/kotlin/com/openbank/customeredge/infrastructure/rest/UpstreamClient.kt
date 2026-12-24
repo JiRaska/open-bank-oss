@@ -597,7 +597,17 @@ class UpstreamClient {
             .header("Content-Type", "application/json")
             .header("Accept", "application/json")
             .header("Idempotency-Key", idempotencyKey?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString())
-            .timeout(Duration.ofMillis(if (timeoutMs < requestTimeoutMs) remainingMillis(deadline) else requestTimeoutMs))
+            .timeout(
+                Duration.ofMillis(
+                    if (timeoutMs <
+                        requestTimeoutMs
+                    ) {
+                        remainingMillis(deadline)
+                    } else {
+                        requestTimeoutMs
+                    },
+                ),
+            )
             .POST(HttpRequest.BodyPublishers.ofString(body)).build()
         val r = http.send(request, HttpResponse.BodyHandlers.ofString())
         if (!keepRetryAfter) return jsonResponse(r)

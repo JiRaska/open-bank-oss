@@ -33,8 +33,12 @@ class PayeeVerificationTest {
     private val meters = SimpleMeterRegistry()
     private val audit = mockk<EdgeAuditPublisher>(relaxed = true)
 
-    private fun gate(upstream: UpstreamClient, enforce: Boolean = true, timeoutMs: Long = 4000, url: String = "http://vop") =
-        PayeeVerification(upstream, audit, meters, url, enforce, timeoutMs)
+    private fun gate(
+        upstream: UpstreamClient,
+        enforce: Boolean = true,
+        timeoutMs: Long = 4000,
+        url: String = "http://vop",
+    ) = PayeeVerification(upstream, audit, meters, url, enforce, timeoutMs)
 
     private fun answering(body: String) = mockk<UpstreamClient> {
         every { postWithin(any(), any(), any(), any()) } returns Response.ok(body).build()
