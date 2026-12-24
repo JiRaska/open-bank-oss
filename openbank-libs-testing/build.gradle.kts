@@ -151,6 +151,13 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
+bomAlignment {
+    exceptions.put(
+        "com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.23.1",
+        "fleet Jackson line from the version catalog, newer than the BOM",
+    )
+}
+
 tasks.test {
     useJUnitPlatform()
 }

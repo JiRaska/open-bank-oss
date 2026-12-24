@@ -212,6 +212,14 @@ dependencies {
 
 bomAlignment {
     exceptions.put(
+        "com.fasterxml.jackson.module:jackson-module-kotlin:2.23.1",
+        "fleet Jackson line from the version catalog, newer than the BOM",
+    )
+    exceptions.put(
+        "com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.23.1",
+        "fleet Jackson line from the version catalog, newer than the BOM",
+    )
+    exceptions.put(
         "org.jboss.resteasy:resteasy-core:6.2.12.Final",
         "test only; the BOM's 6.2.19.Final has no gradle/verification-metadata.xml entry yet",
     )

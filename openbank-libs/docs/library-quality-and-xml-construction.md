@@ -191,11 +191,20 @@ does not move with a platform bump. The `openbank.quarkus-bom-alignment` convent
 ./gradlew :openbank-libs-runtime:verifyBomAlignment
 ```
 
-It reads the dependencies and constraints declared on the `api`, `implementation`, `compileOnly`,
-`runtimeOnly` and test configurations. The expected version is the fleet `force()` pin from
-`openbank.dependency-vulnerability-pins` if there is one, otherwise the version the BOM manages. A
-version equal to the one in the version catalog is also accepted. Coordinates the BOM does not
-manage and that have no pin are not checked.
+It reads the dependencies and constraints declared on `api`, `implementation`, `compileOnly`,
+`compileOnlyApi`, `runtimeOnly`, `testImplementation`, `testCompileOnly` and `testRuntimeOnly`. It fails
+when:
+
+- a declared version differs from the fleet `force()` pin in `openbank.dependency-vulnerability-pins`,
+  or, without a pin, from the version the BOM manages, including a version taken from the version catalog;
+- a fleet pin is below the BOM's version, unless the plugin's `fleetPinsBelowBom` names it;
+- there is no declaration it can compare;
+- an exception no longer matches anything.
+
+Limits: dependencies on other configurations are not read. A version set only through `prefer` or
+another rich constraint without a required version is not seen. Coordinates that neither the BOM
+manages nor a pin covers, and the `org.jetbrains.kotlin` group (its version follows the compiler), are
+not checked. Versions are ordered by their numeric parts, ignoring qualifiers.
 
 Fix a failure by changing the literal; never downgrade to satisfy it. A new version also needs its
 entries in `gradle/verification-metadata.xml`. When a declaration has to differ, add an exception
@@ -207,5 +216,4 @@ bomAlignment {
 }
 ```
 
-An exception that no longer matches a differing declaration also fails the task, so remove it once
-the version is aligned.
+Remove an exception once the version is aligned.
