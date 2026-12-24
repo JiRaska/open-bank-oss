@@ -17,10 +17,14 @@ import org.jboss.logging.Logger
 import java.time.Clock
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import java.util.UUID
 
 /**
  * Claims an MT103 before the scheme call (#19437). A message that may already have been sent
  * stays VALIDATED. The claim is cleared only when the gateway proves the request never left.
+ *
+ * The debtor standing check (#15724) is the last thing before the claim. A message that already
+ * carries a claim is returned before that check, so it can never be rejected by it.
  */
 @ApplicationScoped
 class SwiftSchemeDispatch(
@@ -28,6 +32,7 @@ class SwiftSchemeDispatch(
     private val schemeGatewayPort: SchemeGatewayPort,
     private val objectMapper: ObjectMapper,
     private val clock: Clock,
+    private val standing: SwiftDebtorStanding,
 ) {
     private val log = Logger.getLogger(SwiftSchemeDispatch::class.java)
 
@@ -37,6 +42,7 @@ class SwiftSchemeDispatch(
             log.warnf("SWIFT message %s may already have been sent; holding in VALIDATED", message.id)
             return message
         }
+        standing.stop(message)?.let { return it }
         // Postgres stores microseconds. The booking write compares the in-memory claim with the
         // reloaded row, so the claim timestamp must already be at that precision.
         val claimedAt = Instant.now(clock).truncatedTo(ChronoUnit.MICROS)
@@ -71,6 +77,9 @@ class SwiftSchemeDispatch(
             repo.saveWithOutbox(updated, event)
         }
     }
+
+    /** Screening holds [id] for a person, so the standing retry must not pick it up again. */
+    suspend fun cancelStandingRetry(id: UUID) = standing.cancelRetry(id)
 
     private fun rejectionOf(accepted: Boolean, reasonCode: String?): String? =
         if (accepted) null else "scheme reject (pacs.002): ${reasonCode ?: "unspecified"}"

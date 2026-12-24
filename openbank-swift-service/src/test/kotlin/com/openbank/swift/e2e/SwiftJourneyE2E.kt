@@ -234,7 +234,7 @@ class SwiftJourneyE2E {
               "currency": "EUR",
               "amountMinorUnits": $amountMinorUnits,
               "orderingCustomerAccount": "CZ6508000000192000145399",
-              "orderingCustomerAccountId": null,
+              "orderingCustomerAccountId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
               "orderingCustomerName": "Alice Example",
               "beneficiaryAccount": "DE89370400440532013000",
               "beneficiaryName": "Berlin Utility",

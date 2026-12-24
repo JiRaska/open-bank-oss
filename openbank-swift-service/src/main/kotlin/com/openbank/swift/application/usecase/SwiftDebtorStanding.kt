@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+package com.openbank.swift.application.usecase
+
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.swift.application.port.out.AccountStandingPort
+import com.openbank.swift.application.port.out.DebtorStanding
+import com.openbank.swift.application.port.out.DebtorStandingOutcome
+import com.openbank.swift.application.port.out.RedriveBackoff
+import com.openbank.swift.application.port.out.SwiftDebtorStandingMetrics
+import com.openbank.swift.application.port.out.SwiftDebtorStandingRetryPort
+import com.openbank.swift.application.port.out.SwiftRepository
+import com.openbank.swift.domain.model.SwiftMessage
+import com.openbank.swift.domain.model.SwiftStatus
+import jakarta.enterprise.context.ApplicationScoped
+import org.eclipse.microprofile.config.inject.ConfigProperty
+import org.jboss.logging.Logger
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.util.UUID
+
+/**
+ * The last check before an MT103 is claimed for the scheme (#15724, ADR-0374): may the ordering
+ * customer's account be debited right now? Only a definite yes lets the message go. A definite no
+ * rejects it unsent. No answer keeps it VALIDATED and schedules a bounded retry, and a message
+ * still without an answer after the last retry is rejected unsent.
+ *
+ * Bank-own transfers (pacs.009) debit no customer account and do not pass through here.
+ */
+@ApplicationScoped
+class SwiftDebtorStanding(
+    private val standing: AccountStandingPort,
+    private val retry: SwiftDebtorStandingRetryPort,
+    private val repo: SwiftRepository,
+    private val metrics: SwiftDebtorStandingMetrics,
+    private val objectMapper: ObjectMapper,
+    private val clock: Clock,
+    private val policy: DebtorStandingRetryPolicy,
+) {
+    private val log = Logger.getLogger(SwiftDebtorStanding::class.java)
+
+    /** Null when [message] may go to the scheme; otherwise the message as it now stands, unsent. */
+    suspend fun stop(message: SwiftMessage): SwiftMessage? {
+        val answer = message.orderingCustomerAccountId?.let { standing.debtorStanding(it) } ?: DebtorStanding.REFUSED
+        return when (answer) {
+            DebtorStanding.ALLOWED -> {
+                metrics.record(DebtorStandingOutcome.ALLOWED)
+                null
+            }
+
+            DebtorStanding.REFUSED -> reject(message, DebtorStandingOutcome.REFUSED)
+
+            DebtorStanding.UNAVAILABLE -> defer(message)
+        }
+    }
+
+    /** Ends the retries: no answer was obtained, so [message] is rejected without being sent. */
+    suspend fun exhaust(message: SwiftMessage): SwiftMessage = reject(message, DebtorStandingOutcome.EXHAUSTED)
+
+    /** Takes the message off the retry schedule because something else now holds it. */
+    suspend fun cancelRetry(id: UUID) = retry.cancel(id)
+
+    private suspend fun defer(message: SwiftMessage): SwiftMessage {
+        metrics.record(DebtorStandingOutcome.UNAVAILABLE)
+        val outcome = retry.defer(message.id, Instant.now(clock), policy.toBackoff())
+        if (outcome?.exhausted == true) return exhaust(message)
+        log.warnf("SWIFT message %s not sent: no debtor standing answer; next check at %s", message.id, outcome?.nextAt)
+        return repo.findById(message.id) ?: message
+    }
+
+    private suspend fun reject(message: SwiftMessage, outcome: DebtorStandingOutcome): SwiftMessage {
+        val rejected = message.copy(
+            status = SwiftStatus.REJECTED,
+            rejectionReason = REJECTION_REASON,
+            updatedAt = Instant.now(clock),
+        )
+        val stored = repo.rejectUndispatched(rejected, swiftStatusChangedEvent(objectMapper, rejected))
+        if (stored.status == SwiftStatus.REJECTED) {
+            metrics.record(outcome)
+            log.warnf("SWIFT message %s rejected unsent (debtor standing: %s)", message.id, outcome.label)
+        } else {
+            log.warnf("SWIFT message %s was already %s; not rejected", message.id, stored.status)
+        }
+        return stored
+    }
+
+    companion object {
+        /**
+         * The same text for every rejection made here. It reaches the customer, so it must not say
+         * whether the account is restricted, closed or merely could not be checked.
+         */
+        const val REJECTION_REASON = "PAYMENT_NOT_EXECUTED"
+    }
+}
+
+/** Retry bounds of the standing check: `max-retries` checks after the first one, then rejected. */
+@ApplicationScoped
+class DebtorStandingRetryPolicy(
+    @ConfigProperty(name = "openbank.swift.debtor-standing-retry.backoff-base", defaultValue = "PT1M")
+    private val base: Duration,
+    @ConfigProperty(name = "openbank.swift.debtor-standing-retry.backoff-max", defaultValue = "PT15M")
+    private val max: Duration,
+    @ConfigProperty(name = "openbank.swift.debtor-standing-retry.max-retries", defaultValue = "6")
+    private val maxRetries: Int,
+) {
+    fun toBackoff() = RedriveBackoff(base, max, maxRetries)
+}

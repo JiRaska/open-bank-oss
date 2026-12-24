@@ -21,7 +21,7 @@ info:
   # riskClass, payloadRef — all optional) on ApprovalResponse.
   # 1.9 -> 1.10: additive — SwiftMessage.schemeDispatchedAt, set before an MT103 is handed to the
   # scheme. A VALIDATED message with this field set may already have been sent and is not submitted again.
-  version: "1.10.0"
+  version: "1.11.0"
   description: |
     SWIFT MT/MX message dispatch, acknowledgement, and status tracking.
     Supports MT103 (customer credit transfer), MT202 (bank transfer), MT900/910/940/950 (confirmations/statements).
@@ -382,6 +382,12 @@ components:
           example: "CZ6508000000192000145399"
         orderingCustomerAccountId:
           type: string
+          nullable: true
+          description: >-
+            Id of the account the transfer debits. Required when `messageType` is MT103: such a
+            message without it is a 400 `VALIDATION_ERROR` and nothing is stored. Optional for
+            every other message type.
+          example: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
         orderingCustomerName:
           type: string
           nullable: true
@@ -488,6 +494,9 @@ components:
         rejectionReason:
           type: string
           nullable: true
+          description: >-
+            Why the message is REJECTED. `PAYMENT_NOT_EXECUTED` means it was not sent and nothing
+            was booked; no further detail is given.
         schemeDispatchedAt:
           type: string
           format: date-time
@@ -517,10 +526,10 @@ components:
       enum: [PENDING, VALIDATED, SENT, ACKNOWLEDGED, REJECTED, FAILED, COMPLETED]
       description: |
         - PENDING: Received, awaiting validation
-        - VALIDATED: Passed BIC/format checks, queued for dispatch
+        - VALIDATED: Passed BIC/format checks, not yet released to the scheme
         - SENT: Dispatched to SWIFT network
         - ACKNOWLEDGED: ACK received from receiving bank
-        - REJECTED: Rejected by receiving bank
+        - REJECTED: Rejected by the receiving bank, or by this service before it was sent
         - FAILED: Internal processing failure
         - COMPLETED: Settled end-to-end; the terminal success state the
           `swift.message.status-changed` event carries (see the committed pact)

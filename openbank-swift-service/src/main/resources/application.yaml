@@ -74,6 +74,12 @@ quarkus:
       url: ${SANCTIONS_SERVICE_URL:http://localhost:8123}
       connect-timeout: 2000
       read-timeout: 5000
+    # #15724: may the ordering customer's account be debited, asked right before an MT103 release.
+    account-service:
+      url: ${ACCOUNT_SERVICE_URL:http://localhost:8100}
+      connect-timeout: 1000
+      read-timeout: 2000
+      scope: jakarta.inject.Singleton
     # AML case store, opened by the sanctions gate on a hit or when screening is unavailable.
     aml-service:
       url: ${AML_SERVICE_URL:http://localhost:8117}
@@ -149,6 +155,9 @@ quarkus:
     swift:
       settlement-redrive:
         enabled: false
+      # Off for the same reason; SwiftDebtorStandingRetryIT turns the real scheduler on in its profile.
+      debtor-standing-retry:
+        enabled: false
       institution-transfer:
         resolution:
           enabled: false
@@ -198,6 +207,17 @@ openbank:
       backoff-base: PT2M
       backoff-max: PT1H
       max-attempts: 10
+      batch-size: 20
+    # #15724: an MT103 with no debtor standing answer stays VALIDATED and is checked again after
+    # 1, 2, 4, 8, 15 and 15 minutes, then rejected unsent.
+    debtor-standing-retry:
+      enabled: ${SWIFT_DEBTOR_STANDING_RETRY_ENABLED:true}
+      every: 30s
+      delayed: 30s
+      lease: PT5M
+      backoff-base: PT1M
+      backoff-max: PT15M
+      max-retries: 6
       batch-size: 20
   rate-limit:
     enabled: true
@@ -309,6 +329,20 @@ authz:
           pem:
             certs: /mnt/aml-tls/ca.crt
         protocols: TLSv1.3
+      # account-service's 8443 listener, same client certificate, mounted at /mnt/account-tls.
+      account-authority:
+        reload-period: 1h
+        key-store:
+          pem:
+            client:
+              cert: /mnt/account-tls/tls.crt
+              key: /mnt/account-tls/tls.key
+        trust-store:
+          pem:
+            certs: /mnt/account-tls/ca.crt
+        protocols: TLSv1.3
     rest-client:
+      account-service:
+        tls-configuration-name: account-authority
       aml-service:
         tls-configuration-name: aml-authority

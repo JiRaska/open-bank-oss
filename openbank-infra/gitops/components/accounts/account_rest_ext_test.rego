@@ -136,6 +136,7 @@ b5_grants := {
 	"document": {"reason": "service-document-account-read", "actions": {"account.list"}},
 	"lending": {"reason": "service-lending-account-read", "actions": {"account.list"}},
 	"party": {"reason": "service-party-account-read", "actions": {"account.list"}},
+	"swift": {"reason": "service-swift-account-read", "actions": {"account.read"}},
 	"tax-reporting": {"reason": "service-tax-reporting-account-read", "actions": {"account.list"}},
 }
 
@@ -664,4 +665,22 @@ test_client_document_erase_without_elevation_unchanged if {
 
 test_elevation_write_counsel_keeps_client_document_inventory if {
 	rest.allow.reason == "legal-protected-account" with input as elevated_input("account.protected.client-document-inventory", ["ROLE_LEGAL_COUNSEL"], elevation_attrs("WRITE", ["ROLE_LEGAL_COUNSEL"], 600))
+}
+
+# --- #15724: swift-service reads one account before an MT103 release and does nothing else ---
+
+test_swift_account_read_needs_the_exact_machine_identity if {
+	rest.allow.reason == "service-swift-account-read" with input as {"principal": sa_api("swift"), "action": "account.read"}
+		with data.rules as b5_rules
+
+	# A person, or another machine, does not get the grant by resembling the name.
+	every p in [
+		sa_api("swift-x"),
+		sa_api("swif"),
+		object.union(sa_api("swift"), {"service_account": false}),
+		object.union(sa_api("swift"), {"type": "ANONYMOUS"}),
+	] {
+		not "service-swift-account-read" in rest.allowed_reasons with input as {"principal": p, "action": "account.read"}
+			with data.rules as b5_rules
+	}
 }

@@ -187,3 +187,28 @@ obnoví před expirací; bez této volby by proces dál předkládal ten starý,
 neodmítla, zatímco všechny signály expirace měřily obnovený Secret a hlásily zelenou. Po obnově
 se nový certifikát použije do hodiny, bez restartu. Gate `tls-certificate-reload` hlídá, aby
 žádná taková konfigurace nevypadla.
+
+## Kontrola účtu plátce před odesláním MT103 (#15724)
+
+Těsně před odesláním MT103 do schématu se služba zeptá account-service
+(`GET /api/v1/accounts/{accountId}`, mTLS na 8443, vlastní strojová identita), zda lze účet plátce
+zatížit.
+
+| Odpověď | Výsledek |
+|---|---|
+| ACTIVE a `standing.mayDebit = true` | Zpráva se zabere a odešle. |
+| `standing.mayDebit = false` | `REJECTED`, důvod `PAYMENT_NOT_EXECUTED`. Neodesláno, nezaúčtováno. |
+| Žádná použitelná odpověď: nedostupná služba, neznámý účet, neúplná odpověď, neaktuální data o omezeních | Zůstává `VALIDATED`, neodeslaná, a kontrola se opakuje. |
+
+`SwiftDebtorStandingRetryScheduler` opakuje kontrolu po 1, 2, 4, 8, 15 a 15 minutách
+(`openbank.swift.debtor-standing-retry.*`), včetně sankčního screeningu. Po poslední je zpráva
+`REJECTED` se stejným důvodem. Důvod zákazníkovi nikdy neprozradí, o který případ šlo; rozliší ho
+metrika `openbank_swift_debtor_standing_total{outcome}`. Alarmy: `SwiftDebtorStandingUnavailable`
+a `SwiftDebtorStandingExhausted`.
+
+Do plánu zařazuje zprávu jen tato kontrola (`debtor_standing_next_at`). Zpráva `VALIDATED` s NULL
+čeká z jiného důvodu a plánovač ji nikdy nevezme. Zpráva s vyplněným `scheme_dispatched_at` se
+nekontroluje, neopakuje ani neodmítá. Vlastní převody banky (pacs.009) nezatěžují účet zákazníka a
+nekontrolují se.
+
+MT103 bez `orderingCustomerAccountId` je odmítnuta se stavem 400.

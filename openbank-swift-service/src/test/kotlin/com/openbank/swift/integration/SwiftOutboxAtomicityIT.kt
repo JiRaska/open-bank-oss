@@ -108,16 +108,15 @@ class SwiftOutboxAtomicityIT {
     }
 
     /**
-     * Mirrors `SettlementAdapter`'s own rule rather than inventing a switch: a message with no
-     * `orderingCustomerAccountId` cannot be booked, so it stays SENT. That is what gives this test
-     * one message that exercises write path 1 alone and one that exercises both.
+     * Books every message except one for [UNBOOKED_ACCOUNT_ID], which stays SENT. That is what gives
+     * this test one message that exercises write path 1 alone and one that exercises both.
      */
     @Alternative
     @ApplicationScoped
     class AccountIdDrivenSettlement : SettlementPort {
         override suspend fun settle(message: SwiftMessage) = SettlementOutcome(
-            settled = message.orderingCustomerAccountId != null,
-            transactionId = message.orderingCustomerAccountId?.let { UUID.randomUUID() },
+            settled = message.orderingCustomerAccountId != UNBOOKED_ACCOUNT_ID,
+            transactionId = UUID.randomUUID().takeIf { message.orderingCustomerAccountId != UNBOOKED_ACCOUNT_ID },
         )
     }
 
@@ -134,9 +133,9 @@ class SwiftOutboxAtomicityIT {
     @Test
     @TestSecurity(user = ACTOR_ID, roles = ["ROLE_PAYMENTS"])
     fun `the scheme-verdict write commits the message row and its outbox row in one transaction`() {
-        // No orderingCustomerAccountId, so settlement is a no-op and the message ends at SENT with
+        // The stub ledger books nothing for this account, and the message ends at SENT with
         // exactly one outbox row — write path 1 in isolation.
-        val messageId = send(orderingCustomerAccountId = null, expectedStatus = "SENT")
+        val messageId = send(orderingCustomerAccountId = UNBOOKED_ACCOUNT_ID, expectedStatus = "SENT")
 
         val pairs = writersOf(messageId)
         assertThat(pairs)
@@ -230,9 +229,8 @@ class SwiftOutboxAtomicityIT {
     }
 
     /** Drives the real `POST /api/v1/swift` and returns the persisted message id. */
-    private fun send(orderingCustomerAccountId: UUID?, expectedStatus: String): UUID {
+    private fun send(orderingCustomerAccountId: UUID, expectedStatus: String): UUID {
         val reference = "TRX-${UUID.randomUUID().toString().take(REFERENCE_SUFFIX_LENGTH)}"
-        val orderingAccountIdJson = orderingCustomerAccountId?.let { "\"$it\"" } ?: "null"
         val response = Given {
             contentType("application/json")
             body(
@@ -248,7 +246,7 @@ class SwiftOutboxAtomicityIT {
                   "currency": "EUR",
                   "amountMinorUnits": 125000,
                   "orderingCustomerAccount": "DE89370400440532013000",
-                  "orderingCustomerAccountId": $orderingAccountIdJson,
+                  "orderingCustomerAccountId": "$orderingCustomerAccountId",
                   "orderingCustomerName": "Alice",
                   "beneficiaryAccount": "GB33BUKB20201555555555",
                   "beneficiaryName": "Bob",
@@ -273,13 +271,16 @@ class SwiftOutboxAtomicityIT {
         return UUID.fromString(body.path("id"))
     }
 
-    private companion object {
-        const val ACTOR_ID = "00000000-0000-0000-0000-000000000099"
+    companion object {
+        /** The stub ledger never books a message for this account. */
+        val UNBOOKED_ACCOUNT_ID: UUID = UUID.fromString("00000000-0000-4000-8000-00000000dead")
+
+        private const val ACTOR_ID = "00000000-0000-0000-0000-000000000099"
 
         /** `swift_messages.transaction_reference` is `varchar(16)`; `TRX-` + 12 hex fills it exactly. */
-        const val REFERENCE_SUFFIX_LENGTH = 12
+        private const val REFERENCE_SUFFIX_LENGTH = 12
 
         /** The wire value `SwiftService` stamps on both outbox rows — the subject. */
-        const val STATUS_CHANGED = "swift.message.status-changed"
+        private const val STATUS_CHANGED = "swift.message.status-changed"
     }
 }

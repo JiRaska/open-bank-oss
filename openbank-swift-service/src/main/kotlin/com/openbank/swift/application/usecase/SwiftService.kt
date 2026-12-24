@@ -96,6 +96,12 @@ class SwiftService(
     }
 
     /**
+     * #15724 retry entry: run the release path again for a message that got no debtor standing
+     * answer. The same gates apply as on the first pass, and the scheme claim still allows one submission.
+     */
+    suspend fun release(message: SwiftMessage): SwiftMessage = submitToScheme(message)
+
+    /**
      * ADR-0104 D4 + ADR-0108: build a real `pacs.008` from the validated MT103 fields and submit
      * it to the scheme gateway. `ACSC` → SENT → settlement booked → COMPLETED;
      * `RJCT` → REJECTED. Fails closed: gateway unreachable → payment stays VALIDATED. No-op
@@ -108,6 +114,7 @@ class SwiftService(
             SwiftScreeningVerdict.RELEASE -> Unit
             SwiftScreeningVerdict.HOLD -> {
                 log.warnf("SWIFT message %s held in VALIDATED by sanctions screening", message.id)
+                schemeDispatch.cancelStandingRetry(message.id)
                 return message
             }
             SwiftScreeningVerdict.REJECT -> {
@@ -116,7 +123,8 @@ class SwiftService(
                     rejectionReason = SANCTIONS_REJECTION_REASON,
                     updatedAt = Instant.now(clock),
                 )
-                return repo.saveWithOutbox(rejected, statusChangedEvent(rejected))
+                // Conditional: a retry that lost the race to a dispatched message must not reject it.
+                return repo.rejectUndispatched(rejected, statusChangedEvent(rejected))
             }
         }
         val persisted = schemeDispatch.dispatch(message)

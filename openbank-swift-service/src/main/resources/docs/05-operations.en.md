@@ -195,3 +195,29 @@ Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.str
 ## Telemetry export settings
 
 The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.
+
+## Debtor standing before an MT103 release (#15724)
+
+Right before an MT103 is claimed for the scheme, the service asks account-service
+(`GET /api/v1/accounts/{accountId}`, mTLS on 8443, own machine identity) whether the ordering
+customer's account may be debited.
+
+| Answer | Result |
+|---|---|
+| ACTIVE and `standing.mayDebit = true` | The message is claimed and submitted. |
+| `standing.mayDebit = false` | `REJECTED`, reason `PAYMENT_NOT_EXECUTED`. Not sent, not booked. |
+| No usable answer: unreachable, unknown account, incomplete response, restriction data not current | Stays `VALIDATED`, unsent, and is checked again. |
+
+`SwiftDebtorStandingRetryScheduler` checks waiting messages again after 1, 2, 4, 8, 15 and 15
+minutes (`openbank.swift.debtor-standing-retry.*`), sanctions screening included. After the last
+one the message is `REJECTED` with the same reason. The reason never tells the customer which case
+it was; the metric does: `openbank_swift_debtor_standing_total{outcome}` with `allowed`, `refused`,
+`unavailable`, `exhausted` and `retry-error`. Alerts: `SwiftDebtorStandingUnavailable` and
+`SwiftDebtorStandingExhausted`.
+
+Only the check itself puts a message on the schedule (`debtor_standing_next_at`). A `VALIDATED`
+message with NULL there is held for another reason and is never picked up. A message with
+`scheme_dispatched_at` set is never checked, retried or rejected by this. Bank-own transfers
+(pacs.009) debit no customer account and are not checked.
+
+An MT103 without `orderingCustomerAccountId` is refused with 400.

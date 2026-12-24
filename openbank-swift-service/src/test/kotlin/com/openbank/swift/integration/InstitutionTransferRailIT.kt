@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.iso20022.Iso20022ValidationResult
 import com.openbank.libs.iso20022.Iso20022Validator
 import com.openbank.libs.iso20022.Pacs009Builder
+import com.openbank.swift.application.port.out.DebtorStanding
 import com.openbank.swift.application.port.out.InstitutionTransferSubmission
 import com.openbank.swift.application.port.out.InstitutionTransferVerdict
 import com.openbank.swift.application.port.out.SchemeGatewayPort
@@ -148,6 +149,21 @@ class InstitutionTransferRailIT {
         source.runOnVertxContext(true)
         source.send(message)
         return outcome.get(WAIT_SECONDS, TimeUnit.SECONDS)
+    }
+
+    /** #15724: a bank-own transfer debits no customer account, so the MT103 debtor check must not touch it. */
+    @Test
+    fun `a bank-own transfer settles without a debtor check even when every account would be refused`() {
+        val callsBefore = StubAccountStandingPort.calls.get()
+        StubAccountStandingPort.everyAccount = DebtorStanding.REFUSED
+        try {
+            val m = release(amount = "1250.00")
+            assertThat(deliver(InstitutionTransferFixtures.json(m))).isTrue()
+            assertThat(transferRow(UUID.fromString(m["paymentId"] as String))!!.status).isEqualTo("SETTLED")
+        } finally {
+            StubAccountStandingPort.everyAccount = DebtorStanding.ALLOWED
+        }
+        assertThat(StubAccountStandingPort.calls.get()).isEqualTo(callsBefore)
     }
 
     @Test

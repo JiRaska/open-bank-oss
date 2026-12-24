@@ -1,0 +1,110 @@
+# SPDX-License-Identifier: Apache-2.0
+# Behavioural tests for the MT103 debtor standing alerts (#15724): must-fire cases on series that
+# start at 0, and controls that must stay silent.
+rule_files:
+  - payments-openbank-swift-alerts.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "repeated missing answers warn"
+    input_series:
+      - series: 'openbank_swift_debtor_standing_total{outcome="unavailable",pod="swift-a"}'
+        values: "0x5 1+1x30"
+      - series: 'openbank_swift_debtor_standing_total{outcome="exhausted",pod="swift-a"}'
+        values: "0x60"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: SwiftDebtorStandingUnavailable
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: swift
+            exp_annotations:
+              subject_period: continuous
+              absence: "covered-by:SwiftDebtorStandingMetricAbsent"
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-swift-service/src/main/resources/docs/05-operations.en.md#debtor-standing-before-an-mt103-release-15724"
+              summary: "MT103 releases are waiting for an account answer"
+              description: "swift-service repeatedly got no usable answer from account-service about whether an ordering customer's account may be debited. The messages stay VALIDATED and unsent and are checked again; each is rejected unsent when its retries run out. Check account-service, the policy grant of service-account-openbank-swift and the freshness of the account restriction data."
+      - eval_time: 20m
+        alertname: SwiftDebtorStandingExhausted
+        exp_alerts: []
+
+  - interval: 1m
+    name: "a single missing answer does not warn"
+    input_series:
+      - series: 'openbank_swift_debtor_standing_total{outcome="unavailable",pod="swift-a"}'
+        values: "0x5 1x50"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: SwiftDebtorStandingUnavailable
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: SwiftDebtorStandingUnavailable
+        exp_alerts: []
+
+  - interval: 1m
+    name: "the first exhausted message is critical, then clears"
+    input_series:
+      - series: 'openbank_swift_debtor_standing_total{outcome="exhausted",pod="swift-a"}'
+        values: "0x5 1x80"
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: SwiftDebtorStandingExhausted
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: swift
+            exp_annotations:
+              subject_period: continuous
+              absence: "covered-by:SwiftDebtorStandingMetricAbsent"
+              for_zero_reason: "each increase is one payment that was finally rejected; a for: would only delay the page"
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-swift-service/src/main/resources/docs/05-operations.en.md#debtor-standing-before-an-mt103-release-15724"
+              summary: "An MT103 was rejected unsent because no account answer arrived"
+              description: "swift-service rejected at least one MT103 after its bounded retries got no answer from account-service. Nothing was sent or booked. Restore the account read first; the customer may then submit the payment again."
+      - eval_time: 60m
+        alertname: SwiftDebtorStandingExhausted
+        exp_alerts: []
+
+  - interval: 1m
+    name: "allowed and refused answers are ordinary"
+    input_series:
+      - series: 'openbank_swift_debtor_standing_total{outcome="allowed",pod="swift-a"}'
+        values: "0+5x60"
+      - series: 'openbank_swift_debtor_standing_total{outcome="refused",pod="swift-a"}'
+        values: "0+5x60"
+      - series: 'openbank_swift_debtor_standing_total{outcome="unavailable",pod="swift-a"}'
+        values: "0x60"
+      - series: 'openbank_swift_debtor_standing_total{outcome="exhausted",pod="swift-a"}'
+        values: "0x60"
+      - series: 'openbank_swift_debtor_standing_total{outcome="retry-error",pod="swift-a"}'
+        values: "0x60"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: SwiftDebtorStandingUnavailable
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: SwiftDebtorStandingExhausted
+        exp_alerts: []
+
+  - interval: 1m
+    name: "a missing metric is reported, a metric at zero is not"
+    input_series:
+      - series: 'openbank_swift_debtor_standing_total{outcome="allowed",pod="swift-a"}'
+        values: "0x30 _x120"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: SwiftDebtorStandingMetricAbsent
+        exp_alerts: []
+      - eval_time: 120m
+        alertname: SwiftDebtorStandingMetricAbsent
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: swift
+            exp_annotations:
+              subject_period: continuous
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-swift-service/src/main/resources/docs/05-operations.en.md#debtor-standing-before-an-mt103-release-15724"
+              summary: "MT103 debtor standing is not measured"
+              description: "swift-service exports no openbank_swift_debtor_standing_total although every outcome is registered at 0 at startup. The two alerts above cannot fire. Check the running image version and the metrics scrape."

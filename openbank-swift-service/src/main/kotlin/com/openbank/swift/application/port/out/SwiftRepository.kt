@@ -30,6 +30,12 @@ interface SwiftRepository : SwiftBookingWrites {
      */
     suspend fun claimSchemeDispatch(id: UUID, dispatchedAt: java.time.Instant): Boolean
 
+    /**
+     * Stores the REJECTED [msg] and [outbox] in one transaction, only while the stored message is
+     * VALIDATED and unclaimed. Otherwise nothing is written. Returns the message as stored.
+     */
+    suspend fun rejectUndispatched(msg: SwiftMessage, outbox: SwiftOutboxMessage): SwiftMessage
+
     /** Clears the claim only after the gateway proved the request never left. */
     suspend fun clearSchemeDispatch(id: UUID)
 }

@@ -64,19 +64,52 @@ class SwiftRepositoryImpl(
     override suspend fun findByStatus(status: SwiftStatus) =
         Panache.withSession { find("status", status).list() }.awaitSuspending().map { it.toDomain() }
 
+    /**
+     * Also ends the debtor standing retry (#15724), so a message whose claim is later cleared is held
+     * and not picked up by that sweep.
+     */
     override suspend fun claimSchemeDispatch(id: UUID, dispatchedAt: java.time.Instant): Boolean =
         Panache.withTransaction {
-            update(
-                "schemeDispatchedAt = ?1 where id = ?2 and schemeDispatchedAt is null and status = ?3",
-                dispatchedAt,
-                id,
-                SwiftStatus.VALIDATED,
-            )
+            Panache.getSession().chain { session ->
+                session.createNativeMutationQuery(CLAIM_SQL)
+                    .setParameter("dispatchedAt", dispatchedAt)
+                    .setParameter("id", id)
+                    .executeUpdate()
+            }
         }.awaitSuspending() == 1
+
+    override suspend fun rejectUndispatched(msg: SwiftMessage, outbox: SwiftOutboxMessage): SwiftMessage =
+        Panache.withTransaction {
+            Panache.getSession().chain { session ->
+                session.createNativeMutationQuery(REJECT_SQL)
+                    .setParameter("reason", msg.rejectionReason)
+                    .setParameter("updatedAt", msg.updatedAt)
+                    .setParameter("id", msg.id)
+                    .executeUpdate()
+                    .chain { updated ->
+                        if (updated == 1) {
+                            outboxRepoImpl.persistWithinCurrentTransaction(outbox).replaceWith(updated)
+                        } else {
+                            Uni.createFrom().item(updated)
+                        }
+                    }
+                    .chain { _ -> session.find(SwiftMessageEntity::class.java, msg.id) }
+            }
+        }.awaitSuspending()?.toDomain() ?: error("SWIFT message not found: ${msg.id}")
 
     override suspend fun clearSchemeDispatch(id: UUID) {
         Panache.withTransaction {
             update("schemeDispatchedAt = null where id = ?1", id)
         }.awaitSuspending()
+    }
+
+    private companion object {
+        const val UNSENT = "id = :id AND scheme_dispatched_at IS NULL AND status = 'VALIDATED'"
+
+        const val CLAIM_SQL = "UPDATE swift_messages SET scheme_dispatched_at = :dispatchedAt, " +
+            "debtor_standing_next_at = NULL WHERE $UNSENT"
+
+        const val REJECT_SQL = "UPDATE swift_messages SET status = 'REJECTED', rejection_reason = :reason, " +
+            "updated_at = :updatedAt, debtor_standing_next_at = NULL, version = version + 1 WHERE $UNSENT"
     }
 }
