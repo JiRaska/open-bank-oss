@@ -1135,6 +1135,7 @@
       "protocol": "openid-connect",
       "bearerOnly": false,
       "defaultClientScopes": [
+        "basic",
         "profile",
         "roles"
       ],
