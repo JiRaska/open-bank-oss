@@ -16,9 +16,9 @@ import com.openbank.party.domain.model.PartyErasureHold
 import com.openbank.party.domain.model.PartyErasureHoldConflictException
 import com.openbank.party.domain.model.PartyErasureStatus
 import com.openbank.party.domain.model.PartyEvent
+import com.openbank.party.domain.model.PartyStatus
 import com.openbank.party.infrastructure.persistence.entity.PartyEntity
 import com.openbank.party.infrastructure.persistence.entity.PartyErasureHoldEntity
-import com.openbank.party.infrastructure.persistence.entity.PartyErasureRequestEntity
 import io.quarkus.hibernate.reactive.panache.Panache
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
@@ -103,16 +103,16 @@ class PartyErasureRepositoryImpl(private val parties: PartyRepositoryImpl, priva
     )
 
     override suspend fun placeHold(hold: PartyErasureHold): Boolean = tx { session ->
-        PartyErasureRows(session, hold.partyId).lockParty()
-            .chain { party -> session.find(PartyErasureRequestEntity::class.java, hold.partyId).map { party to it } }
-            .chain { (party, erased) ->
-                if (erased != null) throw PartyErasureHoldConflictException("The party has already been erased")
-                if (party == null) {
-                    Uni.createFrom().item(false)
-                } else {
-                    session.persist(hold.toEntity()).replaceWith(true)
-                }
+        PartyErasureRows(session, hold.partyId).lockParty().chain { party ->
+            if (party?.status == PartyStatus.CLOSED.name) {
+                throw PartyErasureHoldConflictException("The party has already been erased")
             }
+            if (party == null) {
+                Uni.createFrom().item(false)
+            } else {
+                session.persist(hold.toEntity()).replaceWith(true)
+            }
+        }
     }
 
     override suspend fun releaseHold(partyId: UUID, holdId: UUID, by: String, at: Instant): PartyErasureHold? =
