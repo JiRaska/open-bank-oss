@@ -120,9 +120,27 @@ class SingleTransactionGuardTest {
 
     @ParameterizedTest
     @EnumSource(Message::class)
-    fun `accepts a sibling extension element`(message: Message) {
+    fun `refuses a transaction in a second message container`(message: Message) {
+        val container = "<x:Container xmlns:x=\"urn:example:other\"><x:${message.txElement}/></x:Container>"
+        assertRefused(message, message.sample().replace("</Document>", "$container</Document>"))
+    }
+
+    @ParameterizedTest
+    @EnumSource(Message::class)
+    fun `refuses a transaction nested in an extension element`(message: Message) {
         val end = "</${message.txElement}>"
-        message.read(message.sample().replace(end, "$end<x:Extension xmlns:x=\"urn:example:other\"/>"))
+        val extension = "<SplmtryData><x:${message.txElement} xmlns:x=\"urn:example:other\"/></SplmtryData>"
+        assertRefused(message, message.sample().replace(end, "$end$extension"))
+    }
+
+    @ParameterizedTest
+    @EnumSource(Message::class)
+    fun `accepts ordinary extension elements`(message: Message) {
+        val end = "</${message.txElement}>"
+        val extension = "<SplmtryData><Envlp><x:Note xmlns:x=\"urn:example:other\">n</x:Note></Envlp></SplmtryData>"
+        val xml = message.sample().replace(end, "$extension$end$extension")
+        assertThat(xml).contains(extension)
+        message.read(xml)
     }
 
     @ParameterizedTest

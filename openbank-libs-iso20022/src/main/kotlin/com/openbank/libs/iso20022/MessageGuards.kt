@@ -10,21 +10,20 @@ import java.math.BigDecimal
 // The readers return ONE transaction, so a message carrying more must be refused rather than
 // answered from its first: the rest would be dropped with nothing to show for it.
 
-/** The only [local] element of the message; `GrpHdr/NbOfTxs`, when present, must say 1 too. */
+/**
+ * The message's one [local] element. Refused: none in [namespace]; more than one element of that local name
+ * anywhere in the document, whatever its namespace or depth; a `GrpHdr/NbOfTxs` that is not numerically 1.
+ */
 internal fun Element.singleTransaction(namespace: String, local: String, fail: (String) -> Nothing): Element {
     val found = getElementsByTagNameNS(namespace, local)
     if (found.length == 0) fail("missing required element: $local")
-    if (found.length > 1) fail("carries ${found.length} $local elements, exactly one is supported")
+    // Counted in any namespace: a look-alike elsewhere would never be read, so it must not pass unnoticed.
+    val total = getElementsByTagNameNS("*", local).length
+    if (total > 1) fail("carries $total $local elements, exactly one is supported")
     val header = getElementsByTagNameNS(namespace, "GrpHdr").item(0) as? Element
     val declared = header?.getElementsByTagNameNS(namespace, "NbOfTxs")?.item(0)?.textContent?.trim()
     if (declared != null && !(COUNT.matches(declared) && declared.toLong() == 1L)) fail("declares NbOfTxs other than 1")
-    val transaction = found.item(0) as Element
-    // A same-named sibling in another namespace would never be read, so it must not pass unnoticed.
-    val siblings = transaction.parentNode.childNodes
-    if ((0 until siblings.length).count { siblings.item(it).localName == local } > 1) {
-        fail("carries a second $local element in another namespace")
-    }
-    return transaction
+    return found.item(0) as Element
 }
 
 /** A positive ISO 20022 amount: plain decimal notation, at most 18 digits of which 5 are fraction. */
