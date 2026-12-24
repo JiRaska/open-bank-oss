@@ -13,8 +13,6 @@ import com.openbank.party.application.port.`in`.PartyMandateRejectedException
 import com.openbank.party.application.port.out.GdprAggregationAuthException
 import com.openbank.party.application.usecase.PartyMergeRejectedException
 import com.openbank.party.domain.model.AmlProfileNotApplicableException
-import com.openbank.party.domain.model.PartyErasureBlockedException
-import com.openbank.party.domain.model.PartyErasureHoldConflictException
 import io.quarkus.security.AuthenticationFailedException
 import io.quarkus.security.ForbiddenException
 import io.vertx.pgclient.PgException
@@ -190,27 +188,6 @@ class AmlProfileNotApplicableMapper : ExceptionMapper<AmlProfileNotApplicableExc
         .type(MediaType.APPLICATION_JSON)
         .build()
 }
-
-/** An erasure guard refused: the message names every condition that has to end first. */
-@Provider
-class PartyErasureBlockedMapper : ExceptionMapper<PartyErasureBlockedException> {
-    override fun toResponse(e: PartyErasureBlockedException) = conflict(e)
-}
-
-@Provider
-class PartyErasureHoldConflictMapper : ExceptionMapper<PartyErasureHoldConflictException> {
-    override fun toResponse(e: PartyErasureHoldConflictException) = conflict(e)
-}
-
-private fun conflict(e: RuntimeException): Response = Response.status(Response.Status.CONFLICT).entity(
-    ApiError(
-        Ids.randomId().toString(),
-        Response.Status.CONFLICT.statusCode,
-        ErrorCode.CONFLICT.code,
-        e.message ?: "Conflict",
-        timestamp = Instant.now(),
-    ),
-).build()
 
 /**
  * A sealed field could not be written or opened (key service down, or a ciphertext that belongs to another

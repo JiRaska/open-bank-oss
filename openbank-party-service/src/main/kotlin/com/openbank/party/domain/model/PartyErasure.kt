@@ -4,6 +4,7 @@
 
 package com.openbank.party.domain.model
 
+import com.openbank.libs.domain.error.Conflict
 import com.openbank.libs.gdpr.ErasureReport
 import java.time.Instant
 import java.util.UUID
@@ -19,9 +20,9 @@ enum class ErasureBlocker(val message: String) {
 }
 
 class PartyErasureBlockedException(val blockers: List<ErasureBlocker>) :
-    RuntimeException("The party cannot be erased: " + blockers.joinToString("; ") { it.message })
+    Conflict("The party cannot be erased: " + blockers.joinToString("; ") { it.message })
 
-class PartyErasureHoldConflictException(message: String) : RuntimeException(message)
+class PartyErasureHoldConflictException(message: String) : Conflict(message)
 
 enum class ErasureHoldReason { LITIGATION, COMPLAINT_OR_DISPUTE, AUTHORITY_REQUEST, AML_INVESTIGATION }
 
