@@ -64,6 +64,13 @@ class ConsentGranteeMismatchException(id: UUID, expectedGranteeId: String) :
             "presenting the right grantee string for the wrong consent is rejected here too.",
     )
 
+/** Repeating the activation that succeeded returns its result; every other late one is refused. */
+private fun alreadyActivated(consent: Consent, scaSessionId: UUID): Consent = when {
+    consent.status != ConsentStatus.ACTIVE -> throw ConsentNotPendingException(consent.id, consent.status)
+    consent.scaSessionId != scaSessionId -> throw ConsentAlreadyActiveException(consent.id)
+    else -> consent
+}
+
 @ApplicationScoped
 class ConsentService(
     private val consentRepository: ConsentRepository,
@@ -167,13 +174,6 @@ class ConsentService(
         val activated = consent.activate(scaSessionId, now)
         return persistActivation(activated, now, consentRepository::saveDecision)
             ?: alreadyActivated(getConsent(consentId), scaSessionId)
-    }
-
-    /** Repeating the activation that succeeded returns its result; every other late one is refused. */
-    private fun alreadyActivated(consent: Consent, scaSessionId: UUID): Consent = when {
-        consent.status != ConsentStatus.ACTIVE -> throw ConsentNotPendingException(consent.id, consent.status)
-        consent.scaSessionId != scaSessionId -> throw ConsentAlreadyActiveException(consent.id)
-        else -> consent
     }
 
     /**
