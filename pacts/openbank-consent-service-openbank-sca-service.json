@@ -4,22 +4,23 @@
   },
   "interactions": [
     {
-      "description": "GET SCA challenge by id",
+      "description": "GET SCA challenge signed for a third-party consent",
       "providerStates": [
         {
-          "name": "a PENDING SCA challenge exists"
+          "name": "a COMPLETED SCA challenge signed for a third-party consent exists"
         }
       ],
       "request": {
         "method": "GET",
-        "path": "/api/v1/sca/challenges/99999999-9999-9999-9999-999999999999"
+        "path": "/api/v1/sca/challenges/99999999-9999-9999-9999-9999999915a6"
       },
       "response": {
         "body": {
+          "approvalRequestId": "psd2-consent:77777777-7777-7777-7777-777777777777",
           "id": "e2490de5-5bd3-43d5-b7c4-526e33f71304",
           "partyId": "e2490de5-5bd3-43d5-b7c4-526e33f71304",
           "purpose": "CONSENT_GRANT",
-          "status": "PENDING"
+          "status": "COMPLETED"
         },
         "generators": {
           "body": {
@@ -60,23 +61,22 @@
       }
     },
     {
-      "description": "GET SCA challenge signed for a third-party consent",
+      "description": "GET SCA challenge by id",
       "providerStates": [
         {
-          "name": "a COMPLETED SCA challenge signed for a third-party consent exists"
+          "name": "a PENDING SCA challenge exists"
         }
       ],
       "request": {
         "method": "GET",
-        "path": "/api/v1/sca/challenges/99999999-9999-9999-9999-9999999915a6"
+        "path": "/api/v1/sca/challenges/99999999-9999-9999-9999-999999999999"
       },
       "response": {
         "body": {
-          "approvalRequestId": "psd2-consent:77777777-7777-7777-7777-777777777777",
           "id": "e2490de5-5bd3-43d5-b7c4-526e33f71304",
           "partyId": "e2490de5-5bd3-43d5-b7c4-526e33f71304",
           "purpose": "CONSENT_GRANT",
-          "status": "COMPLETED"
+          "status": "PENDING"
         },
         "generators": {
           "body": {
