@@ -7,6 +7,7 @@ package com.openbank.libs.testing.gdpr
 import com.fasterxml.jackson.databind.ObjectMapper
 import io.smallrye.reactive.messaging.memory.InMemoryConnector
 import org.eclipse.microprofile.reactive.messaging.Message
+import java.sql.Connection
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -68,29 +69,21 @@ class PartyErasureProbe(private val connector: InMemoryConnector, private val da
     fun eraseDuringWrite(partyId: UUID, insert: String) =
         whileOpen(partyId, "pg_advisory_xact_lock_shared", insert) { erase(partyId) }
 
+    /**
+     * Runs [action] while another transaction has made [change], whose only parameter is [id], and has not
+     * committed. Fails when [action] does not wait for it.
+     */
+    fun whileChanging(change: String, id: UUID, action: () -> Unit) =
+        dataSource.whileHeld("%", this, action) { it.execute(change, id) }
+
     private fun whileOpen(partyId: UUID, lock: String, change: String, action: () -> Unit) =
-        dataSource.connection.use { other ->
-            other.autoCommit = false
+        dataSource.whileHeld("advisory", this, action) { other ->
             other.prepareStatement("SELECT $lock(hashtextextended('party-erasure:' || ?, 0))").use {
                 it.setString(1, partyId.toString())
                 it.executeQuery()
             }
-            other.prepareStatement(change).use {
-                it.setObject(1, partyId)
-                it.executeUpdate()
-            }
-            val running = CompletableFuture.runAsync(action)
-            val giveUp = Instant.now().plusSeconds(LOCK_SECONDS)
-            while (!waiting() && !running.isDone && Instant.now().isBefore(giveUp)) Thread.sleep(POLL_MILLIS)
-            val waited = waiting()
-            other.commit()
-            running.get(SETTLE_SECONDS, TimeUnit.SECONDS)
-            check(waited) { "it did not wait for the other transaction" }
+            other.execute(change, partyId)
         }
-
-    private fun waiting(): Boolean = count(
-        "pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND wait_event = 'advisory'",
-    ) > 0
 
     fun update(sql: String, vararg parameters: Any?) {
         dataSource.connection.use { connection ->
@@ -131,10 +124,36 @@ class PartyErasureProbe(private val connector: InMemoryConnector, private val da
         connector.source<Message<String>>("party-events-in").runOnVertxContext(true).send(message)
         return settled.get(SETTLE_SECONDS, TimeUnit.SECONDS).exceptionOrNull()
     }
+}
 
-    private companion object {
-        const val SETTLE_SECONDS = 60L
-        const val LOCK_SECONDS = 20L
-        const val POLL_MILLIS = 50L
-    }
+private const val SETTLE_SECONDS = 60L
+private const val LOCK_SECONDS = 20L
+private const val POLL_MILLIS = 50L
+
+/** Runs [action] while a transaction that [hold] opened is not committed, until it waits for a lock [event]. */
+private fun DataSource.whileHeld(
+    event: String,
+    probe: PartyErasureProbe,
+    action: () -> Unit,
+    hold: (Connection) -> Unit,
+) = connection.use { other ->
+    other.autoCommit = false
+    hold(other)
+    val running = CompletableFuture.runAsync(action)
+    val giveUp = Instant.now().plusSeconds(LOCK_SECONDS)
+    while (!probe.waiting(event) && !running.isDone && Instant.now().isBefore(giveUp)) Thread.sleep(POLL_MILLIS)
+    val waited = probe.waiting(event)
+    other.commit()
+    running.get(SETTLE_SECONDS, TimeUnit.SECONDS)
+    check(waited) { "it did not wait for the other transaction" }
+}
+
+private fun PartyErasureProbe.waiting(event: String): Boolean = count(
+    "pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND wait_event LIKE ?",
+    event,
+) > 0
+
+private fun Connection.execute(sql: String, id: UUID) = prepareStatement(sql).use {
+    it.setObject(1, id)
+    it.executeUpdate()
 }

@@ -123,6 +123,7 @@ public final class com/openbank/libs/testing/gdpr/PartyErasureProbe {
 	public final fun eraseDuringWrite (Ljava/util/UUID;Ljava/lang/String;)V
 	public final fun reportsWhileWritesFail (Ljava/lang/String;Ljava/util/UUID;)I
 	public final fun update (Ljava/lang/String;[Ljava/lang/Object;)V
+	public final fun whileChanging (Ljava/lang/String;Ljava/util/UUID;Lkotlin/jvm/functions/Function0;)V
 	public final fun writeDuringErasure (Ljava/util/UUID;Lkotlin/jvm/functions/Function0;)V
 }
 
