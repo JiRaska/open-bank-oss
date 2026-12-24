@@ -34,8 +34,8 @@ class KafkaNotificationRequestPublisher(
     override suspend fun notifyAccountClosed(partyId: UUID, accountNumber: String) =
         send(partyId, "ACCOUNT_CLOSED", mapOf("accountNumber" to accountNumber))
 
-    override suspend fun notifyAccountFrozen(partyId: UUID, accountNumber: String, reason: String) =
-        send(partyId, "ACCOUNT_FROZEN", mapOf("accountNumber" to accountNumber, "reason" to reason))
+    override suspend fun notifyAccountFrozen(partyId: UUID, accountNumber: String) =
+        send(partyId, "ACCOUNT_FROZEN", mapOf("accountNumber" to accountNumber))
 
     /**
      * The one place the envelope is built. Every variable map here must match the template's

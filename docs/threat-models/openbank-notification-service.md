@@ -52,3 +52,11 @@ maker-is-not-checker refusal in both the resource (409) and the `created_by <> a
 the publishing `UPDATE`, which also stops an administrator publishing its own draft. Residual risk:
 the split only holds while `ROLE_COMMS_APPROVER` is granted to people who do not also author
 template copy; that assignment lives in the identity provider, not in this repository.
+
+## Account restriction copy
+
+`ACCOUNT_FROZEN` has one fixed text in Czech and English, the same for every restriction, and renders the
+account number only. `reason` stays an accepted variable so that producers can deploy in any order; it is
+not rendered. A customer-scoped read returns this text and staff read the stored record. The customer-edge
+header only selects the narrower view and grants nothing. Evidence: `NotificationCopyCatalogTest`,
+`NotificationResourceRedactionTest`.

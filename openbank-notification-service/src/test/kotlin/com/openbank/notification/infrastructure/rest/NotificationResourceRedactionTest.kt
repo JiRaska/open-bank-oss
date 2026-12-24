@@ -4,6 +4,8 @@
 
 package com.openbank.notification.infrastructure.rest
 
+import com.openbank.notification.domain.AccountRestrictionCopy
+import com.openbank.notification.domain.model.NotificationLanguage
 import com.openbank.notification.domain.model.NotificationTemplate
 import com.openbank.notification.domain.model.OperatorMessageTemplate
 import com.openbank.notification.domain.model.TemplateSensitivity
@@ -87,6 +89,23 @@ class NotificationResourceRedactionTest {
 
         assertThat(response.status).isEqualTo(Response.Status.OK.statusCode)
         assertThat(body(response)["body"]).isEqualTo("legacy body")
+    }
+
+    @Test
+    fun `an account restriction reads as current copy for the customer and as stored for staff`(): Unit = runBlocking {
+        val template = NotificationTemplate.ACCOUNT_FROZEN.name
+        val earlier = "<h2>Account Frozen</h2><p>Your account <b>CZ-1</b>: internal wording.</p>"
+        coEvery { repo.findById(id) } returns row(template, earlier)
+        coEvery { repo.findByIdAndParty(id, partyId) } returns row(template, earlier)
+        val current = AccountRestrictionCopy.render("CZ-1", null).second
+
+        assertThat(body(resource.getNotification(id, partyId.toString()))["body"]).isEqualTo(current)
+        assertThat(body(resource.getOwnNotification(id, partyId))["body"]).isEqualTo(current)
+        assertThat(body(resource.getNotification(id))["body"]).isEqualTo(earlier)
+
+        val czech = AccountRestrictionCopy.render("CZ-1", NotificationLanguage.CS).second
+        coEvery { repo.findByIdAndParty(id, partyId) } returns row(template, czech)
+        assertThat(body(resource.getOwnNotification(id, partyId))["body"]).isEqualTo(czech)
     }
 
     @Test
