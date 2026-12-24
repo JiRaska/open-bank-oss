@@ -128,7 +128,7 @@ The daily run is automated by `FxRevaluationScheduler`. To re-run for a business
 
 FX revaluation, partition maintenance and the tie-out freshness check run under the cluster lock. A failed run is rolled back and logged, and workflow liveness is recorded only after the commit.
 
-- **FX revaluation:** the next daily run marks the open position at its own day's fixing. It does not post an entry for the failed day; use the re-run above for that.
+- **FX revaluation:** the next daily run marks the open position at its own day's fixing. It does not post an entry for the failed day. Re-run the failed day as described above, but only before the next daily run (15:00 Europe/Prague by default). After that run do not backfill it: the open position is already marked at the newer fixing, and an entry dated to the earlier day would misstate the later one.
 - **Partition maintenance:** the next daily run plans the missing partitions again.
 - **Tie-out freshness check:** read-only; the next hourly run checks again.
 

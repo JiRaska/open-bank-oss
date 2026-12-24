@@ -125,7 +125,7 @@ Denní běh automatizuje `FxRevaluationScheduler`. Opakování pro obchodní den
 
 FX revalvace, údržba partitionů a kontrola čerstvosti tie-outu běží pod cluster lockem. Neúspěšný běh se vrátí zpět (rollback) a zaloguje, workflow liveness se zapíše až po commitu.
 
-- **FX revalvace:** další denní běh přecení otevřenou pozici fixingem svého dne. Zápis za neúspěšný den neúčtuje; k tomu slouží opakování popsané výše.
+- **FX revalvace:** další denní běh přecení otevřenou pozici fixingem svého dne. Zápis za neúspěšný den neúčtuje. Neúspěšný den zopakujte postupem popsaným výše, ale jen před dalším denním během (ve výchozím nastavení 15:00 Europe/Prague). Po něm už ho zpětně nedoplňujte: otevřená pozice je přeceněná novějším fixingem a zápis s dřívějším datem by zkreslil pozdější den.
 - **Údržba partitionů:** další denní běh chybějící partitiony naplánuje znovu.
 - **Kontrola čerstvosti tie-outu:** jen čte; další hodinový běh kontrolu zopakuje.
 
