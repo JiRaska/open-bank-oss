@@ -218,6 +218,7 @@ spec:
             description: >-
               Pod has been in a non-ready state for longer than 15 minutes. A name ending in -*
               stands for all pods of that CI runner scale set.
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/kube-pod-not-ready.md
             absence: "not-applicable:pods are ephemeral, so no fixed series can be expected; loss of kube-state-metrics is the mixin TargetDown"
         # A node that cannot finish draining is the mirror image of the rule above: there, work
         # cannot land; here, work cannot leave. Nothing named this condition, and the cost was

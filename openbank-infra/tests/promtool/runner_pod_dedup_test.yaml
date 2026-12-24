@@ -59,6 +59,7 @@ tests:
             exp_annotations:
               summary: "Pod arc-runners/build-runner-* has been not ready for more than 15 minutes"
               description: "Pod has been in a non-ready state for longer than 15 minutes. A name ending in -* stands for all pods of that CI runner scale set."
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/kube-pod-not-ready.md
               absence: "not-applicable:pods are ephemeral, so no fixed series can be expected; loss of kube-state-metrics is the mixin TargetDown"
           - exp_labels:
               severity: warning
@@ -67,6 +68,7 @@ tests:
             exp_annotations:
               summary: "Pod arc-runners/other-6d5f-ccccc has been not ready for more than 15 minutes"
               description: "Pod has been in a non-ready state for longer than 15 minutes. A name ending in -* stands for all pods of that CI runner scale set."
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/kube-pod-not-ready.md
               absence: "not-applicable:pods are ephemeral, so no fixed series can be expected; loss of kube-state-metrics is the mixin TargetDown"
   - interval: 1m
     name: "a ready Running pod raises nothing"
