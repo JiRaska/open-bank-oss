@@ -1493,6 +1493,7 @@ class ResolveReconcileSourceTest(unittest.TestCase):
         self.assertFalse(MODULE._is_starving(SERVICE, [SERVICE], spent, 35.0))
 
     def test_push_selection_filter_keeps_every_input_that_can_build_a_service(self):
+        modules = frozenset({SERVICE, "openbank-other-service"})
         for path in (
             f"{SERVICE}/src/main/A.kt",
             "openbank-libs-runtime/src/main/B.kt",
@@ -1500,11 +1501,14 @@ class ResolveReconcileSourceTest(unittest.TestCase):
             ".github/workflows/services-ci.yml",
             "pacts/a.json",
             "settings.gradle.kts",
+            "ci/artifacts.lock",  # unattributable: Services CI builds the whole fleet
         ):
-            self.assertTrue(MODULE._push_could_select(SERVICE, [path]), path)
+            self.assertTrue(MODULE._push_could_select(SERVICE, [path], modules), path)
         self.assertTrue(MODULE._push_could_select(SERVICE, None))  # unreadable diff
         self.assertFalse(
-            MODULE._push_could_select(SERVICE, ["openbank-other-service/src/A.kt", "docs/a.md"])
+            MODULE._push_could_select(
+                SERVICE, ["openbank-other-service/src/A.kt", "docs/a.md"], modules
+            )
         )
 
     def _resolve_two_runs(self, *, budget=400, reserve=150, headers=None):
@@ -1583,6 +1587,41 @@ class ResolveReconcileSourceTest(unittest.TestCase):
                 [SERVICE], self.TIP, REPOSITORY, "fixture-token", "https://api.github.test"
             )
         self.assertEqual(own_tree.call_count, 0)
+
+    def test_set_aside_member_does_not_mark_searched_members_not_reached(self):
+        """Pact probe time counts toward the share; a peer that was searched stays "searched"."""
+        stuck = "openbank-anacredit-service"
+        run = self.run_record(40, self.OLDER, "2026-10-17T12:00:00Z", event="workflow_dispatch")
+        clock = [0.0]
+
+        def fake_urlopen(request, timeout):
+            del timeout
+            if urlsplit(request.full_url).path.endswith("/services-ci.yml/runs"):
+                return FixtureResponse({"workflow_runs": [run]})
+            return FixtureResponse({"jobs": job_fixture(stuck)["jobs"][:3]})
+
+        def slow_probe(_service, _sha, *, deadline=None):
+            del deadline
+            clock[0] += MODULE.RECONCILE_RESOLUTION_SECONDS * 0.7
+            return False
+
+        with (
+            patch.object(MODULE, "urlopen", fake_urlopen),
+            patch.object(MODULE.time, "monotonic", lambda: clock[0]),
+            patch.object(MODULE, "_expected_verification_jobs", return_value=set()),
+            patch.object(MODULE, "_is_ancestor", return_value=True),
+            patch.object(MODULE, "_tree_equivalent", return_value=True),
+            patch.object(MODULE, "_exact_pact_exists", slow_probe),
+            patch.object(MODULE, "_names_no_committed_pact", return_value=False),
+            patch.object(MODULE.sys, "stderr", io.StringIO()),
+            self.assertRaises(MODULE.UnresolvedServicesError) as caught,
+        ):
+            MODULE.resolve_reconcile_service_sources(
+                [SERVICE, stuck], self.TIP, REPOSITORY, "fixture-token", "https://api.github.test"
+            )
+        self.assertEqual(caught.exception.missing, sorted([SERVICE, stuck]))
+        self.assertIn(f"fair share of the time budget used up: {stuck}", str(caught.exception))
+        self.assertFalse(caught.exception.budget_exhausted)
 
     def test_equivalent_source_without_job_evidence_is_refused(self):
         run = self.run_record(30, self.OLDER, "2026-10-17T12:00:00Z", event="workflow_dispatch")

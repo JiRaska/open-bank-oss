@@ -853,18 +853,54 @@ def _pushed_paths(sha: str, deadline: float | None) -> list[str] | None:
         return None
 
 
-def _push_could_select(service: str, changed: list[str] | None) -> bool:
+def _ignored_top_dirs() -> re.Pattern[str] | None:
+    """The comparator's list of directories that are no build input. Unreadable means none."""
+    try:
+        text = Path(SCRIPT_DIR, "pact-version-tree-equivalent.sh").read_text()
+    except OSError:
+        return None
+    match = re.search(r"(?m)^IGNORED_DIR_RE='([^']+)'", text)
+    return re.compile(match.group(1)) if match else None
+
+
+def _gradle_module_dirs(sha: str, deadline: float | None) -> frozenset[str]:
+    """Top-level Gradle modules at one commit. Unreadable means none: everything stays eligible."""
+    try:
+        paths = subprocess.run(
+            ["git", "ls-tree", "-r", "--name-only", sha],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=_bounded_timeout(deadline, 30),
+        ).stdout.splitlines()
+    except (OSError, subprocess.SubprocessError):
+        return frozenset()
+    return frozenset(
+        path.split("/")[0]
+        for path in paths
+        if path.count("/") == 1 and path.endswith("/build.gradle.kts")
+    )
+
+
+def _push_could_select(
+    service: str, changed: list[str] | None, modules: frozenset[str] = frozenset()
+) -> bool:
     """Could Services CI have built this service for a push of these paths?
 
     Only saves jobs reads: a wrong "no" loses a candidate (refusal), never adds one, and
-    every proof below still runs. Its own directory, a shared library or build input, the
-    workflows, a committed pact or a root file can select it; unknown paths stay eligible.
+    every proof below still runs. Services CI builds the whole fleet for a path it cannot
+    attribute, so only another module's directory or a directory the comparator ignores can
+    rule a push out; unknown paths stay eligible.
     """
     if changed is None:
         return True
     shared = (".github/", "pacts/", "openbank-libs", *[f"{d}/" for d in _global_input_dirs()])
+    ignored = _ignored_top_dirs()
     return any(
-        "/" not in path or path.startswith((f"{service}/", *shared)) for path in changed
+        "/" not in path
+        or path.startswith((f"{service}/", *shared))
+        or not (path.split("/")[0] in modules or (ignored and ignored.match(path)))
+        for path in changed
     )
 
 
@@ -1142,6 +1178,7 @@ def _resolve_sources(
     spent: dict[str, float] = {}
     over_share: set[str] = set()
     library_paths = _library_input_paths(tip_sha, deadline)
+    modules = _gradle_module_dirs(tip_sha, deadline)
     try:
         for page in _iter_json_pages(runs_url, token, deadline=deadline):
             for run in page:
@@ -1187,7 +1224,7 @@ def _resolve_sources(
                 ]
                 if possible and run.get("event") == "push":
                     changed = _pushed_paths(sha, deadline)
-                    possible = [s for s in possible if _push_could_select(s, changed)]
+                    possible = [s for s in possible if _push_could_select(s, changed, modules)]
                 if not possible:
                     continue
                 if sha not in ancestor_cache:
@@ -1217,19 +1254,22 @@ def _resolve_sources(
                 for service in sorted(candidates):
                     _require_time_remaining(deadline)
                     contract_free = False
-                    if not _exact_pact_exists(service, sha, deadline=deadline):
+                    started = time.monotonic()
+                    exact = _exact_pact_exists(service, sha, deadline=deadline)
+                    if not exact:
                         # No Pact version: acceptable ONLY for a service no committed pact
                         # names. The gate re-asks the broker for its integrations right
                         # before the verdict, so a contract registered since cannot ride on
                         # this answer.
                         # Both revisions: `pacts/` is not a build input of the service, so
                         # tree equivalence says nothing about a pact added after `sha`.
-                        if not (
-                            _names_no_committed_pact(service, sha, deadline=deadline)
-                            and _names_no_committed_pact(service, tip_sha, deadline=deadline)
-                        ):
-                            continue
-                        contract_free = True
+                        contract_free = _names_no_committed_pact(
+                            service, sha, deadline=deadline
+                        ) and _names_no_committed_pact(service, tip_sha, deadline=deadline)
+                    # The Pact probe is this member's own cost too.
+                    spent[service] = spent.get(service, 0.0) + time.monotonic() - started
+                    if not exact and not contract_free:
+                        continue
                     _require_time_remaining(deadline)
                     resolved[service] = {
                         "sha": sha,
@@ -1272,7 +1312,9 @@ def _resolve_sources(
         f"tree-equivalent inputs found for {missing} at {tip_sha}{detail}",
         resolved,
         sorted(pending | over_share),
-        budget_exhausted=bool(over_share),
+        # The gate has one flag for the whole remainder: "not reached" only when nobody in it
+        # was searched to the end. A set-aside member is named in the message above.
+        budget_exhausted=bool(over_share) and not pending,
     )
 
 
