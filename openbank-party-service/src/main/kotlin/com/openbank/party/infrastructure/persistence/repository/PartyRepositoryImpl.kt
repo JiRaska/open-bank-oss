@@ -158,39 +158,38 @@ class PartyRepositoryImpl(
     override suspend fun countAll(): Long = Panache.withSession { count() }.awaitSuspending()
 
     /** For [PartyErasureRepositoryImpl], whose transaction the outbox row joins (#4007). */
-    internal fun appendInTransaction(event: PartyEvent) =
-        outboxRepository.persistInTransaction(event.toOutboxMessage())
+    internal fun appendInTransaction(event: PartyEvent) = outboxRepository.persistInTransaction(event.toOutboxMessage())
 
     /** Clears a managed row that the caller holds locked, like [modify]. */
     internal fun anonymize(e: PartyEntity) {
-            e.legalName = "ANONYMIZED"
-            // GDPR Art. 17 erasure: the tombstone email must stay unique (DB unique
-            // constraint) but must NOT be derivable from the data subject. A fresh
-            // random UUID satisfies uniqueness without re-encoding partyId, so the
-            // erased value can't be correlated back to the party (K5).
-            e.email = "erased-${Ids.randomId()}@erased.invalid"
-            e.phone = null
-            e.tradingName = null
-            e.dateOfBirth = null
-            e.nationality = null
-            e.taxId = null
-            e.taxIdCiphertext = null
-            e.taxIdBlindIndex = null
-            e.taxIdIndexKeyVersion = null
-            e.taxIdVerifiedAt = null
-            e.registrationNumber = null
-            e.addressLine1 = null
-            e.addressLine2 = null
-            e.addressCity = null
-            e.addressPostalCode = null
-            e.addressCountryCode = null
-            // Both derive from the person: the phone's directory hash and the birth number's index.
-            e.phoneHash = null
-            e.discoverable = false
-            e.rcBlindIndex = null
-            e.rcIndexKeyVersion = null
-            e.status = "CLOSED"
-            e.updatedAt = java.time.Instant.now(clock)
+        e.legalName = "ANONYMIZED"
+        // GDPR Art. 17 erasure: the tombstone email must stay unique (DB unique
+        // constraint) but must NOT be derivable from the data subject. A fresh
+        // random UUID satisfies uniqueness without re-encoding partyId, so the
+        // erased value can't be correlated back to the party (K5).
+        e.email = "erased-${Ids.randomId()}@erased.invalid"
+        e.phone = null
+        e.tradingName = null
+        e.dateOfBirth = null
+        e.nationality = null
+        e.taxId = null
+        e.taxIdCiphertext = null
+        e.taxIdBlindIndex = null
+        e.taxIdIndexKeyVersion = null
+        e.taxIdVerifiedAt = null
+        e.registrationNumber = null
+        e.addressLine1 = null
+        e.addressLine2 = null
+        e.addressCity = null
+        e.addressPostalCode = null
+        e.addressCountryCode = null
+        // Both derive from the person: the phone's directory hash and the birth number's index.
+        e.phoneHash = null
+        e.discoverable = false
+        e.rcBlindIndex = null
+        e.rcIndexKeyVersion = null
+        e.status = "CLOSED"
+        e.updatedAt = java.time.Instant.now(clock)
     }
 
     // One transaction, one row lock (PESSIMISTIC_WRITE = `SELECT … FOR UPDATE`): a concurrent

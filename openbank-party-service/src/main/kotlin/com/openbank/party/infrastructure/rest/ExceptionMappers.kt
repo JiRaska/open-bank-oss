@@ -8,13 +8,13 @@ import com.openbank.libs.api.error.ApiError
 import com.openbank.libs.api.error.ErrorCode
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.flags.FeatureDisabledException
-import com.openbank.party.domain.model.PartyErasureBlockedException
-import com.openbank.party.domain.model.PartyErasureHoldConflictException
 import com.openbank.libs.security.FieldProtectionException
 import com.openbank.party.application.port.`in`.PartyMandateRejectedException
 import com.openbank.party.application.port.out.GdprAggregationAuthException
 import com.openbank.party.application.usecase.PartyMergeRejectedException
 import com.openbank.party.domain.model.AmlProfileNotApplicableException
+import com.openbank.party.domain.model.PartyErasureBlockedException
+import com.openbank.party.domain.model.PartyErasureHoldConflictException
 import io.quarkus.security.AuthenticationFailedException
 import io.quarkus.security.ForbiddenException
 import io.vertx.pgclient.PgException

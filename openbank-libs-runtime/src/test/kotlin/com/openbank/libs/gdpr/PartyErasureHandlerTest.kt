@@ -32,7 +32,10 @@ class PartyErasureHandlerTest {
     fun `the outcome is published after the erase and reads back unchanged`() {
         val steps = mutableListOf<String>()
         runBlocking {
-            handler.handle(event, { steps += "erase ${it.partyId}"; items }, { steps += it })
+            handler.handle(event, {
+                steps += "erase ${it.partyId}"
+                items
+            }, { steps += it })
         }
         assertThat(steps).hasSize(2)
         assertThat(steps[0]).isEqualTo("erase $party")
@@ -44,7 +47,12 @@ class PartyErasureHandlerTest {
     fun `a failed publish is retried with the erase and then rethrown`() {
         var erased = 0
         assertThatThrownBy {
-            runBlocking { handler.handle(event, { erased++; items }, { error("broker down") }) }
+            runBlocking {
+                handler.handle(event, {
+                    erased++
+                    items
+                }, { error("broker down") })
+            }
         }.hasMessageContaining("broker down")
         assertThat(erased).isGreaterThan(1)
     }

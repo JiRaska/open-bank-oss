@@ -31,10 +31,8 @@ import java.time.Instant
 import java.util.UUID
 
 @ApplicationScoped
-class PartyErasureRepositoryImpl(
-    private val parties: PartyRepositoryImpl,
-    private val objectMapper: ObjectMapper,
-) : PartyErasureRepository {
+class PartyErasureRepositoryImpl(private val parties: PartyRepositoryImpl, private val objectMapper: ObjectMapper) :
+    PartyErasureRepository {
 
     override suspend fun erase(id: UUID, event: PartyEvent, expectedServices: Set<String>): Boolean = tx { session ->
         lockParty(session, id).flatMap { party ->
@@ -163,25 +161,23 @@ class PartyErasureRepositoryImpl(
         ).setParameter(1, id).setParameter(2, erasedAt).setParameter(3, expected.sorted().joinToString(","))
             .executeUpdate()
 
-    private fun saveReport(session: Mutiny.Session, report: ErasureReport): Uni<Int> =
-        session.createNativeQuery<Any>(
-            "INSERT INTO party_erasure_outcomes " +
-                "(party_id, service, erased_at, reported_at, pending_decision, items) " +
-                "VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (party_id, service) DO UPDATE SET " +
-                "erased_at = excluded.erased_at, reported_at = excluded.reported_at, " +
-                "pending_decision = excluded.pending_decision, items = excluded.items " +
-                "WHERE party_erasure_outcomes.erased_at <= excluded.erased_at",
-        ).setParameter(1, report.partyId).setParameter(2, report.service).setParameter(3, report.erasedAt)
-            .setParameter(4, report.reportedAt)
-            .setParameter(5, report.items.any { it.action == ErasureAction.RETAINED_PENDING_DECISION })
-            .setParameter(6, ErasureReportJson.write(objectMapper, report))
-            .executeUpdate()
+    private fun saveReport(session: Mutiny.Session, report: ErasureReport): Uni<Int> = session.createNativeQuery<Any>(
+        "INSERT INTO party_erasure_outcomes " +
+            "(party_id, service, erased_at, reported_at, pending_decision, items) " +
+            "VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (party_id, service) DO UPDATE SET " +
+            "erased_at = excluded.erased_at, reported_at = excluded.reported_at, " +
+            "pending_decision = excluded.pending_decision, items = excluded.items " +
+            "WHERE party_erasure_outcomes.erased_at <= excluded.erased_at",
+    ).setParameter(1, report.partyId).setParameter(2, report.service).setParameter(3, report.erasedAt)
+        .setParameter(4, report.reportedAt)
+        .setParameter(5, report.items.any { it.action == ErasureAction.RETAINED_PENDING_DECISION })
+        .setParameter(6, ErasureReportJson.write(objectMapper, report))
+        .executeUpdate()
 
-    private fun outcomes(session: Mutiny.Session, id: UUID): Uni<List<PartyErasureOutcomeEntity>> =
-        session.createQuery(
-            "from PartyErasureOutcomeEntity where partyId = ?1 order by service",
-            PartyErasureOutcomeEntity::class.java,
-        ).setParameter(1, id).resultList
+    private fun outcomes(session: Mutiny.Session, id: UUID): Uni<List<PartyErasureOutcomeEntity>> = session.createQuery(
+        "from PartyErasureOutcomeEntity where partyId = ?1 order by service",
+        PartyErasureOutcomeEntity::class.java,
+    ).setParameter(1, id).resultList
 
     private fun count(session: Mutiny.Session, from: String, id: UUID): Uni<Long> =
         session.createNativeQuery("SELECT count(*) FROM $from", java.lang.Long::class.java)
@@ -215,7 +211,14 @@ class PartyErasureRepositoryImpl(
     }
 
     private fun PartyErasureHoldEntity.toDomain() = PartyErasureHold(
-        holdId, partyId, ErasureHoldReason.valueOf(reason), reference, placedBy, placedAt, releasedBy, releasedAt,
+        holdId,
+        partyId,
+        ErasureHoldReason.valueOf(reason),
+        reference,
+        placedBy,
+        placedAt,
+        releasedBy,
+        releasedAt,
     )
 
     private companion object {

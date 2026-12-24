@@ -35,7 +35,12 @@ class PartyErasureServiceTest {
         coEvery { erase(party, any(), any()) } returns true
     }
     private val service = PartyErasureService(
-        erasures, accounts, protection, loans, mockk(relaxed = true), Clock.fixed(now, ZoneOffset.UTC),
+        erasures,
+        accounts,
+        protection,
+        loans,
+        mockk(relaxed = true),
+        Clock.fixed(now, ZoneOffset.UTC),
         listOf(" openbank-b-service", "openbank-a-service "),
     )
 
@@ -88,7 +93,13 @@ class PartyErasureServiceTest {
     }
 
     private fun hold(released: Boolean) = PartyErasureHold(
-        UUID.randomUUID(), party, ErasureHoldReason.LITIGATION, "C-1", "staff", now,
-        releasedBy = "staff".takeIf { released }, releasedAt = now.takeIf { released },
+        UUID.randomUUID(),
+        party,
+        ErasureHoldReason.LITIGATION,
+        "C-1",
+        "staff",
+        now,
+        releasedBy = "staff".takeIf { released },
+        releasedAt = now.takeIf { released },
     )
 }
