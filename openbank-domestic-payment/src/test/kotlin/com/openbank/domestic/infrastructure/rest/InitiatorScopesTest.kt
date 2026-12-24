@@ -80,8 +80,10 @@ class InitiatorScopesTest {
     fun `psd2-service is a third-party initiator only by its verified client`() {
         val scopes = InitiatorScopes(Optional.empty())
         val name = "service-account-openbank-psd2"
-        assertThat(scopes.of(identity(name, "ROLE_API", azp = "openbank-psd2"))).isEqualTo(InitiatorScope.ThirdParty)
-        assertThat(scopes.of(identity(name, "ROLE_API", azp = "openbank-services"))).isEqualTo(InitiatorScope.Undeclared)
+        val verified = identity(name, "ROLE_API", azp = "openbank-psd2")
+        val lookalike = identity(name, "ROLE_API", azp = "openbank-services")
+        assertThat(scopes.of(verified)).isEqualTo(InitiatorScope.ThirdParty)
+        assertThat(scopes.of(lookalike)).isEqualTo(InitiatorScope.Undeclared)
     }
 
     @Test

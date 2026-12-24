@@ -164,7 +164,11 @@ class DomesticPaymentServiceTest {
         listOf(
             base.copy(initiatorScope = InitiatorScope.ThirdParty),
             base.copy(initiatorScope = InitiatorScope.General, idempotencyKey = key),
-            base.copy(initiatorScope = InitiatorScope.ThirdParty, idempotencyKey = key, debtorAccountId = UUID.randomUUID()),
+            base.copy(
+                initiatorScope = InitiatorScope.ThirdParty,
+                idempotencyKey = key,
+                debtorAccountId = UUID.randomUUID(),
+            ),
         ).forEach { command ->
             assertThatThrownBy { runBlocking { service.createPayment(command) } }
                 .isInstanceOf(InitiatorScopeViolationException::class.java)
