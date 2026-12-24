@@ -86,8 +86,9 @@ services:
     handling: no-party-data
     reason: 'Stateless: request-scoped HTML and PDF bytes, no datastore.'
   openbank-document-service:
-    handling: not-handled
-    reason: 'Documents, signer lists and rendered PDFs with names, addresses and IBANs.'
+    handling: consumes
+    consumer: PartyErasureConsumer
+    reports: true
     open_decision: 'The service docs say 10 years, without a start date and without telling contracts from other documents.'
   openbank-domestic-payment:
     handling: not-handled
@@ -158,8 +159,9 @@ services:
     reason: 'Unit orders and holdings lead to a party only through a pension contract id.'
     open_decision: 'Follows the pension-service decision.'
   openbank-pension-service:
-    handling: not-handled
-    reason: 'Contracts, beneficiaries, death claims with third-party names and IBANs, suitability answers.'
+    handling: consumes
+    consumer: PartyErasureConsumer
+    reports: true
     open_decision: 'ADR-0334 leaves the period to the pension law of each pack; no pack states one.'
   openbank-pid-service:
     handling: consumes

@@ -235,6 +235,17 @@ mp:
         ssl.truststore.type: ${KAFKA_SSL_TRUSTSTORE_TYPE:PKCS12}
         ssl.truststore.password: ${KAFKA_SSL_TRUSTSTORE_PASSWORD:}
     incoming:
+      # GDPR Art. 17 (#15755). A failed erasure is parked and can be replayed: every step can be repeated.
+      party-events-in:
+        connector: smallrye-kafka
+        topic: openbank.party.events
+        failure-strategy: dead-letter-queue
+        dead-letter-queue:
+          topic: openbank.dlq.pension.party-events-in
+          value:
+            serializer: org.apache.kafka.common.serialization.StringSerializer
+        value:
+          deserializer: org.apache.kafka.common.serialization.StringDeserializer
       # #12378: domestic-payment status changes -> payout instruction SETTLED / REJECTED.
       domestic-payment-events-in:
         connector: smallrye-kafka
@@ -261,6 +272,12 @@ mp:
         dead-letter-queue:
           topic: openbank.dlq.pension.domestic-payment-events-in
     outgoing:
+      # What this service did with the data of an erased party; party-service alerts on a missing answer.
+      erasure-outcomes-out:
+        connector: smallrye-kafka
+        topic: openbank.party.erasure-outcomes
+        value:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
       # Participant notices -> notification-service (KafkaParticipantNotifier). Without this block the
       # topic falls back to the CHANNEL name, which has no KafkaTopic and no Write ACL, so every send
       # fails the moment openbank.pension.notifications.enabled flips. NESTED keys only (#686/#2945).
@@ -359,9 +376,13 @@ authz:
   mp:
     messaging:
       incoming:
+        party-events-in:
+          connector: smallrye-in-memory
         domestic-payment-events-in:
           connector: smallrye-in-memory
       outgoing:
+        erasure-outcomes-out:
+          connector: smallrye-in-memory
         participant-notifications-out:
           connector: smallrye-in-memory
 
