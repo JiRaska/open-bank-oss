@@ -105,7 +105,45 @@ Opakovaný submit se stejným `idempotencyKey` vrátí stávající zprávu. `40
 
 ### MT103 zadržená po možném odeslání do schématu
 
-Před předáním MT103 schématu služba zapíše `scheme_dispatched_at`. Zpráva ve stavu `VALIDATED` s tímto sloupcem už mohla být odeslána. Znovu se neodesílá. `GET /api/v1/swift/{id}` vrací `schemeDispatchedAt`. Porovnej ji se záznamem schématu. V tomto stavu odpovídají `ack` i `reject` 409. Sloupec vymaž jen tehdy, když schéma prokáže, že zprávu nikdy nedostalo. Selhání, které prokáže, že nic neodešlo, například odmítnuté spojení, claim vymaže, aby šlo zprávu odeslat později.
+Před předáním MT103 schématu služba zapíše `scheme_dispatched_at`. Zpráva ve stavu `VALIDATED` s tímto sloupcem už mohla být odeslána. Služba ji sama neodešle, neodmítne ani nezaúčtuje a `ack` i `reject` odpovídají 409. Po 15 minutách se spustí `SwiftMessageDispatchHeld`. `GET /api/v1/swift/{id}` vrací `schemeDispatchedAt`.
+
+Pro tento stav zatím není žádná akce v API. Končí jen ruční změnou v databázi a ta vyžaduje **důkaz od schématu a dva lidi**: tiket s id zprávy, písemnou odpovědí nebo výpisem schématu, schvalovatelem a tím, kdo změnu provede.
+
+```sql
+-- swift-service-db, read-only.
+SELECT id, transaction_reference, currency, amount_minor_units, value_date, created_at, scheme_dispatched_at
+FROM swift_messages
+WHERE message_type = 'MT103' AND status = 'VALIDATED' AND scheme_dispatched_at IS NOT NULL
+ORDER BY scheme_dispatched_at;
+```
+
+**1. Zeptej se schématu.** Hledej v jeho výpisu podle reference, částky a data, nebo se zeptej jeho obsluhy. „Zatím není ve výpisu“ nic nedokazuje. Že zpráva nedorazila, dokáže jen výpis za celou dobu po `scheme_dispatched_at` nebo písemná odpověď. Nikdy neposílej znovu, abys to zjistil.
+
+**2. Zapiš odpověď.** Spusť právě jeden příkaz jako vlastník aplikace a čekej `UPDATE 1`. Při `UPDATE 0` přestaň a řádek přečti znovu. (a) platí, když schéma zprávu přijalo; (b), když ji odmítlo nebo prokazatelně nemá.
+
+```sql
+-- (a) The scheme ACCEPTED it.
+UPDATE swift_messages
+SET status = 'SENT', booking_first_due_at = scheme_dispatched_at, booking_clock_covered = TRUE,
+    updated_at = now(), version = version + 1
+WHERE id = '<messageId>' AND message_type = 'MT103' AND status = 'VALIDATED'
+  AND scheme_dispatched_at < now() - interval '15 minutes';
+
+-- (b) The scheme REJECTED it, or PROVABLY has no such message.
+UPDATE swift_messages
+SET scheme_dispatched_at = NULL
+WHERE id = '<messageId>' AND message_type = 'MT103' AND status = 'VALIDATED'
+  AND scheme_dispatched_at < now() - interval '15 minutes';
+```
+
+**3. Dokonči ji.**
+
+- Po (a) zprávu během několika minut zaúčtuje opakování zaúčtování, pod obvyklým klíčem a bez volání schématu. Ověř stav `COMPLETED` a vyplněné `booking_proven_at`. Jinak pokračuj podle [runbooku 0032](https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#swift-outbound-booking). Ruční změna nepublikuje událost `SENT`; `COMPLETED` se publikuje jako obvykle.
+- Po (b) zavolej `POST /api/v1/swift/{id}/reject`. Zapíše odmítnutí a publikuje událost. Zákazník pak může platbu zadat znovu jako novou.
+
+**Stejnou zprávu se nepokoušej odeslat znovu.** Po vymazání sloupce zůstane `debtor_standing_next_at` NULL, takže zprávu nic nepřevezme. Plánovač by potřeboval tento čas nastavit, ale zprávu starší než 15 minut místo odeslání odmítne s `TECHNICAL_ERROR`.
+
+Selhání, které prokáže, že nic neodešlo, například odmítnuté spojení, claim vymaže samo. Taková zpráva zůstane `VALIDATED` bez času opakování: sama se později neodešle a žádný alarm ji nehlásí. Uzavři ji voláním `reject`.
 
 ## Testy & pokrytí
 

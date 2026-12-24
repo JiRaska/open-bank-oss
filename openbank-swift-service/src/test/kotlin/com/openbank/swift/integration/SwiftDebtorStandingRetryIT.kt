@@ -11,8 +11,10 @@ import com.openbank.swift.application.port.out.SchemeSubmissionOutcome
 import com.openbank.swift.application.port.out.SettlementOutcome
 import com.openbank.swift.application.port.out.SettlementPort
 import com.openbank.swift.application.port.out.SwiftRepository
+import com.openbank.swift.application.port.out.SwiftSchemeDispatchQuery
 import com.openbank.swift.application.usecase.SwiftDebtorStanding
 import com.openbank.swift.application.usecase.SwiftSchemeDispatch
+import com.openbank.swift.application.usecase.SwiftService
 import com.openbank.swift.domain.model.SwiftMessage
 import com.openbank.swift.domain.model.SwiftStatus
 import io.quarkus.test.common.QuarkusTestResource
@@ -86,6 +88,12 @@ class SwiftDebtorStandingRetryIT {
 
     @Inject
     lateinit var dispatch: SwiftSchemeDispatch
+
+    @Inject
+    lateinit var swift: SwiftService
+
+    @Inject
+    lateinit var held: SwiftSchemeDispatchQuery
 
     @AfterEach
     fun reset() = StubAccountStandingPort.answers.clear()
@@ -250,6 +258,53 @@ class SwiftDebtorStandingRetryIT {
             .copy(status = SwiftStatus.VALIDATED, schemeDispatchedAt = null)
         assertDecisionRefused(seen, SwiftStatus.REJECTED)
         assertThat(rowVersion(id)).isEqualTo(before)
+    }
+
+    @Test
+    fun `only a VALIDATED message with an open claim counts as held`() {
+        val sent = send(accountAnswering { DebtorStanding.UNAVAILABLE })
+        val id = copyAsUnscheduled(UUID.fromString(sent["id"] as String))
+        val claimedAt = Instant.parse("2020-01-01T00:00:00Z")
+        update("update swift_messages set created_at = '2019-01-01T00:00:00Z' where id = ?", id)
+        assertThat(onContext { held.oldestHeldAt() }).isNotEqualTo(claimedAt)
+
+        assertThat(onContext { repository.claimSchemeDispatch(id, claimedAt) }).isTrue()
+        assertThat(onContext { held.oldestHeldAt() }).isEqualTo(claimedAt)
+
+        update("update swift_messages set status = 'SENT' where id = ?", id)
+        assertThat(onContext { held.oldestHeldAt() }).isNotEqualTo(claimedAt)
+    }
+
+    /** The two manual ways out in the operations page, statement by statement. */
+    @Test
+    fun `a held message that was sent is booked once, and one that was not is closed by a reject`() {
+        val source = UUID.fromString(send(accountAnswering { DebtorStanding.UNAVAILABLE })["id"] as String)
+        val claimedAt = Instant.now().minusSeconds(3_600)
+        val accepted = copyAsUnscheduled(source)
+        val neverReceived = copyAsUnscheduled(source)
+        listOf(accepted, neverReceived).forEach { id ->
+            assertThat(onContext { repository.claimSchemeDispatch(id, claimedAt) }).isTrue()
+        }
+
+        update(
+            "update swift_messages set status = 'SENT', booking_first_due_at = scheme_dispatched_at, " +
+                "booking_clock_covered = true, updated_at = now(), version = version + 1 where id = ? " +
+                "and status = 'VALIDATED' and scheme_dispatched_at < now() - interval '15 minutes'",
+            accepted,
+        )
+        val message = onContext { checkNotNull(repository.findById(accepted)) }
+        assertThat(onContext { swift.settleAccepted(message) }.message.status).isEqualTo(SwiftStatus.COMPLETED)
+        assertThat(sentToScheme(accepted)).isZero()
+
+        update(
+            "update swift_messages set scheme_dispatched_at = null where id = ? " +
+                "and status = 'VALIDATED' and scheme_dispatched_at < now() - interval '15 minutes'",
+            neverReceived,
+        )
+        given().contentType("application/json").body("""{"reason":"not received by the scheme"}""")
+            .post("/api/v1/swift/$neverReceived/reject").then().statusCode(200)
+        assertThat(count("$ROW and status = 'REJECTED'", neverReceived)).isEqualTo(1)
+        assertThat(sentToScheme(neverReceived)).isZero()
     }
 
     @Test

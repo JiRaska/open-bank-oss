@@ -192,6 +192,38 @@ spec:
               under swift-settlement-<messageId> in transaction-service, then reconcile or reverse.
               openbank_payment_unsettled_total{rail="SWIFT"} says which answer it got.
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#swift-outbound-booking"
+        - alert: SwiftMessageDispatchHeld
+          # SLA 15m (#15724). Handed to the scheme, no recorded answer. The call ends within seconds, so past
+          # 15m nothing is left that could finish it. The money may have left without a debit, hence critical.
+          # A message without a claim is not in the series. The [5m] window keeps one scrape from firing it.
+          expr: |
+            max by (rail, state) (
+              min_over_time(openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SWIFT", state="held"}[5m])
+            ) > 900
+          for: 1m
+          labels:
+            severity: critical
+            service: swift-service
+          annotations:
+            absence: "covered-by:SwiftMessageDispatchMetricsAbsent"
+            subject_period: 30s
+            summary: "SWIFT message may have been sent to the scheme without a recorded answer"
+            description: "The oldest held MT103 has waited {{ $value | humanizeDuration }}. It stays VALIDATED, is never submitted again, and ack and reject answer 409. Ask the scheme what it recorded before any other action, then resolve it by the runbook."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-swift-service/src/main/resources/docs/05-operations.en.md#mt103-held-after-a-possible-scheme-send"
+        # Absence companion of SwiftMessageDispatchHeld. Gated on the liveness of the same bean, so it is
+        # silent while a version without the gauge runs.
+        - alert: SwiftMessageDispatchMetricsAbsent
+          expr: |
+            absent(openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SWIFT", state="held"})
+              and on() (count(openbank_workflow_last_success_age_seconds{workflow="swift-scheme-dispatch-age"}) > 0)
+          for: 15m
+          labels:
+            severity: warning
+            service: swift-service
+          annotations:
+            summary: "The age of held SWIFT messages is not measured"
+            description: "swift-service reports the liveness of the held-message sweep but not its age gauge, so SwiftMessageDispatchHeld cannot fire. Compare the metric name and labels of the gauge bean with the alert."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-swift-service/src/main/resources/docs/05-operations.en.md#mt103-held-after-a-possible-scheme-send"
         # Absence companion (#18145). The alert(s) above compare a gauge, so a gauge that is
         # never exported leaves them silent. The @Startup gauge bean registers the age gauge in
         # @PostConstruct and its workflow-liveness series at StartupEvent, so on a healthy pod

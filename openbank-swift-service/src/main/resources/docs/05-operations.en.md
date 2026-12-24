@@ -105,7 +105,45 @@ A repeated submit with the same `idempotencyKey` returns the existing message. A
 
 ### MT103 held after a possible scheme send
 
-Before an MT103 is handed to the scheme, the service commits `scheme_dispatched_at`. A `VALIDATED` message with that column set may already have been sent. It is not submitted again. `GET /api/v1/swift/{id}` returns `schemeDispatchedAt`. Reconcile it against the scheme record. While it is in that state, `ack` and `reject` answer 409. Clear the column only when the scheme proves the message was never received. A failure that proves nothing left, such as a refused connection, clears the claim so the message can be submitted later.
+Before an MT103 is handed to the scheme, the service commits `scheme_dispatched_at`. A `VALIDATED` message with that column set may already have been sent. The service never submits, rejects or books it on its own, and `ack` and `reject` answer 409. `SwiftMessageDispatchHeld` fires after 15 minutes. `GET /api/v1/swift/{id}` returns `schemeDispatchedAt`.
+
+There is no API action for this state yet. It ends only by a manual database change, which needs **evidence from the scheme and two people**: a ticket with the message id, the scheme's written answer or settlement report, the approver and the executor.
+
+```sql
+-- swift-service-db, read-only.
+SELECT id, transaction_reference, currency, amount_minor_units, value_date, created_at, scheme_dispatched_at
+FROM swift_messages
+WHERE message_type = 'MT103' AND status = 'VALIDATED' AND scheme_dispatched_at IS NOT NULL
+ORDER BY scheme_dispatched_at;
+```
+
+**1. Ask the scheme.** Search its settlement report by the transaction reference, amount and date, or ask its operator. "Not in the report yet" proves nothing. Only a report that covers the whole period after `scheme_dispatched_at`, or a written answer, proves that the message was not received. Never send again to find out.
+
+**2. Record the answer.** Run exactly one statement as the application owner and expect `UPDATE 1`. On `UPDATE 0` stop and read the row again.
+
+```sql
+-- (a) The scheme ACCEPTED it.
+UPDATE swift_messages
+SET status = 'SENT', booking_first_due_at = scheme_dispatched_at, booking_clock_covered = TRUE,
+    updated_at = now(), version = version + 1
+WHERE id = '<messageId>' AND message_type = 'MT103' AND status = 'VALIDATED'
+  AND scheme_dispatched_at < now() - interval '15 minutes';
+
+-- (b) The scheme REJECTED it, or PROVABLY has no such message.
+UPDATE swift_messages
+SET scheme_dispatched_at = NULL
+WHERE id = '<messageId>' AND message_type = 'MT103' AND status = 'VALIDATED'
+  AND scheme_dispatched_at < now() - interval '15 minutes';
+```
+
+**3. Finish it.**
+
+- After (a) the settlement re-drive books the message within a few minutes, under its usual key and without calling the scheme. Check that it is `COMPLETED` and `booking_proven_at` is set. If not, continue with [runbook 0032](https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#swift-outbound-booking). The manual change publishes no `SENT` event; `COMPLETED` is published as usual.
+- After (b) call `POST /api/v1/swift/{id}/reject`. This records the rejection and publishes its event. The customer may then submit the payment again as a new one.
+
+**Do not try to resubmit the same message.** Clearing the column leaves `debtor_standing_next_at` NULL, so nothing picks the message up. The sweep would need that time to be set, but it rejects every message older than 15 minutes with `TECHNICAL_ERROR` instead of sending it.
+
+A failure that proves nothing left, such as a refused connection, clears the claim automatically. That message stays `VALIDATED` with no retry time: it is not sent later on its own, and no alert reports it. Close it with `reject`.
 
 ## Bank-own transfers released by treasury
 

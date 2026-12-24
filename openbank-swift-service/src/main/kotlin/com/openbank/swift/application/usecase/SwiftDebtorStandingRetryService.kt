@@ -13,9 +13,9 @@ import java.time.Instant
 import java.util.UUID
 
 /**
- * Checks again the MT103s that got no debtor standing answer or whose release did not finish (#15724). A due message goes through
- * the whole release path once more, sanctions screening included. The scheme claim still decides
- * who submits, so two sweeps cannot send one message twice.
+ * Checks again the MT103s that got no debtor standing answer or whose release did not finish (#15724).
+ * A due message goes through the whole release path once more, sanctions screening included. The scheme
+ * claim still decides who submits, so two sweeps cannot send one message twice.
  */
 @ApplicationScoped
 class SwiftDebtorStandingRetryService(
