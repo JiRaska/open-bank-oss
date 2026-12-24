@@ -134,14 +134,14 @@ DELETE /api/v1/parties/{id}
 → 204 No Content
 ```
 
-Anonymizuje veškeré PII (legal name → `ANONYMIZED`, e-mail → náhodný tombstone `erased-<uuid>@erased.invalid`, phone/address/dob/nationality/taxId/registrationNumber → null), nastaví `status=CLOSED` a emituje `PARTY_ERASED`. Tombstone e-mail zachová unikátní omezení, aniž by byl zpětně korelovatelný na subjekt.
+Smaže přímé identifikátory party (legal name → `ANONYMIZED`, e-mail → náhodný tombstone `erased-<uuid>@erased.invalid`, phone/address/dob/nationality/taxId/registrationNumber/vazba na přihlášení/marketingový souhlas → null), nastaví `status=CLOSED` a emituje `PARTY_ERASED`. Tombstone e-mail zachová unikátní omezení, aniž by byl zpětně korelovatelný na subjekt. Údaje KYC, AML, riziko, sankce, PEP, FATCA a CRS zůstávají, protože pro ně není rozhodnuta doba uchování; viz [Data](04-data.cs.md).
 
 Vrátí **409** a nic nesmaže, dokud má party otevřený účet, otevřený úvěr, nedokončenou žádost o chráněný účet nebo
 právní blokaci. Výmaz se odmítne i tehdy, když některou z odpovědí nelze zjistit.
 
 | Endpoint | Role | Účel |
 |---|---|---|
-| `GET /api/v1/parties/{id}/erasure` | ADMIN, DPO, COMPLIANCE | Co která služba smazala nebo ponechala a které neodpověděly |
+| `GET /api/v1/parties/{id}/erasure` | ADMIN, DPO, COMPLIANCE | Co která služba smazala nebo ponechala, které neodpověděly a v `notCovered` moduly, o kterých odpověď nic neříká. `allExpectedAnswered` neznamená, že je osoba vymazaná všude |
 | `GET`, `POST /api/v1/parties/{id}/erasure-holds` | COMPLIANCE | Seznam právních blokací nebo nová blokace |
 | `POST /api/v1/parties/{id}/erasure-holds/{holdId}/release` | COMPLIANCE | Uvolnění blokace |
 

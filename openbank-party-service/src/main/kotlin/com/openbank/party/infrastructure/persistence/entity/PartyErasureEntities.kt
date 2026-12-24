@@ -56,7 +56,11 @@ class PartyErasureRequestEntity {
     lateinit var expectedServices: String
 }
 
-data class PartyErasureOutcomeId(var partyId: UUID? = null, var service: String? = null) : Serializable {
+data class PartyErasureOutcomeId(
+    var partyId: UUID? = null,
+    var service: String? = null,
+    var erasedAt: Instant? = null,
+) : Serializable {
     private companion object {
         const val serialVersionUID = 1L
     }
@@ -73,6 +77,7 @@ class PartyErasureOutcomeEntity {
     @Id
     lateinit var service: String
 
+    @Id
     @Column(name = "erased_at", nullable = false)
     lateinit var erasedAt: Instant
 

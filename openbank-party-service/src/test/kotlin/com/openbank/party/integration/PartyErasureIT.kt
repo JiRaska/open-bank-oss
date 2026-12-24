@@ -15,16 +15,38 @@ import com.openbank.party.application.port.`in`.MergePartyCommand
 import com.openbank.party.application.port.`in`.PartyUseCase
 import com.openbank.party.application.port.out.MarketingConsentTracking
 import com.openbank.party.application.port.out.MarketingConsentTrackingRepository
+import com.openbank.party.application.port.out.PartyAmlProfileRepository
 import com.openbank.party.application.port.out.PartyDocumentFileRepository
 import com.openbank.party.application.port.out.PartyDocumentRepository
 import com.openbank.party.application.port.out.PartyErasureRepository
+import com.openbank.party.application.port.out.PartyMandateRepository
 import com.openbank.party.application.port.out.PartyPayeeRepository
+import com.openbank.party.application.port.out.StatutoryRepresentationRepository
+import com.openbank.party.domain.model.AccountPurpose
+import com.openbank.party.domain.model.AmlProfileDeclaration
 import com.openbank.party.domain.model.DocumentType
 import com.openbank.party.domain.model.ErasedPartyException
+import com.openbank.party.domain.model.ExpectedMonthlyTurnover
+import com.openbank.party.domain.model.IncomeSource
+import com.openbank.party.domain.model.JointRepresentationMode
+import com.openbank.party.domain.model.MandateAuthority
+import com.openbank.party.domain.model.MandateRole
+import com.openbank.party.domain.model.MandateSource
+import com.openbank.party.domain.model.MandateStatus
+import com.openbank.party.domain.model.Occupation
+import com.openbank.party.domain.model.PartyActor
+import com.openbank.party.domain.model.PartyAmlProfile
 import com.openbank.party.domain.model.PartyDocument
 import com.openbank.party.domain.model.PartyDocumentFile
 import com.openbank.party.domain.model.PartyEvents
+import com.openbank.party.domain.model.PartyMandate
 import com.openbank.party.domain.model.Payee
+import com.openbank.party.domain.model.PepDeclaration
+import com.openbank.party.domain.model.RejectedErasureReportException
+import com.openbank.party.domain.model.StatutoryRepresentationEvidence
+import com.openbank.party.domain.model.StatutoryRepresentationRule
+import com.openbank.party.domain.model.StatutoryRepresentative
+import com.openbank.party.domain.model.TaxResidency
 import com.openbank.party.infrastructure.kafka.ErasureOutcomeConsumer
 import com.openbank.party.infrastructure.kafka.MarketingConsentEventConsumer
 import com.sun.net.httpserver.HttpExchange
@@ -46,8 +68,12 @@ import kotlinx.coroutines.Dispatchers
 import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.contains
 import org.hamcrest.Matchers.equalTo
+import org.hamcrest.Matchers.hasItem
+import org.hamcrest.Matchers.nullValue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.yaml.snakeyaml.Yaml
+import java.io.File
 import java.net.InetSocketAddress
 import java.time.Instant
 import java.util.UUID
@@ -105,6 +131,12 @@ class PartyErasureIT {
 
     @Inject lateinit var documents: PartyDocumentRepository
 
+    @Inject lateinit var amlProfiles: PartyAmlProfileRepository
+
+    @Inject lateinit var mandates: PartyMandateRepository
+
+    @Inject lateinit var rules: StatutoryRepresentationRepository
+
     @Inject lateinit var objectMapper: ObjectMapper
 
     @BeforeEach
@@ -128,13 +160,50 @@ class PartyErasureIT {
         assertThat(erasedEvents(id)).isEqualTo("1")
 
         status(id).then().statusCode(200)
-            .body("complete", equalTo(false))
+            .body("allExpectedAnswered", equalTo(false))
             .body("missing", contains(OTHER))
             .body("reports[0].items.find { it.dataset == 'party_payees' }.action", equalTo("ERASED"))
             .body(
                 "reports[0].items.find { it.dataset == 'party_documents' }.action",
                 equalTo("RETAINED_PENDING_DECISION"),
             )
+    }
+
+    @Test
+    fun `every column of an erased row is cleared, replaced or declared as kept`() {
+        val id = seedParty().also { insert(FILL_EVERY_COLUMN, it) }
+        val declared = declaredColumns()
+        val before = row(id)
+        assertThat(declared.values.flatten()).describedAs("erasure-handling.yaml and the table")
+            .doesNotHaveDuplicates().containsExactlyInAnyOrderElementsOf(before.keys)
+        val cleared = declared.getValue("cleared")
+        val replaced = declared.getValue("replaced")
+        val pending = declared.getValue("pending")
+        val kept = declared.getValue("kept")
+        assertThat(
+            before.filterKeys {
+                it in cleared + replaced + pending
+            },
+        ).describedAs("the fixture").doesNotContainValue(null)
+
+        erase(id).then().statusCode(204)
+
+        val after = row(id)
+        assertThat(after.filterKeys { it in cleared }.values).containsOnlyNulls()
+        replaced.forEach { assertThat(after[it]).describedAs(it).isNotNull().isNotEqualTo(before[it]) }
+        (pending + kept).forEach { assertThat(after[it]).describedAs(it).isEqualTo(before[it]) }
+        val item = "reports[0].items.find { it.dataset == 'parties' }"
+        status(id).then().body("$item.action", equalTo("RETAINED_PENDING_DECISION"))
+        assertThat(status(id).path<String>("$item.basis")).contains(pending)
+    }
+
+    @Test
+    fun `the answer names the modules it does not cover`() {
+        val id = seedParty().also { erase(it).then().statusCode(204) }
+        status(id).then()
+            .body("notCovered.actWithoutAnswering", hasItem("openbank-kyc-service"))
+            .body("notCovered.keptByDecision", hasItem("openbank-audit-service"))
+            .body("notCovered.notHandled", hasItem("openbank-sepa-payment"))
     }
 
     @Test
@@ -195,11 +264,11 @@ class PartyErasureIT {
         erase(survivor).then().statusCode(204)
         val erasedAt = Instant.parse(status(survivor).path<String>("erasedAt"))
         people.dropLast(1).forEach { report(it, erasedAt) }
-        status(survivor).then().body("missing.size()", equalTo(0)).body("complete", equalTo(false))
+        status(survivor).then().body("missing.size()", equalTo(0)).body("allExpectedAnswered", equalTo(false))
             .body("mergedParties.find { it.partyId == '${people.last()}' }.missing", contains(OTHER))
 
         report(people.last(), erasedAt)
-        status(survivor).then().body("complete", equalTo(true))
+        status(survivor).then().body("allExpectedAnswered", equalTo(true))
     }
 
     @Test
@@ -286,15 +355,63 @@ class PartyErasureIT {
         status(id).then().body("missing", contains(OTHER))
 
         repeat(2) { report(id, erasedAt) }
-        status(id).then().body("complete", equalTo(true)).body("reports.size()", equalTo(2))
+        status(id).then().body("allExpectedAnswered", equalTo(true)).body("reports.size()", equalTo(2))
 
         report(id, erasedAt.minusSeconds(60))
-        status(id).then().body("complete", equalTo(true))
+        status(id).then().body("allExpectedAnswered", equalTo(true))
 
-        // A repeated erasure asks every service again.
+        // A repeated erasure asks every service again, and what the first one deleted stays on record.
         erase(id).then().statusCode(204)
         assertThat(erasedEvents(id)).isEqualTo("2")
-        status(id).then().body("complete", equalTo(false)).body("missing", contains(OTHER))
+        val payees = "find { it.service == 'openbank-party-service' }.items.find { it.dataset == 'party_payees' }"
+        status(id).then().body("allExpectedAnswered", equalTo(false)).body("missing", contains(OTHER))
+            .body("reports.$payees", nullValue())
+            .body("earlierReports.$payees.records", equalTo(1))
+    }
+
+    @Test
+    fun `a second answer to the same erasure does not replace the first`() {
+        val id = seedParty().also { erase(it).then().statusCode(204) }
+        val erasedAt = Instant.parse(status(id).path<String>("erasedAt"))
+        report(id, erasedAt)
+        report(id, erasedAt, listOf(ErasureItem("all", ErasureAction.NOTHING_HELD, 0)))
+        status(id).then().body("reports.find { it.service == '$OTHER' }.items[0].action", equalTo("ERASED"))
+    }
+
+    @Test
+    fun `a report that cannot be an answer is refused and not stored`() {
+        val erased = seedParty().also { erase(it).then().statusCode(204) }
+        val erasedAt = Instant.parse(status(erased).path<String>("erasedAt"))
+        val things = listOf(ErasureItem("things", ErasureAction.ERASED, 1))
+        val reports = mapOf(
+            "unknown party" to ErasureReport(OTHER, UUID.randomUUID(), erasedAt, erasedAt, things),
+            "party that is not erased" to ErasureReport(OTHER, seedParty(), erasedAt, erasedAt, things),
+            "unexpected service" to ErasureReport("openbank-nobody", erased, erasedAt, erasedAt, things),
+            "erasure that never ran" to ErasureReport(OTHER, erased, erasedAt.plusSeconds(60), erasedAt, things),
+            "future" to ErasureReport(OTHER, erased, erasedAt, Instant.now().plusSeconds(3600), things),
+        )
+        reports.forEach { (name, report) ->
+            val before = text("SELECT count(*) FROM party_erasure_outcomes WHERE ? IS NOT NULL", erased)
+            val payload = ErasureReportJson.write(objectMapper, report)
+            assertThat(runCatching { onEventLoop { outcomes.consume(payload) } }.exceptionOrNull()).describedAs(name)
+                .isInstanceOf(RejectedErasureReportException::class.java)
+            assertThat(text("SELECT count(*) FROM party_erasure_outcomes WHERE ? IS NOT NULL", erased))
+                .describedAs(name).isEqualTo(before)
+        }
+    }
+
+    /** java.util.UUID orders these two the other way round than Postgres does. */
+    @Test
+    fun `a write for two parties locks them in the order the erasure does`() {
+        val random = UUID.randomUUID()
+        val low = seedParty(UUID(random.mostSignificantBits and Long.MAX_VALUE, random.leastSignificantBits))
+        val high = seedParty(UUID(random.mostSignificantBits or Long.MIN_VALUE, random.leastSignificantBits))
+        // Fails as a deadlock when the waiting write already holds the second row.
+        val failure = whileLocked(
+            low,
+            "UPDATE parties SET updated_at = now() WHERE party_id IN (?, '$high')",
+        ) { lateWrites(low, high).getValue("mandate as principal")() }
+        assertThat(failure).isNull()
     }
 
     @Test
@@ -311,7 +428,7 @@ class PartyErasureIT {
     fun `nothing that arrives for an erased party is stored`() {
         val erased = seedParty().also { erase(it).then().statusCode(204) }
         val other = seedParty()
-        val before = LATE_TABLES.map { rows(it, erased) }
+        val before = stored(erased)
 
         lateWrites(erased).forEach { (name, write) ->
             assertThat(write()).describedAs(name).isInstanceOf(ErasedPartyException::class.java)
@@ -319,7 +436,7 @@ class PartyErasureIT {
         given().contentType("application/json").body("""{"phone":"+420600000009"}""")
             .patch("/api/v1/parties/$erased").then().statusCode(409)
 
-        assertThat(LATE_TABLES.map { rows(it, erased) }).isEqualTo(before)
+        assertThat(stored(erased)).isEqualTo(before)
         assertThat(text("SELECT phone FROM parties WHERE party_id = ?", erased)).isNull()
         // The positive control: the same writes work for a party that is not erased.
         lateWrites(other).forEach { (name, write) -> assertThat(write()).describedAs(name).isNull() }
@@ -330,14 +447,14 @@ class PartyErasureIT {
     fun `a write that meets a running erasure waits for it and is refused`() {
         lateWrites(UUID.randomUUID()).keys.forEach { name ->
             val party = seedParty()
-            val before = LATE_TABLES.map { rows(it, party) }
+            val before = stored(party)
             val refusal = whileLocked(
                 party,
                 "UPDATE parties SET status = 'CLOSED' WHERE party_id = ?",
             ) { lateWrites(party).getValue(name)() }
 
             assertThat(refusal).describedAs(name).isInstanceOf(ErasedPartyException::class.java)
-            assertThat(LATE_TABLES.map { rows(it, party) }).describedAs(name).isEqualTo(before)
+            assertThat(stored(party)).describedAs(name).isEqualTo(before)
         }
     }
 
@@ -379,8 +496,11 @@ class PartyErasureIT {
         assertThat(erasedEvents(id)).isEqualTo("0")
     }
 
-    private fun lateWrites(id: UUID): Map<String, () -> Throwable?> {
+    private fun lateWrites(id: UUID, second: UUID = UUID.randomUUID()): Map<String, () -> Throwable?> {
         val now = Instant.now()
+        val event = { mandate: PartyMandate -> PartyEvents.mandateGranted(mandate, now, PartyActor.system("it")) }
+        val asPrincipal = mandate(id, second, now)
+        val asAgent = mandate(second, id, now)
         val payee = Payee(UUID.randomUUID(), id, "Late", "CZ9455000000001011038930", null, now)
         val file = PartyDocumentFile(
             id = UUID.randomUUID(),
@@ -398,11 +518,100 @@ class PartyErasureIT {
             "file" to { files.save(file) },
             "document" to { documents.save(document) },
             "consent" to { tracking.upsert(consent) },
+            "AML profile" to {
+                val profile = amlProfile(id, now)
+                amlProfiles.saveNewVersion(profile, profile.derivedFacts(), event(asPrincipal))
+            },
+            "mandate as principal" to { mandates.save(asPrincipal, event(asPrincipal)) },
+            "mandate as agent" to { mandates.save(asAgent, event(asAgent)) },
+            "statutory rule" to { rules.insertOrRead(statutoryRule(id, now)) },
         ).mapValues { (_, write) -> { runCatching { onEventLoop { write() } }.exceptionOrNull() } }
     }
 
-    private fun report(id: UUID, erasedAt: Instant) {
-        val items = listOf(ErasureItem("things", ErasureAction.ERASED, 1))
+    private fun mandate(principal: UUID, agent: UUID, at: Instant) = PartyMandate(
+        id = UUID.randomUUID(),
+        principalPartyId = principal,
+        agentPartyId = agent,
+        role = MandateRole.LEGAL_REPRESENTATIVE,
+        authority = MandateAuthority.SOLE,
+        requiredSignatures = 1,
+        source = MandateSource.MANUAL,
+        status = MandateStatus.ACTIVE,
+        evidenceRef = null,
+        validFrom = at,
+        validTo = null,
+        createdAt = at,
+        updatedAt = at,
+    )
+
+    private fun amlProfile(id: UUID, at: Instant) = PartyAmlProfile(
+        partyId = id,
+        version = 1,
+        declaration = AmlProfileDeclaration(
+            purposes = setOf(AccountPurpose.EVERYDAY_BANKING),
+            purposeNote = null,
+            incomeSources = setOf(IncomeSource.EMPLOYMENT),
+            incomeNote = null,
+            occupation = Occupation.EMPLOYED,
+            occupationNote = null,
+            expectedMonthlyTurnover = ExpectedMonthlyTurnover.UP_TO_30K,
+            cashIntensive = false,
+            pep = PepDeclaration(isPep = false, category = null, detail = null),
+            taxResidencies = listOf(TaxResidency("CZ", null)),
+            usPerson = false,
+            truthful = true,
+        ),
+        riskFactors = emptyList(),
+        declaredAt = at,
+        declaredBy = "it",
+    )
+
+    private fun statutoryRule(company: UUID, at: Instant): StatutoryRepresentationRule {
+        val members = listOf("a", "b").mapIndexed { office, digit ->
+            StatutoryRepresentative(UUID.randomUUID(), setOf(office), digit.repeat(64))
+        }
+        val evidence = StatutoryRepresentationEvidence(
+            caseId = UUID.randomUUID(),
+            attestationId = UUID.randomUUID(),
+            ruleTextHash = "c".repeat(64),
+            attestedAt = at,
+            mode = JointRepresentationMode.JOINT_ALL,
+            requiredSignatures = 2,
+            requiredOffices = listOf("chair", "member"),
+            representatives = members,
+        )
+        return StatutoryRepresentationRule(
+            company,
+            evidence,
+            members.associate {
+                it.partyId to UUID.randomUUID()
+            },
+            at,
+            null,
+        )
+    }
+
+    /** What `erasure-handling.yaml` says about each column of `parties`. */
+    private fun declaredColumns(): Map<String, List<String>> {
+        val registry = Yaml().load<Any>(File("../openbank-libs/governance/erasure-handling.yaml").readText())
+        val columns = listOf("services", "openbank-party-service", "columns", "parties")
+            .fold(registry) { node, key -> (node as Map<*, *>).getValue(key)!! }
+        return (columns as Map<*, *>).entries.associate { (group, names) ->
+            "$group" to (names as List<*>).map { "$it" }
+        }
+    }
+
+    private fun row(id: UUID): Map<String, String?> =
+        objectMapper.readTree(text("SELECT to_jsonb(p) FROM parties p WHERE party_id = ?", id)).properties()
+            .associate { (column, value) -> column to value.takeUnless { it.isNull }?.asText() }
+
+    private fun stored(id: UUID): List<String?> = LATE_ROWS.map { text("SELECT count(*) FROM $it = ?", id) }
+
+    private fun report(
+        id: UUID,
+        erasedAt: Instant,
+        items: List<ErasureItem> = listOf(ErasureItem("things", ErasureAction.ERASED, 1)),
+    ) {
         val payload = ErasureReportJson.write(objectMapper, ErasureReport(OTHER, id, erasedAt, Instant.now(), items))
         onEventLoop { outcomes.consume(payload) }
     }
@@ -432,7 +641,7 @@ class PartyErasureIT {
     private fun rows(table: String, id: UUID): Int =
         text("SELECT count(*) FROM $table WHERE party_id = ?", id)!!.toInt()
 
-    private fun seedParty(): UUID = UUID.randomUUID().also { id ->
+    private fun seedParty(id: UUID = UUID.randomUUID()): UUID {
         listOf(
             "INSERT INTO parties (id, party_id, party_type, legal_name, email, phone, phone_hash, tax_id, " +
                 "tax_id_ciphertext, rc_blind_index, date_of_birth, discoverable) VALUES (nextval('parties_seq'), ?, " +
@@ -445,6 +654,7 @@ class PartyErasureIT {
             "INSERT INTO party_documents (document_id, party_id, document_type, document_number, issuing_country) " +
                 "VALUES (gen_random_uuid(), ?, 'PASSPORT', 'TST000', 'CZ')",
         ).forEach { insert(it, id) }
+        return id
     }
 
     /** The survivor, a party merged into it, one merged into that one, and a second one merged into the survivor. */
@@ -570,7 +780,25 @@ class PartyErasureIT {
 
     private companion object {
         const val OTHER = "openbank-other-service"
-        val LATE_TABLES =
-            listOf("party_payees", "party_document_files", "party_documents", "party_marketing_consent")
+        val LATE_ROWS = listOf(
+            "party_payees WHERE party_id",
+            "party_document_files WHERE party_id",
+            "party_documents WHERE party_id",
+            "party_marketing_consent WHERE party_id",
+            "party_aml_profiles WHERE party_id",
+            "party_mandates WHERE principal_party_id",
+            "party_mandates WHERE agent_party_id",
+            "party_statutory_representation_rules WHERE principal_party_id",
+        )
+        const val FILL_EVERY_COLUMN = "UPDATE parties SET trading_name = 'T', nationality = 'CZ', " +
+            "tax_id_blind_index = md5(random()::text), tax_id_index_key_version = 1, tax_id_verified_at = now(), " +
+            "registration_number = 'R', legal_form = 'SRO', registration_country = 'CZ', address_line1 = 'A', " +
+            "address_line2 = 'B', address_city = 'C', address_postal_code = '1', address_country_code = 'CZ', " +
+            "keycloak_sub = gen_random_uuid(), rc_index_key_version = 1, consent_gdpr = true, " +
+            "consent_marketing = true, consent_captured_at = now(), consent_marketing_updated_at = now(), " +
+            "gdpr_consent_at = now(), gdpr_consent_version = '1', marketing_consent = true, " +
+            "onboarding_agent_id = 'agent', risk_rating = 'HIGH', risk_rated_at = now(), last_review_at = now(), " +
+            "next_review_due = now(), sanctions_checked_at = now(), sanctions_list_version = '1', pep_flag = true, " +
+            "pep_category = 'DOMESTIC', fatca_status = 'US_PERSON', crs_status = 'REPORTABLE' WHERE party_id = ?"
     }
 }

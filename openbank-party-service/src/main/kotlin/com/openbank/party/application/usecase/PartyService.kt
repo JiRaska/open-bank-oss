@@ -281,13 +281,16 @@ class PartyService : PartyUseCase {
         val party = partyRepo.findById(cmd.id) ?: throw PartyNotFoundException(cmd.id)
         if (cmd.marketingConsent) {
             // Before consent-service records anything. An erasure that starts after this check is covered by
-            // the projection, which revokes the grant. Opting out is never refused.
+            // the projection, which revokes the grant.
             refuseErased(party)
             marketingConsentForwarding.grant(cmd.id)
         } else {
             val tracked = marketingConsentTracking.findByPartyId(cmd.id)
             if (tracked != null) {
                 marketingConsentForwarding.revoke(cmd.id, tracked.consentId, "customer opted out")
+            } else {
+                // The erasure deleted the link to the consent, so nothing was revoked: do not report success.
+                refuseErased(party)
             }
             // No tracked consent: already off from consent-service's point of view — nothing to
             // revoke. Still returns the toggled-off Party below so the response matches intent.

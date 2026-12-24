@@ -4,6 +4,9 @@
 
 package com.openbank.party.application.usecase
 
+import com.openbank.libs.gdpr.ErasureAction
+import com.openbank.libs.gdpr.ErasureItem
+import com.openbank.libs.gdpr.ErasureReport
 import com.openbank.party.application.port.out.PartyAccountGuardPort
 import com.openbank.party.application.port.out.PartyErasureRepository
 import com.openbank.party.application.port.out.PartyLoanGuardPort
@@ -12,6 +15,7 @@ import com.openbank.party.domain.model.ErasureBlocker
 import com.openbank.party.domain.model.ErasureHoldReason
 import com.openbank.party.domain.model.PartyErasureBlockedException
 import com.openbank.party.domain.model.PartyErasureHold
+import com.openbank.party.domain.model.RejectedErasureReportException
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -110,6 +114,25 @@ class PartyErasureServiceTest {
         coEvery { erasures.holds(party) } returns listOf(hold(released = true))
         service.erase(party)
         coVerify(exactly = 1) { erasures.erase(any(), any()) }
+    }
+
+    @Test
+    fun `a report is stored only for an expected service and a time that has come`(): Unit = runBlocking {
+        val answer =
+            ErasureReport("openbank-a-service", party, now, now, listOf(ErasureItem("x", ErasureAction.ERASED, 1)))
+        listOf(
+            answer.copy(service = "openbank-c-service"),
+            answer.copy(erasedAt = now.plusSeconds(3600)),
+            answer.copy(reportedAt = now.plusSeconds(3600)),
+        ).forEach { report ->
+            assertThatThrownBy { runBlocking { service.record(report) } }
+                .isInstanceOf(RejectedErasureReportException::class.java)
+        }
+        coVerify(exactly = 0) { erasures.record(any()) }
+
+        coEvery { erasures.record(answer) } returns Unit
+        service.record(answer)
+        coVerify(exactly = 1) { erasures.record(answer) }
     }
 
     private fun hold(released: Boolean) = PartyErasureHold(

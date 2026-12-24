@@ -150,14 +150,14 @@ DELETE /api/v1/parties/{id}
 → 204 No Content
 ```
 
-Anonymises all PII (legal name → `ANONYMIZED`, email → random `erased-<uuid>@erased.invalid` tombstone, phone/address/dob/nationality/taxId/registrationNumber → null), sets `status=CLOSED`, and emits `PARTY_ERASED`. The tombstone email preserves the unique constraint without being correlatable back to the subject.
+Clears the direct identifiers of the party (legal name → `ANONYMIZED`, email → random `erased-<uuid>@erased.invalid` tombstone, phone/address/dob/nationality/taxId/registrationNumber/sign-in link/marketing consent → null), sets `status=CLOSED`, and emits `PARTY_ERASED`. The tombstone email preserves the unique constraint without being correlatable back to the subject. KYC, AML, risk, sanctions, PEP, FATCA and CRS facts stay, because no retention period is decided; see [Data](04-data.en.md).
 
 Answers **409** and erases nothing while the party has an open account, open credit, an unfinished protected-account
 request or a legal hold. An answer that cannot be established refuses the erasure as well.
 
 | Endpoint | Role | Purpose |
 |---|---|---|
-| `GET /api/v1/parties/{id}/erasure` | ADMIN, DPO, COMPLIANCE | What each service erased or kept, and which have not answered |
+| `GET /api/v1/parties/{id}/erasure` | ADMIN, DPO, COMPLIANCE | What each service erased or kept, which have not answered, and in `notCovered` the modules the answer says nothing about. `allExpectedAnswered` does not mean that the person is erased everywhere |
 | `GET`, `POST /api/v1/parties/{id}/erasure-holds` | COMPLIANCE | List or place a legal hold |
 | `POST /api/v1/parties/{id}/erasure-holds/{holdId}/release` | COMPLIANCE | Release a hold |
 

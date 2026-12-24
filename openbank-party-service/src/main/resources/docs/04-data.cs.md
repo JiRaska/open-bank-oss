@@ -119,8 +119,16 @@ Klasifikace dat služby je **restricted** (`governance.yaml`). `tax_id` může o
 `PartyRepositoryImpl.anonymize(id)` v transakci:
 - `legal_name = "ANONYMIZED"`
 - `email = "erased-<random-uuid>@erased.invalid"` (zachová splnitelnost UNIQUE omezení, nekorelovatelné)
-- `phone, trading_name, date_of_birth, nationality, tax_id*, registration_number, address_*` → null
+- `phone, phone_hash, trading_name, date_of_birth, nationality, tax_id*, rc_*, registration_number, legal_form, registration_country, address_*` → null
+- `keycloak_sub, consent_marketing, consent_marketing_updated_at, onboarding_agent_id` → null; `discoverable` a `marketing_consent` → false
 - `status = CLOSED`, `updated_at = now()`
+
+Řádek potom **není anonymní**. Zůstává v něm id a `kyc_status, aml_status, risk_rating, risk_rated_at, last_review_at, next_review_due, sanctions_*, pep_*, fatca_status, crs_status, consent_gdpr, consent_captured_at, gdpr_consent_*`,
+protože pro ně není rozhodnuta doba uchování, a výmaz ho hlásí jako `RETAINED_PENDING_DECISION`. Úplný seznam po sloupcích je
+`columns` v `openbank-libs/governance/erasure-handling.yaml`; `PartyErasureIT` ho porovnává s tabulkou.
+
+Výmaz zruší vazbu na přihlašovací účet, samotného účtu u poskytovatele identity se nedotkne. Kdo má účet odstranit,
+potřebuje jeho id před výmazem; u zákazníků ze samoobslužného onboardingu je to id party.
 
 Stejná transakce smaže nahrané soubory, uložené příjemce a projekci marketingového souhlasu, zapíše, které služby
 musí odpovědět, a vloží `PARTY_ERASED` do outboxu. Výmaz se odmítne, dokud má party otevřený účet, otevřený úvěr,
@@ -134,7 +142,7 @@ hlásí jako `RETAINED_PENDING_DECISION`.
 |---|---|
 | `party_erasure_holds` | Právní blokace s kódem důvodu a číslem případu |
 | `party_erasure_requests` | Poslední výmaz party a služby, které musí odpovědět |
-| `party_erasure_outcomes` | Poslední odpověď každé služby: datové sady, akce a počty, bez osobních údajů |
+| `party_erasure_outcomes` | Všechny odpovědi každé služby, jedna za každý výmaz: datové sady, akce a počty, bez osobních údajů |
 
 ## Retence
 

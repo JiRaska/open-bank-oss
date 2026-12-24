@@ -5,8 +5,6 @@
 package com.openbank.party.infrastructure.persistence.repository
 
 import com.fasterxml.jackson.databind.ObjectMapper
-import com.openbank.libs.gdpr.ErasureAction
-import com.openbank.libs.gdpr.ErasureItem
 import com.openbank.libs.gdpr.ErasureReport
 import com.openbank.party.application.port.out.PartyErasureRepository
 import com.openbank.party.domain.model.ErasureHoldReason
@@ -17,6 +15,7 @@ import com.openbank.party.domain.model.PartyErasureHoldConflictException
 import com.openbank.party.domain.model.PartyErasureStatus
 import com.openbank.party.domain.model.PartyEvent
 import com.openbank.party.domain.model.PartyStatus
+import com.openbank.party.domain.model.RejectedErasureReportException
 import com.openbank.party.infrastructure.persistence.entity.PartyEntity
 import com.openbank.party.infrastructure.persistence.entity.PartyErasureHoldEntity
 import io.quarkus.hibernate.reactive.panache.Panache
@@ -60,13 +59,15 @@ class PartyErasureRepositoryImpl(private val parties: PartyRepositoryImpl, priva
         PartyErasureRows(session, party.partyId).let { rows ->
             val records = PartyErasureRecords(session, objectMapper)
             rows.refuseWhenHeld()
-                .chain { _ -> rows.erase() }
-                .chain { items ->
+                .chain { _ ->
                     parties.anonymize(party)
+                    rows.erase()
+                }
+                .chain { items ->
                     val at = event.occurredAt
                     records.saveRequest(party.partyId, at, expected)
                         .chain { _ ->
-                            records.saveReport(ErasureReport(SELF, party.partyId, at, at, ANONYMISED + items))
+                            records.saveReport(ErasureReport(SELF, party.partyId, at, at, items))
                         }
                 }
                 .chain { _ -> parties.appendInTransaction(event) }
@@ -86,7 +87,15 @@ class PartyErasureRepositoryImpl(private val parties: PartyRepositoryImpl, priva
     }.awaitSuspending()
 
     override suspend fun record(report: ErasureReport) {
-        tx { session -> PartyErasureRecords(session, objectMapper).saveReport(report).replaceWith(true) }
+        tx { session ->
+            val records = PartyErasureRecords(session, objectMapper)
+            records.isAnswerable(report).chain { answerable ->
+                if (!answerable) {
+                    throw RejectedErasureReportException("party ${report.partyId} was not erased at ${report.erasedAt}")
+                }
+                records.saveReport(report)
+            }.replaceWith(true)
+        }
     }
 
     override suspend fun missingSince(before: Instant): Map<String, Long> = countPerService(
@@ -99,7 +108,9 @@ class PartyErasureRepositoryImpl(private val parties: PartyRepositoryImpl, priva
     )
 
     override suspend fun pendingDecisions(): Map<String, Long> = countPerService(
-        "SELECT service, count(*) FROM party_erasure_outcomes WHERE pending_decision GROUP BY service",
+        "SELECT service, count(*) FROM (SELECT DISTINCT ON (party_id, service) service, pending_decision " +
+            "FROM party_erasure_outcomes ORDER BY party_id, service, erased_at DESC) latest " +
+            "WHERE pending_decision GROUP BY service",
     )
 
     override suspend fun placeHold(hold: PartyErasureHold): Boolean = tx { session ->
@@ -171,5 +182,3 @@ private fun PartyErasureHoldEntity.toDomain() = PartyErasureHold(
 )
 
 private const val SELF = "openbank-party-service"
-
-private val ANONYMISED = listOf(ErasureItem("parties", ErasureAction.ANONYMISED, 1))

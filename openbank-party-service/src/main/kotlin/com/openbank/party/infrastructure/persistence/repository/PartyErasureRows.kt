@@ -4,6 +4,7 @@
 
 package com.openbank.party.infrastructure.persistence.repository
 
+import com.openbank.libs.gdpr.ErasureAction
 import com.openbank.libs.gdpr.ErasureItem
 import com.openbank.libs.gdpr.ErasureStep
 import com.openbank.libs.gdpr.PartyErasureSteps
@@ -26,8 +27,14 @@ internal class PartyErasureRows(private val session: Mutiny.Session, private val
             if (active > 0) throw PartyErasureBlockedException(listOf(ErasureBlocker.LEGAL_HOLD))
         }
 
-    /** Deletes what is only a copy and counts what is kept. */
-    fun erase(): Uni<List<ErasureItem>> = STEPS.on(session, id)
+    /**
+     * After the party row itself was anonymised: deletes what is only a copy and counts what is kept. The flush
+     * comes first, because the change of the row makes a trigger add an audit row that has to be counted.
+     */
+    fun erase(): Uni<List<ErasureItem>> = session.flush()
+        .chain { _ -> session.createNativeQuery<Any>(CLEAR_UNMAPPED).setParameter(1, id).executeUpdate() }
+        .chain { _ -> STEPS.on(session, id) }
+        .map { items -> listOf(PARTY_ROW) + items }
 
     private fun count(from: String): Uni<Long> =
         session.createNativeQuery("SELECT count(*) FROM $from", java.lang.Long::class.java)
@@ -36,6 +43,22 @@ internal class PartyErasureRows(private val session: Mutiny.Session, private val
     private companion object {
         const val PARTY = "party_id = ?1"
         const val NO_PERIOD = "#15755: no retention period is decided for this dataset in party-service"
+
+        // Columns of V2 that no code writes. An import could have.
+        const val CLEAR_UNMAPPED =
+            "UPDATE parties SET marketing_consent = FALSE, onboarding_agent_id = NULL WHERE party_id = ?1"
+
+        // The row is not anonymous while these stay, so it is reported as kept.
+        val PARTY_ROW = ErasureItem(
+            dataset = "parties",
+            action = ErasureAction.RETAINED_PENDING_DECISION,
+            records = 1,
+            basis = "#15755: no retention period is decided for " +
+                "kyc_status, aml_status, risk_rating, risk_rated_at, last_review_at, next_review_due, " +
+                "sanctions_checked_at, sanctions_list_version, pep_flag, pep_category, fatca_status, crs_status, " +
+                "consent_gdpr, consent_captured_at, gdpr_consent_at, gdpr_consent_version. " +
+                "The other personal columns are cleared",
+        )
 
         // Deleted: the uploaded files (kyc-service holds the reviewed evidence), the saved payees, and the
         // projection of a consent that consent-service owns. Kept on purpose and counted: deleting the rest

@@ -186,13 +186,18 @@ paths:
       tags: [Parties]
       summary: Erase party — GDPR Art. 17 right to erasure
       description: >-
-        Anonymises the party and publishes PARTY_ERASED, on which other services act. Requires
-        ROLE_ADMIN. When the party was merged with others, all ids of the merge are erased together,
-        each with its own event, or none is. Refused while one of them has an open account, open
-        credit, an unfinished protected-account request or a legal hold, when that cannot be
-        established, and when a merge changes the ids during the request. The erasure itself is recorded for the Art. 30
-        records-of-processing trail (who erased which subject), so the action is auditable after the data is gone. What each service did, and what is still
-        kept, is at GET /api/v1/parties/{id}/erasure.
+        Clears the name, contact, address, identifiers, sign-in link and marketing choice of the party,
+        deletes its uploaded files and saved payees, and publishes PARTY_ERASED. It does not erase everything
+        the bank holds. Party-service keeps the KYC, AML, risk, sanctions, PEP, FATCA and CRS facts, identity
+        document numbers, AML profiles and mandates, because no retention period is decided. Other services
+        act on the event later and on their own, and some do not act on it yet. What was done, what is kept
+        and which modules are not covered is at GET /api/v1/parties/{id}/erasure.
+
+        Requires ROLE_ADMIN. When the party was merged with others, all ids of the merge are erased together,
+        each with its own event, or none is. Refused while one of them has an open account, open credit, an
+        unfinished protected-account request or a legal hold, when that cannot be established, and when a
+        merge changes the ids during the request. The audit trail records who erased which subject
+        (Art. 30).
       operationId: eraseParty
       parameters:
         - $ref: '#/components/parameters/partyId'
@@ -212,12 +217,15 @@ paths:
       tags: [Parties]
       operationId: getPartyErasure
       summary: What each service did when this party was erased, and which have not answered
-      description: Staff with ROLE_ADMIN, ROLE_DPO or ROLE_COMPLIANCE.
+      description: >-
+        Not a proof that the person is erased everywhere. Only services that are expected to answer are
+        followed; notCovered names every other module that holds personal data. The sign-in account at the
+        identity provider is not covered either. Staff with ROLE_ADMIN, ROLE_DPO or ROLE_COMPLIANCE.
       parameters:
         - $ref: '#/components/parameters/partyId'
       responses:
         '200':
-          description: The latest erasure of this party
+          description: The latest erasure of this party, with the answers to earlier ones
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PartyErasure' }
@@ -602,7 +610,7 @@ paths:
           description: Updated
         '404':
           $ref: '#/components/responses/NotFound'
-        '409': {description: The party has been erased; a consent cannot be granted (withdrawing one is still accepted)}
+        '409': {description: The party has been erased. A consent cannot be granted, and a withdrawal answers this when no consent is on record any more}
 
   /api/v1/parties/{id}/mandates:
     post:
@@ -1869,30 +1877,46 @@ components:
 
     PartyErasure:
       type: object
-      required: [partyId, erasedAt, complete, missing, reports, mergedParties]
+      required: [partyId, erasedAt, allExpectedAnswered, missing, reports, earlierReports, notCovered, mergedParties]
       properties:
         partyId: { type: string, format: uuid }
         erasedAt: { type: string, format: date-time }
-        complete:
+        allExpectedAnswered:
           type: boolean
           description: >-
-            Every service that had to answer has answered, for this id and for all ids it was merged
-            with. Data can still be kept; see the items.
+            Every service that is expected to answer has answered, for this id and for all ids it was
+            merged with. It does not mean that the data is gone: see the items for what is kept and
+            notCovered for the modules that do not answer.
         missing:
           type: array
           items: { type: string }
           description: Services that had to answer this erasure and have not.
         reports:
           type: array
-          items:
-            type: object
-            required: [service, reportedAt, items]
-            properties:
-              service: { type: string }
-              reportedAt: { type: string, format: date-time }
-              items:
-                type: array
-                items: { $ref: '#/components/schemas/ErasureItem' }
+          items: { $ref: '#/components/schemas/ServiceErasure' }
+        earlierReports:
+          type: array
+          description: >-
+            Answers to earlier erasures of this id, newest first. A repeated erasure finds little left, so
+            what was deleted is in the earlier answers.
+          items: { $ref: '#/components/schemas/ServiceErasure' }
+        notCovered:
+          type: object
+          description: Modules that hold personal data and do not answer.
+          required: [actWithoutAnswering, keptByDecision, notHandled]
+          properties:
+            actWithoutAnswering:
+              type: array
+              items: { type: string }
+              description: They act on PARTY_ERASED but do not report what they did.
+            keptByDecision:
+              type: array
+              items: { type: string }
+              description: They keep their records because a decision says so, and do not act on the event.
+            notHandled:
+              type: array
+              items: { type: string }
+              description: They do nothing on PARTY_ERASED yet. Their data stays.
         mergedParties:
           type: array
           description: The other ids of the same merge. The reports of each are at its own address.
@@ -1906,6 +1930,16 @@ components:
                 type: [array, 'null']
                 items: { type: string }
                 description: Services that have not answered for this id; null when it is not erased.
+    ServiceErasure:
+      type: object
+      required: [service, erasedAt, reportedAt, items]
+      properties:
+        service: { type: string }
+        erasedAt: { type: string, format: date-time, description: The erasure this answers. }
+        reportedAt: { type: string, format: date-time }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ErasureItem' }
     ErasureItem:
       type: object
       required: [dataset, action, records]

@@ -9,6 +9,7 @@ import com.openbank.libs.audit.AuditEventPublisher
 import com.openbank.libs.audit.AuditResult
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.gdpr.ErasureItem
+import com.openbank.libs.gdpr.ErasureReport
 import com.openbank.party.application.usecase.PartyErasureService
 import com.openbank.party.domain.model.ErasureHoldReason
 import com.openbank.party.domain.model.PartyErasureHold
@@ -23,6 +24,7 @@ import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
+import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.openapi.annotations.Operation
 import org.eclipse.microprofile.openapi.annotations.tags.Tag
 import java.time.Instant
@@ -40,6 +42,9 @@ class PartyErasureResource(
     private val erasures: PartyErasureService,
     private val audit: AuditEventPublisher,
     private val identity: SecurityIdentity,
+    @ConfigProperty(name = "openbank.party.erasure.act-without-answering") private val silent: List<String>,
+    @ConfigProperty(name = "openbank.party.erasure.kept-by-decision") private val keptByDecision: List<String>,
+    @ConfigProperty(name = "openbank.party.erasure.not-handled") private val notHandled: List<String>,
 ) {
     @GET
     @Path("/erasure")
@@ -51,9 +56,11 @@ class PartyErasureResource(
         return PartyErasureResponse(
             partyId = status.partyId,
             erasedAt = status.erasedAt,
-            complete = status.complete,
+            allExpectedAnswered = status.allExpectedAnswered,
             missing = status.missing,
-            reports = status.reports.map { ServiceErasureResponse(it.service, it.reportedAt, it.items) },
+            reports = status.reports.map { it.toResponse() },
+            earlierReports = status.earlierReports.map { it.toResponse() },
+            notCovered = ErasureNotCoveredResponse(silent, keptByDecision, notHandled),
             mergedParties = status.mergedParties.map {
                 MergedErasureResponse(it.partyId, it.missing != null, it.missing)
             },
@@ -104,6 +111,8 @@ class PartyErasureResource(
         ),
     )
 
+    private fun ErasureReport.toResponse() = ServiceErasureResponse(service, erasedAt, reportedAt, items)
+
     private fun PartyErasureHold.toResponse() =
         ErasureHoldResponse(id, reason, reference, placedBy, placedAt, releasedBy, releasedAt)
 }
@@ -111,15 +120,29 @@ class PartyErasureResource(
 data class PartyErasureResponse(
     val partyId: UUID,
     val erasedAt: Instant,
-    val complete: Boolean,
+    val allExpectedAnswered: Boolean,
     val missing: List<String>,
     val reports: List<ServiceErasureResponse>,
+    val earlierReports: List<ServiceErasureResponse>,
+    val notCovered: ErasureNotCoveredResponse,
     val mergedParties: List<MergedErasureResponse>,
+)
+
+/** Modules with personal data that this answer says nothing about. The registry erasure-handling.yaml is the source. */
+data class ErasureNotCoveredResponse(
+    val actWithoutAnswering: List<String>,
+    val keptByDecision: List<String>,
+    val notHandled: List<String>,
 )
 
 data class MergedErasureResponse(val partyId: UUID, val erased: Boolean, val missing: List<String>?)
 
-data class ServiceErasureResponse(val service: String, val reportedAt: Instant, val items: List<ErasureItem>)
+data class ServiceErasureResponse(
+    val service: String,
+    val erasedAt: Instant,
+    val reportedAt: Instant,
+    val items: List<ErasureItem>,
+)
 
 data class ErasureHoldRequest(val reason: ErasureHoldReason? = null, val reference: String? = null)
 

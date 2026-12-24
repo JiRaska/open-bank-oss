@@ -29,7 +29,10 @@ interface PartyErasureRepository {
     /** For one id, with what is still missing for the other ids of its [mergeGroup]. */
     suspend fun status(partyId: UUID): PartyErasureStatus?
 
-    /** Idempotent. An answer older than the stored one is ignored. */
+    /**
+     * Idempotent: the first answer of a service to an erasure stays. Refuses a report about a party that was
+     * not erased, or about a later erasure than the last one.
+     */
     suspend fun record(report: ErasureReport)
 
     /** Erasures that ran before [before], counted per service that has not answered them. */

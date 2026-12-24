@@ -28,6 +28,7 @@ CREATE TABLE party_erasure_requests (
     expected_services TEXT        NOT NULL
 );
 
+-- One row per answer. A repeated erasure adds rows, so what the first one deleted stays on record.
 CREATE TABLE party_erasure_outcomes (
     party_id         UUID         NOT NULL,
     service          VARCHAR(100) NOT NULL,
@@ -35,6 +36,5 @@ CREATE TABLE party_erasure_outcomes (
     reported_at      TIMESTAMPTZ  NOT NULL,
     pending_decision BOOLEAN      NOT NULL,
     items            TEXT         NOT NULL,
-    PRIMARY KEY (party_id, service)
+    PRIMARY KEY (party_id, service, erased_at)
 );
-CREATE INDEX idx_party_erasure_outcomes_pending ON party_erasure_outcomes (service) WHERE pending_decision;

@@ -15,6 +15,16 @@
 #   no-party-data  holds nothing that leads to a party (`reason` says how that was established).
 #   not-handled    a known gap: data stays after an erasure. The set may only shrink (#15755).
 #
+# The names of the modules that consume without answering, are retained or are not handled also have to equal
+# the lists under openbank.party.erasure in party-service, which shows them next to the answers.
+#
+# columns (party-service) says what an erasure does to every column of a table that stays. A test in
+# party-service compares it with the real table, so a new column has to be placed here:
+#   cleared   set to null
+#   replaced  overwritten with a value that says nothing about the person
+#   pending   kept, because no retention period is decided
+#   kept      technical, or a pointer that other records need
+#
 # open_decision names a retention question that only the owner can answer. It never carries a proposal
 # as if it were decided.
 services:
@@ -149,7 +159,20 @@ services:
   openbank-party-service:
     handling: publishes
     reports: true
-    open_decision: 'No period is decided for identity document numbers, AML profiles (declared foreign tax numbers in clear), mandates and statutory snapshots. governance.yaml says 10 years, openbank.gdpr.retention-days says 2555.'
+    open_decision: 'No period is decided for the KYC, AML, risk, sanctions, PEP, FATCA and CRS facts and the proof of the GDPR consent in parties, identity document numbers, AML profiles (declared foreign tax numbers in clear), mandates and statutory snapshots. governance.yaml says 10 years, openbank.gdpr.retention-days says 2555.'
+    columns:
+      parties:
+        cleared: [trading_name, date_of_birth, nationality, tax_id, tax_id_ciphertext, tax_id_blind_index,
+                  tax_id_index_key_version, tax_id_verified_at, registration_number, legal_form,
+                  registration_country, phone, phone_hash, address_line1, address_line2, address_city,
+                  address_postal_code, address_country_code, keycloak_sub, rc_blind_index, rc_index_key_version,
+                  consent_marketing, consent_marketing_updated_at, onboarding_agent_id]
+        replaced: [legal_name, email, discoverable, marketing_consent, status, updated_at]
+        pending: [kyc_status, aml_status, risk_rating, risk_rated_at, last_review_at, next_review_due,
+                  sanctions_checked_at, sanctions_list_version, pep_flag, pep_category, fatca_status, crs_status,
+                  consent_gdpr, consent_captured_at, gdpr_consent_at, gdpr_consent_version]
+        kept: [id, party_id, party_type, classification, created_at, merged_into, onboarding_channel,
+               data_retention_until, deleted_at, deletion_reason]
   openbank-pension-fund-service:
     handling: not-handled
     reason: 'Unit orders and holdings lead to a party only through a pension contract id.'

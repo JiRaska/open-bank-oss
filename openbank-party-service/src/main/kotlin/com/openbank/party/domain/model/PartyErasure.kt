@@ -26,6 +26,9 @@ class PartyErasureBlockedException(val blockers: List<ErasureBlocker>) :
 class PartyErasureGroupChangedException :
     Conflict("The party was merged with another one during the request; nothing was erased. Repeat the request")
 
+/** A report that cannot be the answer to an erasure. It goes to the dead-letter topic, not into the record. */
+class RejectedErasureReportException(message: String) : IllegalArgumentException(message)
+
 /** Data that arrives for a party after its erasure is refused, so that it does not come back. */
 class ErasedPartyException : Conflict("The party has been erased")
 
@@ -46,17 +49,20 @@ data class PartyErasureHold(
 )
 
 /**
- * What is known about one erasure. [missing] lists the services that had to answer and have not: an
- * erasure is complete only when it is empty. Answers to an earlier erasure of the party do not count.
+ * What is known about one erasure. [missing] lists the services that had to answer and have not. Answers to an
+ * earlier erasure of the party do not count.
  */
 data class PartyErasureStatus(
     val partyId: UUID,
     val erasedAt: Instant,
     val reports: List<ErasureReport>,
+    /** Answers to earlier erasures of the same id, newest first. */
+    val earlierReports: List<ErasureReport>,
     val missing: List<String>,
     val mergedParties: List<MergedPartyErasure> = emptyList(),
 ) {
-    val complete get() = missing.isEmpty() && mergedParties.all { it.missing?.isEmpty() == true }
+    /** Says nothing about services that are not expected to answer. */
+    val allExpectedAnswered get() = missing.isEmpty() && mergedParties.all { it.missing?.isEmpty() == true }
 }
 
 /** Another id of the same person. [missing] is null when this id has not been erased. */
