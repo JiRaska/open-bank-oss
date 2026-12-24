@@ -733,4 +733,67 @@ class ConsentServiceTest {
         /** ADR-0205 D3's fixed internal grantee. */
         const val MARKETING_GRANTEE = "party-service:marketing-comms"
     }
+
+    // --- #15016: a third-party consent is activated only by the challenge the PSU signed for it ---
+
+    private fun pendingWithChallenge(signedFor: String?, scaSessionId: UUID) {
+        val pending = Consent(
+            id = consentId,
+            partyId = partyId,
+            granteeId = granteeId,
+            granteeType = GranteeType.TPP,
+            granteeName = "Test TPP",
+            scopes = setOf(ConsentScope.ACCOUNTS_READ),
+            accountIbans = null,
+            status = ConsentStatus.PENDING_SCA,
+            validFrom = OffsetDateTime.now(fixedClock),
+            validTo = OffsetDateTime.now(fixedClock).plusDays(30),
+            scaSessionId = null,
+            redirectUri = null,
+            tppTransactionId = null,
+            ipAddress = null,
+            userAgent = null,
+            createdAt = OffsetDateTime.now(fixedClock),
+            updatedAt = OffsetDateTime.now(fixedClock),
+        )
+        coEvery { consentRepository.findById(consentId) } returns pending
+        coEvery { consentRepository.findActiveByGranteeAndParty(any(), any()) } returns emptyList()
+        coEvery { consentRepository.saveSuperseding(any(), any(), any()) } answers { firstArg() }
+        coEvery { scaChallengeClient.getChallenge(scaSessionId) } returns
+            ScaChallengeSnapshot(scaSessionId, partyId, "CONSENT_GRANT", "COMPLETED", signedFor)
+    }
+
+    @Test
+    fun `a bound activation accepts the challenge signed for this consent`(): Unit = runBlocking {
+        val sca = UUID.randomUUID()
+        pendingWithChallenge("psd2-consent:$consentId", sca)
+
+        val result = service.activateConsent(consentId, sca, requireBoundChallenge = true)
+
+        assertThat(result.status).isEqualTo(ConsentStatus.ACTIVE)
+        assertThat(result.scaSessionId).isEqualTo(sca)
+    }
+
+    @Test
+    fun `a bound activation refuses a challenge that names no consent or another one`(): Unit = runBlocking {
+        listOf(null, "psd2-consent:${UUID.randomUUID()}", "psd2-payment:$consentId", "$consentId").forEach { signedFor ->
+            val sca = UUID.randomUUID()
+            pendingWithChallenge(signedFor, sca)
+            assertThrows<ConsentScaChallengeMismatchException>("$signedFor") {
+                runBlocking { service.activateConsent(consentId, sca, requireBoundChallenge = true) }
+            }
+        }
+        coVerify(exactly = 0) { consentRepository.saveSuperseding(any(), any(), any()) }
+    }
+
+    @Test
+    fun `a challenge signed for one third-party consent activates no other for any caller`(): Unit = runBlocking {
+        val sca = UUID.randomUUID()
+        pendingWithChallenge("psd2-consent:${UUID.randomUUID()}", sca)
+
+        assertThrows<ConsentScaChallengeMismatchException> {
+            runBlocking { service.activateConsent(consentId, sca) }
+        }
+        coVerify(exactly = 0) { consentRepository.saveSuperseding(any(), any(), any()) }
+    }
 }

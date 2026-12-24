@@ -54,6 +54,11 @@ Služba dodržuje hexagonální architekturu OpenBank (ADR 0002): doménu bez fr
 
 ## Tok aktivace gated přes SCA
 
+psd2-service volá pod vlastní identitou a je omezena na souhlasy třetích stran: typ příjemce `TPP`,
+jen scopes PSD2, jiný souhlas odpoví jako nenalezený. K aktivaci potřebuje výzvu, která souhlas
+jmenuje (`approvalRequestId = psd2-consent:<id>`); výzva pro jeden souhlas třetí strany neaktivuje
+žádný jiný, ať volá kdokoli.
+
 Aktivace je bezpečnostně kritický přechod (ADR 0021 — *žádné auto-approve*):
 
 ```

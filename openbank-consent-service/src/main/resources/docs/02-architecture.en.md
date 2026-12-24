@@ -54,6 +54,11 @@ The service follows the OpenBank hexagonal architecture (ADR 0002): a framework-
 
 ## SCA-gated activation flow
 
+psd2-service calls with its own identity and is confined to third-party consents: grantee type `TPP`,
+PSD2 scopes only, any other consent answers as not found. Its activation needs the challenge that
+names the consent (`approvalRequestId = psd2-consent:<id>`); a challenge that names one third-party
+consent activates no other, whoever calls.
+
 Activation is the security-critical transition (ADR 0021 — *no auto-approve*):
 
 ```

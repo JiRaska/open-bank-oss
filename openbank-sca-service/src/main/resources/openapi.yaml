@@ -818,6 +818,12 @@ components:
           format: uuid
           nullable: true
           description: Whose enrolled device decided the challenge (#10281 item 3); null while undecided.
+        approvalRequestId:
+          type: string
+          nullable: true
+          description: >-
+            The business object the challenge approves, as given at initiate; null when it names none.
+            A caller that acts on a completed challenge compares it with its own object.
 
     EnrollDeviceRequest:
       type: object
