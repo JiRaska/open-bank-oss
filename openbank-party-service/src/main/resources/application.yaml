@@ -88,6 +88,11 @@ quarkus:
       url: ${ACCOUNT_SERVICE_URL:http://account-service.accounts:8100}
       connect-timeout: 2000
       read-timeout: 5000
+    lending-service:
+      # GDPR Art. 17: open credit blocks an erasure (#15755). Fail-closed.
+      url: ${LENDING_SERVICE_URL:http://lending-service.lending:8126}
+      connect-timeout: 2000
+      read-timeout: 5000
     transaction-service:
       # GDPR Art. 20 portability export (ADR-0204 D2): transaction history per account.
       url: ${TRANSACTION_SERVICE_URL:http://transaction-service.payments:8102}
