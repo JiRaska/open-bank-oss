@@ -79,8 +79,9 @@ services:
     consumer: PartyErasureConsumer
     reports: false
   openbank-dispute-service:
-    handling: not-handled
-    reason: 'Disputes, evidence, timeline and complaints keep the party id or free text.'
+    handling: consumes
+    consumer: PartyErasureConsumer
+    reports: true
     open_decision: 'ADR-0118 says 5 years, governance.yaml and the service docs say 7.'
   openbank-document-renderer:
     handling: no-party-data
@@ -129,8 +130,9 @@ services:
     handling: not-handled
     reason: 'Not assessed yet. The schema keeps a party id.'
   openbank-lending-service:
-    handling: not-handled
-    reason: 'Applications, loans, decline reviews and free-text collateral descriptions keep the party id.'
+    handling: consumes
+    consumer: PartyErasureConsumer
+    reports: true
     open_decision: 'Loans have 7 years after closure in the service docs. Nothing decides the period for applications that never became a loan.'
   openbank-loyalty-service:
     handling: consumes

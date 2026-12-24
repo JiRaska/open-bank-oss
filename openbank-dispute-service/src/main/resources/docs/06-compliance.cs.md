@@ -43,6 +43,15 @@
 
 Každá položka důkazu je řetězena hashem přes svou identitu, hash předchozí položky a časové razítko `submittedAt`. Razítko vstupuje do hashe v **round-trip-kanonické podobě** — UTC okamžik zkrácený na mikrosekundy, což je přesně to, co sloupec Postgres `TIMESTAMPTZ` ukládá a vrací. Hashování aplikačního `OffsetDateTime.toString()` verbatim je skrytá vada: nanosekundová přesnost a posun `+01:00`/`+02:00` nepřežijí round trip přes databázi, takže `GET /api/v1/disputes/{id}/evidence/verify` by přepočítal jiný hash a neporušený řetězec označil jako porušený. Kanonizace v okamžiku zápisu udržuje řetězec ověřitelný přes reálnou persistenční cestu (#16473).
 
+### Výmaz party (`PARTY_ERASED`)
+
+Nic se nemaže. ADR-0118 uvádí pro spory a stížnosti 5 let, `governance.yaml` 7, proto se vše hlásí jako **ponechané,
+čeká na rozhodnutí** (issue #15755). Důkazy jsou zřetězené hashem: úprava jednoho záznamu by rozbila průkaznost
+ostatních. Stížnost nenese id party; tu, která neuvádí spor ani reklamovaný účet party, výmaz nenajde.
+
+Odpověď jde do `openbank.party.erasure-outcomes`; když chybí, party-service vyvolá alert. Neúspěšný běh se odloží do
+`openbank.dlq.dispute.party-events-in` a dá se přehrát. Viz `docs/runbooks/party-erasure.md`.
+
 ### Retence (čl. 5(1)(e))
 
 | Záznam | Retence |
