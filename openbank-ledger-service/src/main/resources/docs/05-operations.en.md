@@ -124,6 +124,14 @@ The synthetic-dimension HTTP integration test now supplies an OIDC `azp`, subjec
 
 The daily run is automated by `FxRevaluationScheduler`. To re-run for a business day: `POST /api/v1/ledger/fx-revaluation?date=YYYY-MM-DD` (operator). It is idempotent (`fx-reval-{date}`) — one entry per day, same-day re-run is a no-op. A missing ČNB rate for a currency skips only that leg (logged WARN).
 
+### A scheduled job failed
+
+FX revaluation, partition maintenance and the tie-out freshness check run under the cluster lock. A failed run is rolled back and logged, and workflow liveness is recorded only after the commit.
+
+- **FX revaluation:** the next daily run marks the open position at its own day's fixing. It does not post an entry for the failed day; use the re-run above for that.
+- **Partition maintenance:** the next daily run plans the missing partitions again.
+- **Tie-out freshness check:** read-only; the next hourly run checks again.
+
 ### Partition horizon / retention
 
 `JournalPartitionMaintainer` rolls forward automatically. Verify partitions: `\d+ journal_entries`. Lifecycle actions are in `partition_lifecycle_audit`. A non-empty `journal_entries_default` (DEFAULT_NONEMPTY audit row) means roll-forward fell behind — investigate before it blocks new partition ATTACH.

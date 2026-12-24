@@ -121,6 +121,14 @@ Ber jako P1 incident integrity účetnictví. Per-měnové vyvažování (ADR-00
 
 Denní běh automatizuje `FxRevaluationScheduler`. Opakování pro obchodní den: `POST /api/v1/ledger/fx-revaluation?date=YYYY-MM-DD` (operátor). Je idempotentní (`fx-reval-{date}`) — jeden zápis na den, opakování ve stejný den je no-op. Chybějící kurz ČNB pro měnu přeskočí jen daný řádek (logováno WARN).
 
+### Plánovaná úloha selhala
+
+FX revalvace, údržba partitionů a kontrola čerstvosti tie-outu běží pod cluster lockem. Neúspěšný běh se vrátí zpět (rollback) a zaloguje, workflow liveness se zapíše až po commitu.
+
+- **FX revalvace:** další denní běh přecení otevřenou pozici fixingem svého dne. Zápis za neúspěšný den neúčtuje; k tomu slouží opakování popsané výše.
+- **Údržba partitionů:** další denní běh chybějící partitiony naplánuje znovu.
+- **Kontrola čerstvosti tie-outu:** jen čte; další hodinový běh kontrolu zopakuje.
+
 ### Horizont / retence partitionů
 
 `JournalPartitionMaintainer` posouvá horizont automaticky. Ověř partitiony: `\d+ journal_entries`. Akce životního cyklu jsou v `partition_lifecycle_audit`. Neprázdný `journal_entries_default` (audit řádek DEFAULT_NONEMPTY) znamená, že roll-forward zaostal — prozkoumej, než zablokuje ATTACH nového partitionu.
