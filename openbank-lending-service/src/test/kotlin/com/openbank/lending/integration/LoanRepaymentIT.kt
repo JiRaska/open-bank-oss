@@ -242,8 +242,11 @@ class LoanRepaymentIT {
         }
 
         assertThat(
-            one("SELECT first_requested_date || '/' || (booked_date > first_requested_date) " +
-                "FROM lending_accrual_progress WHERE loan_id = ?", f.loan),
+            one(
+                "SELECT first_requested_date || '/' || (booked_date > first_requested_date) " +
+                    "FROM lending_accrual_progress WHERE loan_id = ?",
+                f.loan,
+            ),
         ).isEqualTo("$closed/true")
         assertThat(journals(f, PostingKind.INTEREST_ACCRUAL)).containsExactly("10.00")
         assertThat(debited(f)).isEqualByComparingTo("40.00")
@@ -285,8 +288,7 @@ class LoanRepaymentIT {
     @Test
     fun `a settlement after a later repayment posts the principal that is left`() {
         val f = fixture(dueInDays = listOf(-1, 30))
-        fun step(path: String) =
-            given().contentType("application/json").post("/api/v1/lending/loans/${f.loan}/$path")
+        fun step(path: String) = given().contentType("application/json").post("/api/v1/lending/loans/${f.loan}/$path")
         val quote = step("settlement-quote")
         assertThat(quote.statusCode).describedAs(quote.asString()).isEqualTo(201)
 

@@ -520,7 +520,10 @@ class LoanRepaymentServiceTest {
         closedDays += closed
         val reference = "loan:${loanId.value}:inst:2:accrual"
         accrual.intents[schedule[1].id] = AccrualIntent(
-            schedule[1].id, closed, PreparedAccrualPosting(reference, UUID.randomUUID(), closed, "{}"), false,
+            schedule[1].id,
+            closed,
+            PreparedAccrualPosting(reference, UUID.randomUUID(), closed, "{}"),
+            false,
         )
 
         assertThat(repay("50.00").repayment.status).isEqualTo(RepaymentStatus.COMPLETED)

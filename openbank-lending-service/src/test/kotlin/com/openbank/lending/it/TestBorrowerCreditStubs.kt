@@ -179,12 +179,14 @@ class TestRecordingLedgerPostingPort : com.openbank.lending.application.port.out
             Uni.createFrom().failure(
                 com.openbank.lending.application.port.out.AccountingDayClosedException(IllegalStateException("409")),
             )
-        } else post(prepared.getValue(posting.reference)).map {
-            com.openbank.lending.application.port.out.AccrualPostingReceipt(
-                UUID.nameUUIDFromBytes("${posting.reference}:journal".toByteArray()),
-                posting.transactionId,
-                posting.accountingDate,
-            )
+        } else {
+            post(prepared.getValue(posting.reference)).map {
+                com.openbank.lending.application.port.out.AccrualPostingReceipt(
+                    UUID.nameUUIDFromBytes("${posting.reference}:journal".toByteArray()),
+                    posting.transactionId,
+                    posting.accountingDate,
+                )
+            }
         }
 
     /** Emulates ledger-service's `Idempotent-Replayed` header: a repeated reference is REPLAYED (#10904). */

@@ -1064,12 +1064,20 @@ class LendingServiceTest {
         val today = com.openbank.libs.domain.calendar.AccountingClock.bank(clock).today()
         val closed = today.minusDays(1)
         val row = LoanInstallment(
-            loanId = LoanId.random(), number = 1, dueDate = firstDue, openingBalance = eur("12000.00"),
-            principal = eur("946.19"), interest = eur("120.00"), payment = eur("1066.19"),
+            loanId = LoanId.random(),
+            number = 1,
+            dueDate = firstDue,
+            openingBalance = eur("12000.00"),
+            principal = eur("946.19"),
+            interest = eur("120.00"),
+            payment = eur("1066.19"),
             closingBalance = eur("11053.81"),
         )
         val stuck = com.openbank.lending.application.port.out.PreparedAccrualPosting(
-            "loan:${row.loanId.value}:inst:1:accrual", UUID.randomUUID(), closed, "{}",
+            "loan:${row.loanId.value}:inst:1:accrual",
+            UUID.randomUUID(),
+            closed,
+            "{}",
         )
         intents[row.id] = com.openbank.lending.application.port.out.AccrualIntent(row.id, closed, stuck, false)
         val sent = mutableListOf<com.openbank.lending.application.port.out.PreparedAccrualPosting>()
@@ -1086,7 +1094,9 @@ class LendingServiceTest {
             } else {
                 Uni.createFrom().item(
                     com.openbank.lending.application.port.out.AccrualPostingReceipt(
-                        UUID.randomUUID(), posting.transactionId, posting.accountingDate,
+                        UUID.randomUUID(),
+                        posting.transactionId,
+                        posting.accountingDate,
                     ),
                 )
             }

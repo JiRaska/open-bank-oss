@@ -107,7 +107,8 @@ class AccrualProgressRepository(private val sf: Mutiny.SessionFactory, private v
         // For a completed one the receipt is compared with the booked journal instead.
         val requestMayDiffer = stored.completed || stored.posting?.accountingDate != given.posting?.accountingDate
         require(
-            stored.installmentId == given.installmentId && stored.businessDate == given.businessDate &&
+            stored.installmentId == given.installmentId &&
+                stored.businessDate == given.businessDate &&
                 stored.posting?.reference == given.posting?.reference &&
                 stored.posting?.transactionId == given.posting?.transactionId &&
                 (requestMayDiffer || stored.posting?.requestJson == given.posting?.requestJson),
