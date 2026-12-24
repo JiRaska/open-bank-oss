@@ -596,7 +596,7 @@ design (court notice, maker-checker), and the edge has no customer step-up write
 - **Denial of service.** The gateway limits requests per client address, as for the other public routes.
   The answer is built from memory and may be cached for five minutes.
 - **Lockout by configuration.** A minimum set too high keeps customers out of the app. A malformed value,
-  or a minimum above the configured latest version, stops the new pod at startup, so the rollout does not
+  or a minimum without the latest version or above it, stops the new pod at startup, so the rollout does not
   proceed. A well-formed but wrong minimum is not detected; it is a reviewed GitOps change, and lowering
   it works the same way.
 - **Tampering.** The app opens `storeUrl`, so only an https address is accepted at startup.

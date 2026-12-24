@@ -209,7 +209,7 @@ paths:
           marketing version is lower. It then shows a blocking request to update.
         - Compare major, minor and patch as numbers, one after the other, never as text: 1.10.0 is newer
           than 1.9.0. Ignore build numbers and suffixes.
-        - `latestVersion` is information only and never blocks.
+        - `latestVersion` is information only and never blocks. It is always present with `minimumVersion`.
         - The app must stay usable when the call fails, times out, answers anything but 200, or answers
           something the app cannot read. A missing platform or field means no requirement. Ignore unknown
           fields.

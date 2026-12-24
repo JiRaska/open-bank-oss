@@ -47,9 +47,10 @@ data class PlatformVersionPolicy(val minimum: AppVersion?, val latest: AppVersio
             val minimumVersion = version("$platform.minimum-version", minimum)
             val latestVersion = version("$platform.latest-version", latest)
             // A minimum that no published version meets would lock out every customer, updated ones included.
-            require(minimumVersion == null || latestVersion == null || minimumVersion <= latestVersion) {
-                "${AppVersionPolicy.PREFIX}.$platform: minimum-version $minimumVersion is above " +
-                    "latest-version $latestVersion"
+            // Without the latest version that mistake could not be seen, so the two are set together.
+            require(minimumVersion == null || (latestVersion != null && minimumVersion <= latestVersion)) {
+                "${AppVersionPolicy.PREFIX}.$platform: minimum-version $minimumVersion needs a latest-version " +
+                    "that is not below it, got $latestVersion"
             }
             return PlatformVersionPolicy(minimumVersion, latestVersion, httpsUrl("$platform.store-url", storeUrl))
         }

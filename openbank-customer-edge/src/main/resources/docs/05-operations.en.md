@@ -233,8 +233,8 @@ The values behind `GET /customer/v1/app/version-policy` are environment variable
 | `OPENBANK_EDGE_APP_VERSION_POLICY_IOS_LATEST_VERSION` | the version in the store, `x.y.z`; information only |
 | `OPENBANK_EDGE_APP_VERSION_POLICY_IOS_STORE_URL` | https address of the store page |
 
-Quote the values in YAML. Raise a minimum only when that version is in the store for everybody: customers below it cannot use the app until they update. Set the latest version in the same change, so that a mistyped minimum above it is caught.
+Quote the values in YAML. Raise a minimum only when that version is in the store for everybody: customers below it cannot use the app until they update. A minimum needs the latest version of the same platform, so that a mistyped minimum above it is caught. An empty value means the same as no value: no minimum.
 
-A malformed version, a minimum above the latest version, or a store address that is not https stops the new pod at startup. The rollout then does not proceed and the running pods keep the old values. A misspelled variable name is not detected; read the public route after the rollout.
+A malformed version, a minimum without the latest version or above it, or a store address that is not https stops the new pod at startup. The rollout then does not proceed and the running pods keep the old values. A misspelled variable name is not detected; read the public route after the rollout.
 
 The change takes effect after the merge, the Argo CD sync and the canary rollout, which pauses for five minutes with one new pod beside an old one. Until it ends, the answer depends on the pod. Clients may then keep a cached answer for five more minutes. Lowering or removing a minimum takes the same way. Installed app versions without this check are not affected by it.

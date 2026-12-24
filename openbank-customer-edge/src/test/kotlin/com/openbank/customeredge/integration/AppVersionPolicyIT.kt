@@ -55,6 +55,7 @@ class RaisedMinimumProfile : QuarkusTestProfile {
         "openbank.edge.app-version-policy.ios.latest-version" to "1.10.2",
         "openbank.edge.app-version-policy.ios.store-url" to "https://apps.example/openbank",
         "openbank.edge.app-version-policy.android.minimum-version" to "2.0.0",
+        "openbank.edge.app-version-policy.android.latest-version" to "2.0.0",
     )
 }
 
@@ -80,7 +81,7 @@ class AppVersionPolicyConfiguredIT {
         assertThat(ObjectMapper().readTree(body)).isEqualTo(
             ObjectMapper().readTree(
                 """{"ios":{"minimumVersion":"1.4.0","latestVersion":"1.10.2",
-                    "storeUrl":"https://apps.example/openbank"},"android":{"minimumVersion":"2.0.0"}}""",
+                    "storeUrl":"https://apps.example/openbank"},"android":{"minimumVersion":"2.0.0","latestVersion":"2.0.0"}}""",
             ),
         )
         assertConformsToSpec(body)

@@ -72,6 +72,23 @@ class AppVersionPolicyTest {
         assertThat(policy(minimum = "1.10.0", latest = "1.10.0").toWire()["ios"]).containsKey("minimumVersion")
     }
 
+    @Test
+    fun `a minimum without the latest version is refused, the latest version alone is not`() {
+        assertThatThrownBy { policy(minimum = "1.4.0") }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessageContaining("latest-version")
+        assertThat(policy(latest = "1.4.0").toWire()["ios"]).isEqualTo(mapOf("latestVersion" to "1.4.0"))
+    }
+
+    @Test
+    fun `an empty environment value counts as not set`() {
+        val source = EnvConfigSource(mapOf("OPENBANK_EDGE_APP_VERSION_POLICY_IOS_MINIMUM_VERSION" to ""), ENV_ORDINAL)
+        val config = SmallRyeConfigBuilder().withSources(source).build()
+
+        assertThat(config.getOptionalValue("${AppVersionPolicy.PREFIX}.ios.minimum-version", String::class.java))
+            .isEmpty()
+    }
+
     @ParameterizedTest
     @ValueSource(
         strings = ["http://apps.example/x", "apps.example/x", "javascript:alert(1)", "https://", "https://u:p@a.io"],

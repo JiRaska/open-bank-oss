@@ -211,8 +211,8 @@ Hodnoty pro `GET /customer/v1/app/version-policy` jsou proměnné prostředí ko
 | `OPENBANK_EDGE_APP_VERSION_POLICY_IOS_LATEST_VERSION` | verze v obchodě `x.y.z`; jen informace |
 | `OPENBANK_EDGE_APP_VERSION_POLICY_IOS_STORE_URL` | https adresa stránky v obchodě |
 
-Hodnoty v YAML pište v uvozovkách. Minimum zvyšte až ve chvíli, kdy je daná verze v obchodě pro všechny: zákazníci pod ním aplikaci nepoužijí, dokud ji neaktualizují. Ve stejné změně nastavte i poslední verzi, aby se odhalil překlep, který by minimum posunul nad ni.
+Hodnoty v YAML pište v uvozovkách. Minimum zvyšte až ve chvíli, kdy je daná verze v obchodě pro všechny: zákazníci pod ním aplikaci nepoužijí, dokud ji neaktualizují. Minimum vyžaduje i poslední verzi téže platformy, aby se odhalil překlep, který by minimum posunul nad ni. Prázdná hodnota znamená totéž co žádná: žádné minimum neplatí.
 
-Chybný tvar verze, minimum vyšší než poslední verze nebo adresa bez https zastaví nový pod při startu. Rollout pak nepokračuje a běžící pody drží staré hodnoty. Překlep v názvu proměnné se nepozná; po rolloutu si přečtěte veřejnou cestu.
+Chybný tvar verze, minimum bez poslední verze nebo vyšší než ona, nebo adresa bez https zastaví nový pod při startu. Rollout pak nepokračuje a běžící pody drží staré hodnoty. Překlep v názvu proměnné se nepozná; po rolloutu si přečtěte veřejnou cestu.
 
 Změna platí po merge, synchronizaci Argo CD a canary rolloutu, který na pět minut čeká s jedním novým podem vedle starého. Do jeho konce závisí odpověď na podu. Klienti pak mohou ještě pět minut držet odpověď v cache. Snížení nebo zrušení minima jde stejnou cestou. Nainstalovaných verzí aplikace bez této kontroly se nic z toho netýká.
