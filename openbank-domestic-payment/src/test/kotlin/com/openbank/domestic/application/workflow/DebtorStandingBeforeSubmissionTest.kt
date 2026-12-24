@@ -384,29 +384,32 @@ class DebtorStandingBeforeSubmissionTest {
         coVerify(exactly = 0) { notifications.notifyPaymentFailed(any(), any(), any(), any(), any()) }
     }
 
+    /** The server gives up when the next attempt would start after the deadline, so up to one interval early. */
     @Test
     fun `a notice nobody could be named for is given up after seven days and counted`() {
-        val givenUp = AtomicInteger()
-        val activities = object : PaymentFailedNoticeActivities {
-            override fun sendPaymentFailedNotice(paymentId: UUID): Unit = throw IllegalStateException("no owner")
+        payment = payment.copy(status = DomesticPaymentStatus.REJECTED)
+        coEvery { lookup.findPartyByAccountId(any()) } returns null
+        standing = unavailable
 
-            override fun recordNoticeGivenUp(paymentId: UUID) {
-                assertThat(paymentId).isEqualTo(payment.id)
-                givenUp.incrementAndGet()
-            }
-        }
-
-        TestWorkflowEnvironment.newInstance().use { env ->
+        val waited = TestWorkflowEnvironment.newInstance().use { env ->
             val worker = env.newWorker(PaymentFailedNoticeRun.queue(TASK_QUEUE))
             worker.registerWorkflowImplementationTypes(PaymentFailedNoticeWorkflowImpl::class.java)
-            worker.registerActivitiesImplementations(activities)
+            worker.registerActivitiesImplementations(
+                object : PaymentFailedNoticeActivitiesImpl(repository, lookup, port, notifications, endMetrics) {
+                    override fun <T> vtx(block: suspend () -> T): T = runBlocking { block() }
+                },
+            )
             env.start()
+            val scheduledAt = env.currentTimeMillis()
             TemporalPaymentFailedNoticeRetry(env.workflowClient, TASK_QUEUE).schedule(payment.id)
             env.workflowClient.newUntypedWorkflowStub(PaymentFailedNoticeRun.workflowId(payment.id))
                 .getResult(Void::class.java)
+            Duration.ofMillis(env.currentTimeMillis() - scheduledAt)
         }
 
-        assertThat(givenUp.get()).isEqualTo(1)
+        assertThat(waited).isBetween(Duration.ofDays(7).minusMinutes(10), Duration.ofDays(7).plusMinutes(10))
+        verify(exactly = 1) { endMetrics.recordNoticeGivenUp() }
+        coVerify(exactly = 0) { notifications.notifyPaymentFailed(any(), any(), any(), any(), any()) }
     }
 
     /** [attempt] stays at the first one here, so the activity never ends the payment itself and the run fails. */
