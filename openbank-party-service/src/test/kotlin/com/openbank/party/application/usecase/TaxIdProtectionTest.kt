@@ -4,6 +4,7 @@
 
 package com.openbank.party.application.usecase
 
+import com.openbank.libs.domain.error.Unavailable
 import com.openbank.libs.security.FieldProtectionException
 import com.openbank.libs.testing.security.LocalAesGcmFieldProtector
 import com.openbank.party.application.port.out.TaxIdBackfillOutcome
@@ -77,7 +78,7 @@ class TaxIdProtectionTest {
         val protection = TaxIdProtection(vault, TaxIdStorageMode.DUAL, metrics)
         val stored = runBlocking { protection.forWrite(party, value) }
         assertThatThrownBy { runBlocking { protection.reveal(UUID.randomUUID(), stored) } }
-            .isInstanceOf(FieldProtectionException::class.java)
+            .isInstanceOf(Unavailable::class.java)
     }
 
     @Test
@@ -88,7 +89,7 @@ class TaxIdProtectionTest {
         assertThat(metrics.failedSeals).isEqualTo(1)
         val encrypted = TaxIdProtection(down, TaxIdStorageMode.ENCRYPTED, metrics)
         assertThatThrownBy { runBlocking { encrypted.forWrite(party, value) } }
-            .isInstanceOf(FieldProtectionException::class.java)
+            .isInstanceOf(Unavailable::class.java)
     }
 
     @Test

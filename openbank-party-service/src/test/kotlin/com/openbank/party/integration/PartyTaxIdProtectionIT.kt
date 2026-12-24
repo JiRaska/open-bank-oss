@@ -142,7 +142,7 @@ class PartyTaxIdProtectionIT {
                 "WHERE party_id = '$source') WHERE party_id = '$target'",
         )
         val body = export(target).then().statusCode(503).extract().body().asString()
-        assertThat(body).contains("FIELD_PROTECTION_UNAVAILABLE").doesNotContain(taxId, "LEGACY9999")
+        assertThat(body).contains("A protected field is temporarily unavailable").doesNotContain(taxId, "LEGACY9999")
     }
 
     @Test
