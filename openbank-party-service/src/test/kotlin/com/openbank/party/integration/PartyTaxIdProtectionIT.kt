@@ -7,10 +7,12 @@ package com.openbank.party.integration
 import com.openbank.libs.security.FieldProtectionException
 import com.openbank.libs.testing.containers.PostgresRedpandaTestResource
 import com.openbank.libs.testing.security.LocalAesGcmFieldProtector
+import com.openbank.party.application.port.out.PartyRepository
 import com.openbank.party.application.port.out.TaxIdBackfillProgress
 import com.openbank.party.application.port.out.TaxIdBackfillRepository
 import com.openbank.party.application.port.out.TaxIdVault
 import com.openbank.party.application.usecase.TaxIdBackfill
+import com.openbank.party.domain.model.StoredTaxId
 import com.openbank.party.infrastructure.security.FieldProtectorTaxIdVault
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
@@ -21,12 +23,13 @@ import io.quarkus.test.security.oidc.OidcSecurity
 import io.quarkus.vertx.VertxContextSupport
 import io.restassured.RestAssured.given
 import io.smallrye.mutiny.coroutines.uni
+import io.vertx.core.Vertx
 import jakarta.annotation.Priority
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Alternative
 import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.BeforeEach
@@ -34,6 +37,7 @@ import org.junit.jupiter.api.Test
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executor
 import javax.sql.DataSource
 
 /**
@@ -94,6 +98,8 @@ class PartyTaxIdProtectionIT {
 
     @Inject lateinit var vault: FaultyVault
 
+    @Inject lateinit var parties: PartyRepository
+
     private data class Row(val plain: String?, val cipher: String?, val index: String?, val verified: String?)
 
     @BeforeEach
@@ -117,8 +123,8 @@ class PartyTaxIdProtectionIT {
         val id = create(taxId)
         execute("UPDATE parties SET tax_id = NULL WHERE party_id = '$id'")
 
-        assertThat(searchHits(taxId.lowercase())).contains(id.toString())
-        assertThat(searchHits(taxId.dropLast(1))).doesNotContain(id.toString())
+        assertThat(searchHits(taxId.lowercase())).contains(id)
+        assertThat(searchHits(taxId.dropLast(1))).doesNotContain(id)
         export(id).then().statusCode(200).body("subject.taxId", equalTo(taxId))
     }
 
@@ -181,8 +187,11 @@ class PartyTaxIdProtectionIT {
 
     private fun run(maxRows: Int): TaxIdBackfillProgress = onEventLoop { backfill.run(2, maxRows) }
 
+    /** Resumes on the Vert.x context, as Quarkus does for a suspend endpoint or job: the vault leaves it. */
     private fun <T> onEventLoop(block: suspend () -> T): T = VertxContextSupport.subscribeAndAwait {
-        uni(CoroutineScope(Dispatchers.Unconfined)) { block() }
+        val context = Vertx.currentContext()
+        val dispatcher = Executor { task -> context.runOnContext { task.run() } }.asCoroutineDispatcher()
+        uni(CoroutineScope(dispatcher)) { block() }
     }
 
     private fun newTaxId() = "TST" + UUID.randomUUID().toString().filter { it.isDigit() }.padEnd(9, '7').take(9)
@@ -199,8 +208,9 @@ class PartyTaxIdProtectionIT {
 
     private fun export(id: UUID) = given().get("/api/v1/parties/$id/gdpr-export")
 
-    private fun searchHits(term: String): List<String> = given().queryParam("q", term)
-        .get("/api/v1/parties/search").then().statusCode(200).extract().path("data.id")
+    /** At the port: over HTTP only a machine may search by identifier, staff search names. */
+    private fun searchHits(term: String): List<UUID> =
+        onEventLoop { parties.findByIdentifier(StoredTaxId.normalize(term), 5) }.map { it.id }
 
     private fun seedLegacy(taxId: String): UUID = UUID.randomUUID().also { id ->
         execute(
