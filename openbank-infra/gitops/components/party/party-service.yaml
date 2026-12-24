@@ -56,7 +56,7 @@ spec:
             - name: OPENBANK_MALWARE_SCANNER_PORT
               value: "3310"
             # #16898: tax-id encryption. `plaintext` needs no key and is what runs today. Leave it until the
-            # Transit key, its role and the index pepper exist (docs/runbooks/0038-party-tax-id-encryption.md).
+            # Transit key, its role and the index pepper exist (party tax-id encryption runbook).
             - name: PARTY_TAX_ID_STORAGE_MODE
               value: plaintext
             - name: PARTY_TAX_ID_OPENBAO_ADDRESS
