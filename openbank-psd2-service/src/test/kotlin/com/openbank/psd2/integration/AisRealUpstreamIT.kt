@@ -269,10 +269,11 @@ class AisRealUpstreamIT {
         dataSource.connection.use { it.createStatement().use { s -> s.executeUpdate(statement) } }
     }
 
+    /** Closing the connection closes its statement and rows. */
     private fun count(query: String): Int = dataSource.connection.use { connection ->
-        connection.createStatement().use { statement ->
-            statement.executeQuery(query).use { it.next().let { _ -> it.getInt(1) } }
-        }
+        val rows = connection.createStatement().executeQuery(query)
+        check(rows.next()) { "no row for: $query" }
+        rows.getInt(1)
     }
 
     /** consent-, account- and transaction-service and the token endpoint, on one loopback port. */
@@ -284,12 +285,8 @@ class AisRealUpstreamIT {
             val base = "http://127.0.0.1:${http.address.port}"
             http.createContext("/") { exchange -> reply(exchange, answer(base, exchange.requestURI.path)) }
             // Accounts and transactions can be taken down; consent-service keeps answering.
-            listOf("/api/v1/accounts", "/api/v1/transactions").forEach { context ->
-                http.createContext(context) { exchange ->
-                    DATA_READS.incrementAndGet()
-                    reply(exchange, answer(base, exchange.requestURI.path), down = DOWN.get())
-                }
-            }
+            http.createContext("/api/v1/accounts") { exchange -> replyData(exchange, base) }
+            http.createContext("/api/v1/transactions") { exchange -> replyData(exchange, base) }
             http.start()
             server = http
             return mapOf(
@@ -303,6 +300,11 @@ class AisRealUpstreamIT {
 
         override fun stop() {
             server?.stop(0)
+        }
+
+        private fun replyData(exchange: HttpExchange, base: String) {
+            DATA_READS.incrementAndGet()
+            reply(exchange, answer(base, exchange.requestURI.path), down = DOWN.get())
         }
 
         private fun reply(exchange: HttpExchange, body: String?, down: Boolean = false) {
