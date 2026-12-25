@@ -59,7 +59,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: agent-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-agent-service:sandbox-2bc6851f@sha256:6974fc28170fe209c9bc6834649713a79ba819d348c14c6ded4a7242df6950f1
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-agent-service:sandbox-756cea14@sha256:590a1f0b3791c623d48a507ec44a95a7aa5410e57dcd711cdab07c211bb55e78
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
