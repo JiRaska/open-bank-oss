@@ -84,6 +84,8 @@ Každý IR `Post` se před porovnáním kontroluje na zachování peněz; nevyv�
 
 Chybějící zůstatek se při vyhodnocení plánovaného triggeru závislého na zůstatku nikdy nenahrazuje naměřenou nulou. Takový poplatek zaznamená `input_unknown` v čítači neporovnatelných vstupů a stav fronty `INPUT_UNKNOWN`, bez zvýšení čítačů porovnání či odchylek. Poplatky, jejichž trigger zůstatek nepotřebuje, zůstávají porovnatelné.
 
+Zúčtovací cyklus spouští jen plány poplatků. Pokud má kadence tagy, které účtují poplatek, vybírá se jen z nich, takže měsíční připsání úroku vedle měsíčního poplatku nedělá plán nejednoznačným. Dva poplatkové tagy se stejnou kadencí zůstávají `input_unknown`. Poplatek se spodní hranicí bez zachyceného zůstatku je také `input_unknown`.
+
 ### Signál před přepnutím ve shadow: nepodporovaná fakta
 
 V `decision-mode: shadow` se pinnutá revize, jejíž pravidla billingu čtou fakt, pro který billing nemá

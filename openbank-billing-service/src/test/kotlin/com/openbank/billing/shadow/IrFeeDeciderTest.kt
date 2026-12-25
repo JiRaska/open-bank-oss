@@ -76,6 +76,41 @@ class IrFeeDeciderTest {
     }
 
     @Test
+    fun `a monthly fee beside a monthly capitalisation is decided, not refused`(): Unit = runBlocking {
+        val json = ShadowFixtures.IR
+            .replace(
+                "\"fees\":",
+                """"interest":{"ruleId":"interest.base","rateType":"FIXED","rate":"0.01","dayCount":"ACT_365_FIXED",
+                "accrualCadence":"DAILY","capitalisationCadence":"MONTHLY","accrualRounding":"INTEREST_ACCRUAL",
+                "postingRounding":"LEDGER_POSTING"},"fees":""",
+            )
+            .replace(
+                "\"onOpen\":[",
+                """"onOpen":[{"ruleId":"open.cap","action":{"type":"SCHEDULE","hook":"scheduled","tag":"CAP",
+                "cadence":"MONTHLY"}},""",
+            )
+            .replace(
+                "\"scheduled\":[",
+                """"scheduled":[{"ruleId":"scheduled.cap","trigger":"CAP","action":{"type":"CAPITALISE_INTEREST"}},""",
+            )
+        fun revision(id: String) = StoredRevisionIr(
+            id,
+            true,
+            ProductIrParser.parse(json).revisionHash,
+            json,
+            signer.sign(ShadowFixtures.pin(id, json)),
+            ShadowFixtures.identity(id, json),
+        )
+        val base = ShadowFixtures.input("500.00", listOf(ShadowFixtures.waived()))
+        val input = base.copy(
+            expectedRevision = ShadowFixtures.identity(base.productRevisionId, json),
+            scheduledTrigger = null,
+        )
+        val decided = decider(::revision).decide(input)
+        assertThat((decided as IrFeeOutcome.Decided).charges.getValue("MAINT")).isEqualByComparingTo("4.90")
+    }
+
+    @Test
     fun `verification off, an unavailable catalog, or a bad signature refuse and never decide`(): Unit = runBlocking {
         val input = ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged()))
         assertThat(decider({ signed(it) }, verifier = null).decide(input))

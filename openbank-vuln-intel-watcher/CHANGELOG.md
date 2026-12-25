@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/JiRaska/open-bank-oss/compare/vuln-intel-watcher-v0.2.0...vuln-intel-watcher-v0.3.0) (2026-12-25)
+
+
+### Features
+
+* **vuln-intel-watcher:** keep triage notes private and show them in admin-ui ([#20324](https://github.com/JiRaska/open-bank-oss/issues/20324)) ([91f2d0e](https://github.com/JiRaska/open-bank-oss/commit/91f2d0e6fed1f3771010c33e4648523c154d3e63))
+
 ## [0.2.0](https://github.com/JiRaska/open-bank-oss/compare/vuln-intel-watcher-v0.1.0...vuln-intel-watcher-v0.2.0) (2026-12-18)
 
 

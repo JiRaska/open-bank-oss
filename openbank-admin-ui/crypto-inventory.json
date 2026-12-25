@@ -19,7 +19,7 @@
       "unknown-default": 81
     },
     "at-rest": {
-      "compliant": 100,
+      "compliant": 101,
       "interim-ok": 0,
       "gap": 0,
       "unknown-default": 0
@@ -4185,6 +4185,17 @@
       "acknowledged": null
     },
     {
+      "id": "cnpg-backup:openbank-infra%2Fgitops%2Fcomponents%2Fvuln-intel-watcher%2Fpostgres.yaml:vuln-intel-watcher%2Fvulnintel-db",
+      "category": "at-rest",
+      "kind": "cnpg-backup",
+      "file": "openbank-infra/gitops/components/vuln-intel-watcher/postgres.yaml",
+      "subject": "vuln-intel-watcher/vulnintel-db",
+      "algorithm": "S3 default SSE-S3 (AES-256)",
+      "cnsaStatus": "compliant",
+      "basis": "barman data/wal encryption, or S3's default object encryption (AES-256)",
+      "acknowledged": null
+    },
+    {
       "id": "cnpg-backup:openbank-infra%2Fgitops%2Fcomponents%2Fwealth%2Fpostgres.yaml:wealth%2Fwealth-db",
       "category": "at-rest",
       "kind": "cnpg-backup",
@@ -4542,7 +4553,7 @@
       "kind": "hash-usage",
       "file": "openbank-customer-edge",
       "subject": "SHA-256",
-      "algorithm": "SHA-256 in 9 file(s)",
+      "algorithm": "SHA-256 in 10 file(s)",
       "cnsaStatus": "gap",
       "basis": "CNSA 2.0 hashing is SHA-384/512; listed only, never gated",
       "acknowledged": null

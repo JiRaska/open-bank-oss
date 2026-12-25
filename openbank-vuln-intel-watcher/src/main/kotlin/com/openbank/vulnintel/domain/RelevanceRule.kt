@@ -12,14 +12,14 @@ import java.time.Instant
  * "Does this advisory plausibly affect what we run?" — the whole rule, deterministic, no model.
  *
  * A CVE is RELEVANT when all of these hold:
- *  1. it is in the running inventory at severity CRITICAL (a trivy-operator `trivy_vulnerability_id`
- *     series — so it is in an image a pod runs now, not merely in a manifest);
+ *  1. it is in the running inventory at severity CRITICAL (so it is in an image a pod runs now, not
+ *     merely in a manifest);
  *  2. its OSV record was read through the broker (FETCHED) and names that CVE as its id or alias;
  *  3. the record was published within [lookback] of now — it is NEW. Older criticals are the
  *     CI-side `vex-triage.py` lifecycle's job (ADR-0030), not this agent's;
  *  4. the record's `affected[].package.name` equals a running package name (case-insensitive), OR
  *     the record lists no package at all (an NVD-derived CVE record), in which case the match is on
- *     the CVE id alone and the issue says so.
+ *     the CVE id alone and the record says so.
  *
  * KEV membership is deliberately NOT part of the rule: CISA's KEV feed is ~1.5 MB of JSON, which
  * exceeds the broker's per-call content cap, and KEV escalation of the triage queue already runs
@@ -28,7 +28,7 @@ import java.time.Instant
 object RelevanceRule {
     const val CRITICAL = "CRITICAL"
 
-    /** Null = not relevant. Otherwise the human-readable basis of the match, quoted in the issue. */
+    /** Null = not relevant. Otherwise the human-readable basis of the match, stored with the record. */
     fun match(
         vulnId: String,
         advisory: Advisory,
@@ -52,7 +52,7 @@ object RelevanceRule {
     }
 
     /**
-     * The OSV ecosystem is advisory-supplied text that ends up in a GitHub issue body. Only a
+     * The OSV ecosystem is advisory-supplied text that ends up in front of a reviewer. Only a
      * known ecosystem name is echoed; anything else (markup, a forged dedup marker) becomes
      * "other". The prefix match covers versioned names such as "Debian:12" or "Alpine:v3.20".
      */

@@ -187,7 +187,7 @@ spec:
         # all @Authorize-annotated endpoints in sca-service (scaChallenge.* / device.*).
         # Bundle mounted from sca-opa-bundle ConfigMap (gen-sca-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.23.3
+          image: docker.io/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
           imagePullPolicy: IfNotPresent
           args:
             - run

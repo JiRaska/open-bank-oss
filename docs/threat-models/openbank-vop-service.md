@@ -171,6 +171,14 @@ account-service/party-service (M2M, ROLE_SERVICE); vop-service → its own Postg
 
 ## 5. Change log
 
+- **2026-12-24** — **The rate limit is per customer for calls from the customer edge (#15759).** The edge
+  calls with one service account, so the 60/min window was shared by every customer and one of them, or
+  ordinary load, could turn everyone's verification into a 429. A call whose token is verifiably the
+  edge's own is now counted per `X-Customer-Party-Id`, which the edge takes from the customer's token.
+  From any other caller the header is ignored, so it cannot be used to choose a fresh window. A second
+  window (`edge-total-per-minute`, 3000) bounds the edge as a whole. Accepted trade-off: a compromised
+  edge could now make 3000 guesses a minute instead of 60. Both windows still fail closed.
+
 - **2026-09-26** — **AuthzProducer replaced by the shared libs-runtime OPA PDP producer** (PR
   #10952). The service-local a per-service AuthzProducer (since consolidated into libs-runtime `OpaPolicyDecisionPointProducer`) is deleted;
   `application.yaml` now sets `openbank.authz.opa-pdp-producer.enabled: true` to opt into

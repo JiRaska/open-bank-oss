@@ -4,6 +4,8 @@
 
 package com.openbank.vop.infrastructure.ratelimit
 
+import com.openbank.libs.authz.CustomerContext
+import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.vop.application.port.out.VopMetricsPort
 import com.openbank.vop.application.port.out.VopRateLimitOutcome
 import io.quarkus.logging.Log
@@ -16,6 +18,7 @@ import jakarta.ws.rs.container.ContainerRequestContext
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.resteasy.reactive.server.ServerRequestFilter
+import java.util.UUID
 
 /**
  * Runs just after [Priorities.AUTHORIZATION]: late enough that authentication has produced a
@@ -70,6 +73,10 @@ class VopRateLimitFilter {
     @ConfigProperty(name = "openbank.vop.rate-limit.requests-per-minute", defaultValue = DEFAULT_LIMIT_STR)
     var limitPerMinute: Int = DEFAULT_LIMIT
 
+    /** All customers of the edge together, so a compromised edge is still bounded. */
+    @ConfigProperty(name = "openbank.vop.rate-limit.edge-total-per-minute", defaultValue = DEFAULT_EDGE_TOTAL_STR)
+    var edgeTotalPerMinute: Int = DEFAULT_EDGE_TOTAL
+
     @ConfigProperty(name = "openbank.vop.rate-limit.enabled", defaultValue = "true")
     var enabled: Boolean = true
 
@@ -87,9 +94,38 @@ class VopRateLimitFilter {
             // as a 429.
             ?: return PASS
 
-        return failClosedOnStoreError(requesterId).map { outcome ->
+        return failClosedOnStoreError(requesterId, edgeCustomer(ctx)).map { outcome ->
             metrics.rateLimitDecision(outcome)
             if (outcome == VopRateLimitOutcome.ALLOWED) null else tooManyRequests()
+        }
+    }
+
+    /**
+     * The customer behind a call from the customer edge, or null for every other caller.
+     *
+     * The edge calls with ONE service account for the whole bank, so keyed on the principal alone
+     * all customers shared one window and the first busy minute answered 429 to everybody (#15759).
+     * The header counts only when the token is verifiably the edge's own: from anyone else it would
+     * be a way to choose a fresh window per request.
+     */
+    private fun edgeCustomer(ctx: ContainerRequestContext): String? =
+        if (ServiceAccountIdentity.isPrincipal(identity, EDGE_PRINCIPAL)) {
+            val header = ctx.getHeaderString(CustomerContext.HEADER)
+                ?.let { runCatching { UUID.fromString(it.trim()) }.getOrNull() }
+            CustomerContext.resolve(identity, header, EDGE_CLIENTS).customerPartyIdOrNull?.toString()
+        } else {
+            null
+        }
+
+    /** One window per customer, then the edge's own total; the total is not used up by a refused customer. */
+    private fun isAllowed(requesterId: String, customer: String?): Uni<Boolean> {
+        if (customer == null) return rateLimiter.isAllowed(requesterId, limitPerMinute)
+        return rateLimiter.isAllowed("$requesterId:customer:$customer", limitPerMinute).flatMap { allowed ->
+            if (allowed) {
+                rateLimiter.isAllowed("$requesterId:total", edgeTotalPerMinute)
+            } else {
+                Uni.createFrom().item(false)
+            }
         }
     }
 
@@ -116,8 +152,8 @@ class VopRateLimitFilter {
      * `throttled` is one caller hitting the limit, `store_unavailable` is *every* caller being
      * rejected because Valkey is down. Both produce a 429 and are indistinguishable on the wire.
      */
-    private fun failClosedOnStoreError(requesterId: String): Uni<VopRateLimitOutcome> =
-        Uni.createFrom().deferred { rateLimiter.isAllowed(requesterId, limitPerMinute) }
+    private fun failClosedOnStoreError(requesterId: String, customer: String?): Uni<VopRateLimitOutcome> =
+        Uni.createFrom().deferred { isAllowed(requesterId, customer) }
             .map { allowed -> if (allowed) VopRateLimitOutcome.ALLOWED else VopRateLimitOutcome.THROTTLED }
             .onFailure().recoverWithItem { e ->
                 // Fail closed — see the class doc. A 429 degrades to `no_data` at the caller; it
@@ -135,6 +171,10 @@ class VopRateLimitFilter {
          */
         private const val DEFAULT_LIMIT = 60
         const val DEFAULT_LIMIT_STR = "60"
+        private const val DEFAULT_EDGE_TOTAL = 3000
+        const val DEFAULT_EDGE_TOTAL_STR = "3000"
+        private const val EDGE_PRINCIPAL = "service-account-openbank-edge"
+        private val EDGE_CLIENTS = setOf(CustomerContext.DEFAULT_CUSTOMER_ACTING_CLIENTS)
         private const val HTTP_TOO_MANY_REQUESTS = 429
         private const val RETRY_AFTER_SECONDS = 60
         private val PASS: Uni<Response?> = Uni.createFrom().nullItem()

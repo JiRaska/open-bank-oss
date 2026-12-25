@@ -693,7 +693,7 @@ The customer MCP endpoint accepts bearer tokens for enabled Tier H clients with 
 
 The allowlist declares ChatGPT's exact published OAuth client ID and callback. The generated realm client pins the reviewed RS256 key set and uses private-key JWT authentication. The declaration stays disabled until sandbox deployment verifies the hosted authorization and refresh flow. Review key rotation against the vendor's published JWKS before updating the pin.
 
-The Claude sandbox registration is disabled by default and uses a confidential client exception authorized for 30 days. Start the sandbox with a dedicated secret from the bank secret store and supply it only to the authorized connector operator. Keep the callback fixed to the published Claude URL. Remove the sandbox registration and revoke its token families when the exception ends.
+The separate Claude sandbox registration in the customers realm was removed when its 30-day exception ended on 2026-12-24. Claude uses the bank-owned registration `mcp-bank-hosted-claude`, which authenticates with `private_key_jwt`. In a realm where the removed client `mcp-claude-sandbox` still exists, revoke its token families and delete it.
 
 ### Hosted OAuth adapter
 

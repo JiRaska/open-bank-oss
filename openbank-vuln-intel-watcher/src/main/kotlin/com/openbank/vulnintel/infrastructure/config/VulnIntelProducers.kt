@@ -11,24 +11,24 @@ import com.openbank.vulnintel.application.VulnIntelLimits
 import com.openbank.vulnintel.application.VulnIntelRunService
 import com.openbank.vulnintel.application.port.DraftTicketPolicyPort
 import com.openbank.vulnintel.application.port.InventoryPort
-import com.openbank.vulnintel.application.port.TriageIssuePort
 import com.openbank.vulnintel.application.port.TriageNotePort
 import com.openbank.vulnintel.application.port.VulnIntelStatePort
 import com.openbank.vulnintel.application.port.WebFetchPort
-import com.openbank.vulnintel.infrastructure.github.GitHubIssueAdapter
-import com.openbank.vulnintel.infrastructure.inventory.PrometheusInventoryAdapter
+import com.openbank.vulnintel.infrastructure.inventory.FindingsFileInventoryAdapter
 import com.openbank.vulnintel.infrastructure.llm.LlmTriageNoteWriter
 import com.openbank.vulnintel.infrastructure.policy.OpaDraftTicketPolicy
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Produces
 import jakarta.inject.Singleton
+import java.nio.file.Path
 
 /** Wires the framework-free [VulnIntelRunService] to its adapters. Ports are produced as PORT types so tests replace them. */
 @ApplicationScoped
 class VulnIntelProducers {
     @Produces
     @ApplicationScoped
-    fun inventory(config: VulnIntelConfig): InventoryPort = PrometheusInventoryAdapter(config)
+    fun inventory(config: VulnIntelConfig): InventoryPort =
+        FindingsFileInventoryAdapter(Path.of(config.inventory().findingsFile()), config.inventory().maxAge())
 
     @Produces
     @ApplicationScoped
@@ -50,10 +50,6 @@ class VulnIntelProducers {
 
     @Produces
     @ApplicationScoped
-    fun issues(config: VulnIntelConfig): TriageIssuePort = GitHubIssueAdapter(config)
-
-    @Produces
-    @ApplicationScoped
     fun draftTicketPolicy(config: VulnIntelConfig): DraftTicketPolicyPort = OpaDraftTicketPolicy(config)
 
     @Produces
@@ -64,23 +60,21 @@ class VulnIntelProducers {
         inventory: InventoryPort,
         web: WebFetchPort,
         notes: TriageNotePort,
-        issues: TriageIssuePort,
         policy: DraftTicketPolicyPort,
         state: VulnIntelStatePort,
     ): VulnIntelRunService = VulnIntelRunService(
         inventory,
         web,
         notes,
-        issues,
         policy,
         state,
         VulnIntelLimits(
             tokensPerRun = config.tokensPerRun(),
             runsPerDay = config.runsPerDay(),
-            maxIssuesPerRun = config.maxIssuesPerRun(),
+            maxNotesPerRun = config.maxNotesPerRun(),
             maxLookupsPerRun = config.maxLookupsPerRun(),
             lookback = config.lookback(),
-            createIssues = config.createIssues(),
+            fetchInterval = config.fetchInterval(),
         ),
         config.osvBaseUrl(),
     ).also { it.killed = !config.enabled() }

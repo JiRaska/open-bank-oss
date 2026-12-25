@@ -516,7 +516,7 @@ Zákaznický MCP endpoint přijímá bearer tokeny pro zapnuté klienty Tier H s
 
 Allowlist deklaruje přesné publikované OAuth client ID a callback ChatGPT. Vygenerovaný klient realmu fixuje revidovanou sadu klíčů RS256 a používá autentizaci private-key JWT. Deklarace zůstává vypnutá, dokud nasazení do sandboxu neověří hostovaný autorizační a refresh flow. Před aktualizací pinu porovnejte rotaci klíčů s publikovaným JWKS dodavatele.
 
-Sandboxová registrace Claude je ve výchozím stavu vypnutá a používá výjimku pro důvěrného klienta povolenou na 30 dní. Sandbox spouštějte s vyhrazeným tajemstvím z bankovního úložiště tajemství a předejte jej pouze autorizovanému operátorovi konektoru. Callback ponechte fixovaný na publikovanou URL Claude. Po skončení výjimky sandboxovou registraci odstraňte a odvolejte její rodiny tokenů.
+Samostatná sandboxová registrace Claude v realmu customers byla odstraněna, když 24. 12. 2026 skončila její 30denní výjimka. Claude používá registraci vlastněnou bankou `mcp-bank-hosted-claude`, která se autentizuje pomocí `private_key_jwt`. V realmu, kde odstraněný klient `mcp-claude-sandbox` ještě existuje, odvolejte jeho rodiny tokenů a klienta smažte.
 
 ### Hostovaný OAuth adaptér
 

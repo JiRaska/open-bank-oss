@@ -185,10 +185,11 @@ class PartyServiceTest {
         )
         coEvery { service.partyRepo.findById(party.id) } returns party
         coEvery { service.documentRepo.findByPartyId(party.id) } returns listOf(doc)
+        coEvery { service.partyRepo.revealTaxId(party.id) } returns "TAX-REVEALED"
 
         val export = service.exportPartyData(party.id)
 
-        assertThat(export.party).isEqualTo(party)
+        assertThat(export.party).isEqualTo(party.copy(taxId = "TAX-REVEALED"))
         assertThat(export.documents).containsExactly(doc)
         assertThat(export.exportedAt).isEqualTo(now)
     }

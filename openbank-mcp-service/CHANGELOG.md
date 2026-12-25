@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.31.4](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.31.3...mcp-service-v0.31.4) (2026-12-25)
+
+
+### Bug Fixes
+
+* **infra:** stop MCP rest clients from calling localhost ([#20205](https://github.com/JiRaska/open-bank-oss/issues/20205)) ([7d62bf8](https://github.com/JiRaska/open-bank-oss/commit/7d62bf867071a7a00ed0683960043f4edb816613))
+* **mcp-service:** remove the expired Claude sandbox client ([#20452](https://github.com/JiRaska/open-bank-oss/issues/20452)) ([97ced77](https://github.com/JiRaska/open-bank-oss/commit/97ced77357e49b6e057e219550ca446fe48d9815))
+
 ## [0.31.3](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.31.2...mcp-service-v0.31.3) (2026-12-19)
 
 

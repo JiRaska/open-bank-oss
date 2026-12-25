@@ -85,6 +85,8 @@ Every IR `Post` is checked for money conservation before it is compared; an unba
 
 A missing balance is never substituted for a measured zero when a scheduled trigger depends on balance. Such a fee records `input_unknown` in the not-comparable counter and `INPUT_UNKNOWN` as the queue outcome, without increasing compared or divergence counters. Fees whose trigger does not need balance remain comparable.
 
+A billing cycle fires fee schedules only. When a cadence has fee-charging tags, only those are candidates, so monthly interest capitalisation next to a monthly fee does not make the schedule ambiguous. Two fee-charging tags on one cadence remain `input_unknown`. A fee with a floor and no captured balance is also `input_unknown`.
+
 ### Shadow pre-switch signal: unsupported facts
 
 In `decision-mode: shadow`, a pinned revision whose billing rules read a fact billing has no read port
