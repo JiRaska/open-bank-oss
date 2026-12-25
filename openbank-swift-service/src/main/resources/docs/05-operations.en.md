@@ -284,6 +284,9 @@ first, so it comes before the rejection.
 and every MT103 is rejected with `TECHNICAL_ERROR` after about 7 minutes. Keep the grant in place until
 the last pod of this version is gone when rolling back.
 
+Deploy this version only after account-service with #20383 is live and its answer for a normal account has
+been verified to report `mayDebit=true`. Until then do not deploy it.
+
 Order with sanctions-service: the swift-service version that reads `truncated` goes live first, then the
 sanctions-service version that sends it.
 

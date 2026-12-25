@@ -274,6 +274,9 @@ dřív než dojde k odmítnutí.
 MT103 skončí asi po 7 minutách jako `REJECTED` s důvodem `TECHNICAL_ERROR`. Při návratu nechte oprávnění
 v platnosti, dokud neskončí poslední pod této verze.
 
+Tuto verzi nasaď až ve chvíli, kdy běží account-service s #20383 a je ověřeno, že pro běžný účet vrací
+`mayDebit=true`. Do té doby ji nenasazuj.
+
 Pořadí se sanctions-service: nejdřív verze swift-service, která čte `truncated`, potom verze
 sanctions-service, která ho posílá.
 
