@@ -34,6 +34,7 @@ import subprocess
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
+from unittest import mock
 
 import yaml
 
@@ -55,8 +56,9 @@ NOT_TRACED = {
 TRACE_ARGS = {"agents-opa-data": ["--no-opa"]}
 
 # These read all their sources, then prove the result with the opa binary. Where opa is not installed
-# (the CI gates job) that proof exits non-zero, and the reads made before it are still checked.
-NEEDS_OPA = {"case-collaboration-opa-data"}
+# (the CI gates job) that proof exits with this message, and the reads made before it are still
+# checked. Any other failure of the same generator fails the trace.
+NEEDS_OPA = {"case-collaboration-opa-data": "ValueError: opa is required for the differential decision proof"}
 TREES = 2   # copies of the tree, and so generators traced at once
 
 AUDIT_HOOK = '''\
@@ -167,6 +169,11 @@ def copy_tree(root: pathlib.Path, dst: pathlib.Path) -> set[str]:
     return tracked
 
 
+def stopped_at_opa(name: str, stderr: str) -> bool:
+    return (shutil.which("opa") is None and name in NEEDS_OPA
+            and stderr.strip().splitlines()[-1:] == [NEEDS_OPA[name]])
+
+
 def trace_one(tree: pathlib.Path, hook: pathlib.Path, name: str, command: str) -> tuple[set[str], set[str]]:
     log = hook / f"{name}.log"
     argv = shlex.split(command) + TRACE_ARGS.get(name, [])
@@ -175,7 +182,7 @@ def trace_one(tree: pathlib.Path, hook: pathlib.Path, name: str, command: str) -
     env.update(PYTHONPATH=str(hook), PYTHONDONTWRITEBYTECODE="1", REGEN_TRACE_LOG=str(log),
                REGEN_TRACE_ROOT=str(tree))
     p = subprocess.run(argv, cwd=tree, env=env, capture_output=True, text=True, timeout=240)
-    if p.returncode and not (name in NEEDS_OPA and shutil.which("opa") is None):
+    if p.returncode and not stopped_at_opa(name, p.stderr):
         raise ScopeError(f"{name} exited {p.returncode} in the trace: {(p.stderr or p.stdout).strip()[-400:]}")
     events = log.read_bytes().decode().split("\0") if log.exists() else []
     return {e[1:] for e in events if e[:1] == "R"}, {e[1:] for e in events if e[:1] == "W"}
@@ -278,6 +285,15 @@ def self_test() -> int:
             expect(False, f"an unreadable inventory must raise: {bad!r}")
         except ScopeError:
             expect(True, "")
+
+    for name, message in NEEDS_OPA.items():
+        with mock.patch("shutil.which", return_value=None):
+            expect(stopped_at_opa(name, f"Traceback\n{message}\n"), "a missing opa must be tolerated at the proof")
+            expect(not stopped_at_opa(name, "Traceback\nRuntimeError: unrelated crash\n") and not stopped_at_opa(name, ""),
+                   "another crash must not pass as a missing opa")
+            expect(not stopped_at_opa("other", message), "only the listed generators may stop at the opa proof")
+        with mock.patch("shutil.which", return_value="/bin/opa"):
+            expect(not stopped_at_opa(name, message), "with opa installed nothing is tolerated")
 
     # End to end over a synthetic repository: a real generator process, really traced.
     with tempfile.TemporaryDirectory() as t:
