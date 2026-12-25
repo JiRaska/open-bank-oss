@@ -46,6 +46,13 @@ interface VulnIntelConfig {
     @WithDefault("P30D")
     fun lookback(): Duration
 
+    /**
+     * Pause between two OSV lookups. Must stay above the fetch broker's `per-host-min-interval`:
+     * a request inside that interval is refused, and the advisory then counts as unverified.
+     */
+    @WithDefault("PT2.5S")
+    fun fetchInterval(): Duration
+
     @WithDefault("https://api.osv.dev")
     fun osvBaseUrl(): String
 
