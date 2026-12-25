@@ -32,7 +32,8 @@ spec:
         pyroscope:
           replicaCount: 1
           image:
-            tag: "1.21.0@sha256:751794786ee566c6b6200272546ba0200221c6c5660a03ca3b3b3d64d6b3d557"
+            repository: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/grafana/pyroscope
+            tag: "1.21.1@sha256:6f8296235985b2a4e87f7f7f0fd91a0a27912fa8c51c2a0ba74d3520f68b92ba"
           # On-demand observability node pool (ADR-0082) — survive spot reclamation.
           nodeSelector:
             workload: observability
