@@ -41,7 +41,11 @@ tests:
         values: '100x3600'
       - series: 'kube_job_status_failed{job="kube-state-metrics",namespace="iam",job_name="scanner-1"}'
         values: '1x3600'
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="iam",job_name="scanner-1",condition="true"}'
+        values: '1x3600'
       - series: 'kube_job_status_failed{job="kube-state-metrics",namespace="iam",job_name="plain-1"}'
+        values: '1x3600'
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="iam",job_name="plain-1",condition="true"}'
         values: '1x3600'
     alert_rule_test:
       - eval_time: 55h
@@ -49,14 +53,12 @@ tests:
         exp_alerts:
           - exp_labels:
               namespace: iam
-              job_name: plain-1
               owner_name: plain
-              job: kube-state-metrics
               severity: warning
               team: platform
             exp_annotations:
               summary: "CronJob iam/plain: latest run failed"
-              description: "The most recent Job of this CronJob (plain-1) failed and no newer run exists yet. Resolves on the next successful run. Read the pod: kubectl -n iam logs job/plain-1 --all-containers"
+              description: "The most recent finished Job of this CronJob failed. Resolves after a successful run. kubectl -n iam get jobs --sort-by=.status.startTime, then kubectl -n iam logs job/<newest failed> --all-containers"
       - eval_time: 55h
         alertname: CronJobSuccessStale
         exp_alerts:

@@ -331,3 +331,16 @@ A customer uses the verified company profile for
 authenticated human separately. It creates a device approval from the current frozen operation
 after the customer reads the terms. The app supplies its own idempotency keys for starting a
 collection or device approval. The edge serves these responses with `Cache-Control: no-store`.
+
+## Payee verification in SEPA payments (#15759)
+
+With `openbank.edge.payee-verification.enforce` on (default off), `POST /sepa-payments`, `POST /sepa-instant` and
+the approval of a SEPA proposal verify the payee before anything is authorised:
+
+1. Without a match the answer is `409 PAYEE_CONFIRMATION_REQUIRED` with `payeeVerification.outcome`. Show it. If the
+   customer continues, send that outcome as `payeeConfirmation`.
+2. Raise an APPROVAL challenge over the returned `scaLinking` together with amount, currency and creditor, and repeat
+   the call with it. A match skips step 1; `403 SCA_REQUIRED` then carries the `scaLinking`.
+
+The edge checks again on every call. If the result changed, the confirmation and the challenge no longer count.
+`not_verifiable` and `unavailable` never mean that the name matches.

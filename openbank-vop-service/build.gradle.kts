@@ -49,6 +49,8 @@ dependencies {
     // Consumer-driven contract test (ADR-0063, issue #2255 dimension C3): vop is a real consumer of
     // party-service's GET /api/v1/parties/{id} — hop 2 of the ADR-0171 §4 name resolution.
     testImplementation(libs.pact.consumer)
+    // Replay of customer-edge's payee verification contract (#15759).
+    testImplementation(libs.pact.provider)
 }
 
 kover {

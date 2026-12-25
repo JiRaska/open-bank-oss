@@ -442,7 +442,7 @@ Its golden fixtures are indexed by `product-golden/index.txt`.
 |---|---|---|
 | `product-ir-determinism` | enforced | a scenario missing from the index, an unsupported `irVersion`, a disabled determinism test, a supported version pair with no equivalence row or no test asserting it |
 | `product-ir-run-limits` | enforced | a committed IR or scenario over the maxima of its own version's schema |
-| `product-ir-authoring-parity` | advisory until 2026-12-31 | a committed `ir/<name>.json` with no DSL product, canonical DSL output that differs from the committed file, or the CLI and MCP surfaces compiling one fixture to different bytes (Studio form surface pending) |
+| `product-ir-authoring-parity` | enforced | a committed `ir/<name>.json` with no DSL product, canonical DSL output that differs from the committed file, or a missing, disabled or weakened parity test for the CLI, MCP or Studio JSON editor surface (a Studio form would be a new surface; none exists) |
 | `product-ir-purity` | enforced | an I/O, clock, logging or metrics import under the package, or the detekt rule not active |
 
 ## Known v1 language limitation: accrual is not guaranteed monotone

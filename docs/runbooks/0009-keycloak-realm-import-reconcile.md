@@ -438,6 +438,7 @@ mappers set `sub` to `agent:regulatory-obligations-watcher` and add `openbank-fe
 | Keycloak client | Vault KV (`openbank/`) | ExternalSecret (namespace) | Render-script variable |
 |---|---|---|---|
 | `openbank-regulatory-obligations-watcher` | `keycloak/regulatory-obligations-watcher` | `regulatory-obligations-watcher-oidc` (`regulatory-obligations-watcher`) | `REGULATORY_WATCHER_CLIENT_SECRET` |
+| `openbank-vuln-intel-watcher` | `keycloak/vuln-intel-watcher` | `vuln-intel-watcher-oidc` (`vuln-intel-watcher`) | `VULN_INTEL_WATCHER_CLIENT_SECRET` |
 
 ### Pension company ledger instance (ledger-pension-co)
 
