@@ -46,9 +46,9 @@ spec:
         # runner image pipeline, and scanning each pod would be pure churn.
         excludeNamespaces: "arc-runners,kube-node-lease"
         image:
-          registry: mirror.gcr.io
-          repository: aquasec/trivy-operator
-          tag: "0.37.0@sha256:4dfe61ed257069e865b695f4bf9b7a03c858507aa14a281358902c7716048a46"
+          registry: 265175468565.dkr.ecr.eu-north-1.amazonaws.com
+          repository: mirror-gcr/aquasec/trivy-operator
+          tag: "0.37.0@sha256:e467b9ad283eb73baff1e1c6a111749ce3a69dc965afb3b1704d4bb6d103a7f3"
         operator:
           scanJobsConcurrentLimit: 3
           scanJobTimeout: 10m
@@ -66,9 +66,9 @@ spec:
           metricsVulnIdEnabled: false
         trivy:
           image:
-            registry: mirror.gcr.io
-            repository: aquasec/trivy
-            tag: "0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36"
+            registry: 265175468565.dkr.ecr.eu-north-1.amazonaws.com
+            repository: mirror-gcr/aquasec/trivy
+            tag: "0.77.0@sha256:cd5daadca905b3ba84d4eb3700782974f5c4868b5392513fc71e4e690fce62fc"
           command: rootfs
           # KNOWN LIMIT: Java jars are not scanned here (a .war, .ear or .par still is). Identifying them needs a ~1 GB
           # database that every scan pod would download again, daily per image. Our own

@@ -12,7 +12,7 @@ import com.openbank.tax.application.port.out.ReturnCatalogueSource
 import com.openbank.tax.application.port.out.ReturnWireRendererPort
 import com.openbank.tax.application.port.out.StatutoryReturnMetricsPort
 import com.openbank.tax.application.usecase.ReportingEntities
-import com.openbank.tax.application.usecase.StatutoryReturnService
+import com.openbank.tax.application.usecase.StatutoryDeadlineService
 import com.openbank.tax.domain.returns.DeadlineBasis
 import com.openbank.tax.domain.returns.Periodicity
 import com.openbank.tax.domain.returns.ReturnCatalogue
@@ -22,6 +22,7 @@ import com.openbank.tax.domain.returns.SignedTerm
 import com.openbank.tax.domain.returns.StatutoryReturn
 import com.openbank.tax.domain.returns.ValidationRule
 import com.openbank.tax.infrastructure.returns.ceu.CeuReturnDataAdapter
+import com.openbank.tax.infrastructure.returns.pension.PensionReturnDataAdapter
 import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.runtime.Startup
@@ -116,9 +117,16 @@ class ReportingEntitiesProducer {
         @ConfigProperty(name = "openbank.statutory-returns.fund-ids") fundIds: Optional<List<String>>,
         @ConfigProperty(name = "openbank.statutory-returns.reporting-start") reportingStart: Optional<String>,
         @ConfigProperty(name = "openbank.ceu.reporting-start") ceuStart: Optional<String>,
+        @ConfigProperty(name = "openbank.statutory-returns.company-books.opened") booksOpened: Optional<String>,
     ): ReportingEntities = ReportingEntities(
         catalogueStarts = ceuStart.map { mapOf(CeuReturnDataAdapter.CATALOGUE_ID to LocalDate.parse(it)) }
             .orElse(emptyMap()),
+        booksOpened = booksOpened.map { LocalDate.parse(it) }.map { opened ->
+            mapOf(
+                PensionReturnDataAdapter.CATALOGUE_ID to
+                    PensionReturnDataAdapter.COMPANY_BOOK_RETURNS.associateWith { opened },
+            )
+        }.orElse(emptyMap()),
         companyId = companyId,
         fundIds = fundIds.orElse(emptyList()).map { it.trim() }.filter { it.isNotEmpty() },
         reportingStart = reportingStart.map { LocalDate.parse(it) }.orElse(null),
@@ -142,11 +150,10 @@ class MicrometerStatutoryReturnMetrics(registry: MeterRegistry) : StatutoryRetur
 @Startup
 @ApplicationScoped
 class StatutoryReturnDeadlineScheduler(
-    private val service: StatutoryReturnService,
+    private val service: StatutoryDeadlineService,
     private val metrics: StatutoryReturnMetricsPort,
     private val domainMetrics: DomainMetrics,
     private val registry: MeterRegistry,
-    private val entities: ReportingEntities,
 ) {
     private val log = Logger.getLogger(StatutoryReturnDeadlineScheduler::class.java)
     private lateinit var liveness: WorkflowLivenessRecorder
@@ -166,7 +173,7 @@ class StatutoryReturnDeadlineScheduler(
             .tag(WORKFLOW_TAG, WORKFLOW_NAME)
             .description("1 while the workflow cannot run because its configuration is not declared")
             .register(registry)
-        unconfigured.set(if (entities.missingConfiguration(service.catalogues()) == null) 0 else 1)
+        unconfigured.set(if (service.missingConfiguration() == null) 0 else 1)
     }
 
     @Scheduled(
@@ -174,7 +181,7 @@ class StatutoryReturnDeadlineScheduler(
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
     suspend fun refresh() {
-        val missing = entities.missingConfiguration(service.catalogues())
+        val missing = service.missingConfiguration()
         unconfigured.set(if (missing == null) 0 else 1)
         if (missing != null) {
             log.debugf("statutory return deadline check skipped: %s", missing)

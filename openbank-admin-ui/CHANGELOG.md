@@ -1,5 +1,18 @@
 # Changelog
 
+## [6.10.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.9.0...admin-ui-v6.10.0) (2026-12-25)
+
+
+### Features
+
+* **vuln-intel-watcher:** keep triage notes private and show them in admin-ui ([#20324](https://github.com/JiRaska/open-bank-oss/issues/20324)) ([91f2d0e](https://github.com/JiRaska/open-bank-oss/commit/91f2d0e6fed1f3771010c33e4648523c154d3e63))
+
+
+### Bug Fixes
+
+* **admin-ui:** count PostgreSQL pins from the registry mirror ([#20459](https://github.com/JiRaska/open-bank-oss/issues/20459)) ([f812830](https://github.com/JiRaska/open-bank-oss/commit/f812830907601968706da3a93b708f215df6120c))
+* **admin-ui:** offer account products when the catalog also sells loans ([#20426](https://github.com/JiRaska/open-bank-oss/issues/20426)) ([7523e8a](https://github.com/JiRaska/open-bank-oss/commit/7523e8a854b17ddc1f56a74e0f8fc85f01e11336)), refs [#20423](https://github.com/JiRaska/open-bank-oss/issues/20423)
+
 ## [6.9.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.8.1...admin-ui-v6.9.0) (2026-12-24)
 
 

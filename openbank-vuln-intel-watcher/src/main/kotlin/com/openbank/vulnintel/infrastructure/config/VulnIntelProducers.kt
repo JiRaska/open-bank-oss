@@ -74,6 +74,7 @@ class VulnIntelProducers {
             maxNotesPerRun = config.maxNotesPerRun(),
             maxLookupsPerRun = config.maxLookupsPerRun(),
             lookback = config.lookback(),
+            fetchInterval = config.fetchInterval(),
         ),
         config.osvBaseUrl(),
     ).also { it.killed = !config.enabled() }

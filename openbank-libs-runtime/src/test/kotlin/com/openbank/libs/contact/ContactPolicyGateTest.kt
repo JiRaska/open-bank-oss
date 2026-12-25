@@ -4,8 +4,10 @@
 
 package com.openbank.libs.contact
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.time.Instant
 import java.util.UUID
@@ -190,5 +192,14 @@ class ContactPolicyGateTest {
         // Rolling, not calendar: the window always spans the full 7 days back from the decision
         // instant — a midnight (or month) boundary inside it resets nothing.
         assertThat(seen).containsExactly(noon.minusSeconds(7L * 24 * 3600))
+    }
+
+    @Test
+    fun `cancellation is rethrown, never turned into a deny`() {
+        val state = State().apply { failWith = CancellationException("cancelled") }
+
+        assertThatThrownBy {
+            runBlocking { gate(state).check(partyId, ContactClass.OUTBOUND_SEND, scope) }
+        }.isInstanceOf(CancellationException::class.java)
     }
 }

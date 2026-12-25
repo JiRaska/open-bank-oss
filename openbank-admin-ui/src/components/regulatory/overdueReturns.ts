@@ -3,7 +3,7 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
 import { EMPTY_FILTER, loadRegisterPage, type Failure, type RegisterEntry, type RegisterSource } from './submissionRegister'
-import { loadBreaches } from './statutoryReturns'
+import { loadBreaches, type UncheckedReturn } from './statutoryReturns'
 
 /**
  * A dry run is never a filing obligation (`filingObligation: false` in the GSFT catalogue), so its
@@ -41,6 +41,8 @@ export type OverdueReport = {
   /** Whether the service could say which returns were never started at all. */
   neverStartedKnown: boolean
   neverStartedDenied: boolean
+  /** Returns whose never-started periods the service could not judge, with its reason. */
+  unchecked: UncheckedReturn[]
 }
 
 async function readAll(source: RegisterSource): Promise<{ entries: RegisterEntry[]; complete: boolean; denied: boolean }> {
@@ -92,5 +94,6 @@ export async function loadOverdue(today: string = bankToday()): Promise<OverdueR
   for (const [id, read] of [['statutory', statutory], ['withholding', withholding]] as const) {
     if (!read.complete) (read.denied ? denied : unread).push(id)
   }
-  return { items, unread, denied, neverStartedKnown: breaches.known, neverStartedDenied: !breaches.known && breaches.denied === true }
+  return { items, unread, denied, neverStartedKnown: breaches.known, neverStartedDenied: !breaches.known && breaches.denied === true,
+    unchecked: breaches.known ? breaches.unchecked : [] }
 }

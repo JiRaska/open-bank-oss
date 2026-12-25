@@ -110,6 +110,8 @@ PATCH /api/v1/sepa-payments/{paymentId}/status
 
 `REJECTED` requires a `rejectReason`.
 
+A payment that may have been sent to the scheme cannot be cancelled, and only the scheme's rejection makes it `REJECTED` (#19423). Both requests answer 409 in `VALIDATED` once the payment was sent, and for a payment that an earlier release validated. `PROCESSING` → `REJECTED` also answers 409: the scheme accepted that payment, so it ends in `COMPLETED` or, after a pacs.004, in `RETURNED`.
+
 ## Status model
 
 ```
@@ -134,7 +136,7 @@ Unified via `openbank-libs` `ApiError` (`correlationId`, `status`, `code`, `mess
 | 401 | unauthorized | missing / invalid token |
 | 403 | forbidden | role missing, or OPA deny (enforce mode) |
 | 404 | `NOT_FOUND` | payment id does not exist (`SepaPaymentNotFoundMapper`) |
-| 409 | `CONFLICT` | invalid status transition (`InvalidSepaPaymentStateTransitionMapper`) |
+| 409 | `CONFLICT` | invalid status transition (`InvalidSepaPaymentStateTransitionMapper`), a concurrent change, or a cancel or reject of a payment that may have been sent to the scheme (#19423) |
 
 ## Events
 
