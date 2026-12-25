@@ -39,7 +39,7 @@ spec:
       labelSelector:
         matchLabels:
           cnpg.io/cluster: sanctions-db
-  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-202612140810-system-trixie@sha256:aa612272d7842711011a266d763111ff0ada3a61b7c040d1e6905654fdd5b0f5
+  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-dpkg-20261223@sha256:c702ea6f4b11bb3f2aff57963d6d0d23b10813f02eac915429cc5fa4aaca977a
   # 2Gi (the fleet's default) was exhausted at 1.4Gi used / 561Mi available (71%): CNPG's
   # low-disk-space guard stopped the primary outright (issue #1486, sanctions-service down
   # for hours). gp3 supports online expansion, so CNPG grows the PVC group in place — no

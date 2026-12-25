@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.39.1](https://github.com/JiRaska/open-bank-oss/compare/agent-service-v1.39.0...agent-service-v1.39.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **infra:** stop MCP rest clients from calling localhost ([#20205](https://github.com/JiRaska/open-bank-oss/issues/20205)) ([7d62bf8](https://github.com/JiRaska/open-bank-oss/commit/7d62bf867071a7a00ed0683960043f4edb816613))
+
 ## [1.39.0](https://github.com/JiRaska/open-bank-oss/compare/agent-service-v1.38.0...agent-service-v1.39.0) (2026-12-23)
 
 

@@ -43,6 +43,12 @@ const BREACH: Record<string, Bilingual> = {
   NOT_SUBMITTED: { cs: 'nepodáno', en: 'not filed' },
 }
 
+/** Why the deadline check could not judge a return. */
+const UNCHECKED: Record<string, Bilingual> = {
+  FUND_ROSTER_NOT_DECLARED: { cs: 'není nastaven seznam fondů', en: 'the fund list is not configured' },
+  REPORTING_START_NOT_DECLARED: { cs: 'není nastaven začátek výkaznictví', en: 'the reporting start is not configured' },
+}
+
 const CATALOGUE: Record<string, Bilingual> = {
   'cz-pension-cnb': { cs: 'Výkazy penzijní společnosti (ČNB)', en: 'Pension company returns (CNB)' },
   'cz-tax-information-exchange': { cs: 'Mezinárodní výměna daňových informací (FS)', en: 'Tax information exchange (Financial Administration)' },
@@ -60,7 +66,19 @@ const named = (map: Record<string, Bilingual>, code: string): Bilingual =>
   Object.hasOwn(map, code) ? map[code] : { cs: code, en: code }
 
 export const statusLabel = (status: string) => named(STATUS, status)
-export const stepLabel = (kind: string) => (Object.hasOwn(STEP, kind) ? STEP[kind] : named(STATUS, kind))
+
+/** An operator settling an uncertain submission by hand is recorded as an attempt with this transport. */
+const MANUAL_RECONCILIATION = 'operator-reconcile'
+const RECONCILED: Record<string, Bilingual> = {
+  ATTEMPT_SUBMITTED: { cs: 'Ručně potvrzeno: odesláno', en: 'Confirmed by hand: sent' },
+  ATTEMPT_FAILED: { cs: 'Ručně potvrzeno: neodesláno', en: 'Confirmed by hand: not sent' },
+}
+
+export const stepLabel = (kind: string, detail?: string | null) => {
+  if (detail?.split(' · ')[0] === MANUAL_RECONCILIATION && Object.hasOwn(RECONCILED, kind)) return RECONCILED[kind]
+  return Object.hasOwn(STEP, kind) ? STEP[kind] : named(STATUS, kind)
+}
+export const uncheckedLabel = (reason: string) => named(UNCHECKED, reason)
 export const breachLabel = (kind: string) => named(BREACH, kind)
 export const catalogueLabel = (id: string) => named(CATALOGUE, id)
 export const subjectLabel = (id: string) => named(SUBJECT, id)
