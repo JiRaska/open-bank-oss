@@ -34,6 +34,8 @@ Request:
 ```
 `preferredMethod`, `dynamicLinkingData`, `redirectUrl` jsou volitelné (metoda výchozí `PUSH_NOTIFICATION`). Odpověď `201` s tělem výzvy (níže). TTL je 300 s.
 
+`amount` má nejvýše 30 znaků; u platebního `APPROVAL` nejvýše 18 celých a dvě desetinná místa. Cokoli jiného skončí odpovědí `400`.
+
 ### Idempotence
 Pošlete `Idempotency-Key` (preferováno) nebo `X-Request-ID`. Replay vrátí cachované tělo `201` s hlavičkou `X-Idempotency-Replayed: true`. REST cache klíč je `sca:initiate:{partyId}:{key}` (Redis, 300 s). Nezávisle use case odvodí idempotenční klíč z celého příkazu (party + účel + metoda + pole dynamického provázání + redirectUrl) a vrací stejnou výzvu pro identické re-inicializace.
 

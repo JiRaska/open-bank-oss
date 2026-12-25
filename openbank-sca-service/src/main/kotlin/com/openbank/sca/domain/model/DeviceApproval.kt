@@ -174,7 +174,26 @@ val REQUEST_LINKED_PURPOSES: Set<ScaPurpose> = setOf(ScaPurpose.APPROVAL, ScaPur
 
 /** Plain decimal with exactly two fractional digits; throws for a malformed or over-precise amount. */
 fun canonicalAmount(amount: String): String =
-    java.math.BigDecimal(amount.trim()).setScale(2, java.math.RoundingMode.UNNECESSARY).toPlainString()
+    boundedAmount(amount.trim()).setScale(2, java.math.RoundingMode.UNNECESSARY).toPlainString()
+
+/** Length of the `dynamic_amount` column. */
+const val MAX_AMOUNT_LENGTH = 30
+
+const val MAX_AMOUNT_INTEGER_DIGITS = 18
+
+/**
+ * Parses client text as an amount. Length, scale and integer digits are checked before anything is
+ * computed with the value. Throws [IllegalArgumentException] outside the bounds.
+ */
+internal fun boundedAmount(amount: String): java.math.BigDecimal {
+    require(amount.length <= MAX_AMOUNT_LENGTH) { "amount is too long" }
+    val value = requireNotNull(amount.toBigDecimalOrNull()) { "amount is not a decimal" }
+    val integerDigits = value.precision().toLong() - value.scale()
+    require(value.scale() <= MAX_AMOUNT_LENGTH && integerDigits <= MAX_AMOUNT_INTEGER_DIGITS) {
+        "amount is out of range"
+    }
+    return value
+}
 
 /**
  * One conditionally-appended dynamic-linking pair: both segments or neither, never one. An absent

@@ -34,6 +34,8 @@ Request:
 ```
 `preferredMethod`, `dynamicLinkingData`, `redirectUrl` are optional (method defaults to `PUSH_NOTIFICATION`). Response `201` with the challenge body (below). TTL is 300 s.
 
+`amount` has at most 30 characters; for a payment `APPROVAL` at most 18 integer and two fractional digits. Anything else is answered with `400`.
+
 ### Idempotency
 Send `Idempotency-Key` (preferred) or `X-Request-ID`. A replay returns the cached `201` body with header `X-Idempotency-Replayed: true`. The REST cache key is `sca:initiate:{partyId}:{key}` (Redis, 300 s). Independently, the use case derives an idempotency key from the full command (party + purpose + method + dynamic-linking fields + redirectUrl) and returns the same challenge for identical re-initiations.
 

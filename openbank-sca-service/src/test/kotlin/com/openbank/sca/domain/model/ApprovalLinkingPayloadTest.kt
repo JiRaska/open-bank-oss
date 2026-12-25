@@ -107,6 +107,14 @@ class ApprovalLinkingPayloadTest {
     }
 
     @Test
+    fun `amount canonical form - bounded before it is expanded`() {
+        assertThat(canonicalAmount("999999999999999999.99")).isEqualTo("999999999999999999.99")
+        listOf("1E9999", "1E-9999", "1E+19", "1".repeat(31)).forEach {
+            assertThatThrownBy { canonicalAmount(it) }.`as`(it).isInstanceOf(IllegalArgumentException::class.java)
+        }
+    }
+
+    @Test
     fun `other purposes keep their bytes - the approval form never leaks into a payment challenge`() {
         val payment = challenge(
             DynamicLinkingData("100.00", "CZK", "CZ65", "X", "R"),

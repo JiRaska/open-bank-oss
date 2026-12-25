@@ -38,6 +38,8 @@ import com.openbank.sca.domain.model.DeviceDecisionType
 import com.openbank.sca.domain.model.DeviceRevocationRefusal
 import com.openbank.sca.domain.model.DynamicLinkingData
 import com.openbank.sca.domain.model.EnrolledDevice
+import com.openbank.sca.domain.model.MAX_AMOUNT_INTEGER_DIGITS
+import com.openbank.sca.domain.model.MAX_AMOUNT_LENGTH
 import com.openbank.sca.domain.model.ReservedNamespace
 import com.openbank.sca.domain.model.ScaChallenge
 import com.openbank.sca.domain.model.ScaMethod
@@ -212,6 +214,7 @@ class ScaService(
         // saving one nobody can ever complete (#8432).
         val method = command.preferredMethod ?: ScaMethod.PUSH_NOTIFICATION
         if (method in UNDELIVERABLE_METHODS) throw ScaMethodNotDeliverableException(method)
+        requireBoundedAmount(command)
         requireApprovalLinking(command)
         requireMcpConnectLinking(command)
         requireDeviceRevocationLinking(command)
@@ -671,6 +674,12 @@ class ScaService(
         else -> checkNotNull(STATIC_PUSH_MESSAGES[purpose]) { "no push message for $purpose" }
     }
 
+    /** Before any arithmetic, and for every purpose: no longer amount can be stored either. */
+    private fun requireBoundedAmount(command: InitiateScaCommand) {
+        val length = command.dynamicLinkingData?.amount?.length ?: return
+        require(length <= MAX_AMOUNT_LENGTH) { "amount must be at most $MAX_AMOUNT_LENGTH characters" }
+    }
+
     /**
      * An APPROVAL challenge that is not bound to an approval request and its frozen payload would
      * be a bare "I signed something" — exactly what dynamic linking exists to prevent. Refused at
@@ -695,7 +704,7 @@ class ScaService(
                 "a payment APPROVAL challenge needs amount, currency and creditorIban together"
             }
             require(runCatching { canonicalAmount(dl.amount) }.isSuccess) {
-                "amount must be a decimal with at most two fractional digits"
+                "amount must be a decimal with at most $MAX_AMOUNT_INTEGER_DIGITS integer and two fractional digits"
             }
         }
     }

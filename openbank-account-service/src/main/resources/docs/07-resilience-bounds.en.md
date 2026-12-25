@@ -59,6 +59,28 @@ leaves its source record unsettled while the consumer retries indefinitely; rest
 store lets that write finish, but does not remove an already durable barrier. Do not ACK, manually
 commit offsets, NACK or replay a record merely to clear either outage.
 
+### Kafka Admin connection used for the coverage proof
+
+Each coverage check opens a short-lived Kafka Admin client. It takes its connection settings from the
+connector block `mp.messaging.connector.smallrye-kafka` in `application.yaml`, so it uses the same
+`KAFKA_SECURITY_PROTOCOL`, keystore and truststore variables as the consumer. The YAML source
+registers dotted keys such as `security.protocol` with quotes; the adapter removes the quotes, and an
+override of the unquoted key (properties file or environment variable) takes precedence. The bootstrap address comes from
+`kafka.bootstrap.servers`. Request and API timeouts default to 10 seconds.
+
+If the client cannot connect, coverage is unknown for the whole service, not for one account. The
+account API then reports `mayDebit=false`, `mayCredit=false` and
+`restrictionReason=ACCOUNT_RESTRICTION_UNKNOWN` for every account without a known active restriction,
+and balance-service and transaction-service refuse new credits to those accounts. Debits are refused
+only where a caller checks `mayDebit`: domestic-payment does so when its admission chain is enabled
+(`OPENBANK_DOMESTIC_ADMISSION_ENABLED`, off by default). Do not treat a coverage outage as a debit
+block.
+
+| Signal | Meaning |
+|---|---|
+| WARN `Restriction coverage could not be read from Kafka (<exception class>)` | The check failed; coverage is unknown until a later check succeeds |
+| `OutOfMemoryError: Java heap space` in `kafka-admin-client-thread` while the heap has room | The client speaks PLAINTEXT to a TLS listener and reads TLS bytes as a message length. Check the resolved `security.protocol`; do not raise the heap |
+
 ### Permanent source-failure reconciliation
 
 A malformed, conflicting or retry-exhausted source record leaves a permanent row in
