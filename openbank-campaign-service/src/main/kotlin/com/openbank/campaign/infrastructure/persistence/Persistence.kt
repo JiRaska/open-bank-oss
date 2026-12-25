@@ -53,11 +53,13 @@ import com.openbank.campaign.domain.model.SendOutcome
 import com.openbank.campaign.domain.model.SendRecord
 import com.openbank.campaign.domain.model.StopCondition
 import com.openbank.libs.domain.identifiers.Ids
+import com.openbank.libs.gdpr.ErasedParties
 import io.quarkus.hibernate.reactive.panache.Panache
 import io.quarkus.hibernate.reactive.panache.PanacheEntityBase
 import io.quarkus.hibernate.reactive.panache.PanacheQuery
 import io.quarkus.hibernate.reactive.panache.PanacheRepository
 import io.quarkus.panache.common.Page
+import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
@@ -488,9 +490,31 @@ class PanacheEnrolmentRepository(private val mapper: ObjectMapper) :
     override suspend fun listByParty(partyId: UUID): List<Enrolment> =
         Panache.withSession { find("partyId", partyId).list<EnrolmentEntity>() }.awaitSuspending().map { it.toDomain() }
 
-    override suspend fun save(enrolment: Enrolment): Enrolment = Panache.withTransaction {
-        Panache.getSession().flatMap { session -> session.merge(enrolment.toEntity()) }
-    }.awaitSuspending().let { enrolment }
+    // Inserts only: a repeated start finds its own row and must not reset the progress stored in it.
+    override suspend fun enrol(enrolment: Enrolment): Boolean = Panache.withTransaction {
+        Panache.getSession().flatMap { session ->
+            ErasedParties.unlessErased(session, listOf(enrolment.partyId)) {
+                session.find(EnrolmentEntity::class.java, enrolment.id).chain { stored ->
+                    if (stored == null) session.persist(enrolment.toEntity()) else Uni.createFrom().voidItem()
+                }
+            }
+        }
+    }.awaitSuspending()
+
+    override suspend fun update(enrolment: Enrolment): Boolean = Panache.withTransaction {
+        val changed = enrolment.toEntity()
+        update(
+            "currentStep = ?1, state = ?2, completedAt = ?3, decisionPathJson = ?4 where id = ?5 and state = ?6",
+            changed.currentStep,
+            changed.state,
+            changed.completedAt,
+            changed.decisionPathJson,
+            changed.id,
+            EnrolmentState.ACTIVE.name,
+        )
+    }.awaitSuspending() == 1
+
+    override suspend fun isErased(partyId: UUID): Boolean = ErasedParties.isErased(partyId)
 
     private fun Enrolment.toEntity(): EnrolmentEntity = EnrolmentEntity().apply {
         id = this@toEntity.id
@@ -693,37 +717,38 @@ class PanacheSendLogRepository :
         partyId: UUID,
         stepOrder: Int,
         channel: Channel,
-    ) {
-        require(channel == Channel.EMAIL || channel == Channel.PUSH) {
-            "only notification channels use campaign handoff intents"
-        }
-        Panache.withTransaction {
+    ): Boolean {
+        return Panache.withTransaction {
             Panache.getSession().flatMap { session ->
-                session.find(
-                    CampaignSendHandoffIntentEntity::class.java,
-                    sendId,
-                    LockModeType.PESSIMISTIC_WRITE,
-                ).flatMap { existing ->
-                    if (existing == null) {
-                        val createdAt = Instant.now()
-                        handoffIntents.persist(
-                            CampaignSendHandoffIntentEntity().apply {
-                                this.sendId = sendId
-                                this.campaignId = campaignId
-                                this.partyId = partyId
-                                this.stepOrder = stepOrder
-                                this.channel = channel.name
-                                this.createdAt = createdAt
-                            },
-                        )
-                    } else {
-                        check(
-                            existing.campaignId == campaignId &&
-                                existing.partyId == partyId &&
-                                existing.stepOrder == stepOrder &&
-                                existing.channel == channel.name,
-                        ) { "campaign send identity collision" }
-                        io.smallrye.mutiny.Uni.createFrom().voidItem()
+                ErasedParties.unlessErased(session, listOf(partyId)) {
+                    // A placement has no delivery outcome to correlate, so it needs the answer but no row.
+                    if (channel == Channel.BANNER) return@unlessErased Uni.createFrom().voidItem()
+                    session.find(
+                        CampaignSendHandoffIntentEntity::class.java,
+                        sendId,
+                        LockModeType.PESSIMISTIC_WRITE,
+                    ).flatMap { existing ->
+                        if (existing == null) {
+                            val createdAt = Instant.now()
+                            handoffIntents.persist(
+                                CampaignSendHandoffIntentEntity().apply {
+                                    this.sendId = sendId
+                                    this.campaignId = campaignId
+                                    this.partyId = partyId
+                                    this.stepOrder = stepOrder
+                                    this.channel = channel.name
+                                    this.createdAt = createdAt
+                                },
+                            ).replaceWithVoid()
+                        } else {
+                            check(
+                                existing.campaignId == campaignId &&
+                                    existing.partyId == partyId &&
+                                    existing.stepOrder == stepOrder &&
+                                    existing.channel == channel.name,
+                            ) { "campaign send identity collision" }
+                            Uni.createFrom().voidItem()
+                        }
                     }
                 }
             }
@@ -755,10 +780,15 @@ class PanacheSendLogRepository :
                                     existing.outcome = SendOutcome.SENT.name
                                     existing.occurredAt = send.occurredAt
                                 }
-                                io.smallrye.mutiny.Uni.createFrom().item(existing)
+                                Uni.createFrom().item(existing)
                             } else {
                                 val entity = send.toEntity()
-                                persist(entity).replaceWith(entity)
+                                if (intent == null) {
+                                    ErasedParties.unlessErased(session, listOf(send.partyId)) { persist(entity) }
+                                        .replaceWith(entity)
+                                } else {
+                                    persist(entity).replaceWith(entity)
+                                }
                             }
                             recorded.call { entity ->
                                 when {

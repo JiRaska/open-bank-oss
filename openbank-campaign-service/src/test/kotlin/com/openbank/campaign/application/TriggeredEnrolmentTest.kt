@@ -12,6 +12,8 @@ import com.openbank.campaign.application.port.out.JourneySignaller
 import com.openbank.campaign.application.port.out.JourneyType
 import com.openbank.campaign.application.port.out.SegmentEvaluationPort
 import com.openbank.campaign.application.port.out.SegmentRegistry
+import com.openbank.campaign.application.usecase.JourneyStartIntent
+import com.openbank.campaign.application.usecase.JourneyStartSource
 import com.openbank.campaign.application.usecase.TriggeredEnrolment
 import com.openbank.campaign.application.usecase.TriggeredEnrolmentService
 import com.openbank.campaign.domain.model.Campaign
@@ -83,14 +85,17 @@ class TriggeredEnrolmentTest {
         }
     }
 
-    private class Enrolments(seed: List<Enrolment> = emptyList()) : EnrolmentRepository {
+    private class Enrolments(seed: List<Enrolment> = emptyList(), private val erased: Boolean = false) :
+        EnrolmentRepository {
         val saved = seed.toMutableList()
         override suspend fun findByCampaignAndParty(campaignId: UUID, partyId: UUID) =
             saved.firstOrNull { it.campaignId == campaignId && it.partyId == partyId }
         override suspend fun listByCampaign(campaignId: UUID) = saved.filter { it.campaignId == campaignId }
         override suspend fun listByParty(partyId: UUID) = saved.filter { it.partyId == partyId }
         override suspend fun countAllByCampaign() = emptyList<CampaignEnrolmentCount>()
-        override suspend fun save(enrolment: Enrolment) = enrolment.also { saved += it }
+        override suspend fun enrol(enrolment: Enrolment) = saved.add(enrolment)
+        override suspend fun update(enrolment: Enrolment) = error("a trigger only enrols")
+        override suspend fun isErased(partyId: UUID) = erased
     }
 
     private fun service(
@@ -100,8 +105,9 @@ class TriggeredEnrolmentTest {
         members: Set<UUID> = setOf(inSegment),
         segmentPresent: Boolean = true,
         creditConsent: (UUID) -> Boolean = { true },
+        intents: InMemoryJourneyStartIntentStore = InMemoryJourneyStartIntentStore(),
     ) = TriggeredEnrolmentService(
-        startIntents = InMemoryJourneyStartIntentStore(),
+        startIntents = intents,
         campaigns = object : CampaignRepository {
             override suspend fun findById(id: UUID) = stored?.takeIf { it.id == id }
             override suspend fun list() = listOfNotNull(stored)
@@ -177,6 +183,44 @@ class TriggeredEnrolmentTest {
 
         assertThat(outcome).isEqualTo(TriggeredEnrolment.ENROLLED)
         assertThat(journeys.started).containsExactly(inSegment to JourneyType.DECISION_GRAPH)
+    }
+
+    @Test
+    fun `an erased party starts nothing and an intent left behind is removed`(): Unit = runBlocking {
+        val journeys = Journeys()
+        val intents = InMemoryJourneyStartIntentStore()
+        intents.begin(
+            JourneyStartIntent(
+                campaignId,
+                inSegment,
+                UUID.randomUUID(),
+                JourneyType.LINEAR,
+                JourneyStartSource.TRIGGER,
+                null,
+                Instant.parse("2026-08-01T10:00:00Z"),
+            ),
+        )
+
+        val outcome = service(campaign(), Enrolments(erased = true), journeys, intents = intents)
+            .enrol(campaignId, inSegment)
+
+        assertThat(outcome).isEqualTo(TriggeredEnrolment.PARTY_ERASED)
+        assertThat(journeys.started).isEmpty()
+        assertThat(intents.pending).isEmpty()
+    }
+
+    @Test
+    fun `a party erased after the first check starts nothing`(): Unit = runBlocking {
+        val journeys = Journeys()
+        val enrolments = Enrolments()
+        val intents = InMemoryJourneyStartIntentStore().apply { erased += inSegment }
+
+        val outcome = service(campaign(), enrolments, journeys, intents = intents).enrol(campaignId, inSegment)
+
+        assertThat(outcome).isEqualTo(TriggeredEnrolment.PARTY_ERASED)
+        assertThat(journeys.started).isEmpty()
+        assertThat(enrolments.saved).isEmpty()
+        assertThat(enrolments("started")).isEqualTo(0.0)
     }
 
     @Test
