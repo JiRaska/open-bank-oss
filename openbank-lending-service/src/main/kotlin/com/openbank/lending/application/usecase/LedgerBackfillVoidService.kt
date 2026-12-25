@@ -12,6 +12,7 @@ import com.openbank.lending.application.port.out.LedgerPosting
 import com.openbank.lending.application.port.out.LedgerPostingPort
 import com.openbank.lending.application.port.out.LendingOutboxMessage
 import com.openbank.lending.application.port.out.LoanEventEmitter
+import com.openbank.lending.application.port.out.LoanRepaymentRepository
 import com.openbank.lending.application.port.out.LoanRepository
 import com.openbank.lending.domain.model.Loan
 import com.openbank.lending.domain.model.LoanStatus
@@ -100,6 +101,7 @@ class LedgerBackfillVoidService(
     private val backfills: LedgerBackfillRequestRepository,
     private val voids: LedgerBackfillVoidRequestRepository,
     private val loans: LoanRepository,
+    private val repayments: LoanRepaymentRepository,
     private val events: LoanEventEmitter,
     private val clock: Clock,
 ) {
@@ -198,10 +200,7 @@ class LedgerBackfillVoidService(
     /** The source's own scope, restricted to loans still ACTIVE: a voided loan is UNWOUND and drops out. */
     private fun plan(source: LedgerBackfillRequestEntity, voidDate: LocalDate): Uni<BackfillPlan> {
         val scope = BackfillScope(voidDate, disbursedBefore(source))
-        return book.load(scope).map { rows ->
-            val active = rows.filter { it.first.status == LoanStatus.ACTIVE }
-            LedgerBackfillPlanner.plan(voidDate, active, LedgerBackfillService.BUSINESS_ZONE)
-        }
+        return book.planVoid(scope, voidDate)
     }
 
     private fun guardExecution(entity: LedgerBackfillVoidRequestEntity, plan: BackfillPlan, executor: String) {
@@ -234,7 +233,7 @@ class LedgerBackfillVoidService(
                     .flatMap {
                         Multi.createFrom().iterable(plan.loans)
                             .onItem().transformToUniAndConcatenate { loan ->
-                                voidLoan(loan, source.cutoverDate, entity.voidDate, executor)
+                                voidLoan(loan, source.cutoverDate, entity, executor)
                             }
                             .collect().asList()
                     }
@@ -271,33 +270,92 @@ class LedgerBackfillVoidService(
     private fun voidLoan(
         loan: LoanBackfillPlan,
         originalDate: LocalDate,
+        request: LedgerBackfillVoidRequestEntity,
+        executor: String,
+    ): Uni<VoidLoanOutcome> = startVoid(loan, request.id)
+        .map<Loan?> { it }
+        .onFailure(IllegalStateException::class.java).recoverWithItem { e ->
+            log.warnf("backfill void: loan %s not voided: %s", loan.loanId, e.message)
+            null
+        }
+        .flatMap { domain ->
+            if (domain == null) {
+                val skipped = loan.legs.map {
+                    VoidLegOutcome(it.reference, it.kind.name, SKIPPED, error = "the loan cannot be voided now")
+                }
+                Uni.createFrom().item(VoidLoanOutcome(loan.loanId, FAILED, skipped))
+            } else {
+                offsetLegs(loan, domain, originalDate, request.voidDate, executor)
+            }
+        }
+
+    private fun offsetLegs(
+        loan: LoanBackfillPlan,
+        domain: Loan,
+        originalDate: LocalDate,
         voidDate: LocalDate,
         executor: String,
-    ): Uni<VoidLoanOutcome> = loans.findById(LoanId(UUID.fromString(loan.loanId)))
-        .flatMap { domain ->
-            checkNotNull(domain) { "loan ${loan.loanId} is gone" }
-            var failed = false
-            Multi.createFrom().iterable(loan.legs)
-                .onItem().transformToUniAndConcatenate { leg ->
-                    if (failed) {
-                        Uni.createFrom().item(VoidLegOutcome(leg.reference, leg.kind.name, SKIPPED))
-                    } else {
-                        offsetLeg(leg, domain, originalDate, voidDate).onFailure().recoverWithItem { e ->
-                            failed = true
-                            log.warnf("backfill void: %s failed for %s: %s", leg.kind, leg.reference, e.message)
-                            VoidLegOutcome(leg.reference, leg.kind.name, FAILED, error = e.message)
+    ): Uni<VoidLoanOutcome> {
+        var failed = false
+        return Multi.createFrom().iterable(loan.legs)
+            .onItem().transformToUniAndConcatenate { leg ->
+                if (failed) {
+                    Uni.createFrom().item(VoidLegOutcome(leg.reference, leg.kind.name, SKIPPED))
+                } else {
+                    offsetLeg(leg, domain, originalDate, voidDate).onFailure().recoverWithItem { e ->
+                        failed = true
+                        log.warnf("backfill void: %s failed for %s: %s", leg.kind, leg.reference, e.message)
+                        VoidLegOutcome(leg.reference, leg.kind.name, FAILED, error = e.message)
+                    }
+                }
+            }
+            .collect().asList()
+            .flatMap { legs ->
+                if (failed) {
+                    Uni.createFrom().item(VoidLoanOutcome(loan.loanId, FAILED, legs))
+                } else {
+                    // The legs did post, so they keep their outcome when only this last step fails.
+                    unwind(loan, domain, executor).map { VoidLoanOutcome(loan.loanId, VOIDED, legs) }
+                        .onFailure(IllegalStateException::class.java).recoverWithItem { e ->
+                            log.errorf("backfill void: loan %s offset but not unwound: %s", loan.loanId, e.message)
+                            VoidLoanOutcome(loan.loanId, FAILED, legs)
                         }
-                    }
                 }
-                .collect().asList()
-                .flatMap { legs ->
-                    if (legs.any { it.original == FAILED || it.original == SKIPPED }) {
-                        Uni.createFrom().item(VoidLoanOutcome(loan.loanId, FAILED, legs))
-                    } else {
-                        unwind(domain, executor).map { VoidLoanOutcome(loan.loanId, VOIDED, legs) }
-                    }
-                }
+            }
+    }
+
+    /**
+     * Commits the mark that freezes the loan, before its first leg is offset. The plan was read without the
+     * loan lock, so it is compared again under it, and a loan that differs is neither marked nor posted.
+     * From the commit on, [refuseWhileVoiding] keeps every other posting and status change away.
+     *
+     * The mark is never taken back: a leg without an answer may be in the ledger. The way out is to run
+     * the void to its end, by this request or a new one, and [LedgerBackfillBookReader.planVoid] keeps
+     * that possible whatever happens to the other loans.
+     */
+    private fun startVoid(plan: LoanBackfillPlan, requestId: UUID): Uni<Loan> {
+        val loanId = LoanId(UUID.fromString(plan.loanId))
+        return loans.withLocked(loanId) { current ->
+            checkNotNull(current) { "loan ${plan.loanId} is gone" }
+            repayments.refuseWhileExiting(loanId)
+                .flatMap { requireAsPlanned(current, plan) }
+                .flatMap { repayments.startVoid(loanId, requestId, OffsetDateTime.now(clock)) }
+                .replaceWith(current)
         }
+    }
+
+    /** A leg that is not in [plan] would stay in the ledger after the void, so the loan would not net to zero. */
+    private fun requireAsPlanned(loan: Loan, plan: LoanBackfillPlan): Uni<Unit> {
+        check(loan.status == LoanStatus.ACTIVE) {
+            "loan ${plan.loanId} is ${loan.status}; only an ACTIVE synthetic loan is voided"
+        }
+        return book.planLocked(loan).map { now ->
+            check(LedgerBackfillPlanner.sameLegs(now, plan)) {
+                "the ledger legs of loan ${plan.loanId} differ from the approved plan" +
+                    now.unsupportedReason?.let { ": $it" }.orEmpty()
+            }
+        }
+    }
 
     private fun offsetLeg(leg: BackfillLeg, loan: Loan, originalDate: LocalDate, voidDate: LocalDate) =
         ledger.postReportingReplay(LedgerBackfillPlanner.toPosting(leg, loan.partyId, originalDate))
@@ -316,28 +374,27 @@ class LedgerBackfillVoidService(
         valueDate = voidDate,
     )
 
-    private fun unwind(loan: Loan, executor: String): Uni<Unit> = loans.withLocked(loan.id) { current ->
-        checkNotNull(current) { "loan ${loan.id.value} is gone" }
-        if (current.status == LoanStatus.UNWOUND) {
-            Uni.createFrom().item(Unit)
-        } else {
-            check(current.status == LoanStatus.ACTIVE) {
-                "loan ${loan.id.value} is ${current.status}; only an ACTIVE synthetic loan is voided"
-            }
-            loans.update(current.copy(status = LoanStatus.UNWOUND))
-                .call { unwound ->
-                    events.emit(evidence(current, executor)).call { _ ->
-                        events.emitExposureFact(
-                            unwound,
-                            LoanExposureChange.Ended,
-                            clock.instant(),
-                            knownSynthetic = true,
-                        )
+    private fun unwind(plan: LoanBackfillPlan, loan: Loan, executor: String): Uni<Unit> =
+        loans.withLocked(loan.id) { current ->
+            checkNotNull(current) { "loan ${loan.id.value} is gone" }
+            if (current.status == LoanStatus.UNWOUND) {
+                Uni.createFrom().item(Unit)
+            } else {
+                requireAsPlanned(current, plan)
+                    .flatMap { loans.update(current.copy(status = LoanStatus.UNWOUND)) }
+                    .call { unwound ->
+                        events.emit(evidence(current, executor)).call { _ ->
+                            events.emitExposureFact(
+                                unwound,
+                                LoanExposureChange.Ended,
+                                clock.instant(),
+                                knownSynthetic = true,
+                            )
+                        }
                     }
-                }
-                .map { }
+                    .map { }
+            }
         }
-    }
 
     private fun evidence(loan: Loan, actor: String): LendingOutboxMessage {
         val id = loan.id.value

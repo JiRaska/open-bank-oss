@@ -207,3 +207,103 @@ obnoví před expirací; bez této volby by proces dál předkládal ten starý,
 neodmítla, zatímco všechny signály expirace měřily obnovený Secret a hlásily zelenou. Po obnově
 se nový certifikát použije do hodiny, bez restartu. Gate `tls-certificate-reload` hlídá, aby
 žádná taková konfigurace nevypadla.
+
+## Nedokončené úhrady úvěru
+
+Úhrada se před stržením z účtu dlužníka zapíše jako `PENDING`. Splatný úrok, který ještě není časově
+rozlišený, se rozliší jako první; pokud se jeho účetní den mezitím uzavřel, přesune se do otevřeného dne. Když není znám výsledek stržení, zápisu do
+hlavní knihy nebo závěrečného uložení, zůstane `PENDING` a úvěr do jejího dokončení odmítá další úhrady,
+odpis, změnu splátkového kalendáře, vypořádání i odstoupení. Každé opakování použije uložené rozdělení
+i reference, takže se nic nestrhne ani nezaúčtuje dvakrát.
+
+Úloha `lending-repayment-recovery` běží každých `lending.repayment.recovery-interval` (proměnná
+`LENDING_REPAYMENT_RECOVERY_INTERVAL`, výchozí `60s`) a v jednom průchodu zopakuje nejvýše 20 úhrad. Každou
+zkusí pět minut po přijetí a pak každých pět minut. Volající může kdykoli sám zopakovat původní požadavek
+se stejným `Idempotency-Key` nebo stejné volání úhrady splátky.
+
+| Metrika (štítek `service="lending"`) | Význam |
+|---|---|
+| `openbank_lending_repayment_pending` | Počet úhrad ve stavu `PENDING` |
+| `openbank_lending_repayment_pending_oldest_age_seconds` | Stáří nejstarší z nich, 0 když žádná není |
+
+Úhrada přejde do `REFUSED` jen tehdy, když se z účtu prokazatelně nic nestrhlo: transaction-service pod její
+referencí eviduje transakci `FAILED`, nebo odmítla jediný odeslaný požadavek stavem 400 či 404. Odmítnutí po
+předchozím požadavku bez odpovědi o tom předchozím nic neříká, proto úhrada zůstane `PENDING`. Jakmile je
+vyplněné `debit_confirmed_at`, úhradu už nelze odmítnout. Dokončí se, až hlavní kniha přijme všechny řádky;
+do té doby zůstává `PENDING`.
+
+Chybějící krytí se běžně projeví jedním požadavkem bez odpovědi a následným odmítnutím, protože platba to
+vzdává déle, než lending čeká. Tyto případy samy neskončí:
+
+| Případ | `debit_confirmed_at` | Co ověřit |
+|---|---|---|
+| První požadavek na stržení zůstal bez odpovědi a každý další je odmítnut stavem 400 nebo 404 | prázdné | Zda transaction-service eviduje transakci pod `debit_reference` |
+| Transakce zůstává `PENDING` nebo `PROCESSING`, nebo je `REVERSED` | prázdné | Workflow platby, případně kdo a proč transakci stornoval |
+| transaction-service trvale odpovídá 403, 409 nebo 422 | prázdné | Oprávnění, stav účtu a co eviduje pod referencí |
+| Hlavní kniha odmítá časové rozlišení úroku z jiného důvodu než kvůli uzavřenému dni | prázdné | Důvod v logu lendingu. Nic se nestrhlo |
+| Hlavní kniha odmítá některý řádek, například kvůli neaktivnímu účtu | vyplněné | Důvod v logu lendingu. Dlužníkovi se už strhlo |
+| Úvěr opustil knihu, přestože úhrada byla otevřená | obojí | Jak k tomu došlo; žádná známá cesta to nedělá |
+
+`LendingRepaymentPendingTooLong` se spustí, když je nejstarší úhrada starší než 30 minut po dobu pěti minut.
+Řádky najdete dotazem
+`SELECT id, loan_id, source, requested_at, debit_attempts, debit_confirmed_at FROM loan_repayment WHERE status = 'PENDING'`;
+ověřte, co pod jejich referencemi eviduje transaction-service a hlavní kniha. Endpoint pro ruční uzavření
+takové úhrady neexistuje. Řádek neupravujte.
+
+Časové rozlišení úroku uloží celý požadavek na hlavní knihu do `lending_accrual_progress` ještě před
+odesláním a opakování odešle přesně tento požadavek. Když nasazení změní formát uloženého požadavku
+a některé rozlišení ještě není dokončené, nová verze ho odmítne s chybou `Persisted accrual request schema
+changed; reconciliation is required`. Úrok splátky pak zůstane nerozlišený a úhrada, která na něj čeká,
+zůstane `PENDING`.
+
+- Před takovým nasazením ověřte, že dotaz
+  `SELECT installment_id, loan_id, reference, requested_date FROM lending_accrual_progress WHERE completed_at IS NULL`
+  nic nevrací. Jinak nechte běžící verzi tato rozlišení nejdřív dokončit.
+- Pokud už k tomu došlo, vraťte se k verzi, která požadavek uložila (v mezích, které pro návrat stanoví
+  její migrace), nechte ji rozlišení dokončit a nasaďte znovu. Pokud se vrátit nelze, potřebuje nová verze
+  opravu, která přečte i starý formát.
+- Řádek neupravujte ani nemažte: hlavní kniha už pod `reference` může zápis evidovat.
+
+Storno zpětného zaúčtování označí každý úvěr v `loan_ledger_void` ještě před prvním protizápisem. Těsně
+před označením a znovu před přechodem do `UNWOUND` porovná pod zámkem úvěru jeho zápisy se schváleným
+plánem. Úvěr, který se liší, má úhradu nebo časové rozlišení úroku bez potvrzení, selže a neoznačí se.
+Označený úvěr nepřijme úhradu, časové rozlišení úroku, opravné položky, odpis, změnu kalendáře ani žádný
+krok ukončení. Značka se neodstraňuje: zápis bez odpovědi už může být v hlavní knize. Když storno skončí
+v půlce, spusťte stejný požadavek znovu, nebo navrhněte nové storno, pokud jeho datum uplynulo nebo se
+plán změnil. Pokud už některý jiný úvěr stornovat nelze, nový plán obsahuje jen označené úvěry. Do té doby
+se vykazují také jako úvěry bez opravné položky.
+
+## Nedokončená vypořádání a odstoupení
+
+Vypořádání nebo odstoupení uloží částky a reference do `loan_exit` před prvním zápisem do hlavní knihy. Když
+selže zápis nebo závěrečné uložení, řádek zůstane otevřený (`completed_at IS NULL`) a úvěr odmítá úhrady,
+odpis, změnu splátkového kalendáře, storno zpětného zaúčtování i každý další krok ukončení. Časové rozlišení
+úroku na něm nezačne; tvorba opravných položek pokračuje, protože úvěr je stále v knize. Do dokončení si úvěr
+ponechá předchozí stav. Každé opakování zaúčtuje uložené částky pod uloženými referencemi; nebrání mu ani
+vypršelé vyčíslení, ani uplynulá lhůta pro odstoupení.
+
+Úloha `lending-repayment-recovery` je opakuje ve stejném průchodu a stejným tempem jako úhrady, také nejvýše
+20 najednou. Volající může kdykoli zopakovat původní požadavek.
+
+| Metrika (štítek `service="lending"`) | Význam |
+|---|---|
+| `openbank_lending_exit_open` | Počet nedokončených vypořádání a odstoupení |
+| `openbank_lending_exit_open_oldest_age_seconds` | Stáří nejstaršího z nich, 0 když žádné není |
+| `openbank_lending_exit_earlier_journal_total` | Hlavní kniha už pod referencí zápis měla. Štítek `amount` je `same`, `different` nebo `unknown` |
+
+`LendingExitOpenTooLong` se spustí, když je nejstarší z nich starší než 30 minut po dobu pěti minut. Řádky
+najdete dotazem
+`SELECT loan_id, kind, requested_at, principal_reference, charge_reference FROM loan_exit WHERE completed_at IS NULL`;
+důvod odmítnutí je v logu lendingu. Ověřte, co pod oběma referencemi eviduje hlavní kniha. Trvalé odmítnutí
+obvykle způsobuje nastavení samotné hlavní knihy, například neaktivní účet. Opravte ho tam; další opakování
+ukončení dokončí. Endpoint pro zrušení neexistuje, protože část už může být zaúčtovaná. Řádek neupravujte.
+
+Verze před `loan_exit` si o neúspěšném pokusu nic neuložila. Než zopakujete vypořádání nebo odstoupení, které
+selhalo na té verzi, porovnejte, co hlavní kniha eviduje pod `settle-<quote>-principal`,
+`settle-<quote>-compensation`, `withdraw-<loan>` a `withdraw-interest-<loan>`, s tím, co se dluží teď.
+
+Když se takový pokus zopakuje bez kontroly, hlavní kniha odpoví starým zápisem a ukončení se přesto dokončí.
+Pak vzroste `openbank_lending_exit_earlier_journal_total{amount="different"}`, spustí se
+`LendingExitAmountDiffers` a log lendingu uvede referenci a úvěr: rozdíl opravte v hlavní knize. Upozornění
+po šesti hodinách samo skončí. `same` a `unknown` se počítají jen při prvním pokusu. Obvykle jsou
+neškodné, protože `same` způsobí i ztracená odpověď nebo druhý pod, a proto na ně není upozornění.

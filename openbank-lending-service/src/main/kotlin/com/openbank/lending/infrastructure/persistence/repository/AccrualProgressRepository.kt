@@ -8,8 +8,10 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.lending.application.port.out.AccrualIntent
 import com.openbank.lending.application.port.out.AccrualPostingReceipt
 import com.openbank.lending.application.port.out.AccrualProgressPort
+import com.openbank.lending.application.port.out.LoanFrozenException
 import com.openbank.lending.application.port.out.PreparedAccrualPosting
 import com.openbank.lending.domain.model.LoanInstallment
+import com.openbank.libs.domain.identifiers.LoanId
 import com.openbank.libs.domain.money.Money
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
@@ -21,6 +23,7 @@ import java.util.UUID
 
 /** A committed intent precedes HTTP; all local consequences of its receipt share one transaction. */
 @ApplicationScoped
+@Suppress("TooManyFunctions")
 class AccrualProgressRepository(private val sf: Mutiny.SessionFactory, private val mapper: ObjectMapper) :
     AccrualProgressPort {
     override fun begin(
@@ -28,7 +31,8 @@ class AccrualProgressRepository(private val sf: Mutiny.SessionFactory, private v
         businessDate: LocalDate,
         prepare: () -> PreparedAccrualPosting?,
     ): Uni<AccrualIntent> = sf.withTransaction { s ->
-        lockInstallment(s, installment.id).flatMap { source ->
+        // Loan before installment, as everywhere else.
+        refuseFrozen(s, installment.loanId.value).flatMap { lockInstallment(s, installment.id) }.flatMap { source ->
             require(source[0] == installment.loanId.value && (source[1] as Number).toInt() == installment.number)
             require(
                 date(source[2]) == installment.dueDate &&
@@ -64,6 +68,21 @@ class AccrualProgressRepository(private val sf: Mutiny.SessionFactory, private v
         }
     }
 
+    override fun redate(intent: AccrualIntent, posting: PreparedAccrualPosting): Uni<AccrualIntent> {
+        val sent = requireNotNull(intent.posting) { "Nothing to re-date" }
+        require(posting.reference == sent.reference && posting.transactionId == sent.transactionId)
+        require(posting.accountingDate.isAfter(sent.accountingDate)) { "An accrual is only ever moved forward" }
+        return sf.withTransaction { s ->
+            lockInstallment(s, intent.installmentId).flatMap {
+                s.createNativeQuery<Int>(REDATE).setParameter("id", intent.installmentId)
+                    .setParameter("day", posting.accountingDate).setParameter("request", posting.requestJson)
+                    .setParameter("sentDay", sent.accountingDate).setParameter("sentRequest", sent.requestJson)
+                    .executeUpdate()
+            }.flatMap { load(s, intent.installmentId) }
+                .map { requireNotNull(it) { "Accrual intent was erased" }.intent(intent.installmentId) }
+        }
+    }
+
     override fun complete(intent: AccrualIntent, receipt: AccrualPostingReceipt?, at: OffsetDateTime): Uni<Unit> =
         sf.withTransaction { s ->
             // Same parent-before-child order as FK cascade erasure. Never accept caller economic facts.
@@ -71,9 +90,7 @@ class AccrualProgressRepository(private val sf: Mutiny.SessionFactory, private v
                 load(s, intent.installmentId).flatMap { stored ->
                     requireNotNull(stored) { "Accrual intent was erased" }
                     verifySource(stored, source)
-                    require(stored.intent(intent.installmentId).copy(completed = intent.completed) == intent) {
-                        "Accrual intent changed"
-                    }
+                    requireSameIntent(stored.intent(intent.installmentId), intent)
                     validateReceipt(stored, receipt)
                     if (stored.completedAt != null) {
                         require(stored.journalId == receipt?.journalId && stored.bookedDate == receipt?.accountingDate)
@@ -84,6 +101,19 @@ class AccrualProgressRepository(private val sf: Mutiny.SessionFactory, private v
                 }
             }
         }
+
+    /** A caller may still hold the intent as it was before another one re-dated it; nothing else may differ. */
+    private fun requireSameIntent(stored: AccrualIntent, given: AccrualIntent) {
+        // For a completed one the receipt is compared with the booked journal instead.
+        val requestMayDiffer = stored.completed || stored.posting?.accountingDate != given.posting?.accountingDate
+        require(
+            stored.installmentId == given.installmentId &&
+                stored.businessDate == given.businessDate &&
+                stored.posting?.reference == given.posting?.reference &&
+                stored.posting?.transactionId == given.posting?.transactionId &&
+                (requestMayDiffer || stored.posting?.requestJson == given.posting?.requestJson),
+        ) { "Accrual intent changed" }
+    }
 
     private fun finish(
         s: Mutiny.Session,
@@ -139,7 +169,8 @@ class AccrualProgressRepository(private val sf: Mutiny.SessionFactory, private v
         require((receipt == null) == (stored.posting == null)) { "Missing or unexpected accrual receipt" }
         if (receipt != null) {
             require(receipt.journalId != UUID(0, 0) && receipt.transactionId == transactionId(stored.reference))
-            require(receipt.accountingDate == stored.posting!!.accountingDate)
+            val posting = stored.posting!!
+            require(receipt.accountingDate in posting.firstAccountingDate..posting.accountingDate)
         }
     }
 
@@ -150,6 +181,21 @@ class AccrualProgressRepository(private val sf: Mutiny.SessionFactory, private v
             "Installment changed after accrual intent"
         }
     }
+
+    /**
+     * Two statements on purpose: one that locks and looks at once would look with the snapshot taken
+     * before it waited, and miss a mark committed by the transaction it waited for.
+     */
+    private fun refuseFrozen(s: Mutiny.Session, loanId: UUID): Uni<Unit> =
+        s.createNativeQuery(LOCK_LOAN, UUID::class.java).setParameter("loan", loanId).singleResult
+            .flatMap {
+                s.createNativeQuery(FROZEN, Long::class.javaObjectType).setParameter("loan", loanId).singleResult
+            }
+            .map { marks -> if (marks > 0) throw LoanFrozenException(loanId) }
+
+    override fun hasUnfinished(loanId: LoanId): Uni<Boolean> = sf.withSession { s ->
+        s.createNativeQuery(UNFINISHED, Long::class.javaObjectType).setParameter("loan", loanId.value).singleResult
+    }.map { it > 0 }
 
     private fun lockInstallment(s: Mutiny.Session, id: UUID): Uni<Array<Any?>> =
         s.createNativeQuery<Array<Any?>>(SOURCE).setParameter("id", id).singleResult
@@ -175,6 +221,7 @@ class AccrualProgressRepository(private val sf: Mutiny.SessionFactory, private v
                             r[COL_TRANSACTION] as UUID,
                             date(r[COL_REQUESTED]),
                             r[COL_REQUEST] as String,
+                            date(r[COL_FIRST_REQUESTED] ?: r[COL_REQUESTED]),
                         )
                     },
                     r[COL_JOURNAL] as? UUID, r[COL_BOOKED]?.let(::date), r[COL_COMPLETED],
@@ -215,15 +262,22 @@ class AccrualProgressRepository(private val sf: Mutiny.SessionFactory, private v
         const val COL_JOURNAL = 10
         const val COL_BOOKED = 11
         const val COL_COMPLETED = 12
+        const val COL_FIRST_REQUESTED = 13
         fun date(value: Any?) = if (value is LocalDate) value else LocalDate.parse(value.toString())
         fun transactionId(reference: String) = UUID.nameUUIDFromBytes(reference.toByteArray(Charsets.UTF_8))
+        const val LOCK_LOAN = "SELECT id FROM loan WHERE id=:loan FOR UPDATE"
+        const val FROZEN =
+            "SELECT (SELECT count(*) FROM loan_ledger_void WHERE loan_id=:loan) + " +
+                "(SELECT count(*) FROM loan_exit WHERE loan_id=:loan AND completed_at IS NULL)"
+        const val UNFINISHED =
+            "SELECT count(*) FROM lending_accrual_progress WHERE loan_id=:loan AND completed_at IS NULL"
         const val SOURCE =
             "SELECT loan_id, number, due_date, interest, currency, interest_accrued FROM " +
                 "installment WHERE id=:id FOR UPDATE"
         const val SELECT =
             "SELECT loan_id, installment_number, due_date, interest_amount, currency, " +
                 "business_date, reference, transaction_id, requested_date, request_json, " +
-                "journal_id, booked_date, completed_at FROM lending_accrual_progress WHERE " +
+                "journal_id, booked_date, completed_at, first_requested_date FROM lending_accrual_progress WHERE " +
                 "installment_id=:id FOR UPDATE"
         const val INSERT =
             "INSERT INTO lending_accrual_progress " +
@@ -232,8 +286,16 @@ class AccrualProgressRepository(private val sf: Mutiny.SessionFactory, private v
                 "request_json, started_at) " +
                 "VALUES (:id,:loan,:number,:due,:amount,:currency,:day,:reference," +
                 ":transaction,:requested,:request,CURRENT_TIMESTAMP)"
+        const val REDATE =
+            "UPDATE lending_accrual_progress SET requested_date=:day, request_json=:request, " +
+                "first_requested_date=COALESCE(first_requested_date, requested_date) " +
+                "WHERE installment_id=:id AND completed_at IS NULL " +
+                "AND requested_date=:sentDay AND request_json=:sentRequest"
+
+        // requested_date follows the receipt: after a re-date an earlier request may prove to be the booked one.
         const val COMPLETE =
             "UPDATE lending_accrual_progress SET journal_id=:journal, booked_date=:booked, " +
+                "requested_date=COALESCE(CAST(:booked AS date), requested_date), " +
                 "completed_at=:at WHERE installment_id=:id AND completed_at IS NULL"
         const val MARK =
             "UPDATE installment SET interest_accrued=TRUE, accrued_at=:at WHERE id=:id AND NOT " +

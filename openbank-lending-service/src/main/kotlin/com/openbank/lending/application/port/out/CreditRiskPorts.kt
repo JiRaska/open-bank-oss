@@ -9,6 +9,7 @@ import com.openbank.libs.domain.money.Money
 import com.openbank.libs.lending.EclInputs
 import io.smallrye.mutiny.Uni
 import java.math.BigDecimal
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -109,6 +110,10 @@ interface LedgerPostingPort {
     fun prepareAccrual(posting: LedgerPosting): PreparedAccrualPosting =
         throw UnsupportedOperationException("Ledger backend cannot prepare confirmed accrual postings")
 
+    /** [posting] for another accounting day and otherwise unchanged, value date included. No network I/O. */
+    fun redateAccrual(posting: PreparedAccrualPosting, accountingDate: LocalDate): PreparedAccrualPosting =
+        throw UnsupportedOperationException("Ledger backend cannot re-date accrual postings")
+
     /** Post only the persisted request; unsupported backends fail before making a financial call. */
     fun postPreparedAccrual(posting: PreparedAccrualPosting): Uni<AccrualPostingReceipt> =
         Uni.createFrom().failure(UnsupportedOperationException("Ledger backend cannot prove an accrual receipt"))
@@ -120,6 +125,10 @@ interface LedgerPostingPort {
      */
     fun postReportingReplay(posting: LedgerPosting): Uni<LedgerPostResult> =
         post(posting).map { LedgerPostResult.UNCONFIRMED }
+
+    /** [postReportingReplay], also saying what the ledger holds under the reference, if the backend can tell. */
+    fun postForReceipt(posting: LedgerPosting): Uni<LedgerReceipt> =
+        postReportingReplay(posting).map { LedgerReceipt(it) }
 }
 
 /** What the ledger did with one posting, from its `Idempotent-Replayed` response header (#10904). */
@@ -133,6 +142,12 @@ enum class LedgerPostResult {
     /** Accepted, but the ledger did not say which (no header, e.g. a ledger older than API 1.20.0). */
     UNCONFIRMED,
 }
+
+/**
+ * The ledger's answer to a posting. [booked] is the amount of the journal it holds under the reference, which
+ * for a replay may differ from the one requested: the ledger does not compare them. Null when not reported.
+ */
+data class LedgerReceipt(val result: LedgerPostResult, val booked: Money? = null)
 
 /** Creditworthiness signal from an external bureau / scoring source (EBA/GL/2020/06). */
 data class CreditAssessment(

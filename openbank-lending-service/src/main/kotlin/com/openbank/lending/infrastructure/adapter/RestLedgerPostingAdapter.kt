@@ -9,12 +9,15 @@ import com.openbank.lending.application.port.out.AccrualPostingReceipt
 import com.openbank.lending.application.port.out.LedgerPostResult
 import com.openbank.lending.application.port.out.LedgerPosting
 import com.openbank.lending.application.port.out.LedgerPostingPort
+import com.openbank.lending.application.port.out.LedgerReceipt
 import com.openbank.lending.application.port.out.PreparedAccrualPosting
+import com.openbank.lending.infrastructure.client.JournalResponse
 import com.openbank.lending.infrastructure.client.LedgerCallGuard
 import com.openbank.lending.infrastructure.client.LendingGlChart
 import com.openbank.lending.infrastructure.client.LendingJournalFactory
 import com.openbank.lending.infrastructure.client.LendingLedgerConfig
 import com.openbank.lending.infrastructure.client.PostJournalRequest
+import com.openbank.libs.domain.money.Money
 import io.quarkus.arc.properties.IfBuildProperty
 import io.smallrye.mutiny.Uni
 import jakarta.annotation.Priority
@@ -22,9 +25,11 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Alternative
 import jakarta.inject.Inject
 import org.jboss.logging.Logger
+import java.math.BigDecimal
 import java.time.Clock
 import java.time.LocalDate
 import java.util.UUID
+import java.util.concurrent.CancellationException
 
 /**
  * Real [LedgerPostingPort]: posts the loan book's cash events to ledger-service as balanced
@@ -68,6 +73,15 @@ class RestLedgerPostingAdapter(
         )
     }
 
+    override fun redateAccrual(posting: PreparedAccrualPosting, accountingDate: LocalDate): PreparedAccrualPosting {
+        val request = objectMapper.readValue(posting.requestJson, PostJournalRequest::class.java)
+            .copy(entryDate = accountingDate.toString())
+        return posting.copy(
+            accountingDate = accountingDate,
+            requestJson = objectMapper.writeValueAsString(request),
+        )
+    }
+
     override fun postPreparedAccrual(posting: PreparedAccrualPosting): Uni<AccrualPostingReceipt> {
         val request = objectMapper.readValue(posting.requestJson, PostJournalRequest::class.java)
         require(objectMapper.writeValueAsString(request) == posting.requestJson) {
@@ -84,7 +98,8 @@ class RestLedgerPostingAdapter(
                 "Ledger transaction does not match accrual intent"
             }
             val actualDate = LocalDate.parse(requireNotNull(response.entryDate) { "Ledger receipt has no entry date" })
-            require(actualDate == posting.accountingDate) {
+            // After a re-date the ledger may still answer with a journal an earlier request booked late.
+            require(actualDate in posting.firstAccountingDate..posting.accountingDate) {
                 "Ledger entry date does not match persisted accrual intent"
             }
             AccrualPostingReceipt(response.id, response.transactionId, actualDate)
@@ -111,13 +126,34 @@ class RestLedgerPostingAdapter(
     }
 
     override fun postReportingReplay(posting: LedgerPosting): Uni<LedgerPostResult> =
+        postForReceipt(posting).map { it.result }
+
+    override fun postForReceipt(posting: LedgerPosting): Uni<LedgerReceipt> =
         guard.postJournalWithHeaders(buildRequest(posting)).map { response ->
-            when (response.getHeaderString(IDEMPOTENT_REPLAYED_HEADER)?.lowercase()) {
+            val result = when (response.getHeaderString(IDEMPOTENT_REPLAYED_HEADER)?.lowercase()) {
                 "true" -> LedgerPostResult.REPLAYED
                 "false" -> LedgerPostResult.POSTED
                 else -> LedgerPostResult.UNCONFIRMED
             }
+            LedgerReceipt(result, bookedAmount(response.entity))
         }
+
+    /**
+     * What the stored journal debits: every lending journal is balanced in one currency. Null if that cannot be
+     * told. The journal is booked already, so an unreadable answer must not fail the posting.
+     */
+    @Suppress("TooGenericExceptionCaught") // Whatever is wrong with the lines, the answer is "unknown".
+    private fun bookedAmount(journal: JournalResponse?): Money? = try {
+        journal?.lines.orEmpty()
+            .filter { requireNotNull(it.side) == "DEBIT" }
+            .map { Money.of(BigDecimal(requireNotNull(it.amount)), requireNotNull(it.currencyCode)) }
+            .reduceOrNull { sum, line -> sum + line }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: RuntimeException) {
+        log.warnf("The lines of ledger journal %s cannot be read: %s", journal?.id, e.javaClass.simpleName)
+        null
+    }
 
     private fun buildRequest(posting: LedgerPosting): PostJournalRequest = LendingJournalFactory.buildRequest(
         posting = posting,

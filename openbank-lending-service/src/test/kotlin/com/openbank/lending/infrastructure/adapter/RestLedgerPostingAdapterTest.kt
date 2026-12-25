@@ -4,14 +4,18 @@
 
 package com.openbank.lending.infrastructure.adapter
 
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.lending.application.port.out.LedgerPostResult
 import com.openbank.lending.application.port.out.LedgerPosting
+import com.openbank.lending.application.port.out.LedgerReceipt
 import com.openbank.lending.application.port.out.PostingKind
+import com.openbank.lending.infrastructure.client.JournalLineResponse
 import com.openbank.lending.infrastructure.client.JournalResponse
 import com.openbank.lending.infrastructure.client.LedgerCallGuard
 import com.openbank.lending.infrastructure.client.LendingGlChart
 import com.openbank.lending.infrastructure.client.LendingLedgerConfig
 import com.openbank.lending.infrastructure.client.PostJournalRequest
+import com.openbank.libs.api.error.NulByteObjectMapperCustomizer
 import com.openbank.libs.domain.money.Money
 import io.mockk.CapturingSlot
 import io.mockk.every
@@ -21,6 +25,7 @@ import io.mockk.verify
 import io.smallrye.mutiny.Uni
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.assertj.core.api.SoftAssertions
 import org.jboss.resteasy.reactive.RestResponse
 import org.junit.jupiter.api.Test
 import java.time.Clock
@@ -97,6 +102,37 @@ class RestLedgerPostingAdapterTest {
     }
 
     @Test
+    fun `a re-dated accrual changes only its entry date and accepts a journal booked for the earlier day`() {
+        adapter.objectMapper = com.fasterxml.jackson.module.kotlin.jacksonObjectMapper()
+        every { config.systemActorId() } returns actor
+        val first = java.time.LocalDate.parse("2026-05-30")
+        val stored = adapter.prepareAccrual(posting(PostingKind.INTEREST_ACCRUAL).copy(accountingDate = first))
+
+        val moved = adapter.redateAccrual(adapter.redateAccrual(stored, first.plusDays(1)), first.plusDays(2))
+
+        assertThat(moved.requestJson)
+            .isEqualTo(stored.requestJson.replace("\"entryDate\":\"2026-05-30\"", "\"entryDate\":\"2026-06-01\""))
+        assertThat(moved.requestJson).contains("\"valueDate\":\"2026-05-30\"")
+        assertThat(moved).isEqualTo(
+            stored.copy(accountingDate = first.plusDays(2), requestJson = moved.requestJson),
+        )
+        fun answer(day: String) {
+            every { guard.postJournal(any()) } returns Uni.createFrom().item(
+                JournalResponse(UUID.randomUUID(), stored.transactionId, "POSTED", day),
+            )
+        }
+        for (day in listOf("2026-05-30", "2026-06-01")) {
+            answer(day)
+            assertThat(adapter.postPreparedAccrual(moved).await().indefinitely().accountingDate).isEqualTo(day)
+        }
+        for (day in listOf("2026-05-29", "2026-06-02")) {
+            answer(day)
+            assertThatThrownBy { adapter.postPreparedAccrual(moved).await().indefinitely() }
+                .isInstanceOf(IllegalArgumentException::class.java)
+        }
+    }
+
+    @Test
     fun `posts a clock-dated journal built from the loan-currency GL accounts`() {
         val requestSlot: CapturingSlot<PostJournalRequest> = slot()
         every { config.systemActorId() } returns actor
@@ -170,5 +206,62 @@ class RestLedgerPostingAdapterTest {
         assertThat(answer("false")).isEqualTo(LedgerPostResult.POSTED)
         assertThat(answer("true")).isEqualTo(LedgerPostResult.REPLAYED)
         assertThat(answer(null)).isEqualTo(LedgerPostResult.UNCONFIRMED)
+    }
+
+    // With the fleet's own String deserializer; LoanExitIT repeats it with the service's injected mapper.
+    @Test
+    fun `an amount sent as a number is read as the booked amount`() {
+        val mapper = jacksonObjectMapper().also { NulByteObjectMapperCustomizer().customize(it) }
+
+        val receipt = LedgerAnswers.adapter(LedgerAnswers.READABLE, clock, mapper)
+            .postForReceipt(posting()).await().indefinitely()
+
+        assertThat(receipt).isEqualTo(LedgerReceipt(LedgerPostResult.REPLAYED, Money.of("11900.00", "EUR")))
+    }
+
+    @Test
+    fun `lines that cannot be read fail no posting that the ledger has booked`() {
+        val softly = SoftAssertions()
+        LedgerAnswers.unreadable.forEach { (case, lines) ->
+            val real = LedgerAnswers.adapter(lines, clock)
+            val accrual = posting(PostingKind.INTEREST_ACCRUAL)
+                .copy(accountingDate = java.time.LocalDate.parse("2026-05-30"))
+
+            mapOf<String, () -> Any?>(
+                "repayment" to { real.post(posting(PostingKind.PRINCIPAL_REPAYMENT)).await().indefinitely() },
+                "disbursement" to { real.postConfirmedDisbursement(posting()).await().indefinitely() },
+                "accrual" to { real.postPreparedAccrual(real.prepareAccrual(accrual)).await().indefinitely() },
+                "backfill" to { real.postReportingReplay(posting()).await().indefinitely() },
+                "exit" to {
+                    val receipt = real.postForReceipt(posting()).await().indefinitely()
+                    assertThat(receipt).isEqualTo(LedgerReceipt(LedgerPostResult.REPLAYED, null))
+                },
+            ).forEach { (caller, post) ->
+                softly.assertThatCode { post() }.describedAs("[$case/$caller]").doesNotThrowAnyException()
+            }
+        }
+        softly.assertAll()
+    }
+
+    @Test
+    fun `the receipt carries the amount of the stored journal, not the requested one`() {
+        every { config.systemActorId() } returns actor
+        fun receipt(lines: List<JournalLineResponse>?): LedgerReceipt {
+            val body = JournalResponse(UUID.randomUUID(), UUID.randomUUID(), "POSTED", lines = lines)
+            every { guard.postJournalWithHeaders(any()) } returns Uni.createFrom().item(
+                RestResponse.ResponseBuilder.create(RestResponse.Status.CREATED, body)
+                    .header("Idempotent-Replayed", "true").build(),
+            )
+            return adapter.postForReceipt(posting()).await().indefinitely()
+        }
+
+        val stored = listOf(
+            JournalLineResponse("DEBIT", "11900.0000", "EUR"),
+            JournalLineResponse("CREDIT", "11900.0000", "EUR"),
+        )
+
+        assertThat(receipt(stored).result).isEqualTo(LedgerPostResult.REPLAYED)
+        assertThat(receipt(stored).booked?.amount).isEqualByComparingTo("11900.00")
+        assertThat(receipt(null).booked).isNull()
     }
 }

@@ -75,4 +75,13 @@ data class JournalResponse(
     // Already present in the ledger's JournalEntryResponse/OpenAPI; absent older replies are unproven.
     val entryDate: String? = null,
     val branchBookId: UUID? = null,
+    /** The lines of the stored journal; after a replay these are the first request's, not this one's. */
+    val lines: List<JournalLineResponse>? = null,
 )
+
+/**
+ * Read only to compare amounts. Every caller parses it after the journal is booked, so a missing field or an
+ * [amount] that is not a number must not fail the parsing. The ledger sends the amount as a JSON number, which
+ * Jackson turns into its text unchanged.
+ */
+data class JournalLineResponse(val side: String? = null, val amount: String? = null, val currencyCode: String? = null)

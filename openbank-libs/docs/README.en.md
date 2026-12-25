@@ -46,6 +46,13 @@ exponential valuation remains approximate: the result does not provide a certifi
 rounding or root-count guarantee near ill-conditioned roots. The public input and nullable
 return types are unchanged; callers must handle unresolved calculations explicitly.
 
+## Early-repayment compensation
+
+`Settlement.quote` charges compensation on the balance after the last fully paid installment.
+`Settlement.earlyRepaymentCompensation` applies the same rate, legal cap and rounding to a principal
+the caller states. Use it when part of the next installment is already repaid: only principal that is
+really repaid early may be charged. Without a legal cap the result is zero, as in `quote`.
+
 ## Related documents
 
 - [ADR 0013 — shared outbox in libs](../../docs/adr/0013-shared-outbox-in-openbank-libs.md)

@@ -32,6 +32,8 @@ import com.openbank.lending.application.port.out.LedgerPostingPort
 import com.openbank.lending.application.port.out.LendingOutboxMessage
 import com.openbank.lending.application.port.out.LoanApplicationRepository
 import com.openbank.lending.application.port.out.LoanEventEmitter
+import com.openbank.lending.application.port.out.LoanFrozenException
+import com.openbank.lending.application.port.out.LoanRepaymentRepository
 import com.openbank.lending.application.port.out.LoanRepository
 import com.openbank.lending.application.port.out.PostingKind
 import com.openbank.lending.application.port.out.ProvisioningRepository
@@ -62,6 +64,7 @@ import com.openbank.lending.domain.model.SignApplicationRequest
 import com.openbank.lending.domain.model.SubmitDocumentsRequest
 import com.openbank.lending.domain.model.WithdrawApplicationRequest
 import com.openbank.lending.domain.model.WriteOffRequest
+import com.openbank.lending.domain.model.outstandingPrincipal
 import com.openbank.lending.infrastructure.compliance.OriginationConfig
 import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.domain.identifiers.CollateralId
@@ -150,6 +153,9 @@ class LendingService @Inject constructor(
 
     @Inject
     lateinit var accrualProgress: com.openbank.lending.application.port.out.AccrualProgressPort
+
+    @Inject
+    lateinit var repayments: LoanRepaymentRepository
 
     @Inject
     lateinit var signatureIntents: SignatureIntents
@@ -1139,6 +1145,8 @@ class LendingService @Inject constructor(
             firstDueDate = application.firstDueDate,
             disbursedAt = now,
             createdAt = now,
+            // Pinned with the revision at application time; servicing never asks the catalog again.
+            allocationOrder = application.catalogSnapshot?.allocationOrder,
         )
     }
 
@@ -1485,138 +1493,13 @@ class LendingService @Inject constructor(
 
     override fun listActiveLoans(limit: Int): Uni<List<Loan>> = loans.findActive(limit.coerceIn(1, MAX_LIST_LIMIT))
 
-    override fun recordRepayment(loanId: LoanId, installmentId: UUID): Uni<LoanInstallment> =
-        loans.withLocked(loanId) { loan ->
-            when {
-                loan == null ->
-                    Uni.createFrom().failure(IllegalArgumentException("Loan not found: $loanId"))
-                // A WRITTEN_OFF loan's installments still read paid=false / interestAccrued=true —
-                // writeOff derecognizes on the ledger and never mutates the rows. Without this guard a
-                // recovery payment posts PRINCIPAL_REPAYMENT against an asset already credited off by
-                // WRITE_OFF, and INTEREST_SETTLEMENT against a receivable already credited off by
-                // WRITE_OFF_INTEREST — driving both GLs negative. The idempotency keys differ, so the
-                // ledger cannot collapse them.
-                //
-                // A recovery on a written-off loan is NOT a repayment: the asset is gone, so there is
-                // nothing to reduce. It is Dr Funding Clearing / Cr Loan Loss Expense (recovery income)
-                // and needs its own use case — refused here rather than silently mis-booked (#1245).
-                loan.status == LoanStatus.WRITTEN_OFF ->
-                    Uni.createFrom().failure(
-                        IllegalStateException(
-                            "Loan $loanId is WRITTEN_OFF: a recovery is not a repayment and must be " +
-                                "booked as recovery income, not against a derecognized asset",
-                        ),
-                    )
-                loan.status in CLOSED_EXPOSURE_STATES ->
-                    Uni.createFrom().failure(IllegalStateException("Loan has no recognized exposure"))
-                else -> recordRepaymentAgainst(loan, installmentId).call { paid ->
-                    installments.findByLoan(loanId).flatMap { rows ->
-                        // The UPDATE can leave the just-paid entity cached on this reactive session.
-                        // Use the successful write result for that installment and the rows for the rest.
-                        val unpaid = rows.filterNot { it.paid || it.id == paid.id }
-                        val updated = if (rows.isNotEmpty() && rows.all { it.paid }) {
-                            provisioning.releaseAllowance(loan, events, LocalDate.now(clock))
-                                .flatMap { loans.update(loan.copy(status = LoanStatus.CLOSED)) }
-                        } else {
-                            Uni.createFrom().item(loan)
-                        }
-                        updated.flatMap { current ->
-                            val principal = unpaid.fold(Money.zero(loan.principal.currency.code)) { total, row ->
-                                total + row.principal
-                            }
-                            events.emitExposureFact(
-                                current,
-                                LoanExposureChange.Repaid(paid, principal),
-                                requireNotNull(paid.paidAt).toInstant(),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-    private fun recordRepaymentAgainst(loan: Loan, installmentId: UUID): Uni<LoanInstallment> {
-        val loanId = loan.id
-        return installments.findByLoan(loanId).flatMap { schedule ->
-            val target = schedule.firstOrNull { it.id == installmentId }
-            when {
-                target == null ->
-                    Uni.createFrom().failure(IllegalArgumentException("Installment not found on loan $loanId"))
-                target.paid ->
-                    Uni.createFrom().failure(IllegalStateException("Installment already paid"))
-                else -> {
-                    val paidAt = OffsetDateTime.now(clock)
-                    // #11487: the repayment's customer-facing leg. The ledger journal below books the
-                    // cash as RECEIVED (Dr Funding Clearing), so the borrower's own account must be
-                    // debited for the same installment, or clearing holds cash no customer ever paid.
-                    // It runs FIRST and fails loud: no current account, or a refused debit (e.g.
-                    // insufficient funds), leaves the installment unpaid and nothing posted. The
-                    // reference is per installment, so a retried call replays instead of charging twice,
-                    // and the four-eyes cash reconstruction for historic repayments uses the same key.
-                    debitBorrower(loan, target)
-                        .flatMap { installments.markPaid(installmentId, paidAt) }
-                        .flatMap { written ->
-                            check(written == 1) { "Repayment did not mark its installment paid" }
-                            // Split posting: principal repayment + the interest leg. If the scheduled pass already
-                            // accrued this installment's interest income, the cash only *settles* the receivable
-                            // (INTEREST_SETTLEMENT); otherwise it is repaid early and we recognize income directly
-                            // (INTEREST). Either way interest income is booked exactly once.
-                            val interestKind =
-                                if (target.interestAccrued) PostingKind.INTEREST_SETTLEMENT else PostingKind.INTEREST
-                            ledger.post(
-                                LedgerPosting(
-                                    "loan:$loanId:inst:${target.number}:principal",
-                                    target.loanId.value,
-                                    target.principal,
-                                    PostingKind.PRINCIPAL_REPAYMENT,
-                                ),
-                            )
-                                .flatMap {
-                                    ledger.post(
-                                        LedgerPosting(
-                                            "loan:$loanId:inst:${target.number}:interest",
-                                            target.loanId.value,
-                                            target.interest,
-                                            interestKind,
-                                        ),
-                                    )
-                                }
-                                .map { target.copy(paid = true, paidAt = paidAt) }
-                        }
-                }
-            }
-        }
-    }
-
-    private fun debitBorrower(loan: Loan, installment: LoanInstallment): Uni<Unit> {
-        val amount = installment.principal + installment.interest
-        if (amount.amount.signum() == 0) return Uni.createFrom().item(Unit)
-        return borrowerAccounts.findCurrentAccount(loan.partyId, amount.currency.code).flatMap { accountId ->
-            if (accountId == null) {
-                Uni.createFrom().failure(
-                    IllegalStateException(
-                        "Loan ${loan.id.value}: party ${loan.partyId} has no active CURRENT account in " +
-                            "${amount.currency.code} to debit installment ${installment.number}; repayment not recorded",
-                    ),
-                )
-            } else {
-                borrowerCredit.debit(
-                    LoanCashReferences.repaymentDebit(loan.id, installment.number),
-                    accountId,
-                    amount,
-                    BorrowerCreditPort.REPAYMENT,
-                )
-            }
-        }
-    }
-
     // --- Servicing posting loop: accrual-basis interest recognition ----------------------------------
 
     /**
      * Recognize interest income for every installment that has fallen due but is not yet accrued
      * (IAS 1 accrual basis), booking each to the ledger as an accrual against a receivable. Idempotent:
      * the `interestAccrued` flag is set per row, so a re-run never double-recognizes. Repayment later
-     * settles the receivable rather than re-recognizing income (see [recordRepayment]).
+     * settles the receivable rather than re-recognizing income (see [LoanRepaymentService]).
      *
      * Reads `limit + 1` rows and accrues at most [limit]: the extra row is only a probe, so a pass the
      * batch cap cut short reports [AccrualOutcome.truncated] instead of looking complete (ADR-0342).
@@ -1632,6 +1515,8 @@ class LendingService @Inject constructor(
                         Uni.createFrom().nullItem<LoanInstallment>()
                     } else {
                         accrueOne(installment, asOf).map<LoanInstallment?> { it }
+                            // A void or withdrawal started after the selection; the rest of the batch goes on.
+                            .onFailure(LoanFrozenException::class.java).recoverWithNull()
                     }
                 }
                 .collect().asList()
@@ -1647,31 +1532,7 @@ class LendingService @Inject constructor(
         }
 
     private fun accrueOne(installment: LoanInstallment, asOf: LocalDate): Uni<LoanInstallment> =
-        accrualProgress.begin(installment, asOf) {
-            if (!installment.interest.isPositive()) {
-                null
-            } else {
-                ledger.prepareAccrual(
-                    LedgerPosting(
-                        "loan:${installment.loanId.value}:inst:${installment.number}:accrual",
-                        installment.loanId.value,
-                        installment.interest,
-                        PostingKind.INTEREST_ACCRUAL,
-                        accountingDate = AccountingClock.bank(clock).today(),
-                    ),
-                )
-            }
-        }.flatMap { intent ->
-            if (intent.completed) {
-                Uni.createFrom().item(installment)
-            } else if (intent.posting == null) {
-                accrualProgress.complete(intent, null, OffsetDateTime.now(clock)).replaceWith(installment)
-            } else {
-                ledger.postPreparedAccrual(intent.posting).flatMap { receipt ->
-                    accrualProgress.complete(intent, receipt, OffsetDateTime.now(clock))
-                }.replaceWith(installment)
-            }
-        }
+        accrualProgress.accrueInterest(installment, asOf, ledger, clock)
 
     // --- Write-off (collections terminal step, IFRS 9 Stage 3 → derecognition) -----------------------
 
@@ -1683,7 +1544,9 @@ class LendingService @Inject constructor(
                 Uni.createFrom().failure(
                     IllegalStateException("A derecognized loan cannot be written off: ${loan.status}"),
                 )
-            else -> installments.findByLoan(loanId).flatMap { schedule ->
+            else -> repayments.refuseWhileInProgress(loanId).flatMap {
+                installments.findByLoan(loanId)
+            }.flatMap { schedule ->
                 val outstanding = outstandingBalance(loan, schedule)
                 if (!outstanding.isPositive()) {
                     Uni.createFrom().failure(
@@ -1691,8 +1554,7 @@ class LendingService @Inject constructor(
                     )
                 } else {
                     // Book the loss and remove the asset from the books; we never mutate balances ourselves.
-                    // Ledger first, row mutation last (as accrueOne does — NOT recordRepayment, which
-                    // marks the row paid before posting): a crash between them leaves the loan ACTIVE and
+                    // Ledger first, row mutation last (as accrueOne does): a crash between them leaves the loan ACTIVE and
                     // the retry replays the same idempotency keys, which the ledger collapses.
                     ledger.post(
                         LedgerPosting(
@@ -1752,7 +1614,7 @@ class LendingService @Inject constructor(
      * already-handled ones collapse, which is correct under any interleaving (#1245).
      */
     private fun derecognizeAccruedInterest(loan: Loan, schedule: List<LoanInstallment>): Uni<Unit> {
-        val accruedUnpaid = schedule.filter { !it.paid && it.interestAccrued && it.interest.isPositive() }
+        val accruedUnpaid = schedule.filter { it.interestAccrued && it.outstandingInterest().isPositive() }
         if (accruedUnpaid.isEmpty()) {
             return Uni.createFrom().item(Unit)
         }
@@ -1762,7 +1624,7 @@ class LendingService @Inject constructor(
                     LedgerPosting(
                         "loan:${loan.id.value}:inst:${installment.number}:writeoff-interest",
                         loan.partyId,
-                        installment.interest,
+                        installment.outstandingInterest(),
                         PostingKind.WRITE_OFF_INTEREST,
                     ),
                 )
@@ -1777,13 +1639,15 @@ class LendingService @Inject constructor(
      * Replace an ACTIVE loan's remaining unpaid schedule with a new contractual repayment plan. The
      * new schedule is generated from the outstanding balance (net of any [RescheduleRequest.principalForgiveness])
      * at the new rate/term/first-due-date, via the same pure [Amortization.schedule] primitive
-     * [bookLoan] uses at origination. Already-paid installments are untouched; new rows continue the
+     * [bookLoan] uses at origination. Already-paid installments are untouched, a partly settled one is
+     * closed at what was settled ([closePartlySettled]); new rows continue the
      * installment numbering after the last paid one, so a future repayment's ledger reference
      * (`"loan:<id>:inst:<number>:..."`) can never collide with an already-posted one.
      */
     @Suppress("LongMethod") // reschedule mirrors bookLoan's shape: validation + schedule build + persist + post
     override fun reschedule(loanId: LoanId, request: RescheduleRequest, rescheduledBy: String): Uni<Loan> =
-        loans.findById(loanId).flatMap { loan ->
+        // Locked, so no repayment can be split over a schedule that is being replaced.
+        loans.withLocked(loanId) { loan ->
             when {
                 loan == null ->
                     Uni.createFrom().failure(IllegalArgumentException("Loan not found: $loanId"))
@@ -1799,9 +1663,8 @@ class LendingService @Inject constructor(
                     Uni.createFrom().failure(IllegalArgumentException("New nominal rate cannot be negative"))
                 request.principalForgiveness.amount.signum() < 0 ->
                     Uni.createFrom().failure(IllegalArgumentException("Principal forgiveness cannot be negative"))
-                else -> installments.findByLoan(loanId).flatMap { schedule ->
-                    rescheduleAgainst(loan, schedule, request)
-                }
+                else -> repayments.refuseWhileInProgress(loanId).flatMap { installments.findByLoan(loanId) }
+                    .flatMap { schedule -> rescheduleAgainst(loan, schedule, request) }
             }
         }
 
@@ -1863,7 +1726,7 @@ class LendingService @Inject constructor(
     /** Accrued-but-unpaid interest on the installments a reschedule will discard. */
     private fun accruedUnpaidInterest(loan: Loan, schedule: List<LoanInstallment>): Money = schedule
         .filter { !it.paid && it.interestAccrued }
-        .fold(Money.zero(loan.principal.currency.code)) { acc, i -> acc.plus(i.interest) }
+        .fold(Money.zero(loan.principal.currency.code)) { acc, i -> acc.plus(i.outstandingInterest()) }
 
     /**
      * Roll the accrued-but-unpaid interest of every installment this reschedule discards into the
@@ -1900,7 +1763,7 @@ class LendingService @Inject constructor(
      */
     private fun capitalizeAccruedUnpaidInterest(loan: Loan, schedule: List<LoanInstallment>): Uni<Unit> {
         // Zero-interest rows are flagged accrued without ever posting (see accrueOne): nothing to move.
-        val accruedUnpaid = schedule.filter { !it.paid && it.interestAccrued && it.interest.isPositive() }
+        val accruedUnpaid = schedule.filter { it.interestAccrued && it.outstandingInterest().isPositive() }
         if (accruedUnpaid.isEmpty()) {
             return Uni.createFrom().item(Unit)
         }
@@ -1910,7 +1773,7 @@ class LendingService @Inject constructor(
                     LedgerPosting(
                         "loan:${loan.id.value}:inst:${installment.number}:capitalization",
                         loan.partyId,
-                        installment.interest,
+                        installment.outstandingInterest(),
                         PostingKind.INTEREST_CAPITALIZATION,
                     ),
                 )
@@ -1932,7 +1795,7 @@ class LendingService @Inject constructor(
         //     "loan:<id>:inst:<n>:accrual", and deleteUnpaid frees the number so UNIQUE(loan_id, number)
         //     does not catch it — so the replacement row's own accrual collapses into the discarded row's
         //     journal and the income is NEVER POSTED.
-        //   * recordRepayment pays by installment id with no ordering constraint, so the paid set need not
+        //   * repayInstallment pays by installment id with no ordering constraint, so the paid set need not
         //     be a prefix: pay only #5 of 12 and `paidCount` = 1 makes the new row #5 collide with the
         //     SURVIVING paid row #5 — a hard UNIQUE violation.
         // maxOfOrNull runs over the full schedule (paid + about-to-be-deleted), and surviving paid rows
@@ -1958,7 +1821,8 @@ class LendingService @Inject constructor(
                 closingBalance = i.closingBalance,
             )
         }
-        return installments.deleteUnpaid(loan.id)
+        return closePartlySettled(loan, schedule, newPrincipal)
+            .flatMap { installments.deleteUnpaid(loan.id) }
             .flatMap { installments.saveAll(rows) }
             // Persist the bumped version — the durable half of the idempotency key computed above.
             .flatMap { loans.update(loan.copy(version = generation)) }
@@ -1984,6 +1848,24 @@ class LendingService @Inject constructor(
                     events.emitExposureFact(updated, LoanExposureChange.Rescheduled(newPrincipal), rescheduledAt)
                 }.map { updated }
             }
+    }
+
+    /**
+     * A partly settled installment cannot be discarded: money was received against it. It stays as a paid
+     * row of exactly what was settled, and the rest is already part of the new schedule's principal.
+     */
+    private fun closePartlySettled(loan: Loan, schedule: List<LoanInstallment>, newPrincipal: Money): Uni<Unit> {
+        val partly = schedule.filter { it.isPartlySettled() }
+        if (partly.isEmpty()) return Uni.createFrom().item(Unit)
+        val at = OffsetDateTime.now(clock)
+        return installments.closeAtSettled(loan.id, at)
+            .invoke { closed -> check(closed == partly.size) { "Partly settled installments changed" } }
+            .flatMap {
+                Multi.createFrom().iterable(partly).onItem().transformToUniAndConcatenate { row ->
+                    val closed = row.copy(principal = row.settledPrincipal, interest = row.settledInterest)
+                    events.emitExposureFact(loan, LoanExposureChange.Repaid(closed, newPrincipal), at.toInstant())
+                }.collect().asList()
+            }.replaceWith(Unit)
     }
 
     // --- Collateral (four-eyes, ADR-0028 follow-up issue #621) --------------------------------------
@@ -2199,8 +2081,14 @@ class LendingService @Inject constructor(
                     if (already != null) {
                         Uni.createFrom().item(false)
                     } else {
-                        snapshotFor(current, asOf).flatMap { snapshot ->
-                            postProvisioningDelta(current, period, snapshot)
+                        repayments.isVoidStarted(current.id).flatMap { voiding ->
+                            if (voiding) {
+                                Uni.createFrom().item(false)
+                            } else {
+                                snapshotFor(current, asOf).flatMap { snapshot ->
+                                    postProvisioningDelta(current, period, snapshot)
+                                }
+                            }
                         }
                     }
                 }
@@ -2307,11 +2195,8 @@ class LendingService @Inject constructor(
         """"delta":"$delta","occurredAt":"${record.createdAt.toInstant()}",""" +
         """"sourceService":"lending"}"""
 
-    /** Outstanding principal = opening balance of the first unpaid installment, else fully repaid. */
-    private fun outstandingBalance(loan: Loan, schedule: List<LoanInstallment>): Money {
-        val firstUnpaid = schedule.filter { !it.paid }.minByOrNull { it.number }
-        return firstUnpaid?.openingBalance ?: Money.zero(loan.principal.currency.code)
-    }
+    private fun outstandingBalance(loan: Loan, schedule: List<LoanInstallment>): Money =
+        schedule.outstandingPrincipal(loan.principal.currency.code)
 
     private companion object {
         val DOMESTIC_MARKET = MarketCountry("CZ")

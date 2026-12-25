@@ -1233,3 +1233,82 @@ Residual risks are the same as for the source data: no-op bureau and flat PD/LGD
 production-grade credit evidence. A cited brief can faithfully reproduce incomplete source evidence, so
 exact citations are not proof of creditworthiness. Business evaluation and real bureau/model validation
 remain mandatory before any production credit-decision support claim.
+
+## 2026-12-24 — Repayment of an amount, split by the pinned allocation order (ADR-0264 phase D)
+
+`POST /api/v1/lending/loans/{id}/repayments` adds a money-path command under the existing `lending.repay`
+action and the class roles. No new caller, credential, topic or outbound service.
+
+- **Tampering / double charge.** The split, its amounts and every reference are committed before the
+  borrower is debited, and a retry replays them. Because the ledger and transaction-service deduplicate on
+  the reference without comparing the payload, a reference is never used with a second amount: each
+  repayment has its own, and database triggers refuse to rewrite a receipt or its split.
+- **Concurrency.** The split is decided under the loan row lock, and a partial unique index allows one
+  unfinished repayment per loan. Write-off, reschedule, settlement quote, settlement and withdrawal refuse
+  while one is unfinished, so the same principal cannot leave the ledger twice.
+- **Income recognition.** Interest is accrued in full through the existing accrual intent before any part
+  of it is settled, so neither a partial payment nor the scheduled pass can recognize it again. Interest
+  that is not due yet is accrued only after the debit is confirmed.
+- **Money taken, then stuck.** Due interest is accrued before the debit. An accrual the ledger refuses with
+  exactly `ACCOUNTING_DAY_CLOSED` moves to the open bank day under the same reference, amount and value
+  date, by compare-and-set on the stored request. This cannot book twice: the ledger looks the reference up
+  before its day lock, and a closed day never reopens. Lines after the debit are dated for the open day at
+  each attempt.
+- **Repudiation.** The receipt records the authenticated actor, the bank day and the pinned order.
+- **Debit outcome.** transaction-service answers a failed transaction with 201. A repayment is confirmed
+  only by status `COMPLETED`; `FAILED` is a refusal. A 400 or 404 rejection is a refusal only when it
+  answers the single debit request ever sent; anything else stays unknown. A confirmed debit is recorded
+  and a database check then forbids the refusal.
+- **Availability of the loan.** An unfinished repayment blocks its loan. A bounded job retries it through
+  the same steps, gauges report the number and the age of unfinished repayments, and
+  `LendingRepaymentPendingTooLong` alerts on the age.
+- **Race with a backfill void.** The void compares the loan's legs with the approved plan under the loan
+  lock and commits a mark before its first ledger leg, then compares again before the loan is unwound.
+  Repayment, accrual, provisioning, write-off, reschedule and every termination step check that mark under
+  the same lock. A void that stopped half way stays marked and can always be resumed.
+- **Information disclosure.** An unknown outcome answers a fixed text on both repayment endpoints; the
+  downstream failure is only logged.
+
+Residual: some repayments stay unfinished and block the loan until someone investigates; there is no manual
+override. Without a confirmed debit: the first request had no answer and every later one is rejected; the
+transaction stays `PENDING` or was `REVERSED`; transaction-service keeps answering 403, 409 or 422. With one:
+the ledger keeps refusing a line, for example for an inactive GL account. While pods of the previous version
+still run, one of them can charge a partly settled installment in full, so the new endpoint must not be used
+until they are gone. A partial
+payment is not visible to consumers of `loan.exposure_fact` until its installment is fully paid. Loans
+originated before the order was pinned use the default order.
+
+## 2026-12-24 — Settlement and withdrawal commit their amounts before posting (#20399)
+
+No new caller, action, credential, topic or outbound service. `settle` and `withdrawal` posted to the ledger
+inside the loan transaction and recomputed their amounts on a retry. The ledger answers a repeated reference
+with the first journal and compares no amounts, so a repayment (or, for a withdrawal, a day) between two
+attempts left the older amounts booked.
+
+- **Tampering.** The amounts, references, quote and day are committed to `loan_exit` under the loan row lock
+  before the first posting. A retry replays them and decides nothing again. The primary key allows one exit
+  per loan, and a trigger refuses any later change except the completion and the next recovery time.
+- **Concurrency.** While an exit is open, both repayment endpoints, write-off, reschedule, a backfill void
+  and every other termination step are refused under the same lock, and no interest accrual can start.
+  Two pods that finish the same exit post the same references; only the first completion moves the loan.
+- **Synthetic origin.** Every attempt posts to the ledger with the origin stored when the exit was decided, not
+  that of the request that retries it, so a retry cannot turn a real settlement into a synthetic one. The loan
+  events do not carry the origin: lending writes them as real whatever the request was, for exits as elsewhere.
+- **Older pods.** Triggers on `loan`, `installment` and `loan_repayment` refuse the same changes from a
+  version that does not know the table.
+- **Repudiation.** The row keeps the actor who asked, the time and the bank day. Status changes are
+  attributed to that actor even when the recovery job finishes them.
+- **Expired authority.** The quote's validity and the cooling-off window are checked when the exit is
+  decided. A retry finishes an accepted request later; it cannot start one.
+- **Denial of service.** An open exit freezes its loan. The recovery job retries it, gauges report the number
+  and the age, and `LendingExitOpenTooLong` alerts on the age.
+- **Information disclosure.** An unfinished exit answers a fixed text; the downstream failure is only logged.
+
+Residual: an exit the ledger keeps refusing stays open until the cause is fixed, and there is no manual
+override. While older pods run, one from before V39 debits the borrower before it is refused, and an old
+write-off or reschedule may post before it is refused, so settle and withdraw only once they are gone. Failed
+attempts of the previous version left no record; V41 lists the ledger references to check. If one is retried
+unchecked, the exit completes over the old journal; lending compares the amount the ledger answers with, logs
+the reference and counts it, but does not stop. Write-off and
+reschedule still compute their amounts inside the transaction that posts them. An accrual that began before a
+withdrawal was decided and is still unfinished can recognize its interest in addition to the withdrawal's.

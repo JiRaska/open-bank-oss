@@ -9,9 +9,12 @@ import com.openbank.lending.application.port.`in`.ApplyForLoanUseCase
 import com.openbank.lending.application.port.`in`.CollateralUseCase
 import com.openbank.lending.application.port.`in`.DisburseLoanUseCase
 import com.openbank.lending.application.port.`in`.ProvisioningUseCase
+import com.openbank.lending.application.port.`in`.RepayLoanUseCase
 import com.openbank.lending.application.port.`in`.RescheduleLoanUseCase
 import com.openbank.lending.application.port.`in`.ServicingUseCase
 import com.openbank.lending.application.port.`in`.WriteOffLoanUseCase
+import com.openbank.lending.application.usecase.LoanRepaymentIncompleteException
+import com.openbank.lending.application.usecase.LoanRepaymentRefusedException
 import com.openbank.lending.application.usecase.OriginationRefusedException
 import com.openbank.lending.domain.model.ApplicationStateSummary
 import com.openbank.lending.domain.model.CollateralDecisionRequest
@@ -68,6 +71,7 @@ class LendingResource(
     private val apply: ApplyForLoanUseCase,
     private val disburse: DisburseLoanUseCase,
     private val servicing: ServicingUseCase,
+    private val repayments: RepayLoanUseCase,
     private val writeOff: WriteOffLoanUseCase,
     private val reschedule: RescheduleLoanUseCase,
     private val collateral: CollateralUseCase,
@@ -130,9 +134,7 @@ class LendingResource(
     fun settlementQuote(@PathParam("id") id: UUID): Uni<Response> =
         terminate.requestSettlementQuote(com.openbank.libs.domain.identifiers.LoanId(id), actor())
             .map { Response.status(HTTP_CREATED).entity(it).build() }
-            .onFailure().recoverWithItem { e ->
-                Response.status(HTTP_UNPROCESSABLE).entity(mapOf("error" to e.message)).build()
-            }
+            .onFailure().recoverWithItem { e -> terminationRefusal(e) }
 
     @POST
     @Path("/loans/{id}/settle")
@@ -141,9 +143,7 @@ class LendingResource(
     fun settle(@PathParam("id") id: UUID): Uni<Response> =
         terminate.settle(com.openbank.libs.domain.identifiers.LoanId(id), actor())
             .map { Response.ok(it).build() }
-            .onFailure().recoverWithItem { e ->
-                Response.status(HTTP_UNPROCESSABLE).entity(mapOf("error" to e.message)).build()
-            }
+            .onFailure().recoverWithItem { e -> terminationRefusal(e) }
 
     @POST
     @Path("/loans/{id}/withdrawal")
@@ -152,9 +152,7 @@ class LendingResource(
     fun withdraw(@PathParam("id") id: UUID): Uni<Response> =
         terminate.withdraw(com.openbank.libs.domain.identifiers.LoanId(id), actor())
             .map { Response.ok(it).build() }
-            .onFailure().recoverWithItem { e ->
-                Response.status(HTTP_UNPROCESSABLE).entity(mapOf("error" to e.message)).build()
-            }
+            .onFailure().recoverWithItem { e -> terminationRefusal(e) }
 
     @POST
     @Path("/loans/{id}/mark-delinquent")
@@ -164,9 +162,7 @@ class LendingResource(
     fun markDelinquent(@PathParam("id") id: UUID): Uni<Response> =
         terminate.markDelinquent(com.openbank.libs.domain.identifiers.LoanId(id), actor())
             .map { Response.ok(it).build() }
-            .onFailure().recoverWithItem { e ->
-                Response.status(HTTP_UNPROCESSABLE).entity(mapOf("error" to e.message)).build()
-            }
+            .onFailure().recoverWithItem { e -> terminationRefusal(e) }
 
     @POST
     @Path("/loans/{id}/mark-defaulted")
@@ -176,9 +172,7 @@ class LendingResource(
     fun markDefaulted(@PathParam("id") id: UUID): Uni<Response> =
         terminate.markDefaulted(com.openbank.libs.domain.identifiers.LoanId(id), actor())
             .map { Response.ok(it).build() }
-            .onFailure().recoverWithItem { e ->
-                Response.status(HTTP_UNPROCESSABLE).entity(mapOf("error" to e.message)).build()
-            }
+            .onFailure().recoverWithItem { e -> terminationRefusal(e) }
 
     @POST
     @Path("/loans/{id}/forbearance")
@@ -190,9 +184,7 @@ class LendingResource(
         assessment: com.openbank.lending.domain.model.ForbearanceAssessment,
     ): Uni<Response> = terminate.recordForbearance(com.openbank.libs.domain.identifiers.LoanId(id), assessment, actor())
         .map { Response.ok(it).build() }
-        .onFailure().recoverWithItem { e ->
-            Response.status(HTTP_UNPROCESSABLE).entity(mapOf("error" to e.message)).build()
-        }
+        .onFailure().recoverWithItem { e -> terminationRefusal(e) }
 
     @POST
     @Path("/loans/{id}/termination/propose")
@@ -202,9 +194,7 @@ class LendingResource(
     fun proposeTermination(@PathParam("id") id: UUID, request: TerminationProposalRequest): Uni<Response> =
         terminate.proposeTermination(com.openbank.libs.domain.identifiers.LoanId(id), request.ground, actor())
             .map { Response.ok(it).build() }
-            .onFailure().recoverWithItem { e ->
-                Response.status(HTTP_UNPROCESSABLE).entity(mapOf("error" to e.message)).build()
-            }
+            .onFailure().recoverWithItem { e -> terminationRefusal(e) }
 
     @POST
     @Path("/loans/{id}/termination/decide")
@@ -214,9 +204,7 @@ class LendingResource(
     fun decideTermination(@PathParam("id") id: UUID, request: DecideTerminationRequest): Uni<Response> =
         terminate.decideTermination(com.openbank.libs.domain.identifiers.LoanId(id), request.approve, actor())
             .map { Response.ok(it).build() }
-            .onFailure().recoverWithItem { e ->
-                Response.status(HTTP_UNPROCESSABLE).entity(mapOf("error" to e.message)).build()
-            }
+            .onFailure().recoverWithItem { e -> terminationRefusal(e) }
 
     @POST
     @Path("/loans/{id}/accelerate")
@@ -226,9 +214,7 @@ class LendingResource(
     fun accelerate(@PathParam("id") id: UUID): Uni<Response> =
         terminate.accelerate(com.openbank.libs.domain.identifiers.LoanId(id), actor())
             .map { Response.ok(it).build() }
-            .onFailure().recoverWithItem { e ->
-                Response.status(HTTP_UNPROCESSABLE).entity(mapOf("error" to e.message)).build()
-            }
+            .onFailure().recoverWithItem { e -> terminationRefusal(e) }
 
     @GET
     @Path("/applications/{id}/evidence")
@@ -562,9 +548,12 @@ class LendingResource(
     @Operation(summary = "Record a repayment against an installment")
     @Authorize(action = "lending.repay", resource = "#id")
     fun repay(@PathParam("id") id: UUID, @PathParam("installmentId") installmentId: UUID): Uni<Response> =
-        servicing.recordRepayment(LoanId(id), installmentId)
+        repayments.repayInstallment(LoanId(id), installmentId, actor())
             .map { Response.ok(it).build() }
-            .onFailure().recoverWithItem { e -> Response.status(409).entity(mapOf("error" to e.message)).build() }
+            .onFailure(LoanRepaymentIncompleteException::class.java).recoverWithItem { _ -> repaymentIncomplete() }
+            // Only these two carry a text written for the caller.
+            .onFailure { it is LoanRepaymentRefusedException || it is IllegalArgumentException }
+            .recoverWithItem { e -> Response.status(409).entity(mapOf("error" to e.message)).build() }
 
     @POST
     @Path("/loans/{id}/writeoff")

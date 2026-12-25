@@ -78,7 +78,25 @@ erDiagram
         TIMESTAMPTZ updated_at
     }
 
+    loan_exit {
+        UUID loan_id PK
+        VARCHAR kind "SETTLEMENT|WITHDRAWAL"
+        UUID settlement_quote_id
+        CHAR_3 currency
+        NUMERIC principal_amount
+        VARCHAR principal_reference UK
+        NUMERIC charge_amount
+        VARCHAR charge_reference UK
+        DATE business_date
+        VARCHAR requested_by
+        TIMESTAMPTZ requested_at
+        BOOLEAN synthetic
+        TIMESTAMPTZ next_recovery_at
+        TIMESTAMPTZ completed_at
+    }
+
     loan_application ||--|| loan : "application_id"
     loan ||--o{ installment : "loan_id"
+    loan ||--o| loan_exit : "loan_id"
     loan ||--o{ collateral : "loan_id"
     loan ||--o{ lending_outbox : "aggregate_id"
