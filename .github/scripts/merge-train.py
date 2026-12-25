@@ -3606,8 +3606,9 @@ def api_stats_line(mode: str) -> str:
 
 
 def api(method: str, path: str, body: dict | None = None, token: str | None = None,
-        graphql_read: bool = False) -> tuple[int, object]:
-    """`token` overrides GH_TOKEN for this one call (update_branch and the carrier-run cancel pass one). `graphql_read`
+        graphql_read: bool = False, attempts: int | None = None) -> tuple[int, object]:
+    """`token` overrides GH_TOKEN for this one call (update_branch and the carrier-run cancel pass one).
+    `attempts` = 1 is for a best-effort read: it never sleeps, so it takes nothing from the retry budget. `graphql_read`
     marks a POST /graphql that is a pure query: it writes nothing, so it leaves the GET memo intact."""
     data = json.dumps(body).encode() if body is not None else None
     memo = (method == "GET" and _MEMO_SCOPE[0] > 0 and not _DECIDING[0]
@@ -3617,7 +3618,8 @@ def api(method: str, path: str, body: dict | None = None, token: str | None = No
     elif memo and path in _GET_MEMO:
         API_STATS["memo_hits"] += 1
         return 200, json.loads(_GET_MEMO[path])
-    for attempt in range(API_RETRY_ATTEMPTS):
+    attempts = attempts or API_RETRY_ATTEMPTS
+    for attempt in range(attempts):
         req = urllib.request.Request(API + path, method=method, data=data)
         req.add_header("Accept", "application/vnd.github+json")
         req.add_header("X-GitHub-Api-Version", "2022-11-28")
@@ -3640,7 +3642,7 @@ def api(method: str, path: str, body: dict | None = None, token: str | None = No
         delay = api_retry_delay(method, code, headers, attempt)
         if delay is None:
             return code, text                 # not transient: the caller decides, fail-closed as before
-        if attempt + 1 >= API_RETRY_ATTEMPTS or _api_slept[0] + delay > API_RETRY_BUDGET_S:
+        if attempt + 1 >= attempts or _api_slept[0] + delay > API_RETRY_BUDGET_S:
             raise ApiAbort("transient", f"{method} {path} -> {code or 'no response'} after {attempt + 1} attempt(s)")
         log(f"::notice::{method} {path} -> {code or 'no response'}: retry {attempt + 1} in {delay:.0f}s")
         _api_sleep(delay)
@@ -4628,8 +4630,9 @@ class GitHub:
         """Cancel the unfinished `pull_request` runs of a carrier GitHub has just confirmed closed.
 
         A run must match BOTH the carrier's head sha and its own `train/...` branch, so no other PR's run,
-        and no run of main, can be cancelled even if a sha is shared. Only the cancel requests carry
-        CANCEL_RUNS_TOKEN (settle's job token, `actions: write`): the GitOps App has no Actions permission.
+        and no run of main, can be cancelled even if a sha is shared. Listing and cancelling both carry
+        CANCEL_RUNS_TOKEN (settle's job token, `actions: write`), because the GitOps App is documented as lacking
+        Actions access (auto-deploy.yml). The list is one request, never retried; a carrier has about 20 runs.
         An ApiAbort on a request (outage, rate limit) ends the loop: each further one could wait 30 s."""
         head = (pull.get("head") or {}) if isinstance(pull, dict) else {}
         sha, branch = str(head.get("sha") or ""), str(head.get("ref") or "")
@@ -4644,7 +4647,11 @@ class GitHub:
         if not token:
             log(f"::notice::carrier #{n}: no CANCEL_RUNS_TOKEN — its CI is left running")
             return
-        runs = [r for r in paginate(f"/repos/{self.repo}/actions/runs?head_sha={sha}", "workflow_runs")
+        answer, listed = api("GET", f"/repos/{self.repo}/actions/runs?head_sha={sha}&per_page=100", token=token, attempts=1)
+        if answer != 200:
+            log(f"::notice::carrier #{n}: run list unreadable ({answer}) — its CI is left running")
+            return
+        runs = [r for r in listed["workflow_runs"]
                 if r.get("head_sha") == sha and r.get("head_branch") == branch
                 and r.get("event") == "pull_request" and r.get("status") != "completed"]
         done = 0
@@ -11360,7 +11367,7 @@ def carrier_run_cancel_self_test(check) -> None:
 
     def fake_open(req, timeout):
         method, path = req.get_method(), req.full_url[len(API):]
-        seen.append((method, path.split("?")[0].removeprefix("/repos/o/r/"), req.get_header("Authorization") or ""))
+        seen.append((method, path.removeprefix("/repos/o/r/"), req.get_header("Authorization") or ""))
         code = srv.get({"PATCH": "patch", "GET": "list", "POST": "cancel"}[method])
         if code == "reset":
             raise ConnectionResetError("reset")
@@ -11395,10 +11402,12 @@ def carrier_run_cancel_self_test(check) -> None:
         got = close()
         check("carrier close: exactly its own unfinished pull_request runs are cancelled (not completed ones, another "
               "sha, another open carrier on the same sha, main, or pull_request_target)", got == both, str(got))
-        check("carrier close: only the cancel carries the job token; close and list keep GH_TOKEN",
-              {(m, a) for m, _, a in seen} == {("PATCH", "Bearer ghs_GITOPS_FIXTURE"), ("GET", "Bearer ghs_GITOPS_FIXTURE"),
+        check("carrier close: list and cancel carry the job token, the close keeps GH_TOKEN",
+              {(m, a) for m, _, a in seen} == {("PATCH", "Bearer ghs_GITOPS_FIXTURE"), ("GET", "Bearer ghs_JOB_FIXTURE"),
                                                ("POST", "Bearer ghs_JOB_FIXTURE")}, str(seen))
-        check("carrier close: the close comes first", seen[0][:2] == ("PATCH", "pulls/9"), str(seen[:1]))
+        check("carrier close: the close comes first, then one list request for this sha only",
+              [x[:2] for x in seen[:2]] == [("PATCH", "pulls/9"), ("GET", f"actions/runs?head_sha={sha}&per_page=100")]
+              and [m for m, _, _ in seen].count("GET") == 1, str(seen[:3]))
         got = close(head={"ref": "train/strict-900-1"}, runs=[run(8, "in_progress", ref="train/strict-900-1")])
         check("carrier close: a strict carrier's CI is cancelled too", got == ["actions/runs/8/cancel"], str(got))
         for label, over, want in (("403", {"cancel": 403}, both), ("409", {"cancel": 409}, both),
@@ -11408,7 +11417,7 @@ def carrier_run_cancel_self_test(check) -> None:
             _api_slept[0] = 0.0
             got = close(**over)
             check(f"carrier close, {label}: a notice, never an error or a stopped tick",
-                  got == want and any(x.startswith("::notice::carrier #9") for x in said)
+                  got == want and _api_slept[0] == 0.0 and [m for m, _, _ in seen].count("GET") <= 1 and any(x.startswith("::notice::carrier #9") for x in said)
                   and not any(x.startswith(("::error::", "::warning::")) for x in said), f"{got} {said}")
         for label, over in (("still open", {"pull": {"number": 9, "state": "open", "head": {
                                 "sha": sha, "ref": branch, "repo": {"full_name": "o/r"}}}}),
