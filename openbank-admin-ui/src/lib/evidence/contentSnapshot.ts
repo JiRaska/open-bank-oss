@@ -29,7 +29,7 @@ export interface AdminUiContentSnapshot {
   }
 }
 
-export const ADMIN_UI_CONTENT_MAX_BYTES = 8 * 1024 * 1024
+export const ADMIN_UI_CONTENT_MAX_BYTES = 16 * 1024 * 1024
 const SOURCE_SHA = /^[0-9a-f]{40}$/
 const ISO_UTC = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/
 const MAX_FILE_BYTES = 256 * 1024

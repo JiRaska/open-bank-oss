@@ -186,7 +186,7 @@ test('documentation collection stops at its aggregate source budget before readi
     calls++
     return path.endsWith('feature-flags.yaml') ? readBoundedSourceFile(repo, path) : 'x'.repeat(256 * 1024)
   } }), /sources exceed size limit/)
-  assert.ok(calls < 40)
+  assert.ok(calls < 72)
 })
 
 

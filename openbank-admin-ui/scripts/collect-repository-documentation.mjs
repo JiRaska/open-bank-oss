@@ -22,7 +22,7 @@ export function collectRepositoryDocumentation({ root, catalog, events, readSour
   const read = (repo, path) => {
     const text = readSource(repo, path)
     rawBytes += Buffer.byteLength(text, 'utf8')
-    if (rawBytes > 8 * 1024 * 1024) throw new Error('repository documentation sources exceed size limit')
+    if (rawBytes > 16 * 1024 * 1024) throw new Error('repository documentation sources exceed size limit')
     return text
   }
   const services = new Map(catalog.services.map(service => [service.name.replace(/^openbank-/, ''), service]))

@@ -131,7 +131,7 @@ test('content and test provenance remain bounded while small datasets retain two
     }
     assert.equal(tooLargeForOthers.puts.length, 0)
   } finally { tooLargeForOthers.cleanup() }
-  const tooLargeForContent = harness({ padding: 'x'.repeat(8 * 1024 * 1024) })
+  const tooLargeForContent = harness({ padding: 'x'.repeat(16 * 1024 * 1024) })
   try {
     await assert.rejects(tooLargeForContent.publish('content'), /input exceeds size limit/)
     assert.equal(tooLargeForContent.puts.length, 0)

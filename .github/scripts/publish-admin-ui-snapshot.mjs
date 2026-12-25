@@ -161,7 +161,7 @@ export function publishEvidenceSnapshot({
   const maxInputBytes = safePrefix === 'admin-ui/test-intelligence'
     ? TEST_INTELLIGENCE_SNAPSHOT_MAX_BYTES
     : ['admin-ui/content', 'admin-ui/content/domains-v1'].includes(safePrefix)
-      ? 8 * 1024 * 1024 : MAX_INPUT_BYTES
+      ? 16 * 1024 * 1024 : MAX_INPUT_BYTES
   const sourceSha = env.EVIDENCE_SOURCE_SHA ?? env.GITHUB_SHA
   if (typeof sourceSha !== 'string' || !SOURCE_SHA.test(sourceSha)) throw new Error('publication source SHA must be a full 40-character lowercase SHA')
   const runId = parsePositiveInteger(env.GITHUB_RUN_ID, 'GITHUB_RUN_ID')
