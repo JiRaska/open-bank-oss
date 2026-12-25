@@ -128,7 +128,7 @@ class DisputeRefundIT {
             val seen = revision(id)
             val (approved, reopened) = together(
                 { approve(id, "checker", seen) },
-                { await(decisions.update(id, UpdateDisputeRequest(status = DisputeStatus.UNDER_REVIEW))) },
+                { await { decisions.update(id, UpdateDisputeRequest(status = DisputeStatus.UNDER_REVIEW)) } },
             )
             assertThat(approved.isSuccess).isNotEqualTo(reopened.isSuccess)
             val expected = if (approved.isSuccess) RefundStatus.REQUESTED else RefundStatus.UNDECIDED
@@ -141,7 +141,7 @@ class DisputeRefundIT {
     fun `reopening, escalating and deciding for the merchant take the decision back`() {
         listOf(DisputeStatus.UNDER_REVIEW, DisputeStatus.ESCALATED, DisputeStatus.RESOLVED_MERCHANT).forEach { status ->
             val id = openAndResolve()
-            await(decisions.update(id, UpdateDisputeRequest(status = status)))
+            await { decisions.update(id, UpdateDisputeRequest(status = status)) }
             assertThat(load(id).refund?.decidedBy).`as`("$status").isNull()
             assertThatThrownBy { approve(id) }.`as`("$status")
                 .isInstanceOf(IllegalStateException::class.java)
@@ -152,7 +152,8 @@ class DisputeRefundIT {
     @Test
     fun `an undecided dispute can be withdrawn by the signed-in person, a decided one cannot`() {
         val undecided = open()
-        given().queryParam("actor", "forged").post("/api/v1/disputes/$undecided/withdraw").then().statusCode(200)
+        given().contentType("application/json").queryParam("actor", "forged")
+            .post("/api/v1/disputes/$undecided/withdraw").then().statusCode(200)
             .body("status", equalTo("WITHDRAWN"))
             .body("resolvedBy", equalTo("maker"))
             .body("refund.status", equalTo("NOT_DUE"))
@@ -179,14 +180,14 @@ class DisputeRefundIT {
         approve(id)
         val transaction = UUID.randomUUID()
         val posted = RefundOutcome(id, 1, RefundStatus.POSTED, transaction, null)
-        await(refunds.recordOutcome(posted))
-        await(refunds.recordOutcome(posted))
-        await(refunds.recordOutcome(RefundOutcome(id, 1, RefundStatus.REFUSED, null, "AMOUNT_MISMATCH")))
+        await { refunds.recordOutcome(posted) }
+        await { refunds.recordOutcome(posted) }
+        await { refunds.recordOutcome(RefundOutcome(id, 1, RefundStatus.REFUSED, null, "AMOUNT_MISMATCH")) }
 
         val refund = checkNotNull(load(id).refund)
         assertThat(refund.status).isEqualTo(RefundStatus.POSTED)
         assertThat(refund.refundTransactionId).isEqualTo(transaction)
-        val steps = await(disputes.findById(id).flatMap { timelineTypes(id) })
+        val steps = timelineTypes(id)
         assertThat(steps.count { it.startsWith("REFUND_POSTED") }).isEqualTo(1)
         assertThat(steps).noneMatch { it == "REFUND_REFUSED" }
     }
@@ -198,7 +199,7 @@ class DisputeRefundIT {
         approve(id)
         // It may be booked at this very moment.
         manualPayment(id).statusCode(409)
-        await(refunds.recordOutcome(RefundOutcome(id, 1, RefundStatus.MANUAL_DUE, null, "ACCOUNT_NOT_CREDITABLE")))
+        await { refunds.recordOutcome(RefundOutcome(id, 1, RefundStatus.MANUAL_DUE, null, "ACCOUNT_NOT_CREDITABLE")) }
         manualPayment(id, reference = " ").statusCode(422)
         review(id, "manual-payment/confirm").statusCode(409)
         manualPayment(id).statusCode(200).body("refund.status", equalTo("MANUAL_UNCONFIRMED"))
@@ -210,7 +211,7 @@ class DisputeRefundIT {
         assertThat(events(id, "dispute.refund_paid_manually")).isEmpty()
 
         manualPayment(id, reference = "PAY-2").statusCode(200)
-        await(refunds.confirmManualPayment(id, revision(id), "checker"))
+        confirm(id, "checker")
         val paid = checkNotNull(load(id).refund)
         assertThat(paid.status).isEqualTo(RefundStatus.PAID_MANUALLY)
         assertThat(listOf(paid.manualReference, paid.manualRecordedBy, paid.manualConfirmedBy))
@@ -230,17 +231,17 @@ class DisputeRefundIT {
         val id = openAndResolve()
         approve(id)
         val own = RefundOutcome(id, 1, RefundStatus.MANUAL_DUE, null, DisputeRefund.OWN_ACCOUNT_TRANSFER)
-        await(refunds.recordOutcome(own))
+        await { refunds.recordOutcome(own) }
         listOf(DisputeStatus.RESOLVED_MERCHANT, DisputeStatus.UNDER_REVIEW).forEach {
-            await(decisions.update(id, UpdateDisputeRequest(status = it)))
+            await<Dispute> { decisions.update(id, UpdateDisputeRequest(status = it)) }
         }
         resolveOverHttp(id, "UPHELD").statusCode(200)
         approve(id)
         assertThat(requests(id).map { it.path("refundAttempt").asInt() }).containsExactlyInAnyOrder(1, 2)
 
-        await(refunds.recordOutcome(own))
+        await { refunds.recordOutcome(own) }
         assertThat(load(id).refund?.status).isEqualTo(RefundStatus.REQUESTED)
-        await(refunds.recordOutcome(own.copy(attempt = 2)))
+        await { refunds.recordOutcome(own.copy(attempt = 2)) }
         assertThat(load(id).refund?.status).isEqualTo(RefundStatus.MANUAL_DUE)
         manualPayment(id).statusCode(200)
     }
@@ -262,7 +263,7 @@ class DisputeRefundIT {
         val id = openAndResolve()
         val reported = load(id)
         approve(id)
-        await(refunds.recordOutcome(RefundOutcome(id, 1, RefundStatus.REFUSED, null, "AMOUNT_MISMATCH")))
+        await { refunds.recordOutcome(RefundOutcome(id, 1, RefundStatus.REFUSED, null, "AMOUNT_MISMATCH")) }
 
         correct(id, """{"amount":0,"currency":"CZK"}""").statusCode(422)
         correct(id, """{"amount":28.00,"currency":"euro"}""").statusCode(422)
@@ -288,9 +289,9 @@ class DisputeRefundIT {
         correct(id, """{"amount":29.00,"currency":"EUR"}""").statusCode(409)
 
         // The first answer again, late: it says nothing about the second request.
-        await(refunds.recordOutcome(RefundOutcome(id, 1, RefundStatus.REFUSED, null, "AMOUNT_MISMATCH")))
+        await { refunds.recordOutcome(RefundOutcome(id, 1, RefundStatus.REFUSED, null, "AMOUNT_MISMATCH")) }
         assertThat(load(id).refund?.status).isEqualTo(RefundStatus.REQUESTED)
-        await(refunds.recordOutcome(RefundOutcome(id, 2, RefundStatus.POSTED, UUID.randomUUID(), null)))
+        await { refunds.recordOutcome(RefundOutcome(id, 2, RefundStatus.POSTED, UUID.randomUUID(), null)) }
         assertThat(load(id).refund?.status).isEqualTo(RefundStatus.POSTED)
     }
 
@@ -299,7 +300,7 @@ class DisputeRefundIT {
     fun `a claim corrected between review and approval is not approved`() {
         val id = openAndResolve()
         val seen = revision(id)
-        await(refunds.correctClaim(id, CorrectClaimRequest(BigDecimal("900.00"), "CZK"), "second"))
+        await { refunds.correctClaim(id, CorrectClaimRequest(BigDecimal("900.00"), "CZK"), "second") }
 
         review(id, "approve", seen).statusCode(409)
         assertThat(requests(id)).isEmpty()
@@ -315,13 +316,13 @@ class DisputeRefundIT {
     @TestSecurity(user = "checker", roles = ["ROLE_OPERATOR"])
     fun `a reference replaced before confirmation is not confirmed`() {
         val id = manualDue()
-        await(refunds.recordManualPayment(id, "PAY-1", "maker"))
+        await { refunds.recordManualPayment(id, "PAY-1", "maker") }
         val seen = revision(id)
-        await(refunds.recordManualPayment(id, "PAY-2", "second"))
+        await { refunds.recordManualPayment(id, "PAY-2", "second") }
 
         review(id, "manual-payment/confirm", seen).statusCode(409)
         listOf("maker", "second").forEach { person ->
-            assertThatThrownBy { await(refunds.confirmManualPayment(id, revision(id), person)) }.`as`(person)
+            assertThatThrownBy { confirm(id, person) }.`as`(person)
                 .isInstanceOf(IllegalArgumentException::class.java)
         }
         assertThat(events(id, "dispute.refund_paid_manually")).isEmpty()
@@ -338,18 +339,18 @@ class DisputeRefundIT {
             val correction = CorrectClaimRequest(BigDecimal("900.00"), "CZK")
             val (approved, corrected) = together(
                 { approve(claim, "checker", seenClaim) },
-                { await(refunds.correctClaim(claim, correction, "second")) },
+                { await { refunds.correctClaim(claim, correction, "second") } },
             )
             assertThat(approved.isSuccess).isNotEqualTo(corrected.isSuccess)
             assertThat(requests(claim).map { it.path("amount").decimalValue().toInt() })
                 .isEqualTo(if (approved.isSuccess) listOf(CLAIMED) else emptyList<Int>())
 
             val payment = manualDue()
-            await(refunds.recordManualPayment(payment, "PAY-1", "maker"))
+            await { refunds.recordManualPayment(payment, "PAY-1", "maker") }
             val seenPayment = revision(payment)
             val (confirmed, replaced) = together(
-                { await(refunds.confirmManualPayment(payment, seenPayment, "checker")) },
-                { await(refunds.recordManualPayment(payment, "PAY-2", "second")) },
+                { confirm(payment, "checker", seenPayment) },
+                { await { refunds.recordManualPayment(payment, "PAY-2", "second") } },
             )
             assertThat(confirmed.isSuccess).isNotEqualTo(replaced.isSuccess)
             assertThat(events(payment, "dispute.refund_paid_manually").map { it.path("manualReference").asText() })
@@ -382,6 +383,9 @@ class DisputeRefundIT {
     fun `disputes from before refunds existed are counted from their report date and can be paid`() {
         val undecided = open()
         val accepted = openAndResolve()
+        val lateDay = LocalDate.of(2026, 6, 3)
+        // Counted first: the scheduled job may start the missing refunds at any moment after the update.
+        val before = await { deadlines.countOverdue(lateDay) }
         listOf(undecided, accepted).forEach {
             execute(
                 "UPDATE disputes SET refund_status = NULL, refund_due_date = NULL, refund_decided_by = NULL, " +
@@ -389,12 +393,10 @@ class DisputeRefundIT {
                 it,
             )
         }
-        val lateDay = LocalDate.of(2026, 6, 3)
-        val before = await(deadlines.countOverdue(lateDay))
 
-        while (await(deadlines.startMissing(1)) > 0) Unit
+        while (await { deadlines.startMissing(1) } > 0) Unit
 
-        assertThat(await(deadlines.countOverdue(lateDay))).isEqualTo(before + 2)
+        assertThat(await { deadlines.countOverdue(lateDay) }).isEqualTo(before + 2)
         val refund = checkNotNull(load(accepted).refund)
         assertThat(refund.dueDate).isEqualTo("2026-06-02")
         assertThat(refund.status).isEqualTo(RefundStatus.REFUSED)
@@ -410,7 +412,7 @@ class DisputeRefundIT {
     fun `the customer's list names no staff and gives no internal reason`() {
         val id = openAndResolve()
         approve(id)
-        await(refunds.recordOutcome(RefundOutcome(id, 1, RefundStatus.REFUSED, null, "AMOUNT_MISMATCH")))
+        await { refunds.recordOutcome(RefundOutcome(id, 1, RefundStatus.REFUSED, null, "AMOUNT_MISMATCH")) }
         val body = given().get("/api/v1/disputes/account/${load(id).accountId}").then().statusCode(200)
             .body("[0].id", equalTo(id.toString()))
             .body("[0].refund.status", equalTo("IN_PROGRESS"))
@@ -424,9 +426,9 @@ class DisputeRefundIT {
     fun `a refused refund stays owed until the claim is decided for the merchant`() {
         val id = openAndResolve()
         approve(id)
-        await(refunds.recordOutcome(RefundOutcome(id, 1, RefundStatus.REFUSED, null, "AMOUNT_MISMATCH")))
+        await { refunds.recordOutcome(RefundOutcome(id, 1, RefundStatus.REFUSED, null, "AMOUNT_MISMATCH")) }
         manualPayment(id).statusCode(409)
-        await(decisions.update(id, UpdateDisputeRequest(status = DisputeStatus.RESOLVED_MERCHANT)))
+        await { decisions.update(id, UpdateDisputeRequest(status = DisputeStatus.RESOLVED_MERCHANT)) }
         assertThat(load(id).refund?.status).isEqualTo(RefundStatus.NOT_DUE)
     }
 
@@ -434,13 +436,13 @@ class DisputeRefundIT {
     fun `overdue refunds are counted from the database`() {
         val id = open()
         val due = checkNotNull(load(id).refund).dueDate
-        val dueThatDay = await(deadlines.countDueOn(due))
-        val onTheDay = await(deadlines.countOverdue(due))
+        val dueThatDay = await { deadlines.countDueOn(due) }
+        val onTheDay = await { deadlines.countOverdue(due) }
         assertThat(dueThatDay).isGreaterThan(0)
-        assertThat(await(deadlines.countOverdue(due.plusDays(1)))).isEqualTo(onTheDay + dueThatDay)
-        assertThat(await(deadlines.countOverdue(LocalDate.of(2000, 1, 1)))).isZero()
-        await(decisions.withdraw(id, "maker"))
-        assertThat(await(deadlines.countDueOn(due))).isEqualTo(dueThatDay - 1)
+        assertThat(await { deadlines.countOverdue(due.plusDays(1)) }).isEqualTo(onTheDay + dueThatDay)
+        assertThat(await { deadlines.countOverdue(LocalDate.of(2000, 1, 1)) }).isZero()
+        await { decisions.withdraw(id, "maker") }
+        assertThat(await { deadlines.countDueOn(due) }).isEqualTo(dueThatDay - 1)
     }
 
     @Test
@@ -476,20 +478,21 @@ class DisputeRefundIT {
 
     private fun manualDue(): UUID = openAndResolve().also { id ->
         approve(id)
-        await(refunds.recordOutcome(RefundOutcome(id, 1, RefundStatus.MANUAL_DUE, null, "AUTOMATIC_REFUND_OFF")))
+        val handedOver = RefundOutcome(id, 1, RefundStatus.MANUAL_DUE, null, "AUTOMATIC_REFUND_OFF")
+        await<Dispute?> { refunds.recordOutcome(handedOver) }
     }
 
     private fun openAndResolve(
         outcome: RemediationOutcome = RemediationOutcome.UPHELD,
         amount: BigDecimal? = null,
     ): UUID = open().also { id ->
-        await(
+        await<Dispute> {
             decisions.resolve(
                 id,
                 ResolveDisputeRequest(outcome = outcome, remediationAmount = amount, resolvedBy = "maker"),
                 "maker",
-            ),
-        )
+            )
+        }
     }
 
     private fun resolveOverHttp(id: UUID, outcome: String, resolvedBy: String = "maker"): ValidatableResponse = given()
@@ -509,7 +512,10 @@ class DisputeRefundIT {
     private fun revision(id: UUID): Int = checkNotNull(load(id).refund).revision
 
     private fun approve(id: UUID, person: String = "checker", revision: Int = revision(id)): Dispute? =
-        await(refunds.approve(id, revision, person))
+        await { refunds.approve(id, revision, person) }
+
+    private fun confirm(id: UUID, person: String, revision: Int = revision(id)): Dispute? =
+        await { refunds.confirmManualPayment(id, revision, person) }
 
     private fun manualPayment(id: UUID, reference: String = "PAY-1"): ValidatableResponse = given()
         .contentType("application/json")
@@ -526,7 +532,7 @@ class DisputeRefundIT {
         }
     }
 
-    private fun load(id: UUID): Dispute = checkNotNull(await(disputes.findById(id)))
+    private fun load(id: UUID): Dispute = checkNotNull(await { disputes.findById(id) })
 
     private fun requests(id: UUID): List<JsonNode> = events(id, "dispute.remediation_requested")
 
@@ -534,8 +540,8 @@ class DisputeRefundIT {
         rows("SELECT payload FROM dispute_outbox WHERE aggregate_id = ? AND event_type = '$type'", id)
             .map(mapper::readTree)
 
-    private fun timelineTypes(id: UUID): Uni<List<String>> =
-        Uni.createFrom().item { rows("SELECT event_type FROM dispute_timeline WHERE dispute_id = ?", id) }
+    private fun timelineTypes(id: UUID): List<String> =
+        rows("SELECT event_type FROM dispute_timeline WHERE dispute_id = ?", id)
 
     private fun rows(sql: String, id: UUID): List<String> = dataSource.connection.use { db ->
         db.prepareStatement(sql).use { query ->
@@ -544,7 +550,8 @@ class DisputeRefundIT {
         }
     }
 
-    private fun <T> await(uni: Uni<T>): T = VertxContextSupport.subscribeAndAwait { uni }
+    /** [call] runs inside: the repositories need the Vert.x context when they are called, not only later. */
+    private fun <T> await(call: () -> Uni<T>): T = VertxContextSupport.subscribeAndAwait { call() }
 
     private fun <T> together(vararg calls: () -> T): List<Result<T>> {
         val pool = Executors.newFixedThreadPool(calls.size)

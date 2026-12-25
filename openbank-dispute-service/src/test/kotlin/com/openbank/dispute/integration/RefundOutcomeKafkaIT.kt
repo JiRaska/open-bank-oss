@@ -22,12 +22,17 @@ import io.quarkus.test.junit.TestProfile
 import io.quarkus.vertx.VertxContextSupport
 import io.smallrye.mutiny.Uni
 import jakarta.inject.Inject
+import org.apache.kafka.clients.admin.AdminClient
+import org.apache.kafka.clients.admin.AdminClientConfig
+import org.apache.kafka.clients.admin.NewTopic
 import org.apache.kafka.clients.producer.KafkaProducer
 import org.apache.kafka.clients.producer.ProducerConfig
 import org.apache.kafka.clients.producer.ProducerRecord
+import org.apache.kafka.common.errors.TopicExistsException
 import org.apache.kafka.common.serialization.StringSerializer
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.Duration
@@ -55,6 +60,19 @@ class RefundOutcomeKafkaIT {
     @ConfigProperty(name = "kafka.bootstrap.servers")
     lateinit var bootstrap: String
 
+    /** The cluster does not create topics by itself, so the test does not rely on it either. */
+    @BeforeEach
+    fun createTopics() {
+        AdminClient.create(mapOf<String, Any>(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG to bootstrap)).use { admin ->
+            listOf(TOPIC, DEAD_LETTERS).forEach { topic ->
+                // The consumer of the application may have created its topic already.
+                val created = admin.createTopics(listOf(NewTopic(topic, 1, 1.toShort()))).all()
+                runCatching { created.get(WAIT.seconds, TimeUnit.SECONDS) }
+                    .onFailure { if (it.cause !is TopicExistsException) throw it }
+            }
+        }
+    }
+
     @Test
     fun `outcomes are recorded, and one that cannot be read does not stop the next`() {
         val paid = requested()
@@ -77,7 +95,7 @@ class RefundOutcomeKafkaIT {
         """{"outcome":"$outcome","disputeId":"$dispute","refundAttempt":1,$detail}"""
 
     private fun requested(): UUID {
-        val dispute = await(
+        val dispute = await {
             opening.open(
                 OpenDisputeRequest(
                     transactionId = UUID.randomUUID(),
@@ -89,20 +107,20 @@ class RefundOutcomeKafkaIT {
                     description = "I did not make this payment",
                     transactionDate = LocalDate.of(2026, 12, 1),
                 ),
-            ),
-        )
+            )
+        }
         // Two disputes opened in one millisecond would share a reference.
         Thread.sleep(2)
         val decision = ResolveDisputeRequest(outcome = RemediationOutcome.UPHELD, resolvedBy = "maker")
-        val resolved = await(decisions.resolve(dispute.id, decision, "maker"))
-        await(refunds.approve(dispute.id, checkNotNull(resolved.refund).revision, "checker"))
+        val resolved = await { decisions.resolve(dispute.id, decision, "maker") }
+        await { refunds.approve(dispute.id, checkNotNull(resolved.refund).revision, "checker") }
         return dispute.id
     }
 
     private fun refundOnceBooked(id: UUID): DisputeRefund {
         val deadline = System.nanoTime() + WAIT.toNanos()
         while (System.nanoTime() < deadline) {
-            val refund = checkNotNull(await(disputes.findById(id))?.refund)
+            val refund = checkNotNull(await { disputes.findById(id) }?.refund)
             if (refund.status != RefundStatus.REQUESTED) return refund
             Thread.sleep(POLL_MS)
         }
@@ -116,7 +134,8 @@ class RefundOutcomeKafkaIT {
         }
     }
 
-    private fun <T> await(uni: Uni<T>): T = VertxContextSupport.subscribeAndAwait { uni }
+    /** [call] runs inside: the repositories need the Vert.x context when they are called, not only later. */
+    private fun <T> await(call: () -> Uni<T>): T = VertxContextSupport.subscribeAndAwait { call() }
 
     class ConsumerOn : QuarkusTestProfile {
         override fun getConfigOverrides() = mapOf(
@@ -127,6 +146,7 @@ class RefundOutcomeKafkaIT {
 
     private companion object {
         const val TOPIC = "openbank.transactions.dispute-refund.outcome"
+        const val DEAD_LETTERS = "openbank.dlq.dispute-service.refund-outcome-in"
         const val POLL_MS = 250L
         val WAIT: Duration = Duration.ofSeconds(60)
     }
