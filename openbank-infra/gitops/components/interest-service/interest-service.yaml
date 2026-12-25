@@ -39,7 +39,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: interest-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-interest-service:sandbox-ce7150b5@sha256:c1256285b75f7d41ae75f8dbc65fa6b48704bfd077ad4b4783800de42b6bc438
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-interest-service:sandbox-1c0f1847@sha256:99611f4b3cc95ead6cd4fe972b52bb05c18d6467cfa8d0dbfffa812d181d6cea
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8125}
