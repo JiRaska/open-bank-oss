@@ -213,11 +213,15 @@ public abstract class com/openbank/libs/testing/outbox/OutboxRepositoryV2Conform
 	public final fun a DISPATCHING row is reclaimed only once its claim is stale ()V
 	public final fun a failed head parks its aggregate - N+1 is not sent before N ()V
 	public final fun a failed row is scheduled with backoff, stays backlog, and becomes claimable when it is due ()V
+	public final fun a late failure cannot reopen a SENT or DEAD row and reports that nothing was recorded ()V
+	public final fun a late success is recorded once whatever another dispatcher did to the row meanwhile ()V
+	public final fun a row waiting on its backoff keeps its age ()V
+	public final fun an abandoned batch stays visible as backlog and age while its rows are claimed ()V
+	public final fun each purge removes only its own terminal state - every other state survives ()V
 	protected abstract fun findEntry (Ljava/util/UUID;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	protected abstract fun getRepository ()Lcom/openbank/libs/persistence/outbox/OutboxRepositoryV2;
 	protected fun getSetClaimTime ()Lkotlin/jvm/functions/Function1;
 	protected final fun onEventLoop (Lkotlin/jvm/functions/Function1;)Ljava/lang/Object;
-	public final fun purgeSent removes only old SENT rows - PENDING, FAILED and DEAD survive ()V
 	protected abstract fun seed (Lcom/openbank/libs/persistence/outbox/OutboxMessage;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun two concurrent dispatchers deliver each aggregate's events once, in created_at order ()V
 }
