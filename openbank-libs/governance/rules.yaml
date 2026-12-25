@@ -6118,6 +6118,12 @@ signing_algorithm_exceptions:
       reason: "ADR-0403 D5: stores the ML-DSA-87 half (ml_dsa_key_id, ml_dsa_signature) of a dual-signed product IR revision with interest's immutable local copy; verifies through ConsumerIrSignatureVerifier, signs nothing."
       owner: platform-security
       issue: "#18533"
+    - id: "code-signer:openbank-lending-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Flending%2Finfrastructure%2Fpersistence%2Fentity%2FProductShadowEntities.kt"
+      pq_status: dual
+      evidence: "openbank-lending-service/src/main/kotlin/com/openbank/lending/infrastructure/shadow/ProductShadowWiring.kt"
+      reason: "ADR-0403 D5: stores the ML-DSA-87 half (ml_dsa_key_id, ml_dsa_signature) of a dual-signed product IR revision with lending's immutable local copy; verifies through ConsumerIrSignatureVerifier, signs nothing."
+      owner: platform-security
+      issue: "#18533"
     - id: "code-signer:openbank-mcp-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fmcp%2Finfrastructure%2Foauth%2FPinnedHostedVendorAuthentication.kt"
       pq_status: classical-exception
       counterparty: "hosted-bank vendor authorization server"

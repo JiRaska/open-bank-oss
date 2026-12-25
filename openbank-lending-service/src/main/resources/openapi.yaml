@@ -50,7 +50,12 @@ info:
   # 1.47.0 -> 1.47.1: descriptions only. The decline review texts state what the review supports.
   # 1.47.1 -> 1.48.0: additive — GET /api/v1/lending/parties/{partyId}/arrears, a boolean for
   #        whether any open loan of the party is past due on the bank accounting day (#19255).
-  version: 1.48.0
+  # 1.48.0 -> 1.49.0: additive — POST /api/v1/lending/loans/{id}/repayments (repayment of an amount,
+  #        split by the loan's pinned allocation order, ADR-0264 phase D), its schemas, and
+  #        settledPrincipal / settledInterest on LoanInstallment.
+  # 1.49.0 -> 1.50.0: additive — productIr on Loan, the signed product IR the loan was originated with
+  #        (ADR-0352 phase 3). Optional and nullable; the decision on a repayment does not use it.
+  version: 1.50.0
   description: >-
     Loan origination, servicing, collateral and IFRS 9 provisioning (ADR-0028). The loan book posts
     cash events to ledger-service and never owns balances. Credit decisions and collateral
@@ -1258,6 +1263,11 @@ paths:
       tags: [Lending]
       operationId: recordRepayment
       summary: Record a repayment against an installment
+      description: >-
+        Settles all that is left of the installment, due or not: an earlier partial repayment is not
+        charged again. After a 503, repeating the call carries on with the same repayment while it is
+        unfinished. Once it was finished in the background the call answers 409, because the installment
+        is already paid.
       parameters:
         - $ref: '#/components/parameters/IdPath'
         - name: installmentId
@@ -1274,6 +1284,75 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '409':
           $ref: '#/components/responses/Conflict'
+        '503':
+          description: >-
+            REPAYMENT_INCOMPLETE. The repayment is committed but not finished, and money may have moved.
+            Repeat the call after about ten seconds. This is also the usual first answer when the account
+            has no cover: the refusal is known only once the payment has given up.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoanRepaymentRefusal' }
+  /api/v1/lending/loans/{id}/repayments:
+    post:
+      tags: [Lending]
+      operationId: repayLoan
+      summary: Repay an amount of what is due on a loan
+      description: >-
+        Debits the borrower's current account and splits the amount over the unpaid part of every
+        installment due on the bank accounting day, in the allocation order pinned when the loan was
+        originated: a component is settled across all due installments, oldest first, before the next
+        one. A component the order does not name is never paid. More than is due is refused and nothing
+        is taken; early settlement has its own quote. Lending charges no fees or penalties today, so
+        those components have nothing due.
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: >-
+            Identifies the repayment, per loan. The same key and amount answers the original receipt
+            with X-Idempotency-Replayed: true, or finishes the repayment if it is not complete. The same
+            key with another amount answers 409 IDEMPOTENCY_KEY_REUSED.
+          schema: { type: string, minLength: 1, maxLength: 255 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoanRepaymentRequest' }
+      responses:
+        '201':
+          description: The repayment is complete
+          headers:
+            X-Idempotency-Replayed:
+              description: Present and true when the receipt was already complete before this request
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoanRepaymentReceipt' }
+        '400':
+          description: Missing key, or an amount that is not positive or not in the loan's currency
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404': { description: Loan not found }
+        '409':
+          description: >-
+            Refused. REPAYMENT_EXCEEDS_DUE, REPAYMENT_IN_PROGRESS (another repayment of the loan has no
+            known outcome yet), LOAN_NOT_REPAYABLE, NO_DEBIT_ACCOUNT, DEBIT_REFUSED (final for this key)
+            or IDEMPOTENCY_KEY_REUSED.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoanRepaymentRefusal' }
+        '503':
+          description: >-
+            REPAYMENT_INCOMPLETE. The repayment is committed but not finished, and money may have moved.
+            Repeat the request with the same key after about ten seconds. This is also the usual first
+            answer when the account has no cover: the repeated request then answers 409 DEBIT_REFUSED.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoanRepaymentRefusal' }
   /api/v1/lending/loans/{id}/writeoff:
     post:
       tags: [Lending]
@@ -2819,6 +2898,39 @@ components:
             Human contract number (#11107): UV-<origination year (UTC)>-<per-year sequence,
             zero-padded to at least six digits>. Unique, assigned at creation, immutable; the
             sequence is gap-tolerant (a rolled-back creation may leave a hole).
+        productIr:
+          description: >-
+            What was recorded at origination about the product IR of the loan's catalog revision
+            (ADR-0352). Null means unknown, as for every loan older than this field.
+          anyOf:
+            - { $ref: '#/components/schemas/ProductIrPin' }
+            - { type: 'null' }
+    ProductIrPin:
+      type: object
+      required: [state]
+      properties:
+        state: { $ref: '#/components/schemas/ProductIrState' }
+        identity:
+          description: The pinned identity; null unless the state is SIGNED
+          anyOf:
+            - { $ref: '#/components/schemas/ProductIrIdentity' }
+            - { type: 'null' }
+    ProductIrState:
+      type: string
+      description: >-
+        SIGNED: the revision carries a signed IR. NONE: it was published without IR. INCOMPLETE: it carried
+        an IR without a complete signed identity, so it can never be verified.
+      enum: [SIGNED, NONE, INCOMPLETE]
+    ProductIrIdentity:
+      type: object
+      description: The five fields the revision's publish signature covers
+      required: [productCode, revisionId, revisionNumber, irVersion, revisionHash]
+      properties:
+        productCode: { type: string, maxLength: 128 }
+        revisionId: { type: string, format: uuid }
+        revisionNumber: { type: integer, format: int64, minimum: 1 }
+        irVersion: { type: integer, minimum: 1 }
+        revisionHash: { type: string, pattern: '^[0-9a-f]{64}$' }
     LoanInstallment:
       type: object
       description: One persisted contractual installment; all five monetary fields use the lending Money response form.
@@ -2837,6 +2949,54 @@ components:
         paidAt: { type: string, format: date-time, nullable: true }
         interestAccrued: { type: boolean }
         accruedAt: { type: string, format: date-time, nullable: true }
+        settledPrincipal:
+          description: Principal repaid so far; equals principal once paid
+          allOf: [{ $ref: '#/components/schemas/MoneyResponse' }]
+        settledInterest:
+          description: Interest repaid so far; equals interest once paid
+          allOf: [{ $ref: '#/components/schemas/MoneyResponse' }]
+    RepaymentComponent:
+      type: string
+      enum: [FEES, PENALTY, INTEREST, PRINCIPAL]
+    LoanRepaymentRequest:
+      type: object
+      required: [amount]
+      properties:
+        amount: { $ref: '#/components/schemas/Money' }
+    LoanRepaymentAllocation:
+      type: object
+      required: [installmentId, installmentNumber, component, amount]
+      properties:
+        installmentId: { type: string, format: uuid }
+        installmentNumber: { type: integer }
+        component: { $ref: '#/components/schemas/RepaymentComponent' }
+        amount: { $ref: '#/components/schemas/MoneyResponse' }
+    LoanRepaymentReceipt:
+      type: object
+      required: [id, loanId, amount, status, allocationOrder, allocations, businessDate, requestedAt, completedAt]
+      properties:
+        id: { type: string, format: uuid }
+        loanId: { type: string, format: uuid }
+        amount: { $ref: '#/components/schemas/MoneyResponse' }
+        status: { type: string, enum: [PENDING, COMPLETED, REFUSED], description: A returned receipt is COMPLETED }
+        allocationOrder:
+          type: array
+          items: { $ref: '#/components/schemas/RepaymentComponent' }
+        allocations:
+          type: array
+          items: { $ref: '#/components/schemas/LoanRepaymentAllocation' }
+        businessDate:
+          type: string
+          format: date
+          description: Bank accounting day that decided what was due; also the value date
+        requestedAt: { type: string, format: date-time }
+        completedAt: { type: string, format: date-time }
+    LoanRepaymentRefusal:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string, description: Machine-readable code }
+        message: { type: string, nullable: true }
     SettlementQuote:
       type: object
       required: [asOfDate, validUntil, outstandingPrincipal, accruedInterest, compensation, unappliedCredit, total, compensationCapped]

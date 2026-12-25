@@ -152,11 +152,21 @@ quarkus:
       # fail boot on Connection refused). Workflow tests drive their own TestWorkflowEnvironment.
       worker:
         enabled: false
+      # ProductShadowSchedulerIT switches the schedule back on from its own profile. The secret is the one
+      # product-catalog signs with in its own %test profile, so a test can sign and then verify.
+      product-shadow:
+        every: "off"
+        verification:
+          mode: hmac
+          hmac-secret: test-only-ir-signing-secret-not-for-production
   # No ledger under @QuarkusTest: the close reporter stays off; LendingCloseParticipationSchedulerCronIT
   # switches it back on from its own profile.
   lending:
     close:
       report-cron: "0 0 0 1 1 ? 2099"
+    # LoanRepaymentRecoveryIT switches it back on from its own profile.
+    repayment:
+      recovery-interval: "off"
 
 openbank:
   # Four-eyes ApprovalStore (ADR-0155): BUILD-time switch for libs-runtime's
@@ -216,6 +226,34 @@ openbank:
     # rules.yaml: temporal_worker_switch_naming). Env var name unchanged.
     worker:
       enabled: ${LENDING_ORIGINATION_WORKER_ENABLED:true}
+    # ADR-0352 phase 3: the product-IR SHADOW comparator. It decides each captured repayment again with the
+    # signed product IR of the revision the loan is pinned to and counts agreement; it never posts.
+    product-shadow:
+      enabled: ${LENDING_PRODUCT_SHADOW_ENABLED:true}
+      every: ${LENDING_PRODUCT_SHADOW_EVERY:5m}
+      batch-size: ${LENDING_PRODUCT_SHADOW_BATCH_SIZE:200}
+      max-batches-per-run: ${LENDING_PRODUCT_SHADOW_MAX_BATCHES:10}
+      # When captured amounts are erased, whatever the outcome. The job erases in batches, so a backlog or
+      # a stopped scheduler can delay it. It runs with enabled=false too: repayments are captured either way.
+      fact-retention: ${LENDING_PRODUCT_SHADOW_FACT_RETENTION:P30D}
+      # When a finished row is deleted, counted from its outcome. Under P90D the service refuses to boot: the
+      # rows are the evidence a later switch needs over a full cadence of every rule (ADR-0352 §9).
+      evidence-retention: ${LENDING_PRODUCT_SHADOW_EVIDENCE_RETENTION:P180D}
+      verification:
+        # disabled (nothing is compared, counted as verification_disabled) | openbao (Transit verify,
+        # lending's role holds verify only) | hmac (dev/test only; refused at boot in a production launch).
+        mode: ${LENDING_PRODUCT_SHADOW_VERIFICATION_MODE:disabled}
+        key-id: ${LENDING_PRODUCT_SHADOW_VERIFICATION_KEY_ID:product-ir-publish}
+        # ADR-0403 D5, optional and deliberately without an empty default here:
+        #   legacy-key-ids         ids that may verify without an ML-DSA-87 half; default product-ir-publish.
+        #                          NEVER list the dual format's key.
+        #   accepted-key-ids       comma list of the key ids a revision may be signed under; default key-id
+        #   dual-required-key-ids  accepted ids whose revisions MUST carry a valid ML-DSA-87 half
+        #   ml-dsa-trusted-keys    keyId:base64 ML-DSA-87 public keys, comma separated, verified locally
+        # An accepted id that is neither legacy nor dual-required refuses the boot. Environment names:
+        # OPENBANK_LENDING_PRODUCT_SHADOW_VERIFICATION_<KEY>.
+        openbao:
+          address: ${LENDING_PRODUCT_SHADOW_VERIFICATION_OPENBAO_ADDRESS:https://openbao.vault.svc:8203}
 
 # Ledger posting (ADR-0028 D3). `backend=rest` build-time-activates RestLedgerPostingAdapter against
 # ledger-service; left as `none` the @Default no-op stays bound and the service builds/boots offline.
@@ -274,6 +312,10 @@ lending:
   # window is measured from the engine evaluation time, not from the request.
   decline-review:
     window-days: ${LENDING_DECLINE_REVIEW_WINDOW_DAYS:30}
+  # How often repayments left PENDING are finished in the background. Each is tried at most every five
+  # minutes, the first time five minutes after it was requested.
+  repayment:
+    recovery-interval: ${LENDING_REPAYMENT_RECOVERY_INTERVAL:60s}
   origination:
     # Sandbox straight-through (ADR-0211 D5, ADR-0116 pattern): a submitted application is driven to
     # READY_TO_DISBURSE by the 'sandbox-auto-approval' actor so sandbox e2e runs without an operator.

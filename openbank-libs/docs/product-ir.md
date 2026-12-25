@@ -113,7 +113,7 @@ which product-catalog enforces separately.
 metrics surface for a service that evaluates the IR in **shadow mode**. That means
 asynchronously, off the posting path. An input reaches the shadow in one of two ways:
 
-- **Outbox row (billing).** The service writes a shadow-input row in the same transaction as
+- **Outbox row (billing, lending).** The service writes a shadow-input row in the same transaction as
   the authoritative decision, together with the frozen facts the IR needs.
 - **After-commit row pickup (interest).** The service writes nothing new. A scheduler later
   enqueues the committed decision rows themselves (accruals, capitalisations) that have no queue
@@ -124,15 +124,18 @@ what the legacy code decided.
 
 | Metric | Meaning |
 |---|---|
-| `openbank_product_shadow_inputs_total` | inputs queued, counted after the authoritative transaction commits |
+| `openbank_product_shadow_inputs_total` | inputs queued. billing and interest count after the authoritative transaction commits; lending counts the insert inside it, so a repayment that then rolls back leaves one count |
 | `openbank_product_shadow_compared_total` | inputs where the IR result was compared with the authoritative one |
 | `openbank_product_shadow_diverged_total` | comparisons that disagreed |
-| `openbank_product_shadow_not_comparable_total{reason}` | inputs that could not be compared. The `reason` is one value of the closed `ShadowNotComparable` set: no IR, revision unavailable, verification disabled, verification failed, verifier unavailable, rule unmapped, required input unknown, IR evaluation failed, or IR fact unsupported (the revision reads a fact the consumer has no read port for, so its `ir` decision mode would refuse it). A consumer calls `ProductShadowRecorder.registerEagerly(...)` for any reason an alert reads, so that reason's series exists at 0 before its first occurrence |
+| `openbank_product_shadow_not_comparable_total{reason}` | inputs that could not be compared. The `reason` is one value of the closed `ShadowNotComparable` set: no IR, revision unavailable, verification disabled, verification failed, verifier unavailable, rule unmapped, required input unknown, IR evaluation failed, or IR fact unsupported (the revision reads a fact the consumer has no read port for, so its `ir` decision mode would refuse it), pin unknown (the contract is older than the IR pin, so its IR is not known and not guessed), pin incomplete (the revision had an IR without a complete signed identity, a defect of the revision), out of scope (the legacy operation has no rule in the IR, whatever IR the contract is pinned to), or processing failed (the comparator itself failed until the attempts ran out). `ProductShadowComparedNothing` ignores no IR and pin unknown, which met no IR, and out of scope, which has its own alert. A consumer calls `ProductShadowRecorder.registerEagerly(...)` for any reason an alert reads, so that reason's series exists at 0 before its first occurrence |
+| `openbank_product_shadow_retried_total{reason}` | attempts that will be made again. lending records it and counts not-comparable once per input, at the final outcome; billing, interest and account count not-comparable at every attempt. `ProductShadowComparedNothing` reads both |
 
 Inputs arriving while `compared` stays flat is the "shadow compared nothing" state. An
 all-not-comparable shadow reads as quiet, not as broken, so it gets its own alert
 (`ProductShadowComparedNothing`), alongside `ProductShadowStalled` and
-`ProductShadowDiverged`. billing-service is the first consumer.
+`ProductShadowDiverged`. `ProductShadowOnlyOutOfScope` (severity info, 7 days) reports a consumer whose
+only decisions are ones the IR has no rule for: nothing is broken, but no evidence accrues.
+billing-service is the first consumer.
 
 ## Authoring surfaces and the toolkit (phase 5a)
 
@@ -333,7 +336,7 @@ them and does not assert zero:
 
 ## IR v2 (#14210)
 
-`irVersion: 2` is v1 plus three opt-in constructs, with its own immutable schema
+`irVersion: 2` is v1 plus opt-in constructs, with its own immutable schema
 `product-ir/v2.schema.json`. `IrVersion.SUPPORTED` is `{1, 2}`: the at-most-two
 the `product-ir-version-lifecycle` gate allows. v1 is unchanged. A v1 document
 that names a v2 key is rejected as an unknown key. The v1 canonical form writes
@@ -347,6 +350,26 @@ revision yet.
 | `interest.capitalisationRounding` | `HALF_UP` \| `DOWN` (`HALF_UP`) | `HALF_UP` rounds the accrued interest under `postingRounding`, as v1 does. `DOWN` posts only whole accrued minor units, so posted <= accrued and the carried remainder is never negative |
 | `interest.finalResidue` | `CARRY` \| `WRITE_OFF` (`CARRY`) | Applies only to the final capitalisation: `MATURE` with `CAPITALISE` or `PAY_OUT` (a `ROLL_OVER` is not final), or `CAPITALISE_INTEREST` on `onClose`. `WRITE_OFF` posts the residue `r = accrued - posted` as `ACCRUED_INTEREST_PAYABLE` against `INTEREST_EXPENSE`: debit the liability when `r > 0`, credit it when `r < 0`. Accrued interest ends at exactly 0, also when nothing could be posted. A pay-out pays the posted interest, never the residue |
 | `fees[].floor` | amount >= 0 (absent) | `CHARGE_FEE` posts `min(amount, max(balance - floor, 0))`. A non-zero uncollected part is emitted as `Notify` with template `product.fee.uncollected` and variables `feeCode`, `charged`, `uncollected` (scale-free decimal strings), so it is never dropped silently. Absent: the fee posts in full, as v1 |
+
+**Loan repayments (#20317).** Added to v2 before any v2 revision was published, so no signed
+document changed meaning. A v2 document without the section keeps its canonical bytes and hash.
+`repayment.allocationOrder` lists `FEES`, `PENALTY`, `INTEREST` and `PRINCIPAL` (1 to 4, each
+once): the ADR-0264 vocabulary. `ALLOCATE_REPAYMENT` on `prePosting` walks that order over
+`ProductState.loanDue` and emits one balanced `Post`: debit `SETTLEMENT`, credit the matching
+`LOAN_*_RECEIVABLE` per settled component.
+
+- `loanDue` holds only what is already due, before the repayment. Early settlement is a separate flow.
+- Money beyond the listed due components is a `Reject` with `REPAYMENT_EXCEEDS_DUE`. This includes a
+  debt on a component the order leaves out.
+- Missing `loanDue` fails the evaluation. It never lets a repayment through unallocated. All four
+  components must be stated; a fixture that omits or misspells one is refused.
+- Amounts must be at the currency's minor-unit scale. The interpreter posts them as given.
+- An outgoing posting is not a repayment and produces nothing.
+- The parser requires exactly one `ALLOCATE_REPAYMENT` rule without a `when`, and no `interest`,
+  `fees` or `termDeposit` section, because those post to deposit accounts.
+- Amortisation, restructuring and loan interest are not in the IR yet, and no consumer uses this section.
+- A loan revision cannot be published yet: the publish simulation's synthetic portfolio has no loan
+  accounts, so its evaluation fails and publishing is refused.
 
 **Running state within one evaluation (v2 only).** A v2 evaluation keeps a running
 deposit balance and a running accrued interest. Each emitted `Post` updates them, so
@@ -366,8 +389,8 @@ projected balance, `state.balance` plus the signed posting, which is the same va
 the `PROJECTED_BALANCE` predicate reads.
 A forfeited-interest-fraction penalty forfeits a share of the running accrued
 interest, so an accrual earlier in the same hook is included. `ACCRUE_INTEREST` is
-legal on every hook, `prePosting` included; the parser restricts only `REJECT` and
-`EARLY_WITHDRAWAL_PENALTY` to `prePosting`. Under v2 an accrual uses the snapshot
+legal on every hook, `prePosting` included; the parser restricts only `REJECT`,
+`EARLY_WITHDRAWAL_PENALTY` and `ALLOCATE_REPAYMENT` to `prePosting`. Under v2 an accrual uses the snapshot
 balance plus what the evaluation itself has already posted to the deposit. It never
 includes the pending customer posting of a `prePosting`, which may still be
 rejected. So on `prePosting` it accrues on the balance before the posting, as v1

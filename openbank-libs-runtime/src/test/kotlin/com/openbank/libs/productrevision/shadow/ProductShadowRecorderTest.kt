@@ -38,11 +38,20 @@ class ProductShadowRecorderTest {
     }
 
     @Test
+    fun `a retry is its own series and not a decision that could not be compared`() {
+        recorder.retried("VERIFIER_UNAVAILABLE")
+        val tags = arrayOf("consumer", "billing", "reason", "verifier_unavailable")
+        assertThat(count(ProductShadowRecorder.RETRIED, *tags)).isEqualTo(1.0)
+        assertThat(registry.find(ProductShadowRecorder.NOT_COMPARABLE).counters()).isEmpty()
+    }
+
+    @Test
     fun `no registry is a no-op and a malformed consumer name is refused`() {
         val silent = ProductShadowRecorder(null, "interest")
         silent.inputQueued()
         silent.compared("P", "r", diverged = true)
         silent.notComparable(ShadowNotComparable.NO_IR)
+        silent.retried("TRANSIENT_FAILURE")
         assertThatThrownBy { ProductShadowRecorder(registry, "Billing Service") }
             .isInstanceOf(IllegalArgumentException::class.java)
     }

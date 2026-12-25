@@ -1233,3 +1233,83 @@ Residual risks are the same as for the source data: no-op bureau and flat PD/LGD
 production-grade credit evidence. A cited brief can faithfully reproduce incomplete source evidence, so
 exact citations are not proof of creditworthiness. Business evaluation and real bureau/model validation
 remain mandatory before any production credit-decision support claim.
+
+## 2026-12-24 — Repayment of an amount, split by the pinned allocation order (ADR-0264 phase D)
+
+`POST /api/v1/lending/loans/{id}/repayments` adds a money-path command under the existing `lending.repay`
+action and the class roles. No new caller, credential, topic or outbound service.
+
+- **Tampering / double charge.** The split, its amounts and every reference are committed before the
+  borrower is debited, and a retry replays them. Because the ledger and transaction-service deduplicate on
+  the reference without comparing the payload, a reference is never used with a second amount: each
+  repayment has its own, and database triggers refuse to rewrite a receipt or its split.
+- **Concurrency.** The split is decided under the loan row lock, and a partial unique index allows one
+  unfinished repayment per loan. Write-off, reschedule, settlement quote, settlement and withdrawal refuse
+  while one is unfinished, so the same principal cannot leave the ledger twice.
+- **Income recognition.** Interest is accrued in full through the existing accrual intent before any part
+  of it is settled, so neither a partial payment nor the scheduled pass can recognize it again. Interest
+  that is not due yet is accrued only after the debit is confirmed.
+- **Money taken, then stuck.** Due interest is accrued before the debit. An accrual the ledger refuses with
+  exactly `ACCOUNTING_DAY_CLOSED` moves to the open bank day under the same reference, amount and value
+  date, by compare-and-set on the stored request. This cannot book twice: the ledger looks the reference up
+  before its day lock, and a closed day never reopens. Lines after the debit are dated for the open day at
+  each attempt.
+- **Repudiation.** The receipt records the authenticated actor, the bank day and the pinned order.
+- **Debit outcome.** transaction-service answers a failed transaction with 201. A repayment is confirmed
+  only by status `COMPLETED`; `FAILED` is a refusal. A 400 or 404 rejection is a refusal only when it
+  answers the single debit request ever sent; anything else stays unknown. A confirmed debit is recorded
+  and a database check then forbids the refusal.
+- **Availability of the loan.** An unfinished repayment blocks its loan. A bounded job retries it through
+  the same steps, gauges report the number and the age of unfinished repayments, and
+  `LendingRepaymentPendingTooLong` alerts on the age.
+- **Race with a backfill void.** The void compares the loan's legs with the approved plan under the loan
+  lock and commits a mark before its first ledger leg, then compares again before the loan is unwound.
+  Repayment, accrual, provisioning, write-off, reschedule and every termination step check that mark under
+  the same lock. A void that stopped half way stays marked and can always be resumed.
+- **Information disclosure.** An unknown outcome answers a fixed text on both repayment endpoints; the
+  downstream failure is only logged.
+
+Residual: some repayments stay unfinished and block the loan until someone investigates; there is no manual
+override. Without a confirmed debit: the first request had no answer and every later one is rejected; the
+transaction stays `PENDING` or was `REVERSED`; transaction-service keeps answering 403, 409 or 422. With one:
+the ledger keeps refusing a line, for example for an inactive GL account. While pods of the previous version
+still run, one of them can charge a partly settled installment in full, so the new endpoint must not be used
+until they are gone. A partial
+payment is not visible to consumers of `loan.exposure_fact` until its installment is fully paid. Loans
+originated before the order was pinned use the default order.
+
+## 2026-12-24 — Product-IR shadow comparison of repayments (ADR-0352 phase 3)
+
+Lending keeps deciding every repayment. A background job decides it again with the signed product IR of the
+loan's catalog revision and records whether the two agree. New outbound edges, both from the job only:
+`GET /api/v2/revisions/{id}` on product-catalog with the existing client identity, and OpenBao Transit
+`verify` over TLS. No new endpoint, topic or caller. The service gets its own Kubernetes ServiceAccount.
+
+- **Tampering with the decision.** No repayment reads the shadow's tables or its result, and there is no
+  setting that lets the IR decide.
+- **Forged or swapped IR.** An IR is evaluated only after its publish signature verified and only when it is
+  exactly the identity recorded on the loan at origination (product, revision, number, IR version, hash).
+  The local copy is written after that check, and a trigger refuses to change it. An accepted key that is
+  neither dual-required nor declared classical-only refuses the boot.
+- **False evidence.** What cannot be compared is counted by reason and never as agreement: an unknown pin, a
+  revision without IR, an incomplete signed identity, failed or disabled verification, a rule reading a fact lending does not supply, and
+  an installment repayment, which the IR's rule does not describe. Loans older than the pin stay unknown.
+  Only the run that holds an input's claim can write its outcome, and an outcome is counted only once written,
+  so a stalled run can neither overwrite a finished comparison nor count it twice. A failure of lending's own
+  database, the catalog or the OpenBao login is retried for about 5 days and never recorded as a verdict.
+- **Denial of service.** The input is one more insert in the transaction that commits the intent, before any
+  money moves; if it fails, that repayment fails with nothing debited. The catalog, OpenBao and the
+  comparator are never called from a repayment. A refused amount is recorded in a separate transaction after
+  the rollback, which adds one insert, or at most 2 seconds, to the latency of that refusal and cannot change it.
+- **Information disclosure.** The queue holds loan amounts but no party id. They are erased when the
+  comparison agrees or can never be made, and otherwise after 30 days; the finished row itself is deleted after 180 days. Metrics and logs carry product codes,
+  rule ids and component names, never amounts or loan ids beyond a failed capture's warning.
+- **Elevation of privilege.** The OpenBao role `lending-ir-verify` is bound to the ServiceAccount
+  `lending-service` in namespace `lending` and may only verify under the two publish keys. A consumer that
+  could sign could forge the revision it checks.
+
+Residual: a caller that repeats refused amounts under new keys adds one small row per request; the endpoint
+needs a credit role, and the rows' amounts expire. A shadow that is switched off processes nothing, which
+`ProductShadowStalled` reports; one that cannot verify compares nothing, which `ProductShadowComparedNothing`
+reports. Neither collects evidence. Rollback: `LENDING_PRODUCT_SHADOW_ENABLED=false`, or
+the previous version, which ignores V40.

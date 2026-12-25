@@ -7,6 +7,8 @@
 #   openbank_product_shadow_compared_total{consumer,product,rule_id}   decisions compared with the IR
 #   openbank_product_shadow_diverged_total{consumer,product,rule_id}   of those, the IR decided differently
 #   openbank_product_shadow_not_comparable_total{consumer,reason}      could not be compared, by reason
+#   openbank_product_shadow_retried_total{consumer,reason}             attempts to be made again (lending, which
+#                                                                      counts not_comparable at the final outcome only)
 #
 # ADR-0352 §6 asks for an alert when "the compared counter is flat while the legacy path posts". That
 # is split in two here, because the two causes need different people:
@@ -17,6 +19,12 @@
 #     nothing — verification is off or failing, or the rule mapping is incomplete.
 # A queue in which every input is not_comparable{reason="no_ir"} alerts on NEITHER: that is a product
 # whose revision carries no IR yet, i.e. a product not migrated, which is the expected state today.
+# The same holds for pin_unknown (a contract older than the IR pin, never backfilled). pin_incomplete is not
+# one of these: the revision had an IR without a complete signed identity, which is a defect to repair.
+#
+# out_of_scope is a legacy operation the IR has no rule for. The contract may well be pinned to a signed IR, so
+# it says nothing about migration. One such decision is expected; a consumer that makes no other kind collects
+# no evidence at all, and ProductShadowOnlyOutOfScope says so, over a week and at low severity.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -42,12 +50,17 @@ spec:
             summary: "{{ $labels.consumer }}: product-IR shadow queued decisions but processed none in 6h"
             description: >-
               The {{ $labels.consumer }} shadow comparator has neither compared nor classified any of the
-              legacy decisions queued in the last six hours. The scheduler is likely dead or wedged; check
-              its workflow-liveness gauge and the shadow input table's oldest PENDING row. Nothing posts
+              legacy decisions queued in the last six hours. Either every attempt is being retried (then
+              openbank_product_shadow_retried_total grows, and its reason says what is down), or the scheduler
+              is dead, wedged or switched off; check its workflow-liveness gauge and the shadow input table's
+              oldest PENDING row. Nothing posts
               differently because of this, but the switch evidence ADR-0352 §9 requires stops accruing.
         - alert: ProductShadowComparedNothing
           expr: |
-            sum by (consumer) (increase(openbank_product_shadow_not_comparable_total{reason!="no_ir"}[24h])) > 0
+            (
+              sum by (consumer) (increase(openbank_product_shadow_not_comparable_total{reason!~"no_ir|pin_unknown|out_of_scope"}[24h])) > 0
+              or sum by (consumer) (increase(openbank_product_shadow_retried_total[24h])) > 0
+            )
             unless sum by (consumer) (increase(openbank_product_shadow_compared_total[24h])) > 0
           for: 1h
           labels:
@@ -57,10 +70,26 @@ spec:
             summary: "{{ $labels.consumer }}: product-IR shadow met IR revisions but compared nothing in 24h"
             description: >-
               Inputs pinned to IR-bearing revisions are reaching the {{ $labels.consumer }} comparator, but
-              none was compared (reasons other than no_ir: verification disabled or failing, verifier
-              unreachable, revision unavailable, rule unmapped). See
-              openbank_product_shadow_not_comparable_total by reason. A shadow that compares nothing must
+              none was compared (reasons other than no_ir, pin_unknown and out_of_scope: verification disabled or
+              failing, verifier unreachable, revision unavailable, rule unmapped, pinned identity incomplete). See
+              openbank_product_shadow_not_comparable_total and openbank_product_shadow_retried_total by reason. A shadow that compares nothing must
               never read as agreement (ADR-0352 §6).
+        - alert: ProductShadowOnlyOutOfScope
+          expr: |
+            sum by (consumer) (increase(openbank_product_shadow_not_comparable_total{reason="out_of_scope"}[7d])) > 0
+            unless sum by (consumer) (increase(openbank_product_shadow_compared_total[7d])) > 0
+          for: 6h
+          labels:
+            severity: info
+          annotations:
+            subject_period: 5m
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-libs/docs/product-ir.md#shadow-comparison-phase-3"
+            summary: "{{ $labels.consumer }}: decisions are made but none was compared with the product IR in 7d"
+            description: >-
+              In the last seven days the {{ $labels.consumer }} service made decisions the product IR has no rule
+              for, and not one that could be compared (for lending: installments were repaid, but no repayment of
+              an amount was). Nothing is broken. It means the evidence ADR-0352 §9 asks for is not accruing, so
+              the time since the last divergence must not be read as agreement.
         - alert: ProductShadowDiverged
           expr: sum by (consumer, product, rule_id) (increase(openbank_product_shadow_diverged_total[1h])) > 0
           labels:

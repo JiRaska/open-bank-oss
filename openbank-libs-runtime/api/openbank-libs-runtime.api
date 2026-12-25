@@ -1921,11 +1921,13 @@ public final class com/openbank/libs/productrevision/shadow/ProductShadowRecorde
 	public static final field DIVERGED Ljava/lang/String;
 	public static final field INPUTS Ljava/lang/String;
 	public static final field NOT_COMPARABLE Ljava/lang/String;
+	public static final field RETRIED Ljava/lang/String;
 	public fun <init> (Lio/micrometer/core/instrument/MeterRegistry;Ljava/lang/String;)V
 	public final fun compared (Ljava/lang/String;Ljava/lang/String;Z)V
 	public final fun inputQueued ()V
 	public final fun notComparable (Lcom/openbank/libs/productrevision/shadow/ShadowNotComparable;)V
 	public final fun registerEagerly ([Lcom/openbank/libs/productrevision/shadow/ShadowNotComparable;)V
+	public final fun retried (Ljava/lang/String;)V
 }
 
 public final class com/openbank/libs/productrevision/shadow/ProductShadowRecorder$Companion {
@@ -1936,6 +1938,10 @@ public final class com/openbank/libs/productrevision/shadow/ShadowNotComparable 
 	public static final field IR_EVALUATION_FAILED Lcom/openbank/libs/productrevision/shadow/ShadowNotComparable;
 	public static final field IR_FACT_UNSUPPORTED Lcom/openbank/libs/productrevision/shadow/ShadowNotComparable;
 	public static final field NO_IR Lcom/openbank/libs/productrevision/shadow/ShadowNotComparable;
+	public static final field OUT_OF_SCOPE Lcom/openbank/libs/productrevision/shadow/ShadowNotComparable;
+	public static final field PIN_INCOMPLETE Lcom/openbank/libs/productrevision/shadow/ShadowNotComparable;
+	public static final field PIN_UNKNOWN Lcom/openbank/libs/productrevision/shadow/ShadowNotComparable;
+	public static final field PROCESSING_FAILED Lcom/openbank/libs/productrevision/shadow/ShadowNotComparable;
 	public static final field REVISION_UNAVAILABLE Lcom/openbank/libs/productrevision/shadow/ShadowNotComparable;
 	public static final field RULE_UNMAPPED Lcom/openbank/libs/productrevision/shadow/ShadowNotComparable;
 	public static final field VERIFICATION_DISABLED Lcom/openbank/libs/productrevision/shadow/ShadowNotComparable;

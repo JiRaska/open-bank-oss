@@ -8,8 +8,12 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.lending.application.port.out.CatalogLoanProfile
 import com.openbank.lending.application.port.out.CatalogLoanProfilePort
 import com.openbank.lending.domain.model.CatalogLoanSnapshot
+import com.openbank.lending.domain.model.ProductIrIdentity
+import com.openbank.lending.domain.model.ProductIrPin
+import com.openbank.lending.domain.model.RepaymentAllocation
 import com.openbank.libs.lending.AmortizationMethod
 import com.openbank.libs.market.OfferingMarkets
+import com.openbank.libs.product.ir.RepaymentComponent
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import io.quarkus.oidc.client.filter.OidcClientFilter
 import io.smallrye.mutiny.Uni
@@ -22,6 +26,7 @@ import jakarta.ws.rs.core.MediaType
 import org.eclipse.microprofile.rest.client.annotation.RegisterProvider
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient
 import org.eclipse.microprofile.rest.client.inject.RestClient
+import org.jboss.logging.Logger
 import java.math.BigDecimal
 import java.util.UUID
 
@@ -34,6 +39,14 @@ interface ProductCatalogLoanClient {
     @GET
     @Path("/products/{offeringId}")
     fun published(@PathParam("offeringId") offeringId: UUID): Uni<CatalogLoanRevisionResponse>
+
+    /**
+     * One immutable revision as raw JSON, for the product-IR shadow (ADR-0352 phase 3): the reader keeps
+     * every number a BigDecimal, so the hash it recomputes sees the decimals the catalog signed.
+     */
+    @GET
+    @Path("/revisions/{id}")
+    fun revisionJson(@PathParam("id") id: UUID): Uni<String>
 }
 
 @ApplicationScoped
@@ -61,7 +74,14 @@ internal fun CatalogLoanRevisionResponse.toProfile(expectedOfferingId: UUID): Ca
     val maximum = attributes.optionalDecimal("maxPrincipalAmount")
     require(minimum == null || maximum == null || minimum <= maximum) { "catalog principal range is inverted" }
     return CatalogLoanProfile(
-        snapshot = CatalogLoanSnapshot(expectedOfferingId, id, hash, schemaRef.version),
+        snapshot = CatalogLoanSnapshot(
+            expectedOfferingId,
+            id,
+            hash,
+            schemaRef.version,
+            attributes.requiredAllocationOrder(),
+            productIrPin(),
+        ),
         currency = currency,
         tenorMonths = tenor,
         method = method,
@@ -73,9 +93,40 @@ internal fun CatalogLoanRevisionResponse.toProfile(expectedOfferingId: UUID): Ca
     )
 }
 
+/**
+ * The identity of the revision's signed IR (ADR-0352 §4), read from the same answer the terms come from. An
+ * identity that is not complete is recorded as such and does not refuse the application: only the shadow
+ * comparison needs it, and that must not stop lending.
+ */
+internal fun CatalogLoanRevisionResponse.productIrPin(): ProductIrPin {
+    val behaviour = content.behaviour?.takeUnless { it.isNull || it.isMissingNode } ?: return ProductIrPin.NO_IR
+    return runCatching {
+        ProductIrPin.signed(
+            ProductIrIdentity(
+                productCode = behaviour.requiredText("productCode"),
+                revisionId = id,
+                revisionNumber = requireNotNull(number) { "the revision has no number" },
+                irVersion = behaviour.requiredInt("irVersion"),
+                revisionHash = requireNotNull(irSignature) { "the revision's IR is not signed" }
+                    .requiredText("revisionHash"),
+            ),
+        )
+    }.getOrElse { e ->
+        log.warnf("catalog revision %s: product IR identity is incomplete (%s)", id, e.message)
+        ProductIrPin.INCOMPLETE
+    }
+}
+
 private fun JsonNode.requiredText(field: String): String =
     path(field).takeIf { it.isTextual && it.asText().isNotBlank() }?.asText()
         ?: throw IllegalArgumentException("catalog attribute '$field' is required")
+
+/** Every loan pack version requires it, so a revision without a usable order is not one to lend on. */
+private fun JsonNode.requiredAllocationOrder(): List<RepaymentComponent> {
+    val order = path("allocationOrder")
+    require(order.isArray && order.all(JsonNode::isTextual)) { "catalog attribute 'allocationOrder' is required" }
+    return RepaymentAllocation.orderOf(order.map(JsonNode::asText))
+}
 
 private fun JsonNode.requiredInt(field: String): Int = requireNotNull(
     path(field).takeIf { it.isInt }?.intValue(),
@@ -99,13 +150,17 @@ data class CatalogLoanRevisionResponse(
     val content: CatalogLoanRevisionContentResponse,
     val contentHash: String?,
     val marketCountries: Set<String>? = null,
+    val number: Long? = null,
+    val irSignature: JsonNode? = null,
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class CatalogLoanSchemaRefResponse(val id: String, val version: Int)
 
 @JsonIgnoreProperties(ignoreUnknown = true)
-data class CatalogLoanRevisionContentResponse(val attributes: JsonNode)
+data class CatalogLoanRevisionContentResponse(val attributes: JsonNode, val behaviour: JsonNode? = null)
+
+private val log = Logger.getLogger(ProductCatalogLoanClient::class.java)
 
 private const val LOAN_SCHEMA_ID = "org.openbank.banking.loan"
 private const val MIN_TENOR_MONTHS = 1

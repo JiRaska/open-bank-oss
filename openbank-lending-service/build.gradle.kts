@@ -27,6 +27,8 @@ dependencies {
     implementation(libs.jackson.module.kotlin)
     implementation(libs.jackson.datatype.jsr310)
     implementation(project(":openbank-libs-domain"))
+    // The product interpreter's arithmetic, for the ADR-0352 shadow comparison only.
+    implementation(project(":openbank-libs-finance"))
     implementation(project(":openbank-libs-lending"))
     implementation(project(":openbank-libs-market"))
     implementation(project(":openbank-libs-runtime"))
@@ -93,7 +95,12 @@ tasks.withType<Test> {
     //
     // Deliberately per-module rather than a fleet default: nothing measures test heap anywhere, so
     // a global bump would be an unmeasured ratchet applied to 50 modules to fix one.
-    maxHeapSize = "2g"
+    //
+    // 2g -> 3g with the repayment allocation (#20317): the 17th distinct test profile ran the shared JVM
+    // out of heap in CI, after the tests it was added for had passed. Heap retained across Quarkus boots
+    // grows with every profile; account-service measured the same and had to fork its profile classes
+    // (#18722). The next raise here should be that fork, not a larger number.
+    maxHeapSize = "3g"
 
     // Pact rootDir + Pact Broker property forwarding centralised into
     // build-logic/src/main/kotlin/openbank.quarkus-service.gradle.kts's `tasks.withType<Test>().configureEach { }`

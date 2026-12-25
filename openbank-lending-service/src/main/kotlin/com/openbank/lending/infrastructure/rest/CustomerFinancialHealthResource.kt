@@ -107,7 +107,8 @@ class CustomerFinancialHealthResource(
     }
 
     /**
-     * Contractual monthly debt service: the next unpaid instalment of every live loan.
+     * Contractual monthly debt service: the next unpaid instalment of every live loan. The full payment
+     * even when part of it is settled: this is the size of the monthly obligation, not what is left to pay.
      *
      * Null when the party has no live loans — which is NOT the same as zero. Zero would let the
      * obligations pillar report a healthy DSTI for someone whose loans simply could not be read.

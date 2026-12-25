@@ -1,0 +1,123 @@
+# PromQL unit tests for ProductShadowComparedNothing and ProductShadowOnlyOutOfScope
+# (prometheus-rules-product-shadow.yaml, ADR-0352 §6).
+#
+# Run via openbank-infra/tests/promtool/run.sh, which unwraps `.spec` out of the SHIPPED PrometheusRule CR.
+#
+# ComparedNothing stays quiet for a revision without IR, for a contract older than the pin, and for an operation
+# outside the IR's rules, which has its own slower alert. A consumer whose old contracts all lack a pin would
+# otherwise fire this alert for as long as they live.
+evaluation_interval: 5m
+rule_files:
+  - prometheus-rules-product-shadow.yaml
+
+tests:
+  # 1. An IR was met and nothing was compared.
+  - interval: 5m
+    input_series:
+      - series: 'openbank_product_shadow_not_comparable_total{consumer="lending",reason="verification_disabled"}'
+        values: "0+1x60"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowComparedNothing",alertstate="firing",consumer="lending"})
+        eval_time: 4h
+        exp_samples:
+          - labels: '{}'
+            value: 1
+
+  # 2. The three reasons nobody can repair stay quiet, also together.
+  - interval: 5m
+    input_series:
+      - series: 'openbank_product_shadow_not_comparable_total{consumer="lending",reason="no_ir"}'
+        values: "0+1x60"
+      - series: 'openbank_product_shadow_not_comparable_total{consumer="lending",reason="pin_unknown"}'
+        values: "0+1x60"
+      - series: 'openbank_product_shadow_not_comparable_total{consumer="lending",reason="out_of_scope"}'
+        values: "0+1x60"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowComparedNothing"})
+        eval_time: 4h
+        exp_samples: []
+
+  # 3. Something was compared as well.
+  - interval: 5m
+    input_series:
+      - series: 'openbank_product_shadow_not_comparable_total{consumer="lending",reason="rule_unmapped"}'
+        values: "0+1x60"
+      - series: 'openbank_product_shadow_compared_total{consumer="lending",product="P",rule_id="r"}'
+        values: "0+1x60"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowComparedNothing"})
+        eval_time: 4h
+        exp_samples: []
+
+  # 4. An incomplete identity is a defect of the revision, so it is not one of the quiet reasons.
+  - interval: 5m
+    input_series:
+      - series: 'openbank_product_shadow_not_comparable_total{consumer="lending",reason="pin_incomplete"}'
+        values: "0+1x60"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowComparedNothing",alertstate="firing",consumer="lending"})
+        eval_time: 4h
+        exp_samples:
+          - labels: '{}'
+            value: 1
+
+  # 5. Every input is still being retried: no final outcome yet, and nothing compared either.
+  - interval: 5m
+    input_series:
+      - series: 'openbank_product_shadow_retried_total{consumer="lending",reason="verifier_unavailable"}'
+        values: "0+1x60"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowComparedNothing",alertstate="firing",consumer="lending"})
+        eval_time: 4h
+        exp_samples:
+          - labels: '{}'
+            value: 1
+
+  # 6. Retries beside successful comparisons are routine.
+  - interval: 5m
+    input_series:
+      - series: 'openbank_product_shadow_retried_total{consumer="lending",reason="verifier_unavailable"}'
+        values: "0+1x60"
+      - series: 'openbank_product_shadow_compared_total{consumer="lending",product="P",rule_id="r"}'
+        values: "0+1x60"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowComparedNothing"})
+        eval_time: 4h
+        exp_samples: []
+
+  # 7. Repayments happen for days and none is ever compared: the low-severity alert, not the warning.
+  - interval: 1h
+    input_series:
+      - series: 'openbank_product_shadow_not_comparable_total{consumer="lending",reason="out_of_scope"}'
+        values: "0+1x240"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowOnlyOutOfScope",alertstate="firing",severity="info",consumer="lending"})
+        eval_time: 9d
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="ProductShadowComparedNothing"})
+        eval_time: 9d
+        exp_samples: []
+
+  # 8. One comparison five days ago is inside the window, so there is evidence.
+  - interval: 1h
+    input_series:
+      - series: 'openbank_product_shadow_not_comparable_total{consumer="lending",reason="out_of_scope"}'
+        values: "0+1x240"
+      - series: 'openbank_product_shadow_compared_total{consumer="lending",product="P",rule_id="r"}'
+        values: "0x96 1x144"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowOnlyOutOfScope"})
+        eval_time: 9d
+        exp_samples: []
+
+  # 9. No decision outside the IR's rules: old contracts alone do not raise it.
+  - interval: 1h
+    input_series:
+      - series: 'openbank_product_shadow_not_comparable_total{consumer="lending",reason="pin_unknown"}'
+        values: "0+1x240"
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="ProductShadowOnlyOutOfScope"})
+        eval_time: 9d
+        exp_samples: []

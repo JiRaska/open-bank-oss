@@ -28,7 +28,8 @@ Třída resource je role-gated; **jednající principal je vždy ověřený JWT 
 | `/parties/{partyId}/arrears` | `GET` | `ROLE_API` | Zda je některý otevřený úvěr strany po splatnosti v účetním dni banky. Tělo je `{"overdue": boolean}`. Uzavřené, vypořádané, zrušené, stažené a odepsané úvěry se nepočítají. Engagement smaže `ARREARS` jen když toto čtení uspěje a `overdue` je false. |
 | `/loans/{id}` | `GET` | (role třídy) | 200 / 404 |
 | `/loans/{id}/schedule` | `GET` | (role třídy) | Splátkový kalendář |
-| `/loans/{id}/installments/{installmentId}/repay` | `POST` | (role třídy) | Zaznamenat splátku. 200 / 409 |
+| `/loans/{id}/installments/{installmentId}/repay` | `POST` | (role třídy) | Uhradit vše, co ze splátky zbývá, i před splatností. 200 / 409 |
+| `/loans/{id}/repayments` | `POST` | (role třídy) | Uhradit částku ze splatného dluhu (viz níže). Vyžaduje `Idempotency-Key`. 201 / 400 / 404 / 409 / 503 |
 | `/loans/{id}/writeoff` | `POST` | `ROLE_CREDIT_RISK`, `ROLE_COMPLIANCE`, `ROLE_ADMIN` | Odepsat zbývající expozici. 200 / 409 |
 | `/loans/{id}/collateral` | `POST` | (role třídy) | Evidovat zajištění. 201 / 400 |
 | `/loans/{id}/collateral` | `GET` | (role třídy) | Seznam zajištění |
@@ -66,6 +67,7 @@ historie nepovažoval za provedený přechod.
 - **Money v požadavku** — publikované schéma zůstává `{ amount: number, currency: ISO-4217 }`. Čtečka zachovává také kompatibilitu s desetinným řetězcem a starším vnořeným tvarem měny.
 - **Money v odpovědi** — dosavadní tvar je `{ amount: number, currency: { code: "EUR", defaultFractionDigits: 2 }, isNonNegative: boolean, isZero: boolean, isNegative: boolean, isPositive: boolean }`. Schéma OpenAPI `MoneyResponse` jej popisuje samostatně, aby generovaný klient nepovažoval vstupní řetězec měny za zaručený tvar odpovědi.
 - **Splátkový kalendář a výsledek splátky** — `LoanInstallment` používá stejný tvar `MoneyResponse` pro počáteční zůstatek, jistinu, úrok, splátku a konečný zůstatek.
+- **Kompenzace po další úhradě** — jistina splacená až po vystavení vyčíslení sníží kompenzaci, kterou vypořádání zaúčtuje, a to poměrně a se zaokrouhlením na celé centy dolů. Uložené vyčíslení se nemění a nikdy se nezaúčtuje víc, než kolik v něm bylo. Skutečně účtovanou kompenzaci ukazuje zápis v hlavní knize `settle-<id vyčíslení>-compensation`; když klesne na nulu, zápis nevznikne.
 - **Další peněžní odpovědi** — nabídka předčasného splacení obsahuje pět polí `MoneyResponse`; zajištění takto vrací `marketValue`. Přechody stavu úvěru vracejí `Loan` s jistinou `MoneyResponse` a postup či rozhodnutí o žádosti vrací `LoanApplicationResponse` s požadovanou částkou.
 
 Validace (aplikační služba): požadovaná částka musí být kladná, term ≥ 1 období, nominální sazba ≥ 0, identita navrhovatele neprázdná, haircut v `[0,1]`.
@@ -115,3 +117,29 @@ Zákazník, jehož žádost rozhodovací engine zamítl, může požádat o poso
 ## Identita volajícího customer-edge
 
 `POST /api/v1/lending/intake/quotes` bere stranu zákazníka z `CustomerContext.scope` nad hlavičkou `X-Customer-Party-Id`. Volající jednající za zákazníka, který hlavičku vynechá nebo pošle hodnotu, jež není UUID, dostane 400 a cenu nedostane. Kontrola pojmenovaného principála customer-edge se nemění.
+
+## Úhrada částky (ADR-0264 fáze D)
+
+`POST /loans/{id}/repayments` přijímá `{"amount": Money}`. Splatná je neuhrazená část každé splátky,
+jejíž datum splatnosti není po účetním dni banky. Částka se dělí v pořadí úhrad úvěru, které se při
+vzniku úvěru zkopírovalo z revize katalogu: jedna složka přes všechny splatné splátky od nejstarší, pak
+další. Složka, kterou pořadí neuvádí, se nikdy nehradí. Úvěr bez připnutého pořadí používá
+`FEES, PENALTY, INTEREST, PRINCIPAL`. Lending dnes neúčtuje k úvěrům poplatky ani sankce, takže u těchto
+dvou složek není nikdy nic splatné.
+
+| Stav | `error` | Význam |
+|---|---|---|
+| 201 | | Dokončeno. Opakování stejného klíče vrátí stejný doklad s `X-Idempotency-Replayed: true` |
+| 409 | `REPAYMENT_EXCEEDS_DUE` | Více, než je splatné; nic se nestrhlo. Pro předčasné splacení je vyčíslení |
+| 409 | `REPAYMENT_IN_PROGRESS` | Jiná úhrada úvěru není dokončená; nejdřív zopakujte tu |
+| 409 | `LOAN_NOT_REPAYABLE` | Úvěr je uzavřený, vypořádaný, odstoupený, zrušený, odepsaný nebo se právě stornuje |
+| 409 | `NO_DEBIT_ACCOUNT`, `DEBIT_REFUSED` | Dlužníkovi se nic nestrhlo. Pro daný klíč konečné; použijte nový |
+| 409 | `IDEMPOTENCY_KEY_REUSED` | Klíč patří úhradě jiné částky |
+| 503 | `REPAYMENT_INCOMPLETE` | Zapsáno, ale nedokončeno; peníze se mohly pohnout. Opakujte se stejným klíčem, nebo ponechte úloze obnovy |
+
+`POST /loans/{id}/installments/{installmentId}/repay` odpoví na nedokončenou úhradu stejným tělem se stavem 503.
+Jakmile ji dokončí úloha obnovy, zopakované volání vrátí 409, protože splátka už je uhrazená.
+
+Chybějící krytí obvykle nejdřív vrátí 503, ne 409. Platba se o blokaci pokouší déle než šest sekund, než to
+vzdá, a lending čeká tři. Zopakujte požadavek se stejným klíčem asi po deseti sekundách: vrátí 409
+`DEBIT_REFUSED`. Když ho nikdo nezopakuje, odmítnutí zapíše úloha obnovy.

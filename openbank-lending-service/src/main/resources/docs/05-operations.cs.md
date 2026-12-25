@@ -207,3 +207,116 @@ obnoví před expirací; bez této volby by proces dál předkládal ten starý,
 neodmítla, zatímco všechny signály expirace měřily obnovený Secret a hlásily zelenou. Po obnově
 se nový certifikát použije do hodiny, bez restartu. Gate `tls-certificate-reload` hlídá, aby
 žádná taková konfigurace nevypadla.
+
+## Nedokončené úhrady úvěru
+
+Úhrada se před stržením z účtu dlužníka zapíše jako `PENDING`. Splatný úrok, který ještě není časově
+rozlišený, se rozliší jako první; pokud se jeho účetní den mezitím uzavřel, přesune se do otevřeného dne. Když není znám výsledek stržení, zápisu do
+hlavní knihy nebo závěrečného uložení, zůstane `PENDING` a úvěr do jejího dokončení odmítá další úhrady,
+odpis, změnu splátkového kalendáře, vypořádání i odstoupení. Každé opakování použije uložené rozdělení
+i reference, takže se nic nestrhne ani nezaúčtuje dvakrát.
+
+Úloha `lending-repayment-recovery` běží každých `lending.repayment.recovery-interval` (proměnná
+`LENDING_REPAYMENT_RECOVERY_INTERVAL`, výchozí `60s`) a v jednom průchodu zopakuje nejvýše 20 úhrad. Každou
+zkusí pět minut po přijetí a pak každých pět minut. Volající může kdykoli sám zopakovat původní požadavek
+se stejným `Idempotency-Key` nebo stejné volání úhrady splátky.
+
+| Metrika (štítek `service="lending"`) | Význam |
+|---|---|
+| `openbank_lending_repayment_pending` | Počet úhrad ve stavu `PENDING` |
+| `openbank_lending_repayment_pending_oldest_age_seconds` | Stáří nejstarší z nich, 0 když žádná není |
+
+Úhrada přejde do `REFUSED` jen tehdy, když se z účtu prokazatelně nic nestrhlo: transaction-service pod její
+referencí eviduje transakci `FAILED`, nebo odmítla jediný odeslaný požadavek stavem 400 či 404. Odmítnutí po
+předchozím požadavku bez odpovědi o tom předchozím nic neříká, proto úhrada zůstane `PENDING`. Jakmile je
+vyplněné `debit_confirmed_at`, úhradu už nelze odmítnout. Dokončí se, až hlavní kniha přijme všechny řádky;
+do té doby zůstává `PENDING`.
+
+Chybějící krytí se běžně projeví jedním požadavkem bez odpovědi a následným odmítnutím, protože platba to
+vzdává déle, než lending čeká. Tyto případy samy neskončí:
+
+| Případ | `debit_confirmed_at` | Co ověřit |
+|---|---|---|
+| První požadavek na stržení zůstal bez odpovědi a každý další je odmítnut stavem 400 nebo 404 | prázdné | Zda transaction-service eviduje transakci pod `debit_reference` |
+| Transakce zůstává `PENDING` nebo `PROCESSING`, nebo je `REVERSED` | prázdné | Workflow platby, případně kdo a proč transakci stornoval |
+| transaction-service trvale odpovídá 403, 409 nebo 422 | prázdné | Oprávnění, stav účtu a co eviduje pod referencí |
+| Hlavní kniha odmítá časové rozlišení úroku z jiného důvodu než kvůli uzavřenému dni | prázdné | Důvod v logu lendingu. Nic se nestrhlo |
+| Hlavní kniha odmítá některý řádek, například kvůli neaktivnímu účtu | vyplněné | Důvod v logu lendingu. Dlužníkovi se už strhlo |
+| Úvěr opustil knihu, přestože úhrada byla otevřená | obojí | Jak k tomu došlo; žádná známá cesta to nedělá |
+
+`LendingRepaymentPendingTooLong` se spustí, když je nejstarší úhrada starší než 30 minut po dobu pěti minut.
+Řádky najdete dotazem
+`SELECT id, loan_id, source, requested_at, debit_attempts, debit_confirmed_at FROM loan_repayment WHERE status = 'PENDING'`;
+ověřte, co pod jejich referencemi eviduje transaction-service a hlavní kniha. Endpoint pro ruční uzavření
+takové úhrady neexistuje. Řádek neupravujte.
+
+Časové rozlišení úroku uloží celý požadavek na hlavní knihu do `lending_accrual_progress` ještě před
+odesláním a opakování odešle přesně tento požadavek. Když nasazení změní formát uloženého požadavku
+a některé rozlišení ještě není dokončené, nová verze ho odmítne s chybou `Persisted accrual request schema
+changed; reconciliation is required`. Úrok splátky pak zůstane nerozlišený a úhrada, která na něj čeká,
+zůstane `PENDING`.
+
+- Před takovým nasazením ověřte, že dotaz
+  `SELECT installment_id, loan_id, reference, requested_date FROM lending_accrual_progress WHERE completed_at IS NULL`
+  nic nevrací. Jinak nechte běžící verzi tato rozlišení nejdřív dokončit.
+- Pokud už k tomu došlo, vraťte se k verzi, která požadavek uložila (v mezích, které pro návrat stanoví
+  její migrace), nechte ji rozlišení dokončit a nasaďte znovu. Pokud se vrátit nelze, potřebuje nová verze
+  opravu, která přečte i starý formát.
+- Řádek neupravujte ani nemažte: hlavní kniha už pod `reference` může zápis evidovat.
+
+Storno zpětného zaúčtování označí každý úvěr v `loan_ledger_void` ještě před prvním protizápisem. Těsně
+před označením a znovu před přechodem do `UNWOUND` porovná pod zámkem úvěru jeho zápisy se schváleným
+plánem. Úvěr, který se liší, má úhradu nebo časové rozlišení úroku bez potvrzení, selže a neoznačí se.
+Označený úvěr nepřijme úhradu, časové rozlišení úroku, opravné položky, odpis, změnu kalendáře ani žádný
+krok ukončení. Značka se neodstraňuje: zápis bez odpovědi už může být v hlavní knize. Když storno skončí
+v půlce, spusťte stejný požadavek znovu, nebo navrhněte nové storno, pokud jeho datum uplynulo nebo se
+plán změnil. Pokud už některý jiný úvěr stornovat nelze, nový plán obsahuje jen označené úvěry. Do té doby
+se vykazují také jako úvěry bez opravné položky.
+
+## Stínové porovnání s produktovou IR (ADR-0352 fáze 3)
+
+O rozdělení každé úhrady rozhoduje lending sám. Každé rozhodnutí se navíc zapíše do
+`lending_product_shadow_input`, a to ve stejné transakci, která potvrzuje úhradu. `ProductShadowScheduler`
+o něm později rozhodne znovu podle produktové IR s ověřeným podpisem z té revize katalogu, na kterou je úvěr
+připnutý, a počítá shody a rozdíly. Nic neúčtuje a neexistuje režim, ve kterém by rozhodovala IR.
+
+Úhrada nikdy nečeká na katalog, OpenBao ani na porovnání. Jediný nový důvod, proč může selhat, je samotný
+zápis řádku, a to ještě před pohybem peněz. Vstup, který nelze sestavit, se zahodí a započte jako
+`input_unknown`. Úhrada odmítnutá s `REPAYMENT_EXCEEDS_DUE` se zaznamená až po vrácení své transakce,
+v samostatné transakci; když tento zápis selže, volající dostane stejné odmítnutí.
+
+| Vlastnost pod `openbank.lending.product-shadow` | Výchozí | Význam |
+|---|---|---|
+| `enabled` (`LENDING_PRODUCT_SHADOW_ENABLED`) | `true` | Zapíná porovnávání. Záznam rozhodnutí, mazání částek a mazání starých řádků běží i při vypnutí |
+| `every` (`LENDING_PRODUCT_SHADOW_EVERY`) | `5m` | Interval úlohy |
+| `batch-size`, `max-batches-per-run` | `200`, `10` | Vstupů v dávce a dávek v jednom běhu |
+| `fact-retention` | `P30D` | Stáří, po kterém se zaznamenané částky smažou bez ohledu na výsledek |
+| `evidence-retention` | `P180D` | Jak dlouho po výsledku zůstává dokončený řádek. Pod `P90D` služba odmítne start: řádky jsou důkazem pro pozdější přepnutí |
+| `verification.mode` | `disabled` | `openbao` ověřuje přes Transit rolí `lending-ir-verify`, která smí jen ověřovat (runbook 0027). `hmac` je pro vývoj a testy a v produkci odmítne start |
+
+Výsledky na řádku a `reason` metriky `openbank_product_shadow_not_comparable_total{consumer="lending"}`:
+
+| Výsledek | Význam a postup |
+|---|---|
+| `AGREED` | Stejné rozdělení podle složek, nebo částku odmítly obě strany. Částky se hned smažou |
+| `DIVERGED` | IR rozhodla jinak. `diverged_components` jmenuje složky; `DECISION` znamená, že jedna strana odmítla, `OTHER_POSTING`, že IR pohnula penězi, kterými lending nehýbe. Spustí `ProductShadowDiverged`. Částky zůstanou do konce retence |
+| `PIN_UNKNOWN` | Úvěr vznikl dřív, než se identita IR začala připínat. U starých úvěrů je to očekávané; nikdy ji nedoplňujte |
+| `NO_IR` | Revize byla vydaná bez IR |
+| `PIN_INCOMPLETE` | Revize při sjednání měla IR, ale bez úplné podepsané identity (chybí podpis nebo je některé pole vadné). Úvěr nepůjde porovnat nikdy. Revizi najdete v logu služby; opravte její vydání, aby se nové úvěry připnuly. Když log žádnou revizi neuvádí, zkontrolujte řádek úvěru a fronty: stav `SIGNED` s tímto kódem znamená poškozenou identitu uloženou v lendingu, ne chybu katalogu |
+| `OUT_OF_SCOPE` | Úhrada jedné splátky. Platí celou určenou splátku, splatnou i nesplatnou, a pořadí rozdělení nepoužívá, takže pravidlo IR o ní nic neříká. Když jsou týden jen takové úhrady, `ProductShadowOnlyOutOfScope` (info) hlásí, že důkazy nepřibývají |
+| `VERIFICATION_DISABLED` | `verification.mode` je `disabled`: neporovnává se nic |
+| `VERIFICATION_FAILED` | Podpis není platný, nebo revize z katalogu není ta, na kterou je úvěr připnutý. Prověřte jako první |
+| `REVISION_UNAVAILABLE`, `VERIFIER_UNAVAILABLE` | Katalog nebo OpenBao neodpověděly, nebo se lending do OpenBao nepřihlásil. Opakuje se, potom `…_EXHAUSTED` |
+| `TRANSIENT_FAILURE_EXHAUSTED`, `CLAIM_EXHAUSTED` | Na vstupu opakovaně selhalo samo porovnání (důvod `processing_failed`); třídu výjimky uvádí log služby |
+| `RULE_UNMAPPED`, `IR_FACT_UNSUPPORTED`, `IR_EVALUATION_FAILED` | IR nemá pravidlo pro úhradu, čte údaj, který lending nedodává, nebo ji nešlo vyhodnotit |
+| `INPUT_UNKNOWN`, `FACTS_EXPIRED` | Uložený vstup je nepoužitelný, nebo byl smazán dřív, než se porovnal |
+
+Každý vstup se zkouší nejvýš 16krát. Odstup se zdvojnásobuje od 10 minut nejvýš na 12 hodin, takže poslední
+pokus přijde asi 5 dnů po prvním. Pokus spotřebuje i běh, který spadne nebo ztratí zábor (15 minut).
+`compared` a `not_comparable` započtou vstup jednou, až když je jeho řádek hotový; každý dřívější pokus počítá
+`openbank_product_shadow_retried_total{reason}`. `openbank_product_shadow_persist_failed_total`,
+`…_lost_lease_total` a `…_touch_failed_total` počítají výsledky, které se nezapsaly, zábory, které převzal jiný
+běh, a neúspěšná prodloužení záboru.
+
+Žádný z důvodů se nepočítá jako shoda. Úloha se hlásí jako workflow `lending-product-shadow`; společné
+alerty `ProductShadowStalled`, `ProductShadowComparedNothing`, `ProductShadowOnlyOutOfScope` a `ProductShadowDiverged` ji pokrývají přes štítek.

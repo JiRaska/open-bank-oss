@@ -29,7 +29,8 @@ The resource class is role-gated; the **acting principal is always the authentic
 | `/parties/{partyId}/arrears` | `GET` | `ROLE_API` | Whether any open loan of the party is past due on the bank accounting day. Body is `{"overdue": boolean}`. Closed, settled, unwound, withdrawn and written-off loans are not counted. Engagement clears `ARREARS` only when this read succeeds and `overdue` is false. |
 | `/loans/{id}` | `GET` | (class roles) | 200 / 404 |
 | `/loans/{id}/schedule` | `GET` | (class roles) | Repayment schedule |
-| `/loans/{id}/installments/{installmentId}/repay` | `POST` | (class roles) | Record repayment. 200 / 409 |
+| `/loans/{id}/installments/{installmentId}/repay` | `POST` | (class roles) | Repay all that is left of one installment, due or not. 200 / 409 |
+| `/loans/{id}/repayments` | `POST` | (class roles) | Repay an amount of what is due (see below). Requires `Idempotency-Key`. 201 / 400 / 404 / 409 / 503 |
 | `/loans/{id}/writeoff` | `POST` | `ROLE_CREDIT_RISK`, `ROLE_COMPLIANCE`, `ROLE_ADMIN` | Write off remaining exposure. 200 / 409 |
 | `/loans/{id}/collateral` | `POST` | (class roles) | Register collateral. 201 / 400 |
 | `/loans/{id}/collateral` | `GET` | (class roles) | List collateral |
@@ -67,6 +68,7 @@ refused command for a transition.
 - **Money in requests** — the published schema remains `{ amount: number, currency: ISO-4217 }`. The reader also retains compatibility with decimal text and the legacy nested currency form.
 - **Money in responses** — the existing wire form is `{ amount: number, currency: { code: "EUR", defaultFractionDigits: 2 }, isNonNegative: boolean, isZero: boolean, isNegative: boolean, isPositive: boolean }`. The OpenAPI `MoneyResponse` schema describes it separately so generated clients do not read the request's string currency shape as a response guarantee.
 - **Repayment schedule and repayment result** — `LoanInstallment` uses that same `MoneyResponse` form for opening balance, principal, interest, payment and closing balance.
+- **Compensation after a repayment** — principal repaid after a settlement quote lowers the compensation that settlement books, in proportion and rounded down to the cent. The stored quote keeps its figures, and settlement never books more than was quoted. The fee really charged is the ledger entry `settle-<quote id>-compensation`; there is none when it drops to zero.
 - **Other monetary responses** — settlement quotes expose five `MoneyResponse` fields; collateral returns `marketValue` in that form. Loan lifecycle transitions return `Loan` with a `MoneyResponse` principal, and application advancement/decision returns `LoanApplicationResponse` with its requested amount.
 
 Validation (application service): requested amount must be positive, term ≥ 1 period, nominal rate ≥ 0, proposer identity non-blank, haircut within `[0,1]`.
@@ -149,3 +151,29 @@ The engine records the selected table versions with the application decision. Ot
 and products use their starter policies. Preserve the revisions and their command receipts during a service rollback.
 Once an approved version is in effect, coordinate any rollback with Credit Risk because reverting
 the reader would also revert the policy applied to new applications.
+
+## Repayment of an amount (ADR-0264 phase D)
+
+`POST /loans/{id}/repayments` takes `{"amount": Money}`. Due is the unpaid part of every installment
+whose due date is not after the bank accounting day. The amount is split in the loan's allocation order,
+copied from the catalog revision at origination: one component across all due installments, oldest first,
+then the next. A component the order leaves out is never paid. A loan without a pinned order uses
+`FEES, PENALTY, INTEREST, PRINCIPAL`. Lending charges no loan fees or penalties today, so nothing is ever
+due for those two.
+
+| Status | `error` | Meaning |
+|---|---|---|
+| 201 | | Complete. A replay of the same key returns the same receipt with `X-Idempotency-Replayed: true` |
+| 409 | `REPAYMENT_EXCEEDS_DUE` | More than is due; nothing was taken. Use a settlement quote to repay early |
+| 409 | `REPAYMENT_IN_PROGRESS` | Another repayment of the loan is not finished; retry that one first |
+| 409 | `LOAN_NOT_REPAYABLE` | The loan is closed, settled, withdrawn, unwound, written off or being voided |
+| 409 | `NO_DEBIT_ACCOUNT`, `DEBIT_REFUSED` | The borrower was not debited. Final for the key; use a new one |
+| 409 | `IDEMPOTENCY_KEY_REUSED` | The key belongs to a repayment of another amount |
+| 503 | `REPAYMENT_INCOMPLETE` | Committed but not finished; money may have moved. Retry with the same key, or leave it to the recovery job |
+
+`POST /loans/{id}/installments/{installmentId}/repay` answers an unfinished repayment with the same 503 body.
+Once the recovery job has finished it, repeating that call answers 409, because the installment is paid.
+
+Missing cover usually answers 503 first and not 409. The payment retries the hold for more than six seconds
+before it gives up, and lending waits three. Repeat the request with the same key after about ten seconds:
+it then answers 409 `DEBIT_REFUSED`. If nobody repeats it, the recovery job records the refusal.

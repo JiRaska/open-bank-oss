@@ -16,6 +16,7 @@ import com.openbank.libs.lending.Ifrs9Stage
 import com.openbank.libs.lending.origination.CreditProductKind
 import com.openbank.libs.lending.origination.OriginationState
 import com.openbank.libs.market.PassportMode
+import com.openbank.libs.product.ir.RepaymentComponent
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -27,6 +28,10 @@ data class CatalogLoanSnapshot(
     val revisionId: UUID,
     val contentHash: String,
     val schemaVersion: Int,
+    /** The revision's repayment allocation order; null on evidence recorded before it was pinned. */
+    val allocationOrder: List<RepaymentComponent>? = null,
+    /** The revision's signed product IR; null = unknown, see [ProductIrPin]. */
+    val productIr: ProductIrPin? = null,
 )
 
 /** Servicing and termination lifecycle of a booked loan (ADR-0028, ADR-0215 D1). */
@@ -193,6 +198,14 @@ data class Loan(
      * the repository assigns it at creation and it never changes afterwards.
      */
     val contractNumber: String? = null,
+    /**
+     * The repayment allocation order of the catalog revision this loan was originated against
+     * (ADR-0264), copied at booking and never re-read from the catalog. Null = none pinned, which
+     * means [RepaymentAllocation.DEFAULT_ORDER].
+     */
+    val allocationOrder: List<RepaymentComponent>? = null,
+    /** The signed product IR of that same revision, copied at booking; null = unknown, see [ProductIrPin]. */
+    val productIr: ProductIrPin? = null,
 )
 
 /**
@@ -202,6 +215,10 @@ data class Loan(
  * each installment's [interest] as income once its [dueDate] has arrived (IAS 1 accrual principle),
  * independent of when the cash repayment actually settles ([paid]). The flag makes that recognition
  * idempotent and keeps the cash repayment from double-counting interest income.
+ *
+ * [settledPrincipal] and [settledInterest] are what repayments have settled so far. [paid] holds
+ * exactly when both equal the scheduled amounts; whatever is still owed is the outstanding part, never
+ * [principal] or [interest] of an unpaid row.
  */
 data class LoanInstallment(
     val id: UUID = UUID.randomUUID(),
@@ -217,7 +234,43 @@ data class LoanInstallment(
     val paidAt: OffsetDateTime? = null,
     val interestAccrued: Boolean = false,
     val accruedAt: OffsetDateTime? = null,
-)
+    val settledPrincipal: Money = if (paid) principal else Money.zero(principal.currency.code),
+    val settledInterest: Money = if (paid) interest else Money.zero(interest.currency.code),
+) {
+    // Functions, not properties: a property would become a field of the published schedule JSON.
+    fun outstandingPrincipal(): Money = principal - settledPrincipal
+
+    fun outstandingInterest(): Money = interest - settledInterest
+
+    fun isPartlySettled(): Boolean = !paid && (settledPrincipal.isPositive() || settledInterest.isPositive())
+
+    /** This row after [principalPart] and [interestPart] were settled at [at]; paid once nothing is left. */
+    fun settle(principalPart: Money, interestPart: Money, at: OffsetDateTime): LoanInstallment {
+        check(!paid) { "Installment $number is already paid" }
+        val principalSettled = settledPrincipal + principalPart
+        val interestSettled = settledInterest + interestPart
+        check(principalSettled <= principal && interestSettled <= interest) {
+            "Installment $number cannot be settled beyond its scheduled amounts"
+        }
+        val full = principalSettled == principal && interestSettled == interest
+        return copy(
+            settledPrincipal = principalSettled,
+            settledInterest = interestSettled,
+            paid = full,
+            paidAt = if (full) at else null,
+        )
+    }
+}
+
+/**
+ * Principal still owed: the opening balance of the first unpaid installment, less what later
+ * installments paid out of turn and partial repayments have already taken off it.
+ */
+fun List<LoanInstallment>.outstandingPrincipal(currency: String): Money {
+    val firstUnpaid = filter { !it.paid }.minByOrNull { it.number } ?: return Money.zero(currency)
+    return filter { it.number >= firstUnpaid.number }
+        .fold(firstUnpaid.openingBalance) { owed, row -> owed - row.settledPrincipal }
+}
 
 /** Outcome of one scheduled interest-accrual pass over the live book (servicing posting loop). */
 data class AccrualOutcome(

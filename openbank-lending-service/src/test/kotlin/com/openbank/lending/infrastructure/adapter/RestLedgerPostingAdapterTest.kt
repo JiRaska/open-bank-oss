@@ -97,6 +97,37 @@ class RestLedgerPostingAdapterTest {
     }
 
     @Test
+    fun `a re-dated accrual changes only its entry date and accepts a journal booked for the earlier day`() {
+        adapter.objectMapper = com.fasterxml.jackson.module.kotlin.jacksonObjectMapper()
+        every { config.systemActorId() } returns actor
+        val first = java.time.LocalDate.parse("2026-05-30")
+        val stored = adapter.prepareAccrual(posting(PostingKind.INTEREST_ACCRUAL).copy(accountingDate = first))
+
+        val moved = adapter.redateAccrual(adapter.redateAccrual(stored, first.plusDays(1)), first.plusDays(2))
+
+        assertThat(moved.requestJson)
+            .isEqualTo(stored.requestJson.replace("\"entryDate\":\"2026-05-30\"", "\"entryDate\":\"2026-06-01\""))
+        assertThat(moved.requestJson).contains("\"valueDate\":\"2026-05-30\"")
+        assertThat(moved).isEqualTo(
+            stored.copy(accountingDate = first.plusDays(2), requestJson = moved.requestJson),
+        )
+        fun answer(day: String) {
+            every { guard.postJournal(any()) } returns Uni.createFrom().item(
+                JournalResponse(UUID.randomUUID(), stored.transactionId, "POSTED", day),
+            )
+        }
+        for (day in listOf("2026-05-30", "2026-06-01")) {
+            answer(day)
+            assertThat(adapter.postPreparedAccrual(moved).await().indefinitely().accountingDate).isEqualTo(day)
+        }
+        for (day in listOf("2026-05-29", "2026-06-02")) {
+            answer(day)
+            assertThatThrownBy { adapter.postPreparedAccrual(moved).await().indefinitely() }
+                .isInstanceOf(IllegalArgumentException::class.java)
+        }
+    }
+
+    @Test
     fun `posts a clock-dated journal built from the loan-currency GL accounts`() {
         val requestSlot: CapturingSlot<PostJournalRequest> = slot()
         every { config.systemActorId() } returns actor

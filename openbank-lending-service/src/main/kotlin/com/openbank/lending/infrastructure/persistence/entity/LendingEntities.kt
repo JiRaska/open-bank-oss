@@ -164,6 +164,26 @@ class LoanApplicationEntity : PanacheEntityBase() {
     @Column(name = "catalog_schema_version")
     var catalogSchemaVersion: Int? = null
 
+    /** V39: the pinned revision's repayment allocation order, comma separated. */
+    @Column(name = "catalog_allocation_order", length = 64)
+    var catalogAllocationOrder: String? = null
+
+    /** V40: a ProductIrState; null = nothing recorded, so the revision's IR is unknown. */
+    @Column(name = "catalog_ir_state", length = 16)
+    var catalogIrState: String? = null
+
+    @Column(name = "catalog_ir_product_code", length = 128)
+    var catalogIrProductCode: String? = null
+
+    @Column(name = "catalog_ir_revision_number")
+    var catalogIrRevisionNumber: Long? = null
+
+    @Column(name = "catalog_ir_version")
+    var catalogIrVersion: Int? = null
+
+    @Column(name = "catalog_ir_hash", length = 64)
+    var catalogIrHash: String? = null
+
     @Column(name = "proposed_by")
     var proposedBy: String = ""
 
@@ -266,6 +286,29 @@ class LoanEntity : PanacheEntityBase() {
     @Column(name = "version")
     var version: Long = 0
 
+    /** V39: comma separated; null = no order pinned. */
+    @Column(name = "allocation_order", length = 64)
+    var allocationOrder: String? = null
+
+    /** V40: a ProductIrState; null = nothing recorded, so the revision's IR is unknown. */
+    @Column(name = "product_ir_state", length = 16)
+    var productIrState: String? = null
+
+    @Column(name = "product_ir_product_code", length = 128)
+    var productIrProductCode: String? = null
+
+    @Column(name = "product_ir_revision_id", columnDefinition = "uuid")
+    var productIrRevisionId: UUID? = null
+
+    @Column(name = "product_ir_revision_number")
+    var productIrRevisionNumber: Long? = null
+
+    @Column(name = "product_ir_version")
+    var productIrVersion: Int? = null
+
+    @Column(name = "product_ir_hash", length = 64)
+    var productIrHash: String? = null
+
     @Column(name = "created_at")
     var createdAt: OffsetDateTime = OffsetDateTime.MIN
 }
@@ -315,6 +358,12 @@ class InstallmentEntity : PanacheEntityBase() {
 
     @Column(name = "accrued_at")
     var accruedAt: OffsetDateTime? = null
+
+    @Column(name = "settled_principal", precision = 20, scale = 2)
+    var settledPrincipal: BigDecimal = BigDecimal.ZERO
+
+    @Column(name = "settled_interest", precision = 20, scale = 2)
+    var settledInterest: BigDecimal = BigDecimal.ZERO
 }
 
 @Entity
@@ -447,6 +496,10 @@ class SettlementQuoteEntity : io.quarkus.hibernate.reactive.panache.kotlin.Panac
 
     @Column(name = "unapplied_credit", precision = 20, scale = 2)
     var unappliedCredit: BigDecimal = BigDecimal.ZERO
+
+    /** The part of [unappliedCredit] that pays [accruedInterest]; the rest reduces the principal. */
+    @Column(name = "unapplied_credit_interest", precision = 20, scale = 2)
+    var unappliedCreditInterest: BigDecimal = BigDecimal.ZERO
 
     @Column(name = "total", precision = 20, scale = 2)
     var total: BigDecimal = BigDecimal.ZERO

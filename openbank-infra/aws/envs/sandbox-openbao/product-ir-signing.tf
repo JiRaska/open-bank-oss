@@ -5,6 +5,7 @@
 #   billing-service  (billing)  — verify (role billing-ir-verify)
 #   interest-service (interest) — verify (role interest-ir-verify)
 #   account-service  (accounts) — verify (role account-ir-verify)
+#   lending-service  (lending)  — verify (role lending-ir-verify)
 #
 # The role names are the services' application defaults; the ServiceAccounts are the dedicated
 # ones in each service's gitops manifest. NOBODY gets create/update on transit/keys/* — the key
@@ -102,6 +103,16 @@ resource "vault_kubernetes_auth_backend_role" "account_ir_verify" {
   role_name                        = "account-ir-verify"
   bound_service_account_names      = ["account-service"]
   bound_service_account_namespaces = ["accounts"]
+  token_policies                   = [vault_policy.product_ir_verify.name]
+  token_ttl                        = 600
+  token_max_ttl                    = 600
+}
+
+resource "vault_kubernetes_auth_backend_role" "lending_ir_verify" {
+  backend                          = local.kubernetes_auth_path
+  role_name                        = "lending-ir-verify"
+  bound_service_account_names      = ["lending-service"]
+  bound_service_account_namespaces = ["lending"]
   token_policies                   = [vault_policy.product_ir_verify.name]
   token_ttl                        = 600
   token_max_ttl                    = 600
