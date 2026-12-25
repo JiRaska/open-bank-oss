@@ -578,7 +578,9 @@ spec:
           # correlation web, so disable the chart's auto-provisioned default.
           sidecar:
             image:
-              tag: 2.14.7@sha256:2118cbf17b7d50ee948b66e0f38b3ccb867ea6293fa7142bf654cdf06faddd53
+              # 2.18.1 (2026-12-23): trivy-verified free of CVE-2026-124747 (busybox) and
+              # CVE-2026-119586 (sqlite) that 2.14.7 and the chart's apk-20261222 default carry (#20297).
+              tag: 2.18.1@sha256:5ad9e6ff618ac86426de929a17837bdd049375601a74566b3fd22f1f9a6214da
             datasources:
               defaultDatasourceEnabled: false
           # The correlation backbone (ADR-0082). Every datasource cross-links to
