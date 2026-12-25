@@ -59,9 +59,5 @@
 #
 # REMOVE THIS LINE once auto-deploy has built and pushed the service.
 
-# 2026-12-17, ADR-0408 slice 4. openbank-vuln-intel-watcher is a brand-new service: its gitops
-# manifest pins the commit that introduced the module before any image exists.
-#
-# REMOVE THIS LINE once auto-deploy has built and pushed the service.
 # 2026-12-18. openbank-factoring-service (#19283): the pin precedes the first image build.
 # REMOVE THIS LINE once auto-deploy has built and pushed the service.

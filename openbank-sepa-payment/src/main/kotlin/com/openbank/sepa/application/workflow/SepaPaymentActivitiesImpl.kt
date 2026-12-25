@@ -13,6 +13,7 @@ import com.openbank.libs.fincrime.ScreeningMatchStatus
 import com.openbank.libs.fincrime.ScreeningPolicy
 import com.openbank.libs.fincrime.ScreeningRole
 import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.vertx.runOnSafeVertxContext
 import com.openbank.sepa.application.port.out.AmlCasePort
 import com.openbank.sepa.application.port.out.FraudScoreCommand
 import com.openbank.sepa.application.port.out.FraudScoringPort
@@ -25,28 +26,27 @@ import com.openbank.sepa.application.port.out.SepaBookingQuery
 import com.openbank.sepa.application.port.out.SepaBookingWrites
 import com.openbank.sepa.application.port.out.SepaPaymentOutboxMessage
 import com.openbank.sepa.application.port.out.SepaPaymentRepository
+import com.openbank.sepa.application.port.out.SepaSchemeDispatchPort
 import com.openbank.sepa.application.port.out.SettlementPort
 import com.openbank.sepa.application.port.out.SettlementUnavailableException
+import com.openbank.sepa.domain.model.SchemeVerdict
 import com.openbank.sepa.domain.model.SepaPayment
 import com.openbank.sepa.domain.model.SepaPaymentStatus
 import com.openbank.sepa.domain.model.SepaRejectReason
-import io.quarkus.vertx.VertxContextSupport
-import io.smallrye.mutiny.coroutines.asUni
 import jakarta.enterprise.context.ApplicationScoped
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Clock
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 private const val PAYMENT_STATUS_CHANGED_EVENT = "sepa.payment.status-changed"
 private const val ALERT_SANCTIONS_HIT = "SANCTIONS_HIT"
 private const val ALERT_SCREENING_UNAVAILABLE = "SCREENING_UNAVAILABLE"
 
-@Suppress("LongParameterList")
+@Suppress("LongParameterList", "TooManyFunctions")
 @ApplicationScoped
 open class SepaPaymentActivitiesImpl(
     private val paymentRepository: SepaPaymentRepository,
@@ -56,6 +56,7 @@ open class SepaPaymentActivitiesImpl(
     private val amlCasePort: AmlCasePort,
     private val fraudScoringPort: FraudScoringPort,
     private val schemeGatewayPort: SchemeGatewayPort,
+    private val schemeDispatch: SepaSchemeDispatchPort,
     private val settlementPort: SettlementPort,
     private val clock: Clock,
     private val metrics: DomainMetrics,
@@ -148,6 +149,9 @@ open class SepaPaymentActivitiesImpl(
     override fun validatePayment(paymentId: UUID): Unit = runOnVertxContext {
         val payment = paymentRepository.findById(paymentId)
             ?: error("Payment $paymentId not found during validate activity")
+        // Already validated: a retry after the commit, or a new run that finishes a held payment after the
+        // history of the first run has expired (#19423).
+        if (payment.status == SepaPaymentStatus.VALIDATED) return@runOnVertxContext
         val updated = payment.transitionTo(SepaPaymentStatus.VALIDATED, clock = clock)
         paymentRepository.update(
             payment = updated,
@@ -230,46 +234,132 @@ open class SepaPaymentActivitiesImpl(
             val dueAt = bookingQuery.pendingBookingDueAt(paymentId)
             if (dueAt != null) return@runOnVertxContext settleHeld(payment, paymentId, dueAt)
         }
-        if (!schemeSubmissionEnabled || payment.status != SepaPaymentStatus.VALIDATED) {
-            return@runOnVertxContext payment.status
+        if (payment.status != SepaPaymentStatus.VALIDATED) return@runOnVertxContext payment.status
+
+        // #19423: an answer that is already recorded is finished, never asked for again. Independent of
+        // the pilot flag, because the payment has left.
+        val recorded = schemeDispatch.find(paymentId)
+        val answer = recorded?.verdict
+        if (answer != null) {
+            return@runOnVertxContext applyAnswer(payment, answer, recorded.reasonCode, dueAt = recorded.claimedAt)
         }
+        if (!schemeSubmissionEnabled) return@runOnVertxContext payment.status
+        submitOnce(payment)
+    }
+
+    /**
+     * Claims the payment, then calls the scheme (#19423). The claim is committed first, so whatever
+     * happens next (a failed write, a timeout, a cancelled or killed worker) no later attempt submits
+     * again. Only the gateway's proof that nothing was sent releases it. Any other exception, including
+     * cancellation, leaves the claim in place and reaches Temporal, whose retry then finds the claim.
+     */
+    private suspend fun submitOnce(payment: SepaPayment): SepaPaymentStatus {
+        // PostgreSQL keeps microseconds; release and recordVerdict match the stored value exactly.
+        val claimedAt = Instant.now(clock).truncatedTo(ChronoUnit.MICROS)
+        if (!schemeDispatch.claim(payment.id, claimedAt)) return notClaimed(payment.id)
 
         val outcome = try {
             schemeGatewayPort.submit(payment)
         } catch (ex: SchemeGatewayUnavailableException) {
-            log.warnf(ex, "Scheme gateway unavailable for payment %s; holding in VALIDATED", paymentId)
-            return@runOnVertxContext SepaPaymentStatus.VALIDATED
+            if (ex.requestLeftThisProcess) {
+                log.errorf(
+                    ex,
+                    "Payment %s may have reached the scheme without a recorded answer; holding in VALIDATED. " +
+                        "It is not submitted again: reconcile it with the scheme",
+                    payment.id,
+                )
+            } else {
+                schemeDispatch.release(payment.id, claimedAt)
+                log.warnf(ex, "Scheme gateway not reached for payment %s; nothing sent, VALIDATED", payment.id)
+            }
+            return SepaPaymentStatus.VALIDATED
         }
 
-        if (outcome.accepted) {
-            return@runOnVertxContext settleAfterAcceptance(payment, paymentId)
-        } else {
-            val rejected = payment.transitionTo(
-                SepaPaymentStatus.REJECTED,
-                mapSchemeReason(outcome.reasonCode),
-                "scheme reject (pacs.002): ${outcome.reasonCode ?: "unspecified"}",
-                clock = clock,
-            )
-            paymentRepository.update(
-                payment = rejected,
-                outboxMessage = SepaPaymentOutboxMessage(
-                    aggregateId = rejected.id,
-                    eventType = PAYMENT_STATUS_CHANGED_EVENT,
-                    payload = """{"paymentId":"$paymentId","version":${rejected.revision},"status":"REJECTED",""" +
-                        """"occurredAt":"${rejected.updatedAt}","sourceService":"$SOURCE_SERVICE"}""",
-                    createdAt = Instant.now(clock),
-                ),
-            )
-            return@runOnVertxContext SepaPaymentStatus.REJECTED
+        if (!outcome.transmitted) {
+            schemeDispatch.release(payment.id, claimedAt)
+            return reject(payment, outcome.reasonCode, transmitted = false)
         }
+        val answer = if (outcome.accepted) SchemeVerdict.ACCEPTED else SchemeVerdict.REJECTED
+        recordAnswer(payment.id, claimedAt, answer, outcome.reasonCode)
+        return applyAnswer(payment, answer, outcome.reasonCode, dueAt = claimedAt)
+    }
+
+    private suspend fun notClaimed(paymentId: UUID): SepaPaymentStatus {
+        val status = paymentRepository.findById(paymentId)?.status
+            ?: error("Payment $paymentId not found after a refused scheme claim")
+        if (status == SepaPaymentStatus.VALIDATED) {
+            log.errorf(
+                "Payment %s may already have been sent to the scheme; holding in VALIDATED. " +
+                    "It is not submitted again: reconcile it with the scheme",
+                paymentId,
+            )
+        }
+        return status
+    }
+
+    /**
+     * Stores the answer on its own, so that a failure of the lifecycle write that follows can be finished
+     * by a later attempt. That write stores the answer too, so a failure here is only logged: the payment
+     * is held for an operator only when both writes fail.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun recordAnswer(paymentId: UUID, claimedAt: Instant, answer: SchemeVerdict, reasonCode: String?) {
+        try {
+            schemeDispatch.recordVerdict(paymentId, claimedAt, answer, reasonCode)
+        } catch (ex: CancellationException) {
+            throw ex
+        } catch (ex: Exception) {
+            log.errorf(ex, "Scheme answer %s for payment %s was not recorded on its own", answer, paymentId)
+        }
+    }
+
+    private suspend fun applyAnswer(
+        payment: SepaPayment,
+        answer: SchemeVerdict,
+        reasonCode: String?,
+        dueAt: Instant?,
+    ): SepaPaymentStatus = when (answer) {
+        SchemeVerdict.ACCEPTED -> settleAfterAcceptance(payment, payment.id, dueAt)
+        SchemeVerdict.REJECTED -> reject(payment, reasonCode, transmitted = true)
+    }
+
+    private suspend fun reject(payment: SepaPayment, reasonCode: String?, transmitted: Boolean): SepaPaymentStatus {
+        val source = if (transmitted) "scheme reject (pacs.002)" else "rejected before submission"
+        val rejected = payment.transitionTo(
+            SepaPaymentStatus.REJECTED,
+            mapSchemeReason(reasonCode),
+            "$source: ${reasonCode ?: "unspecified"}",
+            clock = clock,
+        )
+        val event = SepaPaymentOutboxMessage(
+            aggregateId = rejected.id,
+            eventType = PAYMENT_STATUS_CHANGED_EVENT,
+            payload = """{"paymentId":"${rejected.id}","version":${rejected.revision},"status":"REJECTED",""" +
+                """"occurredAt":"${rejected.updatedAt}","sourceService":"$SOURCE_SERVICE"}""",
+            createdAt = Instant.now(clock),
+        )
+        if (transmitted) {
+            schemeDispatch.rejectByScheme(rejected, event)
+        } else {
+            paymentRepository.update(rejected, event)
+        }
+        return SepaPaymentStatus.REJECTED
     }
 
     /**
      * ADR-0108: persist PROCESSING, call transaction-service to book funds, then advance to COMPLETED.
      * Fail-open: if settlement is unavailable the payment stays in PROCESSING for retry.
+     *
+     * [recordedDueAt] pins the booking clock and value date to the durable submission time. Finishing
+     * immediately or after recovery must use the same date, even if acceptance crosses midnight.
      */
-    private suspend fun settleAfterAcceptance(payment: SepaPayment, paymentId: UUID): SepaPaymentStatus {
+    private suspend fun settleAfterAcceptance(
+        payment: SepaPayment,
+        paymentId: UUID,
+        recordedDueAt: Instant?,
+    ): SepaPaymentStatus {
         val processing = payment.transitionTo(SepaPaymentStatus.PROCESSING, clock = clock)
+        val dueAt = recordedDueAt ?: processing.updatedAt
         bookingWrites.acceptForBooking(
             payment = processing,
             outbox = SepaPaymentOutboxMessage(
@@ -279,9 +369,10 @@ open class SepaPaymentActivitiesImpl(
                     """"occurredAt":"${processing.updatedAt}","sourceService":"$SOURCE_SERVICE"}""",
                 createdAt = Instant.now(clock),
             ),
+            dueAt = dueAt,
         )
-        // processing.updatedAt is exactly the instant acceptForBooking records as booking_first_due_at.
-        return settleHeld(processing, paymentId, processing.updatedAt)
+        // dueAt is exactly the instant acceptForBooking records as booking_first_due_at.
+        return settleHeld(processing, paymentId, dueAt)
     }
 
     /** Book an accepted PROCESSING payment; any unproven answer holds it in PROCESSING with its clock open. */
@@ -345,6 +436,9 @@ open class SepaPaymentActivitiesImpl(
                     matchedEntity = matchedEntity,
                 ),
             )
+        } catch (ex: CancellationException) {
+            // Cancelled, not failed: the next attempt opens the case under the same idempotency key.
+            throw ex
         } catch (ex: Exception) {
             log.errorf(ex, "Failed to open AML case (%s) for payment %s", alertCode, payment.id)
         }
@@ -359,15 +453,11 @@ open class SepaPaymentActivitiesImpl(
      * opened. (Surfaced by the ADR-0104 D3 sandbox e2e: every SEPA payment stuck at RECEIVED because
      * the `ScreenPayment` activity could not query the DB.)
      *
-     * [VertxContextSupport.subscribeAndAwait] establishes a fresh duplicated context, runs the supplier
-     * and subscribes the resulting [io.smallrye.mutiny.Uni] on it, then blocks the worker thread until it
-     * completes — the Temporal-activity equivalent of the request thread's ambient context. The suspend
-     * [block] is bridged to a `Uni` via mutiny-kotlin's [asUni]; `Dispatchers.Unconfined` keeps it on the
-     * duplicated-context thread until the first real suspension, so the reactive session binds correctly.
+     * [runOnSafeVertxContext] runs [block] on a fresh duplicated context and blocks the worker thread until
+     * it completes. It also brings the block back to that context after a call that completes on another
+     * thread (a retried scheme or settlement call), so the write that follows is accepted (#18759).
      */
-    protected open fun <T> runOnVertxContext(block: suspend () -> T): T = VertxContextSupport.subscribeAndAwait {
-        CoroutineScope(Dispatchers.Unconfined).async { block() }.asUni()
-    }
+    protected open fun <T> runOnVertxContext(block: suspend () -> T): T = runOnSafeVertxContext(block)
 }
 
 /**

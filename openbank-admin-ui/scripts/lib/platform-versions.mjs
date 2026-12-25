@@ -90,14 +90,16 @@ function walkYaml(dir, out = []) {
   return out
 }
 
-// Image pins found across GitOps manifests. `null` when the image is not pinned anywhere
+export const POSTGRES_IMAGE = /cloudnative-pg\/postgresql:(\d+\.\d+)(?![\d.])/g
+
+// Image pins found across GitOps manifests, comments excluded. `null` when the image is not pinned anywhere
 // (rendered "unknown (not pinned in gitops)", never a default).
 export function collectImagePins(repoRoot, re) {
   const pins = {}
   for (const file of walkYaml(path.join(repoRoot, SOURCES.gitops))) {
     const rel = path.relative(repoRoot, file)
     const seen = new Set()
-    for (const m of readCached(file).matchAll(re)) seen.add(m[1])
+    for (const m of strip(readCached(file)).matchAll(re)) seen.add(m[1])
     for (const v of seen) (pins[v] ??= []).push(rel)
   }
   const versions = Object.keys(pins)
@@ -307,7 +309,8 @@ export function derivePlatformVersions(repoRoot) {
   const kafkaVersion = parseKafkaVersion(read(SOURCES.kafka))
   const strimziVersion = parseStrimziChart(read(SOURCES.strimzi))
   const components = {
-    postgres: collectImagePins(repoRoot, /ghcr\.io\/cloudnative-pg\/postgresql:(\d+\.\d+)\b/g),
+    // Registry-agnostic: clusters pin the ECR mirror path (…/ghcr/cloudnative-pg/…), not ghcr.io.
+    postgres: collectImagePins(repoRoot, POSTGRES_IMAGE),
     valkey: collectImagePins(repoRoot, /valkey\/valkey:(\d+\.\d+\.\d+)/g),
     apicurio: collectImagePins(repoRoot, /(?:apicurio\/apicurio-registry[a-z-]*|(?:^|\/)openbank-apicurio):(\d+\.\d+\.\d+)/g),
     kafka: kafkaVersion ? { version: kafkaVersion, source: SOURCES.kafka } : null,
