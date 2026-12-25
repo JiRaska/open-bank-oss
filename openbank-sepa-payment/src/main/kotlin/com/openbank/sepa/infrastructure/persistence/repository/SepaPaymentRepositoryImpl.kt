@@ -37,6 +37,8 @@ class SepaPaymentRepositoryImpl(private val outboxRepository: SepaPaymentOutboxR
                     // A direct generic insert into a booking/terminal state is not acceptance proof.
                     it.bookingClockCovered =
                         payment.status in setOf(SepaPaymentStatus.RECEIVED, SepaPaymentStatus.VALIDATED)
+                    // Inserted by this release, so a VALIDATED row cannot have been submitted before.
+                    it.schemeDispatchTracked = if (payment.status == SepaPaymentStatus.VALIDATED) true else null
                 },
             )
                 .flatMap { outboxRepository.persistWithinCurrentTransaction(outboxMessage).replaceWith(payment) }

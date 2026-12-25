@@ -49,7 +49,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: kafka-ui
-          image: ghcr.io/kafbat/kafka-ui:v1.5.1@sha256:c0585fdfed6a9b8adedc3b0965113d4a84f292d61e58a2c7dcc603394defb7d1
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/kafbat/kafka-ui@sha256:1d8d0632f45ed48990c6580409c034b243a29f5d3e806137867584cf735da571
           ports:
             - name: http
               containerPort: 8080

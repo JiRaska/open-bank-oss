@@ -5,6 +5,7 @@
 package com.openbank.sepa.infrastructure.persistence.repository
 
 import com.openbank.sepa.application.port.out.SepaPaymentOutboxMessage
+import com.openbank.sepa.domain.model.SchemeVerdict
 import com.openbank.sepa.domain.model.SepaPayment
 import com.openbank.sepa.domain.model.SepaPaymentStatus
 import com.openbank.sepa.domain.model.SepaReturnIntent
@@ -18,6 +19,7 @@ import io.quarkus.hibernate.reactive.panache.kotlin.PanacheRepository
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.persistence.LockModeType
+import java.time.Instant
 import java.util.UUID
 
 internal suspend fun PanacheRepository<SepaPaymentEntity>.mutateReturnIntent(
@@ -61,7 +63,8 @@ internal suspend fun PanacheRepository<SepaPaymentEntity>.updateWithMessages(
     outboxMessages: List<SepaPaymentOutboxMessage>,
     outboxRepository: SepaPaymentOutboxRepositoryImpl,
     allowReturnResolution: Boolean = false,
-    acceptedBooking: Boolean = false,
+    schemeAnswer: SchemeVerdict? = null,
+    bookingDueAt: Instant = payment.updatedAt,
 ): SepaPayment = Panache.withTransaction {
     find("paymentId", payment.id).withLock(LockModeType.PESSIMISTIC_WRITE).firstResult()
         .invoke { entity ->
@@ -70,7 +73,8 @@ internal suspend fun PanacheRepository<SepaPaymentEntity>.updateWithMessages(
                 "stale SEPA payment revision ${payment.revision}; expected ${entity.revision + 1}"
             }
             SepaReturnWritePolicy.validate(entity.toDomain(), payment, allowReturnResolution)
-            entity.applyBookingAcceptance(payment, acceptedBooking)
+            entity.applySchemeDispatch(payment, schemeAnswer)
+            entity.applyBookingAcceptance(payment, schemeAnswer == SchemeVerdict.ACCEPTED, bookingDueAt)
             entity.applyLifecycleUpdate(payment)
         }
         .flatMap {

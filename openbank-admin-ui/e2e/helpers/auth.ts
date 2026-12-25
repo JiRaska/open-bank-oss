@@ -27,8 +27,19 @@ const NEXTAUTH_SECRET = process.env.NEXTAUTH_SECRET ?? 'e2e-test-secret'
 // USE_SECURE_COOKIES is false and the cookie has no `__Secure-` prefix.
 const SESSION_COOKIE_NAME = 'authjs.session-token'
 
-/** Signs a browser context in with an explicit role set, bypassing Keycloak. */
+/**
+ * Signs a browser context in with an explicit role set, bypassing Keycloak.
+ *
+ * One context holds one role set. Every server response re-issues the session cookie for the
+ * session its request carried, so a link prefetch still in flight for the old roles can overwrite
+ * a cookie set here, and the next page load runs as the old roles. Leaving the page first only
+ * narrows that window. To act as somebody else, write a second test: it gets its own context.
+ */
 export async function signInWithRoles(context: BrowserContext, baseURL: string, roles: string[]): Promise<void> {
+  const loaded = context.pages().map(page => page.url()).find(url => url !== 'about:blank')
+  if (loaded) {
+    throw new Error(`signInWithRoles() needs a context that has not loaded a page yet, but ${loaded} is open. Use a separate test (or browser context) per role.`)
+  }
   const token = await encode({
     secret: NEXTAUTH_SECRET,
     salt: SESSION_COOKIE_NAME,
