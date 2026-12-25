@@ -17,6 +17,7 @@ import jakarta.ws.rs.container.ContainerRequestContext
 import jakarta.ws.rs.core.Response
 import jakarta.ws.rs.core.UriInfo
 import org.assertj.core.api.Assertions.assertThat
+import org.eclipse.microprofile.jwt.JsonWebToken
 import org.junit.jupiter.api.Test
 import java.security.Principal
 
@@ -154,6 +155,71 @@ class VopRateLimitFilterTest {
         filter().run(context(path = "/q/health/ready"))
 
         assertThat(registry.find("openbank.vop.rate_limit.decisions").counters()).isEmpty()
+    }
+
+    /** A verified client-credentials token of [client], as the edge presents it. */
+    private fun serviceAccount(client: String) {
+        val jwt = mockk<JsonWebToken>(relaxed = true) {
+            every { name } returns "service-account-$client"
+            every { subject } returns "sub-$client"
+            every { getClaim<Any?>("azp") } returns client
+            every { getClaim<Any?>("preferred_username") } returns "service-account-$client"
+        }
+        every { identity.principal } returns jwt
+        every { identity.isAnonymous } returns false
+    }
+
+    private fun forCustomer(header: String?) = context().also {
+        every { it.getHeaderString("X-Customer-Party-Id") } returns header
+    }
+
+    @Test
+    fun `each customer of the edge has their own window`() {
+        serviceAccount("openbank-edge")
+        val edge = "service-account-openbank-edge"
+        every { limiter.isAllowed("$edge:customer:$BUSY", 60) } returns allowed(false)
+        every { limiter.isAllowed("$edge:customer:$QUIET", 60) } returns allowed(true)
+        every { limiter.isAllowed("$edge:total", 3000) } returns allowed(true)
+
+        assertThat(filter().run(forCustomer(BUSY))?.status).isEqualTo(429)
+        // A refused customer does not use up what the others share.
+        verify(exactly = 0) { limiter.isAllowed("$edge:total", any()) }
+        assertThat(filter().run(forCustomer(QUIET))).isNull()
+    }
+
+    @Test
+    fun `the edge as a whole stays bounded however many customers it names`() {
+        serviceAccount("openbank-edge")
+        every { limiter.isAllowed(match { it.contains(":customer:") }, 60) } returns allowed(true)
+        every { limiter.isAllowed("service-account-openbank-edge:total", 3000) } returns allowed(false)
+
+        assertThat(filter().run(forCustomer(QUIET))?.status).isEqualTo(429)
+    }
+
+    @Test
+    fun `nobody but the edge can pick a window with the customer header`() {
+        every { limiter.isAllowed(any(), any()) } returns allowed(true)
+        serviceAccount("openbank-services")
+        filter().run(forCustomer(QUIET))
+        principal("service-account-openbank-edge") // the right name, but not a verified token
+        filter().run(forCustomer(QUIET))
+
+        verify(exactly = 1) { limiter.isAllowed("service-account-openbank-services", 60) }
+        verify(exactly = 1) { limiter.isAllowed("service-account-openbank-edge", 60) }
+    }
+
+    @Test
+    fun `an edge call without a usable customer id keeps the edge's single window`() {
+        serviceAccount("openbank-edge")
+        every { limiter.isAllowed(any(), any()) } returns allowed(true)
+        listOf(null, "", "not-a-party").forEach { filter().run(forCustomer(it)) }
+
+        verify(exactly = 3) { limiter.isAllowed("service-account-openbank-edge", 60) }
+    }
+
+    private companion object {
+        const val BUSY = "11111111-1111-4111-8111-111111111111"
+        const val QUIET = "22222222-2222-4222-8222-222222222222"
     }
 
     private fun decisions(outcome: String): Double = registry.get("openbank.vop.rate_limit.decisions")

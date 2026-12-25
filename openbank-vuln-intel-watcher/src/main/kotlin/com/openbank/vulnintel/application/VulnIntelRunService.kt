@@ -19,6 +19,7 @@ import com.openbank.vulnintel.domain.TriageNote
 import com.openbank.vulnintel.domain.VulnFinding
 import com.openbank.vulnintel.domain.VulnIntelAudit
 import com.openbank.vulnintel.domain.VulnIntelRunResult
+import kotlinx.coroutines.delay
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -31,6 +32,8 @@ data class VulnIntelLimits(
     val maxNotesPerRun: Int,
     val maxLookupsPerRun: Int,
     val lookback: Duration,
+    /** Pause between two lookups: the broker refuses, not queues, a request that comes too soon. */
+    val fetchInterval: Duration,
 )
 
 private class RunTally {
@@ -113,12 +116,19 @@ class VulnIntelRunService(
         // At the note cap (or a kill) the rest stays unexamined, so the next run starts with it.
         var examined = 0
         for ((cve, occurrences) in lookups) {
-            if (killed || tally.recorded >= limits.maxNotesPerRun) break
+            if (!mayLookUpNext(examined, tally)) break
             examine(cve, occurrences, tally)
             examined++
         }
         tally.deferred += open.size - examined
         return result(tally, available.totalReports, open.size)
+    }
+
+    /** Waits out the broker's per-host interval; a kill that arrives during the wait still counts. */
+    private suspend fun mayLookUpNext(examined: Int, tally: RunTally): Boolean {
+        if (killed || tally.recorded >= limits.maxNotesPerRun) return false
+        if (examined > 0) delay(limits.fetchInterval.toMillis())
+        return !killed
     }
 
     private suspend fun examine(cve: String, occurrences: List<InventoryEntry>, tally: RunTally) {

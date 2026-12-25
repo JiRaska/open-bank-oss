@@ -6,6 +6,19 @@ import { describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
+// Fixed pins: which versions GitOps declares changes with every image rollout.
+vi.mock('@/lib/platform-versions', async importOriginal => {
+  const original = await importOriginal<typeof import('@/lib/platform-versions')>()
+  const postgres = { version: '18.7', source: 'a.yaml', pinnedIn: 2, otherPins: { '18.1': ['b.yaml'] } }
+  return {
+    ...original,
+    platformVersions: original.platformVersions && {
+      ...original.platformVersions,
+      components: { ...original.platformVersions.components, postgres },
+    },
+  }
+})
+
 vi.mock('@/lib/live-platform-versions', () => ({
   getPlatformView: vi.fn(async () => ({
     items: {
@@ -54,8 +67,7 @@ describe('FinOps platform lifecycle route', () => {
       expectedVersions.map(version => expect.objectContaining({ version, standardEnd: eol })),
     ))
     expect(postgres.find((c: { version: string }) => c.version === '18.6').name).toContain('50 running pods')
-    const minority = declared.find(pin => pin.version === '18.1')
-    expect(minority?.manifests).toBe(1)
+    expect(postgres.find((c: { version: string }) => c.version === '18.7').name).toContain('2 GitOps manifests')
     expect(postgres.find((c: { version: string }) => c.version === '18.1').name).toContain('1 GitOps manifest')
   })
 })

@@ -587,3 +587,27 @@ design (court notice, maker-checker), and the edge has no customer step-up write
   customer role, not scopes, and the customers realm issues no lending write scope.
 - **Condition for the app.** The app must not offer this review until a customer can attach a statement
   that the reviewer sees (#19273). Until then the review rests on the data the engine already had.
+
+## Payee verification bound into SEPA authentication (#15759, ADR-0171)
+
+Behind `openbank.edge.payee-verification.enforce`, off by default.
+
+- **Tampering: a client that claims a match.** No request field carries a result. The edge asks vop-service on
+  every call with the IBAN and name it is about to send to the rail. `payeeConfirmation` counts only when it
+  names the outcome just obtained, so "match" from a client is refused.
+- **Tampering: a signature for something else.** The challenge must be an APPROVAL challenge whose
+  `payloadSha256` covers operation, customer, account, payee, amount, currency, outcome, disclosed name and
+  confirmation, in a length-prefixed encoding. sca-service compares it when the challenge is spent. A plain
+  payment challenge, or one signed before the result changed, releases nothing. For an assistant proposal the
+  proposal's own hash is one of the inputs, so one signature covers both.
+- **Repudiation.** Each check emits `CUSTOMER_PAYEE_VERIFICATION` with outcome, confirmation and hash, and the
+  payment's audit event repeats outcome and hash. Neither carries the payee's name or IBAN. A held company
+  payment freezes the outcome in the payload, so every co-signer signs it.
+- **Information disclosure.** The holder's name is returned for a close match only (ADR-0171 section 6). The
+  payment routes add no oracle beyond `/vop/verify`; both spend the same per-customer rate limit.
+- **Denial of service.** The check has its own 4 s budget. Any failure is `unavailable`, which the customer may
+  confirm, so a vop-service outage adds a warning and never blocks payments. Residual: someone able to
+  suppress vop-service can turn a "no match" into a weaker warning; watch the share of `unavailable` in
+  `openbank_edge_payee_verification_total`.
+- **Residual.** Domestic CZK, SWIFT and standing orders are not covered.
+  Tests: `PayeeVerificationIT`, `PayeeVerificationTest`.

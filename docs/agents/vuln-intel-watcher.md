@@ -52,7 +52,8 @@ internet egress and no code path to the tracker.
 ## Limits
 
 `runs_per_day: 2` (the daily cron plus one operator retry), `tokens_per_run: 40000`, at most 25
-OSV lookups and 5 notes per run, kill switch (off by default).
+OSV lookups (one every 2.5 s, because the broker refuses a faster rate) and 5 notes per run,
+kill switch (off by default).
 
 ## Public web
 

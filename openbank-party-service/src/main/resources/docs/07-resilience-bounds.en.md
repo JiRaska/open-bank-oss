@@ -18,7 +18,11 @@ services away from its cause.
 | `card-service` | 2000 | 5000 |
 | `consent-service` | 2000 | 5000 |
 | `kyc-service` | 2000 | 5000 |
+| `lending-service` | 2000 | 5000 |
 | `transaction-service` | 2000 | 5000 |
+
+`lending-service` answers whether a party has open credit. No answer, or an answer without the field, is an error
+and never means "no credit".
 
 ## Reactive datasource pool self-heal
 
