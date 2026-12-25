@@ -934,3 +934,9 @@ only, no interactive login). The workload reads the client secret through
 - **Tampering:** before this, initiate read only booking context, so a credit to a closed account could be booked and the customer could not use the money. Initiate now refuses that credit with `422` `TARGET_ACCOUNT_NOT_CREDITABLE` before persistence. A reverse reads the refund account before the original is marked `REVERSED`, so a known refusal cannot leave the original reversed and unrefunded. A branch reverse refuses a refund account whose standing is known to deny the credit.
 - **Denial of service:** unreadable or missing standing is `503`, not a permanent closed-account refusal, so an account-service outage does not strand a credit as if the account were closed.
 - **Residual:** there is no inbound external-credit intake yet (ADR-0374). When one is added it must return a payment whose target cannot be credited, not retry the `422`. Rails that submit to a scheme before booking must reject an uncreditable in-house payee before submission; domestic-payment does that for `mayCredit: false`. A branch reverse still follows the committed route when current standing cannot be read, so an account-service outage does not strand that refund.
+
+## 2026-12-25 — The account list follows its cursor (#20454)
+
+- **Decision:** `GET /api/v1/transactions` pages by (`initiatedAt`, id), newest first. No new route, role, field or migration.
+- **Information disclosure:** the cursor is client input that names a transaction. The cursor row is read with the same account filter as the page, so a cursor of another account is refused with the same `400` as one that does not exist, and the page itself is always filtered by `accountId`. Who may ask for an account is decided by the caller and `@Authorize`, as before.
+- **Denial of service:** a further page costs one additional lookup by id. The page query reads at most `limit + 1` rows and its time bound uses the index on `initiated_at`.

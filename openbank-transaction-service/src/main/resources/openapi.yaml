@@ -39,7 +39,9 @@ info:
   # be read. The original stays COMPLETED. No request or response field changes.
   # 1.30.0 -> 1.30.1: description-only. Reverse now states that a completed booking with both a
   # source and a target account is refused outside branch mode. The 422 response already existed.
-  version: 1.30.1
+  # 1.30.1 -> 1.31.0 (#20454): additive. The account list documents its order, what `cursor` accepts and
+  # the 400 for a cursor that is malformed or not from this account. No request or response field changes.
+  version: 1.31.0
   description: BIAN-aligned transaction history, search and retrieval.
   license:
     name: Apache-2.0
@@ -55,6 +57,10 @@ paths:
     get:
       tags: [Transactions]
       summary: List transactions for an account (cursor-paginated)
+      description: >-
+        Newest first by `initiatedAt`; the transaction id decides between equal times. To read the
+        next page, repeat the request with `cursor` set to `pagination.nextCursor`. A transaction
+        booked between two requests does not move the following pages.
       operationId: listTransactions
       parameters:
         - name: accountId
@@ -70,6 +76,7 @@ paths:
             default: 20
         - name: cursor
           in: query
+          description: The `nextCursor` of the previous page of the same account
           schema:
             type: string
       responses:
@@ -79,6 +86,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TransactionPage'
+        '400':
+          description: accountId was not supplied, or the cursor is malformed or not from this account
         '403':
           $ref: '#/components/responses/Forbidden'
     post:

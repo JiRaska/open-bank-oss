@@ -72,7 +72,7 @@ Response `200` — `TransactionPage`:
 }
 ```
 
-Cursor pagination uses `libs.api.pagination.CursorEncoder`; the service fetches `limit + 1` rows to compute `hasNextPage` and emits `nextCursor` only when more pages exist. The spec still declares `hasMore` only because removing a published response property is breaking (oasdiff); the server has never sent it.
+Cursor pagination uses `libs.api.pagination.CursorEncoder`; the service fetches `limit + 1` rows to compute `hasNextPage` and emits `nextCursor` only when more pages exist. The order is `initiatedAt` descending, then the id descending, and a page starts behind the cursor's transaction, so a transaction booked between two requests neither repeats nor hides a row. The cursor must name a transaction of the same `accountId`; any other or malformed cursor is a `400`. The spec still declares `hasMore` only because removing a published response property is breaking (oasdiff); the server has never sent it.
 
 ## Search — `GET /api/v1/transactions/search`
 

@@ -658,6 +658,19 @@ class TransactionServiceTest {
     }
 
     @Test
+    fun `list transactions refuses a malformed cursor before it reads anything`(): Unit = runBlocking {
+        listOf("%%%", CursorEncoder.encode("not-a-transaction-id")).forEach { cursor ->
+            val failure = runCatching {
+                service.listTransactions(ListTransactionsQuery(UUID.randomUUID(), limit = 2, afterCursor = cursor))
+            }.exceptionOrNull()
+
+            assertThat(failure).isInstanceOf(IllegalArgumentException::class.java)
+                .hasMessage("Invalid transaction cursor")
+        }
+        coVerify(exactly = 0) { transactionRepository.findByAccountId(any(), any(), any()) }
+    }
+
+    @Test
     fun `reverseTransaction creates REVERSAL transaction and marks original as REVERSED`(): Unit = runBlocking {
         val originalSourceId = UUID.randomUUID()
         val original = transaction(

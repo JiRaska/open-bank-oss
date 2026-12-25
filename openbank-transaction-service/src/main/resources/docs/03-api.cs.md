@@ -34,7 +34,7 @@ Odpověď `200` — `TransactionPage`:
 }
 ```
 
-Cursor stránkování používá `libs.api.pagination.CursorEncoder`; služba načte `limit + 1` řádků pro výpočet `hasNextPage` a `nextCursor` vrací jen pokud existují další stránky. Spec `hasMore` dál deklaruje jen proto, že odstranění publikované vlastnosti odpovědi je breaking (oasdiff); server ho nikdy neposílal.
+Cursor stránkování používá `libs.api.pagination.CursorEncoder`; služba načte `limit + 1` řádků pro výpočet `hasNextPage` a `nextCursor` vrací jen pokud existují další stránky. Řadí se podle `initiatedAt` sestupně, pak podle id sestupně, a stránka začíná za transakcí z cursoru, takže transakce zaúčtovaná mezi dvěma požadavky žádný řádek nezopakuje ani neskryje. Cursor musí označovat transakci téhož `accountId`; jiný nebo poškozený cursor vrací `400`. Spec `hasMore` dál deklaruje jen proto, že odstranění publikované vlastnosti odpovědi je breaking (oasdiff); server ho nikdy neposílal.
 
 ## Vyhledávání — `GET /api/v1/transactions/search`
 
