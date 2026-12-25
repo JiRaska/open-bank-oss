@@ -43,6 +43,30 @@ class LedgerCallGuard(@RestClient private val ledgerClient: LedgerRestClient) {
         SyntheticTaint.TRUE_VALUE.takeIf { request.synthetic },
     )
 
+    /**
+     * The posting of a dispute refund: one bounded attempt whose answer reaches the caller as the
+     * ledger gave it, because a final refusal hands the refund to staff. Any other failure is retried
+     * by the workflow, with a growing pause and under the same idempotency key.
+     */
+    @Timeout(2000)
+    fun postRefundJournal(request: PostJournalRequest, synthetic: Boolean): Uni<JournalResponse> = if (synthetic) {
+        ledgerClient.postSyntheticJournal(request, SyntheticTaint.headerValue())
+    } else {
+        ledgerClient.postJournal(request)
+    }
+
+    /** [postRefundJournal] for a refund with booking attribution. */
+    @Timeout(2000)
+    fun postBookedRefundJournal(request: BookedJournalRequest): Uni<JournalResponse> = ledgerClient.postBookedJournal(
+        request,
+        request.journal.idempotencyKey,
+        SyntheticTaint.TRUE_VALUE.takeIf { request.synthetic },
+    )
+
+    @Retry(maxRetries = 2, delay = 300)
+    @Timeout(2000)
+    fun journalsOf(transactionId: UUID): Uni<List<JournalResponse>> = ledgerClient.getJournalsOf(transactionId)
+
     @Retry(maxRetries = 2, delay = 300)
     @Timeout(2000)
     fun reverseJournal(journalId: UUID, request: ReverseJournalRequest): Uni<JournalResponse> =

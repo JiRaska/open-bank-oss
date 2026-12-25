@@ -105,6 +105,33 @@ test_services_m2m_cannot_resolve_dispute if {
 	}
 }
 
+# --- #15759: lifecycle and refund decisions belong to staff, never to a machine or a reader ---
+
+decision_actions := {
+	"dispute.withdraw",
+	"dispute.escalate",
+	"dispute.refund.approve",
+	"dispute.refund.correct",
+	"dispute.refund.recordManual",
+	"dispute.refund.confirmManual",
+}
+
+test_staff_take_lifecycle_and_refund_decisions if {
+	every action in decision_actions {
+		every person in [operator, admin] {
+			"dispute-staff-write" in allowed_reasons with input as {"principal": person, "action": action}
+		}
+	}
+}
+
+test_nobody_else_takes_lifecycle_and_refund_decisions if {
+	every action in decision_actions {
+		every other in [edge_m2m, services_m2m, viewer, auditor, anon] {
+			count(allowed_reasons) == 0 with input as {"principal": other, "action": action}
+		}
+	}
+}
+
 # --- the write grant is action-scoped, not a dispute.* / complaint.* prefix ---
 
 test_operator_denied_unknown_dispute_write_action if {
