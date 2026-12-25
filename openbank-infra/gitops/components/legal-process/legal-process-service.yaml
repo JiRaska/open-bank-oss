@@ -27,7 +27,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: legal-process-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-legal-process-service:sandbox-ce7150b5@sha256:36f1feb2635dd753ecc859d285029a400d99dbf3244b9781b1ea2694666e10a5
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-legal-process-service:sandbox-b9d7690d@sha256:6a4e42b79ea6ec17daa4d75d3dc53e1ea57d97d43b60051efdbda8adea2ca9e2
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8191}
