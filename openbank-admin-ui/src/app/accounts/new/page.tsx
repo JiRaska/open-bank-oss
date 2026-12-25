@@ -14,7 +14,7 @@ import { PageHeader } from '@/components/ui/PageHeader'
 import { AuthGuard } from '@/components/auth/AuthGuard'
 import { PartySearch, type PartyHit } from '@/components/party/PartySearch'
 import { accountPartySelection } from '@/lib/accounts/partySelection'
-import { AccountOpeningContractError, parseAccountOpeningProducts, parseOpenedAccount, type AccountOpeningProduct } from '@/lib/accounts/openingContract'
+import { AccountOpeningContractError, parseAccountOpeningProducts, parseOpenedAccount, type AccountOpeningCatalogue } from '@/lib/accounts/openingContract'
 import { classifyBffFailure, svcUrl } from '@/lib/services/bff'
 
 
@@ -42,7 +42,7 @@ export default function NewAccountPage() {
   // interrupted response instead of opening a second account.
   const openingInFlight = useRef(false)
   const idempotencyKey = useRef<string | null>(null)
-  const [products, setProducts] = useState<AccountOpeningProduct[]>([])
+  const [{ products, withoutCurrentTerms }, setCatalogue] = useState<AccountOpeningCatalogue>({ products: [], withoutCurrentTerms: [] })
   const [productsLoading, setProductsLoading] = useState(true)
   const [productsUnavailable, setProductsUnavailable] = useState(false)
 
@@ -55,7 +55,7 @@ export default function NewAccountPage() {
         await classifyBffFailure(response.clone())
         throw new Error('catalog unavailable')
       }
-      setProducts(parseAccountOpeningProducts(await response.json()))
+      setCatalogue(parseAccountOpeningProducts(await response.json()))
     }).catch(error => {
       if (error instanceof DOMException && error.name === 'AbortError') return
       setProductsUnavailable(true)
@@ -224,6 +224,10 @@ export default function NewAccountPage() {
                 />}
                 {errors.productId && <span id="account-product-id-error" role="alert" style={{ fontSize: '11px', color: 'var(--danger)' }}>{errors.productId}</span>}
                 {!errors.productId && <span id="account-product-id-help" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{productsUnavailable ? t('Katalog není dostupný; Product ID lze zadat ručně.', 'Catalog is unavailable; enter the Product ID manually.') : t('Typ účtu a měna se převezmou z produktu.', 'Account type and currency follow the selected product.')}</span>}
+                {withoutCurrentTerms.length > 0 && <span role="status" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                  {t('Nelze otevřít, chybí platné obchodní podmínky:', 'Not available, no terms currently in force:')}{' '}
+                  {withoutCurrentTerms.map(product => `${product.name} (${product.code})`).join(', ')}
+                </span>}
               </div>
 
               <div className="field">

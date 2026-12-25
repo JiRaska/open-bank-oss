@@ -9,10 +9,10 @@ import java.time.Instant
 import java.util.UUID
 
 /** Only invoked under the lifecycle write's row lock and revision check. */
-internal fun SepaPaymentEntity.applyBookingAcceptance(payment: SepaPayment, accepted: Boolean) {
+internal fun SepaPaymentEntity.applyBookingAcceptance(payment: SepaPayment, accepted: Boolean, dueAt: Instant) {
     if (accepted) {
         val next = SepaBookingClock(bookingFirstDueAt, bookingProvenAt, bookingTransactionId)
-            .accepted(SepaPaymentStatus.valueOf(status), payment.status, payment.updatedAt)
+            .accepted(SepaPaymentStatus.valueOf(status), payment.status, dueAt)
         bookingFirstDueAt = next.firstDueAt
         bookingClockCovered = true
     } else if (bookingFirstDueAt == null &&

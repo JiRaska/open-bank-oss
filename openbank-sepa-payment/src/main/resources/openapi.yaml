@@ -28,7 +28,9 @@ info:
   # 1.14 -> 1.15 (#11588): additive verified makerActorKind on approval responses.
   # ADR-0227 D1: additive projection fields (summary, domain, amount, currency, riskClass,
   # payloadRef — all optional) on ApprovalResponse; no breaking change.
-  version: 1.18.0
+  # 1.18 -> 1.19 (#19423): additive — the status transition documents its 409, including a payment that
+  # may already have been sent to the scheme.
+  version: 1.19.0
   description: >-
     SEPA credit transfer lifecycle — create, query, status transitions. On create, debtor and
     creditor names are synchronously screened against the sanctions lists (ADR-0032): a clean payment
@@ -237,6 +239,16 @@ paths:
                 $ref: '#/components/schemas/SepaPaymentResponse'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          description: >-
+            The transition is refused and the payment is unchanged. Either the status model does not
+            allow it, the payment changed at the same time, or the payment may already have been sent to
+            the scheme (#19423). Such a payment cannot be cancelled, and it is rejected only when the scheme
+            itself rejected it. This covers a PROCESSING payment, which the scheme has accepted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
 
   /api/v1/sepa-payments/approvals:
     get:

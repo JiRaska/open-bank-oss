@@ -38,7 +38,8 @@ gh workflow run auto-deploy.yml -f services=vop-service
 |---|---|---|
 | `openbank.vop.domestic-iban-prefixes` | `CZ` | Prefixy zemí IBAN, na které umíme odpovědět sami. Cokoli jiného → `no_data`/`no_scheme_connectivity`. |
 | `openbank.vop.max-edit-distance` | `1` | Levenshteinův rozpočet pro `close_match` tolerantní k překlepu. |
-| `openbank.vop.rate-limit.requests-per-minute` | `60` | Na volajícího. |
+| `openbank.vop.rate-limit.requests-per-minute` | `60` | Na volajícího; u customer-edge na zákazníka. |
+| `openbank.vop.rate-limit.edge-total-per-minute` | `3000` | Všichni zákazníci edge dohromady. |
 | `openbank.vop.rate-limit.enabled` | `true` | Vypínat jen pro lokální vývoj. |
 
 ## Rate limit je bezpečnostní kontrola, ne řízení propustnosti
