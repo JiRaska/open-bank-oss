@@ -212,6 +212,9 @@ class CustomerEdgeResource(
     @Inject
     lateinit var businessApprovals: BusinessPaymentApprovals
 
+    @Inject
+    lateinit var payeeVerification: PayeeVerification
+
     /** Feature flags this build publishes (#10281); a resource built by hand in a test has none. */
     @Inject
     lateinit var edgeFeatures: EdgeFeatures
@@ -3770,7 +3773,14 @@ class CustomerEdgeResource(
                     origin,
                 )
             "SEPA_PAYMENT" ->
-                initiateSepaPayment(proposal.sepaBody(objectMapper), idempotencyKey, scaChallengeId, binding, origin)
+                initiateSepaPayment(
+                    proposal.sepaBody(objectMapper),
+                    idempotencyKey,
+                    scaChallengeId,
+                    binding,
+                    origin,
+                    payeeConfirmation = extractTextField(objectMapper, body, PAYEE_CONFIRMATION),
+                )
             CustomerMcpProposal.OWN_ACCOUNT_TRANSFER -> {
                 val destination = requireNotNull(proposal.destinationAccountId)
                 val transfer = TransferRequest(
@@ -3925,15 +3935,25 @@ class CustomerEdgeResource(
         body: String,
         @HeaderParam("Idempotency-Key") idempotencyKey: String?,
         @HeaderParam("X-SCA-Challenge-Id") scaChallengeId: String?,
-    ): Response = initiateSepaPayment(body, idempotencyKey, scaChallengeId)
+    ): Response = initiateSepaPayment(
+        body,
+        idempotencyKey,
+        scaChallengeId,
+        payeeConfirmation = extractTextField(objectMapper, body, PAYEE_CONFIRMATION),
+    )
 
-    /** SEPA counterpart of [initiateDomesticPayment]; same additive-only [scaBinding] rule. */
+    /**
+     * SEPA counterpart of [initiateDomesticPayment]; same additive-only [scaBinding] rule.
+     * [payeeConfirmation] is the customer's answer to the payee verification (#15759).
+     */
+    @Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod") // ordered, audited rail steps
     internal fun initiateSepaPayment(
         body: String,
         idempotencyKey: String?,
         scaChallengeId: String?,
         scaBinding: ProposalScaBinding? = null,
         initiationOrigin: (() -> Map<String, Any?>)? = null,
+        payeeConfirmation: String? = null,
     ): Response {
         val customer = customer()
         val debtor = parseDebtorAccountId(objectMapper, body)?.let { runCatching { UUID.fromString(it) }.getOrNull() }
@@ -3952,6 +3972,21 @@ class CustomerEdgeResource(
         val amount = extractAmountField(objectMapper, body) ?: return badRequest("Missing amount")
         val currency = extractTextField(objectMapper, body, "currency") ?: "EUR"
         val creditorIban = extractTextField(objectMapper, body, "creditorIban")
+        val payee = when (
+            val decision = verifyPayeeOf(
+                customer,
+                "payments.sepa",
+                enriched,
+                amount,
+                currency,
+                payeeConfirmation,
+                scaBinding,
+            )
+        ) {
+            is PayeeDecision.Refused -> return decision.response
+            is PayeeDecision.Bound -> decision
+            null -> null
+        }
         if (customer.actingFor != null) {
             holdForApproval(
                 customer,
@@ -3964,12 +3999,14 @@ class CustomerEdgeResource(
                     extractTextField(objectMapper, body, "reference"),
                     debtor.toString(),
                     enriched,
+                    payeeVerification = payee?.result?.asMap(),
                 ),
                 scaChallengeId,
                 "payments.sepa",
+                payee,
             )?.let { return it }
         }
-        scaGate(scaChallengeId, customer, amount, currency, creditorIban, "payments.sepa", scaBinding)?.let {
+        scaGate(scaChallengeId, customer, amount, currency, creditorIban, "payments.sepa", scaBinding, payee)?.let {
             return it
         }
         // ADR-0400 D7: resolved only now, after the SCA gate ran the proposal's approve CAS.
@@ -3980,7 +4017,7 @@ class CustomerEdgeResource(
             railBody,
             idempotencyKey,
         )
-        auditPayment(resp, customer, "payments.sepa", amount, currency, creditorIban, scaChallengeId)
+        auditPayment(resp, customer, "payments.sepa", amount, currency, creditorIban, scaChallengeId, payee = payee)
         return resp
     }
 
@@ -3995,7 +4032,7 @@ class CustomerEdgeResource(
     @Authorize(action = "customer.payments.initiate")
     @Blocking
     // + the #10281 multi-signature hold branch; the rail steps stay inline and in order.
-    @Suppress("CyclomaticComplexMethod")
+    @Suppress("CyclomaticComplexMethod", "LongMethod")
     fun createSepaInstant(
         body: String,
         @HeaderParam("Idempotency-Key") idempotencyKey: String?,
@@ -4019,11 +4056,19 @@ class CustomerEdgeResource(
             ?: return badRequest("Missing creditorName")
         val amount = extractAmountField(objectMapper, body) ?: return badRequest("Missing amount")
         val currency = extractTextField(objectMapper, body, "currency") ?: "EUR"
+        val key = idempotencyKey?.takeIf { it.isNotBlank() } ?: "scti-$debtor-$creditorIban-$amount"
+        val request = buildSctInstRequest(
+            body, key, debtor.toString(), debtorIban, debtorName, creditorIban, creditorName, amount, currency,
+        )
+        val confirmation = extractTextField(objectMapper, body, PAYEE_CONFIRMATION)
+        val payee = when (
+            val decision = verifyPayeeOf(customer, "payments.sepaInstant", request, amount, currency, confirmation)
+        ) {
+            is PayeeDecision.Refused -> return decision.response
+            is PayeeDecision.Bound -> decision
+            null -> null
+        }
         if (customer.actingFor != null) {
-            val held = buildSctInstRequest(
-                body, idempotencyKey?.takeIf { it.isNotBlank() } ?: "scti-$debtor-$creditorIban-$amount",
-                debtor.toString(), debtorIban, debtorName, creditorIban, creditorName, amount, currency,
-            )
             holdForApproval(
                 customer,
                 HeldPayment(
@@ -4034,24 +4079,39 @@ class CustomerEdgeResource(
                     creditorName,
                     extractTextField(objectMapper, body, "reference"),
                     debtor.toString(),
-                    held,
+                    request,
+                    payeeVerification = payee?.result?.asMap(),
                 ),
                 scaChallengeId,
                 "payments.sepaInstant",
+                payee,
             )?.let { return it }
         }
-        scaGate(scaChallengeId, customer, amount, currency, creditorIban, "payments.sepaInstant")?.let { return it }
-        val key = idempotencyKey?.takeIf { it.isNotBlank() } ?: "scti-$debtor-$creditorIban-$amount"
-        val request = buildSctInstRequest(
-            body, key, debtor.toString(), debtorIban, debtorName, creditorIban, creditorName, amount, currency,
-        )
+        scaGate(
+            scaChallengeId,
+            customer,
+            amount,
+            currency,
+            creditorIban,
+            "payments.sepaInstant",
+            payee = payee,
+        )?.let { return it }
         val resp = upstream.post(
             "$sepaInstantServiceUrl/api/v1/sepa-instant",
             customer.partyId.toString(),
             request,
             key,
         )
-        auditPayment(resp, customer, "payments.sepaInstant", amount, currency, creditorIban, scaChallengeId)
+        auditPayment(
+            resp,
+            customer,
+            "payments.sepaInstant",
+            amount,
+            currency,
+            creditorIban,
+            scaChallengeId,
+            payee = payee,
+        )
         return resp
     }
 
@@ -6303,6 +6363,7 @@ class CustomerEdgeResource(
         creditor: String?,
         scaChallengeId: String?,
         debit: DebitAuthority? = null,
+        payee: PayeeDecision.Bound? = null,
     ) = audit.emit(
         eventType = "CUSTOMER_PAYMENT_INITIATED",
         partyId = customer.partyId.toString(),
@@ -6317,8 +6378,39 @@ class CustomerEdgeResource(
             // EdgeAuditPublisher drops null-valued details, so a direct payment emits neither key.
             "onBehalfOf" to debit?.onBehalfOf?.toString(),
             "delegationId" to debit?.delegationId,
+            "payeeVerification" to payee?.result?.outcome?.wire,
+            "payeeVerificationSha256" to payee?.payloadSha256,
         ),
     )
+
+    /** The payee and the account exactly as [railRequest] will carry them; null when the switch is off. */
+    @Suppress("LongParameterList")
+    private fun verifyPayeeOf(
+        customer: CustomerIdentity,
+        operation: String,
+        railRequest: String,
+        amount: String,
+        currency: String,
+        confirmation: String?,
+        proposal: ProposalScaBinding? = null,
+    ): PayeeDecision? {
+        // `isInitialized`: hand-built test resources only; CDI always injects it.
+        if (!this::payeeVerification.isInitialized) return null
+        val rail = objectMapper.readTree(railRequest)
+        return payeeVerification.decide(
+            customer,
+            PayeeCheckRequest(
+                operation,
+                rail.path("debtorAccountId").asText(),
+                rail.path("creditorIban").asText(),
+                rail.path("creditorName").asText(),
+                amount,
+                currency,
+            ),
+            confirmation,
+            proposal?.linking,
+        )
+    }
 
     /**
      * Business multi-signature hold (#10281). Null — continue on the unchanged single-signature path
@@ -6330,10 +6422,19 @@ class CustomerEdgeResource(
         payment: HeldPayment,
         scaChallengeId: String?,
         operation: String,
+        payee: PayeeDecision.Bound? = null,
     ): Response? {
         if (customer.actingFor == null || !this::businessApprovals.isInitialized) return null
         return businessApprovals.hold(customer, payment, scaChallengeId) {
-            scaGate(scaChallengeId, customer, payment.amount, payment.currency, payment.creditor, operation)
+            scaGate(
+                scaChallengeId,
+                customer,
+                payment.amount,
+                payment.currency,
+                payment.creditor,
+                operation,
+                payee = payee,
+            )
         }
     }
 
@@ -6342,6 +6443,10 @@ class CustomerEdgeResource(
      * challenge that sca-service can atomically VERIFY (approved + device-signed + dynamic
      * linking matches THIS amount/currency/creditor) and CONSUME (single-use). Returns null
      * when the gate is open; an error Response (403, with an audited refusal) otherwise.
+     *
+     * With [payee] the challenge must also cover the bank's payee verification (#15759): its
+     * linking replaces the proposal's payload hash, which it already contains, and both refusals
+     * tell the app what to show and what to raise the challenge over.
      */
     @Suppress("LongParameterList")
     private fun scaGate(
@@ -6352,6 +6457,7 @@ class CustomerEdgeResource(
         creditor: String?,
         operation: String,
         binding: ProposalScaBinding? = null,
+        payee: PayeeDecision.Bound? = null,
     ): Response? {
         val challengeId = scaChallengeId?.let { runCatching { UUID.fromString(it.trim()) }.getOrNull() }
         if (challengeId == null) {
@@ -6362,10 +6468,7 @@ class CustomerEdgeResource(
                 result = "DENIED",
                 details = mapOf("reason" to "SCA_REQUIRED", "amount" to amount, "currency" to currency),
             )
-            return Response.status(Response.Status.FORBIDDEN)
-                .entity("""{"error":"Strong customer authentication required","code":"SCA_REQUIRED"}""")
-                .type(MediaType.APPLICATION_JSON)
-                .build()
+            return ScaConsume.required(payee?.body.orEmpty())
         }
         // The challenge was raised and decided by the human (SCA is theirs, not the entity's).
         // amount is null only for an SDD mandate (#10281): it has no amount, and its challenge links none.
@@ -6377,7 +6480,7 @@ class CustomerEdgeResource(
             customer.human,
             // extraLinking is ADDED last and can never overwrite the payment fields: dynamic linking
             // over amount + payee stays mandatory whatever a caller passes.
-            binding?.linking.orEmpty().filterKeys { it !in PAYMENT_LINKING_KEYS } +
+            (binding?.linking.orEmpty() + payee?.linking.orEmpty()).filterKeys { it !in PAYMENT_LINKING_KEYS } +
                 mapOf("amount" to amount, "currency" to currency, "creditor" to creditor),
         )
         if (consume.statusInfo.family != Response.Status.Family.SUCCESSFUL) {
@@ -6394,10 +6497,7 @@ class CustomerEdgeResource(
                     "scaError" to (consume.entity as? String)?.take(AUDIT_DETAIL_MAX_CHARS),
                 ),
             )
-            return Response.status(Response.Status.FORBIDDEN)
-                .entity("""{"error":"Strong customer authentication failed","code":"SCA_REJECTED"}""")
-                .type(MediaType.APPLICATION_JSON)
-                .build()
+            return ScaConsume.rejected(payee?.body.orEmpty())
         }
         // ADR-0383 D6: the proposal's store CAS runs HERE — after SCA, before any payment is sent.
         return binding?.challengeSpent()
@@ -6763,6 +6863,9 @@ class CustomerEdgeResource(
         private const val MCP_ACTIVITY_MAX_LIMIT = 100
         private val MCP_ACTIVITY_LIMIT = Regex("^[0-9]{1,3}$")
         private const val MCP_PROPOSAL_APP_ONLY = "Proposals can only be viewed and approved in the bank app"
+
+        /** The request field in which the customer confirms the payee result they were shown. */
+        private const val PAYEE_CONFIRMATION = "payeeConfirmation"
         internal val PAYMENT_LINKING_KEYS = setOf("amount", "currency", "creditor", "partyId")
 
         private val CURRENCY_CODE = Regex("^[A-Z]{3}$")

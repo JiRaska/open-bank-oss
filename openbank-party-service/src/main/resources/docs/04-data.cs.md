@@ -106,14 +106,20 @@ Flyway, neměnné forward-only skripty (`db/migration/`):
 | `party_id` | pseudonymní identifikátor |
 | `pep_flag`, `risk_rating`, `fatca_status`, `crs_status` | zvláštní compliance metadata |
 
-Klasifikace dat služby je **restricted** (`governance.yaml`). **Rodné číslo se zde záměrně NEUKLÁDÁ** — zůstává šifrované v `pid-service`, nikdy se neduplikuje jako plaintext ani není vyhledatelné (GDPR minimalizace dat, scope poznámka ADR-0055).
+Klasifikace dat služby je **restricted** (`governance.yaml`). `tax_id` může obsahovat **rodné číslo** a je uložené čitelně, dokud neskončí zavedení šifrování; viz `06-compliance.md`, Minimalizace dat.
+
+| Sloupec (V32) | Obsah |
+|---|---|
+| `tax_id_ciphertext` | obálka Transit, při šifrování svázaná s id party |
+| `tax_id_blind_index`, `tax_id_index_key_version` | klíčovaný HMAC normalizované hodnoty pro přesné hledání |
+| `tax_id_verified_at` | kdy se šifrovaný text otevřel a shodoval se s `tax_id` |
 
 ## Výmaz (GDPR čl. 17)
 
 `PartyRepositoryImpl.anonymize(id)` v transakci:
 - `legal_name = "ANONYMIZED"`
 - `email = "erased-<random-uuid>@erased.invalid"` (zachová splnitelnost UNIQUE omezení, nekorelovatelné)
-- `phone, trading_name, date_of_birth, nationality, tax_id, registration_number, address_*` → null
+- `phone, trading_name, date_of_birth, nationality, tax_id*, registration_number, address_*` → null
 - `status = CLOSED`, `updated_at = now()`
 
 Poté se emituje `PARTY_ERASED`, aby downstream konzumenti mohli vymazat své projekce.

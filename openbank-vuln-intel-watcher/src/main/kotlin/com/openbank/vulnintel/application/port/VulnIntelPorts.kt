@@ -8,11 +8,15 @@ package com.openbank.vulnintel.application.port
 import com.openbank.vulnintel.domain.FindingDisposition
 import com.openbank.vulnintel.domain.InventoryEntry
 import com.openbank.vulnintel.domain.InventorySnapshot
+import com.openbank.vulnintel.domain.LastRun
+import com.openbank.vulnintel.domain.RecordedFinding
+import com.openbank.vulnintel.domain.RunOutcome
 import com.openbank.vulnintel.domain.SourceFetch
 import com.openbank.vulnintel.domain.TriageNote
 import com.openbank.vulnintel.domain.VulnFinding
 import com.openbank.vulnintel.domain.VulnIntelAudit
 import java.time.Instant
+import java.util.UUID
 
 /** The running-image inventory (ADR-0408 D1). Never throws: a failure is [InventorySnapshot.Unavailable]. */
 interface InventoryPort {
@@ -24,7 +28,7 @@ interface WebFetchPort {
     suspend fun fetch(url: String): SourceFetch
 }
 
-/** The model step. It writes the note; it is never asked whether to file. Null = no usable answer. */
+/** The model step. It writes the note; it is never asked whether to record. Null = no usable answer. */
 interface TriageNotePort {
     suspend fun draft(vulnId: String, occurrences: List<InventoryEntry>, advisory: SourceFetch): TriageNote?
 
@@ -35,24 +39,6 @@ interface TriageNotePort {
     val maxTokensPerCall: Int
 }
 
-/**
- * draft.ticket — the ONLY write this agent has: comment on the open `VEX triage: <CVE>` issue for
- * the CVE if one exists, else create one issue. Never a PR, never a VEX file.
- */
-interface TriageIssuePort {
-    suspend fun fileOrComment(finding: VulnFinding, createAllowed: Boolean): IssueResult
-}
-
-sealed interface IssueResult {
-    data class Filed(val url: String) : IssueResult
-
-    data class Commented(val url: String) : IssueResult
-
-    data class Duplicate(val url: String) : IssueResult
-
-    data class NotFiled(val reason: String) : IssueResult
-}
-
 /** The OPA sidecar decision for `draft.ticket` (ADR-0031 D9 tier/resource grant). Fails closed. */
 interface DraftTicketPolicyPort {
     suspend fun decide(): PolicyVerdict
@@ -61,15 +47,17 @@ interface DraftTicketPolicyPort {
 data class PolicyVerdict(val allow: Boolean, val reason: String)
 
 interface VulnIntelStatePort {
-    /** The issue an earlier run filed, commented or reused for this fingerprint, if any. */
-    suspend fun issueFor(fingerprint: String): String?
+    /** Whether an earlier run stored this fingerprint WITH a note. One without is tried again. */
+    suspend fun hasNote(fingerprint: String): Boolean
 
-    suspend fun recordFinding(
-        finding: VulnFinding,
-        disposition: FindingDisposition,
-        issueUrl: String?,
-        audit: VulnIntelAudit,
-    )
+    /** Audit row, and for a VISIBLE disposition the proposal itself: this store is its only destination. */
+    suspend fun recordFinding(finding: VulnFinding, disposition: FindingDisposition, audit: VulnIntelAudit)
+
+    /** The newest visible row of each CVE, newest first, at most [limit] CVEs. */
+    suspend fun recordedFindings(limit: Int): List<RecordedFinding>
+
+    /** The latest started run, or null if none ever started. */
+    suspend fun lastRun(): LastRun?
 
     suspend fun runsStartedSince(since: Instant): Int
 
@@ -83,5 +71,8 @@ interface VulnIntelStatePort {
     /** Record that [vulnId] was examined at [at] with [outcome] (UNVERIFIED, NOT_RELEVANT, RELEVANT). */
     suspend fun recordExamined(vulnId: String, outcome: String, at: Instant)
 
-    suspend fun recordRunStart(at: Instant)
+    /** Returns the run's id, for [recordRunEnd]. */
+    suspend fun recordRunStart(at: Instant): UUID
+
+    suspend fun recordRunEnd(id: UUID, at: Instant, outcome: RunOutcome, reason: String?)
 }

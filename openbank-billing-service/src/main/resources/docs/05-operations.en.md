@@ -85,6 +85,8 @@ Every IR `Post` is checked for money conservation before it is compared; an unba
 
 A missing balance is never substituted for a measured zero when a scheduled trigger depends on balance. Such a fee records `input_unknown` in the not-comparable counter and `INPUT_UNKNOWN` as the queue outcome, without increasing compared or divergence counters. Fees whose trigger does not need balance remain comparable.
 
+A billing cycle fires fee schedules only. When a cadence has fee-charging tags, only those are candidates, so monthly interest capitalisation next to a monthly fee does not make the schedule ambiguous. Two fee-charging tags on one cadence remain `input_unknown`. A fee with a floor and no captured balance is also `input_unknown`.
+
 ### What the shadow retries
 
 Only an evaluation the interpreter refuses (`ProductEvaluationException`) is a verdict on the IR and closes an input as `IR_EVALUATION_FAILED` on its first attempt. An outage is not: a failed OpenBao login is `VERIFIER_UNAVAILABLE`, and any other unexpected failure (for example a database error) is stored on the row as `TRANSIENT_FAILURE`; both are retried. An input gets 12 attempts with a back-off that grows by 10 minutes, about 11 hours in all, and then ends under its reason with the suffix `_EXHAUSTED`. A claim whose worker died or could not write the row expires after 15 minutes and counts as an attempt; a row that only ever lost its workers ends as `CLAIM_EXHAUSTED`. The worker renews its claim before each input and writes only while it still holds it, so a late worker cannot change a row another one has taken over or finished.

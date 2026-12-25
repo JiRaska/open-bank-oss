@@ -84,6 +84,8 @@ Každý IR `Post` se před porovnáním kontroluje na zachování peněz; nevyv�
 
 Chybějící zůstatek se při vyhodnocení plánovaného triggeru závislého na zůstatku nikdy nenahrazuje naměřenou nulou. Takový poplatek zaznamená `input_unknown` v čítači neporovnatelných vstupů a stav fronty `INPUT_UNKNOWN`, bez zvýšení čítačů porovnání či odchylek. Poplatky, jejichž trigger zůstatek nepotřebuje, zůstávají porovnatelné.
 
+Zúčtovací cyklus spouští jen plány poplatků. Pokud má kadence tagy, které účtují poplatek, vybírá se jen z nich, takže měsíční připsání úroku vedle měsíčního poplatku nedělá plán nejednoznačným. Dva poplatkové tagy se stejnou kadencí zůstávají `input_unknown`. Poplatek se spodní hranicí bez zachyceného zůstatku je také `input_unknown`.
+
 ### Co shadow opakuje
 
 Verdiktem o IR je jen vyhodnocení, které interpret odmítne (`ProductEvaluationException`); to uzavře vstup jako `IR_EVALUATION_FAILED` hned při prvním pokusu. Výpadek verdiktem není: neúspěšné přihlášení k OpenBao je `VERIFIER_UNAVAILABLE` a každé jiné neočekávané selhání (například chyba databáze) se do řádku zapíše jako `TRANSIENT_FAILURE`; obojí se opakuje. Vstup má 12 pokusů s odstupem, který roste po 10 minutách, dohromady asi 11 hodin, a potom skončí pod svým důvodem s příponou `_EXHAUSTED`. Nárok, jehož worker skončil nebo nedokázal řádek zapsat, vyprší po 15 minutách a počítá se jako pokus; řádek, který jen opakovaně přišel o workera, skončí jako `CLAIM_EXHAUSTED`. Worker svůj nárok před každým vstupem obnoví a zapisuje jen tehdy, když ho stále drží, takže opožděný worker nezmění řádek, který jiný převzal nebo dokončil.
