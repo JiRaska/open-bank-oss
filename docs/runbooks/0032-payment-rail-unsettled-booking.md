@@ -195,10 +195,64 @@ third run.
 
 ### SEPA payment not sent to the scheme
 
-The gateway was unreachable or its circuit breaker was open, and submission is switched on. Nothing left, so
+Submission is switched on, and either the gateway was unreachable, its circuit breaker was open, or no worker
+finished the submission within its 10 minutes (the workflow then ended as failed). Nothing left, so
 the payment can be sent or cancelled. Fix the cause, then re-drive as in step H3. The service does not export
 this state while `SEPA_SCHEME_SUBMISSION_ENABLED` is off, so the alert is silent during a deliberate stop.
 `openbank_payment_scheme_submission_enabled{rail="SEPA"}` shows the switch.
+
+### SEPA debtor account check before submission
+
+A payment is sent only after account-service answered `standing.mayDebit: true` for its debtor account. Never
+work around the check by changing a payment row.
+
+- **`SepaDebtorStandingUnavailable`**: payments are waiting. Check that account-service is up and answers from
+  the `payments` namespace, then its logs for authorization errors and for restriction coverage that could not be
+  verified (it answers `ACCOUNT_RESTRICTION_UNKNOWN` then). Waiting payments continue by themselves if the answer
+  returns within about 7 minutes of their first attempt.
+- **`SepaDebtorStandingGivenUp`**: some payments ended `REJECTED` with `TECHNICAL_ERROR`. They were neither sent
+  nor booked. Restore account-service as above. The payer submits a new payment; a rejected one cannot be resumed.
+  This finds them, read-only:
+
+  ```sql
+  SELECT payment_id, updated_at FROM sepa_payments
+  WHERE status = 'REJECTED' AND reject_reason = 'TECHNICAL_ERROR'
+    AND reject_detail LIKE '%required check did not complete%' ORDER BY updated_at DESC LIMIT 50;
+  ```
+
+- The payer is told by a Temporal run of its own, `sepa-failed-notice-<payment id>`, which repeats for 7 days, so
+  the notice goes out once account-service is back. An open run of that name is not a stuck payment.
+- **`SepaRejectionNoticeFailing`**: those runs keep failing. `owner_unavailable`: restore account-service.
+  `not_published`: the broker does not take the request; check it and the service's write access to
+  `openbank.notification.requests`. The runs then finish by themselves.
+- **`SepaRejectionNoticeNotScheduled`**: Temporal did not take a run, and nothing repeats that. The log line
+  "the notice to its customer could not be scheduled" names the payment. Once Temporal answers, start the run. The
+  id allows one run per payment:
+
+  ```bash
+  temporal workflow start --type SepaCustomerNoticeWorkflow --task-queue openbank-sepa-payment-notices \
+    --workflow-id "sepa-failed-notice-$PAYMENT_ID" --id-reuse-policy RejectDuplicate --input "\"$PAYMENT_ID\""
+  ```
+
+- Do not tell a customer why the account may not be debited.
+
+#### Order of deployment
+
+Keep `SEPA_SCHEME_SUBMISSION_ENABLED=false` until step 4. While it is off the check is not reached: payments are
+validated and wait, whatever account-service would answer.
+
+1. **account-service first**: the running release returns `standing`, and its policy allows
+   `service-account-openbank-services` the action `account.read` (rule `service-backend-account-m2m` in the
+   `account-opa-bundle` that the running pod has loaded).
+2. **Then the write access** of sepa-payment to `openbank.notification.requests`.
+3. **Then this release**, on every pod.
+4. **Then switch submission on**, with one payment first. Its check must count as `may_debit` in
+   `openbank_payment_debtor_standing_checks_total{rail="SEPA"}`, and `unavailable` must not rise.
+
+If submission is on before step 1 is complete, account-service refuses the read or answers without a standing.
+That is no answer, so nothing is sent and **every** payment ends `REJECTED` with
+`TECHNICAL_ERROR` after about 7 minutes. Switch submission off, complete step 1, then start at step 4 again. The
+rejected payments are not resumed; their payers are told once the account can be read.
 
 ### Deploying the first release with the marker
 
@@ -219,6 +273,18 @@ Payments that customers order in between are validated and wait. Afterwards move
 **Before a rollback** to a release without the marker, do step 1 first and wait for the same evidence. Then
 resolve every `held` payment (H1 to H3) before that release may submit again: it does not see the marker and
 would send the payment a second time on its next attempt.
+
+**Before a rollback** of the release with the debtor account check, also do step 1 first. The reject reasons
+`DEBTOR_ACCOUNT_BLOCKED` and `BENEFICIARY_ACCOUNT_CLOSED` need that release. If this query finds a row, fix
+forward instead:
+
+```sql
+SELECT reject_reason, count(*) FROM sepa_payments
+WHERE reject_reason IN ('DEBTOR_ACCOUNT_BLOCKED', 'BENEFICIARY_ACCOUNT_CLOSED') GROUP BY reject_reason;
+```
+
+Open customer notices have a queue of their own. They wait there and continue when the release with the check
+runs again.
 
 ### Payments validated by an earlier release
 

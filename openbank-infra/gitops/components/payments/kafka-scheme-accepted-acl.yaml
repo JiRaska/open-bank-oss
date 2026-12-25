@@ -48,6 +48,10 @@ spec:
       - resource: { type: topic, name: openbank.sepa.payment.events, patternType: literal }
         operations: [Write, Describe]
         host: "*"
+      # TRANSACTION_FAILED notices for a payment rejected at its submission (#15724).
+      - resource: { type: topic, name: openbank.notification.requests, patternType: literal }
+        operations: [Write, Describe]
+        host: "*"
 ---
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaUser

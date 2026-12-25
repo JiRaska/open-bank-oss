@@ -742,6 +742,35 @@ The new egress policy of `factoring-service` names the `payments` namespace, but
   - An operator with database write access who records a wrong answer can cause a second submission or a
     missing debit. The control is the second person and the scheme's evidence on the ticket.
 
+## 2026-12-24 — Check debtor standing before submission (ADR-0374, #15724)
+
+- **Tampering / elevation of privilege:** every attempt reads the debtor account's `standing.mayDebit` from
+  account-service right before the claim. `false` rejects the payment before anything is sent. The answer is
+  never stored or reused, so a payment that waited is checked when it is sent.
+- **Fail closed:** an account that is not `ACTIVE` or does not exist is refused. An error, a timeout, a missing
+  `standing` and a standing that account-service could not establish are no answer: the attempt is repeated for
+  about 7 minutes, then the payment is rejected as a technical failure. It is never sent without an answer.
+- **Repudiation:** a payment that may have been sent is not checked, and the refusal is written under the row
+  lock, where a claim made meanwhile refuses it. A check can therefore not turn a sent payment into a failed one.
+- **Information disclosure:** the rail does not log or store why an account may not be debited. The event
+  carries no reason, the metric only the rail and the outcome. The customer edge reads the neutral `DECLINED`
+  for every reason the customer cannot act on, and never a detail. The notice sent
+  to the owner of the debtor account after a rejection at submission takes its text from the same property, a
+  closed list of sentences, and names no control. A closed payee account is shown only on the scheme's own
+  answer: staff cannot record that reason, and `ACCOUNT_CLOSED`, which does not name the account, is withheld.
+  No notice is sent for `SANCTIONS_HIT` or `AML_HOLD`, also when staff rejected the payment while it waited.
+- **Denial of service:** an account-service outage of more than about 7 minutes rejects the payments that reach
+  submission during it; `SepaDebtorStandingUnavailable` and `SepaDebtorStandingGivenUp` alert. No worker thread
+  is held between attempts. The notice has a Temporal run and a queue of its own, repeats at most
+  every 5 minutes for 7 days, and never holds up a payment. A send the broker refuses is repeated, and
+  `SepaRejectionNoticeFailing` and `SepaRejectionNoticeNotScheduled` report notices that do not go out. A payment that no
+  worker finished stays unsent, and `SepaPaymentNotSubmitted` reports it.
+- **Access:** the existing account read, machine identity (`service-account-openbank-services`, `account.read`)
+  and network path. The service may now also write to `openbank.notification.requests`, where it can ask for
+  a notice to any party. Requests are deduplicated by payment id.
+- **Residual risks:** a change between the check and the claim, or one that has not reached account-service yet,
+  is not seen. The check relies on account-service: a wrong `mayDebit=true` is not caught here.
+
 ## 2026-12-22 — MCP payment-confirmation URL opens a platform ingress peer
 
 `mcp-service` now declares `QUARKUS_REST_CLIENT_SEPA_PAYMENT_SERVICE_URL` as

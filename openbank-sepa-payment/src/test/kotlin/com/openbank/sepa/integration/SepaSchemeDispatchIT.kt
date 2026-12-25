@@ -6,11 +6,13 @@ package com.openbank.sepa.integration
 
 import com.openbank.libs.domain.error.ResourceConflictException
 import com.openbank.libs.domain.money.Money
+import com.openbank.libs.fincrime.admission.UnavailableCause
 import com.openbank.libs.iso20022.Pacs002Builder
 import com.openbank.libs.iso20022.PaymentStatus
 import com.openbank.libs.iso20022.PaymentStatusReport
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.vertx.runOnSafeVertxContext
+import com.openbank.sepa.application.port.out.AccountStandingLookup
 import com.openbank.sepa.application.port.out.SchemeGatewayPort
 import com.openbank.sepa.application.port.out.SchemeGatewayUnavailableException
 import com.openbank.sepa.application.port.out.SchemeSubmissionOutcome
@@ -23,6 +25,7 @@ import com.openbank.sepa.application.port.out.SepaSchemeDispatchQuery
 import com.openbank.sepa.application.port.out.SettlementOutcome
 import com.openbank.sepa.application.port.out.SettlementPort
 import com.openbank.sepa.application.workflow.SepaPaymentActivitiesImpl
+import com.openbank.sepa.application.workflow.StandingAnswers
 import com.openbank.sepa.domain.model.SepaPayment
 import com.openbank.sepa.domain.model.SepaPaymentStatus
 import com.openbank.sepa.domain.model.SepaPaymentType
@@ -204,7 +207,7 @@ class SepaSchemeDispatchIT {
 
         assertThat(submissions).hasValue(1)
         assertThat(recovered).isEqualTo(SepaPaymentStatus.REJECTED)
-        assertThat(column(id, "reject_reason")).isEqualTo("ACCOUNT_CLOSED")
+        assertThat(column(id, "reject_reason")).isEqualTo("BENEFICIARY_ACCOUNT_CLOSED")
         assertThat(announced(id)).containsExactly("REJECTED")
     }
 
@@ -313,6 +316,30 @@ class SepaSchemeDispatchIT {
         assertThat(announced(id)).isEmpty()
     }
 
+    /** An operator read the payment while it was unclaimed. The write is judged on the row as it is then. */
+    @Test
+    fun `a status write prepared before the claim cannot end the payment after it`() {
+        for (target in listOf(SepaPaymentStatus.REJECTED, SepaPaymentStatus.CANCELLED)) {
+            val id = validatedPayment()
+            val reason = if (target == SepaPaymentStatus.REJECTED) SepaRejectReason.TECHNICAL_ERROR else null
+            val prepared = runOnSafeVertxContext {
+                checkNotNull(payments.findById(id)).transitionTo(target, reason, clock = Clock.systemUTC())
+            }
+            attempt(id) { throw SchemeGatewayUnavailableException(IOException("timeout")) }
+
+            assertThatThrownBy {
+                onWorkerThread {
+                    runOnSafeVertxContext {
+                        payments.update(prepared, message(id, "sepa.payment.status-changed", "{}"))
+                    }
+                }
+            }.describedAs("$target").isInstanceOf(ResourceConflictException::class.java)
+
+            assertHeld(id)
+            assertThat(announced(id)).isEmpty()
+        }
+    }
+
     @Test
     fun `an unclaimed payment can be cancelled and is then not submitted`() {
         val id = validatedPayment()
@@ -339,6 +366,100 @@ class SepaSchemeDispatchIT {
             assertThat(claim.get(WAIT_SECONDS, TimeUnit.SECONDS)).isFalse()
         }
         assertThat(column(id, "scheme_dispatched_at")).isNull()
+    }
+
+    // ---- debtor standing before submission ----
+
+    @Test
+    fun `a debtor account that may not be debited ends the payment rejected and unsent`() {
+        val id = validatedPayment()
+
+        assertThat(attempt(id, standing = MAY_NOT_DEBIT) { ACCEPTED }).isEqualTo(SepaPaymentStatus.REJECTED)
+
+        assertThat(submissions).hasValue(0)
+        assertThat(bookings).hasValue(0)
+        assertThat(column(id, "status")).isEqualTo("REJECTED")
+        assertThat(column(id, "reject_reason")).isEqualTo("DEBTOR_ACCOUNT_BLOCKED")
+        assertThat(column(id, "scheme_dispatched_at")).isNull()
+        assertThat(announced(id)).containsExactly("REJECTED")
+        val payload = query(
+            "SELECT payload FROM sepa_payment_outbox WHERE aggregate_id = '$id' " +
+                "AND event_type = 'sepa.payment.status-changed'",
+        ).single()
+        assertThat(payload).doesNotContain("DEBTOR_ACCOUNT_BLOCKED").doesNotContain("reason")
+    }
+
+    @Test
+    fun `without a standing answer the payment waits unclaimed and is sent once the answer comes`() {
+        val id = validatedPayment()
+
+        assertThatThrownBy { attempt(id, standing = NO_ANSWER) { ACCEPTED } }
+            .hasStackTraceContaining("debtor standing could not be read")
+        assertThat(column(id, "status")).isEqualTo("VALIDATED")
+        // If no attempt follows, because no worker is left, SepaPaymentNotSubmitted reads its age from here.
+        execute("UPDATE sepa_payments SET updated_at = '1980-01-01T00:00:00Z' WHERE payment_id = '$id'")
+        val waiting = runOnSafeVertxContext { dispatchQuery.snapshot(Instant.now().minusSeconds(900)) }
+        assertThat(waiting.oldestUnsentAt).isEqualTo(Instant.parse("1980-01-01T00:00:00Z"))
+        assertThat(submissions).hasValue(0)
+        assertThat(column(id, "scheme_dispatched_at")).isNull()
+        assertThat(announced(id)).isEmpty()
+
+        assertThat(attempt(id) { ACCEPTED }).isEqualTo(SepaPaymentStatus.COMPLETED)
+        assertThat(submissions).hasValue(1)
+    }
+
+    @Test
+    fun `an attempt after an unsent one asks for the standing again`() {
+        val id = validatedPayment()
+        assertThat(attempt(id) { throw NOT_REACHED }).isEqualTo(SepaPaymentStatus.VALIDATED)
+
+        assertThat(attempt(id, standing = MAY_NOT_DEBIT) { ACCEPTED }).isEqualTo(SepaPaymentStatus.REJECTED)
+
+        assertThat(submissions).hasValue(1)
+        assertThat(bookings).hasValue(0)
+    }
+
+    @Test
+    fun `a payment that may have been sent is not refused for its debtor's standing`() {
+        val held = validatedPayment()
+        attempt(held) { throw SchemeGatewayUnavailableException(IOException("timeout")) }
+        val untracked = validatedPayment()
+        execute("UPDATE sepa_payments SET scheme_dispatch_tracked = NULL WHERE payment_id = '$untracked'")
+
+        for (id in listOf(held, untracked)) {
+            assertThat(attempt(id, standing = NEVER_ASKED) { ACCEPTED }).isEqualTo(SepaPaymentStatus.VALIDATED)
+            assertThat(announced(id)).isEmpty()
+        }
+        assertThat(submissions).hasValue(1)
+    }
+
+    @Test
+    fun `an accepted payment is booked although its debtor may no longer be debited`() {
+        val id = validatedPayment()
+        withConstraint("sepa_payment_outbox", "aggregate_id <> '$id' OR payload::jsonb ->> 'status' <> 'PROCESSING'") {
+            assertThatThrownBy { attempt(id) { ACCEPTED } }.isNotNull()
+        }
+
+        assertThat(attempt(id, standing = NEVER_ASKED) { ACCEPTED }).isEqualTo(SepaPaymentStatus.COMPLETED)
+
+        assertThat(submissions).hasValue(1)
+        assertThat(bookings).hasValue(1)
+    }
+
+    /** The claim lands after the refusing attempt read the row: only the row lock can stop the refusal. */
+    @Test
+    fun `a refusal that loses to a claim leaves the payment to the attempt that claimed it`() {
+        val id = validatedPayment()
+        val claimedMeanwhile = StandingAnswers {
+            assertThat(schemeDispatch.claim(id, NOW)).isTrue()
+            AccountStandingLookup.Known(mayDebit = false)
+        }
+
+        assertThat(attempt(id, standing = claimedMeanwhile) { ACCEPTED }).isEqualTo(SepaPaymentStatus.VALIDATED)
+
+        assertHeld(id)
+        assertThat(submissions).hasValue(0)
+        assertThat(announced(id)).isEmpty()
     }
 
     // ---- rollout: rows and pods of a release without the marker ----
@@ -458,35 +579,43 @@ class SepaSchemeDispatchIT {
     private fun attempt(
         id: UUID,
         clock: Clock = Clock.systemUTC(),
+        standing: StandingAnswers = mayDebit(),
         scheme: suspend (SepaPayment) -> SchemeSubmissionOutcome,
-    ): SepaPaymentStatus = onWorkerThread { activities(scheme, clock).submitToScheme(id) }
+    ): SepaPaymentStatus = onWorkerThread { activities(scheme, clock, standing).submitToScheme(id) }
 
-    private fun activities(scheme: suspend (SepaPayment) -> SchemeSubmissionOutcome, clock: Clock) =
-        SepaPaymentActivitiesImpl(
-            paymentRepository = payments,
-            bookingWrites = bookingWrites,
-            bookingQuery = bookingQuery,
-            screeningPort = mockk(),
-            amlCasePort = mockk(),
-            fraudScoringPort = mockk(),
-            schemeGatewayPort = object : SchemeGatewayPort {
-                override suspend fun submit(payment: SepaPayment): SchemeSubmissionOutcome {
-                    submissions.incrementAndGet()
-                    return scheme(payment)
-                }
-            },
-            schemeDispatch = schemeDispatch,
-            settlementPort = object : SettlementPort {
-                override suspend fun settle(payment: SepaPayment, acceptedAt: Instant): SettlementOutcome {
-                    bookings.incrementAndGet()
-                    bookingAcceptedAt.set(acceptedAt)
-                    return SettlementOutcome(settled = true, transactionId = UUID.randomUUID())
-                }
-            },
-            clock = clock,
-            metrics = metrics,
-            schemeSubmissionEnabled = true,
-        )
+    private fun mayDebit() = StandingAnswers { AccountStandingLookup.Known(mayDebit = true) }
+
+    private fun activities(
+        scheme: suspend (SepaPayment) -> SchemeSubmissionOutcome,
+        clock: Clock,
+        standing: StandingAnswers = mayDebit(),
+    ) = SepaPaymentActivitiesImpl(
+        paymentRepository = payments,
+        bookingWrites = bookingWrites,
+        bookingQuery = bookingQuery,
+        screeningPort = mockk(),
+        amlCasePort = mockk(),
+        fraudScoringPort = mockk(),
+        schemeGatewayPort = object : SchemeGatewayPort {
+            override suspend fun submit(payment: SepaPayment): SchemeSubmissionOutcome {
+                submissions.incrementAndGet()
+                return scheme(payment)
+            }
+        },
+        schemeDispatch = schemeDispatch,
+        debtorStanding = standing.check(),
+        rejectedNotice = {},
+        settlementPort = object : SettlementPort {
+            override suspend fun settle(payment: SepaPayment, acceptedAt: Instant): SettlementOutcome {
+                bookings.incrementAndGet()
+                bookingAcceptedAt.set(acceptedAt)
+                return SettlementOutcome(settled = true, transactionId = UUID.randomUUID())
+            }
+        },
+        clock = clock,
+        metrics = metrics,
+        schemeSubmissionEnabled = true,
+    )
 
     private fun transition(id: UUID, target: SepaPaymentStatus) = onWorkerThread {
         runOnSafeVertxContext {
@@ -560,6 +689,9 @@ class SepaSchemeDispatchIT {
     }
 
     private companion object {
+        val MAY_NOT_DEBIT = StandingAnswers { AccountStandingLookup.Known(mayDebit = false) }
+        val NO_ANSWER = StandingAnswers { AccountStandingLookup.Unavailable(UnavailableCause.DEPENDENCY_DOWN) }
+        val NEVER_ASKED = StandingAnswers { error("the debtor's standing must not be read") }
         val ACCEPTED = SchemeSubmissionOutcome(accepted = true, reasonCode = null)
         val REFUSED = SchemeSubmissionOutcome(accepted = false, reasonCode = "AC04")
         val NOT_REACHED = SchemeGatewayUnavailableException(IOException("refused"), requestLeftThisProcess = false)
