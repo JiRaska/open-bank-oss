@@ -3607,7 +3607,7 @@ def api_stats_line(mode: str) -> str:
 
 def api(method: str, path: str, body: dict | None = None, token: str | None = None,
         graphql_read: bool = False) -> tuple[int, object]:
-    """`token` overrides GH_TOKEN for this one call (only update_branch passes one). `graphql_read`
+    """`token` overrides GH_TOKEN for this one call (update_branch and the carrier-run cancel pass one). `graphql_read`
     marks a POST /graphql that is a pure query: it writes nothing, so it leaves the GET memo intact."""
     data = json.dumps(body).encode() if body is not None else None
     memo = (method == "GET" and _MEMO_SCOPE[0] > 0 and not _DECIDING[0]
@@ -4617,7 +4617,44 @@ class GitHub:
         return int(data["number"])
 
     def close_carrier(self, n: int) -> None:
-        api("PATCH", f"/repos/{self.repo}/pulls/{int(n)}", {"state": "closed"})
+        """Close a carrier, then cancel its CI (#20517). Every settle path that closes one comes through here."""
+        code, pull = api("PATCH", f"/repos/{self.repo}/pulls/{int(n)}", {"state": "closed"})
+        try:
+            self._cancel_closed_carrier_runs(int(n), code, pull)
+        except (Exception, SystemExit) as exc:   # the carrier is closed either way: never abort the tick for this
+            log(f"::notice::carrier #{n}: its CI was not fully cancelled ({type(exc).__name__}: {str(exc)[:200]})")
+
+    def _cancel_closed_carrier_runs(self, n: int, code: int, pull) -> None:
+        """Cancel the unfinished `pull_request` runs of a carrier GitHub has just confirmed closed.
+
+        A run must match BOTH the carrier's head sha and its own `train/...` branch, so no other PR's run,
+        and no run of main, can be cancelled even if a sha is shared. Only the cancel requests carry
+        CANCEL_RUNS_TOKEN (settle's job token, `actions: write`): the GitOps App has no Actions permission.
+        An ApiAbort on a request (outage, rate limit) ends the loop: each further one could wait 30 s."""
+        head = (pull.get("head") or {}) if isinstance(pull, dict) else {}
+        sha, branch = str(head.get("sha") or ""), str(head.get("ref") or "")
+        if code != 200 or not isinstance(pull, dict) or pull.get("state") != "closed" or pull.get("number") != n:
+            log(f"::notice::carrier #{n}: close not confirmed ({code}) — its CI is left running")
+            return
+        if ((head.get("repo") or {}).get("full_name") != self.repo or not re.fullmatch(r"[0-9a-f]{40}", sha)
+                or not (TRAIN_BRANCH_RE.fullmatch(branch) or STRICT_TRAIN_BRANCH_RE.fullmatch(branch))):
+            log(f"::notice::#{n}: not a train branch of this repository — no CI cancelled")
+            return
+        token = os.environ.get("CANCEL_RUNS_TOKEN", "")
+        if not token:
+            log(f"::notice::carrier #{n}: no CANCEL_RUNS_TOKEN — its CI is left running")
+            return
+        runs = [r for r in paginate(f"/repos/{self.repo}/actions/runs?head_sha={sha}", "workflow_runs")
+                if r.get("head_sha") == sha and r.get("head_branch") == branch
+                and r.get("event") == "pull_request" and r.get("status") != "completed"]
+        done = 0
+        for r in runs:
+            answer, detail = api("POST", f"/repos/{self.repo}/actions/runs/{int(r['id'])}/cancel", token=token)
+            if answer == 202:
+                done += 1
+            else:   # 409: it finished meanwhile, or is already being cancelled
+                log(f"::notice::carrier #{n}: run {r['id']} not cancelled ({answer}): {json.dumps(detail)[:200]}")
+        log(f"carrier #{n}: closed; cancel requested for {done} of {len(runs)} unfinished run(s)")
 
     def issue_events(self, n: int) -> list | None:
         """Every issue event of #n (who applied which label, when); None = unreadable (callers fail closed)."""
@@ -10045,14 +10082,19 @@ JOB_MUST = {
                                                            ("branch-updater token narrowed: pull requests", "permission-pull-requests: write"),
                                                            ("branch-updater token narrowed: workflows", "permission-workflows: write"),
                                                            ("a failed branch-updater mint degrades, never fails settle", "continue-on-error: true"),
-                                                           ("settle hands the branch-updater token to update-branch", "UPDATE_BRANCH_TOKEN: ${{ steps.branch_updater_token.outputs.token }}")],
+                                                           ("settle hands the branch-updater token to update-branch", "UPDATE_BRANCH_TOKEN: ${{ steps.branch_updater_token.outputs.token }}"),
+                                                           # A closed carrier's CI is cancelled with the job token, and only by settle.
+                                                           ("settle's job token may cancel runs", "actions: write"),
+                                                           ("settle hands its job token to the carrier-run cancel", "CANCEL_RUNS_TOKEN: ${{ github.token }}")],
 }
 JOB_FORBID = {
     "build": [("build must not mint the App token", "create-github-app-token"), ("build must not see App secrets", "GITOPS_APP_"),
-              ("build must not see the branch-updater key", "BRANCH_UPDATER_"), ("build never gets UPDATE_BRANCH_TOKEN", "UPDATE_BRANCH_TOKEN")],
+              ("build must not see the branch-updater key", "BRANCH_UPDATER_"), ("build never gets UPDATE_BRANCH_TOKEN", "UPDATE_BRANCH_TOKEN"),
+              ("build never gets actions: write", "actions: write"), ("build never gets CANCEL_RUNS_TOKEN", "CANCEL_RUNS_TOKEN")],
     "publish": [("publish runs no repo script", "python3 .github/"), ("publish runs no generator", "regen-derived.sh"),
                 ("publish installs no opa", "openpolicyagent.org"), ("publish installs no pyyaml", "install-pyyaml"),
-                ("publish must not see the branch-updater key", "BRANCH_UPDATER_"), ("publish never gets UPDATE_BRANCH_TOKEN", "UPDATE_BRANCH_TOKEN")],
+                ("publish must not see the branch-updater key", "BRANCH_UPDATER_"), ("publish never gets UPDATE_BRANCH_TOKEN", "UPDATE_BRANCH_TOKEN"),
+                ("publish never gets actions: write", "actions: write"), ("publish never gets CANCEL_RUNS_TOKEN", "CANCEL_RUNS_TOKEN")],
     "settle": [("settle runs no repo script", "python3 .github/"), ("settle runs no generator", "regen-derived.sh"),
                ("settle takes no artifact", "download-artifact"), ("settle installs no opa", "openpolicyagent.org")],
 }
@@ -10183,6 +10225,8 @@ def check_declaration() -> int:
     # Line-anchored: the branch-updater mint's `permission-contents: write` narrows an App token, not GITHUB_TOKEN.
     if re.search(r"^\s*contents:\s*write\b", code, re.MULTILINE):
         fails.append("GITHUB_TOKEN must stay read-only (writes use the App token)")
+    if len(re.findall(r"^\s*actions:\s*write\b", code, re.MULTILINE)) != 1:
+        fails.append("`actions: write` must be granted exactly once (settle's job permissions, never workflow-wide)")
     for job in JOB_MUST:
         sec = jobs.get(job)
         if sec is None:
@@ -11301,6 +11345,94 @@ def branch_updater_self_test(check) -> None:
                                                      "    steps:\n      - run: echo '${{ toJSON(secrets) }}'\n"})) == 1)
 
 
+def carrier_run_cancel_self_test(check) -> None:
+    """close_carrier cancels the closed carrier's unfinished CI, nothing else, and never fails the tick (#20517)."""
+    names = ("GH_TOKEN", "CANCEL_RUNS_TOKEN")
+    saved = (globals()["_http_open"], globals()["log"], globals()["_api_sleep"], _api_slept[0],
+             {k: os.environ.get(k) for k in names}, dict(_GET_MEMO), dict(API_STATS))
+    sha, other, branch = "c" * 40, "d" * 40, "train/900-1"
+    seen: list[tuple[str, str, str]] = []
+    said: list[str] = []
+    srv: dict = {}
+
+    def run(i, status, head=sha, ref=branch, event="pull_request"):
+        return {"id": i, "status": status, "head_sha": head, "head_branch": ref, "event": event}
+
+    def fake_open(req, timeout):
+        method, path = req.get_method(), req.full_url[len(API):]
+        seen.append((method, path.split("?")[0].removeprefix("/repos/o/r/"), req.get_header("Authorization") or ""))
+        code = srv.get({"PATCH": "patch", "GET": "list", "POST": "cancel"}[method])
+        if code == "reset":
+            raise ConnectionResetError("reset")
+        if code:
+            raise urllib.error.HTTPError(req.full_url, code, "no", {}, io.BytesIO(b'{"message": "no"}'))
+        if method == "PATCH":
+            return 200, json.dumps(srv["pull"]).encode(), {}
+        if method == "GET":
+            return 200, json.dumps({"workflow_runs": srv["runs"]}).encode(), {}
+        return 202, b"{}", {}
+
+    def close(token="ghs_JOB_FIXTURE", head=None, **over):
+        seen.clear()
+        said.clear()
+        srv.clear()
+        os.environ["CANCEL_RUNS_TOKEN"] = token
+        srv.update({"pull": {"number": 9, "state": "closed", "head": {
+            "sha": sha, "ref": branch, "repo": {"full_name": "o/r"}, **(head or {})}},
+            "runs": [run(1, "in_progress"), run(2, "queued"), run(3, "completed"), run(4, "in_progress", head=other),
+                     run(5, "in_progress", ref="train/901-1"), run(6, "in_progress", ref="main"),
+                     run(7, "in_progress", event="pull_request_target")]}, **over)
+        try:
+            GitHub("o/r", "main", "").close_carrier(9)
+        except (Exception, SystemExit) as exc:
+            return f"raised {type(exc).__name__}: {exc}"
+        return [p for m, p, _ in seen if m == "POST"]
+
+    globals()["_http_open"], globals()["log"], globals()["_api_sleep"] = fake_open, said.append, lambda s: None
+    try:
+        os.environ["GH_TOKEN"] = "ghs_GITOPS_FIXTURE"
+        both = ["actions/runs/1/cancel", "actions/runs/2/cancel"]
+        got = close()
+        check("carrier close: exactly its own unfinished pull_request runs are cancelled (not completed ones, another "
+              "sha, another open carrier on the same sha, main, or pull_request_target)", got == both, str(got))
+        check("carrier close: only the cancel carries the job token; close and list keep GH_TOKEN",
+              {(m, a) for m, _, a in seen} == {("PATCH", "Bearer ghs_GITOPS_FIXTURE"), ("GET", "Bearer ghs_GITOPS_FIXTURE"),
+                                               ("POST", "Bearer ghs_JOB_FIXTURE")}, str(seen))
+        check("carrier close: the close comes first", seen[0][:2] == ("PATCH", "pulls/9"), str(seen[:1]))
+        got = close(head={"ref": "train/strict-900-1"}, runs=[run(8, "in_progress", ref="train/strict-900-1")])
+        check("carrier close: a strict carrier's CI is cancelled too", got == ["actions/runs/8/cancel"], str(got))
+        for label, over, want in (("403", {"cancel": 403}, both), ("409", {"cancel": 409}, both),
+                                  ("500", {"cancel": 500}, both[:1]), ("no response", {"cancel": "reset"}, both[:1]),
+                                  ("unreadable run list", {"list": 404}, []), ("run list outage", {"list": 502}, []),
+                                  ("malformed run list", {"runs": [None]}, []), ("no token", {"token": ""}, [])):
+            _api_slept[0] = 0.0
+            got = close(**over)
+            check(f"carrier close, {label}: a notice, never an error or a stopped tick",
+                  got == want and any(x.startswith("::notice::carrier #9") for x in said)
+                  and not any(x.startswith(("::error::", "::warning::")) for x in said), f"{got} {said}")
+        for label, over in (("still open", {"pull": {"number": 9, "state": "open", "head": {
+                                "sha": sha, "ref": branch, "repo": {"full_name": "o/r"}}}}),
+                            ("close refused", {"patch": 422}), ("empty answer", {"pull": {}}),
+                            ("not a train branch", {"head": {"ref": "feature/x"}}),
+                            ("a fork's train branch", {"head": {"repo": {"full_name": "fork/r"}}})):
+            got = close(**over)
+            check(f"carrier close, {label}: nothing listed, nothing cancelled",
+                  got == [] and [m for m, _, _ in seen] == ["PATCH"], f"{got} {seen}")
+        check("generator env: CANCEL_RUNS_TOKEN is stripped like GH_TOKEN", "CANCEL_RUNS_TOKEN" not in generator_env())
+    finally:
+        globals()["_http_open"], globals()["log"], globals()["_api_sleep"] = saved[:3]
+        _api_slept[0] = saved[3]
+        for k, v in saved[4].items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        _GET_MEMO.clear()
+        _GET_MEMO.update(saved[5])
+        API_STATS.clear()
+        API_STATS.update(saved[6])
+
+
 def prefetch_self_test(check) -> None:
     """GraphQL check prefetch: seeds the exact REST memo keys from one query, so checks() sends no REST;
     an incomplete head, a GraphQL error or a deciding() read all fall back to live REST."""
@@ -12135,6 +12267,7 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
         gate_level_fix_self_test(check)
         train_turn_fairness_self_test(check)
         branch_updater_self_test(check)
+        carrier_run_cancel_self_test(check)
         prefetch_self_test(check)
         git_memo_self_test(check)
         packed_fixture_self_test(check)

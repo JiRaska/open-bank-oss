@@ -582,7 +582,17 @@ Three rules change:
 
 Resulting bounds count published carriers, not hours. After a fleet-wide carrier the next published carrier is scoped if any scoped member applies. A fleet-wide member past its cap rides at the latest after one scoped carrier, unless older scoped members are still being bisected. A carrier that is voided, red or bisected spends its class's turn, so a member can need several turns to land. A strict PR waits at most 300 minutes for a running fleet-wide carrier and, as before, is pre-empted at most once. `BISECT_TTL_S` rises from 4 h to 9 h, so that a fleet-wide turn between two scoped halving steps does not expire the size; a stale size that nothing re-judges can therefore cap a carrier at one member for 9 h instead of 4 h.
 
-Costs. Strict merges can pause for up to five hours per fleet-wide carrier; fleet-wide PRs armed together share one. Any admitted urgent PR, even one still in CI, lowers the hold to 120 min for every strict PR. Closing a carrier does not cancel its CI, so the next carrier shares runners with it until that run ends. The owner's expedite, hotfix and break-glass paths can still move main under a fleet-wide carrier, which is then closed and rebuilt after one scoped turn. The carrier still merges only over the exact main it was verified on.
+Costs. Strict merges can pause for up to five hours per fleet-wide carrier; fleet-wide PRs armed together share one. Any admitted urgent PR, even one still in CI, lowers the hold to 120 min for every strict PR. Closing a carrier did not cancel its CI, so the next carrier shared runners with it until that run ended; the 2026-12-25 amendment below ends that. The owner's expedite, hotfix and break-glass paths can still move main under a fleet-wide carrier, which is then closed and rebuilt after one scoped turn. The carrier still merges only over the exact main it was verified on.
+
+### Amendment (2026-12-25) — closing a carrier cancels its CI (#20517)
+
+Carrier #20400 was closed at 16:49Z on 2026-12-24 and its Services CI ran until 20:29Z. Nothing reads that result, because a closed carrier is never judged again. `close_carrier`, the one function every settle path closes a carrier through, now also cancels the carrier's unfinished runs.
+
+- **Scope.** Only after GitHub's answer says the PR is closed, and only `pull_request` runs that match both its head sha and its own `train/…` branch. A carrier that is still open, `main` and every other PR are out of reach even if they share a sha.
+- **Failure.** A refused cancel, an unreadable run list, an outage or a missing token is a notice. The carrier stays closed, the tick goes on, and the CI runs to its end as before. There is no second attempt.
+- **New permission.** The GitOps App has no Actions permission (#13587) and is not given one. The `settle` job's own `GITHUB_TOKEN` gets `actions: write`, valid for that job only. `CANCEL_RUNS_TOKEN` carries it to the script, which uses it for the cancel request alone. GitHub has no narrower scope: the same grant can also re-run, dispatch and delete runs and caches. `settle` still executes nothing from a PR. The declaration gate refuses the grant in `build`, in `publish` or workflow-wide.
+
+Cost: a carrier closed as red no longer finishes its remaining jobs, so its page shows cancelled jobs next to the failure that decided it.
 
 ### Amendment (2026-11-05) — the strict carrier: green strict-lane PRs ride one execution-free batch
 
