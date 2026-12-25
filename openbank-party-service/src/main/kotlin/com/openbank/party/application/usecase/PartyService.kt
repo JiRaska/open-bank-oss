@@ -14,6 +14,7 @@ import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.identity.BlindIndex
 import com.openbank.libs.identity.RodneCislo
 import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.security.MalwareScanResult
 import com.openbank.libs.security.MalwareScanStatus
 import com.openbank.libs.security.MalwareScanUnavailableException
 import com.openbank.libs.security.MalwareScanner
@@ -738,7 +739,11 @@ class PartyService : PartyUseCase {
         val mimeType = DocumentContentPolicy.detectedMimeType(cmd.content)
             ?: throw UnsupportedDocumentContentException()
         val verdict = scan(cmd.content, "upload")
-        if (verdict.status == MalwareScanStatus.INFECTED) throw MalwareDetectedException()
+        when (verdict.status) {
+            MalwareScanStatus.CLEAN -> Unit
+            MalwareScanStatus.INFECTED -> throw MalwareDetectedException()
+            MalwareScanStatus.INCOMPLETE -> throw DocumentNotFullyScannableException()
+        }
         val file = PartyDocumentFile(
             id = UUID.randomUUID(),
             partyId = cmd.partyId,
@@ -758,16 +763,20 @@ class PartyService : PartyUseCase {
     override suspend fun getDocumentContent(partyId: UUID, fileId: UUID): PartyDocumentFile? {
         val file = documentFileRepo.findByIdAndPartyId(fileId, partyId) ?: return null
         when (file.scanStatus) {
-            DocumentScanStatus.CLEAN -> return file
+            DocumentScanStatus.CLEAN -> {
+                if (EncryptionDeclaration.isPresentIn(file.content)) throw DocumentNotFullyScannableException()
+                return file
+            }
             DocumentScanStatus.INFECTED -> throw MalwareDetectedException()
             DocumentScanStatus.PENDING -> Unit
         }
         val verdict = scan(file.content, "legacy_download")
         val scanned = file.copy(
-            scanStatus = if (verdict.status == MalwareScanStatus.CLEAN) {
-                DocumentScanStatus.CLEAN
-            } else {
-                DocumentScanStatus.INFECTED
+            scanStatus = when (verdict.status) {
+                MalwareScanStatus.CLEAN -> DocumentScanStatus.CLEAN
+                MalwareScanStatus.INFECTED -> DocumentScanStatus.INFECTED
+                // Neither clean nor malware: the row stays PENDING and its bytes stay unreleased.
+                MalwareScanStatus.INCOMPLETE -> throw DocumentNotFullyScannableException()
             },
             contentSha256 = sha256(file.content),
             scannedAt = Instant.now(clock),
@@ -778,10 +787,15 @@ class PartyService : PartyUseCase {
         return scanned
     }
 
-    private suspend fun scan(content: ByteArray, source: String): com.openbank.libs.security.MalwareScanResult {
+    private suspend fun scan(content: ByteArray, source: String): MalwareScanResult {
         val started = System.nanoTime()
         try {
-            val result = malwareScanner.scan(content)
+            val scanned = malwareScanner.scan(content)
+            val result = if (scanned.status == MalwareScanStatus.CLEAN && EncryptionDeclaration.isPresentIn(content)) {
+                MalwareScanResult(MalwareScanStatus.INCOMPLETE, "Document.Encrypted")
+            } else {
+                scanned
+            }
             metrics.malwareScan(source, result.status.name.lowercase(), Duration.ofNanos(System.nanoTime() - started))
             return result
         } catch (_: MalwareScanUnavailableException) {

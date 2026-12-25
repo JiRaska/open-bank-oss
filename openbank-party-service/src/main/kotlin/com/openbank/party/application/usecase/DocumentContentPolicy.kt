@@ -41,6 +41,10 @@ object DocumentContentPolicy {
 
 private enum class DocumentScanError(override val category: ErrorCategory, override val title: String) : ErrorCode {
     MALWARE_DETECTED(ErrorCategory.RULE_VIOLATION, "Document rejected by malware scanning"),
+    DOCUMENT_NOT_FULLY_SCANNABLE(
+        ErrorCategory.RULE_VIOLATION,
+        "Document could not be fully checked; upload it without encryption or password protection, or as a simpler file",
+    ),
     MALWARE_SCAN_UNAVAILABLE(ErrorCategory.UNAVAILABLE, "Document malware scanning is temporarily unavailable"),
     ;
 
@@ -51,6 +55,12 @@ class MalwareDetectedException :
     RuleViolation(
         DocumentScanError.MALWARE_DETECTED.title,
         errorCode = DocumentScanError.MALWARE_DETECTED,
+    )
+
+class DocumentNotFullyScannableException :
+    RuleViolation(
+        DocumentScanError.DOCUMENT_NOT_FULLY_SCANNABLE.title,
+        errorCode = DocumentScanError.DOCUMENT_NOT_FULLY_SCANNABLE,
     )
 
 class DocumentScanUnavailableException :

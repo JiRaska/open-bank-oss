@@ -5621,6 +5621,7 @@ public final class com/openbank/libs/security/MalwareScanResult {
 
 public final class com/openbank/libs/security/MalwareScanStatus : java/lang/Enum {
 	public static final field CLEAN Lcom/openbank/libs/security/MalwareScanStatus;
+	public static final field INCOMPLETE Lcom/openbank/libs/security/MalwareScanStatus;
 	public static final field INFECTED Lcom/openbank/libs/security/MalwareScanStatus;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lcom/openbank/libs/security/MalwareScanStatus;
