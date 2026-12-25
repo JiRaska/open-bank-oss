@@ -66,11 +66,9 @@ quarkus:
       # The ITs exercise a live run; production defaults to off.
       enabled: true
       runs-per-day: 1000
-      # broker.mcp-url / identity.token-url / inventory.prometheus-url come from the StubBroker test resource.
+      # broker.mcp-url / identity.token-url / inventory.findings-file come from the StubUpstreams test resource.
       identity:
         client-secret: test-only-not-a-secret
-      github:
-        token: test-only-not-a-secret
 
 openbank:
   api:
@@ -86,28 +84,22 @@ openbank:
     # Charter limits (agents.yaml: vuln-intel-watcher.limits).
     tokens-per-run: 40000
     runs-per-day: 2
-    max-issues-per-run: 5
+    max-notes-per-run: 5
     max-lookups-per-run: 25
     lookback: P30D
-    # ADR-0408 S4 phasing: comments on existing VEX triage issues first; NEW issues only after
-    # 30 days of measured precision (OPENBANK_VULN_INTEL_WATCHER_CREATE_ISSUES=true).
-    create-issues: ${OPENBANK_VULN_INTEL_WATCHER_CREATE_ISSUES:false}
     osv-base-url: https://api.osv.dev
     inventory:
-      prometheus-url: ${PROMETHEUS_URL:http://prometheus-operated.observability:9090}
+      findings-file: ${VULN_FINDINGS_FILE:/config/vuln-findings/vuln-findings.json.gz}
     broker:
       mcp-url: ${FETCH_BROKER_MCP_URL:http://localhost:8172/mcp}
     identity:
       token-url: ${KEYCLOAK_TOKEN_URL:http://localhost:8080/realms/openbank/protocol/openid-connect/token}
       client-id: openbank-vuln-intel-watcher
       # client-secret: env OPENBANK_VULN_INTEL_WATCHER_IDENTITY_CLIENT_SECRET (Optional — absent = reads nothing)
-    # model.api-key / github.token likewise come only from the environment (both Optional).
+    # model.api-key likewise comes only from the environment (Optional).
     model:
       # Must equal agents.yaml model for this charter (check-agent-model-parity).
       id: deepseek-ai/DeepSeek-V3.2
       gateway-url: ${LLM_GATEWAY_URL:http://litellm.ai-platform:4000}
-    github:
-      api-url: ${GITHUB_API_URL:https://api.github.com}
-      repo: ${GITHUB_REPO:JiRaska/open-bank-oss}
     policy:
       opa-url: ${OPA_URL:http://localhost:8181}

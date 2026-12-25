@@ -18,7 +18,7 @@ import java.net.http.HttpResponse
 
 /**
  * Asks the pod's OPA sidecar whether this charter may `draft.ticket` (ADR-0031 D9 tier/resource
- * grant: tier `write_proposal`, resource `draft.ticket`), before every issue. The served charter —
+ * grant: tier `write_proposal`, resource `draft.ticket`), before every note. The served charter —
  * not this code — is the authority: removing the `draft.ticket` grant from `tools.allow` in
  * agents.yaml withdraws the write. (agents.rego does not read `enabled`; the kill switch is the
  * runtime's.) Fails CLOSED: an unreachable sidecar, a non-2xx, or a body
