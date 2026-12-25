@@ -18,6 +18,7 @@ import json
 import os
 import re
 import runpy
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -31,7 +32,14 @@ from urllib.request import Request, urlopen
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 MAX_API_PAGES = 20
-JOBS_PER_PAGE = 20
+# A run lists a few hundred jobs, so the page size decides the request count. Large pages
+# have failed with 5xx and truncated bodies (#12165), so those reads are redone at the small size.
+JOBS_PER_PAGE = 100
+JOBS_FALLBACK_PER_PAGE = 20
+# A workflow token gets 1000 requests an hour, shared by every run in the repository. One
+# resolution takes at most this many, and never drives the remainder below the reserve.
+RECONCILE_REQUEST_BUDGET = 400
+RECONCILE_QUOTA_RESERVE = 150
 API_READ_ATTEMPTS = 3
 RECONCILE_RESOLUTION_SECONDS = 420
 CANDIDATE_WORKERS = 8
@@ -69,6 +77,62 @@ class ResolutionBudgetExceeded(VerificationError):
 
     def __init__(self) -> None:
         super().__init__("reconcile source resolution exceeded its time budget")
+
+
+class RequestBudgetExceeded(ResolutionBudgetExceeded):
+    """The resolver stopped itself before spending the hourly API quota. Proven stays proven."""
+
+    def __init__(self, used: int, remaining: int | None) -> None:
+        left = "unknown" if remaining is None else str(remaining)
+        VerificationError.__init__(
+            self,
+            f"reconcile source resolution stopped at its API request budget (used {used} of "
+            f"{RECONCILE_REQUEST_BUDGET}, token quota remaining {left}, reserve "
+            f"{RECONCILE_QUOTA_RESERVE}); retry after the quota resets",
+        )
+
+
+class UnreadablePageError(VerificationError):
+    """GitHub could not deliver this page (5xx, truncated body, timeout): smaller may work."""
+
+
+class RequestMeter:
+    """Counts every request one resolution sends and stops before the quota is gone."""
+
+    def __init__(self) -> None:
+        self.used = 0
+        self.remaining: int | None = None
+        self.jobs_reads: dict[str, int] = {}
+        self.jobs_share: dict[str, float] = {}
+
+    def charge(self) -> None:
+        if self.used >= RECONCILE_REQUEST_BUDGET or (
+            self.remaining is not None and self.remaining <= RECONCILE_QUOTA_RESERVE
+        ):
+            raise RequestBudgetExceeded(self.used, self.remaining)
+        self.used += 1
+
+    def observe(self, headers) -> None:
+        value = headers.get("X-RateLimit-Remaining") if headers else None
+        if value is not None and re.fullmatch(r"[0-9]{1,12}", str(value)):
+            self.remaining = int(value)
+
+    def attribute(self, services: list[str], requests: int) -> None:
+        for service in services:
+            self.jobs_reads[service] = self.jobs_reads.get(service, 0) + 1
+            self.jobs_share[service] = self.jobs_share.get(service, 0.0) + requests / len(services)
+
+    def report(self, services: list[str]) -> str:
+        lines = [f"reconcile source resolution used {self.used} API request(s)"]
+        lines += [
+            f"  {service}: {self.jobs_share.get(service, 0.0):.1f} request(s) as its share of "
+            f"{self.jobs_reads.get(service, 0)} jobs read(s)"
+            for service in services
+        ]
+        return "\n".join(lines)
+
+
+_METER: RequestMeter | None = None
 
 
 class TransientApiError(VerificationError):
@@ -123,7 +187,11 @@ def _read_json_page(request: Request, deadline: float | None) -> tuple[dict, str
             timeout = 20 if deadline is None else min(20, deadline - time.monotonic())
             if timeout <= 0:
                 raise ResolutionBudgetExceeded()
+            if _METER is not None:
+                _METER.charge()
             with urlopen(request, timeout=timeout) as response:
+                if _METER is not None:
+                    _METER.observe(response.headers)
                 body = json.loads(response.read())
                 link_header = response.headers.get("Link", "")
             return body, link_header
@@ -158,20 +226,21 @@ def _read_json_page(request: Request, deadline: float | None) -> tuple[dict, str
                 raise TransientApiError(
                     f"{message}: API quota exhausted, retry later"
                 ) from None
+            if exc.code in {500, 502, 503, 504}:
+                raise UnreadablePageError(message) from None
             raise VerificationError(message) from None
         except IncompleteRead:
             if request.get_method() != "GET" or attempt + 1 == API_READ_ATTEMPTS:
-                raise VerificationError(
+                raise UnreadablePageError(
                     "GitHub Actions API request failed: IncompleteRead"
                 ) from None
             _read_backoff(attempt, deadline)
             continue
-        except (
-            URLError,
-            TimeoutError,
-            OSError,
-            json.JSONDecodeError,
-        ) as exc:
+        except (URLError, TimeoutError, OSError) as exc:
+            raise UnreadablePageError(
+                f"GitHub Actions API request failed: {type(exc).__name__}"
+            ) from exc
+        except json.JSONDecodeError as exc:
             raise VerificationError(
                 f"GitHub Actions API request failed: {type(exc).__name__}"
             ) from exc
@@ -185,9 +254,10 @@ def _iter_json_pages(
     origin = urlsplit(url)[:2]
     visited: set[str] = set()
     # Preserve the existing 2,000-row ceiling for jobs with smaller responses.
+    size = re.search(r"(?:^|&)per_page=([1-9][0-9]*)", urlsplit(url).query)
     max_pages = (
-        MAX_API_PAGES * (100 // JOBS_PER_PAGE)
-        if urlsplit(url).path.endswith("/jobs")
+        MAX_API_PAGES * (100 // int(size.group(1)))
+        if urlsplit(url).path.endswith("/jobs") and size
         else MAX_API_PAGES
     )
     while next_url:
@@ -241,6 +311,21 @@ def _json_pages(url: str, token: str, *, deadline: float | None = None) -> list[
     ]
 
 
+def _run_jobs(
+    jobs_url: str, token: str, *, deadline: float | None = None
+) -> list[dict]:
+    """Every job of one run attempt; the whole listing is redone small if a large page fails.
+
+    The two sizes are never mixed: page numbers mean different rows at each size.
+    """
+    try:
+        return _json_pages(f"{jobs_url}?per_page={JOBS_PER_PAGE}", token, deadline=deadline)
+    except UnreadablePageError:
+        return _json_pages(
+            f"{jobs_url}?per_page={JOBS_FALLBACK_PER_PAGE}", token, deadline=deadline
+        )
+
+
 def verify_successful_service_ci(
     service: str, sha: str, repository: str, token: str, api_url: str
 ) -> tuple[str, int]:
@@ -281,12 +366,11 @@ def verify_successful_service_ci(
     for run in candidates:
         run_id = run["id"]
         attempt = run["run_attempt"]
-        jobs_query = urlencode({"per_page": JOBS_PER_PAGE})
         jobs_url = urljoin(
             base,
-            f"repos/{encoded_repo}/actions/runs/{run_id}/attempts/{attempt}/jobs?{jobs_query}",
+            f"repos/{encoded_repo}/actions/runs/{run_id}/attempts/{attempt}/jobs",
         )
-        jobs = _json_pages(jobs_url, token)
+        jobs = _run_jobs(jobs_url, token)
         observed: dict[str, list[str | None]] = {}
         for job in jobs:
             name = job.get("name")
@@ -353,13 +437,12 @@ def verify_successful_services_ci(
                 continue
             run_id = run["id"]
             attempt = run["run_attempt"]
-            jobs_query = urlencode({"per_page": JOBS_PER_PAGE})
             jobs_url = urljoin(
                 base,
-                f"repos/{repository}/actions/runs/{run_id}/attempts/{attempt}/jobs?{jobs_query}",
+                f"repos/{repository}/actions/runs/{run_id}/attempts/{attempt}/jobs",
             )
             observed: dict[str, list[str | None]] = {}
-            for job in _json_pages(jobs_url, token):
+            for job in _run_jobs(jobs_url, token):
                 name = job.get("name")
                 if isinstance(name, str):
                     observed.setdefault(name, []).append(job.get("conclusion"))
@@ -390,12 +473,11 @@ def _jobs_prove_services(
     if not isinstance(run_id, int) or not isinstance(attempt, int) or attempt < 1:
         return set()
     base = api_url.rstrip("/") + "/"
-    jobs_query = urlencode({"per_page": JOBS_PER_PAGE})
     jobs_url = urljoin(
         base,
-        f"repos/{repository}/actions/runs/{run_id}/attempts/{attempt}/jobs?{jobs_query}",
+        f"repos/{repository}/actions/runs/{run_id}/attempts/{attempt}/jobs",
     )
-    jobs = _json_pages(jobs_url, token, deadline=deadline)
+    jobs = _run_jobs(jobs_url, token, deadline=deadline)
     expected = {
         name
         for service in services
@@ -640,52 +722,186 @@ def _expected_verification_jobs(
         return None
 
 
-@functools.lru_cache(maxsize=1)
-def _global_input_dirs() -> list[str]:
-    """The directories every Gradle service's equivalence proof requires byte-equal.
+def _comparator_list(name: str) -> list[str]:
+    """One path list declared by the comparator, read from it so the two cannot drift.
 
-    Read from the comparator itself so the two cannot drift; unreadable means no
-    prefilter (the full proof still runs), never a guess.
+    Unreadable means an empty list: less pruning (the full proof still runs), never a guess.
     """
     try:
         text = Path(SCRIPT_DIR, "pact-version-tree-equivalent.sh").read_text()
     except OSError:
         return []
-    match = re.search(r"(?m)^GLOBAL_IN_SCOPE_DIRS=\(([^)]*)\)", text)
+    match = re.search(rf"(?m)^{name}=\(([^)]*)\)", text)
     return match.group(1).split() if match else []
 
 
-def _tree_ids(rev: str, dirs: list[str], deadline: float | None) -> list[str] | None:
-    result = subprocess.run(
-        ["git", "rev-parse", "-q", *[f"{rev}:{d}" for d in dirs]],
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=_bounded_timeout(deadline, 30),
-    )
-    ids = result.stdout.split()
-    return ids if result.returncode == 0 and len(ids) == len(dirs) else None
+def _global_input_dirs() -> list[str]:
+    """The directories every Gradle service's equivalence proof requires byte-equal."""
+    return _comparator_list("GLOBAL_IN_SCOPE_DIRS")
+
+
+def _library_input_paths(tip_sha: str, deadline: float | None) -> list[str]:
+    """Shared-library paths the comparator requires byte-equal for every Gradle service."""
+    try:
+        names = subprocess.run(
+            ["git", "ls-tree", "-d", "--name-only", tip_sha],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=_bounded_timeout(deadline, 30),
+        ).stdout.splitlines()
+    except (OSError, subprocess.SubprocessError):
+        return []
+    modules = [
+        name
+        for name in names
+        if name.startswith("openbank-libs")
+        and _is_gradle_module(name, tip_sha, deadline=deadline)
+    ]
+    return [
+        f"{module}/{subpath}"
+        for module in modules
+        for subpath in _comparator_list("DEP_SUBPATHS")
+    ]
+
+
+@functools.lru_cache(maxsize=4096)
+def _object_ids(rev: str, paths: tuple[str, ...], timeout: float) -> tuple[str, ...] | None:
+    """Object id (or ABSENT) of every path at one commit, from a single git process.
+
+    None means the commit itself could not be read; that is never treated as a difference.
+    An absent path at a readable commit IS a fact, and the comparator refuses on it too.
+    """
+    queries = [f"{rev}^{{commit}}", *[f"{rev}:{path}" for path in paths]]
+    try:
+        result = subprocess.run(
+            ["git", "cat-file", "--batch-check=%(objectname)"],
+            input="".join(f"{query}\n" for query in queries),
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    rows = result.stdout.splitlines()
+    if len(rows) != len(queries) or not re.fullmatch(r"[0-9a-f]{40,64}", rows[0]):
+        return None
+    ids = []
+    for query, row in zip(queries[1:], rows[1:], strict=True):
+        if row == f"{query} missing":
+            ids.append("ABSENT")
+        elif re.fullmatch(r"[0-9a-f]{40,64}", row):
+            ids.append(row)
+        else:
+            return None
+    return tuple(ids)
+
+
+def _paths_differ(
+    source_sha: str, target_sha: str, paths: list[str], deadline: float | None
+) -> bool:
+    """True only when both commits are readable and a required-equal path differs."""
+    if not paths:
+        return False
+    old = _object_ids(source_sha, tuple(paths), _bounded_timeout(deadline, 30))
+    new = _object_ids(target_sha, tuple(paths), _bounded_timeout(deadline, 30))
+    return old is not None and new is not None and old != new
 
 
 def _global_build_inputs_differ(
-    source_sha: str, target_sha: str, *, deadline: float | None = None
+    source_sha: str,
+    target_sha: str,
+    *,
+    deadline: float | None = None,
+    library_paths: list[str] | None = None,
 ) -> bool:
-    """True only when both trees are readable and a shared Gradle build input differs.
+    """True when a shared Gradle build input differs, so the comparator must refuse.
 
-    pact-version-tree-equivalent.sh refuses any Gradle service whose shared build
-    input directories differ, including golden runtime inputs. One cheap rev-parse per
-    run replaces a ~1 s comparator process per (run, service). A missing directory
-    in the historical commit or any other unreadable input returns False: run the full proof.
+    pact-version-tree-equivalent.sh refuses any Gradle service whose shared build inputs
+    differ, including golden runtime inputs and a directory that did not exist yet (ABSENT
+    against present). One git process per commit replaces a multi-second comparator process
+    per (run, service).
     """
     dirs = _global_input_dirs()
     if not dirs:
         return False
-    try:
-        old = _tree_ids(source_sha, dirs, deadline)
-        new = _tree_ids(target_sha, dirs, deadline)
-    except (OSError, subprocess.TimeoutExpired):
+    paths = [*dirs, *_comparator_list("GITHUB_IN_SCOPE"), *(library_paths or [])]
+    return _paths_differ(source_sha, target_sha, paths, deadline)
+
+
+def _own_tree_differs(
+    service: str, source_sha: str, target_sha: str, *, deadline: float | None = None
+) -> bool:
+    """True when the service's own directory differs; the comparator refuses that too."""
+    if os.environ.get("OWN_TEST_OVERLAY") == "1":
         return False
-    return old is not None and new is not None and old != new
+    return _paths_differ(source_sha, target_sha, [service], deadline)
+
+
+def _pushed_paths(sha: str, deadline: float | None) -> list[str] | None:
+    """Paths a commit changed against its first parent; None when that cannot be read."""
+    try:
+        return subprocess.run(
+            ["git", "diff", "--name-only", f"{sha}^", sha],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=_bounded_timeout(deadline, 30),
+        ).stdout.splitlines()
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _ignored_top_dirs() -> re.Pattern[str] | None:
+    """The comparator's list of directories that are no build input. Unreadable means none."""
+    try:
+        text = Path(SCRIPT_DIR, "pact-version-tree-equivalent.sh").read_text()
+    except OSError:
+        return None
+    match = re.search(r"(?m)^IGNORED_DIR_RE='([^']+)'", text)
+    return re.compile(match.group(1)) if match else None
+
+
+def _gradle_module_dirs(sha: str, deadline: float | None) -> frozenset[str]:
+    """Top-level Gradle modules at one commit. Unreadable means none: everything stays eligible."""
+    try:
+        paths = subprocess.run(
+            ["git", "ls-tree", "-r", "--name-only", sha],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=_bounded_timeout(deadline, 30),
+        ).stdout.splitlines()
+    except (OSError, subprocess.SubprocessError):
+        return frozenset()
+    return frozenset(
+        path.split("/")[0]
+        for path in paths
+        if path.count("/") == 1 and path.endswith("/build.gradle.kts")
+    )
+
+
+def _push_could_select(
+    service: str, changed: list[str] | None, modules: frozenset[str] = frozenset()
+) -> bool:
+    """Could Services CI have built this service for a push of these paths?
+
+    Only saves jobs reads: a wrong "no" loses a candidate (refusal), never adds one, and
+    every proof below still runs. Services CI builds the whole fleet for a path it cannot
+    attribute, so only another module's directory or a directory the comparator ignores can
+    rule a push out; unknown paths stay eligible.
+    """
+    if changed is None:
+        return True
+    shared = (".github/", "pacts/", "openbank-libs", *[f"{d}/" for d in _global_input_dirs()])
+    ignored = _ignored_top_dirs()
+    return any(
+        "/" not in path
+        or path.startswith((f"{service}/", *shared))
+        or not (path.split("/")[0] in modules or (ignored and ignored.match(path)))
+        for path in changed
+    )
 
 
 def _is_gradle_module(service: str, sha: str, *, deadline: float | None = None) -> bool:
@@ -845,17 +1061,7 @@ def _candidate_service(
     tip_sha: str,
     is_push: bool,
     deadline: float | None,
-    skip_gradle: bool = False,
-    gradle_cache: dict[str, bool] | None = None,
 ) -> bool:
-    if skip_gradle:
-        # A shared Gradle build input differs, so the comparator would refuse every
-        # Gradle module: skip the ~1 s process per (run, service).
-        cache = gradle_cache if gradle_cache is not None else {}
-        if service not in cache:
-            cache[service] = _is_gradle_module(service, tip_sha, deadline=deadline)
-        if cache[service]:
-            return False
     if is_push and not _push_might_build_service(service, sha, deadline=deadline):
         return False
     return _tree_equivalent(service, sha, tip_sha, deadline=deadline)
@@ -867,8 +1073,7 @@ def _candidate_services(
     tip_sha: str,
     is_push: bool,
     deadline: float | None,
-    skip_gradle: bool = False,
-    gradle_cache: dict[str, bool] | None = None,
+    spent: dict[str, float] | None = None,
 ) -> set[str]:
     """Run the per-service git comparators for one run concurrently.
 
@@ -876,14 +1081,30 @@ def _candidate_services(
     reconcile batch evaluates a dozen services per candidate run; done serially that
     exceeded RECONCILE_RESOLUTION_SECONDS (#13587). The verdict per service is unchanged.
     """
+    def evaluate(service: str) -> bool:
+        started = time.monotonic()
+        try:
+            return _candidate_service(service, sha, tip_sha, is_push, deadline)
+        finally:
+            if spent is not None:
+                spent[service] = spent.get(service, 0.0) + time.monotonic() - started
+
     with ThreadPoolExecutor(max_workers=CANDIDATE_WORKERS) as pool:
-        verdicts = pool.map(
-            lambda service: _candidate_service(
-                service, sha, tip_sha, is_push, deadline, skip_gradle, gradle_cache
-            ),
-            services,
-        )
+        verdicts = pool.map(evaluate, services)
         return {service for service, ok in zip(services, verdicts, strict=True) if ok}
+
+
+def _is_starving(
+    service: str, services: list[str], spent: dict[str, float], share: float
+) -> bool:
+    """Past its fair share AND far above its peers.
+
+    A batch that is uniformly slow (a loaded runner) has no outlier and keeps every member;
+    setting members aside there would only refuse services that nothing was starving.
+    """
+    others = [spent.get(name, 0.0) for name in services if name != service]
+    mine = spent.get(service, 0.0)
+    return bool(others) and mine > share and mine > 3 * statistics.median(others)
 
 
 def resolve_reconcile_service_source(
@@ -897,6 +1118,20 @@ def resolve_reconcile_service_source(
 
 
 def resolve_reconcile_service_sources(
+    services: list[str], tip_sha: str, repository: str, token: str, api_url: str
+) -> dict[str, dict[str, str | int]]:
+    """Resolve a batch under one request budget and say what each member cost."""
+    global _METER
+    meter = _METER = RequestMeter()
+    try:
+        return _resolve_sources(services, tip_sha, repository, token, api_url)
+    finally:
+        _METER = None
+        if meter.used:
+            print(meter.report(services), file=sys.stderr)
+
+
+def _resolve_sources(
     services: list[str], tip_sha: str, repository: str, token: str, api_url: str
 ) -> dict[str, dict[str, str | int]]:
     """Resolve exact historical Sources CI/Pact versions for a batch of services.
@@ -937,6 +1172,13 @@ def resolve_reconcile_service_sources(
     ancestor_cache: dict[str, bool] = {}
     gradle_cache: dict[str, bool] = {}
     newest_seen: str | None = None
+    # Fair share: a service whose own proofs have used more than its part of the budget is
+    # set aside (unresolved, not absent) so that it cannot starve the other members.
+    share = RECONCILE_RESOLUTION_SECONDS / len(services)
+    spent: dict[str, float] = {}
+    over_share: set[str] = set()
+    library_paths = _library_input_paths(tip_sha, deadline)
+    modules = _gradle_module_dirs(tip_sha, deadline)
     try:
         for page in _iter_json_pages(runs_url, token, deadline=deadline):
             for run in page:
@@ -960,41 +1202,74 @@ def resolve_reconcile_service_sources(
                     or not re.fullmatch(r"[0-9a-f]{40}", sha)
                 ):
                     continue
+                # Cheapest proof first; the verdict is the same conjunction in any order.
+                # 1. Local git: a commit whose required-equal trees differ from the tip can
+                #    never be proven, so it costs no ancestry, API or comparator work.
+                possible = sorted(pending)
+                # The shared inputs first: one git process per commit rules out every Gradle
+                # member, so history older than such a change costs no per-service call.
+                if _global_build_inputs_differ(
+                    sha, tip_sha, deadline=deadline, library_paths=library_paths
+                ):
+                    for service in possible:
+                        if service not in gradle_cache:
+                            gradle_cache[service] = _is_gradle_module(
+                                service, tip_sha, deadline=deadline
+                            )
+                    possible = [s for s in possible if not gradle_cache[s]]
+                possible = [
+                    service
+                    for service in possible
+                    if not _own_tree_differs(service, sha, tip_sha, deadline=deadline)
+                ]
+                if possible and run.get("event") == "push":
+                    changed = _pushed_paths(sha, deadline)
+                    possible = [s for s in possible if _push_could_select(s, changed, modules)]
+                if not possible:
+                    continue
                 if sha not in ancestor_cache:
                     ancestor_cache[sha] = _is_ancestor(sha, tip_sha, deadline=deadline)
                 if not ancestor_cache[sha]:
                     continue
                 _require_time_remaining(deadline)
+                # 2. One jobs read for the whole batch: who was actually built and contracted.
+                before = _METER.used
+                try:
+                    built = _jobs_prove_services(
+                        run, set(possible), repository, token, api_url, deadline=deadline
+                    )
+                finally:
+                    _METER.attribute(possible, _METER.used - before)
+                if not built:
+                    continue
+                # 3. The multi-second comparator, only for the services step 2 named.
                 candidates = _candidate_services(
-                    sorted(pending),
+                    sorted(built),
                     sha,
                     tip_sha,
                     run.get("event") == "push",
                     deadline,
-                    skip_gradle=_global_build_inputs_differ(sha, tip_sha, deadline=deadline),
-                    gradle_cache=gradle_cache,
+                    spent=spent,
                 )
-                if not candidates:
-                    continue
-                successful = _jobs_prove_services(
-                    run, candidates, repository, token, api_url, deadline=deadline
-                )
-                for service in candidates & successful:
+                for service in sorted(candidates):
                     _require_time_remaining(deadline)
                     contract_free = False
-                    if not _exact_pact_exists(service, sha, deadline=deadline):
+                    started = time.monotonic()
+                    exact = _exact_pact_exists(service, sha, deadline=deadline)
+                    if not exact:
                         # No Pact version: acceptable ONLY for a service no committed pact
                         # names. The gate re-asks the broker for its integrations right
                         # before the verdict, so a contract registered since cannot ride on
                         # this answer.
                         # Both revisions: `pacts/` is not a build input of the service, so
                         # tree equivalence says nothing about a pact added after `sha`.
-                        if not (
-                            _names_no_committed_pact(service, sha, deadline=deadline)
-                            and _names_no_committed_pact(service, tip_sha, deadline=deadline)
-                        ):
-                            continue
-                        contract_free = True
+                        contract_free = _names_no_committed_pact(
+                            service, sha, deadline=deadline
+                        ) and _names_no_committed_pact(service, tip_sha, deadline=deadline)
+                    # The Pact probe is this member's own cost too.
+                    spent[service] = spent.get(service, 0.0) + time.monotonic() - started
+                    if not exact and not contract_free:
+                        continue
                     _require_time_remaining(deadline)
                     resolved[service] = {
                         "sha": sha,
@@ -1004,23 +1279,42 @@ def resolve_reconcile_service_sources(
                     if contract_free:
                         resolved[service]["contract_free"] = True
                     pending.remove(service)
+                if len(pending) > 1:
+                    slow = {
+                        name for name in pending if _is_starving(name, services, spent, share)
+                    }
+                    over_share |= slow
+                    pending -= slow
                 if not pending:
-                    return resolved
+                    break
+            if not pending:
+                break
     except ResolutionBudgetExceeded as exc:
         # Only the budget is a per-service fact; every other VerificationError (an API or
         # pagination failure) still means the evidence was not read and refuses the batch.
+        unfinished = sorted(pending | over_share)
         raise UnresolvedServicesError(
-            f"{exc} before a source was found for {', '.join(sorted(pending))}",
+            f"{exc} before a source was found for {', '.join(unfinished)}",
             resolved,
-            sorted(pending),
+            unfinished,
             budget_exhausted=True,
         ) from exc
-    missing = ", ".join(sorted(pending))
+    if not pending and not over_share:
+        return resolved
+    missing = ", ".join(sorted(pending | over_share))
+    detail = (
+        f" (fair share of the time budget used up: {', '.join(sorted(over_share))})"
+        if over_share
+        else ""
+    )
     raise UnresolvedServicesError(
         f"no successful main Services CI build+contract with exact Pact versions and "
-        f"tree-equivalent inputs found for {missing} at {tip_sha}",
+        f"tree-equivalent inputs found for {missing} at {tip_sha}{detail}",
         resolved,
-        sorted(pending),
+        sorted(pending | over_share),
+        # The gate has one flag for the whole remainder: "not reached" only when nobody in it
+        # was searched to the end. A set-aside member is named in the message above.
+        budget_exhausted=bool(over_share) and not pending,
     )
 
 

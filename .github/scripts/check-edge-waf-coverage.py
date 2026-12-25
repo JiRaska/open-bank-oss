@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import os
 import re
 import shutil
 import sys
@@ -35,12 +36,18 @@ COMPONENTS = "openbank-infra/gitops/components"
 EDGE = COMPONENTS + "/envoy-gateway"
 EXEMPT = "open-bank.tech/waf-exempt-listeners"
 MAX_PER_SECOND = 300  # the highest limit a measured client needed; a larger one bounds nothing useful
-WATCHED_KINDS = {"HTTPRoute", "GRPCRoute", "EnvoyExtensionPolicy", "BackendTrafficPolicy", "ClientTrafficPolicy", "EnvoyPatchPolicy"}
+WATCHED_KINDS = {"HTTPRoute", "GRPCRoute", "EnvoyExtensionPolicy", "BackendTrafficPolicy", "ClientTrafficPolicy", "EnvoyPatchPolicy",
+                 "Gateway", "ListenerSet", "XListenerSet"}
 CLIENT_ADDRESS = {"clientIPDetection", "proxyProtocol", "enableProxyProtocol"}
 KUSTOMIZATION_NAMES = ("kustomization.yaml", "kustomization.yml", "Kustomization")
+UNSET_NAMESPACE = "<destination namespace>"  # Argo CD fills it in; a route and its policy then still match each other
 # Fields this check applies by reading the listed files. Anything else can change the
 # rendered route or policy, and kubectl is not on the gate runner, so those fail closed.
 FOLLOWED_KUSTOMIZATION_FIELDS = {"apiVersion", "kind", "resources", "components", "namespace"}
+# These cannot add a route or a policy, so they matter only where a build contains one.
+# Patches are not here: a patch can turn any object into a route.
+HARMLESS_WITHOUT_ROUTES = {"metadata", "configMapGenerator", "secretGenerator", "generatorOptions", "images", "replicas",
+                           "labels", "commonLabels", "commonAnnotations", "namePrefix", "nameSuffix"}
 
 
 def docs(path: Path) -> list[dict]:
@@ -48,7 +55,7 @@ def docs(path: Path) -> list[dict]:
     text = path.read_text(encoding="utf-8")
     try:
         # A kustomize resource can be JSON under any name, and JSON is not always YAML.
-        found = [json.loads(text)] if path.suffix == ".json" or text.lstrip()[:1] in "{[" else list(gatelib.loads_all(text, pure_python=True))
+        found = [json.loads(text)] if path.suffix == ".json" or text.lstrip().startswith(("{", "[")) else list(gatelib.loads_all(text, pure_python=True))
     except Exception as e:
         raise SystemExit(f"::error file={path}::cannot be parsed, so its routes and policies cannot be checked: {e}") from e
     out = []
@@ -76,6 +83,11 @@ def kustomization_in(directory: Path) -> Path | None:
     """The kustomization kustomize would build in this directory, whatever name it uses."""
     found = [directory / name for name in KUSTOMIZATION_NAMES if (directory / name).is_file()]
     return found[0] if len(found) == 1 else None
+
+
+def kustomization_spec(path: Path) -> dict:
+    """The fields of a kustomization; an empty file has none."""
+    return (docs(path) or [{}])[0]
 
 
 def kustomizations(root: Path) -> list[Path]:
@@ -115,14 +127,14 @@ def _reached(root: Path) -> tuple[list[Path], list[Path], dict[Path, set[str | N
         seen.add(visit)
         if kustomization not in kustomization_files:
             kustomization_files.append(kustomization)
-        spec = docs(kustomization)[0]
+        spec = kustomization_spec(kustomization)
         # A parent namespace overrides the namespace written on a nested kustomization.
         namespace = inherited if inherited is not None else spec.get("namespace")
         items = [item for item in list(spec.get("resources") or []) + list(spec.get("components") or []) if isinstance(item, str)]
         for item in items:
             if "://" in item or item.startswith(("github.com/", "git@")):
                 raise SystemExit(f"::error file={kustomization}::lists remote resource {item}, which this check cannot read")
-            target = kustomization.parent / item
+            target = Path(os.path.normpath(kustomization.parent / item))  # one path per file, also for ../
             try:
                 target.resolve().relative_to(base_root)
             except ValueError as e:
@@ -140,11 +152,38 @@ def _reached(root: Path) -> tuple[list[Path], list[Path], dict[Path, set[str | N
     return kustomization_files, files, namespaces
 
 
+def routed(root: Path) -> set[Path]:
+    """Kustomizations of every build that contains a route or a policy, whichever of them lists it."""
+    children: dict[Path, set[Path]] = {}
+    direct = set()
+    for k in reached(root)[0]:
+        spec = kustomization_spec(k)
+        children[k] = set()
+        for item in list(spec.get("resources") or []) + list(spec.get("components") or []):
+            target = Path(os.path.normpath(k.parent / str(item)))
+            if target.is_dir() and (nested := kustomization_in(target)):
+                children[k].add(nested)
+            elif target.is_file() and watched(target):
+                direct.add(k)
+    out = set()
+    for k in children:
+        build, pending = set(), [k]
+        while pending:
+            n = pending.pop()
+            if n not in build:
+                build.add(n)
+                pending += children.get(n, ())
+        if build & direct:
+            out |= build
+    return out
+
+
 def unsupported_kustomizations(root: Path) -> list[str]:
     """Transformers this check cannot apply. A patch can move a route onto an inspected listener."""
-    bad = []
+    bad, relevant = [], routed(root)
     for kustomization in reached(root)[0]:
-        extra = sorted(set(docs(kustomization)[0]) - FOLLOWED_KUSTOMIZATION_FIELDS)
+        allowed = FOLLOWED_KUSTOMIZATION_FIELDS | (set() if kustomization in relevant else HARMLESS_WITHOUT_ROUTES)
+        extra = sorted(set(kustomization_spec(kustomization)) - allowed)
         if extra:
             bad.append(f"{kustomization.relative_to(root)} uses {', '.join(extra)}, which this check cannot follow")
     return bad
@@ -160,12 +199,15 @@ def applied_docs(root: Path, path: Path) -> list[dict]:
     found = docs(path)
     namespaces = reached(root)[2].get(path) or {None}
     out = []
-    for namespace in namespaces:
+    for namespace in sorted(namespaces, key=str):
         for doc in found:
             applied = copy.deepcopy(doc)
+            if isinstance(applied.get("metadata"), dict):
+                applied["metadata"].setdefault("namespace", UNSET_NAMESPACE)
             if namespace and isinstance(applied.get("metadata"), dict):
                 applied["metadata"]["namespace"] = namespace
-            out.append(applied)
+            if applied not in out:  # a parent and its child can apply the same object
+                out.append(applied)
     return out
 
 
@@ -210,7 +252,7 @@ def modes(policy: dict) -> list[str]:
 
 def applied(path: Path) -> bool:
     k = kustomization_in(path.parent)
-    return k is None or path.name in (docs(k)[0].get("resources") or [])
+    return k is None or path.name in (kustomization_spec(k).get("resources") or [])
 
 
 def route_targets(policy: dict) -> set[str]:
@@ -331,10 +373,12 @@ def scan(root: Path) -> tuple[list[str], int]:
             if d.get("kind") == "ClientTrafficPolicy":
                 bad += [f"client policy {d['metadata']['name']} sets {f}; the per-client limits count the TCP peer, so leave it out"
                         for f in sorted(CLIENT_ADDRESS & d["spec"].keys())]
+            if d.get("kind") in ("ListenerSet", "XListenerSet") or d.get("kind") == "Gateway" and d != gateway:
+                bad.append(f"{d['kind']} {d['metadata']['name']} adds listeners outside the edge Gateway in gateway.yaml, where this check does not see them")
             if d.get("kind") == "EnvoyPatchPolicy":
                 bad.append(f"patch policy {d['metadata']['name']} rewrites the proxy config, which this check cannot follow")
     edge_kustomization = kustomization_in(edge)
-    if edge_kustomization is None or "waf-baseline.yaml" not in (docs(edge_kustomization)[0].get("resources") or []):
+    if edge_kustomization is None or "waf-baseline.yaml" not in (kustomization_spec(edge_kustomization).get("resources") or []):
         bad.append("waf-baseline.yaml is not in kustomization.yaml, so it is never applied")
     return bad, len(listeners)
 
@@ -413,6 +457,8 @@ def selftest() -> int:
             ("PROXY protocol", "keycloak/extra.yaml", ROGUE_CLIENT.replace("clientIPDetection", "proxyProtocol"), "sets proxyProtocol"),
             ("old PROXY protocol field", "keycloak/extra.yaml", ROGUE_CLIENT.replace("clientIPDetection: {}", "enableProxyProtocol: true"), "sets enableProxyProtocol"),
             ("patch policy", "keycloak/extra.yaml", "kind: EnvoyPatchPolicy\nmetadata: {name: rogue}\nspec: {}\n", "rewrites the proxy config"))],
+        *[(f"listeners elsewhere: {k}", f, None, sep + f"kind: {k}\nmetadata: {{name: rogue, namespace: x}}\nspec: {{}}\n", f"{k} rogue adds listeners outside") for k, f, sep in (
+            ("Gateway", "keycloak/extra.yaml", ""), ("Gateway", e + "gateway.yaml", "\n---\n"), ("ListenerSet", "keycloak/extra.yaml", ""), ("XListenerSet", "keycloak/extra.yaml", ""))],
         ("route in gateway.yaml", e + "gateway.yaml", None, "\n---\n" + ROGUE_ROUTE, "iam/rogue on inspected listener https-keycloak has no per-client"),
         ("policy in gateway.yaml", e + "gateway.yaml", None, "\n---\n" + ROGUE.format(kind="HTTPRoute", mode="Off"), "its SecRuleEngine is ['Off']"),
         ("policy by selector", "keycloak/httproute.yaml", None, "\n---\n" + ROGUE_LIMIT.replace("targetRefs: [{kind: HTTPRoute, name: keycloak, sectionName: rule-0}]", "targetSelectors: [{kind: HTTPRoute}]"), "uses targetSelectors"),
@@ -531,6 +577,37 @@ def selftest() -> int:
             if not any("iam/rogue on inspected listener https-keycloak has no per-client" in b for b in scan(Path(tmp))[0]):
                 print(f"SELFTEST FAIL: {name} left the inspected route unlimited")
                 failed += 1
+    head = "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\n"
+    limit = ROGUE_LIMIT.replace("name: keycloak, sectionName: rule-0}]", "name: rogue}], rateLimit: {local: {rules: [{clientSelectors: [{sourceCIDR: {type: Distinct, value: 0.0.0.0/0}}], limit: {requests: 9, unit: Second}}]}}")
+    route = ROGUE_ROUTE + "---\n" + limit
+    bare = route.replace(", namespace: iam", "")
+    layouts = [  # files under components/, and the finding they must give; None means the layout is valid
+        ("same namespace in parent and child", {"a/kustomization.yaml": head + "namespace: iam\nresources: [b]\n", "a/b/kustomization.yaml": head + "resources: [r.yaml]\n", "a/b/r.yaml": route}, None),
+        ("namespace set by the parent only", {"a/kustomization.yaml": head + "namespace: iam\nresources: [b]\n", "a/b/kustomization.yaml": head + "resources: [r.yaml]\n", "a/b/r.yaml": bare}, None),
+        ("file listed through ../", {"a/kustomization.yaml": head + "resources: [../r.yaml]\n", "r.yaml": route}, None),
+        ("empty kustomization", {"a/kustomization.yaml": ""}, None),
+        ("generator in an unrelated component", {"a/kustomization.yaml": head + "resources: [c.yaml]\nconfigMapGenerator: []\n", "a/c.yaml": "kind: ConfigMap\nmetadata: {name: x}\n"}, None),
+        ("chart in an unrelated component", {"a/kustomization.yaml": head + "helmCharts: []\n"}, "uses helmCharts"),
+        ("patch that could make a route", {"a/kustomization.yaml": head + "resources: [c.yaml]\npatches: [{path: p.yaml, options: {allowKindChange: true}}]\n", "a/c.yaml": "kind: ConfigMap\nmetadata: {name: x}\n"}, "uses patches"),
+        ("images beside a route", {"a/kustomization.yaml": head + "resources: [r.yaml]\nimages: []\n", "a/r.yaml": route}, "uses images"),
+        ("no namespace, no limit", {"a/kustomization.yaml": head + "namespace: iam\nresources: [b]\n", "a/b/kustomization.yaml": head + "resources: [r.yaml]\n", "a/b/r.yaml": ROGUE_ROUTE.replace(", namespace: iam", "")}, f"{UNSET_NAMESPACE}/rogue on inspected listener https-keycloak has no per-client"),
+        ("patch beside a route", {"a/kustomization.yaml": head + "resources: [r.yaml]\npatches: []\n", "a/r.yaml": route}, "uses patches"),
+        ("patch in a component of a route", {"a/kustomization.yaml": head + "resources: [r.yaml]\ncomponents: [p]\n", "a/r.yaml": route, "a/p/kustomization.yaml": "kind: Component\npatches: []\n"}, "uses patches"),
+        ("patch in the parent of a route", {"a/kustomization.yaml": head + "resources: [b]\npatches: []\n", "a/b/kustomization.yaml": head + "resources: [r.yaml]\n", "a/b/r.yaml": route}, "uses patches"),
+    ]
+    for name, extra, want in layouts:
+        with tempfile.TemporaryDirectory() as tmp:
+            for f in files:
+                (Path(tmp) / f).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(REPO / f, Path(tmp) / f)
+            for f, text in extra.items():
+                p = Path(tmp) / COMPONENTS / "zz-layout" / f
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(text, encoding="utf-8")
+            got = scan(Path(tmp))[0]
+            if got if want is None else not any(want in b for b in got):
+                print(f"SELFTEST FAIL: layout: {name}: expected {want or 'no finding'}, got {got}")
+                failed += 1
     with tempfile.TemporaryDirectory() as tmp:  # a broken file is an error when it names a watched kind or has an escape that could hide one
         q = Path(tmp) / "x.yml"
         q.write_text("a: {{ .Values.x }}\n\t- b", encoding="utf-8")
@@ -544,7 +621,7 @@ def selftest() -> int:
         if not quiet or loud != 2:
             print(f"SELFTEST FAIL: unreadable files: unrelated ignored={quiet}, relevant reported={loud}")
             failed += 1
-    print(f"selftest: {len(cases) + 10 - failed}/{len(cases) + 10} negative cases reported")
+    print(f"selftest: {len(cases) + len(layouts) + 10 - failed}/{len(cases) + len(layouts) + 10} cases as expected")
     return 1 if failed else 0
 
 
