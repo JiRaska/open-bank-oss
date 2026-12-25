@@ -984,6 +984,7 @@ class CustomerEdgeResource(
     @Blocking
     fun applyForLoan(request: Map<String, Any?>): Response {
         val customer = customer()
+        if (amountOutOfBounds(request)) return badRequest("Malformed amount")
         val body = objectMapper.writeValueAsString(
             mapOf("amount" to request["amount"], "termMonths" to request["termMonths"]),
         )
@@ -1076,6 +1077,7 @@ class CustomerEdgeResource(
     @Blocking
     fun quoteCredit(request: Map<String, Any?>): Response {
         val customer = customer()
+        if (amountOutOfBounds(request)) return badRequest("Malformed amount")
         val body = objectMapper.writeValueAsString(
             mapOf("amount" to request["amount"], "termMonths" to request["termMonths"]),
         )
@@ -1793,7 +1795,7 @@ class CustomerEdgeResource(
             ?: return badRequest("Malformed goal request body")
         val name = node.get("name")?.asText()?.takeIf { it.isNotBlank() }
             ?: return badRequest("Missing goal name")
-        val targetMinorUnits = node.get("targetMinorUnits")?.takeIf { it.isIntegralNumber }?.asLong()
+        val targetMinorUnits = minorUnits(node.get("targetMinorUnits"))
             ?: return badRequest("Missing or invalid targetMinorUnits")
         if (targetMinorUnits <= 0) return badRequest("targetMinorUnits must be positive")
         val forwarded = objectMapper.createObjectNode().apply {
@@ -1978,8 +1980,7 @@ class CustomerEdgeResource(
         if (!ownsAccount(accountId, customer.partyId)) return forbidden("Account does not belong to caller")
         val toCcy = extractTextField(objectMapper, body, "toCurrency")?.uppercase()
             ?: return badRequest("Missing toCurrency")
-        val sellAmount = extractTextField(objectMapper, body, "amount")
-            ?.let { runCatching { java.math.BigDecimal(it) }.getOrNull() }
+        val sellAmount = extractTextField(objectMapper, body, "amount")?.let(DecimalBounds.MONEY::parse)
             ?: return badRequest("Missing or malformed amount")
         val plan = when (
             val p = planExchange(
@@ -2051,6 +2052,10 @@ class CustomerEdgeResource(
         if (sellAmount.signum() <= 0) {
             return SweepPlan.Rejected(Response.Status.BAD_REQUEST, "bad_amount", "Amount must be positive")
         }
+        val buyDigits = fractionDigitsOf(toCcy)
+        if (buyDigits == null || CurrencyAmount.parse(sellAmount.toPlainString(), sellCcy) == null) {
+            return SweepPlan.Rejected(Response.Status.BAD_REQUEST, "bad_amount", "Amount not valid for the currency")
+        }
         val supported = supportedCurrenciesFor(accountId, partyId)
         if (supported != null && toCcy !in supported) {
             return SweepPlan.Rejected(
@@ -2070,7 +2075,7 @@ class CustomerEdgeResource(
         }
         val rate = fxBidRate(partyId, sellCcy, toCcy)
             ?: return SweepPlan.Rejected(Response.Status.BAD_GATEWAY, "fx_rate_unavailable", "No FX rate quoted")
-        val buy = sellAmount.multiply(rate).setScale(PRIMARY_MINOR_UNIT_SCALE, java.math.RoundingMode.DOWN)
+        val buy = CurrencyAmount.roundDown(sellAmount.multiply(rate), buyDigits)
         if (buy.signum() <= 0) {
             return SweepPlan.Rejected(Response.Status.CONFLICT, "amount_too_small", "Amount too small to exchange")
         }
@@ -2106,6 +2111,8 @@ class CustomerEdgeResource(
                 "The primary currency cannot be converted",
             )
         }
+        val buyDigits = fractionDigitsOf(primary)
+            ?: return SweepPlan.Rejected(Response.Status.BAD_REQUEST, "invalid_currency", "Invalid currency code")
         val sell = pocketBookedBalance(accountId, partyId, sellCcy)
             ?: return SweepPlan.Rejected(
                 Response.Status.BAD_GATEWAY,
@@ -2119,7 +2126,7 @@ class CustomerEdgeResource(
             ?: return SweepPlan.Rejected(Response.Status.BAD_GATEWAY, "fx_rate_unavailable", "No FX rate quoted")
         // Bank buys the customer's pocket currency at the bid; round the buy down to the primary
         // minor unit (the rounding sub-unit and spread stay in the bank's FX-position GL).
-        val buy = sell.multiply(rate).setScale(PRIMARY_MINOR_UNIT_SCALE, java.math.RoundingMode.DOWN)
+        val buy = CurrencyAmount.roundDown(sell.multiply(rate), buyDigits)
         if (buy.signum() <= 0) {
             return SweepPlan.Rejected(Response.Status.CONFLICT, "amount_too_small", "Balance too small to convert")
         }
@@ -4189,13 +4196,16 @@ class CustomerEdgeResource(
         val receiverBic = extractTextField(objectMapper, body, "bic")
             ?: return badRequest("Missing beneficiary BIC")
         val amount = extractAmountField(objectMapper, body) ?: return badRequest("Missing amount")
-        val currency = extractTextField(objectMapper, body, "currency") ?: "EUR"
+        // Before the hold and SCA: one value is approved, held, sent and audited.
+        val money = CurrencyAmount.parse(amount, extractTextField(objectMapper, body, "currency") ?: "EUR")
+            ?: return badRequest("Unsupported currency, or amount not valid for the currency")
+        val currency = money.currency
+        val key = idempotencyKey?.takeIf { it.isNotBlank() } ?: "swift-$debtor-$beneficiaryIban-$amount"
+        val request = buildSwiftRequest(
+            key, debtor.toString(), debtorIban, debtorName, beneficiaryIban, beneficiaryName,
+            receiverBic, money, extractTextField(objectMapper, body, "reference"),
+        )
         if (customer.actingFor != null) {
-            val held = buildSwiftRequest(
-                idempotencyKey?.takeIf { it.isNotBlank() } ?: "swift-$debtor-$beneficiaryIban-$amount",
-                debtor.toString(), debtorIban, debtorName, beneficiaryIban, beneficiaryName,
-                receiverBic, amount, currency, extractTextField(objectMapper, body, "reference"),
-            )
             holdForApproval(
                 customer,
                 HeldPayment(
@@ -4206,18 +4216,13 @@ class CustomerEdgeResource(
                     beneficiaryName,
                     extractTextField(objectMapper, body, "reference"),
                     debtor.toString(),
-                    held,
+                    request,
                 ),
                 scaChallengeId,
                 "payments.swift",
             )?.let { return it }
         }
         scaGate(scaChallengeId, customer, amount, currency, beneficiaryIban, "payments.swift")?.let { return it }
-        val key = idempotencyKey?.takeIf { it.isNotBlank() } ?: "swift-$debtor-$beneficiaryIban-$amount"
-        val request = buildSwiftRequest(
-            key, debtor.toString(), debtorIban, debtorName, beneficiaryIban, beneficiaryName,
-            receiverBic, amount, currency, extractTextField(objectMapper, body, "reference"),
-        )
         val resp = upstream.post("$swiftServiceUrl/api/v1/swift", customer.partyId.toString(), request, key)
         auditPayment(resp, customer, "payments.swift", amount, currency, beneficiaryIban, scaChallengeId)
         return resp
@@ -4232,11 +4237,9 @@ class CustomerEdgeResource(
         beneficiaryIban: String,
         beneficiaryName: String,
         receiverBic: String,
-        amount: String,
-        currency: String,
+        money: CurrencyAmount,
         reference: String?,
     ): String {
-        val minor = runCatching { java.math.BigDecimal(amount).movePointRight(2).toLong() }.getOrDefault(0L)
         val out = objectMapper.createObjectNode()
         out.put("idempotencyKey", key)
         out.put("messageType", "MT103")
@@ -4246,8 +4249,8 @@ class CustomerEdgeResource(
         out.put("transactionReference", key.filter { it.isLetterOrDigit() }.take(SWIFT_REF_MAX_LEN))
         // swift-service validates valueDate as YYYYMMDD (BASIC_ISO_DATE), not ISO with dashes.
         out.put("valueDate", LocalDate.now(clock).format(DateTimeFormatter.BASIC_ISO_DATE))
-        out.put("currency", currency)
-        out.put("amountMinorUnits", minor)
+        out.put("currency", money.currency)
+        out.put("amountMinorUnits", money.minorUnits)
         out.put("orderingCustomerAccount", debtorIban)
         out.put("orderingCustomerAccountId", debtorAccountId)
         out.put("orderingCustomerName", debtorName)
@@ -6087,6 +6090,7 @@ class CustomerEdgeResource(
         val displayName = fetchPartyLegalName(customer.partyId) ?: "OpenBank"
         val masked = PaymentSessionStore.maskIban(extractTextField(objectMapper, accountJson, "accountNumber"))
         val amount = extractTextField(objectMapper, body, "requestedAmount")
+        if (amount != null && DecimalBounds.MONEY.parse(amount) == null) return badRequest("Malformed requestedAmount")
         val token = sessions.create(creditorId.toString(), customer.partyId.toString(), displayName, amount, masked)
         return Response.ok("""{"token":"$token"}""").type(MediaType.APPLICATION_JSON).build()
     }
@@ -6846,10 +6850,6 @@ class CustomerEdgeResource(
         // Decimal scale for the FX mid-price projected to the app (rate = (bid+ask)/2).
         private const val FX_RATE_SCALE = 6
 
-        // Minor-unit scale for the buy leg of a pocket conversion (ADR-0107). All currencies the
-        // product allow-list offers (CZK, EUR, USD, GBP, PLN) use 2 fraction digits.
-        private const val PRIMARY_MINOR_UNIT_SCALE = 2
-
         // Extracts the owning party id from an account-service account JSON payload, used for the
         // edge-side ownership check on transaction reads.
         private val OWNER_PARTY_REGEX = Regex("\"partyId\"\\s*:\\s*\"([0-9a-fA-F-]+)\"")
@@ -6919,6 +6919,10 @@ class CustomerEdgeResource(
          */
         internal const val FALLBACK_CARD_PRODUCT_CODE = "VIRTUAL_DEBIT"
 
+        /** A whole number that fits a Long; a larger one would otherwise wrap to an unrelated value. */
+        private fun minorUnits(node: JsonNode?): Long? =
+            node?.takeIf { it.isIntegralNumber && it.canConvertToLong() }?.asLong()
+
         /**
          * Parse + validate a card-limits document: both fields required, integral, non-negative, and
          * daily <= monthly. Returns (daily, monthly) or null when any of that fails. Also used to read
@@ -6927,8 +6931,8 @@ class CustomerEdgeResource(
          */
         internal fun parseLimits(mapper: ObjectMapper, json: String): Pair<Long, Long>? {
             val node = runCatching { mapper.readTree(json) }.getOrNull() ?: return null
-            val daily = node.get("dailyLimitMinorUnits")?.takeIf { it.isIntegralNumber }?.asLong() ?: return null
-            val monthly = node.get("monthlyLimitMinorUnits")?.takeIf { it.isIntegralNumber }?.asLong() ?: return null
+            val daily = minorUnits(node.get("dailyLimitMinorUnits")) ?: return null
+            val monthly = minorUnits(node.get("monthlyLimitMinorUnits")) ?: return null
             if (daily < 0 || monthly < 0) return null
             if (daily > monthly) return null
             return daily to monthly
@@ -7013,13 +7017,12 @@ class CustomerEdgeResource(
         /** SWIFT transactionReference is a Max16Text field. */
         private const val SWIFT_REF_MAX_LEN = 16
 
-        /** Amount may arrive as JSON number or string; normalise to its decimal text form. */
+        /** Amount may arrive as JSON number or string; its decimal text, or null outside [DecimalBounds.MONEY]. */
         internal fun extractAmountField(mapper: ObjectMapper, json: String): String? =
             runCatching { extractAmountField(mapper.readTree(json)) }.getOrNull()
 
-        private fun extractAmountField(body: JsonNode?): String? = (body as? ObjectNode)?.get("amount")
-            ?.let { if (it.isTextual) it.asText() else it.decimalValue().toPlainString() }
-            ?.takeIf { it.isNotBlank() }
+        private fun extractAmountField(body: JsonNode?): String? =
+            DecimalBounds.MONEY.text((body as? ObjectNode)?.get("amount"))
 
         /** Pull a single textual, non-blank field from a JSON object body. Package-visible for tests. */
         internal fun extractTextField(mapper: ObjectMapper, json: String, field: String): String? = runCatching {
@@ -7120,8 +7123,7 @@ class CustomerEdgeResource(
         ): String? = runCatching {
             val app = EdgeJson.decimalReader(mapper).readTree(appBody) as? ObjectNode ?: return null
             fun txt(f: String) = app.get(f)?.takeIf { it.isTextual && it.asText().isNotBlank() }?.asText()
-            val amountRaw = app.get("amount")?.let { if (it.isTextual) it.asText() else it.toString() } ?: return null
-            val amount = java.math.BigDecimal(amountRaw)
+            val amount = DecimalBounds.MONEY.parse(app.get("amount")) ?: return null
             val creditorName = txt("creditorName") ?: return null
             val currency = txt("currency") ?: "CZK"
             val out = mapper.createObjectNode()
@@ -7195,8 +7197,7 @@ class CustomerEdgeResource(
             fun txt(f: String) = node.get(f)?.takeIf { it.isTextual && it.asText().isNotBlank() }?.asText()
             val source = txt("sourceAccountId")?.let { runCatching { UUID.fromString(it) }.getOrNull() } ?: return null
             val target = txt("targetAccountId")?.let { runCatching { UUID.fromString(it) }.getOrNull() } ?: return null
-            val amountRaw = node.get("amount")?.let { if (it.isTextual) it.asText() else it.toString() } ?: return null
-            val amount = java.math.BigDecimal(amountRaw)
+            val amount = DecimalBounds.MONEY.parse(node.get("amount")) ?: return null
             if (amount.signum() <= 0) return null
             TransferRequest(source, target, amount, txt("currency") ?: "CZK", txt("description"))
         }.getOrNull()
@@ -7387,6 +7388,10 @@ class CustomerEdgeResource(
         .entity("""{"error":"$message"}""")
         .type(MediaType.APPLICATION_JSON)
         .build()
+
+    /** A missing amount is left to the service that owns the rule. */
+    private fun amountOutOfBounds(request: Map<String, Any?>): Boolean = request["amount"]
+        ?.let { DecimalBounds.MONEY.parse(objectMapper.valueToTree<JsonNode>(it)) == null } ?: false
 
     private fun badRequest(message: String): Response = Response.status(400)
         .entity("""{"error":"$message"}""")
