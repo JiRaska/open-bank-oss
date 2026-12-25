@@ -41,7 +41,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: referral-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-referral-service:sandbox-b9d7690d@sha256:71f1cbc284ffd7c8244ca3bec82df94bf570881e1ce0cc90660fedae4fe0a143
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-referral-service:sandbox-d3692f82@sha256:140be10eec8c6fa9f2698deb54080eb52bc26aefe6137c59da7e1130d9f0729a
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
