@@ -30,6 +30,9 @@ class LoanRepaymentRefusedException(val code: String, message: String) : Illegal
         /** As [SETTLEMENT_IN_PROGRESS], for a statutory withdrawal. */
         const val WITHDRAWAL_IN_PROGRESS: String = "WITHDRAWAL_IN_PROGRESS"
 
+        /** An interest accrual of the loan has begun and is not confirmed, so what is recognized is not known. */
+        const val ACCRUAL_IN_PROGRESS: String = "ACCRUAL_IN_PROGRESS"
+
         const val NO_DEBIT_ACCOUNT: String = "NO_DEBIT_ACCOUNT"
 
         /** The borrower's account was not debited, e.g. for insufficient funds. */

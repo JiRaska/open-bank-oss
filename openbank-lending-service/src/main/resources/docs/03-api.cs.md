@@ -156,6 +156,7 @@ pro odstoupení.
 |---|---|---|
 | 503 | `SETTLEMENT_INCOMPLETE`, `WITHDRAWAL_INCOMPLETE` | Uloženo, ale nedokončeno; požadavek zopakujte |
 | 409 | `SETTLEMENT_IN_PROGRESS`, `WITHDRAWAL_IN_PROGRESS` | Mezitím přišel jiný krok ukončení; nic se nezměnilo |
+| 409 | `ACCRUAL_IN_PROGRESS` | Jen odstoupení: započaté časové rozlišení úroku se nepodařilo dokončit. Odstoupení není zaznamenané; zopakujte požadavek, dokud běží lhůta |
 
 Do té doby vracejí 409 také oba endpointy pro úhradu, odpis a změna splátkového kalendáře. Každé jiné
 odmítnutí kroku ukončení zůstává 422. Jakmile vypořádání dokončí úloha obnovy, zopakovaný požadavek vrátí

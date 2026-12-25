@@ -4,6 +4,8 @@
 
 package com.openbank.lending.application.usecase
 
+import com.openbank.lending.application.port.out.AccrualIntent
+import com.openbank.lending.application.port.out.AccrualPostingReceipt
 import com.openbank.lending.application.port.out.CollateralRepository
 import com.openbank.lending.application.port.out.InstallmentRepository
 import com.openbank.lending.application.port.out.LedgerPostResult
@@ -14,11 +16,13 @@ import com.openbank.lending.application.port.out.LoanApplicationRepository
 import com.openbank.lending.application.port.out.LoanEventEmitter
 import com.openbank.lending.application.port.out.LoanRepository
 import com.openbank.lending.application.port.out.PostingKind
+import com.openbank.lending.application.port.out.PreparedAccrualPosting
 import com.openbank.lending.application.port.out.ProvisioningRepository
 import com.openbank.lending.domain.model.ForbearanceAssessment
 import com.openbank.lending.domain.model.Loan
 import com.openbank.lending.domain.model.LoanApplication
 import com.openbank.lending.domain.model.LoanExitKind
+import com.openbank.lending.domain.model.LoanInstallment
 import com.openbank.lending.domain.model.LoanStatus
 import com.openbank.lending.infrastructure.adapter.LedgerAnswers
 import com.openbank.lending.infrastructure.compliance.CompliancePackGuard
@@ -105,10 +109,15 @@ class LoanExitTest {
     private val quotes = mockk<SettlementQuoteRepository>()
     private val provisioning = mockk<ProvisioningRepository>()
     private val meters = SimpleMeterRegistry()
+    private var rows = emptyList<LoanInstallment>()
+    private val accruals = InMemoryAccrualProgress { id ->
+        rows = rows.map { if (it.id == id) it.copy(interestAccrued = true) else it }
+    }
     private val service = TerminationService(
         loans, applications, installments, collateral, ledger, events, guard, quotes, clock, provisioning,
     ).also {
         it.repayments = receipts
+        it.accruals = accruals
         it.meters = meters
     }
 
@@ -128,7 +137,7 @@ class LoanExitTest {
         every { applications.findById(any()) } returns Uni.createFrom().item(mockk<LoanApplication>(relaxed = true))
         every { guard.resolveOriginationPack(any(), any()) } returns
             mockk<CompiledCompliancePack> { every { pack.coolingOffDays } returns 14 }
-        every { installments.findByLoan(any()) } returns Uni.createFrom().item(emptyList())
+        every { installments.findByLoan(any()) } answers { Uni.createFrom().item(rows) }
         every { collateral.findByLoan(any()) } returns Uni.createFrom().item(emptyList())
         every { events.emit(any()) } returns Uni.createFrom().item(Unit)
         every { provisioning.findLatestByLoan(any()) } returns Uni.createFrom().nullItem()
@@ -206,6 +215,75 @@ class LoanExitTest {
                 "withdraw-interest-${loan.id.value}" to committed.charge.amount,
             ),
         )
+    }
+
+    /** An accrual the pass began and did not confirm; what the ledger answers to it is up to [answer]. */
+    private fun unfinishedAccrual(answer: (PreparedAccrualPosting) -> Uni<AccrualPostingReceipt>) {
+        loan = loan.copy(status = LoanStatus.ACTIVE)
+        val row = LoanInstallment(
+            loanId = loan.id,
+            number = 1,
+            dueDate = LocalDate.parse("2026-08-09"),
+            openingBalance = eur("12000.00"),
+            principal = eur("946.19"),
+            interest = eur("120.00"),
+            payment = eur("1066.19"),
+            closingBalance = eur("11053.81"),
+        )
+        rows = listOf(row)
+        val sent = PreparedAccrualPosting(
+            "loan:${loan.id.value}:inst:1:accrual",
+            UUID.randomUUID(),
+            LocalDate.parse("2026-08-10"),
+            "{}",
+        )
+        accruals.intents[row.id] = AccrualIntent(row.id, LocalDate.parse("2026-08-10"), sent, completed = false)
+        every { ledger.postPreparedAccrual(any()) } answers { answer(firstArg()) }
+    }
+
+    @Test
+    fun `a withdrawal finishes a begun accrual first and does not recognize its interest again`() {
+        val replayed = mutableListOf<Pair<PreparedAccrualPosting, Boolean>>()
+        unfinishedAccrual {
+            replayed += it to SyntheticTaintKafkaRail.currentlyTainted()
+            Uni.createFrom().item(AccrualPostingReceipt(UUID.randomUUID(), it.transactionId, it.accountingDate))
+        }
+        val begun = accruals.intents.values.single().posting!!
+
+        val withdrawn = runBlocking { SyntheticTaintKafkaRail.withTaint(true) { withdraw() } }
+
+        assertThat(withdrawn.status).isEqualTo(LoanStatus.UNWOUND)
+        // The nine days drawn earned less than the 120.00 the accrual recognized.
+        assertThat(amounts()).isEqualTo(mapOf("withdraw-${loan.id.value}" to eur("12000.00")))
+        assertThat(replayed).containsExactly(begun to false)
+        assertThat(accruals.intents.values.single().completed).isTrue()
+    }
+
+    @Test
+    fun `a withdrawal is refused and not recorded while a begun accrual cannot be finished`() {
+        unfinishedAccrual { Uni.createFrom().failure(IllegalStateException("no answer from internal-host")) }
+
+        val refusal = terminationRefusal(catchThrowable { withdraw() })
+
+        assertThat(refusal.status).isEqualTo(409)
+        assertThat(refusal.entity.toString()).contains("ACCRUAL_IN_PROGRESS").doesNotContain("internal-host")
+        assertThat(receipts.exits).isEmpty()
+        assertThat(booked).isEmpty()
+        assertThat(loan.status).isEqualTo(LoanStatus.ACTIVE)
+    }
+
+    @Test
+    fun `an open withdrawal is replayed without looking at accruals`() {
+        loan = loan.copy(status = LoanStatus.ACTIVE)
+        failing = "withdraw-interest-${loan.id.value}"
+        assertThatThrownBy { withdraw() }.isInstanceOf(LoanExitIncompleteException::class.java)
+        val committed = receipts.exits.getValue(loan.id)
+        failing = null
+        unfinishedAccrual { error("must not be posted") }
+
+        assertThat(withdraw().status).isEqualTo(LoanStatus.UNWOUND)
+
+        assertThat(amounts()).containsEntry("withdraw-interest-${loan.id.value}", committed.charge.amount)
     }
 
     @Test

@@ -197,6 +197,15 @@ class AccrualProgressRepository(private val sf: Mutiny.SessionFactory, private v
         s.createNativeQuery(UNFINISHED, Long::class.javaObjectType).setParameter("loan", loanId.value).singleResult
     }.map { it > 0 }
 
+    override fun findUnfinished(loanId: LoanId): Uni<List<AccrualIntent>> = sf.withTransaction { s ->
+        s.createNativeQuery(UNFINISHED_IDS, UUID::class.java).setParameter("loan", loanId.value).resultList
+            .flatMap { ids ->
+                ids.fold(Uni.createFrom().item(emptyList<AccrualIntent>())) { prior, id ->
+                    prior.flatMap { found -> load(s, id).map { found + listOfNotNull(it?.intent(id)) } }
+                }
+            }
+    }
+
     private fun lockInstallment(s: Mutiny.Session, id: UUID): Uni<Array<Any?>> =
         s.createNativeQuery<Array<Any?>>(SOURCE).setParameter("id", id).singleResult
 
@@ -271,6 +280,9 @@ class AccrualProgressRepository(private val sf: Mutiny.SessionFactory, private v
                 "(SELECT count(*) FROM loan_exit WHERE loan_id=:loan AND completed_at IS NULL)"
         const val UNFINISHED =
             "SELECT count(*) FROM lending_accrual_progress WHERE loan_id=:loan AND completed_at IS NULL"
+        const val UNFINISHED_IDS =
+            "SELECT installment_id FROM lending_accrual_progress WHERE loan_id=:loan AND completed_at IS NULL " +
+                "ORDER BY installment_number"
         const val SOURCE =
             "SELECT loan_id, number, due_date, interest, currency, interest_accrued FROM " +
                 "installment WHERE id=:id FOR UPDATE"

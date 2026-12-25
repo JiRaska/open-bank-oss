@@ -119,6 +119,8 @@ class LendingServiceTest {
         service.repayments = InMemoryLoanRepayments()
         service.accrualProgress = object : com.openbank.lending.application.port.out.AccrualProgressPort {
             override fun hasUnfinished(loanId: LoanId): Uni<Boolean> = Uni.createFrom().item(false)
+            override fun findUnfinished(loanId: LoanId) =
+                Uni.createFrom().item(emptyList<com.openbank.lending.application.port.out.AccrualIntent>())
             override fun begin(
                 i: LoanInstallment,
                 day: LocalDate,

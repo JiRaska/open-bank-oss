@@ -209,6 +209,40 @@ class LoanExitIT {
         assertThat(booked(f, PostingKind.INTEREST_ACCRUAL)).isEqualByComparingTo(interest)
     }
 
+    @Test
+    fun `a withdrawal finishes an accrual that was posted but not marked and books its interest once`() {
+        val f = fixture()
+        val reference = "loan:${f.loan}:inst:1:accrual"
+        val accrual = LedgerPosting(
+            reference,
+            f.loan,
+            Money.of("10.00", "EUR"),
+            PostingKind.INTEREST_ACCRUAL,
+            accountingDate = LocalDate.now(),
+        )
+        ledger.prepareAccrual(accrual)
+        assertThat(beginAccrual(f).statusCode).isEqualTo(200)
+        ledger.post(accrual).await().indefinitely()
+        ledger.failOnce += reference
+
+        val refused = step(f, "withdrawal")
+
+        assertThat(refused.statusCode).describedAs(refused.asString()).isEqualTo(409)
+        assertThat(refused.jsonPath().getString("error")).isEqualTo("ACCRUAL_IN_PROGRESS")
+        assertThat(status(f)).isEqualTo("ACTIVE")
+        assertThat(count("SELECT count(*) FROM loan_exit WHERE loan_id = ?", f.loan)).isZero()
+
+        val withdrawn = step(f, "withdrawal")
+
+        assertThat(withdrawn.statusCode).describedAs(withdrawn.asString()).isEqualTo(200)
+        assertThat(status(f)).isEqualTo("UNWOUND")
+        // Five days drawn earned cents, less than the accrued 10.00, so the withdrawal adds nothing.
+        assertThat(booked(f, PostingKind.INTEREST_ACCRUAL)).isEqualByComparingTo("10.00")
+        assertThat(booked(f, PostingKind.WITHDRAWAL_UNWIND)).isEqualByComparingTo("200.00")
+        val open = "SELECT count(*) FROM lending_accrual_progress WHERE loan_id = ? AND completed_at IS NULL"
+        assertThat(count(open, f.loan)).isZero()
+    }
+
     // --- the database's own rules ------------------------------------------------------------------
 
     @Test

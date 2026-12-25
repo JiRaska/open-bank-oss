@@ -68,4 +68,7 @@ interface AccrualProgressPort {
 
     /** Whether an accrual of [loanId] has begun without a confirmed receipt: its journal may exist. */
     fun hasUnfinished(loanId: LoanId): Uni<Boolean>
+
+    /** The intents [hasUnfinished] answers for, as stored, so that a caller can carry them out. */
+    fun findUnfinished(loanId: LoanId): Uni<List<AccrualIntent>>
 }

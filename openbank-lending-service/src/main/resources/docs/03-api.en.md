@@ -190,6 +190,7 @@ expired or the cooling-off window has closed since.
 |---|---|---|
 | 503 | `SETTLEMENT_INCOMPLETE`, `WITHDRAWAL_INCOMPLETE` | Committed but not finished; repeat the request |
 | 409 | `SETTLEMENT_IN_PROGRESS`, `WITHDRAWAL_IN_PROGRESS` | Another termination step was asked for meanwhile; nothing changed |
+| 409 | `ACCRUAL_IN_PROGRESS` | Withdrawal only: a begun interest accrual could not be finished. The withdrawal is not recorded; repeat the request while the window is open |
 
 Meanwhile both repayment endpoints, write-off and reschedule answer 409 as well. Every other refusal of a
 termination step stays 422. Once the job has finished the settlement, repeating the request answers 422,

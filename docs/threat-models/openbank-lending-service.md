@@ -1310,5 +1310,6 @@ write-off or reschedule may post before it is refused, so settle and withdraw on
 attempts of the previous version left no record; V41 lists the ledger references to check. If one is retried
 unchecked, the exit completes over the old journal; lending compares the amount the ledger answers with, logs
 the reference and counts it, but does not stop. Write-off and
-reschedule still compute their amounts inside the transaction that posts them. An accrual that began before a
-withdrawal was decided and is still unfinished can recognize its interest in addition to the withdrawal's.
+reschedule still compute their amounts inside the transaction that posts them. A withdrawal first finishes an
+accrual that has begun on the loan and is refused while it cannot, so its interest is not recognized twice. While
+the ledger refuses that accrual, the withdrawal is not recorded, and the cooling-off window can close meanwhile.

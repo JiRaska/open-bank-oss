@@ -5,6 +5,7 @@
 package com.openbank.lending.application.usecase
 
 import com.openbank.lending.application.port.`in`.TerminateLoanUseCase
+import com.openbank.lending.application.port.out.AccrualProgressPort
 import com.openbank.lending.application.port.out.CollateralRepository
 import com.openbank.lending.application.port.out.InstallmentRepository
 import com.openbank.lending.application.port.out.LedgerPostResult
@@ -83,6 +84,9 @@ class TerminationService(
 
     @Inject
     lateinit var repayments: LoanRepaymentRepository
+
+    @Inject
+    lateinit var accruals: AccrualProgressPort
 
     @Inject
     lateinit var meters: MeterRegistry
@@ -173,14 +177,33 @@ class TerminationService(
     override fun settle(loanId: LoanId, actor: String): Uni<Loan> =
         exit(loanId, LoanExitKind.SETTLEMENT) { loan -> decideSettlement(loan, actor) }
 
-    override fun withdraw(loanId: LoanId, actor: String): Uni<Loan> =
-        exit(loanId, LoanExitKind.WITHDRAWAL) { loan -> decideWithdrawal(loan, actor) }
+    override fun withdraw(loanId: LoanId, actor: String): Uni<Loan> {
+        fun attempt() = exit(loanId, LoanExitKind.WITHDRAWAL) { loan -> decideWithdrawal(loan, actor) }
+        return attempt().onFailure(::isAccrualInProgress).recoverWithUni { refusal ->
+            finishAccruals(loanId, refusal).flatMap { attempt() }
+        }
+    }
+
+    private fun isAccrualInProgress(failure: Throwable) =
+        failure is LoanRepaymentRefusedException && failure.code == LoanRepaymentRefusedException.ACCRUAL_IN_PROGRESS
+
+    /**
+     * Carries the loan's begun accruals on instead of leaving them to the next pass: that may come only after
+     * the cooling-off window has closed. Outside the loan lock, because it posts. Never synthetic: the pass
+     * began them, and one begun by a repayment is refused as that repayment before this is reached.
+     */
+    private fun finishAccruals(loanId: LoanId, refusal: Throwable): Uni<Unit> =
+        withTaint(synthetic = false) { accruals.finishAccruals(loanId, ledger, clock) }
+            .onFailure().transform { failure ->
+                log.warnf(failure, "An interest accrual of loan %s could not be finished", loanId.value)
+                refusal
+            }
 
     /** Carries an open exit on from where it stopped, exactly as its caller's retry would. */
     fun resume(exit: LoanExit): Uni<Loan> = finish(exit, decidedNow = false)
 
     /** [decidedNow] is true only in the call that wrote the intent, so nobody should have posted it before. */
-    private fun finish(exit: LoanExit, decidedNow: Boolean): Uni<Loan> = withStoredTaint(exit) {
+    private fun finish(exit: LoanExit, decidedNow: Boolean): Uni<Loan> = withTaint(exit.synthetic) {
         loans.findById(exit.loanId)
             .map { checkNotNull(it) { "Loan ${exit.loanId.value} disappeared" } }
             .flatMap { loan -> postExit(loan, exit, decidedNow) }
@@ -191,12 +214,12 @@ class TerminationService(
     }
 
     /**
-     * Runs [work] as synthetic or real as the request that decided [exit], whoever retries it, so that calls to
-     * other services carry that origin. The ledger binds a reference to it and refuses the other one.
+     * Runs [work] with the stored origin, for an exit that of the request that decided it, whoever retries it, so
+     * that calls to other services carry it. The ledger binds a reference to it and refuses the other one.
      */
-    private fun <T> withStoredTaint(exit: LoanExit, work: () -> Uni<T>): Uni<T> = Uni.createFrom().deferred {
+    private fun <T> withTaint(synthetic: Boolean, work: () -> Uni<T>): Uni<T> = Uni.createFrom().deferred {
         CoroutineScope(Dispatchers.Unconfined).async {
-            SyntheticTaintKafkaRail.withTaint(exit.synthetic) { work().awaitSuspending() }
+            SyntheticTaintKafkaRail.withTaint(synthetic) { work().awaitSuspending() }
         }.asUni()
     }
 
@@ -249,7 +272,8 @@ class TerminationService(
             require(!LocalDate.now(clock).isAfter(deadline)) {
                 "cooling-off window of $coolingOff days closed on $deadline (ADR-0215 D4)"
             }
-            installments.findByLoan(loan.id).map { rows ->
+            // Before the rows are read: an accrual confirmed in between is then seen as accrued.
+            refuseWhileAccruing(loan.id).flatMap { installments.findByLoan(loan.id) }.map { rows ->
                 val (outstanding, dayInterest) = owedOnWithdrawal(loan, rows)
                 newExit(
                     loan,
@@ -260,6 +284,19 @@ class TerminationService(
                     actor = actor,
                 )
             }
+        }
+    }
+
+    /**
+     * Fails while an accrual has begun without a confirmed receipt: the ledger may hold its income already, but
+     * the installment does not show it. None can begin after this check, because that takes the loan lock too.
+     */
+    private fun refuseWhileAccruing(loanId: LoanId): Uni<Unit> = accruals.hasUnfinished(loanId).map { unfinished ->
+        if (unfinished) {
+            throw LoanRepaymentRefusedException(
+                LoanRepaymentRefusedException.ACCRUAL_IN_PROGRESS,
+                "An interest accrual of loan ${loanId.value} is not complete; repeat the request",
+            )
         }
     }
 

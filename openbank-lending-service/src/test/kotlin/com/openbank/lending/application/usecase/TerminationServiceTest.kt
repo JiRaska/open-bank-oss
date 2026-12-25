@@ -73,6 +73,7 @@ class TerminationServiceTest {
         provisioning = provisioning,
     ).also {
         it.repayments = receipts
+        it.accruals = InMemoryAccrualProgress {}
         it.meters = SimpleMeterRegistry()
     }
 

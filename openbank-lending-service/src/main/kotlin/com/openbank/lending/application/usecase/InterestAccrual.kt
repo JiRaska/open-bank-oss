@@ -13,6 +13,7 @@ import com.openbank.lending.application.port.out.PostingKind
 import com.openbank.lending.application.port.out.PreparedAccrualPosting
 import com.openbank.lending.domain.model.LoanInstallment
 import com.openbank.libs.domain.calendar.AccountingClock
+import com.openbank.libs.domain.identifiers.LoanId
 import io.smallrye.mutiny.Uni
 import java.time.Clock
 import java.time.LocalDate
@@ -44,6 +45,14 @@ internal fun AccrualProgressPort.accrueInterest(
         )
     }
 }.flatMap { intent -> carryOut(intent, ledger, clock) }.replaceWith(installment)
+
+/** Finishes every accrual of [loanId] that has begun, each with its stored request. It begins none. */
+internal fun AccrualProgressPort.finishAccruals(loanId: LoanId, ledger: LedgerPostingPort, clock: Clock): Uni<Unit> =
+    findUnfinished(loanId).flatMap { intents ->
+        intents.fold(Uni.createFrom().item(Unit)) { prior, intent ->
+            prior.flatMap { carryOut(intent, ledger, clock) }
+        }
+    }
 
 private fun AccrualProgressPort.carryOut(intent: AccrualIntent, ledger: LedgerPostingPort, clock: Clock): Uni<Unit> {
     val posting = intent.posting
