@@ -24,18 +24,19 @@ class StatementOutboxRepositoryImpl(clock: Clock) :
     StatementOutboxRepository,
     PanacheRepository<StatementOutboxEntity> {
 
-    override fun persistInTransaction(message: OutboxMessage): Uni<Void> {
-        val e = StatementOutboxEntity().apply {
-            eventId = message.eventId
-            synthetic = message.synthetic
-            aggregateId = message.aggregateId
-            eventType = message.eventType
-            payload = message.payload
-            status = OutboxStatus.PENDING.name
-            attemptCount = 0
-            createdAt = message.createdAt
-            updatedAt = message.createdAt
-        }
-        return persist(e).replaceWithVoid()
-    }
+    override fun persistInTransaction(message: OutboxMessage): Uni<Void> =
+        persist(message.toOutboxEntity()).replaceWithVoid()
+}
+
+/** The one mapping for every statement write path: claim order and oldest age read the message's own time. */
+internal fun OutboxMessage.toOutboxEntity() = StatementOutboxEntity().also {
+    it.eventId = eventId
+    it.synthetic = synthetic
+    it.aggregateId = aggregateId
+    it.eventType = eventType
+    it.payload = payload
+    it.status = OutboxStatus.PENDING.name
+    it.attemptCount = 0
+    it.createdAt = createdAt
+    it.updatedAt = createdAt
 }
