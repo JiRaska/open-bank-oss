@@ -85,7 +85,10 @@ info:
   # 1.113.0 -> 1.114.0: additive — public GET /app/version-policy.
   # 1.116.0 -> 1.117.0: additive — the access log lists neutral categories; the Art. 15 export
   # describes the customer's own data; GET /kyc and /profile carry the overall state and nextStep.
-  version: 1.117.0
+  # 1.117.0 -> 1.118.0 (#15759): additive — an approval's payload documents the payee verification
+  # its summaryText names; PAYEE_DETAILS_INVALID and AMOUNT_SCALE_EXCEEDED on 400; the 404 of
+  # GET /sca/challenges/{id}.
+  version: 1.118.0
   description: >-
     Customer-facing edge proxy (ADR-0065). Single internet-facing entry point for the
     retail customer app. Validates JWTs from the openbank-customers Keycloak realm,
@@ -3671,7 +3674,9 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/StandingOrder'}
         '400':
-          description: Missing or malformed field
+          description: >-
+            Missing or malformed field, or AMOUNT_SCALE_EXCEEDED: a company order that needs more
+            signatures has more than two decimals.
         '403':
           headers:
             X-Edge-Features:
@@ -4271,7 +4276,7 @@ paths:
                 payeeConfirmation: {$ref: '#/components/schemas/PayeeConfirmation'}
       responses:
         '201': { description: Payment initiated from the approved proposal }
-        '400': { description: Missing or malformed payloadSha256 }
+        '400': { description: 'Missing or malformed payloadSha256, or PAYEE_DETAILS_INVALID for a SEPA proposal' }
         '403': { description: SCA required or rejected, or not the app session }
         '404': { description: No such proposal for this customer }
         '409': { description: 'Proposal not PENDING, hash mismatch, stored hash invalid, or PAYEE_CONFIRMATION_REQUIRED' }
@@ -4351,7 +4356,8 @@ paths:
         '400':
           description: >-
             Malformed request, missing or invalid company submission key, or CURRENCY_NOT_ALLOWED
-            when currency is not CZK. Rejected before spend reservation or SCA.
+            when currency is not CZK. AMOUNT_SCALE_EXCEEDED for a company payment with more than two
+            decimals; its submission key stays unused. Rejected before spend reservation or SCA.
         '403':
           description: >-
             Caller may not debit this account — not the owner and no authorising delegation grant
@@ -4593,7 +4599,11 @@ paths:
         '201':
           description: SEPA payment instruction created
         '400':
-          description: Incomplete body (need creditorIban, creditorName, amount) or unresolvable debtor
+          description: >-
+            Incomplete body (need creditorIban, creditorName, amount), an amount out of range,
+            unresolvable debtor, PAYEE_DETAILS_INVALID: the payee's IBAN or name is malformed, or
+            AMOUNT_SCALE_EXCEEDED: a company payment that needs more
+            signatures has more than two decimals.
         '403':
           description: >-
             Debtor account does not belong to caller, SCA_REQUIRED / SCA_REJECTED, or
@@ -4952,7 +4962,10 @@ paths:
         '201':
           description: SEPA Instant payment submitted
         '400':
-          description: Missing or malformed field
+          description: >-
+            Missing or malformed field, an amount out of range, PAYEE_DETAILS_INVALID: the payee's
+            IBAN or name is malformed, or AMOUNT_SCALE_EXCEEDED: a company payment that
+            needs more signatures has more than two decimals.
         '403':
           description: >-
             Debtor account does not belong to caller, SCA_REQUIRED / SCA_REJECTED, or
@@ -5065,7 +5078,9 @@ paths:
                   createdAt: {type: string, format: date-time}
                   reference: {type: string}
         '400':
-          description: Missing or malformed field
+          description: >-
+            Missing or malformed field, or AMOUNT_SCALE_EXCEEDED: a company payment that needs more
+            signatures has more than two decimals.
         '403':
           description: Debtor account does not belong to caller, or SCA missing/rejected
         '503':
@@ -5306,7 +5321,7 @@ paths:
   /sca/challenges/{id}:
     get:
       tags: [SCA]
-      summary: Get SCA challenge status
+      summary: Get the status of the caller's own SCA challenge
       operationId: getChallenge
       security:
         - customerOidc: [sca:decide]
@@ -5315,6 +5330,8 @@ paths:
       responses:
         '200':
           description: Challenge detail
+        '404':
+          description: No such challenge of the caller
 
   /sca/challenges/{id}/decision:
     post:
@@ -8198,6 +8215,19 @@ components:
       description: >-
         The customer's decision to pay although the payee was not confirmed: the outcome they were
         shown. It counts only while it equals what the bank finds on this call. Omit it for a match.
+    PayeeVerificationResult:
+      type: object
+      required: [outcome, confirmationRequired]
+      properties:
+        outcome:
+          type: string
+          enum: [match, close_match, no_match, not_verifiable, unavailable]
+          description: >-
+            not_verifiable: no answer exists for this account, which includes every account at
+            another bank and every foreign IBAN today. unavailable: the check did not work now.
+            Neither means that the name matches.
+        confirmationRequired: {type: boolean}
+        matchedName: {type: string, description: The holder's name. Only for close_match.}
     PayeeVerificationRefusal:
       type: object
       description: >-
@@ -8206,19 +8236,7 @@ components:
       properties:
         error: {type: string}
         code: {type: string, description: 'PAYEE_CONFIRMATION_REQUIRED, SCA_REQUIRED, SCA_REJECTED or SERVICE_NOT_AVAILABLE'}
-        payeeVerification:
-          type: object
-          required: [outcome, confirmationRequired]
-          properties:
-            outcome:
-              type: string
-              enum: [match, close_match, no_match, not_verifiable, unavailable]
-              description: >-
-                not_verifiable: no answer exists for this account, which includes every account at
-                another bank and every foreign IBAN today. unavailable: the check did not work now.
-                Neither means that the name matches.
-            confirmationRequired: {type: boolean}
-            matchedName: {type: string, description: The holder's name. Only for close_match.}
+        payeeVerification: {$ref: '#/components/schemas/PayeeVerificationResult'}
         scaLinking:
           type: object
           description: What to raise the challenge over, together with amount, currency and creditor.
@@ -9066,7 +9084,15 @@ components:
             Delegation lifecycle (AWAITING_INITIATOR, PENDING, APPROVED, REJECTED, EXPIRED,
             RELEASED, RELEASE_FAILED). A claimed domestic release remains APPROVED in customer
             detail and list responses until the recorded release result contains a valid rail identifier.
-        payload: {type: object, additionalProperties: true, description: The frozen item being signed.}
+        payload:
+          type: object
+          additionalProperties: true
+          description: >-
+            The frozen item being signed, with its amount as the initiator wrote it. An APPROVAL
+            challenge signs the amount with exactly two fractional digits in every currency (1284 is
+            signed as 1284.00); sca-service returns that form in the pending challenge.
+          properties:
+            payeeVerification: {$ref: '#/components/schemas/PayeeVerificationResult'}
         payloadSha256: {type: string}
         required: {type: integer}
         initiatorPartyId: {type: string, format: uuid}
@@ -9074,7 +9100,11 @@ components:
         signers: {type: array, items: {$ref: '#/components/schemas/BusinessApprovalSigner'}}
         canSign: {type: boolean}
         collected: {type: integer}
-        summaryText: {type: string}
+        summaryText:
+          type: string
+          description: >-
+            What is being signed, in the language of Accept-Language. For a payment whose payee was
+            verified it ends with the outcome the initiator confirmed.
         release:
           type: object
           nullable: true

@@ -4,6 +4,7 @@
 
 package com.openbank.customeredge.infrastructure.rest
 
+import com.openbank.customeredge.infrastructure.rest.EdgeJson.text
 import jakarta.ws.rs.core.Response
 import java.util.UUID
 
@@ -40,6 +41,12 @@ internal object ScaConsume {
             EdgeJson.mapper.writeValueAsString(body),
         )
     }
+
+    /**
+     * Whether a successful consume [answer] spent an APPROVAL challenge. Linking fields alone do not
+     * say what the customer was asked: only an APPROVAL challenge shows the operation it is bound to.
+     */
+    fun spentApproval(answer: Response): Boolean = EdgeJson.parse(answer)?.text("purpose") == "APPROVAL"
 
     fun required(extra: Map<String, Any?> = emptyMap()): Response = EdgeJson.error(
         Response.Status.FORBIDDEN.statusCode,

@@ -28,10 +28,19 @@ internal data class DecimalBounds(val length: Int, val integerDigits: Int, val f
         node?.takeIf { it.isTextual }?.textValue() ?: value.toPlainString()
     }
 
+    /**
+     * Whether a co-signer can sign this amount: sca-service signs an approval with exactly two
+     * fractional digits in every currency and refuses an amount that needs more.
+     */
+    fun signable(text: String): Boolean =
+        parse(text)?.let { it.stripTrailingZeros().scale() <= SIGNED_FRACTION_DIGITS } ?: false
+
     private fun holds(value: BigDecimal): Boolean =
         value.precision().toLong() - value.scale() <= integerDigits && value.scale() <= fractionDigits
 
     companion object {
+        private const val SIGNED_FRACTION_DIGITS = 2
+
         /**
          * An amount of money sent by a client. 15 integer digits still fit a 64-bit count of minor
          * units, and the longest plain form has the 30 characters an SCA challenge can store.

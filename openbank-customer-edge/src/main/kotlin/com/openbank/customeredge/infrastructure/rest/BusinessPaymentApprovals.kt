@@ -52,6 +52,8 @@ data class HeldPayment(
     val payeeVerification: Map<String, Any?>? = null,
     /** The account came from this edge's payment session, so the initiator signed only its mask. */
     val creditorFromPaymentSession: Boolean = false,
+    /** Hash of that verification, for the audit trail only: it is not part of the frozen payload. */
+    val payeeVerificationSha256: String? = null,
 )
 
 internal data class DomesticApprovalReceipt(val approvalId: UUID, val status: String, val paymentId: UUID?)
@@ -163,6 +165,9 @@ class BusinessPaymentApprovals(
         scaGate: () -> Response?,
     ): Response? {
         val entity = checkNotNull(customer.actingFor)
+        // Before the claim: a refused amount must not use up the submission key. The domestic rail is
+        // CZK only, so more than two decimals can never be paid, whatever the signing policy says.
+        amountRefusal(payment, "A domestic payment has at most two decimals")?.let { return it }
         val payload = frozenPayload(payment)
         val claimBody = objectMapper.createObjectNode().apply {
             put("initiatorPartyId", customer.human.toString())
@@ -199,6 +204,7 @@ class BusinessPaymentApprovals(
         scaGate: () -> Response?,
     ): Response {
         val entity = checkNotNull(customer.actingFor)
+        amountRefusal(payment, "A payment that needs more signatures has at most two decimals")?.let { return it }
         scaGate()?.let { return it }
         val challenge = UUID.fromString(requireNotNull(scaChallengeId).trim())
         val body = createBody(customer.human, challenge, payment, submission)
@@ -228,6 +234,10 @@ class BusinessPaymentApprovals(
                 "required" to required.toString(),
                 "amount" to payment.amount,
                 "currency" to payment.currency,
+                "scaChallengeId" to challenge.toString(),
+                // Null-valued details are dropped: a payment without a verification emits neither.
+                "payeeVerification" to payment.payeeVerification?.get("outcome")?.toString(),
+                "payeeVerificationSha256" to payment.payeeVerificationSha256,
             ),
         )
         val out = linkedMapOf(
@@ -240,6 +250,11 @@ class BusinessPaymentApprovals(
         )
         return Response.status(Response.Status.ACCEPTED).entity(out).type(MediaType.APPLICATION_JSON).build()
     }
+
+    /** Null when every signer can sign the amount; see [DecimalBounds.signable]. */
+    private fun amountRefusal(payment: HeldPayment, message: String): Response? =
+        payment.amount?.takeUnless(DecimalBounds.MONEY::signable)
+            ?.let { refusal(Response.Status.BAD_REQUEST, "AMOUNT_SCALE_EXCEEDED", message) }
 
     internal fun lookupDomesticSubmission(
         entity: UUID,

@@ -661,19 +661,27 @@ Behind `openbank.edge.payee-verification.enforce`, off by default.
 - **Tampering: a signature for something else.** The challenge must be an APPROVAL challenge whose
   `payloadSha256` covers operation, customer, account, payee, amount, currency, outcome, disclosed name and
   confirmation, in a length-prefixed encoding. sca-service compares it when the challenge is spent. A plain
-  payment challenge, or one signed before the result changed, releases nothing. For an assistant proposal the
-  proposal's own hash is one of the inputs, so one signature covers both.
-- **Repudiation.** Each check emits `CUSTOMER_PAYEE_VERIFICATION` with outcome, confirmation and hash, and the
-  payment's audit event repeats outcome and hash. Neither carries the payee's name or IBAN. A held company
-  payment freezes the outcome in the payload, so every co-signer signs it.
+  payment challenge, or one signed before the result changed, releases nothing. The edge also requires purpose
+  `APPROVAL` in sca-service's consume answer, here and for every assistant proposal, so matching linking fields on a
+  challenge of another purpose are not enough. For an assistant proposal the proposal's own hash is one of the
+  inputs, so one signature covers both.
+- **Repudiation.** Each check emits `CUSTOMER_PAYEE_VERIFICATION` with outcome, confirmation and hash. It precedes
+  authentication, so it reads `PENDING_AUTHENTICATION` or `DENIED`, never `SUCCESS`. The event for the payment
+  (initiated, held or refused) repeats outcome and hash; the held one also names the challenge. None carries the
+  payee's name or IBAN. A held company payment freezes the outcome in the payload, so every co-signer signs it,
+  and `summaryText` states it in words.
 - **Information disclosure.** The holder's name is returned for a close match only (ADR-0171 section 6). The
   payment routes add no oracle beyond `/vop/verify`; both spend the same per-customer rate limit.
 - **Denial of service.** The check has its own 4 s budget. Any failure is `unavailable`, which the customer may
   confirm, so a vop-service outage adds a warning and never blocks payments. Residual: someone able to
   suppress vop-service can turn a "no match" into a weaker warning; watch the share of `unavailable` in
-  `openbank_edge_payee_verification_total`.
+  `openbank_edge_payee_verification_total`. A 400 from vop-service is the exception: the payee details are
+  malformed, so the customer gets `PAYEE_DETAILS_INVALID` and no warning to confirm.
+- **Denial of service: amounts.** Every route that parses an amount from a request checks its length, scale and
+  integer digits (`DecimalBounds`) before it computes with it or writes it in plain notation.
 - **Residual.** Domestic CZK, SWIFT and standing orders are not covered.
-  Tests: `PayeeVerificationIT`, `PayeeVerificationTest`.
+  Tests: `PayeeVerificationIT`, `PayeeVerificationSwitchedOffIT`, `PayeeVerificationGateTest`,
+  `PayeeVerificationTest`, `SigningPolicySummaryPayeeTest`.
 
 ## Public app version policy
 

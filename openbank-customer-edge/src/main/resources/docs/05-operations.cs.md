@@ -218,6 +218,14 @@ Příchozí blok `quarkus.oidc` (JWT zákazníků z realmu zákazníků) neuvád
 
 `EdgeAuditPublisher` vygeneruje pro každou auditní událost jedno UUIDv7 `eventId` (`Ids.newId()`) a zapíše ho do jediného těla odeslaného na `openbank.customer.audit`. audit-service používá `eventId` od producenta jako neměnné ID auditního záznamu (má přednost před `ce-id` i před adresou Kafka topic/partition/offset), takže opakované doručení z brokeru nebo replay z dead-letter fronty podle samotného těla skončí na stejném řádku a nevznikne duplicita v append-only úložišti. Položka `details` pojmenovaná `eventId` se ignoruje; vygenerované ID nelze přepsat.
 
+## Přepínač ověření příjemce (#15759)
+
+`PAYEE_VERIFICATION_ENFORCE` (výchozí `false`) a `PAYEE_VERIFICATION_TIMEOUT_MS` (výchozí `4000`). Zapněte ho až ve
+chvíli, kdy zákaznická aplikace posílá `payeeConfirmation` a podepisuje vrácený `scaLinking`: starší aplikace při
+zapnutém přepínači SEPA platbu neodešle. vop-service musí předtím počítat svůj limit na zákazníka. Sledujte podíl
+`outcome="unavailable"` v `openbank_edge_payee_verification_total`. Vypnutí přepínače vrátí původní chování.
+`outcome="invalid_details"` počítá chybně zadané údaje příjemce, které zákazník opraví; není to výpadek.
+
 ## Zvýšení minimální verze aplikace
 
 Hodnoty pro `GET /customer/v1/app/version-policy` jsou proměnné prostředí kontejneru `customer-edge` v `openbank-infra/gitops/components/customer-edge/customer-edge.yaml`. Všechny jsou volitelné. Pro druhou platformu je místo `IOS` v názvu `ANDROID`.

@@ -3102,7 +3102,7 @@ class CustomerEdgeResource(
         // (and weaker) question than the one this route has to ask.
         val amount = runCatching {
             extractAmountField(EdgeJson.decimalReader(objectMapper).readTree(body))
-        }.getOrNull() ?: return badRequest("Missing amount")
+        }.getOrNull() ?: return badRequest("Missing or malformed amount")
         val currency = extractTextField(objectMapper, body, "currency") ?: "CZK"
         // Refuse an unsupported rail before debit authority, a delegated spend reservation, or SCA
         // consumes a one-use challenge. The domestic service enforces the same rule for direct callers.
@@ -3984,7 +3984,7 @@ class CustomerEdgeResource(
             ?: return badRequest("Cannot resolve debtor name")
         val enriched = buildSepaRequest(objectMapper, body, debtor.toString(), debtorIban, debtorName)
             ?: return badRequest("Malformed or incomplete payment body (need creditorIban, creditorName, amount)")
-        val amount = extractAmountField(objectMapper, body) ?: return badRequest("Missing amount")
+        val amount = extractAmountField(objectMapper, body) ?: return badRequest("Missing or malformed amount")
         val currency = extractTextField(objectMapper, body, "currency") ?: "EUR"
         val creditorIban = extractTextField(objectMapper, body, "creditorIban")
         val payee = when (
@@ -4015,6 +4015,7 @@ class CustomerEdgeResource(
                     debtor.toString(),
                     enriched,
                     payeeVerification = payee?.result?.asMap(),
+                    payeeVerificationSha256 = payee?.payloadSha256,
                 ),
                 scaChallengeId,
                 "payments.sepa",
@@ -4069,7 +4070,7 @@ class CustomerEdgeResource(
             ?: return badRequest("Missing creditorIban")
         val creditorName = extractTextField(objectMapper, body, "creditorName")
             ?: return badRequest("Missing creditorName")
-        val amount = extractAmountField(objectMapper, body) ?: return badRequest("Missing amount")
+        val amount = extractAmountField(objectMapper, body) ?: return badRequest("Missing or malformed amount")
         val currency = extractTextField(objectMapper, body, "currency") ?: "EUR"
         val key = idempotencyKey?.takeIf { it.isNotBlank() } ?: "scti-$debtor-$creditorIban-$amount"
         val request = buildSctInstRequest(
@@ -4096,6 +4097,7 @@ class CustomerEdgeResource(
                     debtor.toString(),
                     request,
                     payeeVerification = payee?.result?.asMap(),
+                    payeeVerificationSha256 = payee?.payloadSha256,
                 ),
                 scaChallengeId,
                 "payments.sepaInstant",
@@ -4265,7 +4267,7 @@ class CustomerEdgeResource(
             ?: return badRequest("Missing creditorName")
         val receiverBic = extractTextField(objectMapper, body, "bic")
             ?: return badRequest("Missing beneficiary BIC")
-        val amount = extractAmountField(objectMapper, body) ?: return badRequest("Missing amount")
+        val amount = extractAmountField(objectMapper, body) ?: return badRequest("Missing or malformed amount")
         // Before the hold and SCA: one value is approved, held, sent and audited.
         val money = CurrencyAmount.parse(amount, extractTextField(objectMapper, body, "currency") ?: "EUR")
             ?: return badRequest("Unsupported currency, or amount not valid for the currency")
@@ -6401,9 +6403,13 @@ class CustomerEdgeResource(
             // EdgeAuditPublisher drops null-valued details, so a direct payment emits neither key.
             "onBehalfOf" to debit?.onBehalfOf?.toString(),
             "delegationId" to debit?.delegationId,
-            "payeeVerification" to payee?.result?.outcome?.wire,
-            "payeeVerificationSha256" to payee?.payloadSha256,
-        ),
+        ) + payeeAudit(payee),
+    )
+
+    /** The verification a payment event belongs to; the publisher drops the nulls of an unverified one. */
+    private fun payeeAudit(payee: PayeeDecision.Bound?): Map<String, String?> = mapOf(
+        "payeeVerification" to payee?.result?.outcome?.wire,
+        "payeeVerificationSha256" to payee?.payloadSha256,
     )
 
     /** The payee and the account exactly as [railRequest] will carry them; null when the switch is off. */
@@ -6484,13 +6490,7 @@ class CustomerEdgeResource(
     ): Response? {
         val challengeId = scaChallengeId?.let { runCatching { UUID.fromString(it.trim()) }.getOrNull() }
         if (challengeId == null) {
-            audit.emit(
-                eventType = "CUSTOMER_PAYMENT_REFUSED",
-                partyId = customer.partyId.toString(),
-                operation = operation,
-                result = "DENIED",
-                details = mapOf("reason" to "SCA_REQUIRED", "amount" to amount, "currency" to currency),
-            )
+            auditScaRefusal(customer, operation, null, "SCA_REQUIRED", amount, currency, payee)
             return ScaConsume.required(payee?.body.orEmpty())
         }
         // The challenge was raised and decided by the human (SCA is theirs, not the entity's).
@@ -6506,25 +6506,42 @@ class CustomerEdgeResource(
             (binding?.linking.orEmpty() + payee?.linking.orEmpty()).filterKeys { it !in PAYMENT_LINKING_KEYS } +
                 mapOf("amount" to amount, "currency" to currency, "creditor" to creditor),
         )
-        if (consume.statusInfo.family != Response.Status.Family.SUCCESSFUL) {
-            audit.emit(
-                eventType = "CUSTOMER_PAYMENT_REFUSED",
-                partyId = customer.partyId.toString(),
-                operation = operation,
-                result = "DENIED",
-                resourceId = challengeId.toString(),
-                details = mapOf(
-                    "reason" to "SCA_REJECTED",
-                    "amount" to amount,
-                    "currency" to currency,
-                    "scaError" to (consume.entity as? String)?.take(AUDIT_DETAIL_MAX_CHARS),
-                ),
-            )
+        val spent = consume.statusInfo.family == Response.Status.Family.SUCCESSFUL
+        // A payload binding (payee verification, assistant proposal) counts only on a challenge that
+        // asked the customer to approve it. An ordinary payment keeps accepting its own purposes.
+        val covered = (payee == null && binding == null) || ScaConsume.spentApproval(consume)
+        if (!spent || !covered) {
+            val scaError = if (spent) "challenge purpose is not APPROVAL" else consume.entity as? String
+            auditScaRefusal(customer, operation, challengeId, "SCA_REJECTED", amount, currency, payee, scaError)
             return ScaConsume.rejected(payee?.body.orEmpty())
         }
         // ADR-0383 D6: the proposal's store CAS runs HERE — after SCA, before any payment is sent.
         return binding?.challengeSpent()
     }
+
+    @Suppress("LongParameterList")
+    private fun auditScaRefusal(
+        customer: CustomerIdentity,
+        operation: String,
+        challengeId: UUID?,
+        reason: String,
+        amount: String?,
+        currency: String?,
+        payee: PayeeDecision.Bound?,
+        scaError: String? = null,
+    ) = audit.emit(
+        eventType = "CUSTOMER_PAYMENT_REFUSED",
+        partyId = customer.partyId.toString(),
+        operation = operation,
+        result = "DENIED",
+        resourceId = challengeId?.toString(),
+        details = mapOf(
+            "reason" to reason,
+            "amount" to amount,
+            "currency" to currency,
+            "scaError" to scaError?.take(AUDIT_DETAIL_MAX_CHARS),
+        ) + payeeAudit(payee),
+    )
 
     /**
      * Extract the authenticated customer's party identity from the JWT.

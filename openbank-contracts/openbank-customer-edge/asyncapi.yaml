@@ -16,7 +16,7 @@ asyncapi: 3.0.0
 
 info:
   title: OpenBank Customer Edge — events
-  version: 1.4.0
+  version: 1.5.0
   description: |
     Customer-edge is a BFF, not an aggregate owner, so it publishes no domain events. What it does
     publish is TELEMETRY about journeys that happen in the app, and this contract covers the
@@ -299,7 +299,8 @@ components:
         Emitted by `EdgeAuditPublisher` from `PayeeVerification`, on the hand-built outbox path (#15759), once per
         payee check inside a SEPA payment. Carries the flat `AuditEvent` body below with
         `eventType: CUSTOMER_PAYEE_VERIFICATION`; the outcome and the customer's confirmation, never the payee's
-        name or IBAN.
+        name or IBAN. The check runs before the customer authenticates, so `result` is `PENDING_AUTHENTICATION` or
+        `DENIED`, never `SUCCESS`; the payment's own event repeats the hash.
       payload:
         $ref: '#/components/schemas/AuditEvent'
     auditEvent_CUSTOMER_PAYMENT_HELD:
@@ -308,7 +309,9 @@ components:
       contentType: application/json
       description: |
         Emitted by `EdgeAuditPublisher` from `BusinessPaymentApprovals`, on the hand-built outbox path (#10281 business
-        multi-signature payments). Carries the flat `AuditEvent` body below with `eventType: CUSTOMER_PAYMENT_HELD`.
+        multi-signature payments). Carries the flat `AuditEvent` body below with `eventType: CUSTOMER_PAYMENT_HELD`
+        and the initiator's `scaChallengeId`; a payment whose payee was verified adds `payeeVerification` (the outcome)
+        and `payeeVerificationSha256`.
       payload:
         $ref: '#/components/schemas/AuditEvent'
     auditEvent_CUSTOMER_PAYMENT_RELEASED:

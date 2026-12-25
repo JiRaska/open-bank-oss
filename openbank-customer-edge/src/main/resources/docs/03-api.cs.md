@@ -303,6 +303,28 @@ daného připojení od nejnovějšího: nástroj, oprávnění, výsledek
 voláním Delegation. Neznámé nebo cizí připojení vrací 404 a nedostupná či chybná odpověď 503.
 Volat smí jen vlastní aplikační relace zákazníka.
 
+## Ověření příjemce u SEPA plateb (#15759)
+
+Se zapnutým `openbank.edge.payee-verification.enforce` (výchozí stav je vypnuto) ověří `POST /sepa-payments`,
+`POST /sepa-instant` a schválení SEPA návrhu příjemce dřív, než se cokoli autorizuje:
+
+1. Bez shody je odpověď `409 PAYEE_CONFIRMATION_REQUIRED` s `payeeVerification.outcome`. Zobrazte ji. Pokud zákazník
+   pokračuje, pošlete tento výsledek jako `payeeConfirmation`.
+2. Nad vráceným `scaLinking` spolu s částkou, měnou a příjemcem založte schvalovací výzvu (APPROVAL) a volání s ní
+   zopakujte. Při shodě se krok 1 přeskočí; `scaLinking` pak nese odpověď `403 SCA_REQUIRED`.
+
+Edge ověřuje znovu při každém volání. Když se výsledek změní, potvrzení ani výzva už neplatí. `not_verifiable` a
+`unavailable` nikdy neznamenají, že jméno souhlasí. Platbu uvolní jen spotřebovaná výzva s účelem `APPROVAL`.
+
+`400 PAYEE_DETAILS_INVALID` znamená, že IBAN nebo jméno příjemce má chybný tvar. Zákazník údaj opraví; není co
+potvrzovat. Pozdržená firemní platba nese výsledek v `payload.payeeVerification` a `summaryText` schválení ho řekne
+každému spolupodepisujícímu.
+
+Spolupodepisující podepisuje částku s přesně dvěma desetinnými místy v každé měně: `1284` v `payload` schválení se
+podepisuje jako `1284.00`. Platba, která potřebuje víc podpisů a má víc než dvě desetinná místa, proto skončí odpovědí
+`400 AMOUNT_SCALE_EXCEEDED` dřív, než se spotřebuje výzva. Domácí firemní platba tak skončí bez ohledu na počet
+podpisů a její `Idempotency-Key` zůstane nepoužitý, takže opravená platba ho smí použít znovu.
+
 ## Vyhledání účtu příjemce v adresáři
 
 `POST /customer/v1/directory/payee` vybírá účet, na který dorazí platba kontaktu, ze seznamu účtů

@@ -371,7 +371,17 @@ the approval of a SEPA proposal verify the payee before anything is authorised:
    the call with it. A match skips step 1; `403 SCA_REQUIRED` then carries the `scaLinking`.
 
 The edge checks again on every call. If the result changed, the confirmation and the challenge no longer count.
-`not_verifiable` and `unavailable` never mean that the name matches.
+`not_verifiable` and `unavailable` never mean that the name matches. Only a spent challenge whose purpose is
+`APPROVAL` releases the payment.
+
+`400 PAYEE_DETAILS_INVALID` means that the payee's IBAN or name is malformed. The customer corrects it; there is
+nothing to confirm. A held company payment keeps the outcome in `payload.payeeVerification`, and the approval's
+`summaryText` tells every co-signer what it was.
+
+A co-signer signs the amount with exactly two fractional digits in every currency: `1284` in the approval's
+`payload` is signed as `1284.00`. A payment that needs more signatures and has more than two decimals is therefore
+refused with `400 AMOUNT_SCALE_EXCEEDED` before a challenge is spent. A domestic company payment is refused the same
+way whatever the number of signatures, and its `Idempotency-Key` stays unused, so the corrected payment may reuse it.
 
 ## Business factoring receivables
 

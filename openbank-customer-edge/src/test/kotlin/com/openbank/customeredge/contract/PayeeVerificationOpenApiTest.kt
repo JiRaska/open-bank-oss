@@ -22,10 +22,35 @@ class PayeeVerificationOpenApiTest {
     @Test
     fun `the documented outcomes are the ones the edge answers, and a match is never a confirmation`() {
         val outcomes = PayeeOutcome.entries.map { it.wire }
-        val outcome = schema("PayeeVerificationRefusal").path("properties").path("payeeVerification")
-            .path("properties").path("outcome")
+        val outcome = schema("PayeeVerificationResult").path("properties").path("outcome")
         assertThat(values(outcome)).containsExactlyInAnyOrderElementsOf(outcomes)
         assertThat(values(schema("PayeeConfirmation"))).containsExactlyInAnyOrderElementsOf(outcomes - "match")
+    }
+
+    @Test
+    fun `a co-signer's approval documents the frozen verification, and unreadable payee details are a 400`() {
+        val payload = schema("BusinessApprovalRequest").path("properties").path("payload")
+        assertThat(payload.path("properties").path("payeeVerification").path("\$ref").asText())
+            .endsWith("/PayeeVerificationResult")
+        listOf("/sepa-payments", "/sepa-instant", "/mcp-proposals/{id}/approve").forEach { path ->
+            assertThat(
+                contract.path("paths").path(path).path("post").path("responses").path("400").path("description")
+                    .asText(),
+            ).describedAs(path).contains("PAYEE_DETAILS_INVALID")
+        }
+    }
+
+    @Test
+    fun `a challenge the caller does not own is a documented 404, and an unsignable amount a documented 400`() {
+        val challenge = contract.path("paths").path("/sca/challenges/{id}").path("get").path("responses")
+        assertThat(challenge.path("404").path("description").asText()).isNotBlank()
+        val held = listOf("/domestic-payments", "/swift", "/sepa-payments", "/sepa-instant", "/standing-orders")
+        held.forEach { path ->
+            assertThat(
+                contract.path("paths").path(path).path("post").path("responses").path("400").path("description")
+                    .asText(),
+            ).describedAs(path).contains("AMOUNT_SCALE_EXCEEDED")
+        }
     }
 
     @Test
