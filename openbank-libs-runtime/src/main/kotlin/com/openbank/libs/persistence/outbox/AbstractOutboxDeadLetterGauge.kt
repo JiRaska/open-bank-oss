@@ -17,7 +17,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * `openbank.outbox.dead_lettered` gauge tagged `service=<name>`.
  *
  * ### Why this is not covered by the backlog gauge
- * `openbank.outbox.backlog` counts PENDING + FAILED and deliberately excludes DEAD, because DEAD
+ * `openbank.outbox.backlog` counts undelivered rows and deliberately excludes DEAD, because DEAD
  * is not work waiting to be done. That is correct and it is also the blind spot: a service that
  * dead-lettered *every* event it ever produced publishes a backlog of `0`, which on a dashboard
  * and in an alert rule is byte-for-byte what a healthy service publishes. Dead-lettering is

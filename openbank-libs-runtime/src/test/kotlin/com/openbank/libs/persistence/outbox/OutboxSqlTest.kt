@@ -70,7 +70,15 @@ class OutboxSqlTest {
     fun `markSent is one statement per batch and clears the error`() {
         assertThat(OutboxSql.markSentBatch(ledger)).isEqualTo(
             "UPDATE ledger_outbox SET status = :sent, sent_at = :now, updated_at = :now, " +
-                "attempt_count = attempt_count + 1, last_error = NULL WHERE event_id IN (:ids)",
+                "attempt_count = attempt_count + 1, last_error = NULL WHERE event_id IN (:ids) AND status <> :sent",
+        )
+    }
+
+    @Test
+    fun `a failure locks only a row that is still in flight`() {
+        assertThat(OutboxSql.lockForFailure(ledger)).isEqualTo(
+            "SELECT attempt_count FROM ledger_outbox WHERE event_id = :eventId " +
+                "AND status IN (:pending, :failed, :dispatching) FOR UPDATE",
         )
     }
 
@@ -82,10 +90,12 @@ class OutboxSqlTest {
     }
 
     @Test
-    fun `count is the PENDING plus FAILED set every v1 override counts`() {
-        assertThat(
-            OutboxSql.countProcessable(ledger),
-        ).isEqualTo("SELECT count(*) FROM ledger_outbox WHERE status IN (:pending, :failed)")
+    fun `backlog and age cover every in-flight status regardless of claim or backoff`() {
+        val inFlight = "status IN (:pending, :failed, :dispatching)"
+        assertThat(OutboxSql.countProcessable(ledger)).isEqualTo("SELECT count(*) FROM ledger_outbox WHERE $inFlight")
+        assertThat(OutboxSql.oldestProcessable(ledger)).isEqualTo(
+            "SELECT o.created_at FROM ledger_outbox o WHERE o.$inFlight ORDER BY o.created_at, o.id LIMIT 1",
+        )
     }
 
     @Test
