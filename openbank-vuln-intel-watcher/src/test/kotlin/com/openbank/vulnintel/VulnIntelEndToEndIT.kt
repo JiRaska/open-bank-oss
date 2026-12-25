@@ -19,8 +19,8 @@ import org.junit.jupiter.api.Test
 import java.time.Instant
 
 /**
- * Real HTTP, real Postgres, real file and broker adapters: a running critical CVE with a fresh
- * OSV record is triaged once; the second run reads the Postgres dedup and neither fetches nor
+ * Real HTTP, real Postgres, real file and broker adapters: a running critical CVE with a public
+ * record is triaged once; the second run reads the Postgres dedup and neither fetches nor
  * writes again, and the note is readable through the API.
  */
 @QuarkusTest
@@ -50,6 +50,23 @@ class VulnIntelEndToEndIT {
             .body("findings.vulnId", equalTo(listOf("CVE-2026-2000")))
             .body("findings[0].summary", equalTo("The advisory concerns a running package."))
             .body("findings[0].affectedImages", equalTo(listOf("openbank-ledger")))
+    }
+
+    @Test
+    @TestSecurity(user = "operator", roles = ["ROLE_OPERATOR"])
+    fun `a CVE unknown to OSV is recorded from the CVE Program`() {
+        QuarkusMock.installMockForType(FakeGateway(), LlmGatewayPort::class.java)
+        QuarkusMock.installMockForType(FixedPolicy(), DraftTicketPolicyPort::class.java)
+        val program = "https://cveawg.mitre.org/api/cve/CVE-2025-3000"
+        StubUpstreams.publish("CVE-2025-3000")
+        StubUpstreams.records[program] = cveProgramRecord("CVE-2025-3000")
+        StubUpstreams.fetches.clear()
+
+        given().post("/api/v1/vuln-intel-watcher/run").then().statusCode(200).body("notesRecorded", equalTo(1))
+
+        assertThat(StubUpstreams.fetches).containsExactly("https://api.osv.dev/v1/vulns/CVE-2025-3000", program)
+        given().get("/api/v1/vuln-intel-watcher/findings").then().statusCode(200)
+            .body("findings.find { it.vulnId == 'CVE-2025-3000' }.advisoryUrl", equalTo(program))
     }
 
     @Test

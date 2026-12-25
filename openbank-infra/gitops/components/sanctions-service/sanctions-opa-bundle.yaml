@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: sanctions-service
     app.kubernetes.io/part-of: sanctions
   annotations:
-    openbank.tech/policy-checksum: "6e690de4716eac1d"
+    openbank.tech/policy-checksum: "dfd54a550775db43"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1698,11 +1698,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

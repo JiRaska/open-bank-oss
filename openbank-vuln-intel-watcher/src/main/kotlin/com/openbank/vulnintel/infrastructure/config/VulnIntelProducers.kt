@@ -7,6 +7,7 @@ package com.openbank.vulnintel.infrastructure.config
 import com.openbank.libs.llm.LlmGatewayPort
 import com.openbank.libs.llm.OpenAiCompatibleLlmGatewayClient
 import com.openbank.libs.observability.LlmCallMetrics
+import com.openbank.vulnintel.application.AdvisoryHosts
 import com.openbank.vulnintel.application.VulnIntelLimits
 import com.openbank.vulnintel.application.VulnIntelRunService
 import com.openbank.vulnintel.application.port.DraftTicketPolicyPort
@@ -73,10 +74,9 @@ class VulnIntelProducers {
             runsPerDay = config.runsPerDay(),
             maxNotesPerRun = config.maxNotesPerRun(),
             maxLookupsPerRun = config.maxLookupsPerRun(),
-            lookback = config.lookback(),
             fetchInterval = config.fetchInterval(),
         ),
-        config.osvBaseUrl(),
+        AdvisoryHosts(osv = config.osvBaseUrl(), cveProgram = config.cveProgramBaseUrl()),
     ).also { it.killed = !config.enabled() }
 
     private fun loadPrompt(): String {

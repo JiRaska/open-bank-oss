@@ -5,7 +5,7 @@ metadata:
   name: operational-resilience-opa-bundle
   namespace: operational-resilience
   annotations:
-    openbank.tech/policy-checksum: "6e12bed71d56d83a"
+    openbank.tech/policy-checksum: "520e3c27222059b1"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2677,11 +2677,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

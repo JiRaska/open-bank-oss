@@ -5,7 +5,7 @@ metadata:
   name: factoring-opa-bundle
   namespace: factoring
   annotations:
-    openbank.tech/policy-checksum: "64173519faa372ae"
+    openbank.tech/policy-checksum: "f57eb692bde6fe3a"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1653,11 +1653,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

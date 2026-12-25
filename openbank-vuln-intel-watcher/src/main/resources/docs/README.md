@@ -1,8 +1,7 @@
 # openbank-vuln-intel-watcher
 
-The runtime of the `vuln-intel-watcher` agent (ADR-0408 D4). Once a day it matches newly published
-public advisories against what the cluster actually runs and drafts ONE triage note per relevant
-CVE. The note stays in this service's database and is read by staff through admin-ui. The agent
+The runtime of the `vuln-intel-watcher` agent (ADR-0408 D4). Once a day it reads the public
+record of every critical CVE the cluster actually runs and drafts ONE triage note per CVE. The note stays in this service's database and is read by staff through admin-ui. The agent
 writes nothing anywhere else: no GitHub issue, no PR, no VEX file, no bump.
 
 ## One run
@@ -13,13 +12,15 @@ writes nothing anywhere else: no GitHub issue, no PR, no VEX file, no bump.
    `livenessEarned: false`, counted `outcome="blind"`. A blind run is never reported as "nothing
    affects us".
 2. Every CRITICAL CVE in the inventory (or one without a severity and a CVSS score of at least 9)
-   that has no note yet is a candidate. Up to `max-lookups-per-run` of them get their OSV record
-   (`https://api.osv.dev/v1/vulns/<id>`) read through the fetch broker's `web.fetch` (the only path
-   to the web; JSON is returned as untrusted text inside the broker envelope).
-3. Relevance is deterministic (`RelevanceRule`): CRITICAL in a running image, the OSV record names
-   the CVE, it was published inside `lookback` (30 days), and its `affected[].package.name` equals a
-   running package (or the record lists no package, in which case the match is on the id alone and
-   the record says so).
+   that has no note yet is a candidate. Up to `max-lookups-per-run` of them get their public
+   record read through the fetch broker's `web.fetch` (the only path to the web; JSON is returned as
+   untrusted text inside the broker envelope): from OSV (`https://api.osv.dev/v1/vulns/<id>`), or,
+   only when OSV answers 404, from the CVE Program (`https://cveawg.mitre.org/api/cve/<id>`). An OSV
+   refusal or outage does not lead to the second source.
+3. Relevance is deterministic (`RelevanceRule`): CRITICAL in a running image, and the record names
+   the CVE. There is no age limit, and the package is not compared again: the scanner has already
+   matched it, and records spell package names differently or omit them. A record that is missing,
+   rejected or about another CVE leaves the CVE unverified and the run `PARTIAL` or `DEGRADED`.
 4. The model drafts a triage note (`{summary, mitigation}`) from the record. It decides nothing:
    it is not asked whether to record, so advisory text cannot suppress or trigger a finding.
 5. Before each write, the OPA sidecar decides `draft.ticket` (tier `write_proposal`); a deny or an
@@ -47,6 +48,6 @@ enabled, and how the last run ended. An empty list means "nothing to report" onl
 | `openbank.vuln-intel-watcher.check-cron` | schedule (charter: daily 06:00 UTC) |
 | `openbank.vuln-intel-watcher.inventory.findings-file` | the mounted findings file |
 | `openbank.vuln-intel-watcher.inventory.max-age` | a file older than this makes the run blind |
-| `openbank.vuln-intel-watcher.max-lookups-per-run` | OSV records read per run; the rest waits for the next run |
-| `openbank.vuln-intel-watcher.fetch-interval` | pause between two lookups; keep it above the fetch broker's `per-host-min-interval` (2 s), which refuses an earlier request |
+| `openbank.vuln-intel-watcher.max-lookups-per-run` | CVEs looked up per run; the rest waits for the next run |
+| `openbank.vuln-intel-watcher.fetch-interval` | pause between two CVEs; keep it above the fetch broker's `per-host-min-interval` (2 s), which refuses an earlier request |
 | `openbank.vuln-intel-watcher.broker.mcp-url` | fetch broker MCP endpoint |

@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: treasury-service
     app.kubernetes.io/part-of: treasury
   annotations:
-    openbank.tech/policy-checksum: "00bd401c99b4cac4"
+    openbank.tech/policy-checksum: "662f33ab07327ff0"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1918,11 +1918,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

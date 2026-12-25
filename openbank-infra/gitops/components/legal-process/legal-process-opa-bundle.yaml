@@ -5,7 +5,7 @@ metadata:
   name: legal-process-opa-bundle
   namespace: legal-process
   annotations:
-    openbank.tech/policy-checksum: "3772ee1dbb2a3fc1"
+    openbank.tech/policy-checksum: "b18a0519510b8532"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1730,11 +1730,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

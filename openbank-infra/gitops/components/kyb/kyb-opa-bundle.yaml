@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: kyb-service
     app.kubernetes.io/part-of: kyb
   annotations:
-    openbank.tech/policy-checksum: "3f335f3cb74648ef"
+    openbank.tech/policy-checksum: "cd335d682b7b7abe"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1703,11 +1703,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

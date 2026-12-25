@@ -10,7 +10,7 @@ metadata:
     app.kubernetes.io/name: document-service
     app.kubernetes.io/part-of: documents
   annotations:
-    openbank.tech/policy-checksum: "b782072cac764b1c"
+    openbank.tech/policy-checksum: "7a81ecc22f734e19"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2585,11 +2585,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

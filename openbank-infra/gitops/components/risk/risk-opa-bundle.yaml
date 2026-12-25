@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: risk-engine
     app.kubernetes.io/part-of: risk
   annotations:
-    openbank.tech/policy-checksum: "7b74a36240f340fe"
+    openbank.tech/policy-checksum: "c331909b2fc127c4"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1705,11 +1705,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

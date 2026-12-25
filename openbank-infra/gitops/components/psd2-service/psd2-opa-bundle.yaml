@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: psd2-service
     app.kubernetes.io/part-of: psd2
   annotations:
-    openbank.tech/policy-checksum: "8aba082cebcf3d8e"
+    openbank.tech/policy-checksum: "98b6e058c1929ff3"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1748,11 +1748,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

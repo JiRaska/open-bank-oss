@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: mcp-service
     app.kubernetes.io/part-of: platform
   annotations:
-    openbank.tech/policy-checksum: "ec086ce727e07106"
+    openbank.tech/policy-checksum: "befd90540ff753a6"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1667,11 +1667,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

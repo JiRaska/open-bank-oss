@@ -7,7 +7,7 @@ package com.openbank.vulnintel.infrastructure.llm
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.llm.LlmGatewayPort
-import com.openbank.vulnintel.application.OsvAdvisoryParser
+import com.openbank.vulnintel.application.AdvisoryParser
 import com.openbank.vulnintel.application.port.TriageNotePort
 import com.openbank.vulnintel.domain.InventoryEntry
 import com.openbank.vulnintel.domain.SourceFetch
@@ -44,7 +44,7 @@ class LlmTriageNoteWriter(
 
     @Suppress("ReturnCount")
     override suspend fun draft(vulnId: String, occurrences: List<InventoryEntry>, advisory: SourceFetch): TriageNote? {
-        val record = OsvAdvisoryParser.innerText(advisory.content) ?: return null
+        val record = AdvisoryParser.innerText(advisory.content) ?: return null
         val nonce = ByteArray(NONCE_BYTES).also(random::nextBytes).joinToString("") { "%02x".format(it) }
         val user = buildString {
             append("<cve>").append(vulnId).append("</cve>\n<running>\n")
