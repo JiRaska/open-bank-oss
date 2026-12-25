@@ -14,6 +14,7 @@
 // Off-cluster (local dev / docker-compose) there is no ServiceAccount token, so
 // discoverServices() returns null and callers fall back to the static probe.
 
+import { createHash } from 'node:crypto'
 import { readFileSync, existsSync } from 'node:fs'
 import https from 'node:https'
 import { getRegistry } from '@/lib/services/fleet'
@@ -140,12 +141,34 @@ function k8sGet<T>(path: string): Promise<T> {
 
 /** Read only the published sandbox posture overview via the console service account. */
 export async function readSandboxPostureOverview(): Promise<unknown> {
-  const snapshot = await k8sGet<{ data?: { "overview.json"?: string } }>(
+  const snapshot = await k8sGet<{ data?: Record<string, string> }>(
     "/api/v1/namespaces/sandbox-posture-poc/secrets/posture-admin-overview",
   )
-  const encoded = snapshot.data?.["overview.json"]
-  if (!encoded || encoded.length > 240_000) throw new Error("Invalid posture overview")
-  return JSON.parse(Buffer.from(encoded, "base64").toString("utf8"))
+  return latestPostureOverview(snapshot.data ?? {})
+}
+
+/**
+ * The full review publishes `overview.json`; the daily projector publishes `overview-daily.json`
+ * beside it and records the digest of the review it was merged with. Return the daily document only
+ * while that review is still the published one. An unreadable daily document is an error, not a
+ * reason to show the review as if no daily run existed.
+ */
+export function latestPostureOverview(data: Record<string, string>): unknown {
+  const read = (key: string): Buffer | null => {
+    const encoded = data[key]
+    if (!encoded) return null
+    if (encoded.length > 240_000) throw new Error("Invalid posture overview")
+    return Buffer.from(encoded, "base64")
+  }
+  const reviewed = read("overview.json")
+  const daily = read("overview-daily.json")
+  if (daily) {
+    const document = JSON.parse(daily.toString("utf8")) as { review?: { sha256?: string } }
+    const mergedWith = document.review?.sha256
+    if (!reviewed || !mergedWith || mergedWith === createHash("sha256").update(reviewed).digest("hex")) return document
+  }
+  if (!reviewed) throw new Error("Invalid posture overview")
+  return JSON.parse(reviewed.toString("utf8"))
 }
 
 /** Read only the published report bundle, separate from the OIDC credentials. */
