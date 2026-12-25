@@ -1,0 +1,46 @@
+# Runbook 0038: encrypting the party tax id
+
+`parties.tax_id` moves from plaintext to an OpenBao Transit ciphertext (#16898). Each step is separate and
+reversible until the last one. Do not start a step before the check of the previous one passes.
+
+| Step | Change | Check before going on |
+|---|---|---|
+| 1 | Release party-service with `V32`. Mode stays `plaintext`. | Pods ready; `tax_id_ciphertext` is null everywhere |
+| 2 | Create the Transit key `party-tax-id`, its policy and the Kubernetes role (stack `sandbox-openbao`, runbook 0027), and store the index pepper (at least 32 random characters) | The role is bound to ServiceAccount `party-service` in namespace `party`; the policy grants only `update` on `encrypt` and `decrypt`. It must not grant `create`: with it, a mistyped key name creates a new key instead of failing |
+| 3 | In one change set `PARTY_TAX_ID_OPENBAO_ADDRESS`, `PARTY_TAX_ID_OPENBAO_CA_FILE`, `PARTY_TAX_ID_INDEX_PEPPER` (from the secret store) and `PARTY_TAX_ID_STORAGE_MODE=dual` | A new party has a ciphertext; `openbank_party_tax_id_seal_failed_total` stays 0 |
+| 4 | Take a database backup and confirm it restores. Set `PARTY_TAX_ID_BACKFILL_ENABLED=true` | `openbank_party_tax_id_unverified_rows` is reported and reaches 0; no `outcome="mismatch"` |
+| 5 | Set `PARTY_TAX_ID_STORAGE_MODE=encrypted` and switch the backfill off | A new party has `tax_id` null; search and the Art. 15 export find it |
+| 6 | Release the contract change, which removes the plaintext | Its migration refuses to run while any plaintext lacks `tax_id_verified_at` |
+
+In step 3 the pod refuses to start if the address or the pepper is missing, so the rollout stops at the
+canary and the old pods keep serving. In `plaintext` the pod starts without them.
+
+A missing gauge means that no backfill run has finished; it does not mean 0 rows. Before step 5, confirm the 0 in the
+database: `SELECT count(*) FROM parties WHERE tax_id IS NOT NULL AND tax_id_verified_at IS NULL`.
+
+## Rolling back
+
+After step 3, do not deploy an image from before `V32`. It does not know the new columns, so an erasure run by it
+leaves the ciphertext and the blind index in place. If it did run, repeat every erasure from that time with a
+current image.
+
+- Steps 3 and 4: set the mode to `plaintext`. Every row still has its plaintext. Keep the address and the
+  pepper set, so that the export can still open existing ciphertexts.
+- Step 5: set the mode to `dual`. Rows created while it was `encrypted` have a ciphertext only, so the key
+  must stay available. Do not drop the columns.
+- Step 6 cannot be undone from the running database. The only source is the backup from step 4.
+
+## Backfill outcomes
+
+| `outcome` | Meaning | Action |
+|---|---|---|
+| `verified` | The ciphertext opened and equals the plaintext | none |
+| `failed` | The key service was unreachable or denied the call | It stays on the list and is retried after the other rows |
+| `changed_meanwhile` | The row changed after it was read, for example by an erasure | none |
+| `mismatch` | A ciphertext does not open, or it or the index does not match the plaintext | Stop. Find out which pepper or key wrote it before going on |
+
+The run refuses to start when the key does not tie a ciphertext to its party (`backfill refused` in the log). Only a refused decryption counts as proof; when the key service cannot be asked, the run ends with that error.
+
+Each run goes on behind the last row of the previous one and starts over after the last row. After five failed rows in a row the run stops with `backfill run stopped`. A run that ended with an error does not refresh the heartbeat of `party-tax-id-backfill`.
+
+Never delete the key or change the pepper: every ciphertext depends on the first and every index on the second.

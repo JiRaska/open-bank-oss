@@ -5303,6 +5303,11 @@ public final class com/openbank/libs/security/BlindIndexTokenizer {
 	public final fun tokenize (Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
 }
 
+public final class com/openbank/libs/security/DecryptionRejectedException : com/openbank/libs/security/FieldProtectionException {
+	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+}
+
 public abstract interface class com/openbank/libs/security/DpopCheck {
 }
 
@@ -5579,7 +5584,7 @@ public final class com/openbank/libs/security/EgressTarget {
 	public fun toString ()Ljava/lang/String;
 }
 
-public final class com/openbank/libs/security/FieldProtectionException : java/lang/RuntimeException {
+public class com/openbank/libs/security/FieldProtectionException : java/lang/RuntimeException {
 	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 }

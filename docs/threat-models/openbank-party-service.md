@@ -39,3 +39,18 @@ A party merge calls account-service twice, both as the named client `openbank-pa
 | --- | --- | --- |
 | A merge retires a party while account-service still holds an unfinished protected-account request | `PartyService.mergeParty` refuses the merge when `PartyProtectionClient.hasRequestInProgress` is true, and when that answer cannot be established. Only an explicit `false`, or account-service's `PROTECTION_PARTY_NOT_FOUND`, permits it. The 409 does not name the request. | The check and the merge are not one transaction. Intake in account-service does not ask whether the party is already merged. `PartyMergeProtectionGuardIT` covers the refusal over HTTP; `PartyProtectionPactConsumerTest` pins the boolean and the 404 code. |
 | An unreadable status is treated as "nothing in progress" | A missing field, a 404 without `PROTECTION_PARTY_NOT_FOUND`, a refused token and a transport error all abort the merge. | Availability of account-service becomes availability of merge. That is the fail-closed choice. |
+
+## Tax id at rest (#16898)
+
+`parties.tax_id` may hold a birth number. The expand step adds a Transit ciphertext and a keyed index next to it and is inert until `openbank.party.tax-id.storage-mode` leaves `plaintext`.
+
+| Threat | Control | Residual risk / verification |
+| --- | --- | --- |
+| Disclosure from a database copy or backup | AES-256-GCM through OpenBao Transit; the key never leaves OpenBao. Search uses an HMAC with a separate pepper and its own domain. | The plaintext stays until the contract migration, and older backups keep it for their own retention. |
+| A ciphertext moved to another row to read it through that party's export | The party id is associated data; the export answers 503. A plaintext in the same row is never used as a fallback. | `PartyTaxIdProtectionIT`. The backfill first proves that the key enforces this and refuses to run otherwise. |
+| The index is guessed (birth numbers are few enough to enumerate) | Guessing needs the pepper, held apart from the database. Search stays exact and authorised. | Whoever holds both the pepper and the database can enumerate. |
+| The key service is down | `dual` keeps the plaintext and counts the row; `encrypted` refuses the write; the export answers 503. | In `encrypted` mode a party cannot be created with a tax id while OpenBao is down. |
+| The backfill restores an identifier erased meanwhile | The row is locked, re-read and compared in full before the write. | `PartyTaxIdProtectionIT`. |
+| An outage is taken as proof that the key binds a ciphertext to its party, or failing rows keep the rest in plaintext | Only a refused decryption counts as proof; every other failure ends the run. A run goes on behind the rows that failed and stops after five failures in a row. | `TaxIdProtectionTest`, `TaxIdBackfillSchedulerIT`. |
+
+Declared foreign tax numbers in `party_aml_profiles.tax_residencies` remain in clear.

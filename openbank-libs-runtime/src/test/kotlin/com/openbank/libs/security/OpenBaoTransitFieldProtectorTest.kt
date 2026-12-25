@@ -137,6 +137,19 @@ class OpenBaoTransitFieldProtectorTest {
         assertThat(protector().decrypt(ct)).isEqualTo(SECRET)
     }
 
+    @Test fun `only a refused decryption is reported as a rejected value`() {
+        val ct = protector().encrypt(SECRET, "row:1".toByteArray())
+        assertThatThrownBy { protector().decrypt(ct, "row:2".toByteArray()) }
+            .isInstanceOf(DecryptionRejectedException::class.java)
+        listOf(403, 429, 500, 503).forEach { status ->
+            stub.forcedStatus = status
+            assertThatThrownBy { protector().decrypt(ct, "row:2".toByteArray()) }
+                .isExactlyInstanceOf(FieldProtectionException::class.java)
+        }
+        stub.forcedStatus = 400
+        assertThatThrownBy { protector().encrypt(SECRET) }.isExactlyInstanceOf(FieldProtectionException::class.java)
+    }
+
     @Test fun `key version survives rotation and rewrap moves the value to the latest version`() {
         val v1 = protector().encrypt(SECRET)
         stub.latestVersion["pan"] = 2
