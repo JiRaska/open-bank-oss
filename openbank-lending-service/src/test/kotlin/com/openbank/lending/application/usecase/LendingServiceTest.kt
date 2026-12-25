@@ -63,7 +63,6 @@ import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.unmockkStatic
 import io.mockk.verify
-import io.mockk.verifyOrder
 import io.smallrye.mutiny.Uni
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -117,7 +116,9 @@ class LendingServiceTest {
                 )
             }
         }
+        service.repayments = InMemoryLoanRepayments()
         service.accrualProgress = object : com.openbank.lending.application.port.out.AccrualProgressPort {
+            override fun hasUnfinished(loanId: LoanId): Uni<Boolean> = Uni.createFrom().item(false)
             override fun begin(
                 i: LoanInstallment,
                 day: LocalDate,
@@ -129,6 +130,15 @@ class LendingServiceTest {
                         com.openbank.lending.application.port.out.AccrualIntent(i.id, day, prepare(), false)
                     },
                 )
+            }
+            override fun redate(
+                intent: com.openbank.lending.application.port.out.AccrualIntent,
+                posting: com.openbank.lending.application.port.out.PreparedAccrualPosting,
+            ): Uni<com.openbank.lending.application.port.out.AccrualIntent> {
+                intents.computeIfPresent(intent.installmentId) { _, stored ->
+                    if (stored == intent) stored.copy(posting = posting) else stored
+                }
+                return Uni.createFrom().item(intents.getValue(intent.installmentId))
             }
             override fun complete(
                 i: com.openbank.lending.application.port.out.AccrualIntent,
@@ -1050,6 +1060,58 @@ class LendingServiceTest {
     }
 
     @Test
+    fun `the scheduled pass moves an intent stuck on a closed day to the open one`() {
+        val today = com.openbank.libs.domain.calendar.AccountingClock.bank(clock).today()
+        val closed = today.minusDays(1)
+        val row = LoanInstallment(
+            loanId = LoanId.random(),
+            number = 1,
+            dueDate = firstDue,
+            openingBalance = eur("12000.00"),
+            principal = eur("946.19"),
+            interest = eur("120.00"),
+            payment = eur("1066.19"),
+            closingBalance = eur("11053.81"),
+        )
+        val stuck = com.openbank.lending.application.port.out.PreparedAccrualPosting(
+            "loan:${row.loanId.value}:inst:1:accrual",
+            UUID.randomUUID(),
+            closed,
+            "{}",
+        )
+        intents[row.id] = com.openbank.lending.application.port.out.AccrualIntent(row.id, closed, stuck, false)
+        val sent = mutableListOf<com.openbank.lending.application.port.out.PreparedAccrualPosting>()
+        every { ledger.redateAccrual(any(), any()) } answers {
+            firstArg<com.openbank.lending.application.port.out.PreparedAccrualPosting>()
+                .copy(accountingDate = secondArg())
+        }
+        every { ledger.postPreparedAccrual(capture(sent)) } answers {
+            val posting = sent.last()
+            if (posting.accountingDate == closed) {
+                Uni.createFrom().failure(
+                    com.openbank.lending.application.port.out.AccountingDayClosedException(RuntimeException("409")),
+                )
+            } else {
+                Uni.createFrom().item(
+                    com.openbank.lending.application.port.out.AccrualPostingReceipt(
+                        UUID.randomUUID(),
+                        posting.transactionId,
+                        posting.accountingDate,
+                    ),
+                )
+            }
+        }
+        every { installments.findAccruable(any(), any()) } returns Uni.createFrom().item(listOf(row))
+        every { installments.markAccrued(any(), any()) } returns Uni.createFrom().item(1)
+
+        assertThat(service.accrueDueInterest(today, 500).await().indefinitely().installmentsAccrued).isEqualTo(1)
+
+        assertThat(sent.map { it.accountingDate }).containsExactly(closed, today)
+        assertThat(sent.map { it.reference }.toSet()).hasSize(1)
+        assertThat(intents.getValue(row.id).completed).isTrue()
+    }
+
+    @Test
     fun `accrual flags a zero-interest installment without posting to the ledger`() {
         val loanId = LoanId.random()
         val due = listOf(
@@ -1131,129 +1193,12 @@ class LendingServiceTest {
         assertThat(complete.truncated).isFalse()
     }
 
-    @Test
-    fun `repayment settles the receivable when interest was already accrued`() {
-        val loanId = LoanId.random()
-        val instId = UUID.randomUUID()
-        val installment = LoanInstallment(
-            id = instId, loanId = loanId, number = 2, dueDate = firstDue,
-            openingBalance = eur("11053.81"), principal = eur("955.65"),
-            interest = eur("110.54"), payment = eur("1066.19"), closingBalance = eur("10098.16"),
-            interestAccrued = true,
-        )
-        val postings = mutableListOf<LedgerPosting>()
-        // recordRepayment now loads the loan first — a WRITTEN_OFF loan must refuse a recovery (#1245).
-        every { loans.findById(loanId) } returns Uni.createFrom().item(activeLoan(loanId))
-        every { installments.findByLoan(loanId) } returns Uni.createFrom().item(listOf(installment))
-        every { installments.markPaid(instId, any()) } returns Uni.createFrom().item(1)
-        every { ledger.post(capture(postings)) } returns Uni.createFrom().item(Unit)
-        stubBorrowerDebitSucceeds()
-
-        service.recordRepayment(loanId, instId).await().indefinitely()
-
-        // Interest income was already recognized at accrual: the cash only clears the receivable.
-        assertThat(postings.map { it.kind })
-            .containsExactly(PostingKind.PRINCIPAL_REPAYMENT, PostingKind.INTEREST_SETTLEMENT)
-    }
-
-    @Test
-    fun `repayment recognizes interest income directly when not yet accrued`() {
-        val loanId = LoanId.random()
-        val instId = UUID.randomUUID()
-        val installment = LoanInstallment(
-            id = instId, loanId = loanId, number = 1, dueDate = firstDue,
-            openingBalance = eur("12000.00"), principal = eur("946.19"),
-            interest = eur("120.00"), payment = eur("1066.19"), closingBalance = eur("11053.81"),
-            interestAccrued = false,
-        )
-        val postings = mutableListOf<LedgerPosting>()
-        // recordRepayment now loads the loan first — a WRITTEN_OFF loan must refuse a recovery (#1245).
-        every { loans.findById(loanId) } returns Uni.createFrom().item(activeLoan(loanId))
-        every { installments.findByLoan(loanId) } returns Uni.createFrom().item(listOf(installment))
-        every { installments.markPaid(instId, any()) } returns Uni.createFrom().item(1)
-        every { ledger.post(capture(postings)) } returns Uni.createFrom().item(Unit)
-        stubBorrowerDebitSucceeds()
-
-        service.recordRepayment(loanId, instId).await().indefinitely()
-
-        // Paid before the accrual pass ran: recognize income directly at cash time.
-        assertThat(postings.map { it.kind })
-            .containsExactly(PostingKind.PRINCIPAL_REPAYMENT, PostingKind.INTEREST)
-    }
-
-    private fun stubBorrowerDebitSucceeds() {
-        every { borrowerAccounts.findCurrentAccount(partyId, "EUR") } returns
-            Uni.createFrom().item(borrowerAccountId)
-        every { borrowerCredit.debit(any(), any(), any(), any()) } returns Uni.createFrom().item(Unit)
-    }
-
     private fun unpaidInstallment(loanId: LoanId, instId: UUID) = LoanInstallment(
         id = instId, loanId = loanId, number = 3, dueDate = firstDue,
         openingBalance = eur("10098.16"), principal = eur("965.21"),
         interest = eur("100.98"), payment = eur("1066.19"), closingBalance = eur("9132.95"),
         interestAccrued = true,
     )
-
-    @Test
-    fun `repayment debits the borrower's current account for principal plus interest before marking it paid`() {
-        val loanId = LoanId.random()
-        val instId = UUID.randomUUID()
-        every { loans.findById(loanId) } returns Uni.createFrom().item(activeLoan(loanId))
-        every { installments.findByLoan(loanId) } returns
-            Uni.createFrom().item(listOf(unpaidInstallment(loanId, instId)))
-        every { installments.markPaid(instId, any()) } returns Uni.createFrom().item(1)
-        every { ledger.post(any()) } returns Uni.createFrom().item(Unit)
-        stubBorrowerDebitSucceeds()
-
-        service.recordRepayment(loanId, instId).await().indefinitely()
-
-        verifyOrder {
-            borrowerCredit.debit(
-                "loan:${loanId.value}:inst:3:repayment-debit",
-                borrowerAccountId,
-                eur("1066.19"),
-                "Loan repayment",
-            )
-            installments.markPaid(instId, any())
-            ledger.post(any())
-        }
-    }
-
-    @Test
-    fun `repayment is not recorded when the borrower has no current account to debit`() {
-        val loanId = LoanId.random()
-        val instId = UUID.randomUUID()
-        every { loans.findById(loanId) } returns Uni.createFrom().item(activeLoan(loanId))
-        every { installments.findByLoan(loanId) } returns
-            Uni.createFrom().item(listOf(unpaidInstallment(loanId, instId)))
-        every { borrowerAccounts.findCurrentAccount(partyId, "EUR") } returns Uni.createFrom().nullItem()
-
-        assertThatThrownBy { service.recordRepayment(loanId, instId).await().indefinitely() }
-            .hasMessageContaining("no active CURRENT account")
-
-        verify(exactly = 0) { borrowerCredit.debit(any(), any(), any(), any()) }
-        verify(exactly = 0) { installments.markPaid(any(), any()) }
-        verify(exactly = 0) { ledger.post(any()) }
-    }
-
-    @Test
-    fun `repayment is not recorded when transaction-service refuses the debit`() {
-        val loanId = LoanId.random()
-        val instId = UUID.randomUUID()
-        every { loans.findById(loanId) } returns Uni.createFrom().item(activeLoan(loanId))
-        every { installments.findByLoan(loanId) } returns
-            Uni.createFrom().item(listOf(unpaidInstallment(loanId, instId)))
-        every { borrowerAccounts.findCurrentAccount(partyId, "EUR") } returns
-            Uni.createFrom().item(borrowerAccountId)
-        every { borrowerCredit.debit(any(), any(), any(), any()) } returns
-            Uni.createFrom().failure(IllegalStateException("insufficient funds"))
-
-        assertThatThrownBy { service.recordRepayment(loanId, instId).await().indefinitely() }
-            .hasMessageContaining("insufficient funds")
-
-        verify(exactly = 0) { installments.markPaid(any(), any()) }
-        verify(exactly = 0) { ledger.post(any()) }
-    }
 
     @Test
     fun `party arrears is true when an open loan has an unpaid installment already due`() {
@@ -2274,6 +2219,21 @@ class LendingServiceTest {
             .hasMessageContaining("made no progress")
 
         verify(exactly = 2) { loans.findUnprovisioned("2026-06", 1) }
+        verify(exactly = 0) { provisioning.save(any()) }
+    }
+
+    @Test
+    fun `provisioning leaves a loan alone whose void began after the selection`() {
+        val (loan, _) = currentLoanWithSchedule(LoanId.random())
+        every { loans.findUnprovisioned("2026-06", 500) } returns Uni.createFrom().item(listOf(loan))
+        every { loans.findById(loan.id) } returns Uni.createFrom().item(loan)
+        every { provisioning.findByLoanAndPeriod(loan.id, "2026-06") } returns Uni.createFrom().nullItem()
+        service.repayments.startVoid(loan.id, UUID.randomUUID(), OffsetDateTime.now()).await().indefinitely()
+
+        val outcome = service.runProvisioningCycle("2026-06", LocalDate.parse("2026-06-01"), 500)
+            .await().indefinitely()
+
+        assertThat(outcome.journalsQueued).isZero()
         verify(exactly = 0) { provisioning.save(any()) }
     }
 

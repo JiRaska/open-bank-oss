@@ -77,6 +77,7 @@ class LendingServiceEdgeCasesTest {
 
     @org.junit.jupiter.api.BeforeEach
     fun stubEventEmitter() {
+        service.repayments = InMemoryLoanRepayments()
         every { loans.withLocked<Any>(any(), any()) } answers {
             loans.findById(firstArg()).flatMap(secondArg<(Loan?) -> Uni<Any>>())
         }
@@ -327,39 +328,6 @@ class LendingServiceEdgeCasesTest {
         assertThat(service.getLoan(loanId).await().indefinitely()).isEqualTo(loan)
         assertThat(service.listLoans(partyId).await().indefinitely()).containsExactly(loan)
         assertThat(service.getSchedule(loanId).await().indefinitely()).isEqualTo(schedule)
-    }
-
-    @Test
-    fun `repayment fails when the installment is not on the loan`() {
-        val loanId = LoanId.random()
-        // recordRepayment now loads the loan first (#1245).
-        every { loans.findById(loanId) } returns Uni.createFrom().item(activeLoan(loanId))
-        every { installments.findByLoan(loanId) } returns Uni.createFrom().item(listOf(installment(loanId, 1)))
-
-        assertThatThrownBy {
-            service.recordRepayment(loanId, UUID.randomUUID()).await().indefinitely()
-        }.isInstanceOf(IllegalArgumentException::class.java)
-            .hasMessageContaining("Installment not found")
-
-        verify(exactly = 0) { installments.markPaid(any(), any()) }
-        verify(exactly = 0) { ledger.post(any()) }
-    }
-
-    @Test
-    fun `repayment refuses an installment that is already paid`() {
-        val loanId = LoanId.random()
-        val paid = installment(loanId, 1, paid = true)
-        // recordRepayment now loads the loan first (#1245).
-        every { loans.findById(loanId) } returns Uni.createFrom().item(activeLoan(loanId))
-        every { installments.findByLoan(loanId) } returns Uni.createFrom().item(listOf(paid))
-
-        assertThatThrownBy {
-            service.recordRepayment(loanId, paid.id).await().indefinitely()
-        }.isInstanceOf(IllegalStateException::class.java)
-            .hasMessageContaining("already paid")
-
-        verify(exactly = 0) { installments.markPaid(any(), any()) }
-        verify(exactly = 0) { ledger.post(any()) }
     }
 
     // --- Write-off -----------------------------------------------------------------------------

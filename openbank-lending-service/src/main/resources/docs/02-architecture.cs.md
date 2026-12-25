@@ -64,14 +64,14 @@ Výstupní porty dodržují **vzor platformní realizace** (ADR-0045): každý m
 |---|---|---|
 | `DISBURSEMENT` | Loans Receivable | Funding Clearing |
 | `PRINCIPAL_REPAYMENT` | Funding Clearing | Loans Receivable |
-| `INTEREST` (předčasná/včasná hotovost) | Funding Clearing | Interest Income |
+| `INTEREST` (hotovostní báze; úhrady ho už neúčtují) | Funding Clearing | Interest Income |
 | `INTEREST_ACCRUAL` (splatné, zatím bez hotovosti) | Interest Receivable | Interest Income |
 | `INTEREST_SETTLEMENT` (hotovost čistí pohledávku) | Funding Clearing | Interest Receivable |
 | `WRITE_OFF` | Loan Loss Expense | Loans Receivable |
 | `PROVISIONING`, delta ECL ≥ 0 (nárůst znehodnocení) | Loan Loss Expense | Loan Loss Allowance |
 | `PROVISIONING`, delta ECL < 0 (částečné rozpuštění) | Loan Loss Allowance | Loan Loss Expense |
 
-`idempotencyKey` zápisu je reference ekonomické události (např. `loan:<id>:disbursement`), takže opakování kolabuje do jediného zápisu. Úrokový výnos je uznán právě jednou: akruální průchod ho zaúčtuje k datu splatnosti; hotovostní splátka pak pohledávku *vyrovná* (`INTEREST_SETTLEMENT`) místo opětovného uznání výnosu, kromě případu splacení před akruálem (`INTEREST`, cash-basis).
+`idempotencyKey` zápisu je reference ekonomické události (např. `loan:<id>:disbursement`), takže opakování kolabuje do jediného zápisu. Úrokový výnos je uznán právě jednou: akruální průchod ho zaúčtuje k datu splatnosti; hotovostní splátka pak pohledávku *vyrovná* (`INTEREST_SETTLEMENT`) místo opětovného uznání výnosu. Úhrada úroku, který ještě nenaběhl, nejdřív nechá naběhnout celý úrok splátky přes stejný trvalý záměr.
 
 `PROVISIONING` je jediný **znaménkový** druh zápisu (`LendingJournalFactory.buildProvisioningLines`, podle vzoru delta-přecenění FX v `openbank-ledger-service`): řádek zápisu vždy nese absolutní hodnotu delty, znaménko určuje pouze to, který účet je debetní. Nikdy se nedotýká Loans Receivable — provisioning je vrstva znehodnocení nad rámec, nikoli změna uznaného aktiva.
 
