@@ -47,4 +47,6 @@ enabled, and how the last run ended. An empty list means "nothing to report" onl
 | `openbank.vuln-intel-watcher.check-cron` | schedule (charter: daily 06:00 UTC) |
 | `openbank.vuln-intel-watcher.inventory.findings-file` | the mounted findings file |
 | `openbank.vuln-intel-watcher.inventory.max-age` | a file older than this makes the run blind |
+| `openbank.vuln-intel-watcher.max-lookups-per-run` | OSV records read per run; the rest waits for the next run |
+| `openbank.vuln-intel-watcher.fetch-interval` | pause between two lookups; keep it above the fetch broker's `per-host-min-interval` (2 s), which refuses an earlier request |
 | `openbank.vuln-intel-watcher.broker.mcp-url` | fetch broker MCP endpoint |

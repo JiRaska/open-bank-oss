@@ -24,6 +24,7 @@ import com.openbank.vulnintel.domain.TriageNote
 import com.openbank.vulnintel.domain.VulnFinding
 import com.openbank.vulnintel.domain.VulnIntelAudit
 import java.io.ByteArrayOutputStream
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
@@ -83,6 +84,20 @@ class FakeWeb : WebFetchPort {
         val id = url.substringAfterLast('/')
         val r = records[id] ?: return SourceFetch(url, SourceOutcome.DENIED, null, null, "not stubbed", Instant.EPOCH)
         return SourceFetch(url, SourceOutcome.FETCHED, "ab".repeat(32), wrap(r), null, Instant.EPOCH)
+    }
+}
+
+/** The fetch broker's per-host limiter: a request inside [minInterval] of the last granted one is refused. */
+class RateLimitedWeb(private val delegate: WebFetchPort, private val minInterval: Duration) : WebFetchPort {
+    private var lastGranted: Long? = null
+
+    override suspend fun fetch(url: String): SourceFetch {
+        val now = System.nanoTime()
+        if (lastGranted?.let { now - it < minInterval.toNanos() } == true) {
+            return SourceFetch(url, SourceOutcome.DENIED, null, null, "per-host rate limit", Instant.EPOCH)
+        }
+        lastGranted = now
+        return delegate.fetch(url)
     }
 }
 

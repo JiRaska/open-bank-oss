@@ -7,10 +7,13 @@ package com.openbank.vulnintel
 
 import com.openbank.vulnintel.application.VulnIntelLimits
 import com.openbank.vulnintel.application.VulnIntelRunService
+import com.openbank.vulnintel.application.port.WebFetchPort
 import com.openbank.vulnintel.domain.FindingDisposition
 import com.openbank.vulnintel.domain.InventorySnapshot
 import com.openbank.vulnintel.domain.RunOutcome
 import com.openbank.vulnintel.domain.TriageNote
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -27,13 +30,18 @@ class VulnIntelRunServiceTest {
     private val policy = FixedPolicy()
     private val state = MemoryState()
 
-    private fun service(lookups: Int = 25, maxNotes: Int = 5) = VulnIntelRunService(
+    private fun service(
+        lookups: Int = 25,
+        maxNotes: Int = 5,
+        source: WebFetchPort = web,
+        interval: Duration = Duration.ZERO,
+    ) = VulnIntelRunService(
         inventory,
-        web,
+        source,
         notes,
         policy,
         state,
-        VulnIntelLimits(40000, 1000, maxNotes, lookups, Duration.ofDays(30)),
+        VulnIntelLimits(40000, 1000, maxNotes, lookups, Duration.ofDays(30), interval),
         OSV,
         Clock.fixed(now, ZoneOffset.UTC),
     )
@@ -190,6 +198,29 @@ class VulnIntelRunServiceTest {
     fun `a denied finding costs no model call`(): Unit = runBlocking {
         policy.allow = false
         assertThat(service().run().tokensUsed).isZero()
+    }
+
+    // Falsified by hand: without the pause between lookups the second and third are refused.
+    @Test
+    fun `lookups are spaced so the broker's per-host limit refuses none`(): Unit = runBlocking {
+        val cves = listOf("CVE-2026-1000", "CVE-2026-1001", "CVE-2026-1002")
+        inventory.snapshot = InventorySnapshot.Available(3, cves.map { entry(it) })
+        cves.forEach { web.records[it] = osvRecord(it) }
+        val limited = RateLimitedWeb(web, minInterval = Duration.ofMillis(300))
+        val r = service(source = limited, interval = Duration.ofMillis(350)).run()
+        assertThat(r.advisoriesFetched to r.advisoriesUnverified).isEqualTo(3 to 0)
+        assertThat(r.outcome).isEqualTo(RunOutcome.SUCCEEDED)
+    }
+
+    @Test
+    fun `a kill during the pause stops the run before the next lookup`(): Unit = runBlocking {
+        inventory.snapshot = InventorySnapshot.Available(2, listOf(entry("CVE-2026-1000"), entry("CVE-2026-1001")))
+        val service = service(interval = Duration.ofMillis(500))
+        val run = async { service.run() }
+        while (web.calls.isEmpty()) delay(5)
+        service.killed = true
+        assertThat(run.await().deferred).isEqualTo(1)
+        assertThat(web.calls).hasSize(1)
     }
 
     @Test
