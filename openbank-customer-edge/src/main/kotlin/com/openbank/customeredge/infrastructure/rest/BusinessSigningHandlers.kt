@@ -80,6 +80,12 @@ class BusinessSigningHandlers(
     fun changeSigningPolicy(actingFor: String?, body: String): Response {
         val (human, entity) = parties(actingFor)
         val node = parseObject(body) ?: return badRequest("body must be a JSON object")
+        val amounts = node.path("rules").flatMap { listOf(it.path("minAmount"), it.path("maxAmount")) } +
+            listOf(node.path("trustedPayeeCap"))
+        val valid = { amount: JsonNode -> SigningPolicySummary.money(amount, null, DecimalBounds.MONEY) != null }
+        if (amounts.any { !it.isMissingNode && !it.isNull && !valid(it) }) {
+            return badRequest("minAmount, maxAmount and trustedPayeeCap must carry a valid amount")
+        }
         node.put("initiatorPartyId", human.toString())
         return accepted(signing.changePolicy(entity, objectMapper.writeValueAsString(node)))
     }
