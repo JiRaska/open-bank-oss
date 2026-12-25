@@ -31,6 +31,7 @@ plugins {
     alias(libs.plugins.jandex)
     alias(libs.plugins.kover)
     id("openbank.static-analysis")
+    id("openbank.quarkus-bom-alignment")
     // Fleet-wide Netty/Jackson/etc. patch-version floors (issue #461).
     id("openbank.dependency-vulnerability-pins")
     `java-library`
@@ -68,7 +69,7 @@ dependencies {
     compileOnly("io.temporal:temporal-sdk:1.25.1") { isTransitive = false }
     // Kotlin data classes as workflow payloads need the Kotlin module on the Temporal
     // JSON converter; consumers already ship it via quarkus-rest-jackson (#2749).
-    compileOnly("com.fasterxml.jackson.module:jackson-module-kotlin:2.18.2")
+    compileOnly("com.fasterxml.jackson.module:jackson-module-kotlin:2.21.8")
 
     // grpc excluded: temporal-sdk brings its own 1.54.1, which carries GHSA-cfgp-2977-2fmm
     // (high) and fails dependency-review. The converter test needs the payload/converter types,
@@ -85,7 +86,7 @@ dependencies {
         // release, aligned with the fleet pin including GHSA-xxph-c9ww-hj94.
         testImplementation("com.google.guava:guava:33.7.2-jre")
     }
-    testImplementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.18.2")
+    testImplementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.21.8")
     // Trace context propagation across the Temporal boundary (OpenTelemetryContextPropagator).
     // compileOnly: services that trace already have it via quarkus-opentelemetry; others never
     // load the class. Same version as openbank-libs-runtime's pin (verified coordinate).
