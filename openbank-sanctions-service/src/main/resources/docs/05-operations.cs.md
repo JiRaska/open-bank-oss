@@ -193,6 +193,7 @@ Metriky (názvy v Prometheu):
 |---|---|
 | `openbank_sanctions_monitoring_enabled` | 1 nebo 0: stav vypínače |
 | `openbank_sanctions_monitoring_subjects` | Počet registrovaných subjektů. NaN, dokud běh registr nepřečetl, tedy NaN při vypnutém monitoringu |
+| `openbank_sanctions_monitoring_sweep_incomplete` | Subjekty, jejichž poslední sweep nepřečetl všechny kandidáty; nepočítají se jako prověřené, opakují se po intervalu nebo při změně registrace |
 | `openbank_sanctions_monitoring_delta_pending` | Změněné položky čekající na porovnání |
 | `openbank_sanctions_monitoring_sweep_lag_seconds` | O kolik je nejdéle nevyhodnocený subjekt po termínu; 0, dokud sweep stíhá |
 | `openbank_sanctions_monitoring_findings_total{match_kind,detection}` | Zapsané nálezy. Shoda už nalezená nebo krytá vyjasněním se nepočítá |

@@ -37,37 +37,16 @@ object NameTokenScore {
     const val PART_FLOOR = 0.80
 
     /**
-     * Best part-aligned score between any of [queryNames] and any of [entryNames], over every
-     * spelling variant of each name (see [variants]).
+     * A screened name of more parts than this is not scored, so scoring work stays bounded. Well
+     * above the longest names the lists carry.
      */
-    fun best(queryNames: Collection<String>, entryNames: Collection<String>): Double {
-        val entryVariants = entryNames.flatMap(::variants)
-        var best = 0.0
-        for (q in queryNames) {
-            for (qp in variants(q)) for (ep in entryVariants) best = max(best, score(qp, ep))
-        }
-        return best
-    }
+    const val MAX_QUERY_PARTS = 64
 
-    /**
-     * The deciding score of a trigram candidate, or null when the candidate is no match at all.
-     *
-     * Fail-closed by construction:
-     *  - structure at or above [searchFloor]: the parts confirm the match, result is the lower of
-     *    the two scores;
-     *  - structure between [reviewFloor] and [searchFloor]: neither confirmed nor refuted, the
-     *    trigram score stands — a PAYMENT screen (floor 0.85) never turns a HIT into a
-     *    POTENTIAL_HIT its policy would treat as REVIEW, or as CLEAR for an internal transfer;
-     *  - otherwise (weak trigram, parts clearly different, e.g. a shared given name with a
-     *    different surname): removed.
-     *
-     * Over all of that: a trigram score at or above [hitFloor] is never removed and never lowered
-     * below [hitFloor], whatever the profile. The structure score exists to prune the weak
-     * shared-given-name candidates, which sit well under the HIT threshold; above it the
-     * whole-string evidence wins, because this scorer under-scores real variants whose short
-     * part misses the part floor (`Choe Ryong He`/`Choe Ryong Hae`: trigram 0.857, structure
-     * 0.67). Demoting those on CUSTOMER turned a HIT into a review item.
-     */
+    /** Best part-aligned score between any of [queryNames] and any of [entryNames]. */
+    fun best(queryNames: Collection<String>, entryNames: Collection<String>): Double =
+        Query(queryNames).best(entryNames)
+
+    /** [Query.decide] for a single entry. */
     fun decide(
         trigramScore: Double,
         queryNames: Collection<String>,
@@ -75,14 +54,64 @@ object NameTokenScore {
         searchFloor: Double,
         reviewFloor: Double,
         hitFloor: Double,
-    ): Double? {
-        val structure = best(queryNames, entryNames)
-        val decided = when {
-            structure >= searchFloor -> min(trigramScore, structure)
-            structure >= reviewFloor -> trigramScore
-            else -> null
+    ): Double? = Query(queryNames).decide(trigramScore, entryNames, searchFloor, reviewFloor, hitFloor)
+
+    /** The screened side of a comparison, prepared once and scored against many entries. */
+    class Query(queryNames: Collection<String>) {
+        private val spellings = queryNames.flatMap(::variants).distinct()
+
+        /** Parts of the longest spelling. */
+        val parts: Int = spellings.maxOfOrNull { it.size } ?: 0
+
+        /** Over [MAX_QUERY_PARTS] nothing is scored, so no candidate is removed or lowered. */
+        val overPartLimit: Boolean = parts > MAX_QUERY_PARTS
+
+        /**
+         * Best part-aligned score against any of [entryNames], over every spelling variant of each
+         * name (see [variants]).
+         */
+        fun best(entryNames: Collection<String>): Double {
+            val entryVariants = entryNames.flatMap(::variants).distinct()
+            var best = 0.0
+            for (qp in spellings) for (ep in entryVariants) best = max(best, score(qp, ep))
+            return best
         }
-        return if (trigramScore >= hitFloor) max(decided ?: hitFloor, hitFloor) else decided
+
+        /**
+         * The deciding score of a trigram candidate, or null when the candidate is no match at all.
+         *
+         * Fail-closed by construction:
+         *  - structure at or above [searchFloor]: the parts confirm the match, result is the lower of
+         *    the two scores;
+         *  - structure between [reviewFloor] and [searchFloor]: neither confirmed nor refuted, the
+         *    trigram score stands — a PAYMENT screen (floor 0.85) never turns a HIT into a
+         *    POTENTIAL_HIT its policy would treat as REVIEW, or as CLEAR for an internal transfer;
+         *  - otherwise (weak trigram, parts clearly different, e.g. a shared given name with a
+         *    different surname): removed.
+         *
+         * Over all of that: a trigram score at or above [hitFloor] is never removed and never lowered
+         * below [hitFloor], whatever the profile. The structure score exists to prune the weak
+         * shared-given-name candidates, which sit well under the HIT threshold; above it the
+         * whole-string evidence wins, because this scorer under-scores real variants whose short
+         * part misses the part floor (`Choe Ryong He`/`Choe Ryong Hae`: trigram 0.857, structure
+         * 0.67). Demoting those on CUSTOMER turned a HIT into a review item.
+         */
+        fun decide(
+            trigramScore: Double,
+            entryNames: Collection<String>,
+            searchFloor: Double,
+            reviewFloor: Double,
+            hitFloor: Double,
+        ): Double? {
+            if (overPartLimit) return trigramScore
+            val structure = best(entryNames)
+            val decided = when {
+                structure >= searchFloor -> min(trigramScore, structure)
+                structure >= reviewFloor -> trigramScore
+                else -> null
+            }
+            return if (trigramScore >= hitFloor) max(decided ?: hitFloor, hitFloor) else decided
+        }
     }
 
     /**

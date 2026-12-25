@@ -245,6 +245,7 @@ Metrics (Prometheus names):
 |---|---|
 | `openbank_sanctions_monitoring_enabled` | 1 or 0: the flag |
 | `openbank_sanctions_monitoring_subjects` | Subjects registered. NaN until a run has observed the registry, so NaN while disabled |
+| `openbank_sanctions_monitoring_sweep_incomplete` | Subjects whose last sweep could not read every candidate; not counted as swept, retried after the sweep interval or on a changed registration |
 | `openbank_sanctions_monitoring_delta_pending` | Changed entries waiting to be matched |
 | `openbank_sanctions_monitoring_sweep_lag_seconds` | How long the least recently swept subject is overdue; 0 while the sweep keeps up |
 | `openbank_sanctions_monitoring_findings_total{match_kind,detection}` | Findings written. A match already found, or covered by a clearance, is not counted |
