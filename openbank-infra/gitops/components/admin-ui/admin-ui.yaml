@@ -212,7 +212,7 @@ spec:
             # ADR-0408 D4: /api/security/vulns/notes reads the agent's notes from this address.
             # Unset means localhost, and the notes block then shows "unavailable".
             - name: VULN_INTEL_WATCHER_URL
-              value: http://vuln-intel-watcher.vuln-intel-watcher.svc:8174
+              value: https://vuln-intel-watcher.vuln-intel-watcher.svc:8443
             # Regulatory report generation (/api/regulatory/returns): ATMs the bank operates, for
             # the ECB payment statistics. The platform keeps no ATM register, so the figure is a
             # declared fact; 0 = no own ATM network. REGULATORY_MLRO_CONTACT is deliberately unset
