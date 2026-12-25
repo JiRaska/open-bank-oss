@@ -270,11 +270,12 @@ has already claimed. So submission is off in both releases while they run togeth
 Payments that customers order in between are validated and wait. Afterwards move them on as described in
 "Payments validated while submission was off".
 
-**Before a rollback** to a release without the marker, do step 1 first and wait for the same evidence. Then
-resolve every `held` payment (H1 to H3) before that release may submit again: it does not see the marker and
-would send the payment a second time on its next attempt.
+**Before a rollback** to a release without the marker, switch submission off first (step 1) and wait for
+the same evidence. Keep it off until the release with the marker runs again, because submission relies on the
+marker. Resolve every `held` payment (H1 to H3) before submission is switched on again.
 
-**Before a rollback** of the release with the debtor account check, also do step 1 first. The reject reasons
+**Before a rollback** of the release with the debtor account check, switch submission off first (step 1) and keep
+it off until the release with the check runs again, because submission relies on the check. The reject reasons
 `DEBTOR_ACCOUNT_BLOCKED` and `BENEFICIARY_ACCOUNT_CLOSED` need that release. If this query finds a row, fix
 forward instead:
 
