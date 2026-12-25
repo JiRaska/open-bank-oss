@@ -18,7 +18,7 @@ import java.security.SecureRandom
 
 /**
  * The model step, behind the shared LiteLLM gateway (ADR-0174) with the registered prompt
- * (ADR-0148, `prompts/vuln-intel-watcher/system.v1.md`, read byte-for-byte so the audited
+ * (ADR-0148, `prompts/vuln-intel-watcher/system.v2.md`, read byte-for-byte so the audited
  * prompt_hash resolves to the registry file).
  *
  * The model WRITES A NOTE; it decides nothing. Relevance is [com.openbank.vulnintel.domain.RelevanceRule]'s,

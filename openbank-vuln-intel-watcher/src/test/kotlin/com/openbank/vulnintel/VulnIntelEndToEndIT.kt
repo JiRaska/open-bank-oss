@@ -47,9 +47,9 @@ class VulnIntelEndToEndIT {
             .body("enabled", equalTo(true))
             .body("lastRun.outcome", equalTo("SUCCEEDED"))
             .body("lastRun.finishedAt", notNullValue())
-            .body("findings.vulnId", equalTo(listOf("CVE-2026-2000")))
-            .body("findings[0].summary", equalTo("The advisory concerns a running package."))
-            .body("findings[0].affectedImages", equalTo(listOf("openbank-ledger")))
+            .body("findings.findAll { $NOTED }.size()", equalTo(1))
+            .body("findings.find { $NOTED }.summary", equalTo("The advisory concerns a running package."))
+            .body("findings.find { $NOTED }.affectedImages", equalTo(listOf("openbank-ledger")))
     }
 
     @Test
@@ -73,5 +73,10 @@ class VulnIntelEndToEndIT {
     @TestSecurity(user = "auditor", roles = ["ROLE_AUDITOR"])
     fun `which CVE runs where is refused to a role without the detail permission`() {
         given().get("/api/v1/vuln-intel-watcher/findings").then().statusCode(403)
+    }
+
+    private companion object {
+        /** The tests share one database, so each looks only at its own CVE. */
+        const val NOTED = "it.vulnId == 'CVE-2026-2000'"
     }
 }

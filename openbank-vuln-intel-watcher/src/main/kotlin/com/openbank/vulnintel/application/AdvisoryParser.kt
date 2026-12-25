@@ -12,8 +12,8 @@ import com.openbank.vulnintel.domain.Advisory
 /**
  * Reads the one thing the relevance rule needs, which vulnerability a public record is about, out
  * of the broker's untrusted-content envelope. Everything else in the record is untrusted prose and
- * is ignored here. A record that is not inside the envelope, is not one JSON object, or was
- * rejected by the CVE Program answers null (counted as UNVERIFIED).
+ * is ignored here. A record that is not inside the envelope, is not one JSON object, or was withdrawn
+ * (OSV) or rejected (CVE Program) by its source answers null (counted as UNVERIFIED).
  */
 object AdvisoryParser {
     private val mapper = ObjectMapper()
@@ -22,9 +22,9 @@ object AdvisoryParser {
     private const val MAX_ALIASES = 20
     private const val PUBLISHED = "PUBLISHED"
 
-    /** An OSV record: `id` and `aliases`. */
+    /** An OSV record: `id` and `aliases`, unless OSV has withdrawn it. */
     fun parseOsv(content: String?): Advisory? {
-        val node = record(content) ?: return null
+        val node = record(content)?.takeUnless { it.hasNonNull("withdrawn") } ?: return null
         val id = node.path("id").asText("").ifBlank { null } ?: return null
         return Advisory(id, node.path("aliases").filter { it.isTextual }.map { it.asText() }.take(MAX_ALIASES))
     }

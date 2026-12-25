@@ -80,7 +80,7 @@ class VulnIntelProducers {
     ).also { it.killed = !config.enabled() }
 
     private fun loadPrompt(): String {
-        val path = "/governance-prompts/vuln-intel-watcher/system.v1.md"
+        val path = "/governance-prompts/vuln-intel-watcher/system.v2.md"
         return VulnIntelProducers::class.java.getResourceAsStream(path)?.bufferedReader()?.use { it.readText() }
             ?: error("prompt registry resource missing: $path — packaged by build.gradle.kts (ADR-0148)")
     }

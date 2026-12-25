@@ -20,7 +20,7 @@ writes nothing anywhere else: no GitHub issue, no PR, no VEX file, no bump.
 3. Relevance is deterministic (`RelevanceRule`): CRITICAL in a running image, and the record names
    the CVE. There is no age limit, and the package is not compared again: the scanner has already
    matched it, and records spell package names differently or omit them. A record that is missing,
-   rejected or about another CVE leaves the CVE unverified and the run `PARTIAL` or `DEGRADED`.
+   withdrawn, rejected or about another CVE leaves the CVE unverified and the run `PARTIAL` or `DEGRADED`.
 4. The model drafts a triage note (`{summary, mitigation}`) from the record. It decides nothing:
    it is not asked whether to record, so advisory text cannot suppress or trigger a finding.
 5. Before each write, the OPA sidecar decides `draft.ticket` (tier `write_proposal`); a deny or an

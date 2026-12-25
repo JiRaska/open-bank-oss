@@ -154,6 +154,13 @@ class VulnIntelRunServiceTest {
         assertThat(service().run().relevant).isEqualTo(1)
     }
 
+    @Test
+    fun `a record that OSV has withdrawn verifies nothing`(): Unit = runBlocking {
+        web.records["CVE-2026-1000"] = """{"id":"CVE-2026-1000","withdrawn":"2026-12-11T00:00:00Z"}"""
+        val r = service().run()
+        assertThat(r.relevant to r.advisoriesUnverified).isEqualTo(0 to 1)
+    }
+
     // --- The second source.
     @Test
     fun `the CVE Program is not asked about a CVE that OSV knows`(): Unit = runBlocking {

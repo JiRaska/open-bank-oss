@@ -1,5 +1,5 @@
-# vuln-intel-watcher (ADR-0408 D4, slice S4): daily, matches newly published OSV advisories —
-# read ONLY through openbank-fetch-broker's web.fetch — against the findings file the vuln-findings
+# vuln-intel-watcher (ADR-0408 D4, slice S4): daily, reads the public records (OSV, else CVE Program) —
+# ONLY through openbank-fetch-broker's web.fetch — of the critical CVEs in the findings file the vuln-findings
 # CronJob publishes, and stores one triage note per relevant CVE (draft.ticket) in its own database.
 # admin-ui shows the notes to staff with vulns:detail. It never writes to GitHub: which CVE runs in
 # which image is restricted evidence and the tracker is public.

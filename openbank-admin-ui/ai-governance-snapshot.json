@@ -233,7 +233,7 @@
     },
     "promptRegistryCoverage": {
       "source": "openbank-libs/governance/prompts/registry.yaml",
-      "sha256": "6bad619c659e954c",
+      "sha256": "17686c6118a264fd",
       "counts": {
         "external": 2,
         "not-applicable": 2,
@@ -312,7 +312,8 @@
           "system.v1"
         ],
         "vuln-intel-watcher": [
-          "system.v1"
+          "system.v1",
+          "system.v2"
         ],
         "treasury-dealing-assistant": [],
         "mcp-anonymous": [],
