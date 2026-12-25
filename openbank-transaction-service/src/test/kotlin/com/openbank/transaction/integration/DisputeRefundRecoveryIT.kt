@@ -12,6 +12,7 @@ import com.openbank.transaction.application.port.out.TransactionRepository
 import com.openbank.transaction.application.usecase.DisputeRefundService
 import com.openbank.transaction.application.usecase.TransactionUpdateConflictException
 import com.openbank.transaction.application.workflow.BranchPaymentDispatch
+import com.openbank.transaction.application.workflow.PaymentActivitiesImpl
 import com.openbank.transaction.domain.model.DisputeRefund
 import com.openbank.transaction.domain.model.DisputeRefundRefusal
 import com.openbank.transaction.domain.model.DisputeRefundRequest
@@ -22,7 +23,6 @@ import com.openbank.transaction.domain.model.refundRequest
 import com.openbank.transaction.it.PostgresRedpandaTestResource
 import io.mockk.coEvery
 import io.mockk.mockk
-import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
@@ -43,8 +43,6 @@ import java.util.concurrent.Executors
  * the steps itself and stops between any two of them.
  */
 @QuarkusTest
-@QuarkusTestResource(value = PostgresRedpandaTestResource::class, restrictToAnnotatedClass = true)
-@QuarkusTestResource(value = LedgerWireMockResource::class, restrictToAnnotatedClass = true)
 @TestProfile(DisputeRefundRecoveryIT.ScheduleParked::class)
 class DisputeRefundRecoveryIT {
     @Inject
@@ -64,6 +62,9 @@ class DisputeRefundRecoveryIT {
 
     @Inject
     lateinit var events: TransactionEventPublisher
+
+    @Inject
+    lateinit var activities: PaymentActivitiesImpl
 
     @Inject
     lateinit var mapper: ObjectMapper
@@ -111,6 +112,28 @@ class DisputeRefundRecoveryIT {
         }
         assertThat(fixture.refund(request.disputeId)?.status).isEqualTo("POSTED")
         assertPaidOnce(payment.id, request, refundId)
+    }
+
+    @Test
+    fun `one run works through a whole batch, although every workflow start leaves the context`() {
+        fun batch() = List(BATCH) { refundRequest(fixture.completedPayment()).also(::receive) }
+        fun refundIds(requests: List<DisputeRefundRequest>) =
+            requests.map { checkNotNull(fixture.refund(it.disputeId)?.refundTransactionId) }
+
+        // Booked and started by one run each, without a second run that could hide a lost step.
+        val booked = batch()
+        fixture.onVertx { service.bookReceived() }
+        val crashed = batch()
+        fixture.onVertx { serviceThatDiesBeforeDispatch().bookReceived() }
+        fixture.onVertx { service.finishBooked() }
+
+        val all = booked + crashed
+        await().atMost(WAIT).untilAsserted {
+            assertThat(refundIds(all).map { fixture.transaction(it).status }).containsOnly(TransactionStatus.COMPLETED)
+        }
+        fixture.onVertx { service.finishBooked() }
+        assertThat(all.map { fixture.refund(it.disputeId)?.status }).containsOnly("POSTED")
+        all.zip(refundIds(all)).forEach { (request, id) -> assertPaidOnce(request.originalTransactionId, request, id) }
     }
 
     @Test
@@ -245,6 +268,20 @@ class DisputeRefundRecoveryIT {
     }
 
     @Test
+    fun `several final refusals in a row all reach a person, and an ordinary posting right after them succeeds`() {
+        val refused = List(BATCH) { refundRequest(fixture.completedPayment()).also(::receive) }
+        fixture.onVertx { serviceThatDiesBeforeDispatch().bookReceived() }
+        refused.forEach {
+            fixture.ledgerRefuses(checkNotNull(fixture.refund(it.disputeId)?.refundTransactionId), journal = null)
+        }
+        refused.forEach { finishUntil(it, "MANUAL_DUE") }
+
+        val ordinary = fixture.completedPayment { it.copy(status = TransactionStatus.PENDING, completedAt = null) }
+        assertThat(activities.postJournal(ordinary.id)).isNotNull()
+        assertThat(fixture.ledgerPostings(ordinary.id)).isEqualTo(1)
+    }
+
+    @Test
     fun `a transfer between two accounts of one customer goes to a person, whatever the switch says`() {
         val steps = listOf<suspend () -> Unit>({ service.bookReceived() }, { service.handOverReceived() })
         steps.forEach { step ->
@@ -281,7 +318,8 @@ class DisputeRefundRecoveryIT {
         assertThat(fixture.transaction(refunded.id).status).isEqualTo(TransactionStatus.COMPLETED)
 
         val reversed = fixture.completedPayment()
-        fixture.onVertx { transactions.update(fixture.transaction(reversed.id).reverse()) }
+        val reversal = fixture.transaction(reversed.id).reverse()
+        fixture.onVertx { transactions.update(reversal) }
         assertThat(receive(refundRequest(reversed)).refusal).isEqualTo(DisputeRefundRefusal.ALREADY_REFUNDED)
     }
 
@@ -334,11 +372,23 @@ class DisputeRefundRecoveryIT {
     }
 
     class ScheduleParked : QuarkusTestProfile {
-        override fun getConfigOverrides() = mapOf("openbank.transaction.dispute-refund.interval" to "PT12H")
+        // The resources of other test classes would otherwise apply too.
+        override fun disableGlobalTestResources(): Boolean = true
+
+        override fun testResources(): List<QuarkusTestProfile.TestResourceEntry> = listOf(
+            QuarkusTestProfile.TestResourceEntry(PostgresRedpandaTestResource::class.java),
+            QuarkusTestProfile.TestResourceEntry(LedgerWireMockResource::class.java),
+        )
+
+        override fun getConfigOverrides() = mapOf(
+            "openbank.transaction.dispute-refund.interval" to "PT12H",
+            "openbank.outbox.dispatch-enabled" to "false",
+        )
     }
 
     private companion object {
         const val ROUNDS = 5
+        const val BATCH = 3
         val WAIT: Duration = Duration.ofSeconds(30)
     }
 }

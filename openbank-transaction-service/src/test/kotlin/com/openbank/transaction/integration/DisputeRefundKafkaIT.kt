@@ -12,21 +12,25 @@ import com.openbank.transaction.domain.model.TransactionStatus
 import com.openbank.transaction.domain.model.TransactionType
 import com.openbank.transaction.domain.model.refundRequest
 import com.openbank.transaction.it.PostgresRedpandaTestResource
-import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
 import jakarta.inject.Inject
+import org.apache.kafka.clients.admin.Admin
+import org.apache.kafka.clients.admin.AdminClientConfig
+import org.apache.kafka.clients.admin.NewTopic
 import org.apache.kafka.clients.consumer.ConsumerConfig
 import org.apache.kafka.clients.consumer.KafkaConsumer
 import org.apache.kafka.clients.producer.KafkaProducer
 import org.apache.kafka.clients.producer.ProducerConfig
 import org.apache.kafka.clients.producer.ProducerRecord
+import org.apache.kafka.common.errors.TopicExistsException
 import org.apache.kafka.common.serialization.StringDeserializer
 import org.apache.kafka.common.serialization.StringSerializer
 import org.assertj.core.api.Assertions.assertThat
 import org.awaitility.Awaitility.await
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.Duration
@@ -38,8 +42,6 @@ import java.util.concurrent.TimeUnit
  * driven by the real schedule. Only the ledger and account-service are stubs.
  */
 @QuarkusTest
-@QuarkusTestResource(value = PostgresRedpandaTestResource::class, restrictToAnnotatedClass = true)
-@QuarkusTestResource(value = LedgerWireMockResource::class, restrictToAnnotatedClass = true)
 @TestProfile(DisputeRefundKafkaIT.RefundsOn::class)
 class DisputeRefundKafkaIT {
     @Inject
@@ -50,6 +52,22 @@ class DisputeRefundKafkaIT {
 
     @ConfigProperty(name = "kafka.bootstrap.servers")
     lateinit var bootstrap: String
+
+    /** Production declares its topics. Here first use would create them inside the wait for an outcome. */
+    @BeforeEach
+    fun createTopics() {
+        Admin.create(mapOf<String, Any>(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG to bootstrap)).use { admin ->
+            val existing = admin.listTopics().names().get(WAIT.seconds, TimeUnit.SECONDS)
+            val missing = (TOPICS - existing).map { NewTopic(it, 1, 1.toShort()) }
+            // The consumer of the application may create its own topic between these two calls.
+            runCatching { admin.createTopics(missing).all().get(WAIT.seconds, TimeUnit.SECONDS) }
+                .onFailure { if (it.cause !is TopicExistsException) throw it }
+            await().atMost(WAIT).ignoreExceptions().until {
+                admin.describeTopics(TOPICS).allTopicNames().get(WAIT.seconds, TimeUnit.SECONDS).values
+                    .all { topic -> topic.partitions().all { (it.leader()?.id() ?: -1) >= 0 } }
+            }
+        }
+    }
 
     @Test
     fun `an event delivered twice pays once and reports once`() {
@@ -209,12 +227,23 @@ class DisputeRefundKafkaIT {
                 .flatMap { it.asSequence() }
                 .firstOrNull { it.key() == key.toString() }
                 ?.value()
-                ?: error("No record for $key on $topic")
+                ?: error("No record for $key on $topic: ${fixture.trace(key)}")
         }
     }
 
     class RefundsOn : QuarkusTestProfile {
+        // The resources of other test classes would otherwise apply too, and one turns the outbox off.
+        override fun disableGlobalTestResources(): Boolean = true
+
+        override fun testResources(): List<QuarkusTestProfile.TestResourceEntry> = listOf(
+            QuarkusTestProfile.TestResourceEntry(PostgresRedpandaTestResource::class.java),
+            QuarkusTestProfile.TestResourceEntry(LedgerWireMockResource::class.java),
+        )
+
         override fun getConfigOverrides() = mapOf(
+            "openbank.outbox.dispatch-enabled" to "true",
+            "openbank.outbox.poll-interval" to "1s",
+            "openbank.outbox.initial-delay" to "1s",
             "mp.messaging.incoming.dispute-refund-requests-in.enabled" to "true",
             "openbank.transaction.dispute-refund.enabled" to "true",
             "openbank.transaction.dispute-refund.interval" to "PT1S",
@@ -225,6 +254,7 @@ class DisputeRefundKafkaIT {
         const val REQUESTS = "openbank.dispute.events"
         const val OUTCOMES = "openbank.transactions.dispute-refund.outcome"
         const val DEAD_LETTERS = "openbank.dlq.transaction-service.dispute-refund-requests-in"
+        val TOPICS = listOf(REQUESTS, OUTCOMES, DEAD_LETTERS, "openbank.transactions.transaction.initiated")
         const val POLL_MS = 500L
         const val SETTLE_MS = 4000L
         val WAIT: Duration = Duration.ofSeconds(60)

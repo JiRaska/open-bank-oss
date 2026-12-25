@@ -15,11 +15,12 @@ import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.transaction.application.port.out.TransactionRepository
 import com.openbank.transaction.domain.model.Transaction
 import com.openbank.transaction.domain.model.refundablePayment
+import io.quarkus.scheduler.kotlin.runtime.VertxDispatcher
 import io.quarkus.vertx.VertxContextSupport
 import io.smallrye.mutiny.coroutines.uni
+import io.vertx.core.Vertx
 import jakarta.enterprise.context.ApplicationScoped
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import java.sql.ResultSet
 import java.util.UUID
 import javax.sql.DataSource
@@ -88,8 +89,15 @@ class DisputeRefundFixture(private val transactions: TransactionRepository, priv
         )
     }
 
-    fun <T> onVertx(block: suspend () -> T): T =
-        VertxContextSupport.subscribeAndAwait { uni(CoroutineScope(Dispatchers.Unconfined)) { block() } }
+    /** Runs [block] as the schedule runs its job: the same dispatcher returns every step to the Vert.x context. */
+    fun <T> onVertx(block: suspend () -> T): T = VertxContextSupport.subscribeAndAwait {
+        uni(CoroutineScope(VertxDispatcher(checkNotNull(Vertx.currentContext())))) { block() }
+    }
+
+    /** Where a dispute stands, for the message of a test that waited in vain. */
+    fun trace(disputeId: UUID): String = "refund=${refund(disputeId)} outbox=" + query(OUTBOX, disputeId) { rows ->
+        generateSequence { if (rows.next()) rows.getString(1) else null }.toList()
+    }
 
     private fun count(sql: String, id: UUID): Int = query(sql, id) {
         it.next()
@@ -109,6 +117,9 @@ class DisputeRefundFixture(private val transactions: TransactionRepository, priv
             "SELECT concat_ws(' ', payload::jsonb ->> 'refundAttempt', payload::jsonb ->> 'outcome', " +
                 "payload::jsonb ->> 'reason') FROM transaction_outbox WHERE aggregate_id = ? " +
                 "AND event_type = 'openbank.transactions.dispute-refund.outcome' ORDER BY 1"
+        const val OUTBOX =
+            "SELECT concat_ws(' ', event_type, status, attempt_count, last_error) FROM transaction_outbox " +
+                "WHERE aggregate_id = ?"
         const val REFUND =
             "SELECT status, refusal_reason, refund_transaction_id FROM dispute_refunds WHERE dispute_id = ?"
     }
