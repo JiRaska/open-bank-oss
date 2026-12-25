@@ -38,7 +38,8 @@ gh workflow run auto-deploy.yml -f services=vop-service
 |---|---|---|
 | `openbank.vop.domestic-iban-prefixes` | `CZ` | IBAN country prefixes we can answer for ourselves. Anything else → `no_data`/`no_scheme_connectivity`. |
 | `openbank.vop.max-edit-distance` | `1` | Levenshtein budget for a typo-tolerant `close_match`. |
-| `openbank.vop.rate-limit.requests-per-minute` | `60` | Per requester. |
+| `openbank.vop.rate-limit.requests-per-minute` | `60` | Per requester; for the customer edge, per customer. |
+| `openbank.vop.rate-limit.edge-total-per-minute` | `3000` | All customers of the edge together. |
 | `openbank.vop.rate-limit.enabled` | `true` | Disable for local development only. |
 
 ## The rate limit is a security control, not throughput management

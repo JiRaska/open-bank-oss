@@ -85,7 +85,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: reconcile-namespaces
-              image: docker.io/temporalio/admin-tools:1.31.7@sha256:83afd6bfb3169aac3ede212906262b4c992ed551aa69f662966b37900853e70e
+              image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/temporalio/admin-tools@sha256:16ed780f0641da750335b662840d3a906dfd832e1c7468945fe8b7fe466523f3
               imagePullPolicy: IfNotPresent
               securityContext:
                 allowPrivilegeEscalation: false

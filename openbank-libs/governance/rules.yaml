@@ -27,11 +27,6 @@ deploy_holds:
   # when ANY GitOps pin of a held service differs from it (whole tree, not only the PR diff); a hold
   # without one is reported, not failed. Changing it is an owner approval: review it as one.
   services:
-    openbank-card-processing-service:
-      issue: "#13231"
-      reason: "Automatic ledger posting re-drive must wait for verified provider-wide idempotency protection."
-      release_condition: "The provider V22 migration is committed and its registry, partition triggers and cross-date idempotency checks are verified; the owner explicitly approves re-driving the existing clearing backlog."
-      approved_image: 'openbank-card-processing-service:sandbox-5cc84e19@sha256:d18fdaa8b58dd824bb7828b4c129d3ad8b56fbe657ea48f7fb3525084850af0f'
     # Migrated from deploy branches (issue #11503). Entries inherited from deploy PR #12948
     # recorded no reason and were released; money-path services carry a staged wave entry in
     # their place. Every entry with its own issue, reason or release condition is kept.
@@ -846,8 +841,6 @@ change_requirements:
         reason: "Issue creation through SafeHttpClient (GitHubIssueAdapter, ADR-0320), not a @RegisterRestClient; draft.ticket is the charter's only write (ADR-0387 S4)."
       - edge: "openbank-fetch-broker->openbank-vuln-intel-watcher:api"
         reason: "MCP JSON-RPC over plain java.net.http (BrokerWebFetchAdapter, POST /mcp), not a per-target @RegisterRestClient; the gitops env FETCH_BROKER_MCP_URL is the witness (ADR-0408 D4)."
-      - edge: "openbank-vuln-intel-watcher->github:api"
-        reason: "Issue create/comment through SafeHttpClient (GitHubIssueAdapter, ADR-0320), not a @RegisterRestClient; draft.ticket is the charter's only write (ADR-0408 D4)."
       - edge: "openbank-document-service->openbank-document-renderer:api"
         reason: "HttpPdfRenderAdapter POSTs HTML to /render through plain java.net.http.HttpClient, not a per-target @RegisterRestClient; the document-service Deployment env WEASYPRINT_URL=http://document-renderer.documents.svc:8200 is the independent witness (ADR-0162 D3)."
       - edge: "openbank-copilot-service->openbank-balance-service:api"
@@ -4590,8 +4583,10 @@ product_ir_authoring_parity:
     - "IrLintContractTest calls the catalog lint endpoint used by the Studio JSON editor for every committed IR and checks both canonical bytes and revision hash"
     - "the Studio form surface is declared PENDING until product-catalog has a draft-from-form path (phase 6)"
   gate: product-ir-authoring-parity
-  enforced: advisory
-  target_enforce_date: "2027-03-31"   # ADR-0144; moved 2026-12-23: the Studio form surface is still declared PENDING — phase 6 (#14227) has not landed product-catalog's draft-from-form path; enforcing before phase 6 would fail on a surface the rule itself declares pending
+  # Enforced for every surface that exists. The Studio form surface is only printed as PENDING: it does
+  # not fail the gate, and it needs its own parity test when a draft-from-form path lands.
+  enforced: enforce
+  enforced_since: "2026-12-24"
   ci_producer: ".github/scripts/check-product-ir-authoring-parity.py"
 
 product_ir_formal_properties:
