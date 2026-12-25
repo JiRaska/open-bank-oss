@@ -35,7 +35,7 @@ data class CampaignTemplateSummary(
 class CampaignTemplateCatalogResource {
 
     @GET
-    @Authorize(action = "campaign.read", resource = "#id")
+    @Authorize(action = "campaign.read")
     suspend fun templates(): Response = Response.ok(
         TemplateCatalog.ALL.keys.sorted().map { template ->
             CampaignTemplateSummary(

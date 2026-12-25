@@ -46,8 +46,13 @@ import java.time.OffsetDateTime
  * [PendingApproval.requestFingerprint], and so can never satisfy an intercepted request; nor are
  * they listed by [findPending].
  *
+ * [createByPerson] keeps the maker's verified person id in the hash and [decideByPerson] refuses that
+ * same person on any account, inside the same script as the account comparison. A record without one
+ * (written before this field, or by a maker whose token has none) is compared by account only.
+ *
  * TTL-bounded (ADR-0155): a [PendingApproval] is not a permanent audit record.
  */
+@Suppress("TooManyFunctions") // the port offers create and decide with and without a person
 class RedisApprovalStore(
     private val redis: ReactiveRedisDataSource,
     private val clock: Clock,
@@ -64,10 +69,22 @@ class RedisApprovalStore(
     private val pendingIndex = "${prefix}pending"
     private val hashCommands by lazy { redis.hash(String::class.java) }
 
+    override val maxSummaryLength: Int = ApprovalRequestBinding.MAX_SUMMARY_LENGTH
+
     override suspend fun create(
         action: String,
         resourceId: String?,
         makerId: String,
+        ttlSeconds: Long,
+        binding: ApprovalRequestBinding?,
+        makerActorKind: MakerActorKind,
+    ): PendingApproval = createByPerson(action, resourceId, makerId, null, ttlSeconds, binding, makerActorKind)
+
+    override suspend fun createByPerson(
+        action: String,
+        resourceId: String?,
+        makerId: String,
+        makerPersonId: String?,
         ttlSeconds: Long,
         binding: ApprovalRequestBinding?,
         makerActorKind: MakerActorKind,
@@ -82,12 +99,13 @@ class RedisApprovalStore(
             requestFingerprint = binding?.fingerprint,
             summary = binding?.summary,
             makerActorKind = makerActorKind,
+            makerPersonId = makerPersonId?.ifBlank { null },
         )
         val created = redis.eval(
             CREATE_SCRIPT,
             listOf(key(approval.id), pendingIndex, makerIndex(prefix, action, makerId)),
             listOf(approval.id, clock.millis().toString(), ttlSeconds.toString(), maxPendingPerMakerAction.toString()) +
-                fields(approval),
+                fields(approval) + approval.makerPersonId.orEmpty(),
         )
         if (created?.toInteger() != 1) throw ApprovalLimitExceededException(action, maxPendingPerMakerAction)
         return approval
@@ -107,13 +125,28 @@ class RedisApprovalStore(
             .take(limit)
     }
 
-    override suspend fun decide(id: String, decidedBy: String, approve: Boolean): PendingApproval? {
+    override suspend fun decide(id: String, decidedBy: String, approve: Boolean): PendingApproval? =
+        decideByPerson(id, decidedBy, null, approve)
+
+    override suspend fun decideByPerson(
+        id: String,
+        decidedBy: String,
+        decidedByPersonId: String?,
+        approve: Boolean,
+    ): PendingApproval? {
         if (!migrateLegacy(id)) return null
         val newStatus = if (approve) ApprovalStatus.APPROVED else ApprovalStatus.REJECTED
         val result = redis.eval(
             DECIDE_SCRIPT,
             listOf(key(id), pendingIndex),
-            listOf(id, decidedBy, newStatus.name, OffsetDateTime.now(clock).toString(), DECIDED_TTL_SECONDS.toString()),
+            listOf(
+                id,
+                decidedBy,
+                newStatus.name,
+                OffsetDateTime.now(clock).toString(),
+                DECIDED_TTL_SECONDS.toString(),
+                decidedByPersonId?.ifBlank { null }.orEmpty(),
+            ),
         ) ?: return null
         return when (result[0].toString()) {
             MISSING -> null
@@ -188,7 +221,8 @@ class RedisApprovalStore(
             .orElse(DEFAULT_MAX_PENDING_PER_MAKER_ACTION)
 
         // KEYS: item, pending index, maker index.
-        // ARGV: id, nowMs, ttlSeconds, limit, action, resourceId, makerId, status, createdAt, fp, summary, actorKind.
+        // ARGV: id, nowMs, ttlSeconds, limit, action, resourceId, makerId, status, createdAt, fp, summary, actorKind,
+        // makerPerson (empty when unknown).
         private const val CREATE_SCRIPT = """
             local now = tonumber(ARGV[2])
             local ttl = tonumber(ARGV[3])
@@ -196,7 +230,7 @@ class RedisApprovalStore(
             if redis.call('ZCARD', KEYS[3]) >= tonumber(ARGV[4]) then return 0 end
             redis.call('HSET', KEYS[1], 'action', ARGV[5], 'resourceId', ARGV[6], 'makerId', ARGV[7],
                 'status', ARGV[8], 'createdAt', ARGV[9], 'fp', ARGV[10], 'summary', ARGV[11],
-                'actorKind', ARGV[12],
+                'actorKind', ARGV[12], 'makerPerson', ARGV[13],
                 'makerIndex', KEYS[3])
             redis.call('EXPIRE', KEYS[1], ttl)
             local expiry = now + ttl * 1000
@@ -207,11 +241,13 @@ class RedisApprovalStore(
             return 1
         """
 
-        // KEYS: item, pending index. ARGV: id, decidedBy, newStatus, decidedAt, decidedTtl.
+        // KEYS: item, pending index. ARGV: id, decidedBy, newStatus, decidedAt, decidedTtl,
+        // decidedByPerson (empty when unknown).
         private const val DECIDE_SCRIPT = """
             if redis.call('EXISTS', KEYS[1]) == 0 then return {'MISSING'} end
-            local f = redis.call('HMGET', KEYS[1], 'makerId', 'status', 'makerIndex')
+            local f = redis.call('HMGET', KEYS[1], 'makerId', 'status', 'makerIndex', 'makerPerson')
             if f[1] == ARGV[2] then return {'SELF', f[1]} end
+            if ARGV[6] ~= '' and f[4] == ARGV[6] then return {'SELF', f[1]} end
             if f[2] ~= 'PENDING' then return {'STATE', f[2]} end
             redis.call('HSET', KEYS[1], 'status', ARGV[3], 'decidedBy', ARGV[2], 'decidedAt', ARGV[4])
             redis.call('EXPIRE', KEYS[1], tonumber(ARGV[5]))
@@ -305,6 +341,7 @@ private fun decodeHash(id: String, f: Map<String, String>): PendingApproval? {
         summary = f["summary"]?.ifEmpty { null },
         makerActorKind = f["actorKind"]?.let { value -> MakerActorKind.entries.firstOrNull { it.name == value } }
             ?: MakerActorKind.UNKNOWN,
+        makerPersonId = f["makerPerson"]?.ifEmpty { null },
     )
 }
 
