@@ -297,6 +297,25 @@ openbank:
     max-concurrent-scans: "${OPENBANK_MALWARE_SCANNER_MAX_CONCURRENT_SCANS:4}"
     queue-timeout: "${OPENBANK_MALWARE_SCANNER_QUEUE_TIMEOUT:5S}"
   party:
+    # #16898: parties.tax_id moves from plaintext to an OpenBao Transit ciphertext bound to the party.
+    #   plaintext -> as before; needs no key
+    #   dual      -> writes both; needs the key, and the backfill may run
+    #   encrypted -> writes the ciphertext only; only after the backfill reports 0 unverified rows
+    # Rollout and rollback: docs/runbooks/0038-party-tax-id-encryption.md
+    tax-id:
+      storage-mode: "${PARTY_TAX_ID_STORAGE_MODE:plaintext}"
+      index-pepper: "${PARTY_TAX_ID_INDEX_PEPPER:}"
+      openbao:
+        address: "${PARTY_TAX_ID_OPENBAO_ADDRESS:}"
+        ca-file: "${PARTY_TAX_ID_OPENBAO_CA_FILE:}"
+        key: party-tax-id
+        role: party-tax-id
+      backfill:
+        enabled: "${PARTY_TAX_ID_BACKFILL_ENABLED:false}"
+        every: "${PARTY_TAX_ID_BACKFILL_EVERY:10m}"
+        initial-delay: "${PARTY_TAX_ID_BACKFILL_INITIAL_DELAY:2m}"
+        batch-size: 100
+        max-rows-per-run: 1000
     sandbox-mcp-native-age-exceptions: ${PARTY_SANDBOX_MCP_NATIVE_AGE_EXCEPTIONS:false}
     sandbox-mcp-native-age-policy: ${PARTY_SANDBOX_MCP_NATIVE_AGE_POLICY:false}
   authz:
