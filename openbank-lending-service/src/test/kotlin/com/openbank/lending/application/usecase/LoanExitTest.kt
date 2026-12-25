@@ -4,6 +4,7 @@
 
 package com.openbank.lending.application.usecase
 
+import com.openbank.lending.application.port.out.AccountingDayClosedException
 import com.openbank.lending.application.port.out.AccrualIntent
 import com.openbank.lending.application.port.out.AccrualPostingReceipt
 import com.openbank.lending.application.port.out.CollateralRepository
@@ -33,6 +34,7 @@ import com.openbank.libs.domain.identifiers.LoanApplicationId
 import com.openbank.libs.domain.identifiers.LoanId
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.lending.AmortizationMethod
+import com.openbank.libs.lending.Settlement
 import com.openbank.libs.lending.compliance.CompiledCompliancePack
 import com.openbank.libs.messaging.SyntheticTaintKafkaRail
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
@@ -217,8 +219,13 @@ class LoanExitTest {
         )
     }
 
-    /** An accrual the pass began and did not confirm; what the ledger answers to it is up to [answer]. */
-    private fun unfinishedAccrual(answer: (PreparedAccrualPosting) -> Uni<AccrualPostingReceipt>) {
+    /** Accrual journals the ledger holds, by reference, and whether each attempt arrived as synthetic. */
+    private val accrued = linkedMapOf<String, PreparedAccrualPosting>()
+    private val accrualTaints = mutableListOf<Boolean>()
+    private var refusal: (PreparedAccrualPosting) -> Throwable? = { null }
+
+    /** An accrual the pass began and did not confirm. */
+    private fun unfinishedAccrual(interest: String = "120.00"): PreparedAccrualPosting {
         loan = loan.copy(status = LoanStatus.ACTIVE)
         val row = LoanInstallment(
             loanId = loan.id,
@@ -226,8 +233,8 @@ class LoanExitTest {
             dueDate = LocalDate.parse("2026-08-09"),
             openingBalance = eur("12000.00"),
             principal = eur("946.19"),
-            interest = eur("120.00"),
-            payment = eur("1066.19"),
+            interest = eur(interest),
+            payment = eur("946.19") + eur(interest),
             closingBalance = eur("11053.81"),
         )
         rows = listOf(row)
@@ -238,52 +245,109 @@ class LoanExitTest {
             "{}",
         )
         accruals.intents[row.id] = AccrualIntent(row.id, LocalDate.parse("2026-08-10"), sent, completed = false)
-        every { ledger.postPreparedAccrual(any()) } answers { answer(firstArg()) }
+        every { ledger.redateAccrual(any(), any()) } answers {
+            firstArg<PreparedAccrualPosting>().copy(accountingDate = secondArg())
+        }
+        every { ledger.postPreparedAccrual(any()) } answers {
+            val posting = firstArg<PreparedAccrualPosting>()
+            accrualTaints += SyntheticTaintKafkaRail.currentlyTainted()
+            val refused = refusal(posting)
+            if (refused != null) {
+                Uni.createFrom().failure(refused)
+            } else {
+                val journal = accrued.getOrPut(posting.reference) { posting }
+                Uni.createFrom().item(
+                    AccrualPostingReceipt(UUID.randomUUID(), journal.transactionId, journal.accountingDate),
+                )
+            }
+        }
+        return sent
     }
 
-    @Test
-    fun `a withdrawal finishes a begun accrual first and does not recognize its interest again`() {
-        val replayed = mutableListOf<Pair<PreparedAccrualPosting, Boolean>>()
-        unfinishedAccrual {
-            replayed += it to SyntheticTaintKafkaRail.currentlyTainted()
-            Uni.createFrom().item(AccrualPostingReceipt(UUID.randomUUID(), it.transactionId, it.accountingDate))
-        }
-        val begun = accruals.intents.values.single().posting!!
+    /** The ledger refuses the accrual, so the withdrawal stays open; it is finished after the window closed. */
+    private fun withdrawalOutlivesARefusedAccrual(retry: () -> Loan) {
+        val sent = unfinishedAccrual()
+        refusal = { IllegalStateException("no answer from internal-host") }
 
-        val withdrawn = runBlocking { SyntheticTaintKafkaRail.withTaint(true) { withdraw() } }
+        val incomplete = terminationRefusal(catchThrowable { withdraw() })
 
-        assertThat(withdrawn.status).isEqualTo(LoanStatus.UNWOUND)
-        // The nine days drawn earned less than the 120.00 the accrual recognized.
+        assertThat(incomplete.status).isEqualTo(503)
+        assertThat(incomplete.entity.toString()).contains("WITHDRAWAL_INCOMPLETE").doesNotContain("internal-host")
+        val committed = receipts.exits.getValue(loan.id)
+        assertThat(committed.principal.amount).isEqualTo(eur("12000.00"))
+        // The nine days drawn earned less than the 120.00 the accrual recognizes.
+        assertThat(committed.charge.amount).isEqualTo(eur("0.00"))
+        assertThat(committed.completedAt).isNull()
+        assertThat(booked).describedAs("nothing of the exit before the accrual is finished").isEmpty()
+        assertThat(loan.status).isEqualTo(LoanStatus.ACTIVE)
+        refusal = { null }
+        clock.now += Duration.ofDays(30)
+
+        assertThat(retry().status).isEqualTo(LoanStatus.UNWOUND)
+
         assertThat(amounts()).isEqualTo(mapOf("withdraw-${loan.id.value}" to eur("12000.00")))
-        assertThat(replayed).containsExactly(begun to false)
+        assertThat(accrued.values).containsExactly(sent)
         assertThat(accruals.intents.values.single().completed).isTrue()
     }
 
     @Test
-    fun `a withdrawal is refused and not recorded while a begun accrual cannot be finished`() {
-        unfinishedAccrual { Uni.createFrom().failure(IllegalStateException("no answer from internal-host")) }
+    fun `a withdrawal is recorded while the ledger refuses a begun accrual and a repeated request finishes both`() =
+        withdrawalOutlivesARefusedAccrual { withdraw() }
 
-        val refusal = terminationRefusal(catchThrowable { withdraw() })
+    @Test
+    fun `a withdrawal is recorded while the ledger refuses a begun accrual and the recovery finishes both`() =
+        withdrawalOutlivesARefusedAccrual {
+            service.resume(receipts.exits.getValue(loan.id)).await().indefinitely()
+        }
 
-        assertThat(refusal.status).isEqualTo(409)
-        assertThat(refusal.entity.toString()).contains("ACCRUAL_IN_PROGRESS").doesNotContain("internal-host")
-        assertThat(receipts.exits).isEmpty()
-        assertThat(booked).isEmpty()
-        assertThat(loan.status).isEqualTo(LoanStatus.ACTIVE)
+    @Test
+    fun `an accrual posted but not marked is finished as real and the withdrawal keeps its caller's origin`() {
+        val sent = unfinishedAccrual()
+        accrued[sent.reference] = sent
+
+        val withdrawn = runBlocking { SyntheticTaintKafkaRail.withTaint(true) { withdraw() } }
+
+        assertThat(withdrawn.status).isEqualTo(LoanStatus.UNWOUND)
+        assertThat(amounts()).isEqualTo(mapOf("withdraw-${loan.id.value}" to eur("12000.00")))
+        assertThat(accrued.values).containsExactly(sent)
+        assertThat(accruals.intents.values.single().completed).isTrue()
+        assertThat(accrualTaints).containsExactly(false)
+        assertThat(taints).containsExactly(true)
+        assertThat(receipts.exits.getValue(loan.id).synthetic).isTrue()
     }
 
     @Test
-    fun `an open withdrawal is replayed without looking at accruals`() {
-        loan = loan.copy(status = LoanStatus.ACTIVE)
-        failing = "withdraw-interest-${loan.id.value}"
-        assertThatThrownBy { withdraw() }.isInstanceOf(LoanExitIncompleteException::class.java)
-        val committed = receipts.exits.getValue(loan.id)
-        failing = null
-        unfinishedAccrual { error("must not be posted") }
+    fun `a withdrawal charges only the drawn interest a begun accrual does not cover`() {
+        unfinishedAccrual(interest = "10.00")
+
+        withdraw()
+
+        // 12 000.00 at 12 % for nine days.
+        val drawn = Settlement.withdrawalInterest(
+            eur("12000.00"),
+            loan.nominalAnnualRate,
+            LocalDate.parse("2026-08-01"),
+            LocalDate.parse("2026-08-10"),
+        )
+        assertThat(drawn).isGreaterThan(eur("10.00"))
+        assertThat(amounts()).containsEntry("withdraw-interest-${loan.id.value}", drawn - eur("10.00"))
+        assertThat(accrued).hasSize(1)
+    }
+
+    @Test
+    fun `an open withdrawal moves an accrual of a closed accounting day into the open one`() {
+        val sent = unfinishedAccrual()
+        clock.now += Duration.ofDays(1)
+        val openDay = LocalDate.parse("2026-08-11")
+        refusal = { posting ->
+            AccountingDayClosedException(IllegalStateException("409")).takeIf { posting.accountingDate < openDay }
+        }
 
         assertThat(withdraw().status).isEqualTo(LoanStatus.UNWOUND)
 
-        assertThat(amounts()).containsEntry("withdraw-interest-${loan.id.value}", committed.charge.amount)
+        assertThat(accrued.values).containsExactly(sent.copy(accountingDate = openDay))
+        assertThat(amounts()).isEqualTo(mapOf("withdraw-${loan.id.value}" to eur("12000.00")))
+        assertThat(accruals.intents.values.single().completed).isTrue()
     }
 
     @Test

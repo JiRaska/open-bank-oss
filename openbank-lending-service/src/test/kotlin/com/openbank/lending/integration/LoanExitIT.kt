@@ -6,6 +6,7 @@ package com.openbank.lending.integration
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.lending.application.port.out.LedgerPosting
+import com.openbank.lending.application.port.out.LoanRepaymentRepository
 import com.openbank.lending.application.port.out.PostingKind
 import com.openbank.lending.application.usecase.LoanExitIncompleteException
 import com.openbank.lending.application.usecase.TerminationService
@@ -210,37 +211,97 @@ class LoanExitIT {
     }
 
     @Test
-    fun `a withdrawal finishes an accrual that was posted but not marked and books its interest once`() {
+    fun `a withdrawal is recorded while the ledger refuses a begun accrual and a repeated request finishes both`() =
+        withdrawalOutlivesARefusedAccrual { f -> assertThat(step(f, "withdrawal").statusCode).isEqualTo(200) }
+
+    @Test
+    fun `a withdrawal is recorded while the ledger refuses a begun accrual and the recovery finishes both`() =
+        withdrawalOutlivesARefusedAccrual { f ->
+            given().contentType("application/json").post("/test/loan-exit/${f.loan}/resume").then().statusCode(204)
+        }
+
+    private fun withdrawalOutlivesARefusedAccrual(retry: (Fixture) -> Unit) {
         val f = fixture()
-        val reference = "loan:${f.loan}:inst:1:accrual"
-        val accrual = LedgerPosting(
-            reference,
-            f.loan,
-            Money.of("10.00", "EUR"),
-            PostingKind.INTEREST_ACCRUAL,
-            accountingDate = LocalDate.now(),
-        )
-        ledger.prepareAccrual(accrual)
-        assertThat(beginAccrual(f).statusCode).isEqualTo(200)
-        ledger.post(accrual).await().indefinitely()
-        ledger.failOnce += reference
+        val accrual = unfinishedAccrual(f)
+        ledger.failOnce += accrual.reference
 
         val refused = step(f, "withdrawal")
 
-        assertThat(refused.statusCode).describedAs(refused.asString()).isEqualTo(409)
-        assertThat(refused.jsonPath().getString("error")).isEqualTo("ACCRUAL_IN_PROGRESS")
+        assertThat(refused.statusCode).describedAs(refused.asString()).isEqualTo(503)
+        assertThat(refused.jsonPath().getString("error")).isEqualTo("WITHDRAWAL_INCOMPLETE")
         assertThat(status(f)).isEqualTo("ACTIVE")
-        assertThat(count("SELECT count(*) FROM loan_exit WHERE loan_id = ?", f.loan)).isZero()
+        val open = "SELECT principal_amount || '/' || charge_amount FROM loan_exit " +
+            "WHERE loan_id = ? AND completed_at IS NULL"
+        // Five days drawn earned cents, less than the 10.00 being accrued, so nothing is charged on top.
+        assertThat(one(open, f.loan)).isEqualTo("200.00/0.00")
+        assertThat(booked(f, PostingKind.WITHDRAWAL_UNWIND)).isZero()
+        // As if the retry came after the window: a new decision would now be refused.
+        sql("UPDATE loan SET disbursed_at = disbursed_at - interval '30 days' WHERE id = ?", f.loan)
 
-        val withdrawn = step(f, "withdrawal")
+        retry(f)
 
-        assertThat(withdrawn.statusCode).describedAs(withdrawn.asString()).isEqualTo(200)
+        assertWithdrawnWithOneAccrual(f)
+    }
+
+    @Test
+    fun `an accrual posted but not marked is finished as real and the withdrawal keeps its caller's origin`() {
+        val f = fixture()
+        val accrual = unfinishedAccrual(f)
+        ledger.post(accrual).await().indefinitely()
+
+        given().contentType("application/json").queryParam("synthetic", true)
+            .post("/test/loan-exit/${f.loan}/withdraw").then().statusCode(204)
+
+        assertWithdrawnWithOneAccrual(f)
+        assertThat(ledger.taints[accrual.reference]).containsExactly(false)
+        assertThat(ledger.taints["withdraw-${f.loan}"]).containsExactly(true)
+        assertThat(one("SELECT synthetic::text FROM loan_exit WHERE loan_id = ?", f.loan)).isEqualTo("true")
+    }
+
+    @Test
+    fun `an open withdrawal moves an accrual of a closed accounting day into the open one`() {
+        val f = fixture()
+        val closed = LocalDate.now().minusDays(1)
+        unfinishedAccrual(f, closed)
+        ledger.closedDays += closed
+        try {
+            val withdrawn = step(f, "withdrawal")
+            assertThat(withdrawn.statusCode).describedAs(withdrawn.asString()).isEqualTo(200)
+        } finally {
+            ledger.closedDays -= closed
+        }
+
+        assertWithdrawnWithOneAccrual(f)
+        val bookedLater = "SELECT (booked_date > first_requested_date)::text FROM lending_accrual_progress " +
+            "WHERE loan_id = ?"
+        assertThat(one(bookedLater, f.loan)).isEqualTo("true")
+    }
+
+    /** An accrual the pass committed and did not confirm: 10.00 on the first installment. */
+    private fun unfinishedAccrual(f: Fixture, booked: LocalDate = LocalDate.now()): LedgerPosting {
+        val accrual = LedgerPosting(
+            "loan:${f.loan}:inst:1:accrual",
+            f.loan,
+            Money.of("10.00", "EUR"),
+            PostingKind.INTEREST_ACCRUAL,
+            accountingDate = booked,
+        )
+        ledger.prepareAccrual(accrual)
+        assertThat(beginAccrual(f, booked).statusCode).isEqualTo(200)
+        return accrual
+    }
+
+    private fun assertWithdrawnWithOneAccrual(f: Fixture) {
         assertThat(status(f)).isEqualTo("UNWOUND")
-        // Five days drawn earned cents, less than the accrued 10.00, so the withdrawal adds nothing.
         assertThat(booked(f, PostingKind.INTEREST_ACCRUAL)).isEqualByComparingTo("10.00")
         assertThat(booked(f, PostingKind.WITHDRAWAL_UNWIND)).isEqualByComparingTo("200.00")
         val open = "SELECT count(*) FROM lending_accrual_progress WHERE loan_id = ? AND completed_at IS NULL"
         assertThat(count(open, f.loan)).isZero()
+        assertThat(count("SELECT count(*) FROM installment WHERE loan_id = ? AND interest_accrued", f.loan))
+            .isEqualTo(1)
+        val events = "SELECT count(*) FROM lending_outbox WHERE aggregate_id = ? " +
+            "AND event_type = 'loan.interest_accrued'"
+        assertThat(count(events, f.loan)).isEqualTo(1)
     }
 
     // --- the database's own rules ------------------------------------------------------------------
@@ -315,10 +376,10 @@ class LoanExitIT {
     private fun accruable(): List<String> = given().contentType("application/json")
         .body("""{"day":"${LocalDate.now()}"}""").post("/test/accrual-progress/accruable").jsonPath().getList("")
 
-    private fun beginAccrual(f: Fixture): Response {
+    private fun beginAccrual(f: Fixture, booked: LocalDate = LocalDate.now()): Response {
         val day = LocalDate.now()
         return given().contentType("application/json")
-            .body("""{"loan":"${f.loan}","installment":"${f.rows.first()}","work":"$day","booked":"$day"}""")
+            .body("""{"loan":"${f.loan}","installment":"${f.rows.first()}","work":"$day","booked":"$booked"}""")
             .post("/test/accrual-progress/begin")
     }
 
@@ -414,13 +475,27 @@ class LoanExitIT {
 
 /** Settles inside the taint a trusted canary's request would carry; the real edge needs its token. */
 @Path("/test/loan-exit")
-class TaintedExitResource(private val service: TerminationService) {
+class TaintedExitResource(private val service: TerminationService, private val repayments: LoanRepaymentRepository) {
     @POST
     @Path("/{loan}/settle")
     fun settle(@PathParam("loan") loan: UUID, @QueryParam("synthetic") synthetic: Boolean): Uni<Void> =
+        tainted(synthetic) { service.settle(LoanId(loan), "exit-it") }
+
+    @POST
+    @Path("/{loan}/withdraw")
+    fun withdraw(@PathParam("loan") loan: UUID, @QueryParam("synthetic") synthetic: Boolean): Uni<Void> =
+        tainted(synthetic) { service.withdraw(LoanId(loan), "exit-it") }
+
+    /** What the recovery job does with an exit it claimed. */
+    @POST
+    @Path("/{loan}/resume")
+    fun resume(@PathParam("loan") loan: UUID): Uni<Void> = repayments.findOpenExit(LoanId(loan))
+        .flatMap { service.resume(checkNotNull(it) { "no open exit" }) }.replaceWithVoid()
+
+    private fun tainted(synthetic: Boolean, exit: () -> Uni<*>): Uni<Void> =
         CoroutineScope(Dispatchers.Unconfined).async {
             SyntheticTaintKafkaRail.withTaint(synthetic) {
-                service.settle(LoanId(loan), "exit-it").replaceWith(Unit)
+                exit().replaceWith(Unit)
                     .onFailure(LoanExitIncompleteException::class.java).recoverWithItem(Unit).awaitSuspending()
             }
         }.asUni().replaceWithVoid()

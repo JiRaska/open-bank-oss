@@ -174,8 +174,9 @@ class TestRecordingLedgerPostingPort : com.openbank.lending.application.port.out
 
     override fun postPreparedAccrual(
         posting: com.openbank.lending.application.port.out.PreparedAccrualPosting,
-    ): Uni<com.openbank.lending.application.port.out.AccrualPostingReceipt> =
-        if (posting.accountingDate in closedDays && posting.reference !in journals) {
+    ): Uni<com.openbank.lending.application.port.out.AccrualPostingReceipt> {
+        recordTaint(posting.reference)
+        return if (posting.accountingDate in closedDays && posting.reference !in journals) {
             Uni.createFrom().failure(
                 com.openbank.lending.application.port.out.AccountingDayClosedException(IllegalStateException("409")),
             )
@@ -188,6 +189,7 @@ class TestRecordingLedgerPostingPort : com.openbank.lending.application.port.out
                 )
             }
         }
+    }
 
     /** Emulates ledger-service's `Idempotent-Replayed` header: a repeated reference is REPLAYED (#10904). */
     override fun postReportingReplay(
@@ -197,14 +199,18 @@ class TestRecordingLedgerPostingPort : com.openbank.lending.application.port.out
     /** Per reference, whether each attempt arrived as synthetic: what the real client would send as a header. */
     val taints: MutableMap<String, List<Boolean>> = java.util.concurrent.ConcurrentHashMap()
 
+    private fun recordTaint(reference: String) {
+        taints.merge(
+            reference,
+            listOf(com.openbank.libs.messaging.SyntheticTaintKafkaRail.currentlyTainted()),
+        ) { earlier, now -> earlier + now }
+    }
+
     /** As ledger-service: a replay answers with the amount of the first journal. */
     override fun postForReceipt(
         posting: com.openbank.lending.application.port.out.LedgerPosting,
     ): Uni<com.openbank.lending.application.port.out.LedgerReceipt> {
-        taints.merge(
-            posting.reference,
-            listOf(com.openbank.libs.messaging.SyntheticTaintKafkaRail.currentlyTainted()),
-        ) { earlier, now -> earlier + now }
+        recordTaint(posting.reference)
         recorded += posting
         if (failOnce.remove(posting.reference)) {
             return Uni.createFrom().failure(IllegalStateException("injected ledger failure for ${posting.reference}"))

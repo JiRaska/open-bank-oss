@@ -298,6 +298,14 @@ důvod odmítnutí je v logu lendingu. Ověřte, co pod oběma referencemi evidu
 obvykle způsobuje nastavení samotné hlavní knihy, například neaktivní účet. Opravte ho tam; další opakování
 ukončení dokončí. Endpoint pro zrušení neexistuje, protože část už může být zaúčtovaná. Řádek neupravujte.
 
+Odstoupení nejdřív dokončí časová rozlišení úroku, která na úvěru už začala. Dokud některé z nich hlavní kniha
+odmítá, volající dostává `WITHDRAWAL_INCOMPLETE`, žádost zůstává zaznamenaná a pod `withdraw-<loan>` hlavní kniha
+zatím nic neeviduje. Log lendingu pak u odstoupení uvádí odmítnutí tohoto rozlišení. Najdete ho dotazem
+`SELECT installment_id, reference, requested_date FROM lending_accrual_progress WHERE loan_id = '<loan>' AND completed_at IS NULL`;
+opravte to, co hlavní kniha odmítá. Uzavřený účetní den nic nevyžaduje, rozlišení se samo přesune do otevřeného
+dne. U chyby `Persisted accrual request schema changed` postupujte podle pravidel pro časové rozlišení výše. Další
+opakování dokončí rozlišení a potom i odstoupení.
+
 Verze před `loan_exit` si o neúspěšném pokusu nic neuložila. Než zopakujete vypořádání nebo odstoupení, které
 selhalo na té verzi, porovnejte, co hlavní kniha eviduje pod `settle-<quote>-principal`,
 `settle-<quote>-compensation`, `withdraw-<loan>` a `withdraw-interest-<loan>`, s tím, co se dluží teď.

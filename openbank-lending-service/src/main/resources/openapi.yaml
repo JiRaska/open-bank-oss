@@ -888,7 +888,6 @@ paths:
         The day interest and the cooling-off window are decided once and committed before anything is
         posted. After a 503, repeat the request: it books the committed amounts and finishes, even after
         the window has closed. Until then the loan refuses repayments and every other change.
-        An interest accrual that has begun on the loan is finished first, so its interest is not booked twice.
       parameters:
         - $ref: '#/components/parameters/IdPath'
       responses:
@@ -898,14 +897,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Loan' }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '409':
-          description: >-
-            SETTLEMENT_IN_PROGRESS: the loan's settlement is not finished; repeat that request first.
-            ACCRUAL_IN_PROGRESS: a begun interest accrual could not be finished. The withdrawal is not
-            recorded; repeat this request while the window is open.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/LoanRepaymentRefusal' }
+        '409': { $ref: '#/components/responses/LoanExitInProgress' }
         '422': { description: 'Cooling-off window closed, no pack, or a repayment of the loan is not finished yet' }
         '503': { $ref: '#/components/responses/LoanExitIncomplete' }
   /api/v1/lending/loans/{id}/mark-delinquent:

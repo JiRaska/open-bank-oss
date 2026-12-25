@@ -177,40 +177,35 @@ class TerminationService(
     override fun settle(loanId: LoanId, actor: String): Uni<Loan> =
         exit(loanId, LoanExitKind.SETTLEMENT) { loan -> decideSettlement(loan, actor) }
 
-    override fun withdraw(loanId: LoanId, actor: String): Uni<Loan> {
-        fun attempt() = exit(loanId, LoanExitKind.WITHDRAWAL) { loan -> decideWithdrawal(loan, actor) }
-        return attempt().onFailure(::isAccrualInProgress).recoverWithUni { refusal ->
-            finishAccruals(loanId, refusal).flatMap { attempt() }
-        }
-    }
-
-    private fun isAccrualInProgress(failure: Throwable) =
-        failure is LoanRepaymentRefusedException && failure.code == LoanRepaymentRefusedException.ACCRUAL_IN_PROGRESS
-
-    /**
-     * Carries the loan's begun accruals on instead of leaving them to the next pass: that may come only after
-     * the cooling-off window has closed. Outside the loan lock, because it posts. Never synthetic: the pass
-     * began them, and one begun by a repayment is refused as that repayment before this is reached.
-     */
-    private fun finishAccruals(loanId: LoanId, refusal: Throwable): Uni<Unit> =
-        withTaint(synthetic = false) { accruals.finishAccruals(loanId, ledger, clock) }
-            .onFailure().transform { failure ->
-                log.warnf(failure, "An interest accrual of loan %s could not be finished", loanId.value)
-                refusal
-            }
+    override fun withdraw(loanId: LoanId, actor: String): Uni<Loan> =
+        exit(loanId, LoanExitKind.WITHDRAWAL) { loan -> decideWithdrawal(loan, actor) }
 
     /** Carries an open exit on from where it stopped, exactly as its caller's retry would. */
     fun resume(exit: LoanExit): Uni<Loan> = finish(exit, decidedNow = false)
 
     /** [decidedNow] is true only in the call that wrote the intent, so nobody should have posted it before. */
-    private fun finish(exit: LoanExit, decidedNow: Boolean): Uni<Loan> = withTaint(exit.synthetic) {
-        loans.findById(exit.loanId)
-            .map { checkNotNull(it) { "Loan ${exit.loanId.value} disappeared" } }
-            .flatMap { loan -> postExit(loan, exit, decidedNow) }
-            .flatMap { completeExit(exit) }
+    private fun finish(exit: LoanExit, decidedNow: Boolean): Uni<Loan> = finishAccruals(exit).flatMap {
+        withTaint(exit.synthetic) {
+            loans.findById(exit.loanId)
+                .map { checkNotNull(it) { "Loan ${exit.loanId.value} disappeared" } }
+                .flatMap { loan -> postExit(loan, exit, decidedNow) }
+                .flatMap { completeExit(exit) }
+        }
     }.onFailure().transform { failure ->
         log.warnf(failure, "%s of loan %s is not complete; it stays open for a retry", exit.kind, exit.loanId.value)
         LoanExitIncompleteException(exit.kind, failure)
+    }
+
+    /**
+     * Finishes the accruals a withdrawal counted as recognized, before it can complete: afterwards the accrual
+     * pass no longer takes the loan up. None can begin any more, because the exit is open. Never synthetic,
+     * whatever the exit is: the pass began them, and an accrual begun by a repayment comes with a pending
+     * repayment, which refuses the exit.
+     */
+    private fun finishAccruals(exit: LoanExit): Uni<Unit> = if (exit.kind == LoanExitKind.WITHDRAWAL) {
+        withTaint(synthetic = false) { accruals.finishAccruals(exit.loanId, ledger, clock) }
+    } else {
+        Uni.createFrom().item(Unit)
     }
 
     /**
@@ -272,36 +267,29 @@ class TerminationService(
             require(!LocalDate.now(clock).isAfter(deadline)) {
                 "cooling-off window of $coolingOff days closed on $deadline (ADR-0215 D4)"
             }
-            // Before the rows are read: an accrual confirmed in between is then seen as accrued.
-            refuseWhileAccruing(loan.id).flatMap { installments.findByLoan(loan.id) }.map { rows ->
-                val (outstanding, dayInterest) = owedOnWithdrawal(loan, rows)
-                newExit(
-                    loan,
-                    LoanExitKind.WITHDRAWAL,
-                    quoteId = null,
-                    principal = LoanExitPart(outstanding, "withdraw-${loan.id.value}"),
-                    charge = LoanExitPart(dayInterest, "withdraw-interest-${loan.id.value}"),
-                    actor = actor,
-                )
+            // Intents before rows: an accrual that completes in between is then in both, never in neither.
+            accruals.findUnfinished(loan.id).flatMap { begun ->
+                installments.findByLoan(loan.id).map { rows ->
+                    val accruing = begun.map { it.installmentId }.toSet()
+                    val (outstanding, dayInterest) = owedOnWithdrawal(loan, rows, accruing)
+                    newExit(
+                        loan,
+                        LoanExitKind.WITHDRAWAL,
+                        quoteId = null,
+                        principal = LoanExitPart(outstanding, "withdraw-${loan.id.value}"),
+                        charge = LoanExitPart(dayInterest, "withdraw-interest-${loan.id.value}"),
+                        actor = actor,
+                    )
+                }
             }
         }
     }
 
     /**
-     * Fails while an accrual has begun without a confirmed receipt: the ledger may hold its income already, but
-     * the installment does not show it. None can begin after this check, because that takes the loan lock too.
+     * The outstanding principal, and the interest for the days drawn that is not recognized yet. The interest of
+     * the [accruing] installments counts as recognized: the ledger may hold it, and [finishAccruals] ends it.
      */
-    private fun refuseWhileAccruing(loanId: LoanId): Uni<Unit> = accruals.hasUnfinished(loanId).map { unfinished ->
-        if (unfinished) {
-            throw LoanRepaymentRefusedException(
-                LoanRepaymentRefusedException.ACCRUAL_IN_PROGRESS,
-                "An interest accrual of loan ${loanId.value} is not complete; repeat the request",
-            )
-        }
-    }
-
-    /** The outstanding principal, and the interest for the days drawn that is not recognized yet. */
-    private fun owedOnWithdrawal(loan: Loan, rows: List<LoanInstallment>): Pair<Money, Money> {
+    private fun owedOnWithdrawal(loan: Loan, rows: List<LoanInstallment>, accruing: Set<UUID>): Pair<Money, Money> {
         val paidThrough = rows.filter { it.paid }.maxOfOrNull { it.number } ?: 0
         val schedule = Amortization.schedule(
             principal = loan.principal,
@@ -325,7 +313,8 @@ class TerminationService(
             LocalDate.now(clock),
         )
         // Income these installments already accrued is not recognized a second time.
-        val accrued = open.filter { it.interestAccrued }.fold(zero) { sum, row -> sum + row.interest }
+        val recognized = open.filter { it.interestAccrued || it.id in accruing }
+        val accrued = recognized.fold(zero) { sum, row -> sum + row.interest }
         return outstanding to (if (drawnInterest > accrued) drawnInterest - accrued else zero)
     }
 

@@ -314,6 +314,14 @@ of a permanent refusal is the ledger's own configuration, for example an inactiv
 the next retry finishes the exit. There is no endpoint that cancels an open exit, because part of it may
 already be booked. Do not edit the row.
 
+A withdrawal first finishes the interest accruals that had begun on the loan. While the ledger refuses one,
+the caller gets `WITHDRAWAL_INCOMPLETE`, the request stays recorded, and the ledger holds nothing under
+`withdraw-<loan>` yet. The lending log then names the withdrawal with the refusal of the accrual. Look for it with
+`SELECT installment_id, reference, requested_date FROM lending_accrual_progress WHERE loan_id = '<loan>' AND completed_at IS NULL`
+and fix what the ledger refuses; a closed accounting day needs nothing, the accrual moves to the open day by
+itself. For `Persisted accrual request schema changed` see the accrual rules above. The next retry finishes the
+accrual and then the withdrawal.
+
 The version before `loan_exit` kept no record of a failed attempt. Before you retry a settlement or
 withdrawal that failed on that version, compare what the ledger holds under `settle-<quote>-principal`,
 `settle-<quote>-compensation`, `withdraw-<loan>` and `withdraw-interest-<loan>` with what is owed now.
