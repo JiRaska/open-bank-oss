@@ -950,6 +950,7 @@ New Kafka trust boundary: `openbank.dispute.events` (written by dispute-service,
 | **R** | Nobody can say why money moved | The row keeps both people, the due date and the reason; the refund names the original payment |
 | **D** | An unreadable event stops the channel | It is dead-lettered on `openbank.dlq.transaction-service.dispute-refund-requests-in`; the deadline alert of dispute-service still sees the refund as late |
 
+- **Ledger calls:** one posting attempt is one call of at most 2 s, which is not retried inside the attempt. For an account in branch mode the call is retried up to three times, so up to four calls, about 10 s together. The workflow repeats the attempt under the same key.
 - **Switch:** `DISPUTE_REFUND_BOOKING_ENABLED`, default off. While it is off, requests are stored and handed to staff; no money moves and nothing waits to be paid later.
 - **Closed account:** the refund is handed to staff (`MANUAL_DUE`), and the payment stays claimed.
 - **Residual:** the topic ACL is the only proof that dispute-service wrote the event. The refund debits the same clearing account as a reversal; there is no separate loss account yet. A scheme return that arrives after a refund needs manual settlement.
