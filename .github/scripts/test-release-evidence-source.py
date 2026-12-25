@@ -55,6 +55,31 @@ class ReleaseSourceTest(unittest.TestCase):
         self.assertLess(rechecked, uploaded)
 
 
+    def test_backfill_recovery_verifies_before_attesting_and_refuses_partial(self):
+        # Recovery (#20497) is the ONLY path allowed to reuse published evidence: it must
+        # verify every signature (cosign verify-blob against the KMS key) and re-run the
+        # manifest binding + remote source recheck before the published cdx becomes the
+        # provenance subject; partial bundles (1..3 docs) must refuse; an already-complete
+        # bundle must no-op and skip the provenance job entirely.
+        import yaml
+        workflow = yaml.safe_load((SCRIPTS.parent / "workflows/backfill-release-evidence.yml").read_text())
+        self.assertIn("recovery", workflow[True]["workflow_dispatch"]["inputs"])
+        steps = workflow["jobs"]["backfill"]["steps"]
+        publish = next(x for x in steps if x.get("name") == "Sign and attach the verified evidence bundle")
+        self.assertEqual(str(publish["env"]["RECOVERY"]), "${{ inputs.recovery }}")
+        run = publish["run"]
+        refused = run.index("recovery refused")
+        verified_blob = run.index("verify-blob")
+        manifest = run.index("verify-release-evidence-manifest.py", verified_blob)
+        subject = run.index("sbom_subject=", manifest)
+        self.assertLess(refused, verified_blob)
+        self.assertLess(verified_blob, manifest)
+        self.assertLess(manifest, subject)
+        skip = run.index("skip_provenance=true")
+        self.assertLess(skip, verified_blob)
+        self.assertIn("skip_provenance", workflow["jobs"]["provenance"].get("if", ""))
+
+
     def test_builder_uses_actual_release_checkout_not_trigger_sha(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

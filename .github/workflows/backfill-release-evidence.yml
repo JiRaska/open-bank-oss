@@ -16,6 +16,17 @@ on:
         description: "Release tag to backfill, e.g. kyc-service-v0.4.0"
         required: true
         type: string
+      recovery:
+        description: >-
+          Recover a tag whose four signed evidence documents already exist but whose
+          SLSA provenance (.cdx.json.intoto.jsonl) is missing: verify the existing
+          bundle (cosign/KMS + manifest binding to component/version/commit) and attach
+          only the missing provenance. Partial bundles (some but not all eight assets)
+          still refuse — they need human inspection. Default false: refuse on ANY
+          existing asset.
+        required: false
+        type: boolean
+        default: false
 
 # Restrictive top-level default (Scorecard Token-Permissions wants an explicit top-level
 # block); the backfill job below declares its own override for the write access it needs.
@@ -114,6 +125,7 @@ jobs:
           UPURL: ${{ steps.map.outputs.upurl }}
           COMP: ${{ steps.map.outputs.comp }}
           VER: ${{ steps.map.outputs.ver }}
+          RECOVERY: ${{ inputs.recovery }}
         run: |
           set -euo pipefail
           # cosign v2 + KMS (same as release-please.yml).
@@ -152,9 +164,56 @@ jobs:
             esac
           }
 
-          assets=()
+          release="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets)"
+          have() { jq -e --arg name "$1" 'any(.assets[]; .name == $name)' <<< "$release" >/dev/null; }
+          docs=()
           for suffix in cdx.json slsa.json vex.json evidence.json; do
-            doc="${TAG}.${suffix}"
+            docs+=("${TAG}.${suffix}")
+          done
+
+          # Recovery path (#20497): the tag carries all four signed documents plus their
+          # signatures but is missing the SLSA provenance. Download the PUBLISHED bundle
+          # and re-verify it end to end — cosign/KMS signature per document, the manifest
+          # binding to the expected component/version/commit, and the remote source
+          # recheck — then reuse the published cdx as the provenance subject. Nothing is
+          # re-signed and nothing is uploaded here; the provenance job attaches only the
+          # missing intoto. Partial bundles (1..3 documents) stay refused: a half-written
+          # bundle needs human inspection, not automation.
+          if [ "${RECOVERY:-false}" = "true" ]; then
+            existing=0
+            for doc in "${docs[@]}"; do
+              if have "$doc" && have "$doc.sig"; then existing=$((existing + 1)); fi
+            done
+            if [ "$existing" -gt 0 ]; then
+              if [ "$existing" -ne "${#docs[@]}" ]; then
+                echo "::error::recovery refused: $existing/${#docs[@]} signed evidence documents exist on $TAG — partial bundles need human inspection"
+                exit 1
+              fi
+              if have "${TAG}.cdx.json.intoto.jsonl"; then
+                echo "evidence bundle already complete (provenance present) — nothing to recover"
+                echo "skip_provenance=true" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              echo "recovery: verifying the published bundle, then attaching provenance only"
+              for doc in "${docs[@]}"; do
+                gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+                  --pattern "$doc" --pattern "$doc.sig" --clobber
+              done
+              for doc in "${docs[@]}"; do
+                "$bin" verify-blob --key "$COSIGN_KEY" --signature "${doc}.sig" "${doc}" >/dev/null \
+                  || { echo "::error::cosign verification failed for $doc — refusing to attest unverified content"; exit 1; }
+              done
+              python3 .github/scripts/verify-release-evidence-manifest.py "$TAG" \
+                --expected-component "$COMP" --expected-version "$VER" --expected-commit "$SOURCE_COMMIT"
+              python3 .github/scripts/prepare-release-evidence.py --check-remote "$TAG" "$SOURCE_COMMIT"
+              hash="$(sha256sum "${TAG}.cdx.json" | base64 -w0)"
+              echo "sbom_subject=$hash" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+
+          assets=()
+          for doc in "${docs[@]}"; do
             sign "$doc"
             assets+=("$doc" "$doc.sig")
           done
@@ -164,10 +223,9 @@ jobs:
           python3 .github/scripts/verify-release-evidence-manifest.py "$TAG" \
             --expected-component "$COMP" --expected-version "$VER" --expected-commit "$SOURCE_COMMIT"
           python3 .github/scripts/prepare-release-evidence.py --check-remote "$TAG" "$SOURCE_COMMIT"
-          release="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets)"
           for asset in "${assets[@]}"; do
-            if jq -e --arg name "$asset" 'any(.assets[]; .name == $name)' <<< "$release" >/dev/null; then
-              echo "::error::existing asset $asset requires explicit recovery"
+            if have "$asset"; then
+              echo "::error::existing asset $asset requires explicit recovery — re-dispatch with recovery=true if only the provenance is missing"
               exit 1
             fi
           done
@@ -178,6 +236,8 @@ jobs:
   provenance:
     name: Generate SLSA provenance for the rebuilt SBOM
     needs: backfill
+    # A recovery dispatch that found the bundle already complete skips this job.
+    if: needs.backfill.outputs.skip_provenance != 'true'
     permissions:
       actions: read
       id-token: write
