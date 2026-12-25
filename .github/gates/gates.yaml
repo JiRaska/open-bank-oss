@@ -9531,7 +9531,8 @@ gates:
   #   product-ir-purity       ProductIrPurityRule (detekt) is registered and active, and no source
   #                           under com.openbank.libs.product imports I/O, clock, logging or metrics.
   # All three ENFORCED since the end of phase 2 (2026-10-23), as ADR-0352 §8 decides — before any
-  # consumer switches (phase 3). A fourth, product-ir-authoring-parity, starts advisory below.
+  # consumer switches (phase 3). A fourth, product-ir-authoring-parity,
+  # is enforced since 2026-12-24, when all four authoring surfaces that exist were covered.
   - id: product-ir-determinism
     name: "product IR golden set is indexed and deterministic (ADR-0352, enforced)"
     group: kotlin
@@ -9569,19 +9570,19 @@ gates:
   # ProductIrAuthoringParityTest (obp CLI == MCP), and IrLintContractTest (Studio JSON editor's
   # catalog lint endpoint == committed IR). Draft-from-form authoring is reported as pending.
   - id: product-ir-authoring-parity
-    name: "product IR canonical parity across DSL, CLI, MCP and Studio JSON lint (ADR-0352, advisory)"
+    name: "product IR canonical parity across DSL, CLI, MCP and Studio JSON lint (ADR-0352, enforced)"
     group: kotlin
-    mode: advisory
+    mode: enforced
     rationale: "A hash on origin/main is what the catalog may publish (ADR-0352 §7); if two authoring surfaces yield two hashes for one product, the review approved neither. The JVM tests assert runtime parity. This check keeps their scope equal to the committed files and registered surfaces."
     review_after: "2027-03-31"
-    verified: "2026-10-29 — 3 committed reference IRs each have a DSL product and both parity tests. STATIC half: 23 --self-test cases (a missing, disabled, one-sided, comment-only or status-blind surface test each red). Surface half covers lint/compile/simulate/explain plus invalid-IR and unknown-rule failures on RAW bytes and isError==non-zero exit; proven red by perturbing the MCP handler in place (EUR->CZK bytes: 3/3 red; failures not flagged isError: 3/3 red), green on revert. Studio form surface PENDING (no draft-from-form path on main)"
+    verified: "2026-10-29 — 3 committed reference IRs each have a DSL product and both parity tests. STATIC half: 23 --self-test cases (a missing, disabled, one-sided, comment-only or status-blind surface test each red). Surface half covers lint/compile/simulate/explain plus invalid-IR and unknown-rule failures on RAW bytes and isError==non-zero exit; proven red by perturbing the MCP handler in place (EUR->CZK bytes: 3/3 red; failures not flagged isError: 3/3 red), green on revert. Studio form surface PENDING (no draft-from-form path on main); flipped to enforced 2026-12-24 for the DSL, CLI, MCP and Studio JSON editor surfaces: 6 committed IRs pass with --enforce, removing ir/savings-czk.json exits 1"
     budget_seconds: 10
     min_subjects: 3   # three reference products at introduction (2026-10-23)
     selftest: python3 .github/scripts/check-product-ir-authoring-parity.py --self-test
     selftest_expect: pass
     selftest_inputs: [".github/scripts/check-product-ir-authoring-parity.py"]
     run: |
-      python3 .github/scripts/check-product-ir-authoring-parity.py --root .
+      python3 .github/scripts/check-product-ir-authoring-parity.py --root . --enforce
 
   - id: product-ir-purity
     name: "product interpreter package is pure: detekt rule active, no I/O/clock/logging/metrics imports (ADR-0352)"

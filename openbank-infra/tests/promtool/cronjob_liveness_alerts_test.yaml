@@ -277,7 +277,11 @@ tests:
         values: '100x3600'
       - series: 'kube_job_status_failed{job="kube-state-metrics",namespace="t",job_name="retried-1"}'
         values: '1x3600'
+      - series: 'kube_job_complete{job="kube-state-metrics",namespace="t",job_name="retried-1",condition="true"}'
+        values: '1x3600'
       - series: 'kube_job_status_failed{job="kube-state-metrics",namespace="t",job_name="broken-1"}'
+        values: '1x3600'
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="t",job_name="broken-1",condition="true"}'
         values: '1x3600'
       - series: 'kube_job_status_succeeded{job="kube-state-metrics",namespace="t",job_name="retried-1"}'
         values: '1x3600'
@@ -289,11 +293,9 @@ tests:
         exp_alerts:
           - exp_labels:
               namespace: t
-              job_name: broken-1
               owner_name: broken
-              job: kube-state-metrics
               severity: warning
               team: platform
             exp_annotations:
               summary: "CronJob t/broken: latest run failed"
-              description: "The most recent Job of this CronJob (broken-1) failed and no newer run exists yet. Resolves on the next successful run. Read the pod: kubectl -n t logs job/broken-1 --all-containers"
+              description: "The most recent finished Job of this CronJob failed. Resolves after a successful run. kubectl -n t get jobs --sort-by=.status.startTime, then kubectl -n t logs job/<newest failed> --all-containers"
