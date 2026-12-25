@@ -141,10 +141,11 @@ endpoint `PATCH /api/v1/balances/approvals/{id}` lets a DIFFERENT operator decid
 `PendingApproval`; the maker retries the original credit/debit call with an `X-Approval-Id`
 header. A single decide endpoint handles approvals for BOTH gated actions — `ApprovalStore.decide`
 resolves by approval id regardless of which action created the pending record. Note both actions
-also admit `ROLE_SERVICE` (M2M) callers, same as today — this mechanism does not change that;
-**`authz.four-eyes.enforce` stays `false` in this PR** — the `ApprovalStore`/endpoint are wired
-(mirroring the account-service rollout, issue #413), but blocking is a deliberate follow-up flip,
-not bundled here (see ADR-0155).
+also admit M2M callers, same as today — this mechanism does not change that.
+`authz.four-eyes.enforce` was wired `false` in the rollout PR (mirroring the account-service
+rollout, issue #413) with blocking as a deliberate follow-up flip (ADR-0155); **that flip has
+landed** — `AUTHZ_FOUR_EYES_ENFORCE=true` ships on the deployed workload with machine-caller
+exemptions in `rules.yaml: four_eyes.exemptions` (see the 2026-12-24 change-log entry, #15748).
 
 This is also balance-service's **first** Redis dependency: a new namespace-local `redis`
 Deployment/Service (`openbank-infra/gitops/components/balances/redis.yaml`) backs the
@@ -165,9 +166,10 @@ Deployment/Service (`openbank-infra/gitops/components/balances/redis.yaml`) back
 reuses the existing DFD edges. New same-namespace-only trust boundary: `balance-service pod →
 redis.balances.svc:6379` (NetworkPolicy `redis-ingress-allow-list`, in-namespace callers only).
 **Risk class:** integrity (segregation of duties) + confidentiality (approval record scope).
-**Rollback:** `authz.four-eyes.enforce=false` (default) — the endpoint and store exist but do not
-change any existing request's outcome until explicitly flipped; the Redis deployment itself can
-also be deleted (nothing else in balance-service depends on it).
+**Rollback:** set `AUTHZ_FOUR_EYES_ENFORCE=false` on the workload (or remove the env — the code
+default is `false`, ADR-0155); flagged calls then execute without parking again and pending
+approvals simply expire (TTL-bounded). The Redis deployment itself can also be deleted (nothing
+else in balance-service depends on it).
 
 ## 5. Key invariants (must never regress)
 
@@ -730,3 +732,13 @@ closed: no permit, hold kept); every other Balance path is unaffected.
 The public API host is now served only through the shared Envoy Gateway HTTPRoute; this service's NGINX Ingress and its `ingress-nginx` namespace peer in the `balance-service`-ingress-allow-list NetworkPolicy are removed. This narrows the trust boundary: one fewer namespace can reach the service port, and the Gateway path keeps the same TLS, authentication and OPA authorization controls, which are enforced in the service and not at the edge. No new inbound or outbound call, credential, role, topic or API listener is introduced.
 
 Residual risk: the per-client connection cap that NGINX applied (`limit-connections`) has no Envoy Gateway equivalent, so only the per-client request rate limit remains at the edge. Rollback is a revert of the change, which restores the Ingress and the policy peer; it does not by itself restore DNS.
+
+## 2026-12-24 — Four-eyes enforcement flipped on (#15748)
+
+`AUTHZ_FOUR_EYES_ENFORCE=true` now ships on the balance-service workload (gitops `openbank-infra/gitops/components/balances/balance-service.yaml`), and the service's `four_eyes_enforcement.allowlist` waiver is deleted from rules.yaml (fleet burn-down 22 → 19). A human caller's `balance.credit` / `balance.debit` request now PARKS: the `AuthorizeInterceptor` answers 202 with an approvalId against a durable `RedisApprovalStore` record, and the call executes only after a DIFFERENT operator decides it (`PATCH /api/v1/balances/approvals/{id}`) and the maker retries the byte-identical request with `X-Approval-Id` — one-time use (`markExecuted` flips the approval atomically; a replay of a consumed approval is refused) and fingerprint-bound (a tampered body re-parks as a fresh 202). Self-approval is refused in the store itself (`SelfApprovalNotAllowedException` → 403, the shared libs-runtime mapper). Gate: `four-eyes-enforce-deployed` (`check-four-eyes-enforce.py`) requires the env on EVERY workload running the image and fails on a stale, expired or far-dated waiver.
+
+**Machine exemptions (rules.yaml `four_eyes.exemptions`, #15748 PR-1):** `balance.credit` / `balance.debit` are exempted for `service-account-openbank-settlement` (the settlement double-entry posting; door `service-settlement-balance-move`) and `service-account-openbank-services` (shared M2M client; door `service-balance-m2m`). Without the exemptions these automated flows would park on approvals no human ever filed — a self-inflicted outage of the settlement leg. Every human caller of the same actions stays FLAGGED, and the customer-edge identity stays fail-closed PROHIBITED on every balance write (opa-eval matrix in the PR, AZ-03: settlement credit ALLOW-unflagged, shared debit ALLOW-unflagged, human credit ALLOW-flagged, edge credit DENY, shared `balance.approval.decide` DENY).
+
+**Residual shared-client blast radius (explicit for the money-path approvals):** the exemption is keyed on the IDENTITY `service-account-openbank-services`, and — as `balance_rest_ext.rego` records — six verified callers (settlement, transaction, account, statement, agent, billing) authenticate as that SAME service-account identity with no per-caller claim forwarded. Any holder of an `openbank-services` client-credentials token can therefore move balances (credit/debit) WITHOUT four-eyes. Bounded by: `service-balance-m2m` is that identity's only door to these actions (scoped to the action-class the verified callers need, never a blanket allow); the exemption does not WIDEN allow — it removes only the dual-control park for calls the rule already admitted; and the population shrinks as #10486 migrates callers to named per-service identities (transaction and settlement already hold dedicated ones). Precedent: the `scaChallenge.consume` exemptions (ADR-0280).
+
+**Rollback:** set `AUTHZ_FOUR_EYES_ENFORCE=false` on the workload (or remove the env — code default `false`, ADR-0155); flagged calls execute without parking again and pending approvals expire (TTL-bounded).

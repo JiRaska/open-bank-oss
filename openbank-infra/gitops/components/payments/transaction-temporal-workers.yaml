@@ -128,6 +128,17 @@ spec:
           value: openbank-payment-execution
         - name: AUTHZ_ENFORCE
           value: 'true'
+        # Four-eyes ENFORCED (ADR-0155, #15748): this Deployment runs the same
+        # openbank-transaction-service image as the API Rollout in
+        # payments-services.yaml, so it carries the same authz configuration —
+        # flagged actions (transaction.reverse / transaction.sweep) park a human
+        # operator's call with 202 + approvalId in the RedisApprovalStore until a
+        # DIFFERENT operator decides it; machine callers named in rules.yaml
+        # four_eyes.exemptions (sepa-payment) execute without parking. Gate:
+        # four-eyes-enforce-deployed (check-four-eyes-enforce.py) requires the env
+        # on EVERY workload running the image, this file's two workers included.
+        - name: AUTHZ_FOUR_EYES_ENFORCE
+          value: 'true'
         - name: OPENBANK_TRANSACTION_WORKER_ENABLED
           value: 'true'
         - name: QUARKUS_SCHEDULER_ENABLED
@@ -448,6 +459,17 @@ spec:
         - name: OPENBANK_TEMPORAL_TASK_QUEUE
           value: openbank-payment-execution
         - name: AUTHZ_ENFORCE
+          value: 'true'
+        # Four-eyes ENFORCED (ADR-0155, #15748): this Deployment runs the same
+        # openbank-transaction-service image as the API Rollout in
+        # payments-services.yaml, so it carries the same authz configuration —
+        # flagged actions (transaction.reverse / transaction.sweep) park a human
+        # operator's call with 202 + approvalId in the RedisApprovalStore until a
+        # DIFFERENT operator decides it; machine callers named in rules.yaml
+        # four_eyes.exemptions (sepa-payment) execute without parking. Gate:
+        # four-eyes-enforce-deployed (check-four-eyes-enforce.py) requires the env
+        # on EVERY workload running the image, this file's two workers included.
+        - name: AUTHZ_FOUR_EYES_ENFORCE
           value: 'true'
         - name: OPENBANK_TRANSACTION_WORKER_ENABLED
           value: 'true'
