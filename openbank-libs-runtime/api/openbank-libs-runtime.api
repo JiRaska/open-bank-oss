@@ -1172,6 +1172,52 @@ public final class com/openbank/libs/flags/FlagdProvider : com/openbank/libs/fla
 	public fun string (Ljava/lang/String;Ljava/lang/String;Lcom/openbank/libs/flags/EvalContext;)Lcom/openbank/libs/flags/FlagEvaluation;
 }
 
+public final class com/openbank/libs/gdpr/ErasureReportJson {
+	public static final field EVENT_TYPE Ljava/lang/String;
+	public static final field INSTANCE Lcom/openbank/libs/gdpr/ErasureReportJson;
+	public static final field TOPIC Ljava/lang/String;
+	public final fun read (Lcom/fasterxml/jackson/databind/ObjectMapper;Ljava/lang/String;)Lcom/openbank/libs/gdpr/ErasureReport;
+	public final fun write (Lcom/fasterxml/jackson/databind/ObjectMapper;Lcom/openbank/libs/gdpr/ErasureReport;)Ljava/lang/String;
+}
+
+public final class com/openbank/libs/gdpr/ErasureStep {
+	public static final field Companion Lcom/openbank/libs/gdpr/ErasureStep$Companion;
+}
+
+public final class com/openbank/libs/gdpr/ErasureStep$Companion {
+	public final fun anonymise (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/openbank/libs/gdpr/ErasureStep;
+	public final fun delete (Ljava/lang/String;Ljava/lang/String;)Lcom/openbank/libs/gdpr/ErasureStep;
+	public final fun pending (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/openbank/libs/gdpr/ErasureStep;
+	public static synthetic fun pending$default (Lcom/openbank/libs/gdpr/ErasureStep$Companion;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/openbank/libs/gdpr/ErasureStep;
+	public final fun retain (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/openbank/libs/gdpr/ErasureStep;
+	public static synthetic fun retain$default (Lcom/openbank/libs/gdpr/ErasureStep$Companion;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/openbank/libs/gdpr/ErasureStep;
+}
+
+public final class com/openbank/libs/gdpr/PartyErased {
+	public fun <init> (Ljava/util/UUID;Ljava/time/Instant;)V
+	public final fun component1 ()Ljava/util/UUID;
+	public final fun component2 ()Ljava/time/Instant;
+	public final fun copy (Ljava/util/UUID;Ljava/time/Instant;)Lcom/openbank/libs/gdpr/PartyErased;
+	public static synthetic fun copy$default (Lcom/openbank/libs/gdpr/PartyErased;Ljava/util/UUID;Ljava/time/Instant;ILjava/lang/Object;)Lcom/openbank/libs/gdpr/PartyErased;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getErasedAt ()Ljava/time/Instant;
+	public final fun getPartyId ()Ljava/util/UUID;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/gdpr/PartyErasureHandler {
+	public fun <init> (Ljava/lang/String;Lcom/fasterxml/jackson/databind/ObjectMapper;Ljava/time/Clock;Lorg/jboss/logging/Logger;)V
+	public synthetic fun <init> (Ljava/lang/String;Lcom/fasterxml/jackson/databind/ObjectMapper;Ljava/time/Clock;Lorg/jboss/logging/Logger;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun handle (Ljava/lang/String;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class com/openbank/libs/gdpr/PartyErasureSteps {
+	public fun <init> ([Lcom/openbank/libs/gdpr/ErasureStep;)V
+	public final fun erase (Ljava/util/UUID;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun on (Lorg/hibernate/reactive/mutiny/Mutiny$Session;Ljava/util/UUID;)Lio/smallrye/mutiny/Uni;
+}
+
 public final class com/openbank/libs/governance/RulesYamlSections {
 	public static final field INSTANCE Lcom/openbank/libs/governance/RulesYamlSections;
 	public final fun allowlistValues (Ljava/util/List;Ljava/lang/String;Ljava/lang/String;)Ljava/util/Set;

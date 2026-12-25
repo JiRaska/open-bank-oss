@@ -9191,6 +9191,22 @@ gates:
     run: |
       python3 .github/scripts/selftest_input_trace.py --check
 
+  # PARTY_ERASED had no subscriber in ten services that hold party data, and an unconsumed event
+  # raises no error: the erasure answered 204 and the data stayed (#15755).
+  - id: erasure-handling-declared
+    name: "every service with personal data declares what it does on PARTY_ERASED (#15755, enforced)"
+    group: gitops
+    mode: enforced
+    rationale: "A service that does not subscribe to an erasure event is invisible: nothing fails and the party looks erased. The scope is derived from governance.yaml and the migrations; undeclared, untrue and newly unhandled entries fail, and the lists party-service waits for and shows must equal the registry."
+    review_after: "2027-06-24"
+    budget_seconds: 90   # 24 s measured on 2026-12-24 on a busy machine
+    min_subjects: 50   # 58 modules on 2026-12-24
+    selftest: python3 .github/scripts/check-erasure-handling.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-erasure-handling.py"]
+    run: |
+      python3 .github/scripts/check-erasure-handling.py
+
   # A rethrow only helps if the connector PARKS the record. SmallRye's default failure-strategy is
   # `fail`, which STOPS the channel — and before #5745 only 4 of the fleet's 44 incoming channels
   # configured a DLQ, so most of the #5698 sweep traded silent data loss for a wedged consumer while

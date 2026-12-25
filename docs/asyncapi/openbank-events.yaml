@@ -301,6 +301,17 @@ channels:
       PartyMerged:
         $ref: '#/components/messages/PartyMerged'
 
+  party-erasure-outcomes:
+    address: openbank.party.erasure-outcomes
+    description: |
+      What each service did when a party was erased (#15755). Every service that consumes `PARTY_ERASED`
+      and is listed as reporting in `erasure-handling.yaml` publishes here; only party-service reads.
+      Written by a direct emitter (`ErasureReportJson`), which sets the body eventType, before it acks the erasure, so a redelivery can
+      repeat a report.
+    messages:
+      PartyErasureReported:
+        $ref: '#/components/messages/PartyErasureReported'
+
   party-pii-audit:
     address: openbank.party.audit
     description: |
@@ -842,6 +853,13 @@ components:
       contentType: application/json
       payload:
         $ref: '#/components/schemas/PartyErasedPayload'
+
+    PartyErasureReported:
+      name: PartyErasureReported
+      description: One service's answer to one PARTY_ERASED. Counts and datasets, no personal data.
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/PartyErasureReportedPayload'
 
     PartyMerged:
       name: PartyMerged
@@ -1860,6 +1878,35 @@ components:
           description: >-
             The event time key for this type is `erasedAt`, not `occurredAt` — audit-service reads
             only `occurredAt`, so it records this event with ingest time.
+
+    PartyErasureReportedPayload:
+      type: object
+      required: [eventType, service, partyId, erasedAt, occurredAt, items]
+      properties:
+        eventType:
+          type: string
+          const: PartyErasureReported
+        service: { type: string }
+        partyId: { type: string, format: uuid }
+        erasedAt:
+          type: string
+          format: date-time
+          description: Copied from the PARTY_ERASED this answers.
+        occurredAt: { type: string, format: date-time }
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [dataset, action, records]
+            properties:
+              dataset: { type: string }
+              action:
+                type: string
+                enum: [ERASED, ANONYMISED, RETAINED, RETAINED_PENDING_DECISION, NOTHING_HELD]
+              records: { type: integer, minimum: 0 }
+              basis: { type: string }
+              retainUntil: { type: string, format: date }
 
     PartyMergedPayload:
       type: object

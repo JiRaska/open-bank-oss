@@ -69,6 +69,21 @@ class McpNativePasskeyAgeExceptionApiIT {
         classify(synthetic, "SYNTHETIC")
         given().get(path(synthetic)).then().statusCode(404)
         assertThat(audit(synthetic)).containsExactly("staff-fixture-id" to 1, "system:party-eligibility" to null)
+
+        given().delete(path(synthetic)).then().statusCode(204)
+        assertThat(audit(synthetic)).hasSize(3)
+        close(synthetic)
+        assertThat(audit(synthetic)).describedAs("the change of status ends the exception").hasSize(4)
+        given().delete(path(synthetic)).then().statusCode(204)
+        assertThat(audit(synthetic)).describedAs("an erased party gains no row").hasSize(4)
+    }
+
+    private fun close(party: UUID) = dataSource.connection.use { conn ->
+        conn.prepareStatement("UPDATE parties SET status = 'CLOSED' WHERE party_id = ?")
+            .use {
+                it.setObject(1, party)
+                assertThat(it.executeUpdate()).isEqualTo(1)
+            }
     }
 
     private fun seed(classification: String): UUID = UUID.randomUUID().also { party ->

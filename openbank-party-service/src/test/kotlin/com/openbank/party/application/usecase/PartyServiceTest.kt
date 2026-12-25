@@ -24,7 +24,6 @@ import com.openbank.party.domain.model.PartyEvent
 import com.openbank.party.domain.model.PartyStatus
 import com.openbank.party.domain.model.PartyType
 import io.mockk.coEvery
-import io.mockk.coJustRun
 import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.slot
@@ -185,10 +184,11 @@ class PartyServiceTest {
         )
         coEvery { service.partyRepo.findById(party.id) } returns party
         coEvery { service.documentRepo.findByPartyId(party.id) } returns listOf(doc)
+        coEvery { service.partyRepo.revealTaxId(party.id) } returns "TAX-REVEALED"
 
         val export = service.exportPartyData(party.id)
 
-        assertThat(export.party).isEqualTo(party)
+        assertThat(export.party).isEqualTo(party.copy(taxId = "TAX-REVEALED"))
         assertThat(export.documents).containsExactly(doc)
         assertThat(export.exportedAt).isEqualTo(now)
     }
@@ -530,31 +530,29 @@ class PartyServiceTest {
     // ─── eraseParty (GDPR Art. 17) ──────────────────────────────────────────
 
     @Test
-    fun `eraseParty deletes document files before anonymizing party (GDPR Art 17)`(): Unit = runBlocking {
+    fun `eraseParty erases through the guarded path`(): Unit = runBlocking {
+        val survivorId = UUID.randomUUID()
         val service = newService()
+        service.erasure = mockk { coEvery { erase(partyId, survivorId) } returns setOf(partyId, survivorId) }
         coEvery { service.partyRepo.findById(partyId) } returns sampleParty(id = partyId)
-        coJustRun { service.documentFileRepo.deleteByPartyId(partyId) }
-        coJustRun { service.partyRepo.anonymize(partyId, capture(eventSlot)) }
 
-        service.eraseParty(ErasePartyCommand(partyId))
+        val erased = service.eraseParty(ErasePartyCommand(partyId, survivorId))
 
-        // Files must be deleted before anonymize — verify both were called.
-        coVerify(exactly = 1) { service.documentFileRepo.deleteByPartyId(partyId) }
-        coVerify(exactly = 1) { service.partyRepo.anonymize(partyId, any()) }
-        assertEvent("PARTY_ERASED", partyId)
+        assertThat(erased).containsExactly(partyId, survivorId)
+        coVerify(exactly = 1) { service.erasure.erase(partyId, survivorId) }
     }
 
     @Test
     fun `eraseParty throws PartyNotFoundException when party does not exist`() {
         val service = newService()
+        service.erasure = mockk()
         coEvery { service.partyRepo.findById(partyId) } returns null
 
         assertThatThrownBy {
             runBlocking { service.eraseParty(ErasePartyCommand(partyId)) }
         }.isInstanceOf(PartyNotFoundException::class.java)
 
-        coVerify(exactly = 0) { service.documentFileRepo.deleteByPartyId(any()) }
-        coVerify(exactly = 0) { service.partyRepo.anonymize(any()) }
+        coVerify(exactly = 0) { service.erasure.erase(any(), any()) }
     }
 
     // ─── getDocumentContent ─────────────────────────────────────────────────

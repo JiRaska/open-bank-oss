@@ -391,11 +391,11 @@ class PartyResource {
     @Path("/{id}")
     @RolesAllowed("ROLE_ADMIN")
     @Operation(summary = "Erase party — GDPR Art. 17 Right to Erasure (anonymizes all PII)")
-    suspend fun eraseParty(@PathParam("id") id: UUID): Response {
-        partyUseCase.eraseParty(ErasePartyCommand(id))
+    suspend fun eraseParty(@PathParam("id") id: UUID, @QueryParam("survivorId") survivorId: UUID?): Response {
+        val erased = partyUseCase.eraseParty(ErasePartyCommand(id, survivorId))
         // ADR-0118 / ADR-0086: GDPR Art. 17 erasure is a state-changing PII operation —
         // record who erased which subject for the Art. 30 records-of-processing trail.
-        auditGdpr(operation = "party.erase", partyId = id, gdprArticle = "17")
+        erased.forEach { auditGdpr(operation = "party.erase", partyId = it, gdprArticle = "17") }
         return Response.noContent().build()
     }
 
