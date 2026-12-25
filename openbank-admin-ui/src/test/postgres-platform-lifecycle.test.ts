@@ -2,11 +2,12 @@
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
-import { readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { postgresEol, postgresPins } from '@/lib/postgres-platform-lifecycle'
-import { derivePlatformVersions } from '../../scripts/lib/platform-versions.mjs'
+import { POSTGRES_IMAGE, SOURCES, collectImagePins, derivePlatformVersions } from '../../scripts/lib/platform-versions.mjs'
 
 const repo = path.resolve(__dirname, '..', '..', '..')
 
@@ -26,13 +27,40 @@ describe('PostgreSQL platform lifecycle', () => {
     ])
   })
 
-  it('drops no version that the live GitOps manifests pin', () => {
-    const live = derivePlatformVersions(repo).components.postgres
-    expect(live).not.toBeNull()
-    const pins = postgresPins(live)
-    expect(pins.map(pin => pin.version).sort()).toEqual([live!.version, ...Object.keys(live!.otherPins ?? {})].sort())
-    expect(pins.every(pin => /^\d+\.\d+$/.test(pin.version) && pin.manifests > 0)).toBe(true)
-    expect(pins.reduce((sum, pin) => sum + pin.manifests, 0)).toBeGreaterThan(1)
+  it('collects upstream and mirrored pins and ignores comments', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'postgres-pins-'))
+    try {
+      const dir = path.join(root, SOURCES.gitops)
+      mkdirSync(dir, { recursive: true })
+      const digest = `sha256:${'a'.repeat(64)}`
+      const mirrored = `registry.example/ghcr/cloudnative-pg/postgresql:18.7-dpkg-20261223@${digest}`
+      writeFileSync(path.join(dir, 'a.yaml'), `spec:\n  imageName: ${mirrored}\n`)
+      writeFileSync(path.join(dir, 'b.yaml'), `spec:\n  imageName: ${mirrored}\n`)
+      writeFileSync(path.join(dir, 'c.yaml'), 'spec:\n  imageName: ghcr.io/cloudnative-pg/postgresql:18.6\n')
+      writeFileSync(path.join(dir, 'd.yaml'), '# ran ghcr.io/cloudnative-pg/postgresql:18.1 before\nspec: {}\n')
+      expect(postgresPins(collectImagePins(root, POSTGRES_IMAGE))).toEqual([
+        { version: '18.7', manifests: 2 },
+        { version: '18.6', manifests: 1 },
+      ])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('counts every live GitOps manifest that sets a PostgreSQL imageName', () => {
+    const files = readdirSync(path.join(repo, SOURCES.gitops), { recursive: true, encoding: 'utf8' })
+      .filter(file => /\.ya?ml$/.test(file))
+    const clusters = new Map<string, number>()
+    for (const file of files) {
+      const text = readFileSync(path.join(repo, SOURCES.gitops, file), 'utf8')
+      const versions = new Set([...text.matchAll(/^\s*imageName:\s*\S*cloudnative-pg\/postgresql:(\d+\.\d+)/gm)].map(m => m[1]))
+      for (const version of versions) clusters.set(version, (clusters.get(version) ?? 0) + 1)
+    }
+    expect(clusters.size).toBeGreaterThan(0)
+    const pins = new Map(postgresPins(derivePlatformVersions(repo).components.postgres).map(pin => [pin.version, pin.manifests]))
+    for (const [version, manifests] of clusters) {
+      expect(pins.get(version) ?? 0, `PostgreSQL ${version}`).toBeGreaterThanOrEqual(manifests)
+    }
   })
 
   it('uses the checked-in generated lifecycle source for the pinned major', () => {
