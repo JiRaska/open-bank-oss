@@ -3321,22 +3321,22 @@
       }
     },
     {
-      "id": "app-cipher:openbank-card-issuance-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fcardissuance%2Finfrastructure%2Fcrypto%2FAesGcmCardSecretCipher.kt:line%20107",
+      "id": "app-cipher:openbank-card-issuance-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fcardissuance%2Finfrastructure%2Fcrypto%2FAesGcmCardSecretCipher.kt:Cipher.getInstance%28TRANSFORMATION%29",
       "category": "at-rest",
       "kind": "app-cipher",
       "file": "openbank-card-issuance-service/src/main/kotlin/com/openbank/cardissuance/infrastructure/crypto/AesGcmCardSecretCipher.kt",
-      "subject": "line 107",
+      "subject": "Cipher.getInstance(TRANSFORMATION)",
       "algorithm": "AES/GCM/NoPadding (256-bit key)",
       "cnsaStatus": "compliant",
       "basis": "AES with a 256-bit key",
       "acknowledged": null
     },
     {
-      "id": "app-cipher:openbank-card-issuance-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fcardissuance%2Finfrastructure%2Fcrypto%2FAesGcmCardSecretCipher.kt:line%20116",
+      "id": "app-cipher:openbank-card-issuance-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fcardissuance%2Finfrastructure%2Fcrypto%2FAesGcmCardSecretCipher.kt:Cipher.getInstance%28TRANSFORMATION%29%232",
       "category": "at-rest",
       "kind": "app-cipher",
       "file": "openbank-card-issuance-service/src/main/kotlin/com/openbank/cardissuance/infrastructure/crypto/AesGcmCardSecretCipher.kt",
-      "subject": "line 116",
+      "subject": "Cipher.getInstance(TRANSFORMATION)#2",
       "algorithm": "AES/GCM/NoPadding (256-bit key)",
       "cnsaStatus": "compliant",
       "basis": "AES with a 256-bit key",
@@ -4223,36 +4223,36 @@
       "acknowledged": null
     },
     {
-      "id": "ebs-volume:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Farc-runners.tf:blockDeviceMappings%40519",
+      "id": "ebs-volume:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Farc-runners.tf:kubectl_manifest.ec2nodeclass_runners%2FblockDeviceMappings",
       "category": "at-rest",
       "kind": "ebs-volume",
       "file": "openbank-infra/aws/envs/sandbox-platform/arc-runners.tf",
-      "subject": "blockDeviceMappings@519",
+      "subject": "kubectl_manifest.ec2nodeclass_runners/blockDeviceMappings",
       "algorithm": "EBS AES-256-XTS",
       "cnsaStatus": "compliant",
       "basis": "EBS encryption uses AES-256 (XTS) under a KMS key",
       "acknowledged": null
     },
     {
-      "id": "ebs-volume:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Fmain.tf:StorageClass%401001",
+      "id": "ebs-volume:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Fmain.tf:kubectl_manifest.ec2nodeclass_default%2FblockDeviceMappings",
       "category": "at-rest",
       "kind": "ebs-volume",
       "file": "openbank-infra/aws/envs/sandbox-platform/main.tf",
-      "subject": "StorageClass@1001",
+      "subject": "kubectl_manifest.ec2nodeclass_default/blockDeviceMappings",
+      "algorithm": "EBS AES-256-XTS",
+      "cnsaStatus": "compliant",
+      "basis": "EBS encryption uses AES-256 (XTS) under a KMS key",
+      "acknowledged": null
+    },
+    {
+      "id": "ebs-volume:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Fmain.tf:kubectl_manifest.storageclass_gp3_default%2FStorageClass",
+      "category": "at-rest",
+      "kind": "ebs-volume",
+      "file": "openbank-infra/aws/envs/sandbox-platform/main.tf",
+      "subject": "kubectl_manifest.storageclass_gp3_default/StorageClass",
       "algorithm": "EBS AES-256-XTS",
       "cnsaStatus": "compliant",
       "basis": "EBS CSI StorageClass parameters.encrypted",
-      "acknowledged": null
-    },
-    {
-      "id": "ebs-volume:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Fmain.tf:blockDeviceMappings%40203",
-      "category": "at-rest",
-      "kind": "ebs-volume",
-      "file": "openbank-infra/aws/envs/sandbox-platform/main.tf",
-      "subject": "blockDeviceMappings@203",
-      "algorithm": "EBS AES-256-XTS",
-      "cnsaStatus": "compliant",
-      "basis": "EBS encryption uses AES-256 (XTS) under a KMS key",
       "acknowledged": null
     },
     {
