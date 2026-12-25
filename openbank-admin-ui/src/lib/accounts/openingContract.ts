@@ -28,6 +28,12 @@ export interface AccountOpeningProduct {
   terms: AccountOpeningTerms | null
 }
 
+export interface AccountOpeningCatalogue {
+  products: AccountOpeningProduct[]
+  /** Valid term deposits that cannot be opened today because none of their terms are in force. */
+  withoutCurrentTerms: Pick<AccountOpeningProduct, 'id' | 'code' | 'name'>[]
+}
+
 export interface AccountOpeningTerms {
   version: string
   url: string
@@ -110,12 +116,8 @@ function currentTerms(value: unknown, today: string): AccountOpeningTerms | null
 function parseProduct(value: unknown, today: string): AccountOpeningProduct {
   const raw = record(value)
   const type = text(raw.type, 'type')
-  if (!CUSTOMER_ACCOUNT_TYPE_SET.has(type)) throw new AccountOpeningContractError('invalid customer account type')
   if (raw.status !== 'ACTIVE') throw new AccountOpeningContractError('inactive product in active catalogue')
   const terms = currentTerms(raw.termsAndConditions ?? [], today)
-  if (type === 'TERM_DEPOSIT' && !terms) {
-    throw new AccountOpeningContractError('term-deposit product has no current terms')
-  }
   return {
     id: uuid(raw.id, 'id'),
     code: text(raw.code, 'code'),
@@ -127,11 +129,23 @@ function parseProduct(value: unknown, today: string): AccountOpeningProduct {
   }
 }
 
-/** The v1 product-catalog list contract is a JSON array; invalid rows fail the whole choice set. */
-export function parseAccountOpeningProducts(value: unknown, today = new Date()): AccountOpeningProduct[] {
+/**
+ * The v1 product-catalog list contract is a JSON array of every active product the bank offers.
+ * Products of other types (loans, cards, overdrafts) are not account choices and are skipped. A term
+ * deposit without terms in force cannot be opened, so it is reported apart from the choices. A
+ * malformed row of an account type, or a row without a type, still fails the whole choice set.
+ */
+export function parseAccountOpeningProducts(value: unknown, today = new Date()): AccountOpeningCatalogue {
   if (!Array.isArray(value)) throw new AccountOpeningContractError('invalid product catalogue')
   const todayIso = today.toISOString().slice(0, 10)
-  return value.map(item => parseProduct(item, todayIso))
+  const accountProducts = value
+    .filter(item => CUSTOMER_ACCOUNT_TYPE_SET.has(text(record(item).type, 'type')))
+    .map(item => parseProduct(item, todayIso))
+  const lacksTerms = (product: AccountOpeningProduct) => product.type === 'TERM_DEPOSIT' && !product.terms
+  return {
+    products: accountProducts.filter(product => !lacksTerms(product)),
+    withoutCurrentTerms: accountProducts.filter(lacksTerms).map(({ id, code, name }) => ({ id, code, name })),
+  }
 }
 
 /**
