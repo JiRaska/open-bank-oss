@@ -13,11 +13,16 @@ import io.quarkus.security.identity.SecurityIdentity
 import io.quarkus.security.runtime.QuarkusSecurityIdentity
 import org.eclipse.microprofile.jwt.JsonWebToken
 
-/** Callers as Keycloak issues their tokens, for tests that call [NotificationResource] directly. */
+/**
+ * Callers as Keycloak issues their tokens, for tests that call [NotificationResource] directly.
+ *
+ * Each read builds a new caller: MockK clears every stub after each test, so a shared one would
+ * lose its claims.
+ */
 internal object TestCallers {
-    val STAFF = caller("openbank-admin-ui", "alice")
-    val EDGE = caller("openbank-edge", "service-account-openbank-edge")
-    val MACHINE = caller("openbank-services", "service-account-openbank-services")
+    val STAFF get() = caller("openbank-admin-ui", "alice")
+    val EDGE get() = caller("openbank-edge", "service-account-openbank-edge")
+    val MACHINE get() = caller("openbank-services", "service-account-openbank-services")
 
     fun caller(azp: String?, username: String?): SecurityIdentity {
         val claims = mapOf("azp" to azp, "preferred_username" to username)
