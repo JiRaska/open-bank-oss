@@ -14,6 +14,7 @@ import com.openbank.party.application.port.out.PartyOutboxRepository
 import com.openbank.party.application.port.out.PartyPayeeRepository
 import com.openbank.party.application.port.out.PartyRepository
 import com.openbank.party.application.port.out.PartyWrite
+import com.openbank.party.application.usecase.TaxIdProtection
 import com.openbank.party.domain.model.Address
 import com.openbank.party.domain.model.AmlStatus
 import com.openbank.party.domain.model.DocumentScanStatus
@@ -28,6 +29,7 @@ import com.openbank.party.domain.model.PartyStatus
 import com.openbank.party.domain.model.PartyType
 import com.openbank.party.domain.model.Payee
 import com.openbank.party.domain.model.PhoneDirectory
+import com.openbank.party.domain.model.StoredTaxId
 import com.openbank.party.infrastructure.persistence.entity.PartyDocumentEntity
 import com.openbank.party.infrastructure.persistence.entity.PartyDocumentFileEntity
 import com.openbank.party.infrastructure.persistence.entity.PartyEntity
@@ -52,8 +54,10 @@ class PartyRepositoryImpl(
     PanacheRepository<PartyEntity> {
     @Inject lateinit var clock: Clock
 
+    @Inject lateinit var taxIds: TaxIdProtection
+
     override suspend fun save(party: Party): Party {
-        val e = party.toEntity()
+        val e = party.toEntity(taxIds.forWrite(party.id, party.taxId))
         Panache.withTransaction { persist(e) }.awaitSuspending()
         return party.copy()
     }
@@ -64,7 +68,8 @@ class PartyRepositoryImpl(
     // is generated, so this is a genuine INSERT; the app-assigned-id trap that forces merge()
     // elsewhere in the fleet does not apply. `party_id` is the business key, not the @Id.
     override suspend fun save(party: Party, event: PartyEvent): Party {
-        val e = party.toEntity()
+        // Sealed before the transaction opens: a slow key service must not hold a connection.
+        val e = party.toEntity(taxIds.forWrite(party.id, party.taxId))
         Panache.withTransaction {
             persist(e).flatMap { outboxRepository.persistInTransaction(event.toOutboxMessage()) }
         }.awaitSuspending()
@@ -73,6 +78,11 @@ class PartyRepositoryImpl(
 
     override suspend fun findById(id: UUID): Party? =
         Panache.withSession { find("partyId", id).firstResult() }.awaitSuspending()?.toDomain()
+
+    override suspend fun revealTaxId(id: UUID): String? {
+        val row = Panache.withSession { find("partyId", id).firstResult() }.awaitSuspending() ?: return null
+        return taxIds.reveal(id, StoredTaxId(plaintext = row.taxId, ciphertext = row.taxIdCiphertext))
+    }
 
     override suspend fun findByEmail(email: String): Party? =
         Panache.withSession { find("email", email).firstResult() }.awaitSuspending()?.toDomain()
@@ -134,53 +144,53 @@ class PartyRepositoryImpl(
 
     override suspend fun findByIdentifier(normalized: String, limit: Int): List<Party> = Panache.withSession {
         find(
-            "function('regexp_replace', lower(taxId), '[^a-z0-9]', '', 'g') = ?1 " +
+            // ?3 finds sealed rows; the taxId comparison only those the backfill has not reached (#16898)
+            "taxIdBlindIndex = ?3 or function('regexp_replace', lower(taxId), '[^a-z0-9]', '', 'g') = ?1 " +
                 "or function('regexp_replace', lower(registrationNumber), '[^a-z0-9]', '', 'g') = ?1 " +
                 // a phone typed as digits lands here too; match its national/international tail
                 "or cast(function('regexp_replace', phone, '[^0-9]', '', 'g') as String) like ?2 order by partyId",
             normalized,
             "%" + normalized.filter { it.isDigit() }.takeLast(PHONE_TAIL_DIGITS).ifEmpty { "-" },
+            taxIds.searchIndex(normalized) ?: "-",
         ).page(0, limit).list()
     }.awaitSuspending().map { it.toDomain() }
 
     override suspend fun countAll(): Long = Panache.withSession { count() }.awaitSuspending()
 
-    override suspend fun anonymize(id: UUID) {
-        Panache.withTransaction { applyAnonymize(id) }.awaitSuspending()
-    }
+    /** For [PartyErasureRepositoryImpl], whose transaction the outbox row joins (#4007). */
+    internal fun appendInTransaction(event: PartyEvent) = outboxRepository.persistInTransaction(event.toOutboxMessage())
 
-    /** Transactional outbox (issue #4007) — the erasure and PARTY_ERASED share one transaction. */
-    override suspend fun anonymize(id: UUID, event: PartyEvent) {
-        Panache.withTransaction {
-            applyAnonymize(id).flatMap { outboxRepository.persistInTransaction(event.toOutboxMessage()) }
-        }.awaitSuspending()
+    /** Clears a managed row that the caller holds locked, like [modify]. */
+    internal fun anonymize(e: PartyEntity) {
+        e.legalName = "ANONYMIZED"
+        // GDPR Art. 17 erasure: the tombstone email must stay unique (DB unique
+        // constraint) but must NOT be derivable from the data subject. A fresh
+        // random UUID satisfies uniqueness without re-encoding partyId, so the
+        // erased value can't be correlated back to the party (K5).
+        e.email = "erased-${Ids.randomId()}@erased.invalid"
+        e.phone = null
+        e.tradingName = null
+        e.dateOfBirth = null
+        e.nationality = null
+        e.taxId = null
+        e.taxIdCiphertext = null
+        e.taxIdBlindIndex = null
+        e.taxIdIndexKeyVersion = null
+        e.taxIdVerifiedAt = null
+        e.registrationNumber = null
+        e.addressLine1 = null
+        e.addressLine2 = null
+        e.addressCity = null
+        e.addressPostalCode = null
+        e.addressCountryCode = null
+        // Both derive from the person: the phone's directory hash and the birth number's index.
+        e.phoneHash = null
+        e.discoverable = false
+        e.rcBlindIndex = null
+        e.rcIndexKeyVersion = null
+        e.status = "CLOSED"
+        e.updatedAt = java.time.Instant.now(clock)
     }
-
-    // Locked like modify(): erasure rewrites the whole row, so it must not race a concurrent writer.
-    private fun applyAnonymize(id: UUID): Uni<Void> =
-        find("partyId", id).withLock(LockModeType.PESSIMISTIC_WRITE).firstResult().chain { e ->
-            if (e == null) return@chain io.smallrye.mutiny.Uni.createFrom().voidItem()
-            e.legalName = "ANONYMIZED"
-            // GDPR Art. 17 erasure: the tombstone email must stay unique (DB unique
-            // constraint) but must NOT be derivable from the data subject. A fresh
-            // random UUID satisfies uniqueness without re-encoding partyId, so the
-            // erased value can't be correlated back to the party (K5).
-            e.email = "erased-${Ids.randomId()}@erased.invalid"
-            e.phone = null
-            e.tradingName = null
-            e.dateOfBirth = null
-            e.nationality = null
-            e.taxId = null
-            e.registrationNumber = null
-            e.addressLine1 = null
-            e.addressLine2 = null
-            e.addressCity = null
-            e.addressPostalCode = null
-            e.addressCountryCode = null
-            e.status = "CLOSED"
-            e.updatedAt = java.time.Instant.now(clock)
-            io.smallrye.mutiny.Uni.createFrom().voidItem()
-        }
 
     // One transaction, one row lock (PESSIMISTIC_WRITE = `SELECT … FOR UPDATE`): a concurrent
     // modify() of the same party blocks on the lock until this one commits, then reads the
@@ -202,6 +212,23 @@ class PartyRepositoryImpl(
             }
         }
     }.awaitSuspending()
+
+    override suspend fun retire(id: UUID, survivorId: UUID, change: (Party, Party) -> PartyWrite): PartyModification? =
+        Panache.withTransaction {
+            Panache.getSession().flatMap { PartyMergeGroup(it).lock(setOf(id, survivorId)) }.flatMap { rows ->
+                val party = rows.find { it.partyId == id }
+                val survivor = rows.find { it.partyId == survivorId }
+                if (party == null || survivor == null) {
+                    Uni.createFrom().nullItem()
+                } else {
+                    val before = party.toDomain()
+                    val write = change(before, survivor.toDomain())
+                    party.applyFrom(write.party)
+                    outboxRepository.persistInTransaction(write.event.toOutboxMessage())
+                        .replaceWith(PartyModification(before, write.party))
+                }
+            }
+        }.awaitSuspending()
 
     private fun PartyEntity.applyFrom(party: Party) {
         status = party.status.name
@@ -254,9 +281,12 @@ class PartyRepositoryImpl(
     // matches NotificationRepository.markTerminalStatus's pattern (issue #1393). No-op (0 rows
     // affected, no error) if the party row does not exist.
     override suspend fun updateMarketingConsentProjection(partyId: UUID, granted: Boolean, at: Instant) {
-        Panache.withTransaction {
+        val change = {
             update("consentMarketing = ?1, consentMarketingUpdatedAt = ?2 where partyId = ?3", granted, at, partyId)
-        }.awaitSuspending()
+        }
+        // Only a grant is refused for an erased party; clearing the flag is always right.
+        val done = if (granted) storeForParty(partyId, write = change) else Panache.withTransaction(change)
+        done.awaitSuspending()
     }
 
     // The outbox payload is the event's own flat envelope verbatim — `party-outbox-out` and the
@@ -269,7 +299,7 @@ class PartyRepositoryImpl(
         createdAt = occurredAt,
     )
 
-    private fun Party.toEntity() = PartyEntity().also {
+    private fun Party.toEntity(storedTaxId: StoredTaxId) = PartyEntity().also {
         it.partyId = id
         it.partyType = partyType.name
         it.classification = classification.name
@@ -278,7 +308,10 @@ class PartyRepositoryImpl(
         it.tradingName = tradingName
         it.dateOfBirth = dateOfBirth
         it.nationality = nationality
-        it.taxId = taxId
+        it.taxId = storedTaxId.plaintext
+        it.taxIdCiphertext = storedTaxId.ciphertext
+        it.taxIdBlindIndex = storedTaxId.blindIndex
+        it.taxIdIndexKeyVersion = storedTaxId.indexKeyVersion
         it.registrationNumber = registrationNumber
         it.legalForm = legalForm
         it.registrationCountry = registrationCountry
@@ -313,7 +346,8 @@ class PartyRepositoryImpl(
         id = partyId, partyType = PartyType.valueOf(partyType),
         classification = PartyClassification.valueOf(classification), status = PartyStatus.valueOf(status),
         legalName = legalName, tradingName = tradingName, dateOfBirth = dateOfBirth,
-        nationality = nationality, taxId = taxId, registrationNumber = registrationNumber,
+        // Never loaded with the aggregate (#16898): revealTaxId is the one read of the clear value.
+        nationality = nationality, taxId = null, registrationNumber = registrationNumber,
         legalForm = legalForm, registrationCountry = registrationCountry,
         email = email, phone = phone, discoverable = discoverable, kycStatus = KycStatus.valueOf(kycStatus),
         address = if (addressLine1 !=
@@ -362,7 +396,7 @@ class PartyDocumentRepositoryImpl :
             it.verifiedAt = doc.verifiedAt
             it.createdAt = doc.createdAt
         }
-        Panache.withTransaction { persist(e) }.awaitSuspending()
+        storeForParty(doc.partyId) { persist(e) }.awaitSuspending()
         return doc
     }
 
@@ -400,7 +434,7 @@ class PartyDocumentFileRepositoryImpl :
             it.scannedAt = file.scannedAt
             it.scanSignature = file.scanSignature
         }
-        Panache.withTransaction { persist(e) }.awaitSuspending()
+        storeForParty(file.partyId) { persist(e) }.awaitSuspending()
         return file
     }
 
@@ -456,7 +490,7 @@ class PartyPayeeRepositoryImpl :
     // constraint to fail an INSERT and catching that, so a re-save is a normal managed-entity
     // flush (bumps createdAt, keeps payeeId stable) instead of exception-driven control flow.
     override suspend fun save(payee: Payee): Payee {
-        Panache.withTransaction {
+        storeForParty(payee.partyId) {
             find("partyId = ?1 AND iban = ?2", payee.partyId, payee.iban).firstResult().flatMap { existing ->
                 if (existing != null) {
                     existing.name = payee.name

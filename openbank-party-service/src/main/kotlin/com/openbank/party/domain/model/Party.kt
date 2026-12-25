@@ -37,6 +37,10 @@ data class Party(
     val tradingName: String?,
     val dateOfBirth: String?,
     val nationality: String?,
+    /**
+     * Set on a party being created and in the Art. 15 export only. A party read from the repository
+     * always has null here, whether or not a tax id is stored (#16898): see `PartyRepository.revealTaxId`.
+     */
     val taxId: String?,
     val registrationNumber: String?,
     /** ADR-0284: register legal-form code (ARES `pravniForma`, ISO 20275 ELF, …) for a COMPANY/SOLE_TRADER; null for a person. */

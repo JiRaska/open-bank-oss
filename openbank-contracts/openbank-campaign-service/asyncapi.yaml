@@ -4,7 +4,7 @@
 asyncapi: 3.0.0
 info:
   title: OpenBank Campaign Service — commands
-  version: 1.1.0
+  version: 1.2.0
   description: |
     Commands emitted while executing an approved campaign journey. Campaign service owns the
     decision, consent gate and opaque interaction id; destination services own delivery/rendering.
@@ -34,7 +34,44 @@ channels:
       First-party app-surface placement command emitted by KafkaBannerPlacementAdapter and consumed
       by engagement-service. The compacted record key is the opaque interactionRef, so retries
       remain idempotent and do not create a second customer surface.
+  partyErasureOutcomes:
+    address: openbank.party.erasure-outcomes
+    description: |
+      This service's answer to one PARTY_ERASED: per dataset, what was erased, anonymised or kept and
+      why. Counts and dataset names only, no personal data. The producer is a direct emitter
+      (ErasureReportJson in openbank-libs-runtime), so the body carries `eventType`.
+      Records have no key. party-service is the consumer; a redelivered erasure may repeat a report.
+    messages:
+      partyErasureReported:
+        contentType: application/json
+        payload:
+          type: object
+          required: [eventType, service, partyId, erasedAt, occurredAt, items]
+          properties:
+            eventType: { type: string, const: PartyErasureReported }
+            service: { type: string }
+            partyId: { type: string, format: uuid }
+            erasedAt: { type: string, format: date-time, description: Copied from the PARTY_ERASED this answers. }
+            occurredAt: { type: string, format: date-time }
+            items:
+              type: array
+              minItems: 1
+              items:
+                type: object
+                required: [dataset, action, records]
+                properties:
+                  dataset: { type: string }
+                  action: { type: string, enum: [ERASED, ANONYMISED, RETAINED, RETAINED_PENDING_DECISION, NOTHING_HELD] }
+                  records: { type: integer, minimum: 0 }
+                  basis: { type: string }
+                  retainUntil: { type: string, format: date }
 operations:
+  publishPartyErasureOutcome:
+    action: send
+    channel:
+      $ref: '#/channels/partyErasureOutcomes'
+    messages:
+      - $ref: '#/channels/partyErasureOutcomes/messages/partyErasureReported'
   publishNotificationRequest:
     action: send
     channel:

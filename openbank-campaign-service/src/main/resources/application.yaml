@@ -116,6 +116,14 @@ quarkus:
     level: INFO
 
 "%test":
+  mp:
+    messaging:
+      incoming:
+        party-events-in:
+          connector: smallrye-in-memory
+      outgoing:
+        erasure-outcomes-out:
+          connector: smallrye-in-memory
   quarkus:
     # Tests bind a random application port (http.test-port: 0); the management
     # interface has no such randomisation, so leaving it on makes two concurrent
@@ -218,6 +226,12 @@ mp:
         bootstrap:
           servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     outgoing:
+      # What this service did with the data of an erased party; party-service alerts on a missing answer.
+      erasure-outcomes-out:
+        connector: smallrye-kafka
+        topic: openbank.party.erasure-outcomes
+        value:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
       campaign-banner-placements-out:
         connector: smallrye-kafka
         topic: openbank.campaign.banner.placements
@@ -229,6 +243,17 @@ mp:
         value:
           serializer: org.apache.kafka.common.serialization.StringSerializer
     incoming:
+      # GDPR Art. 17 (#15755). A failed erasure is parked and can be replayed: every step can be repeated.
+      party-events-in:
+        connector: smallrye-kafka
+        topic: openbank.party.events
+        failure-strategy: dead-letter-queue
+        dead-letter-queue:
+          topic: openbank.dlq.campaign.party-events-in
+          value:
+            serializer: org.apache.kafka.common.serialization.StringSerializer
+        value:
+          deserializer: org.apache.kafka.common.serialization.StringDeserializer
       # Producer-owned, no-PII reservation outcomes. Earliest is deliberate: this derived funnel
       # must rebuild retained attributed history when the consumer is first rolled out.
       incentive-events-in:

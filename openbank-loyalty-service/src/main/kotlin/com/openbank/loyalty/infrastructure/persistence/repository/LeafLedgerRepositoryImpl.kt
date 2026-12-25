@@ -4,6 +4,7 @@
 
 package com.openbank.loyalty.infrastructure.persistence.repository
 
+import com.openbank.libs.gdpr.ErasedParties
 import com.openbank.loyalty.application.port.out.LeafLedgerRepository
 import com.openbank.loyalty.domain.BenefitGrant
 import com.openbank.loyalty.domain.LeafEarnSource
@@ -76,8 +77,10 @@ class LeafLedgerRepositoryImpl(
 
     override suspend fun appendEarn(entry: LeafLedgerEntry) {
         Panache.withTransaction {
-            persist(LeafLedgerEntryEntity.from(entry)).chain { _ ->
-                outbox.persistInTransaction(messages.earned(entry))
+            refuseErased(entry.partyId) {
+                persist(LeafLedgerEntryEntity.from(entry)).chain { _ ->
+                    outbox.persistInTransaction(messages.earned(entry))
+                }
             }
         }.awaitSuspending()
     }
@@ -88,34 +91,41 @@ class LeafLedgerRepositoryImpl(
         grant: BenefitGrant,
     ) {
         Panache.withTransaction {
-            debits.fold(Uni.createFrom().voidItem()) { acc, debit ->
-                acc.chain { _ -> debitLot(debit) }
-            }.chain { _ ->
-                persist(LeafLedgerEntryEntity.from(entry))
-            }.chain { _ ->
-                grants.persistInTransaction(grant)
-            }.chain { _ ->
-                outbox.persistInTransaction(messages.benefitGranted(grant, entry))
-            }
-        }.awaitSuspending()
-    }
-
-    override suspend fun appendExpiries(entries: List<LeafLedgerEntry>, lotIds: List<UUID>) {
-        if (entries.isEmpty()) return
-        Panache.withTransaction {
-            lotIds.fold(Uni.createFrom().voidItem()) { acc, lotId ->
-                acc.chain { _ -> update("remainingLeaves = 0 where id = ?1", lotId).replaceWithVoid() }
-            }.chain { _ ->
-                entries.fold(Uni.createFrom().voidItem()) { acc, e ->
-                    acc.chain { _ ->
-                        persist(LeafLedgerEntryEntity.from(e))
-                            .chain { _ -> outbox.persistInTransaction(messages.expired(e)) }
-                            .replaceWithVoid()
-                    }
+            refuseErased(entry.partyId) {
+                debits.fold(Uni.createFrom().voidItem()) { acc, debit ->
+                    acc.chain { _ -> debitLot(debit) }
+                }.chain { _ ->
+                    persist(LeafLedgerEntryEntity.from(entry))
+                }.chain { _ ->
+                    grants.persistInTransaction(grant)
+                }.chain { _ ->
+                    outbox.persistInTransaction(messages.benefitGranted(grant, entry))
                 }
             }
         }.awaitSuspending()
     }
+
+    override suspend fun appendExpiries(entries: List<LeafLedgerEntry>, lotIds: List<UUID>): Boolean {
+        if (entries.isEmpty()) return true
+        return Panache.withTransaction {
+            Panache.getSession().flatMap { session ->
+                ErasedParties.unlessErased(session, entries.map { it.partyId }) { expire(entries, lotIds) }
+            }
+        }.awaitSuspending()
+    }
+
+    private fun expire(entries: List<LeafLedgerEntry>, lotIds: List<UUID>): Uni<Void> =
+        lotIds.fold(Uni.createFrom().voidItem()) { acc, lotId ->
+            acc.chain { _ -> update("remainingLeaves = 0 where id = ?1", lotId).replaceWithVoid() }
+        }.chain { _ ->
+            entries.fold(Uni.createFrom().voidItem()) { acc, e ->
+                acc.chain { _ ->
+                    persist(LeafLedgerEntryEntity.from(e))
+                        .chain { _ -> outbox.persistInTransaction(messages.expired(e)) }
+                        .replaceWithVoid()
+                }
+            }
+        }
 
     override suspend fun partiesWithExpirableLots(at: Instant, limit: Int): List<UUID> = Panache.withSession {
         find(
@@ -137,3 +147,6 @@ class LeafLedgerRepositoryImpl(
         update("remainingLeaves = remainingLeaves - ?1 where id = ?2", debit.amount.value, debit.lotId)
             .replaceWithVoid()
 }
+
+private fun <T> refuseErased(partyId: UUID, write: () -> Uni<T>): Uni<T> =
+    Panache.getSession().flatMap { session -> ErasedParties.refuseErased(session, listOf(partyId), write) }

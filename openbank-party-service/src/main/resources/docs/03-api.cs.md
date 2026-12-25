@@ -136,6 +136,15 @@ DELETE /api/v1/parties/{id}
 
 Anonymizuje veškeré PII (legal name → `ANONYMIZED`, e-mail → náhodný tombstone `erased-<uuid>@erased.invalid`, phone/address/dob/nationality/taxId/registrationNumber → null), nastaví `status=CLOSED` a emituje `PARTY_ERASED`. Tombstone e-mail zachová unikátní omezení, aniž by byl zpětně korelovatelný na subjekt.
 
+Vrátí **409** a nic nesmaže, dokud má party otevřený účet, otevřený úvěr, nedokončenou žádost o chráněný účet nebo
+právní blokaci. Výmaz se odmítne i tehdy, když některou z odpovědí nelze zjistit.
+
+| Endpoint | Role | Účel |
+|---|---|---|
+| `GET /api/v1/parties/{id}/erasure` | ADMIN, DPO, COMPLIANCE | Co která služba smazala nebo ponechala a které neodpověděly |
+| `GET`, `POST /api/v1/parties/{id}/erasure-holds` | COMPLIANCE | Seznam právních blokací nebo nová blokace |
+| `POST /api/v1/parties/{id}/erasure-holds/{holdId}/release` | COMPLIANCE | Uvolnění blokace |
+
 ## Chybový model
 
 Jednotný přes `openbank-libs.api.error.ApiError`, mapovaný v `ExceptionMappers`.

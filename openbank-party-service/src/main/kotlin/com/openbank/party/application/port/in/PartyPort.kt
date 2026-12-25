@@ -201,7 +201,9 @@ interface PartyUseCase {
      * enabling the onboarding cockpit KPI tiles and per-stage board views (ADR-0068).
      */
     suspend fun listParties(page: Int, size: Int, status: PartyStatus? = null): Map<String, Any>
-    suspend fun eraseParty(cmd: ErasePartyCommand)
+
+    /** Erases every id that merges have tied to this party, and returns them. */
+    suspend fun eraseParty(cmd: ErasePartyCommand): Set<UUID>
 
     /**
      * ADR-0179: retire a duplicate identity into a surviving party. Returns the retired party.
