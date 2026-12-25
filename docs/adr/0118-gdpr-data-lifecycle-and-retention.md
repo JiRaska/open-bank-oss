@@ -166,3 +166,40 @@ card-issuance-service contributions via `GdprAggregationAdapter` (best-effort cr
 - ADR-0086 (customer payment non-repudiation — audit chain retention)
 - GDPR Art. 17(3)(b) — erasure exemption for legal obligations
 - AML Act No. 253/2008 §16 (Czech AML — retention after relationship end)
+
+## Amendment 2026-12-24: every service declares and reports its erasure (#15755)
+
+Section 4 listed three consumers. Ten more services held party data and did nothing on `PARTY_ERASED`, and
+nothing showed it: an event without a consumer raises no error.
+
+1. **Declaration.** `openbank-libs/governance/erasure-handling.yaml` says for every service that holds
+   personal data whether it consumes the event, retains by decision, holds nothing, or is a known gap. The
+   gate `erasure-handling-declared` derives the scope from `governance.yaml` and the migrations. The set of known gaps may
+   only shrink.
+2. **Answer.** A consumer publishes `PartyErasureReported` on `openbank.party.erasure-outcomes`: per dataset
+   `ERASED`, `ANONYMISED`, `RETAINED` (with the decision that allows it and, where it is known, the end date),
+   `RETAINED_PENDING_DECISION` or `NOTHING_HELD`. Party-service compares the answers with the services it
+   expects and alerts on a missing one. The ten consumers that existed before this amendment do not report yet.
+3. **Precondition.** An erasure is refused while the party has an open account, open credit, an unfinished
+   protected-account request or a legal hold, and when any of these cannot be established.
+4. **No invented periods.** Where no retention period is decided, the service keeps the data and answers
+   `RETAINED_PENDING_DECISION`.
+
+Section 4 stands for audit, ledger and transaction: they do not subscribe.
+
+Evidence per service, read from the migrations and service documents on 2026-12-24:
+
+| Service | Personal data | Decided basis | On erasure |
+|---|---|---|---|
+| consent | party id, IP address, user agent, IBAN, third-party identifiers | 5 years (service documents); analytics uses 3 | restrict; the length for IP address and user agent is open |
+| communication | none | not needed | nothing |
+| campaign | party id in enrolments, send log, recipients, journey intents | ADR-0240: wiped on `PARTY_ERASED`; `governance.yaml` says 5 years | stop contact and remove queued work; the history is kept until the conflict is decided |
+| lending | party id, income, age, residency, decline reviews | 7 years after closure for loans | retain loans; applications that never became a loan are open |
+| dispute | party id, free text, hash-chained evidence, complaints | this ADR says 5 years, the service documents 7 | open |
+| document | party reference, signers, rendered PDFs with name, address, IBAN | 10 years; ADR-0162 keeps signed and AML documents | open: start of the period, and documents that are not contracts |
+| pension, pension-fund | contracts, beneficiaries, death claims with third-party names and IBAN | ADR-0334: pension law per pack, none stated | open |
+| loyalty | party id in ledger, grants, outbox | ADR-0282: anonymise in place | anonymise |
+| referral | both party ids, link token, audit details | ADR-0310: 13 months | anonymise; the other party's row is open |
+
+Section 2 keeps KYC documents for 5 years after the relationship ends, while section 3 deletes them on
+erasure. This amendment does not resolve that; it is an owner decision.

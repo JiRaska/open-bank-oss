@@ -43,6 +43,15 @@ consent-service je **money-path služba** (`rules.yaml: money_path_services`) a 
 
 Žádná data neopouštějí region EU/EHP.
 
+### Výmaz party (`PARTY_ERASED`)
+
+Služba ponechává souhlasy a jejich účty jako důkaz po dobu uvedenou níže a hlásí je jako ponechané. Jako
+**ponechané, čeká na rozhodnutí** (issue #15755) hlásí IP adresu a user agent souhlasu a suppressions (námitky
+proti kontaktu). Výmaz neodvolá aktivní souhlas.
+
+Odpověď jde do `openbank.party.erasure-outcomes`; když chybí, party-service vyvolá alert. Neúspěšný výmaz nic
+nezmění, odloží se do `openbank.dlq.consent.party-events-in` a dá se přehrát. Viz `docs/runbooks/party-erasure.md`.
+
 ### Retence (čl. 5(1)(e))
 
 | Stav | Retence |

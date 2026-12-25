@@ -22,6 +22,15 @@
 - **Smlouva** (čl. 6(1)(b)) — generování a uchovávání smluv/výpisů je nezbytné pro plnění bankovní smlouvy.
 - **Právní povinnost** (čl. 6(1)(c)) — uchovávání dokumentů/důkazů.
 
+### Výmaz party (`PARTY_ERASED`)
+
+Zatím se nic nemaže. Dokumenty s dokončeným podpisem se hlásí jako ponechané (10 let, ADR-0162). Ostatní dokumenty
+a podpisové procesy se hlásí jako **ponechané, čeká na rozhodnutí** (issue #15755): není rozhodnuto, které
+nepodepsané dokumenty lze smazat, ani od kdy běží 10 let.
+
+Odpověď jde do `openbank.party.erasure-outcomes`; když chybí, party-service vyvolá alert. Neúspěšný běh se odloží do
+`openbank.dlq.document.party-events-in` a dá se přehrát. Viz `docs/runbooks/party-erasure.md`.
+
 ### Uchovávaná osobní data
 
 | Data | Role | Zdroj |

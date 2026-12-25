@@ -115,6 +115,18 @@ public final class com/openbank/libs/testing/evidence/TestInfrastructureEvidence
 	public static synthetic fun record$default (Lcom/openbank/libs/testing/evidence/TestInfrastructureEvidence;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/time/Instant;Ljava/lang/String;ILjava/lang/Object;)V
 }
 
+public final class com/openbank/libs/testing/gdpr/PartyErasureProbe {
+	public fun <init> (Lio/smallrye/reactive/messaging/memory/InMemoryConnector;Ljavax/sql/DataSource;)V
+	public final fun count (Ljava/lang/String;[Ljava/lang/Object;)J
+	public final fun erase (Ljava/util/UUID;Ljava/time/Instant;)Ljava/util/Map;
+	public static synthetic fun erase$default (Lcom/openbank/libs/testing/gdpr/PartyErasureProbe;Ljava/util/UUID;Ljava/time/Instant;ILjava/lang/Object;)Ljava/util/Map;
+	public final fun eraseDuringWrite (Ljava/util/UUID;Ljava/lang/String;)V
+	public final fun reportsWhileWritesFail (Ljava/lang/String;Ljava/util/UUID;)I
+	public final fun update (Ljava/lang/String;[Ljava/lang/Object;)V
+	public final fun whileChanging (Ljava/lang/String;Ljava/util/UUID;Lkotlin/jvm/functions/Function0;)V
+	public final fun writeDuringErasure (Ljava/util/UUID;Lkotlin/jvm/functions/Function0;)V
+}
+
 public final class com/openbank/libs/testing/lock/NoOpClusterLock : com/openbank/libs/persistence/lock/ClusterLock {
 	public fun <init> ()V
 	public fun tryRunExclusively (Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
