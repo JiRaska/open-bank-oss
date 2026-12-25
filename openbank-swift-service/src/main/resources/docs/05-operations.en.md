@@ -284,6 +284,9 @@ first, so it comes before the rejection.
 and every MT103 is rejected with `TECHNICAL_ERROR` after about 7 minutes. Keep the grant in place until
 the last pod of this version is gone when rolling back.
 
+Order with sanctions-service: the swift-service version that reads `truncated` goes live first, then the
+sanctions-service version that sends it.
+
 An MT103 is stored together with its first retry time (`debtor_standing_next_at`, 5 minutes ahead), so a
 message whose release broke off, for example in a restart, is picked up by the same sweep. A `VALIDATED`
 message with NULL there is held for another reason, or is older than this check, and is never picked up. A message with

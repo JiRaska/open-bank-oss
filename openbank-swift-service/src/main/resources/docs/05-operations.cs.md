@@ -274,6 +274,9 @@ dřív než dojde k odmítnutí.
 MT103 skončí asi po 7 minutách jako `REJECTED` s důvodem `TECHNICAL_ERROR`. Při návratu nechte oprávnění
 v platnosti, dokud neskončí poslední pod této verze.
 
+Pořadí se sanctions-service: nejdřív verze swift-service, která čte `truncated`, potom verze
+sanctions-service, která ho posílá.
+
 MT103 se ukládá rovnou s časem prvního opakování (`debtor_standing_next_at`, za 5 minut), takže zprávu,
 jejíž zpracování se přerušilo, třeba restartem, převezme stejný plánovač. Zpráva `VALIDATED` s NULL
 čeká z jiného důvodu, nebo je starší než tato kontrola, a plánovač ji nikdy nevezme. Zpráva s vyplněným `scheme_dispatched_at` se

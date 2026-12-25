@@ -19,6 +19,7 @@ import com.openbank.swift.application.port.out.SanctionsScreeningPort
 import com.openbank.swift.application.port.out.SchemeGatewayPort
 import com.openbank.swift.application.port.out.SchemeGatewayUnavailableException
 import com.openbank.swift.application.port.out.SchemeSubmissionOutcome
+import com.openbank.swift.application.port.out.ScreenedName
 import com.openbank.swift.application.port.out.ScreeningUnavailableException
 import com.openbank.swift.application.port.out.SettlementOutcome
 import com.openbank.swift.application.port.out.SettlementPort
@@ -58,7 +59,7 @@ class SwiftServiceDebtorStandingTest {
     private val objectMapper = ObjectMapper().apply { findAndRegisterModules() }
     private val screeningPort = mockk<SanctionsScreeningPort>().also {
         coEvery { it.screen(any(), any(), any()) } answers {
-            ScreeningResult(firstArg(), secondArg(), ScreeningMatchStatus.CLEAR, 0.0, null)
+            ScreenedName(ScreeningResult(firstArg(), secondArg(), ScreeningMatchStatus.CLEAR, 0.0, null))
         }
     }
     private val amlCasePort = mockk<AmlCasePort>().also { coEvery { it.openCase(any()) } returns Unit }

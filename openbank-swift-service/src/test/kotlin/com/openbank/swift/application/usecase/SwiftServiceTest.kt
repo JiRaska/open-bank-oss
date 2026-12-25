@@ -18,6 +18,7 @@ import com.openbank.swift.application.port.out.SanctionsScreeningPort
 import com.openbank.swift.application.port.out.SchemeGatewayPort
 import com.openbank.swift.application.port.out.SchemeGatewayUnavailableException
 import com.openbank.swift.application.port.out.SchemeSubmissionOutcome
+import com.openbank.swift.application.port.out.ScreenedName
 import com.openbank.swift.application.port.out.ScreeningUnavailableException
 import com.openbank.swift.application.port.out.SettlementOutcome
 import com.openbank.swift.application.port.out.SettlementPort
@@ -57,7 +58,7 @@ class SwiftServiceTest {
     }
     private val screeningPort = mockk<SanctionsScreeningPort>().also {
         coEvery { it.screen(any(), any(), any()) } answers {
-            ScreeningResult(firstArg(), secondArg(), ScreeningMatchStatus.CLEAR, 0.0, null)
+            ScreenedName(ScreeningResult(firstArg(), secondArg(), ScreeningMatchStatus.CLEAR, 0.0, null))
         }
     }
     private val amlCasePort = mockk<AmlCasePort>().also { coEvery { it.openCase(any()) } returns Unit }
@@ -291,7 +292,9 @@ class SwiftServiceTest {
             coEvery { repo.findByIdempotencyKey("idem-1") } returns null
             coEvery { repo.save(match { it.status == SwiftStatus.VALIDATED }, any()) } answers { firstArg() }
             coEvery { screeningPort.screen(any(), ScreeningRole.CREDITOR, any()) } answers {
-                ScreeningResult(firstArg(), ScreeningRole.CREDITOR, ScreeningMatchStatus.HIT, 0.97, "LISTED PARTY")
+                ScreenedName(
+                    ScreeningResult(firstArg(), ScreeningRole.CREDITOR, ScreeningMatchStatus.HIT, 0.97, "LISTED PARTY"),
+                )
             }
             val case = slot<OpenAmlCaseCommand>()
             coEvery { amlCasePort.openCase(capture(case)) } returns Unit
@@ -315,7 +318,15 @@ class SwiftServiceTest {
         coEvery { repo.findByIdempotencyKey("idem-1") } returns null
         coEvery { repo.save(match { it.status == SwiftStatus.VALIDATED }, any()) } answers { firstArg() }
         coEvery { screeningPort.screen(any(), ScreeningRole.DEBTOR, any()) } answers {
-            ScreeningResult(firstArg(), ScreeningRole.DEBTOR, ScreeningMatchStatus.POTENTIAL_HIT, 0.7, "NEAR MATCH")
+            ScreenedName(
+                ScreeningResult(
+                    firstArg(),
+                    ScreeningRole.DEBTOR,
+                    ScreeningMatchStatus.POTENTIAL_HIT,
+                    0.7,
+                    "NEAR MATCH",
+                ),
+            )
         }
 
         val result = serviceWithFlag.send(command())

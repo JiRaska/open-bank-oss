@@ -364,6 +364,8 @@ the same rule sepa-payment, domestic-payment and fx-service use.
 - **sanctions-service unreachable** (after retry, timeout and circuit breaker): fails closed. The
   message stays `VALIDATED` and a MEDIUM `SCREENING_UNAVAILABLE` case is opened. An unknown or
   missing status parses as ESCALATED, which blocks.
+- **Screening flagged as incomplete** (`truncated`, #15724): the message stays `VALIDATED` with a HIGH
+  case for a person. A BLOCK stays a BLOCK.
 
 **STRIDE**
 - **Tampering / elevation:** a sanctioned beneficiary can no longer be paid by sending MT103 to this
