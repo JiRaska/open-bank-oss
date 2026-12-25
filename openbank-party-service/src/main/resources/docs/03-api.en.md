@@ -152,6 +152,15 @@ DELETE /api/v1/parties/{id}
 
 Anonymises all PII (legal name → `ANONYMIZED`, email → random `erased-<uuid>@erased.invalid` tombstone, phone/address/dob/nationality/taxId/registrationNumber → null), sets `status=CLOSED`, and emits `PARTY_ERASED`. The tombstone email preserves the unique constraint without being correlatable back to the subject.
 
+Answers **409** and erases nothing while the party has an open account, open credit, an unfinished protected-account
+request or a legal hold. An answer that cannot be established refuses the erasure as well.
+
+| Endpoint | Role | Purpose |
+|---|---|---|
+| `GET /api/v1/parties/{id}/erasure` | ADMIN, DPO, COMPLIANCE | What each service erased or kept, and which have not answered |
+| `GET`, `POST /api/v1/parties/{id}/erasure-holds` | COMPLIANCE | List or place a legal hold |
+| `POST /api/v1/parties/{id}/erasure-holds/{holdId}/release` | COMPLIANCE | Release a hold |
+
 ## Error model
 
 Unified via `openbank-libs.api.error.ApiError`, mapped in `ExceptionMappers`.

@@ -88,6 +88,11 @@ quarkus:
       url: ${ACCOUNT_SERVICE_URL:http://account-service.accounts:8100}
       connect-timeout: 2000
       read-timeout: 5000
+    lending-service:
+      # GDPR Art. 17: open credit blocks an erasure (#15755). Fail-closed.
+      url: ${LENDING_SERVICE_URL:http://lending-service.lending:8126}
+      connect-timeout: 2000
+      read-timeout: 5000
     transaction-service:
       # GDPR Art. 20 portability export (ADR-0204 D2): transaction history per account.
       url: ${TRANSACTION_SERVICE_URL:http://transaction-service.payments:8102}
@@ -228,6 +233,19 @@ mp:
           deserializer: org.apache.kafka.common.serialization.StringDeserializer
         key:
           deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      # GDPR Art. 17 (#15755): what each service did about a PARTY_ERASED.
+      erasure-outcomes-in:
+        failure-strategy: dead-letter-queue
+        dead-letter-queue:
+          topic: openbank.dlq.party.erasure-outcomes-in
+          value:
+            serializer: org.apache.kafka.common.serialization.StringSerializer
+        connector: smallrye-kafka
+        topic: openbank.party.erasure-outcomes
+        value:
+          deserializer: org.apache.kafka.common.serialization.StringDeserializer
+        key:
+          deserializer: org.apache.kafka.common.serialization.StringDeserializer
       # Marketing-consent projection (ADR-0205 D4): the whole consent-service outbox topic,
       # filtered in-consumer to the fixed internal grantee id — see MarketingConsentEventConsumer.
       consent-events-in:
@@ -297,6 +315,34 @@ openbank:
     max-concurrent-scans: "${OPENBANK_MALWARE_SCANNER_MAX_CONCURRENT_SCANS:4}"
     queue-timeout: "${OPENBANK_MALWARE_SCANNER_QUEUE_TIMEOUT:5S}"
   party:
+    erasure:
+      # Every service that answers PARTY_ERASED on openbank.party.erasure-outcomes. A service is added in
+      # the PR that makes it answer; the gate erasure-handling-declared compares this list with
+      # openbank-libs/governance/erasure-handling.yaml.
+      expected-services: "openbank-campaign-service,openbank-consent-service,openbank-dispute-service,openbank-document-service,openbank-lending-service,openbank-loyalty-service,openbank-party-service,openbank-pension-service,openbank-referral-service"
+      # How long a service may take before the erasure counts as unanswered.
+      answer-within: "${PARTY_ERASURE_ANSWER_WITHIN:PT24H}"
+      monitor-every: "${PARTY_ERASURE_MONITOR_EVERY:5m}"
+      monitor-initial-delay: "${PARTY_ERASURE_MONITOR_INITIAL_DELAY:1m}"
+    # #16898: parties.tax_id moves from plaintext to an OpenBao Transit ciphertext bound to the party.
+    #   plaintext -> as before; needs no key
+    #   dual      -> writes both; needs the key, and the backfill may run
+    #   encrypted -> writes the ciphertext only; only after the backfill reports 0 unverified rows
+    # Rollout and rollback: docs/runbooks/0038-party-tax-id-encryption.md
+    tax-id:
+      storage-mode: "${PARTY_TAX_ID_STORAGE_MODE:plaintext}"
+      index-pepper: "${PARTY_TAX_ID_INDEX_PEPPER:}"
+      openbao:
+        address: "${PARTY_TAX_ID_OPENBAO_ADDRESS:}"
+        ca-file: "${PARTY_TAX_ID_OPENBAO_CA_FILE:}"
+        key: party-tax-id
+        role: party-tax-id
+      backfill:
+        enabled: "${PARTY_TAX_ID_BACKFILL_ENABLED:false}"
+        every: "${PARTY_TAX_ID_BACKFILL_EVERY:10m}"
+        initial-delay: "${PARTY_TAX_ID_BACKFILL_INITIAL_DELAY:2m}"
+        batch-size: 100
+        max-rows-per-run: 1000
     sandbox-mcp-native-age-exceptions: ${PARTY_SANDBOX_MCP_NATIVE_AGE_EXCEPTIONS:false}
     sandbox-mcp-native-age-policy: ${PARTY_SANDBOX_MCP_NATIVE_AGE_POLICY:false}
   authz:
@@ -360,6 +406,22 @@ authz:
     enforce: "${AUTHZ_FOUR_EYES_ENFORCE:false}"
 "%prod":
   quarkus:
+    # Calls to lending use its mTLS listener. This pod's own private-CA certificate is the client one.
+    tls:
+      lending-authority:
+        reload-period: 1h
+        key-store:
+          pem:
+            client:
+              cert: /mnt/internal-tls/tls.crt
+              key: /mnt/internal-tls/tls.key
+        trust-store:
+          pem:
+            certs: /mnt/internal-tls/ca.crt
+        protocols: TLSv1.3
+    rest-client:
+      lending-service:
+        tls-configuration-name: lending-authority
     http:
       # East-west mTLS: the 8443 listener must VALIDATE the caller's certificate, not merely offer
       # TLS. `quarkus.http.ssl.client-auth` is a BUILD-TIME property, so the container env

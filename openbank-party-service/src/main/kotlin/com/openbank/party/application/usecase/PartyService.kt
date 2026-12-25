@@ -50,6 +50,7 @@ import com.openbank.party.application.port.out.PartyWrite
 import com.openbank.party.application.port.out.PortabilityAggregationPort
 import com.openbank.party.domain.model.AmlStatus
 import com.openbank.party.domain.model.DocumentScanStatus
+import com.openbank.party.domain.model.ErasedPartyException
 import com.openbank.party.domain.model.KycStatus
 import com.openbank.party.domain.model.MandateAuthority
 import com.openbank.party.domain.model.MandateStatus
@@ -121,6 +122,11 @@ internal fun splitBirthDate(term: String): Pair<List<String>, String> {
     return dates.map { it.toString() } to term.removeRange(match.range).trim().replace(Regex("""\s+"""), " ")
 }
 
+/** CLOSED is set by the erasure only. */
+private fun refuseErased(party: Party) {
+    if (party.status == PartyStatus.CLOSED) throw ErasedPartyException()
+}
+
 /** A party in either terminal state is outside the world a mandate describes (ADR-0284 D3). */
 private val MANDATE_INELIGIBLE = setOf(PartyStatus.CLOSED, PartyStatus.MERGED)
 
@@ -167,6 +173,8 @@ class PartyService : PartyUseCase {
     @Inject lateinit var accountGuard: PartyAccountGuardPort
 
     @Inject lateinit var protectionGuard: PartyProtectionGuardPort
+
+    @Inject lateinit var erasure: PartyErasureService
 
     @Inject lateinit var marketingConsentForwarding: MarketingConsentForwardingPort
 
@@ -272,6 +280,9 @@ class PartyService : PartyUseCase {
     override suspend fun updateMarketingConsent(cmd: UpdateMarketingConsentCommand): Party {
         val party = partyRepo.findById(cmd.id) ?: throw PartyNotFoundException(cmd.id)
         if (cmd.marketingConsent) {
+            // Before consent-service records anything. An erasure that starts after this check is covered by
+            // the projection, which revokes the grant. Opting out is never refused.
+            refuseErased(party)
             marketingConsentForwarding.grant(cmd.id)
         } else {
             val tracked = marketingConsentTracking.findByPartyId(cmd.id)
@@ -405,6 +416,7 @@ class PartyService : PartyUseCase {
 
     override suspend fun updateParty(cmd: UpdatePartyCommand): Party {
         val result = partyRepo.modify(cmd.id) { party ->
+            refuseErased(party)
             val updated = party.copy(
                 email = cmd.email ?: party.email,
                 phone = cmd.phone ?: party.phone,
@@ -445,7 +457,8 @@ class PartyService : PartyUseCase {
     }
 
     override suspend fun exportPartyData(id: UUID): PartyGdprExport {
-        val party = partyRepo.findById(id) ?: throw PartyNotFoundException(id)
+        // A value that cannot be opened fails the export: an access response without it would look complete.
+        val party = partyRepo.findById(id)?.copy(taxId = partyRepo.revealTaxId(id)) ?: throw PartyNotFoundException(id)
         val documents = documentRepo.findByPartyId(id)
         val kycData = gdprAggregation.fetchKycData(id)
         val cardData = gdprAggregation.fetchCardData(id)
@@ -621,12 +634,9 @@ class PartyService : PartyUseCase {
         else -> PartyStatus.PENDING_KYC
     }
 
-    override suspend fun eraseParty(cmd: ErasePartyCommand) {
+    override suspend fun eraseParty(cmd: ErasePartyCommand): Set<UUID> {
         partyRepo.findById(cmd.id) ?: throw PartyNotFoundException(cmd.id)
-        // GDPR Art. 17: delete binary document files before anonymizing the party row.
-        // Order matters: files first (they carry biometric PII), then anonymize identity.
-        documentFileRepo.deleteByPartyId(cmd.id)
-        partyRepo.anonymize(cmd.id, PartyEvents.erased(cmd.id, Instant.now(clock)))
+        return erasure.erase(cmd.id)
     }
 
     /**
@@ -683,11 +693,11 @@ class PartyService : PartyUseCase {
             )
         }
 
-        // Re-checked on the LOCKED row: the checks above ran on an unlocked read, and a
-        // concurrent merge or erasure of the same source must not be overwritten by this one.
-        val result = partyRepo.modify(source.id) { current ->
-            if (current.status == PartyStatus.MERGED || current.status == PartyStatus.CLOSED) {
-                throw PartyMergeRejectedException("Party ${current.id} changed to ${current.status} during the merge")
+        // Re-checked on the LOCKED rows: the checks above ran on an unlocked read. A concurrent merge or
+        // erasure of the source must not be overwritten, and nobody may join a party that is being erased.
+        val result = partyRepo.retire(source.id, target.id) { current, survivor ->
+            listOf(current, survivor).find { it.status == PartyStatus.MERGED || it.status == PartyStatus.CLOSED }?.let {
+                throw PartyMergeRejectedException("Party ${it.id} changed to ${it.status} during the merge")
             }
             val merged = current.copy(
                 status = PartyStatus.MERGED,
@@ -733,7 +743,8 @@ class PartyService : PartyUseCase {
     override suspend fun getMyParty(keycloakSub: String): Party? = partyRepo.findByKeycloakSub(keycloakSub)
 
     override suspend fun uploadDocument(cmd: UploadDocumentCommand): PartyDocumentFile {
-        partyRepo.findById(cmd.partyId) ?: throw PartyNotFoundException(cmd.partyId)
+        // Before the file goes to the scanner; the insert asks again under the lock.
+        refuseErased(partyRepo.findById(cmd.partyId) ?: throw PartyNotFoundException(cmd.partyId))
         val mimeType = DocumentContentPolicy.detectedMimeType(cmd.content)
             ?: throw UnsupportedDocumentContentException()
         val verdict = scan(cmd.content, "upload")

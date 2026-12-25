@@ -106,17 +106,35 @@ Flyway, neměnné forward-only skripty (`db/migration/`):
 | `party_id` | pseudonymní identifikátor |
 | `pep_flag`, `risk_rating`, `fatca_status`, `crs_status` | zvláštní compliance metadata |
 
-Klasifikace dat služby je **restricted** (`governance.yaml`). **Rodné číslo se zde záměrně NEUKLÁDÁ** — zůstává šifrované v `pid-service`, nikdy se neduplikuje jako plaintext ani není vyhledatelné (GDPR minimalizace dat, scope poznámka ADR-0055).
+Klasifikace dat služby je **restricted** (`governance.yaml`). `tax_id` může obsahovat **rodné číslo** a je uložené čitelně, dokud neskončí zavedení šifrování; viz `06-compliance.md`, Minimalizace dat.
+
+| Sloupec (V32) | Obsah |
+|---|---|
+| `tax_id_ciphertext` | obálka Transit, při šifrování svázaná s id party |
+| `tax_id_blind_index`, `tax_id_index_key_version` | klíčovaný HMAC normalizované hodnoty pro přesné hledání |
+| `tax_id_verified_at` | kdy se šifrovaný text otevřel a shodoval se s `tax_id` |
 
 ## Výmaz (GDPR čl. 17)
 
 `PartyRepositoryImpl.anonymize(id)` v transakci:
 - `legal_name = "ANONYMIZED"`
 - `email = "erased-<random-uuid>@erased.invalid"` (zachová splnitelnost UNIQUE omezení, nekorelovatelné)
-- `phone, trading_name, date_of_birth, nationality, tax_id, registration_number, address_*` → null
+- `phone, trading_name, date_of_birth, nationality, tax_id*, registration_number, address_*` → null
 - `status = CLOSED`, `updated_at = now()`
 
-Poté se emituje `PARTY_ERASED`, aby downstream konzumenti mohli vymazat své projekce.
+Stejná transakce smaže nahrané soubory, uložené příjemce a projekci marketingového souhlasu, zapíše, které služby
+musí odpovědět, a vloží `PARTY_ERASED` do outboxu. Výmaz se odmítne, dokud má party otevřený účet, otevřený úvěr,
+nedokončenou žádost o chráněný účet nebo právní blokaci.
+
+`party_documents`, `party_aml_profiles`, `party_mandates`, `party_statutory_representation_rules` a
+`mcp_native_passkey_age_exception_audit` **zůstávají**, protože pro ně není rozhodnuta doba uchování. Výmaz je
+hlásí jako `RETAINED_PENDING_DECISION`.
+
+| Tabulka | Obsah |
+|---|---|
+| `party_erasure_holds` | Právní blokace s kódem důvodu a číslem případu |
+| `party_erasure_requests` | Poslední výmaz party a služby, které musí odpovědět |
+| `party_erasure_outcomes` | Poslední odpověď každé služby: datové sady, akce a počty, bez osobních údajů |
 
 ## Retence
 

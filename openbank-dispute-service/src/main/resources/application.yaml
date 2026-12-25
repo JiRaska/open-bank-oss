@@ -70,6 +70,14 @@ quarkus:
         verification: none
       enabled: false
 "%test":
+  mp:
+    messaging:
+      incoming:
+        party-events-in:
+          connector: smallrye-in-memory
+      outgoing:
+        erasure-outcomes-out:
+          connector: smallrye-in-memory
   quarkus:
     oidc:
       enabled: false
@@ -102,11 +110,29 @@ mp:
         ssl.truststore.type: ${KAFKA_SSL_TRUSTSTORE_TYPE:PKCS12}
         ssl.truststore.password: ${KAFKA_SSL_TRUSTSTORE_PASSWORD:}
     outgoing:
+      # What this service did with the data of an erased party; party-service alerts on a missing answer.
+      erasure-outcomes-out:
+        connector: smallrye-kafka
+        topic: openbank.party.erasure-outcomes
+        value:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
       dispute-outbox-out:
         connector: smallrye-kafka
         client.id: dispute-outbox-service-${quarkus.uuid}
         topic: openbank.dispute.events
         value.serializer: org.apache.kafka.common.serialization.StringSerializer
+    incoming:
+      # GDPR Art. 17 (#15755). A failed erasure is parked and can be replayed: every step can be repeated.
+      party-events-in:
+        connector: smallrye-kafka
+        topic: openbank.party.events
+        failure-strategy: dead-letter-queue
+        dead-letter-queue:
+          topic: openbank.dlq.dispute.party-events-in
+          value:
+            serializer: org.apache.kafka.common.serialization.StringSerializer
+        value:
+          deserializer: org.apache.kafka.common.serialization.StringDeserializer
 
 # OPA sidecar (ADR-0034). Advisory mode by default.
 opa:

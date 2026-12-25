@@ -44,6 +44,15 @@ This service stores only the pseudonymous `party_id` plus loan economics and the
 - → **Kafka `openbank.lending.events`** (audit / analytics): event payload with `loanId`, `partyId`, amounts — same controller.
 - No data leaves the EU/EEA region.
 
+### Erasure of a party (`PARTY_ERASED`)
+
+Loans and the applications they came from are reported as kept (7 years after the loan is closed or written off).
+Applications that never became a loan, and requests to review a decline, are reported as **kept, decision pending**
+(issue #15755).
+
+The answer goes to `openbank.party.erasure-outcomes`; party-service alerts when it is missing. A failed run is parked
+in `openbank.dlq.lending.party-events-in` and can be replayed. See `docs/runbooks/party-erasure.md`.
+
 ### Retention (Art. 5(1)(e))
 
 | Loan status | Retention |

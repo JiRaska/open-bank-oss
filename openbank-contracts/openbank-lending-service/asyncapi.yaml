@@ -1,0 +1,688 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+
+asyncapi: 3.0.0
+info:
+  title: OpenBank Lending Service events
+  version: 1.0.0
+  description: |
+    Credit application, loan and ledger backfill events, and the answer to a party erasure.
+  license:
+    name: Apache-2.0
+    url: https://www.apache.org/licenses/LICENSE-2.0
+defaultContentType: application/json
+servers:
+  sandbox:
+    host: openbank-cluster-kafka-bootstrap.messaging.svc:9093
+    protocol: kafka-secure
+    description: mTLS Kafka, with this service's own KafkaUser.
+x-openbank-not-published:
+  lending.allowance.posting: The publisher posts this outbox row to the ledger over REST; only the loan.provisioned it carries reaches the topic.
+channels:
+  lendingEvents:
+    address: openbank.lending.events
+    description: |
+      Outbox-relayed: `ce-type` names the event. Only some bodies repeat it as `eventType`, so read
+      the header. The loan exposure fact on this topic has its own schema,
+      `schema/loan-exposure-fact-v1.schema.json`. Retention and partitions are owned by the KafkaTopic.
+    messages:
+      CreditApplicationTransition:
+        $ref: '#/components/messages/CreditApplicationTransition'
+      CreditApplicationTransitionRefused:
+        $ref: '#/components/messages/CreditApplicationTransitionRefused'
+      CreditApplicationFourEyesSlaEscalation:
+        $ref: '#/components/messages/CreditApplicationFourEyesSlaEscalation'
+      CreditDecisionEvaluated:
+        $ref: '#/components/messages/CreditDecisionEvaluated'
+      CreditDeclineReviewRequested:
+        $ref: '#/components/messages/CreditDeclineReviewRequested'
+      CreditDeclineReviewConfirmed:
+        $ref: '#/components/messages/CreditDeclineReviewConfirmed'
+      CreditDeclineReviewOverturned:
+        $ref: '#/components/messages/CreditDeclineReviewOverturned'
+      CreditLoanTransition:
+        $ref: '#/components/messages/CreditLoanTransition'
+      LoanDisbursed:
+        $ref: '#/components/messages/LoanDisbursed'
+      LoanRescheduled:
+        $ref: '#/components/messages/LoanRescheduled'
+      LoanStageChanged:
+        $ref: '#/components/messages/LoanStageChanged'
+      LoanProvisioned:
+        $ref: '#/components/messages/LoanProvisioned'
+      LoanWrittenOff:
+        $ref: '#/components/messages/LoanWrittenOff'
+      LoanWithdrawn:
+        $ref: '#/components/messages/LoanWithdrawn'
+      LoanAccelerated:
+        $ref: '#/components/messages/LoanAccelerated'
+      LendingLedgerBackfillTransition:
+        $ref: '#/components/messages/LendingLedgerBackfillTransition'
+      LendingLedgerBackfillVoidTransition:
+        $ref: '#/components/messages/LendingLedgerBackfillVoidTransition'
+  partyErasureOutcomes:
+    address: openbank.party.erasure-outcomes
+    description: |
+      This service's answer to one PARTY_ERASED: per dataset, what was erased, anonymised or kept and
+      why. Counts and dataset names only, no personal data. The producer is a direct emitter
+      (ErasureReportJson in openbank-libs-runtime), so the body carries `eventType`.
+      Records have no key. party-service is the consumer; a redelivered erasure may repeat a report.
+    messages:
+      partyErasureReported:
+        contentType: application/json
+        payload:
+          type: object
+          required: [eventType, service, partyId, erasedAt, occurredAt, items]
+          properties:
+            eventType: { type: string, const: PartyErasureReported }
+            service: { type: string }
+            partyId: { type: string, format: uuid }
+            erasedAt: { type: string, format: date-time, description: Copied from the PARTY_ERASED this answers. }
+            occurredAt: { type: string, format: date-time }
+            items:
+              type: array
+              minItems: 1
+              items:
+                type: object
+                required: [dataset, action, records]
+                properties:
+                  dataset: { type: string }
+                  action: { type: string, enum: [ERASED, ANONYMISED, RETAINED, RETAINED_PENDING_DECISION, NOTHING_HELD] }
+                  records: { type: integer, minimum: 0 }
+                  basis: { type: string }
+                  retainUntil: { type: string, format: date }
+operations:
+  publishLendingEvents:
+    action: send
+    channel:
+      $ref: '#/channels/lendingEvents'
+    messages:
+      - $ref: '#/channels/lendingEvents/messages/CreditApplicationTransition'
+      - $ref: '#/channels/lendingEvents/messages/CreditApplicationTransitionRefused'
+      - $ref: '#/channels/lendingEvents/messages/CreditApplicationFourEyesSlaEscalation'
+      - $ref: '#/channels/lendingEvents/messages/CreditDecisionEvaluated'
+      - $ref: '#/channels/lendingEvents/messages/CreditDeclineReviewRequested'
+      - $ref: '#/channels/lendingEvents/messages/CreditDeclineReviewConfirmed'
+      - $ref: '#/channels/lendingEvents/messages/CreditDeclineReviewOverturned'
+      - $ref: '#/channels/lendingEvents/messages/CreditLoanTransition'
+      - $ref: '#/channels/lendingEvents/messages/LoanDisbursed'
+      - $ref: '#/channels/lendingEvents/messages/LoanRescheduled'
+      - $ref: '#/channels/lendingEvents/messages/LoanStageChanged'
+      - $ref: '#/channels/lendingEvents/messages/LoanProvisioned'
+      - $ref: '#/channels/lendingEvents/messages/LoanWrittenOff'
+      - $ref: '#/channels/lendingEvents/messages/LoanWithdrawn'
+      - $ref: '#/channels/lendingEvents/messages/LoanAccelerated'
+      - $ref: '#/channels/lendingEvents/messages/LendingLedgerBackfillTransition'
+      - $ref: '#/channels/lendingEvents/messages/LendingLedgerBackfillVoidTransition'
+  publishPartyErasureOutcome:
+    action: send
+    channel:
+      $ref: '#/channels/partyErasureOutcomes'
+    messages:
+      - $ref: '#/channels/partyErasureOutcomes/messages/partyErasureReported'
+components:
+  messages:
+    CreditApplicationTransition:
+      name: credit.application.transition
+      contentType: application/json
+      description: >-
+        An application moved between states.
+      payload:
+        type: object
+        required:
+          - eventType
+          - aggregateType
+          - aggregateId
+          - loanApplicationId
+          - partyId
+          - fromState
+          - toState
+          - reason
+          - packVersion
+          - actorId
+          - actorKind
+          - occurredAt
+          - correlationId
+          - sourceService
+        properties:
+          eventType: { type: string }
+          aggregateType: { type: string }
+          aggregateId: { type: string, format: uuid }
+          loanApplicationId: { type: string, format: uuid }
+          partyId: { type: string, format: uuid }
+          fromState: { type: string }
+          toState: { type: string }
+          reason: { type: string }
+          predecessorApplicationId: { type: string, format: uuid }
+          packVersion: { type: [integer, "null"] }
+          actorId: { type: string }
+          actorKind: { type: string }
+          occurredAt: { type: string, format: date-time }
+          correlationId: { type: string, format: uuid }
+          sourceService: { type: string, const: lending }
+    CreditApplicationTransitionRefused:
+      name: credit.application.transition.refused
+      x-openbank-hand-built: true
+      contentType: application/json
+      description: >-
+        A command on an application was refused; nothing moved.
+      payload:
+        type: object
+        required:
+          - eventType
+          - aggregateType
+          - aggregateId
+          - loanApplicationId
+          - partyId
+          - state
+          - attemptedAction
+          - outcome
+          - code
+          - packVersion
+          - actorId
+          - actorKind
+          - occurredAt
+          - correlationId
+          - sourceService
+        properties:
+          eventType: { type: string }
+          aggregateType: { type: string }
+          aggregateId: { type: string, format: uuid }
+          loanApplicationId: { type: string, format: uuid }
+          partyId: { type: string, format: uuid }
+          state: { type: string }
+          attemptedAction: { type: string }
+          outcome: { type: string }
+          code: { type: string }
+          packVersion: { type: [integer, "null"] }
+          actorId: { type: string }
+          actorKind: { type: string }
+          occurredAt: { type: string, format: date-time }
+          correlationId: { type: string, format: uuid }
+          sourceService: { type: string, const: lending }
+    CreditApplicationFourEyesSlaEscalation:
+      name: credit.application.four_eyes_sla_escalation
+      x-openbank-hand-built: true
+      contentType: application/json
+      description: >-
+        The four-eyes deadline passed without a decision.
+      payload:
+        type: object
+        required:
+          - eventType
+          - aggregateType
+          - aggregateId
+          - loanApplicationId
+          - partyId
+          - state
+          - reason
+          - packVersion
+          - actorId
+          - actorKind
+          - occurredAt
+          - correlationId
+          - sourceService
+        properties:
+          eventType: { type: string }
+          aggregateType: { type: string }
+          aggregateId: { type: string, format: uuid }
+          loanApplicationId: { type: string, format: uuid }
+          partyId: { type: string, format: uuid }
+          state: { type: string }
+          reason: { type: string }
+          packVersion: { type: [integer, "null"] }
+          actorId: { type: string }
+          actorKind: { type: string }
+          occurredAt: { type: string, format: date-time }
+          correlationId: { type: string, format: uuid }
+          sourceService: { type: string, const: lending }
+    CreditDecisionEvaluated:
+      name: credit.decision.evaluated
+      contentType: application/json
+      description: >-
+        The credit policy was evaluated.
+      payload:
+        type: object
+        required:
+          - eventType
+          - aggregateType
+          - aggregateId
+          - loanApplicationId
+          - partyId
+          - outcome
+          - priceBand
+          - policyVersions
+          - matchedRuleIds
+          - reasons
+          - inputSnapshotHash
+          - packVersion
+          - occurredAt
+          - correlationId
+          - sourceService
+        properties:
+          eventType: { type: string }
+          aggregateType: { type: string }
+          aggregateId: { type: string, format: uuid }
+          loanApplicationId: { type: string, format: uuid }
+          partyId: { type: string, format: uuid }
+          outcome: { type: string }
+          priceBand: { type: [string, "null"] }
+          policyVersions: { type: string }
+          matchedRuleIds: { type: string }
+          reasons: { type: string }
+          inputSnapshotHash: { type: string }
+          packVersion: { type: [integer, "null"] }
+          occurredAt: { type: string, format: date-time }
+          correlationId: { type: string, format: uuid }
+          sourceService: { type: string, const: lending }
+    CreditDeclineReviewRequested:
+      name: credit.decline_review.requested
+      x-openbank-hand-built: true
+      contentType: application/json
+      description: >-
+        A customer asked for a human review of a decline.
+      payload:
+        type: object
+        required:
+          - eventType
+          - schemaVersion
+          - aggregateType
+          - aggregateId
+          - loanApplicationId
+          - reviewId
+          - partyId
+          - reviewStatus
+          - actorId
+          - actorKind
+          - occurredAt
+          - correlationId
+          - sourceService
+          - engineOutcome
+          - engineReasonCodes
+          - policyVersions
+        properties:
+          eventType: { type: string }
+          schemaVersion: { type: integer }
+          aggregateType: { type: string }
+          aggregateId: { type: string, format: uuid }
+          loanApplicationId: { type: string, format: uuid }
+          reviewId: { type: string, format: uuid }
+          partyId: { type: string, format: uuid }
+          reviewStatus: { type: string }
+          actorId: { type: string }
+          actorKind: { type: string }
+          occurredAt: { type: string, format: date-time }
+          correlationId: { type: string, format: uuid }
+          sourceService: { type: string, const: lending }
+          engineOutcome: { type: [string, "null"] }
+          engineReasonCodes: { type: [array, "null"], items: { type: string } }
+          policyVersions: { type: [string, "null"] }
+    CreditDeclineReviewConfirmed:
+      name: credit.decline_review.confirmed
+      x-openbank-hand-built: true
+      contentType: application/json
+      description: >-
+        A reviewer confirmed the decline.
+      payload:
+        type: object
+        required:
+          - eventType
+          - schemaVersion
+          - aggregateType
+          - aggregateId
+          - loanApplicationId
+          - reviewId
+          - partyId
+          - reviewStatus
+          - actorId
+          - actorKind
+          - occurredAt
+          - correlationId
+          - sourceService
+          - successorApplicationId
+        properties:
+          eventType: { type: string }
+          schemaVersion: { type: integer }
+          aggregateType: { type: string }
+          aggregateId: { type: string, format: uuid }
+          loanApplicationId: { type: string, format: uuid }
+          reviewId: { type: string, format: uuid }
+          partyId: { type: string, format: uuid }
+          reviewStatus: { type: string }
+          actorId: { type: string }
+          actorKind: { type: string }
+          occurredAt: { type: string, format: date-time }
+          correlationId: { type: string, format: uuid }
+          sourceService: { type: string, const: lending }
+          successorApplicationId: { type: [string, "null"], format: uuid }
+    CreditDeclineReviewOverturned:
+      name: credit.decline_review.overturned
+      x-openbank-hand-built: true
+      contentType: application/json
+      description: >-
+        A reviewer overturned the decline.
+      payload:
+        type: object
+        required:
+          - eventType
+          - schemaVersion
+          - aggregateType
+          - aggregateId
+          - loanApplicationId
+          - reviewId
+          - partyId
+          - reviewStatus
+          - actorId
+          - actorKind
+          - occurredAt
+          - correlationId
+          - sourceService
+          - successorApplicationId
+        properties:
+          eventType: { type: string }
+          schemaVersion: { type: integer }
+          aggregateType: { type: string }
+          aggregateId: { type: string, format: uuid }
+          loanApplicationId: { type: string, format: uuid }
+          reviewId: { type: string, format: uuid }
+          partyId: { type: string, format: uuid }
+          reviewStatus: { type: string }
+          actorId: { type: string }
+          actorKind: { type: string }
+          occurredAt: { type: string, format: date-time }
+          correlationId: { type: string, format: uuid }
+          sourceService: { type: string, const: lending }
+          successorApplicationId: { type: [string, "null"], format: uuid }
+    CreditLoanTransition:
+      name: credit.loan.transition
+      contentType: application/json
+      description: >-
+        A loan moved between states.
+      payload:
+        type: object
+        required:
+          - eventType
+          - aggregateType
+          - aggregateId
+          - loanId
+          - partyId
+          - fromState
+          - toState
+          - actorId
+          - reason
+          - occurredAt
+          - correlationId
+          - sourceService
+        properties:
+          eventType: { type: string }
+          aggregateType: { type: string }
+          aggregateId: { type: string, format: uuid }
+          loanId: { type: string, format: uuid }
+          partyId: { type: string, format: uuid }
+          fromState: { type: string }
+          toState: { type: string }
+          actorId: { type: string }
+          reason: { type: string }
+          occurredAt: { type: string, format: date-time }
+          correlationId: { type: string, format: uuid }
+          sourceService: { type: string, const: lending }
+    LoanDisbursed:
+      name: loan.disbursed
+      contentType: application/json
+      description: >-
+        A loan was paid out. The rate fields depend on whether the rate is fixed or floating.
+      payload:
+        type: object
+        required:
+          - aggregateType
+          - aggregateId
+          - loanId
+          - partyId
+          - principal
+          - rateType
+          - rateIndex
+          - spread
+          - resetFrequencyMonths
+          - nextResetDate
+          - occurredAt
+          - sourceService
+        properties:
+          aggregateType: { type: string }
+          aggregateId: { type: string, format: uuid }
+          loanId: { type: string, format: uuid }
+          partyId: { type: string, format: uuid }
+          contractNumber: { type: string }
+          principal: { type: string, description: Amount with its currency code }
+          rateType: { type: string }
+          rateIndex: { type: [string, "null"] }
+          spread: { type: [string, "null"] }
+          resetFrequencyMonths: { type: [integer, "null"] }
+          nextResetDate: { type: [string, "null"] }
+          occurredAt: { type: string, format: date-time }
+          sourceService: { type: string, const: lending }
+    LoanRescheduled:
+      name: loan.rescheduled
+      contentType: application/json
+      description: >-
+        The repayment schedule changed.
+      payload:
+        type: object
+        required:
+          - aggregateType
+          - aggregateId
+          - loanId
+          - partyId
+          - newPrincipal
+          - newNominalAnnualRate
+          - newTermPeriods
+          - principalForgiveness
+          - occurredAt
+          - sourceService
+        properties:
+          aggregateType: { type: string }
+          aggregateId: { type: string, format: uuid }
+          loanId: { type: string, format: uuid }
+          partyId: { type: string, format: uuid }
+          newPrincipal: { type: string, description: Amount with its currency code }
+          newNominalAnnualRate: { type: string }
+          newTermPeriods: { type: integer }
+          principalForgiveness: { type: string }
+          occurredAt: { type: string, format: date-time }
+          sourceService: { type: string, const: lending }
+    LoanStageChanged:
+      name: loan.stage_changed
+      contentType: application/json
+      description: >-
+        The IFRS 9 stage changed.
+      payload:
+        type: object
+        required:
+          - eventType
+          - aggregateType
+          - aggregateId
+          - loanId
+          - partyId
+          - previousStage
+          - newStage
+          - daysPastDue
+          - period
+          - asOf
+          - occurredAt
+          - sourceService
+        properties:
+          eventType: { type: string }
+          aggregateType: { type: string }
+          aggregateId: { type: string, format: uuid }
+          loanId: { type: string, format: uuid }
+          partyId: { type: string, format: uuid }
+          previousStage: { type: string }
+          newStage: { type: string }
+          daysPastDue: { type: integer }
+          period: { type: string }
+          asOf: { type: string, format: date }
+          occurredAt: { type: string, format: date-time }
+          sourceService: { type: string, const: lending }
+    LoanProvisioned:
+      name: loan.provisioned
+      contentType: application/json
+      description: >-
+        The expected credit loss changed.
+      payload:
+        type: object
+        required:
+          - aggregateType
+          - aggregateId
+          - loanId
+          - partyId
+          - period
+          - stage
+          - expectedCreditLoss
+          - delta
+          - occurredAt
+          - sourceService
+        properties:
+          aggregateType: { type: string }
+          aggregateId: { type: string, format: uuid }
+          loanId: { type: string, format: uuid }
+          partyId: { type: string, format: uuid }
+          period: { type: string }
+          stage: { type: string }
+          expectedCreditLoss: { type: string, description: Amount with its currency code }
+          delta: { type: string, description: Amount with its currency code }
+          occurredAt: { type: string, format: date-time }
+          sourceService: { type: string, const: lending }
+    LoanWrittenOff:
+      name: loan.written_off
+      contentType: application/json
+      description: >-
+        A loan was written off.
+      payload:
+        type: object
+        required:
+          - aggregateType
+          - aggregateId
+          - loanId
+          - partyId
+          - writtenOff
+          - writtenOffBy
+          - occurredAt
+          - sourceService
+        properties:
+          aggregateType: { type: string }
+          aggregateId: { type: string, format: uuid }
+          loanId: { type: string, format: uuid }
+          partyId: { type: string, format: uuid }
+          writtenOff: { type: string, description: Amount with its currency code }
+          writtenOffBy: { type: string }
+          occurredAt: { type: string, format: date-time }
+          sourceService: { type: string, const: lending }
+    LoanWithdrawn:
+      name: loan.withdrawn
+      x-openbank-hand-built: true
+      contentType: application/json
+      description: >-
+        The customer withdrew from the loan.
+      payload:
+        type: object
+        required:
+          - eventType
+          - aggregateType
+          - aggregateId
+          - loanId
+          - partyId
+          - occurredAt
+          - sourceService
+        properties:
+          eventType: { type: string }
+          aggregateType: { type: string }
+          aggregateId: { type: string, format: uuid }
+          loanId: { type: string, format: uuid }
+          partyId: { type: string, format: uuid }
+          occurredAt: { type: string, format: date-time }
+          sourceService: { type: string, const: lending }
+    LoanAccelerated:
+      name: loan.accelerated
+      x-openbank-hand-built: true
+      contentType: application/json
+      description: >-
+        The whole loan became due.
+      payload:
+        type: object
+        required:
+          - eventType
+          - aggregateType
+          - aggregateId
+          - loanId
+          - partyId
+          - occurredAt
+          - sourceService
+        properties:
+          eventType: { type: string }
+          aggregateType: { type: string }
+          aggregateId: { type: string, format: uuid }
+          loanId: { type: string, format: uuid }
+          partyId: { type: string, format: uuid }
+          occurredAt: { type: string, format: date-time }
+          sourceService: { type: string, const: lending }
+    LendingLedgerBackfillTransition:
+      name: lending.ledger_backfill.transition
+      contentType: application/json
+      description: >-
+        A ledger backfill request moved. No party data.
+      payload:
+        type: object
+        required:
+          - aggregateType
+          - aggregateId
+          - cutoverDate
+          - transition
+          - actor
+          - planHash
+          - loanCount
+          - legCount
+          - occurredAt
+          - sourceService
+        properties:
+          aggregateType: { type: string }
+          aggregateId: { type: string, format: uuid }
+          cutoverDate: { type: string, format: date }
+          transition: { type: string }
+          actor: { type: string }
+          planHash: { type: string }
+          loanCount: { type: integer }
+          legCount: { type: integer }
+          occurredAt: { type: string, format: date-time }
+          sourceService: { type: string, const: lending }
+    LendingLedgerBackfillVoidTransition:
+      name: lending.ledger_backfill_void.transition
+      contentType: application/json
+      description: >-
+        A ledger backfill void moved. No party data.
+      payload:
+        type: object
+        required:
+          - aggregateType
+          - aggregateId
+          - sourceRequestId
+          - voidDate
+          - idempotencyKey
+          - transition
+          - actor
+          - planHash
+          - loanCount
+          - legCount
+          - occurredAt
+          - sourceService
+        properties:
+          aggregateType: { type: string }
+          aggregateId: { type: string, format: uuid }
+          sourceRequestId: { type: string, format: uuid }
+          voidDate: { type: string, format: date }
+          idempotencyKey: { type: [string, "null"] }
+          transition: { type: string }
+          actor: { type: string }
+          planHash: { type: string }
+          loanCount: { type: integer }
+          legCount: { type: integer }
+          occurredAt: { type: string, format: date-time }
+          sourceService: { type: string, const: lending }

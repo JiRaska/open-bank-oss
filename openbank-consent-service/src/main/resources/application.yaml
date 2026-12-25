@@ -97,6 +97,12 @@ mp:
         ssl.truststore.type: ${KAFKA_SSL_TRUSTSTORE_TYPE:PKCS12}
         ssl.truststore.password: ${KAFKA_SSL_TRUSTSTORE_PASSWORD:}
     outgoing:
+      # What this service did with the data of an erased party; party-service alerts on a missing answer.
+      erasure-outcomes-out:
+        connector: smallrye-kafka
+        topic: openbank.party.erasure-outcomes
+        value:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
       consent-events-out:
         connector: smallrye-kafka
         client.id: consent-service-${quarkus.uuid}
@@ -105,6 +111,18 @@ mp:
           serializer: org.apache.kafka.common.serialization.StringSerializer
         key:
           serializer: org.apache.kafka.common.serialization.StringSerializer
+    incoming:
+      # GDPR Art. 17 (#15755). A failed erasure is parked and can be replayed: every step can be repeated.
+      party-events-in:
+        connector: smallrye-kafka
+        topic: openbank.party.events
+        failure-strategy: dead-letter-queue
+        dead-letter-queue:
+          topic: openbank.dlq.consent.party-events-in
+          value:
+            serializer: org.apache.kafka.common.serialization.StringSerializer
+        value:
+          deserializer: org.apache.kafka.common.serialization.StringDeserializer
 
 "%dev":
   quarkus:
@@ -119,6 +137,14 @@ mp:
       enabled: false
 
 "%test":
+  mp:
+    messaging:
+      incoming:
+        party-events-in:
+          connector: smallrye-in-memory
+      outgoing:
+        erasure-outcomes-out:
+          connector: smallrye-in-memory
   quarkus:
     datasource:
       reactive:

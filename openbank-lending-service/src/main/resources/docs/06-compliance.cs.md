@@ -44,6 +44,14 @@ Tato služba ukládá pouze pseudonymní `party_id` plus ekonomiku úvěru a ide
 - → **Kafka `openbank.lending.events`** (audit / analytika): payload události s `loanId`, `partyId`, částkami — stejný správce.
 - Žádná data neopouštějí region EU/EHP.
 
+### Výmaz party (`PARTY_ERASED`)
+
+Úvěry a žádosti, ze kterých vznikly, se hlásí jako ponechané (7 let po uzavření nebo odpisu úvěru). Žádosti, ze
+kterých úvěr nevznikl, a žádosti o přezkum zamítnutí se hlásí jako **ponechané, čeká na rozhodnutí** (issue #15755).
+
+Odpověď jde do `openbank.party.erasure-outcomes`; když chybí, party-service vyvolá alert. Neúspěšný běh se odloží do
+`openbank.dlq.lending.party-events-in` a dá se přehrát. Viz `docs/runbooks/party-erasure.md`.
+
 ### Retence (čl. 5(1)(e))
 
 | Stav úvěru | Retence |

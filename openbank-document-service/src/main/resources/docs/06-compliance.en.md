@@ -37,6 +37,15 @@
   status, content retained under WORM for the retention period.
 - **Restriction (Art. 18):** a document can be archived to remove it from active use without deletion.
 
+### Erasure of a party (`PARTY_ERASED`)
+
+Nothing is deleted yet. Documents with a completed signature are reported as kept (10 years, ADR-0162). All other
+documents and the signature ceremonies are reported as **kept, decision pending** (issue #15755): nobody has decided
+which unsigned documents may go, nor from which date the 10 years run.
+
+The answer goes to `openbank.party.erasure-outcomes`; party-service alerts when it is missing. A failed run is parked
+in `openbank.dlq.document.party-events-in` and can be replayed. See `docs/runbooks/party-erasure.md`.
+
 ### Retention (Art. 5(1)(e))
 `governance.yaml: retentionPolicy: 10 years`. `retain_until` is captured per document; automated
 retention/erasure enforcement is a tracked follow-up (see the threat model residual risks).
