@@ -26,6 +26,7 @@ from __future__ import annotations
 import fnmatch
 import os
 import pathlib
+import queue
 import re
 import shlex
 import shutil
@@ -35,6 +36,10 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 import yaml
+
+# Explicit, because PYTHONSAFEPATH=1 keeps this directory off sys.path.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from gatelib import hermetic_git_env  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 REGEN_REL = ".github/scripts/regen-derived.sh"
@@ -48,6 +53,11 @@ NOT_TRACED = {
 }
 # Extra arguments for the trace. --no-opa skips a proof that needs the opa binary and writes nothing.
 TRACE_ARGS = {"agents-opa-data": ["--no-opa"]}
+
+# These read all their sources, then prove the result with the opa binary. Where opa is not installed
+# (the CI gates job) that proof exits non-zero, and the reads made before it are still checked.
+NEEDS_OPA = {"case-collaboration-opa-data"}
+TREES = 2   # copies of the tree, and so generators traced at once
 
 AUDIT_HOOK = '''\
 import os, sys
@@ -165,7 +175,7 @@ def trace_one(tree: pathlib.Path, hook: pathlib.Path, name: str, command: str) -
     env.update(PYTHONPATH=str(hook), PYTHONDONTWRITEBYTECODE="1", REGEN_TRACE_LOG=str(log),
                REGEN_TRACE_ROOT=str(tree))
     p = subprocess.run(argv, cwd=tree, env=env, capture_output=True, text=True, timeout=240)
-    if p.returncode:
+    if p.returncode and not (name in NEEDS_OPA and shutil.which("opa") is None):
         raise ScopeError(f"{name} exited {p.returncode} in the trace: {(p.stderr or p.stdout).strip()[-400:]}")
     events = log.read_bytes().decode().split("\0") if log.exists() else []
     return {e[1:] for e in events if e[:1] == "R"}, {e[1:] for e in events if e[:1] == "W"}
@@ -181,21 +191,29 @@ def check_trace(root: pathlib.Path) -> tuple[list[str], int, list[str]]:
     todo = [e for e in inv if e[0] not in NOT_TRACED]
     with tempfile.TemporaryDirectory() as t:
         base = pathlib.Path(t).resolve()
-        tree, hook = base / "tree", base / "hook"
-        tree.mkdir()
+        hook = base / "hook"
         hook.mkdir()
-        tracked = copy_tree(root, tree)
+        # One generator at a time per tree: they rewrite files in place, and some read what others
+        # write, so two in one tree could meet a half-written file and fail for no reason of the PR's.
+        trees: queue.Queue[pathlib.Path] = queue.Queue()
+        for i in range(TREES):
+            (base / f"tree{i}").mkdir()
+            tracked = copy_tree(root, base / f"tree{i}")
+            trees.put(base / f"tree{i}")
         (hook / "sitecustomize.py").write_text(AUDIT_HOOK, encoding="utf-8")
 
         def one(entry):
+            tree = trees.get()
             try:
                 return trace_one(tree, hook, entry[0], entry[1])
             except (ScopeError, subprocess.TimeoutExpired) as e:
                 return e
+            finally:
+                trees.put(tree)
 
-        with ThreadPoolExecutor(4) as pool:
+        with ThreadPoolExecutor(TREES) as pool:
             results = list(pool.map(one, todo))
-    for (name, command, sources), result in zip(todo, results):
+    for (name, command, sources), result in zip(todo, results, strict=True):
         if isinstance(result, Exception):
             errs.append(str(result))
             continue
@@ -204,7 +222,8 @@ def check_trace(root: pathlib.Path) -> tuple[list[str], int, list[str]]:
         if not reads - writes:
             errs.append(f"{name}: the trace recorded no read at all, so it proves nothing")
         missing = undeclared(reads, writes, sources, command, outputs)
-        lines.append(f"{name}: {len(reads)} tracked file(s) read, {len(missing)} undeclared")
+        lines.append(f"{name}: {len(reads)} tracked file(s) read, {len(missing)} undeclared"
+                     + (" (no opa: traced up to its opa proof)" if name in NEEDS_OPA and shutil.which("opa") is None else ""))
         if missing:
             errs.append(f"{name} reads {len(missing)} file(s) its GENERATORS entry does not declare, e.g. "
                         + ", ".join(missing[:5]))
@@ -272,12 +291,12 @@ def self_test() -> int:
             write(REGEN_REL, f'GENERATORS=(\n  "g|python3 .github/scripts/gen-g.py|{sources}"\n)\n'
                              'DERIVED_OUTPUTS=(\n  "derived/*.json"\n)\n')
             write(".github/scripts/gen-g.py", body)
-            subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(repo), "add", "."], check=True, env=hermetic_git_env())
             return [e for e in check_trace(repo)[0] if "NOT_TRACED" not in e]
 
         for rel in ("src/a.txt", "src/b.txt", "derived/x.json"):
             write(rel, "x")
-        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        subprocess.run(["git", "init", "-q", str(repo)], check=True, env=hermetic_git_env())
         body = "for p in ('src/a.txt', 'src/b.txt', 'derived/x.json'): open(p).read()\nopen('out.txt', 'w').write('x')\n"
         expect(result("src/", body) == [], "a generator that reads only declared sources must pass")
         expect(not (repo / "out.txt").exists(), "the trace must write to the copy, never to the checkout")
