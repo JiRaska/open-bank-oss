@@ -35,7 +35,7 @@ import jakarta.ws.rs.core.Response
 class CampaignCadenceResource {
 
     @GET
-    @Authorize(action = "campaign.read", resource = "#id")
+    @Authorize(action = "campaign.read")
     suspend fun cadences(): Response = Response.ok(
         ScheduleCatalog.ALL.map { (key, cadence) ->
             mapOf("cadence" to key, "humanForm" to cadence.humanForm, "zone" to ScheduleCatalog.ZONE)
