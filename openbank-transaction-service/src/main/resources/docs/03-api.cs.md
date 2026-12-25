@@ -23,7 +23,7 @@ Pole `producer` v odpovědi a pole `code` v těle chyby mají otevřený výčet
 
 ## Výpis — `GET /api/v1/transactions`
 
-Query parametry: `accountId` (uuid, povinný), `limit` (default 20), `cursor` (neprůhledný, base64 posledního id).
+Query parametry: `accountId` (uuid, povinný), `limit` (default 20, **nejméně 1**, jinak `400`; nad 200 se použije 200), `cursor` (neprůhledný, base64 posledního id).
 
 Odpověď `200` — `TransactionPage`:
 

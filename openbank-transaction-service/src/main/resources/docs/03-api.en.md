@@ -61,7 +61,7 @@ journal's `transactionId`.
 
 ## List — `GET /api/v1/transactions`
 
-Query params: `accountId` (uuid, required), `limit` (default 20), `cursor` (opaque, base64-encoded last id).
+Query params: `accountId` (uuid, required), `limit` (default 20, **at least 1**, otherwise `400`; above 200 it is served as 200), `cursor` (opaque, base64-encoded last id).
 
 Response `200` — `TransactionPage`:
 
