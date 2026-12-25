@@ -293,7 +293,7 @@ class SepaBookingClockIT {
         suspend fun accept(@PathParam("id") id: UUID): String {
             val before = validated(id)
             val next = before.transitionTo(SepaPaymentStatus.PROCESSING, clock = Clock.systemUTC())
-            writes.acceptForBooking(next, event(before, next))
+            writes.acceptForBooking(next, event(before, next), next.updatedAt)
             return "accepted"
         }
 
