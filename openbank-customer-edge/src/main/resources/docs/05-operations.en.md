@@ -222,3 +222,10 @@ The inbound `quarkus.oidc` block (customer JWTs from the customers realm) names 
 ## Audit event identity
 
 `EdgeAuditPublisher` mints one UUIDv7 `eventId` per audit event (`Ids.newId()`) and serialises it into the single body sent to `openbank.customer.audit`. audit-service uses a producer `eventId` as the immutable audit entry id (it wins over `ce-id` and over the Kafka topic/partition/offset address), so a broker redelivery or a body-only dead-letter replay lands on the same row instead of appending a duplicate to the append-only store. A `details` entry named `eventId` is ignored; the minted id cannot be overridden by a caller.
+
+## Payee verification switch (#15759)
+
+`PAYEE_VERIFICATION_ENFORCE` (default `false`) and `PAYEE_VERIFICATION_TIMEOUT_MS` (default `4000`). Turn it on only
+after the customer app sends `payeeConfirmation` and signs the returned `scaLinking`: an older app cannot send a SEPA
+payment while it is on. vop-service must count its limit per customer first. Watch the share of
+`outcome="unavailable"` in `openbank_edge_payee_verification_total`. Turning the switch off restores the old flow.

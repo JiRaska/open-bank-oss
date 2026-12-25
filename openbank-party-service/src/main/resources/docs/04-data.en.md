@@ -106,14 +106,20 @@ Flyway, immutable forward-only scripts (`db/migration/`):
 | `party_id` | pseudonymous identifier |
 | `pep_flag`, `risk_rating`, `fatca_status`, `crs_status` | special compliance metadata |
 
-The service data classification is **restricted** (`governance.yaml`). The **birth number (rodné číslo) is deliberately NOT stored here** — it stays encrypted in `pid-service` and is never duplicated as plaintext, nor made searchable (GDPR data-minimisation, ADR-0055 scope note).
+The service data classification is **restricted** (`governance.yaml`). `tax_id` may contain a **birth number (rodné číslo)** and is stored in clear until the encryption rollout completes; see `06-compliance.md`, Data minimisation.
+
+| Column (V32) | Content |
+|---|---|
+| `tax_id_ciphertext` | Transit envelope, sealed with the party id as associated data |
+| `tax_id_blind_index`, `tax_id_index_key_version` | keyed HMAC of the normalised value, for the exact search |
+| `tax_id_verified_at` | when the ciphertext was opened and compared equal to `tax_id` |
 
 ## Erasure (GDPR Art. 17)
 
 `PartyRepositoryImpl.anonymize(id)` in a transaction:
 - `legal_name = "ANONYMIZED"`
 - `email = "erased-<random-uuid>@erased.invalid"` (keeps the UNIQUE constraint satisfiable, non-correlatable)
-- `phone, trading_name, date_of_birth, nationality, tax_id, registration_number, address_*` → null
+- `phone, trading_name, date_of_birth, nationality, tax_id*, registration_number, address_*` → null
 - `status = CLOSED`, `updated_at = now()`
 
 Then `PARTY_ERASED` is emitted so downstream consumers can erase their projections.

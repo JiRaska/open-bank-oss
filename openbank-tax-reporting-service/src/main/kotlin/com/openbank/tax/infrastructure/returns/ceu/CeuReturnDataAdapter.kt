@@ -7,7 +7,7 @@ package com.openbank.tax.infrastructure.returns.ceu
 import com.openbank.tax.application.port.out.CeuRegisterRepository
 import com.openbank.tax.application.port.out.ReturnAssemblyData
 import com.openbank.tax.application.port.out.ReturnDataUnavailableException
-import com.openbank.tax.application.port.out.StatutoryReturnRepository
+import com.openbank.tax.application.port.out.StatutoryReturnHistoryRepository
 import com.openbank.tax.domain.ceu.CeuRole
 import com.openbank.tax.domain.ceu.ChangeKind
 import com.openbank.tax.domain.ceu.ChangeOverview
@@ -66,7 +66,7 @@ class CeuFilingHeldException(val reason: CeuHoldReason, message: String) : Illeg
 @ApplicationScoped
 class CeuReturnDataAdapter(
     private val register: CeuRegisterRepository,
-    private val returns: StatutoryReturnRepository,
+    private val returns: StatutoryReturnHistoryRepository,
     private val clock: Clock,
     @ConfigProperty(name = "openbank.ceu.initial-load-attested", defaultValue = "false")
     private val initialLoadAttested: Boolean,
@@ -105,7 +105,7 @@ class CeuReturnDataAdapter(
         period: ReportingPeriod,
     ): RegisterSnapshot {
         val order = compareBy<StatutoryReturn>({ it.period.endDate }, { it.revision })
-        val ours = returns.listReturns().filter {
+        val ours = returns.allHeaders().filter {
             it.catalogueId == catalogue.id && it.returnCode == definition.code && it.entityId == entityId
         }
         // Any window up to and including this one: a SUBMITTED correction of this very window

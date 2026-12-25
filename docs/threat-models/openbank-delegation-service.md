@@ -78,6 +78,9 @@ and require a human operator plus OPA; client applications do not receive a bank
    after a single-use release claim. Outbound on the same boundary: live mandate reads from
    party-service and approval-linked SCA consumes at sca-service; lifecycle events on
    `openbank.delegation.approval-events` (notification-service, audit-service).
+   An amount in a request is bounded (30 digits, 30 decimal places, 18 integer digits) before
+   anything is computed with it; stored policies and approvals load without that check. A policy
+   change whose trusted-payee cap the database would round or refuse is rejected, not applied.
 9. External recipient → customer-edge → delegation-service disclosure endpoint. The public edge
    owns anonymous ingress and its per-IP ingress rate limit; it authenticates upstream using only
    its M2M identity. OPA permits precisely `delegation.disclosure.verify` and
@@ -282,6 +285,15 @@ change-log fragment generator (run the repo's regen-derived entrypoint), so neve
 markers. Entries recorded before this section adopted fragments follow the block.
 
 <!-- changelog-fragments:begin (generated from openbank-delegation-service.d/ — do not edit between markers) -->
+
+- **2026-12-24: an initiator may have signed an APPROVAL challenge (#15759).** A held company payment takes
+  the initiator's consumed payment authentication as its first signature. With payee verification enabled in
+  customer-edge that authentication is an APPROVAL challenge over the verified instruction, so
+  `RestApprovalScaVerifier` accepts purpose APPROVAL besides PAYMENT_INITIATION.
+  - *Tampering:* the other conditions are unchanged. The challenge must exist, be consumed and belong to the
+    initiator. customer-edge compares what was signed with the payment when it spends the challenge.
+  - *Elevation:* who may create an approval request is still decided by the
+    `delegation.signing.approval.create` policy. The other signers' own challenges are consumed as before.
 
 - **2026-12-23: reservation writes refuse a customer-edge call that omits the party header (#17843).**
   `SpendReservationResource` previously passed a nullable header into reserve, confirm, and release.

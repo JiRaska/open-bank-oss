@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.55.3](https://github.com/JiRaska/open-bank-oss/compare/lending-service-v0.55.2...lending-service-v0.55.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **lending:** take the quote party from the verified customer scope ([#20266](https://github.com/JiRaska/open-bank-oss/issues/20266)) ([9351b26](https://github.com/JiRaska/open-bank-oss/commit/9351b26f7c46adfd597b23a143ed5c3e5eaf87f7))
+
 ## [0.55.2](https://github.com/JiRaska/open-bank-oss/compare/lending-service-v0.55.1...lending-service-v0.55.2) (2026-12-23)
 
 

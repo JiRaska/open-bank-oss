@@ -86,6 +86,29 @@ class ScaApprovalLinkingIT {
 
     @Test
     @TestSecurity(user = "00000000-0000-0000-0000-000000000099", roles = ["ROLE_OPERATOR"])
+    fun `an amount outside the accepted bounds is refused at initiate`() {
+        val payee = """"currency":"CZK","creditorIban":"$iban""""
+        val request = """"approvalRequestId":"${UUID.randomUUID()}","payloadSha256":"$sha""""
+        listOf(
+            "APPROVAL" to """"amount":"1E9999",$payee,$request""",
+            "PAYMENT_INITIATION" to """"amount":"${"1".repeat(31)}",$payee""",
+        ).forEach { (purpose, linking) ->
+            Given {
+                contentType("application/json")
+                body(
+                    """{"partyId":"${UUID.randomUUID()}","purpose":"$purpose",""" +
+                        """"preferredMethod":"PUSH_NOTIFICATION","dynamicLinkingData":{$linking}}""",
+                )
+            } When {
+                post("/api/v1/sca/challenges")
+            } Then {
+                statusCode(400)
+            }
+        }
+    }
+
+    @Test
+    @TestSecurity(user = "00000000-0000-0000-0000-000000000099", roles = ["ROLE_OPERATOR"])
     fun `an approval co-signature is spent only on its approval and payload and records who decided`() {
         val human = UUID.randomUUID()
         val entity = UUID.randomUUID()

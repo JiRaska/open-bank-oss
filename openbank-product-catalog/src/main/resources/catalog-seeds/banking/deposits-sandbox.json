@@ -73,5 +73,99 @@
       "irVersion": 1,
       "productCode": "SAVINGS_SBX_IR_CZK"
     }
+  },
+  {
+    "code": "FEE_DEPOSIT_SBX_IR_CZK",
+    "name": "Synthetic fee-bearing deposit CZK (sandbox Product IR evidence)",
+    "effectiveDate": "2026-12-19",
+    "attributes": {
+      "currency": "CZK",
+      "productType": "SAVINGS",
+      "interest": {
+        "rateType": "FIXED",
+        "annualRate": "0",
+        "dayCount": "ACT_365",
+        "payoutFrequency": "MONTHLY"
+      },
+      "accountingClass": "CUSTOMER_DEPOSIT_SAVINGS",
+      "regulatoryClass": {
+        "finrepInstrument": "DEPOSITS_OVERNIGHT",
+        "counterpartySector": "HOUSEHOLDS"
+      }
+    },
+    "prices": [
+      {
+        "code": "MAINT",
+        "kind": "AMOUNT",
+        "value": "49.00",
+        "currency": "CZK",
+        "unit": "account",
+        "cadence": "MONTHLY",
+        "role": "FEE"
+      }
+    ],
+    "behaviour": {
+      "currency": "CZK",
+      "fees": [
+        {
+          "accountingClass": "FEE_INCOME",
+          "amount": "49.0000",
+          "cadence": "MONTHLY",
+          "feeCode": "MAINT",
+          "ruleId": "fee.maintenance"
+        }
+      ],
+      "hooks": {
+        "onOpen": [
+          {
+            "action": {
+              "cadence": "DAILY",
+              "hook": "scheduled",
+              "tag": "ACCRUAL",
+              "type": "SCHEDULE"
+            },
+            "ruleId": "open.schedule-accrual"
+          },
+          {
+            "action": {
+              "cadence": "MONTHLY",
+              "hook": "scheduled",
+              "tag": "FEE_MAINT",
+              "type": "SCHEDULE"
+            },
+            "ruleId": "open.schedule-fee"
+          }
+        ],
+        "scheduled": [
+          {
+            "action": {
+              "type": "ACCRUE_INTEREST"
+            },
+            "ruleId": "scheduled.accrue",
+            "trigger": "ACCRUAL"
+          },
+          {
+            "action": {
+              "feeRuleId": "fee.maintenance",
+              "type": "CHARGE_FEE"
+            },
+            "ruleId": "scheduled.fee",
+            "trigger": "FEE_MAINT"
+          }
+        ]
+      },
+      "interest": {
+        "accrualCadence": "DAILY",
+        "accrualRounding": "INTEREST_ACCRUAL",
+        "capitalisationCadence": "MONTHLY",
+        "dayCount": "ACT_365_FIXED",
+        "postingRounding": "LEDGER_POSTING",
+        "rate": "0.0000000000",
+        "rateType": "FIXED",
+        "ruleId": "interest.base"
+      },
+      "irVersion": 1,
+      "productCode": "FEE_DEPOSIT_SBX_IR_CZK"
+    }
   }
 ]
