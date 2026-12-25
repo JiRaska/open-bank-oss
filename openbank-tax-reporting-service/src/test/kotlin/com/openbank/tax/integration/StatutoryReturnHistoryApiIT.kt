@@ -94,6 +94,25 @@ class StatutoryReturnHistoryApiIT {
     }
 
     @Test
+    fun `anonymous caller cannot read the deadline status`() {
+        Given { this } When { get("$path/deadline-status") } Then { statusCode(401) }
+    }
+
+    /** This boot declares neither a reporting start nor a roster: /breaches refuses, this one answers what it knows. */
+    @Test
+    @TestSecurity(user = "compliance", roles = ["ROLE_COMPLIANCE"])
+    fun `the deadline status names a stored overdue return and what it could not judge`() {
+        Given { this } When { get("$path/deadline-status") } Then {
+            statusCode(200)
+            body("complete", equalTo(false))
+            body("breaches.period", contains("2026-07"))
+            body("breaches.kind", contains("NOT_SUBMITTED"))
+            body("unchecked.reason.unique()", contains("REPORTING_START_NOT_DECLARED"))
+            body("unchecked.findAll { it.catalogueId == 'cz-ceu' }", hasSize<Any>(0))
+        }
+    }
+
+    @Test
     @TestSecurity(user = "auditor", roles = ["ROLE_AUDITOR"])
     fun `filters by status, period and return code`() {
         Given { queryParam("status", "REJECTED,ACKNOWLEDGED") } When { get("$path/history") } Then {
