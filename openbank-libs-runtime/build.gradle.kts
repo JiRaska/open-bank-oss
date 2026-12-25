@@ -49,6 +49,9 @@ dependencies {
     // (issue #5482). Re-check this whole block against the BOM's actual managed versions on
     // every Quarkus platform bump, not just the ones a compile error would catch.
     compileOnly("jakarta.ws.rs:jakarta.ws.rs-api:3.1.0")
+    // RateLimitFilter registers a completion callback on the server request context. Every
+    // consuming service already ships this through quarkus-rest.
+    compileOnly("io.quarkus.resteasy.reactive:resteasy-reactive:${libs.versions.quarkus.asProvider().get()}")
     compileOnly("jakarta.annotation:jakarta.annotation-api:3.0.0")
     compileOnly("jakarta.enterprise:jakarta.enterprise.cdi-api:4.1.0")
     // @InterceptorBinding / @Nonbinding for the Authorize and FeatureFlag annotations, which
