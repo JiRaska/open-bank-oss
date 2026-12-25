@@ -95,7 +95,8 @@ flowchart LR
   `restricted` reply, which cannot be lowered. Without the `legal:restricted` clearance
   (legal-orders operating model (PR #17943) D5) a restricted reply does not exist: 404, absent from lists and counts.
   The same holds for drafting a reply to a restricted receipt. Who may see a
-  restricted receipt in the inbox is the rule in ADR-0406 D7; an admin elevation never does.
+  restricted receipt in the inbox is the rule in ADR-0406 D7; an admin elevation never does, except
+  one requested as restricted and approved by a second administrator (30 minutes, every use audited).
 - **Recipient.** The ISDS box id of the verified sender of the inbound message. Unverified
   inbound ⇒ no recipient; only a supervisor may name a box, with a reason, audited.
 - **Four eyes.** The approver approves the exact content digest they reviewed; the maker, a
@@ -221,7 +222,23 @@ Human administrators can use these endpoints where the sandbox feature is enable
 | Read the caller's current request or grant | `GET /api/v1/admin-elevations/current` |
 | Request specific legal roles and read or write access, with a reason and ticket | `POST /api/v1/admin-elevations` |
 | Approve another administrator's request where approval is required | `POST /api/v1/admin-elevations/{elevationId}/approve` |
+| Reject another administrator's pending request | `POST /api/v1/admin-elevations/{elevationId}/reject` |
+| List requests waiting for a second administrator | `GET /api/v1/admin-elevations/pending` |
 | End the caller's pending request or active grant | `POST /api/v1/admin-elevations/current/end` |
+
+A request that nobody decides within 60 minutes expires: it leaves the list, and approving or
+rejecting it returns 409. The sandbox grants ordinary requests without approval, so they
+never appear in its list. Restricted requests always wait there for a second administrator.
+
+The restricted scope (ADR-0406 D7) opens cases, replies, inbox receipts and unmatched court
+notifications that an ordinary elevation never shows. The request must carry `restricted: true`, and
+the second administrator must repeat it when approving; a missing or different value returns 409.
+The approval is needed in every environment and lasts at most 30 minutes. It covers every restricted
+matter in this service, not one case. Each use is logged without content and raises a critical alert.
+
+account-service and balance-service verify and record elevations here through
+`GET /api/v1/internal/admin-elevations/live` and `POST /api/v1/internal/admin-elevations/{elevationId}/uses`,
+which accept only those two service accounts. While this service is unavailable, no elevation works there.
 
 The expiry starts at grant. Application requests under an elevation require a live grant for the
 authenticated caller and an audit entry before the resource handler runs. A revoked or expired

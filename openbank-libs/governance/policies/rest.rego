@@ -917,10 +917,19 @@ prohibited if {
 #  - a machine principal can never act under an elevation;
 #  - missing or malformed policy data or elevation attributes deny elevated application actions;
 #  - an expired elevation is refused, whatever the service cached;
-#  - an action in admin_elevation.excluded_actions (tipping-off / AML surfaces, open question in
-#    the ADR) is refused even when elevated;
+#  - an action in admin_elevation.excluded_actions (tipping-off / AML surfaces, irreversible
+#    erasure) is refused even when elevated. One exception: a READ that is also in
+#    admin_elevation.restricted.read_actions, under a live, second-person-approved restricted scope
+#    (ADR-0406 D7, owner decision 2026-12-18). The scope never re-opens anything but a read;
+#  - a restricted scope (the explicit flag, or legal:restricted on the principal) that is not
+#    approved by another person, or is older than admin_elevation.restricted.ttl_minutes, denies
+#    every elevated application action: restricted is never implied by WRITE or by a legal role;
+#  - an action in none of read_actions, write_actions and excluded_actions is refused, so a new
+#    action granted to a legal role is out of reach until someone classifies it. Only what the same
+#    person may do without the elevation is exempt (admin_elevation_own_grant);
 #  - a READ elevation reaches only admin_elevation.read_actions (fail closed: an unlisted action
-#    counts as a write), plus the five lifecycle actions so the admin can always END it.
+#    counts as a write), plus the lifecycle actions so the admin can always END it, plus any
+#    ordinary read the same person may make without the elevation (admin_elevation_ordinary_read).
 # ---------------------------------------------------------------------------------------
 # Keep in sync with the @Authorize actions declared by AdminElevationResource.
 admin_elevation_lifecycle_actions := {
@@ -929,6 +938,8 @@ admin_elevation_lifecycle_actions := {
 	"legal.admin-elevation.request",
 	"legal.admin-elevation.end",
 	"legal.admin-elevation.approve",
+	"legal.admin-elevation.reject",
+	"legal.admin-elevation.pending.browse",
 }
 
 admin_elevated if {
@@ -945,11 +956,15 @@ valid_elevation_list(values, pattern) if {
 	}
 }
 
+# Dotted segments that start in lower case; later letters may be upper case (`partyStatus`).
+admin_elevation_action_pattern := "^[a-z][a-zA-Z0-9-]*(\\.[a-z][a-zA-Z0-9-]*)+$"
+
 admin_elevation_config_valid if {
 	config := data.rules.admin_elevation
 	valid_elevation_list(config.elevatable_roles, "^ROLE_LEGAL_(INTAKE|OFFICER|APPROVER|COUNSEL|SUPERVISOR)$")
-	valid_elevation_list(config.read_actions, "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$")
-	valid_elevation_list(config.excluded_actions, "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$")
+	valid_elevation_list(config.read_actions, admin_elevation_action_pattern)
+	valid_elevation_list(config.write_actions, admin_elevation_action_pattern)
+	valid_elevation_list(config.excluded_actions, admin_elevation_action_pattern)
 	"legal.court-notification.unmatched.read" in config.excluded_actions
 }
 
@@ -991,6 +1006,7 @@ prohibited if {
 	admin_elevated
 	not input.action in admin_elevation_lifecycle_actions
 	input.action in data.rules.admin_elevation.excluded_actions
+	not admin_elevation_restricted_open
 }
 
 prohibited if {
@@ -998,4 +1014,92 @@ prohibited if {
 	input.attributes.admin_elevation_access == "READ"
 	not input.action in admin_elevation_lifecycle_actions
 	not input.action in data.rules.admin_elevation.read_actions
+	not admin_elevation_ordinary_read
+	not admin_elevation_restricted_open
+}
+
+# ADR-0406 D7: the restricted (tipping-off) scope. Hard ceiling 30 minutes even if the data says more.
+admin_elevation_restricted_max_ttl_minutes := 30
+
+admin_elevation_restricted_ttl_seconds := ttl * 60 if {
+	ttl := data.rules.admin_elevation.restricted.ttl_minutes
+	is_number(ttl)
+	ttl > 0
+	ttl <= admin_elevation_restricted_max_ttl_minutes
+}
+
+admin_elevation_restricted_requested if input.attributes.admin_elevation_restricted == true
+
+admin_elevation_restricted_requested if "legal:restricted" in input.principal.roles
+
+# Live restricted scope: an ordinary live elevation, explicitly flagged restricted, approved by a
+# second person (in every environment), and still within the restricted TTL from its grant.
+admin_elevation_restricted_live if {
+	admin_elevation_live
+	attrs := input.attributes
+	attrs.admin_elevation_restricted == true
+	attrs.admin_elevation_approved == true
+	is_number(attrs.admin_elevation_granted_at)
+
+	# admin_elevation_live already requires now < expires_at, so bounding expires_at by the ceiling
+	# is what makes "older than the restricted TTL" a deny (a separate now < ceiling would be implied).
+	attrs.admin_elevation_expires_at <= attrs.admin_elevation_granted_at + admin_elevation_restricted_ttl_seconds
+}
+
+# What the scope re-opens: an excluded action, listed as a restricted READ. The list is void as a
+# whole if any entry is not named as a read, so it cannot carry an erasure or another change. That
+# the name tells the truth (only GET or HEAD serves it) is held by check-admin-elevation-actions.py.
+admin_elevation_restricted_open if {
+	admin_elevation_restricted_live
+	readable := data.rules.admin_elevation.restricted.read_actions
+	valid_elevation_list(readable, admin_elevation_action_pattern)
+	every action in readable {
+		endswith(action, ".read")
+	}
+	input.action in readable
+	input.action in data.rules.admin_elevation.excluded_actions
+}
+
+prohibited if {
+	admin_elevated
+	not input.action in admin_elevation_lifecycle_actions
+	admin_elevation_restricted_requested
+	not admin_elevation_restricted_live
+}
+
+# Nobody has decided whether an elevation may reach this action. check-admin-elevation-actions.py
+# fails the build for the same gap; this is the refusal if it is ever deployed.
+prohibited if {
+	admin_elevated
+	not input.action in admin_elevation_lifecycle_actions
+	not admin_elevation_classified
+	not admin_elevation_own_grant
+}
+
+admin_elevation_classified if input.action in data.rules.admin_elevation.read_actions
+
+admin_elevation_classified if input.action in data.rules.admin_elevation.write_actions
+
+# Excluded, and then re-opened on purpose by the restricted scope.
+admin_elevation_classified if admin_elevation_restricted_open
+
+# What the admin holds anyway: still allowed once the elevated roles are taken away, so an elevated
+# role can never satisfy it. Legal and protected-account actions never qualify, even where a broad
+# ADMIN rule would match their name: there the service's own role check is what keeps a plain ADMIN
+# out, and the elevated role has already satisfied it. The words count anywhere in the name and in any
+# letter case (`account.protectedStatus.read`), so a near miss is refused rather than let through.
+admin_elevation_own_grant if {
+	not regex.match(`(?i)(legal|protected)`, input.action)
+	own_roles := [role |
+		some role in input.principal.roles
+		not role in input.attributes.admin_elevation_roles
+	]
+	count(allowed_reasons) > 0 with input.principal.roles as own_roles
+}
+
+# The same for a READ elevation, for reads only: writes never qualify, so it still changes nothing.
+admin_elevation_ordinary_read if {
+	some verb in {"list", "read", "search"}
+	endswith(input.action, sprintf(".%s", [verb]))
+	admin_elevation_own_grant
 }

@@ -57,6 +57,20 @@ ESCAPE = re.compile(rb"\\(?:u00|x)([0-9a-f]{2})", re.I)
 MANIFEST = "openbank-infra/gitops/components/legal-process/legal-process-service.yaml"
 SERVICE = "openbank-legal-process-service/src/main"
 KOTLIN = f"{SERVICE}/kotlin/com/openbank/legalprocess/elevation/AdminElevationSettings.kt"
+ACCOUNT_MANIFEST = "openbank-infra/gitops/components/accounts/account-service.yaml"
+BALANCE_MANIFEST = "openbank-infra/gitops/components/balances/balance-service.yaml"
+ACCOUNT = "openbank-account-service/src"
+BALANCE = "openbank-balance-service/src"
+ACCOUNT_KOTLIN = f"{ACCOUNT}/main/kotlin/com/openbank/account/infrastructure/elevation/AdminElevationSettings.kt"
+BALANCE_KOTLIN = f"{BALANCE}/main/kotlin/com/openbank/balance/infrastructure/elevation/AdminElevationSettings.kt"
+MANIFEST_PINS = (
+    f'            - {{name: {ENV}, value: "true"}}\n',
+    f"            - {{name: {LABEL_ENV}, value: sandbox}}\n",
+)
+KOTLIN_PINS = (
+    f'    @ConfigProperty(name = "{PROP}", defaultValue = "false")\n    val enabled: Boolean,\n',
+    f'    @ConfigProperty(name = "{LABEL}")\n    deploymentEnvironment: Optional<String>,\n',
+)
 # path -> (reason, pinned texts). No pins: the file cannot configure a deployment.
 ALLOW: dict[str, tuple[str, tuple[str, ...]]] = {
     MANIFEST: ("the sandbox deployment, the only one that may enable elevation", (
@@ -76,14 +90,40 @@ ALLOW: dict[str, tuple[str, tuple[str, ...]]] = {
         f'    @ConfigProperty(name = "{PROP}", defaultValue = "false")\n    val enabled: Boolean,\n',
         '    @ConfigProperty(name = "openbank.authz.admin-elevation.require-approval", defaultValue = "true")\n',
         '    @ConfigProperty(name = "openbank.authz.admin-elevation.ttl", defaultValue = "PT60M")\n',
+        '    @ConfigProperty(name = "openbank.authz.admin-elevation.restricted-ttl", defaultValue = "PT30M")\n',
         f'    @ConfigProperty(name = "{LABEL}")\n    deploymentEnvironment: Optional<String>,\n',
         '            "openbank.authz.admin-elevation.ttl must be in (0, $MAX_TTL]"\n',
     )),
+    # ADR-0406 slice 2: account and balance verify an elevation against legal-process's record.
+    ACCOUNT_MANIFEST: ("the sandbox deployment of protected-account actions", MANIFEST_PINS),
+    BALANCE_MANIFEST: ("the sandbox deployment of legal funds release", MANIFEST_PINS),
+    # The line after the block is pinned too, so a duplicate `enabled:` key cannot follow it.
+    f"{ACCOUNT}/main/resources/application.yaml": ("declares account's switch, off by default", (
+        f"    admin-elevation:\n      enabled: ${{{ENV}:false}}\n  account:\n",
+    )),
+    f"{BALANCE}/main/resources/application.yaml": ("declares balance's switch, off by default", (
+        f"    admin-elevation:\n      enabled: ${{{ENV}:false}}\n  balance:\n",
+    )),
+    ACCOUNT_KOTLIN: ("reads both settings; account's runtime control", KOTLIN_PINS),
+    BALANCE_KOTLIN: ("reads both settings; balance's runtime control", KOTLIN_PINS),
+    f"{ACCOUNT}/test/kotlin/com/openbank/account/infrastructure/elevation/AdminElevationHttpIT.kt":
+        ("test profile with elevation on", ()),
+    f"{BALANCE}/test/kotlin/com/openbank/balance/infrastructure/elevation/AdminElevationHttpIT.kt":
+        ("test profile with elevation on", ()),
+    "openbank-legal-process-service/src/test/kotlin/com/openbank/legalprocess/elevation/"
+    "AdminElevationApprovalHttpTest.kt": ("test profile with elevation and approval on", ()),
+    "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/authz/RemoteAdminElevation.kt":
+        ("name of an identity attribute", ()),
+    f"{ACCOUNT}/test/kotlin/com/openbank/account/infrastructure/elevation/AdminElevationBootTest.kt":
+        ("starts the packaged service with each label", ()),
+    f"{BALANCE}/test/kotlin/com/openbank/balance/infrastructure/elevation/AdminElevationBootTest.kt":
+        ("starts the packaged service with each label", ()),
     f"{SERVICE}/kotlin/com/openbank/legalprocess/elevation/AdminElevationAugmentor.kt":
         ("name of an identity attribute", ()),
     "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/authz/AuthorizeInterceptor.kt":
         ("name of an identity attribute", ()),
     ".github/scripts/check-admin-elevation-prod-disabled.py": ("this gate and its fixtures", ()),
+    ".github/scripts/check-admin-elevation-actions.py": ("finds the services that configure elevation; sets nothing", ()),
     "docs/adr/0406-just-in-time-admin-elevation-into-legal-roles.md": ("the decision record", ()),
     f"{SERVICE}/resources/db/migration/V12__admin_legal_elevation.sql": ("rollback comment", ()),
     f"{SERVICE}/resources/openapi.yaml": ("endpoint description", ()),
@@ -92,11 +132,23 @@ ALLOW: dict[str, tuple[str, tuple[str, ...]]] = {
     "openbank-legal-process-service/src/test/kotlin/com/openbank/legalprocess/elevation/"
     "AdminElevationBootTest.kt": ("starts the packaged service with each label", ()),
 }
+# Every service that can elevate -> its settings class declaration. Each must carry RUNTIME as well.
+RUNTIME_CLASSES = {
+    KOTLIN: "@Startup\n@ApplicationScoped\ninternal class AdminElevationSettings(\n",
+    ACCOUNT_KOTLIN: "@Startup\n@ApplicationScoped\nclass AdminElevationSettings(\n",
+    BALANCE_KOTLIN: "@Startup\n@ApplicationScoped\nclass AdminElevationSettings(\n",
+}
 RUNTIME = (
-    "@Startup\n@ApplicationScoped\ninternal class AdminElevationSettings(\n",
     "    init {\n"
     '        check(!enabled || deploymentEnvironment.orElse("") == SANDBOX) {\n',
     '        const val SANDBOX = "sandbox"\n',
+)
+# The restricted (tipping-off) scope exists in legal-process only: second person always, 30 minutes at most.
+RESTRICTED_RUNTIME = (
+    "    fun approvalRequired(restricted: Boolean): Boolean = restricted || requireApproval\n",
+    "restrictedTtl <= MAX_RESTRICTED_TTL) {\n",
+    "    fun ttlFor(restricted: Boolean): Duration = if (restricted) minOf(restrictedTtl, ttl) else ttl\n",
+    "        val MAX_RESTRICTED_TTL: Duration = Duration.ofMinutes(30)\n",
 )
 SYMLINKS = {"AGENTS.md": "alias of CLAUDE.md"}
 
@@ -162,11 +214,13 @@ def check(root: Path, allow=None, symlinks=None) -> tuple[list[str], int]:
             findings.append(f"{rel}: mentions a setting outside its pinned text")
     findings += [f"{rel}: stale allowlist entry" for rel in sorted({*allow, *symlinks} - used)]
 
-    runtime = root / KOTLIN
-    code = runtime.read_text(errors="replace") if runtime.is_file() else ""
-    code = re.sub(r"/\*.*?\*/|//[^\n]*", "", code, flags=re.S)
-    findings += [f"{KOTLIN}: runtime control changed, expected exactly once: {text.strip()!r}"
-                 for text in RUNTIME if code.count(text) != 1]
+    for rel, declaration in RUNTIME_CLASSES.items():
+        runtime = root / rel
+        code = runtime.read_text(errors="replace") if runtime.is_file() else ""
+        code = re.sub(r"/\*.*?\*/|//[^\n]*", "", code, flags=re.S)
+        findings += [f"{rel}: runtime control changed, expected exactly once: {text.strip()!r}"
+                     for text in (declaration, *RUNTIME, *(RESTRICTED_RUNTIME if rel == KOTLIN else ()))
+                     if code.count(text) != 1]
 
     rules = yaml.safe_load((root / RULES).read_text())
     declared = (rules.get("admin_elevation") or {}).get("sandbox_manifests") or []
@@ -184,8 +238,9 @@ def self_test() -> int:
     repo = Path(__file__).resolve().parents[2]
     pinned = {rel: entry for rel, entry in ALLOW.items() if entry[1]}
     clean = {rel: (repo / rel).read_text() for rel in pinned}
-    clean[RULES] = yaml.safe_dump({"admin_elevation": {"sandbox_manifests": [MANIFEST]}})
+    clean[RULES] = yaml.safe_dump({"admin_elevation": {"sandbox_manifests": [MANIFEST, ACCOUNT_MANIFEST, BALANCE_MANIFEST]}})
     app = f"{SERVICE}/resources/application.yaml"
+    account_app, balance_app = f"{ACCOUNT}/main/resources/application.yaml", f"{BALANCE}/main/resources/application.yaml"
     infra, new = "openbank-infra/gitops/", "openbank-x-service/src/main/resources/application"
     on, label = f'env:\n  - {{name: {ENV}, value: "true"}}\n', f"env:\n  - {{name: {LABEL_ENV}, value: sandbox}}\n"
     nested = "openbank:\n  authz:\n    admin-elevation:\n      enabled: true\n"
@@ -241,12 +296,32 @@ def self_test() -> int:
         "code default changed to true": flip(KOTLIN, 'enabled", defaultValue = "false"', 'enabled", defaultValue = "true"'),
         "pinned line removed": flip(MANIFEST, f"            - {{name: {LABEL_ENV}, value: sandbox}}\n", ""),
         "pinned line repeated": {MANIFEST: clean[MANIFEST] + ALLOW[MANIFEST][1][0]},
+        # Slice 2: the same holes in the two services that verify an elevation remotely.
+        "account default changed to true": flip(account_app, f"{ENV}:false", f"{ENV}:true"),
+        "balance duplicate key after the pinned one": flip(
+            balance_app, f"{ENV}:false}}\n", f"{ENV}:false}}\n      enabled: true\n"),
+        "account label removed": flip(ACCOUNT_MANIFEST, MANIFEST_PINS[1], ""),
+        "balance label changed": flip(BALANCE_MANIFEST, "value: sandbox}", "value: production}"),
+        "account code default changed to true": flip(
+            ACCOUNT_KOTLIN, 'enabled", defaultValue = "false"', 'enabled", defaultValue = "true"'),
+        "balance stops reading the label": flip(BALANCE_KOTLIN, KOTLIN_PINS[1], ""),
+        "rules.yaml omits a slice 2 manifest": {
+            RULES: f"admin_elevation: {{sandbox_manifests: [{MANIFEST}, {ACCOUNT_MANIFEST}]}}\n"},
+        "runtime: account @Startup removed": flip(ACCOUNT_KOTLIN, "@Startup\n", ""),
+        "runtime: balance refusal removed": flip(BALANCE_KOTLIN, 'deploymentEnvironment.orElse("") == SANDBOX', "true"),
+        "runtime: balance SANDBOX constant changed": flip(BALANCE_KOTLIN, 'SANDBOX = "sandbox"', 'SANDBOX = "prod"'),
+        "runtime: account refusal folds case": flip(ACCOUNT_KOTLIN, 'orElse("") ==', 'orElse("").lowercase() =='),
         "runtime: @Startup removed": flip(KOTLIN, "@Startup\n", ""),
         "runtime: @Startup commented out": flip(KOTLIN, "@Startup\n", "// @Startup\n"),
         "runtime: refusal removed": flip(KOTLIN, 'deploymentEnvironment.orElse("") == SANDBOX', "true"),
         "runtime: refusal folds case": flip(KOTLIN, 'orElse("") ==', 'orElse("").lowercase() =='),
         "runtime: refusal inside a comment": {KOTLIN: clean[KOTLIN].replace("    init {\n", "    init {\n/*\n").replace("        check(!ttl", "*/\n        check(!ttl")},
         "runtime: SANDBOX constant changed": flip(KOTLIN, 'SANDBOX = "sandbox"', 'SANDBOX = "production"'),
+        "runtime: restricted approval follows the flag": flip(KOTLIN, "= restricted || requireApproval", "= requireApproval"),
+        "runtime: restricted cap raised": flip(
+            KOTLIN, "MAX_RESTRICTED_TTL: Duration = Duration.ofMinutes(30)", "MAX_RESTRICTED_TTL: Duration = Duration.ofMinutes(60)"),
+        "runtime: restricted cap not checked": flip(KOTLIN, "restrictedTtl <= MAX_RESTRICTED_TTL", "restrictedTtl <= MAX_TTL"),
+        "runtime: restricted TTL ignored": flip(KOTLIN, "if (restricted) minOf(restrictedTtl, ttl) else ttl", "ttl"),
         "stale entry: file gone": {app: None},
         "stale entry: no mention left": {app: "a: 1\n"},
         "unpinned allowlist entry in infra": {f"{infra}p.yaml": on},

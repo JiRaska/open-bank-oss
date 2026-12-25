@@ -5,6 +5,7 @@ package com.openbank.legalprocess.elevation
 
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.legalprocess.LegalInboxDatabase
+import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.common.http.TestHTTPResource
@@ -77,6 +78,12 @@ class AdminElevationHttpTest {
 
     @Inject
     lateinit var dataSource: DataSource
+
+    @Inject
+    internal lateinit var settings: AdminElevationSettings
+
+    @Inject
+    lateinit var registry: MeterRegistry
 
     @TestHTTPResource("/api/v1")
     lateinit var api: URI
@@ -331,6 +338,145 @@ class AdminElevationHttpTest {
         store.request("admin-sub", original, requireApproval = false, ttl = Duration.ofMinutes(60))
         assertEquals(403, get("/legal-cases").statusCode(), "same username, different sub: no elevation")
         assertEquals(204, get("/admin-elevations/current").statusCode())
+    }
+
+    @Test
+    @TestSecurity(user = ADMIN, roles = [ROLE_ADMIN], augmentors = [AdminElevationAugmentor::class])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "sub", value = "admin-sub"),
+            Claim(key = "preferred_username", value = ADMIN),
+        ],
+    )
+    fun `restricted scope needs a second admin even in the sandbox shape, and lasts 30 minutes`() {
+        val config = json.readTree(get("/admin-elevations/config").body())
+        assertEquals(30, config["restrictedTtlMinutes"].asInt())
+        assertEquals(true, config["restrictedRequiresApproval"].asBoolean())
+
+        val created = post("/admin-elevations", VALID_BODY.replace("}", ""","restricted":true}"""))
+        assertEquals(201, created.statusCode(), created.body())
+        val record = json.readTree(created.body())
+        assertEquals(
+            "PENDING_APPROVAL",
+            record["status"].asText(),
+            "require-approval=false does not apply to restricted",
+        )
+        assertEquals(true, record["restricted"].asBoolean())
+        val id = UUID.fromString(record["id"].asText())
+        assertEquals(403, get("/legal-cases").statusCode(), "pending restricted grants nothing")
+        val own = post("/admin-elevations/$id/approve", """{"restricted":true}""")
+        assertEquals(409, own.statusCode(), "maker is never checker")
+        assertEquals(403, get("/legal-cases").statusCode(), "still pending")
+
+        val active = store.approve(id, "second-admin-sub", settings, true)
+        assertEquals(Duration.ofMinutes(30), Duration.between(active.grantedAt, active.expiresAt))
+        assertEquals(200, get("/legal-cases").statusCode())
+        assertNull(verifyChainAgainstCommittedOutbox())
+
+        store.clock = Clock.offset(Clock.systemUTC(), Duration.ofMinutes(31))
+        assertEquals(403, get("/legal-cases").statusCode(), "denied after 30 minutes")
+    }
+
+    @Test
+    @TestSecurity(user = ADMIN, roles = [ROLE_ADMIN], augmentors = [AdminElevationAugmentor::class])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "sub", value = "admin-sub"),
+            Claim(key = "preferred_username", value = ADMIN),
+        ],
+    )
+    fun `a restricted read is audited with the case id`() {
+        val id = grantRestricted()
+        val caseId = UUID.randomUUID()
+        get("/legal-cases/$caseId")
+        assertEquals(
+            1L,
+            scalar("SELECT count(*) FROM legal_admin_elevation_log WHERE elevation_id = '$id' AND case_id = '$caseId'"),
+        )
+    }
+
+    @Test
+    @TestSecurity(user = ADMIN, roles = [ROLE_ADMIN], augmentors = [AdminElevationAugmentor::class])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "sub", value = "admin-sub"),
+            Claim(key = "preferred_username", value = ADMIN),
+        ],
+    )
+    fun `a restricted request refused by RolesAllowed is audited with the case id`() {
+        val id = grantRestricted()
+        val caseId = UUID.randomUUID()
+        // Confirmation needs approver or supervisor; this elevation holds officer only.
+        val path = "/legal-cases/$caseId/restrictions/${UUID.randomUUID()}/confirmation"
+        assertEquals(403, post(path, "{}").statusCode())
+
+        val deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos()
+        while (auditCount(id, "REQUEST", "%/confirmation") == 0L && System.nanoTime() < deadline) Thread.sleep(50)
+        assertEquals(1L, auditCount(id, "REQUEST", "%/confirmation"), "control: the refusal is recorded once")
+        assertEquals(
+            1L,
+            scalar("SELECT count(*) FROM legal_admin_elevation_log WHERE elevation_id = '$id' AND case_id = '$caseId'"),
+        )
+    }
+
+    @Test
+    @TestSecurity(user = ADMIN, roles = [ROLE_ADMIN], augmentors = [AdminElevationAugmentor::class])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "sub", value = "admin-sub"),
+            Claim(key = "preferred_username", value = ADMIN),
+        ],
+    )
+    fun `only a restricted use increments the counter behind the critical alert`() {
+        assertEquals(201, post("/admin-elevations", VALID_BODY).statusCode())
+        val before = restrictedUses()
+        assertEquals(200, get("/legal-cases").statusCode())
+        assertEquals(before, restrictedUses(), "an ordinary use does not page")
+        reset()
+        grantRestricted()
+        assertEquals(200, get("/legal-cases").statusCode())
+        assertEquals(before + 1, restrictedUses())
+    }
+
+    private fun restrictedUses(): Double =
+        registry.get("openbank.legal.admin.elevation.restricted.requests").counter().count()
+
+    private fun grantRestricted(): UUID {
+        val request = ElevationRequest.validate(
+            "Repair a stuck legal case for issue triage",
+            "#18800",
+            listOf("ROLE_LEGAL_OFFICER"),
+            "READ",
+            restricted = true,
+        )
+        val pending = store.request("admin-sub", request, requireApproval = true, ttl = Duration.ofMinutes(30))
+        return store.approve(pending.id, "second-admin-sub", settings, true).id
+    }
+
+    @Test
+    @TestSecurity(user = ADMIN, roles = [ROLE_ADMIN], augmentors = [AdminElevationAugmentor::class])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "sub", value = "admin-sub"),
+            Claim(key = "preferred_username", value = ADMIN),
+        ],
+    )
+    fun `an ordinary sandbox elevation never records a case id`() {
+        val created = json.readTree(post("/admin-elevations", VALID_BODY).body())
+        assertEquals(false, created["restricted"].asBoolean())
+        get("/legal-cases/${UUID.randomUUID()}")
+        assertEquals(
+            0L,
+            scalar(
+                "SELECT count(*) FROM legal_admin_elevation_log " +
+                    "WHERE elevation_id = '${created["id"].asText()}' AND case_id IS NOT NULL",
+            ),
+        )
     }
 
     @Suppress("NestedBlockDepth")

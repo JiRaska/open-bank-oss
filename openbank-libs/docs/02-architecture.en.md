@@ -54,9 +54,11 @@ Shared libraries and services use Quarkus **3.40.1.1 LTS** from the same catalog
 
 ## Temporary legal-role elevation (ADR-0406)
 
-The Legal Process identity augmentor attaches the database-backed elevation to the server-side security identity. `AuthorizeInterceptor` forwards the elevation ID, expiry, roles, and access mode to OPA. The shared policy validates those attributes and restricts elevated access to the configured roles and actions. Its lifecycle exceptions cover the five declared management actions so an administrator can end an elevation even when its configuration is invalid.
+The Legal Process identity augmentor attaches the database-backed elevation to the server-side security identity. `AuthorizeInterceptor` forwards the elevation ID, expiry, roles, and access mode to OPA. The shared policy validates those attributes and restricts elevated access to the configured roles and actions. Its lifecycle exceptions cover the declared management actions so an administrator can end an elevation even when its configuration is invalid. READ access limits only what the elevation adds: an action named `.read`, `.list` or `.search` that the same person may perform without the elevated roles stays allowed. Account and Balance hold no record of their own; they ask Legal Process to verify each elevation and to record each use.
 
 The Legal Process admission filter independently revalidates the database record and records the request before dispatch. It orders admission and revocation under the same row lock. See [ADR-0406](../../docs/adr/0406-just-in-time-admin-elevation-into-legal-roles.md) for the service boundary and audit behavior.
+
+For the restricted scope (ADR-0406 D7) `AuthorizeInterceptor` also forwards whether the elevation is restricted, whether a second person approved it, and when it was granted. All three come from the stored record. The shared policy refuses every elevated application action when the restricted flag, or `legal:restricted` on the principal, lacks that approval, or when the elevation lasts longer than 30 minutes from the grant. It re-opens only the excluded reads named in `rules.yaml: admin_elevation.restricted.read_actions`. Account and Balance never receive the restricted flag.
 
 ## Optional object-store backend
 

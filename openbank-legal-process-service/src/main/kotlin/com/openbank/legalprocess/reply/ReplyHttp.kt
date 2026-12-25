@@ -8,6 +8,7 @@ import com.fasterxml.jackson.annotation.JsonAnySetter
 import com.fasterxml.jackson.annotation.JsonCreator
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.openbank.legalprocess.elevation.restrictedClearance
 import com.openbank.legalprocess.review.InboxOperator
 import com.openbank.legalprocess.review.LEGAL_APPROVER
 import com.openbank.legalprocess.review.LEGAL_COUNSEL
@@ -111,7 +112,7 @@ internal class ReplyHttp(
         return ReplyActor(
             InboxOperator(subject, mailboxes),
             supervisor = identity.hasRole(LEGAL_SUPERVISOR),
-            restrictedClearance = identity.hasRole(LEGAL_RESTRICTED),
+            restrictedClearance = restrictedClearance(identity),
             triagerSub = triagerSub(identity),
         )
     }

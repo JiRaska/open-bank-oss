@@ -734,3 +734,22 @@ closed: no permit, hold kept); every other Balance path is unaffected.
 The public API host is now served only through the shared Envoy Gateway HTTPRoute; this service's NGINX Ingress and its `ingress-nginx` namespace peer in the `balance-service`-ingress-allow-list NetworkPolicy are removed. This narrows the trust boundary: one fewer namespace can reach the service port, and the Gateway path keeps the same TLS, authentication and OPA authorization controls, which are enforced in the service and not at the edge. No new inbound or outbound call, credential, role, topic or API listener is introduced.
 
 Residual risk: the per-client connection cap that NGINX applied (`limit-connections`) has no Envoy Gateway equivalent, so only the per-client request rate limit remains at the edge. Rollback is a revert of the change, which restores the Ingress and the policy peer; it does not by itself restore DNS.
+
+## 2026-12-18 — Admin JIT elevation verified against legal-process (ADR-0406 slice 2)
+
+An ADMIN may request and approve the release of an unbooked legal debit only while legal-process holds a live elevation for
+the admin's verified token `sub`. Sandbox only: the switch is off
+by default and the service refuses to start with it on unless the deployment label is exactly
+`sandbox` (`AdminElevationSettings`, `@Startup`); the `admin-elevation-prod-disabled` gate makes any
+change to either setting visible in review. Residual risk: it does not stop someone who deliberately
+labels a production deployment `sandbox`.
+
+| Threat | Control | Evidence |
+| --- | --- | --- |
+| A browser forges an elevation (header, claim or id) | `AdminElevationAugmentor` reads nothing from the request: it asks legal-process `GET /api/v1/internal/admin-elevations/live` over this service's own `legal-elevation` client (service-account-openbank-balance, over the private-CA mTLS listener), which legal-process pins by name in code and in OPA (`machine_named`), and keeps the record only if its subject equals the token `sub`. | `AdminElevationGuardTest`, `AdminElevationVerificationHttpTest`, legal-process OPA tests |
+| An expired, ended or another admin's elevation is used | The augmentor drops an expired record; OPA vetoes an expired, READ-violating or machine-held elevation; every request is re-admitted by legal-process (`POST .../uses`), which re-checks live state and subject under a row lock and refuses (403) otherwise. | `AdminElevationGuardTest`, `balance_rest_ext_test.rego` |
+| legal-process is down and the admin is served anyway, or served unaudited | Unreachable at verification: no elevation (an ADMIN holds no legal role, so 403). Unreachable at admission: 503 before the handler. | `AdminElevationGuardTest`, `LegalProcessElevationVerifierTest` |
+| An elevated request refused by `@RolesAllowed` (requesting without the supervisor role) leaves no trace, since that check precedes the admission filter | `AdminElevationRefusalAudit` records it at legal-process from the authorization-failure event. Best effort: nothing was served, so if legal-process is down the attempt is only in this service's log. | `AdminElevationHttpIT` |
+| legal-process is slow or down and takes ordinary admin work with it | **Accepted cost.** With the flag on, each ADMIN request makes one call to legal-process and an elevated one two, with short timeouts. Without an answer an ADMIN keeps their ordinary access; only a request already verified as elevated gets 503. Non-admin and machine callers never make the call. | `AdminElevationGuardTest` |
+| A READ elevation is used to write, or takes away the admin's ordinary reads | OPA refuses every write under READ. An action named `.read`, `.list` or `.search` that the same person may perform without the elevated role stays allowed; other unlisted actions are refused, even if they only read; legal and protected actions never take that exception. | `balance_rest_ext_test.rego`, `rest_test.rego` |
+| An elevated admin both makes and checks | Unchanged: maker ≠ checker compares the acting principal, which is the same person under any number of roles. | `LegalFundsIT` (SAME_OPERATOR) |

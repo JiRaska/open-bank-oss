@@ -23,6 +23,7 @@ class AdminElevationSettingsTest {
         enabled = enabled,
         requireApproval = true,
         ttl = Duration.ofMinutes(60),
+        restrictedTtl = Duration.ofMinutes(30),
         isdsEnvironment = isdsEnvironment,
         isdsProduction = isdsProduction,
         deploymentEnvironment = Optional.ofNullable(environment),

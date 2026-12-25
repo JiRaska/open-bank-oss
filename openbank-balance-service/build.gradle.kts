@@ -97,6 +97,15 @@ tasks.withType<Test>().configureEach {
     maxHeapSize = "2g"
 }
 
+tasks.test {
+    // AdminElevationBootTest starts the packaged application as its own process (ADR-0406 D5).
+    dependsOn("quarkusBuild")
+    systemProperty(
+        "openbank.test.quarkus-run-jar",
+        layout.buildDirectory.file("quarkus-app/quarkus-run.jar").get().asFile.absolutePath,
+    )
+}
+
 // Mutation testing on the money-path domain (ADR-0063 / ADR-0030 D3). Weekly + manual via
 // pitest.yml, advisory — never a per-PR gate. info.solidsoft.pitest 1.19.0 supports Gradle 9.
 pitest {

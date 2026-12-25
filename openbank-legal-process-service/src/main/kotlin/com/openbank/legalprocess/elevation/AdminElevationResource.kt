@@ -29,14 +29,54 @@ constructor(
     @JsonProperty("ticketRef") val ticketRef: String?,
     @JsonProperty("roles") val roles: List<String>?,
     @JsonProperty("access") val access: String?,
+    @JsonProperty("restricted") val restricted: Boolean? = null,
 )
+
+/** What the approver confirms having read: whether the request is restricted (ADR-0406 D7). */
+internal data class ElevationApprovalBody
+@JsonCreator
+constructor(@JsonProperty("restricted") val restricted: Boolean?)
 
 internal data class ElevationConfig(
     val enabled: Boolean,
     val requireApproval: Boolean,
     val ttlMinutes: Long,
     val elevatableRoles: List<String>,
+    val restrictedTtlMinutes: Long,
+    /** Always true: restricted access needs a second person in every environment (ADR-0406 D7). */
+    val restrictedRequiresApproval: Boolean = true,
 )
+
+/** A pending elevation as the approver inbox shows it; `requestedByCaller` binds to `sub`. */
+internal data class PendingElevation(
+    val id: UUID,
+    val subject: String,
+    /** Display only, as the requester's token named them then; null on rows written before V16. */
+    val username: String?,
+    val roles: List<String>,
+    val access: ElevationAccess,
+    val reason: String,
+    val ticketRef: String,
+    val requestedAt: java.time.Instant,
+    val requestedByCaller: Boolean,
+    /** Tipping-off access to every restricted matter, not to one case (ADR-0406 D7). */
+    val restricted: Boolean,
+) {
+    companion object {
+        fun of(e: AdminElevation, caller: String) = PendingElevation(
+            e.id,
+            e.subject,
+            e.username,
+            e.roles,
+            e.access,
+            e.reason,
+            e.ticketRef,
+            e.requestedAt,
+            e.subject == caller,
+            e.restricted,
+        )
+    }
+}
 
 /**
  * ADR-0406: an ADMIN takes over named legal roles for a fixed TTL, with a reason and a ticket.
@@ -57,13 +97,14 @@ internal class AdminElevationResource(
     @Authorize(action = "legal.admin-elevation.config.inspect")
     fun config(): Response {
         human()
-        return private(
+        return noStore(
             Response.ok(
                 ElevationConfig(
                     settings.enabled,
                     settings.requireApproval,
                     settings.ttl.toMinutes(),
                     ELEVATABLE_ROLES.toList(),
+                    settings.ttlFor(restricted = true).toMinutes(),
                 ),
             ),
         )
@@ -74,7 +115,7 @@ internal class AdminElevationResource(
     @Authorize(action = "legal.admin-elevation.current.inspect")
     fun current(): Response {
         val subject = admin()
-        return private(store.current(subject)?.let { Response.ok(it) } ?: Response.noContent())
+        return noStore(store.current(subject)?.let { Response.ok(it) } ?: Response.noContent())
     }
 
     @POST
@@ -83,14 +124,22 @@ internal class AdminElevationResource(
     fun request(body: ElevationRequestBody?): Response {
         val subject = admin()
         val request = try {
-            ElevationRequest.validate(body?.reason, body?.ticketRef, body?.roles, body?.access)
+            ElevationRequest.validate(body?.reason, body?.ticketRef, body?.roles, body?.access, body?.restricted)
         } catch (e: IllegalArgumentException) {
             throw BadRequestException(e.message, e)
         }
         return conflictAware {
             Response.status(
                 Response.Status.CREATED,
-            ).entity(store.request(subject, request, settings.requireApproval, settings.ttl))
+            ).entity(
+                store.request(
+                    subject,
+                    request,
+                    settings.approvalRequired(request.restricted),
+                    settings.ttlFor(request.restricted),
+                    elevationUsername(identity),
+                ),
+            )
         }
     }
 
@@ -99,18 +148,46 @@ internal class AdminElevationResource(
     @Authorize(action = "legal.admin-elevation.end")
     fun end(): Response {
         val subject = admin()
-        return private(Response.ok(store.end(subject) ?: throw NotFoundException()))
+        return noStore(Response.ok(store.end(subject) ?: throw NotFoundException()))
     }
 
     @POST
+    @Consumes(MediaType.APPLICATION_JSON)
     @Path("/{elevationId}/approve")
     @Authorize(action = "legal.admin-elevation.approve")
-    fun approve(@PathParam("elevationId") id: UUID): Response {
+    fun approve(@PathParam("elevationId") id: UUID, body: ElevationApprovalBody?): Response {
         val approver = admin()
-        if (!settings.requireApproval) throw NotFoundException()
         return conflictAware {
             try {
-                Response.ok(store.approve(id, approver, settings.ttl))
+                Response.ok(store.approve(id, approver, settings, body?.restricted == true))
+            } catch (e: NoSuchElementException) {
+                throw NotFoundException(e)
+            }
+        }
+    }
+
+    /**
+     * The approver inbox (ADR-0406 D6, slice 2): every pending elevation, each marked with whether
+     * the caller requested it, so the UI can withhold the decision buttons. The server refuses a
+     * self-decision regardless ([approve], [reject]).
+     */
+    @GET
+    @Path("/pending")
+    @Authorize(action = "legal.admin-elevation.pending.browse")
+    fun pending(): Response {
+        val caller = admin()
+        val pending = store.pending(settings.approvalRequired(restricted = false))
+        return noStore(Response.ok(pending.map { PendingElevation.of(it, caller) }))
+    }
+
+    @POST
+    @Path("/{elevationId}/reject")
+    @Authorize(action = "legal.admin-elevation.reject")
+    fun reject(@PathParam("elevationId") id: UUID): Response {
+        val rejector = admin()
+        return conflictAware {
+            try {
+                Response.ok(store.reject(id, rejector, settings.approvalRequired(restricted = false)))
             } catch (e: NoSuchElementException) {
                 throw NotFoundException(e)
             }
@@ -128,11 +205,10 @@ internal class AdminElevationResource(
     }
 
     private fun conflictAware(run: () -> Response.ResponseBuilder): Response = try {
-        private(run())
+        noStore(run())
     } catch (e: ElevationConflictException) {
-        private(Response.status(Response.Status.CONFLICT).entity(mapOf("error" to e.message)))
+        noStore(Response.status(Response.Status.CONFLICT).entity(mapOf("error" to e.message)))
     }
-
-    private fun private(builder: Response.ResponseBuilder): Response =
-        builder.header("Cache-Control", "no-store").build()
 }
+
+private fun noStore(builder: Response.ResponseBuilder): Response = builder.header("Cache-Control", "no-store").build()

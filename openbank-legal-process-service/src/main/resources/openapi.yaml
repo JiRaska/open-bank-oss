@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Legal Inbox
-  version: 1.11.0
+  version: 1.13.0
 security:
   - operatorToken: []
 paths:
@@ -738,10 +738,10 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AdminElevation'}
-        "400": {description: Missing or malformed reason, ticket, roles or access}
-        "401": {description: Authentication required}
-        "403": {description: Flag off, not a human ADMIN, or a machine principal}
-        "409": {description: An elevation is already open}
+        "400": {description: "Missing or malformed reason, ticket, roles or access"}
+        "401": {description: "Authentication required"}
+        "403": {description: "Flag off, not a human ADMIN, or a machine principal"}
+        "409": {description: "An elevation is already open"}
   /api/v1/admin-elevations/config:
     get:
       operationId: readAdminElevationConfig
@@ -752,8 +752,8 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AdminElevationConfig'}
-        "401": {description: Authentication required}
-        "403": {description: Not a human ADMIN}
+        "401": {description: "Authentication required"}
+        "403": {description: "Not a human ADMIN"}
   /api/v1/admin-elevations/current:
     get:
       operationId: readCurrentAdminElevation
@@ -764,9 +764,9 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AdminElevation'}
-        "204": {description: No open elevation}
-        "401": {description: Authentication required}
-        "403": {description: Flag off or not a human ADMIN}
+        "204": {description: "No open elevation"}
+        "401": {description: "Authentication required"}
+        "403": {description: "Flag off or not a human ADMIN"}
   /api/v1/admin-elevations/current/end:
     post:
       operationId: endAdminElevation
@@ -777,9 +777,9 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AdminElevation'}
-        "401": {description: Authentication required}
-        "403": {description: Flag off or not a human ADMIN}
-        "404": {description: No open elevation}
+        "401": {description: "Authentication required"}
+        "403": {description: "Flag off or not a human ADMIN"}
+        "404": {description: "No open elevation"}
   /api/v1/admin-elevations/{elevationId}/approve:
     parameters:
       - name: elevationId
@@ -789,16 +789,105 @@ paths:
     post:
       operationId: approveAdminElevation
       summary: A second, different ADMIN approves a pending elevation
+      description: >-
+        The approver acknowledges whether the request is restricted (ADR-0406 D7). Approving a
+        restricted request opens every restricted matter, not one case.
+      requestBody:
+        required: false
+        description: Required with restricted true to approve a restricted request; without a body the approver acknowledges an ordinary one.
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminElevationApproval'}
       responses:
         "200":
           description: Elevation now ACTIVE
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AdminElevation'}
-        "401": {description: Authentication required}
-        "403": {description: Flag off or not a human ADMIN}
-        "404": {description: Approval not required here, or no such elevation}
-        "409": {description: Not pending, or the requester tried to approve their own}
+        "400": {description: "Malformed JSON body"}
+        "401": {description: "Authentication required"}
+        "403": {description: "Flag off or not a human ADMIN"}
+        "404": {description: "No such elevation, or an ordinary one where approval is not required"}
+        "409": {description: "Not pending, older than 60 minutes (now closed), the requester tried to approve their own, or the restricted acknowledgement is missing or does not match"}
+        "415": {description: "A body that is not JSON"}
+  /api/v1/admin-elevations/pending:
+    get:
+      operationId: listPendingAdminElevations
+      summary: ADR-0406 approver inbox - elevations awaiting a second ADMIN
+      description: Restricted requests are always listed; ordinary ones only where approval is required. requestedByCaller marks the caller's own requests, which they cannot decide.
+      responses:
+        "200":
+          description: Pending elevations less than 60 minutes old, oldest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/PendingAdminElevation'}
+        "401": {description: "Authentication required"}
+        "403": {description: "Flag off or not a human ADMIN"}
+  /api/v1/admin-elevations/{elevationId}/reject:
+    parameters:
+      - name: elevationId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      operationId: rejectAdminElevation
+      summary: A second, different ADMIN rejects a pending elevation
+      responses:
+        "200":
+          description: Elevation now ENDED without being granted
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminElevation'}
+        "401": {description: "Authentication required"}
+        "403": {description: "Flag off or not a human ADMIN"}
+        "404": {description: "No such elevation, or an ordinary one where approval is not required"}
+        "409": {description: "Not pending, older than 60 minutes (now closed), or the requester tried to decide their own"}
+  /api/v1/internal/admin-elevations/live:
+    get:
+      operationId: verifyLiveAdminElevation
+      summary: ADR-0406 slice 2 - account and balance services verify an admin's live elevation (machine only)
+      parameters:
+        - name: subject
+          in: query
+          required: true
+          schema: {type: string, maxLength: 256}
+      responses:
+        "200":
+          description: The live elevation for this subject
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LiveAdminElevation'}
+        "400": {description: "Missing subject"}
+        "401": {description: "Authentication required"}
+        "403": {description: "Not one of the identity-pinned verifying services"}
+        "404": {description: "No live elevation, or elevation is off here"}
+  /api/v1/internal/admin-elevations/{elevationId}/uses:
+    parameters:
+      - name: elevationId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    post:
+      operationId: recordAdminElevationUse
+      summary: Admit and chain-audit one request another service serves under an elevation (machine only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminElevationUse'}
+      responses:
+        "200":
+          description: Admitted and audited
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LiveAdminElevation'}
+        "400": {description: "Missing subject, method or path"}
+        "401": {description: "Authentication required"}
+        "403": {description: "Not one of the identity-pinned verifying services"}
+        "404": {description: "Elevation is off here"}
+        "409": {description: "Unknown id, another admin's id, ended or expired"}
 components:
   securitySchemes:
     operatorToken:
@@ -847,19 +936,36 @@ components:
       additionalProperties: false
       required: [reason, ticketRef, roles, access]
       properties:
-        reason: {type: string, minLength: 20, maxLength: 2000}
-        ticketRef: {type: string, pattern: '^(#[0-9]+|[A-Z][A-Z0-9]+-[0-9]+)$'}
+        reason:
+          type: string
+          minLength: 20
+          maxLength: 2000
+          description: "Shown to every admin who can approve. For a restricted request do not name a case, person or authority."
+        ticketRef:
+          type: string
+          pattern: '^(#[0-9]+|[A-Z][A-Z0-9]+-[0-9]+)$'
+          description: "Shown to every admin who can approve. The ticket itself must not name a restricted case, person or authority."
         roles:
           type: array
           minItems: 1
           items: {type: string, enum: [ROLE_LEGAL_INTAKE, ROLE_LEGAL_OFFICER, ROLE_LEGAL_APPROVER, ROLE_LEGAL_COUNSEL, ROLE_LEGAL_SUPERVISOR]}
         access: {type: string, enum: [READ, WRITE]}
+        restricted:
+          type: boolean
+          default: false
+          description: >-
+            ADR-0406 D7: request the restricted (tipping-off) scope. Never implied by WRITE or by a
+            legal role. Always needs a second admin's approval, in every environment, and is
+            granted for at most 30 minutes.
     AdminElevation:
       type: object
-      required: [id, subject, roles, access, reason, ticketRef, status, requestedAt]
+      required: [id, subject, roles, access, reason, ticketRef, status, requestedAt, restricted]
       properties:
         id: {type: string, format: uuid}
         subject: {type: string}
+        username:
+          type: [string, "null"]
+          description: Requester's username at request time, for display only; every check uses subject
         roles: {type: array, items: {type: string}}
         access: {type: string, enum: [READ, WRITE]}
         reason: {type: string}
@@ -869,14 +975,54 @@ components:
         approvedBy: {type: [string, "null"]}
         grantedAt: {type: [string, "null"], format: date-time}
         expiresAt: {type: [string, "null"], format: date-time}
+        restricted: {type: boolean}
+    AdminElevationApproval:
+      type: object
+      required: [restricted]
+      properties:
+        restricted: {type: boolean, description: "Must equal the restricted flag of the pending request"}
+    PendingAdminElevation:
+      type: object
+      required: [id, subject, roles, access, reason, ticketRef, requestedAt, requestedByCaller, restricted]
+      properties:
+        id: {type: string, format: uuid}
+        subject: {type: string}
+        username:
+          type: [string, "null"]
+          description: Requester's username at request time, for display only; every check uses subject
+        roles: {type: array, items: {type: string}}
+        access: {type: string, enum: [READ, WRITE]}
+        reason: {type: string}
+        ticketRef: {type: string}
+        requestedAt: {type: string, format: date-time}
+        requestedByCaller: {type: boolean}
+        restricted: {type: boolean, description: "Opens every tipping-off restricted matter; the approval must acknowledge it"}
+    LiveAdminElevation:
+      type: object
+      required: [id, subject, roles, access, expiresAt]
+      properties:
+        id: {type: string, format: uuid}
+        subject: {type: string}
+        roles: {type: array, items: {type: string}}
+        access: {type: string, enum: [READ, WRITE]}
+        expiresAt: {type: string, format: date-time}
+    AdminElevationUse:
+      type: object
+      required: [subject, method, path]
+      properties:
+        subject: {type: string, maxLength: 256}
+        method: {type: string, enum: [GET, HEAD, POST, PUT, PATCH, DELETE]}
+        path: {type: string, maxLength: 400}
     AdminElevationConfig:
       type: object
-      required: [enabled, requireApproval, ttlMinutes, elevatableRoles]
+      required: [enabled, requireApproval, ttlMinutes, elevatableRoles, restrictedTtlMinutes, restrictedRequiresApproval]
       properties:
         enabled: {type: boolean}
         requireApproval: {type: boolean}
         ttlMinutes: {type: integer}
         elevatableRoles: {type: array, items: {type: string}}
+        restrictedTtlMinutes: {type: integer}
+        restrictedRequiresApproval: {type: boolean}
     LegalRestrictionScope:
       type: object
       additionalProperties: false

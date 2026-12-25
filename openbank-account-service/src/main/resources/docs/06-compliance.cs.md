@@ -127,3 +127,25 @@ Endpoint pro audit query: `audit-service /api/v1/audit/events?aggregateId=acc-..
 - ⬜ Secrets: **žádný `BootstrapVerifier` neexistuje** — na dev placeholder nespadne start ničemu. Vlastnost drží to, že `POSTGRES_PASSWORD` přichází v nasazeném manifestu přes `secretKeyRef` z ESO/OpenBao (ADR-0007) a placeholder v něm není. Konfigurace, ne boot-time kontrola (#8426)
 - ✅ Audit: every state change → audit-service via event
 - ⚠️ Tokenization (PCI-like for IBAN): not implemented yet, tracked as risk in regulatory audit
+
+## Časově omezené povýšení administrátora (ADR-0406)
+
+Administrátor může na omezenou dobu získat právní roli a použít ji pro akce s chráněným účtem. Ve
+výchozím stavu je to vypnuté. Když to nasazení zapne, služba se odmítne spustit, pokud toto nasazení
+není označené jako sandbox. Přepínač i označení popisuje ADR-0406 D5.
+
+- **Zdroj pravdy.** Povýšení eviduje legal-process. Při každém požadavku lidského administrátora se ho
+  tato služba ptá na platný záznam pro `sub` z tokenu, pod identitou `service-account-openbank-account`.
+  Z hlavičky požadavku ani z claimu v tokenu se nic nepřebírá.
+- **Nejdřív audit.** legal-process zapíše každý požadavek s povýšením do hash řetězce daného povýšení
+  ještě před jeho zpracováním. Když zápis odmítne, odpověď je 403.
+- **Při výpadku se odmítá.** Není-li legal-process dostupný při ověření, žádná právní role se nepřidá.
+  Není-li dostupný při zápisu použití, odpověď je 503 a požadavek se nezpracuje.
+- **Odmítnutí podle role.** Požadavek odmítnutý přes `@RolesAllowed` se zapíše až po odmítnutí. Když se
+  zápis nepovede, zaloguje se, protože nic nebylo vydáno.
+- **Rozsah.** Povýšení READ otevírá čtení, například stav ochrany a seznam klientských dokumentů
+  (id, druh a časy, bez obsahu). Změny, například předání dokumentu, vyžadují WRITE. Výmaz klientského
+  dokumentu s povýšením nejde nikdy, provádí ho compliance nebo právník ve své vlastní roli.
+- **Omezený rozsah (restricted).** Zde neotevírá nic navíc. legal-process této službě nesděluje, že je
+  povýšení omezené, a použití zde přesto vyvolá kritický alert.
+- **Čtyři oči.** Beze změny. Kdo požadavek založil, ten ho nemůže schválit, ani s povýšením.

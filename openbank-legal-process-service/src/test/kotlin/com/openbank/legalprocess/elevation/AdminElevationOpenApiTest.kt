@@ -3,6 +3,7 @@
 
 package com.openbank.legalprocess.elevation
 
+import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -21,8 +22,32 @@ class AdminElevationOpenApiTest {
             "/api/v1/admin-elevations/current" to ("get" to "readCurrentAdminElevation"),
             "/api/v1/admin-elevations/current/end" to ("post" to "endAdminElevation"),
             "/api/v1/admin-elevations/{elevationId}/approve" to ("post" to "approveAdminElevation"),
+            "/api/v1/admin-elevations/{elevationId}/reject" to ("post" to "rejectAdminElevation"),
+            "/api/v1/admin-elevations/pending" to ("get" to "listPendingAdminElevations"),
+            "/api/v1/internal/admin-elevations/live" to ("get" to "verifyLiveAdminElevation"),
+            "/api/v1/internal/admin-elevations/{elevationId}/uses" to ("post" to "recordAdminElevationUse"),
         ).forEach { (path, op) ->
             assertEquals(op.second, spec.path("paths").path(path).path(op.first).path("operationId").asText(), path)
+        }
+    }
+
+    @Test
+    fun `no elevation description is cut off into stray null keys`() {
+        fun strayKeys(node: JsonNode): List<String> =
+            node.properties().flatMap { (key, value) -> if (value.isNull) listOf(key) else strayKeys(value) } +
+                node.filter { node.isArray }.flatMap(::strayKeys)
+        val paths = spec.path("paths").properties().filter { "admin-elevations" in it.key }.map { it.value }
+        val schemas = spec.path("components").path("schemas").properties()
+            .filter { "AdminElevation" in it.key }.map { it.value }
+        assertTrue(paths.size > 1 && schemas.size > 1)
+        assertEquals(emptyList<String>(), (paths + schemas).flatMap(::strayKeys))
+    }
+
+    @Test
+    fun `restricted is a required field wherever an elevation is shown or approved`() {
+        for (name in listOf("AdminElevation", "PendingAdminElevation", "AdminElevationApproval")) {
+            val required = spec.path("components").path("schemas").path(name).path("required").map { it.asText() }
+            assertTrue("restricted" in required, name)
         }
     }
 

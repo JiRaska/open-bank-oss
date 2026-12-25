@@ -119,6 +119,15 @@ tasks.withType<Test> {
     // (ADR-0250 Phase 2, issue #4414) — only the maxHeapSize override above is service-specific.
 }
 
+tasks.test {
+    // AdminElevationBootTest starts the packaged application as its own process (ADR-0406 D5).
+    dependsOn("quarkusBuild")
+    systemProperty(
+        "openbank.test.quarkus-run-jar",
+        layout.buildDirectory.file("quarkus-app/quarkus-run.jar").get().asFile.absolutePath,
+    )
+}
+
 // A @TestProfile boots its own Quarkus in the worker that runs it, and that classloader stays
 // retained. Forking every test class released the heap and overran the 45-minute Services CI
 // timeout. Only the profile classes leave the shared worker; each one gets a fresh JVM (#18722).

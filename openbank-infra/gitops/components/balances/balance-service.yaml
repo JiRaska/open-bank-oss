@@ -34,7 +34,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-balance-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "f50da0dbf3fb5309"
+        openbank.tech/policy-checksum: "565ec4d7e09b74e6"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -183,6 +183,18 @@ spec:
             # aborts the rollout if enforce regresses the error rate.
             - name: AUTHZ_ENFORCE
               value: "true"
+            # ADR-0406 slice 2: sandbox only. An ADMIN may release legal funds under a JIT
+            # elevation verified against legal-process's record (never a client header); the
+            # admin-elevation-prod-disabled gate allows this only in a declared sandbox manifest,
+            # and the service refuses to boot with elevation on unless the label says sandbox.
+            # SANDBOX ONLY: there is no per-environment overlay here, so reusing this path for another
+            # cluster turns elevation ON there. Delete these two entries first (the default is off).
+            - {name: OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED, value: "true"}
+            - {name: OPENBANK_DEPLOYMENT_ENVIRONMENT, value: sandbox}
+            # legal-process-service's private-CA mTLS listener (8443, client auth REQUIRED); client
+            # cert balance-service-client-tls, %prod TLS bucket legal-process-authority.
+            - name: LEGAL_PROCESS_SERVICE_URL
+              value: https://legal-process-service.legal-process.svc:8443
             # #686 / #2945: load the ledger-events-in / balance-init-in group.id override
             # (balance-service-msg-override ConfigMap, mounted below) as an external Quarkus
             # config source, so the dotted YAML keys' declared values actually reach the Kafka
@@ -229,6 +241,9 @@ spec:
               readOnly: true
             - name: mcp-read-tls-config
               mountPath: /mnt/mcp-read-tls-config
+              readOnly: true
+            - name: legal-process-tls
+              mountPath: /mnt/legal-process-tls
               readOnly: true
             - name: tmp
               mountPath: /tmp
@@ -323,6 +338,10 @@ spec:
               cpu: 100m
               memory: 64Mi
       volumes:
+        - name: legal-process-tls
+          secret:
+            secretName: balance-service-client-tls
+            optional: false
         - name: mcp-balance-server
           secret:
             secretName: balance-mcp-server-tls
