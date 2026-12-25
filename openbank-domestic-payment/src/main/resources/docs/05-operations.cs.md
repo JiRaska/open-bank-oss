@@ -278,9 +278,13 @@ Záznam v PostgreSQL zachovává původní konec platnosti a vazbu na požadavek
 
 Vyčerpání schválení a změna platby se potvrzují ve dvou transakcích, vyčerpání jako první. Pád procesu mezi nimi nebo přechod, který služba odmítne, schválení spotřebuje, aniž se platba změní. Opakovaný požadavek s vyčerpaným ID se neprovede. Služba ho znovu pozastaví a vrátí ID nového schválení.
 
-Dokud je v provozu úložiště PostgreSQL, spouštějte denně následující dotaz nad databází plateb. Dotaz pouze čte. Schválení se mažou den po vypršení platnosti, tedy asi dva dny po založení. Starší vyčerpání už dohledat nelze.
+Planovač `ApprovalClaimReconciliation` spouští tento pouze-read dotaz pravidelně — klíč `openbank.domestic.approval-reconciliation.cron`, výchozí každých 5 minut (`0 */5 * * * ?`), s vypínačem `openbank.domestic.approval-reconciliation.enabled` (výchozí `true`). Bean existuje **pouze ve variantě sestavení `postgres`** pro úložiště schválení; výchozí Redis obraz neobsahuje nic z toho. Každý běh nastavi gauge `openbank_domestic_approval_unreconciled_claims` na počet nálezů (0 při čistém běhu, při registraci inicializováno na 0) a zapíše tep `domestic-approval-reconciliation` s očekávaným intervalem 5 minut.
 
-> **Omezení, které je nutné vyřešit, než se PostgreSQL stane výchozím úložištěm.** Kontrola je ruční. Nic ji nespouští pravidelně a žádné upozornění ztracené vyčerpání neohlásí. Pokud ho nikdo zhruba do dvou dnů nevyhledá, zmizí. Výchozí zapnutí úložiště vyžaduje pravidelnou kontrolu s upozorněním.
+Upozornění (`openbank-infra/gitops/components/payments/prometheus-rules-approvals.yaml`, testováno v `openbank-infra/tests/promtool/approval_reconciliation_alerts_test.yaml`): `DomesticApprovalClaimsUnreconciled` (warning) se spustí, když gauge zůstává nad 0 po dva plánované intervaly (`for: 10m`); fleet pravidlo `WorkflowLivenessStale` se spustí, když běh přestane úspěšně probíhat (stáří přes 2násobek očekávaného intervalu, `for: 15m`); `DomesticApprovalReconciliationGaugeAbsent` (warning) se spustí, když tep existuje, ale řada gauge nikoli — alarm nálezů je pak slepý. Postup operátora při nálezu je v runbooku `docs/runbooks/0032-payment-rail-unsettled-booking.md` („Domestic approval claims unreconciled“).
+
+**Invariant uchování — důkazy končí s retention outboxu.** Dotaz prokáže „žádná změna stavu na schválení neodkazuje“ jen tehdy, dokud řádky SENT outboxu `domestic.payment.status-changed` existují. Proto `openbank.outbox.retention.sent-days` (výchozí 7) musí překračovat součet: interval plánuvání (5 min) + okno čerstvosti dotazu (5 min) + doba života schválení (~2 dny: mažou se den po vypršení, které nastává ~24 h po založení). Nižší hodnota než tento součet se nasadit nesmí, jinak budou vyhledávány i nálezy, které dopad měly. Po uplynutí obou oken zmizí nevyrovnané vyčerpání z dotazu i z tabulky schválení — pokrytí končí s retention, zasahujte uvnitř něj.
+
+Pro ruční kontrolu (vypnutý planovač, nebo pod před nasazením alarmů) spusťte dotaz nad databází plateb:
 
 ```sh
 psql -X -v ON_ERROR_STOP=1 -f openbank-domestic-payment/src/main/resources/db/reconciliation/approval-claims-without-status-change.sql
