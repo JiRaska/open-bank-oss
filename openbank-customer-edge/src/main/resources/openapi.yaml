@@ -4543,8 +4543,9 @@ paths:
           description: Incomplete body (need creditorIban, creditorName, amount) or unresolvable debtor
         '403':
           description: >-
-            Debtor account does not belong to caller, or SCA_REQUIRED / SCA_REJECTED. With payee
-            verification enabled both SCA answers carry payeeVerification and scaLinking.
+            Debtor account does not belong to caller, SCA_REQUIRED / SCA_REJECTED, or
+            SERVICE_NOT_AVAILABLE. With payee verification enabled both SCA answers carry
+            payeeVerification and scaLinking.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/PayeeVerificationRefusal'}
@@ -4901,8 +4902,9 @@ paths:
           description: Missing or malformed field
         '403':
           description: >-
-            Debtor account does not belong to caller, or SCA_REQUIRED / SCA_REJECTED. With payee
-            verification enabled both SCA answers carry payeeVerification and scaLinking.
+            Debtor account does not belong to caller, SCA_REQUIRED / SCA_REJECTED, or
+            SERVICE_NOT_AVAILABLE. With payee verification enabled both SCA answers carry
+            payeeVerification and scaLinking.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/PayeeVerificationRefusal'}
@@ -8006,7 +8008,7 @@ components:
       required: [error]
       properties:
         error: {type: string}
-        code: {type: string, description: 'PAYEE_CONFIRMATION_REQUIRED, SCA_REQUIRED or SCA_REJECTED'}
+        code: {type: string, description: 'PAYEE_CONFIRMATION_REQUIRED, SCA_REQUIRED, SCA_REJECTED or SERVICE_NOT_AVAILABLE'}
         payeeVerification:
           type: object
           required: [outcome, confirmationRequired]

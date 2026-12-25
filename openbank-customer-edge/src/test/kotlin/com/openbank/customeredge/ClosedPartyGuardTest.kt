@@ -4,7 +4,11 @@
 
 package com.openbank.customeredge
 
+import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
+import com.networknt.schema.JsonSchemaFactory
+import com.networknt.schema.SpecVersion
 import com.openbank.customeredge.infrastructure.rest.ActingForResolver
 import com.openbank.customeredge.infrastructure.rest.ClosedPartyGuard
 import com.openbank.customeredge.infrastructure.rest.PartyMergeResolver
@@ -54,8 +58,41 @@ class ClosedPartyGuardTest {
         val refusal = guard.refusalFor(party.toString())
 
         assertThat(refusal?.status).isEqualTo(403)
+        val text = "This service is not available."
         assertThat(refusal?.entity)
-            .isEqualTo(mapOf("code" to "SERVICE_NOT_AVAILABLE", "message" to "This service is not available."))
+            .isEqualTo(mapOf("error" to text, "code" to "SERVICE_NOT_AVAILABLE", "message" to text))
+    }
+
+    @Test
+    fun `the refusal is a valid instance of every documented 403 schema`() {
+        answer(party, 200, """{"status":"CLOSED"}""")
+        val body = ObjectMapper().valueToTree<JsonNode>(guard.refusalFor(party.toString())?.entity)
+        val documented = contract.path("paths").flatMap { path -> path.map { it.path("responses").path("403") } }
+            .map { it.path("content").path("application/json").path("schema").path("\$ref").asText() }
+            .filter { it.isNotEmpty() }
+            .map { it.substringAfterLast('/') }
+            .toSet()
+
+        // A schema that appears here later has to accept the refusal too.
+        assertThat(documented).containsExactlyInAnyOrder("PayeeVerificationRefusal", "CardError")
+        assertThat(violations("PayeeVerificationRefusal", body)).isEmpty()
+        val code = schema("PayeeVerificationRefusal").path("properties").path("code")
+        assertThat(code.path("description").asText()).contains(ClosedPartyGuard.REFUSAL_CODE)
+
+        // CardError lists its codes, and adding one is a breaking API change. Everything else must fit.
+        assertThat(violations("CardError", body)).singleElement().asString().startsWith("\$.code:")
+    }
+
+    private val contract: JsonNode = ObjectMapper(YAMLFactory())
+        .readTree(requireNotNull(javaClass.getResource("/openapi.yaml")).readText())
+
+    private fun schema(name: String) = contract.path("components").path("schemas").path(name)
+
+    private fun violations(schema: String, body: JsonNode): List<String> {
+        val root = ObjectMapper().createObjectNode().put("\$ref", "#/components/schemas/$schema")
+        root.set<JsonNode>("components", contract.path("components"))
+        return JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012).getSchema(root).validate(body)
+            .map { it.message }
     }
 
     @Test

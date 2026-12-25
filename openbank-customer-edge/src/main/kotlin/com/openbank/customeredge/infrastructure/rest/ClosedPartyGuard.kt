@@ -66,7 +66,7 @@ class ClosedPartyGuard(
         refused.increment()
         return Response.status(Response.Status.FORBIDDEN)
             .type(MediaType.APPLICATION_JSON)
-            .entity(mapOf("code" to REFUSAL_CODE, "message" to "This service is not available."))
+            .entity(mapOf("error" to REFUSAL_TEXT, "code" to REFUSAL_CODE, "message" to REFUSAL_TEXT))
             .build()
     }
 
@@ -134,6 +134,7 @@ class ClosedPartyGuard(
         const val REFUSAL_CODE = "SERVICE_NOT_AVAILABLE"
         const val REFUSED_COUNTER = "openbank.edge.closed.party.refused"
         const val LOOKUP_FAILED_COUNTER = "openbank.edge.closed.party.lookup.failed"
+        private const val REFUSAL_TEXT = "This service is not available."
         private const val CLOSED_STATUS = "CLOSED"
         private const val NO_PARTY = "NO_PARTY"
         private const val LOOKUP_TIMEOUT_MS = 1000L
