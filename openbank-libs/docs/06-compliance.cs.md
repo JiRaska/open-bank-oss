@@ -104,3 +104,10 @@ Bez libs by stejná otázka znamenala review samostatných implementací napří
 ## Compliance matrix v centrálních docs
 
 Update `docs/strategy/07-compliance-matrix.md` row "openbank-libs" odkazuje na tento dokument jako evidence pillar. Při auditech CNB / EBA bude inspector dostávat odkaz na `/services/libs/docs/06-compliance.md` (admin UI rendering této sekce).
+
+## Hlášení o výmazu (GDPR čl. 17)
+
+`ErasureReport` (libs-domain), `PartyErasureHandler` a `PartyErasureSteps` (libs-runtime) jsou sdílený způsob, jak
+reagovat na `PARTY_ERASED`. Služba popíše své tabulky jako kroky: smazat, anonymizovat, ponechat s odkazem na
+rozhodnutí, nebo čeká na rozhodnutí. Kroky se potvrdí společně, opakování je bezpečné a hlášení jde do
+`openbank.party.erasure-outcomes`, kde party-service pozná chybějící odpověď. O době uchování knihovna nerozhoduje.

@@ -6,7 +6,7 @@ party-service holds customer identity (PII) and the KYC/AML lifecycle, so it is 
 
 | Regulation | Relation to this service | Implementation |
 |---|---|---|
-| **GDPR** (Reg. (EU) 2016/679) | Holds the canonical PII record of every customer | Right-to-erasure endpoint (`DELETE /parties/{id}` → anonymise + tombstone), data-minimisation (birth number only as an exact-match blind index, identifiers never searchable by prefix), explicit consent fields (`gdpr_consent_at/version`), retention windows |
+| **GDPR** (Reg. (EU) 2016/679) | Holds the canonical PII record of every customer | Right-to-erasure endpoint (`DELETE /parties/{id}` → anonymise + tombstone), data-minimisation (tax id moving from plaintext to encrypted storage, see Data minimisation; identifiers never searchable by prefix), explicit consent fields (`gdpr_consent_at/version`), retention windows |
 | **AMLD** (4/5/6 AML Directives) | Records KYC + AML outcomes, PEP, risk rating; drives activation gate | `kyc_status`/`aml_status`, two-key activation gate (in code, no ADR), `pep_flag`, `risk_rating`, `next_review_due`, sanctions-check metadata; column COMMENTs cite the articles |
 | **PSD2** (Reg. (EU) 2015/2366) | Identity backing account/consent flows | party is read-only resolved by `account-service`; no direct TPP access |
 | **FATCA / CRS** | Tax-residence reporting | `fatca_status`, `crs_status` columns on the party |
@@ -28,21 +28,28 @@ party-service holds customer identity (PII) and the KYC/AML lifecycle, so it is 
 |---|---|
 | Access (Art. 15) | `GET /api/v1/parties/{id}` returns the subject's full record |
 | Rectification (Art. 16) | `PATCH /api/v1/parties/{id}` (audit-logged via event) |
-| Erasure (Art. 17) | `DELETE /api/v1/parties/{id}` — anonymises PII, keeps a non-correlatable tombstone email, sets `status=CLOSED`, emits `PARTY_ERASED`. The *fact* of the relationship is retained for AML where erasure is overridden |
+| Erasure (Art. 17) | `DELETE /api/v1/parties/{id}` — refused while an account, credit, a protected-account request or a legal hold is open. Anonymises the party, keeps a non-correlatable tombstone email, sets `status=CLOSED`, emits `PARTY_ERASED`. Data that arrives later for the erased party is refused with 409. Each service reports what it erased or kept; `GET /api/v1/parties/{id}/erasure` shows the answers and the services that have not answered. Services without a consumer are listed in `erasure-handling.yaml` as `not-handled` (#15755) |
 | Restriction (Art. 18) | `status=SUSPENDED` |
 | Portability (Art. 20) | structured JSON via `GET /parties/{id}` (export tooling TBD) |
 | Object (Art. 21) | `marketing_consent=false` |
 
 ### Data minimisation
 
-- The **birth number (rodné číslo) is never stored in clear or substring-searchable here** — encrypted in `pid-service`; party-service holds only its pepper-hashed blind index, which search uses for an exact 0/1 match.
+- **`parties.tax_id` holds the identifier the customer or operator supplied, and for a Czech natural person that is the birth number (rodné číslo).** What is stored depends on `openbank.party.tax-id.storage-mode` (#16898):
+  - `plaintext` (default): the clear value, as it has been since the service exists.
+  - `dual`: the clear value and a ciphertext (OpenBao Transit, bound to the party id), plus a keyed blind index. Used while the backfill seals older rows.
+  - `encrypted`: new rows get the ciphertext and the index only. Older rows keep their clear value until the later contract migration removes it.
+- The only read that returns the clear value is the Art. 15 export. Events, staff views, the Art. 20 export, logs and the analytics feed do not carry it.
+- When a birth-number pepper is configured, party-service also stores the birth number's blind index (`rc_blind_index`) for de-duplication. Without the pepper there is no index and no de-duplication.
+- `pid-service` holds the birth number as a blind index only. Its `birth_number_encrypted` column exists, but no code path fills it.
+- `party_aml_profiles.tax_residencies` holds the foreign tax numbers a customer declares for CRS/FATCA **in clear**. They are not covered by this change.
 - Fuzzy search (ADR-0055) covers names only; national identifiers (any country) match exactly after normalisation, never by substring or prefix. It refuses blank/`*`/sub-2-char terms and a bare date of birth to prevent enumeration, and returns a **data-minimised** summary (incl. `dateOfBirth` to tell namesakes apart).
 
 ### Data flows out
 
 - → **account-service** (Kafka `openbank.party.events` + read API): `partyId`, status, name, email — same controller, intra-OpenBank.
 - → **audit-service** (Kafka): full event payload — same controller, evidence trail.
-- → **pid-service**: document linkage (downstream), birth-number data held there encrypted.
+- → **pid-service**: document linkage (downstream), birth-number data held there as a blind index.
 
 Data stays within the EU/EEA (Czech Republic primary).
 
@@ -105,7 +112,8 @@ Every mutation emits a domain event on `openbank.party.events`, consumed by `aud
 - ✅ Rate limiting (`openbank.rate-limit`, 150 concurrent)
 - ✅ Security headers (CSP, HSTS, X-Frame-Options, X-Content-Type-Options, Referrer/Permissions-Policy)
 - ✅ Secrets must be overridden in prod (`CHANGE_ME_LOCAL_DEV_ONLY` placeholders fail-fast intent)
-- ✅ Data-minimisation: birth number only as a blind index; identifiers exact-match only, fuzzy search on names only
+- ⚠️ Tax id (which may be a birth number) is stored in clear until the encryption rollout completes (`docs/runbooks/0038-party-tax-id-encryption.md`)
+- ✅ Identifiers exact-match only, fuzzy search on names only
 - ✅ Poison-pill-safe Kafka consumer
 - ✅ A birth number dated after today (Europe/Prague, from the service clock) is invalid: no blind index is computed for it, and search takes no blind-index path. An exact identifier match on the stored `tax_id` still applies
 - ⚠️ OPA is advisory (not yet enforcing) — flip is a later ADR-0034 phase
