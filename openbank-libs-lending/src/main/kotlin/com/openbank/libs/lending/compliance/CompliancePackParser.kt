@@ -18,6 +18,7 @@ class CompliancePackParseException(message: String) : IllegalArgumentException(m
  * Strict, fail-closed decoder for compliance packs. The schema is closed: an unknown
  * key, an unknown enum value, a wrong type or a missing mandatory field rejects the
  * whole pack — the bank never originates under a rule set it could not fully read.
+ * An explicit `null` reads as an absent key: an optional one keeps its default, a mandatory one rejects.
  * Format-agnostic BY CONSTRUCTION: [fromMap] is the whole decoder and it takes an already
  * parsed `Map`, so no serialization library is reachable from here. The JSON front-end is
  * `com.openbank.lending.infrastructure.compliance.CompliancePackJson` in
@@ -138,11 +139,20 @@ private class Node(val raw: Map<String, Any?>, val where: String) {
         (raw[key] as? Map<*, *>)?.let { Node(it.entries.associate { e -> e.key.toString() to e.value }, key) }
             ?: throw CompliancePackParseException("$where: '$key' must be an object")
 
-    @Suppress("UNCHECKED_CAST")
-    fun objList(key: String): List<Map<String, Any?>> = (raw[key] as? List<Map<String, Any?>>) ?: emptyList()
+    fun objList(key: String): List<Map<String, Any?>> = list(key).mapIndexed { i, element ->
+        (element as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value }
+            ?: throw CompliancePackParseException("$where: '$key[$i]' must be an object")
+    }
 
-    @Suppress("UNCHECKED_CAST")
-    fun strList(key: String): List<String> = (raw[key] as? List<String>) ?: emptyList()
+    fun strList(key: String): List<String> = list(key).mapIndexed { i, element ->
+        element as? String ?: throw CompliancePackParseException("$where: '$key[$i]' must be a string")
+    }
+
+    private fun list(key: String): List<*> = when (val v = raw[key]) {
+        null -> emptyList<Any?>()
+        is List<*> -> v
+        else -> throw CompliancePackParseException("$where: '$key' must be a list")
+    }
 
     fun <T : Enum<T>> enumValue(key: String, entries: List<T>): T {
         val value = textOf(key)
@@ -156,20 +166,27 @@ private class Node(val raw: Map<String, Any?>, val where: String) {
 private fun Node.textOf(key: String): String =
     raw[key] as? String ?: throw CompliancePackParseException("$where: '$key' must be a string")
 
-private fun Node.optText(key: String): String? = raw[key] as? String
+private fun Node.optText(key: String): String? = raw[key]?.let { textOf(key) }
 
 private fun Node.int(key: String): Int =
-    (raw[key] as? Number)?.toInt() ?: throw CompliancePackParseException("$where: '$key' must be a number")
+    optInt(key) ?: throw CompliancePackParseException("$where: '$key' must be a whole number")
 
-private fun Node.optInt(key: String): Int? = (raw[key] as? Number)?.toInt()
+private fun Node.optInt(key: String): Int? {
+    val v = raw[key] ?: return null
+    val exact = (v as? Number)?.toString()?.toBigDecimalOrNull()?.let { runCatching { it.intValueExact() }.getOrNull() }
+    return exact ?: throw CompliancePackParseException("$where: '$key' must be a whole number in Int range")
+}
 
-private fun Node.bool(key: String, defaultValue: Boolean): Boolean = (raw[key] as? Boolean) ?: defaultValue
+private fun Node.bool(key: String, defaultValue: Boolean): Boolean = when (val v = raw[key]) {
+    null -> defaultValue
+    is Boolean -> v
+    else -> throw CompliancePackParseException("$where: '$key' must be a boolean")
+}
 
-private fun Node.optDecimal(key: String): BigDecimal? = when (val v = raw[key]) {
-    is Number -> BigDecimal(v.toString())
-    is String -> v.toBigDecimalOrNull()
-        ?: throw CompliancePackParseException("$where: '$key' must be a decimal number")
-    else -> null
+private fun Node.optDecimal(key: String): BigDecimal? {
+    val v = raw[key] ?: return null
+    val parsed = if (v is Number || v is String) v.toString().toBigDecimalOrNull() else null
+    return parsed ?: throw CompliancePackParseException("$where: '$key' must be a decimal number")
 }
 
 private fun Node.date(key: String): LocalDate = try {
