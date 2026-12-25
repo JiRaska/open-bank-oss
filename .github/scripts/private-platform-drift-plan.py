@@ -9,7 +9,10 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-ACTIONS = {"create", "update", "delete", "replace", "read"}
+ACTIONS = {"create", "update", "delete", "replace", "read", "forget"}
+# OpenTofu reports "remove" when a resource only leaves the state and nothing is destroyed.
+# Publish it as "forget", so nobody reads it as a deletion.
+RENAMED = {"remove": "forget"}
 MAX_RESOURCES = 200
 
 
@@ -37,6 +40,8 @@ def sanitize_plan(raw):
                 raise ValueError("invalid planned change")
             resource = change.get("resource")
             action = change.get("action")
+            if isinstance(action, str):
+                action = RENAMED.get(action, action)
             if (not isinstance(resource, dict) or not isinstance(action, str)
                     or action not in ACTIONS):
                 raise ValueError("invalid planned change")
