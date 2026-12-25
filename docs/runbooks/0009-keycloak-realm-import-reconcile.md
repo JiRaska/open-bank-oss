@@ -325,11 +325,23 @@ confirmation) moves to the agent's identity with **no** upstream grant, so it st
 If a charter later gains that capability, add the upstream read rule in the same change;
 `AgentMachineGrantCharterAlignmentTest` and `McpMachineGrantCharterAlignmentTest` fail until you do.
 
-### PSD2 account information (#15016)
+### PSD2 account information, consents and payment approval (#15016)
 
-Same recipe, same script, one client. psd2-service reads accounts, balances and transactions with it.
-Provision it before the consuming change syncs: the secret reference is required, so the pod does not
-start without it.
+Same recipe, same script, one client. psd2-service reads accounts, balances and transactions with it,
+and runs the consent and SCA steps with it.
+
+**Order.** The confinement of this client is in the sca-service and consent-service images; the grant is
+in the policy bundles.
+
+1. Create the `openbank-psd2` client only after the sca-service and consent-service images containing
+   this change are live. Check the running image of both, not the merge.
+2. Where the client already exists, disable it before the policy bundles sync and enable it once both
+   images are live, or bring both images live before the policy.
+3. Provision it before the psd2-service change that uses it syncs: the secret reference is required, so
+   the pod does not start without it.
+
+**Rollback.** Before returning either service to an earlier image, disable the client. A full revert
+removes the grant first: disable the client, sync the reverted policy, then return the images.
 
 | Keycloak client | Vault KV (`openbank/`) | ExternalSecret (namespace) | Render-script variable |
 |---|---|---|---|

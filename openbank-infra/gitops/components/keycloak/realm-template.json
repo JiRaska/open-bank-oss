@@ -2076,7 +2076,7 @@
       "clientId": "openbank-psd2",
       "fullScopeAllowed": false,
       "name": "OpenBank PSD2 Service",
-      "description": "Per-service M2M client for psd2-service's AIS reads (account.read, transaction.search) (issue #15016). Holds ROLE_API only; its actions are granted by identity in the upstream OPA rego.",
+      "description": "Per-service M2M client for psd2-service: AIS reads plus the consent and SCA steps (issue #15016). Holds ROLE_API only; its actions are granted by identity in the upstream OPA rego. Enable it only as runbook 0009 describes.",
       "enabled": true,
       "publicClient": false,
       "standardFlowEnabled": false,
