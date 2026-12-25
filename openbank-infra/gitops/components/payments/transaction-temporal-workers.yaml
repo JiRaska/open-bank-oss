@@ -126,7 +126,7 @@ spec:
           value: openbank-payments
         - name: OPENBANK_TEMPORAL_TASK_QUEUE
           value: openbank-payment-execution
-        - name: UNAUTHORISED_REFUND_ENABLED
+        - name: DISPUTE_REFUND_BOOKING_ENABLED
           value: 'false'
         - name: AUTHZ_ENFORCE
           value: 'true'
@@ -449,7 +449,7 @@ spec:
           value: openbank-payments
         - name: OPENBANK_TEMPORAL_TASK_QUEUE
           value: openbank-payment-execution
-        - name: UNAUTHORISED_REFUND_ENABLED
+        - name: DISPUTE_REFUND_BOOKING_ENABLED
           value: 'false'
         - name: AUTHZ_ENFORCE
           value: 'true'

@@ -72,7 +72,7 @@ reference), and a different person confirms it. Until then the refund counts as 
 dispute-service asks for a refund once two people accepted the claim. The request is stored in
 `dispute_refunds` and driven by a schedule every 10 seconds.
 
-- **Switch:** `UNAUTHORISED_REFUND_ENABLED`, default `false`. While it is off, every accepted refund
+- **Switch:** `DISPUTE_REFUND_BOOKING_ENABLED`, default `false`. While it is off, every accepted refund
   goes to `MANUAL_DUE` with the reason `AUTOMATIC_REFUND_OFF` and staff pay it. Switching it on books
   only refunds accepted afterwards. Switching it off still finishes refunds already booked.
 - **State of one refund:**

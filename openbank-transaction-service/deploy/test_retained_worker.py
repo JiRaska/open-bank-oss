@@ -312,9 +312,9 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
 
     def refund_switch_refusal(self, api_env, digests):
         """Refunds end in a workflow activity, so the switch needs a worker that has its code."""
-        if api_env.get("UNAUTHORISED_REFUND_ENABLED") != "true" or set(digests) - self.workers_before_refunds:
+        if api_env.get("DISPUTE_REFUND_BOOKING_ENABLED") != "true" or set(digests) - self.workers_before_refunds:
             return None
-        return ("UNAUTHORISED_REFUND_ENABLED needs a retained worker built after the refund change, and it "
+        return ("DISPUTE_REFUND_BOOKING_ENABLED needs a retained worker built after the refund change, and it "
                 "must be Current in Temporal: docs/runbooks/unauthorised-payment-refund.md")
 
     def test_refund_switch_stays_off_while_every_worker_predates_refunds(self):
@@ -323,7 +323,7 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
         self.assertGreaterEqual(len(digests), 2)
         self.assertIsNone(self.refund_switch_refusal(self.env(self.rollout), digests))
 
-        on = {"UNAUTHORISED_REFUND_ENABLED": "true"}
+        on = {"DISPUTE_REFUND_BOOKING_ENABLED": "true"}
         old = sorted(self.workers_before_refunds)
         self.assertIn("built after the refund change", self.refund_switch_refusal(on, old))
         self.assertIsNone(self.refund_switch_refusal(on, old + ["a" * 64]))

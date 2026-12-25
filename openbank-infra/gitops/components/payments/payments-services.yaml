@@ -193,7 +193,7 @@ spec:
             - name: OPENBANK_TRANSACTION_RECORD_ONLY_FACTORING_BINDINGS
               value: "CREDIT:b0000000-0000-0000-0000-000000000001,DEBIT:b0000000-0000-0000-0000-000000000002"
             # #15759: books refunds of unauthorised payments. Off: staff pay them (MANUAL_DUE).
-            - name: UNAUTHORISED_REFUND_ENABLED
+            - name: DISPUTE_REFUND_BOOKING_ENABLED
               value: "false"
             # OPA sidecar is deployed (ADR-0034 Phase 5, issue #266). AUTHZ_ENFORCE=true
             # enables the @Authorize HTTP interceptor to enforce decisions from

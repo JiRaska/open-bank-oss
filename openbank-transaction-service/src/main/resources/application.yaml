@@ -200,7 +200,7 @@ openbank:
     # Books accepted refunds of unauthorised payments (#15759). Off until rollout: this moves money.
     # While it is off, an accepted refund is handed to staff as MANUAL_DUE.
     dispute-refund:
-      enabled: ${UNAUTHORISED_REFUND_ENABLED:false}
+      enabled: ${DISPUTE_REFUND_BOOKING_ENABLED:false}
     # `transactions` partition roll-forward (TransactionPartitionMaintainer, #17101). V1 only
     # created 2025/2026 + DEFAULT; without this a 2027 row lands in transactions_default and the
     # 2027 partition can no longer be created without a data move under lock. Retention is not

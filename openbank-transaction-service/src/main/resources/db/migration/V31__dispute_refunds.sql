@@ -39,6 +39,6 @@ CREATE INDEX ix_dispute_refunds_open
     ON dispute_refunds (received_at, dispute_id)
     WHERE status IN ('RECEIVED', 'BOOKING');
 
--- Rollback: set UNAUTHORISED_REFUND_ENABLED=false and roll the application back; older binaries
+-- Rollback: set DISPUTE_REFUND_BOOKING_ENABLED=false and roll the application back; older binaries
 -- never read this table. Drop it only while it is empty. Once a refund was booked, keep it: it is
 -- what stops a replayed event from paying the same dispute twice.
