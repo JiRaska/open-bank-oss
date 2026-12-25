@@ -4975,9 +4975,12 @@ security_sensitive_paths:
       - "src/main/kotlin/**/*LedgerClient*.kt"
       - "src/main/kotlin/**/*PaymentService*.kt"
       - "src/main/kotlin/**/*PaymentConfirmation*.kt"
+      - "src/main/kotlin/com/openbank/swift/infrastructure/client/AccountServiceClient.kt"
       - "src/main/kotlin/com/openbank/swift/infrastructure/client/ClearingSimulatorClient.kt"
       - "src/main/kotlin/com/openbank/swift/infrastructure/client/AmlServiceClient.kt"
       - "src/main/kotlin/com/openbank/swift/infrastructure/client/SanctionsServiceClient.kt"
+      - "src/main/kotlin/com/openbank/swift/application/usecase/SwiftSanctionsScreening.kt"
+      - "src/main/kotlin/com/openbank/swift/infrastructure/rest/SwiftResource.kt"
     pii:
       - "src/main/kotlin/**/*Party*.kt"
       - "src/main/kotlin/**/*Customer*.kt"
