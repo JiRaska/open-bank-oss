@@ -242,8 +242,14 @@ jobs:
       actions: read
       id-token: write
       contents: write
-    # v2.1.0; full-SHA pin required by the repository supply-chain policy.
-    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@f7dd8c54c2067bafc12ca7a55595d5ee9b75204a # v2.1.0
+    # Pinned by semver tag, NOT commit SHA — same documented exception as
+    # release-please.yml: the generator verifies its own workflow identity against the
+    # tag for the builder-id in the provenance it issues, and a SHA pin breaks that
+    # self-verification (measured 2026-12-25: with the SHA pin every backfill provenance
+    # run ended `final: SUCCESS=false` and upload-assets uploaded nothing, so no
+    # backfilled tag ever received its .intoto.jsonl — #20497). The supply-chain gate's
+    # SHA rule carries the matching allowlist entry in check-workflow-supply-chain.py.
+    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.1.0
     with:
       base64-subjects: ${{ needs.backfill.outputs.sbom_subject }}
       upload-assets: true

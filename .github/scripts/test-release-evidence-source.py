@@ -78,6 +78,12 @@ class ReleaseSourceTest(unittest.TestCase):
         skip = run.index("skip_provenance=true")
         self.assertLess(skip, verified_blob)
         self.assertIn("skip_provenance", workflow["jobs"]["provenance"].get("if", ""))
+        # The SLSA generator self-verifies against its version TAG; a SHA-pinned ref
+        # silently breaks provenance (final: SUCCESS=false, upload-assets uploads
+        # nothing) — measured on every 2026-12-25 backfill dispatch (#20497).
+        self.assertEqual(
+            workflow["jobs"]["provenance"]["uses"],
+            "slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.1.0")
 
 
     def test_builder_uses_actual_release_checkout_not_trigger_sha(self):
