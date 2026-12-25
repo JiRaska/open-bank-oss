@@ -14,6 +14,7 @@ import com.openbank.lending.domain.model.Loan
 import com.openbank.lending.domain.model.LoanApplication
 import com.openbank.lending.domain.model.LoanApplicationRequest
 import com.openbank.lending.domain.model.LoanInstallment
+import com.openbank.lending.domain.model.LoanRepayment
 import com.openbank.lending.domain.model.LoanStateSummary
 import com.openbank.lending.domain.model.ProvisioningRunOutcome
 import com.openbank.lending.domain.model.ProvisioningSnapshot
@@ -25,6 +26,7 @@ import com.openbank.lending.domain.model.WriteOffRequest
 import com.openbank.libs.domain.identifiers.CollateralId
 import com.openbank.libs.domain.identifiers.LoanApplicationId
 import com.openbank.libs.domain.identifiers.LoanId
+import com.openbank.libs.domain.money.Money
 import io.smallrye.mutiny.Uni
 import java.time.LocalDate
 import java.util.UUID
@@ -105,7 +107,7 @@ interface DisburseLoanUseCase {
     fun disburse(applicationId: LoanApplicationId, disbursedBy: String): Uni<Loan>
 }
 
-/** Servicing: read the loan and its schedule, record a repayment. */
+/** Servicing: read the loan and its schedule. */
 interface ServicingUseCase {
     fun getLoan(id: LoanId): Uni<Loan?>
     fun getSchedule(id: LoanId): Uni<List<LoanInstallment>>
@@ -123,7 +125,18 @@ interface ServicingUseCase {
 
     /** Per-status totals over the WHOLE loan book (issue #3294). */
     fun summariseLoans(): Uni<List<LoanStateSummary>>
-    fun recordRepayment(loanId: LoanId, installmentId: UUID): Uni<LoanInstallment>
+}
+
+/** [replayed] is true when the receipt was already complete before this request. */
+data class RepaymentResult(val repayment: LoanRepayment, val replayed: Boolean)
+
+/** Repayment by the borrower (ADR-0264 phase D). Early settlement of the whole loan is a different flow. */
+interface RepayLoanUseCase {
+    /** Settles [amount] of what is due, in the loan's allocation order. Idempotent per loan and key. */
+    fun repay(loanId: LoanId, amount: Money, idempotencyKey: String, requestedBy: String): Uni<RepaymentResult>
+
+    /** Settles all that is left of one installment, due or not. */
+    fun repayInstallment(loanId: LoanId, installmentId: UUID, requestedBy: String): Uni<LoanInstallment>
 }
 
 /**

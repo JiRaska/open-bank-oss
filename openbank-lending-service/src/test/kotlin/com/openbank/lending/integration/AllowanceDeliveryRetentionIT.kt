@@ -145,7 +145,8 @@ class AllowanceDeliveryRetentionIT {
     fun `actual V30 upgrades a populated V29 database without fabricating purged deliveries`() {
         sql(
             // Reconstruct the actual V29 fixture, including removal of later additive observations.
-            "DROP TRIGGER lending_guard_fos_transition ON loan_application; " +
+            dropRepaymentAllocation() +
+                "DROP TRIGGER lending_guard_fos_transition ON loan_application; " +
                 "DROP FUNCTION lending_guard_fos_transition(); " +
                 "DROP TABLE lending_fos_operation; " +
                 "DROP TABLE lending_fos_route; " +
@@ -161,7 +162,7 @@ class AllowanceDeliveryRetentionIT {
                 "DROP TABLE loan_decline_review; " +
                 "DROP TABLE lending_close_required_job; " +
                 "DELETE FROM flyway_schema_history " +
-                "WHERE version IN ('31', '32', '33', '34', '35', '36', '37', '38'); " +
+                "WHERE version IN ('31', '32', '33', '34', '35', '36', '37', '38', '39'); " +
                 "DROP TRIGGER record_lending_allowance_delivery ON lending_outbox; " +
                 "DROP FUNCTION record_lending_allowance_delivery(); " +
                 "DROP INDEX idx_lending_allowance_outbox_date_status; " +
@@ -193,6 +194,20 @@ class AllowanceDeliveryRetentionIT {
         assertThat(scalar("SELECT count(*) FROM lending_close_job_run")).isEqualTo("1")
         assertThat(postingState()).isEqualTo(AllowancePostings(0, 1, 0, covered = false))
     }
+
+    /** Takes away what V39 added, so that the V29 schema can be rebuilt. */
+    private fun dropRepaymentAllocation(): String = "DROP TABLE loan_ledger_void; " +
+        "DROP TABLE loan_repayment_allocation; " +
+        "DROP FUNCTION refuse_loan_repayment_allocation_rewrite(); " +
+        "DROP TABLE loan_repayment; " +
+        "DROP FUNCTION refuse_loan_repayment_rewrite(); " +
+        "ALTER TABLE settlement_quote DROP COLUMN unapplied_credit_interest; " +
+        "ALTER TABLE lending_accrual_progress DROP COLUMN first_requested_date; " +
+        "DROP TRIGGER installment_paid_means_settled ON installment; " +
+        "DROP FUNCTION installment_paid_means_settled(); " +
+        "ALTER TABLE installment DROP COLUMN settled_principal, DROP COLUMN settled_interest; " +
+        "ALTER TABLE loan DROP COLUMN allocation_order; " +
+        "ALTER TABLE loan_application DROP COLUMN catalog_allocation_order; "
 
     private fun report(state: AllowancePostings): CloseParticipationReport = onContext {
         val persisted = runs.findBetween(day, day).awaitSuspending().single()
