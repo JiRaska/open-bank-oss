@@ -3690,7 +3690,7 @@ spec:
       containers:
         - name: vop-service
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-vop-service:sandbox-62734866@sha256:3a25760e1161faada12dc72717db44338923f2a98b137c39a86cc5e66e1428e7
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-vop-service:sandbox-ce7150b5@sha256:0d5abfccb1834f2a905eb621601de02122f3b1b718581bb95f26930c6d8209f6
 
           imagePullPolicy: IfNotPresent
           ports:
