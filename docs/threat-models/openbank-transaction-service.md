@@ -939,4 +939,4 @@ only, no interactive login). The workload reads the client secret through
 
 - **Decision:** `GET /api/v1/transactions` pages by (`initiatedAt`, id), newest first. No new route, role, field or migration.
 - **Information disclosure:** the cursor is client input that names a transaction. The cursor row is read with the same account filter as the page, so a cursor of another account is refused with the same `400` as one that does not exist, and the page itself is always filtered by `accountId`. Who may ask for an account is decided by the caller and `@Authorize`, as before.
-- **Denial of service:** a further page costs one additional lookup by id. The page query reads at most `limit + 1` rows, with `limit` capped at 200 and refused below 1, and its time bound uses the index on `initiated_at`.
+- **Denial of service:** a further page costs one additional lookup by id. The page query reads at most `limit + 1` rows, with `limit` capped at 200 and refused below 1, and its time bound can use the index on `initiated_at`.
