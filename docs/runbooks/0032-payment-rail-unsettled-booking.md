@@ -243,7 +243,9 @@ validated and wait, whatever account-service would answer.
 
 1. **account-service first**: the running release returns `standing`, and its policy allows
    `service-account-openbank-services` the action `account.read` (rule `service-backend-account-m2m` in the
-   `account-opa-bundle` that the running pod has loaded).
+   `account-opa-bundle` that the running pod has loaded). Its answer for an active account must be
+   `mayDebit: true`, not `ACCOUNT_RESTRICTION_UNKNOWN`. In the sandbox this needs #20383 live. Do not deploy
+   step 3 before that.
 2. **Then the write access** of sepa-payment to `openbank.notification.requests`.
 3. **Then this release**, on every pod.
 4. **Then switch submission on**, with one payment first. Its check must count as `may_debit` in
