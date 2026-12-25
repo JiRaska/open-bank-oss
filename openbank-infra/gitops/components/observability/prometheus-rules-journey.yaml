@@ -26,10 +26,40 @@ metadata:
     app.kubernetes.io/part-of: observability
 spec:
   groups:
+    # Planned night/weekend scale-down (finops-scaledown, 22:00-07:00 Europe/Prague). A journey
+    # whose subject is scaled to ZERO REPLICAS BY THAT SCHEDULE has nothing to assert. Both
+    # conditions are required: zero desired replicas (a crash-looping service keeps spec > 0, so
+    # it still alerts) AND the UTC hours that cover the Prague window in winter and summer
+    # (a daytime scale-to-zero still alerts). The 90m look-back is cut off by the hour test at
+    # 07:00 UTC. Winter (scale-up 06:00 UTC): that covers the 1h a Job that failed at 06:00 keeps
+    # counting and no more, so a run that fails after 06:00 can alert from 07:00. Summer
+    # (scale-up 05:00 UTC): the look-back ends at 06:30.
+    # Only journeys whose path demonstrably needs a service in DOWNSCALE_TARGETS are listed.
+    - name: openbank.journey.planned-down
+      rules:
+        - record: openbank:journey_planned_down
+          expr: |
+            (
+            label_replace(
+              max_over_time((sum(kube_replicaset_spec_replicas{namespace="fx", replicaset=~"fx-service-.*"}) == bool 0)[90m:1m]) == 1,
+              "cronjob", "journey-fx-rates-read", "", ""
+            )
+            or
+            label_replace(
+              max_over_time((sum(kube_replicaset_spec_replicas{namespace="fx", replicaset=~"fx-service-.*"}) == bool 0)[90m:1m]) == 1,
+              "cronjob", "journey-fx-rates-customer-read", "", ""
+            )
+            or
+            label_replace(
+              max_over_time((sum(kube_replicaset_spec_replicas{namespace="party", replicaset=~"party-service-.*"}) == bool 0)[90m:1m]) == 1,
+              "cronjob", "journey-customer-authentication", "", ""
+            )
+            )
+            and on () (hour() >= 20 or hour() < 7 or day_of_week() == 0 or day_of_week() == 6)
     - name: openbank.journey
       rules:
-        # A journey run failed. Fires per CronJob, not per Job object, so a journey failing
-        # every 5 minutes is one alert rather than a stream of them.
+        # A journey run failed. One alert per CronJob: the `job_name` label is folded into `cronjob`,
+        # so a journey failing every run is one ongoing alert, not one notification per Job.
         #
         # WHAT THIS RULE STRUCTURALLY CANNOT SEE: a journey that has NEVER succeeded. Until a
         # first success, kube-state-metrics emits no kube_cronjob_status_last_successful_time
@@ -63,27 +93,33 @@ spec:
         # evidence still survives GC while a failure that is two days stale stops paging.
         - alert: JourneyRunFailed
           expr: |
-            max by (namespace, job_name) (
-              max_over_time(kube_job_status_failed{namespace="observability", job_name=~"journey-.*"}[30m])
-            ) > 0
-              and on (namespace, job_name)
-            (
-              time() - max by (namespace, job_name) (
-                kube_job_status_start_time{namespace="observability", job_name=~"journey-.*"}
-              ) < 3600
+            max by (namespace, cronjob) (
+              label_replace(
+                max_over_time(kube_job_status_failed{namespace="observability", job_name=~"journey-.*"}[30m]) > 0
+                  and on (namespace, job_name)
+                (
+                  time() - max by (namespace, job_name) (
+                    kube_job_status_start_time{namespace="observability", job_name=~"journey-.*"}
+                  ) < 3600
+                ),
+                "cronjob", "$1", "job_name", "(.*)-[0-9]+"
+              )
             )
+            unless on (cronjob) openbank:journey_planned_down
           for: 1m
+          keep_firing_for: 30m
           labels:
             severity: warning
           annotations:
             # Subject: CronJob journey-public-edge, `*/5 * * * *`. The 30m window spans six invocations.
             subject_period: 5m
-            summary: "Journey run {{ $labels.job_name }} failed"
+            summary: "Journey {{ $labels.cronjob }}: a run failed"
             description: >-
-              A synthetic journey run failed its thresholds against production. k6 prints which
-              check failed and the latency percentiles — read the Job logs. A single failure here
-              is a customer-visible property that did not hold, not a flake; if it repeats,
-              JourneyFailing will page. Catalog: openbank-libs/governance/journeys.yaml.
+              A synthetic journey run failed its thresholds against production. One alert per
+              journey, not per Job: it stays firing while runs keep failing. k6 prints which
+              check failed — read the newest failed Job's logs (kubectl -n observability get
+              jobs). JourneyFailing pages if it is sustained, and then inhibits this one.
+              Catalog: openbank-libs/governance/journeys.yaml.
         - alert: JourneyFailing
           expr: |
             max by (namespace, cronjob) (
@@ -93,7 +129,9 @@ spec:
             max by (namespace, cronjob) (
               kube_cronjob_status_last_successful_time{namespace="observability", cronjob=~"journey-.*"}
             ) + 900
+            unless on (cronjob) openbank:journey_planned_down
           for: 5m
+          keep_firing_for: 30m
           labels:
             severity: critical
           annotations:
@@ -114,7 +152,9 @@ spec:
             time() - max by (namespace, cronjob) (
               kube_cronjob_status_last_successful_time{namespace="observability", cronjob=~"journey-.*"}
             ) > 3600
+            unless on (cronjob) openbank:journey_planned_down
           for: 10m
+          keep_firing_for: 30m
           labels:
             severity: warning
           annotations:

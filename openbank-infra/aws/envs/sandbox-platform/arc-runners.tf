@@ -1039,11 +1039,20 @@ resource "aws_iam_role_policy" "arc_build_codeartifact" {
   role  = aws_iam_role.arc_build_runner[0].id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Effect   = "Allow"
-      Action   = ["codeartifact:GetAuthorizationToken", "sts:GetServiceBearerToken"]
-      Resource = "*"
-    }]
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["codeartifact:GetAuthorizationToken", "sts:GetServiceBearerToken"]
+        Resource = "*"
+      },
+      # The token only authenticates; each GET is authorised separately. Without this every read is
+      # a 403 and Gradle falls back to the public repositories, which rate-limit the shared NAT.
+      {
+        Effect   = "Allow"
+        Action   = ["codeartifact:ReadFromRepository"]
+        Resource = "arn:aws:codeartifact:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:repository/openbank-sandbox/maven-central-proxy"
+      },
+    ]
   })
 }
 
