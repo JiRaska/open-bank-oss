@@ -85,6 +85,7 @@ class ApprovalResourceTest {
                 decidedAt = decidedAt,
             )
             val store = mockk<ApprovalStore>()
+            coEvery { store.find("appr-1") } returns approval
             coEvery { store.decide("appr-1", "checker", true) } returns approval
 
             val response = resourceWith(store, "checker").decide("appr-1", DecideApprovalRequest(approve = true))
@@ -108,6 +109,7 @@ class ApprovalResourceTest {
     @Test
     fun `decide throws NotFoundException when the store finds no matching pending approval`(): Unit = runBlocking {
         val store = mockk<ApprovalStore>()
+        coEvery { store.find("missing") } returns null
         coEvery { store.decide("missing", "checker", true) } returns null
 
         assertThatThrownBy {
@@ -120,6 +122,7 @@ class ApprovalResourceTest {
     fun `the maker cannot approve their own request through this endpoint`() {
         val maker = "maker"
         val guarding = mockk<ApprovalStore>()
+        coEvery { guarding.find("appr-1") } returns null
         coEvery { guarding.decide("appr-1", maker, any()) } throws SelfApprovalNotAllowedException(maker)
 
         assertThatThrownBy {
