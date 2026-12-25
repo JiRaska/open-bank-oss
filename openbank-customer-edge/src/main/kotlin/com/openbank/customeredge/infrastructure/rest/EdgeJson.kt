@@ -60,15 +60,20 @@ internal object EdgeJson {
     fun JsonNode.instant(field: String): Instant? = text(field)?.let { runCatching { Instant.parse(it) }.getOrNull() }
 
     /** A decimal as a plain string ("500", "12.5"), whether upstream sent a number or a string. */
-    fun JsonNode.decimalString(field: String): String? {
-        val node = path(field)
-        val value = when {
-            node.isNumber -> node.decimalValue()
-            node.isTextual -> runCatching { BigDecimal(node.textValue()) }.getOrNull()
-            else -> null
-        }
-        return value?.stripTrailingZeros()?.toPlainString()
-    }
+    fun JsonNode.decimalString(field: String): String? =
+        DecimalBounds.ANY.parse(path(field))?.stripTrailingZeros()?.toPlainString()
+}
+
+/**
+ * [EdgeJson.decimalString] of an optional field in a request. A value that is there but is no decimal within
+ * the bounds is refused, never read as "not sent".
+ */
+internal fun JsonNode.optionalDecimal(field: String): String? {
+    val value = path(field)
+    val sent = value.isNumber || (value.isTextual && value.textValue().isNotBlank())
+    val decimal = with(EdgeJson) { decimalString(field) }
+    require(decimal != null || !sent) { "$field is not a valid decimal" }
+    return decimal
 }
 
 /**
