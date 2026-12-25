@@ -108,8 +108,8 @@ open class PaymentActivitiesImpl(
             } else {
                 val journal = buildJournalRequest(transaction)
                 val booking = bookingProjection.resolve(transaction)
-                val posted = if (booking == null) {
-                    ledgerCallGuard.postJournal(journal, synthetic = transaction.synthetic)
+                if (booking == null) {
+                    ledgerCallGuard.post(transaction, journal)
                 } else {
                     val attribution = JournalBookingInput(
                         contextVersionId = booking.contextVersionId,
@@ -117,9 +117,8 @@ open class PaymentActivitiesImpl(
                         operatingMode = booking.operatingMode.name,
                         establishmentId = booking.establishmentId,
                     )
-                    ledgerCallGuard.postBookedJournal(BookedJournalRequest(journal, attribution, transaction.synthetic))
+                    ledgerCallGuard.post(transaction, BookedJournalRequest(journal, attribution, transaction.synthetic))
                 }
-                posted.awaitSuspending().id
             }
         }
     }

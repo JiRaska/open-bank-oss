@@ -6,7 +6,9 @@ package com.openbank.transaction.application.workflow
 
 import com.openbank.transaction.application.usecase.isDisputeRefund
 import com.openbank.transaction.domain.model.Transaction
+import com.openbank.transaction.infrastructure.client.BookedJournalRequest
 import com.openbank.transaction.infrastructure.client.LedgerCallGuard
+import com.openbank.transaction.infrastructure.client.PostJournalRequest
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.temporal.failure.ApplicationFailure
 import jakarta.ws.rs.WebApplicationException
@@ -23,6 +25,21 @@ private val PERMANENT_REFUSALS = setOf(
     Response.Status.CONFLICT.statusCode,
     UNPROCESSABLE,
 )
+
+/** Posts [journal]. A refund needs the ledger's own answer, see [LedgerCallGuard.postRefundJournal]. */
+internal suspend fun LedgerCallGuard.post(transaction: Transaction, journal: PostJournalRequest): UUID {
+    val posted = if (transaction.isDisputeRefund()) {
+        postRefundJournal(journal, transaction.synthetic)
+    } else {
+        postJournal(journal, synthetic = transaction.synthetic)
+    }
+    return posted.awaitSuspending().id
+}
+
+internal suspend fun LedgerCallGuard.post(transaction: Transaction, journal: BookedJournalRequest): UUID {
+    val posted = if (transaction.isDisputeRefund()) postBookedRefundJournal(journal) else postBookedJournal(journal)
+    return posted.awaitSuspending().id
+}
 
 /**
  * Runs [post] and lets a refund end when the ledger refuses it for good. The branch workflow retries

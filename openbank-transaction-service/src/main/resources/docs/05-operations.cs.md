@@ -110,6 +110,7 @@ zadávání syntetických transakcí a dokončete běžící syntetická workflo
 - `DISPUTE_REFUND_BOOKING_ENABLED` (výchozí `false`) řídí jen zaúčtování. Dokud je vypnutý, dostanou vrácení pracovníci jako `MANUAL_DUE`.
 - Jedna platba má nejvýše jedno platné vrácení, včetně částečných a ručních, a vrácenou platbu nelze stornovat.
 - Zaúčtování, které hlavní kniha trvale odmítne, a převod mezi dvěma účty téhož zákazníka dostanou také pracovníci jako `MANUAL_DUE`.
+- Každý pokus o zaúčtování vrácení je jedno volání hlavní knihy, nejvýše 2 s. Temporal ho opakuje se stejným idempotency klíčem a s pauzou rostoucí z 2 s na 30 s.
 - O odmítnutém požadavku se znovu rozhoduje jen s vyšším `refundAttempt`, poté co dispute-service nárok opraví.
 - Vyšší `refundAttempt` v jiném stavu dostane odpověď, ale nikdy se nezaúčtuje: znovu `MANUAL_DUE`, dokud platbu dluží pracovník, jinak `REFUSED`.
 - Než se přepínač zapne, musí být v Temporalu aktuální (Current) worker z image, který obsahuje kód vracení. Starší worker opakuje zaúčtování, které hlavní kniha trvale odmítla, donekonečna, takže vrácení zůstane `BOOKING`. `temporal worker deployment describe --name payment-execution` musí jako aktuální build ID ukázat digest nového image.
