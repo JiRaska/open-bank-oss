@@ -57,25 +57,28 @@ esac
 #
 # The SELF-TEST asserts this inventory names every gen-* program that exists, which is what stops a
 # new generator being added and silently never invoked — the failure mode a hand-kept list has.
+# The SOURCES column is held too (regen_derived_scope.py): every file a Python generator opens must be
+# declared here, and the autoheal's push `paths:` must be exactly what this column derives to. The
+# generator program itself is an implied source and is not repeated.
 GENERATORS=(
-  "rules-opa-data|python3 .github/scripts/gen-rules-opa-data.py|openbank-libs/governance/rules.yaml"
+  "rules-opa-data|python3 .github/scripts/gen-rules-opa-data.py|openbank-libs/governance/rules.yaml .rego"
   "agents-opa-data|python3 .github/scripts/gen-agents-opa-data.py|openbank-libs/governance/agents.yaml .rego"
   "case-collaboration-opa-data|python3 .github/scripts/gen-case-collaboration-opa-data.py|openbank-libs/governance/agents.yaml openbank-libs/governance/rules.yaml .rego"
-  "eu-ai-act|python3 .github/scripts/gen-eu-ai-act.py|openbank-libs/governance/agents.yaml"
-  "ai-governance-snapshot|python3 .github/scripts/gen-ai-governance-snapshot.py|openbank-libs/governance/agents.yaml prompts/registry.yaml"
-  "signing-algorithm-inventory|python3 .github/scripts/gen-signing-algorithm-inventory.py|openbank-infra/gitops/ openbank-libs/governance/rules.yaml src/main/resources/application"
+  "eu-ai-act|python3 .github/scripts/gen-eu-ai-act.py|openbank-libs/governance/agents.yaml openbank-libs/governance/ml-systems.yaml"
+  "ai-governance-snapshot|python3 .github/scripts/gen-ai-governance-snapshot.py|openbank-libs/governance/agents.yaml openbank-libs/governance/ai-rollout.yaml openbank-libs/governance/evals/ prompts/registry.yaml build.gradle.kts src/main"
+  "signing-algorithm-inventory|python3 .github/scripts/gen-signing-algorithm-inventory.py|openbank-infra/gitops/ openbank-libs/governance/rules.yaml src/main .github/scripts/gatelib.py"
   "crypto-inventory|python3 .github/scripts/gen-crypto-inventory.py|openbank-infra/gitops/ openbank-infra/aws/ openbank-libs/governance/rules.yaml Dockerfile src/main"
   "adr-index|bash docs/adr/gen-index.sh|docs/adr/"
   "adr-delivery-checks|python3 .github/scripts/gen-adr-delivery-checks.py|docs/adr/"
-  "card-capability-matrix|python3 .github/scripts/gen-card-capability-matrix.py|openbank-libs/governance/card-capabilities.yaml"
+  "card-capability-matrix|python3 .github/scripts/gen-card-capability-matrix.py|openbank-libs/governance/card-capabilities.yaml .github/scripts/gatelib.py"
   "release-registry|python3 .github/scripts/gen-release-registry.py --write|version.txt"
   "clickhouse-replay|python3 .github/scripts/clickhouse_replay_plan.py --write|openbank-analytics-sink/src/main/resources/clickhouse/ .github/scripts/clickhouse_replay_plan.py openbank-infra/gitops/components/analytics/ci-gate-runs-schema-configmap.yaml openbank-infra/gitops/components/analytics/cloud-finops-schema-configmap.yaml openbank-infra/gitops/components/analytics/campaign-engagement-schema-configmap.yaml openbank-infra/gitops/components/analytics/ci-gate-runs-schema-apply-job.yaml"
-  "service-alert-rules|python3 openbank-infra/scripts/gen-service-alert-rules.py|openbank-infra/gitops/components/"
+  "service-alert-rules|python3 openbank-infra/scripts/gen-service-alert-rules.py|openbank-infra/gitops/ openbank-infra/scripts/gitops_facts.py"
   "slo-dashboard|python3 .github/scripts/gen-slo-dashboard.py|pyrra-slo-money-path.yaml slo-dashboard-base.json"
   "mcp-realm-clients|python3 .github/scripts/gen-mcp-realm-clients.py|mcp-client-allowlist.yaml mcp-clients/"
   "changelog-fragments|python3 .github/scripts/gen-changelog-fragments.py|docs/threat-models/"
-  "error-code-catalogue|python3 .github/scripts/gen-error-code-catalogue.py|src/main .github/scripts/error-code-catalogue-baseline.tsv .github/scripts/error-code-duplicate-owners.tsv"
-  "github-api-cidrs|python3 .github/scripts/gen-github-api-cidrs.py|.github/scripts/gen-github-api-cidrs.py"
+  "error-code-catalogue|python3 .github/scripts/gen-error-code-catalogue.py|src/main .github/scripts/error_code_catalogue.py .github/scripts/error-code-catalogue-baseline.tsv .github/scripts/error-code-duplicate-owners.tsv"
+  "github-api-cidrs|python3 .github/scripts/gen-github-api-cidrs.py|openbank-libs/governance/egress-allowlists/github-api-cidrs.yaml"
   "bundles|__BUNDLES__|openbank-libs/governance/rules.yaml openbank-libs/governance/agents.yaml .rego"
 )
 
@@ -234,6 +237,17 @@ selftest() {
     echo "  [ok] invokes no checker (regenerate -> commit -> check is structural, not advisory)"
   fi
 
+  # A source declared above but missing from the autoheal's push filter means a merge can make a
+  # derived file stale on main and start no repair. That filter is derived from GENERATORS.
+  local scope
+  if scope="$(python3 .github/scripts/regen_derived_scope.py --check-paths 2>&1)"; then
+    echo "  [ok] derived-artefact-autoheal.yml is triggered by every declared source"
+  else
+    echo "$scope"
+    echo "  [FAIL] derived-artefact-autoheal.yml push paths differ from the sources declared here"
+    failures=$((failures + 1))
+  fi
+
   # Printed unconditionally, including on the failure path: a self-test that found its corpus and
   # then failed on it must not also read as having lost the corpus (run-gates.py min_subjects).
   echo "SUBJECTS=$(( ${#on_disk[@]} + bundles ))  # generators inventoried + bundle scripts found"
@@ -263,6 +277,12 @@ for entry in "${GENERATORS[@]}"; do
   rest="${entry#*|}"
   cmd="${rest%%|*}"
   globs="${rest#*|}"
+  # The program is a source of its own output.
+  if [[ "$cmd" == "__BUNDLES__" ]]; then
+    globs="$globs opa-bundle"
+  else
+    globs="$globs $(awk '{print $2}' <<<"$cmd")"
+  fi
 
   if [[ "$MODE" == "changed" ]] && ! matches_any "$FILES" "$globs"; then
     echo "  skip  $name (no source changed)"
