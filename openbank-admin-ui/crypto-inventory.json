@@ -15,7 +15,7 @@
     "key-exchange": {
       "compliant": 0,
       "interim-ok": 40,
-      "gap": 98,
+      "gap": 99,
       "unknown-default": 81
     },
     "at-rest": {
@@ -1334,6 +1334,22 @@
       "kind": "cert-manager-certificate",
       "file": "openbank-infra/gitops/components/pricing/httproute.yaml",
       "subject": "pricing/pricing-edge-tls",
+      "algorithm": "ECDSA-256",
+      "cnsaStatus": "gap",
+      "basis": "declared privateKey; below CNSA 1.0 (P-384 / RSA-3072) and not ML-DSA-87",
+      "acknowledged": {
+        "reason": "Every internal and edge Certificate is ECDSA P-256. cert-manager has no ML-DSA key type, and P-384 (the CNSA 1.0 interim) has not been decided. Handshake authentication only, so harvest-now-decrypt-later does not apply.",
+        "owner": "platform-security",
+        "issue": "#18710",
+        "reviewAfter": "2027-06-30"
+      }
+    },
+    {
+      "id": "cert-manager-certificate:openbank-infra%2Fgitops%2Fcomponents%2Fpsd2-service%2Fpsd2-service-client-tls.yaml:psd2%2Fpsd2-service-client-tls",
+      "category": "key-exchange",
+      "kind": "cert-manager-certificate",
+      "file": "openbank-infra/gitops/components/psd2-service/psd2-service-client-tls.yaml",
+      "subject": "psd2/psd2-service-client-tls",
       "algorithm": "ECDSA-256",
       "cnsaStatus": "gap",
       "basis": "declared privateKey; below CNSA 1.0 (P-384 / RSA-3072) and not ML-DSA-87",
