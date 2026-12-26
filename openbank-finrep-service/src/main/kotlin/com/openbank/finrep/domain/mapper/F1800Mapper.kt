@@ -28,13 +28,18 @@ object F1800Mapper {
     private const val DAYS_30 = 30
     private const val DAYS_90 = 90
     private const val DAYS_180 = 180
+    private const val FIVE_YEARS = 5L
+    private const val SEVEN_YEARS = 7L
 
     /** A past-due band with its gross and impairment columns. */
     private data class Band(val days: IntRange, val gross: String, val impairment: String)
 
     private fun nonPerformingBands(asOf: LocalDate): List<Band> {
         fun years(count: Long) = ChronoUnit.DAYS.between(asOf.minusYears(count), asOf).toInt()
-        val (one, two, five, seven) = listOf(1L, 2L, 5L, 7L).map(::years)
+        val one = years(1)
+        val two = years(2)
+        val five = years(FIVE_YEARS)
+        val seven = years(SEVEN_YEARS)
         return listOf(
             Band(0..DAYS_90, "c0070", "c0160"),
             Band(DAYS_90 + 1..DAYS_180, "c0080", "c0170"),

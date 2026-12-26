@@ -8,15 +8,17 @@ import org.eclipse.microprofile.config.ConfigProvider
 import java.sql.DriverManager
 
 /**
- * The state behind finrep's exposure-quality pact (#9888), shared by both provider classes. It builds
- * on the loan-book seed's loan; the date is one no other test assesses. Idempotent.
+ * The state behind finrep's exposure-quality pact (#9888), shared by both provider classes. It has
+ * its own loan, settled since: an assessment row on the loan-book pact's loan would change the stage
+ * that pact expects, and a settled loan is not on the book it reads. Idempotent.
  */
 object ExposureQualityPactState {
     const val NAME = "one forborne stage 3 CZK loan was assessed by a complete provisioning cycle on 2020-06-30"
-    private const val LOAN = "0190a4c0-0000-7000-8000-0000000b0001"
+    private const val LOAN = "0190a4c0-0000-7000-8000-0000000b0002"
+    private const val APP = "0190a4c0-0000-7000-8000-0000000a0002"
+    private const val PARTY = "0190a4c0-0000-7000-8000-0000000c0002"
 
     fun seed() {
-        LoanBookPactState.seed()
         val config = ConfigProvider.getConfig()
         DriverManager.getConnection(
             config.getValue("quarkus.datasource.jdbc.url", String::class.java),
@@ -26,6 +28,13 @@ object ExposureQualityPactState {
     }
 
     private val statements = listOf(
+        "INSERT INTO loan_application (id, party_id, requested_amount, currency, nominal_annual_rate, " +
+            "term_periods, first_due_date, status, proposed_by) VALUES ('$APP', '$PARTY', 3000.00, 'CZK', " +
+            "0.060000, 3, DATE '2020-06-15', 'DISBURSED', 'pact-seed') ON CONFLICT (id) DO NOTHING",
+        "INSERT INTO loan (id, application_id, party_id, principal, currency, nominal_annual_rate, term_periods, " +
+            "method, first_due_date, status, disbursed_at) VALUES ('$LOAN', '$APP', '$PARTY', 3000.00, 'CZK', " +
+            "0.060000, 3, 'ANNUITY', DATE '2020-06-15', 'SETTLED', TIMESTAMPTZ '2020-02-15 09:00:00+00') " +
+            "ON CONFLICT (id) DO NOTHING",
         "INSERT INTO loan_provisioning (loan_id, period, as_of, outstanding_balance, currency, days_past_due, " +
             "bucket, stage, expected_credit_loss, model_version) VALUES ('$LOAN', '2020-06-30', '2020-06-30', " +
             "2009.95, 'CZK', 120, 'CURRENT', 'STAGE_3', 900.00, 'pact-v1') ON CONFLICT (loan_id, period) DO NOTHING",

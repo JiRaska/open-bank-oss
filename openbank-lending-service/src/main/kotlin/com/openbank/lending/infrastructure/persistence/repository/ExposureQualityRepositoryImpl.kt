@@ -92,7 +92,7 @@ class ExposureQualityRepositoryImpl(private val sf: Mutiny.SessionFactory) :
         stage = Ifrs9Stage.valueOf(row[1] as String),
         daysPastDue = (row[2] as Number).toInt(),
         forborne = row[3] as Boolean,
-        nonPerformingBeforeForbearance = row[4] as Boolean?,
+        nonPerformingBeforeForbearance = row[4]?.let { it as Boolean },
         nonPerformingSinceForbearance = row[5] as Boolean,
         demonstrationModel = row[6] as Boolean,
         loans = (row[7] as Number).toLong(),
@@ -127,7 +127,8 @@ class ExposureQualityRepositoryImpl(private val sf: Mutiny.SessionFactory) :
             SELECT count(DISTINCT o.aggregate_id) FROM lending_outbox o
             JOIN loan_provisioning p ON p.loan_id = o.aggregate_id AND p.as_of = :asOf
             WHERE o.event_type = 'loan.rescheduled' AND o.created_at < :endOfDay
-              AND NOT EXISTS (SELECT 1 FROM loan_forbearance_measure m WHERE m.loan_id = o.aggregate_id)
+              AND NOT EXISTS (SELECT 1 FROM loan_forbearance_measure m
+                WHERE m.loan_id = o.aggregate_id AND m.granted_on <= :asOf)
         """.trimIndent()
 
         /**

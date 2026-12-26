@@ -85,6 +85,8 @@ class ExposureQualityIT {
             UUID.randomUUID(),
             unrecorded,
         )
+        // A measure recorded after the report date does not hide it.
+        grant(unrecorded, AS_OF.plusDays(2), wasNonPerforming = false)
         sql(
             "INSERT INTO provisioning_cycle_run (period, status, started_at, checked_at, missing_loans) " +
                 "VALUES (?, 'INCOMPLETE', now(), now(), 1)",
@@ -169,15 +171,12 @@ class ExposureQualityIT {
 
     @Test
     fun `V42 recovers measures granted before the table existed from the service's own events`() {
-        val assessedBefore = loan("CZK", "ACTIVE")
-        val neverAssessed = loan("CZK", "ACTIVE")
-        val ownTime = loan("CZK", "ACTIVE")
         val schema = "v42_backfill_${UUID.randomUUID().toString().replace("-", "")}"
         try {
             flyway(schema, "41").migrate()
-            for (table in listOf("loan_application", "loan")) {
-                sql("INSERT INTO $schema.$table SELECT * FROM public.$table WHERE ${owner(table)} = ?", application)
-            }
+            val assessedBefore = loan("CZK", "ACTIVE", schema)
+            val neverAssessed = loan("CZK", "ACTIVE", schema)
+            val ownTime = loan("CZK", "ACTIVE", schema)
             provision(assessedBefore, AS_OF.minusDays(5), "10.00", 95, "STAGE_3", "1.00", schema)
             val events = mapOf(
                 assessedBefore to "{}",
@@ -209,8 +208,6 @@ class ExposureQualityIT {
         }
     }
 
-    private fun owner(table: String) = if (table == "loan") "application_id" else "id"
-
     private fun flyway(schema: String, target: String) = Flyway.configure()
         .dataSource(dataSource)
         .schemas(schema)
@@ -223,10 +220,11 @@ class ExposureQualityIT {
         given().queryParam("asOf", AS_OF.toString()).get(PATH).then().statusCode(200).extract().asString(),
     )
 
-    private fun loan(currency: String, status: String): UUID {
+    /** The enum types belong to the schema the migrations ran in, so a copy from `public` would not cast. */
+    private fun loan(currency: String, status: String, schema: String = "public"): UUID {
         val id = UUID.randomUUID()
         sql(
-            "INSERT INTO loan_application (id, party_id, requested_amount, currency, nominal_annual_rate, " +
+            "INSERT INTO $schema.loan_application (id, party_id, requested_amount, currency, nominal_annual_rate, " +
                 "term_periods, first_due_date, status, proposed_by) " +
                 "VALUES (?, ?, 100, 'CZK', 0.05, 12, '2098-07-01', 'DISBURSED', 'exposure-quality-it') " +
                 "ON CONFLICT (id) DO NOTHING",
@@ -234,16 +232,17 @@ class ExposureQualityIT {
             UUID.randomUUID(),
         )
         sql(
-            "INSERT INTO loan (id, application_id, party_id, principal, currency, nominal_annual_rate, term_periods, " +
-                "method, first_due_date, status, disbursed_at) " +
-                "VALUES (?, ?, ?, 1000, ?, 0.05, 12, 'ANNUITY', '2098-07-01', ?::loan_status, '2097-01-01 09:00+00')",
+            "INSERT INTO $schema.loan (id, application_id, party_id, principal, currency, nominal_annual_rate, " +
+                "term_periods, method, first_due_date, status, disbursed_at) " +
+                "VALUES (?, ?, ?, 1000, ?, 0.05, 12, 'ANNUITY', '2098-07-01', ?::$schema.loan_status, " +
+                "'2097-01-01 09:00+00')",
             id,
             application,
             UUID.randomUUID(),
             currency,
             status,
         )
-        seeded += id
+        if (schema == "public") seeded += id
         return id
     }
 

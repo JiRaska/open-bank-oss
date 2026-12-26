@@ -55,7 +55,8 @@ internal object LoanQualityTemplate {
                 FinrepDataGap("EXPOSURE_QUALITY_UNAVAILABLE", templateId, requireNotNull(lookup.unavailableReason)),
             )
         } else {
-            sourceGaps(templateId, quality) + ledgerGaps(templateId, snapshot.lines, czk) + templateGaps(czk)
+            sourceGaps(templateId, quality) + omittedFactGaps(templateId, quality) +
+                ledgerGaps(templateId, snapshot.lines, czk) + templateGaps(czk)
         }
         val assessment = TrialBalanceAssurance.assess(snapshot)
         return FinrepTemplate(
@@ -112,6 +113,28 @@ internal object LoanQualityTemplate {
                 ),
             )
         }
+        val foreign = quality.lines.map { it.currency }.filter { it != CZK }.distinct().sorted()
+        if (foreign.isNotEmpty()) {
+            add(
+                FinrepDataGap(
+                    "FOREIGN_CURRENCY_LOANS_NOT_CONVERTED",
+                    "$templateId/$ROW: ${foreign.joinToString()}",
+                    "Loans in these currencies are left out: no verified CZK conversion exists for them.",
+                ),
+            )
+        }
+        add(
+            FinrepDataGap(
+                "COUNTERPARTY_SECTOR_NOT_HELD",
+                "$templateId/r0080-r0170",
+                "Lending records no counterparty sector, purpose or property type for a loan, so the sector rows " +
+                    "cannot be stated.",
+            ),
+        )
+    }
+
+    /** Facts lending holds but could not put into a line; it sends a count of the loans instead. */
+    private fun omittedFactGaps(templateId: String, quality: ExposureQuality): List<FinrepDataGap> = buildList {
         if (quality.loansWithForeignCurrencySecurity > 0) {
             add(
                 FinrepDataGap(
@@ -132,24 +155,6 @@ internal object LoanQualityTemplate {
                 ),
             )
         }
-        val foreign = quality.lines.map { it.currency }.filter { it != CZK }.distinct().sorted()
-        if (foreign.isNotEmpty()) {
-            add(
-                FinrepDataGap(
-                    "FOREIGN_CURRENCY_LOANS_NOT_CONVERTED",
-                    "$templateId/$ROW: ${foreign.joinToString()}",
-                    "Loans in these currencies are left out: no verified CZK conversion exists for them.",
-                ),
-            )
-        }
-        add(
-            FinrepDataGap(
-                "COUNTERPARTY_SECTOR_NOT_HELD",
-                "$templateId/r0080-r0170",
-                "Lending records no counterparty sector, purpose or property type for a loan, so the sector rows " +
-                    "cannot be stated.",
-            ),
-        )
     }
 
     private fun ledgerGaps(
