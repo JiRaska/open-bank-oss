@@ -102,6 +102,7 @@ allowed_reasons contains "credit-risk-desk" if {
 		"lending.declineReview.decide",
 		# ADR-0314 D4 loan-book read (LoanBookResource admits ROLE_CREDIT_RISK).
 		"lending.book.read",
+		"lending.exposureQuality.read",
 		"lending.approval.read",
 		"lending.approval.decide",
 		# ADR-0211 explicit origination commands (desk leg; #12748 slice).
@@ -216,6 +217,13 @@ allowed_reasons contains "service-party-open-credit-read" if {
 	input.action == "lending.openCredit.read"
 }
 
+# finrep-service reads the book's recorded credit quality for FINREP F 18.00 and F 19.00 (#9888). Its
+# own client, ONE read of aggregates: no loan, party or contract identifier.
+allowed_reasons contains "service-finrep-exposure-quality-read" if {
+	machine_named("service-account-openbank-finrep")
+	input.action == "lending.exposureQuality.read"
+}
+
 # The answer exists for one caller. operator-lending-write, operator-read-any and compliance-read-any
 # would otherwise admit staff and the edge, and @RolesAllowed would be the only thing in their way.
 prohibited if {
@@ -259,6 +267,7 @@ prohibited if {
 		# no business reading it, and base operator-read-any would otherwise admit its
 		# ROLE_OPERATOR to any `*.read` (ADR-0314 D4).
 		"lending.book.read",
+		"lending.exposureQuality.read",
 	}
 }
 

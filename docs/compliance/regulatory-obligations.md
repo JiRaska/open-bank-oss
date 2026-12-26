@@ -184,7 +184,7 @@ Celkem povinností: **80**.
 - **Lhůta:** Čtvrtletně (12. 5., 11. 8., 11. 11., 11. 2.); některé šablony pololetně/ročně. *(EU text, neověřeno znovu)*
 - **Druh / kanál:** periodic-aggregate · SDAT (XBRL-CSV)
 - **Osobní údaje:** no
-- **Pokrytí:** `computed-preview` — backend počítá náhled, nelze podat (chybí podací dokument a transport); výkazy `cnb-finrep`; služby `openbank-finrep-service`; sleduje #5914
+- **Pokrytí:** `computed-preview` — backend počítá náhled, nelze podat (chybí podací dokument a transport); výkazy `cnb-finrep`, `cnb-finrep-credit-quality`; služby `openbank-finrep-service`; sleduje #5914
 - **Poznámka:** Backend počítá náhled; podací dokument (XBRL/DPM) se nevytváří a jediný transport je dry-run (DryRunSupervisoryReturnTransport). Viz #5914.
 
 ### COREP – kapitál a kapitálové požadavky

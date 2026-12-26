@@ -6,6 +6,9 @@ package com.openbank.finrep.application.usecase
 
 import com.openbank.finrep.application.port.inbound.GetFinrepTemplateQuery
 import com.openbank.finrep.application.port.inbound.TrialBalanceEvidence
+import com.openbank.finrep.application.port.out.ExposureQuality
+import com.openbank.finrep.application.port.out.ExposureQualityLookup
+import com.openbank.finrep.application.port.out.ExposureQualityPort
 import com.openbank.finrep.application.port.out.LedgerPort
 import com.openbank.finrep.application.port.out.TrialBalanceLineDto
 import com.openbank.finrep.application.port.out.TrialBalanceSnapshot
@@ -25,6 +28,7 @@ import java.time.LocalDate
 class FinrepServiceTest {
 
     private val ledgerPort: LedgerPort = mockk()
+    private val exposures: ExposureQualityPort = mockk()
 
     // The REAL metrics adapter over a SimpleMeterRegistry rather than a mock port, so the
     // instrumentation assertions below fail if the use case stops emitting.
@@ -45,7 +49,7 @@ class FinrepServiceTest {
             TrialBalanceLineDto(code = "5100", accountType = "EXPENSE", net = BigDecimal("60000"), currency = "CZK"),
         )
         coEvery { ledgerPort.getTrialBalance(asOf) } returns snapshot(lines, ledgerSays = true)
-        val service = FinrepService(ledgerPort, FinrepMetricsAdapter(registry))
+        val service = FinrepService(ledgerPort, exposures, FinrepMetricsAdapter(registry))
 
         val template = service.getTemplate(GetFinrepTemplateQuery(templateId = "F01.01", asOf = asOf))
 
@@ -63,7 +67,7 @@ class FinrepServiceTest {
             TrialBalanceLineDto(code = "5100", accountType = "EXPENSE", net = BigDecimal("80000"), currency = "CZK"),
         )
         coEvery { ledgerPort.getYearToDateMovements(asOf) } returns snapshot(lines, ledgerSays = true)
-        val service = FinrepService(ledgerPort, FinrepMetricsAdapter(registry))
+        val service = FinrepService(ledgerPort, exposures, FinrepMetricsAdapter(registry))
 
         val template = service.getTemplate(GetFinrepTemplateQuery(templateId = "F02.00", asOf = asOf))
 
@@ -82,7 +86,7 @@ class FinrepServiceTest {
         )
         coEvery { ledgerPort.getLiveYearToDateMovements(asOf) } returns snapshot(movements, ledgerSays = true)
 
-        val template = FinrepService(ledgerPort, FinrepMetricsAdapter(registry)).getTemplate(
+        val template = FinrepService(ledgerPort, exposures, FinrepMetricsAdapter(registry)).getTemplate(
             GetFinrepTemplateQuery("F02.00", asOf, TrialBalanceEvidence.LIVE_PREVIEW),
         )
 
@@ -101,7 +105,7 @@ class FinrepServiceTest {
             TrialBalanceLineDto("5100", "EXPENSE", BigDecimal("60000"), "CZK"),
         )
         coEvery { ledgerPort.getTrialBalance(asOf) } returns snapshot(lines, ledgerSays = true)
-        val service = FinrepService(ledgerPort, FinrepMetricsAdapter(registry))
+        val service = FinrepService(ledgerPort, exposures, FinrepMetricsAdapter(registry))
 
         val liabilities = service.getTemplate(GetFinrepTemplateQuery("F01.02", asOf))
         val equity = service.getTemplate(GetFinrepTemplateQuery("F01.03", asOf))
@@ -119,7 +123,7 @@ class FinrepServiceTest {
     fun `getTemplate throws for an unknown template id`(): Unit = runBlocking {
         val asOf = LocalDate.of(2026, 6, 30)
         coEvery { ledgerPort.getTrialBalance(asOf) } returns snapshot(emptyList(), ledgerSays = true)
-        val service = FinrepService(ledgerPort, FinrepMetricsAdapter(registry))
+        val service = FinrepService(ledgerPort, exposures, FinrepMetricsAdapter(registry))
 
         assertThatThrownBy {
             runBlocking { service.getTemplate(GetFinrepTemplateQuery(templateId = "F99.99", asOf = asOf)) }
@@ -155,7 +159,7 @@ class FinrepServiceTest {
             ),
             ledgerSays = true,
         )
-        val service = FinrepService(ledgerPort, FinrepMetricsAdapter(registry))
+        val service = FinrepService(ledgerPort, exposures, FinrepMetricsAdapter(registry))
 
         val template = service.getTemplate(GetFinrepTemplateQuery(templateId = "F01.01", asOf = asOf))
 
@@ -196,7 +200,7 @@ class FinrepServiceTest {
             ),
             ledgerSays = false,
         )
-        val service = FinrepService(ledgerPort, FinrepMetricsAdapter(registry))
+        val service = FinrepService(ledgerPort, exposures, FinrepMetricsAdapter(registry))
 
         val template = service.getTemplate(GetFinrepTemplateQuery(templateId = "F01.01", asOf = asOf))
 
@@ -231,7 +235,7 @@ class FinrepServiceTest {
             ),
             ledgerSays = false,
         )
-        val service = FinrepService(ledgerPort, FinrepMetricsAdapter(registry))
+        val service = FinrepService(ledgerPort, exposures, FinrepMetricsAdapter(registry))
 
         val template = service.getTemplate(GetFinrepTemplateQuery(templateId = "F01.01", asOf = asOf))
 
@@ -269,7 +273,7 @@ class FinrepServiceTest {
             ),
             ledgerSays = null,
         )
-        val service = FinrepService(ledgerPort, FinrepMetricsAdapter(registry))
+        val service = FinrepService(ledgerPort, exposures, FinrepMetricsAdapter(registry))
 
         val template = service.getTemplate(GetFinrepTemplateQuery(templateId = "F01.01", asOf = asOf))
 
@@ -288,7 +292,7 @@ class FinrepServiceTest {
         // template of honest-looking zeros, and `trial_balance.lines` is the only series that shows it.
         val asOf = LocalDate.of(2026, 6, 30)
         coEvery { ledgerPort.getTrialBalance(asOf) } returns snapshot(emptyList(), ledgerSays = true)
-        val service = FinrepService(ledgerPort, FinrepMetricsAdapter(registry))
+        val service = FinrepService(ledgerPort, exposures, FinrepMetricsAdapter(registry))
 
         service.getTemplate(GetFinrepTemplateQuery(templateId = "F01.01", asOf = asOf))
 
@@ -303,7 +307,7 @@ class FinrepServiceTest {
         // would let any client mint unbounded series.
         val asOf = LocalDate.of(2026, 6, 30)
         coEvery { ledgerPort.getTrialBalance(asOf) } returns snapshot(emptyList(), ledgerSays = true)
-        val service = FinrepService(ledgerPort, FinrepMetricsAdapter(registry))
+        val service = FinrepService(ledgerPort, exposures, FinrepMetricsAdapter(registry))
 
         assertThatThrownBy {
             runBlocking { service.getTemplate(GetFinrepTemplateQuery(templateId = "F99.99", asOf = asOf)) }
@@ -319,7 +323,7 @@ class FinrepServiceTest {
     fun `a ledger outage is counted as ledger_unavailable and still rethrown`(): Unit = runBlocking {
         val asOf = LocalDate.of(2026, 6, 30)
         coEvery { ledgerPort.getTrialBalance(asOf) } throws RuntimeException("ledger-service unreachable")
-        val service = FinrepService(ledgerPort, FinrepMetricsAdapter(registry))
+        val service = FinrepService(ledgerPort, exposures, FinrepMetricsAdapter(registry))
 
         assertThatThrownBy {
             runBlocking { service.getTemplate(GetFinrepTemplateQuery(templateId = "F01.01", asOf = asOf)) }
@@ -339,6 +343,36 @@ class FinrepServiceTest {
      * disagreement case in this file would become structurally unreachable — the vacuity #6010
      * removed one level down, reintroduced in the test instead of the production code.
      */
+    @Test
+    fun `F18 and F19 read the ledger stock and the credit quality of the same date`(): Unit = runBlocking {
+        val asOf = LocalDate.of(2026, 6, 30)
+        coEvery { ledgerPort.getTrialBalance(asOf) } returns snapshot(emptyList(), ledgerSays = true)
+        coEvery { exposures.exposureQualityAt(asOf) } returns
+            ExposureQualityLookup.found(ExposureQuality(asOf, "COMPLETE", 0, emptyList()))
+        val service = FinrepService(ledgerPort, exposures, FinrepMetricsAdapter(registry))
+
+        for (id in listOf("F18.00", "F19.00")) {
+            val template = service.getTemplate(GetFinrepTemplateQuery(id, asOf))
+            assertThat(template.templateId).isEqualTo(id)
+            assertThat(template.cells).isNotEmpty()
+        }
+        coVerify(exactly = 2) { exposures.exposureQualityAt(asOf) }
+    }
+
+    @Test
+    fun `a failed lending read fails the render and is counted under its own reason`(): Unit = runBlocking {
+        val asOf = LocalDate.of(2026, 6, 30)
+        coEvery { ledgerPort.getTrialBalance(asOf) } returns snapshot(emptyList(), ledgerSays = true)
+        coEvery { exposures.exposureQualityAt(asOf) } throws IllegalStateException("lending down")
+        val service = FinrepService(ledgerPort, exposures, FinrepMetricsAdapter(registry))
+
+        assertThatThrownBy { runBlocking { service.getTemplate(GetFinrepTemplateQuery("F18.00", asOf)) } }
+            .hasMessageContaining("lending down")
+
+        val counted = registry.meters.filter { m -> m.id.tags.any { it.value.equals("LENDING_UNAVAILABLE", true) } }
+        assertThat(counted).hasSize(1)
+    }
+
     private fun snapshot(lines: List<TrialBalanceLineDto>, ledgerSays: Boolean?) =
         TrialBalanceSnapshot(lines = lines, ledgerReportsBalanced = ledgerSays)
 }

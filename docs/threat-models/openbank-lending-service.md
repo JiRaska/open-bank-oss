@@ -657,8 +657,22 @@ disbursement controls (§7) are passed.
 | **T**ampering | An unreachable lending read is treated as a cure | Engagement clears `ARREARS` only when the read succeeds and `overdue` is false. A missing `overdue` field, a failed call, or a timeout keeps the exclusion and retries the event. |
 | **S**poofing | A plaintext or undeclared caller reaches the route | The deployed URL is HTTPS on 8443. The generated lending ingress admits the `engagement` namespace on 8126 and 8443; an undeclared namespace is still dropped. |
 
+## 9i. Exposure-quality read for FINREP F 18.00 and F 19.00 (#9888) — STRIDE supplement
+
+`GET /api/v1/lending/reporting/exposure-quality?asOf=` is a new inbound REST surface. Finrep-service calls it on lending's private-CA mTLS listener (8443, client auth required). It returns sums by currency, stage, days past due and forbearance. A reschedule now also writes one row to `loan_forbearance_measure`; it moves no money.
+
+| Threat | Scenario | Mitigation |
+|---|---|---|
+| **S**poofing / **E**levation of privilege | Another backend uses the route, or finrep reaches other lending actions through it | OPA rule `service-finrep-exposure-quality-read` names one action and one client, finrep's own. Tests deny the shared client, party-service, another `ROLE_API` client and the edge, and deny finrep every other lending action tried. |
+| **I**nformation disclosure | The caller learns one borrower's state | No loan, party or contract identifier is returned. A sum over a single loan is still that loan's amount, without anything that names it. The route is not on the customer edge. |
+| **T**ampering / misleading | A partial assessment is read as the whole book | The answer carries the day's provisioning-cycle status and the number of loans on the book without an assessment. Finrep turns both into data gaps and compares the sums with the ledger. |
+| **T**ampering / misleading | A measure is recorded but its reschedule does not finish | The measure is written first, keyed by loan and loan version. A retry finds it. A reschedule that is never retried leaves the loan reported as forborne, which overstates forbearance and never hides it. |
+| **R**epudiation | Nobody can show who granted a measure or when | The row holds the authenticated principal, the accounting day and the assessment that stood then. Measures from before this change are recovered from the service's own events and marked as such. |
+| **D**oS | The read loads lending's database | One caller, one indexed day of provisioning rows, a small aggregated answer. |
+
 ## 10. Change log
 
+- **2026-12-26** — **Exposure-quality read and granted forbearance measures (#9888).** New inbound route `GET /api/v1/lending/reporting/exposure-quality`, OPA action `lending.exposureQuality.read` for `service-account-openbank-finrep`, generated lending ingress for the `finrep` namespace, and table `loan_forbearance_measure` (V42). STRIDE is in §9i. Rollback: switch finrep's read off, then revert the route, the rule and the NetworkPolicy; the table can stay.
 - **2026-12-23** — **Party arrears read and engagement ingress (#19255).** New inbound route `GET /api/v1/lending/parties/{partyId}/arrears`, OPA action `lending.arrears.read` for `service-account-openbank-services`, and generated lending ingress for the `engagement` namespace. Engagement dials 8443 with `engagement-internal-tls`. STRIDE is in §9h. Rollback: revert the route, the rule, and the regenerated NetworkPolicy.
 - **2026-12-15** — **Audit evidence mTLS NetworkPolicy alignment (#18968).** The generated audit
   ingress rule now places lending-service's existing evidence-bundle caller on audit-service 8443
