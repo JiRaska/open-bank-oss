@@ -63,6 +63,15 @@ class PdfAndCapTest {
         assertThat((r as RenderResult.Rendered).text).isEqualTo(json)
     }
 
+    /** The vuln-intel watcher asks its second source only on this exact reason (SourceFetch.BROKER_NOT_FOUND). */
+    @Test
+    fun `a missing record is reported as http status 404`() {
+        val t = HttpTransport { _, _ -> EgressResponse(404, emptyMap(), ByteArray(0)) }
+        val r = PlainHttpRenderer(t, RobotsGate(t, "UA/1"), "UA/1")
+            .render(RenderRequest(URI("https://example.org/v1/vulns/CVE-2026-0001"), FetchMode.TEXT, grants))
+        assertThat(r).isEqualTo(RenderResult.NotRenderable("http status 404"))
+    }
+
     @Test
     fun `a content type that is neither text nor json is still refused`() {
         val t = serving("application/octet-stream", "\u0001\u0002")

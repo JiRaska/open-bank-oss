@@ -68,7 +68,7 @@ interface VulnIntelStatePort {
      */
     suspend fun lastExamined(vulnIds: Collection<String>): Map<String, Instant>
 
-    /** Record that [vulnId] was examined at [at] with [outcome] (UNVERIFIED, NOT_RELEVANT, RELEVANT). */
+    /** Record that [vulnId] was examined at [at] with [outcome] (UNVERIFIED or RELEVANT; older rows also hold NOT_RELEVANT). */
     suspend fun recordExamined(vulnId: String, outcome: String, at: Instant)
 
     /** Returns the run's id, for [recordRunEnd]. */
