@@ -1,0 +1,83 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+#
+# TLS for the XS2A listener of psd2-service (#15016, ADR-0090). A TPP is identified by the client
+# certificate that this listener verifies, so the trust store decides who can be a TPP at all.
+#
+# SANDBOX ONLY: `sandbox-tpp-ca` stands in for the qualified trust service providers that issue real
+# eIDAS QWACs. It signs certificates of synthetic TPPs. A production deployment replaces the trust
+# store with the accepted QTSP issuers and does not create this CA.
+#
+# Why not openbank-ca: every workload can get a certificate from that ClusterIssuer and could write a
+# TPP identifier into its own subject. A namespaced Issuer is usable only from namespace psd2.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: sandbox-tpp-ca-bootstrap
+  namespace: psd2
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: sandbox-tpp-ca
+  namespace: psd2
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+spec:
+  isCA: true
+  commonName: OpenBank Sandbox TPP CA (synthetic, not a QTSP)
+  secretName: sandbox-tpp-ca
+  duration: 8760h
+  renewBefore: 720h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    # Renewal re-signs the same key, so certificates issued earlier stay valid.
+    rotationPolicy: Never
+  usages:
+    - cert sign
+    - crl sign
+  issuerRef:
+    name: sandbox-tpp-ca-bootstrap
+    kind: Issuer
+    group: cert-manager.io
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: sandbox-tpp-issuer
+  namespace: psd2
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  ca:
+    secretName: sandbox-tpp-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: psd2-service-tls
+  namespace: psd2
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  secretName: psd2-service-tls
+  duration: 2160h
+  renewBefore: 360h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  dnsNames:
+    - psd2-service.psd2.svc
+    - psd2-service.psd2.svc.cluster.local
+  usages:
+    - server auth
+    - digital signature
+  issuerRef:
+    name: openbank-ca
+    kind: ClusterIssuer
+    group: cert-manager.io

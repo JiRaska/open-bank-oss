@@ -43,8 +43,27 @@ spec:
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8107}
+            - {name: https, containerPort: 8443}
             - {name: management, containerPort: 8085}
           env:
+            # XS2A listener (psd2-tls.yaml). The trust store holds TPP issuers ONLY, never openbank-ca:
+            # whoever it accepts can be a TPP. Whether a client certificate is asked for is a
+            # build-time setting of the image (quarkus.http.ssl.client-auth in application.yaml).
+            - name: QUARKUS_HTTP_SSL_PORT
+              value: "8443"
+            - name: QUARKUS_HTTP_SSL_PROTOCOLS
+              value: TLSv1.3
+            - name: QUARKUS_HTTP_SSL_CERTIFICATE_FILES
+              value: /mnt/psd2-tls/tls.crt
+            - name: QUARKUS_HTTP_SSL_CERTIFICATE_KEY_FILES
+              value: /mnt/psd2-tls/tls.key
+            - name: QUARKUS_HTTP_SSL_CERTIFICATE_TRUST_STORE_FILES
+              value: /mnt/tpp-trust/tpp-ca.crt
+            - name: QUARKUS_HTTP_SSL_CERTIFICATE_RELOAD_PERIOD
+              value: 1h
+            # With a certificate set, keep plain 8107 for the probes and the sandbox surface.
+            - name: QUARKUS_HTTP_INSECURE_REQUESTS
+              value: enabled
             - name: QUARKUS_DATASOURCE_JDBC_URL
               value: jdbc:postgresql://psd2-db-rw.psd2.svc:5432/openbank_psd2
             - name: QUARKUS_DATASOURCE_REACTIVE_URL
@@ -139,6 +158,12 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            - name: psd2-tls
+              mountPath: /mnt/psd2-tls
+              readOnly: true
+            - name: tpp-trust
+              mountPath: /mnt/tpp-trust
+              readOnly: true
             - name: kafka-keystore
               mountPath: /mnt/kafka-keystore
               readOnly: true
@@ -223,6 +248,15 @@ spec:
           emptyDir: {}
         - name: opa-tmp
           emptyDir: {}
+        - name: psd2-tls
+          secret:
+            secretName: psd2-service-tls
+        # The CA certificate only; its key in the same Secret stays out of the pod.
+        - name: tpp-trust
+          secret:
+            secretName: sandbox-tpp-ca
+            items:
+              - {key: tls.crt, path: tpp-ca.crt}
         - name: opa-bundle
           configMap:
             name: psd2-opa-bundle
@@ -241,4 +275,6 @@ metadata:
   labels: {app.kubernetes.io/name: psd2-service}
 spec:
   selector: {app.kubernetes.io/name: psd2-service}
-  ports: [{name: http, port: 8107, targetPort: http}]
+  ports:
+    - {name: http, port: 8107, targetPort: http}
+    - {name: https, port: 8443, targetPort: https}
