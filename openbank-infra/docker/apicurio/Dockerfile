@@ -19,14 +19,21 @@ ARG APICURIO_VERSION=3.4.1
 FROM docker.io/apicurio/apicurio-registry:3.4.1@sha256:b60915d376d026340cb677286017e4f1df9351a3e4f95acbe63e0d43ab7dd962 AS upstream
 
 FROM docker.io/library/python:3.12-alpine@sha256:3ed2b2d6f92e4b4fce1ae0ea0e6759f05799626387ec288962e947565ab7d3dc AS libraries
-ADD --checksum=sha256:edaf0818414a61a98d1d2e58d6966be8c9f780cef6ded2ffbab10dd841b2bfb8 \
-    https://repo1.maven.org/maven2/org/apache/kafka/kafka-clients/4.3.2/kafka-clients-4.3.2.jar /new/org.apache.kafka.kafka-clients-4.3.2.jar
-ADD --checksum=sha256:b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c \
-    https://repo1.maven.org/maven2/com/google/guava/guava/33.7.2-jre/guava-33.7.2-jre.jar /new/com.google.guava.guava-33.5.0-jre.jar
-ADD --checksum=sha256:cbfc3906b19b8f55dd7cfd6dfe0aa4532e834250d7f080bd8d211a3e246b59cb \
-    https://repo1.maven.org/maven2/com/google/guava/failureaccess/1.0.3/failureaccess-1.0.3.jar /new/com.google.guava.failureaccess-1.0.1.jar
-ADD --checksum=sha256:c243f45f9590c12694a4142ed3f07fc70dfb71e4daebd05ae234bf92a2da92a6 \
-    https://repo1.maven.org/maven2/org/json/json/20260719/json-20260719.jar /new/org.json.json-20250517.jar
+RUN set -eu; \
+    mkdir /new; \
+    fetch() { wget -q -O "/new/$3" "https://repo1.maven.org/maven2/$2"; echo "$1  /new/$3" | sha256sum -c -; }; \
+    fetch edaf0818414a61a98d1d2e58d6966be8c9f780cef6ded2ffbab10dd841b2bfb8 \
+      org/apache/kafka/kafka-clients/4.3.2/kafka-clients-4.3.2.jar \
+      org.apache.kafka.kafka-clients-4.3.2.jar; \
+    fetch b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c \
+      com/google/guava/guava/33.7.2-jre/guava-33.7.2-jre.jar \
+      com.google.guava.guava-33.5.0-jre.jar; \
+    fetch cbfc3906b19b8f55dd7cfd6dfe0aa4532e834250d7f080bd8d211a3e246b59cb \
+      com/google/guava/failureaccess/1.0.3/failureaccess-1.0.3.jar \
+      com.google.guava.failureaccess-1.0.1.jar; \
+    fetch c243f45f9590c12694a4142ed3f07fc70dfb71e4daebd05ae234bf92a2da92a6 \
+      org/json/json/20260719/json-20260719.jar \
+      org.json.json-20250517.jar
 COPY rewrite_index.py /tmp/
 COPY --from=upstream /deployments/ /deployments/
 RUN set -eu; \
