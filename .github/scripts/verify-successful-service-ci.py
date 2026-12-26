@@ -165,12 +165,15 @@ class UnresolvedServicesError(VerificationError):
         resolved: dict,
         missing: list[str],
         budget_exhausted: bool = False,
+        not_searched: list[str] | None = None,
     ):
         super().__init__(message)
         self.resolved = resolved
         self.missing = missing
         # True when `missing` were not REACHED (time ran out), not searched and found absent.
         self.budget_exhausted = budget_exhausted
+        # The part of `missing` whose search did not finish, whatever the reason.
+        self.not_searched = not_searched or []
 
 
 def _read_backoff(attempt: int, deadline: float | None) -> None:
@@ -1131,8 +1134,57 @@ def resolve_reconcile_service_sources(
             print(meter.report(services), file=sys.stderr)
 
 
-def _resolve_sources(
+def select_reconcile_candidates(
     services: list[str], tip_sha: str, repository: str, token: str, api_url: str
+) -> dict[str, list[str]]:
+    """Sort stale services by whether the reconcile gate could find a CI source for them now.
+
+    Runs before the reconcile cap and before any image is built. It applies the resolver's own
+    proof except the Pact version, which needs broker credentials the caller does not have. It
+    only chooses what to build: the gate repeats the whole proof, so a wrong "proven" costs a
+    build and never a deploy. "not_reached" means the search did not finish, not that the
+    evidence is absent; "not_built" names modules Services CI has no build job for, whose
+    evidence can never exist. A failure to read the evidence raises, like the resolver.
+    """
+    global _METER
+    meter = _METER = RequestMeter()
+    unproven: list[str] = []
+    not_reached: list[str] = []
+    # Services CI has no build job for a module without a Gradle build. Its own tree rarely
+    # moves, so searching for it reads the jobs of every past run and used up the whole budget
+    # for the other members (226 requests for one such module).
+    modules = _gradle_module_dirs(tip_sha, None)
+    searchable = [name for name in services if not modules or name in modules]
+    not_built = sorted(set(services) - set(searchable))
+    resolved: dict[str, dict[str, str | int]] = {}
+    try:
+        if searchable:
+            resolved = _resolve_sources(
+                searchable, tip_sha, repository, token, api_url, require_pact=False
+            )
+    except UnresolvedServicesError as exc:
+        resolved = exc.resolved
+        not_reached = sorted(exc.not_searched)
+        unproven = sorted(set(exc.missing) - set(not_reached))
+    finally:
+        _METER = None
+    print(f"reconcile candidate check used {meter.used} API requests", file=sys.stderr)
+    return {
+        "proven": sorted(resolved),
+        "unproven": unproven,
+        "not_reached": not_reached,
+        "not_built": not_built,
+    }
+
+
+def _resolve_sources(
+    services: list[str],
+    tip_sha: str,
+    repository: str,
+    token: str,
+    api_url: str,
+    *,
+    require_pact: bool = True,
 ) -> dict[str, dict[str, str | int]]:
     """Resolve exact historical Sources CI/Pact versions for a batch of services.
 
@@ -1255,7 +1307,9 @@ def _resolve_sources(
                     _require_time_remaining(deadline)
                     contract_free = False
                     started = time.monotonic()
-                    exact = _exact_pact_exists(service, sha, deadline=deadline)
+                    exact = not require_pact or _exact_pact_exists(
+                        service, sha, deadline=deadline
+                    )
                     if not exact:
                         # No Pact version: acceptable ONLY for a service no committed pact
                         # names. The gate re-asks the broker for its integrations right
@@ -1298,6 +1352,7 @@ def _resolve_sources(
             resolved,
             unfinished,
             budget_exhausted=True,
+            not_searched=unfinished,
         ) from exc
     if not pending and not over_share:
         return resolved
@@ -1315,6 +1370,7 @@ def _resolve_sources(
         # The gate has one flag for the whole remainder: "not reached" only when nobody in it
         # was searched to the end. A set-aside member is named in the message above.
         budget_exhausted=bool(over_share) and not pending,
+        not_searched=sorted(over_share),
     )
 
 
@@ -1344,6 +1400,23 @@ def main() -> int:
         ):
             return 2
         return 0 if all(_names_no_committed_pact(service, sha) for sha in shas) else 1
+    if len(sys.argv) == 4 and sys.argv[1] == "--select-reconcile-candidates":
+        try:
+            verdict = select_reconcile_candidates(
+                json.loads(sys.argv[2]),
+                sys.argv[3],
+                os.environ.get("GITHUB_REPOSITORY", ""),
+                os.environ.get("GH_TOKEN", ""),
+                os.environ.get("GITHUB_API_URL", "https://api.github.com"),
+            )
+        except TransientApiError as exc:
+            print(f"::warning::reconcile candidates not evaluated: {exc}", file=sys.stderr)
+            return 4
+        except (json.JSONDecodeError, VerificationError) as exc:
+            print(f"::warning::reconcile candidates not evaluated: {exc}", file=sys.stderr)
+            return 1
+        print(json.dumps(verdict, sort_keys=True))
+        return 0
     if len(sys.argv) == 4 and sys.argv[1] == "--resolve-reconcile-sources":
         try:
             services = json.loads(sys.argv[2])
@@ -1402,6 +1475,7 @@ def main() -> int:
             "usage: verify-successful-service-ci.py <service> <sha> | "
             "--resolve-reconcile-source <service> <current-main-sha> | "
             "--resolve-reconcile-sources <services-json> <current-main-sha> | "
+            "--select-reconcile-candidates <services-json> <current-main-sha> | "
             "--verify-services <service-to-sha-json>",
             file=sys.stderr,
         )

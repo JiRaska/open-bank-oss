@@ -100,6 +100,15 @@
 #     This narrows candidates; it does not bypass stale-tree, hold, Pact, or freshness checks.
 #   RECONCILE_HOLDS (env): space-separated services held by live main governance.
 #     Excluded before the oldest-first cap, so a held service cannot consume a slot.
+#   RECONCILE_REQUIRE_CI_EVIDENCE (env): "true" drops, BEFORE the cap, every lagging service
+#     for which main has no finished Services CI build+contract at an equivalent source. The
+#     gate refuses such a service anyway, after its image was built: on 2026-12-25 and 12-26 a
+#     tick minutes after a shared-library merge built 12 images and had all 12 refused (#20299).
+#     This only chooses what to build; the gate repeats the full proof. Evidence that cannot be
+#     read leaves the selection as it was. Ignored for RECONCILE_TARGETS: an operator who names
+#     a service gets the gate's own reason. Needs GH_TOKEN and GITHUB_REPOSITORY.
+#   RECONCILE_OUTPUT (env): file that receives `evidence_pending=true` when services are behind
+#     main but none can be offered. Never written when everything is up to date.
 # Must run inside a full-history checkout (fetch-depth: 0) with main checked out. Any CWD
 # inside that checkout works: the probe anchors itself at the repository root (a relative
 # gitops-root argument is resolved against the caller's CWD first).
@@ -270,6 +279,42 @@ ranked="$(printf '%s\n' "${lagging[@]:-}" \
   | sort -t'	' -k1,1n -k2,2n -k3,3)"
 [ -n "$ranked" ] || { echo '[]'; exit 0; }
 
+# Split the ranking by CI evidence: `ranked` keeps what the gate can pass, `late` what the search
+# did not reach, the rest is dropped because the gate is certain to refuse it. See the header.
+late=""
+if [ "${RECONCILE_REQUIRE_CI_EVIDENCE:-false}" = "true" ] && [ "$TARGET_COUNT" -eq 0 ]; then
+  asked="$(cut -f3 <<< "$ranked" | jq -R . | jq -sc .)"
+  evidence_rc=0
+  evidence="$(python3 "${SCRIPT_DIR}/verify-successful-service-ci.py" \
+    --select-reconcile-candidates "$asked" "$HEAD_SHA")" || evidence_rc=$?
+  # The lists must partition exactly what was asked; anything else is not an answer.
+  if [ "$evidence_rc" -ne 0 ] || ! jq -e --argjson asked "$asked" '
+      type == "object" and
+      ((.proven + .unproven + .not_reached + .not_built) | sort) == ($asked | sort)
+    ' >/dev/null 2>&1 <<< "$evidence"; then
+    echo "::warning::reconcile could not read Services CI evidence (exit ${evidence_rc}); selecting without it, the gate still decides" >&2
+  else
+    jq -r '
+      (.unproven[] | "::notice::reconcile skipped \(.): no finished Services CI build+contract on main at an equivalent source yet"),
+      (.not_built[] | "::notice::reconcile skipped \(.): Services CI does not build it, so reconcile cannot prove it; its own push deploys it")
+    ' <<< "$evidence" >&2
+    rows_in() {
+      awk -F'\t' 'NR==FNR { ok[$0]=1; next } ok[$3]' \
+        <(jq -r --arg list "$1" '"-", .[$list][]' <<< "$evidence") <(printf '%s\n' "$ranked")
+    }
+    late="$(rows_in not_reached)"
+    ranked="$(rows_in proven)"
+    if [ -z "${ranked}${late}" ]; then
+      # Behind main and nothing to offer is NOT "up to date": the caller must be able to tell
+      # them apart, or a green run reads as recovery to the watch on this lane (#13587).
+      echo "evidence_pending=true" >> "${RECONCILE_OUTPUT:-/dev/null}"
+      echo "::warning::reconcile: $(jq length <<< "$asked") service(s) are behind main but none has Services CI evidence the gate could accept; nothing is built this tick" >&2
+      echo '[]'
+      exit 0
+    fi
+  fi
+fi
+
 # Rotating window over a list presented on stdin: prints the first `take` lines of the
 # list rotated by (tick * take) mod total. With take >= total the whole list passes
 # through unrotated. The rotation math mirrors the pre-class split behaviour, so a class
@@ -293,39 +338,45 @@ rot_window() {
     { idx = (NR - 1 - s + total) % total; if (idx < n) print }'
 }
 
-selected="$ranked"
-tick=0
+# CLASS-SPLIT FAIR CAP over the ranked rows on stdin. Class 0 (own-source drift, placeholders)
+# fills the slots first — behaviour that is running nowhere outranks version-marker drift — and
+# class 1 takes the remaining slots through its own rotating window. Both windows advance with
+# the same tick, so an always-blocked strand cannot hold a slot forever in either class.
+cap_rows() {
+  local take="$1" rows code_lines marker_lines code_total code_take
+  rows="$(grep -v '^$' || true)"
+  if [ "$take" -le 0 ] || [ -z "$rows" ]; then return 0; fi
+  if [ "$(grep -c . <<< "$rows")" -le "$take" ]; then
+    printf '%s\n' "$rows"
+    return 0
+  fi
+  code_lines="$(awk -F'\t' '$1==0' <<< "$rows")"
+  marker_lines="$(awk -F'\t' '$1==1' <<< "$rows")"
+  code_total="$(grep -c . <<< "$code_lines" || true)"
+  code_take="$take"
+  if [ "$code_total" -lt "$code_take" ]; then code_take="$code_total"; fi
+  rot_window "$code_take" "$tick" <<< "$code_lines"
+  if [ "$code_take" -lt "$take" ]; then
+    rot_window "$(( take - code_take ))" "$tick" <<< "$marker_lines"
+  fi
+}
+
+# `late` is ranked behind `ranked` and only ever gets the slots it leaves free.
+all_rows="$(printf '%s\n' "$ranked" "$late" | grep -v '^$')"
+selected="$all_rows"
 if [ "$RECONCILE_MAX" -gt 0 ]; then
-  total="$(printf '%s\n' "$ranked" | grep -c . || true)"
+  total="$(grep -c . <<< "$all_rows")"
   if [ "$total" -gt "$RECONCILE_MAX" ]; then
-    # CLASS-SPLIT FAIR CAP. Class 0 (own-source drift, placeholders) fills the cap first —
-    # behaviour that is running nowhere outranks version-marker drift — and class 1 takes
-    # the remaining slots through its own rotating window. Both windows advance with the
-    # same tick, so an always-blocked strand cannot hold a slot forever in either class.
     # Stateless and deterministic: the tick is the 3h schedule bucket of wall-clock time
     # (the cron cadence), overridable via RECONCILE_TICK for tests and manual re-drives.
     tick="${RECONCILE_TICK:-$(( $(date -u +%s) / 10800 ))}"
     [[ "$tick" =~ ^[0-9]+$ ]] || { echo "::error::RECONCILE_TICK '${tick}' is not a non-negative integer" >&2; exit 2; }
 
-    code_lines="$(printf '%s\n' "$ranked" | awk -F'\t' '$1==0')"
-    marker_lines="$(printf '%s\n' "$ranked" | awk -F'\t' '$1==1')"
-    code_total="$(printf '%s\n' "$code_lines" | grep -c . || true)"
-    marker_total="$(printf '%s\n' "$marker_lines" | grep -c . || true)"
-
-    code_take="$RECONCILE_MAX"
-    [ "$code_total" -lt "$code_take" ] && code_take="$code_total"
-    sel_code="$(rot_window "$code_take" "$tick" <<< "$code_lines")"
-
-    marker_take=$(( RECONCILE_MAX - code_take ))
-    sel_marker=""
-    if [ "$marker_take" -gt 0 ] && [ "$marker_total" -gt 0 ]; then
-      sel_marker="$(rot_window "$marker_take" "$tick" <<< "$marker_lines")"
-    fi
-
-    selected="$(printf '%s\n' "$sel_code" "$sel_marker" | grep -v '^$' || true)"
-    # Log the deferred remainder (ranked minus selected) to stderr — visible in the job
-    # log, never silent.
-    deferred="$(printf '%s\n' "$ranked" | grep -vxF -f <(printf '%s\n' "$selected") || true)"
+    selected="$(cap_rows "$RECONCILE_MAX" <<< "$ranked")"
+    free=$(( RECONCILE_MAX - $(grep -c . <<< "$selected" || true) ))
+    selected="$(printf '%s\n' "$selected" "$(cap_rows "$free" <<< "$late")" | grep -v '^$' || true)"
+    # Log the deferred remainder to stderr — visible in the job log, never silent.
+    deferred="$(printf '%s\n' "$all_rows" | grep -vxF -f <(printf '%s\n' "$selected") || true)"
     printf '%s\n' "$deferred" \
       | while IFS= read -r d; do
           [ -n "$d" ] || continue

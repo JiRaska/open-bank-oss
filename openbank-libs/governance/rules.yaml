@@ -3576,6 +3576,7 @@ deploy_coverage:
 deploy_reconcile:
   probe: .github/scripts/auto-deploy-reconcile-lag.sh
   test: .github/scripts/test-auto-deploy-reconcile-lag.sh
+  outcome_test: .github/scripts/test-auto-deploy-evidence-pending.py
   wired_into: .github/workflows/ci.yml            # test -> governance job (a REQUIRED check)
   schedule: .github/workflows/auto-deploy.yml     # cron "23 */3 * * *" -> the reconcile trigger
   # THE RULE (issue #2020): the per-push auto-deploy run is ONE-SHOT. A service can be
@@ -3593,7 +3594,14 @@ deploy_reconcile:
   rule: >-
     A scheduled reconcile re-offers every deployable service whose gitops image tag is behind
     main to the SAME build-push -> can-i-deploy -> gitops-pr path, so a strand left by a
-    transient gate block self-heals the moment the gate clears.
+    transient gate block self-heals the moment the gate clears. Slots go only to services whose
+    Services CI evidence the gate could accept; a tick with stale services and none to offer
+    builds nothing and ends red, never green.
+  # EVIDENCE BEFORE THE CAP (#20299): the gate refuses a service without a finished Services CI
+  # build+contract at an equivalent source, so choosing first cost 12 builds for 12 refusals.
+  # The probe asks first, with the gate's own proof except the Pact version. Services the search
+  # did not reach get the slots left over. Ending red matters because the scheduled-lane watch
+  # (detect-auto-deploy-stuck.py) reads a green tick as recovery and closes its alarm.
   # WHY THIS IS NOT "weaken the gate": the gate is untouched. A service still genuinely blocked
   # stays blocked (and keeps its #1420 left-behind escalation) on every tick; reconcile only
   # re-presents it, so it deploys the moment -- and only the moment -- the contract clears.

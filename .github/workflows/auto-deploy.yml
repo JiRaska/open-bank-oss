@@ -189,11 +189,14 @@ jobs:
       contents: write
       pull-requests: write
       id-token: write  # GitHub OIDC → assume the build runner role (webhook-independent AWS auth)
-    timeout-minutes: 5
+      actions: read  # reconcile reads Services CI evidence before it selects what to build
+    timeout-minutes: 12  # the evidence search is bounded at 7 minutes; other events take about 1
     outputs:
       source_commit: ${{ steps.source.outputs.sha }}
       services: ${{ steps.detect.outputs.services }}
       any: ${{ steps.detect.outputs.any }}
+      # "true" = services are behind main but none can be offered yet; see evidence-pending.
+      evidence_pending: ${{ steps.detect.outputs.evidence_pending }}
       # A BOUNDED stand-in for `services`, for use in a concurrency group. See the step that
       # computes it, and gitops-pr's `concurrency:` block, for why interpolating the list itself
       # silently discarded three whole-fleet builds (#3082).
@@ -230,6 +233,7 @@ jobs:
 
       - id: detect
         env:
+          RECONCILE_GH_TOKEN: ${{ github.token }}  # handed to the reconcile probe only
           DEPLOY_AFTER_SERVICES_CI_ENABLED: ${{ vars.DEPLOY_AFTER_SERVICES_CI_ENABLED }}
           INPUT_CODEPLOY: ${{ github.event.inputs.codeploy }}
           INPUT_CODEPLOY_PACT_VERSIONS: ${{ github.event.inputs.codeploy_pact_versions }}
@@ -263,6 +267,9 @@ jobs:
             RECONCILE_SERVICES="$ALL_SERVICES" \
               RECONCILE_TARGETS="${INPUT_RECONCILE_SERVICES:-}" \
               RECONCILE_HOLDS="$held" \
+              RECONCILE_REQUIRE_CI_EVIDENCE=true \
+              RECONCILE_OUTPUT="$GITHUB_OUTPUT" \
+              GH_TOKEN="$RECONCILE_GH_TOKEN" \
               bash .github/scripts/auto-deploy-reconcile-lag.sh
           }
 
@@ -355,7 +362,7 @@ jobs:
                 if [ -n "${INPUT_RECONCILE_SERVICES:-}" ]; then
                   echo "Reconcile: no requested service has an eligible stale GitOps image pin (up to date or held)."
                 else
-                  echo "Reconcile: every deployable service is up to date."
+                  echo "Reconcile: nothing to deploy (up to date or held, or waiting for Services CI evidence; see above)."
                 fi
                 echo "services=[]" >> "$GITHUB_OUTPUT"
                 echo "any=false" >> "$GITHUB_OUTPUT"
@@ -449,7 +456,7 @@ jobs:
           if [ "${{ github.event_name }}" = "schedule" ]; then
             SERVICES_JSON="$(reconcile_candidates)"
             if [ "$SERVICES_JSON" = "[]" ] || [ -z "$SERVICES_JSON" ]; then
-              echo "Reconcile: every deployable service is up to date."
+              echo "Reconcile: nothing to deploy (up to date or held, or waiting for Services CI evidence; see above)."
               echo "services=[]" >> "$GITHUB_OUTPUT"
               echo "any=false" >> "$GITHUB_OUTPUT"
               exit 0
@@ -1780,6 +1787,24 @@ jobs:
           echo "::error::deploy for ${RUN_SHA::8} did not land — gitops-pr ended ${GITOPS_PR_RESULT} after build-push succeeded (services: ${CHANGED_SERVICES})"
           # Fail the job (only this new, non-blocking job — nothing downstream needs it) so the
           # run's overall status flags red and is findable without opening every job's log.
+          exit 1
+
+  # ── the run's red light for a reconcile that could offer nothing ─────────────────────────
+  # Nothing is built and nothing is delivered, so the run must not end green: the watch on the
+  # scheduled lane (detect-auto-deploy-stuck.py) reads a green tick as recovery and closes its
+  # alarm. "Everything is up to date" does not set the output and stays green.
+  evidence-pending:
+    name: Evidence pending
+    needs: changes
+    if: needs.changes.outputs.evidence_pending == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Report that nothing could be offered
+        run: |
+          echo "Services are behind main, but none has Services CI evidence the contract gate could accept. Nothing was built; the next reconcile asks again. The skipped services are named in Detect changed services." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "::error::reconcile delivered nothing: services are behind main and none has Services CI evidence the gate could accept"
           exit 1
 
   # ── the run's red light for a failed push ────────────────────────────────────────────────
