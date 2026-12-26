@@ -87,6 +87,16 @@ A missing balance is never substituted for a measured zero when a scheduled trig
 
 A billing cycle fires fee schedules only. When a cadence has fee-charging tags, only those are candidates, so monthly interest capitalisation next to a monthly fee does not make the schedule ambiguous. Two fee-charging tags on one cadence remain `input_unknown`. A fee with a floor and no captured balance is also `input_unknown`.
 
+### What the shadow retries
+
+Only an evaluation the interpreter refuses (`ProductEvaluationException`) is a verdict on the IR and closes an input as `IR_EVALUATION_FAILED` on its first attempt. An outage is not: a failed OpenBao login is `VERIFIER_UNAVAILABLE`, and any other unexpected failure (for example a database error) is stored on the row as `TRANSIENT_FAILURE`; both are retried. An input gets 12 attempts with a back-off that grows by 10 minutes, about 11 hours in all, and then ends under its reason with the suffix `_EXHAUSTED`. A claim whose worker died or could not write the row expires after 15 minutes and counts as an attempt; a row that only ever lost its workers ends as `CLAIM_EXHAUSTED`. The worker renews its claim before each input and writes only while it still holds it, so a late worker cannot change a row another one has taken over or finished.
+
+A transient failure is not a `not_comparable` reason. Watch `openbank_product_shadow_completed_total{outcome}` for outcomes ending `_EXHAUSTED`: that evidence was lost to an outage longer than the retry window. `openbank_product_shadow_persist_failed_total` counts queue rows that could not be written and `openbank_product_shadow_lost_lease_total` claims another worker took over, all with `consumer="billing"`. Comparison metrics are counted only after the row is written.
+
+A claim covers a whole batch, and when it expires every row still in it is charged an attempt, including rows the worker never reached. About 12 expired claims in a row, roughly 3 hours of a worker that keeps crashing, can therefore close rows as `CLAIM_EXHAUSTED` that were never processed. Attempts already used by retries count towards the same 12. Such an outcome says nothing about the IR or about that row; look for the crash first.
+
+Rows ending in `_EXHAUSTED` can be compared again only while their frozen facts exist, that is until `openbank.billing.product-shadow.fact-retention` (default `P30D`, counted from when the row was queued) erases them. `evaluated_at IS NOT NULL` shows that the facts are still there. Without them a reopened row only ends as `INPUT_UNKNOWN`, and that evidence is lost. There is no endpoint for this. It is a reviewed database change, made after the crash is fixed and while no worker is processing the queue: set `status = 'PENDING'`, `attempts = 0`, `next_attempt_at = now()` and clear `claimed_at`, `completed_at` and `outcome`, only on rows whose outcome ends in `_EXHAUSTED`.
+
 ### Shadow pre-switch signal: unsupported facts
 
 In `decision-mode: shadow`, a pinned revision whose billing rules read a fact billing has no read port
