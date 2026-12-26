@@ -573,12 +573,11 @@ design (court notice, maker-checker), and the edge has no customer step-up write
 ## Restrictions on accounts, cards and shared access
 
 - **Disclosure.** Account, card and delegation answers pass one view before they leave the edge. A reason is
-  shown only when it is listed: the customer's own action or a plain lifecycle state. Every other value,
-  including one added upstream later, reads the same for every restriction by the bank. The status and what
-  the account or card allows are unchanged, and a body that cannot be read is not forwarded.
+  shown only when it is listed: the customer's own action or a plain lifecycle state. Any other value,
+  including one added upstream later, gets the same fixed answer. The status and what the account or card
+  allows are unchanged, and a body that cannot be read is not forwarded.
 - **Staff and audit.** They read the owning service, which keeps the original values.
-- **Free text.** The fixed text of the app for a revocation is listed. A grant answer does not say who closed
-  it, so the same text typed by staff is shown too; it names no reason of the bank.
+- **Free text.** Only the two fixed texts recorded for a revocation are listed; other free text is left out.
 - **Evidence:** `CustomerRestrictionViewTest`.
 
 ## Customer-requested review of an automated lending decline

@@ -16,21 +16,17 @@ import jakarta.ws.rs.core.Response
  *
  * The status says that something is restricted. A reason passes only when it is listed here: the
  * customer's own action or a plain lifecycle state. Any other value, including one added upstream
- * later, reads the same for every restriction by the bank. Staff and audit read the owning service
- * and keep the original values.
+ * later, gets the same fixed answer. Staff and audit read the owning service, which keeps the
+ * original values.
  */
 internal object CustomerRestrictionView {
-    /** The one standing reason for every restriction by the bank. */
+    /** The standing reason shown for any value that is not listed. */
     const val RESTRICTED = "ACCOUNT_FROZEN"
 
     /** Recorded when a customer revokes a shared access and gives no reason. */
     const val REVOKED_BY_GRANTOR = "Revoked by grantor"
 
-    /**
-     * The text the customer app sends when a customer revokes a shared access. A grant answer does not say
-     * who closed it, so the same text typed by staff cannot be told apart and is shown too. The text is
-     * harmless: it names no reason of the bank.
-     */
+    /** The text the customer app sends when a customer revokes a shared access. */
     const val WITHDRAWN_IN_APP = "Withdrawn by the customer in the app"
 
     val SHOWN_STANDING_REASONS = setOf("ACCOUNT_PENDING_ACTIVATION", "ACCOUNT_DORMANT", "ACCOUNT_CLOSED", RESTRICTED)

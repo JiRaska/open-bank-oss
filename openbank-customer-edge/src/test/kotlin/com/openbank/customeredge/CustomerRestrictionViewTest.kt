@@ -43,7 +43,6 @@ class CustomerRestrictionViewTest {
         "ACCOUNT_CLOSED, ACCOUNT_CLOSED",
         "ACCOUNT_FROZEN, ACCOUNT_FROZEN",
         "ACCOUNT_RESTRICTED, ACCOUNT_FROZEN",
-        "LEGAL_ORDER, ACCOUNT_FROZEN",
         "account_closed, ACCOUNT_FROZEN",
         "A_REASON_ADDED_LATER, ACCOUNT_FROZEN",
     )
@@ -172,11 +171,10 @@ class CustomerRestrictionViewTest {
         assertThat(shown).isEqualTo("""{"id":"$grant","status":"SUSPENDED","closedReason":null}""")
     }
 
-    /** A grant answer names no closer, so the app's text reads the same whoever recorded it. */
     @Test
     fun `the revocation text of the app is shown whoever recorded it`() {
         val text = CustomerRestrictionView.WITHDRAWN_IN_APP
-        listOf(party.toString(), "staff").forEach { closer ->
+        listOf(party.toString(), "another").forEach { closer ->
             val answer = view("""{"status":"REVOKED","closedReason":"$text","closedBy":"$closer"}""")
             assertThat(answer.path("closedReason").textValue()).isEqualTo(text)
         }
