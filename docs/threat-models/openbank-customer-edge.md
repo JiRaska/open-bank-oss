@@ -570,6 +570,15 @@ customer is in enforcement, so responses are only ever about the authenticated d
 filing of a §304c request is out of scope: account-service intake is staff-only and human-only by
 design (court notice, maker-checker), and the edge has no customer step-up write into it yet.
 
+## Restrictions on accounts, cards and shared access
+
+- **Disclosure.** Account, card and delegation answers pass one view before they leave the edge. A reason is
+  shown only when it is listed: the customer's own action or a plain lifecycle state. Every other value,
+  including one added upstream later, reads the same for every restriction by the bank. The status and what
+  the account or card allows are unchanged, and a body that cannot be read is not forwarded.
+- **Staff and audit.** They read the owning service, which keeps the original values.
+- **Evidence:** `CustomerRestrictionViewTest`.
+
 ## Customer-requested review of an automated lending decline
 
 - **Identity.** The edge admits the authenticated customer role and takes the applicant from the token.

@@ -157,6 +157,10 @@ s aktuální revizí; zastaralá revize vrací 409. Úspěšné odpovědi obsahu
 vypočtený počet položek, součet v nejmenších jednotkách, revizi a časová razítka podle
 `openapi.yaml`.
 
+## Důvody omezení
+
+Účet, karta nebo sdílený přístup ukazují důvod jen tehdy, když jde o vlastní krok zákazníka nebo o běžný stav životního cyklu. `standing.reason` je `ACCOUNT_PENDING_ACTIVATION`, `ACCOUNT_DORMANT`, `ACCOUNT_CLOSED`, nebo `ACCOUNT_FROZEN` pro každé omezení ze strany banky. `blockedReason` je `LOST_OR_STOLEN`, `CUSTOMER_REQUEST` nebo null. `closedReason` je `SINGLE_USE_CONSUMED`, `VALIDITY_EXPIRED`, `Revoked by grantor` nebo null. Když důvod chybí, klient zákazníka vyzve, aby kontaktoval banku.
+
 ## Chybový model
 
 Edge vrací malé JSON chybové obálky tvaru `{"error":"…"}`, které sám generuje, jinak **propouští status a tělo upstreamu beze změny**.

@@ -160,6 +160,10 @@ returns at most 20 items per page; item replacement needs `If-Match` with the cu
 and returns 409 on a stale revision. Successful responses expose the server-computed item count,
 total minor units, revision and timestamps as specified in `openapi.yaml`.
 
+## Restriction reasons
+
+An account, card or shared access shows a reason only when it is the customer's own action or a plain lifecycle state. `standing.reason` is `ACCOUNT_PENDING_ACTIVATION`, `ACCOUNT_DORMANT`, `ACCOUNT_CLOSED`, or `ACCOUNT_FROZEN` for every restriction by the bank. `blockedReason` is `LOST_OR_STOLEN`, `CUSTOMER_REQUEST` or null. `closedReason` is `SINGLE_USE_CONSUMED`, `VALIDITY_EXPIRED`, `Revoked by grantor` or null. When there is no reason, the client asks the customer to contact the bank.
+
 ## Error model
 
 The edge returns small JSON error envelopes of the shape `{"error":"…"}` it generates itself, and otherwise **passes the upstream status and body through unchanged**.
