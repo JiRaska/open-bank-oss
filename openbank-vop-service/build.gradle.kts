@@ -42,6 +42,8 @@ dependencies {
     testImplementation(libs.mockk)
     // @TestSecurity: VopRateLimitHttpIT drives a real authenticated request through the filter.
     testImplementation(libs.quarkus.test.security)
+    // @OidcSecurity: a verified customer-edge token, which the per-customer limit depends on.
+    testImplementation(libs.quarkus.test.security.oidc)
     testImplementation(libs.testcontainers)
     testImplementation(libs.testcontainers.junit)
     testImplementation(libs.testcontainers.postgresql)

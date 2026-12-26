@@ -17,6 +17,7 @@ Kontrakt **je** formalizován v `openapi.yaml`. URL prefix je `/customer/v1` (po
 | Cesta | Auth |
 |---|---|
 | `POST /onboarding/start` | **anonymní** (`@PermitAll`, v `OnboardingResource`) |
+| `GET /app/version-policy`, `GET /app-copy` | **anonymní** (`@PermitAll`, vlastní třídy) |
 | vše ostatní | vyžadována `ROLE_CUSTOMER` (`@RolesAllowed`, třídní na `CustomerEdgeResource`) |
 
 Lazy autentizace (`quarkus.http.auth.proactive=false`) drží veřejnou cestu skutečně anonymní, zatímco všechny ostatní cesty stále 401 bez platného zákaznického tokenu.
@@ -190,6 +191,16 @@ Publikuje však zákaznické auditní a telemetrické záznamy popsané v `openb
 Anonymní `GET /customer/v1/app-copy` vrací pouze `{version, messages}` ze zveřejněného komunikačního stylu pro klienty. Neobsahuje osobní údaje ani interní instrukce persony. Zveřejněné odpovědi lze ukládat do cache na 60 sekund. Chybějící nebo vyřazená publikace vrací verzi nula a prázdnou mapu, což výslovně ruší klientské přepisy.
 
 Adresa komunikační služby se dodává při běhu přes `COMMUNICATION_SERVICE_URL`. Chybějící konfigurace nebo nedostupná služba vrací 503; neplatný dokument vrací 502. Klient v obou případech zachová ověřené uložené nebo vestavěné texty a tímto volitelným požadavkem neblokuje spuštění. Volání používá identitu služby bez hlavičky klientské party.
+
+## Podporované verze aplikace
+
+`GET /customer/v1/app/version-policy` je anonymní. Aplikace ho volá před přihlášením, aby zjistila, zda je její verze ještě podporovaná. Každý volající dostane stejnou odpověď; cesta nemá žádný parametr a edge nevolá žádnou další službu. Volejte ji bez tokenu: relace uzavřené party tu dostane 403 jako na každé cestě. Odpověď lze ukládat do cache na pět minut.
+
+```json
+{"ios": {"minimumVersion": "1.4.0", "latestVersion": "1.10.2", "storeUrl": "https://apps.example/openbank"}, "android": {}}
+```
+
+Aplikace porovná `minimumVersion` se svou marketingovou verzí po částech jako čísla a zablokuje se jen tehdy, když je její verze nižší. Chybějící pole znamená žádný požadavek. Když volání selže nebo odpověď nejde přečíst, aplikace musí zůstat použitelná. Bez konfigurace jsou obě platformy prázdné. Jak minimum zvýšit: [Provoz](05-operations.cs.md#zvýšení-minimální-verze-aplikace).
 
 ## Zákaznické penzijní API (ADR-0334 S6)
 

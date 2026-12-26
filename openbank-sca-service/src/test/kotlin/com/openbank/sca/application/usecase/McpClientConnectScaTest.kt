@@ -318,6 +318,55 @@ class McpClientConnectScaTest {
         assertThat(pushed).isEmpty()
     }
 
+    // Rule: requirePsd2InitiateScope (#15016).
+    private val psd2Scope = ConsumerScope.Reserved(ReservedNamespace.PSD2)
+
+    private fun psd2(operation: String, purpose: ScaPurpose): InitiateScaCommand {
+        val id = "psd2-$operation:${UUID.randomUUID()}"
+        val link = if (operation == "payment") {
+            linking(requestId = id).copy(amount = "10.00", currency = "CZK", creditorIban = "CZ00")
+        } else {
+            linking(requestId = id).copy(reference = id)
+        }
+        return command(link).copy(purpose = purpose, scope = psd2Scope)
+    }
+
+    @Test
+    fun `psd2 raises a consent and a payment challenge in its namespace`(): Unit = runBlocking {
+        val consent = service.initiate(psd2("consent", ScaPurpose.CONSENT_GRANT))
+        val payment = service.initiate(psd2("payment", ScaPurpose.APPROVAL))
+
+        assertThat(challenges.keys).containsExactlyInAnyOrder(consent.id, payment.id)
+        // The device signature must cover WHICH consent it confirms.
+        assertThat(String(consent.dynamicLinkingPayload(DeviceDecisionType.APPROVED)))
+            .contains(consent.link().approvalRequestId)
+    }
+
+    @Test
+    fun `psd2 raises nothing else, and nobody else raises a psd2 challenge`() {
+        val consent = psd2("consent", ScaPurpose.CONSENT_GRANT)
+        val payment = psd2("payment", ScaPurpose.APPROVAL)
+        val refused = listOf(
+            consent.copy(purpose = ScaPurpose.LOGIN),
+            payment.copy(purpose = ScaPurpose.PAYMENT_INITIATION),
+            psd2("payment", ScaPurpose.CONSENT_GRANT),
+            psd2("consent", ScaPurpose.APPROVAL),
+            consent.copy(dynamicLinkingData = consent.dynamicLinkingData?.copy(reference = null)),
+            payment.copy(dynamicLinkingData = linking(requestId = "business-approval-1")),
+            consent.copy(dynamicLinkingData = null),
+            consent.copy(scope = ConsumerScope.General),
+            payment.copy(scope = ConsumerScope.General),
+            payment.copy(scope = ConsumerScope.Reserved(ReservedNamespace.PENSION)),
+        )
+        refused.forEach { command ->
+            assertThatThrownBy { runBlocking { service.initiate(command) } }
+                .`as`(command.toString())
+                .isInstanceOf(ScaInitiateScopeViolationException::class.java)
+        }
+        assertThat(challenges).isEmpty()
+        assertThat(pushed).isEmpty()
+    }
+
     private fun command(dl: DynamicLinkingData?) = InitiateScaCommand(
         partyId = partyId,
         purpose = ScaPurpose.MCP_CLIENT_CONNECT,
