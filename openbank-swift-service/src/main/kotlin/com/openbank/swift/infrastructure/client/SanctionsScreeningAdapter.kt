@@ -8,6 +8,7 @@ import com.openbank.libs.fincrime.ScreeningMatchStatus
 import com.openbank.libs.fincrime.ScreeningResult
 import com.openbank.libs.fincrime.ScreeningRole
 import com.openbank.swift.application.port.out.SanctionsScreeningPort
+import com.openbank.swift.application.port.out.ScreenedName
 import com.openbank.swift.application.port.out.ScreeningUnavailableException
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
@@ -23,7 +24,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * retried and circuit-broken like the other inter-service adapters; once they are exhausted (or the
  * breaker is open) the raw failure is mapped to [ScreeningUnavailableException] so the use-case holds
  * the payment rather than releasing it un-screened. A sanctions *hit* is a normal 2xx response, not a
- * failure, and flows through as a [ScreeningResult].
+ * failure, and flows through as a [ScreenedName].
  */
 @ApplicationScoped
 class SanctionsScreeningAdapter(@RestClient private val client: SanctionsServiceClient) : SanctionsScreeningPort {
@@ -32,7 +33,7 @@ class SanctionsScreeningAdapter(@RestClient private val client: SanctionsService
     lateinit var self: SanctionsScreeningAdapter
 
     @Suppress("TooGenericExceptionCaught")
-    override suspend fun screen(name: String, role: ScreeningRole, idempotencyKey: String): ScreeningResult = try {
+    override suspend fun screen(name: String, role: ScreeningRole, idempotencyKey: String): ScreenedName = try {
         self.screenWithResilience(name, role, idempotencyKey)
     } catch (ex: CancellationException) {
         throw ex
@@ -43,16 +44,19 @@ class SanctionsScreeningAdapter(@RestClient private val client: SanctionsService
     @CircuitBreaker(requestVolumeThreshold = 4, failureRatio = 0.5, delay = 10_000, successThreshold = 2)
     @Retry(maxRetries = 2, delay = 300, jitter = 150, retryOn = [Exception::class])
     @Timeout(CALL_TIMEOUT_MS)
-    open suspend fun screenWithResilience(name: String, role: ScreeningRole, idempotencyKey: String): ScreeningResult {
+    open suspend fun screenWithResilience(name: String, role: ScreeningRole, idempotencyKey: String): ScreenedName {
         val response = client.screen(
             ScreenRequest(idempotencyKey = idempotencyKey, entityType = ENTITY_TYPE, name = name),
         ).awaitSuspending()
-        return ScreeningResult(
-            subject = name,
-            role = role,
-            status = mapStatus(response.status),
-            score = response.overallScore ?: 0.0,
-            matchedEntity = response.matches.firstOrNull()?.matchedName,
+        return ScreenedName(
+            result = ScreeningResult(
+                subject = name,
+                role = role,
+                status = mapStatus(response.status),
+                score = response.overallScore ?: 0.0,
+                matchedEntity = response.matches.firstOrNull()?.matchedName,
+            ),
+            truncated = response.truncated,
         )
     }
 

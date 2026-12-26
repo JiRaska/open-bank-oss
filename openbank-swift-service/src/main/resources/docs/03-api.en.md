@@ -100,7 +100,7 @@ Idempotency is **payload-level**, not header-level: the client supplies `idempot
 - `POST /api/v1/swift/{id}/ack` — body `{ "ackRef": "ACKREF…" }`. Transitions the message to `ACKNOWLEDGED` and sets `ackReceivedAt`. Guarded by `@Authorize(action = "swift.acknowledge", resource = "#id")` (OPA, ADR-0034).
 - `POST /api/v1/swift/{id}/reject` — body `{ "reason": "…" }`. Transitions to `REJECTED` and records `rejectionReason`.
 
-Both return the updated `SwiftMessage`; `404` if the id is unknown; `409` if the message is not in an ack/reject-able state (per OpenAPI).
+Both return the updated `SwiftMessage`; `404` if the id is unknown; `409` if the message changed since it was read, may already have been sent to the scheme (`VALIDATED` with `schemeDispatchedAt` set), or is being re-driven for settlement. Nothing is written then; read the message again.
 
 ## Status query — `GET /api/v1/swift/status/{status}`
 
