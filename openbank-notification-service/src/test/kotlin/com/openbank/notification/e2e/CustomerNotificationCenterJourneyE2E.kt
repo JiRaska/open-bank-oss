@@ -13,7 +13,6 @@ import io.quarkus.test.security.TestSecurity
 import io.restassured.RestAssured.given
 import io.restassured.response.Response
 import jakarta.inject.Inject
-import org.hamcrest.Matchers.anyOf
 import org.hamcrest.Matchers.containsString
 import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.hasSize
@@ -53,6 +52,10 @@ class CustomerNotificationCenterJourneyE2E {
     /** `authz.enforce` defaults to true; with no OPA sidecar in a test JVM the advisory PEP is off. */
     class AuthzOffProfile : QuarkusTestProfile {
         override fun getConfigOverrides() = mapOf("authz.enforce" to "false")
+    }
+
+    private companion object {
+        const val CUSTOMER_HEADER = "X-Customer-Party-Id"
     }
 
     @Inject
@@ -111,6 +114,14 @@ class CustomerNotificationCenterJourneyE2E {
             .body("items[1].id", equalTo(notificationIds[1].toString()))
             .body("items[2].id", equalTo(notificationIds[0].toString()))
             .body("items[0].status", equalTo("SENT"))
+
+        val list = "/api/v1/notifications"
+        given().header(CUSTOMER_HEADER, partyA).queryParam("partyId", partyA).get(list).then()
+            .statusCode(200)
+            .body("total", equalTo(3))
+        given().header(CUSTOMER_HEADER, partyB).queryParam("partyId", partyA).get(list).then().statusCode(404)
+        given().header(CUSTOMER_HEADER, partyA).get(list).then().statusCode(404)
+        given().header(CUSTOMER_HEADER, "not-a-uuid").queryParam("partyId", partyA).get(list).then().statusCode(400)
     }
 
     @Test
@@ -127,11 +138,11 @@ class CustomerNotificationCenterJourneyE2E {
         given().get("/api/v1/notifications/${UUID.randomUUID()}").then().statusCode(404)
 
         // The customer header narrows the read: the owner passes, another party and a malformed value do not.
-        val header = "X-Customer-Party-Id"
+        val header = CUSTOMER_HEADER
         given().header(header, partyA).get("/api/v1/notifications/${notificationIds[0]}").then().statusCode(200)
         given().header(header, partyB).get("/api/v1/notifications/${notificationIds[0]}").then().statusCode(404)
         given().header(header, "not-a-uuid").get("/api/v1/notifications/${notificationIds[0]}").then()
-            .statusCode(anyOf(equalTo(400), equalTo(404)))
+            .statusCode(400)
             .body(not(containsString("test body")))
     }
 
@@ -139,13 +150,19 @@ class CustomerNotificationCenterJourneyE2E {
     @Order(3)
     @TestSecurity(user = "app", roles = ["ROLE_API"])
     fun `3 - the self read is party scoped and answers another party 404`() {
-        given().queryParam("partyId", partyA).get("/api/v1/notifications/${notificationIds[0]}/self").then()
+        val self = "/api/v1/notifications/${notificationIds[0]}/self"
+        given().header(CUSTOMER_HEADER, partyA).queryParam("partyId", partyA).get(self).then()
             .statusCode(200)
             .body("id", equalTo(notificationIds[0].toString()))
 
-        given().queryParam("partyId", partyB).get("/api/v1/notifications/${notificationIds[0]}/self").then()
+        given().header(CUSTOMER_HEADER, partyB).queryParam("partyId", partyB).get(self).then()
             .statusCode(404)
             .body("code", equalTo("NOT_FOUND"))
+
+        // The parameter alone, or one that differs from the header, is not enough.
+        given().queryParam("partyId", partyA).get(self).then().statusCode(404)
+        given().header(CUSTOMER_HEADER, partyB).queryParam("partyId", partyA).get(self).then().statusCode(404)
+        given().header(CUSTOMER_HEADER, "not-a-uuid").queryParam("partyId", partyA).get(self).then().statusCode(400)
 
         given().get("/api/v1/notifications/${notificationIds[0]}/self").then()
             .statusCode(400)
@@ -156,6 +173,17 @@ class CustomerNotificationCenterJourneyE2E {
     @Order(4)
     @TestSecurity(user = "app", roles = ["ROLE_API"])
     fun `4 - mark read flips one row, is idempotent, and never crosses parties`() {
+        // A header that names another party, or is malformed, changes nothing: the counts below stay exact.
+        listOf("${notificationIds[1]}/read", "read-all").forEach { mark ->
+            val path = "/api/v1/notifications/$mark"
+            given().header(CUSTOMER_HEADER, partyB).queryParam("partyId", partyA).patch(path).then().statusCode(404)
+            given().header(CUSTOMER_HEADER, "not-a-uuid").queryParam("partyId", partyA).patch(path).then()
+                .statusCode(400)
+        }
+        given().queryParam("partyId", partyA).get("/api/v1/notifications").then()
+            .statusCode(200)
+            .body("unreadCount", equalTo(2))
+
         given().queryParam("partyId", partyA).patch("/api/v1/notifications/${notificationIds[1]}/read").then()
             .statusCode(204)
         given().queryParam("partyId", partyA).patch("/api/v1/notifications/${notificationIds[1]}/read").then()
@@ -174,7 +202,8 @@ class CustomerNotificationCenterJourneyE2E {
     @Order(5)
     @TestSecurity(user = "app", roles = ["ROLE_API"])
     fun `5 - read all flips the remaining unread rows for the party`() {
-        given().queryParam("partyId", partyA).patch("/api/v1/notifications/read-all").then()
+        given().header(CUSTOMER_HEADER, partyA).queryParam("partyId", partyA)
+            .patch("/api/v1/notifications/read-all").then()
             .statusCode(200)
             .body("marked", equalTo(1))
 
