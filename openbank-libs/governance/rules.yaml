@@ -26,7 +26,15 @@ deploy_holds:
   # held, as <service>:<tag>@sha256:<digest> or a bare sha256:<digest>. check-deploy-holds.py fails
   # when ANY GitOps pin of a held service differs from it (whole tree, not only the PR diff); a hold
   # without one is reported, not failed. Changing it is an owner approval: review it as one.
-  services: {}
+  services:
+    openbank-domestic-payment:
+      issue: "#15724"
+      reason: "Images built from 128bf95a3c or later read account standing from account-service before submission. That answer is verified in sandbox first"
+      release_condition: "In sandbox, the deployed account-service answers a read of a normal active account with standing.mayDebit = true, and the evidence is recorded on #15724. Remove this entry in its own reviewed change"
+    openbank-balance-service:
+      issue: "#15724"
+      reason: "Images built from 6fdae8a0aa or later read account standing from account-service before a direct credit. That answer is verified in sandbox first"
+      release_condition: "In sandbox, the deployed account-service answers a read of a normal active account with standing.mayCredit = true, and the evidence is recorded on #15724. Remove this entry in its own reviewed change"
 # ---------------------------------------------------------------------------------------
 # Conventional Commits — the vocabulary (mirrors CONTRIBUTING.md, authoritative here).
 # ---------------------------------------------------------------------------------------
