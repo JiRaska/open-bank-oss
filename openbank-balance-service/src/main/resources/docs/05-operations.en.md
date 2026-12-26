@@ -96,6 +96,17 @@ Symptom: ordinary non-synthetic holds (`reason` not `LEGAL_PROTECTED_WITHDRAWAL`
 2. Restart the pod
 3. There is no admin expire-holds endpoint. The job is `OrdinaryHoldExpiryScheduler`.
 
+### A scheduled job failed
+
+Jobs under the cluster lock roll back a failed run and record workflow liveness only after the commit. What the next run recovers depends on the job:
+
+| Job | After a failed run |
+|---|---|
+| Ordinary hold expiry, legal disbursement expiry | The next run (every 5 minutes by default) selects the same work again. |
+| Balance reconciliation | The next daily run checks its own day only. Run a missed day with `POST /api/v1/balances/reconciliation?asOf=YYYY-MM-DD`. |
+| Branch-book reconciliation | Reports are written outside the lock's transaction, so those already written stay. The next run writes new ones. |
+| Value-date roll | A failed day is not retried (#20412). Only its `BALANCE_UPDATED` announcements are missing; effective balances are derived on read and stay correct. One missed day does not raise `WorkflowLivenessStale`. |
+
 ## Tech-stack matrix
 
 Auto-sourced from `BuildInfo`:

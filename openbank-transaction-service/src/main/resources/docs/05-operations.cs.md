@@ -88,6 +88,11 @@ Přesná čísla latence SLO jsou TBD do změření v sandboxu; downstream volá
 Stejný callback nastavuje pro V29 transakční limit čekání na zámek 5 s a zachovává její kontrolní součet. Pokud získání zámku selže, ověř rollback V29 a opakuj migraci podle schváleného postupu přepnutí Transaction outboxu. Dispatch zůstává pozastavený do ověření připravenosti a ochrany proti souběžnému zápisu.
 - Repozitářové testy nenaplňují environment evidence záznam. Deploy holdy transaction, rollout workerů ADR-0355 a re-drive card backlogu zůstávají samostatnými owner rozhodnutími.
 
+### Horizont partitionů `transactions` (#17101)
+- `TransactionPartitionMaintainer` běží každých 24 hodin pod cluster lockem a udržuje vytvořené partitiony pro aktuální rok a `openbank.transaction.partition.future-years` dalších let (výchozí 2).
+- Neúspěšný běh se celý vrátí zpět (rollback), včetně partitionů a auditních řádků vytvořených dříve ve stejném běhu. Úspěch se zapíše až po commitu a další běh chybějící partitiony naplánuje znovu.
+- Opakovaná selhání ukáže `WorkflowLivenessStale` pro `transaction-partition-maintenance`.
+
 ### FX kurz nedostupný
 - Iniciace v jiné měně selže s `FxRateUnavailableException`, když fx-service nemá kotaci. Ověř `FX_SERVICE_URL` a zdraví fx-service; zúčtování ve stejné měně nejsou dotčena (žádný FX leg).
 
