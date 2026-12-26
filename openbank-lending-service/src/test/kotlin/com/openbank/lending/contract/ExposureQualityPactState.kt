@@ -14,9 +14,9 @@ import java.sql.DriverManager
  */
 object ExposureQualityPactState {
     const val NAME = "one forborne stage 3 CZK loan was assessed by a complete provisioning cycle on 2020-06-30"
-    private const val LOAN = "0190a4c0-0000-7000-8000-0000000b0002"
-    private const val APP = "0190a4c0-0000-7000-8000-0000000a0002"
-    private const val PARTY = "0190a4c0-0000-7000-8000-0000000c0002"
+    private const val LOAN = "0190a4c0-0000-7000-8000-0000000b0104"
+    private const val APP = "0190a4c0-0000-7000-8000-0000000a0104"
+    private const val PARTY = "0190a4c0-0000-7000-8000-0000000c0104"
 
     fun seed() {
         val config = ConfigProvider.getConfig()
@@ -42,7 +42,7 @@ object ExposureQualityPactState {
             "recorded_at) VALUES ('$LOAN', 1, '2020-06-20', true, 'pact-seed', '2020-06-20 09:00+00') " +
             "ON CONFLICT (loan_id, loan_version) DO NOTHING",
         "INSERT INTO collateral (id, loan_id, type, market_value, currency, status, registered_by, decided_by, " +
-            "decided_at) VALUES ('0190a4c0-0000-7000-8000-0000000d0001', '$LOAN', 'VEHICLE', 500.00, 'CZK', " +
+            "decided_at) VALUES ('0190a4c0-0000-7000-8000-0000000d0104', '$LOAN', 'VEHICLE', 500.00, 'CZK', " +
             "'APPROVED', 'pact-seed', 'pact-checker', '2020-06-01 09:00+00') ON CONFLICT (id) DO NOTHING",
         "INSERT INTO provisioning_cycle_run (period, status, started_at, checked_at, missing_loans) " +
             "VALUES ('2020-06-30', 'COMPLETE', '2020-06-30 20:00+00', '2020-06-30 20:05+00', 0) " +
