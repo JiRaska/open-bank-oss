@@ -5410,6 +5410,20 @@ gates:
     run: |
       python3 .github/scripts/check-rest-client-async-return-type.py --root .
 
+  - id: no-class-level-authorize
+    name: "No class-level @Authorize (issue #20379, enforced)"
+    group: kotlin
+    mode: enforced
+    rationale: "A class-level @Authorize has no per-method action to decide on: since #20413 the interceptor refuses every call the class covers whose method carries no annotation of its own — a fail-closed 503 for the whole resource once AUTHZ_ENFORCE is true, invisible to ktlint and unit tests. The annotation keeps CLASS as a target only for the interceptor's own binding, which the gate exempts by path. Baseline is empty and stale-checked both ways (fleet measured clean 2026-12-26)."
+    review_after: "2027-06-26"
+    budget_seconds: 30
+    min_subjects: 2200   # 4406 non-test .kt files measured 2026-12-26; half
+    selftest: python3 .github/scripts/check-no-class-level-authorize.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-no-class-level-authorize.py"]
+    run: |
+      python3 .github/scripts/check-no-class-level-authorize.py --root .
+
   - id: unconfined-in-subscribe-and-await
     name: "No Dispatchers.Unconfined inside subscribeAndAwait, baseline-ratcheted (issue #18759, enforced)"
     group: kotlin

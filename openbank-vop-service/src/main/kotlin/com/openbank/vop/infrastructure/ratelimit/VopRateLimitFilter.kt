@@ -96,7 +96,18 @@ class VopRateLimitFilter {
 
         return failClosedOnStoreError(requesterId, edgeCustomer(ctx)).map { outcome ->
             metrics.rateLimitDecision(outcome)
-            if (outcome == VopRateLimitOutcome.ALLOWED) null else tooManyRequests()
+            when (outcome) {
+                VopRateLimitOutcome.ALLOWED -> null
+                VopRateLimitOutcome.EDGE_TOTAL_THROTTLED -> tooManyRequests(
+                    edgeTotalPerMinute,
+                    "Verification is over its limit for all customers together. " +
+                        "Limit: $edgeTotalPerMinute/min.",
+                )
+                VopRateLimitOutcome.THROTTLED, VopRateLimitOutcome.STORE_UNAVAILABLE -> tooManyRequests(
+                    limitPerMinute,
+                    "Too many verification requests. Limit: $limitPerMinute/min.",
+                )
+            }
         }
     }
 
@@ -118,25 +129,29 @@ class VopRateLimitFilter {
         }
 
     /** One window per customer, then the edge's own total; the total is not used up by a refused customer. */
-    private fun isAllowed(requesterId: String, customer: String?): Uni<Boolean> {
-        if (customer == null) return rateLimiter.isAllowed(requesterId, limitPerMinute)
-        return rateLimiter.isAllowed("$requesterId:customer:$customer", limitPerMinute).flatMap { allowed ->
-            if (allowed) {
-                rateLimiter.isAllowed("$requesterId:total", edgeTotalPerMinute)
-            } else {
-                Uni.createFrom().item(false)
+    private fun decide(requesterId: String, customer: String?): Uni<VopRateLimitOutcome> {
+        if (customer == null) return window(requesterId, limitPerMinute, VopRateLimitOutcome.THROTTLED)
+        return window("$requesterId:customer:$customer", limitPerMinute, VopRateLimitOutcome.THROTTLED)
+            .flatMap { own ->
+                if (own == VopRateLimitOutcome.ALLOWED) {
+                    window("$requesterId:total", edgeTotalPerMinute, VopRateLimitOutcome.EDGE_TOTAL_THROTTLED)
+                } else {
+                    Uni.createFrom().item(own)
+                }
             }
-        }
     }
 
-    private fun tooManyRequests(): Response = Response.status(HTTP_TOO_MANY_REQUESTS)
-        .header("X-RateLimit-Limit", limitPerMinute)
+    private fun window(key: String, limit: Int, refused: VopRateLimitOutcome): Uni<VopRateLimitOutcome> =
+        rateLimiter.isAllowed(key, limit).map { allowed -> if (allowed) VopRateLimitOutcome.ALLOWED else refused }
+
+    private fun tooManyRequests(limit: Int, message: String): Response = Response.status(HTTP_TOO_MANY_REQUESTS)
+        .header("X-RateLimit-Limit", limit)
         .header("X-RateLimit-Window", "60s")
         .header("Retry-After", RETRY_AFTER_SECONDS)
         .entity(
             mapOf(
                 "code" to "RATE_LIMIT_EXCEEDED",
-                "message" to "Too many verification requests. Limit: $limitPerMinute/min.",
+                "message" to message,
             ),
         )
         .build()
@@ -148,13 +163,13 @@ class VopRateLimitFilter {
      * 500 and, worse, skip the limit entirely on the retry path. A limiter that throws while
      * assembling the Uni is folded into the same recovery by `deferred`.
      *
-     * Returns the outcome rather than a boolean so the metric can tell the two rejections apart:
-     * `throttled` is one caller hitting the limit, `store_unavailable` is *every* caller being
-     * rejected because Valkey is down. Both produce a 429 and are indistinguishable on the wire.
+     * Returns the outcome rather than a boolean so the metric can tell the rejections apart:
+     * `throttled` is one caller hitting the limit, `edge_total_throttled` is the limit shared by
+     * all calls of the edge, `store_unavailable` is *every* caller being rejected because Valkey is
+     * down. All produce a 429.
      */
     private fun failClosedOnStoreError(requesterId: String, customer: String?): Uni<VopRateLimitOutcome> =
-        Uni.createFrom().deferred { isAllowed(requesterId, customer) }
-            .map { allowed -> if (allowed) VopRateLimitOutcome.ALLOWED else VopRateLimitOutcome.THROTTLED }
+        Uni.createFrom().deferred { decide(requesterId, customer) }
             .onFailure().recoverWithItem { e ->
                 // Fail closed — see the class doc. A 429 degrades to `no_data` at the caller; it
                 // does not block the payment.

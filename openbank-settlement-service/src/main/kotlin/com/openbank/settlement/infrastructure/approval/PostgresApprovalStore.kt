@@ -42,6 +42,10 @@ import java.util.UUID
  * transaction-scoped advisory lock (`create`), so the [ApprovalStore] contract's "exactly one of N
  * concurrent callers wins" and the per-maker pending bound hold across pods. The request binding
  * (#11675) is stored verbatim; an approval without one never satisfies an intercepted request.
+ *
+ * [createByPerson] keeps the maker's verified person id and [decideByPerson] refuses that same person on any
+ * account, under the row lock that also covers the account comparison. A record or a decision without a person
+ * id is compared by account only. A table CHECK repeats both comparisons.
  */
 @ApplicationScoped
 class PostgresApprovalStore(
@@ -57,6 +61,16 @@ class PostgresApprovalStore(
         action: String,
         resourceId: String?,
         makerId: String,
+        ttlSeconds: Long,
+        binding: ApprovalRequestBinding?,
+        makerActorKind: MakerActorKind,
+    ): PendingApproval = createByPerson(action, resourceId, makerId, null, ttlSeconds, binding, makerActorKind)
+
+    override suspend fun createByPerson(
+        action: String,
+        resourceId: String?,
+        makerId: String,
+        makerPersonId: String?,
         ttlSeconds: Long,
         binding: ApprovalRequestBinding?,
         makerActorKind: MakerActorKind,
@@ -81,6 +95,7 @@ class PostgresApprovalStore(
                         it.action = action
                         it.resourceId = resourceId
                         it.makerId = makerId
+                        it.makerPersonId = makerPersonId?.ifBlank { null }
                         it.makerActorKind = makerActorKind
                         it.status = ApprovalStatus.PENDING
                         it.createdAt = now
@@ -115,16 +130,29 @@ class PostgresApprovalStore(
     }
 
     override suspend fun decide(id: String, decidedBy: String, approve: Boolean): PendingApproval? =
-        transition(id) { entity, now ->
+        decideByPerson(id, decidedBy, null, approve)
+
+    override suspend fun decideByPerson(
+        id: String,
+        decidedBy: String,
+        decidedByPersonId: String?,
+        approve: Boolean,
+    ): PendingApproval? {
+        val person = decidedByPersonId?.ifBlank { null }
+        return transition(id) { entity, now ->
             require(decidedBy.isNotBlank()) { "Checker is required" }
             // Self-approval before status, as the shared contract requires.
-            if (entity.makerId == decidedBy) throw SelfApprovalNotAllowedException(entity.makerId)
+            if (entity.makerId == decidedBy || (person != null && entity.makerPersonId == person)) {
+                throw SelfApprovalNotAllowedException(entity.makerId)
+            }
             requireStatus(entity, ApprovalStatus.PENDING)
             entity.status = if (approve) ApprovalStatus.APPROVED else ApprovalStatus.REJECTED
             entity.decidedBy = decidedBy
+            entity.decidedByPersonId = person
             entity.decidedAt = now
             decidedBy
         }
+    }
 
     override suspend fun markExecuted(id: String): PendingApproval? = transition(id) { entity, now ->
         requireStatus(entity, ApprovalStatus.APPROVED)
@@ -197,16 +225,16 @@ class PostgresApprovalStore(
         ).replaceWith(entity.toDomain())
     }
 
-    private fun requireStatus(entity: SettlementOperatorApprovalEntity, expected: ApprovalStatus) {
-        if (entity.status != expected) {
-            throw InvalidApprovalStateException(entity.id.toString(), expected, entity.status)
-        }
-    }
-
-    private fun parseId(id: String): UUID? = runCatching { UUID.fromString(id) }.getOrNull()
-
     companion object {
         const val MAX_PENDING_CONFIG_KEY = "openbank.approval.max-pending-per-maker-action"
         private const val MAX_PENDING_LIMIT = 200
     }
 }
+
+private fun requireStatus(entity: SettlementOperatorApprovalEntity, expected: ApprovalStatus) {
+    if (entity.status != expected) {
+        throw InvalidApprovalStateException(entity.id.toString(), expected, entity.status)
+    }
+}
+
+private fun parseId(id: String): UUID? = runCatching { UUID.fromString(id) }.getOrNull()
