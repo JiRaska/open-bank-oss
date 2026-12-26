@@ -7,7 +7,6 @@ package com.openbank.psd2.infrastructure.security
 import io.mockk.every
 import io.mockk.mockk
 import io.quarkus.tls.TlsConfiguration
-import io.quarkus.tls.TlsConfigurationRegistry
 import io.vertx.core.net.KeyCertOptions
 import org.assertj.core.api.Assertions.assertThatCode
 import org.assertj.core.api.Assertions.assertThatThrownBy
