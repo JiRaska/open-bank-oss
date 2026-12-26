@@ -74,6 +74,66 @@ class PartyServiceDocumentScanTest {
     }
 
     @Test
+    fun `incompletely scanned upload is refused without persistence`(): Unit = runBlocking {
+        coEvery { service.malwareScanner.scan(pdf) } returns
+            MalwareScanResult(MalwareScanStatus.INCOMPLETE, "Heuristics.Encrypted.PDF")
+
+        assertThatThrownBy { runBlocking { service.uploadDocument(command()) } }
+            .isInstanceOf(DocumentNotFullyScannableException::class.java)
+        coVerify(exactly = 0) { service.documentFileRepo.save(any()) }
+        coVerify { service.metrics.malwareScan("upload", "incomplete", any()) }
+    }
+
+    @Test
+    fun `encrypted document is refused on upload and legacy download`(): Unit = runBlocking {
+        val encrypted = "%PDF-1.7 trailer << /Encrypt 9 0 R >>".toByteArray()
+        val file = document(scanStatus = DocumentScanStatus.PENDING).copy(content = encrypted)
+        coEvery { service.documentFileRepo.findByIdAndPartyId(file.id, partyId) } returns file
+
+        assertThatThrownBy { runBlocking { service.uploadDocument(command().copy(content = encrypted)) } }
+            .isInstanceOf(DocumentNotFullyScannableException::class.java)
+        assertThatThrownBy { runBlocking { service.getDocumentContent(partyId, file.id) } }
+            .isInstanceOf(DocumentNotFullyScannableException::class.java)
+        coVerify(exactly = 0) { service.documentFileRepo.save(any()) }
+        coVerify(exactly = 0) { service.documentFileRepo.updateScanEvidence(any()) }
+        coVerify { service.metrics.malwareScan("upload", "incomplete", any()) }
+        coVerify { service.metrics.malwareScan("legacy_download", "incomplete", any()) }
+    }
+
+    @Test
+    fun `encrypted document is not released from a clean row`(): Unit = runBlocking {
+        val file = document(scanStatus = DocumentScanStatus.CLEAN)
+            .copy(content = "%PDF-1.7 trailer << /Encrypt 9 0 R >>".toByteArray())
+        coEvery { service.documentFileRepo.findByIdAndPartyId(file.id, partyId) } returns file
+
+        assertThatThrownBy { runBlocking { service.getDocumentContent(partyId, file.id) } }
+            .isInstanceOf(DocumentNotFullyScannableException::class.java)
+    }
+
+    @Test
+    fun `malware in an encrypted document is reported as malware`(): Unit = runBlocking {
+        coEvery { service.malwareScanner.scan(any()) } returns
+            MalwareScanResult(MalwareScanStatus.INFECTED, "Eicar-Test-Signature")
+        val encrypted = "%PDF-1.7 trailer << /Encrypt 9 0 R >>".toByteArray()
+
+        assertThatThrownBy { runBlocking { service.uploadDocument(command().copy(content = encrypted)) } }
+            .isInstanceOf(MalwareDetectedException::class.java)
+    }
+
+    @Test
+    fun `incompletely scanned legacy document stays pending and is not returned`(): Unit = runBlocking {
+        val file = document(scanStatus = DocumentScanStatus.PENDING)
+        coEvery { service.documentFileRepo.findByIdAndPartyId(file.id, partyId) } returns file
+        coEvery { service.malwareScanner.scan(file.content) } returns
+            MalwareScanResult(MalwareScanStatus.INCOMPLETE, "Heuristics.Limits.Exceeded.MaxFileSize")
+
+        assertThatThrownBy { runBlocking { service.getDocumentContent(partyId, file.id) } }
+            .isInstanceOf(DocumentNotFullyScannableException::class.java)
+        coVerify(exactly = 0) { service.documentFileRepo.updateScanEvidence(any()) }
+        coVerify { service.metrics.malwareScan("legacy_download", "incomplete", any()) }
+    }
+
+    @Test
     fun `unavailable scanner rejects upload without persistence`(): Unit = runBlocking {
         coEvery { service.malwareScanner.scan(pdf) } throws MalwareScanUnavailableException("down")
 

@@ -29,6 +29,7 @@ import java.util.UUID
 @PactTestFor(providerName = "openbank-account-service", pactVersion = PactSpecVersion.V3)
 class AccountBookingPactConsumerTest {
     private val accountId = "11111111-2222-4333-8444-555555555555"
+    private val ownerId = "66666666-7777-4888-8999-aaaaaaaaaaaa"
     private val missingId = "11111111-2222-4333-8444-000000000999"
 
     @Pact(consumer = "openbank-transaction-service", provider = "openbank-account-service")
@@ -42,6 +43,7 @@ class AccountBookingPactConsumerTest {
             newJsonBody {
                 it.stringValue("id", accountId)
                 it.stringValue("currencyCode", "CZK")
+                it.stringValue("partyId", ownerId)
                 it.`object`("standing") { standing -> standing.booleanValue("mayCredit", true) }
             }.build(),
         )
@@ -64,6 +66,8 @@ class AccountBookingPactConsumerTest {
         assertThat(account.bookingContext).isNull()
         assertThat(account.currencyCode).isEqualTo("CZK")
         assertThat(account.standing?.mayCredit).isTrue()
+        // Tells a transfer between a customer's own accounts from a payment to somebody else.
+        assertThat(account.partyId).isEqualTo(UUID.fromString(ownerId))
     }
 
     @Test

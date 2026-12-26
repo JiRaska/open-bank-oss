@@ -388,7 +388,7 @@ class TransactionService(
     }
 
     override suspend fun listTransactions(query: ListTransactionsQuery): CursorPage<Transaction> {
-        val afterId = query.afterCursor?.let { UUID.fromString(CursorEncoder.decode(it)) }
+        val afterId = query.afterCursor?.let(::transactionIdOf)
         val transactions = transactionRepository.findByAccountId(query.accountId, query.limit + 1, afterId)
         val hasNext = transactions.size > query.limit
         val page = if (hasNext) transactions.dropLast(1) else transactions
@@ -521,4 +521,10 @@ private fun validateBranchRoute(
         "An internal transfer must stay in one bank"
     }
     check(amount.currency == base.currency) { "Branch FX payments require a separately verified FX route" }
+}
+
+private fun transactionIdOf(cursor: String): UUID = try {
+    UUID.fromString(CursorEncoder.decode(cursor))
+} catch (e: IllegalArgumentException) {
+    throw IllegalArgumentException("Invalid transaction cursor", e)
 }

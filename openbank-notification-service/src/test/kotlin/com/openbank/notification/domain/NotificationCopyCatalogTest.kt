@@ -41,6 +41,23 @@ class NotificationCopyCatalogTest {
     }
 
     @Test
+    fun `account restriction copy is the same whatever reason is sent`() {
+        val frozen = NotificationTemplate.ACCOUNT_FROZEN
+        val account = mapOf("accountNumber" to "CZ-1")
+        listOf(null, NotificationLanguage.EN, NotificationLanguage.CS).forEach { language ->
+            val expected = NotificationCopyCatalog.render(frozen, account, language)
+            assertThat(expected.second).contains("CZ-1")
+            listOf("AML review", "Court order", "Lost documents", "", "A reason added later").forEach { reason ->
+                assertThat(NotificationCopyCatalog.render(frozen, account + ("reason" to reason), language))
+                    .`as`("$language $reason").isEqualTo(expected)
+            }
+        }
+        assertThat(NotificationCopyCatalog.render(frozen, account, NotificationLanguage.CS).second)
+            .contains("Obraťte se prosím na podporu")
+        assertThat(NotificationCopyCatalog.render(frozen, account, null).second).contains("Please contact support")
+    }
+
+    @Test
     fun `MCP approval copy is localized and describes a connection`() {
         val mcp = NotificationTemplate.MCP_CONNECT_APPROVAL
         assertThat(mcp.variables).isEmpty()
