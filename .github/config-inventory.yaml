@@ -21,6 +21,7 @@ github:
       - AGENT_APP_PRIVATE_KEY
       - AGENT_MERGE_RECORDER_CLIENT_ID
       - AGENT_MERGE_RECORDER_CLIENT_SECRET
+      - AI_EVAL_METRICS_TOKEN
       - GITOPS_APP_ID
       - GITOPS_APP_PRIVATE_KEY
       - GOVERNANCE_GH_PAT
@@ -43,6 +44,7 @@ github:
       - AGENT_MUTATING_WORKERS_ENABLED
       - AGENT_REVIEW_API_ENABLED
       - AGENT_SERVICE_URL
+      - ALERT_DIGEST_READER_ROLE_ARN
       - APP_REPO
       - CI_ARTIFACT_MIRROR_ALIAS
       - CI_ARTIFACT_MIRROR_ROLE_ARN
@@ -78,21 +80,18 @@ github:
       variables:
         []
   unprovisioned:
-    - kind: secret
-      names: [AI_EVAL_METRICS_TOKEN]
-      reason: "optional credential for the CI metrics gateway; versioned offline evaluation artifacts remain available without live publication"
-      issue: 19160
-      review_by: 2027-01-15
+    # AI_EVAL_METRICS_TOKEN moved to github.repository.secrets 2026-12-26: the repo
+    # secret exists since 2026-12-17 (#19160's CI metrics gateway credential).
     - kind: variable
       names: [SANDBOX_EKS_PRIVATE_ENDPOINT_ONLY]
       reason: "staged EKS endpoint hardening switch; the workflow defaults it to false, so it stays unset until the owner approves the private-endpoint cutover"
       issue: 19145
-      review_by: 2027-01-15
+      review_by: 2027-04-15  # reviewed 2026-12-26: #19145 open, variable still unset; window extended 90d
     - kind: variable
       names: [ADR0356_OWNED_TXN_READ_ENABLED]
       reason: "repository-level pilot switch stays unset until an independently approved sandbox fixture is available"
       issue: 7284
-      review_by: 2027-01-15
+      review_by: 2027-04-15  # reviewed 2026-12-26: #7284 open, variable still unset; window extended 90d
     - kind: variable
       names:
         - ADR0356_OWNED_READ_EDGE_URL
@@ -102,32 +101,32 @@ github:
         - ADR0356_OWNED_READ_TRANSFER_ID
       reason: "the protected adr-0356-owned-transaction-read environment awaits its approved sandbox origin and fixture binding"
       issue: 7284
-      review_by: 2027-01-15
+      review_by: 2027-04-15  # reviewed 2026-12-26: #7284 open, environment does not exist yet; window extended 90d
     - kind: secret
       names: [ADR0356_OWNED_READ_TOKEN]
       reason: "short-lived sandbox service token must be supplied to the approved protected environment for an authorized run"
       issue: 7284
-      review_by: 2027-01-15
+      review_by: 2027-04-15  # reviewed 2026-12-26: #7284 open, environment does not exist yet; window extended 90d
     - kind: variable
       names: [TRANSACTION_COMPAT_BROKER_READ_URL, TRANSACTION_COMPAT_BROKER_READ_USERNAME]
       reason: "the Broker owner must pin the reviewed HTTPS origin and dedicated read-only principal in the protected transaction-compat-broker-read environment before exact verification"
       issue: 13888
-      review_by: 2027-01-08
+      review_by: 2027-04-08  # reviewed 2026-12-26: #13888 open, environment does not exist yet; window extended 90d
     - kind: secret
       names: [TRANSACTION_COMPAT_BROKER_READ_PASSWORD]
       reason: "the Broker owner provisions the dedicated read-only principal's password only in the independently reviewed transaction-compat-broker-read environment"
       issue: 13888
-      review_by: 2027-01-08
+      review_by: 2027-04-08  # reviewed 2026-12-26: #13888 open, environment does not exist yet; window extended 90d
     - kind: variable
       names: [TRANSACTION_COMPAT_PROVIDER_RESULT_WRITER_URL, TRANSACTION_COMPAT_PROVIDER_RESULT_WRITER_USERNAME]
       reason: "the Broker owner must pin the reviewed HTTPS origin and approved provider-result writer principal in the protected transaction-compat-provider-result-write environment"
       issue: 18418
-      review_by: 2027-01-08
+      review_by: 2027-04-08  # reviewed 2026-12-26: #18418 open, environment does not exist yet; window extended 90d
     - kind: secret
       names: [TRANSACTION_COMPAT_PROVIDER_RESULT_WRITER_PASSWORD]
       reason: "the Broker owner provisions the exclusive provider-result writer's password only in the independently reviewed transaction-compat-provider-result-write environment after authorizing the exact subjects"
       issue: 18418
-      review_by: 2027-01-08
+      review_by: 2027-04-08  # reviewed 2026-12-26: #18418 open, environment does not exist yet; window extended 90d
     - kind: secret
       names: [BREAK_GLASS_APP_ID, BREAK_GLASS_APP_PRIVATE_KEY]
       reason: "environment-scoped merge-train break-glass credential awaits owner setup; the workflow fails closed until then"
@@ -182,13 +181,9 @@ github:
         - ALERTMANAGER_DIGEST_SLACK_WEBHOOK
       reason: "standing-critical digest schedule disabled; no read-only Alertmanager path reachable from Actions exists yet"
       issue: 6432
-      review_by: 2027-01-15
-    - kind: variable
-      names:
-        - ALERT_DIGEST_READER_ROLE_ARN
-      reason: "ADR-0382 reader role for alert RCA and alert-noise; noise reports UNREADABLE until the owner provisions the role and sets it"
-      issue: 6432
-      review_by: 2027-01-15
+      review_by: 2027-04-15  # reviewed 2026-12-26: no ALERTMANAGER_* repo secret exists; #6432 closed but the digest schedule stays disabled; window extended 90d
+    # ALERT_DIGEST_READER_ROLE_ARN moved to github.repository.variables 2026-12-26: the
+    # repo variable is set since 2026-12-23 (alert-noise and alert-rca read the digest).
     - kind: variable
       names: [RUNTIME_DIGEST_RESCAN_MAX_IMAGES, RUNTIME_DIGEST_RESCAN_WORKERS, RUNTIME_DIGEST_RESCAN_MAX_BATCHES]
       reason: "bounded exact-rescan operational tuning; workflow defaults to eight images, two workers, and eight batches"
@@ -229,13 +224,13 @@ github:
         - PERF_TXN_URL
       reason: "perf baseline target URLs and fixture ids; the job refuses to run without them"
       issue: 7311
-      review_by: 2027-01-31
+      review_by: 2027-04-30  # reviewed 2026-12-26: #7311/#19037 open, no PERF_* variable set; window extended 90d
     - kind: secret
       names:
         - PERF_READ_TOKEN
       reason: "least-privilege read identity for the perf baseline; created with the perf targets"
       issue: 7311
-      review_by: 2027-01-31
+      review_by: 2027-04-30  # reviewed 2026-12-26: #7311/#19037 open, secret does not exist; window extended 90d
     - kind: variable
       names:
         - GATE_BUDGET_MULTIPLIER
@@ -251,7 +246,7 @@ github:
         - APICURIO_REGISTRY_URL
       reason: "schema registry apply waits on the registry rollout"
       issue: 1916
-      review_by: 2027-01-31
+      review_by: 2027-04-30  # reviewed 2026-12-26: #1916 open, variable still unset; window extended 90d
     - kind: variable
       names: [AUDIT_SERVICE_BASE_URL, AUDIT_ANCHOR_ATTESTATION_ISSUER, AUDIT_ANCHOR_ATTESTATION_KMS_ROLE_ARN, AUDIT_ANCHOR_ATTESTATION_AWS_REGION, AUDIT_ANCHOR_ATTESTATION_DUAL_REQUIRED_KEY_IDS, AUDIT_ANCHOR_ATTESTATION_ML_DSA_KEY_IDS, AUDIT_ANCHOR_ATTESTATION_CLASSICAL_KEY_IDS]
       reason: "sandbox audit-service mTLS URL, HTTPS Keycloak issuer and dedicated read-only KMS GetPublicKey OIDC role for the weekly live attestation (PR #18968); the workflow fails closed red until the owner provisions them, never green"
@@ -402,17 +397,17 @@ openbao:
       names: [synthetic-transfer/service-binding]
       reason: "sandbox fixture identity is owner-provisioned separately from journey credentials; optional Customer Edge, Ledger and Account bindings stay absent until the exact owned party and account pair are approved"
       issue: 13888
-      review_by: 2027-01-08
+      review_by: 2027-04-08  # reviewed 2026-12-26: #13888 open, key not provisioned; window extended 90d
     - kind: openbao
       names: [keycloak/synthetic-transfer, synthetic-transfer/journey]
       reason: "suspended ADR-0252 transfer runner awaits owner provisioning of the dedicated customer and scoped Ledger verifier credentials, approved HTTPS endpoints, and dedicated fixture accounts and opening balances"
       issue: 13888
-      review_by: 2027-01-08
+      review_by: 2027-04-08  # reviewed 2026-12-26: #13888 open, keys not provisioned; window extended 90d
     - kind: openbao
       names: [keycloak/kyc-service]
       reason: "dedicated openbank-kyc client secret is owner-provisioned before rollout; the required pod secret ref fails closed until the live client, exact ROLE_API grant and KV entry exist"
       issue: 15723
-      review_by: 2027-01-08
+      review_by: 2027-04-08  # reviewed 2026-12-26: #15723 open, key not provisioned; window extended 90d
     - kind: openbao
       names: [keycloak/mcp-family-revocation]
       reason: "owner-provisioned HMAC subject key for the customers-realm family-revocation listener; until provisioned and rolled into Keycloak the listener emits only subject_ref=unkeyed and keyed replay/report verification remains blocked"
@@ -421,7 +416,7 @@ openbao:
     - names: [keycloak/keycloak-mcp]
       reason: "client secret of openbank-keycloak-mcp (ADR-0385 D3) is written by the owner when the client is created in the live realm; Keycloak's secret ref is optional and the MCP authenticator refuses every connect until then"
       issue: 16667
-      review_by: 2027-01-31
+      review_by: 2027-04-30  # reviewed 2026-12-26: #16667 closed but the key still does not exist; window extended 90d
     - kind: openbao
       names: [legal-process-isds]
       reason: "ISDS data-box credentials, mailbox and WORM bucket are seeded by legal operations before enablement; the ExternalSecret is parked outside the synced directory and every pod ref is optional, with poll and reply send off"
@@ -459,7 +454,7 @@ openbao:
         - mcp-synthetic-sandbox/read-issuer-client-trust
       reason: "Site-owned private MCP sandbox bootstrap, discovery and trust inputs. The sandbox overlays are dormant until the owner provisions and verifies the exact synthetic inputs."
       issue: 16996
-      review_by: 2027-01-31
+      review_by: 2027-04-30  # reviewed 2026-12-26: sandbox overlays still dormant, no inputs provisioned; window extended 90d
 # ExternalSecrets whose value an ESO generator draws in-cluster: no store key to provision, but
 # whoever else must hold the same value is named, so a rotation cannot forget them.
 generated:
