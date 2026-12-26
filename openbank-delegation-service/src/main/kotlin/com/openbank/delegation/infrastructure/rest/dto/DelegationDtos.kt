@@ -4,6 +4,8 @@
 
 package com.openbank.delegation.infrastructure.rest.dto
 
+import com.fasterxml.jackson.annotation.JsonSetter
+import com.fasterxml.jackson.annotation.Nulls
 import com.openbank.delegation.domain.model.ApprovalPolicy
 import com.openbank.delegation.domain.model.DelegationCapability
 import com.openbank.delegation.domain.model.DelegationCheckResult
@@ -46,6 +48,7 @@ data class OfferDelegationRequest(
     val granteePartyId: UUID,
     val resourceType: DelegationResourceType,
     val resourceId: UUID,
+    @param:JsonSetter(contentNulls = Nulls.FAIL)
     val capabilities: Set<DelegationCapability>,
     val approvalPolicy: ApprovalPolicy = ApprovalPolicy.SOLO,
     val requiredApprovals: Int? = null,
@@ -65,6 +68,7 @@ data class PreviewDelegationRequest(
     val granteePartyId: UUID,
     val resourceType: DelegationResourceType,
     val resourceId: UUID,
+    @param:JsonSetter(contentNulls = Nulls.FAIL)
     val capabilities: Set<DelegationCapability>,
     val approvalPolicy: ApprovalPolicy = ApprovalPolicy.SOLO,
     val requiredApprovals: Int? = null,

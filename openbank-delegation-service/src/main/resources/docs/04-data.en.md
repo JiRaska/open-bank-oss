@@ -39,6 +39,10 @@ A 404 from the owning service is a definite answer, not a failed lookup: an unkn
 or a refused connection is `UNVERIFIABLE`. Decide by the HTTP status: the REST client throws the same
 exception type for every error status, never `NotFoundException` (#19315).
 
+The same holds for two other lookups (#19337). A party unknown to pid-service is ineligible, so an
+offer to it is refused with 422. An SCA challenge unknown to sca-service is asked for once and does
+not count towards the circuit breaker.
+
 | resource type | asked of | status |
 |---|---|---|
 | `ACCOUNT`, `SAVINGS_GOAL` | account-service (a savings goal is keyed on its owning account, ADR-0153) | resolved |
