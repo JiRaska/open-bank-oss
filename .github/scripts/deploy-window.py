@@ -1050,9 +1050,12 @@ def self_test() -> int:
         check("producer: a prune that did not take refuses (exit 1) after a bounded wait",
               rc == 1 and pauses == [PRUNE_READ_PAUSE_SECONDS] * (PRUNE_READS - 1))
 
+        def gh_answers(*answers):
+            left = list(answers)
+            return lambda *args, stdin=None: subprocess.CompletedProcess(args, *left.pop(0), "")
+
         def gh_reads(*diffs):
-            left = list(diffs)
-            return lambda *args, stdin=None: subprocess.CompletedProcess(args, 0, left.pop(0), "")
+            return gh_answers(*((0, diff) for diff in diffs))
         pauses.clear()
         rc = prune_command("o/r", 15977, mixed, True, only_kyc_stale, gh_reads(mixed, mixed, pruned_diff),
                            fake_prune, sleep=pauses.append)
@@ -1064,12 +1067,10 @@ def self_test() -> int:
             return only_kyc_stale(image, tag)
         prune_command("o/r", 15977, mixed, True, counted, fake_gh(mixed), fake_prune, sleep=pauses.append)
         check("producer: repeated reads judge each pin once", len(asked) == len(set(asked)) == 3)
-        for what, last in (("unreadable diff", (1, "")), ("identity failure", (0, retagged)),
+        for what, last in (("unreadable diff", (1, pruned_diff)), ("identity failure", (0, retagged)),
                            ("diff without pins", (0, ""))):
             pauses.clear()
-            left = [(0, mixed), last]
-            rc = prune_command("o/r", 15977, mixed, True, only_kyc_stale,
-                               lambda *args, stdin=None: subprocess.CompletedProcess(args, *left.pop(0), ""),
+            rc = prune_command("o/r", 15977, mixed, True, only_kyc_stale, gh_answers((0, mixed), last),
                                fake_prune, sleep=pauses.append)
             check(f"producer: a trailing diff followed by an {what} refuses at once (exit 1)"
                   .replace("an diff", "a diff"), rc == 1 and len(pauses) == 1)
