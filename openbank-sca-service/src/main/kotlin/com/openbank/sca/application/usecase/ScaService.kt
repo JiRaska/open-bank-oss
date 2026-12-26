@@ -724,12 +724,35 @@ class ScaService(
         ) {
             throw ScaInitiateScopeViolationException(command.purpose)
         }
+        requirePsd2InitiateScope(command)
         val scope = command.scope as? ConsumerScope.Reserved ?: return
         if (scope.namespace != ReservedNamespace.MCP_CONNECT) return
         val id = command.dynamicLinkingData?.approvalRequestId
         if (command.purpose !in scope.namespace.purposes || id == null || !scope.namespace.isWellFormed(id)) {
             throw ScaInitiateScopeViolationException(command.purpose)
         }
+    }
+
+    /**
+     * #15016: psd2-service raises only challenges of its own namespace, and nobody else raises one.
+     * The operation in the id must match the purpose, and a consent challenge must repeat the id as
+     * `reference`: that is the field a CONSENT_GRANT signature covers.
+     */
+    private fun requirePsd2InitiateScope(command: InitiateScaCommand) {
+        val dl = command.dynamicLinkingData
+        val id = dl?.approvalRequestId
+        val inNamespace = id?.startsWith(ReservedNamespace.PSD2.prefix) == true
+        val isPsd2 = command.scope == ConsumerScope.Reserved(ReservedNamespace.PSD2)
+        if (!isPsd2 && !inNamespace) return
+        val matches = isPsd2 &&
+            id != null &&
+            ReservedNamespace.PSD2.isWellFormed(id) &&
+            when (command.purpose) {
+                ScaPurpose.CONSENT_GRANT -> id.startsWith("psd2-consent:") && dl.reference == id && dl.amount == null
+                ScaPurpose.APPROVAL -> id.startsWith("psd2-payment:") && dl.amount != null
+                else -> false
+            }
+        if (!matches) throw ScaInitiateScopeViolationException(command.purpose)
     }
 
     /**

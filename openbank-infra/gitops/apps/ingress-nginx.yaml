@@ -19,12 +19,12 @@ spec:
         controller:
           # Upstream v1.15.1 rebuilt with current Alpine packages
           # (openbank-infra/docker/ingress-nginx); platform-images.yml rewrites this reference.
-          # 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-ingress-nginx:v1.15.1-447ce9076581-r51031488072-1-n878@sha256:3a9bd55cc824055e79046b540c480ecfb50c81d230dca2e65e4e2b47ab14e3e0
+          # 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-ingress-nginx:v1.15.1-f81283090760-r51771324780-1-n922@sha256:46557ae2bd19fd8f60003acf5fa85853efb72070cdbf81ceeae55c0838b9c69c
           image:
             registry: 265175468565.dkr.ecr.eu-north-1.amazonaws.com
             image: openbank-ingress-nginx
-            tag: "v1.15.1-447ce9076581-r51031488072-1-n878" # pin:openbank-ingress-nginx:tag
-            digest: "sha256:3a9bd55cc824055e79046b540c480ecfb50c81d230dca2e65e4e2b47ab14e3e0" # pin:openbank-ingress-nginx:digest
+            tag: "v1.15.1-f81283090760-r51771324780-1-n922" # pin:openbank-ingress-nginx:tag
+            digest: "sha256:46557ae2bd19fd8f60003acf5fa85853efb72070cdbf81ceeae55c0838b9c69c" # pin:openbank-ingress-nginx:digest
           config:
             # Larger header buffer for OIDC: next-auth's /api/auth/callback sets a
             # large Set-Cookie (session JWT), which overflows the default 4k/8k

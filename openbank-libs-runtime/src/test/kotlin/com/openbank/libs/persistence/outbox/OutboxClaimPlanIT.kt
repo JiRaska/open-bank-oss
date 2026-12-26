@@ -168,7 +168,28 @@ class OutboxClaimPlanIT {
             .isEmpty()
     }
 
+    @Test
     @Order(3)
+    fun `the oldest-age read is one probe of the partial index`() {
+        val plan = conn.createStatement().use { st ->
+            st.executeQuery(
+                "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + bind(
+                    OutboxSql.oldestProcessable(shape),
+                    mapOf("pending" to "PENDING", "failed" to "FAILED", "dispatching" to "DISPATCHING"),
+                ),
+            ).use { rs ->
+                check(rs.next())
+                mapper.readTree(rs.getString(1))[0]["Plan"]
+            }
+        }
+        assertThat(nodes(plan).mapNotNull { it["Index Name"]?.asText() }.toList())
+            .describedAs(plan.toPrettyString())
+            .containsExactly("ix_ledger_outbox_claim")
+        val (hit, read) = sharedBuffers(plan)
+        assertThat(hit + read).describedAs(plan.toPrettyString()).isLessThan(AGE_BUFFER_LIMIT)
+    }
+
+    @Order(4)
     @ParameterizedTest(name = "replacement succeeds: {0}")
     @ValueSource(booleans = [true, false])
     fun `only the replacement claim can acknowledge a reclaimed head`(replacementSucceeds: Boolean) {
@@ -359,6 +380,7 @@ class OutboxClaimPlanIT {
         const val SENT_ROWS = 200_000
         const val PENDING_ROWS = 50_000
         const val BUFFER_LIMIT = 500L
+        const val AGE_BUFFER_LIMIT = 10L
         const val CONNECT_ATTEMPTS = 30
         const val CONNECT_BACKOFF_MS = 500L
     }

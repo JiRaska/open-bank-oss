@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.42.1](https://github.com/JiRaska/open-bank-oss/compare/notification-service-v0.42.0...notification-service-v0.42.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **notification:** use one customer-safe text for account restrictions ([#20415](https://github.com/JiRaska/open-bank-oss/issues/20415)) ([4c9192b](https://github.com/JiRaska/open-bank-oss/commit/4c9192b286c105e62f1604282b696db7f56a4be6))
+
 ## [0.42.0](https://github.com/JiRaska/open-bank-oss/compare/notification-service-v0.41.1...notification-service-v0.42.0) (2026-12-09)
 
 

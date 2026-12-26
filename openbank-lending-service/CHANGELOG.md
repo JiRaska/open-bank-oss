@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.56.0](https://github.com/JiRaska/open-bank-oss/compare/lending-service-v0.55.3...lending-service-v0.56.0) (2026-12-26)
+
+
+### Features
+
+* **lending:** let party-service ask whether a party has open credit ([#20334](https://github.com/JiRaska/open-bank-oss/issues/20334)) ([e7c2eb3](https://github.com/JiRaska/open-bank-oss/commit/e7c2eb35a6f646c7cdb4007eade45f93ad29a195))
+
 ## [0.55.3](https://github.com/JiRaska/open-bank-oss/compare/lending-service-v0.55.2...lending-service-v0.55.3) (2026-12-25)
 
 

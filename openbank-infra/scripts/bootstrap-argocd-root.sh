@@ -15,7 +15,7 @@ manifest="$(cd "$(dirname "${BASH_SOURCE[0]}")/../gitops/bootstrap" && pwd)/root
 
 if output="$(kubectl --context "$context" create --validate=false -f "$manifest" 2>&1)"; then
   printf '%s\n' "$output"
-elif [[ "$output" == *"(AlreadyExists)"* ]]; then
+elif grep -Eq '^Error from server \(AlreadyExists\): .*applications\.argoproj\.io "root" already exists$' <<<"$output"; then
   echo "root already exists on $context; nothing was changed"
 else
   printf '%s\n' "$output" >&2

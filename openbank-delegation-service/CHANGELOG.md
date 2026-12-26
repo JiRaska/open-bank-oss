@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.45.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.44.2...delegation-service-v0.45.0) (2026-12-26)
+
+
+### Features
+
+* **delegation:** accept an approval challenge as the initiator's signature ([#20369](https://github.com/JiRaska/open-bank-oss/issues/20369)) ([4a3a662](https://github.com/JiRaska/open-bank-oss/commit/4a3a6627432a94a115984b8b58a129b76144a529)), refs [#15759](https://github.com/JiRaska/open-bank-oss/issues/15759)
+
+
+### Bug Fixes
+
+* **delegation:** bound the amounts of business-signing requests ([#20393](https://github.com/JiRaska/open-bank-oss/issues/20393)) ([07887ce](https://github.com/JiRaska/open-bank-oss/commit/07887ced7ac614ffb9efd20b5f06b173b6c7f126))
+
 ## [0.44.2](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.44.1...delegation-service-v0.44.2) (2026-12-23)
 
 

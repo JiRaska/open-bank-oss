@@ -35,6 +35,7 @@ FORBIDDEN = {
 REMOVED = re.compile(
     r"(?m)^\s*removed\s*\{\s*from\s*=\s*" + re.escape(ADDRESS)
     + r"\s+lifecycle\s*\{\s*destroy\s*=\s*false\s*\}\s*\}")
+CREATE = 'kubectl --context "$context" create --validate=false -f "$manifest"'
 WRITES = re.compile(r"\bkubectl\b[^\n]*\s(?:apply|replace|patch|edit|delete)\b[^\n]*root-app\.ya?ml")
 
 
@@ -54,9 +55,10 @@ def check(files, script, docs):
     if script is None:
         found.append(f"{SCRIPT}: missing")
     else:
-        verbs = re.findall(r"\bkubectl\b(?:\s+--context\s+\S+)?\s+(\w+)", re.sub(r"(?m)^\s*#.*$", "", script))
-        if verbs != ["create"]:
-            found.append(f"{SCRIPT}: must run kubectl create once and nothing else, found {verbs}")
+        # Compare the whole command: parsing flags to find the verb misses forms like --context=x.
+        code = re.sub(r"(?m)^\s*#.*$", "", script)
+        if code.count("kubectl") != 1 or CREATE not in code:
+            found.append(f"{SCRIPT}: must contain exactly one kubectl call: {CREATE}")
     found += [f"{path}: tells the reader to change root from root-app.yaml; use {SCRIPT}"
               for path, text in docs.items() if WRITES.search(text.replace("\\\n", " "))]
     return found
@@ -64,7 +66,7 @@ def check(files, script, docs):
 
 def self_test():
     good = f"removed {{\n  from = {ADDRESS}\n\n  lifecycle {{\n    destroy = false\n  }}\n}}\n"
-    script = 'kubectl --context "$context" create -f "$manifest"\n'
+    script = CREATE + "\n"
     path = '"${path.module}/../../../gitops/bootstrap/root-app.yaml"'
     resource = 'resource "kubectl_manifest" "%s" {\n  yaml_body = %s\n%s}\n'
     inline = ('resource "kubernetes_manifest" "seed" {\n  manifest = {\n    kind = "Application"\n'
@@ -90,6 +92,10 @@ def self_test():
         ("manifest only in a comment", good + "# root-app.yaml\n", script, "", 0),
         ("script applies", good, script.replace("create", "apply"), "", 1),
         ("script also patches", good, script + "kubectl patch app root\n", "", 1),
+        ("script applies with --context=", good, 'kubectl --context="$context" apply -f "$manifest"\n', "", 1),
+        ("apply in the error branch", good,
+         f"if ! {CREATE}; then\n  kubectl --context=x apply -f y\nfi\n", "", 1),
+        ("kubectl through a variable", good, script + 'k=kubectl\n"$k" apply -f y\n', "", 1),
         ("script missing", good, None, "", 1),
         ("document says apply", good, script, "kubectl apply -f x/root-app.yaml", 1),
         ("document says create", good, script, "never kubectl-apply root-app.yaml", 0),

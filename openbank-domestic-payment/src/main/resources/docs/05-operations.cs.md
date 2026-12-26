@@ -152,6 +152,10 @@ workflow-liveness signál. Pro rollback zastavte nové delegované vytvoření, 
 všechny rezervované bindingy a outbox záznamy a až pak vypněte writer — nikdy neobnovujte Redis ani
 neprokázaný legacy fingerprint jako autoritu requestu.
 
+### Nečitelná uložená platba (500)
+
+Každé čtení platby (seznam, detail, potvrzení) odpoví 500 s textem „A stored payment cannot be read“, když řádek obsahuje hodnotu, kterou služba nezná, například `reject_reason` zapsaný přímo do databáze. Seznam záměrně selže celý: nesmí v něm tiše chybět platba. Řádek logu „Stored domestic payment <paymentId> cannot be read“ uvádí platbu, neznámou hodnotu a jako `correlationId` také `traceId` z odpovědi. Pokud hodnotu zapsala novější verze služby (probíhající nasazení nebo návrat ke starší verzi), data jsou v pořádku: nasaďte verzi, která ji zná. Jinak uloženou hodnotu opravte schválenou datovou opravou a původní hodnotu zachovejte v záznamu o této opravě. Nedávejte ji do `reject_detail`, který customer-edge u většiny důvodů dostává. Nikdy nepřidávejte hodnotu výčtu jen proto, aby šel přečíst jeden řádek.
+
 ### Nelegální přechod stavu (409)
 
 Volající zkusil přechod, který stavový automat zakazuje (viz [03 — API](./03-api.md)). Není retryovatelné; oprav cílový stav volajícího.

@@ -31,6 +31,27 @@ the same `person_id` — the HR employee number. Keycloak cannot enforce that th
 assigned correctly; that is covered by admin-only edit, admin events and the joiner/mover
 review.
 
+## Request approvals (`ApprovalStore`)
+
+The approvals `AuthorizeInterceptor` issues (ADR-0155) also use the person id, more leniently than
+`Proposal`, because their makers include customers, machines and accounts without one:
+
+- The interceptor passes the maker's `person_id` to `ApprovalStore.createByPerson`, and
+  `ApprovalEndpointSupport` passes the checker's to `decideByPerson`, both from the verified token.
+- **Both present and equal: refused (403)**, on any account, in the same atomic step as the account
+  comparison. The account comparison always applies as well.
+- **Missing on either side: accounts are compared**, as before. The decision is logged and counted as
+  `openbank.authz.four_eyes{outcome="decided_without_person"}`. A maker verified as an agent or a
+  service account needs no person id and is not counted.
+- **`openbank.approval.require-person-id=true`** (default `false`) refuses (403) a decision missing a
+  person id instead. Turn it on once that counter stays at zero for the service. A customer maker has
+  no person id, so do not turn it on where customers are makers.
+- **Coverage:** `RedisApprovalStore` keeps the maker's person id. The Postgres stores (settlement, sca,
+  domestic-payment) have no column for it yet, so their decisions are account-only and counted, and
+  with the property on they refuse every decision on a person's request.
+
+The person id is not part of the approval API response and is never logged.
+
 ## Adopting it in a service
 
 A call site becomes person-bound when it calls `propose` with a `StaffIdentity` and

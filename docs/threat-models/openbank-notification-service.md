@@ -52,3 +52,21 @@ maker-is-not-checker refusal in both the resource (409) and the `created_by <> a
 the publishing `UPDATE`, which also stops an administrator publishing its own draft. Residual risk:
 the split only holds while `ROLE_COMMS_APPROVER` is granted to people who do not also author
 template copy; that assignment lives in the identity provider, not in this repository.
+
+## Account restriction copy
+
+`ACCOUNT_FROZEN` has one fixed text in Czech and English, the same for every restriction, and renders the
+account number only. `reason` stays an accepted variable, so a request that still carries it is not
+refused; it is not rendered. Deploy this service before account-service, which stops sending it. A
+customer-scoped read returns this text and staff read the stored record. A customer-scoped read of
+`PAYMENT_RELEASE_FAILED` names the payment and the business and no reason. The verified token
+decides who reads the stored text (`CustomerContextResolver`, #17843): a customer-acting caller without the
+header gets 404, a header that names another party gets 404, a malformed one is refused, and a machine
+account reads the customer text whatever it sends. The stored text goes only to an interactive staff token
+without the header. Evidence: `NotificationCopyCatalogTest`,
+`NotificationResourceRedactionTest`, `NotificationReadScopeTest`.
+
+The list and the `/self` read use the same rule. For a customer-acting caller the `partyId` parameter must be
+the party in the header, and `/self` needs that match from every caller, so the parameter alone selects no
+customer's records. Marking one or all records as read follows the rule of the list, and a refused call
+changes nothing.

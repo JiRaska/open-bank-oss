@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.0](https://github.com/JiRaska/open-bank-oss/compare/vop-service-v0.5.6...vop-service-v0.6.0) (2026-12-26)
+
+
+### Features
+
+* **customer-edge:** bind the payee check into SEPA payment authentication ([#20347](https://github.com/JiRaska/open-bank-oss/issues/20347)) ([7a9ad11](https://github.com/JiRaska/open-bank-oss/commit/7a9ad117994120e3c9c38f6cf4cf98b06487d979))
+
+
+### Bug Fixes
+
+* **vop:** count the payee check limit per customer for the customer edge ([#20346](https://github.com/JiRaska/open-bank-oss/issues/20346)) ([6273486](https://github.com/JiRaska/open-bank-oss/commit/627348669840dbdaa8a804a7f98f1ab665d072f9))
+
 ## [0.5.6](https://github.com/JiRaska/open-bank-oss/compare/vop-service-v0.5.5...vop-service-v0.5.6) (2026-12-15)
 
 
