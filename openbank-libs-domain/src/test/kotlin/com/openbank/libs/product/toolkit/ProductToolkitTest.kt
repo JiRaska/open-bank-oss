@@ -125,6 +125,12 @@ class ProductToolkitTest {
                 ProductToolkit.simulate(loan, fixture.replace(interest, wrong), IrFixtures.StubArithmetic)
             }.isInstanceOf(ProductInputException::class.java).hasMessageContaining("loanDue needs exactly")
         }
+        assertThatThrownBy {
+            ProductToolkit.simulate(loan, fixture.replace(due, "\"loanDue\":5"), IrFixtures.StubArithmetic)
+        }.isInstanceOf(ProductInputException::class.java).hasMessageContaining("loanDue must be an object")
+        val huge = fixture.replace(interest, "\"interest\":\"1e1000\",")
+        assertThatThrownBy { ProductToolkit.simulate(loan, huge, IrFixtures.StubArithmetic) }
+            .isInstanceOf(ProductInputException::class.java).hasMessageContaining("out of range")
     }
 
     private fun postingPortfolio(vararg steps: String) = """
