@@ -16,15 +16,23 @@ function parseScope(request: Request) {
   })
 }
 
-async function endpoint(scope: Scope): Promise<string | null> {
-  let base: string | null
+const SERVICE = 'operational-resilience-service'
+
+// Same error bodies as the generic proxy, so classifyBffFailure() tells "not deployed" from "unknown".
+function notDeployed() {
+  return NextResponse.json({ error: `Unknown service: ${SERVICE}` }, { status: 404 })
+}
+
+async function endpoint(scope: Scope): Promise<string | NextResponse> {
+  let base: string | undefined
   if (inCluster()) {
-    const discovery = await resolveInClusterService('operational-resilience-service')
-    base = discovery.state === 'found' ? discovery.baseUrl : null
+    const discovery = await resolveInClusterService(SERVICE)
+    if (discovery.state === 'unknown') return NextResponse.json({ error: 'discovery_unavailable' }, { status: 503 })
+    base = discovery.state === 'found' ? discovery.baseUrl : undefined
   } else {
-    base = process.env.OPERATIONAL_RESILIENCE_URL ?? null
+    base = process.env.OPERATIONAL_RESILIENCE_URL
   }
-  if (!base) return null
+  if (!base) return notDeployed()
   const path = [scope.entityId, scope.establishmentId, scope.arrangementId].map(encodeURIComponent)
   return `${base}/api/v1/entities/${path[0]}/establishments/${path[1]}/arrangements/${path[2]}/regime-evaluations`
 }
@@ -54,7 +62,7 @@ export async function GET(request: Request) {
   const cursor = z.string().uuid().nullable().safeParse(new URL(request.url).searchParams.get('after'))
   if (!scope.success || !cursor.success) return NextResponse.json({ error: 'invalid_request' }, { status: 400 })
   const base = await endpoint(scope.data)
-  if (!base) return NextResponse.json({ error: 'service_unavailable' }, { status: 503 })
+  if (typeof base !== 'string') return base
   const query = new URLSearchParams({ limit: '50' })
   if (cursor.data) query.set('after', cursor.data)
   try {
@@ -106,7 +114,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'invalid_request' }, { status: 400 })
   }
   const base = await endpoint(scope.data)
-  if (!base) return NextResponse.json({ error: 'service_unavailable' }, { status: 503 })
+  if (typeof base !== 'string') return base
   try {
     const response = await fetch(base, {
       method: 'POST', headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'Content-Type': 'application/json' },

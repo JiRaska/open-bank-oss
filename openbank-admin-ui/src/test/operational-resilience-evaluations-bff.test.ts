@@ -8,6 +8,7 @@ vi.mock('@/lib/discovery', () => ({
 }))
 
 import { auth } from '@/auth'
+import { resolveInClusterService } from '@/lib/discovery'
 
 const scope = { entityId: 'bank', establishmentId: 'branch', arrangementId: 'contract' }
 const query = new URLSearchParams(scope)
@@ -20,6 +21,17 @@ const item = {
 
 describe('operational resilience evaluations BFF', () => {
   beforeEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
+
+  it('reports an undiscovered service in the shape classifyBffFailure reads', async () => {
+    const { GET } = await import('@/app/api/operational-resilience/evaluations/route')
+    const get = () => GET(new Request(`http://localhost/api/operational-resilience/evaluations?${query}`))
+    vi.mocked(resolveInClusterService).mockResolvedValueOnce({ state: 'not_found', coverage: 'complete' })
+    const absent = await get()
+    expect([absent.status, await absent.json()]).toEqual([404, { error: 'Unknown service: operational-resilience-service' }])
+    vi.mocked(resolveInClusterService).mockResolvedValueOnce({ state: 'unknown', coverage: 'partial' })
+    const unknown = await get()
+    expect([unknown.status, await unknown.json()]).toEqual([503, { error: 'discovery_unavailable' }])
+  })
 
   it('forwards only a validated scope and keeps the response within it', async () => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify({ items: [item], nextCursor: null }), { status: 200 }))

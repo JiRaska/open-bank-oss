@@ -63,4 +63,17 @@ describe('operational resilience workbench', () => {
     expect(fetcher.mock.calls[1][1]).toMatchObject({ method: 'POST', body: JSON.stringify({ snapshotId: 'snapshot' }) })
   })
 
+  it('explains an undeployed service instead of reporting a failure', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+      JSON.stringify({ error: 'Unknown service: operational-resilience-service' }), { status: 404 })))
+    render(<OperationalResiliencePage />)
+    fireEvent.change(screen.getByLabelText('Legal entity'), { target: { value: 'bank' } })
+    fireEvent.change(screen.getByLabelText('Establishment'), { target: { value: 'branch' } })
+    fireEvent.change(screen.getByLabelText('Arrangement'), { target: { value: 'contract' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Show' }))
+    await screen.findByText('Operational resilience service is not deployed in this environment')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Try again/)).not.toBeInTheDocument()
+  })
+
 })

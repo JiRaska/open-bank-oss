@@ -3,10 +3,12 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { AuthGuard } from '@/components/auth/AuthGuard'
+import { DataUnavailable, type UnavailableKind } from '@/components/feedback/DataUnavailable'
 import { HumanReference } from '@/components/ui/HumanReference'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { classifyBffFailure } from '@/lib/services/bff'
 import { evaluationPageSchema, scopeSchema, type EvaluationPage, type Scope } from '@/lib/operational-resilience/evaluations'
 import styles from './page.module.css'
 
@@ -18,10 +20,17 @@ export default function OperationalResiliencePage() {
   const [page, setPage] = useState<EvaluationPage | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [unavailable, setUnavailable] = useState<UnavailableKind | null>(null)
   const requestId = useRef(0)
   const controller = useRef<AbortController | null>(null)
 
   useEffect(() => () => { requestId.current += 1; controller.current?.abort() }, [])
+
+  async function fail(response: Response, request: number) {
+    if (response.status === 403) { setError('forbidden'); return }
+    const kind = await classifyBffFailure(response)
+    if (request === requestId.current) setUnavailable(kind)
+  }
 
   async function load(selected: Scope, after?: string) {
     const request = ++requestId.current
@@ -30,6 +39,7 @@ export default function OperationalResiliencePage() {
     controller.current = currentController
     setLoading(true)
     setError(null)
+    setUnavailable(null)
     setPage(null)
     try {
       const query = new URLSearchParams(selected)
@@ -38,14 +48,14 @@ export default function OperationalResiliencePage() {
         cache: 'no-store', signal: AbortSignal.any([currentController.signal, AbortSignal.timeout(10_000)]),
       })
       if (request !== requestId.current) return
-      if (!response.ok) { setError(response.status === 403 ? 'forbidden' : 'unavailable'); return }
+      if (!response.ok) { await fail(response, request); return }
       const body = await response.json()
       if (request !== requestId.current) return
       const parsed = evaluationPageSchema.safeParse(body)
-      if (!parsed.success) { setError('invalid'); return }
+      if (!parsed.success) { setUnavailable('error'); return }
       setPage(parsed.data)
     } catch {
-      if (request === requestId.current) setError('unavailable')
+      if (request === requestId.current) setUnavailable('unreachable')
     } finally {
       if (request === requestId.current) setLoading(false)
     }
@@ -60,6 +70,7 @@ export default function OperationalResiliencePage() {
     controller.current = currentController
     setLoading(true)
     setError(null)
+    setUnavailable(null)
     try {
       const response = await fetch(`/api/operational-resilience/evaluations?${new URLSearchParams(activeScope)}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -67,10 +78,10 @@ export default function OperationalResiliencePage() {
         signal: AbortSignal.any([currentController.signal, AbortSignal.timeout(15_000)]),
       })
       if (request !== requestId.current) return
-      if (!response.ok) { setError(response.status === 403 ? 'forbidden' : 'unavailable'); return }
+      if (!response.ok) { await fail(response, request); return }
       await load(activeScope)
     } catch {
-      if (request === requestId.current) setError('unavailable')
+      if (request === requestId.current) setUnavailable('unreachable')
     } finally {
       if (request === requestId.current) setLoading(false)
     }
@@ -79,7 +90,7 @@ export default function OperationalResiliencePage() {
   function submit(event: FormEvent) {
     event.preventDefault()
     const parsed = scopeSchema.safeParse(scope)
-    if (!parsed.success) { setError('scope'); return }
+    if (!parsed.success) { setUnavailable(null); setError('scope'); return }
     setActiveScope(parsed.data)
     void load(parsed.data)
   }
@@ -92,6 +103,7 @@ export default function OperationalResiliencePage() {
     setActiveScope(null)
     setSnapshotId('')
     setError(null)
+    setUnavailable(null)
     setScope(previous => ({ ...previous, [field]: value }))
   }
 
@@ -121,7 +133,8 @@ export default function OperationalResiliencePage() {
         <button className="btn btn-secondary" type="submit" disabled={loading || !snapshotId.trim()}>{t('Vyhodnotit podklad', 'Evaluate snapshot')}</button>
       </form>}
       {loading && <p role="status">{t('Načítání posouzení…', 'Loading assessments…')}</p>}
-      {error && <p role="alert" className={styles.error}>{error === 'forbidden' ? t('K této entitě nemáte oprávnění.', 'You do not have access to this entity.') : error === 'scope' ? t('Vyplňte všechny údaje rozsahu.', 'Complete all scope fields.') : t('Posouzení se nepodařilo načíst. Zkuste to znovu.', 'Unable to load assessments. Try again.')}</p>}
+      {error && <p role="alert" className={styles.error}>{error === 'forbidden' ? t('K této entitě nemáte oprávnění.', 'You do not have access to this entity.') : t('Vyplňte všechny údaje rozsahu.', 'Complete all scope fields.')}</p>}
+      {unavailable && <DataUnavailable kind={unavailable} service={t('Služba provozní odolnosti', 'Operational resilience service')} feature={t('Regulatorní posouzení', 'Regulatory assessments')} lang={language} dense />}
       {page && <section aria-label={t('Výsledky posouzení', 'Assessment results')}>
         {page.items.length === 0 ? <p>{t('Pro zadaný rozsah nejsou žádná posouzení.', 'No assessments exist for this scope.')}</p> : page.items.map(item => <article key={item.id} className={styles.card}>
           <div className={styles.cardHeader}>
