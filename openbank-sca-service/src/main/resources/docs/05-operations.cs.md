@@ -95,6 +95,9 @@ Selže OTP store a idempotence. Výzvy nelze spolehlivě vytvářet/ověřovat; 
 ### Flyway checksum mismatch při startu
 Nastav `QUARKUS_FLYWAY_REPAIR_AT_START=true` v gitops env, nech pod nastartovat, pak odeber. Nikdy needituj aplikovanou migraci.
 
+### Starší image na novějším schématu
+Po návratu ke staršímu image může databáze obsahovat migraci, kterou tento image nezná. `QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS=true` v gitops env mu dovolí nastartovat a zachová novější řádek ve `flyway_schema_history`. Bez něj `QUARKUS_FLYWAY_REPAIR_AT_START=true` označí řádek jako smazaný a další novější image migraci spustí znovu. Nastavení nezaručuje, že starší kód novějšímu schématu vyhovuje: před návratem to ověř u každé migrace. Chování historie pokrývá `OlderImageFlywayHistoryIT`.
+
 
 ## Integrační testy a příznak service-account (fail closed)
 
