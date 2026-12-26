@@ -23,6 +23,33 @@ Synthetic factoring facilities, debtor limits, receivables, cash allocations and
 - The AI intake endpoint returns an offline abstention. It neither reads documents nor changes domain state; a future model output is untrusted input requiring provenance, malware scanning and human acceptance.
 - Kubernetes uses non-root containers, read-only root filesystems, explicit resources, health probes and a ClusterIP without public Ingress. The generated ingress NetworkPolicy admits same-namespace pods, namespace `admin-ui` on TCP 8160, namespace `observability` on TCP 8085, and namespace `security-scanner` on TCP 8085.
 
+## Customer-edge read boundary
+
+The internal `GET /api/v1/factoring/customer/receivables` route is separate from
+the staff portfolio. The only intended machine caller is customer-edge. It needs
+a verified service token for this audience, the named client check in
+`ServiceAccountIdentity` and a dedicated `factoring.customerReceivables` OPA
+decision. The route has no production policy grant or mandate provider. Even when
+OPA enforcement is disabled for a local test, forged staff names and headers
+alone cannot authorize this read.
+
+A human could change a company header to probe someone else's invoices, or
+an operator could enter a seller label that looks like a party UUID. The service
+requires distinct canonical actor and business IDs and an independent active
+mandate for that pair and this read action. The mandate must resolve a bank-verified
+facility and seller. A buyer relationship, debtor registration number, seller
+label or profile ID alone confers no right to read an invoice. Both invoice and
+facility must match the verified seller and the facility ID before sorting and
+pagination. This also keeps another seller's rows out of the next-page signal.
+
+Only a small customer projection leaves the service. It excludes debtor identifiers,
+operator identities, accounting references and events. A new workflow state must
+be classified for disclosure before it can enter that projection. The read cannot
+approve, fund, assign or change a receivable. The two authorities, the edge's
+machine audience and an explicit internal policy decision remain activation
+dependencies. Tests: `CustomerReceivablesResourceTest` and `CustomerReceivablesQueryIT`.
+The [edge threat model](openbank-customer-edge.md) covers the customer's session.
+
 ## STRIDE
 
 | Category | Threat | Control |

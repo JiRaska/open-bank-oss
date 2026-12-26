@@ -10,6 +10,7 @@ class FactoringOpenApiTest {
     @Test
     fun `all resource endpoints are declared in the API contract`() {
         listOf(
+            "/api/v1/factoring/customer/receivables:",
             "/api/v1/factoring/overview:",
             "/api/v1/factoring/receivables/{id}/accounting-operations:",
             "/api/v1/factoring/facilities:",

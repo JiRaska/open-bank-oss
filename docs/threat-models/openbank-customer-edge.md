@@ -128,6 +128,34 @@ separately. Delegation-service accepts the actor header only from the authentica
 account and checks the actor's current sole mandate and human-owned SCA. The edge depends on that
 current Party mandate evidence for company acceptance.
 
+### Business factoring receivables (read only)
+
+The customer app calls `GET /customer/v1/business/factoring/receivables` with a
+customer token, one `X-Acting-For` business profile and a page offset. The edge
+checks the direct first-party session, verifies the human's surviving party and
+requires a different active company or sole trader from a fresh mandate list.
+A profile switch, an old positive cache entry or a displayed capability grants no
+product rights. The `customer.business.factoring.read` OPA restriction rejects
+delegated, foreign-client, non-customer and machine sessions. A separate
+actor-and-business factoring entitlement is mandatory even after OPA allows a
+session. No product entitlement provider is installed, so this route refuses reads.
+
+The edge builds the two downstream identity headers from the verified context.
+It forwards neither caller-provided identity headers nor a seller, buyer, facility
+or debtor filter. The service must independently authorize the mandate and
+facility. The edge returns only invoice ID and number, due date, original and
+funded amounts, currency and an explicitly listed customer status. Invalid pages,
+unrecognized statuses and upstream diagnostics cannot be returned as customer data.
+The cache directive prevents storing a successful page across profile changes.
+
+Before enabling the read, verify both product authorities, the edge service token's
+audience and the internal policy against real fixtures. A stale mandate or a wrong
+facility binding can disclose a seller's invoices. Check profile revocation, crossed
+ownership, staff tokens and a forged service identity before rollout.
+Evidence: `CustomerFactoringResourceTest`, `CustomerFactoringRoutingIT` and
+`customer_edge_rest_ext_test.rego`. See the [factoring threat model](openbank-factoring-service.md)
+for the database boundary.
+
 ## 4. Open Risks (pre-GA gate)
 
 | Risk | Severity | Owner | Target |
