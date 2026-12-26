@@ -57,6 +57,7 @@ class OlderImageFlywayHistoryIT {
     fun `without repair the older image starts only with the setting`() = onNewerSchema { db, newest ->
         assertThatThrownBy { db.flyway(older, ignoreFuture = false).migrate() }
             .isInstanceOf(FlywayValidateException::class.java)
+            .hasMessageContaining("Detected applied migration not resolved locally: $newest.")
 
         db.flyway(older, ignoreFuture = true).migrate()
 
