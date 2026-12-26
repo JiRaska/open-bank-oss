@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.0](https://github.com/JiRaska/open-bank-oss/compare/swift-service-v0.14.5...swift-service-v0.15.0) (2026-12-26)
+
+
+### Features
+
+* **swift:** confirm the debtor account may be debited before an MT103 is sent ([#20387](https://github.com/JiRaska/open-bank-oss/issues/20387)) ([7bea637](https://github.com/JiRaska/open-bank-oss/commit/7bea637861cf59a63e4a991352957b8fb435ffbc))
+
 ## [0.14.5](https://github.com/JiRaska/open-bank-oss/compare/swift-service-v0.14.4...swift-service-v0.14.5) (2026-12-23)
 
 
