@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-# Behavioural tests for the #19318 approval-claim reconciliation alerts (plan
-# docs/superpowers/plans/2026-12-23-approval-claim-reconciliation-19318.md Task 2).
+# Behavioural tests for the #19318 approval-claim reconciliation alerts (Task 2:
+# the finding alert plus its absence / stopped-run companions).
 #
 # Two rule files: the payments-local finding alert (prometheus-rules-approvals.yaml) and the
 # fleet staleness rule (prometheus-rules-workflow-liveness.yaml) that covers the workflow
