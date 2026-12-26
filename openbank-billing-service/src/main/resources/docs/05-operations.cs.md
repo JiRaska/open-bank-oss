@@ -86,6 +86,16 @@ Chybějící zůstatek se při vyhodnocení plánovaného triggeru závislého n
 
 Zúčtovací cyklus spouští jen plány poplatků. Pokud má kadence tagy, které účtují poplatek, vybírá se jen z nich, takže měsíční připsání úroku vedle měsíčního poplatku nedělá plán nejednoznačným. Dva poplatkové tagy se stejnou kadencí zůstávají `input_unknown`. Poplatek se spodní hranicí bez zachyceného zůstatku je také `input_unknown`.
 
+### Co shadow opakuje
+
+Verdiktem o IR je jen vyhodnocení, které interpret odmítne (`ProductEvaluationException`); to uzavře vstup jako `IR_EVALUATION_FAILED` hned při prvním pokusu. Výpadek verdiktem není: neúspěšné přihlášení k OpenBao je `VERIFIER_UNAVAILABLE` a každé jiné neočekávané selhání (například chyba databáze) se do řádku zapíše jako `TRANSIENT_FAILURE`; obojí se opakuje. Vstup má 12 pokusů s odstupem, který roste po 10 minutách, dohromady asi 11 hodin, a potom skončí pod svým důvodem s příponou `_EXHAUSTED`. Nárok, jehož worker skončil nebo nedokázal řádek zapsat, vyprší po 15 minutách a počítá se jako pokus; řádek, který jen opakovaně přišel o workera, skončí jako `CLAIM_EXHAUSTED`. Worker svůj nárok před každým vstupem obnoví a zapisuje jen tehdy, když ho stále drží, takže opožděný worker nezmění řádek, který jiný převzal nebo dokončil.
+
+Přechodné selhání není důvodem `not_comparable`. Sledujte `openbank_product_shadow_completed_total{outcome}` a výsledky s příponou `_EXHAUSTED`: o tyto důkazy připravil službu výpadek delší než okno opakování. `openbank_product_shadow_persist_failed_total` počítá řádky fronty, které nešlo zapsat, a `openbank_product_shadow_lost_lease_total` nároky, které převzal jiný worker, vše s `consumer="billing"`. Metriky porovnání se započtou až po zápisu řádku.
+
+Nárok platí pro celou dávku, a když vyprší, započte se pokus každému řádku, který v ní zůstal, i těm, ke kterým se worker vůbec nedostal. Asi 12 vypršených nároků za sebou, tedy zhruba 3 hodiny opakovaných pádů workera, proto může uzavřít jako `CLAIM_EXHAUSTED` i řádky, které se nikdy nezpracovaly. Do stejných 12 pokusů se počítají i ty, které už spotřebovalo opakování. Takový výsledek nic neříká o IR ani o daném řádku; nejdřív hledejte příčinu pádů.
+
+Řádky s výsledkem končícím na `_EXHAUSTED` lze znovu porovnat jen do doby, než jejich zmrazené údaje vymaže `openbank.billing.product-shadow.fact-retention` (výchozí `P30D`, počítáno od zařazení řádku). Že údaje ještě existují, ukazuje `evaluated_at IS NOT NULL`. Bez nich znovu otevřený řádek skončí jen jako `INPUT_UNKNOWN` a tento důkaz je ztracený. Endpoint pro to není. Jde o zkontrolovanou změnu v databázi, provedenou po odstranění příčiny pádů a v době, kdy frontu žádný worker nezpracovává: nastavte `status = 'PENDING'`, `attempts = 0`, `next_attempt_at = now()` a vymažte `claimed_at`, `completed_at` a `outcome`, jen u řádků, jejichž výsledek končí na `_EXHAUSTED`.
+
 ### Signál před přepnutím ve shadow: nepodporovaná fakta
 
 V `decision-mode: shadow` se pinnutá revize, jejíž pravidla billingu čtou fakt, pro který billing nemá

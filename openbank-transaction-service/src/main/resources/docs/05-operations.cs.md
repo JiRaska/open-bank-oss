@@ -88,6 +88,11 @@ Přesná čísla latence SLO jsou TBD do změření v sandboxu; downstream volá
 Stejný callback nastavuje pro V29 transakční limit čekání na zámek 5 s a zachovává její kontrolní součet. Pokud získání zámku selže, ověř rollback V29 a opakuj migraci podle schváleného postupu přepnutí Transaction outboxu. Dispatch zůstává pozastavený do ověření připravenosti a ochrany proti souběžnému zápisu.
 - Repozitářové testy nenaplňují environment evidence záznam. Deploy holdy transaction, rollout workerů ADR-0355 a re-drive card backlogu zůstávají samostatnými owner rozhodnutími.
 
+### Horizont partitionů `transactions` (#17101)
+- `TransactionPartitionMaintainer` běží každých 24 hodin pod cluster lockem a udržuje vytvořené partitiony pro aktuální rok a `openbank.transaction.partition.future-years` dalších let (výchozí 2).
+- Neúspěšný běh se celý vrátí zpět (rollback), včetně partitionů a auditních řádků vytvořených dříve ve stejném běhu. Úspěch se zapíše až po commitu a další běh chybějící partitiony naplánuje znovu.
+- Opakovaná selhání ukáže `WorkflowLivenessStale` pro `transaction-partition-maintenance`.
+
 ### FX kurz nedostupný
 - Iniciace v jiné měně selže s `FxRateUnavailableException`, když fx-service nemá kotaci. Ověř `FX_SERVICE_URL` a zdraví fx-service; zúčtování ve stejné měně nejsou dotčena (žádný FX leg).
 
@@ -104,6 +109,19 @@ původ.
 Před zapnutím syntetického převodu ověřte, že všichni workeři načtou nový sloupec a účetní služba
 obsluhuje syntetický endpoint pro důvěryhodnou identitu transaction-service. Při rollbacku zastavte
 zadávání syntetických transakcí a dokončete běžící syntetická workflow kompatibilním workerem.
+
+### Vrácení neautorizované platby (#15759)
+- `dispute-refund-requests-in` uloží každý požadavek z `openbank.dispute.events` do `dispute_refunds`; plánovač ho zaúčtuje a výsledek ohlásí na `openbank.transactions.dispute-refund.outcome`.
+- `DISPUTE_REFUND_BOOKING_ENABLED` (výchozí `false`) řídí jen zaúčtování. Dokud je vypnutý, dostanou vrácení pracovníci jako `MANUAL_DUE`.
+- Jedna platba má nejvýše jedno platné vrácení, včetně částečných a ručních, a vrácenou platbu nelze stornovat.
+- Zaúčtování, které hlavní kniha trvale odmítne, a převod mezi dvěma účty téhož zákazníka dostanou také pracovníci jako `MANUAL_DUE`.
+- Každý pokus o zaúčtování vrácení je jedno volání hlavní knihy, nejvýše 2 s. Temporal ho opakuje se stejným idempotency klíčem a s pauzou rostoucí z 2 s na 30 s.
+- O odmítnutém požadavku se znovu rozhoduje jen s vyšším `refundAttempt`, poté co dispute-service nárok opraví.
+- Vyšší `refundAttempt` v jiném stavu dostane odpověď, ale nikdy se nezaúčtuje: znovu `MANUAL_DUE`, dokud platbu dluží pracovník, jinak `REFUSED`.
+- Než se přepínač zapne, musí být v Temporalu aktuální (Current) worker z image, který obsahuje kód vracení. Starší worker opakuje zaúčtování, které hlavní kniha trvale odmítla, donekonečna, takže vrácení zůstane `BOOKING`. `temporal worker deployment describe --name payment-execution` musí jako aktuální build ID ukázat digest nového image.
+- Výsledky včetně `MANUAL_DUE` odcházejí přes outbox. Dokud je `OPENBANK_OUTBOX_DISPATCH_ENABLED` `false`, zůstane reklamace `REQUESTED`.
+- Změna přepínače změní i manifest workerů, a tím jednou restartuje každý jejich pod.
+- Stavy, celá kontrola a postup: `docs/runbooks/unauthorised-payment-refund.md`.
 
 ## Deploy
 

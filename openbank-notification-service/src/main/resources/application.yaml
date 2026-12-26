@@ -371,6 +371,12 @@ authz:
     # an unrelated background dispatch against its assertions.
     scheduler:
       enabled: false
+  # @TestSecurity identities carry no azp; real Keycloak tokens always do. Test launch mode only:
+  # libs CustomerContextResolver refuses this anywhere else (#17843).
+  openbank:
+    authz:
+      customer-context:
+        absent-azp-is-customer-acting: false
 openbank:
   # Four-eyes ApprovalStore (ADR-0155): BUILD-time switch for libs-runtime's
   # RedisApprovalStoreProducer, which replaced this service's own RedisApprovalStoreProducer. Removing it

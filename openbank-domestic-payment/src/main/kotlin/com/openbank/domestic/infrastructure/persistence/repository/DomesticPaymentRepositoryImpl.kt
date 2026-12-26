@@ -215,6 +215,15 @@ class DomesticPaymentRepositoryImpl(private val outboxRepository: DomesticPaymen
             ).range(0, limit - 1).list()
         }.awaitSuspending().map { HeldPaymentRef(it.paymentId, it.heldAt ?: it.updatedAt) }
 
+    override suspend fun findUnsentValidated(unchangedSince: Instant, limit: Int): List<UUID> = Panache.withSession {
+        find(
+            "status = ?1 and schemeDispatchedAt is null and updatedAt < ?2 " +
+                "order by runCheckedAt asc nulls first, updatedAt asc",
+            DomesticPaymentStatus.VALIDATED.name,
+            unchangedSince,
+        ).range(0, limit - 1).list()
+    }.awaitSuspending().map { it.paymentId }
+
     override suspend fun markRunChecked(paymentId: UUID, at: Instant) {
         Panache.withTransaction {
             update("runCheckedAt = ?1 where paymentId = ?2", at, paymentId)

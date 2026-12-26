@@ -5,9 +5,11 @@
 package com.openbank.libs.persistence.outbox
 
 import com.openbank.libs.observability.DomainMetrics
+import org.jboss.logging.Logger
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Base for a service's `openbank_outbox_oldest_age_seconds` gauge (ADR-0327 D10); the sibling of
@@ -26,7 +28,7 @@ import java.util.concurrent.atomic.AtomicLong
  * ```
  *
  * **t = 0 on a cold pod reads 0.** The cache starts at zero and is only ever set from
- * [OutboxRepositoryV2.oldestProcessableAge] — `null` (nothing eligible) is 0, a real age is that
+ * [OutboxRepositoryV2.oldestProcessableAge] — `null` (nothing unsent) is 0, a real age is that
  * age. There is no timestamp sentinel anywhere in the path, so the ADR-0237 `EPOCH` failure
  * (an age of decades on every fresh pod, firing the alert 15 minutes after every deploy) is
  * structurally impossible here, not merely avoided.
@@ -55,9 +57,31 @@ abstract class AbstractOutboxOldestAgeGauge {
 
     /** Refresh the cache from the repository. Call from the concrete bean's `@Scheduled` `suspend` method. */
     protected suspend fun refreshOldestAge(now: Instant = Instant.now()) {
-        cachedSeconds.set((repository.oldestProcessableAge(now) ?: Duration.ZERO).seconds)
+        val age = try {
+            repository.oldestProcessableAge(now)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (
+            @Suppress("TooGenericExceptionCaught") e: Exception,
+        ) {
+            // Same contract as AbstractOutboxBacklogGauge: never throw out of the scheduler, keep
+            // the last good value, and count the failure as the staleness signal.
+            metrics.outboxGaugeRefreshFailed(service, "oldest_age")
+            LOG.warnf(
+                "outbox %s gauge refresh failed for service=%s, keeping last value: %s",
+                "oldest_age",
+                service,
+                e.toString(),
+            )
+            return
+        }
+        cachedSeconds.set((age ?: Duration.ZERO).seconds)
     }
 
     /** What the gauge currently reports — exposed for the conformance kit and unit tests. */
     fun currentAgeSeconds(): Long = cachedSeconds.get()
+
+    private companion object {
+        val LOG: Logger = Logger.getLogger(AbstractOutboxOldestAgeGauge::class.java)
+    }
 }

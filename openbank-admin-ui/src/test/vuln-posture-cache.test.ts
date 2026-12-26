@@ -151,12 +151,12 @@ it('takes what is public from the zone map, not from the older impact index', as
   promQuery.mockImplementation(answer)
   const generatedAt = new Date(NOW).toISOString()
   const impact = JSON.stringify({ generatedAt, architectures: ['arm64'], facts: {}, evidence: {}, epss: {}, exposed: ['old/public'] })
-  const readWith = async (zone: string | null) => {
+  const readWith = async (zone: string | null, zonesAt = generatedAt) => {
     vi.resetModules()
     readFile.mockImplementation(async (p: string) => {
       if (p.endsWith('vuln-findings.json.gz')) return file()
       if (p.endsWith('vuln-impact.json')) return zone === null ? impact.replace('old/public', 'a/p') : impact
-      if (p.endsWith('vuln-zones.json') && zone) return JSON.stringify({ generatedAt, zones: { 'a/Pod/p': zone } })
+      if (p.endsWith('vuln-zones.json') && zone) return JSON.stringify({ generatedAt: zonesAt, zones: { 'a/Pod/p': zone } })
       throw new Error('ENOENT')
     })
     const { readPosture } = await import('@/lib/security/vulnPostureSource')
@@ -165,4 +165,8 @@ it('takes what is public from the zone map, not from the older impact index', as
   expect(await readWith('internet')).toEqual([true, true, true])
   expect(await readWith('vault')).toEqual([false, false, false])
   expect(await readWith(null)).toEqual([true, true, true])
+  // The map's age counts from the caller's `now`, not from the wall clock.
+  const day = 24 * 3600_000
+  expect(await readWith('internet', new Date(NOW - 6 * day).toISOString())).toEqual([true, true, true])
+  expect(await readWith('internet', new Date(NOW - 8 * day).toISOString())).toEqual([false, false, false])
 })
