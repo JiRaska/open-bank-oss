@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: standing-order-service
     app.kubernetes.io/part-of: payments
   annotations:
-    openbank.tech/policy-checksum: "15524e35b6a1cbf0"
+    openbank.tech/policy-checksum: "8b831e95884a4cf5"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1731,11 +1731,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

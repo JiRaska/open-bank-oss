@@ -22,7 +22,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-party-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "292100408dd92664"
+        openbank.tech/policy-checksum: "e421bc5212db8904"
       labels:
         app.kubernetes.io/name: party-service
         app.kubernetes.io/part-of: party
@@ -83,6 +83,15 @@ spec:
             # are confirmed repaired (one clean boot is enough; safe to leave briefly, repair
             # is a no-op once checksums already match).
             - name: QUARKUS_FLYWAY_REPAIR_AT_START
+              value: "true"
+            # Repair-at-start would delete the history rows of migrations this image does not know;
+            # with this setting it keeps them, and the older image still starts once repair is removed.
+            # Must be live, on its own, before an image with a new migration is.
+            # Safe only if the older image can still read AND write correctly on the newer schema,
+            # erasure included: no new required column without a default, no new constraint its writes
+            # can break, no second copy of a value it would leave stale. Check each migration;
+            # otherwise do not start the older image, fix forward.
+            - name: QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS
               value: "true"
             - name: QUARKUS_DATASOURCE_JDBC_URL
               value: jdbc:postgresql://party-db-rw.party.svc:5432/openbank_parties

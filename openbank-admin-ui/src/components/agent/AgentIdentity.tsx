@@ -236,9 +236,9 @@ const PERSONAS: Record<string, PersonaDefinition> = {
   // The vuln-intel watcher writes only triage notes for a human, in its own database; the persona exists so the charter does not render as "Nový kolega".
   'vuln-intel-watcher': {
     name: { cs: 'Hlídka', en: 'Sentry' }, role: { cs: 'Hlídač zranitelností', en: 'Vulnerability intel watcher' },
-    purpose: { cs: 'Porovnává nové kritické zranitelnosti z OSV s inventářem běžících obrazů a ke shodám připraví poznámku pro triáž.', en: 'Matches new critical OSV advisories against the inventory of running images and drafts a triage note for each match.' },
+    purpose: { cs: 'Ke každé kritické zranitelnosti v běžících obrazech přečte veřejný záznam (OSV, případně CVE Program) a připraví poznámku pro triáž.', en: 'Reads the public record (OSV, else the CVE Program) of every critical vulnerability in running images and drafts a triage note for each.' },
     value: { cs: 'Recenzent dostane k triáži podklady z veřejných zdrojů; dosažitelnost, verdikt i opravu určuje člověk. Poznámky vidí jen lidé s přístupem k detailu zranitelností.', en: 'Gives the reviewer public-source evidence for triage; reachability, the verdict and the fix are a human call. Only staff with access to vulnerability detail see the notes.' },
-    talents: [{ cs: 'Čtení OSV záznamů', en: 'Reading OSV records' }, { cs: 'Párování s inventářem', en: 'Inventory matching' }, { cs: 'Návrh triáže', en: 'Triage drafts' }],
+    talents: [{ cs: 'Čtení veřejných záznamů', en: 'Reading public records' }, { cs: 'Párování s inventářem', en: 'Inventory matching' }, { cs: 'Návrh triáže', en: 'Triage drafts' }],
     accent: '#b91c1c', glow: '#fecaca', shell: '#fef2f2', variant: 'guard', icon: Radar,
   },
 }

@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: tax-reporting-service
     app.kubernetes.io/part-of: tax-reporting
   annotations:
-    openbank.tech/policy-checksum: "273c6e04d68c2a62"
+    openbank.tech/policy-checksum: "9365615f2a29ce96"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1773,11 +1773,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

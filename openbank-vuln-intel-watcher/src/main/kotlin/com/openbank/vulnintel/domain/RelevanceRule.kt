@@ -5,21 +5,17 @@
 
 package com.openbank.vulnintel.domain
 
-import java.time.Duration
-import java.time.Instant
-
 /**
- * "Does this advisory plausibly affect what we run?" — the whole rule, deterministic, no model.
+ * "Does this finding get a triage note?" — the whole rule, deterministic, no model.
  *
- * A CVE is RELEVANT when all of these hold:
- *  1. it is in the running inventory at severity CRITICAL (so it is in an image a pod runs now, not
- *     merely in a manifest);
- *  2. its OSV record was read through the broker (FETCHED) and names that CVE as its id or alias;
- *  3. the record was published within [lookback] of now — it is NEW. Older criticals are the
- *     CI-side `vex-triage.py` lifecycle's job (ADR-0030), not this agent's;
- *  4. the record's `affected[].package.name` equals a running package name (case-insensitive), OR
- *     the record lists no package at all (an NVD-derived CVE record), in which case the match is on
- *     the CVE id alone and the record says so.
+ * A CVE gets a note when both hold:
+ *  1. it is CRITICAL in an image a pod runs now. The inventory hands over nothing else, and the
+ *     scanner that wrote it has already matched the vulnerable package and version;
+ *  2. a public record read through the broker names that CVE as its id or alias.
+ *
+ * There is no age limit and no second package match (ADR-0408, amendment 2026-12-25). An old
+ * critical that still runs needs a note as much as a new one, and records name packages differently
+ * from the scanner (or not at all), so comparing the names again only hid real findings.
  *
  * KEV membership is deliberately NOT part of the rule: CISA's KEV feed is ~1.5 MB of JSON, which
  * exceeds the broker's per-call content cap, and KEV escalation of the triage queue already runs
@@ -28,51 +24,12 @@ import java.time.Instant
 object RelevanceRule {
     const val CRITICAL = "CRITICAL"
 
-    /** Null = not relevant. Otherwise the human-readable basis of the match, stored with the record. */
-    fun match(
-        vulnId: String,
-        advisory: Advisory,
-        running: List<InventoryEntry>,
-        now: Instant,
-        lookback: Duration,
-    ): String? {
-        val critical = running.filter { it.vulnId == vulnId && it.severity.equals(CRITICAL, ignoreCase = true) }
-        val namesThisCve = advisory.id.equals(vulnId, ignoreCase = true) ||
-            advisory.aliases.any { it.equals(vulnId, ignoreCase = true) }
-        val published = advisory.published
-        val isNew = published != null && !published.isBefore(now.minus(lookback))
-        val basis = when {
-            critical.isEmpty() || !namesThisCve || !isNew -> null
-            advisory.packages.isEmpty() -> "CVE id only (the OSV record lists no package)"
-            else -> advisory.packages.firstOrNull { (_, name) ->
-                critical.any { it.pkg.equals(name, ignoreCase = true) }
-            }?.let { (eco, name) -> "package ${ecosystemLabel(eco)}:$name" }
-        }
-        return basis
-    }
-
     /**
-     * The OSV ecosystem is advisory-supplied text that ends up in front of a reviewer. Only a
-     * known ecosystem name is echoed; anything else (markup, a forged dedup marker) becomes
-     * "other". The prefix match covers versioned names such as "Debian:12" or "Alpine:v3.20".
+     * Null = the record is about something else, so nobody has verified this CVE yet. Otherwise the
+     * human-readable basis, stored with the finding. It never echoes text from the record.
      */
-    private val KNOWN_ECOSYSTEMS = setOf(
-        "AlmaLinux", "Alpine", "Bitnami", "crates.io", "Debian", "GHC", "GitHub Actions", "Go", "Hex",
-        "Linux", "Maven", "npm", "NuGet", "openSUSE", "OSS-Fuzz", "Packagist", "Pub", "PyPI", "Red Hat",
-        "Rocky Linux", "RubyGems", "SUSE", "SwiftURL", "Ubuntu", "Wolfi", "Chainguard",
-    )
-    private val VERSIONED = Regex("^[A-Za-z0-9.]{1,20}$")
-
-    fun ecosystemLabel(raw: String): String {
-        val base = raw.substringBefore(':')
-        val suffix = raw.substringAfter(':', "")
-        val known = KNOWN_ECOSYSTEMS.firstOrNull { it == base } ?: return "other"
-        return if (suffix.isEmpty()) {
-            known
-        } else if (VERSIONED.matches(suffix)) {
-            "$known:$suffix"
-        } else {
-            known
-        }
+    fun match(vulnId: String, advisory: Advisory, source: AdvisorySource): String? {
+        val names = (advisory.aliases + advisory.id).any { it.equals(vulnId, ignoreCase = true) }
+        return if (names) "critical in a running image; named by the ${source.label} record" else null
     }
 }

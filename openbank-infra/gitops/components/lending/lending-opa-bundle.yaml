@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: lending-service
     app.kubernetes.io/part-of: lending
   annotations:
-    openbank.tech/policy-checksum: "b8934a0eeab88c65"
+    openbank.tech/policy-checksum: "730930342b822595"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1968,11 +1968,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

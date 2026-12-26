@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.28.0](https://github.com/JiRaska/open-bank-oss/compare/consent-service-v0.27.1...consent-service-v0.28.0) (2026-12-26)
+
+
+### Features
+
+* **consent:** let psd2-service run the third-party consent and payment approval ([#20337](https://github.com/JiRaska/open-bank-oss/issues/20337)) ([5dfd947](https://github.com/JiRaska/open-bank-oss/commit/5dfd947b8bc908da04f1e48559b520500fb56ecc))
+
 ## [0.27.1](https://github.com/JiRaska/open-bank-oss/compare/consent-service-v0.27.0...consent-service-v0.27.1) (2026-11-17)
 
 

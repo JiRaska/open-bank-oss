@@ -34,7 +34,7 @@ Request:
 ```
 `preferredMethod`, `dynamicLinkingData`, `redirectUrl` jsou volitelné (metoda výchozí `PUSH_NOTIFICATION`). Odpověď `201` s tělem výzvy (níže). TTL je 300 s.
 
-`amount` má nejvýše 30 znaků; u platebního `APPROVAL` nejvýše 18 celých a dvě desetinná místa. Cokoli jiného skončí odpovědí `400`.
+Výzva nese jen ta pole provázání, která její účel podepisuje, jinak je odpověď `400`: `approvalRequestId` a `payloadSha256` patří k `APPROVAL` a `MCP_CLIENT_CONNECT` (`CONSENT_GRANT` smí zopakovat svou `reference` jako `approvalRequestId`) a `APPROVAL` nenese žádné pole dokumentu ani karty. Platební `APPROVAL` uvádí `amount`, `currency` a `creditorIban` společně. `amount` má nejvýše 30 znaků; u platebního `APPROVAL` nejvýše 18 celých a dvě desetinná místa. `APPROVAL` se ukládá, vypisuje i podepisuje v jednom tvaru: částka jako desetinné číslo s přesně dvěma desetinnými místy v každé měně (`1284` je `1284.00`), měna a IBAN velkými písmeny bez mezer, otisk malými písmeny. Každý jiný účel podepisuje text tak, jak byl poslán. Testovací vektory pro podepisující strany: `openbank-contracts/openbank-sca-service/approval-linking-vectors.json`.
 
 ### Idempotence
 Pošlete `Idempotency-Key` (preferováno) nebo `X-Request-ID`. Replay vrátí cachované tělo `201` s hlavičkou `X-Idempotency-Replayed: true`. REST cache klíč je `sca:initiate:{partyId}:{key}` (Redis, 300 s). Nezávisle use case odvodí idempotenční klíč z celého příkazu (party + účel + metoda + pole dynamického provázání + redirectUrl) a vrací stejnou výzvu pro identické re-inicializace.
