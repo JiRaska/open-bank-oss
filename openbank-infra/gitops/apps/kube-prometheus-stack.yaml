@@ -41,6 +41,9 @@ spec:
         defaultRules:
           disabled:
             KubeJobFailed: true
+            # Redeclared in components/observability/prometheus-rules-capacity.yaml with CI runner
+            # pods folded per scale set (one notification per shortage, not one per CI job).
+            KubePodNotReady: true
         alertmanager:
           enabled: true
           # Single replica -> minAvailable:1 blocks ANY voluntary eviction (Karpenter
@@ -59,7 +62,9 @@ spec:
             # default does not need --web.cors.origin.
             version: v0.34.2
             image:
-              tag: "v0.34.2@sha256:39d8bb3966c694a124428a3a88fbcffd40bd069129ecd47c059f8a3f17c55f3b"
+              registry: 265175468565.dkr.ecr.eu-north-1.amazonaws.com
+              repository: quay/prometheus/alertmanager
+              tag: "v0.34.2@sha256:4b9b381c3779d71f6b0d4b96789796eb2a0b2d6e6f186a9891740f0c564fcf88"
             # Served as a sub-path of the console behind the identity-aware edge
             # gate (ADR-0234) — no Ingress of its own, so an unauthenticated
             # request is still rejected at the edge and never reaches this pod.
@@ -121,6 +126,11 @@ spec:
                 target_matchers: ['severity = info']
                 equal: ['namespace']
               - target_matchers: ['alertname = InfoInhibitor']
+              # One notification per ongoing journey failure: once JourneyFailing pages, the
+              # per-run warning and the staleness warning for the same CronJob add nothing.
+              - source_matchers: ['alertname = JourneyFailing']
+                target_matchers: ['alertname =~ "JourneyRunFailed|JourneyStale"']
+                equal: ['namespace', 'cronjob']
               - source_matchers: ['alertname = SLOBelowVolumeFloor']
                 target_matchers: ['alertname = ErrorBudgetBurn']
                 equal: ['slo']
@@ -292,7 +302,9 @@ spec:
             # Do not jump to 3.16/3.17 here; those releases change Kubernetes SD.
             version: v3.15.1-distroless
             image:
-              tag: "v3.15.1-distroless@sha256:451a845bae1d51622b41af1780eb2ad911bbb79a9855bc8e9bb67fabbc03f934"
+              registry: 265175468565.dkr.ecr.eu-north-1.amazonaws.com
+              repository: quay/prometheus/prometheus
+              tag: "v3.15.1-distroless@sha256:187a286c761f585a29998f8e2571007c60aaaa2ecac7911cbdf0afdbbaf367bf"
             # Alert DELIVERY must follow alertmanagerSpec.routePrefix above. This
             # list REPLACES the chart's default endpoint rather than amending it,
             # so every field the default carried has to be repeated — it was
@@ -436,9 +448,9 @@ spec:
           # Kyverno rewrite-ecr-public turns this into the ecr-public pull-through;
           # keep tag in lockstep with the mirror entry in mirror-ci-base-images.sh.
           image:
-            registry: public.ecr.aws/d7v4f3x6
-            repository: grafana
-            tag: "13.2.8@sha256:21cd774902828eb975f41b9364031b109bddd60f497f7372162eb7727aaccbc4"
+            registry: 265175468565.dkr.ecr.eu-north-1.amazonaws.com
+            repository: ecr-public/d7v4f3x6/grafana
+            tag: "13.2.8@sha256:c60c67cf62ebefb589e93be67ae94dbb9ac42dddcc2cec7391f45f4cb9774ff7"
           defaultDashboardsTimezone: browser
           # STILL NO GRAFANA INGRESS. Grafana is reached at
           # https://admin.open-bank.tech/tools/grafana, and that path is served by
@@ -578,7 +590,9 @@ spec:
           # correlation web, so disable the chart's auto-provisioned default.
           sidecar:
             image:
-              tag: 2.14.7@sha256:2118cbf17b7d50ee948b66e0f38b3ccb867ea6293fa7142bf654cdf06faddd53
+              # 2.18.1 (2026-12-23): trivy-verified free of CVE-2026-124747 (busybox) and
+              # CVE-2026-119586 (sqlite) that 2.14.7 and the chart's apk-20261222 default carry (#20297).
+              tag: 2.18.1@sha256:5ad9e6ff618ac86426de929a17837bdd049375601a74566b3fd22f1f9a6214da
             datasources:
               defaultDatasourceEnabled: false
           # The correlation backbone (ADR-0082). Every datasource cross-links to
@@ -702,7 +716,7 @@ spec:
             # stays true, so the rendered tag is v1.13.1-distroless. digest, not
             # sha: this subchart rejects image.sha.
             tag: v1.13.1
-            digest: sha256:dbc46b5381ae47c5634a6ad16d7b4862191979b0ba4f4cfbdee85e5aa2fcd1e3
+            digest: sha256:c46a4f2aa01a019518d00bf3ab958ec8221e543847e2045500935dacb2bcaccd
         # EKS managed control plane: AWS runs (and hides) kube-controller-manager,
         # kube-scheduler, etcd and kube-proxy — none expose scrapeable metrics
         # endpoints to the cluster. Leaving these chart defaults enabled created
@@ -732,6 +746,8 @@ spec:
         kubeProxy:
           enabled: false
         kube-state-metrics:
+          image:
+            tag: "v2.21.0@sha256:f087de8d12aa88c73469aaec9e72371c299bab95ee662144ba7a31ce848b0b47"
           # Exports each CronJob's declared success budget as a label on
           # kube_cronjob_annotations, which CronJobSuccessStale reads
           # (components/observability/prometheus-rules-jobs.yaml). A plain allowlist
@@ -758,6 +774,15 @@ spec:
               cpu: 200m
               memory: 192Mi
         prometheusOperator:
+          image:
+            registry: 265175468565.dkr.ecr.eu-north-1.amazonaws.com
+            repository: quay/prometheus-operator/prometheus-operator
+            tag: "v0.94.2@sha256:a17db60d771768f6c60379efbb438e2dc3fe05b7694a952c65ca3de29a15fdf9"
+          prometheusConfigReloader:
+            image:
+              registry: 265175468565.dkr.ecr.eu-north-1.amazonaws.com
+              repository: quay/prometheus-operator/prometheus-config-reloader
+              tag: "v0.94.2@sha256:385da91fe96088c4c3e4a2ebb893e41967aee99299dc570bd8d4f81b0eaf0680"
           resources:
             requests:
               cpu: 50m

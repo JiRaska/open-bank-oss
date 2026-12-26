@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.1.2](https://github.com/JiRaska/open-bank-oss/compare/pension-fund-service-v2.1.1...pension-fund-service-v2.1.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **libs:** keep the outbox backlog visible while the broker is down ([#20411](https://github.com/JiRaska/open-bank-oss/issues/20411)) ([8f2e3db](https://github.com/JiRaska/open-bank-oss/commit/8f2e3db17a3876369f13aa31326467602c4e7baa))
+
 ## [2.1.1](https://github.com/JiRaska/open-bank-oss/compare/pension-fund-service-v2.1.0...pension-fund-service-v2.1.1) (2026-11-16)
 
 

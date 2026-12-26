@@ -154,9 +154,11 @@ spec:
             # is Keycloak-signed. A transform processor renames it to a resource
             # attribute so it flows through to Tempo for per-customer attribution.
             oidc:
-              issuer_url: https://kc.open-bank.tech/realms/openbank-customers
-              audience: openbank-rum
-              username_claim: party_id
+              providers:
+                - issuer_url: https://kc.open-bank.tech/realms/openbank-customers
+                  jwks_url: http://keycloak.iam.svc:8080/realms/openbank-customers/protocol/openid-connect/certs
+                  audience: openbank-rum
+                  username_claim: party_id
           # The chart's default config is MERGED with this block (helm: `null` deletes a key),
           # so everything this gateway does not use must be nulled out explicitly. Left in
           # place, the defaults give the pod an UNAUTHENTICATED OTLP gRPC listener on :4317

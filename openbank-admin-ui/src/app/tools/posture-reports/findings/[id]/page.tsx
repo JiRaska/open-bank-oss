@@ -21,5 +21,6 @@ export default async function PostureFindingPage({ params }: { params: Promise<{
   if (!snapshot?.activeFindings) return <PostureFinding detail={null} />
   const item = snapshot.activeFindings.find(row => row.id === id)
   if (!item) notFound()
-  return <PostureFinding detail={{ item, run: snapshot.run, fix: snapshot.fixes.find(row => row.id === id) ?? null }} />
+  const run = item.carried && snapshot.review ? snapshot.review.run : snapshot.run
+  return <PostureFinding detail={{ item, run, fix: snapshot.fixes.find(row => row.id === id) ?? null }} />
 }

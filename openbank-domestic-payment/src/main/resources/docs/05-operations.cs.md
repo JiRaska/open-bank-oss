@@ -152,6 +152,10 @@ workflow-liveness signál. Pro rollback zastavte nové delegované vytvoření, 
 všechny rezervované bindingy a outbox záznamy a až pak vypněte writer — nikdy neobnovujte Redis ani
 neprokázaný legacy fingerprint jako autoritu requestu.
 
+### Nečitelná uložená platba (500)
+
+Každé čtení platby (seznam, detail, potvrzení) odpoví 500 s textem „A stored payment cannot be read“, když řádek obsahuje hodnotu, kterou služba nezná, například `reject_reason` zapsaný přímo do databáze. Seznam záměrně selže celý: nesmí v něm tiše chybět platba. Řádek logu „Stored domestic payment <paymentId> cannot be read“ uvádí platbu, neznámou hodnotu a jako `correlationId` také `traceId` z odpovědi. Pokud hodnotu zapsala novější verze služby (probíhající nasazení nebo návrat ke starší verzi), data jsou v pořádku: nasaďte verzi, která ji zná. Jinak uloženou hodnotu opravte schválenou datovou opravou a původní hodnotu zachovejte v záznamu o této opravě. Nedávejte ji do `reject_detail`, který customer-edge u většiny důvodů dostává. Nikdy nepřidávejte hodnotu výčtu jen proto, aby šel přečíst jeden řádek.
+
 ### Nelegální přechod stavu (409)
 
 Volající zkusil přechod, který stavový automat zakazuje (viz [03 — API](./03-api.md)). Není retryovatelné; oprav cílový stav volajícího.
@@ -200,6 +204,24 @@ Po zapnutí workflow aktivita `fraudGate` selhává uzavřeně: pokračuje jen s
 
 V produkci `/api/*` přijímá pouze bearer autentizaci, a to na prostém HTTP listeneru i na mTLS listeneru s ověřením klienta, a vyžaduje přihlášeného volajícího. Důvěryhodný klientský certifikát je na mTLS listeneru podmínkou TLS spojení, ale slouží jen k autentizaci transportu: nenahrazuje OIDC bearer token volajícího, takže certifikát bez beareru dostane HTTP 401. `GET /api/v1/info` a `GET /api/v1/config` zůstávají veřejná metadata. Role endpointu a OPA nadále rozhodují, co smí přihlášený volající dělat. `DomesticPaymentListenerAuthParityIT` používá produkční podobu listenerů a přes skutečné HTTP ověřuje, že požadavek pouze s certifikátem dostane 401.
 
+## Kontrola účtu plátce před odesláním (ADR-0374)
+
+Těsně předtím, než si `submitScheme` platbu zabere k odeslání do schématu, načte z account-service `standing.mayDebit` účtu plátce. Děje se to se zapnutým i vypnutým řetězcem přijetí, pro každý typ převodu a každého volajícího, i po uvolnění z pozdržení. Odpověď se nikdy neuchovává.
+
+- **`true`**: platba pokračuje. `true` vrací jen účet ve stavu `ACTIVE` bez omezení, takže účty `DORMANT`, `FROZEN`, `CLOSED` a `PENDING_ACTIVATION` neprojdou.
+- **`false`, jiný stav účtu než `ACTIVE`, nebo účet, který account-service nezná** (404 s `ACCOUNT_NOT_FOUND`): platba končí `REJECTED` s `DEBTOR_ACCOUNT_BLOCKED`. Nic se neodeslalo ani nezaúčtovalo a událost o změně stavu uvolní delegovanou útratu. Zákazník vidí neutrální text bez důvodu.
+- **Žádná použitelná odpověď** (timeout, chyba, chybějící `standing`, jiné id účtu nebo `restrictionReason=ACCOUNT_RESTRICTION_UNKNOWN`): platba se neodešle a zůstává `VALIDATED`. Aktivita se zeptá znovu zhruba po 1 a 7 minutách, dříve, pokud z jejích deseti minut zbývá málo. Když odpověď nedostane ani poslední pokus, platba končí `REJECTED` s `TECHNICAL_ERROR` a plátce ji může zadat znovu.
+
+Platba, která už má `scheme_dispatched_at`, mohla být odeslána, a proto se tu nekontroluje ani neodmítá.
+
+Metriky: `openbank_payment_debtor_standing_checks_total{rail="DOMESTIC",outcome="may_debit|may_not_debit|unavailable"}` (jedna za pokus) a `openbank_payment_debtor_standing_given_up_total{rail="DOMESTIC"}`. Alerty: `DomesticDebtorStandingUnavailable`, `DomesticDebtorStandingGivenUp`, `DomesticDebtorStandingRefusalsHigh`. U prvních dvou ověřte, že account-service běží a že má aktuální pokrytí omezení. U třetího zjistěte, zda odmítnuté platby nemají společný účet plátce, například účet, ze kterého vyplácí některá služba.
+
+Když při zamítnutí platby nejde zjistit vlastníka účtu, pošle oznámení samostatný běh `domestic-failed-notice-<id platby>` na frontě `<fronta railu>-notices`. Opakuje pokusy 7 dní; vzdání se počítá v `openbank_payment_failed_notice_given_up_total`.
+
+Když běh platby selže před odesláním, například proto, že deset minut neběžel žádný worker, zamítne ji úloha spouštěná každých 5 minut. Už rozhodnuté zamítnutí kvůli podvodu nebo sankcím si ponechá svůj důvod, vše ostatní končí jako `TECHNICAL_ERROR`. Majitel účtu dostane oznámení jen tehdy, když žádná kontrola nic nenamítala. Úloha zasahuje jen u platby `VALIDATED` bez `scheme_dispatched_at`, jejíž běh Temporal hlásí jako neúspěšný, a počítá to v `openbank_payment_submission_abandoned_total` podle `step`. Zamítnutí s důvodem `SANCTIONS_HIT`, `AML_HOLD` nebo `FRAUD_SUSPECTED` se majiteli nikdy neoznamuje. Kód schématu `RR04` se mapuje na `AML_HOLD`.
+
+Nasazení nevyžaduje pořadí: workflow platby ani jeho historie se nemění. Rollback je předchozí image; otevřené běhy oznámení pak čekají na novější worker.
+
 ## Řetězec přijetí platby (ADR-0374)
 
 `openbank.domestic.admission.enabled` (env `OPENBANK_DOMESTIC_ADMISSION_ENABLED`) je ve výchozím stavu **vypnutý**. Dokud je vypnutý, každá platba jde cestou popsanou výše a žádná platba nikdy není ve stavu `HELD`.
@@ -220,7 +242,7 @@ Jedno posouzení má celkový časový rozpočet 30 sekund (`openbank.domestic.a
 
 Před změnou stavu schválené platby na `VALIDATED` načte platební služba z account-service disponibilní zůstatek účtu plátce v měně platby. Při nedostatku prostředků platbu odmítne s důvodem `INSUFFICIENT_FUNDS` ještě před odesláním do platebního schématu. Pokud použitelný zůstatek nezíská, platba zůstává `HELD` a kontrola se opakuje do uplynutí původní lhůty. Kontrola čte stav zůstatku v okamžiku uvolnění.
 
-Zákazníkovi se nezobrazuje pozdržení ani to, která kontrola platbu zamítla: customer edge čte platbu ve stavu `HELD` jako `RECEIVED`, na zdroji platby i při dohledání podání, a zamítnutí z důvodu `AML_HOLD`, `SANCTIONS_HIT`, `FRAUD_SUSPECTED` nebo `DEBTOR_ACCOUNT_BLOCKED` čte bez `rejectReason` a bez `rejectDetail`. Operátoři a admin UI čtou skutečný stav, důvod i detail.
+Zákazníkovi se nezobrazuje pozdržení ani to, která kontrola platbu zamítla: customer edge čte platbu ve stavu `HELD` jako `RECEIVED`, na zdroji platby i při dohledání podání, a zamítnutí z důvodu `AML_HOLD`, `SANCTIONS_HIT`, `FRAUD_SUSPECTED` nebo `DEBTOR_ACCOUNT_BLOCKED` čte jako `DECLINED`. `rejectDetail` nečte nikdy, protože může nést kód schématu. Operátoři a admin UI čtou skutečný stav, důvod i detail.
 
 **Pozdržení žije na řádku platby, ne v běhu workflow.** Řádek zaznamenává, kdy byla platba pozdržena (`held_at`), kdy byl vyžádán její případ (`hold_case_requested_at`) a jak případ rozhodl (`hold_decision`). Rozhodnutí zapíše na řádek konzument dřív, než se běh cokoli dozví, a běh vždy jen čte řádek: po pobídce a bez ohledu na ni každých 15 minut. Nezáleží tedy na pořadí, v jakém přijde rozhodnutí, běh a restart. Při každém průchodu nabídne sweep opakovaného screeningu běh těm platbám ve stavu `HELD`, které byly kontrolovány nejdéle (`run_checked_at`); Temporal nabídku odmítne, dokud je běh otevřený, a platba, jejíž běh zanikl, dostane nový. Počítá je `openbank_payment_admission_hold_runs_recovered_total`; každý přírůstek je běh, který zanikl. `redrive_attempts` počítá opakování, která skutečně spustila běh, nic jiného.
 

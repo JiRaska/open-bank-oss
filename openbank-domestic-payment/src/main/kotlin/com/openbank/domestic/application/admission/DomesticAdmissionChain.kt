@@ -129,6 +129,11 @@ class DomesticAdmissionChain(
             ?: return StepOutcome.Unavailable(UnavailableCause.BUDGET_EXCEEDED)
         return when (lookup) {
             is AccountStandingLookup.Unavailable -> StepOutcome.Unavailable(lookup.cause)
+            AccountStandingLookup.NoSuchAccount -> StepOutcome.Decided(
+                AdmissionDecision.REJECT,
+                STANDING_MAY_NOT_DEBIT,
+                AdmissionEvidence.of(mapOf("standing_reason" to "ACCOUNT_NOT_FOUND")),
+            )
             is AccountStandingLookup.Known -> {
                 val evidence = AdmissionEvidence.of(
                     buildMap {

@@ -21,7 +21,6 @@ import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.config.inject.ConfigProperty
-import java.math.BigDecimal
 import java.util.UUID
 
 /**
@@ -247,11 +246,7 @@ class CustomerPensionTransferResource(
         require(raw.size() in 1..MAX_GROUPS) { "usage must name 1 to $MAX_GROUPS cap groups" }
         raw.properties().associate { (group, amount) ->
             require(CAP_GROUP.matches(group)) { "cap group codes must be upper-case tokens" }
-            val value = when {
-                amount.isTextual -> runCatching { BigDecimal(amount.textValue()) }.getOrNull()
-                amount.isNumber -> amount.decimalValue()
-                else -> null
-            }
+            val value = DecimalBounds.MONEY.parse(amount)
             require(value != null && value.signum() >= 0 && value.scale() <= 2) {
                 "usage['$group'] must be a non-negative amount with at most 2 decimals"
             }

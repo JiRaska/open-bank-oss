@@ -212,6 +212,9 @@ class CustomerEdgeResource(
     @Inject
     lateinit var businessApprovals: BusinessPaymentApprovals
 
+    @Inject
+    lateinit var payeeVerification: PayeeVerification
+
     /** Feature flags this build publishes (#10281); a resource built by hand in a test has none. */
     @Inject
     lateinit var edgeFeatures: EdgeFeatures
@@ -984,6 +987,7 @@ class CustomerEdgeResource(
     @Blocking
     fun applyForLoan(request: Map<String, Any?>): Response {
         val customer = customer()
+        if (amountOutOfBounds(request)) return badRequest("Malformed amount")
         val body = objectMapper.writeValueAsString(
             mapOf("amount" to request["amount"], "termMonths" to request["termMonths"]),
         )
@@ -1076,6 +1080,7 @@ class CustomerEdgeResource(
     @Blocking
     fun quoteCredit(request: Map<String, Any?>): Response {
         val customer = customer()
+        if (amountOutOfBounds(request)) return badRequest("Malformed amount")
         val body = objectMapper.writeValueAsString(
             mapOf("amount" to request["amount"], "termMonths" to request["termMonths"]),
         )
@@ -1793,7 +1798,7 @@ class CustomerEdgeResource(
             ?: return badRequest("Malformed goal request body")
         val name = node.get("name")?.asText()?.takeIf { it.isNotBlank() }
             ?: return badRequest("Missing goal name")
-        val targetMinorUnits = node.get("targetMinorUnits")?.takeIf { it.isIntegralNumber }?.asLong()
+        val targetMinorUnits = minorUnits(node.get("targetMinorUnits"))
             ?: return badRequest("Missing or invalid targetMinorUnits")
         if (targetMinorUnits <= 0) return badRequest("targetMinorUnits must be positive")
         val forwarded = objectMapper.createObjectNode().apply {
@@ -1978,8 +1983,7 @@ class CustomerEdgeResource(
         if (!ownsAccount(accountId, customer.partyId)) return forbidden("Account does not belong to caller")
         val toCcy = extractTextField(objectMapper, body, "toCurrency")?.uppercase()
             ?: return badRequest("Missing toCurrency")
-        val sellAmount = extractTextField(objectMapper, body, "amount")
-            ?.let { runCatching { java.math.BigDecimal(it) }.getOrNull() }
+        val sellAmount = extractTextField(objectMapper, body, "amount")?.let(DecimalBounds.MONEY::parse)
             ?: return badRequest("Missing or malformed amount")
         val plan = when (
             val p = planExchange(
@@ -3770,7 +3774,14 @@ class CustomerEdgeResource(
                     origin,
                 )
             "SEPA_PAYMENT" ->
-                initiateSepaPayment(proposal.sepaBody(objectMapper), idempotencyKey, scaChallengeId, binding, origin)
+                initiateSepaPayment(
+                    proposal.sepaBody(objectMapper),
+                    idempotencyKey,
+                    scaChallengeId,
+                    binding,
+                    origin,
+                    payeeConfirmation = extractTextField(objectMapper, body, PAYEE_CONFIRMATION),
+                )
             CustomerMcpProposal.OWN_ACCOUNT_TRANSFER -> {
                 val destination = requireNotNull(proposal.destinationAccountId)
                 val transfer = TransferRequest(
@@ -3925,15 +3936,25 @@ class CustomerEdgeResource(
         body: String,
         @HeaderParam("Idempotency-Key") idempotencyKey: String?,
         @HeaderParam("X-SCA-Challenge-Id") scaChallengeId: String?,
-    ): Response = initiateSepaPayment(body, idempotencyKey, scaChallengeId)
+    ): Response = initiateSepaPayment(
+        body,
+        idempotencyKey,
+        scaChallengeId,
+        payeeConfirmation = extractTextField(objectMapper, body, PAYEE_CONFIRMATION),
+    )
 
-    /** SEPA counterpart of [initiateDomesticPayment]; same additive-only [scaBinding] rule. */
+    /**
+     * SEPA counterpart of [initiateDomesticPayment]; same additive-only [scaBinding] rule.
+     * [payeeConfirmation] is the customer's answer to the payee verification (#15759).
+     */
+    @Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod") // ordered, audited rail steps
     internal fun initiateSepaPayment(
         body: String,
         idempotencyKey: String?,
         scaChallengeId: String?,
         scaBinding: ProposalScaBinding? = null,
         initiationOrigin: (() -> Map<String, Any?>)? = null,
+        payeeConfirmation: String? = null,
     ): Response {
         val customer = customer()
         val debtor = parseDebtorAccountId(objectMapper, body)?.let { runCatching { UUID.fromString(it) }.getOrNull() }
@@ -3952,6 +3973,21 @@ class CustomerEdgeResource(
         val amount = extractAmountField(objectMapper, body) ?: return badRequest("Missing amount")
         val currency = extractTextField(objectMapper, body, "currency") ?: "EUR"
         val creditorIban = extractTextField(objectMapper, body, "creditorIban")
+        val payee = when (
+            val decision = verifyPayeeOf(
+                customer,
+                "payments.sepa",
+                enriched,
+                amount,
+                currency,
+                payeeConfirmation,
+                scaBinding,
+            )
+        ) {
+            is PayeeDecision.Refused -> return decision.response
+            is PayeeDecision.Bound -> decision
+            null -> null
+        }
         if (customer.actingFor != null) {
             holdForApproval(
                 customer,
@@ -3964,12 +4000,14 @@ class CustomerEdgeResource(
                     extractTextField(objectMapper, body, "reference"),
                     debtor.toString(),
                     enriched,
+                    payeeVerification = payee?.result?.asMap(),
                 ),
                 scaChallengeId,
                 "payments.sepa",
+                payee,
             )?.let { return it }
         }
-        scaGate(scaChallengeId, customer, amount, currency, creditorIban, "payments.sepa", scaBinding)?.let {
+        scaGate(scaChallengeId, customer, amount, currency, creditorIban, "payments.sepa", scaBinding, payee)?.let {
             return it
         }
         // ADR-0400 D7: resolved only now, after the SCA gate ran the proposal's approve CAS.
@@ -3980,7 +4018,7 @@ class CustomerEdgeResource(
             railBody,
             idempotencyKey,
         )
-        auditPayment(resp, customer, "payments.sepa", amount, currency, creditorIban, scaChallengeId)
+        auditPayment(resp, customer, "payments.sepa", amount, currency, creditorIban, scaChallengeId, payee = payee)
         return CustomerPaymentView.of(objectMapper, resp)
     }
 
@@ -3995,7 +4033,7 @@ class CustomerEdgeResource(
     @Authorize(action = "customer.payments.initiate")
     @Blocking
     // + the #10281 multi-signature hold branch; the rail steps stay inline and in order.
-    @Suppress("CyclomaticComplexMethod")
+    @Suppress("CyclomaticComplexMethod", "LongMethod")
     fun createSepaInstant(
         body: String,
         @HeaderParam("Idempotency-Key") idempotencyKey: String?,
@@ -4019,11 +4057,19 @@ class CustomerEdgeResource(
             ?: return badRequest("Missing creditorName")
         val amount = extractAmountField(objectMapper, body) ?: return badRequest("Missing amount")
         val currency = extractTextField(objectMapper, body, "currency") ?: "EUR"
+        val key = idempotencyKey?.takeIf { it.isNotBlank() } ?: "scti-$debtor-$creditorIban-$amount"
+        val request = buildSctInstRequest(
+            body, key, debtor.toString(), debtorIban, debtorName, creditorIban, creditorName, amount, currency,
+        )
+        val confirmation = extractTextField(objectMapper, body, PAYEE_CONFIRMATION)
+        val payee = when (
+            val decision = verifyPayeeOf(customer, "payments.sepaInstant", request, amount, currency, confirmation)
+        ) {
+            is PayeeDecision.Refused -> return decision.response
+            is PayeeDecision.Bound -> decision
+            null -> null
+        }
         if (customer.actingFor != null) {
-            val held = buildSctInstRequest(
-                body, idempotencyKey?.takeIf { it.isNotBlank() } ?: "scti-$debtor-$creditorIban-$amount",
-                debtor.toString(), debtorIban, debtorName, creditorIban, creditorName, amount, currency,
-            )
             holdForApproval(
                 customer,
                 HeldPayment(
@@ -4034,24 +4080,39 @@ class CustomerEdgeResource(
                     creditorName,
                     extractTextField(objectMapper, body, "reference"),
                     debtor.toString(),
-                    held,
+                    request,
+                    payeeVerification = payee?.result?.asMap(),
                 ),
                 scaChallengeId,
                 "payments.sepaInstant",
+                payee,
             )?.let { return it }
         }
-        scaGate(scaChallengeId, customer, amount, currency, creditorIban, "payments.sepaInstant")?.let { return it }
-        val key = idempotencyKey?.takeIf { it.isNotBlank() } ?: "scti-$debtor-$creditorIban-$amount"
-        val request = buildSctInstRequest(
-            body, key, debtor.toString(), debtorIban, debtorName, creditorIban, creditorName, amount, currency,
-        )
+        scaGate(
+            scaChallengeId,
+            customer,
+            amount,
+            currency,
+            creditorIban,
+            "payments.sepaInstant",
+            payee = payee,
+        )?.let { return it }
         val resp = upstream.post(
             "$sepaInstantServiceUrl/api/v1/sepa-instant",
             customer.partyId.toString(),
             request,
             key,
         )
-        auditPayment(resp, customer, "payments.sepaInstant", amount, currency, creditorIban, scaChallengeId)
+        auditPayment(
+            resp,
+            customer,
+            "payments.sepaInstant",
+            amount,
+            currency,
+            creditorIban,
+            scaChallengeId,
+            payee = payee,
+        )
         return CustomerPaymentView.of(objectMapper, resp)
     }
 
@@ -6089,6 +6150,7 @@ class CustomerEdgeResource(
         val displayName = fetchPartyLegalName(customer.partyId) ?: "OpenBank"
         val masked = PaymentSessionStore.maskIban(extractTextField(objectMapper, accountJson, "accountNumber"))
         val amount = extractTextField(objectMapper, body, "requestedAmount")
+        if (amount != null && DecimalBounds.MONEY.parse(amount) == null) return badRequest("Malformed requestedAmount")
         val token = sessions.create(creditorId.toString(), customer.partyId.toString(), displayName, amount, masked)
         return Response.ok("""{"token":"$token"}""").type(MediaType.APPLICATION_JSON).build()
     }
@@ -6305,6 +6367,7 @@ class CustomerEdgeResource(
         creditor: String?,
         scaChallengeId: String?,
         debit: DebitAuthority? = null,
+        payee: PayeeDecision.Bound? = null,
     ) = audit.emit(
         eventType = "CUSTOMER_PAYMENT_INITIATED",
         partyId = customer.partyId.toString(),
@@ -6319,8 +6382,39 @@ class CustomerEdgeResource(
             // EdgeAuditPublisher drops null-valued details, so a direct payment emits neither key.
             "onBehalfOf" to debit?.onBehalfOf?.toString(),
             "delegationId" to debit?.delegationId,
+            "payeeVerification" to payee?.result?.outcome?.wire,
+            "payeeVerificationSha256" to payee?.payloadSha256,
         ),
     )
+
+    /** The payee and the account exactly as [railRequest] will carry them; null when the switch is off. */
+    @Suppress("LongParameterList")
+    private fun verifyPayeeOf(
+        customer: CustomerIdentity,
+        operation: String,
+        railRequest: String,
+        amount: String,
+        currency: String,
+        confirmation: String?,
+        proposal: ProposalScaBinding? = null,
+    ): PayeeDecision? {
+        // `isInitialized`: hand-built test resources only; CDI always injects it.
+        if (!this::payeeVerification.isInitialized) return null
+        val rail = objectMapper.readTree(railRequest)
+        return payeeVerification.decide(
+            customer,
+            PayeeCheckRequest(
+                operation,
+                rail.path("debtorAccountId").asText(),
+                rail.path("creditorIban").asText(),
+                rail.path("creditorName").asText(),
+                amount,
+                currency,
+            ),
+            confirmation,
+            proposal?.linking,
+        )
+    }
 
     /**
      * Business multi-signature hold (#10281). Null — continue on the unchanged single-signature path
@@ -6332,10 +6426,19 @@ class CustomerEdgeResource(
         payment: HeldPayment,
         scaChallengeId: String?,
         operation: String,
+        payee: PayeeDecision.Bound? = null,
     ): Response? {
         if (customer.actingFor == null || !this::businessApprovals.isInitialized) return null
         return businessApprovals.hold(customer, payment, scaChallengeId) {
-            scaGate(scaChallengeId, customer, payment.amount, payment.currency, payment.creditor, operation)
+            scaGate(
+                scaChallengeId,
+                customer,
+                payment.amount,
+                payment.currency,
+                payment.creditor,
+                operation,
+                payee = payee,
+            )
         }
     }
 
@@ -6344,6 +6447,10 @@ class CustomerEdgeResource(
      * challenge that sca-service can atomically VERIFY (approved + device-signed + dynamic
      * linking matches THIS amount/currency/creditor) and CONSUME (single-use). Returns null
      * when the gate is open; an error Response (403, with an audited refusal) otherwise.
+     *
+     * With [payee] the challenge must also cover the bank's payee verification (#15759): its
+     * linking replaces the proposal's payload hash, which it already contains, and both refusals
+     * tell the app what to show and what to raise the challenge over.
      */
     @Suppress("LongParameterList")
     private fun scaGate(
@@ -6354,6 +6461,7 @@ class CustomerEdgeResource(
         creditor: String?,
         operation: String,
         binding: ProposalScaBinding? = null,
+        payee: PayeeDecision.Bound? = null,
     ): Response? {
         val challengeId = scaChallengeId?.let { runCatching { UUID.fromString(it.trim()) }.getOrNull() }
         if (challengeId == null) {
@@ -6364,10 +6472,7 @@ class CustomerEdgeResource(
                 result = "DENIED",
                 details = mapOf("reason" to "SCA_REQUIRED", "amount" to amount, "currency" to currency),
             )
-            return Response.status(Response.Status.FORBIDDEN)
-                .entity("""{"error":"Strong customer authentication required","code":"SCA_REQUIRED"}""")
-                .type(MediaType.APPLICATION_JSON)
-                .build()
+            return ScaConsume.required(payee?.body.orEmpty())
         }
         // The challenge was raised and decided by the human (SCA is theirs, not the entity's).
         // amount is null only for an SDD mandate (#10281): it has no amount, and its challenge links none.
@@ -6379,7 +6484,7 @@ class CustomerEdgeResource(
             customer.human,
             // extraLinking is ADDED last and can never overwrite the payment fields: dynamic linking
             // over amount + payee stays mandatory whatever a caller passes.
-            binding?.linking.orEmpty().filterKeys { it !in PAYMENT_LINKING_KEYS } +
+            (binding?.linking.orEmpty() + payee?.linking.orEmpty()).filterKeys { it !in PAYMENT_LINKING_KEYS } +
                 mapOf("amount" to amount, "currency" to currency, "creditor" to creditor),
         )
         if (consume.statusInfo.family != Response.Status.Family.SUCCESSFUL) {
@@ -6396,10 +6501,7 @@ class CustomerEdgeResource(
                     "scaError" to (consume.entity as? String)?.take(AUDIT_DETAIL_MAX_CHARS),
                 ),
             )
-            return Response.status(Response.Status.FORBIDDEN)
-                .entity("""{"error":"Strong customer authentication failed","code":"SCA_REJECTED"}""")
-                .type(MediaType.APPLICATION_JSON)
-                .build()
+            return ScaConsume.rejected(payee?.body.orEmpty())
         }
         // ADR-0383 D6: the proposal's store CAS runs HERE — after SCA, before any payment is sent.
         return binding?.challengeSpent()
@@ -6765,6 +6867,9 @@ class CustomerEdgeResource(
         private const val MCP_ACTIVITY_MAX_LIMIT = 100
         private val MCP_ACTIVITY_LIMIT = Regex("^[0-9]{1,3}$")
         private const val MCP_PROPOSAL_APP_ONLY = "Proposals can only be viewed and approved in the bank app"
+
+        /** The request field in which the customer confirms the payee result they were shown. */
+        private const val PAYEE_CONFIRMATION = "payeeConfirmation"
         internal val PAYMENT_LINKING_KEYS = setOf("amount", "currency", "creditor", "partyId")
 
         private val CURRENCY_CODE = Regex("^[A-Z]{3}$")
@@ -6921,6 +7026,10 @@ class CustomerEdgeResource(
          */
         internal const val FALLBACK_CARD_PRODUCT_CODE = "VIRTUAL_DEBIT"
 
+        /** A whole number that fits a Long; a larger one would otherwise wrap to an unrelated value. */
+        private fun minorUnits(node: JsonNode?): Long? =
+            node?.takeIf { it.isIntegralNumber && it.canConvertToLong() }?.asLong()
+
         /**
          * Parse + validate a card-limits document: both fields required, integral, non-negative, and
          * daily <= monthly. Returns (daily, monthly) or null when any of that fails. Also used to read
@@ -6929,8 +7038,8 @@ class CustomerEdgeResource(
          */
         internal fun parseLimits(mapper: ObjectMapper, json: String): Pair<Long, Long>? {
             val node = runCatching { mapper.readTree(json) }.getOrNull() ?: return null
-            val daily = node.get("dailyLimitMinorUnits")?.takeIf { it.isIntegralNumber }?.asLong() ?: return null
-            val monthly = node.get("monthlyLimitMinorUnits")?.takeIf { it.isIntegralNumber }?.asLong() ?: return null
+            val daily = minorUnits(node.get("dailyLimitMinorUnits")) ?: return null
+            val monthly = minorUnits(node.get("monthlyLimitMinorUnits")) ?: return null
             if (daily < 0 || monthly < 0) return null
             if (daily > monthly) return null
             return daily to monthly
@@ -7015,13 +7124,12 @@ class CustomerEdgeResource(
         /** SWIFT transactionReference is a Max16Text field. */
         private const val SWIFT_REF_MAX_LEN = 16
 
-        /** Amount may arrive as JSON number or string; normalise to its decimal text form. */
+        /** Amount may arrive as JSON number or string; its decimal text, or null outside [DecimalBounds.MONEY]. */
         internal fun extractAmountField(mapper: ObjectMapper, json: String): String? =
             runCatching { extractAmountField(mapper.readTree(json)) }.getOrNull()
 
-        private fun extractAmountField(body: JsonNode?): String? = (body as? ObjectNode)?.get("amount")
-            ?.let { if (it.isTextual) it.asText() else it.decimalValue().toPlainString() }
-            ?.takeIf { it.isNotBlank() }
+        private fun extractAmountField(body: JsonNode?): String? =
+            DecimalBounds.MONEY.text((body as? ObjectNode)?.get("amount"))
 
         /** Pull a single textual, non-blank field from a JSON object body. Package-visible for tests. */
         internal fun extractTextField(mapper: ObjectMapper, json: String, field: String): String? = runCatching {
@@ -7122,8 +7230,7 @@ class CustomerEdgeResource(
         ): String? = runCatching {
             val app = EdgeJson.decimalReader(mapper).readTree(appBody) as? ObjectNode ?: return null
             fun txt(f: String) = app.get(f)?.takeIf { it.isTextual && it.asText().isNotBlank() }?.asText()
-            val amountRaw = app.get("amount")?.let { if (it.isTextual) it.asText() else it.toString() } ?: return null
-            val amount = java.math.BigDecimal(amountRaw)
+            val amount = DecimalBounds.MONEY.parse(app.get("amount")) ?: return null
             val creditorName = txt("creditorName") ?: return null
             val currency = txt("currency") ?: "CZK"
             val out = mapper.createObjectNode()
@@ -7197,8 +7304,7 @@ class CustomerEdgeResource(
             fun txt(f: String) = node.get(f)?.takeIf { it.isTextual && it.asText().isNotBlank() }?.asText()
             val source = txt("sourceAccountId")?.let { runCatching { UUID.fromString(it) }.getOrNull() } ?: return null
             val target = txt("targetAccountId")?.let { runCatching { UUID.fromString(it) }.getOrNull() } ?: return null
-            val amountRaw = node.get("amount")?.let { if (it.isTextual) it.asText() else it.toString() } ?: return null
-            val amount = java.math.BigDecimal(amountRaw)
+            val amount = DecimalBounds.MONEY.parse(node.get("amount")) ?: return null
             if (amount.signum() <= 0) return null
             TransferRequest(source, target, amount, txt("currency") ?: "CZK", txt("description"))
         }.getOrNull()
@@ -7389,6 +7495,10 @@ class CustomerEdgeResource(
         .entity("""{"error":"$message"}""")
         .type(MediaType.APPLICATION_JSON)
         .build()
+
+    /** A missing amount is left to the service that owns the rule. */
+    private fun amountOutOfBounds(request: Map<String, Any?>): Boolean = request["amount"]
+        ?.let { DecimalBounds.MONEY.parse(objectMapper.valueToTree<JsonNode>(it)) == null } ?: false
 
     private fun badRequest(message: String): Response = Response.status(400)
         .entity("""{"error":"$message"}""")

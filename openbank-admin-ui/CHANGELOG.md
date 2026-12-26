@@ -1,5 +1,40 @@
 # Changelog
 
+## [6.11.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.10.0...admin-ui-v6.11.0) (2026-12-26)
+
+
+### Features
+
+* **admin-ui:** inventory balance-service's legal-process client certificate ([#20355](https://github.com/JiRaska/open-bank-oss/issues/20355)) ([9ce5c0a](https://github.com/JiRaska/open-bank-oss/commit/9ce5c0a9ddda75ec7b1d5db6caaa74dea6070bfb))
+* **admin-ui:** refresh the private posture overview daily ([#20323](https://github.com/JiRaska/open-bank-oss/issues/20323)) ([a851ac9](https://github.com/JiRaska/open-bank-oss/commit/a851ac9185548a9220edfcb5674efe3df972376a))
+* **customer-edge:** bind the payee check into SEPA payment authentication ([#20347](https://github.com/JiRaska/open-bank-oss/issues/20347)) ([7a9ad11](https://github.com/JiRaska/open-bank-oss/commit/7a9ad117994120e3c9c38f6cf4cf98b06487d979))
+* **tax-reporting:** report missed deadlines and the returns that cannot be judged ([#20368](https://github.com/JiRaska/open-bank-oss/issues/20368)) ([b155408](https://github.com/JiRaska/open-bank-oss/commit/b15540879f28ccde3a1c517f237e6d65ad906e05))
+
+
+### Bug Fixes
+
+* **admin-ui:** measure the zone map's age against the caller's clock ([#20504](https://github.com/JiRaska/open-bank-oss/issues/20504)) ([bc58968](https://github.com/JiRaska/open-bank-oss/commit/bc58968d5c3a5dbd01b246f15098e162822ee0d0)), refs [#20503](https://github.com/JiRaska/open-bank-oss/issues/20503)
+* **admin-ui:** raise the content snapshot limit to 12 MiB ([#20491](https://github.com/JiRaska/open-bank-oss/issues/20491)) ([25288b0](https://github.com/JiRaska/open-bank-oss/commit/25288b0c3d3cb875db8dcaf622f2108fa0244fac)), refs [#20490](https://github.com/JiRaska/open-bank-oss/issues/20490)
+
+
+### Security
+
+* **admin-ui:** upgrade busybox in the runtime image ([#20358](https://github.com/JiRaska/open-bank-oss/issues/20358)) ([f1efa4d](https://github.com/JiRaska/open-bank-oss/commit/f1efa4d83503d503bdb7f55b0c6e25c172862d7e))
+* **legal-process:** reject and list pending admin elevations, verify them for other services ([#20353](https://github.com/JiRaska/open-bank-oss/issues/20353)) ([07145dc](https://github.com/JiRaska/open-bank-oss/commit/07145dcb0e73bbd2450ef4846afd3a9d213f29c3))
+
+## [6.10.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.9.0...admin-ui-v6.10.0) (2026-12-25)
+
+
+### Features
+
+* **vuln-intel-watcher:** keep triage notes private and show them in admin-ui ([#20324](https://github.com/JiRaska/open-bank-oss/issues/20324)) ([91f2d0e](https://github.com/JiRaska/open-bank-oss/commit/91f2d0e6fed1f3771010c33e4648523c154d3e63))
+
+
+### Bug Fixes
+
+* **admin-ui:** count PostgreSQL pins from the registry mirror ([#20459](https://github.com/JiRaska/open-bank-oss/issues/20459)) ([f812830](https://github.com/JiRaska/open-bank-oss/commit/f812830907601968706da3a93b708f215df6120c))
+* **admin-ui:** offer account products when the catalog also sells loans ([#20426](https://github.com/JiRaska/open-bank-oss/issues/20426)) ([7523e8a](https://github.com/JiRaska/open-bank-oss/commit/7523e8a854b17ddc1f56a74e0f8fc85f01e11336)), refs [#20423](https://github.com/JiRaska/open-bank-oss/issues/20423)
+
 ## [6.9.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.8.1...admin-ui-v6.9.0) (2026-12-24)
 
 

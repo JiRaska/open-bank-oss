@@ -88,7 +88,7 @@ spec:
           # the PVCs need no migration) and proxies docker.io, quay.io and ghcr.io
           # as uid 1000. Like 2.8.3, it exits at startup if the upstream is
           # unreachable (auth-challenge ping); kubelet restarts it with backoff.
-          image: docker.io/library/registry:3.1.4@sha256:5899cc96578f6bebce9d7cf8a910ced5f15b42ca5914544d2552ba8e89cfb92a
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/library/registry@sha256:bbf0ff9bcfbf501f5cd32f84a402e5cf2161c170e06d7a845cee299dada4b982
           ports:
             - containerPort: 5000
           env:
@@ -216,7 +216,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: registry
-          image: docker.io/library/registry:3.1.4@sha256:5899cc96578f6bebce9d7cf8a910ced5f15b42ca5914544d2552ba8e89cfb92a
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/library/registry@sha256:bbf0ff9bcfbf501f5cd32f84a402e5cf2161c170e06d7a845cee299dada4b982
           ports:
             - containerPort: 5001
           env:
@@ -319,7 +319,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: registry
-          image: docker.io/library/registry:3.1.4@sha256:5899cc96578f6bebce9d7cf8a910ced5f15b42ca5914544d2552ba8e89cfb92a
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/library/registry@sha256:bbf0ff9bcfbf501f5cd32f84a402e5cf2161c170e06d7a845cee299dada4b982
           ports:
             - containerPort: 5002
           env:

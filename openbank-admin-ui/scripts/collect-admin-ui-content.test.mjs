@@ -186,7 +186,8 @@ test('documentation collection stops at its aggregate source budget before readi
     calls++
     return path.endsWith('feature-flags.yaml') ? readBoundedSourceFile(repo, path) : 'x'.repeat(256 * 1024)
   } }), /sources exceed size limit/)
-  assert.ok(calls < 40)
+  // 256 KiB per document, plus the few feature-flag files read first.
+  assert.ok(calls < ADMIN_UI_CONTENT_MAX_BYTES / (256 * 1024) + 8)
 })
 
 
