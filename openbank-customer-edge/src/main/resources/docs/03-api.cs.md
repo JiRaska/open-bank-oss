@@ -21,6 +21,10 @@ Kontrakt **je** formalizován v `openapi.yaml`. URL prefix je `/customer/v1` (po
 
 Lazy autentizace (`quarkus.http.auth.proactive=false`) drží veřejnou cestu skutečně anonymní, zatímco všechny ostatní cesty stále 401 bez platného zákaznického tokenu.
 
+## Důvody odmítnutí
+
+Odpověď o platbě ukazuje důvod odmítnutí jen tehdy, když s ním zákazník může něco udělat: `INSUFFICIENT_FUNDS`, `INVALID_ACCOUNT_NUMBER`, `INVALID_BANK_CODE`, `BENEFICIARY_ACCOUNT_CLOSED`, `INVALID_IBAN`, `INVALID_BIC`, `AMOUNT_LIMIT_EXCEEDED` nebo `TECHNICAL_ERROR`. Každý jiný důvod, i ten, který platební služba přidá později, se čte jako `DECLINED`. Podrobnosti a provozní pole platební služby (`submittedAt`, `updatedAt`, `aggregateRevision` a podobná) se vynechávají. Platí to pro všechny platební služby včetně tuzemských plateb. Odmítnutý požadavek (4xx) si ponechává podrobnosti validace jednotlivých polí; chybový text, který jmenuje neuvedený důvod nebo kontrolu, zní `The request was not accepted`.
+
 ## Idempotence
 
 Edge idempotenční klíče **neukládá**. U cest, jejichž upstream klíč vyžaduje, se hlavička `Idempotency-Key` od volajícího přeposílá:

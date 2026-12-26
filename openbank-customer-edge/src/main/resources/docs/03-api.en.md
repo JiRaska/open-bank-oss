@@ -25,6 +25,10 @@ Lazy authentication (`quarkus.http.auth.proactive=false`) keeps the public route
 
 The customer token is **not** forwarded. The edge fetches a service-account token via `client_credentials` against the operator `openbank` realm (`openbank-edge` client; secret supplied at runtime via `OPENBANK_UPSTREAM_CLIENT_SECRET`) and passes the caller's party via the `X-Customer-Party-Id` header.
 
+## Reject reasons
+
+A payment answer shows a reject reason only when the customer can act on it: `INSUFFICIENT_FUNDS`, `INVALID_ACCOUNT_NUMBER`, `INVALID_BANK_CODE`, `BENEFICIARY_ACCOUNT_CLOSED`, `INVALID_IBAN`, `INVALID_BIC`, `AMOUNT_LIMIT_EXCEEDED` or `TECHNICAL_ERROR`. Any other reason, including one added to a rail later, reads `DECLINED`. Details and the rail's processing fields (`submittedAt`, `updatedAt`, `aggregateRevision` and similar) are left out. This holds for every rail, domestic included. A refused request (4xx) keeps its field-level validation details; an error text that names an unlisted reason or a control reads `The request was not accepted`.
+
 ## Idempotency
 
 The edge does **not** store idempotency keys. For routes whose upstream requires one, the caller's `Idempotency-Key` header is forwarded:

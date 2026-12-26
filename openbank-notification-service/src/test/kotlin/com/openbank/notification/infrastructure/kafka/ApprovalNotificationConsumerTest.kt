@@ -156,6 +156,22 @@ class ApprovalNotificationConsumerTest {
     }
 
     @Test
+    fun `a failed release is told without the producer's reason`() {
+        run(
+            event {
+                put("type", "PAYMENT_RELEASE_FAILED")
+                put("reason", "rail answered 400: internal")
+            },
+        )
+
+        assertThat(captured()).isNotEmpty().allSatisfy { req ->
+            assertThat(req.template).isEqualTo(NotificationTemplate.PAYMENT_RELEASE_FAILED)
+            assertThat(req.variables).doesNotContainKey("reason")
+            assertThat(req.variables.values).noneMatch { "internal" in it }
+        }
+    }
+
+    @Test
     fun `APPROVAL_SIGNED and PAYMENT_RELEASED are read and deliberately not notified`() {
         run(event { put("type", "APPROVAL_SIGNED") })
         run(event { put("type", "PAYMENT_RELEASED") })
