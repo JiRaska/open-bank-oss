@@ -23,7 +23,7 @@ spec:
       labelSelector:
         matchLabels:
           cnpg.io/cluster: factoring-db
-  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-dpkg-20261223@sha256:c702ea6f4b11bb3f2aff57963d6d0d23b10813f02eac915429cc5fa4aaca977a
+  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-tar-20261226@sha256:29708d7dbcc2a8b45f1d2f04e684696fccf323bc185708f94e0361819313404e
   storage:
     storageClass: gp3
     size: 2Gi
