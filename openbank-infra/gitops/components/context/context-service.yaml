@@ -14,7 +14,7 @@ spec:
   selector: { matchLabels: { app.kubernetes.io/name: context-service } }
   template:
     metadata:
-      annotations: { openbank.tech/policy-checksum: "712705b16158e696" }
+      annotations: { openbank.tech/policy-checksum: "60318a6cc92fe738" }
       labels: { app.kubernetes.io/name: context-service, app.kubernetes.io/part-of: context }
     spec:
       securityContext:
@@ -83,7 +83,7 @@ spec:
             - { name: kafka-ca, mountPath: /mnt/kafka-ca, readOnly: true }
             - { name: msg-override, mountPath: /mnt/msg-config, readOnly: true }
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.23.3
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
           args: [run, --server, --addr=0.0.0.0:8181, --bundle, /bundle]
           ports: [{ name: opa, containerPort: 8181 }]
           readinessProbe: { httpGet: { path: "/health?bundles=true", port: opa }, initialDelaySeconds: 5 }

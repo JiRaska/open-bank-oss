@@ -25,7 +25,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-interest-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "1a4cf791ccb94729"
+        openbank.tech/policy-checksum: "4aa91dcd8e7ec864"
     spec:
       # ADR-0352: a dedicated ServiceAccount so OpenBao's kubernetes-auth role binds to THIS
       # workload, not to every pod running as `default` in the namespace.
@@ -39,7 +39,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: interest-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-interest-service:sandbox-ce7150b5@sha256:c1256285b75f7d41ae75f8dbc65fa6b48704bfd077ad4b4783800de42b6bc438
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-interest-service:sandbox-74dccb6e@sha256:abcaeeb16cb8dadf0179e5469fe65e76099a12ea09cdcd12f84599a8777867e1
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8125}
@@ -209,7 +209,7 @@ spec:
         # data.openbank.rest.allow for all @Authorize-annotated endpoints in interest-service
         # (interest.*). Bundle mounted from interest-opa-bundle ConfigMap (gen-interest-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.23.3
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
           imagePullPolicy: IfNotPresent
           args:
             - run

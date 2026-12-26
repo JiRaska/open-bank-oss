@@ -477,11 +477,7 @@ class AccountService(
         )
 
         notifyCustomer("account frozen") {
-            notificationRequestPort.notifyAccountFrozen(
-                updated.partyId,
-                updated.accountNumber.value,
-                command.reason,
-            )
+            notificationRequestPort.notifyAccountFrozen(updated.partyId, updated.accountNumber.value)
         }
         return updated
     }

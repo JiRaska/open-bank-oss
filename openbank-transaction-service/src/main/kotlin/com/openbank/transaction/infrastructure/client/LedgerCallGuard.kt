@@ -4,6 +4,8 @@
 
 package com.openbank.transaction.infrastructure.client
 
+import com.openbank.libs.resilience.ResilienceProfile
+import com.openbank.libs.resilience.ResilienceProfiles
 import com.openbank.libs.synthetic.SyntheticTaint
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
@@ -42,6 +44,32 @@ class LedgerCallGuard(@RestClient private val ledgerClient: LedgerRestClient) {
         request.journal.idempotencyKey,
         SyntheticTaint.TRUE_VALUE.takeIf { request.synthetic },
     )
+
+    /**
+     * The posting of a dispute refund: one bounded attempt whose answer reaches the caller as the
+     * ledger gave it, because a final refusal hands the refund to staff. Any other failure is retried
+     * by the workflow, with a growing pause and under the same idempotency key.
+     */
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "the workflow retries; a refusal must arrive unchanged")
+    @Timeout(2000)
+    fun postRefundJournal(request: PostJournalRequest, synthetic: Boolean): Uni<JournalResponse> = if (synthetic) {
+        ledgerClient.postSyntheticJournal(request, SyntheticTaint.headerValue())
+    } else {
+        ledgerClient.postJournal(request)
+    }
+
+    /** [postRefundJournal] for a refund with booking attribution. */
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "the workflow retries; a refusal must arrive unchanged")
+    @Timeout(2000)
+    fun postBookedRefundJournal(request: BookedJournalRequest): Uni<JournalResponse> = ledgerClient.postBookedJournal(
+        request,
+        request.journal.idempotencyKey,
+        SyntheticTaint.TRUE_VALUE.takeIf { request.synthetic },
+    )
+
+    @Retry(maxRetries = 2, delay = 300)
+    @Timeout(2000)
+    fun journalsOf(transactionId: UUID): Uni<List<JournalResponse>> = ledgerClient.getJournalsOf(transactionId)
 
     @Retry(maxRetries = 2, delay = 300)
     @Timeout(2000)

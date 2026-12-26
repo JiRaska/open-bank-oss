@@ -1006,6 +1006,18 @@
           }
         },
         {
+          "name": "vuln-intel-watcher-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "openbank-vuln-intel-watcher",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
           "name": "factoring-audience",
           "protocol": "openid-connect",
           "protocolMapper": "oidc-audience-mapper",
@@ -1937,6 +1949,52 @@
       ]
     },
     {
+      "clientId": "openbank-vuln-intel-watcher",
+      "fullScopeAllowed": false,
+      "name": "OpenBank Vuln Intel Watcher",
+      "description": "Agent identity for vuln-intel-watcher (ADR-0408 D4): client_credentials only, sub agent:vuln-intel-watcher, aud openbank-fetch-broker. Holds no realm role.",
+      "enabled": true,
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "protocol": "openid-connect",
+      "bearerOnly": false,
+      "defaultClientScopes": [],
+      "optionalClientScopes": [],
+      "secret": "__VULN_INTEL_WATCHER_CLIENT_SECRET__",
+      "protocolMappers": [
+        {
+          "name": "agent-subject",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "sub",
+            "claim.value": "agent:vuln-intel-watcher",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "fetch-broker-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "openbank-fetch-broker",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
       "clientId": "openbank-ledger-pension-co",
       "fullScopeAllowed": false,
       "name": "OpenBank Ledger (pension company)",
@@ -2018,7 +2076,7 @@
       "clientId": "openbank-psd2",
       "fullScopeAllowed": false,
       "name": "OpenBank PSD2 Service",
-      "description": "Per-service M2M client for psd2-service's AIS reads (account.read, transaction.search) (issue #15016). Holds ROLE_API only; its actions are granted by identity in the upstream OPA rego.",
+      "description": "Per-service M2M client for psd2-service: AIS reads plus the consent and SCA steps (issue #15016). Holds ROLE_API only; its actions are granted by identity in the upstream OPA rego. Enable it only as runbook 0009 describes.",
       "enabled": true,
       "publicClient": false,
       "standardFlowEnabled": false,

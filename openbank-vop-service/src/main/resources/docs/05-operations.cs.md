@@ -38,7 +38,8 @@ gh workflow run auto-deploy.yml -f services=vop-service
 |---|---|---|
 | `openbank.vop.domestic-iban-prefixes` | `CZ` | Prefixy zemí IBAN, na které umíme odpovědět sami. Cokoli jiného → `no_data`/`no_scheme_connectivity`. |
 | `openbank.vop.max-edit-distance` | `1` | Levenshteinův rozpočet pro `close_match` tolerantní k překlepu. |
-| `openbank.vop.rate-limit.requests-per-minute` | `60` | Na volajícího. |
+| `openbank.vop.rate-limit.requests-per-minute` | `60` | Na volajícího; u customer-edge na zákazníka. |
+| `openbank.vop.rate-limit.edge-total-per-minute` | `3000` | Všichni zákazníci edge dohromady. |
 | `openbank.vop.rate-limit.enabled` | `true` | Vypínat jen pro lokální vývoj. |
 
 ## Rate limit je bezpečnostní kontrola, ne řízení propustnosti
@@ -49,7 +50,7 @@ VoP pravdivě odpovídá „drží tohle jméno tenhle IBAN?“ komukoli autenti
 
 - **Nad Valkey, ne in-process** — vop-service běží ve více replikách; lokální čítač by útočníkovi dal `limit × repliky` a resetoval se při každém rolování podů.
 - **Fail CLOSED** — když je Valkey nedostupný, nemůžeme prokázat, že je volající pod limitem, takže 429. To **není** rozpor s fail-open VoP: 429 způsobí, že volající vykreslí `no_data`, a platba stejně projde s varováním.
-- **Zbytkové riziko:** limit je na *principal*. N spolupracujících principalů pořád zesílí N-krát; globální strop není. A platforma nemá WAF ani edge rate limiting vůbec ([audit](../../../../docs/audits/2026-07-16-platform-audit.md) §4.3), takže tohle je kontrola jen na aplikační vrstvě — omezí autentizovaného volajícího, ne objemový útok.
+- **Zbytkové riziko:** limit je na *principal*, u customer-edge na zákazníka. N spolupracujících principalů pořád zesílí N-krát; strop má jen edge jako celek. A platforma nemá WAF ani edge rate limiting vůbec ([audit](../../../../docs/audits/2026-07-16-platform-audit.md) §4.3), takže tohle je kontrola jen na aplikační vrstvě — omezí autentizovaného volajícího, ne objemový útok.
 
 ## SLO
 
@@ -76,7 +77,13 @@ Latenční SLO je to napjaté: jedno ověření je dvouskokové dohledání na k
 
 ### 429 napříč všemi
 
-Skoro jistě Valkey, ne zneužití — limiter selhává closed. Zkontrolujte `redis.payments.svc`. Plátci vidí `no_data` a můžou dál platit; expozice je, že po tu dobu je obrana proti enumeraci vypnutá.
+Nejdřív se podívejte na `openbank_vop_rate_limit_decisions_total` podle `outcome`:
+
+- `store_unavailable` ⇒ Valkey; limiter selhává closed. Zkontrolujte `redis.payments.svc`.
+- `edge_total_throttled` ⇒ volání z customer edge dohromady překročila `edge-total-per-minute`. Ověření není do konce té minuty dostupné a platby pokračují s varováním. Než limit zvýšíte, ověřte, že je provoz skutečný.
+- `throttled` ⇒ jednotliví volající nebo zákazníci nad vlastním limitem.
+
+Plátci vidí `no_data` a můžou dál platit. Obrana proti enumeraci zůstává zapnutá, protože limiter odmítá; po tu dobu chybí samotné ověření příjemce.
 
 ### Stížnost na `close_match` („ukázalo to špatné jméno“)
 

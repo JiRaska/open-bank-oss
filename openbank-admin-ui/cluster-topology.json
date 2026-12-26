@@ -1,12 +1,12 @@
 {
   "schema": "openbank.cluster-topology/v1",
   "source": "derived (GitOps apps + manifests + a representative Dockerfile + Deployment securityContext) — ADR-0081",
-  "generatedAt": "2026-12-24T07:21:58.000Z",
-  "inputFingerprint": "sha256:e6b691e89856448f8700ba7e3657bb9a93a9cc559aa427b284cbde38ed35741f",
+  "generatedAt": "2026-12-24T07:08:55.000Z",
+  "inputFingerprint": "sha256:4ecac95fb5feedaee65cbbbdbb266b75d3a4bc31d97049c8b1013368196735ab",
   "counts": {
-    "namespaces": 93,
+    "namespaces": 94,
     "networkPolicies": 189,
-    "externalSecrets": 296,
+    "externalSecrets": 294,
     "clusterPolicies": 0
   },
   "groups": [
@@ -885,6 +885,15 @@
       "declared": true
     },
     {
+      "name": "vuln-intel-watcher",
+      "group": "domain",
+      "role": {
+        "cs": "vuln-intel-watcher",
+        "en": "vuln-intel-watcher"
+      },
+      "declared": true
+    },
+    {
       "name": "wealth",
       "group": "domain",
       "role": {
@@ -1041,12 +1050,12 @@
         "en": "A time-locked vault — passwords never sit in the code."
       },
       "summary": {
-        "cs": "OpenBao drží tajemství; 296 ExternalSecret je sype do k8s. Žádný secret v gitu.",
-        "en": "OpenBao holds the secrets; 296 ExternalSecrets feed them into k8s. No secret in git."
+        "cs": "OpenBao drží tajemství; 294 ExternalSecret je sype do k8s. Žádný secret v gitu.",
+        "en": "OpenBao holds the secrets; 294 ExternalSecrets feed them into k8s. No secret in git."
       },
       "controls": [
         "OpenBao",
-        "External Secrets (296)",
+        "External Secrets (294)",
         "KMS unseal"
       ],
       "adr": [
@@ -1192,8 +1201,8 @@
         "en": "Technical separation of workloads and legal entities"
       },
       "reality": {
-        "cs": "93 namespaců",
-        "en": "93 namespaces"
+        "cs": "94 namespaců",
+        "en": "94 namespaces"
       },
       "status": "live"
     },
@@ -1252,8 +1261,8 @@
         "en": "OpenBao + ESO, nothing in git"
       },
       "reality": {
-        "cs": "296 ExternalSecret",
-        "en": "296 ExternalSecrets"
+        "cs": "294 ExternalSecret",
+        "en": "294 ExternalSecrets"
       },
       "status": "live"
     },

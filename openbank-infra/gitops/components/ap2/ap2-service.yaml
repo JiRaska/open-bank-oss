@@ -39,7 +39,7 @@ spec:
       annotations:
         # Roll the pod when the OPA policy bundle changes (subPath mounts don't hot-reload).
         # Kept in sync by gen-ap2-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "2a381a8c99e46e56"
+        openbank.tech/policy-checksum: "abaa1d3267f86c46"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -148,7 +148,7 @@ spec:
         # httpGet probes reach /health (the image is scratch — no shell for an exec probe);
         # reachability is fenced by the pod network, and OPA serves only policy decisions.
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.23.3
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
           imagePullPolicy: IfNotPresent
           args:
             - run

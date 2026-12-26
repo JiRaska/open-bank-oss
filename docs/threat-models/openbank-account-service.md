@@ -1667,3 +1667,10 @@ Propose, decide and cancel already required the header. No new endpoint, role, o
 ## 2026-12-24 — psd2-service reads accounts for AIS (#15016)
 
 A new named reader, `service-account-openbank-psd2` (`ROLE_API` only), gets `account.read`: account by IBAN, account by id and its balance. It gets no list, search or write, and `account_rest_ext_test.rego` checks that every other action is denied to it. The network allow-list admits the `psd2` namespace. **Information disclosure:** this service does not see the PSU's consent, so it cannot limit psd2 to consented accounts; psd2-service does that before it asks (see its threat model). The residual is that a compromised psd2-service could read any account whose id or IBAN it knows, but could neither enumerate the book nor change anything.
+
+## 2026-12-24 — Customer text for a frozen account
+
+The notification request for a frozen account carries the account number only. The customer learns that
+the account is frozen and whom to contact, in one text for every freeze that notifies. The reason stays on
+`AccountStatusChanged` for staff and audit. No new endpoint, role, data store or network edge. Evidence:
+`KafkaNotificationRequestPublisherTest`, `AccountServiceLifecycleTest`.

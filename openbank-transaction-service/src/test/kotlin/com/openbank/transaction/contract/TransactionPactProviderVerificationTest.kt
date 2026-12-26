@@ -138,7 +138,10 @@ class TransactionPactProviderVerificationTest {
     }
 
     @State(BILLING_RECORD_ONLY_STATE)
-    fun statePostedBillingFeeJournal() = BillingRecordOnlyPactFixture.postedJournal()
+    fun statePostedBillingFeeJournal() {
+        PactTransactionSeed.resetBillingRecordOnly(dataSource)
+        BillingRecordOnlyPactFixture.postedJournal()
+    }
 
     /**
      * Serves the negative-auth interactions of the interest, sdd, sepa-payment and swift pacts.

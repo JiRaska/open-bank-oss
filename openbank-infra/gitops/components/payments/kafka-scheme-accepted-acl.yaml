@@ -239,6 +239,19 @@ spec:
       - resource: { type: topic, name: openbank.dlq.transaction-service.account-booking-in, patternType: literal }
         operations: [Write, Describe]
         host: "*"
+      # Refunds of unauthorised payments (#15759): requests in, outcomes out.
+      - resource: { type: topic, name: openbank.dispute.events, patternType: literal }
+        operations: [Read, Describe]
+        host: "*"
+      - resource: { type: group, name: transaction-dispute-refund, patternType: literal }
+        operations: [Read]
+        host: "*"
+      - resource: { type: topic, name: openbank.dlq.transaction-service.dispute-refund-requests-in, patternType: literal }
+        operations: [Write, Describe]
+        host: "*"
+      - resource: { type: topic, name: openbank.transactions.dispute-refund.outcome, patternType: literal }
+        operations: [Write, Describe]
+        host: "*"
 ---
 # ── clearing-service (#2665 Tier 1) ─────────────────────────────────────────
 # Produces openbank.clearing.batch.event (net settlement obligations to ledger) and — ADR-0281 —

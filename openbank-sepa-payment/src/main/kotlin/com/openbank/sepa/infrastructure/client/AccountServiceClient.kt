@@ -18,6 +18,7 @@ import jakarta.ws.rs.core.MediaType
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.util.UUID
+import kotlin.coroutines.cancellation.CancellationException
 
 @Path("/api/v1/accounts")
 @Produces(MediaType.APPLICATION_JSON)
@@ -64,6 +65,9 @@ class AccountServiceClient(
         val token = oidcClient.get().tokens.awaitSuspending().accessToken
         val dto = httpClient.getById("Bearer $token", accountId.toString()).awaitSuspending()
         UUID.fromString(dto.partyId)
+    } catch (ex: CancellationException) {
+        // A cancelled lookup is not an unresolved party: null would open the case with the account id.
+        throw ex
     } catch (ex: jakarta.ws.rs.WebApplicationException) {
         if (ex.response.status != HTTP_NOT_FOUND) {
             log.warnf(ex, "Party lookup for account %s failed with HTTP %d", accountId, ex.response.status)
