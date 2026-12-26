@@ -141,7 +141,7 @@ Several upstreams scope only by `accountId` (the party header is advisory there)
 
 The lookup gives up after one second. When it fails, the request goes on and `openbank_edge_closed_party_lookup_failed_total` grows; `CustomerEdgeClosedPartyLookupFailing` fires after ten minutes. `CLOSED` is cached for good, any other status for five minutes per replica.
 
-**Known limitation:** `getChallenge` is not ownership-checked at the edge (opaque challenge id, no sensitive data beyond status/method/expires) — tracked in the threat model. Full OPA-sidecar enforcement is an ADR-0034 fleet-sweep follow-up (ADR-0065 §3).
+A customer reads only their own SCA challenge; any other id answers `404`. **Known limitation:** full OPA-sidecar enforcement is an ADR-0034 fleet-sweep follow-up (ADR-0065 §3).
 
 ## Principles
 

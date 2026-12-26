@@ -141,7 +141,7 @@ Některé upstreamy omezují jen podle `accountId` (party hlavička je tam jen p
 
 Dotaz se vzdá po jedné sekundě. Když selže, požadavek pokračuje a roste `openbank_edge_closed_party_lookup_failed_total`; po deseti minutách se spustí `CustomerEdgeClosedPartyLookupFailing`. `CLOSED` se drží v cache natrvalo, jiný stav pět minut na repliku.
 
-**Známé omezení:** `getChallenge` není na edge kontrolován na vlastnictví (neprůhledné id challenge, žádná citlivá data kromě status/method/expires) — sledováno v threat modelu. Plné vynucení přes OPA sidecar je follow-up fleet sweepu ADR-0034 (ADR-0065 §3).
+Zákazník čte jen vlastní SCA challenge; na jiné id je odpověď `404`. **Známé omezení:** plné vynucení přes OPA sidecar je follow-up fleet sweepu ADR-0034 (ADR-0065 §3).
 
 ## Principy
 
