@@ -36,33 +36,53 @@ ADD --checksum=sha256:b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077
     https://repo1.maven.org/maven2/com/google/guava/guava/33.7.2-jre/guava-33.7.2-jre.jar /jars/
 RUN chmod 0644 /jars/*.jar
 
-FROM registry.access.redhat.com/ubi9/ubi-minimal:9.9@sha256:66d1fdeeb28ccb47a769750494fddba2b23ddbca7dc3958f67ede3ff1d501b3d AS rpm
+# The upstream image has no working rpm, so its file system is edited from a UBI stage
+# of the same release and copied out whole.
+FROM quay.io/strimzi/kafka:1.4.0-kafka-4.3.2@sha256:a6510260e8b84b20c240a6bf5c3f0c16649b1234623aa7b7b7d14a1e0b3f97c3 AS upstream
 
-FROM quay.io/strimzi/kafka:1.4.0-kafka-4.3.2@sha256:a6510260e8b84b20c240a6bf5c3f0c16649b1234623aa7b7b7d14a1e0b3f97c3
+FROM registry.access.redhat.com/ubi9/ubi-minimal:9.9@sha256:66d1fdeeb28ccb47a769750494fddba2b23ddbca7dc3958f67ede3ff1d501b3d AS rootfs
 ARG STRIMZI_KAFKA_VERSION
-USER 0
-COPY --from=jars /jars/guava-33.7.2-jre.jar /opt/kafka/libs/
-COPY --from=exporter --chmod=0755 /out/kafka_exporter /opt/kafka-exporter/kafka_exporter
-COPY --from=rpm /usr/bin/rpm /usr/bin/rpm
-RUN set -eu; \
-    test "${STRIMZI_KAFKA_VERSION}" = "${STRIMZI_VERSION}-kafka-${KAFKA_VERSION}"; \
-    rm -r /opt/cruise-control; \
-    rm /opt/kafka/libs/guava-33.5.0-android.jar; \
-    rm /opt/sova/libs/org.xerial.snappy.snappy-java-1.1.10.7.jar /opt/sova/libs/at.yawk.lz4.lz4-java-1.11.2.jar; \
-    cp /opt/kafka/libs/snappy-java-1.1.10.11.jar /opt/sova/libs/org.xerial.snappy.snappy-java-1.1.10.11.jar; \
-    cp /opt/kafka/libs/lz4-java-1.11.4.jar /opt/sova/libs/at.yawk.lz4.lz4-java-1.11.4.jar; \
-    test -e "/opt/kafka/libs/kafka-clients-${KAFKA_VERSION}.jar"; \
-    unused=""; \
-    for p in tar cracklib cracklib-dicts dbus dbus-broker dbus-common dbus-libs \
-             systemd systemd-libs systemd-pam systemd-rpm-macros pam \
-             util-linux util-linux-core libsmartcols libmount libblkid libfdisk libuuid \
-             cups-libs avahi-libs alsa-lib; do \
-      if rpm -q "$p" >/dev/null 2>&1; then unused="$unused $p"; fi; \
-    done; \
-    echo "removing:$unused"; \
-    if [ -n "$unused" ]; then rpm -e --nodeps --noscripts $unused; fi; \
-    rpm -qa | sort; \
-    rm /usr/bin/rpm
+COPY --from=upstream / /rootfs/
+COPY --from=jars /jars/guava-33.7.2-jre.jar /rootfs/opt/kafka/libs/
+COPY --from=exporter --chmod=0755 /out/kafka_exporter /rootfs/opt/kafka-exporter/kafka_exporter
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+RUN cd /rootfs/opt; \
+    rm -r cruise-control; \
+    rm kafka/libs/guava-33.5.0-android.jar; \
+    rm sova/libs/org.xerial.snappy.snappy-java-1.1.10.7.jar sova/libs/at.yawk.lz4.lz4-java-1.11.2.jar; \
+    cp kafka/libs/snappy-java-1.1.10.11.jar sova/libs/org.xerial.snappy.snappy-java-1.1.10.11.jar; \
+    cp kafka/libs/lz4-java-1.11.4.jar sova/libs/at.yawk.lz4.lz4-java-1.11.4.jar; \
+    test -e "kafka/libs/kafka-clients-${STRIMZI_KAFKA_VERSION##*-}.jar"
+RUN rpm --root /rootfs -qa --qf '%{NAME}\n' | sort -u > /tmp/before; \
+    test "$(wc -l < /tmp/before)" -gt 50; \
+    printf '%s\n' tar cracklib cracklib-dicts dbus dbus-broker dbus-common dbus-libs \
+      systemd systemd-libs systemd-pam systemd-rpm-macros pam \
+      util-linux util-linux-core libsmartcols libmount libblkid libfdisk libuuid \
+      cups-libs avahi-libs alsa-lib | sort > /tmp/unused; \
+    comm -12 /tmp/before /tmp/unused > /tmp/remove; \
+    test -s /tmp/remove; \
+    echo "removing: $(tr '\n' ' ' < /tmp/remove)"; \
+    xargs rpm --root /rootfs -e --nodeps --noscripts < /tmp/remove; \
+    rpm --root /rootfs -qa --qf '%{NAME}\n' | sort -u > /tmp/after; \
+    test -z "$(comm -12 /tmp/after /tmp/unused)"; \
+    test ! -e /rootfs/usr/bin/tar; \
+    echo "remaining: $(tr '\n' ' ' < /tmp/after)"
+
+FROM scratch
+COPY --from=rootfs /rootfs/ /
+# The environment of the upstream image, which a copied file system does not carry.
+ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    JAVA_HOME=/usr/lib/jvm/jre-25 \
+    KAFKA_HOME=/opt/kafka \
+    KAFKA_VERSION=4.3.2 \
+    STRIMZI_VERSION=1.4.0 \
+    KAFKA_EXPORTER_HOME=/opt/kafka-exporter \
+    SOVA_HOME=/opt/sova \
+    JMX_EXPORTER_HOME=/opt/prometheus-jmx-exporter
+WORKDIR /opt/kafka
+CMD ["/bin/sh"]
+ARG STRIMZI_KAFKA_VERSION
+RUN test "${STRIMZI_KAFKA_VERSION}" = "${STRIMZI_VERSION}-kafka-${KAFKA_VERSION}"
 USER 1001
 # The runtime user must still be able to start every program this image is used for.
 RUN set -eu; \
