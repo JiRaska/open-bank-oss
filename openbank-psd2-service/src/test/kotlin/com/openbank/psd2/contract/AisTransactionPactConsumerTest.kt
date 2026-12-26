@@ -29,7 +29,10 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import java.net.URI
+import java.time.Instant
 import java.time.LocalDate
+import java.util.Date
+import java.util.TimeZone
 import java.util.UUID
 
 /**
@@ -64,7 +67,8 @@ class AisTransactionPactConsumerTest {
                     t.stringValue("currencyCode", "CZK")
                     t.stringValue("bookingDate", "2026-01-15")
                     // Where the next page starts; without it a list could not be continued.
-                    t.datetime("initiatedAt", "yyyy-MM-dd'T'HH:mm:ss'Z'")
+                    // Explicit example and zone: the default example follows the machine's timezone.
+                    t.datetime("initiatedAt", "yyyy-MM-dd'T'HH:mm:ss'Z'", INITIATED_AT, UTC)
                     t.stringType("description", "pact portability fixture")
                 }
             }.build(),
@@ -133,5 +137,7 @@ class AisTransactionPactConsumerTest {
         /** TransactionPactFolderProviderVerificationTest's seeded account and transaction. */
         const val ACCOUNT_ID = "77777777-8888-4999-aaaa-bbbbbbbbbbbb"
         const val TRANSACTION_ID = "88888888-9999-4aaa-bbbb-cccccccccccc"
+        val INITIATED_AT: Date = Date.from(Instant.parse("2026-01-15T10:00:00Z"))
+        val UTC: TimeZone = TimeZone.getTimeZone("UTC")
     }
 }

@@ -40,19 +40,11 @@
               "currencyCode": "CZK",
               "description": "pact portability fixture",
               "id": "88888888-9999-4aaa-bbbb-cccccccccccc",
-              "initiatedAt": "2000-01-31T13:00:00Z",
+              "initiatedAt": "2026-01-15T10:00:00Z",
               "status": "COMPLETED",
               "targetAccountId": "77777777-8888-4999-aaaa-bbbbbbbbbbbb"
             }
           ]
-        },
-        "generators": {
-          "body": {
-            "$.data[*].initiatedAt": {
-              "format": "yyyy-MM-dd'T'HH:mm:ss'Z'",
-              "type": "DateTime"
-            }
-          }
         },
         "headers": {
           "Content-Type": "application/json"
