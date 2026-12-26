@@ -9,3 +9,4 @@
 1 openbank-infra/gitops/components/infra-vuln-scanner/infra-vuln-scanner.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/lending/redis.yaml|valkey/valkey
 1 openbank-infra/gitops/components/temporal/temporal-helmrelease.yaml|helm:spec.source.helm.server.image
+1 openbank-infra/gitops/dr-restore-templates/cnpg-recovery-cluster.yaml.tmpl|cloudnative-pg/postgresql
