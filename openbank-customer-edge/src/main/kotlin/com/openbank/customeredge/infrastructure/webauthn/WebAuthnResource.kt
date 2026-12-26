@@ -5,6 +5,9 @@
 package com.openbank.customeredge.infrastructure.webauthn
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.customeredge.infrastructure.rest.ClosedPartyAllowed
+import com.openbank.customeredge.infrastructure.rest.ClosedPartyGuard
+import com.openbank.customeredge.infrastructure.rest.CustomerEdgeResource
 import com.webauthn4j.WebAuthnManager
 import com.webauthn4j.converter.AttestedCredentialDataConverter
 import com.webauthn4j.converter.util.ObjectConverter
@@ -66,6 +69,7 @@ class WebAuthnResource(
     private val keycloakClient: WebAuthnKeycloakClient,
     private val deviceSessions: DeviceSessionStore,
     private val jsonMapper: ObjectMapper,
+    private val closedParties: ClosedPartyGuard,
 ) {
 
     @ConfigProperty(name = "openbank.webauthn.rp-id", defaultValue = "open-bank.tech")
@@ -88,6 +92,7 @@ class WebAuthnResource(
     fun registerBegin(@HeaderParam("Authorization") authorization: String?): Response {
         val partyId = authorizedEnroller(authorization)?.partyId
             ?: return unauthorized("Invalid or expired enrollment credential")
+        closedParties.refusalFor(partyId)?.let { return it }
 
         val challenge = randomBytes()
         challengeStore.save(Base64UrlUtil.encodeToString(challenge), PURPOSE_REGISTRATION)
@@ -114,6 +119,7 @@ class WebAuthnResource(
         val enroller = authorizedEnroller(authorization)
             ?: return unauthorized("Invalid or expired enrollment credential")
         val partyId = enroller.partyId
+        closedParties.refusalFor(partyId)?.let { return it }
 
         val clientDataJsonBytes = Base64UrlUtil.decode(request.clientDataJson)
         val challenge = extractChallenge(clientDataJsonBytes)
@@ -225,6 +231,7 @@ class WebAuthnResource(
             Log.warnf(e, "authComplete: assertion verification failed for credential=%s", credentialIdB64)
             return unauthorized("Assertion verification failed")
         }
+        closedParties.refusalFor(stored.partyId)?.let { return it }
 
         if (!credentialStore.recordAssertion(stored, counter)) {
             return unauthorized("Credential changed during authentication")
@@ -255,6 +262,9 @@ class WebAuthnResource(
             ?: return Response.status(Response.Status.UNAUTHORIZED)
                 .entity(mapOf("error" to "invalid_device_session")).build()
         val (accessToken, refreshToken) = keycloakClient.impersonate(keycloakUserId)
+        // The device session names no party, so the party is read from the token it would hand out.
+        // The device session is already consumed and is not renewed for a closed party.
+        closedParties.refusalFor(partyOf(accessToken))?.let { return it }
         val rotated = deviceSessions.issue(keycloakUserId)
         return Response.ok(TokenPairDto(accessToken, refreshToken, rotated)).build()
     }
@@ -267,6 +277,7 @@ class WebAuthnResource(
      */
     @POST
     @Path("/session/revoke")
+    @ClosedPartyAllowed // it can only end a session
     @Blocking
     fun sessionRevoke(request: SessionRefreshRequestDto): Response {
         deviceSessions.revoke(request.deviceSessionId)
@@ -310,6 +321,12 @@ class WebAuthnResource(
      * must be reused rather than re-created.
      */
     private data class Enroller(val partyId: String, val existingKeycloakUserId: String?)
+
+    /** The party of a token this class has just received from Keycloak; the signature needs no second check. */
+    private fun partyOf(accessToken: String): String? = runCatching {
+        val claims = jsonMapper.readTree(Base64UrlUtil.decode(accessToken.split('.')[1]))
+        CustomerEdgeResource.resolvePartyIdClaim(claims.path("party_id").asText(null), claims.path("sub").asText(null))
+    }.getOrNull()
 
     private fun extractChallenge(clientDataJsonBytes: ByteArray): String? = runCatching {
         jsonMapper.readTree(clientDataJsonBytes).get("challenge")?.asText()

@@ -96,29 +96,44 @@ object OutboxSql {
      * whereas binding a `UUID[]` through Hibernate Reactive's Vert.x parameter binder is not
      * something Phase 1 could prove without a booted service. The plan is identical — a unique
      * index probe per id — and the transaction count is what D6 is about.
+     *
+     * Accepts every status but SENT. The broker has the event, so SENT is the truth even if another
+     * dispatcher reclaimed the row and left it DISPATCHING, FAILED or DEAD; a second acknowledgement
+     * must not count another attempt or move the retention clock.
      */
     fun markSentBatch(shape: OutboxTableShape): String =
         "UPDATE ${shape.table} SET status = :sent, ${shape.sentAtColumn} = :now, updated_at = :now, " +
-            "attempt_count = attempt_count + 1, last_error = NULL WHERE event_id IN (:ids)"
+            "attempt_count = attempt_count + 1, last_error = NULL WHERE event_id IN (:ids) AND status <> :sent"
 
-    /** First half of `markFailed`: lock the row and read the attempt count the policy needs. */
+    /**
+     * First half of `markFailed`: lock the row and read the attempt count the policy needs. No row
+     * means there is nothing to fail: a late failure must not reopen SENT or DEAD. Postgres
+     * re-checks the predicate after waiting for the lock, and the lock covers [markFailed].
+     */
     fun lockForFailure(shape: OutboxTableShape): String =
-        "SELECT attempt_count FROM ${shape.table} WHERE event_id = :eventId FOR UPDATE"
+        "SELECT attempt_count FROM ${shape.table} WHERE event_id = :eventId " +
+            "AND status IN (:pending, :failed, :dispatching) FOR UPDATE"
 
     /** Second half of `markFailed` (D4): the status and schedule are computed in Kotlin from [OutboxBackoff]. */
     fun markFailed(shape: OutboxTableShape): String =
         "UPDATE ${shape.table} SET status = :status, attempt_count = :attempts, last_error = :error, " +
             "updated_at = :now, next_attempt_at = :nextAttemptAt WHERE event_id = :eventId"
 
-    /** O(1) backlog on the partial index: PENDING + FAILED, the same set every v1 override counts. */
+    /**
+     * Backlog: every unsent row that is not DEAD, which is exactly the partial index's predicate.
+     * DISPATCHING counts because a batch abandoned on an unavailable broker stays claimed until the
+     * stale window passes, and an outage must not read as an empty outbox.
+     */
     fun countProcessable(shape: OutboxTableShape): String =
-        "SELECT count(*) FROM ${shape.table} WHERE status IN (:pending, :failed)"
+        "SELECT count(*) FROM ${shape.table} WHERE status IN (:pending, :failed, :dispatching)"
 
-    /** D10: `created_at` of the oldest row eligible right now, via the `(created_at, id)` partial index. */
+    /**
+     * D10: `created_at` of the oldest unsent, non-DEAD row, the first entry of the `(created_at, id)`
+     * partial index. Deliberately not [eligible]: a claim or a backoff does not make a row younger.
+     */
     fun oldestProcessable(shape: OutboxTableShape): String =
-        "SELECT o.${shape.orderColumn} FROM ${shape.table} o WHERE ${eligible(
-            "o",
-        )} ORDER BY o.${shape.orderColumn}, o.id LIMIT 1"
+        "SELECT o.${shape.orderColumn} FROM ${shape.table} o WHERE o.status IN (:pending, :failed, :dispatching) " +
+            "ORDER BY o.${shape.orderColumn}, o.id LIMIT 1"
 
     /** D8: batched retention; the caller loops until a short batch. */
     fun purgeSent(shape: OutboxTableShape): String =

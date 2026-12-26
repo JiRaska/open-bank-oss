@@ -4,9 +4,13 @@
 
 package com.openbank.dispute.infrastructure.persistence.mapper
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.dispute.domain.model.Dispute
 import com.openbank.dispute.domain.model.DisputeEvidence
+import com.openbank.dispute.domain.model.DisputeRefund
 import com.openbank.dispute.domain.model.DisputeTimelineEvent
+import com.openbank.dispute.domain.model.DisputeType
+import com.openbank.dispute.domain.model.RefundStatus
 import com.openbank.dispute.infrastructure.persistence.entity.DisputeEntity
 import com.openbank.dispute.infrastructure.persistence.entity.DisputeEvidenceEntity
 import com.openbank.dispute.infrastructure.persistence.entity.DisputeTimelineEntity
@@ -36,8 +40,46 @@ class DisputeMapper {
         it.chargebackAmount = d.chargebackAmount
         it.remediationOutcome = d.remediationOutcome
         it.remediationAmount = d.remediationAmount
+        applyRefund(it, d.refund)
         it.createdAt = d.createdAt
         it.updatedAt = d.updatedAt
+    }
+
+    fun applyRefund(e: DisputeEntity, refund: DisputeRefund?) {
+        e.refundStatus = refund?.status?.name
+        e.refundDueDate = refund?.dueDate
+        e.refundDecidedBy = refund?.decidedBy
+        e.refundApprovedBy = refund?.approvedBy
+        e.refundTransactionId = refund?.refundTransactionId
+        e.refundReason = refund?.reason
+        e.refundAttempt = refund?.attempt ?: 0
+        e.refundManualReference = refund?.manualReference
+        e.refundManualRecordedBy = refund?.manualRecordedBy
+        e.refundManualConfirmedBy = refund?.manualConfirmedBy
+        e.refundRevision = refund?.revision ?: 0
+        e.refundChangedBy = refund?.changedBy?.takeIf { it.isNotEmpty() }?.let(NAMES::writeValueAsString)
+    }
+
+    private fun refundOf(e: DisputeEntity): DisputeRefund? = e.refundDueDate?.let { dueDate ->
+        DisputeRefund(
+            status = RefundStatus.valueOf(checkNotNull(e.refundStatus)),
+            dueDate = dueDate,
+            decidedBy = e.refundDecidedBy,
+            approvedBy = e.refundApprovedBy,
+            refundTransactionId = e.refundTransactionId,
+            reason = e.refundReason,
+            attempt = e.refundAttempt,
+            manualReference = e.refundManualReference,
+            manualRecordedBy = e.refundManualRecordedBy,
+            manualConfirmedBy = e.refundManualConfirmedBy,
+            revision = e.refundRevision,
+            changedBy = e.refundChangedBy?.let { NAMES.readValue(it, Array<String>::class.java).toSet() }.orEmpty(),
+        )
+    } ?: if (e.disputeType == DisputeType.UNAUTHORIZED) {
+        // Never null for this type: a claim without a refund would be paid by nobody and counted by nothing.
+        DisputeRefund.ofEarlierDispute(e.status, e.filingDate)
+    } else {
+        null
     }
 
     fun toDomain(e: DisputeEntity) = Dispute(
@@ -62,6 +104,7 @@ class DisputeMapper {
         chargebackAmount = e.chargebackAmount,
         remediationOutcome = e.remediationOutcome,
         remediationAmount = e.remediationAmount,
+        refund = refundOf(e),
         createdAt = e.createdAt,
         updatedAt = e.updatedAt,
     )
@@ -111,4 +154,8 @@ class DisputeMapper {
         actor = e.actor,
         createdAt = e.createdAt,
     )
+
+    private companion object {
+        val NAMES = ObjectMapper()
+    }
 }

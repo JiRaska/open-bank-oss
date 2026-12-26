@@ -64,6 +64,9 @@ dependencies {
     compileOnly("jakarta.interceptor:jakarta.interceptor-api:2.2.0")
     compileOnly("jakarta.inject:jakarta.inject-api:2.0.1")
     compileOnly("org.eclipse.microprofile.config:microprofile-config-api:3.1.1")
+    // OidcClientRefreshMarginCustomizer (#20421) implements a SmallRye Config interface. quarkus-core
+    // brings the SmallRye Config version services run on, so there is no second version to keep in step.
+    compileOnly("io.quarkus:quarkus-core:${libs.versions.quarkus.asProvider().get()}")
     compileOnly("org.jboss.logging:jboss-logging:3.6.3.Final")
     compileOnly("io.quarkus:quarkus-redis-client:${libs.versions.quarkus.asProvider().get()}")
     compileOnly("io.smallrye.reactive:mutiny-kotlin:3.3.0")

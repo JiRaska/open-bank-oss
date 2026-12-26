@@ -239,12 +239,12 @@ data:
             },
             "overrides": []
           },
-          "description": "Share of instrumented outboxes with no pending or failed rows."
+          "description": "Share of instrumented outboxes with an empty backlog."
         },
         {
           "id": 5,
           "type": "timeseries",
-          "title": "Outbox Backlog by Service (PENDING + FAILED)",
+          "title": "Outbox Backlog by Service",
           "gridPos": {
             "x": 11,
             "y": 8,

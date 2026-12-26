@@ -25,26 +25,60 @@ object PactTransactionSeed {
     /** mcp-service's `TransactionListPactConsumerTest.PACT_SEEDED_ACCOUNT_ID`. */
     const val SEEDED_ACCOUNT_ID = "e2e2e2e2-f3f3-4b4b-8c8c-d0d0d0d0d0d0"
 
+    /** billing-service's `BillingRecordOnlyPactConsumerTest`: the fee it records and the pocket it debits. */
+    const val BILLING_TRANSACTION_ID = "12300000-0000-0000-0000-000000000001"
+    const val BILLING_ACCOUNT_ID = "12300000-0000-0000-0000-000000000003"
+
     /**
      * Deployed and main consumer versions share these keys but not their request bodies.
      * An existing row correctly wins an idempotent replay, so every provider state must own
      * fresh synthetic data. Never change runtime idempotency or rewrite a consumer request.
      */
-    fun resetInitiationState(dataSource: DataSource) {
+    fun resetInitiationState(dataSource: DataSource) = inIsolatedDatabase(dataSource) { connection ->
+        val registryExists = hasTable(connection, "transaction_idempotency_keys")
+        // Fixed key AND synthetic source account; never a caller-supplied identifier.
+        listOf(
+            "pact-domestic-txn-001" to "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+            "pact-sepa-txn-001" to "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        ).forEach { (key, account) ->
+            resetInitiationKey(connection, key, UUID.fromString(account), registryExists)
+        }
+    }
+
+    /**
+     * Removes billing's one recorded pact fee, so each replay really records it and answers 201.
+     * The git-pact and the broker class replay the same fixed transaction id against one database;
+     * without this the second replay is a correct idempotent 200 and the broker stores a false failure.
+     */
+    fun resetBillingRecordOnly(dataSource: DataSource) = inIsolatedDatabase(dataSource) { connection ->
+        // An old deployed P can predate V26, which added record-only rows: nothing to remove there.
+        if (!hasTable(connection, "record_only_transaction_ids")) return@inIsolatedDatabase
+        val owned = "t.id = ? and t.source_account_id = ? and t.record_only_producer = 'BILLING'"
+        listOf(
+            "delete from transaction_outbox o using transactions t where o.aggregate_id = t.id and $owned",
+            "delete from transaction_idempotency_keys r using transactions t " +
+                "where r.idempotency_key = t.idempotency_key and r.transaction_id = t.id " +
+                "and r.booking_date = t.booking_date and $owned",
+            "delete from record_only_transaction_ids c using transactions t " +
+                "where c.transaction_id = t.id and c.booking_date = t.booking_date and $owned",
+            "delete from transactions t where $owned",
+        ).forEach { sql ->
+            connection.prepareStatement(sql).use { statement ->
+                statement.setObject(1, UUID.fromString(BILLING_TRANSACTION_ID))
+                statement.setObject(2, UUID.fromString(BILLING_ACCOUNT_ID))
+                statement.executeUpdate()
+            }
+        }
+    }
+
+    private fun inIsolatedDatabase(dataSource: DataSource, reset: (Connection) -> Unit) {
         dataSource.connection.use { connection ->
             check(connection.catalog == "openbank_transactions_it") {
                 "Pact state reset requires the isolated transaction Testcontainers database"
             }
             connection.autoCommit = false
             try {
-                val registryExists = hasIdempotencyRegistry(connection)
-                // Fixed key AND synthetic source account; never a caller-supplied identifier.
-                listOf(
-                    "pact-domestic-txn-001" to "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
-                    "pact-sepa-txn-001" to "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
-                ).forEach { (key, account) ->
-                    resetInitiationKey(connection, key, UUID.fromString(account), registryExists)
-                }
+                reset(connection)
                 connection.commit()
             } catch (error: Exception) {
                 connection.rollback()
@@ -53,9 +87,10 @@ object PactTransactionSeed {
         }
     }
 
-    private fun hasIdempotencyRegistry(connection: Connection): Boolean =
-        connection.createStatement().use { statement ->
-            statement.executeQuery("select to_regclass('transaction_idempotency_keys') is not null").use { rows ->
+    private fun hasTable(connection: Connection, table: String): Boolean =
+        connection.prepareStatement("select to_regclass(?) is not null").use { statement ->
+            statement.setString(1, table)
+            statement.executeQuery().use { rows ->
                 rows.next()
                 rows.getBoolean(1)
             }

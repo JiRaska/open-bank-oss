@@ -5,6 +5,7 @@
 package com.openbank.transaction.contract
 
 import au.com.dius.pact.consumer.MockServer
+import au.com.dius.pact.consumer.dsl.LambdaDsl.newJsonArray
 import au.com.dius.pact.consumer.dsl.LambdaDsl.newJsonBody
 import au.com.dius.pact.consumer.dsl.PactDslWithProvider
 import au.com.dius.pact.consumer.junit5.PactConsumerTestExt
@@ -128,6 +129,31 @@ class LedgerPostJournalPactConsumerTest {
         )
         .toPact()
 
+    /** Asked after the ledger refused a refund: an empty list means nothing was posted. */
+    @Pact(consumer = "openbank-transaction-service", provider = "openbank-ledger-service")
+    fun noJournalForTransactionPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given("ledger has no journal entries")
+        .uponReceiving("GET journals of a transaction that was never posted")
+        .path("/api/v1/journals/transaction/$UNPOSTED_TRANSACTION")
+        .method("GET")
+        .willRespondWith()
+        .status(200)
+        .headers(mapOf("Content-Type" to "application/json"))
+        .body(newJsonArray { }.build())
+        .toPact()
+
+    @Test
+    @PactTestFor(pactMethod = "noJournalForTransactionPact")
+    fun `a transaction that was never posted has an empty journal list, not a 404`(mockServer: MockServer) {
+        val journals = given()
+            .baseUri(mockServer.getUrl())
+            .get("/api/v1/journals/transaction/$UNPOSTED_TRANSACTION")
+            .then()
+            .statusCode(200)
+            .extract().jsonPath()
+        assertThat(journals.getList<Any>("")).isEmpty()
+    }
+
     @Test
     @PactTestFor(pactMethod = "postBalancedJournalPact")
     fun `postJournal returns the created journal with id, transactionId and status`(mockServer: MockServer) {
@@ -143,5 +169,9 @@ class LedgerPostJournalPactConsumerTest {
         assertThat(body.getString("id")).isNotBlank()
         assertThat(body.getString("transactionId")).isNotBlank()
         assertThat(body.getString("status")).isNotBlank()
+    }
+
+    private companion object {
+        const val UNPOSTED_TRANSACTION = "99999999-9999-9999-9999-999999999999"
     }
 }

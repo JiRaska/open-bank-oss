@@ -144,3 +144,18 @@ NAV publication retains noncash management-fee delivery intents for separately b
 ## Mutation testing
 
 The build applies the pitest plugin to the domain package of this money-path service. It runs only from the weekly and manual `pitest.yml` workflow, as an advisory score (ADR-0063), and is not part of `check` or any per-PR gate. Runtime behaviour, the API and the resolved runtime classpath are unchanged.
+
+## Accounting outbox delivery
+
+Accounting intents are delivered one at a time. Each claim takes one row, and one run keeps claiming
+until nothing is due or its time budget ends. Delivery stores its receipts in this service's database,
+so two deliveries must not run at once on the same database session.
+
+This service does not publish the shared outbox backlog and oldest-age gauges yet; the repository
+queries behind them count every intent that is neither `SENT` nor `DEAD`, including one that is claimed
+or waiting for a retry. A late failure that finds the row already `SENT` or `DEAD` changes nothing:
+`markFailed` returns `null` and no failure is counted.
+
+The shared purge of `DEAD` rows is off by default, and this outbox is exempt from it even when it is
+switched on. The fee payload also survives in `pension_fund_fee_intents`, but the `DEAD` outbox row is
+the only one that can be requeued for delivery, so deleting it would leave the accounting day blocked.
