@@ -1,7 +1,7 @@
 # Threat Model — Apicurio Registry (`openbank-apicurio`)
 
 **Component:** in-cluster schema registry for Kafka consumers; our own digest-pinned, scanned and
-signed rebuild of upstream Apicurio Registry SQL 2.6.2 (`openbank-infra/docker/apicurio`).
+signed rebuild of upstream Apicurio Registry 3.4.1 with SQL storage (`openbank-infra/docker/apicurio`).
 **Manifests:** `openbank-infra/gitops/components/apicurio/` (`registry.yaml`, `postgres.yaml`,
 `network-policies.yaml`)
 **ADRs:** ADR-0030 (threat-model discipline), ADR-0048 (API contract versioning is separate from
