@@ -36,7 +36,12 @@ data class ToolInvocation(val id: String, val name: String, val arguments: JsonN
 
 enum class StopReason { END, TOOL_USE, MAX_TOKENS, FILTERED, ERROR }
 
-data class ModelUsage(val inputTokens: Int = 0, val outputTokens: Int = 0)
+/**
+ * Token counts of one completion. Null means the provider reported no `usage` at all — a different
+ * fact from a reported zero, so it must stay distinguishable (same rule as the shared adapters'
+ * `LlmCallMetricsPort.TOKENS_UNKNOWN`; #20379).
+ */
+data class ModelUsage(val inputTokens: Int? = null, val outputTokens: Int? = null)
 
 /** A neutral completion request. [model] is the registry id, not a provider-specific name. */
 data class ModelRequest(
