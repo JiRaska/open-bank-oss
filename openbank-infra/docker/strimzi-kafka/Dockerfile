@@ -55,6 +55,17 @@ RUN cd /rootfs/opt; \
     cp kafka/libs/snappy-java-1.1.10.11.jar sova/libs/org.xerial.snappy.snappy-java-1.1.10.11.jar; \
     cp kafka/libs/lz4-java-1.11.4.jar sova/libs/at.yawk.lz4.lz4-java-1.11.4.jar; \
     test -e "kafka/libs/kafka-clients-${STRIMZI_KAFKA_VERSION##*-}.jar"
+# The upstream image lags behind the UBI repositories, so its packages are brought up to
+# date here. The second run fails the build if an update was left out.
+RUN update() { microdnf -y --installroot=/rootfs --releasever=9 --config=/etc/dnf/dnf.conf \
+      --setopt=reposdir=/etc/yum.repos.d --setopt=cachedir=/tmp/dnf --setopt=install_weak_deps=0 \
+      --setopt=tsflags=nodocs update; }; \
+    test -n "$(rpm --root /rootfs -q --qf '%{VERSION}' glibc)"; \
+    update; \
+    update | tee /tmp/second; \
+    grep -q 'Nothing to do' /tmp/second; \
+    rpm --root /rootfs -q glibc expat shadow-utils krb5-libs openssl-libs; \
+    rm -rf /tmp/dnf /rootfs/var/cache/dnf /rootfs/var/cache/yum
 RUN rpm --root /rootfs -qa --qf '%{NAME}\n' | sort -u > /tmp/before; \
     test "$(wc -l < /tmp/before)" -gt 50; \
     printf '%s\n' tar cracklib cracklib-dicts dbus dbus-broker dbus-common dbus-libs \
