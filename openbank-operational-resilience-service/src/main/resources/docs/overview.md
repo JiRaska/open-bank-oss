@@ -29,6 +29,9 @@ A submitted revision retains its maker's natural-person and account identifiers.
 an independently authenticated person with strong authentication; the approved revision retains
 both approver identifiers and time. The database refuses content and impact-band edits after
 submission. Draft band changes advance the optimistic row-version token. Submission and approval
-produce versioned audit events in the same transaction as the state transition. The complete graph
-persistence and scoped graph verification, data-dependent RPO, authenticated BIA routes and atomic
-supersession workflows remain in the F06 backlog.
+produce versioned audit events in the same transaction as the state transition. Approving a
+replacement supersedes the function's previously approved revision in that same transaction and
+records `bia.supersede`. A submitted revision older than the approved one (a lower revision of the
+same assessment, or an assessment created earlier) is refused. The complete graph persistence and
+scoped graph verification, data-dependent RPO and authenticated BIA routes remain in the F06
+backlog.
