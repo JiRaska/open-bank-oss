@@ -5,6 +5,7 @@
 package com.openbank.libs.testing.product
 
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
@@ -44,6 +45,18 @@ class GoldenScenariosTest {
         val error = runCatching { runner.assertPasses(broken) }.exceptionOrNull()
         assertThat(error).isInstanceOf(AssertionError::class.java)
         assertThat(error!!.message).contains("step 0", "expected []", "actual   [{").contains("INSUFFICIENT_FUNDS")
+    }
+
+    @Test
+    fun `a loan scenario that does not state every due component is refused`() {
+        val json = checkNotNull(javaClass.getResourceAsStream("/product-golden/v2-loan-repayment-allocation.json"))
+            .readBytes().toString(Charsets.UTF_8)
+        assertThat(GoldenScenario.parse(json).initialState.loanDue).isNotNull()
+        for (wrong in listOf("\"intrest\": \"20.00\"", "\"interest\": null")) {
+            val broken = json.replace("\"interest\": \"20.00\"", wrong)
+            assertThat(broken).isNotEqualTo(json)
+            assertThatThrownBy { GoldenScenario.parse(broken) }.hasMessageContaining("loanDue needs exactly")
+        }
     }
 
     @Test

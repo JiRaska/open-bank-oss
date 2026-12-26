@@ -93,4 +93,23 @@ class ProductStateTransitionTest {
         )
         assertThat(d.balance).isEqualByComparingTo("75")
     }
+
+    @Test
+    fun `an accepted repayment of a loan is recorded but is not a deposit`() {
+        val due = LoanDue(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal("20"), BigDecimal("80"))
+        val loan = IrFixtures.state("0").copy(loanDue = due)
+        val repayment = Posting(EventKind.TRANSFER_IN, PostingDirection.CREDIT, BigDecimal("50"))
+        val allocation = post(
+            line(AccountingClass.SETTLEMENT, PostingDirection.DEBIT, "50"),
+            line(AccountingClass.LOAN_PRINCIPAL_RECEIVABLE, PostingDirection.CREDIT, "50"),
+        )
+        // The due amounts are moved by `apply`, not here.
+        val s = ProductStateTransition.applyAccepted(loan, repayment, listOf(allocation), day)
+        assertThat(s.balance).isEqualByComparingTo("0")
+        assertThat(s.loanDue).isEqualTo(due)
+        assertThat(s.events.single().kind).isEqualTo(EventKind.TRANSFER_IN)
+        // Money nothing allocated must not vanish, whatever the account owes.
+        val unallocated = ProductStateTransition.applyAccepted(loan, repayment, emptyList(), day)
+        assertThat(unallocated.balance).isEqualByComparingTo("50")
+    }
 }

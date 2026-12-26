@@ -4074,8 +4074,13 @@ public final class com/openbank/libs/product/ir/AccountEvent {
 public final class com/openbank/libs/product/ir/AccountingClass : java/lang/Enum {
 	public static final field ACCRUED_INTEREST_PAYABLE Lcom/openbank/libs/product/ir/AccountingClass;
 	public static final field CUSTOMER_DEPOSIT Lcom/openbank/libs/product/ir/AccountingClass;
+	public static final field Companion Lcom/openbank/libs/product/ir/AccountingClass$Companion;
 	public static final field FEE_INCOME Lcom/openbank/libs/product/ir/AccountingClass;
 	public static final field INTEREST_EXPENSE Lcom/openbank/libs/product/ir/AccountingClass;
+	public static final field LOAN_FEE_RECEIVABLE Lcom/openbank/libs/product/ir/AccountingClass;
+	public static final field LOAN_INTEREST_RECEIVABLE Lcom/openbank/libs/product/ir/AccountingClass;
+	public static final field LOAN_PENALTY_RECEIVABLE Lcom/openbank/libs/product/ir/AccountingClass;
+	public static final field LOAN_PRINCIPAL_RECEIVABLE Lcom/openbank/libs/product/ir/AccountingClass;
 	public static final field PENALTY_INCOME Lcom/openbank/libs/product/ir/AccountingClass;
 	public static final field SETTLEMENT Lcom/openbank/libs/product/ir/AccountingClass;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
@@ -4083,11 +4088,22 @@ public final class com/openbank/libs/product/ir/AccountingClass : java/lang/Enum
 	public static fun values ()[Lcom/openbank/libs/product/ir/AccountingClass;
 }
 
+public final class com/openbank/libs/product/ir/AccountingClass$Companion {
+	public final fun getFEE_CLASSES ()Ljava/util/Set;
+}
+
 public abstract interface class com/openbank/libs/product/ir/Action {
 }
 
 public final class com/openbank/libs/product/ir/Action$AccrueInterest : com/openbank/libs/product/ir/Action {
 	public static final field INSTANCE Lcom/openbank/libs/product/ir/Action$AccrueInterest;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/product/ir/Action$AllocateRepayment : com/openbank/libs/product/ir/Action {
+	public static final field INSTANCE Lcom/openbank/libs/product/ir/Action$AllocateRepayment;
 	public fun equals (Ljava/lang/Object;)Z
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -4503,6 +4519,25 @@ public final class com/openbank/libs/product/ir/IrVersion {
 	public final fun getSUPPORTED ()Ljava/util/Set;
 }
 
+public final class com/openbank/libs/product/ir/LoanDue {
+	public fun <init> (Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/math/BigDecimal;)V
+	public final fun component1 ()Ljava/math/BigDecimal;
+	public final fun component2 ()Ljava/math/BigDecimal;
+	public final fun component3 ()Ljava/math/BigDecimal;
+	public final fun component4 ()Ljava/math/BigDecimal;
+	public final fun copy (Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/math/BigDecimal;)Lcom/openbank/libs/product/ir/LoanDue;
+	public static synthetic fun copy$default (Lcom/openbank/libs/product/ir/LoanDue;Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/math/BigDecimal;ILjava/lang/Object;)Lcom/openbank/libs/product/ir/LoanDue;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getFees ()Ljava/math/BigDecimal;
+	public final fun getInterest ()Ljava/math/BigDecimal;
+	public final fun getPenalty ()Ljava/math/BigDecimal;
+	public final fun getPrincipal ()Ljava/math/BigDecimal;
+	public fun hashCode ()I
+	public final fun of (Lcom/openbank/libs/product/ir/RepaymentComponent;)Ljava/math/BigDecimal;
+	public final fun settle (Lcom/openbank/libs/product/ir/RepaymentComponent;Ljava/math/BigDecimal;)Lcom/openbank/libs/product/ir/LoanDue;
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/openbank/libs/product/ir/MaturityAction : java/lang/Enum {
 	public static final field CAPITALISE Lcom/openbank/libs/product/ir/MaturityAction;
 	public static final field PAY_OUT Lcom/openbank/libs/product/ir/MaturityAction;
@@ -4763,6 +4798,7 @@ public final class com/openbank/libs/product/ir/ProductInterpreter {
 	public static final field FEE_UNCOLLECTED_TEMPLATE Ljava/lang/String;
 	public static final field PARAM_BONUS_RATE Ljava/lang/String;
 	public static final field PARAM_RATE Ljava/lang/String;
+	public static final field REPAYMENT_EXCEEDS_DUE Ljava/lang/String;
 	public fun <init> (Lcom/openbank/libs/product/ir/ProductArithmetic;)V
 	public final fun evaluate (Lcom/openbank/libs/product/ir/ProductRevisionIr;Lcom/openbank/libs/product/ir/ProductState;Lcom/openbank/libs/product/ir/ProductEvent;Lcom/openbank/libs/product/ir/ProductClock;)Ljava/util/List;
 }
@@ -4826,7 +4862,8 @@ public final class com/openbank/libs/product/ir/ProductMonotonicity$Finding {
 }
 
 public final class com/openbank/libs/product/ir/ProductRevisionIr {
-	public fun <init> (ILjava/lang/String;Ljava/lang/String;Lcom/openbank/libs/product/ir/InterestTerms;Ljava/util/List;Lcom/openbank/libs/product/ir/TermDepositTerms;Ljava/util/Map;Ljava/lang/String;)V
+	public fun <init> (ILjava/lang/String;Ljava/lang/String;Lcom/openbank/libs/product/ir/InterestTerms;Ljava/util/List;Lcom/openbank/libs/product/ir/TermDepositTerms;Ljava/util/Map;Ljava/lang/String;Lcom/openbank/libs/product/ir/RepaymentTerms;)V
+	public synthetic fun <init> (ILjava/lang/String;Ljava/lang/String;Lcom/openbank/libs/product/ir/InterestTerms;Ljava/util/List;Lcom/openbank/libs/product/ir/TermDepositTerms;Ljava/util/Map;Ljava/lang/String;Lcom/openbank/libs/product/ir/RepaymentTerms;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()I
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Ljava/lang/String;
@@ -4835,8 +4872,9 @@ public final class com/openbank/libs/product/ir/ProductRevisionIr {
 	public final fun component6 ()Lcom/openbank/libs/product/ir/TermDepositTerms;
 	public final fun component7 ()Ljava/util/Map;
 	public final fun component8 ()Ljava/lang/String;
-	public final fun copy (ILjava/lang/String;Ljava/lang/String;Lcom/openbank/libs/product/ir/InterestTerms;Ljava/util/List;Lcom/openbank/libs/product/ir/TermDepositTerms;Ljava/util/Map;Ljava/lang/String;)Lcom/openbank/libs/product/ir/ProductRevisionIr;
-	public static synthetic fun copy$default (Lcom/openbank/libs/product/ir/ProductRevisionIr;ILjava/lang/String;Ljava/lang/String;Lcom/openbank/libs/product/ir/InterestTerms;Ljava/util/List;Lcom/openbank/libs/product/ir/TermDepositTerms;Ljava/util/Map;Ljava/lang/String;ILjava/lang/Object;)Lcom/openbank/libs/product/ir/ProductRevisionIr;
+	public final fun component9 ()Lcom/openbank/libs/product/ir/RepaymentTerms;
+	public final fun copy (ILjava/lang/String;Ljava/lang/String;Lcom/openbank/libs/product/ir/InterestTerms;Ljava/util/List;Lcom/openbank/libs/product/ir/TermDepositTerms;Ljava/util/Map;Ljava/lang/String;Lcom/openbank/libs/product/ir/RepaymentTerms;)Lcom/openbank/libs/product/ir/ProductRevisionIr;
+	public static synthetic fun copy$default (Lcom/openbank/libs/product/ir/ProductRevisionIr;ILjava/lang/String;Ljava/lang/String;Lcom/openbank/libs/product/ir/InterestTerms;Ljava/util/List;Lcom/openbank/libs/product/ir/TermDepositTerms;Ljava/util/Map;Ljava/lang/String;Lcom/openbank/libs/product/ir/RepaymentTerms;ILjava/lang/Object;)Lcom/openbank/libs/product/ir/ProductRevisionIr;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAllRuleIds ()Ljava/util/List;
 	public final fun getCurrency ()Ljava/lang/String;
@@ -4845,6 +4883,7 @@ public final class com/openbank/libs/product/ir/ProductRevisionIr {
 	public final fun getInterest ()Lcom/openbank/libs/product/ir/InterestTerms;
 	public final fun getIrVersion ()I
 	public final fun getProductCode ()Ljava/lang/String;
+	public final fun getRepayment ()Lcom/openbank/libs/product/ir/RepaymentTerms;
 	public final fun getRevisionHash ()Ljava/lang/String;
 	public final fun getTermDeposit ()Lcom/openbank/libs/product/ir/TermDepositTerms;
 	public fun hashCode ()I
@@ -4852,10 +4891,11 @@ public final class com/openbank/libs/product/ir/ProductRevisionIr {
 }
 
 public final class com/openbank/libs/product/ir/ProductState {
-	public fun <init> (Ljava/lang/String;Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/time/LocalDate;Ljava/lang/String;Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/util/List;Ljava/util/List;Ljava/util/Map;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/time/LocalDate;Ljava/lang/String;Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/util/List;Ljava/util/List;Ljava/util/Map;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/time/LocalDate;Ljava/lang/String;Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/util/List;Ljava/util/List;Ljava/util/Map;Lcom/openbank/libs/product/ir/LoanDue;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/time/LocalDate;Ljava/lang/String;Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/util/List;Ljava/util/List;Ljava/util/Map;Lcom/openbank/libs/product/ir/LoanDue;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component10 ()Ljava/util/Map;
+	public final fun component11 ()Lcom/openbank/libs/product/ir/LoanDue;
 	public final fun component2 ()Ljava/math/BigDecimal;
 	public final fun component3 ()Ljava/math/BigDecimal;
 	public final fun component4 ()Ljava/time/LocalDate;
@@ -4864,8 +4904,8 @@ public final class com/openbank/libs/product/ir/ProductState {
 	public final fun component7 ()Ljava/math/BigDecimal;
 	public final fun component8 ()Ljava/util/List;
 	public final fun component9 ()Ljava/util/List;
-	public final fun copy (Ljava/lang/String;Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/time/LocalDate;Ljava/lang/String;Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/util/List;Ljava/util/List;Ljava/util/Map;)Lcom/openbank/libs/product/ir/ProductState;
-	public static synthetic fun copy$default (Lcom/openbank/libs/product/ir/ProductState;Ljava/lang/String;Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/time/LocalDate;Ljava/lang/String;Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/util/List;Ljava/util/List;Ljava/util/Map;ILjava/lang/Object;)Lcom/openbank/libs/product/ir/ProductState;
+	public final fun copy (Ljava/lang/String;Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/time/LocalDate;Ljava/lang/String;Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/util/List;Ljava/util/List;Ljava/util/Map;Lcom/openbank/libs/product/ir/LoanDue;)Lcom/openbank/libs/product/ir/ProductState;
+	public static synthetic fun copy$default (Lcom/openbank/libs/product/ir/ProductState;Ljava/lang/String;Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/time/LocalDate;Ljava/lang/String;Ljava/math/BigDecimal;Ljava/math/BigDecimal;Ljava/util/List;Ljava/util/List;Ljava/util/Map;Lcom/openbank/libs/product/ir/LoanDue;ILjava/lang/Object;)Lcom/openbank/libs/product/ir/ProductState;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAccruedInterest ()Ljava/math/BigDecimal;
 	public final fun getAggregatePocketBalance ()Ljava/math/BigDecimal;
@@ -4873,6 +4913,7 @@ public final class com/openbank/libs/product/ir/ProductState {
 	public final fun getBalanceSamples ()Ljava/util/List;
 	public final fun getCurrency ()Ljava/lang/String;
 	public final fun getEvents ()Ljava/util/List;
+	public final fun getLoanDue ()Lcom/openbank/libs/product/ir/LoanDue;
 	public final fun getMonthlyTurnover ()Ljava/math/BigDecimal;
 	public final fun getOpenedOn ()Ljava/time/LocalDate;
 	public final fun getParameters ()Ljava/util/Map;
@@ -4884,6 +4925,7 @@ public final class com/openbank/libs/product/ir/ProductState {
 public final class com/openbank/libs/product/ir/ProductStateTransition {
 	public static final field INSTANCE Lcom/openbank/libs/product/ir/ProductStateTransition;
 	public final fun apply (Lcom/openbank/libs/product/ir/ProductState;Ljava/util/List;Ljava/time/LocalDate;)Lcom/openbank/libs/product/ir/ProductState;
+	public final fun applyAccepted (Lcom/openbank/libs/product/ir/ProductState;Lcom/openbank/libs/product/ir/Posting;Ljava/util/List;Ljava/time/LocalDate;)Lcom/openbank/libs/product/ir/ProductState;
 	public final fun applyPosting (Lcom/openbank/libs/product/ir/ProductState;Lcom/openbank/libs/product/ir/Posting;Ljava/time/LocalDate;)Lcom/openbank/libs/product/ir/ProductState;
 	public final fun eventKindOf (Lcom/openbank/libs/product/ir/Instruction$Post;)Lcom/openbank/libs/product/ir/EventKind;
 }
@@ -4894,6 +4936,30 @@ public final class com/openbank/libs/product/ir/RateType : java/lang/Enum {
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lcom/openbank/libs/product/ir/RateType;
 	public static fun values ()[Lcom/openbank/libs/product/ir/RateType;
+}
+
+public final class com/openbank/libs/product/ir/RepaymentComponent : java/lang/Enum {
+	public static final field FEES Lcom/openbank/libs/product/ir/RepaymentComponent;
+	public static final field INTEREST Lcom/openbank/libs/product/ir/RepaymentComponent;
+	public static final field PENALTY Lcom/openbank/libs/product/ir/RepaymentComponent;
+	public static final field PRINCIPAL Lcom/openbank/libs/product/ir/RepaymentComponent;
+	public final fun getAccountingClass ()Lcom/openbank/libs/product/ir/AccountingClass;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/openbank/libs/product/ir/RepaymentComponent;
+	public static fun values ()[Lcom/openbank/libs/product/ir/RepaymentComponent;
+}
+
+public final class com/openbank/libs/product/ir/RepaymentTerms {
+	public fun <init> (Ljava/lang/String;Ljava/util/List;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/util/List;
+	public final fun copy (Ljava/lang/String;Ljava/util/List;)Lcom/openbank/libs/product/ir/RepaymentTerms;
+	public static synthetic fun copy$default (Lcom/openbank/libs/product/ir/RepaymentTerms;Ljava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lcom/openbank/libs/product/ir/RepaymentTerms;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAllocationOrder ()Ljava/util/List;
+	public final fun getRuleId ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/openbank/libs/product/ir/TermDepositTerms {

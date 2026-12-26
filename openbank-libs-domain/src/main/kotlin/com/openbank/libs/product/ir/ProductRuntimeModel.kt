@@ -24,6 +24,40 @@ data class AccountEvent(val kind: EventKind, val at: LocalDate, val amount: BigD
 data class BalanceSample(val on: LocalDate, val balance: BigDecimal)
 
 /**
+ * What a borrower owes RIGHT NOW, per component. Only amounts already due belong here: principal of a
+ * future instalment is not due, so a repayment beyond this is an excess the interpreter rejects, and an
+ * early settlement stays the consumer's own, separately regulated flow.
+ *
+ * No component has a default: a caller that forgets one must not have it read as nothing owed. Amounts
+ * carry the scale of the currency's minor unit; the interpreter posts them as given and never rounds them.
+ */
+data class LoanDue(
+    val fees: BigDecimal,
+    val penalty: BigDecimal,
+    val interest: BigDecimal,
+    val principal: BigDecimal,
+) {
+    init {
+        require(RepaymentComponent.entries.all { of(it).signum() >= 0 }) { "a due amount must not be negative: $this" }
+    }
+
+    fun of(component: RepaymentComponent): BigDecimal = when (component) {
+        RepaymentComponent.FEES -> fees
+        RepaymentComponent.PENALTY -> penalty
+        RepaymentComponent.INTEREST -> interest
+        RepaymentComponent.PRINCIPAL -> principal
+    }
+
+    /** This debt after [amount] of [component] was settled; settling more than is due is refused. */
+    fun settle(component: RepaymentComponent, amount: BigDecimal): LoanDue = when (component) {
+        RepaymentComponent.FEES -> copy(fees = fees - amount)
+        RepaymentComponent.PENALTY -> copy(penalty = penalty - amount)
+        RepaymentComponent.INTEREST -> copy(interest = interest - amount)
+        RepaymentComponent.PRINCIPAL -> copy(principal = principal - amount)
+    }
+}
+
+/**
  * Everything the interpreter may know about the account (ADR-0352 §3: state in, instructions out).
  * It is a snapshot the consumer assembles; the interpreter never reads anything else.
  *
@@ -32,7 +66,8 @@ data class BalanceSample(val on: LocalDate, val balance: BigDecimal)
  * On `POST_POSTING`, [balance] is the balance AFTER that posting has been applied. `ProductReplay`, the
  * golden runner and the toolkit's portfolio replay all apply the posting between the two hooks. IR v2's
  * running balance relies on this: a consumer that passed a pre-posting balance to `POST_POSTING` would
- * let a v2 fee floor ignore the posting.
+ * let a v2 fee floor ignore the posting. The exception is a loan repayment: `ALLOCATE_REPAYMENT` settles
+ * [loanDue] with it, so it never becomes part of [balance], although `PROJECTED_BALANCE` still adds it.
  */
 data class ProductState(
     val currency: String,
@@ -46,6 +81,8 @@ data class ProductState(
     val balanceSamples: List<BalanceSample> = emptyList(),
     /** Parameter overrides applied by earlier `Reprice` instructions (`interest.rate` …). */
     val parameters: Map<String, BigDecimal> = emptyMap(),
+    /** Loans only: what is due before the repayment. Null for a deposit, or when the consumer has no balances. */
+    val loanDue: LoanDue? = null,
 )
 
 enum class PostingDirection { DEBIT, CREDIT }

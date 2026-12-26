@@ -5,7 +5,10 @@
 package com.openbank.productcatalog.application
 
 import com.openbank.libs.finance.deposit.FinanceProductArithmetic
+import com.openbank.libs.product.ir.ProductInterpreter
 import com.openbank.libs.product.ir.ProductIrParser
+import com.openbank.libs.product.replay.ProductReplay
+import com.openbank.libs.product.replay.ReplayRange
 import com.openbank.productcatalog.infrastructure.replay.SyntheticPublishPortfolio
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -116,13 +119,111 @@ class PublishSimulationGateTest {
             .isNotEqualTo(PublishSimulationGate.seedOf(offeringId, raised.revisionHash, null))
             .isNotEqualTo(PublishSimulationGate.seedOf(UUID.randomUUID(), raised.revisionHash, published.revisionHash))
         val generator = SyntheticPublishPortfolio()
-        val p1 = generator.generate(a.portfolioSeed, 25, "EUR", a.rangeFrom, a.rangeTo)
-        val p2 = generator.generate(a.portfolioSeed, 25, "EUR", a.rangeFrom, a.rangeTo)
+        val range = ReplayRange(a.rangeFrom, a.rangeTo, ZoneOffset.UTC)
+        val p1 = generator.generate(a.portfolioSeed, 25, "EUR", range, listOf(published, raised))
+        val p2 = generator.generate(a.portfolioSeed, 25, "EUR", range, listOf(published, raised))
         assertThat(p2).isEqualTo(p1)
         assertThat(p1.accounts).hasSize(25)
         assertThat(p1.accounts.flatMap { it.postings }).isNotEmpty()
         assertThat(p1.accounts.flatMap { it.postings }.map { it.on }).allSatisfy {
             assertThat(it).isBetween(a.rangeFrom, a.rangeTo)
+        }
+    }
+
+    private fun loan(vararg order: String) = ProductIrParser.parse(
+        """{"irVersion": 2, "productCode": "LOAN-TEST", "currency": "CZK",
+           "repayment": {"ruleId": "repayment.order", "allocationOrder": [${order.joinToString { "\"$it\"" }}]},
+           "hooks": {"prePosting": [{"ruleId": "pre.allocate", "action": {"type": "ALLOCATE_REPAYMENT"}}]}}""",
+    )
+
+    @Test
+    fun `a first loan publication replays loans that are partly repaid, cleared and overpaid`() {
+        val loan = loan("FEES", "PENALTY", "INTEREST", "PRINCIPAL")
+        val v = gate.evaluate(offeringId, loan, null, null, "CZK")
+        assertThat(v.kind).isEqualTo(PublishSimulationGate.FIRST_PUBLISH)
+        assertThat(v.valid).isTrue()
+
+        val range = ReplayRange(v.rangeFrom, v.rangeTo, ZoneOffset.UTC)
+        val portfolio = SyntheticPublishPortfolio()
+            .generate(v.portfolioSeed, v.portfolioSize, "CZK", range, listOf(loan))
+        val result = ProductReplay(ProductInterpreter(FinanceProductArithmetic)).run(loan, portfolio, range)
+        assertThat(result.conserved).isTrue()
+        val stillOwed = portfolio.accounts.zip(result.accounts).map { (account, replayed) ->
+            val due = checkNotNull(account.initialState.loanDue)
+            val settled = replayed.posted.values.sumOf { it.credit }
+            due.fees + due.penalty + due.interest + due.principal - settled
+        }
+        assertThat(stillOwed).allSatisfy { assertThat(it).isNotNegative() }
+        assertThat(stillOwed).anySatisfy { assertThat(it).isZero() }
+        assertThat(stillOwed).anySatisfy { assertThat(it).isPositive() }
+        // Repayments never reach the deposit balance; only the outgoing postings do.
+        assertThat(result.accounts).allSatisfy { assertThat(it.finalBalance).isNotPositive() }
+        assertThat(result.accounts).anySatisfy { assertThat(it.finalBalance).isNegative() }
+        assertThat(result.accounts.sumOf { it.acceptedPostings }).isGreaterThan(v.portfolioSize)
+        assertThat(result.accounts.sumOf { it.rejectedPostings }).isPositive()
+    }
+
+    @Test
+    fun `a changed allocation order changes outcomes and requires an acknowledgement`() {
+        val interestFirst = loan("INTEREST", "FEES", "PENALTY", "PRINCIPAL")
+        val v = gate.evaluate(
+            offeringId,
+            interestFirst,
+            baselineId,
+            loan("FEES", "PENALTY", "INTEREST", "PRINCIPAL"),
+            "CZK",
+        )
+        assertThat(v.kind).isEqualTo(PublishSimulationGate.NEW_CONTRACTS)
+        assertThat(v.valid).isTrue()
+        assertThat(v.identical).isFalse()
+        assertThat(v.changedAccounts).isPositive()
+        assertThat(v.acknowledgementRequired).isTrue()
+    }
+
+    @Test
+    fun `every change of the allocation order shows on some loan`() {
+        fun orders(rest: List<String>): List<List<String>> =
+            if (rest.isEmpty()) listOf(emptyList()) else rest.flatMap { f -> orders(rest - f).map { listOf(f) + it } }
+
+        val revisions = orders(listOf("FEES", "PENALTY", "INTEREST", "PRINCIPAL")).map { loan(*it.toTypedArray()) }
+        val range = ReplayRange(LocalDate.parse("2026-06-01"), LocalDate.parse("2027-05-31"), ZoneOffset.UTC)
+        val replay = ProductReplay(ProductInterpreter(FinanceProductArithmetic))
+        for (seed in 1L..3L) {
+            val portfolio = SyntheticPublishPortfolio()
+                .generate(seed, PublishSimulationGate.PORTFOLIO_SIZE, "CZK", range, revisions)
+            val posted = revisions.map { r -> replay.run(r, portfolio, range).accounts.map { it.posted } }
+            for (a in posted.indices) {
+                for (b in 0 until a) {
+                    assertThat(posted[a]).describedAs("seed $seed, orders $a and $b").isNotEqualTo(posted[b])
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a changed rule for outgoing postings of a loan shows too`() {
+        val refusing = ProductIrParser.parse(
+            """{"irVersion": 2, "productCode": "LOAN-TEST", "currency": "CZK",
+               "repayment": {"ruleId": "repayment.order", "allocationOrder": ["PRINCIPAL"]},
+               "hooks": {"prePosting": [
+                 {"ruleId": "pre.no-overdraft", "when": {"type": "postingComparison",
+                   "attribute": "PROJECTED_BALANCE", "operator": "LT", "threshold": "0.00"},
+                  "action": {"type": "REJECT", "reasonCode": "INSUFFICIENT_FUNDS"}},
+                 {"ruleId": "pre.allocate", "action": {"type": "ALLOCATE_REPAYMENT"}}]}}""",
+        )
+        val v = gate.evaluate(offeringId, refusing, baselineId, loan("PRINCIPAL"), "CZK")
+        assertThat(v.valid).isTrue()
+        assertThat(v.identical).isFalse()
+    }
+
+    @Test
+    fun `replacing a deposit by a loan or a loan by a deposit is simulated and needs an acknowledgement`() {
+        val loan = loan("FEES", "PENALTY", "INTEREST", "PRINCIPAL")
+        val deposit = ProductIrParser.parse(json.replace("\"EUR\"", "\"CZK\""))
+        for ((candidate, baseline) in listOf(loan to deposit, deposit to loan)) {
+            val v = gate.evaluate(offeringId, candidate, baselineId, baseline, "CZK")
+            assertThat(v.valid).isTrue()
+            assertThat(v.acknowledgementRequired).isTrue()
         }
     }
 

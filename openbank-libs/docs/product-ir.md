@@ -347,7 +347,7 @@ them and does not assert zero:
 
 ## IR v2 (#14210)
 
-`irVersion: 2` is v1 plus three opt-in constructs, with its own immutable schema
+`irVersion: 2` is v1 plus opt-in constructs, with its own immutable schema
 `product-ir/v2.schema.json`. `IrVersion.SUPPORTED` is `{1, 2}`: the at-most-two
 the `product-ir-version-lifecycle` gate allows. v1 is unchanged. A v1 document
 that names a v2 key is rejected as an unknown key. The v1 canonical form writes
@@ -361,6 +361,27 @@ revision yet.
 | `interest.capitalisationRounding` | `HALF_UP` \| `DOWN` (`HALF_UP`) | `HALF_UP` rounds the accrued interest under `postingRounding`, as v1 does. `DOWN` posts only whole accrued minor units, so posted <= accrued and the carried remainder is never negative |
 | `interest.finalResidue` | `CARRY` \| `WRITE_OFF` (`CARRY`) | Applies only to the final capitalisation: `MATURE` with `CAPITALISE` or `PAY_OUT` (a `ROLL_OVER` is not final), or `CAPITALISE_INTEREST` on `onClose`. `WRITE_OFF` posts the residue `r = accrued - posted` as `ACCRUED_INTEREST_PAYABLE` against `INTEREST_EXPENSE`: debit the liability when `r > 0`, credit it when `r < 0`. Accrued interest ends at exactly 0, also when nothing could be posted. A pay-out pays the posted interest, never the residue |
 | `fees[].floor` | amount >= 0 (absent) | `CHARGE_FEE` posts `min(amount, max(balance - floor, 0))`. A non-zero uncollected part is emitted as `Notify` with template `product.fee.uncollected` and variables `feeCode`, `charged`, `uncollected` (scale-free decimal strings), so it is never dropped silently. Absent: the fee posts in full, as v1 |
+
+**Loan repayments (#20317).** Added to v2 before any v2 revision was published, so no signed
+document changed meaning. A v2 document without the section keeps its canonical bytes and hash.
+`repayment.allocationOrder` lists `FEES`, `PENALTY`, `INTEREST` and `PRINCIPAL` (1 to 4, each
+once): the ADR-0264 vocabulary. `ALLOCATE_REPAYMENT` on `prePosting` walks that order over
+`ProductState.loanDue` and emits one balanced `Post`: debit `SETTLEMENT`, credit the matching
+`LOAN_*_RECEIVABLE` per settled component.
+
+- `loanDue` holds only what is already due, before the repayment. Early settlement is a separate flow.
+- Money beyond the listed due components is a `Reject` with `REPAYMENT_EXCEEDS_DUE`. This includes a
+  debt on a component the order leaves out.
+- Missing `loanDue` fails the evaluation. It never lets a repayment through unallocated. All four
+  components must be stated; a fixture that omits or misspells one is refused.
+- Amounts must be at the currency's minor-unit scale. The interpreter posts them as given.
+- An outgoing posting is not a repayment and produces nothing.
+- The parser requires exactly one `ALLOCATE_REPAYMENT` rule without a `when`, and no `interest`,
+  `fees` or `termDeposit` section, because those post to deposit accounts.
+- Amortisation, restructuring and loan interest are not in the IR yet, and no consumer uses this section.
+- The publish simulation replays loans when the candidate or the baseline allocates repayments. Its
+  materiality figure counts deposit balances only, so it stays 0 between two loan revisions; read the
+  number of changed accounts instead.
 
 **Running state within one evaluation (v2 only).** A v2 evaluation keeps a running
 deposit balance and a running accrued interest. Each emitted `Post` updates them, so
@@ -380,8 +401,8 @@ projected balance, `state.balance` plus the signed posting, which is the same va
 the `PROJECTED_BALANCE` predicate reads.
 A forfeited-interest-fraction penalty forfeits a share of the running accrued
 interest, so an accrual earlier in the same hook is included. `ACCRUE_INTEREST` is
-legal on every hook, `prePosting` included; the parser restricts only `REJECT` and
-`EARLY_WITHDRAWAL_PENALTY` to `prePosting`. Under v2 an accrual uses the snapshot
+legal on every hook, `prePosting` included; the parser restricts only `REJECT`,
+`EARLY_WITHDRAWAL_PENALTY` and `ALLOCATE_REPAYMENT` to `prePosting`. Under v2 an accrual uses the snapshot
 balance plus what the evaluation itself has already posted to the deposit. It never
 includes the pending customer posting of a `prePosting`, which may still be
 rejected. So on `prePosting` it accrues on the balance before the posting, as v1
@@ -435,7 +456,8 @@ Cross-version equivalence (`product-ir-determinism`): for the pair (1, 2) the
 table's kind is `listed-differences` (see below). `GoldenDeterminismTest` re-tags every v1 golden as v2.
 With no v2 key present, each must emit the same canonical instructions once
 `irVersion` and `revisionHash` are mapped back. The v2 keys have their own goldens:
-`v2-fee-floor-dormant-account` and `v2-capitalisation-down-and-final-residue`.
+`v2-fee-floor-dormant-account`, `v2-capitalisation-down-and-final-residue` and
+`v2-loan-repayment-allocation`.
 The running-state difference below is listed and has its own test.
 
 The monotonicity question for v2 is answered below ("Monotonicity under IR v2").

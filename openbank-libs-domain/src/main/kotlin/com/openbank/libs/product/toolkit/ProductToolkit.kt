@@ -12,6 +12,7 @@ import com.openbank.libs.product.ir.Hook
 import com.openbank.libs.product.ir.Instruction
 import com.openbank.libs.product.ir.InstructionCanonical
 import com.openbank.libs.product.ir.IrJson
+import com.openbank.libs.product.ir.LoanDue
 import com.openbank.libs.product.ir.Posting
 import com.openbank.libs.product.ir.PostingDirection
 import com.openbank.libs.product.ir.ProductArithmetic
@@ -271,6 +272,14 @@ internal object PortfolioFixture {
         return d
     }
 
+    /** Every component must be stated: an omitted or misspelled one is not "nothing owed". */
+    private fun loanDue(t: Map<*, *>): LoanDue {
+        require(t.keys == setOf("fees", "penalty", "interest", "principal") && t.values.none { it == null }) {
+            "loanDue needs exactly fees, penalty, interest and principal, got ${t.keys}"
+        }
+        return LoanDue(dec(t["fees"]), dec(t["penalty"]), dec(t["interest"]), dec(t["principal"]))
+    }
+
     fun state(t: Map<String, Any?>): ProductState = ProductState(
         currency = t.getValue("currency") as String,
         balance = dec(t["balance"]),
@@ -291,6 +300,7 @@ internal object PortfolioFixture {
         },
         parameters = (t["parameters"] as? Map<*, *> ?: emptyMap<String, Any?>())
             .entries.associate { (k, v) -> k as String to dec(v) },
+        loanDue = t["loanDue"]?.let { loanDue(obj(it, "loanDue")) },
     )
 
     private fun event(t: Map<String, Any?>): ProductEvent {
@@ -347,7 +357,7 @@ internal object PortfolioReplay {
         val posting = event.posting
         val rejected = out.any { it is Instruction.Reject }
         if (posting != null && event.hook == Hook.PRE_POSTING && !rejected) {
-            next = ProductStateTransition.applyPosting(next, posting, today)
+            next = ProductStateTransition.applyAccepted(next, posting, out, today)
         }
         return next
     }
