@@ -12,6 +12,8 @@ import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
+import io.quarkus.test.security.oidc.Claim
+import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.module.kotlin.extensions.Given
 import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
@@ -67,6 +69,14 @@ class SavingsProposalIT {
         awaitSavingsGrant(accountId)
 
         val proposalId = propose(accountId)
+        val inbox: Int = (
+            Given { this } When {
+                get("/api/v1/accounts/$accountId/savings-goal/delegation/proposals")
+            } Then {
+                statusCode(200)
+            }
+            ).extract().path("size()")
+        assertThat(inbox).isEqualTo(1)
         StubScaChallengeClient.party.set(ownerParty)
         StubScaChallengeClient.amount.set("1500.00")
         StubScaChallengeClient.currency.set("CZK")
@@ -86,6 +96,25 @@ class SavingsProposalIT {
             }
             ).extract().path("status")
         assertThat(status).isEqualTo("APPROVED")
+    }
+
+    @Test
+    @TestSecurity(user = "service-account-openbank-edge", roles = ["ROLE_API", "ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "5f0c2a8e-7d1b-4c3e-9a6f-2b8d4e1c7a90"),
+            Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = "service-account-openbank-edge"),
+        ],
+    )
+    fun `customer-edge without the party header cannot list withdrawal proposals`() {
+        // The refusal is decided from the token before the account is loaded, so a missing
+        // header cannot be used to probe whether the account exists.
+        Given { this } When {
+            get("/api/v1/accounts/${UUID.randomUUID()}/savings-goal/delegation/proposals")
+        } Then {
+            statusCode(403)
+        }
     }
 
     @Test

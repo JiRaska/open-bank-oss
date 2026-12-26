@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+#
+# Private-CA client certificate for engagement-service's east-west mTLS call to lending-service's
+# 8443 listener (client auth REQUIRED). ASVS V9.1 forbids a new plaintext inter-service edge.
+# Same shape as risk-internal-tls.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: engagement-internal-tls
+  namespace: engagement
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  secretName: engagement-internal-tls
+  duration: 2160h
+  renewBefore: 360h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  commonName: engagement-service.engagement.svc
+  issuerRef:
+    name: openbank-ca
+    kind: ClusterIssuer
+    group: cert-manager.io

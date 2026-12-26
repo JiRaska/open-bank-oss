@@ -45,7 +45,7 @@ def workload_yaml(service: str, *, sidecar: bool, enforce: str | None) -> str:
         app["env"] = [{"name": "AUTHZ_ENFORCE", "value": enforce}]
     containers = [app]
     if sidecar:
-        containers.append({"name": "opa", "image": "openpolicyagent/opa:1.0.0"})
+        containers.append({"name": "opa", "image": "openpolicyagent/opa:1.23.3"})
     return yaml.safe_dump(
         {
             "apiVersion": "apps/v1",

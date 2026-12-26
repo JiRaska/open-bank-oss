@@ -39,6 +39,42 @@ class SctInstSettlementAtomicityIT {
 
     @Test
     @TestSecurity(user = "operator-atomicity", roles = ["ROLE_OPERATOR"])
+    fun `two concurrent submits with one idempotency key store one payment`() {
+        val key = UUID.randomUUID().toString()
+        val body =
+            """{"idempotencyKey":"$key","debtorAccountId":"${UUID.randomUUID()}","debtorIban":"CZ6508000000192000145399","debtorName":"Test Debtor","creditorIban":"DE89370400440532013000","creditorName":"Test Creditor","creditorBic":"COBADEFFXXX","amount":99.99,"currency":"EUR","endToEndId":"E2E-$key"}"""
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+        try {
+            val first = pool.submit<io.restassured.response.Response> {
+                given().contentType(ContentType.JSON).header("Idempotency-Key", key).body(body)
+                    .`when`().post("/api/v1/sepa-instant")
+            }
+            val second = pool.submit<io.restassured.response.Response> {
+                given().contentType(ContentType.JSON).header("Idempotency-Key", key).body(body)
+                    .`when`().post("/api/v1/sepa-instant")
+            }
+            val responses = listOf(first.get(), second.get())
+            assertThat(responses.map { it.statusCode }).allMatch { it == 201 }
+            val paymentIds = responses.map { it.path<String>("paymentId") }.toSet()
+            assertThat(paymentIds).hasSize(1)
+        } finally {
+            pool.shutdownNow()
+        }
+        dataSource.connection.use { connection ->
+            connection.prepareStatement(
+                "SELECT count(*) FROM sct_inst_payments WHERE idempotency_key = ?",
+            ).use { statement ->
+                statement.setString(1, key)
+                statement.executeQuery().use { rows ->
+                    assertThat(rows.next()).isTrue()
+                    assertThat(rows.getInt(1)).isEqualTo(1)
+                }
+            }
+        }
+    }
+
+    @Test
+    @TestSecurity(user = "operator-atomicity", roles = ["ROLE_OPERATOR"])
     fun `accepted scheme payment transitions from processing to settled`() {
         val key = UUID.randomUUID().toString()
         val paymentId = given()

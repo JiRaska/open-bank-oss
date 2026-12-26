@@ -11,7 +11,9 @@ carries a class-level `@RolesAllowed` — `ROLE_OPERATOR`, `ROLE_ADMIN`, and `RO
 read-only oversight — so an unauthenticated (anonymous) caller is refused with 401 regardless of
 `AUTHZ_ENFORCE`; write methods narrow to `ROLE_OPERATOR`/`ROLE_ADMIN`. There is no M2M caller for
 these resources — `CampaignInteractionResource` keeps its own `ROLE_API` gate for the customer-edge
-opaque-reference validation. Before this gate, a resource with `@Authorize` alone reached the PDP as
+opaque-reference validation. That route takes the party from `CustomerContext` (#17843): a
+customer-acting caller without `X-Customer-Party-Id` is refused, and a reference owned by another
+party stays a 404. Before this gate, a resource with `@Authorize` alone reached the PDP as
 an `ANONYMOUS` principal and, with the interceptor advisory, served 200 to a caller with no bearer.
 
 Every endpoint carries `@Authorize`. The build sets `openbank.authz.opa-pdp-producer.enabled: true`,
@@ -21,6 +23,12 @@ that switch no decision bean exists and every call takes the interceptor's "no P
 bean" branch, so the sidecar is never asked. `AUTHZ_ENFORCE` in the deployment decides whether a
 deny blocks the request or is only logged as an advisory `would DENY`; the service is deployed
 advisory until that log is clean. Tests run with `authz.enforce: false` under `%test`.
+
+`resource = "#id"` on `@Authorize` passes the named method parameter to the policy as the resource
+identifier. The read endpoints without such a parameter (the lists of campaigns, segments, templates
+and triggers, plus the cadence and contact-guardrail settings) declare only the action,
+`campaign.read`. A `resource` that names no parameter of its method is a wiring fault:
+with `AUTHZ_ENFORCE` on, the call is refused with 503; in advisory mode it is logged and proceeds.
 
 ## Bulk admission
 

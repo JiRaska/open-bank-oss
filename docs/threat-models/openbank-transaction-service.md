@@ -36,6 +36,12 @@ bank/digest-bound Ledger receipts cover caller loss before dispatch and lost ack
 `REVERSED` is acceptance of the durable intent, not a claim of completed settlement; the linked
 reversal's terminal event proves completion. Original synthetic origin is retained.
 
+Outside branch mode, `POST /{transactionId}/reverse` refuses a completed booking that has both a
+source and a target account (#19362). The refusal is an `IllegalStateException` before the original
+row is marked `REVERSED`, so the payer is not credited while the payee keeps the amount. A booking
+with no target account, such as a rail debit of an external payee, still reverses. Branch reversals
+keep their own path and debit the payee.
+
 `TransactionInitiated` may now include `reversalOf`, copied from the persisted reversal row.
 It is an internal transaction identifier, not a free-text reason or a claim that the reversal
 completed. The existing transactional outbox publishes it on the already protected transaction
@@ -921,3 +927,37 @@ only, no interactive login). The workload reads the client secret through
 | **R**epudiation | Factoring facts pass for real customer money movements | The row and its event take the synthetic marker from the Ledger, never from the request, and a factoring row is always synthetic. |
 | **E**oP | The network peer opens more than it needs | The peer is the `factoring` namespace, on 8102 and 8443. Authorization stays per operation. |
 | **D**enial of service | A binary that predates `FACTORING` reads such a row | It refuses the unknown producer (`strictPersisted`), so reads that include the row fail. Every transaction-service pod must run this change wherever such rows can exist; do not roll back to an image without it. V30 is final; its rollback comment does not cover this case. |
+
+## 2026-12-22 — A credit follows the account's published standing (#19363)
+
+- **Decision:** booking honors account-service standing. `ACTIVE` and `DORMANT` may be credited. `CLOSED`, `FROZEN` and `PENDING_ACTIVATION` may not, and neither may an account whose restriction sets `mayCredit` false. Frozen incoming money is not accepted and held: the published contract already says `mayCredit: false`.
+- **Tampering:** before this, initiate read only booking context, so a credit to a closed account could be booked and the customer could not use the money. Initiate now refuses that credit with `422` `TARGET_ACCOUNT_NOT_CREDITABLE` before persistence. A reverse reads the refund account before the original is marked `REVERSED`, so a known refusal cannot leave the original reversed and unrefunded. A branch reverse refuses a refund account whose standing is known to deny the credit.
+- **Denial of service:** unreadable or missing standing is `503`, not a permanent closed-account refusal, so an account-service outage does not strand a credit as if the account were closed.
+- **Residual:** there is no inbound external-credit intake yet (ADR-0374). When one is added it must return a payment whose target cannot be credited, not retry the `422`. Rails that submit to a scheme before booking must reject an uncreditable in-house payee before submission; domestic-payment does that for `mayCredit: false`. A branch reverse still follows the committed route when current standing cannot be read, so an account-service outage does not strand that refund.
+
+## 2026-12-24 — Refund of an unauthorised payment (#15759)
+
+New Kafka trust boundary: `openbank.dispute.events` (written by dispute-service, ACL) asks for a refund, and `openbank.transactions.dispute-refund.outcome` reports what happened. The refund is an ordinary posting of this service, not a record-only one (ADR-0392).
+
+| STRIDE | Threat | Mitigation |
+|---|---|---|
+| **S/E** | dispute-service, or whoever writes its topic, orders a payment to any account | The request can only return an existing payment: account, currency and amount are compared with the booked transaction, which must be a completed customer payment. Two different people must be named. Nothing in the event can choose another payee |
+| **T** | A redelivered event, two disputes, a refund and a reversal, or a manual payment return the same money twice | The dispute id is the primary key, a partial unique index allows one live claim per payment (partial refunds and manual payments included), and the original is locked while the claim is decided. A reversal of a refunded payment is refused, also when it read the payment before the refund |
+| **T** | A crash between two steps pays twice or not at all | Each step is one database transaction guarded by the row status. The workflow id and the ledger key derive from the refund transaction |
+| **T** | A customer disputes a transfer to their own other account and gets the money twice | When both accounts have the same owner the refund goes to staff (`OWN_ACCOUNT_TRANSFER`), also while the switch is off |
+| **T** | A corrected request replaces one that is being paid | Only a `REFUSED` row is decided again, and only by a higher attempt for the same payment, account and due date. In any other state a higher attempt is answered (`MANUAL_DUE` or `REFUSED`) and never booked, because the earlier one may already be paid |
+| **D** | The ledger refuses the posting for good and the refund waits for ever | A 400, 404, 409 or 422 ends the workflow and hands the refund to staff, after the ledger confirmed that it holds no journal for it |
+| **R** | Nobody can say why money moved | The row keeps both people, the due date and the reason; the refund names the original payment |
+| **D** | An unreadable event stops the channel | It is dead-lettered on `openbank.dlq.transaction-service.dispute-refund-requests-in`; the deadline alert of dispute-service still sees the refund as late |
+
+- **Ledger calls:** one posting attempt is one call of at most 2 s, which is not retried inside the attempt. For an account in branch mode the call is retried up to three times, so up to four calls, about 10 s together. The workflow repeats the attempt under the same key.
+- **Switch:** `DISPUTE_REFUND_BOOKING_ENABLED`, default off. While it is off, requests are stored and handed to staff; no money moves and nothing waits to be paid later.
+- **Closed account:** the refund is handed to staff (`MANUAL_DUE`), and the payment stays claimed.
+- **Residual:** the topic ACL is the only proof that dispute-service wrote the event. The refund debits the same clearing account as a reversal; there is no separate loss account yet. A scheme return that arrives after a refund needs manual settlement.
+- **Rollback:** switch off, then redeploy the previous image. Keep `dispute_refunds`.
+
+## 2026-12-25 — The account list follows its cursor (#20454)
+
+- **Decision:** `GET /api/v1/transactions` pages by (`initiatedAt`, id), newest first. No new route, role, field or migration.
+- **Information disclosure:** the cursor is client input that names a transaction. The cursor row is read with the same account filter as the page, so a cursor of another account is refused with the same `400` as one that does not exist, and the page itself is always filtered by `accountId`. Who may ask for an account is decided by the caller and `@Authorize`, as before.
+- **Denial of service:** a further page costs one additional lookup by id. The page query reads at most `limit + 1` rows, with `limit` capped at 200 and refused below 1, and its time bound can use the index on `initiated_at`.

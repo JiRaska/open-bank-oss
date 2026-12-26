@@ -21,6 +21,7 @@ class M2mOidcClientIdentityWiringTest : M2mOidcClientIdentityWiringConformance()
 
     override val namedClients: List<Class<*>> = listOf(
         AccountServiceRestClient::class.java,
+        PartyProtectionRestClient::class.java,
         TransactionServiceRestClient::class.java,
         // #10486 batch 6: the GDPR Art. 15 card list (card-issuance card.list).
         CardServiceRestClient::class.java,

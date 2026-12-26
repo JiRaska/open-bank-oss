@@ -47,6 +47,11 @@ data class SwiftMessage(
     val createdAt: Instant,
     val updatedAt: Instant,
     val version: Long = 0,
+    /**
+     * Set before the MT103 is handed to the scheme. Non-null means the message may already have
+     * been sent, so it must not be submitted again (#19437).
+     */
+    val schemeDispatchedAt: Instant? = null,
 ) {
     /** ISO 4217 code of [amount], upper case — the `currency` column and wire field. */
     val currency: String get() = amount.currency.code
@@ -62,6 +67,10 @@ data class SwiftMessage(
         if (receiverBic.length !in 8..11) add("Invalid receiver BIC: $receiverBic")
         if (transactionReference.isBlank()) add("Transaction reference required")
         if (!amount.isPositive()) add("Amount must be positive")
+        // An MT103 debits a customer account, so the message must name it (#15724).
+        if (messageType == SwiftMessageType.MT103 && orderingCustomerAccountId == null) {
+            add("orderingCustomerAccountId is required for MT103")
+        }
         if (chargeCode !in setOf("OUR", "SHA", "BEN")) add("Invalid charge code: $chargeCode")
         try {
             LocalDate.parse(valueDate, VALUE_DATE_FORMAT)

@@ -40,6 +40,7 @@ SmallRye Health is on the management interface (`/q`, port 8085):
 - **Record-only origin flag:** `openbank.transaction.record-only.require-journal-origin` (default `false`). Flip to `true` only after interest and billing both send `origin` when posting (factoring is synthetic-only and is refused without an origin whatever the flag) and `RecordOnlyJournalOriginMissing` has been quiet; from then a journal with no origin is 422 `journal_not_owned`. The historical backfill (#17825) cannot satisfy it (old journals have no origin) and needs its own separately authorized path.
 - **Factoring bindings:** `openbank.transaction.record-only.factoring-bindings`, a comma-separated list of `TYPE:account` pairs factoring may record (`CREDIT:<seller>,DEBIT:<debtor>`). Unset, empty or with one malformed pair, every new factoring record gets a retryable 503 and nothing is written; interest and billing go on. A malformed value also logs an ERROR at boot that names the property and the bad entries. Correct the value in Git and roll the pods, because it is read at start; factoring then continues by itself. A record outside a valid configuration is a final 422. An identical replay returns the stored record whatever the setting says. **Before you remove or change a pair, make sure no factoring accounting work is pending:** a journal that is posted but not yet recorded would be refused for good, and the operation would have to be resumed in factoring.
 - **Record-only refusals (ADR-0392):** `openbank_record_only_failures_total{producer,reason}` — producer `interest|billing|factoring`, reason `journal_not_found|journal_not_posted|ledger_unavailable|producer_not_configured` (retryable, 503) or `ledger_mismatch|type_not_allowed|journal_not_owned|producer_conflict|fact_mismatch` (terminal, 422/409); `journal_origin_missing` counts an ACCEPTED record whose journal had no ledger origin. All 30 series are registered at 0 at boot. Alerts `RecordOnlyTransactionTerminalFailure` (critical, any increase), `RecordOnlyTransactionRetrying` (warning, persisting 30m) and `RecordOnlyJournalOriginMissing` (warning, expected until all producers send `origin`) in `prometheus-rules-record-only.yaml`; triage: terminal `type_not_allowed` = the producer asked for a type outside its binding (a producer bug), or for factoring an (account, type) pair that is not configured; `ledger_mismatch` = compare the dead-lettered command with ledger `GET /api/v1/journals/{journalId}` (for factoring also a journal the ledger booked as real: check the taint header and the ledger trust entry); `producer_conflict` = namespace collision, escalate; `fact_mismatch` = same producer different facts or an id owned by an ordinary transaction; `producer_not_configured` = correct the factoring bindings (above); the other retryable reasons clear once ledger serves the journal. Never fix a refusal by posting.
+- **Credit standing (#19363):** a booking with a target account is refused with `422` `TARGET_ACCOUNT_NOT_CREDITABLE` when account-service publishes `mayCredit: false` (`CLOSED`, `FROZEN`, `PENDING_ACTIVATION`, or a restriction). Unreadable standing is `503`, not a closed-account refusal. Rails that settle after a scheme acceptance must treat that `422` as terminal. A reverse applies the same refusal to the refund account before the original is marked `REVERSED`. A branch reverse still completes the committed route when standing cannot be read.
 - **Docs:** `/q/openbank/docs` (this documentation)
 
 OpenTelemetry traces export to OTLP `http://localhost:4317` (`service.name = openbank-transaction-service`).
@@ -71,7 +72,7 @@ Exact latency SLO numbers are TBD until measured in the sandbox; the saga's down
 
 ### Saga stuck in-flight
 1. Query `payment_sagas WHERE state NOT IN ('COMPLETED','COMPENSATED','FAILED')` (covered by the partial index).
-2. A saga that threw mid-flight should already be COMPENSATED/FAILED (compensation is best-effort and idempotent). A row left in FUNDS_RESERVED indicates a hold was placed — balance-service expires it after the 300 s TTL, so no funds leak.
+2. A saga that threw mid-flight should already be COMPENSATED/FAILED (compensation is best-effort and idempotent). A row left in FUNDS_RESERVED indicates a hold was placed — balance-service expires a non-branch hold after the 1500 s TTL, so no funds leak.
 3. Verify ledger consistency: a posted journal is reversed during compensation; a captured debit is refunded (`compensation-{txId}`).
 
 ### Flyway checksum mismatch on startup
@@ -90,6 +91,7 @@ The same callback sets a transaction-local 5 s lock timeout for V29 and preserve
 - `transactions` is RANGE-partitioned by `booking_date` per year. V25 pre-creates 2027/2028; `TransactionPartitionMaintainer` (`suspend` `@Scheduled`, `every: 24h`, cluster-locked) keeps current year + `openbank.transaction.partition.future-years` (default 2) created. Retention is audited only, never executed.
 - Every action is recorded in append-only `partition_lifecycle_audit`. A `DEFAULT_NONEMPTY` row means bookings landed in `transactions_default`: the matching year partition can then no longer be created until those rows are moved out in a maintenance window. V25 fails the migration with an explicit message in that state instead of moving data.
 - Partition DDL runs under `SET LOCAL lock_timeout` (`openbank.transaction.partition.lock-timeout`, default `5s`, must be > 0). `CREATE TABLE ... PARTITION OF` needs ACCESS EXCLUSIVE on `transactions`; a long transaction holding a lock on it makes the DDL fail with SQLState 55P03 after the timeout rather than queueing every booking behind it. The pass records no success (`transaction-partition-maintenance` liveness alert) and the next tick retries.
+- A failed pass is rolled back as a whole, including partitions created and audit rows written earlier in the same pass. Success is recorded only after the commit, and the next tick plans the missing partitions again.
 - A dead maintainer shows as `WorkflowLivenessStale` on `openbank_workflow_*{workflow="transaction-partition-maintenance"}`.
 
 ### FX rate unavailable
@@ -97,6 +99,10 @@ The same callback sets a transaction-local 5 s lock timeout for V29 and preserve
 
 ### Rail settlement has no Kafka path
 - Settlement from the payment rails reaches this service only over REST (sepa-payment `SettlementAdapter` calls transaction-service, ADR-0108). The former `payment.scheme-accepted` consumer, its channel, topic, DLQ and msg-override ConfigMap were removed on 2026-10-17 because no service ever produced to that topic. If a settlement is missing, look at the calling rail's REST client and the OIDC/OPA decision, not at Kafka lag or a DLQ.
+
+### Reverse of a two-account booking
+
+`POST /api/v1/transactions/{id}/reverse` refuses a completed booking that has both a source and a target account, unless the booking is in branch mode. The refusal is HTTP 422 and the original stays `COMPLETED`. A one-sided debit with no target account still reverses. Do not treat that refusal as a failed settlement: the payee credit is still in place, and a correction belongs with finance.
 
 ### Synthetic transfer origin
 
@@ -109,6 +115,19 @@ Before configuring a synthetic transfer journey, verify that every payment worke
 column and that ledger serves the synthetic posting route for the trusted transaction workload.
 During rollback, stop synthetic initiation and drain pending synthetic workflows with a compatible
 worker before running a version that does not understand the origin column.
+
+### Refund of an unauthorised payment (#15759)
+- `dispute-refund-requests-in` stores each request from `openbank.dispute.events` in `dispute_refunds`; a schedule books it and reports on `openbank.transactions.dispute-refund.outcome`.
+- `DISPUTE_REFUND_BOOKING_ENABLED` (default `false`) controls only the booking. While it is off, staff get the refund as `MANUAL_DUE`.
+- One payment has at most one live refund, partial and manual ones included, and a refunded payment cannot be reversed.
+- A posting the ledger refuses for good, and a transfer between two accounts of one customer, also go to staff as `MANUAL_DUE`.
+- Each attempt to post a refund is one ledger call of at most 2 s. For an account in branch mode it is up to four such calls, about 10 s together. Temporal repeats it under the same idempotency key, with pauses growing from 2 s to 30 s.
+- A refused request is decided again only under a higher `refundAttempt`, after dispute-service corrected the claim.
+- A higher `refundAttempt` in any other state is answered but never booked: `MANUAL_DUE` again while a person owes the payment, otherwise `REFUSED`.
+- Before the switch goes on, a retained Temporal worker built from an image with the refund code must be Current. An older worker retries a posting the ledger refuses for good without end, so the refund stays `BOOKING`. `temporal worker deployment describe --name payment-execution` must show the new image digest as the current build ID.
+- Outcomes, `MANUAL_DUE` included, leave through the outbox. While `OPENBANK_OUTBOX_DISPATCH_ENABLED` is `false`, the dispute stays `REQUESTED`.
+- Changing the switch also changes the worker manifest, which restarts each retained worker pod once.
+- States, the full check and what to do: `docs/runbooks/unauthorised-payment-refund.md`.
 
 ## Deploy
 

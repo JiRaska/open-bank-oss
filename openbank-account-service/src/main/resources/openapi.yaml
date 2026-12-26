@@ -42,7 +42,11 @@ info:
   # erasure endpoints, including retention and tombstone fields.
   # 1.38 -> 1.39: additive — customer-edge's own client may read a party's protected-account
   # status (and no other protected-account operation), with withdrawalPending and own 404 codes.
-  version: 1.39.0
+  # 1.39 -> 1.40 (#19284): additive — the party protection status reports requestInProgress, and
+  # party-service's own client may read it to refuse a merge while a request is in progress.
+  # 1.40 -> 1.41 (#17843): additive — listing withdrawal proposals documents X-Customer-Party-Id.
+  # A customer-edge token without that header is refused instead of reading the operator inbox.
+  version: 1.41.0
   description: BIAN-aligned account lifecycle management — open, query, freeze, close accounts.
   contact:
     name: OpenBank Platform
@@ -621,8 +625,10 @@ paths:
       description: >
         The party's ESTABLISHED protected account if any; otherwise its newest request still in
         progress (reported with protected=false); otherwise protected=false with no request.
-        Same staff roles as the per-account read, plus exactly one machine: customer-edge's own
-        client (service-account-openbank-edge, ROLE_API), which enforces party ownership itself.
+        Same staff roles as the per-account read, plus exactly two machines (ROLE_API):
+        customer-edge's own client (service-account-openbank-edge), which enforces party ownership
+        itself, and party-service's own client (service-account-openbank-party), which refuses a
+        party merge while requestInProgress is true.
         Action account.protected.partyStatus. 404 when account-service holds neither an account
         nor a protected-account request for the party.
         Any other non-2xx answer, including a 500, one not listed here and a 404 without the code
@@ -1383,6 +1389,15 @@ paths:
           schema:
             type: string
             enum: [PENDING, APPROVED, REJECTED, CANCELLED, EXPIRED]
+        - name: X-Customer-Party-Id
+          in: header
+          required: false
+          description: >-
+            Party the customer-acting caller acts for. Required when the verified token was
+            issued to customer-edge. Staff that omit it keep the operator inbox.
+          schema:
+            type: string
+            format: uuid
       responses:
         '200':
           description: Proposals
@@ -1392,6 +1407,8 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/ProposalResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /api/v1/accounts/{accountId}/savings-goal/delegation/proposals/{proposalId}/decide:
     post:
@@ -2618,6 +2635,11 @@ components:
           description: >-
             A withdrawal of the reported request was recorded and awaits its second identity.
             Who recorded it, why and on which document stays in the request itself.
+        requestInProgress:
+          type: boolean
+          description: >-
+            At least one request of the party is neither ESTABLISHED nor WITHDRAWN. It can be true
+            while the reported request is ESTABLISHED. An absent field means unknown.
     ClientDocumentHandOver:
       type: object
       required: [kind, reference]

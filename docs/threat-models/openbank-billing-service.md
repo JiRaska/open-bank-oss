@@ -258,6 +258,8 @@ first departure from "every trust boundary here is OIDC+mTLS REST".
 
 ## 6. Change log
 
+- **2026-12-23** — **Billing SENT retention is no longer exempt (#12187).** The durable `(accountId, year)` issuance key is deployed, so the shared `OutboxSentRetentionJob` may purge old billing SENT rows. A rerun after the purge still appends one annual-summary event. The issuance table stays for the life of the database. No endpoint, caller or privilege changes.
+
 - **2026-10-23** — **Product-IR shadow comparator** (ADR-0352 phase 3, billing first; shadow only, no switch). Each non-skipped assessment queues its frozen inputs and legacy decision in `billing_product_shadow_input` in the same transaction (V11); an asynchronous scheduler re-decides them with the signed IR of the account's pinned revision (local immutable copy in `billing_product_revision_ir`, read from product-catalog once per revision, off the posting path) and records agreement per rule (`openbank_product_shadow_*`, alerts in `prometheus-rules-product-shadow.yaml`). New data: frozen account facts, erased on completion (see Information disclosure). New outbound call: product-catalog `GET /api/v2/revisions/{id}` from the comparator only, same client and identity as the existing revision read. New config: `openbank.billing.product-shadow.*`, verification `disabled` by default.
 
 - **2026-10-03** — **Fleet SENT retention excludes billing pending #12311** (ADR-0329, #12187). The shared `OutboxSentRetentionJob` can purge other services, but `BillingOutboxRepositoryImpl.sentRetentionExempt=true` preserves billing's annual-summary rerun guard. `billing_outbox` SENT payloads therefore remain until a durable account/year issuance key is deployed. The exemption is paired with a reason in the enforced fleet gate; remove both only after the migration and real-DB purge/rerun tests in #12311 are merged. No billing endpoint, caller or privilege changes in this phase.
@@ -364,7 +366,9 @@ first departure from "every trust boundary here is OIDC+mTLS REST".
 Shadow comparison rejects mismatched IR/input currencies and ambiguous fee-code mappings as
 unknown. When the recorded cycle has no explicit tag, counterfactual dispatch is supported only
 for a unique unconditional ON_OPEN schedule registration of the same cadence, with no potential
-opening Reject or duplicate producer. This does not establish that the IR's own calendar fired.
+opening Reject or duplicate producer. A schedule whose tag charges no fee, such as a monthly interest
+capitalisation, does not compete with the fee schedule (#20316); two fee-charging tags on one cadence
+stay unknown. This does not establish that the IR's own calendar fired.
 Opening predicates are not reconstructed from today's balances; unsupported registrations and
 historical facts stay unknown. These guards cannot change a legacy fee or grant posting authority.
 
@@ -422,7 +426,10 @@ terms read showed to have no IR, confirmed by the catalog's IR read of the same 
 pin naming an IR version and hash is never `NO_IR`: a "no IR" answer for it, or any disagreement
 between the two reads, is `VERIFICATION_FAILED` and retried, so a faulty or tampered catalog answer cannot
 permanently withhold fees. A balance-service outage is `BALANCE_UNAVAILABLE` and retried, never the
-persisted `INPUT_UNKNOWN`; only balance-service's `BALANCE_ROW_ABSENT` 404 is an absent fact, a bare
+persisted `INPUT_UNKNOWN`. A product with a monthly fee and a monthly capitalisation is decided and can
+be charged (#20316; it was refused before), from the balance frozen with the assessment: whether that
+month's interest was already in it depends on job order, as it does for the legacy decision. A fee floor
+with no captured balance is `INPUT_UNKNOWN`, never a charge of zero. For the balance, only balance-service's `BALANCE_ROW_ABSENT` 404 is an absent fact, a bare
 or routing 404 is an outage. Products reading monthly turnover, pocket balance, segment or event and
 balance history, or a posting predicate (no posting in a scheduled run; the evaluator would answer
 false and silently skip or waive) (no billing read port yet) are refused up front as `FACT_UNSUPPORTED`, counted

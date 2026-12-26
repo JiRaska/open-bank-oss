@@ -9,8 +9,12 @@ import com.openbank.delegation.application.port.`in`.ReserveSpendUseCase
 import com.openbank.delegation.infrastructure.rest.dto.ReserveSpendRequest
 import com.openbank.delegation.infrastructure.rest.dto.SpendReservationResponse
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.CustomerContext
+import com.openbank.libs.authz.CustomerContextResolver
+import com.openbank.libs.authz.CustomerScope
 import jakarta.annotation.security.RolesAllowed
 import jakarta.ws.rs.Consumes
+import jakarta.ws.rs.ForbiddenException
 import jakarta.ws.rs.HeaderParam
 import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
@@ -40,7 +44,10 @@ import java.util.UUID
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
 @RolesAllowed("ROLE_API", "ROLE_OPERATOR", "ROLE_ADMIN")
-class SpendReservationResource(private val reserveSpend: ReserveSpendUseCase) {
+class SpendReservationResource(
+    private val reserveSpend: ReserveSpendUseCase,
+    private val customerContext: CustomerContextResolver,
+) {
 
     @Operation(summary = "Reserve headroom under the grant's per-transaction, daily and monthly ceilings")
     @POST
@@ -49,14 +56,14 @@ class SpendReservationResource(private val reserveSpend: ReserveSpendUseCase) {
     suspend fun reserve(
         @PathParam("id") id: UUID,
         request: ReserveSpendRequest?,
-        @HeaderParam(DelegationResource.CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
         @Context uriInfo: UriInfo,
     ): Response {
         requireNotNull(request) { "request body is required" }
         require(request.idempotencyKey.isNotBlank()) { "idempotencyKey is required" }
         val result = reserveSpend.reserve(
             ReserveSpendCommand(
-                callerPartyId = customerPartyId,
+                callerPartyId = customerCaller(customerContext.scope(customerPartyId)),
                 delegationId = id,
                 amount = request.toMoney(),
                 idempotencyKey = request.idempotencyKey,
@@ -79,9 +86,10 @@ class SpendReservationResource(private val reserveSpend: ReserveSpendUseCase) {
     suspend fun confirm(
         @PathParam("id") id: UUID,
         @PathParam("rid") reservationId: UUID,
-        @HeaderParam(DelegationResource.CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
-    ): SpendReservationResponse =
-        SpendReservationResponse.from(reserveSpend.confirm(id, reservationId, customerPartyId))
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
+    ): SpendReservationResponse = SpendReservationResponse.from(
+        reserveSpend.confirm(id, reservationId, customerCaller(customerContext.scope(customerPartyId))),
+    )
 
     @Operation(summary = "Release a reservation — the payment did not happen, the headroom comes back")
     @POST
@@ -90,7 +98,20 @@ class SpendReservationResource(private val reserveSpend: ReserveSpendUseCase) {
     suspend fun release(
         @PathParam("id") id: UUID,
         @PathParam("rid") reservationId: UUID,
-        @HeaderParam(DelegationResource.CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
-    ): SpendReservationResponse =
-        SpendReservationResponse.from(reserveSpend.release(id, reservationId, customerPartyId))
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
+    ): SpendReservationResponse = SpendReservationResponse.from(
+        reserveSpend.release(id, reservationId, customerCaller(customerContext.scope(customerPartyId))),
+    )
+
+    /**
+     * Reserve, confirm and release are writes. A customer-acting token with no header is refused
+     * (#17843): the edge holds ROLE_OPERATOR, so a missing header is not staff reach, and a null
+     * caller would skip the grantee check in [ReserveSpendUseCase]. Staff and other machine
+     * callers stay unscoped.
+     */
+    private fun customerCaller(scope: CustomerScope): UUID? = when (scope) {
+        is CustomerScope.Customer -> scope.partyId
+        CustomerScope.Unscoped -> null
+        CustomerScope.MissingCustomer -> throw ForbiddenException("customer party header is required")
+    }
 }

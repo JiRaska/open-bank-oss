@@ -68,7 +68,7 @@ _Toto jsou cílové návrhové SLO pro produkčně tvarované nasazení — v je
 | `/agent/chat` p95 latence | ohraničeno model backendem; smyčka je omezena na 5 iterací × 512 output tokenů |
 | Rozhodnutí policy-gate (OPA dosažitelná) | p95 < 50 ms |
 
-Latenci chatové cesty dominuje upstream model; free Groq tier vynucuje rozpočet ~12k tokenů/min, proto jsou výsledky nástrojů oříznuty (`MAX_TOOL_RESULT_CHARS = 3000`).
+Latenci chatové cesty dominuje upstream model; free Groq tier vynucuje rozpočet ~12k tokenů/min, proto jsou výsledky nástrojů oříznuty (`MAX_TOOL_RESULT_CHARS = 3000`). `ToolResultShaper` nejdřív zúží hlavní seznamové nástroje na klíčová pole, pak vypustí celé koncové řádky a modelu sdělí, kolik z kolika jich vidí. MCP klienti dál dostávají úplný výsledek.
 
 ## Runbooky
 

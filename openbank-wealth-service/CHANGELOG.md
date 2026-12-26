@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.3](https://github.com/JiRaska/open-bank-oss/compare/wealth-service-v0.3.2...wealth-service-v0.3.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **wealth:** refuse a customer-edge call that does not own the holding ([#20251](https://github.com/JiRaska/open-bank-oss/issues/20251)) ([302d3e6](https://github.com/JiRaska/open-bank-oss/commit/302d3e6dd7f18f567013e1782a4312d39ee2bb41)), refs [#17843](https://github.com/JiRaska/open-bank-oss/issues/17843)
+
 ## [0.3.2](https://github.com/JiRaska/open-bank-oss/compare/wealth-service-v0.3.1...wealth-service-v0.3.2) (2026-10-14)
 
 

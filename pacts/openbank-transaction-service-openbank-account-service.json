@@ -4,7 +4,7 @@
   },
   "interactions": [
     {
-      "description": "Transaction reads immutable account identity before pinning a payment route",
+      "description": "Transaction reads account identity and credit standing before booking",
       "providerStates": [
         {
           "name": "an account owned by a known party exists"
@@ -17,7 +17,11 @@
       "response": {
         "body": {
           "currencyCode": "CZK",
-          "id": "11111111-2222-4333-8444-555555555555"
+          "id": "11111111-2222-4333-8444-555555555555",
+          "partyId": "66666666-7777-4888-8999-aaaaaaaaaaaa",
+          "standing": {
+            "mayCredit": true
+          }
         },
         "headers": {
           "Content-Type": "application/json"

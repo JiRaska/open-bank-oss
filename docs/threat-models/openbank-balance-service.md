@@ -454,6 +454,16 @@ producer uses the ledger as its sole booked-money writer. Reservation consumptio
 journal transaction reference identifies the covered movement. Authorization, DLQ replay and
 ledger reconciliation remain required operational controls.
 
+## Pocket lock wait and ordinary hold expiry (#19254)
+
+**Threat:** a hold waited on the pocket lock with no limit. The payment caller gives up after 3 seconds and retries, and a hold that landed afterwards reserved funds the failed payment never released. An ordinary hold past `expires_at` also stayed reserved, because no job released it.
+
+**Controls:** the hold transaction sets `lock_timeout` to 2 seconds and answers 503 when the lock is not taken. Nothing is reserved. `balance-ordinary-hold-expiry` releases ordinary holds past `expires_at` through the same locked release as an explicit release, so a hold already captured is not released twice. Holds with no expiry, legal holds, and synthetic holds are not selected. A hold the release path cannot see is skipped, so one such hold does not roll the tick back.
+
+**Evidence:** `OrdinaryHoldExpiryIT` drives the real scheduler and races expiry with ledger cover consumption. `HoldLockTimeoutIT` holds the pocket row and asserts the hold answers 503 and reserves nothing.
+
+**Residual risk:** a caller that does not retry a 503 leaves the payment failed and the funds free, which is the intended outcome of the timeout.
+
 
 ## Ledger-projection reservation identity
 
@@ -714,6 +724,10 @@ entry is seeded never crash-loops balance. Without the credential `LedgerRestric
 (`@Startup`) logs a WARN at boot, exports `openbank_balance_ledger_restriction_identity_configured`
 = 0, and refuses every restriction inspect/permit/revoke call before it leaves the process (fail
 closed: no permit, hold kept); every other Balance path is unaffected.
+
+## 2026-12-23 — Direct credit reads account standing (#19363)
+
+`POST /api/v1/balances/{accountId}/credit` now reads the existing account-service account resource before the first application of a reference. `ACTIVE` and `DORMANT` may be credited. `CLOSED`, `FROZEN` and `PENDING_ACTIVATION` publish `mayCredit: false` and answer 422 `ACCOUNT_NOT_CREDITABLE`; no money moves. An unreadable standing answers 503 `ACCOUNT_STANDING_UNAVAILABLE` and moves no money. Both answers are `DomainException` subclasses rendered by libs-runtime's shared mapper, so the wire `code` stays the catalogue value and no service-local mapper is added. A replay of a reference that already landed still returns the stored balance, so a lost response cannot be turned into a refusal after the credit. A settlement debit reversal is the other exception: `settlement-debit-reversal-<id>` of the same amount and currency restores `settlement-debit-<id>` on the same account after that debit landed, so a later standing refusal cannot leave the payer debited. A reversal reference whose debit never landed, or whose amount differs, still follows the standing check. The outbound call reuses the existing `account-service` client, M2M identity, and `ACCOUNT_SERVICE_URL`; no new credential, role, topic, or listener. Settlement-service is the caller that previously credited a payee without this check, and the caller whose debit reversal must still restore the payer.
 
 ## 2026-12-17 — Retire the redundant NGINX public API ingress path
 

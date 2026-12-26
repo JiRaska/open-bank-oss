@@ -157,4 +157,38 @@ class OpenAiCompatibleModelProviderTest {
         assertThat(resp.content).isEqualTo("The balance is 42 CZK.")
         assertThat(resp.toolInvocations).isEmpty()
     }
+
+    @Test
+    fun `a response without usage reports unknown tokens, never zero`() {
+        // #20379: not every OpenAI-compatible backend promises `usage`. A missing block is an
+        // unmeasured call — recording 0 would claim the provider measured zero tokens and would
+        // feed metrics.recordCall a real-looking count instead of TOKENS_UNKNOWN.
+        val json = """
+            {
+              "model": "llama-3.3-70b-versatile",
+              "choices": [{"finish_reason": "stop", "message": {"content": "ok"}}]
+            }
+        """.trimIndent()
+
+        val resp = provider.parseResponse(model, json)
+
+        assertThat(resp.usage.inputTokens).isNull()
+        assertThat(resp.usage.outputTokens).isNull()
+    }
+
+    @Test
+    fun `an explicit null or non-numeric usage field stays unknown, not zero`() {
+        val json = """
+            {
+              "model": "llama-3.3-70b-versatile",
+              "choices": [{"finish_reason": "stop", "message": {"content": "ok"}}],
+              "usage": {"prompt_tokens": null, "completion_tokens": "many"}
+            }
+        """.trimIndent()
+
+        val resp = provider.parseResponse(model, json)
+
+        assertThat(resp.usage.inputTokens).isNull()
+        assertThat(resp.usage.outputTokens).isNull()
+    }
 }

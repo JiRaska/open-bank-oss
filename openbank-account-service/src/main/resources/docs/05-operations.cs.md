@@ -239,3 +239,7 @@ Výjimka zachová aktivaci účtů CURRENT a SAVINGS a pro toto UUID vynechá kr
 Pokud výjimku nepotřebujete, nechte proměnnou nenastavenou.
 
 Čtení zůstatku účtu přijímá volitelnou měnu ISO 4217. Zadaná měna vybírá odpovídající aktivní kapsu, při vynechání se nadále používá primární měna účtu. Chybějící kapsa či zůstatek vrací 404. Tuto kompatibilní změnu nasaďte před požadavky Domestic na měnu držené platby.
+
+## Halda testovací JVM
+
+Testy účtu s `@TestProfile` běží v `accountProfileTest`, jedna třída na JVM. Úloha vybírá každou anotovanou třídu, včetně profilové třídy deklarované v jiném testovacím souboru. Zbytek sady zůstává ve sdíleném workeru s 3g. Boot s `@TestProfile` ponechá classloader v paměti a další zvýšení haldy tento růst neomezí. Fork každé testovací třídy haldu uvolnil, ale překročil 45minutový timeout service CI, proto sdílený worker opouštějí jen profilové třídy (#18722).

@@ -30,3 +30,9 @@ data class SettlementOutcome(val settled: Boolean, val transactionId: UUID?)
  * retries via the Temporal activity retry policy rather than self-settling without a confirmed booking.
  */
 class SettlementUnavailableException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+
+/**
+ * transaction-service refused the booking because the target cannot be credited.
+ * Retrying the same booking cannot succeed (#19363).
+ */
+class SettlementRefusedException(message: String) : RuntimeException(message)

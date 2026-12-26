@@ -38,7 +38,7 @@ spec:
       annotations:
         # Roll the pod when the OPA policy bundle changes (subPath mounts don't hot-reload).
         # Must match case-coordinator-opa-bundle's openbank.tech/policy-checksum (CI verifies).
-        openbank.tech/policy-checksum: "f1d9dc9bcaaf2eba"
+        openbank.tech/policy-checksum: "6dc3d9995f1503d8"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -212,7 +212,7 @@ spec:
         # it yet — the capability-gate adapter is the tracked follow-up — but the sidecar and
         # the bundle ship WITH the deployment so the follow-up is a service-code-only change.
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.23.3
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
           imagePullPolicy: IfNotPresent
           args:
             - run

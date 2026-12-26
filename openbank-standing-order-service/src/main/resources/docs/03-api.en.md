@@ -18,6 +18,7 @@
 
 - **AuthN:** Keycloak OIDC bearer token, realm `openbank` (OIDC disabled in `%dev`/`%test` profiles).
 - **AuthZ:** OPA sidecar via `openbank-libs` `@Authorize` (ADR-0034). Mode is **advisory by default** (`authz.enforce=false`); flip to enforce per environment. Currently the `pause` operation carries `@Authorize(action = "standingOrder.pause", resource = "#id")`; other mutations are not yet annotated (TBD — annotate `resume`/`cancel`/`create` for full coverage).
+- **Customer scope (#17843):** every route decides from the verified token (`CustomerContext`), not from whether `X-Customer-Party-Id` happened to arrive. A customer-edge token (`azp=openbank-edge`) without that header is refused. With the header, the caller may read, create, pause, resume and cancel only that party's orders; another party's order answers 404. The unfiltered list and the rail bookkeeping routes (`record-execution`, `record-failure`) refuse any customer-acting caller. Staff and other machine callers that send no header keep the reach their role already grants. Pension-service calls create and cancel with its own client and no customer header, so it stays unscoped.
 
 ## Idempotency
 

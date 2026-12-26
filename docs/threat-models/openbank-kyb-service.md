@@ -62,6 +62,12 @@ while the monitoring switch is on.
 
 ## 3. Authn / Authz
 
+- **Customer scope.** `KybResource` decides from the verified token (`CustomerContext`, #17843).
+  The gitops realm grants `service-account-openbank-edge` `ROLE_OPERATOR`, so a missing
+  `X-Customer-Party-Id` is not staff reach: a customer-acting caller that omits the header is
+  refused, and a customer-scoped list cannot fall through to the operator review queue.
+  A customer read answers the same 404 for a missing case and for a case that party is not
+  party to, so the body is not an existence oracle.
 - **Flow 3.** The registry takes the owner of a registration from the client the caller's
   service-account token was issued to, and refuses the fleet's shared client. The call therefore
   goes through `SanctionsMonitoringRestClient`, which selects the service's own named OIDC client
@@ -138,6 +144,9 @@ above.
 
 ## 8. Change log
 
+- **2026-12-23** — A customer read of one case returns the same 404 body for a missing id and
+  for a case that party is not party to (#17843). The omitted-header refusal already used that
+  body; loading the case first had answered `CASE_NOT_FOUND` and named the id.
 - **2026-11-14** — Mandates granted at SIGNED are revoked when the case then ends ABANDONED or
   REJECTED (T15, #16015): new inbound edge `openbank.kyb.events` → party-service, consumed with an
   explicit dead-letter topic. kyb-service itself is unchanged.

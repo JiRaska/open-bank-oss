@@ -209,7 +209,7 @@ class SepaSettlementRedriveIT {
             repository.save(received, event(received))
             val validated = checkNotNull(repository.findById(id))
             val processing = validated.transitionTo(SepaPaymentStatus.PROCESSING, clock = Clock.systemUTC())
-            writes.acceptForBooking(processing, event(processing))
+            writes.acceptForBooking(processing, event(processing), processing.updatedAt)
             return id.toString()
         }
     }

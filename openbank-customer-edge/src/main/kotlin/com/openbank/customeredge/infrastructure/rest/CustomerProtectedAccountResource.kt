@@ -40,9 +40,9 @@ import java.util.UUID
  * ([PartyMergeResolver.resolveVerified]), a 404 without account-service's own unknown-party code (a
  * missing route during a rollout or rollback) and an unusable answer are all 502.
  *
- * NONE can still be wrong in two known cases. A request in progress on a party that was later
- * merged stays with the retired party, so the survivor reads NONE (#19284). And a verified "not
- * merged" answer may be up to 300 seconds old, so a merge within that window is not seen yet.
+ * NONE can still be wrong in one known case: a verified "not merged" answer may be up to 300 seconds
+ * old, so a merge within that window is not seen yet. party-service refuses to merge a party whose
+ * request is in progress.
  *
  * What: a strict PROJECTION of account-service's `GET /api/v1/parties/{partyId}/protection`.
  * Only the fields named in [projectStatus] leave the edge; everything else account-service may

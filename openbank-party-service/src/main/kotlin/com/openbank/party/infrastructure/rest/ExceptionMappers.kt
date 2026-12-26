@@ -27,7 +27,7 @@ import java.time.Instant
 
 /**
  * ADR-0179: a merge precondition failed (already merged, chain, or the duplicate still owns an
- * open account). 409 — the request is well-formed but the current state forbids it; the message
+ * open account or an unfinished request). 409 — the request is well-formed but the current state forbids it; the message
  * names the blocking condition so the operator knows which step to do first.
  */
 @Provider

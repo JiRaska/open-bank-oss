@@ -129,6 +129,20 @@ PUT /api/v1/parties/{id}/kyc-status
 
 `kycStatus` ∈ NOT_STARTED / IN_PROGRESS / APPROVED / REJECTED / EXPIRED. Recomputes party `status` via the two-key gate and emits `KYC_STATUS_CHANGED`.
 
+### Merge a duplicate party (ADR-0179)
+
+```http
+POST /api/v1/parties/{id}/merge
+{ "mergedIntoPartyId": "...", "reason": "duplicate identity" }
+```
+
+Sets `{id}` to `MERGED`, keeps its data and emits `PARTY_MERGED`. Before that, account-service is asked two questions, and the merge is refused with 409 when either answer is yes:
+
+- Does the duplicate still own an open account? Sweep the balance and close the account first.
+- Does it have an unfinished protected-account request? account-service keeps such a request on the party it was filed for, so after a merge neither the customer nor staff looking at the surviving party would see it. The request must be finished or withdrawn first. The error does not say what kind of request it is, because not everyone who may merge may read the protection status.
+
+When account-service cannot answer, or answers without the expected field, the merge fails and changes nothing.
+
 ### Erase party (GDPR Art. 17)
 
 ```http
@@ -148,7 +162,7 @@ Unified via `openbank-libs.api.error.ApiError`, mapped in `ExceptionMappers`.
 | 401 | missing / invalid token |
 | 403 | role missing for the endpoint; or feature flag disabled (`@FeatureFlag` maps to a "feature disabled" error) |
 | 404 | `PartyNotFoundException` — id does not exist |
-| 409 | `PartyAlreadyExistsException` — email already registered |
+| 409 | `PartyAlreadyExistsException` — email already registered; `PartyMergeRejectedException` — a merge precondition is not met |
 | 429 | per-token rate limit (`openbank.rate-limit`, 150 concurrent) |
 | 500 | unexpected error |
 

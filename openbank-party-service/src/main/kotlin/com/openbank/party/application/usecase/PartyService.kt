@@ -14,6 +14,7 @@ import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.identity.BlindIndex
 import com.openbank.libs.identity.RodneCislo
 import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.security.MalwareScanResult
 import com.openbank.libs.security.MalwareScanStatus
 import com.openbank.libs.security.MalwareScanUnavailableException
 import com.openbank.libs.security.MalwareScanner
@@ -44,6 +45,7 @@ import com.openbank.party.application.port.out.PartyDocumentFileRepository
 import com.openbank.party.application.port.out.PartyDocumentRepository
 import com.openbank.party.application.port.out.PartyMandateRepository
 import com.openbank.party.application.port.out.PartyPayeeRepository
+import com.openbank.party.application.port.out.PartyProtectionGuardPort
 import com.openbank.party.application.port.out.PartyRepository
 import com.openbank.party.application.port.out.PartyWrite
 import com.openbank.party.application.port.out.PortabilityAggregationPort
@@ -164,6 +166,8 @@ class PartyService : PartyUseCase {
     @Inject lateinit var portabilityAggregation: PortabilityAggregationPort
 
     @Inject lateinit var accountGuard: PartyAccountGuardPort
+
+    @Inject lateinit var protectionGuard: PartyProtectionGuardPort
 
     @Inject lateinit var marketingConsentForwarding: MarketingConsentForwardingPort
 
@@ -442,7 +446,8 @@ class PartyService : PartyUseCase {
     }
 
     override suspend fun exportPartyData(id: UUID): PartyGdprExport {
-        val party = partyRepo.findById(id) ?: throw PartyNotFoundException(id)
+        // A value that cannot be opened fails the export: an access response without it would look complete.
+        val party = partyRepo.findById(id)?.copy(taxId = partyRepo.revealTaxId(id)) ?: throw PartyNotFoundException(id)
         val documents = documentRepo.findByPartyId(id)
         val kycData = gdprAggregation.fetchKycData(id)
         val cardData = gdprAggregation.fetchCardData(id)
@@ -629,10 +634,12 @@ class PartyService : PartyUseCase {
     /**
      * ADR-0179: retire [cmd.id] as a duplicate of [cmd.mergedIntoPartyId].
      *
-     * Every precondition is fail-closed, and the account guard deliberately lets its exception
-     * propagate: if we cannot establish that the retired party owns no open account, we must not
+     * Every precondition is fail-closed, and both account-service guards deliberately let their
+     * exceptions propagate: if we cannot establish that the retired party owns no open account, we must not
      * merge. Account closure does not check the balance (ADR-0109 option B), so a funded account
-     * on a retired identity would strand silently with nothing downstream to catch it.
+     * on a retired identity would strand silently with nothing downstream to catch it. A
+     * protected-account request in progress would strand the same way (#19284): account-service keeps
+     * it on the retired party, where the customer and the staff of the survivor do not see it.
      */
     override suspend fun mergeParty(cmd: MergePartyCommand): Party {
         if (cmd.id == cmd.mergedIntoPartyId) {
@@ -667,6 +674,14 @@ class PartyService : PartyUseCase {
             throw PartyMergeRejectedException(
                 "Party ${source.id} still owns ${openAccounts.size} open account(s): " +
                     "${openAccounts.joinToString()}. Sweep the balances and close them first.",
+            )
+        }
+        // Says what to do, not what kind of request it is: ROLE_ADMIN may merge but may not read
+        // the protection status (ADR-0397 D5).
+        if (protectionGuard.hasRequestInProgress(source.id)) {
+            throw PartyMergeRejectedException(
+                "Party ${source.id} has an unfinished request in account-service. " +
+                    "The team handling it must finish or withdraw it before the merge.",
             )
         }
 
@@ -724,7 +739,11 @@ class PartyService : PartyUseCase {
         val mimeType = DocumentContentPolicy.detectedMimeType(cmd.content)
             ?: throw UnsupportedDocumentContentException()
         val verdict = scan(cmd.content, "upload")
-        if (verdict.status == MalwareScanStatus.INFECTED) throw MalwareDetectedException()
+        when (verdict.status) {
+            MalwareScanStatus.CLEAN -> Unit
+            MalwareScanStatus.INFECTED -> throw MalwareDetectedException()
+            MalwareScanStatus.INCOMPLETE -> throw DocumentNotFullyScannableException()
+        }
         val file = PartyDocumentFile(
             id = UUID.randomUUID(),
             partyId = cmd.partyId,
@@ -744,16 +763,20 @@ class PartyService : PartyUseCase {
     override suspend fun getDocumentContent(partyId: UUID, fileId: UUID): PartyDocumentFile? {
         val file = documentFileRepo.findByIdAndPartyId(fileId, partyId) ?: return null
         when (file.scanStatus) {
-            DocumentScanStatus.CLEAN -> return file
+            DocumentScanStatus.CLEAN -> {
+                if (EncryptionDeclaration.isPresentIn(file.content)) throw DocumentNotFullyScannableException()
+                return file
+            }
             DocumentScanStatus.INFECTED -> throw MalwareDetectedException()
             DocumentScanStatus.PENDING -> Unit
         }
         val verdict = scan(file.content, "legacy_download")
         val scanned = file.copy(
-            scanStatus = if (verdict.status == MalwareScanStatus.CLEAN) {
-                DocumentScanStatus.CLEAN
-            } else {
-                DocumentScanStatus.INFECTED
+            scanStatus = when (verdict.status) {
+                MalwareScanStatus.CLEAN -> DocumentScanStatus.CLEAN
+                MalwareScanStatus.INFECTED -> DocumentScanStatus.INFECTED
+                // Neither clean nor malware: the row stays PENDING and its bytes stay unreleased.
+                MalwareScanStatus.INCOMPLETE -> throw DocumentNotFullyScannableException()
             },
             contentSha256 = sha256(file.content),
             scannedAt = Instant.now(clock),
@@ -764,10 +787,15 @@ class PartyService : PartyUseCase {
         return scanned
     }
 
-    private suspend fun scan(content: ByteArray, source: String): com.openbank.libs.security.MalwareScanResult {
+    private suspend fun scan(content: ByteArray, source: String): MalwareScanResult {
         val started = System.nanoTime()
         try {
-            val result = malwareScanner.scan(content)
+            val scanned = malwareScanner.scan(content)
+            val result = if (scanned.status == MalwareScanStatus.CLEAN && EncryptionDeclaration.isPresentIn(content)) {
+                MalwareScanResult(MalwareScanStatus.INCOMPLETE, "Document.Encrypted")
+            } else {
+                scanned
+            }
             metrics.malwareScan(source, result.status.name.lowercase(), Duration.ofNanos(System.nanoTime() - started))
             return result
         } catch (_: MalwareScanUnavailableException) {

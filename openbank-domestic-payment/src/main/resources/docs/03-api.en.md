@@ -91,7 +91,7 @@ Content-Type: application/json
 - The returned `status` reflects the synchronous screening outcome (see [02 — Architecture](./02-architecture.md)): `VALIDATED` (clear), `RECEIVED` (held for review or screening unavailable), or `REJECTED` with `rejectReason=SANCTIONS_HIT`.
 - `endToEndId` is generated if not supplied (`DOM<priority-initial><epoch-millis><rand>`).
 - `transferScope=TECHNICAL_ACCOUNT` requires `technicalAccountCode`.
-- Debtor and creditor accounts (`prefix-base` + 4-digit bank code) must be issuable Czech accounts: at most 6 prefix and 10 base digits, and both parts must pass the CNB mod-11 checksum (Decree 169/2011). Otherwise the request is a 400 `VALIDATION_ERROR` naming the field, before the `Idempotency-Key` is bound. The same rule applies to batch draft items and to the delegated create (#16748). The scheme adapter builds the IBAN as `CZ` + check digits + `bankCode(4)` + `prefix(6)` + `base(10)`. A stored payment whose account fails the rule is not transmitted: it ends `REJECTED` with `INVALID_ACCOUNT_NUMBER` (ISO reason `AC01`).
+- Debtor and creditor accounts (`prefix-base` + 4-digit bank code) must be issuable Czech accounts: at most 6 prefix and 10 base digits, and both parts must pass the CNB mod-11 checksum (Decree 169/2011). Otherwise the request is a 400 `VALIDATION_ERROR` naming the field, before the `Idempotency-Key` is bound. The same rule applies to batch draft items and to the delegated create (#16748). The scheme adapter builds the IBAN as `CZ` + check digits + `bankCode(4)` + `prefix(6)` + `base(10)`. A stored payment whose account fails the rule is not transmitted: it ends `REJECTED` with `INVALID_ACCOUNT_NUMBER` (ISO reason `AC01`). An in-house payee whose published standing says `mayCredit: false` is not transmitted either: it ends `REJECTED` with `BENEFICIARY_ACCOUNT_CLOSED` (ISO reason `AC04`). That covers `CLOSED`, `FROZEN` and `PENDING_ACTIVATION`. A missing standing is not a refusal; settlement and transaction-service ask again (#19363).
 - A `domestic.payment.created` outbox event is written in the same transaction; a `domestic.payment.status-changed` event follows if screening transitions the payment.
 
 ### Get a payment
@@ -132,6 +132,8 @@ SETTLED / REJECTED / RETURNED / CANCELLED → (terminal)
 ```
 
 `REJECTED` requires a `rejectReason` (e.g. `SANCTIONS_HIT`, `AML_HOLD`, `INSUFFICIENT_FUNDS`, `AMOUNT_LIMIT_EXCEEDED`, …). `submittedAt` is stamped on first non-`RECEIVED` transition; `settledAt` on `SETTLED`/`RETURNED`/`CANCELLED`.
+
+An operator `REJECTED` or `CANCELLED` is refused with 409 while `scheme_dispatched_at` is set and the payment is not yet `SENT_TO_CLEARING`. The payment may already have been handed to the scheme, so the status stays as it was. The check runs under the same row lock as the dispatch claim. After the scheme accepts, `SENT_TO_CLEARING` to `REJECTED` stays the payee-unresolved recovery in runbook 0032.
 
 ### Company payment batch drafts
 

@@ -8,6 +8,7 @@ import com.openbank.billing.application.port.out.AccountPartyLookupPort
 import com.openbank.billing.application.usecase.AnnualFeeSummaryService
 import com.openbank.billing.domain.AnnualFeeSummary
 import com.openbank.billing.infrastructure.outbox.BillingOutboxDispatcher
+import com.openbank.billing.infrastructure.outbox.BillingOutboxRepositoryImpl
 import com.openbank.billing.infrastructure.persistence.repository.BillingAssessmentRepositoryImpl
 import com.openbank.billing.it.PostgresRedisTestResource
 import com.openbank.libs.persistence.outbox.OutboxKafkaHeaders
@@ -33,6 +34,7 @@ import org.eclipse.microprofile.reactive.messaging.Message
 import org.eclipse.microprofile.reactive.messaging.spi.Connector
 import org.junit.jupiter.api.Test
 import java.sql.Connection
+import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -86,6 +88,9 @@ class BillingAnnualFeeSummaryIdempotencyIT {
     lateinit var dispatcher: BillingOutboxDispatcher
 
     @Inject
+    lateinit var outbox: BillingOutboxRepositoryImpl
+
+    @Inject
     lateinit var dataSource: DataSource
 
     @Inject
@@ -123,6 +128,32 @@ class BillingAnnualFeeSummaryIdempotencyIT {
             .isNotNull
         assertThat(issuanceCount(accountId, year)).isEqualTo(1)
         assertThat(outboxCount(accountId, year)).isZero
+        assertThat(messagesFor(eventId)).hasSize(1)
+    }
+
+    @Test
+    fun `shared SENT purge keeps the annual summary issued`() {
+        assertThat(outbox.sentRetentionExempt).isFalse()
+        val accountId = "annual-retention-${UUID.randomUUID()}"
+        val year = 2023
+        assertThat(onVertxContext { annualSummaryService.publishForAccount(accountId, year, "CZK") }).isNotNull
+        val eventId = sourceEventIdFor(accountId, year)
+        onVertxContext { dispatcher.dispatchScheduledBatch() }
+        assertThat(outboxStatus(eventId)).isEqualTo(OutboxStatus.SENT.name)
+        dataSource.connection.use { connection ->
+            connection.prepareStatement(
+                "UPDATE billing_outbox SET sent_at = NOW() - INTERVAL '8 days' WHERE event_id = ?",
+            ).use { statement ->
+                statement.setObject(1, eventId)
+                assertThat(statement.executeUpdate()).isEqualTo(1)
+            }
+        }
+        val deleted = onVertxContext { outbox.purgeSent(Duration.ofDays(7), 50) }
+        assertThat(deleted).isEqualTo(1)
+        assertThat(outboxStatus(eventId)).isNull()
+        assertThat(onVertxContext { annualSummaryService.publishForAccount(accountId, year, "CZK") }).isNotNull
+        assertThat(issuanceCount(accountId, year)).isEqualTo(1)
+        assertThat(outboxCount(accountId, year)).isZero()
         assertThat(messagesFor(eventId)).hasSize(1)
     }
 

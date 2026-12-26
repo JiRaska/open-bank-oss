@@ -8,6 +8,7 @@ import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.openbank.pension.application.onboarding.DispatchResult
 import com.openbank.pension.application.onboarding.OnboardingTimers
 import com.openbank.pension.application.onboarding.TransferInTimers
+import com.openbank.pension.application.onboarding.TransferPaymentUnresolvedException
 import com.openbank.pension.application.onboarding.workflow.OnboardingActivities
 import com.openbank.pension.application.onboarding.workflow.OnboardingOutcome
 import com.openbank.pension.application.onboarding.workflow.OnboardingWorkflow
@@ -194,6 +195,19 @@ class PensionWorkflowsTest {
         val wf = client.newWorkflowStub(TransferOutWorkflow::class.java, options())
         assertThat(wf.run(id)).isEqualTo(TransferOutcome.FAILED)
         verify { transferOut.compensate(id, any()) }
+    }
+
+    @Test
+    fun `a payment whose record failed is retried and is not compensated`() {
+        var attempts = 0
+        every { transferOut.settle(id) } answers {
+            attempts += 1
+            if (attempts == 1) throw TransferPaymentUnresolvedException("settlement write failed")
+        }
+        val wf = client.newWorkflowStub(TransferOutWorkflow::class.java, options())
+        assertThat(wf.run(id)).isEqualTo(TransferOutcome.COMPLETED)
+        verify(exactly = 2) { transferOut.settle(id) }
+        verify(exactly = 0) { transferOut.compensate(any(), any()) }
     }
 
     @Test

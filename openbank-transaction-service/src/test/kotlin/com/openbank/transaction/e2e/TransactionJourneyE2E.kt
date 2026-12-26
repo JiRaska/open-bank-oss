@@ -27,9 +27,9 @@ import java.util.UUID
  * End-to-end journey for a customer transfer through transaction-service, the money-path
  * orchestrator every payment runs through: **an operator initiates an own-account transfer,
  * the retried idempotency key replays the same transaction and a different body under the
- * same key conflicts, the completed transaction is reversed — the original flips to REVERSED
- * and the reversal settles as a COMPLETED REVERSAL linked to its origin — and the terminal
- * state refuses every further move.**
+ * same key conflicts, reversing that two-account transfer is refused, a one-sided debit is
+ * reversed — the debit flips to REVERSED and the reversal settles as a COMPLETED REVERSAL
+ * linked to its origin — and the terminal state refuses every further move.**
  *
  * Driven through the real HTTP surface (`@QuarkusTest` + RestAssured + `@TestSecurity`)
  * against real Postgres (full Flyway chain), Redpanda and Valkey via
@@ -72,6 +72,7 @@ class TransactionJourneyE2E {
     private lateinit var journeyTarget: String
     private lateinit var originalId: String
     private lateinit var originalReference: String
+    private lateinit var debitId: String
     private lateinit var reversalId: String
 
     @Test
@@ -141,8 +142,27 @@ class TransactionJourneyE2E {
     @Test
     @Order(3)
     @TestSecurity(user = OPERATOR_TWO, roles = ["ROLE_OPERATOR"])
-    fun `3 - the completed transfer is reversed and the linkage reads back over GET and JDBC`() {
-        val reversal = reverse(originalId, "txn-${UUID.randomUUID()}", "customer dispute")
+    fun `3 - a two-account transfer is refused and a one-sided debit is reversed`() {
+        reverse(originalId, "txn-${UUID.randomUUID()}", "customer dispute").statusCode(422)
+        assertThat(getTransaction(originalId)["status"]).isEqualTo("COMPLETED")
+
+        val debit = postTransaction(
+            """
+            {
+              "idempotencyKey": "txn-${UUID.randomUUID()}",
+              "type": "DEBIT",
+              "sourceAccountId": "$journeySource",
+              "amount": "$AMOUNT",
+              "currencyCode": "CZK",
+              "description": "journey debit",
+              "valueDate": "${LocalDate.now()}"
+            }
+            """.trimIndent(),
+        ).statusCode(201).extract().jsonPath()
+        debitId = debit.getString("id")
+        assertThat(debit.getString("status")).isEqualTo("COMPLETED")
+
+        val reversal = reverse(debitId, "txn-${UUID.randomUUID()}", "customer dispute")
             .statusCode(200)
             .extract().jsonPath()
         reversalId = reversal.getString("id")
@@ -151,8 +171,8 @@ class TransactionJourneyE2E {
         assertThat(reversal.getString("type")).isEqualTo("REVERSAL")
         assertThat(reversal.getString("targetAccountId")).isEqualTo(journeySource)
 
-        // The original flipped to REVERSED — read back over a different code path.
-        assertThat(getTransaction(originalId)["status"]).isEqualTo("REVERSED")
+        // The debit flipped to REVERSED — read back over a different code path.
+        assertThat(getTransaction(debitId)["status"]).isEqualTo("REVERSED")
 
         // The HTTP response does not expose the linkage; the persisted row is the witness.
         DriverManager.getConnection(jdbcUrl, jdbcUser, jdbcPassword).use { conn ->
@@ -160,11 +180,11 @@ class TransactionJourneyE2E {
                 "SELECT reversal_of, is_reversal FROM transactions WHERE id = '$reversalId'",
             ).use { rs ->
                 assertThat(rs.next()).describedAs("reversal row exists").isTrue()
-                assertThat(rs.getObject("reversal_of").toString()).isEqualTo(originalId)
+                assertThat(rs.getObject("reversal_of").toString()).isEqualTo(debitId)
                 assertThat(rs.getBoolean("is_reversal")).isTrue()
             }
             conn.createStatement().executeQuery(
-                "SELECT is_reversal FROM transactions WHERE id = '$originalId'",
+                "SELECT is_reversal FROM transactions WHERE id = '$debitId'",
             ).use { rs ->
                 assertThat(rs.next()).isTrue()
                 assertThat(rs.getBoolean("is_reversal")).isFalse()
@@ -178,14 +198,16 @@ class TransactionJourneyE2E {
     fun `4 - the terminal state refuses another reversal and unknown ids are rejected`() {
         // REVERSED is terminal for the return path: a second reversal is a business-rule
         // violation, not a server fault (IllegalStateException -> 422).
-        reverse(originalId, "txn-${UUID.randomUUID()}", "second attempt").statusCode(422)
-        assertThat(getTransaction(originalId)["status"]).isEqualTo("REVERSED")
+        reverse(debitId, "txn-${UUID.randomUUID()}", "second attempt").statusCode(422)
+        assertThat(getTransaction(debitId)["status"]).isEqualTo("REVERSED")
+        reverse(originalId, "txn-${UUID.randomUUID()}", "transfer still refused").statusCode(422)
+        assertThat(getTransaction(originalId)["status"]).isEqualTo("COMPLETED")
 
         // Reversal of a transaction that does not exist is the caller's error (400), and the
         // reversal idempotency key stays unbound.
         val unknownKey = "txn-${UUID.randomUUID()}"
         reverse(UUID.randomUUID().toString(), unknownKey, "no such transaction").statusCode(400)
-        assertThat(getTransaction(originalId)["status"]).isEqualTo("REVERSED")
+        assertThat(getTransaction(debitId)["status"]).isEqualTo("REVERSED")
     }
 
     private fun initiate(

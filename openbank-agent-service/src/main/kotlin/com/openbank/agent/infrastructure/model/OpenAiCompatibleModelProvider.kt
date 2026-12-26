@@ -127,8 +127,8 @@ class OpenAiCompatibleModelProvider : ModelProvider {
         metrics.recordCall(
             model.id,
             LlmCallMetricsPort.OUTCOME_SUCCESS,
-            parsed.usage.inputTokens,
-            parsed.usage.outputTokens,
+            parsed.usage.inputTokens ?: LlmCallMetricsPort.TOKENS_UNKNOWN,
+            parsed.usage.outputTokens ?: LlmCallMetricsPort.TOKENS_UNKNOWN,
             System.nanoTime() - startedAt,
             provider,
         )
@@ -236,8 +236,8 @@ class OpenAiCompatibleModelProvider : ModelProvider {
             toolInvocations = invocations,
             stopReason = stopReason,
             usage = ModelUsage(
-                inputTokens = usage.path("prompt_tokens").asInt(0),
-                outputTokens = usage.path("completion_tokens").asInt(0),
+                inputTokens = usage.path("prompt_tokens").takeIf { it.canConvertToInt() }?.asInt(),
+                outputTokens = usage.path("completion_tokens").takeIf { it.canConvertToInt() }?.asInt(),
             ),
             modelId = model.id,
             modelVersion = root.path("model").asText(model.id),

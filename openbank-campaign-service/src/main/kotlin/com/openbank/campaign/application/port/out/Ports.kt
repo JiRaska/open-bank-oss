@@ -392,14 +392,20 @@ interface BannerPlacementPort {
     suspend fun place(request: BannerPlacementRequest)
 }
 
-/** ADR-0200 D2 push: signals a live journey that consent was revoked for its party. */
+/**
+ * ADR-0200 D2 push: signals a live journey that consent was revoked for its party.
+ *
+ * Suspend, because the Temporal client behind this port blocks. Callers are themselves
+ * `suspend` and several run on a Vert.x event loop; the adapter moves the blocking call
+ * off that thread and returns to the caller's dispatcher afterwards (#19357).
+ */
 interface JourneySignaller {
-    fun signalConsentRevoked(campaignId: UUID, partyId: UUID)
-    fun signalCampaignPaused(campaignId: UUID, partyId: UUID)
-    fun signalCampaignResumed(campaignId: UUID, partyId: UUID)
-    fun signalCampaignClosed(campaignId: UUID, partyId: UUID)
-    fun signalGoalReached(campaignId: UUID, partyId: UUID)
-    fun startJourney(campaignId: UUID, partyId: UUID, type: JourneyType)
+    suspend fun signalConsentRevoked(campaignId: UUID, partyId: UUID)
+    suspend fun signalCampaignPaused(campaignId: UUID, partyId: UUID)
+    suspend fun signalCampaignResumed(campaignId: UUID, partyId: UUID)
+    suspend fun signalCampaignClosed(campaignId: UUID, partyId: UUID)
+    suspend fun signalGoalReached(campaignId: UUID, partyId: UUID)
+    suspend fun startJourney(campaignId: UUID, partyId: UUID, type: JourneyType)
 }
 
 /** The execution lane is selected from the reviewed campaign definition before Temporal starts. */

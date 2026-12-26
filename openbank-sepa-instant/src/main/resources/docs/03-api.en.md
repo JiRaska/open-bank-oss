@@ -31,7 +31,7 @@ Submits an SCT Inst payment. Synchronously screens debtor and creditor names (AD
   | `remittanceInfo` | string? | optional |
   | `endToEndId` | string | required |
 
-- **Response:** `201 Created` with `SctInstPaymentResponse`. The `status` reflects the screening outcome: `PROCESSING` (CLEAR), `PENDING` (REVIEW / screening outage), or `REJECTED` (BLOCK / sanctions hit).
+- **Response:** `201 Created` with `SctInstPaymentResponse`. The `status` reflects the screening outcome: `PROCESSING` (CLEAR), `PENDING` (REVIEW / screening outage / scheme hold), or `REJECTED` (BLOCK / sanctions hit). When scheme submission is on, the payment is stored and claimed before the pacs.008 leaves. A pending pacs.002 (`RCVD`/`ACSP`) stays `PENDING`.
 
 ### `GET /api/v1/sepa-instant` — List all payments
 
@@ -71,10 +71,11 @@ Recalls a **SETTLED** payment. Protected by `@Authorize(action = "sctInstPayment
 | `executionTimeoutAt` | date-time? |
 | `settledAt` | date-time? |
 | `createdAt` | date-time |
+| `schemeDispatchedAt` | date-time? |
 
 ## Idempotency
 
-The `Idempotency-Key` (header, or `idempotencyKey` in the body) is enforced by a **unique constraint** on `sct_inst_payments.idempotency_key`. On a repeat submit with the same key, the service returns the already-persisted payment unchanged — no second screening, no duplicate event.
+The `Idempotency-Key` (header, or `idempotencyKey` in the body) is enforced by a **unique constraint** on `sct_inst_payments.idempotency_key`. The row is inserted before the scheme call, so two concurrent submits cannot both send. On a repeat submit with the same key, the service returns the already-persisted payment — no second screening, no duplicate event — unless the previous scheme attempt proved that nothing was sent, the claim was cleared, and the instant time limit has not passed. In that case the same payment id is submitted again. A payment whose `schemeDispatchedAt` is set is never submitted again.
 
 ## Error model
 

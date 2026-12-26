@@ -7,6 +7,8 @@
 #
 # Usage:
 #   build-golden-runtime.sh [--platform linux/arm64[,linux/amd64]] [--oci-dir DIR] [--load|--no-load]
+#   build-golden-runtime.sh --historical-rebuild --no-load --oci-dir NEW_DIR [--platform PLATFORM]
+# Historical exports are local-only, use separate layout names, and never load deploy tags.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -25,6 +27,7 @@ esac
 PLATFORM="${PLATFORM:-$default_platform}"
 OCI_DIR=""
 LOAD=1
+HISTORICAL=0
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -32,6 +35,7 @@ while [ "$#" -gt 0 ]; do
     --oci-dir) OCI_DIR="$2"; shift 2 ;;
     --load) LOAD=1; shift ;;
     --no-load) LOAD=0; shift ;;
+    --historical-rebuild) HISTORICAL=1; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -39,6 +43,21 @@ done
 if [ ! -f "$DOCKERFILE" ]; then
   echo "missing golden runtime Dockerfile: $DOCKERFILE" >&2
   exit 1
+fi
+
+# Every ordinary caller (including local build-and-push) must prove the archived
+# security metadata is fresh before any Docker build or normal OCI export.
+# Historical reconstruction deliberately cannot load deploy tags, use normal
+# layout names, overwrite an existing output, or run in a CI environment.
+if [ "$HISTORICAL" -eq 1 ]; then
+  if [ -n "${CI:-}${GITHUB_ACTIONS:-}" ] || [ "$LOAD" -ne 0 ] || [ -z "$OCI_DIR" ] \
+     || [ -e "$OCI_DIR" ] || [ -L "$OCI_DIR" ]; then
+    echo 'Historical rebuild requires a local non-CI invocation, --no-load and a new --oci-dir.' >&2
+    exit 2
+  fi
+  python3 "$CONTEXT/check-debian-snapshot-freshness.py" --allow-expired
+else
+  python3 "$CONTEXT/check-debian-snapshot-freshness.py"
 fi
 
 build_target() {
@@ -84,6 +103,14 @@ export_oci() {
   tar -xf "$tar" -C "$dest"
   rm -f "$tar"
 }
+
+if [ "$HISTORICAL" -eq 1 ]; then
+  mkdir "$OCI_DIR"
+  export_oci runtime "$OCI_DIR/historical-runtime"
+  export_oci debug "$OCI_DIR/historical-debug"
+  echo "Historical OCI layouts under ${OCI_DIR}; no local deploy tags or normal build contexts were produced."
+  exit 0
+fi
 
 echo "building golden runtime for ${PLATFORM}"
 build_target runtime "$RUNTIME_REF"

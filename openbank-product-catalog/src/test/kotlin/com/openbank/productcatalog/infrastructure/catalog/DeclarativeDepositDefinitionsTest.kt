@@ -83,7 +83,7 @@ class DeclarativeDepositDefinitionsTest {
         fun load(change: (ObjectNode) -> Unit) {
             val copy = sandbox.deepCopy<JsonNode>()
             change(copy[0]["behaviour"] as ObjectNode)
-            parse(copy.toString()).single().validate(schemaRef, schema, catalogJson, validator)
+            parse(copy.toString()).first().validate(schemaRef, schema, catalogJson, validator)
         }
 
         load { }
@@ -94,6 +94,31 @@ class DeclarativeDepositDefinitionsTest {
         assertThatThrownBy { load { (it["interest"] as ObjectNode).put("dayCount", "ACT_360") } }
             .hasMessageContaining("day count")
         assertThatThrownBy { load { it.put("irVersion", 99) } }.isInstanceOf(IllegalArgumentException::class.java)
+    }
+
+    @Test
+    fun `behaviour fees that differ from the fee price components fail at load`() {
+        val sandbox = mapper.readTree(javaClass.getResourceAsStream("/catalog-seeds/banking/deposits-sandbox.json"))
+        val schema = mapper.readTree(javaClass.getResourceAsStream("/catalog-packs/banking/deposit-v3.schema.json"))
+        val schemaRef = SchemaRef("org.openbank.banking.deposit", 3)
+        val source = sandbox.single { it["code"].asText() == "FEE_DEPOSIT_SBX_IR_CZK" }
+        fun load(change: (ObjectNode) -> Unit) {
+            val copy = source.deepCopy<ObjectNode>()
+            change(copy)
+            parse("[$copy]").single().validate(schemaRef, schema, catalogJson, validator)
+        }
+        fun price(node: ObjectNode) = node["prices"][0] as ObjectNode
+
+        load { }
+        listOf<(ObjectNode) -> Unit>(
+            { price(it).put("value", "50.00") },
+            { price(it).put("code", "OTHER") },
+            { price(it).put("cadence", "QUARTERLY") },
+            { price(it).put("role", "LIMIT") },
+            { it.putArray("prices") },
+        ).forEach { change ->
+            assertThatThrownBy { load(change) }.hasMessageContaining("contradict the FEE price components")
+        }
     }
 
     @Test

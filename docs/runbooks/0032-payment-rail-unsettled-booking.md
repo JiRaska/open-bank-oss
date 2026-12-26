@@ -9,6 +9,9 @@ deterministic answer comes back the same on every retry. These alerts name that 
 |---|---|---|---|---|
 | `SepaPaymentBookingUnsettled` | `SEPA` | `PROCESSING` | `sepa-settlement-<paymentId>` | 30m |
 | `SepaPaymentRefundUnsettled` | `SEPA` (`operation="refund"`) | `PROCESSING`/`COMPLETED` + open return intent | `sepa-reversal-<paymentId>` | 1h |
+| `SepaPaymentDispatchUnknown` | `SEPA` (`state="unknown"`) | `VALIDATED` | none, same section | 15m |
+| `SepaPaymentDispatchHeld`, `SepaPaymentDispatchHeldMore` | `SEPA` (`state="held"`) | `VALIDATED` | none, see "SEPA payments before the scheme's answer" | 15m |
+| `SepaPaymentNotSubmitted` | `SEPA` (`state="unsent"`) | `VALIDATED` | none, same section | 1h |
 | `DomesticPaymentBookingUnsettled` | `DOMESTIC_CZK` | `SENT_TO_CLEARING` | `domestic-settlement-<paymentId>` | 1h |
 | `SwiftBookingUnsettled` | `SWIFT` | `SENT` | `swift-settlement-<messageId>` | 30m |
 
@@ -21,6 +24,65 @@ each SLA is what it is sits next to each rule. Three rules hold for every sectio
   payment completes only on a strictly matched answer. A correction made outside it (a four-eyes
   reversal, a ledger adjustment) does not close the clock; see "Closing a corrected payment" below.
 
+## Domestic approval claims unreconciled
+
+Issue #19318. `DomesticApprovalClaimsUnreconciled` (warning) says the opposite of an unsettled booking
+clock: a four-eyes approval was **spent with no effect at all**. The interceptor commits `EXECUTED` in
+one transaction and the handler writes the payment in a second; a crash between them, or a handler
+refusal (unknown payment, transition not allowed), consumed the approval and moved nothing. Nothing
+retries it — a repeat with the spent id is only re-paused. The rule
+(`openbank-infra/gitops/components/payments/prometheus-rules-approvals.yaml`) reads the gauge
+`openbank_domestic_approval_unreconciled_claims`, which the 5-minute scheduler tick sets to the row
+count of the query below. Two companions say when the finding alert itself is not to be trusted:
+`DomesticApprovalReconciliationGaugeAbsent` (heartbeat present, gauge gone — the finding rule is
+blind) and the fleet `WorkflowLivenessStale` for `workflow="domestic-approval-reconciliation"` (the
+run stopped or fails every tick — check the pod log for an `HR000068` class failure, the
+`openbank.domestic.approval-reconciliation.enabled` switch, and that the image is a `postgres`-variant
+build; the default Redis image registers neither series and is silent by design).
+
+**Never re-execute a spent approval and never set one back to `APPROVED`.** That ordering is what
+makes this window safe in the first place: the reverse order could execute a payment twice, this one
+can only lose it. The remedy is always the maker **resubmitting the request under a NEW approval**,
+decided by a checker.
+
+Act within the evidence window: the approval row is purged ~2 days after creation and the proof — the
+status-change outbox row — disappears with `openbank.outbox.retention.sent-days` (default 7). After
+those windows the query cannot answer this alert anymore.
+
+1. **List the findings.** Run the same read-only query the scheduler runs — safe on a replica:
+
+   ```sh
+   psql -X -v ON_ERROR_STOP=1 \
+     -f openbank-domestic-payment/src/main/resources/db/reconciliation/approval-claims-without-status-change.sql
+   ```
+
+   Columns: `approval_id`, `payment_id`, `payment_status`, `maker_id`, `decided_by`, `claimed_at`,
+   `summary`, `next_status_change_at`. The alert is the count; this query names the rows.
+
+2. **Confirm each claim against the payment.** Compare `next_status_change_at` — the payment's first
+   status change after the claim, whoever made it — with `summary`, the request the checker approved.
+   A change that does not correspond to the summary (the maker's second attempt under a fresh
+   approval, a workflow-driven terminal move) still means THIS approval never took effect. A claim
+   whose payment already moved as approved needs no recovery, only the record of why the id was not
+   named (a pre-rollout replica; step 4).
+
+3. **Resubmit under a NEW approval.** The maker sends the request again through the normal API; a
+   second operator decides the new approval. Do not touch the spent record, and do not hand-write
+   the payment status: the status-change event and the outbox id column must keep telling the truth
+   to this query.
+
+4. **Rule out the rollout artifact.** The listing is valid only for claims after EVERY replica ran
+   the build that writes `domestic_payment_outbox.consumed_approval_id` (V26 era). A claim from a
+   replica of the previous build can be listed although the payment moved — compare `claimed_at` with
+   the rollout completion time and check the payment before asking for a new approval.
+
+5. **Record and close.** Note per row: payment id, decision (resubmitted / no action needed / rollout
+   artifact), and who made it. The gauge does **not** clear on resubmission: the spent claim keeps its
+   own id, so the query lists it until the approval row is purged (~2 days after creation) — silence
+   the alert in Alertmanager with the ticket id, scoped to the alert name, expiring at the purge, the
+   same way "Closing a corrected payment" below works for booking clocks. Do not hand-write a
+   `consumed_approval_id` to force it out; that destroys the exactness of the query.
+
 ## Domestic payments stalled before booking
 
 `DomesticPaymentStrandedBeforeClearing` covers stale RECEIVED and VALIDATED
@@ -32,12 +94,174 @@ payments, including payments that never opened a booking clock.
 2. For RECEIVED and VALIDATED, match the payment to its workflow and screening
    outcome. For SENT_TO_CLEARING, reconcile clearing acceptance and outcome,
    then check the transaction and ledger evidence if a booking was attempted.
+   For VALIDATED, [what may be rejected](payment-debtor-standing-check.md#a-payment-that-stays-validated)
+   depends on the dispatch claim.
 3. Record which hand-off was missing and the owner's recovery decision. Apply
    the normal recovery procedure for that rail and reuse the existing booking
    identity for any approved re-drive.
 4. Confirm each affected payment has an expected terminal outcome and that the
    corresponding clearing and ledger evidence agree. Open a follow-up for the
    failure mode if a hand-off can stall without an explicit retry or escalation.
+
+## SEPA payments before the scheme's answer
+
+sepa-payment commits a marker (`scheme_dispatched_at`) before it calls the scheme, and never submits a
+payment that carries one (#19423). These alerts name a payment that stays `VALIDATED`:
+
+| State | What is known | Alert |
+|---|---|---|
+| `held` | The marker is set and no answer was finished. The scheme may have the payment. | `SepaPaymentDispatchHeld`, and `SepaPaymentDispatchHeldMore` for each further case |
+| `unknown` | An earlier release validated it and kept no marker. **It may have been sent.** | `SepaPaymentDispatchUnknown` |
+| `unsent` | The marker is empty and this release validated it. It never left. | `SepaPaymentNotSubmitted`, only while submission is switched on |
+
+```sql
+-- sepa-payment-db, read-only.
+SELECT payment_id, end_to_end_id, amount, currency, scheme_dispatched_at, scheme_verdict,
+       scheme_reason_code, scheme_dispatch_tracked, updated_at,
+       CASE WHEN scheme_dispatched_at IS NOT NULL THEN 'held'
+            WHEN scheme_dispatch_tracked IS NOT TRUE THEN 'unknown'
+            ELSE 'unsent' END AS dispatch_state
+FROM sepa_payments
+WHERE status = 'VALIDATED'
+ORDER BY coalesce(scheme_dispatched_at, updated_at)
+LIMIT 50;
+```
+
+### SEPA payment held before the scheme's answer
+
+While a payment is `held` or `unknown`, the API answers 409 to a cancel or a reject, because either would
+tell the customer that a payment failed which may have been paid. A `PROCESSING` payment cannot be rejected
+either: the scheme accepted it, so it is booked, or returned by a pacs.004. Do not work around it.
+
+For an `unknown` payment first read "Payments validated by an earlier release" below.
+
+**Step H1: ask the scheme.** The credit-transfer interface has no status query and does not recognise a
+repeated message, so sending again is never a way to find out. Use the scheme's settlement report or its
+operator, and search by `end_to_end_id`, amount and date. If `scheme_verdict` is already set, the answer is
+known: skip to H3.
+
+- "Not in the report yet" is not evidence. Only a report that covers the whole period after
+  `scheme_dispatched_at` (for `unknown`, after the payment was created), or the operator's written answer,
+  proves that the scheme has no such payment.
+- A pacs.004 return for the payment proves that it was accepted. Record the acceptance first, finish the
+  payment, then submit the return again.
+
+**Step H2: record the answer (four-eyes).** Open a ticket with the payment id, the scheme's evidence, the
+approver and the executor (two different people). Run exactly one of these statements as the application
+owner and expect `UPDATE 1`. On `UPDATE 0` stop and read the row again.
+
+```sql
+-- (a) The scheme ACCEPTED it. Use the scheme's acceptance time: the debit is value-dated from it.
+UPDATE sepa_payments
+SET scheme_dispatched_at = '<acceptance time, with zone>', scheme_verdict = 'ACCEPTED'
+WHERE payment_id = '<paymentId>' AND status = 'VALIDATED' AND scheme_verdict IS NULL
+  AND (scheme_dispatched_at < now() - interval '15 minutes'
+       OR (scheme_dispatched_at IS NULL AND scheme_dispatch_tracked IS NOT TRUE));
+
+-- (b) The scheme REJECTED it. The code is the reason in its answer, for example AC04.
+UPDATE sepa_payments
+SET scheme_dispatched_at = coalesce(scheme_dispatched_at, '<rejection time, with zone>'),
+    scheme_verdict = 'REJECTED', scheme_reason_code = '<code>'
+WHERE payment_id = '<paymentId>' AND status = 'VALIDATED' AND scheme_verdict IS NULL
+  AND (scheme_dispatched_at < now() - interval '15 minutes'
+       OR (scheme_dispatched_at IS NULL AND scheme_dispatch_tracked IS NOT TRUE));
+
+-- (c) The scheme PROVABLY has no such payment. This allows it to be sent.
+UPDATE sepa_payments
+SET scheme_dispatched_at = NULL, scheme_dispatch_tracked = TRUE
+WHERE payment_id = '<paymentId>' AND status = 'VALIDATED' AND scheme_verdict IS NULL
+  AND (scheme_dispatched_at < now() - interval '15 minutes'
+       OR (scheme_dispatched_at IS NULL AND scheme_dispatch_tracked IS NOT TRUE));
+```
+
+The 15 minutes keep the statement away from an attempt that is still running. Never use (c) because a
+payment is old or because the customer asks. Each payment needs its own evidence; the only exception is the
+evidence rule for the switched-off window below.
+After (c) the payment can also be cancelled instead of sent.
+
+**Step H3: finish the payment.** Re-drive it as in "SEPA payment outbound booking" below (the reset to just
+before `SubmitToScheme`). With a recorded answer the activity books or rejects without calling the scheme,
+even when submission is switched off. After (c) it submits once. Temporal keeps a finished workflow for 7
+days; for an older payment start a new run, which screens the payment again first:
+
+```bash
+$T workflow start --workflow-id "sepa-payment-$ID" --task-queue openbank-sepa-payment \
+  --type SepaPaymentWorkflow --input "\"$ID\""
+```
+
+Then confirm the status, and for an accepted payment that `booking_proven_at` is set. If the new screening
+does not clear the payment, it stays held: an accepted payment then needs finance and compliance, not a
+third run.
+
+### SEPA payment not sent to the scheme
+
+The gateway was unreachable or its circuit breaker was open, and submission is switched on. Nothing left, so
+the payment can be sent or cancelled. Fix the cause, then re-drive as in step H3. The service does not export
+this state while `SEPA_SCHEME_SUBMISSION_ENABLED` is off, so the alert is silent during a deliberate stop.
+`openbank_payment_scheme_submission_enabled{rail="SEPA"}` shows the switch.
+
+### Deploying the first release with the marker
+
+A release without the marker neither sets nor reads it. One of its pods could submit a payment that a new pod
+has already claimed. So submission is off in both releases while they run together, in three ordered changes:
+
+1. **Switch submission off** (`SEPA_SCHEME_SUBMISSION_ENABLED=false`) on the running release. Wait until the
+   rollout is complete and the last pod that had it on is gone. Record that time in UTC, with the rollout
+   status as evidence: the **off time**. Do not merge step 2 before.
+2. **Deploy the release with the marker**, still switched off. A mixed canary and an automatic rollback cannot
+   send. Wait until no pod of the earlier release is left.
+3. **Switch submission on** in its own change. Record the time it is merged: the **on time**. Both versions of
+   this rollout know the marker, so they may run together.
+
+Payments that customers order in between are validated and wait. Afterwards move them on as described in
+"Payments validated while submission was off".
+
+**Before a rollback** to a release without the marker, do step 1 first and wait for the same evidence. Then
+resolve every `held` payment (H1 to H3) before that release may submit again: it does not see the marker and
+would send the payment a second time on its next attempt.
+
+### Payments validated by an earlier release
+
+These are the payments that were `VALIDATED` when the marker arrived, plus those that pods of the earlier
+release validated during step 2. `SepaPaymentDispatchUnknown` reports them until each is resolved.
+
+**Evidence rule.** A payment is sent only after it was validated. So a payment validated after the off time,
+and before the on time, was never sent and needs no scheme report. The margin of 10 minutes covers an attempt
+that was already running. Every other `unknown` payment needs the scheme's evidence (H1 to H3).
+
+`updated_at` of a `VALIDATED` row is the time of its validation. With the ticket and the second person of
+step H2, and the evidence of both times on the ticket:
+
+```sql
+-- sepa-payment-db. First list them, then run the UPDATE and compare the number of rows.
+SELECT payment_id, updated_at FROM sepa_payments
+WHERE status = 'VALIDATED' AND scheme_dispatched_at IS NULL AND scheme_dispatch_tracked IS NOT TRUE
+  AND updated_at > timestamptz '<off time, UTC>' + interval '10 minutes'
+  AND updated_at < timestamptz '<on time, UTC>';
+
+UPDATE sepa_payments SET scheme_dispatch_tracked = TRUE
+WHERE status = 'VALIDATED' AND scheme_dispatched_at IS NULL AND scheme_dispatch_tracked IS NOT TRUE
+  AND updated_at > timestamptz '<off time, UTC>' + interval '10 minutes'
+  AND updated_at < timestamptz '<on time, UTC>';
+```
+
+If the off time cannot be proven, the rule does not apply to any payment.
+
+### Payments validated while submission was off
+
+Their workflows have ended, so switching submission on does not send them. After step 3 they are `unsent`, and
+`SepaPaymentNotSubmitted` fires for those older than an hour. First apply the evidence rule above, then list
+them:
+
+```sql
+SELECT payment_id, updated_at FROM sepa_payments
+WHERE status = 'VALIDATED' AND scheme_dispatched_at IS NULL AND scheme_dispatch_tracked
+ORDER BY updated_at;
+```
+
+Re-drive one payment as in step H3 and check that it completes. Then do the rest in small batches. A payment
+re-driven twice is still sent once, because the second attempt loses the claim. Keep the window short: a
+payment that waited past its execution date needs the customer's agreement before it is sent, or is cancelled.
 
 ## 0. Which payment, and which answer did it get
 
@@ -324,7 +548,7 @@ P4 (the limit of one attempt). Then run step 1:
 - **A `COMPLETED` row without a `target_account_id`:** the payer was debited. **Reverse** it (section 4) and
   record it on the ticket. The payment stays `REJECTED`.
 - **A `COMPLETED` row with a `target_account_id`:** the payee was paid on a payment that now reads `REJECTED`, and
-  `REJECTED` is final. A reversal would refund the payer and leave the payee's credit in place (section 4).
+  `REJECTED` is final. Outside branch mode the reverse API refuses that booking (section 4).
   **Stop and escalate** to finance and the domestic rail owner.
 
 Never book the debit by hand.
@@ -465,7 +689,8 @@ Then the remedy depends on step 1:
 **Re-drive command (exhausted message).** Four-eyes, like the stop: a ticket records the message id,
 the step 1 result that justifies it, the approver and the executor (two different people), and the
 executor runs the statement only after the approver has signed off on the ticket. Never re-arm a stopped
-message: a stop means someone is remediating it by hand. This re-arms the sweep's bookkeeping for one message and
+message: a stop means someone is remediating it by hand (one exception, with its own checks:
+[MT103 held after a possible scheme send](../../openbank-swift-service/src/main/resources/docs/05-operations.en.md#mt103-held-after-a-possible-scheme-send)). This re-arms the sweep's bookkeeping for one message and
 touches nothing else: never `booking_first_due_at`, `booking_proven_at` or `booking_transaction_id`,
 and never a message another pod holds. The sweep then picks it up within a minute, under the same key.
 
@@ -528,9 +753,10 @@ WHERE k.idempotency_key = 'ops-reverse-<transactionId>';
 SELECT status FROM transactions WHERE id = '<transactionId>';
 ```
 
-A reversal returns the money to the payer only. It debits the bank's clearing account, not the payee, unless
-both accounts are booked in branch mode. So never reverse a booking that credited a payee (`target_account_id`
-is set) without finance: the payee would keep the money.
+Outside branch mode the reverse API refuses a booking that credited a payee (`target_account_id` is set).
+A one-sided debit (no `target_account_id`) is reversed by returning the money to the payer and debiting the
+bank's clearing account. A branch reversal debits the payee. If a two-sided booking still needs a correction,
+stop and escalate to finance.
 
 **Reconcile** means recording the decision with finance against the payment id, the key and the
 transaction row from step 1: either "booked correctly (historical labels)", or "corrected by journal

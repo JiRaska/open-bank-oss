@@ -5,6 +5,7 @@
 package com.openbank.balance.infrastructure.client
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
+import com.openbank.balance.application.port.out.AccountStandingPort
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import io.quarkus.oidc.client.reactive.filter.OidcClientRequestReactiveFilter
 import io.smallrye.mutiny.Uni
@@ -41,10 +42,13 @@ interface AccountServiceRestClient {
 }
 
 @JsonIgnoreProperties(ignoreUnknown = true)
-data class AccountSummary(val id: UUID, val partyId: UUID)
+data class AccountSummary(val id: UUID, val partyId: UUID, val standing: AccountStandingSummary? = null)
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class AccountStandingSummary(val mayCredit: Boolean? = null)
 
 @ApplicationScoped
-class AccountServiceClient(@RestClient private val client: AccountServiceRestClient) {
+class AccountServiceClient(@RestClient private val client: AccountServiceRestClient) : AccountStandingPort {
 
     suspend fun getPartyId(accountId: UUID): UUID? = runCatching {
         client.getAccount(accountId).awaitSuspending().partyId
@@ -56,5 +60,14 @@ class AccountServiceClient(@RestClient private val client: AccountServiceRestCli
         } else {
             throw e
         }
+    }
+
+    override suspend fun mayCredit(accountId: UUID): Boolean? = try {
+        client.getAccount(accountId).awaitSuspending().standing?.mayCredit
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (@Suppress("TooGenericExceptionCaught") _: Exception) {
+        // A 404, a timeout and a broken body all mean standing was not established.
+        null
     }
 }

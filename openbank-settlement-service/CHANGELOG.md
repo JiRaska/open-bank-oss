@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.14.0](https://github.com/JiRaska/open-bank-oss/compare/settlement-service-v0.13.3...settlement-service-v0.14.0) (2026-12-26)
+
+
+### Features
+
+* **settlement:** compare persons in the operator approval store ([#20570](https://github.com/JiRaska/open-bank-oss/issues/20570)) ([81b5512](https://github.com/JiRaska/open-bank-oss/commit/81b5512e060f5938d06f8fd23bd181d33458c5c7)), refs [#15724](https://github.com/JiRaska/open-bank-oss/issues/15724)
+
+## [0.13.3](https://github.com/JiRaska/open-bank-oss/compare/settlement-service-v0.13.2...settlement-service-v0.13.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **balance:** refuse a direct credit when account standing denies it ([#20233](https://github.com/JiRaska/open-bank-oss/issues/20233)) ([6fdae8a](https://github.com/JiRaska/open-bank-oss/commit/6fdae8a0aac3f2e4ac1e6c0a5bdd352b0788add8))
+
 ## [0.13.2](https://github.com/JiRaska/open-bank-oss/compare/settlement-service-v0.13.1...settlement-service-v0.13.2) (2026-12-19)
 
 

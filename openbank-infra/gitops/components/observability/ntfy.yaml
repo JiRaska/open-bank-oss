@@ -81,7 +81,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: ntfy
-          image: docker.io/binwiederhier/ntfy:v2.38.4@sha256:921f9adcb8687d2e72904519b572f7dafdcba51fc37984d0df5466c88ec15559
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/binwiederhier/ntfy:go1275-20261222@sha256:2418f9f9e598a20bffe933fd0bf5d48dee2aa63f959f0b09c87530f6a023b418
           args: ["serve", "--config", "/etc/ntfy/server.yml"]
           ports:
             - name: http

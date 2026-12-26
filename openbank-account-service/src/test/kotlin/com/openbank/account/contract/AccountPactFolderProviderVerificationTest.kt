@@ -233,6 +233,9 @@ class AccountPactFolderProviderVerificationTest {
         if (context != null && CustomerEdgeProtectionReplay.appliesTo(context.interaction.description)) {
             testIdentityAssociation.setTestIdentity(CustomerEdgeProtectionReplay.identity())
         }
+        if (context != null && PartyMergeProtectionReplay.appliesTo(context.interaction.description)) {
+            testIdentityAssociation.setTestIdentity(PartyMergeProtectionReplay.identity())
+        }
         context?.verifyInteraction()
     }
 
@@ -305,6 +308,10 @@ class AccountPactFolderProviderVerificationTest {
     /** customer-edge's protected-account status read (see [CustomerEdgeProtectionReplay]). */
     @State(CustomerEdgeProtectionReplay.STATE)
     fun partyWithEstablishedProtectedAccount() = CustomerEdgeProtectionReplay.seed(dataSource)
+
+    /** party-service's merge guard (see [PartyMergeProtectionReplay]). */
+    @State(PartyMergeProtectionReplay.STATE)
+    fun partyWithProtectedAccountRequestInProgress() = PartyMergeProtectionReplay.seed(dataSource)
 
     @State(CustomerEdgeProtectionReplay.UNKNOWN_PARTY_STATE)
     fun partyUnknownToAccountService() {

@@ -240,6 +240,9 @@ class AnnuityMarketplaceService(
                 ?: throw ExitNotFoundException("annuity purchase $purchaseId not found")
         val contract = contracts.get(Caller.STAFF, purchase.contractId)
         return when (purchase.status) {
+            // The payout workflow may already have exhausted its attempts. place() resumes from
+            // the stored status only once the payout is IN_PAYMENT, and repeats the same keys (#19368).
+            AnnuityPurchaseStatus.SELECTED, AnnuityPurchaseStatus.APPLIED -> resumePlacement(purchase, contract)
             AnnuityPurchaseStatus.PREMIUM_SENT -> followPolicy(purchase, snapshot(purchase))
             AnnuityPurchaseStatus.CANCELLED ->
                 if (purchase.compensation == AnnuityCompensation.NONE) {
@@ -251,6 +254,29 @@ class AnnuityMarketplaceService(
                 }
             else -> purchase
         }
+    }
+
+    private suspend fun resumePlacement(purchase: AnnuityPurchase, contract: PensionContract): AnnuityPurchase {
+        val payout = stores.payouts.findById(purchase.id)
+            ?: throw ExitNotFoundException("payout ${purchase.id} not found")
+        return try {
+            place(payout, contract)
+            requireNotNull(stores.purchases.findById(purchase.id))
+        } catch (pending: AnnuityStepPendingException) {
+            // The partner has not decided, or the payout is not in payment yet. The purchase stays
+            // where place() left it.
+            stores.purchases.findById(purchase.id) ?: throw pending
+        }
+    }
+
+    /**
+     * Whether the operator sync may restart the payout workflow. A QUOTED payout has not been
+     * confirmed: starting it remits withholding before the participant confirmed. CONFIRMED and
+     * IN_PAYMENT are the states the payout workflow itself is allowed to run.
+     */
+    suspend fun payoutWorkflowMayRestart(purchaseId: UUID): Boolean {
+        val status = stores.payouts.findById(purchaseId)?.status
+        return status == PayoutStatus.CONFIRMED || status == PayoutStatus.IN_PAYMENT
     }
 
     // ---- exit slice: binding selection and placement ----
@@ -265,6 +291,13 @@ class AnnuityMarketplaceService(
     }
 
     override suspend fun place(payout: PayoutRequest, contract: PensionContract): AnnuityPlacement {
+        // The premium is the payout. Selection is allowed while the payout is still QUOTED, so
+        // placement before IN_PAYMENT would apply and pay before the funds are redeemed.
+        if (payout.status != PayoutStatus.IN_PAYMENT) {
+            throw AnnuityStepPendingException(
+                "annuity purchase ${payout.id} is placed only while the payout is IN_PAYMENT, was ${payout.status}",
+            )
+        }
         var purchase =
             requireNotNull(stores.purchases.findById(payout.id)) { "payout ${payout.id} has no annuity selection" }
         if (purchase.status == AnnuityPurchaseStatus.SELECTED) purchase = apply(purchase, contract)

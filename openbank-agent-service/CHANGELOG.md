@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.39.2](https://github.com/JiRaska/open-bank-oss/compare/agent-service-v1.39.1...agent-service-v1.39.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **agent:** record missing LLM token usage as unknown, not zero ([#20576](https://github.com/JiRaska/open-bank-oss/issues/20576)) ([5d7e958](https://github.com/JiRaska/open-bank-oss/commit/5d7e958ba69ddf5506027602e15a8dba0e0d94db))
+
+## [1.39.1](https://github.com/JiRaska/open-bank-oss/compare/agent-service-v1.39.0...agent-service-v1.39.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **infra:** stop MCP rest clients from calling localhost ([#20205](https://github.com/JiRaska/open-bank-oss/issues/20205)) ([7d62bf8](https://github.com/JiRaska/open-bank-oss/commit/7d62bf867071a7a00ed0683960043f4edb816613))
+
+## [1.39.0](https://github.com/JiRaska/open-bank-oss/compare/agent-service-v1.38.0...agent-service-v1.39.0) (2026-12-23)
+
+
+### Features
+
+* **agent:** show the model whole rows and key fields of list results ([#20263](https://github.com/JiRaska/open-bank-oss/issues/20263)) ([2bc6851](https://github.com/JiRaska/open-bank-oss/commit/2bc6851fed9dd9ecea1e2ae668a4f165f984e916))
+
 ## [1.38.0](https://github.com/JiRaska/open-bank-oss/compare/agent-service-v1.37.0...agent-service-v1.38.0) (2026-12-22)
 
 

@@ -48,6 +48,23 @@ not handed to domestic-payment-service.
 3. Do not create a payment by hand: instructions are idempotent on their key and the workflow
    resends once the dependency recovers.
 
+## PensionAnnuityPurchaseAppliedStuck
+
+An annuity purchase has been `APPLIED` for over 2 hours. The payout workflow may already have
+stopped, and the premium may already have been paid.
+
+1. `GET /api/v2/pension/operator/annuity-purchases?status=APPLIED` lists the purchases.
+2. `POST /api/v2/pension/operator/annuity-purchases/{purchaseId}/sync` with an `Idempotency-Key`
+   resumes the purchase with the same payment key and restarts the payout workflow, once that
+   payout is confirmed or in payment.
+3. Do not send the premium by hand. A repeated sync pays once.
+
+## PensionAnnuityPurchaseAppliedGaugeAbsent
+
+The state-gauge job succeeded but the APPLIED annuity age is not published, so
+`PensionAnnuityPurchaseAppliedStuck` is blind. Check the pension-service metrics endpoint and the
+`pension-state-gauges` job logs, and list `APPLIED` purchases from the operator API.
+
 ## PensionIncentiveClaimsUnfiled
 
 A state-incentive claim has been PENDING for over 120 days, past its quarterly filing window

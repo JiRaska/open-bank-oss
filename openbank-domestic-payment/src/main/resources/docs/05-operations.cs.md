@@ -92,7 +92,7 @@ Samotný čítač pokusů nedokládá trvalé stáří ani reconciliation. Samos
 
 Interní převod (`OWN_ACCOUNTS`, `INTERNAL_CLIENT`) se zaúčtuje s účtem příjemce, nebo vůbec. Na tento účet se služba ptá account-service dvakrát.
 
-**Před odesláním do schématu.** Pokud account-service odpoví, že účet nevede (404 s kódem `ACCOUNT_NOT_FOUND`), nebo údaje neoznačují platné české číslo účtu, platba skončí v `REJECTED` s důvodem `INVALID_ACCOUNT_NUMBER`. Nic se neodešle ani nezaúčtuje, hodiny bookingu se neotevřou a zákazník dostane oznámení. Pokud account-service neodpoví, platba se nezamítne; pokračuje dál a settlement se zeptá znovu.
+**Před odesláním do schématu.** Pokud account-service odpoví, že účet nevede (404 s kódem `ACCOUNT_NOT_FOUND`), nebo údaje neoznačují platné české číslo účtu, platba skončí v `REJECTED` s důvodem `INVALID_ACCOUNT_NUMBER`. Pokud stejný dotaz řekne, že příjemce nelze připsat (`mayCredit: false`), platba skončí v `REJECTED` s `BENEFICIARY_ACCOUNT_CLOSED`. Nic se neodešle ani nezaúčtuje, hodiny bookingu se neotevřou a zákazník dostane oznámení. Pokud account-service neodpoví, nebo odpověď neřekne, zda lze účet připsat, platba se nezamítne; pokračuje dál a settlement se zeptá znovu. Zaúčtování, které transaction-service potom odmítne kódem `TARGET_ACCOUNT_NOT_CREDITABLE`, je konečné: platba skončí v `REJECTED` a neopakuje se.
 
 **Při settlementu**, dřív než se o zaúčtování požádá:
 
@@ -152,6 +152,10 @@ workflow-liveness signál. Pro rollback zastavte nové delegované vytvoření, 
 všechny rezervované bindingy a outbox záznamy a až pak vypněte writer — nikdy neobnovujte Redis ani
 neprokázaný legacy fingerprint jako autoritu requestu.
 
+### Nečitelná uložená platba (500)
+
+Každé čtení platby (seznam, detail, potvrzení) odpoví 500 s textem „A stored payment cannot be read“, když řádek obsahuje hodnotu, kterou služba nezná, například `reject_reason` zapsaný přímo do databáze. Seznam záměrně selže celý: nesmí v něm tiše chybět platba. Řádek logu „Stored domestic payment <paymentId> cannot be read“ uvádí platbu, neznámou hodnotu a jako `correlationId` také `traceId` z odpovědi. Pokud hodnotu zapsala novější verze služby (probíhající nasazení nebo návrat ke starší verzi), data jsou v pořádku: nasaďte verzi, která ji zná. Jinak uloženou hodnotu opravte schválenou datovou opravou a původní hodnotu zachovejte v záznamu o této opravě. Nedávejte ji do `reject_detail`, který customer-edge u většiny důvodů dostává. Nikdy nepřidávejte hodnotu výčtu jen proto, aby šel přečíst jeden řádek.
+
 ### Nelegální přechod stavu (409)
 
 Volající zkusil přechod, který stavový automat zakazuje (viz [03 — API](./03-api.md)). Není retryovatelné; oprav cílový stav volajícího.
@@ -200,6 +204,24 @@ Po zapnutí workflow aktivita `fraudGate` selhává uzavřeně: pokračuje jen s
 
 V produkci `/api/*` přijímá pouze bearer autentizaci, a to na prostém HTTP listeneru i na mTLS listeneru s ověřením klienta, a vyžaduje přihlášeného volajícího. Důvěryhodný klientský certifikát je na mTLS listeneru podmínkou TLS spojení, ale slouží jen k autentizaci transportu: nenahrazuje OIDC bearer token volajícího, takže certifikát bez beareru dostane HTTP 401. `GET /api/v1/info` a `GET /api/v1/config` zůstávají veřejná metadata. Role endpointu a OPA nadále rozhodují, co smí přihlášený volající dělat. `DomesticPaymentListenerAuthParityIT` používá produkční podobu listenerů a přes skutečné HTTP ověřuje, že požadavek pouze s certifikátem dostane 401.
 
+## Kontrola účtu plátce před odesláním (ADR-0374)
+
+Těsně předtím, než si `submitScheme` platbu zabere k odeslání do schématu, načte z account-service `standing.mayDebit` účtu plátce. Děje se to se zapnutým i vypnutým řetězcem přijetí, pro každý typ převodu a každého volajícího, i po uvolnění z pozdržení. Odpověď se nikdy neuchovává.
+
+- **`true`**: platba pokračuje. `true` vrací jen účet ve stavu `ACTIVE` bez omezení, takže účty `DORMANT`, `FROZEN`, `CLOSED` a `PENDING_ACTIVATION` neprojdou.
+- **`false`, jiný stav účtu než `ACTIVE`, nebo účet, který account-service nezná** (404 s `ACCOUNT_NOT_FOUND`): platba končí `REJECTED` s `DEBTOR_ACCOUNT_BLOCKED`. Nic se neodeslalo ani nezaúčtovalo a událost o změně stavu uvolní delegovanou útratu. Zákazník vidí neutrální text bez důvodu.
+- **Žádná použitelná odpověď** (timeout, chyba, chybějící `standing`, jiné id účtu nebo `restrictionReason=ACCOUNT_RESTRICTION_UNKNOWN`): platba se neodešle a zůstává `VALIDATED`. Aktivita se zeptá znovu zhruba po 1 a 7 minutách, dříve, pokud z jejích deseti minut zbývá málo. Když odpověď nedostane ani poslední pokus, platba končí `REJECTED` s `TECHNICAL_ERROR` a plátce ji může zadat znovu.
+
+Platba, která už má `scheme_dispatched_at`, mohla být odeslána, a proto se tu nekontroluje ani neodmítá.
+
+Metriky: `openbank_payment_debtor_standing_checks_total{rail="DOMESTIC",outcome="may_debit|may_not_debit|unavailable"}` (jedna za pokus) a `openbank_payment_debtor_standing_given_up_total{rail="DOMESTIC"}`. Alerty: `DomesticDebtorStandingUnavailable`, `DomesticDebtorStandingGivenUp`, `DomesticDebtorStandingRefusalsHigh`. U prvních dvou ověřte, že account-service běží a že má aktuální pokrytí omezení. U třetího zjistěte, zda odmítnuté platby nemají společný účet plátce, například účet, ze kterého vyplácí některá služba.
+
+Když při zamítnutí platby nejde zjistit vlastníka účtu, pošle oznámení samostatný běh `domestic-failed-notice-<id platby>` na frontě `<fronta railu>-notices`. Opakuje pokusy 7 dní; vzdání se počítá v `openbank_payment_failed_notice_given_up_total`.
+
+Když běh platby selže před odesláním, například proto, že deset minut neběžel žádný worker, zamítne ji úloha spouštěná každých 5 minut. Už rozhodnuté zamítnutí kvůli podvodu nebo sankcím si ponechá svůj důvod, vše ostatní končí jako `TECHNICAL_ERROR`. Majitel účtu dostane oznámení jen tehdy, když žádná kontrola nic nenamítala. Úloha zasahuje jen u platby `VALIDATED` bez `scheme_dispatched_at`, jejíž běh Temporal hlásí jako neúspěšný, a počítá to v `openbank_payment_submission_abandoned_total` podle `step`. Zamítnutí s důvodem `SANCTIONS_HIT`, `AML_HOLD` nebo `FRAUD_SUSPECTED` se majiteli nikdy neoznamuje. Kód schématu `RR04` se mapuje na `AML_HOLD`.
+
+Nasazení nevyžaduje pořadí: workflow platby ani jeho historie se nemění. Rollback je předchozí image; otevřené běhy oznámení pak čekají na novější worker.
+
 ## Řetězec přijetí platby (ADR-0374)
 
 `openbank.domestic.admission.enabled` (env `OPENBANK_DOMESTIC_ADMISSION_ENABLED`) je ve výchozím stavu **vypnutý**. Dokud je vypnutý, každá platba jde cestou popsanou výše a žádná platba nikdy není ve stavu `HELD`.
@@ -220,13 +242,13 @@ Jedno posouzení má celkový časový rozpočet 30 sekund (`openbank.domestic.a
 
 Před změnou stavu schválené platby na `VALIDATED` načte platební služba z account-service disponibilní zůstatek účtu plátce v měně platby. Při nedostatku prostředků platbu odmítne s důvodem `INSUFFICIENT_FUNDS` ještě před odesláním do platebního schématu. Pokud použitelný zůstatek nezíská, platba zůstává `HELD` a kontrola se opakuje do uplynutí původní lhůty. Kontrola čte stav zůstatku v okamžiku uvolnění.
 
-Zákazníkovi se nezobrazuje pozdržení ani to, která kontrola platbu zamítla: customer edge čte platbu ve stavu `HELD` jako `RECEIVED`, na zdroji platby i při dohledání podání, a zamítnutí z důvodu `AML_HOLD`, `SANCTIONS_HIT`, `FRAUD_SUSPECTED` nebo `DEBTOR_ACCOUNT_BLOCKED` čte bez `rejectReason` a bez `rejectDetail`. Operátoři a admin UI čtou skutečný stav, důvod i detail.
+Zákazníkovi se nezobrazuje pozdržení ani to, která kontrola platbu zamítla: customer edge čte platbu ve stavu `HELD` jako `RECEIVED`, na zdroji platby i při dohledání podání, a zamítnutí z důvodu `AML_HOLD`, `SANCTIONS_HIT`, `FRAUD_SUSPECTED` nebo `DEBTOR_ACCOUNT_BLOCKED` čte jako `DECLINED`. `rejectDetail` nečte nikdy, protože může nést kód schématu. Operátoři a admin UI čtou skutečný stav, důvod i detail.
 
 **Pozdržení žije na řádku platby, ne v běhu workflow.** Řádek zaznamenává, kdy byla platba pozdržena (`held_at`), kdy byl vyžádán její případ (`hold_case_requested_at`) a jak případ rozhodl (`hold_decision`). Rozhodnutí zapíše na řádek konzument dřív, než se běh cokoli dozví, a běh vždy jen čte řádek: po pobídce a bez ohledu na ni každých 15 minut. Nezáleží tedy na pořadí, v jakém přijde rozhodnutí, běh a restart. Při každém průchodu nabídne sweep opakovaného screeningu běh těm platbám ve stavu `HELD`, které byly kontrolovány nejdéle (`run_checked_at`); Temporal nabídku odmítne, dokud je běh otevřený, a platba, jejíž běh zanikl, dostane nový. Počítá je `openbank_payment_admission_hold_runs_recovered_total`; každý přírůstek je běh, který zanikl. `redrive_attempts` počítá opakování, která skutečně spustila běh, nic jiného.
 
 **Podvod se u platby skóruje jednou.** První skutečné skóre se uloží k platbě a každé další posouzení ho použije znovu, protože fraud-service každé vydané skóre ukládá a počítá.
 
-`PATCH /api/v1/domestic-payments/{id}/status` odpovídá 409 pro platbu ve stavu `HELD` vždy. Při zapnutém řetězci odpovídá 409 i pro platbu ve stavu `RECEIVED`, dokud zbývá pokus opakovaného screeningu nebo je otevřený běh workflow. Platbu ve stavu `RECEIVED` s vyčerpanými pokusy a bez otevřeného běhu už nic nezvedne; operátor ji může ukončit stavem `REJECTED` nebo `CANCELLED` (nikdy `VALIDATED`). Takové platby počítá `openbank_domestic_payments_redrive_exhausted` a upozorňuje na ně `DomesticPaymentRedriveExhausted`. Endpoint nespouští žádné workflow a pozdržení jím uvolnit nelze.
+`PATCH /api/v1/domestic-payments/{id}/status` odpovídá 409 pro platbu ve stavu `HELD` vždy. Při zapnutém řetězci odpovídá 409 i pro platbu ve stavu `RECEIVED`, dokud zbývá pokus opakovaného screeningu nebo je otevřený běh workflow. Platbu ve stavu `RECEIVED` s vyčerpanými pokusy a bez otevřeného běhu už nic nezvedne; operátor ji může ukončit stavem `REJECTED` nebo `CANCELLED` (nikdy `VALIDATED`). Takové platby počítá `openbank_domestic_payments_redrive_exhausted` a upozorňuje na ně `DomesticPaymentRedriveExhausted`. Endpoint nespouští žádné workflow a pozdržení jím uvolnit nelze. Pro `REJECTED` nebo `CANCELLED` odpovídá 409 i tehdy, když je nastavené `scheme_dispatched_at` a platba ještě není `SENT_TO_CLEARING`: platba už mohla být odeslána, takže se operátorská změna neuloží. Po přijetí schématem se zamítnutí ze `SENT_TO_CLEARING` v postupu pro nevyřešeného příjemce výše pořád uloží.
 
 Metriky: `openbank_payment_admission_decisions_total{rail,decision}`, `openbank_payment_admission_step_unavailable_total{rail,step,cause}` (výpadek, nikoli podezřelá platba), `openbank_payment_admission_hold_ends_total{rail,end}`, `openbank_payment_admission_hold_resolutions_total{rail,decision,delivery}` `openbank_domestic_payments_held_oldest_age_seconds` (stáří nejdéle trvajícího pozdržení, počítané od pozdržení; nad 50 hodin upozorňuje `DomesticPaymentHeldPastExpiry`) a `status="HELD"` na ukazatelích neterminálních plateb. `delivery="NOT_WAITING"` znamená rozhodnutí o případu, které nebylo přijato: pozdržení už rozhodnutí mělo, vypršela jeho lhůta, nebo už skončilo; platí aktuální stav platby.
 
@@ -278,9 +300,13 @@ Záznam v PostgreSQL zachovává původní konec platnosti a vazbu na požadavek
 
 Vyčerpání schválení a změna platby se potvrzují ve dvou transakcích, vyčerpání jako první. Pád procesu mezi nimi nebo přechod, který služba odmítne, schválení spotřebuje, aniž se platba změní. Opakovaný požadavek s vyčerpaným ID se neprovede. Služba ho znovu pozastaví a vrátí ID nového schválení.
 
-Dokud je v provozu úložiště PostgreSQL, spouštějte denně následující dotaz nad databází plateb. Dotaz pouze čte. Schválení se mažou den po vypršení platnosti, tedy asi dva dny po založení. Starší vyčerpání už dohledat nelze.
+Planovač `ApprovalClaimReconciliation` spouští tento pouze-read dotaz pravidelně — klíč `openbank.domestic.approval-reconciliation.cron`, výchozí každých 5 minut (`0 */5 * * * ?`), s vypínačem `openbank.domestic.approval-reconciliation.enabled` (výchozí `true`). Bean existuje **pouze ve variantě sestavení `postgres`** pro úložiště schválení; výchozí Redis obraz neobsahuje nic z toho. Každý běh nastavi gauge `openbank_domestic_approval_unreconciled_claims` na počet nálezů (0 při čistém běhu, při registraci inicializováno na 0) a zapíše tep `domestic-approval-reconciliation` s očekávaným intervalem 5 minut.
 
-> **Omezení, které je nutné vyřešit, než se PostgreSQL stane výchozím úložištěm.** Kontrola je ruční. Nic ji nespouští pravidelně a žádné upozornění ztracené vyčerpání neohlásí. Pokud ho nikdo zhruba do dvou dnů nevyhledá, zmizí. Výchozí zapnutí úložiště vyžaduje pravidelnou kontrolu s upozorněním.
+Upozornění (`openbank-infra/gitops/components/payments/prometheus-rules-approvals.yaml`, testováno v `openbank-infra/tests/promtool/approval_reconciliation_alerts_test.yaml`): `DomesticApprovalClaimsUnreconciled` (warning) se spustí, když gauge zůstává nad 0 po dva plánované intervaly (`for: 10m`); fleet pravidlo `WorkflowLivenessStale` se spustí, když běh přestane úspěšně probíhat (stáří přes 2násobek očekávaného intervalu, `for: 15m`); `DomesticApprovalReconciliationGaugeAbsent` (warning) se spustí, když tep existuje, ale řada gauge nikoli — alarm nálezů je pak slepý. Postup operátora při nálezu je v runbooku `docs/runbooks/0032-payment-rail-unsettled-booking.md` („Domestic approval claims unreconciled“).
+
+**Invariant uchování — důkazy končí s retention outboxu.** Dotaz prokáže „žádná změna stavu na schválení neodkazuje“ jen tehdy, dokud řádky SENT outboxu `domestic.payment.status-changed` existují. Proto `openbank.outbox.retention.sent-days` (výchozí 7) musí překračovat součet: interval plánuvání (5 min) + okno čerstvosti dotazu (5 min) + doba života schválení (~2 dny: mažou se den po vypršení, které nastává ~24 h po založení). Nižší hodnota než tento součet se nasadit nesmí, jinak budou vyhledávány i nálezy, které dopad měly. Po uplynutí obou oken zmizí nevyrovnané vyčerpání z dotazu i z tabulky schválení — pokrytí končí s retention, zasahujte uvnitř něj.
+
+Pro ruční kontrolu (vypnutý planovač, nebo pod před nasazením alarmů) spusťte dotaz nad databází plateb:
 
 ```sh
 psql -X -v ON_ERROR_STOP=1 -f openbank-domestic-payment/src/main/resources/db/reconciliation/approval-claims-without-status-change.sql

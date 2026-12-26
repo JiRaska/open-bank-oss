@@ -18,6 +18,9 @@ interface DeclineReviewRepository {
     fun loadById(id: UUID): Uni<DeclineReview?>
     fun loadByApplication(applicationId: UUID): Uni<DeclineReview?>
 
+    /** Whether a review of this party is still REQUESTED. Overturning it opens a new application. */
+    fun hasPending(partyId: UUID): Uni<Boolean>
+
     /** Oldest first, REQUESTED only. */
     fun listPending(limit: Int): Uni<List<DeclineReview>>
 

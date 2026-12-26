@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.1](https://github.com/JiRaska/open-bank-oss/compare/interest-service-v0.33.0...interest-service-v0.33.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **billing,interest:** retry shadow comparisons after an outage ([#20429](https://github.com/JiRaska/open-bank-oss/issues/20429)) ([74dccb6](https://github.com/JiRaska/open-bank-oss/commit/74dccb6efad867738232c36f9b60b45069638418))
+
 ## [0.33.0](https://github.com/JiRaska/open-bank-oss/compare/interest-service-v0.32.0...interest-service-v0.33.0) (2026-12-19)
 
 

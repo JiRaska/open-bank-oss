@@ -109,14 +109,85 @@ tasks.withType<Test> {
     // `Java heap space` in CI and locally. A -Xlog:gc run of the full suite at 3g (17 distinct test
     // profiles, G1, no full GC) showed the live set after concurrent marking climbing monotonically
     // from ~1.9G in the first minutes to ~2.7G near the end: memory retained across Quarkus boots,
-    // not a transient spike. 3g leaves ~300M headroom; the next profile added here should count boots
-    // (or fork per profile) rather than raise this again.
+    // not a transient spike. 3g is the ceiling for one boot. Profile classes run in
+    // accountProfileTest, one class per JVM, so another profile does not require another heap raise
+    // (#18722).
     maxHeapSize = "3g"
 
     // Pact rootDir + Pact Broker property forwarding centralised into
     // build-logic/src/main/kotlin/openbank.quarkus-service.gradle.kts's `tasks.withType<Test>().configureEach { }`
     // (ADR-0250 Phase 2, issue #4414) — only the maxHeapSize override above is service-specific.
 }
+
+// A @TestProfile boots its own Quarkus in the worker that runs it, and that classloader stays
+// retained. Forking every test class released the heap and overran the 45-minute Services CI
+// timeout. Only the profile classes leave the shared worker; each one gets a fresh JVM (#18722).
+// Select the annotated class, not the filename. ProtectedAccountVerifiedNoticeIT is
+// declared in ProtectedAccountApiIT.kt, and a filename scan left that profile boot
+// in the shared worker.
+fun profiledClasses(source: java.io.File): List<String> {
+    val text = source.readText()
+    val pkg = Regex("""(?m)^package\s+([\w.]+)""").find(text)?.groupValues?.get(1)
+    val found = mutableListOf<String>()
+    var pending = false
+    for (raw in text.lineSequence()) {
+        val line = raw.trim()
+        if (line.startsWith("@TestProfile")) {
+            pending = true
+            continue
+        }
+        if (!pending) continue
+        // A multi-line @QuarkusTestResource continues on the next lines. Stay
+        // pending until the annotated class, or that profile boot stays in the shared worker.
+        val match =
+            Regex(
+                """^(?:(?:public|internal|private|protected|open|final|data|sealed|abstract)\s+)*class\s+(\w+)""",
+            ).find(line)
+        if (match != null) {
+            val name = match.groupValues[1]
+            found += if (pkg != null) "$pkg.$name" else name
+            pending = false
+        }
+    }
+    return found
+}
+
+val profiledTestClasses: List<String> =
+    fileTree("src/test/kotlin") { include("**/*.kt") }
+        .files
+        .flatMap { source -> profiledClasses(source) }
+        .distinct()
+        .sorted()
+
+tasks.named<Test>("test") {
+    profiledTestClasses.forEach { fqcn ->
+        filter.excludeTestsMatching(fqcn)
+        filter.excludeTestsMatching("$fqcn\$*")
+    }
+}
+
+val accountProfileTest =
+    tasks.register<Test>("accountProfileTest") {
+        description = "Runs @TestProfile account tests in a fresh JVM per class (#18722)."
+        group = "verification"
+        testClassesDirs = sourceSets["test"].output.classesDirs
+        classpath = sourceSets["test"].runtimeClasspath
+        maxParallelForks = 1
+        forkEvery = 1
+        filter.isFailOnNoMatchingTests = true
+        profiledTestClasses.forEach { fqcn ->
+            filter.includeTestsMatching(fqcn)
+            filter.includeTestsMatching("$fqcn\$*")
+        }
+        doFirst {
+            if (profiledTestClasses.isEmpty()) {
+                throw GradleException("accountProfileTest found no @TestProfile classes")
+            }
+        }
+    }
+
+tasks.named("test") { dependsOn(accountProfileTest) }
+tasks.named("check") { dependsOn(accountProfileTest) }
 
 // Mutation testing on the money-path domain (ADR-0063 / ADR-0030 D3; fleet rollout #1266). Weekly +
 // manual via pitest.yml, advisory — never a per-PR gate. info.solidsoft.pitest 1.19.0 supports Gradle 9.

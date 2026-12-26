@@ -18,7 +18,7 @@ spec:
   source:
     repoURL: https://open-telemetry.github.io/opentelemetry-helm-charts
     chart: opentelemetry-operator
-    targetRevision: 0.124.1
+    targetRevision: 0.132.0
     helm:
       valuesObject:
         # This operator OWNS its CRDs: the Instrumentation in `accounts` (and any future
@@ -49,7 +49,9 @@ spec:
           # The default collector image the operator stamps into injected
           # workloads; pin to the contrib agent line used elsewhere in the stack.
           collectorImage:
-            repository: docker.io/otel/opentelemetry-collector-contrib
+            registry: docker.io
+            repository: otel/opentelemetry-collector-contrib
+            tag: "0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0"
           resources:
             requests:
               cpu: 50m

@@ -146,8 +146,13 @@ class FactoringResource @Inject constructor(
         @PathParam("id") id: String,
         request: AllocationRequest,
         @HeaderParam("Idempotency-Key") key: String?,
-    ) = service.allocateReceipt(id, request.receivableId, actor(), requiredKey(key))
-        .also { signalAccountingIfRecoverable(it.id) }
+    ) = service.allocateReceipt(
+        id,
+        request.receivableId,
+        actor(),
+        requiredKey(key),
+        request.expectedAmount?.let(::money),
+    ).also { signalAccountingIfRecoverable(it.id) }
         .let { it.toResponse(service.accounting(it.id)?.status?.name ?: "PENDING") }
 
     @GET
@@ -216,7 +221,7 @@ data class ReceivableRequest(
 )
 data class AmountRequest(val amount: String = "0")
 data class ReceiptRequest(val externalId: String = "", val amount: String = "0")
-data class AllocationRequest(val receivableId: String = "")
+data class AllocationRequest(val receivableId: String = "", val expectedAmount: String? = null)
 data class AccountingOperationResponse(
     val id: String,
     val kind: String,
@@ -293,7 +298,7 @@ data class FactoringEventResponse(
 
 private fun Facility.toResponse() =
     FacilityResponse(id, sellerId, creditLimit.amount.toPlainString(), terms.advanceRate, terms.feeRate)
-private fun Receivable.toResponse() = ReceivableResponse(
+internal fun Receivable.toResponse() = ReceivableResponse(
     id = id,
     facilityId = facilityId,
     sellerId = sellerId,
@@ -319,7 +324,7 @@ private fun Receipt.toResponse() = ReceiptResponse(
     allocatedAmount.amount.toPlainString(),
     unallocated.amount.toPlainString(),
 )
-private fun AccountingOperation.toResponse() = AccountingOperationResponse(
+internal fun AccountingOperation.toResponse() = AccountingOperationResponse(
     id, kind.name, aggregateId, receivableId, amount.amount.toPlainString(), actor, entryDate,
     transactionId, idempotencyKey, status.name, journalId, recordOnlyId, failure,
 )

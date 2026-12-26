@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.36.0](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.35.1...party-service-v0.36.0) (2026-12-26)
+
+
+### Features
+
+* **lending:** let party-service ask whether a party has open credit ([#20334](https://github.com/JiRaska/open-bank-oss/issues/20334)) ([e7c2eb3](https://github.com/JiRaska/open-bank-oss/commit/e7c2eb35a6f646c7cdb4007eade45f93ad29a195))
+* **party:** seal the tax id with a key bound to its party (expand step) ([#20333](https://github.com/JiRaska/open-bank-oss/issues/20333)) ([eefc914](https://github.com/JiRaska/open-bank-oss/commit/eefc914d31264f22825d1ea590f259e92837b990))
+
+
+### Bug Fixes
+
+* **party:** refuse encrypted PDFs and incompletely scanned documents ([#20473](https://github.com/JiRaska/open-bank-oss/issues/20473)) ([d201804](https://github.com/JiRaska/open-bank-oss/commit/d20180445bb624aa4fd730f49931ae6bf76df178)), refs [#19230](https://github.com/JiRaska/open-bank-oss/issues/19230)
+
+## [0.35.1](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.35.0...party-service-v0.35.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **party:** refuse to merge a party with a protected-account request in progress ([#20215](https://github.com/JiRaska/open-bank-oss/issues/20215)) ([77ad3aa](https://github.com/JiRaska/open-bank-oss/commit/77ad3aa72bb4d45cc3b943a7c7956d4316eed54e))
+
 ## [0.35.0](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.34.1...party-service-v0.35.0) (2026-12-19)
 
 

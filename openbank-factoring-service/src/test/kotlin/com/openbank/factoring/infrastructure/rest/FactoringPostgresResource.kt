@@ -14,6 +14,8 @@ class FactoringPostgresResource : QuarkusTestResourceLifecycleManager {
             .withDatabaseName("openbank_factoring_test")
             .withUsername("openbank")
             .withPassword("test-secret")
+            // The operator creates the deployed database with locale C, so the tests use it too.
+            .withEnv("POSTGRES_INITDB_ARGS", "--locale=C --encoding=UTF8")
         postgres.start()
         TestInfrastructureEvidence.record("postgres", IMAGE, "started", RESOURCE_SCOPE_ID)
         return mapOf(

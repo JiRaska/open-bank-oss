@@ -73,12 +73,12 @@ class TriggeredEnrolmentTest {
 
     private class Journeys : JourneySignaller {
         val started = mutableListOf<Pair<UUID, JourneyType>>()
-        override fun signalConsentRevoked(campaignId: UUID, partyId: UUID) = Unit
-        override fun signalCampaignPaused(campaignId: UUID, partyId: UUID) = Unit
-        override fun signalCampaignResumed(campaignId: UUID, partyId: UUID) = Unit
-        override fun signalCampaignClosed(campaignId: UUID, partyId: UUID) = Unit
-        override fun signalGoalReached(campaignId: UUID, partyId: UUID) = Unit
-        override fun startJourney(campaignId: UUID, partyId: UUID, type: JourneyType) {
+        override suspend fun signalConsentRevoked(campaignId: UUID, partyId: UUID) = Unit
+        override suspend fun signalCampaignPaused(campaignId: UUID, partyId: UUID) = Unit
+        override suspend fun signalCampaignResumed(campaignId: UUID, partyId: UUID) = Unit
+        override suspend fun signalCampaignClosed(campaignId: UUID, partyId: UUID) = Unit
+        override suspend fun signalGoalReached(campaignId: UUID, partyId: UUID) = Unit
+        override suspend fun startJourney(campaignId: UUID, partyId: UUID, type: JourneyType) {
             started += partyId to type
         }
     }

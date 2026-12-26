@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.5](https://github.com/JiRaska/open-bank-oss/compare/swift-service-v0.14.4...swift-service-v0.14.5) (2026-12-23)
+
+
+### Bug Fixes
+
+* **swift:** claim an MT103 before submitting it to the scheme ([#20211](https://github.com/JiRaska/open-bank-oss/issues/20211)) ([c712160](https://github.com/JiRaska/open-bank-oss/commit/c712160778c18938bf61dca66e2f14c0a8efaa2a)), refs [#19437](https://github.com/JiRaska/open-bank-oss/issues/19437)
+
 ## [0.14.4](https://github.com/JiRaska/open-bank-oss/compare/swift-service-v0.14.3...swift-service-v0.14.4) (2026-11-20)
 
 

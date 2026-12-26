@@ -1,5 +1,33 @@
 # Changelog
 
+## [2.6.0](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.5.8...transaction-service-v2.6.0) (2026-12-26)
+
+
+### Features
+
+* **transaction:** refund an unauthorised payment decided in a dispute ([#20385](https://github.com/JiRaska/open-bank-oss/issues/20385)) ([686f47a](https://github.com/JiRaska/open-bank-oss/commit/686f47a6bb7f0cc703eb6a40626f4910b0e5f585))
+
+
+### Bug Fixes
+
+* **libs:** roll back a job that fails under the cluster lock ([#20409](https://github.com/JiRaska/open-bank-oss/issues/20409)) ([12f2b9e](https://github.com/JiRaska/open-bank-oss/commit/12f2b9e178c61eca2f91bc32180667873a54e2b7))
+* **transaction:** follow the cursor in the account transaction list ([#20460](https://github.com/JiRaska/open-bank-oss/issues/20460)) ([64029ad](https://github.com/JiRaska/open-bank-oss/commit/64029ada9afb4ec66730b064955fff942bf1fa42))
+
+## [2.5.8](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.5.7...transaction-service-v2.5.8) (2026-12-23)
+
+
+### Bug Fixes
+
+* **balance:** bound the hold lock wait and release expired ordinary holds ([#20220](https://github.com/JiRaska/open-bank-oss/issues/20220)) ([ed77b42](https://github.com/JiRaska/open-bank-oss/commit/ed77b420415c54a42e889019e5407e1a8fc91479))
+
+## [2.5.7](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.5.6...transaction-service-v2.5.7) (2026-12-23)
+
+
+### Bug Fixes
+
+* **payments:** refuse a credit to an account that may not be credited ([#20213](https://github.com/JiRaska/open-bank-oss/issues/20213)) ([140fd2d](https://github.com/JiRaska/open-bank-oss/commit/140fd2dabcd98a7c6ab63aa3a2fee52614694611))
+* **transaction:** refuse reversing a two-account booking outside branch mode ([#20209](https://github.com/JiRaska/open-bank-oss/issues/20209)) ([a51d05a](https://github.com/JiRaska/open-bank-oss/commit/a51d05a26702f2a590c1fbcdf4b9b0afe96bd754))
+
 ## [2.5.6](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.5.5...transaction-service-v2.5.6) (2026-12-20)
 
 

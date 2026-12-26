@@ -81,6 +81,7 @@ export const STATIC_ROUTE_INVENTORY: Record<string, { disposition: StaticRouteDi
   "/docs/threat-models": { disposition: "static-direct-load-smoke", path: "/docs/threat-models" },
   "/docs/zero-trust": { disposition: "static-direct-load-smoke", path: "/docs/zero-trust" },
   "/document-templates": { disposition: "sidebar-navigation-smoke", path: "/document-templates" },
+  "/factoring": { disposition: "sidebar-navigation-smoke", path: "/factoring" },
   "/feedback": { disposition: "static-direct-load-smoke", path: "/feedback" },
   "/fees": { disposition: "sidebar-navigation-smoke", path: "/fees" },
   "/finops/allocation": { disposition: "static-direct-load-smoke", path: "/finops/allocation" },

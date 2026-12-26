@@ -1465,6 +1465,24 @@ class LendingService @Inject constructor(
 
     override fun listLoans(partyId: UUID): Uni<List<Loan>> = loans.findByParty(partyId)
 
+    override fun partyHasOverdueLoan(partyId: UUID): Uni<Boolean> = loans.findByParty(partyId).flatMap { book ->
+        // Same accounting day as the provisioning cycle that emits loan.stage_changed.
+        // LocalDate.now(clock) is the UTC date and lags Prague after midnight.
+        anyOverdue(book.filter { it.status !in ARREARS_CLOSED_STATES }, AccountingClock.bank(clock).today())
+    }
+
+    private fun anyOverdue(open: List<Loan>, asOf: LocalDate): Uni<Boolean> {
+        val loan = open.firstOrNull() ?: return Uni.createFrom().item(false)
+        return installments.findByLoan(loan.id).flatMap { schedule ->
+            val oldestUnpaid = schedule.filter { !it.paid }.minByOrNull { it.dueDate }?.dueDate
+            if (Delinquency.daysPastDue(oldestUnpaid, asOf) > 0) {
+                Uni.createFrom().item(true)
+            } else {
+                anyOverdue(open.drop(1), asOf)
+            }
+        }
+    }
+
     override fun listActiveLoans(limit: Int): Uni<List<Loan>> = loans.findActive(limit.coerceIn(1, MAX_LIST_LIMIT))
 
     override fun recordRepayment(loanId: LoanId, installmentId: UUID): Uni<LoanInstallment> =
@@ -2302,5 +2320,12 @@ class LendingService @Inject constructor(
         val REFUSAL_JSON: com.fasterxml.jackson.databind.ObjectMapper = com.fasterxml.jackson.databind.ObjectMapper()
         const val MAX_LIST_LIMIT = 100
         const val MONTHS_PER_YEAR = 12
+        val ARREARS_CLOSED_STATES = setOf(
+            LoanStatus.CLOSED,
+            LoanStatus.SETTLED,
+            LoanStatus.UNWOUND,
+            LoanStatus.WITHDRAWN,
+            LoanStatus.WRITTEN_OFF,
+        )
     }
 }

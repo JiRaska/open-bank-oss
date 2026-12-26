@@ -65,6 +65,9 @@ class BranchReversalRecoveryIT {
     @Inject
     lateinit var events: com.openbank.transaction.application.port.out.TransactionEventPublisher
 
+    @Inject
+    lateinit var accountBookings: com.openbank.transaction.application.port.out.AccountBookingPort
+
     private companion object {
         const val COMPLETED_EVENT = "openbank.transactions.transaction.completed"
     }
@@ -119,14 +122,31 @@ class BranchReversalRecoveryIT {
         assertThat(onVertxContext { transactionRepository.findById(other.id) }!!.status)
             .isEqualTo(TransactionStatus.COMPLETED)
         assertReversalCounts(original.id, id)
-        accounts.forEach { account ->
+        original.targetAccountId?.let { credited ->
             LedgerWireMockResource.server.verify(
                 0,
-                getRequestedFor(
-                    urlEqualTo("/api/v1/accounts/$account"),
-                ),
+                getRequestedFor(urlEqualTo("/api/v1/accounts/$credited")),
             )
         }
+    }
+
+    @org.junit.jupiter.api.Test
+    @io.quarkus.test.security.TestSecurity(user = "00000000-0000-0000-0000-000000000099", roles = ["ROLE_OPERATOR"])
+    fun `HTTP branch reversal refuses a refund account that may not be credited`() {
+        val original = completedBranchTransfer()
+        val refund = checkNotNull(original.sourceAccountId)
+        LedgerWireMockResource.server.stubFor(
+            get(urlEqualTo("/api/v1/accounts/$refund")).willReturn(
+                okJson("""{"id":"$refund","bookingContext":null,"standing":{"mayCredit":false}}"""),
+            ),
+        )
+        val response = given().contentType("application/json")
+            .body(mapOf("idempotencyKey" to "closed-refund-${UUID.randomUUID()}", "reason" to "branch return"))
+            .post("/api/v1/transactions/${original.id}/reverse")
+        assertThat(response.statusCode).isEqualTo(422)
+        assertThat(response.jsonPath().getString("code")).isEqualTo("TARGET_ACCOUNT_NOT_CREDITABLE")
+        assertThat(onVertxContext { transactionRepository.findById(original.id) }!!.status)
+            .isEqualTo(TransactionStatus.COMPLETED)
     }
 
     @ParameterizedTest
@@ -142,6 +162,7 @@ class BranchReversalRecoveryIT {
             events,
             dispatch,
             java.time.Clock.fixed(fixedNow, java.time.ZoneOffset.UTC),
+            accountBookings,
         )
         val failure = runCatching {
             onVertxContext {
@@ -183,7 +204,6 @@ class BranchReversalRecoveryIT {
         assertThat(completed.targetBookingContext).isEqualTo(original.sourceBookingContext)
         assertReversalCounts(original.id, pending.id, synthetic = synthetic)
         LedgerWireMockResource.server.verify(
-            0,
             getRequestedFor(
                 urlEqualTo("/api/v1/accounts/${original.sourceAccountId}"),
             ),
@@ -243,6 +263,7 @@ class BranchReversalRecoveryIT {
             events,
             dispatch,
             java.time.Clock.systemUTC(),
+            accountBookings,
         )
         val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
         val ready = java.util.concurrent.CountDownLatch(2)

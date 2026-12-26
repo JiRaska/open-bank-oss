@@ -80,6 +80,7 @@ class PensionObservabilityIT {
             "payment_instructions_pending",
             "incentive_claims_pending",
             "state_contribution_returns_due",
+            "annuity_purchases_applied",
         )
         val unmatchedOpen = snapshot.aggregates.single {
             it.labels == mapOf("aggregate" to "unmatched_payment", "status" to "OPEN")

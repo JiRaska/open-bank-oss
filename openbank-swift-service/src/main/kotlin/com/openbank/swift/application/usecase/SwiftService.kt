@@ -6,11 +6,8 @@ package com.openbank.swift.application.usecase
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.error.ResourceConflictException
-import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.swift.application.port.`in`.SendSwiftCommand
 import com.openbank.swift.application.port.`in`.SwiftUseCase
-import com.openbank.swift.application.port.out.SchemeGatewayPort
-import com.openbank.swift.application.port.out.SchemeGatewayUnavailableException
 import com.openbank.swift.application.port.out.SettlementPort
 import com.openbank.swift.application.port.out.SettlementUnavailableException
 import com.openbank.swift.application.port.out.SwiftRepository
@@ -29,7 +26,6 @@ import java.util.UUID
 @ApplicationScoped
 class SwiftService(
     private val repo: SwiftRepository,
-    private val schemeGatewayPort: SchemeGatewayPort,
     private val settlementPort: SettlementPort,
     private val objectMapper: ObjectMapper,
     private val clock: Clock,
@@ -38,6 +34,9 @@ class SwiftService(
     @ConfigProperty(name = "openbank.swift.scheme-submission.enabled", defaultValue = "false")
     private val schemeSubmissionEnabled: Boolean,
 ) : SwiftUseCase {
+
+    @jakarta.inject.Inject
+    lateinit var schemeDispatch: SwiftSchemeDispatch
 
     companion object {
         /**
@@ -49,7 +48,7 @@ class SwiftService(
          * Audit-service subscribes to that topic today (`application.yaml`'s consumed-topics
          * list), so this is a live attribution upgrade, not a forward-looking one.
          */
-        private const val SOURCE_SERVICE = "swift-service"
+        internal const val SOURCE_SERVICE = "swift-service"
 
         /** [SwiftMessage.rejectionReason] of a message the sanctions gate refused to release. */
         const val SANCTIONS_REJECTION_REASON = "SANCTIONS_HIT"
@@ -71,23 +70,7 @@ class SwiftService(
      * `REJECTED` are both already in the document's declared enum, so no consumer sees a value
      * the contract did not already allow.
      */
-    private fun statusChangedEvent(message: SwiftMessage) = OutboxMessage(
-        aggregateId = message.id,
-        // Literal, not the constant: the event-contract agreement gate reads it off this call.
-        eventType = "swift.message.status-changed",
-        payload = objectMapper.writeValueAsString(
-            mapOf(
-                "sourceService" to SOURCE_SERVICE,
-                "swiftMessageId" to message.id.toString(),
-                "paymentSagaRef" to message.transactionReference,
-                "status" to message.status.name,
-                "messageType" to message.messageType.name,
-                "amount" to message.amount.amount,
-                "currency" to message.currency,
-                "occurredAt" to message.updatedAt.toString(),
-            ),
-        ),
-    )
+    private fun statusChangedEvent(message: SwiftMessage) = swiftStatusChangedEvent(objectMapper, message)
 
     override suspend fun send(cmd: SendSwiftCommand): SwiftMessage {
         repo.findByIdempotencyKey(cmd.idempotencyKey)?.let { return it }
@@ -108,8 +91,10 @@ class SwiftService(
         val errors = msg.validate()
         require(errors.isEmpty()) { "SWIFT validation failed: ${errors.joinToString("; ")}" }
         val validated = msg.copy(status = SwiftStatus.VALIDATED, updatedAt = Instant.now(clock))
-        val saved = repo.save(validated)
-        return submitToScheme(saved)
+        // Stored together with its first retry time: a crash before the release ends must not lose it.
+        val released = validated.isReleased(schemeSubmissionEnabled)
+        val standingCheckAt = if (released) schemeDispatch.leaseUntil(Instant.now(clock)) else null
+        return release(repo.save(validated, standingCheckAt))
     }
 
     /**
@@ -117,18 +102,17 @@ class SwiftService(
      * it to the scheme gateway. `ACSC` → SENT → settlement booked → COMPLETED;
      * `RJCT` → REJECTED. Fails closed: gateway unreachable → payment stays VALIDATED. No-op
      * unless the pilot flag is on or the message type is not MT103.
+     *
+     * Also the #15724 retry entry: a message that got no debtor standing answer goes through every
+     * gate again, and the scheme claim still allows one submission.
      */
-    @Suppress("TooGenericExceptionCaught")
-    private suspend fun submitToScheme(message: SwiftMessage): SwiftMessage {
-        if (!schemeSubmissionEnabled || message.messageType != SwiftMessageType.MT103) return message
-        if (message.status != SwiftStatus.VALIDATED) return message
-
-        // ADR-0032: no MT103 leaves without both parties screened. HOLD keeps it VALIDATED (the
-        // fail-closed state the gateway-unavailable path already uses); REJECT is terminal.
+    suspend fun release(message: SwiftMessage): SwiftMessage {
+        if (!message.isReleased(schemeSubmissionEnabled) || message.status != SwiftStatus.VALIDATED) return message
         when (screening.screen(message)) {
             SwiftScreeningVerdict.RELEASE -> Unit
             SwiftScreeningVerdict.HOLD -> {
                 log.warnf("SWIFT message %s held in VALIDATED by sanctions screening", message.id)
+                schemeDispatch.cancelStandingRetry(message.id)
                 return message
             }
             SwiftScreeningVerdict.REJECT -> {
@@ -137,39 +121,12 @@ class SwiftService(
                     rejectionReason = SANCTIONS_REJECTION_REASON,
                     updatedAt = Instant.now(clock),
                 )
-                return repo.saveWithOutbox(rejected, statusChangedEvent(rejected))
+                // Conditional: a retry that lost the race to a dispatched message must not reject it.
+                return repo.rejectUndispatched(rejected, statusChangedEvent(rejected))
             }
         }
-
-        return try {
-            val outcome = schemeGatewayPort.submit(message)
-            val now = Instant.now(clock)
-            val updated = if (outcome.accepted) {
-                message.copy(status = SwiftStatus.SENT, rawMt = outcome.rawMt, updatedAt = now)
-            } else {
-                message.copy(
-                    status = SwiftStatus.REJECTED,
-                    rawMt = outcome.rawMt,
-                    rejectionReason = "scheme reject (pacs.002): ${outcome.reasonCode ?: "unspecified"}",
-                    updatedAt = now,
-                )
-            }
-            val persisted = if (outcome.accepted) {
-                repo.acceptForBooking(updated, statusChangedEvent(updated))
-            } else {
-                repo.saveWithOutbox(updated, statusChangedEvent(updated))
-            }
-            // ADR-0108: book the funds in transaction-service after scheme ACSC.
-            if (persisted.status == SwiftStatus.SENT) settleDetailed(persisted).message else persisted
-        } catch (ex: CancellationException) {
-            throw ex
-        } catch (ex: SchemeGatewayUnavailableException) {
-            log.warnf(ex, "Scheme gateway unavailable for SWIFT message %s; holding in VALIDATED", message.id)
-            message
-        } catch (ex: Exception) {
-            log.warnf(ex, "Unexpected error during scheme submission for SWIFT message %s; holding", message.id)
-            message
-        }
+        val persisted = schemeDispatch.dispatch(message)
+        return if (persisted.status == SwiftStatus.SENT) settleDetailed(persisted).message else persisted
     }
 
     /**
@@ -230,7 +187,7 @@ class SwiftService(
 
     /**
      * #8718: an operator acknowledgement is a status transition like any other, so it writes its
-     * outbox row in the SAME transaction as the state change — `saveWithOutbox`, never `save`.
+     * outbox row in the SAME transaction as the state change — `decideByOperator`, never `save`.
      *
      * It published nothing before, which made the service announce every SCHEME decision and no
      * OPERATOR one. `audit-service` subscribes to `openbank.payments.swift.event`, so the audit
@@ -241,27 +198,30 @@ class SwiftService(
     override suspend fun acknowledge(id: UUID, ackRef: String): SwiftMessage {
         val msg = repo.findById(id) ?: error("SWIFT message not found: $id")
         val now = Instant.now(clock)
-        redrive.stopForOperator(id, "operator-ack", now)
         val acknowledged = msg.copy(
             status = SwiftStatus.ACKNOWLEDGED,
             ackReceivedAt = now,
             updatedAt = now,
         )
-        return repo.saveWithOutbox(acknowledged, statusChangedEvent(acknowledged))
+        redrive.stopForOperator(msg, "operator-ack", now)
+        return repo.decideByOperator(acknowledged, msg.status, statusChangedEvent(acknowledged))
     }
 
     /** #8718: see [acknowledge] — an operator rejection publishes on the same terms. */
     override suspend fun reject(id: UUID, reason: String): SwiftMessage {
         val msg = repo.findById(id) ?: error("SWIFT message not found: $id")
-        redrive.stopForOperator(id, "operator-reject", Instant.now(clock))
         val rejected = msg.copy(
             status = SwiftStatus.REJECTED,
             rejectionReason = reason,
             updatedAt = Instant.now(clock),
         )
-        return repo.saveWithOutbox(rejected, statusChangedEvent(rejected))
+        redrive.stopForOperator(msg, "operator-reject", Instant.now(clock))
+        return repo.decideByOperator(rejected, msg.status, statusChangedEvent(rejected))
     }
 }
+
+private fun SwiftMessage.isReleased(schemeSubmissionEnabled: Boolean) =
+    schemeSubmissionEnabled && messageType == SwiftMessageType.MT103
 
 /**
  * #13686: an operator decision takes the message out of the settlement re-drive for good, and is refused
@@ -273,9 +233,13 @@ class SwiftService(
  * books it (the alert keeps firing); it can never leave a message re-drivable that an operator decided on.
  * A re-drive that stalled past its lease can still complete after the stop: that booking is under the same
  * `swift-settlement-<messageId>` key, its proof is recorded, and it is counted as a late completion.
+ *
+ * A message read as VALIDATED has no re-drive to stop. A stop written for it would survive a refused
+ * decision, and if the message was sent meanwhile nothing would book it (#15724).
  */
-private suspend fun SwiftSettlementRedrivePort.stopForOperator(id: UUID, reason: String, now: Instant) {
-    if (!stop(id, reason, now)) {
-        throw ResourceConflictException("SWIFT message $id is being re-driven for settlement; retry shortly")
+private suspend fun SwiftSettlementRedrivePort.stopForOperator(seen: SwiftMessage, reason: String, now: Instant) {
+    if (seen.status == SwiftStatus.VALIDATED) return
+    if (!stop(seen.id, reason, now)) {
+        throw ResourceConflictException("SWIFT message ${seen.id} is being re-driven for settlement; retry shortly")
     }
 }

@@ -9,6 +9,7 @@ import com.openbank.libs.security.Roles
 import com.openbank.pension.application.annuity.AnnuityMarketplaceService
 import com.openbank.pension.application.exit.ExitWorkflowLauncher
 import com.openbank.pension.application.port.`in`.Caller
+import com.openbank.pension.domain.annuity.AnnuityPurchase
 import com.openbank.pension.domain.annuity.AnnuityPurchaseStatus
 import com.openbank.pension.infrastructure.authz.ContractAccessGuard
 import com.openbank.pension.infrastructure.rest.requireIdempotencyKey
@@ -70,9 +71,18 @@ class PensionAnnuityPurchaseResource {
         val synced = marketplace.sync(purchaseId)
         // The payout workflow may have exhausted its retries while the partner was deciding; a
         // re-start is idempotent (workflow id = payout id) and settles the payout from the new state.
-        if (synced.status == AnnuityPurchaseStatus.ACTIVE || synced.status == AnnuityPurchaseStatus.FAILED) {
-            launcher.startPayout(synced.id)
-        }
+        // SELECTED is restarted only after confirmation: a QUOTED payout has not redeemed yet, and
+        // starting that workflow remits withholding before the participant confirmed.
+        if (restartPayout(synced)) launcher.startPayout(synced.id)
         return AnnuityPurchaseResponse.from(synced)
+    }
+
+    private suspend fun restartPayout(synced: AnnuityPurchase): Boolean = when (synced.status) {
+        AnnuityPurchaseStatus.ACTIVE, AnnuityPurchaseStatus.FAILED -> true
+        AnnuityPurchaseStatus.SELECTED,
+        AnnuityPurchaseStatus.APPLIED,
+        AnnuityPurchaseStatus.PREMIUM_SENT,
+        -> marketplace.payoutWorkflowMayRestart(synced.id)
+        else -> false
     }
 }

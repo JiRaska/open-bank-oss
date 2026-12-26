@@ -90,11 +90,22 @@ A daily recon job (see `04-data.md`) emits a `balance.reconciliation.diverged.v1
 
 ### Hold expiry worker stalled
 
-Symptom: `balance_holds WHERE expires_at < now() AND released_at IS NULL` has > 0 rows older than 5 min.
+Symptom: ordinary non-synthetic holds (`reason` not `LEGAL_PROTECTED_WITHDRAWAL` or `LEGAL_REMITTANCE`) with `expires_at < now()` and `released_at IS NULL` remain more than 5 minutes after expiry. Legal holds and synthetic holds are meant to stay: legal holds until booking or the legal maker-checker release, synthetic holds until their own release path.
 
-1. Check `BalanceOutboxDispatcher` logs
+1. Check the `balance-ordinary-hold-expiry` workflow liveness gauge and the scheduler logs
 2. Restart the pod
-3. If the problem persists: run `POST /q/admin/expire-holds` (internal admin endpoint)
+3. There is no admin expire-holds endpoint. The job is `OrdinaryHoldExpiryScheduler`.
+
+### A scheduled job failed
+
+Jobs under the cluster lock roll back a failed run and record workflow liveness only after the commit. What the next run recovers depends on the job:
+
+| Job | After a failed run |
+|---|---|
+| Ordinary hold expiry, legal disbursement expiry | The next run (every 5 minutes by default) selects the same work again. |
+| Balance reconciliation | The next daily run checks its own day only. Run a missed day with `POST /api/v1/balances/reconciliation?asOf=YYYY-MM-DD`. |
+| Branch-book reconciliation | Reports are written outside the lock's transaction, so those already written stay. The next run writes new ones. |
+| Value-date roll | A failed day is not retried (#20412). Only its `BALANCE_UPDATED` announcements are missing; effective balances are derived on read and stay correct. One missed day does not raise `WorkflowLivenessStale`. |
 
 ## Tech-stack matrix
 

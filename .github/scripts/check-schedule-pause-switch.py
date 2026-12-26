@@ -74,6 +74,8 @@ EXCLUDED: dict[str, str] = {
     "ecr-live-tags.yml": "keeps deployed images out of registry lifecycle expiry (DR)",
     "external-feed-watch.yml": "external data-feed liveness watch",
     "fleet-attestation.yml": "fleet attestation verification",
+    "golden-runtime.yml": "golden runtime vulnerability scan and snapshot expiry check (security)",
+    "golden-runtime-snapshot.yml": "refreshes expiring build inputs; pausing it stops every service image build",
     "governance-horizon-watch.yml": "governance/compliance date-horizon watch",
     "image-rescan.yml": "container image vulnerability rescan (security)",
     "main-red-watch.yml": "red watch on main (liveness)",

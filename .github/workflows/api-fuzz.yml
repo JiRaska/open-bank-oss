@@ -168,6 +168,9 @@ jobs:
       max-parallel: 8
       matrix:
         service: ${{ fromJson(needs.prepare.outputs.services) }}
+    permissions:
+      contents: read
+      id-token: write
     env:
       GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8"
       # Throwaway credentials for the job-local postgres container only.
@@ -183,6 +186,52 @@ jobs:
           java-version: |
             21
             25
+
+      # Hosted fuzz jobs were resolving Quarkus BOM metadata from Maven Central and
+      # failing the lane on HTTP 429 before any service booted (#16341). The build
+      # role can already read the CodeArtifact Central proxy. That role can also
+      # push images, so this job assumes it only on main.
+      - name: Require main before assuming the build role
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::API fuzz assumes the build role only on refs/heads/main."
+          exit 1
+
+      - name: Authenticate to AWS via OIDC
+        if: github.ref == 'refs/heads/main'
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::265175468565:role/openbank-arc-build-runner
+          aws-region: eu-north-1
+
+      - name: Resolve GRADLE_USER_HOME
+        run: echo "GRADLE_USER_HOME=${HOME}/.gradle" >> "$GITHUB_ENV"
+
+      - name: Configure CodeArtifact Maven mirror
+        if: github.ref == 'refs/heads/main'
+        run: bash .github/scripts/service-ci-steps/configure-maven-mirror.sh
+        env:
+          AWS_DEFAULT_REGION: eu-north-1
+
+      - name: Require the CodeArtifact mirror
+        if: github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          init="${GRADLE_USER_HOME}/init.d/codeartifact-mirror.gradle"
+          if [[ ! -f "$init" ]]; then
+            echo "::error::CodeArtifact mirror was not configured; refusing the Maven Central fallback."
+            exit 1
+          fi
+
+      - name: Drop AWS credentials after the mirror token is written
+        # always(): a failed mirror require must not leave the assumed role on the
+        # later always() upload step.
+        if: always() && github.ref == 'refs/heads/main'
+        run: |
+          echo "AWS_ACCESS_KEY_ID=" >> "$GITHUB_ENV"
+          echo "AWS_SECRET_ACCESS_KEY=" >> "$GITHUB_ENV"
+          echo "AWS_SESSION_TOKEN=" >> "$GITHUB_ENV"
+
 
       - name: Validate Gradle wrapper
         uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0

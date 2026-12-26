@@ -34,7 +34,7 @@
 #   X-Forwarded-For, Forwarded, X-Forwarded-Proto, X-Forwarded-Host, X-Forwarded-Port,
 #   X-Forwarded-Prefix, X-Forwarded-Server, X-Real-IP
 #   X-Envoy-External-Address -> written by Envoy itself from the TCP peer (externalTrafficPolicy
-#                         Local keeps the device address), numTrustedHops 0 below; this is the
+#                         Local keeps the device address), the gateway default; this is the
 #                         one header MCP_EDGE_CLIENT_ADDRESS_HEADER names, honoured only from the
 #                         pinned client SAN. Verify on go-live that a client-supplied value is
 #                         overwritten (runbook step 6).
@@ -175,8 +175,8 @@ spec:
 # Listener-scoped client policy for https-mcp. A listener-scoped ClientTrafficPolicy REPLACES the
 # Gateway-scoped edge-security-headers one for that listener (no merge), so it repeats the TLS
 # groups and late response headers, as api-edge does in envoy-gateway/gateway.yaml.
-# numTrustedHops 0: no client-supplied X-Forwarded-For hop is ever trusted for the client address;
-# the NLB preserves the source address (externalTrafficPolicy: Local).
+# Client address: the TCP peer, as on every other listener. That is the gateway default, so no
+# clientIPDetection is set here; the NLB preserves the source address (externalTrafficPolicy: Local).
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: ClientTrafficPolicy
 metadata:
@@ -188,9 +188,6 @@ spec:
       kind: Gateway
       name: edge
       sectionName: https-mcp
-  clientIPDetection:
-    xForwardedFor:
-      numTrustedHops: 0
   connection:
     connectionLimit:
       value: 500

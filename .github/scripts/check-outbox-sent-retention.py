@@ -47,10 +47,6 @@ EXEMPT: dict[str, str] = {
         "Preserve sent grant and resilience evidence until independent durable audit consumption "
         "and reconciliation are implemented and verified in #20063"
     ),
-    "openbank-billing-service": (
-        "Annual fee-summary reruns still use SENT billing_outbox rows as the issuance guard; "
-        "keep retention off until the durable account/year key in #12311 is merged and deployed (#12187)"
-    ),
     "openbank-case-coordinator-agent": (
         "GET /cases/{caseId} projects proposal evidence directly from SENT case_outbox rows; "
         "purge only after that evidence has an independent durable source (#11896)"

@@ -85,5 +85,9 @@ class NonConformingMessageException(message: String) : IllegalStateException(mes
  */
 data class SchemeSubmissionOutcome(val accepted: Boolean, val reasonCode: String?, val rawMt: String)
 
-/** Thrown when the scheme gateway is unreachable; the rail holds the message in VALIDATED. */
-class SchemeGatewayUnavailableException(cause: Throwable) : RuntimeException("scheme gateway unavailable", cause)
+/**
+ * Thrown when the scheme gateway is unreachable; the rail holds the message in VALIDATED.
+ * [requestLeftThisProcess] is false only when the failure proves nothing was sent.
+ */
+class SchemeGatewayUnavailableException(cause: Throwable, val requestLeftThisProcess: Boolean = true) :
+    RuntimeException("scheme gateway unavailable", cause)

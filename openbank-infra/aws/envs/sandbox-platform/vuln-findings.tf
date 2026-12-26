@@ -259,6 +259,14 @@ data "aws_iam_policy_document" "vuln_findings_rescan" {
       # namespaces. No repository creation, image upload or upstream import.
       [for prefix in ["quay", "docker-hub", "ghcr", "k8s", "ecr-public"] :
       "arn:aws:ecr:${local.region}:${data.aws_caller_identity.current.account_id}:repository/${prefix}/*"],
+      # Bank-owned mirror namespaces holding the platform infrastructure images
+      # that run pinned by digest (Kyverno, Trivy + operator, Karpenter, and the
+      # mirrored EKS add-on agents). They are not pull-through caches. Without
+      # read access here the exact rescan can never verify these identities, so
+      # exactScanCoverage never completes and the runtime VEX triage auto-close
+      # deadlocks with every stale issue held open (ADR-0408 D6).
+      [for prefix in ["eks", "karpenter", "mirror-gcr", "reg-kyverno"] :
+      "arn:aws:ecr:${local.region}:${data.aws_caller_identity.current.account_id}:repository/${prefix}/*"],
       # Amazon publishes this EKS-managed registry account for eu-north-1:
       # https://docs.aws.amazon.com/eks/latest/userguide/add-ons-images.html
       # These exact add-on repository names are publisher-owned, not a grant

@@ -33,7 +33,6 @@ Only when, over at least 7 days that include normal use of the host:
 - rule `949110` (threshold reached) matched no legitimate request on its route;
 - rules `10010` and `10011` (input over a cap) matched no legitimate request either: such requests are
   not inspected, so `949110` says nothing about them, and a blocking policy refuses them;
-- the route has a rate limit;
 - every exclusion it needed is in git and in the test.
 
 Then add a route-scoped `EnvoyExtensionPolicy` like the developer portal's, with

@@ -22,6 +22,7 @@ import com.openbank.sepainstant.application.port.out.SchemeGatewayUnavailableExc
 import com.openbank.sepainstant.application.port.out.SchemeSubmissionOutcome
 import com.openbank.sepainstant.application.port.out.ScreeningUnavailableException
 import com.openbank.sepainstant.application.port.out.SctInstPaymentRepository
+import com.openbank.sepainstant.application.port.out.SctInstSchemeClaimRepository
 import com.openbank.sepainstant.application.port.out.SettlementOutcome
 import com.openbank.sepainstant.application.port.out.SettlementPort
 import com.openbank.sepainstant.application.port.out.SettlementUnavailableException
@@ -52,6 +53,7 @@ class SctInstPaymentServiceTest {
     private val clock = Clock.fixed(fixedInstant, ZoneOffset.UTC)
 
     private val repo = mockk<SctInstPaymentRepository>()
+    private val claims = mockk<SctInstSchemeClaimRepository>()
     private val screeningPort = mockk<SanctionsScreeningPort>()
     private val amlCasePort = mockk<AmlCasePort>()
     private val fraudScoringPort = mockk<FraudScoringPort>()
@@ -62,6 +64,7 @@ class SctInstPaymentServiceTest {
 
     private fun buildService(schemeSubmissionEnabled: Boolean) = SctInstPaymentService(
         repo,
+        claims,
         screeningPort,
         amlCasePort,
         fraudScoringPort,
@@ -77,6 +80,10 @@ class SctInstPaymentServiceTest {
     fun setUp() {
         // Defaults reused by most tests: the atomic repository echoes the saved aggregate.
         every { repo.save(any()) } answers { Uni.createFrom().item(firstArg<SctInstPayment>()) }
+        every { claims.reserveForScheme(any()) } answers { Uni.createFrom().item(firstArg<SctInstPayment>()) }
+        every { claims.claimSchemeDispatch(any(), any()) } returns Uni.createFrom().item(true)
+        every { claims.clearSchemeDispatch(any()) } returns Uni.createFrom().voidItem()
+        every { repo.findByPaymentId(any()) } returns Uni.createFrom().nullItem()
         every { repo.saveWithEvent(any(), any()) } answers { Uni.createFrom().item(firstArg<SctInstPayment>()) }
         every { repo.updateWithEvent(any(), any(), any()) } answers {
             Uni.createFrom().item(firstArg<SctInstPayment>())
@@ -199,6 +206,159 @@ class SctInstPaymentServiceTest {
         val result = buildService(schemeSubmissionEnabled = true).submit(command).await().indefinitely()
 
         assertThat(result.status).isEqualTo(SctInstStatus.PENDING)
+        verify(exactly = 0) { claims.clearSchemeDispatch(any()) }
+        verify(exactly = 1) { claims.reserveForScheme(any()) }
+    }
+
+    @Test
+    fun `a pending pacs002 holds the payment instead of rejecting it`() {
+        val command = command(idempotencyKey = "idem-scheme-pending")
+        every { repo.findByIdempotencyKey(command.idempotencyKey) } returns Uni.createFrom().nullItem()
+        clearScreening()
+        every { schemeGatewayPort.submit(any()) } returns
+            Uni.createFrom().item(SchemeSubmissionOutcome(accepted = false, reasonCode = null, pending = true))
+
+        val result = buildService(schemeSubmissionEnabled = true).submit(command).await().indefinitely()
+
+        assertThat(result.status).isEqualTo(SctInstStatus.PENDING)
+        assertThat(result.schemeDispatchedAt).isNotNull()
+        verify(exactly = 0) { repo.updateWithEvent(any(), any(), any()) }
+        verify(exactly = 0) { metrics.paymentCompleted(any(), any(), any()) }
+    }
+
+    @Test
+    fun `a failed write after scheme acceptance does not submit the payment again`() {
+        val command = command(idempotencyKey = "idem-scheme-write-fail")
+        val reserved = slot<SctInstPayment>()
+        every { repo.findByIdempotencyKey(command.idempotencyKey) } returnsMany listOf(
+            Uni.createFrom().nullItem(),
+            Uni.createFrom().deferred {
+                Uni.createFrom().item(reserved.captured)
+            },
+        )
+        clearScreening()
+        every { claims.reserveForScheme(capture(reserved)) } answers {
+            Uni.createFrom().item(reserved.captured)
+        }
+        every { schemeGatewayPort.submit(any()) } returns
+            Uni.createFrom().item(SchemeSubmissionOutcome(accepted = true, reasonCode = null))
+        every { repo.updateWithEvent(any(), any(), any()) } returns
+            Uni.createFrom().failure(IllegalStateException("write failed"))
+
+        val schemeService = buildService(schemeSubmissionEnabled = true)
+        assertThatThrownBy { schemeService.submit(command).await().indefinitely() }
+            .isInstanceOf(IllegalStateException::class.java)
+
+        val replay = schemeService.submit(command).await().indefinitely()
+        assertThat(replay.paymentId).isEqualTo(reserved.captured.paymentId)
+        assertThat(replay.status).isEqualTo(SctInstStatus.PENDING)
+        verify(exactly = 1) { schemeGatewayPort.submit(any()) }
+    }
+
+    @Test
+    fun `the caller that loses the idempotency insert does not submit`() {
+        val command = command(idempotencyKey = "idem-scheme-race")
+        val winner = payment(status = SctInstStatus.PENDING).copy(
+            idempotencyKey = command.idempotencyKey,
+            schemeCleared = true,
+            schemeDispatchedAt = OffsetDateTime.parse("2026-01-01T12:00:00Z"),
+        )
+        every { repo.findByIdempotencyKey(command.idempotencyKey) } returns Uni.createFrom().nullItem()
+        clearScreening()
+        every { claims.reserveForScheme(any()) } returns Uni.createFrom().item(winner)
+
+        val result = buildService(schemeSubmissionEnabled = true).submit(command).await().indefinitely()
+
+        assertThat(result.paymentId).isEqualTo(winner.paymentId)
+        verify(exactly = 0) { schemeGatewayPort.submit(any()) }
+    }
+
+    @Test
+    fun `a timeout keeps the claim so a retry does not submit again`() {
+        val command = command(idempotencyKey = "idem-scheme-timeout")
+        val reserved = slot<SctInstPayment>()
+        every { repo.findByIdempotencyKey(command.idempotencyKey) } returnsMany listOf(
+            Uni.createFrom().nullItem(),
+            Uni.createFrom().deferred { Uni.createFrom().item(reserved.captured) },
+        )
+        clearScreening()
+        every { claims.reserveForScheme(capture(reserved)) } answers {
+            Uni.createFrom().item(reserved.captured)
+        }
+        every { repo.findByPaymentId(any()) } answers {
+            Uni.createFrom().item(reserved.captured)
+        }
+        every { schemeGatewayPort.submit(any()) } returns Uni.createFrom().failure(
+            SchemeGatewayUnavailableException(RuntimeException("timeout"), requestLeftThisProcess = true),
+        )
+
+        val schemeService = buildService(schemeSubmissionEnabled = true)
+        val held = schemeService.submit(command).await().indefinitely()
+        assertThat(held.status).isEqualTo(SctInstStatus.PENDING)
+
+        val replay = schemeService.submit(command).await().indefinitely()
+        assertThat(replay.paymentId).isEqualTo(held.paymentId)
+        verify(exactly = 1) { schemeGatewayPort.submit(any()) }
+        verify(exactly = 0) { claims.clearSchemeDispatch(any()) }
+    }
+
+    @Test
+    fun `a refused connection clears the claim and a retry submits the same payment`() {
+        val command = command(idempotencyKey = "idem-scheme-refused")
+        val reserved = slot<SctInstPayment>()
+        every { repo.findByIdempotencyKey(command.idempotencyKey) } returnsMany listOf(
+            Uni.createFrom().nullItem(),
+            Uni.createFrom().deferred {
+                Uni.createFrom().item(reserved.captured.copy(schemeDispatchedAt = null))
+            },
+        )
+        clearScreening()
+        every { claims.reserveForScheme(capture(reserved)) } answers {
+            Uni.createFrom().item(reserved.captured)
+        }
+        every { repo.findByPaymentId(any()) } answers {
+            Uni.createFrom().item(reserved.captured.copy(schemeDispatchedAt = null))
+        }
+        every { schemeGatewayPort.submit(any()) } returnsMany listOf(
+            Uni.createFrom().failure(
+                SchemeGatewayUnavailableException(
+                    RuntimeException("connection refused"),
+                    requestLeftThisProcess = false,
+                ),
+            ),
+            Uni.createFrom().item(SchemeSubmissionOutcome(accepted = true, reasonCode = null)),
+        )
+        every { settlementPort.settle(any()) } returns
+            Uni.createFrom().item(SettlementOutcome(settled = true, transactionId = null))
+
+        val schemeService = buildService(schemeSubmissionEnabled = true)
+        val held = schemeService.submit(command).await().indefinitely()
+        assertThat(held.status).isEqualTo(SctInstStatus.PENDING)
+        verify(exactly = 1) { claims.clearSchemeDispatch(held.paymentId) }
+
+        val retried = schemeService.submit(command).await().indefinitely()
+        assertThat(retried.status).isEqualTo(SctInstStatus.SETTLED)
+        assertThat(retried.paymentId).isEqualTo(held.paymentId)
+        verify(exactly = 2) { schemeGatewayPort.submit(any()) }
+        verify(exactly = 1) { claims.claimSchemeDispatch(held.paymentId, any()) }
+    }
+
+    @Test
+    fun `a screening hold is not submitted when the same key is retried`() {
+        val command = command(idempotencyKey = "idem-review-retry")
+        val held = payment(status = SctInstStatus.PENDING).copy(
+            idempotencyKey = command.idempotencyKey,
+            schemeCleared = false,
+            schemeDispatchedAt = null,
+            createdAt = OffsetDateTime.parse("2026-01-01T12:00:00Z"),
+        )
+        every { repo.findByIdempotencyKey(command.idempotencyKey) } returns Uni.createFrom().item(held)
+
+        val result = buildService(schemeSubmissionEnabled = true).submit(command).await().indefinitely()
+
+        assertThat(result).isSameAs(held)
+        verify(exactly = 0) { schemeGatewayPort.submit(any()) }
+        verify(exactly = 0) { claims.claimSchemeDispatch(any(), any()) }
     }
 
     @Test

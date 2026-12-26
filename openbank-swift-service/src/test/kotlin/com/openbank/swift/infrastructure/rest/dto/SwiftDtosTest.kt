@@ -106,7 +106,7 @@ class SwiftDtosTest {
             "relatedReference", "valueDate", "currency", "amountMinorUnits", "orderingCustomerAccount",
             "orderingCustomerAccountId", "orderingCustomerName", "beneficiaryAccount", "beneficiaryName",
             "remittanceInfo", "chargeCode", "priority", "status", "rawMt", "ackReceivedAt", "rejectionReason",
-            "createdAt", "updatedAt", "version",
+            "createdAt", "updatedAt", "version", "schemeDispatchedAt",
         )
         assertThat(view.currency).isEqualTo("JPY")
         assertThat(view.amountMinorUnits).isEqualTo(1000L)

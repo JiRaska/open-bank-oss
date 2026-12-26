@@ -1220,7 +1220,7 @@ def main() -> None:
                 '{"schemaVersion":1,"resource":"postgres","image":"postgres:16.3-alpine","lifecycle":"started","observedAt":"2026-08-22T21:10:10Z","resourceScopeId":"22222222-2222-4222-8222-222222222222"}\n'
                 # A recorder outside the schema vocabulary (sca/settlement record opa and
                 # keycloak) must be dropped, not fail the whole envelope (#11850).
-                '{"schemaVersion":1,"resource":"opa","image":"openpolicyagent/opa:1.4.2","lifecycle":"started","observedAt":"2026-08-22T21:10:20Z"}\n'
+                '{"schemaVersion":1,"resource":"opa","image":"openpolicyagent/opa:1.23.3","lifecycle":"started","observedAt":"2026-08-22T21:10:20Z"}\n'
                 '{"schemaVersion":1,"resource":{"unexpected":"object"},"lifecycle":"started"}\n'
                 '["unexpected", "record"]\n'
             )

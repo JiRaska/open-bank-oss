@@ -15,6 +15,7 @@ import com.openbank.domestic.application.port.out.AccountIdLookup
 import com.openbank.domestic.application.port.out.AccountLookupPort
 import com.openbank.domestic.application.port.out.SettlementOutcome
 import com.openbank.domestic.application.port.out.SettlementPort
+import com.openbank.domestic.application.port.out.SettlementRefusedException
 import com.openbank.domestic.application.port.out.SettlementUnavailableException
 import com.openbank.domestic.application.usecase.CzechDomesticIban
 import com.openbank.domestic.domain.model.DomesticPayment
@@ -73,6 +74,8 @@ class SettlementAdapter(
         throw ex
     } catch (ex: SettlementUnavailableException) {
         throw ex
+    } catch (ex: SettlementRefusedException) {
+        throw ex
     } catch (ex: Exception) {
         throw SettlementUnavailableException(
             "settlement attempt failed (${ex.javaClass.simpleName}) for payment ${payment.id}",
@@ -85,7 +88,11 @@ class SettlementAdapter(
         delay = 300,
         jitter = 150,
         retryOn = [Exception::class],
-        abortOn = [SettlementUnavailableException::class, CancellationException::class],
+        abortOn = [
+            SettlementUnavailableException::class,
+            SettlementRefusedException::class,
+            CancellationException::class,
+        ],
     )
     @Timeout(SETTLE_TIMEOUT_MS)
     open suspend fun settleWithResilience(payment: DomesticPayment): SettlementOutcome {
@@ -169,10 +176,19 @@ class SettlementAdapter(
                 "transaction-service returned HTTP $HTTP_CONFLICT (a concurrent-state conflict, not a booking) " +
                     "for payment ${payment.id}",
             )
-            is TransactionCallOutcome.Rejected -> refuse(
-                UNEXPECTED_STATUS,
-                "transaction-service returned HTTP ${outcome.status} for payment ${payment.id}",
-            )
+            is TransactionCallOutcome.Rejected -> {
+                if (outcome.status == HTTP_UNPROCESSABLE &&
+                    outcome.problem?.contains(TARGET_NOT_CREDITABLE) == true
+                ) {
+                    throw SettlementRefusedException(
+                        "transaction-service refused the credit for payment ${payment.id}",
+                    )
+                }
+                refuse(
+                    UNEXPECTED_STATUS,
+                    "transaction-service returned HTTP ${outcome.status} for payment ${payment.id}",
+                )
+            }
         }
         if (booked.status != HTTP_CREATED) {
             refuse(
@@ -276,6 +292,8 @@ class SettlementAdapter(
         )
         const val HTTP_CREATED = 201
         const val HTTP_CONFLICT = 409
+        const val HTTP_UNPROCESSABLE = 422
+        const val TARGET_NOT_CREDITABLE = "TARGET_ACCOUNT_NOT_CREDITABLE"
         const val CONFIRMED_STATUS = "COMPLETED"
         const val MAX_DESCRIPTION = 140
         const val SETTLE_TIMEOUT_MS = 8_000L

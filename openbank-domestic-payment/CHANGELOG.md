@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.11.0](https://github.com/JiRaska/open-bank-oss/compare/domestic-payment-v1.10.3...domestic-payment-v1.11.0) (2026-12-26)
+
+
+### Features
+
+* **domestic-payment:** check debtor standing before submission ([#20386](https://github.com/JiRaska/open-bank-oss/issues/20386)) ([128bf95](https://github.com/JiRaska/open-bank-oss/commit/128bf95a3cc288f3ff556ecb1ed23766824995f3))
+
+
+### Bug Fixes
+
+* **domestic-payment:** report an unreadable stored payment as a server error ([#20427](https://github.com/JiRaska/open-bank-oss/issues/20427)) ([e2aad0c](https://github.com/JiRaska/open-bank-oss/commit/e2aad0c8472ac9c8145e01fcf625af28d278a82a))
+
+## [1.10.3](https://github.com/JiRaska/open-bank-oss/compare/domestic-payment-v1.10.2...domestic-payment-v1.10.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **domestic-payment:** refuse an operator reject after the scheme dispatch is claimed ([#20208](https://github.com/JiRaska/open-bank-oss/issues/20208)) ([0c69700](https://github.com/JiRaska/open-bank-oss/commit/0c697002bd382a0d32271c90f77a94da9fa50036))
+* **payments:** refuse a credit to an account that may not be credited ([#20213](https://github.com/JiRaska/open-bank-oss/issues/20213)) ([140fd2d](https://github.com/JiRaska/open-bank-oss/commit/140fd2dabcd98a7c6ab63aa3a2fee52614694611))
+
 ## [1.10.2](https://github.com/JiRaska/open-bank-oss/compare/domestic-payment-v1.10.1...domestic-payment-v1.10.2) (2026-12-19)
 
 

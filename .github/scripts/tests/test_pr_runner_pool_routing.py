@@ -177,7 +177,8 @@ class PrRunnerPoolRoutingTest(unittest.TestCase):
                          ["secrets.GRADLE_CACHE_WRITE_PASSWORD"])
 
         services = ("openbank-statement-service", "openbank-lending-service",
-                    "openbank-customer-edge", "openbank-kyb-service")
+                    "openbank-customer-edge", "openbank-kyb-service",
+                    "openbank-account-service")
         for service in services:
             with self.subTest(service=service):
                 caller_job = caller["jobs"]["build_pr_" + service.replace("-", "_")]

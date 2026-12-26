@@ -18,14 +18,12 @@ services away from its cause.
 | `aml-service` | 2000 | 5000 |
 | `balance-service` | 2000 | 5000 |
 | `clearing-service` | 2000 | 5000 |
-| `consent-service` | 2000 | 5000 |
 | `dispute-service` | 2000 | 5000 |
 | `fx-service` | 2000 | 5000 |
 | `interest-service` | 2000 | 5000 |
 | `ledger-service` | 2000 | 5000 |
 | `opa` | 2000 | 5000 |
 | `product-catalog` | 2000 | 5000 |
-| `psd2-service` | 2000 | 5000 |
 | `sanctions-service` | 2000 | 5000 |
 | `sepa-instant-service` | 2000 | 5000 |
 | `transaction-service` | 2000 | 5000 |

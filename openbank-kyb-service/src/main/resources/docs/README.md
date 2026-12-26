@@ -2,6 +2,10 @@
 
 Legal-entity verification and business onboarding (ADR-0284).
 
+## Customer scope
+
+A call from customer-edge is scoped by `X-Customer-Party-Id`. The edge service account also holds `ROLE_OPERATOR`, so the absence of that header is not staff reach. `KybResource` decides from the verified token (`CustomerContext`, #17843): customer-edge without the header is refused, a customer-scoped list cannot fall through to the operator review queue, and a staff caller without the header keeps the review queue its role already allows. A customer read of a missing case and of a case that customer is not party to return the same 404.
+
 ## Statutory representation contract verification
 
 The Delegation consumer contract checks current and stale revisions and refusal of the shared

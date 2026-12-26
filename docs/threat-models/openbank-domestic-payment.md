@@ -117,11 +117,21 @@ change. Both stores have this window.
   status also writes the spent approval's id to `domestic_payment_outbox.consumed_approval_id`, so the
   match is exact: neither the maker's replacement nor a transition by the payment workflow hides a
   lost claim. The column is null for a change made without an approval and is not in the event.
-- **Residual risk.** Detection is manual and time-limited. No schedule or alert runs the query, and
-  the purge deletes a claim about two days after the approval was created; a loss nobody looked for
-  by then leaves no trace. **This limit must be resolved, with a scheduled check that raises an alert,
-  before the `postgres` store becomes the default.** With `redis` there is no query: the maker's
-  failed or unanswered request is the only signal.
+  Since #19318 the query is not run by hand: `ApprovalClaimReconciliation` runs it every 5 minutes
+  (cron `openbank.domestic.approval-reconciliation.cron`) in the postgres build variant and sets the
+  gauge `openbank_domestic_approval_unreconciled_claims`. `DomesticApprovalClaimsUnreconciled`
+  (`openbank-infra/gitops/components/payments/prometheus-rules-approvals.yaml`, warning) pages on a
+  finding that persists two schedule intervals; the fleet `WorkflowLivenessStale` pages on a run that
+  stopped or fails, and `DomesticApprovalReconciliationGaugeAbsent` pages when the heartbeat exists
+  but the gauge does not. Operator follow-up: runbook 0032, "Domestic approval claims unreconciled".
+- **Residual risk.** Detection is now automated, but it stays time-limited by evidence: the purge
+  deletes a claim about two days after the approval was created, and the query's proof needs the
+  status-change outbox row inside `openbank.outbox.retention.sent-days` (default 7), so a finding
+  nobody acts on within those windows leaves no trace. The retention invariant (sent-days must exceed
+  the schedule interval + the 5-minute recency window + the approval lifetime) is documented in the
+  service's operations doc and is not CI-enforced. With `redis` there is still no query: the maker's
+  failed or unanswered request is the only signal, and the whole control is compiled out of the
+  default image until the postgres store becomes the default.
 
 **DFD update:** adds `Operator (checker) → GET /api/v1/domestic-payments/approvals → approval store`
 and `Operator (checker) → PATCH /api/v1/domestic-payments/approvals/{id} → approval store`
@@ -1375,8 +1385,12 @@ The new egress policy of `factoring-service` names the `payments` namespace, but
 - **Residual risk:** this client has no consumer contract of its own for the IBAN lookup, so no contract test
   guards that route or the code. If account-service changed the code, nothing would be rejected before
   submission, and an unknown payee would be held at settlement as `payee-lookup-unavailable`.
-- **Residual risk:** the lookup says that an account exists, not that it may be credited. A closed or frozen
-  payee account counts as found, and neither transaction-service nor the ledger refuses the credit.
+- **Residual risk:** the lookup used to say only that an account exists. Since #19363 the same lookup reads
+  `standing.mayCredit`. An in-house payee with `mayCredit: false` is rejected before submission with
+  `BENEFICIARY_ACCOUNT_CLOSED` (`AC04`). A missing `mayCredit` is not a refusal. If the account becomes
+  uncreditable only after the scheme accepted the payment, settlement treats transaction-service's
+  `TARGET_ACCOUNT_NOT_CREDITABLE` as terminal and rejects the payment instead of retrying for seven days.
+  Scheme reconciliation of that already-accepted payment stays an operator action.
 - **Residual risk:** an operator's rejection does not cancel a booking in flight, so money can move on a
   `REJECTED` payment. Pods of the older version book debit-only until the rollout is complete. Runbook 0032
   has the second check for the first case and a read-only query for the second.
@@ -1390,3 +1404,77 @@ clients through 401, 429, 500, 503, malformed answers, a dropped connection, a t
 `SettlementAdapterTest` covers both in-house scopes and the counted outcomes. `SubmitSchemePayeeCheckTest`
 covers the check before submission, and `PaymentAdmissionJourneyIT` reads its columns from the real database.
 `DomesticBookingClockIT` runs the claim and the rejection in both orders against the real database.
+
+## 2026-12-24 — An unreadable stored payment is a server error (#20422)
+
+A stored value the service cannot read (an unknown reject reason, for example) used to answer 400 with
+the exception text, so the caller was blamed and could read the stored value. Reads now answer 500 with
+a fixed message and a trace id. The payment id and the stored value go to the log only.
+
+- **Repudiation / tampering:** the list fails as a whole and never leaves a payment out, so a row changed
+  outside the service is noticed.
+- **Denial of service (residual):** one unreadable row still blocks every list page that contains it until
+  the stored value is corrected. The causes are a direct database write and version skew: an older
+  version reading a value that a newer one wrote. No API request can cause it.
+
+No new caller, endpoint, credential, or privilege. Rollback: revert the exception.
+
+## 2026-12-22 — MCP payment-confirmation URL opens a platform ingress peer
+
+`mcp-service` now declares `QUARKUS_REST_CLIENT_DOMESTIC_PAYMENT_SERVICE_URL` as
+`https://domestic-payment.payments.svc:8443` and names the `domestic-payment-authority`
+TLS bucket. The client presents `mcp-service-internal-tls`, already mounted for the
+product-catalog hop, and trusts the fleet CA. The derived `domestic-payment-ingress-allow-list`
+therefore admits the `platform` namespace on 8443, not on the HTTP port 8116. A client
+certificate authenticates the transport only: domestic-payment still requires the bearer,
+and it grants `service-account-openbank-mcp` nothing. `get_payment_confirmation` stays
+refused at the MCP gate because no charter holds `query.payment_confirmation.readonly`.
+No new role, endpoint, or write path. Rollback: revert the URL, the TLS bucket and the
+env name, then regenerate the NetworkPolicy.
+
+## 2026-12-22 — Operator reject or cancel refuses a claimed scheme dispatch
+
+An operator reject or cancel used the plain status update, which ignores `scheme_dispatched_at`.
+Before the scheme accepts, the status endpoint now ends a payment only through `endIfUndispatched`,
+the same row-lock check the automatic rejection uses. While the marker is set and the payment is
+not yet `SENT_TO_CLEARING`, the change is refused, because the payment may already have been sent.
+`SENT_TO_CLEARING` means the scheme accepted the payment; the payee-unresolved rejection in runbook
+0032 still lands, and the marker stays set. No new caller, endpoint, credential, or privilege.
+Rollback: revert the status-endpoint write.
+
+## 2026-12-24 — Debtor standing is checked before submission
+
+`submitScheme` reads `standing.mayDebit` of the debtor account right before the dispatch claim, whether or not
+the admission chain is on. It uses the port, the rule and the reject reason of the chain's standing step, so the
+two cannot decide differently about one state of the account.
+
+- **Tampering / elevation of privilege:** a payment goes to the scheme only after an explicit `mayDebit: true`.
+  The answer is read at submission, so it also covers a change during a hold or a re-drive.
+- **Denial of service:** no usable answer never sends the payment. The activity asks again after about 1 and
+  7 minutes without occupying a worker, then rejects the payment as `TECHNICAL_ERROR`. Its ten minutes also run
+  while no worker is there. An attempt that starts late shortens the next delay, or rejects at once if no time is
+  left for another attempt, so a worker that was away for some minutes does not leave the payment `VALIDATED`.
+  If no worker runs again before the ten minutes end, or one dies during the last attempt, the run fails. A sweep
+  then rejects the payment, but only if it carries no dispatch claim, decided under the row lock. A claimed payment
+  may have been sent and is left for reconciliation. Alerts cover missing answers, abandoned payments and payments
+  that stay `VALIDATED`.
+- **Information disclosure (tipping-off):** the reject reason follows from the step at which the run ended. No notice is
+  sent for `SANCTIONS_HIT`, `AML_HOLD` or `FRAUD_SUSPECTED`, or if the step does not establish the reason; staff are
+  alerted instead. The scheme code `RR04` maps to `AML_HOLD`. The notice text and the customer's read of a payment
+  follow from one mapping, and the customer edge does not read `rejectDetail`.
+- **Repudiation:** otherwise the owner is told of the rejection even if account-service could not name the owner at
+  that time. A separate run retries the notice for 7 days. It holds the payment id only.
+- **Spoofing:** an answer about another account id counts as no answer. A 404 counts as an unknown account, and so
+  as a refusal, only with account-service's own code; any other 404 is no answer.
+- **Information disclosure:** the customer reads `DECLINED` and "we could not complete it". The reason
+  account-service gives is not stored, logged by this check, put in an event or used as a metric label.
+- **Repudiation / double effect:** the rejection is written under the row lock and is refused once a dispatch was
+  claimed. A claimed payment is neither checked nor refused, because it may already have been sent.
+- **Residual risk:** an account that changes between the answer and the dispatch claim is not seen here. The
+  booking has its own account checks in transaction-service.
+- An account that a service debits, such as the pension payout account, has to be `ACTIVE` and unrestricted.
+- No new caller, endpoint, credential or privilege: the account read, its network path and its grant are the ones
+  the in-house payee check and the owner lookup already use.
+
+Tests: `DebtorStandingBeforeSubmissionTest` (including the real workflow), `AccountStandingMappingTest`, and
+`PaymentAdmissionJourneyIT` on committed rows. Rollback: the previous image.

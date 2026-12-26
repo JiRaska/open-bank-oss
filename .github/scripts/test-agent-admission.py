@@ -161,6 +161,13 @@ class AdmissionTest(unittest.TestCase):
     def test_services_ci_admission_reads_current_trusted_base(self):
         workflow = yaml.safe_load((Path(__file__).parents[1] / 'workflows/services-ci.yml').read_text())
         steps = [s for s in workflow['jobs']['changes']['steps'] if not s.get('name', '').startswith(('quota-meter', 'gh-call-counter'))]
+        # The draft hold runs before the trusted-base checkout. It may, because it uses only the event
+        # payload: no action, no checked-out code and no credential.
+        hold = steps.pop(0)
+        self.assertEqual(hold['name'], 'Hold service builds while this PR is a draft')
+        self.assertLessEqual(set(hold), {'name', 'if', 'run'})
+        # One literal message and a failing exit: no expression, substitution or further command.
+        self.assertRegex(hold['run'], r'\Aecho "::error title=Draft PR::[^"$`\\\n]*"\nexit 1\n\Z')
         checkout = steps[0]
         admission = steps[1]
         self.assertEqual(checkout['with']['ref'], '${{ github.event.pull_request.base.ref }}')

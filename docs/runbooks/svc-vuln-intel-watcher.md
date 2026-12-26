@@ -6,7 +6,7 @@ exercised DR drill, tracked as TTL'd attestations, never faked here. -->
 # Runbook — openbank-vuln-intel-watcher
 
 > Operational runbook for the `vuln-intel-watcher` service. Data domain **platform**,
-> classification **public**, datastore **PostgreSQL**.
+> classification **confidential**, datastore **PostgreSQL**.
 
 ## Service identity
 
@@ -16,14 +16,14 @@ exercised DR drill, tracked as TTL'd attestations, never faked here. -->
 | HTTP port | `8174` |
 | Data domain | platform |
 | Datastore | PostgreSQL (database `openbank_vulnintel`) |
-| Classification | public |
+| Classification | confidential |
 | Retention | "7 years" |
 | Lineage role | internal |
 
 ## Dependencies
 
-- **Upstream (this service consumes):** `prometheus`, `openbank-fetch-broker`, `litellm`
-- **Downstream (depends on this service):** `github`
+- **Upstream (this service consumes):** `openbank-fetch-broker`, `litellm`
+- **Downstream (depends on this service):** _none declared_
 
 A failure here propagates to the downstream services above — check them when
 triaging an incident that starts on `vuln-intel-watcher`.
@@ -53,9 +53,8 @@ triaging an incident that starts on `vuln-intel-watcher`.
 
 ## Disaster recovery
 
-- **RPO/RTO: undefined** — no backup is configured yet (see the prerequisite below), so no recovery-point/time guarantee can be made today.
-- **⚠ Prerequisite NOT met:** this PostgreSQL cluster has **no backup configured** (`barmanObjectStore` absent — prod-readiness C5=1). **DR is not achievable today** and the RPO/RTO targets above do NOT yet apply. Enabling the CNPG backup is the blocking prerequisite (see the backup sweep). Once enabled, the procedure is:
-- **Mechanism (after enablement):** CNPG continuous WAL + base backups → PITR.
+- **RPO target:** ≤ 5 min (continuous archiving). **RTO target:** ≤ 30 min (restore + warm-up).
+- **Mechanism:** CloudNativePG continuous WAL archiving + base backups to S3 (`barmanObjectStore`). Point-in-time recovery (PITR).
 - **Restore:** create a `Cluster` with `bootstrap.recovery` pointing at the backup object store; CNPG replays WAL to the target time. See runbook 0003 (PG major upgrade) for the cluster-recreate mechanics.
 - **Verify:** `kubectl cnpg status <db>-rw -n <ns>` shows the recovered cluster Healthy and the `*-app` secret regenerated.
 

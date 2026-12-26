@@ -1,38 +1,38 @@
 {
-  "generatedAt": "2026-12-18T15:55:29.447230+00:00",
+  "generatedAt": "2026-12-25T16:43:44.578815+00:00",
   "netpol": {
     "available": true,
-    "covered": 76,
-    "total": 95,
-    "coveragePct": 80,
+    "covered": 83,
+    "total": 105,
+    "coveragePct": 79,
     "gateGreen": true
   },
   "freshness": {
     "available": true,
-    "fleetScore": 88,
+    "fleetScore": 89,
     "scoredModules": 18,
     "unknownModules": 11
   },
   "credentials": {
     "available": true,
-    "totalSecrets": 289,
-    "staticSecrets": 177,
-    "withDeadline": 81,
-    "overdue": 1,
+    "totalSecrets": 292,
+    "staticSecrets": 180,
+    "withDeadline": 83,
+    "overdue": 2,
     "undeclared": 95,
     "overdueFound": true
   },
   "fuzz": {
     "available": true,
     "inScope": 32,
-    "tested": 30,
-    "coveragePct": 94,
-    "totalExercised": 767,
+    "tested": 31,
+    "coveragePct": 97,
+    "totalExercised": 839,
     "excludedCount": 0,
-    "totalNotRun": 52,
+    "totalNotRun": 60,
     "authBlockedServices": 1,
-    "run": "https://github.com/JiRaska/open-bank-oss/actions/runs/50277635464",
-    "runDate": "2026-12-18"
+    "run": "https://github.com/JiRaska/open-bank-oss/actions/runs/51778848372",
+    "runDate": "2026-12-25"
   },
   "threatModels": {
     "available": true,
@@ -40,7 +40,7 @@
     "withModel": 28,
     "missing": [],
     "staleCount": 0,
-    "oldestDays": 17
+    "oldestDays": 24
   },
   "mttr": {
     "available": false,

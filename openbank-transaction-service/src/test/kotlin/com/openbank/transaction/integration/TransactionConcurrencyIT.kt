@@ -46,6 +46,18 @@ class TransactionConcurrencyIT {
         }
     """.trimIndent()
 
+    private fun debitPayload(idempotencyKey: String, sourceAccountId: UUID) = """
+        {
+          "idempotencyKey": "$idempotencyKey",
+          "type": "DEBIT",
+          "sourceAccountId": "$sourceAccountId",
+          "amount": "150.00",
+          "currencyCode": "CZK",
+          "description": "Concurrency IT debit",
+          "valueDate": "$today"
+        }
+    """.trimIndent()
+
     private fun initiate(payload: String): Response = RestAssured.given()
         .contentType("application/json")
         .body(payload)
@@ -122,8 +134,7 @@ class TransactionConcurrencyIT {
     @TestSecurity(user = "00000000-0000-0000-0000-000000000099", roles = ["ROLE_OPERATOR"])
     fun `racing reversals with distinct keys refund a completed transaction exactly once`() {
         val source = UUID.randomUUID()
-        val target = UUID.randomUUID()
-        val initiated = initiate(transferPayload(UUID.randomUUID().toString(), source, target))
+        val initiated = initiate(debitPayload(UUID.randomUUID().toString(), source))
             .then().statusCode(201)
             .extract().jsonPath()
         val transactionId = initiated.getString("id")

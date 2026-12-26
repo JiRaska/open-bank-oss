@@ -8,7 +8,9 @@ import com.openbank.settlement.application.port.out.CreditPort
 import com.openbank.settlement.application.port.out.SettlementRepository
 import com.openbank.settlement.infrastructure.client.BalanceRestClient
 import com.openbank.settlement.infrastructure.client.MoneyMovementRequest
+import io.temporal.failure.ApplicationFailure
 import jakarta.enterprise.context.ApplicationScoped
+import jakarta.ws.rs.WebApplicationException
 import kotlinx.coroutines.future.await
 import org.eclipse.microprofile.rest.client.inject.RestClient
 import org.jboss.logging.Logger
@@ -33,14 +35,49 @@ class BalanceCreditAdapter(
             settlement.amount,
             settlement.currency,
         )
-        balanceClient.credit(
-            settlement.payeeAccountId,
-            MoneyMovementRequest(
-                amount = settlement.amount,
-                currency = settlement.currency,
-                referenceId = "settlement-credit-$settlementId",
-                description = "Settlement credit $settlementId",
-            ),
-        ).subscribeAsCompletionStage().await()
+        try {
+            balanceClient.credit(
+                settlement.payeeAccountId,
+                MoneyMovementRequest(
+                    amount = settlement.amount,
+                    currency = settlement.currency,
+                    referenceId = "settlement-credit-$settlementId",
+                    description = "Settlement credit $settlementId",
+                ),
+            ).subscribeAsCompletionStage().await()
+        } catch (@Suppress("TooGenericExceptionCaught") ex: Exception) {
+            if (refusedCredit(ex)) {
+                // The credit did not land. Retrying cannot make a closed, frozen, or not-yet-active
+                // payee creditable, and the workflow must reverse the debit rather than treat the
+                // outcome as unknown (#19363).
+                throw ApplicationFailure.newNonRetryableFailure(
+                    "Payee ${settlement.payeeAccountId} cannot receive a credit",
+                    PAYEE_NOT_CREDITABLE,
+                )
+            }
+            throw ex
+        }
+    }
+
+    private fun refusedCredit(failure: Throwable): Boolean {
+        var current: Throwable? = failure
+        while (current != null) {
+            val response = (current as? WebApplicationException)?.response
+            if (response?.status == HTTP_UNPROCESSABLE) {
+                val body = try {
+                    response.readEntity(String::class.java)
+                } catch (_: Exception) {
+                    ""
+                }
+                if (body.contains(PAYEE_NOT_CREDITABLE)) return true
+            }
+            current = current.cause
+        }
+        return false
+    }
+
+    companion object {
+        const val PAYEE_NOT_CREDITABLE = "ACCOUNT_NOT_CREDITABLE"
+        private const val HTTP_UNPROCESSABLE = 422
     }
 }

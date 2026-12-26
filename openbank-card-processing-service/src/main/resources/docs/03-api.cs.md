@@ -6,7 +6,7 @@ Kontrakt je `src/main/resources/openapi.yaml` (`info.version` 1.0.0, major v URL
 
 | Metoda | Cesta | Role | OPA akce | Poznámky |
 |---|---|---|---|---|
-| POST | `/api/v1/card-authorizations` | `ROLE_API`, `ROLE_OPERATOR`, `ROLE_ADMIN` | `cardprocessing.authorize` | `Idempotency-Key` povinný. **201** pro schválení i zamítnutí |
+| POST | `/api/v1/card-authorizations` | `ROLE_API`, `ROLE_OPERATOR`, `ROLE_ADMIN` | `cardprocessing.authorize` | `Idempotency-Key` povinný. **201** pro schválení i zamítnutí. **503**, pokud nelze dokončit vyhledání karty |
 | GET | `/api/v1/card-authorizations/{id}` | stejné | `cardprocessing.read` | 404, pokud neexistuje |
 | POST | `/api/v1/card-authorizations/{id}/clearing` | stejné | `cardprocessing.clear` | `Idempotency-Key` povinný. 200 nebo 409 |
 | POST | `/api/v1/card-authorizations/{id}/reversal` | stejné | `cardprocessing.reverse` | 200 nebo 409 |
@@ -20,13 +20,13 @@ Kontrakt je `src/main/resources/openapi.yaml` (`info.version` 1.0.0, major v URL
 | POST | `/api/v1/card-disputes/{id}/refresh` | stejné | `cardprocessing.dispute` | `Idempotency-Key` povinný; znovu načte stav ze sítě; uzavřený případ vrátí beze změny |
 | GET | `/api/v1/card-disputes/{id}` | stejné | `cardprocessing.read` | `status` i `schemeStatus` |
 | GET | `/api/v1/card-disputes/card/{cardId}` | stejné | `cardprocessing.read` | od nejnovějších; `limit` výchozí 50, omezen na 1..200 |
-| POST | `/api/v1/sandbox/acquirer/purchase` | `ROLE_ADMIN` | `cardprocessing.simulate` | **404, pokud není** `openbank.card-processing.sandbox-acquirer-enabled=true` |
+| POST | `/api/v1/sandbox/acquirer/purchase` | `ROLE_ADMIN` | `cardprocessing.simulate` | **404, pokud není** `openbank.card-processing.sandbox-acquirer-enabled=true`. **503**, pokud nelze dokončit vyhledání karty |
 
 ## Požadavek na autorizaci
 
 Pole: `cardId`, `amountMinorUnits`, `currencyCode`, `channel` (`CONTACTLESS`, `ONLINE`, `ATM`, `CHIP_AND_PIN`), volitelně `mcc`, `merchantName`, `merchantCountry`, `networkReference`. PAN ani kartové údaje se nepřijímají.
 
-Zamítnutí je vytvořený záznam rozhodnutí, proto je to **201**, ne 4xx; odpověď nese `status: DECLINED` a `declineReason` z card-issuance.
+Zamítnutí je vytvořený záznam rozhodnutí, proto je to **201**, ne 4xx; odpověď nese `status: DECLINED` a `declineReason` z card-issuance. Pokud samotné vyhledání karty nelze dokončit — card-issuance odmítla spojení, nebo se nepodařilo vydat token `card-issuer` — nic se nezaznamená a odpověď je **503** `ISSUER_UNAVAILABLE`. Jakmile je karta známá, issuer, který nemůže rozhodnout, je zaznamenané zamítnutí s `ISSUER_UNAVAILABLE`.
 
 ## Idempotence
 
@@ -40,6 +40,7 @@ Zamítnutí je vytvořený záznam rozhodnutí, proto je to **201**, ne 4xx; odp
 |---|---|
 | Chybějící nebo prázdný `Idempotency-Key`, nekladná částka, měna ≠ měna karty | 400 (`IllegalArgumentException` mapuje libs-runtime) |
 | Karta neznámá pro card-issuance | 404 |
+| Vyhledání karty nelze dokončit (card-issuance nebo její token issuer nedostupné) | **503** `ISSUER_UNAVAILABLE` |
 | Clearing/reverzace odmítnuta životním cyklem | **409** s `{ reason, message }` |
 | Klíč clearingu znovu použit s jinou částkou nebo měnou | **409** s libs `ApiError`, `code: IDEMPOTENCY_KEY_REUSED` |
 | Clearing nebo reverzace dvakrát prohrály souběh zápisů | **409** s libs `ApiError`, `code: IDEMPOTENCY_REQUEST_IN_PROGRESS` (opakujte později) |

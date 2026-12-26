@@ -1,24 +1,13 @@
 # Single-owner Postgres for vuln-intel-watcher (cluster-wide CNPG operator, ADR-0009).
 # Generates the vulnintel-db-app secret (username/password) + vulnintel-db-rw Service.
-# NO backup yet, by rule rather than by omission: a barmanObjectStore must not land in the same PR
-# as its EKS Pod Identity association (db-backup-association-gate — the pod would archive nothing
-# until recreated). Backup follows in the tofu-first two-PR order, and it is REQUIRED before the
-# kill switch is turned on: this state is only PARTLY re-derivable. FILED / COMMENTED / DUPLICATE
-# rows also live in GitHub behind the per-CVE marker; DEFERRED, NOT_FILED_* and the examination
-# rows (what the agent looked at and decided NOT to file, with model id and policy decision) live
-# only here, and they are the AI-Act audit evidence for the agent's non-actions. Until backup
-# lands the agent stays disabled (kill switch off by default), so no such evidence is produced.
+# The triage notes, the policy denials and the examination rows (what the agent looked at and
+# decided NOT to report, with model id and policy decision) live only here, and they are the AI-Act
+# audit evidence for the agent's non-actions. So the backup below comes before the kill switch.
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
   name: vulnintel-db
   namespace: vuln-intel-watcher
-  annotations:
-    open-bank.tech/backup-exempt-reason: >-
-      Partly re-derivable: filed findings also live in GitHub behind a per-CVE marker, but
-      deferred / not-filed / examined rows (audit evidence of non-actions) exist only here.
-      Exempt only while the agent is disabled (kill switch off by default); backup is required
-      before enabling it and follows in the tofu-first two-PR order of db-backup-association-gate.
 spec:
   # DB-layer observability: CNPG's built-in Prometheus exporter on :9187 + a PodMonitor the operator
   # owns (selected cluster-wide), lighting up cnpg_* metrics with zero app changes.
@@ -73,6 +62,32 @@ spec:
     initdb:
       database: openbank_vulnintel
       owner: openbank
+  # Credentials come from EKS Pod Identity on the vulnintel-db ServiceAccount (db-backups.tf, applied
+  # first). Verify by listing the objects and by status.firstRecoverabilityPoint: a cluster with no
+  # working destination reports ContinuousArchiving=True as well.
+  backup:
+    retentionPolicy: "30d"
+    barmanObjectStore:
+      destinationPath: s3://openbank-sandbox-db-backups/vulnintel-db
+      s3Credentials:
+        inheritFromIAMRole: true
+      wal:
+        compression: gzip
+      data:
+        compression: gzip
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: vulnintel-db-daily
+  namespace: vuln-intel-watcher
+spec:
+  # CNPG reads this only at creation: the first base backup is taken at once.
+  immediate: true
+  schedule: "0 50 4 * * *"
+  backupOwnerReference: self
+  cluster:
+    name: vulnintel-db
 ---
 # Owned replacement for the CNPG-generated PodMonitor: spec.monitoring.enablePodMonitor and
 # podMonitorMetricRelabelings are deprecated since CNPG 1.30. Same selector, port and

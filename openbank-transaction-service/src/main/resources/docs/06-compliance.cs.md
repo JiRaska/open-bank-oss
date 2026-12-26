@@ -61,7 +61,7 @@ Partitionování podle `booking_date` činí z archivace v roční granularitě 
 | čl. 16 | Řízení incidentů | události životního cyklu emitované do audit-service pro důkaz |
 | čl. 28 | Riziko třetích stran | žádné SaaS třetích stran — ledger/balance/fx jsou self-hosted interní služby |
 
-Kontroly odolnosti na peněžní cestě: SmallRye Fault Tolerance na ledger klientovi (`LedgerCallGuard`) a dispatcheru outboxu (`@CircuitBreaker`, `@Retry`, `@Timeout`, `@Bulkhead`); TTL holdu 300 s, aby rezervace nikdy neunikla; idempotentní zaúčtování v ledgeru a kompenzační vrácení.
+Kontroly odolnosti na peněžní cestě: SmallRye Fault Tolerance na ledger klientovi (`LedgerCallGuard`) a dispatcheru outboxu (`@CircuitBreaker`, `@Retry`, `@Timeout`, `@Bulkhead`); TTL holdu 1500 s, aby rezervace nikdy neunikla a krytí přežilo okna placeHold a retry journalu; idempotentní zaúčtování v ledgeru a kompenzační vrácení.
 
 ## AML — hranice screeningu
 
