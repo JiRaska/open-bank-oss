@@ -38,7 +38,7 @@ spec:
   # from. Non-money-path, two-instance, low-traffic DB.
   # Bookworm 18.7 still reports Critical zlib, sqlite and libxml2 with no fix.
   # The trixie digest is the one the first non-money wave already runs.
-  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-tar-20261226@sha256:29708d7dbcc2a8b45f1d2f04e684696fccf323bc185708f94e0361819313404e
+  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-dpkg-20261226@sha256:29708d7dbcc2a8b45f1d2f04e684696fccf323bc185708f94e0361819313404e
   storage:
     storageClass: gp3
     size: 2Gi

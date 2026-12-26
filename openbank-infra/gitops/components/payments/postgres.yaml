@@ -42,7 +42,7 @@ spec:
       labelSelector:
         matchLabels:
           cnpg.io/cluster: transaction-db
-  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-tar-20261226@sha256:29708d7dbcc2a8b45f1d2f04e684696fccf323bc185708f94e0361819313404e
+  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-dpkg-20261226@sha256:29708d7dbcc2a8b45f1d2f04e684696fccf323bc185708f94e0361819313404e
   storage:
     storageClass: gp3
     size: 2Gi
@@ -112,7 +112,7 @@ spec:
       labelSelector:
         matchLabels:
           cnpg.io/cluster: sepa-payment-db
-  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-tar-20261226@sha256:29708d7dbcc2a8b45f1d2f04e684696fccf323bc185708f94e0361819313404e
+  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-dpkg-20261226@sha256:29708d7dbcc2a8b45f1d2f04e684696fccf323bc185708f94e0361819313404e
   storage:
     storageClass: gp3
     size: 2Gi
@@ -182,7 +182,7 @@ spec:
       labelSelector:
         matchLabels:
           cnpg.io/cluster: domestic-payment-db
-  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-tar-20261226@sha256:29708d7dbcc2a8b45f1d2f04e684696fccf323bc185708f94e0361819313404e
+  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-dpkg-20261226@sha256:29708d7dbcc2a8b45f1d2f04e684696fccf323bc185708f94e0361819313404e
   storage:
     storageClass: gp3
     size: 2Gi
@@ -252,7 +252,7 @@ spec:
       labelSelector:
         matchLabels:
           cnpg.io/cluster: sepa-instant-db
-  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-tar-20261226@sha256:29708d7dbcc2a8b45f1d2f04e684696fccf323bc185708f94e0361819313404e
+  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-dpkg-20261226@sha256:29708d7dbcc2a8b45f1d2f04e684696fccf323bc185708f94e0361819313404e
   storage:
     storageClass: gp3
     size: 2Gi
@@ -322,7 +322,7 @@ spec:
       labelSelector:
         matchLabels:
           cnpg.io/cluster: clearing-db
-  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-tar-20261226@sha256:29708d7dbcc2a8b45f1d2f04e684696fccf323bc185708f94e0361819313404e
+  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-dpkg-20261226@sha256:29708d7dbcc2a8b45f1d2f04e684696fccf323bc185708f94e0361819313404e
   storage:
     storageClass: gp3
     size: 2Gi
@@ -385,7 +385,7 @@ spec:
       labelSelector:
         matchLabels:
           cnpg.io/cluster: standing-order-db
-  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-tar-20261226@sha256:29708d7dbcc2a8b45f1d2f04e684696fccf323bc185708f94e0361819313404e
+  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-dpkg-20261226@sha256:29708d7dbcc2a8b45f1d2f04e684696fccf323bc185708f94e0361819313404e
   storage:
     storageClass: gp3
     size: 2Gi
@@ -448,7 +448,7 @@ spec:
       labelSelector:
         matchLabels:
           cnpg.io/cluster: card-issuance-db
-  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-tar-20261226@sha256:29708d7dbcc2a8b45f1d2f04e684696fccf323bc185708f94e0361819313404e
+  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-dpkg-20261226@sha256:29708d7dbcc2a8b45f1d2f04e684696fccf323bc185708f94e0361819313404e
   storage:
     storageClass: gp3
     size: 2Gi
@@ -503,7 +503,7 @@ spec:
       labelSelector:
         matchLabels:
           cnpg.io/cluster: card-processing-db
-  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-tar-20261226@sha256:29708d7dbcc2a8b45f1d2f04e684696fccf323bc185708f94e0361819313404e
+  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-dpkg-20261226@sha256:29708d7dbcc2a8b45f1d2f04e684696fccf323bc185708f94e0361819313404e
   storage:
     storageClass: gp3
     size: 2Gi
@@ -585,7 +585,7 @@ spec:
       labelSelector:
         matchLabels:
           cnpg.io/cluster: settlement-service-db
-  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-tar-20261226@sha256:29708d7dbcc2a8b45f1d2f04e684696fccf323bc185708f94e0361819313404e
+  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-dpkg-20261226@sha256:29708d7dbcc2a8b45f1d2f04e684696fccf323bc185708f94e0361819313404e
   storage:
     storageClass: gp3
     size: 10Gi
@@ -648,7 +648,7 @@ spec:
       labelSelector:
         matchLabels:
           cnpg.io/cluster: swift-service-db
-  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-tar-20261226@sha256:29708d7dbcc2a8b45f1d2f04e684696fccf323bc185708f94e0361819313404e
+  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-dpkg-20261226@sha256:29708d7dbcc2a8b45f1d2f04e684696fccf323bc185708f94e0361819313404e
   storage:
     storageClass: gp3
     size: 2Gi
