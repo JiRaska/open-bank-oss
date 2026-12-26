@@ -276,15 +276,26 @@ locals {
         dst="$cache_root/$version/arm64"
         if [ -e "$dst.complete" ]; then
           echo "jdk toolcache: $version already present, skipping"
-          continue
+        else
+          echo "jdk toolcache: populating $version"
+          tmp="$(mktemp -d "$cache_root/.preload-XXXXXX")"
+          cp -r "$version_dir/arm64/." "$tmp/"
+          mkdir -p "$cache_root/$version"
+          rm -rf "$dst"
+          mv "$tmp" "$dst"
+          touch "$dst.complete"
         fi
-        echo "jdk toolcache: populating $version"
-        tmp="$(mktemp -d "$cache_root/.preload-XXXXXX")"
-        cp -r "$version_dir/arm64/." "$tmp/"
-        mkdir -p "$cache_root/$version"
-        rm -rf "$dst"
-        mv "$tmp" "$dst"
-        touch "$dst.complete"
+        # setup-java v6 looks in <version>/aarch64, the image ships <version>/arm64. Without this
+        # link every cold node downloads the JDK, and fails when the vendor API is down.
+        # On nodes that are already warm too, so it stays outside the branch above.
+        alias="$cache_root/$version/aarch64"
+        if [ ! -e "$alias" ]; then
+          ln -sfn arm64 "$alias"
+        fi
+        # A real directory here belongs to a job that may still be extracting: mark only our link.
+        if [ -L "$alias" ]; then
+          touch "$alias.complete"
+        fi
       done
       echo "jdk toolcache: ready"
       SH
