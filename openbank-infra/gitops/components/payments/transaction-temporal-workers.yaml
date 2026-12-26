@@ -22,7 +22,7 @@ spec:
         app.kubernetes.io/part-of: payments
         app.kubernetes.io/component: temporal-worker
       annotations:
-        openbank.tech/policy-checksum: "2bd105fa0540fc44" # transaction-opa-bundle
+        openbank.tech/policy-checksum: "4d825bfb5aad27d5" # transaction-opa-bundle
         openbank.tech/worker-image-digest: 4098cd84fd6c5fd39351c9fe6b94d57bb482fcb1e6e3c7a6874cbc655b4305d1
     spec:
       securityContext:
@@ -44,6 +44,8 @@ spec:
         - name: management
           containerPort: 8085
         env:
+        - name: QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS
+          value: 'true'
         - name: QUARKUS_HTTP_SSL_CERTIFICATE_FILES
           value: /mnt/internal-tls/tls.crt
         - name: QUARKUS_HTTP_SSL_CERTIFICATE_RELOAD_PERIOD
@@ -126,6 +128,8 @@ spec:
           value: openbank-payments
         - name: OPENBANK_TEMPORAL_TASK_QUEUE
           value: openbank-payment-execution
+        - name: DISPUTE_REFUND_BOOKING_ENABLED
+          value: 'false'
         - name: AUTHZ_ENFORCE
           value: 'true'
         - name: OPENBANK_TRANSACTION_WORKER_ENABLED
@@ -342,7 +346,7 @@ spec:
         app.kubernetes.io/part-of: payments
         app.kubernetes.io/component: temporal-worker
       annotations:
-        openbank.tech/policy-checksum: "2bd105fa0540fc44" # transaction-opa-bundle
+        openbank.tech/policy-checksum: "4d825bfb5aad27d5" # transaction-opa-bundle
         openbank.tech/worker-image-digest: b776da75fb773d611f99aa69060b53d807adc9e875b879bdccd01a9d39f9c5ae
         openbank.tech/worker-recovery-token: '2026-12-10T16:45:23Z'
     spec:
@@ -365,6 +369,8 @@ spec:
         - name: management
           containerPort: 8085
         env:
+        - name: QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS
+          value: 'true'
         - name: QUARKUS_HTTP_SSL_CERTIFICATE_FILES
           value: /mnt/internal-tls/tls.crt
         - name: QUARKUS_HTTP_SSL_CERTIFICATE_RELOAD_PERIOD
@@ -447,6 +453,8 @@ spec:
           value: openbank-payments
         - name: OPENBANK_TEMPORAL_TASK_QUEUE
           value: openbank-payment-execution
+        - name: DISPUTE_REFUND_BOOKING_ENABLED
+          value: 'false'
         - name: AUTHZ_ENFORCE
           value: 'true'
         - name: OPENBANK_TRANSACTION_WORKER_ENABLED

@@ -5,7 +5,7 @@
 # dispute-service publishes to two outgoing channels:
 #   - openbank.disputes.dispute.event  (dispute-events-out)
 #   - openbank.dispute.events          (dispute-outbox-out)
-# No incoming channels → no consumer-group ACL needed.
+# and consumes one: openbank.transactions.dispute-refund.outcome (refund-outcome-in, #15759).
 #
 # allow.everyone.if.no.acl.found=true (kafka.yaml) keeps all other topics open;
 # ACLs here only list what dispute-service needs Write access on.
@@ -37,6 +37,24 @@ spec:
       - resource:
           type: topic
           name: openbank.dispute.events
+          patternType: literal
+        operations: [Write, Describe]
+        host: "*"
+      - resource:
+          type: topic
+          name: openbank.transactions.dispute-refund.outcome
+          patternType: literal
+        operations: [Read, Describe]
+        host: "*"
+      - resource:
+          type: group
+          name: dispute-refund-outcome
+          patternType: literal
+        operations: [Read]
+        host: "*"
+      - resource:
+          type: topic
+          name: openbank.dlq.dispute-service.refund-outcome-in
           patternType: literal
         operations: [Write, Describe]
         host: "*"

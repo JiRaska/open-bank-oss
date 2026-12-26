@@ -26,7 +26,7 @@ import java.util.UUID
 class NotificationResourceReadTest {
 
     private val repo = mockk<NotificationRepository>()
-    private val resource = NotificationResource().also { it.repo = repo }
+    private val resource = TestCallers.resource(repo)
 
     private fun entity(id: UUID, partyId: UUID) = NotificationEntity().also {
         it.notificationId = id
@@ -46,7 +46,7 @@ class NotificationResourceReadTest {
         val partyId = UUID.randomUUID()
         coEvery { repo.findByIdAndParty(id, partyId) } returns entity(id, partyId)
 
-        val response = resource.getOwnNotification(id, partyId)
+        val response = resource.getOwnNotification(id, partyId, partyId)
 
         assertEquals(Response.Status.OK.statusCode, response.status)
         @Suppress("UNCHECKED_CAST")
@@ -63,7 +63,7 @@ class NotificationResourceReadTest {
         // Repo returns null when the row is not owned by this party — the resource must 404.
         coEvery { repo.findByIdAndParty(id, otherParty) } returns null
 
-        val response = resource.getOwnNotification(id, otherParty)
+        val response = resource.getOwnNotification(id, otherParty, otherParty)
 
         assertEquals(Response.Status.NOT_FOUND.statusCode, response.status)
         coVerify(exactly = 1) { repo.findByIdAndParty(id, otherParty) }
@@ -110,7 +110,7 @@ class NotificationResourceReadTest {
         coEvery { repo.findByIdAndParty(id, partyId) } returns draft
         coEvery { repo.findById(id) } returns draft
 
-        val scoped = resource.getOwnNotification(id, partyId).entity as Map<*, *>
+        val scoped = resource.getOwnNotification(id, partyId, partyId).entity as Map<*, *>
         val unscoped = resource.getNotification(id).entity as Map<*, *>
         assertEquals(id, scoped["id"])
         assertEquals(proposalId, scoped["proposalId"])

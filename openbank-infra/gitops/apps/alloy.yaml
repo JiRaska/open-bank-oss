@@ -29,17 +29,13 @@ spec:
     helm:
       releaseName: alloy
       valuesObject:
-        # Pull Alloy from our ECR Public mirror, not Docker Hub. grafana/alloy is
-        # not a Docker Official Image, so the anonymous docker-hub ECR pull-through
-        # rate-limited it to NotFound on fresh nodes (2026-06-27). Kyverno
-        # rewrite-ecr-public turns this ref into the ecr-public pull-through. Keep
-        # tag in lockstep with the chart targetRevision above and the mirror entry
-        # in scripts/mirror-ci-base-images.sh.
+        # Pull the rebuilt Alloy straight from our registry. Docker Hub rate-limited
+        # fresh nodes to NotFound (2026-06-27).
         image:
-          registry: public.ecr.aws/d7v4f3x6
-          repository: alloy
-          tag: v1.20.1
-          digest: sha256:2aa2099af76c0098d4af7a4d6e48f86cb66dc1a000222ad927a1c67c6542d13f
+          registry: 265175468565.dkr.ecr.eu-north-1.amazonaws.com
+          repository: docker-hub/grafana/alloy
+          tag: v1.22.1
+          digest: sha256:117cc2d35f4d40e3ac16b7c11c2c3eed761143767d8a2b293e053176380754ee
         # Pin the config-reloader sidecar straight at the ECR pull-through cache rather
         # than letting Kyverno's rewrite-ghcr rule do it. That policy is a mutating
         # webhook with failurePolicy: Ignore — it FAILS OPEN, so a pod admitted while
@@ -52,12 +48,12 @@ spec:
         # 0.12.6 the reloader is quay.io/prometheus-operator/prometheus-config-reloader
         # (was ghcr.io/jimmidyson/configmap-reload; verified: helm show values
         # grafana/alloy --version 1.13.0), so the repository moves to the quay
-        # pull-through prefix. Tag (digest-pinned) stays the chart default.
+        # pull-through prefix. Tag and digest name the rebuild that runs.
         configReloader:
           image:
             registry: 265175468565.dkr.ecr.eu-north-1.amazonaws.com
             repository: quay/prometheus-operator/prometheus-config-reloader
-            tag: v0.94.0@sha256:142a1f11df8dd165f00375b0b1826aecb9c9adeb05c39855893138d7c7575ff7
+            tag: v0.94.2@sha256:385da91fe96088c4c3e4a2ebb893e41967aee99299dc570bd8d4f81b0eaf0680
         controller:
           type: daemonset
           # Node-level log collector: run at system-node-critical so the DaemonSet

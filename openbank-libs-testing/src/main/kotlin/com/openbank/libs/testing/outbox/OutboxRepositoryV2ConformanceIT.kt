@@ -35,7 +35,9 @@ import java.util.concurrent.TimeUnit
  *  - **D4, backoff**: a FAILED row carries `next_attempt_at` inside [OutboxBackoff.delayBounds]
  *    and is invisible to the claim until then — while still counting as backlog.
  *  - **Stale reclaim**: a DISPATCHING row is not re-claimed inside `staleAfter` and is after.
- *  - **D8, purge safety**: `purgeSent` deletes old SENT rows only; PENDING/FAILED/DEAD survive.
+ *  - **D8, purge safety**: `purgeSent` deletes old SENT rows only and `purgeDead` old DEAD rows only.
+ *  - **D10, visibility**: a claimed but unsent row, or one in backoff, still counts as backlog and age.
+ *  - **Late acknowledgements**: a failure never reopens SENT or DEAD; a success is recorded once.
  *
  * A separate kit from [OutboxDispatchConformanceIT] on purpose: that class has adopters today
  * whose concrete subclasses must not gain abstract members in a libs-only PR (Phase 1 touches no
@@ -57,7 +59,7 @@ import java.util.concurrent.TimeUnit
 // @Test methods live in src/main so testImplementation(project(":openbank-libs-testing")) can inherit them;
 // detekt excludes **/test/** from FunctionNaming and MagicNumber, and these are test fixtures (sequence
 // numbers, aggregate counts, seconds of seed skew) that only read as magic because of where they live.
-@Suppress("FunctionNaming", "MagicNumber")
+@Suppress("FunctionNaming", "MagicNumber", "TooManyFunctions") // one @Test per conformance case
 abstract class OutboxRepositoryV2ConformanceIT {
 
     /** The service's repository on the kernel base. */
@@ -230,40 +232,143 @@ abstract class OutboxRepositoryV2ConformanceIT {
     }
 
     @Test
-    fun `purgeSent removes only old SENT rows - PENDING, FAILED and DEAD survive`() {
-        val base = Instant.now().minusSeconds(60)
-        val sent = message(Ids.newId(), 1, "v2.purge.sent", base)
-        val pending = message(Ids.newId(), 1, "v2.purge.pending", base)
-        val failed = message(Ids.newId(), 1, "v2.purge.failed", base)
-        listOf(sent, pending, failed).forEach { onEventLoop { seed(it) } }
+    fun `an abandoned batch stays visible as backlog and age while its rows are claimed`() {
+        val msg = message(Ids.newId(), 1, "v2.abandon", Instant.now().minus(OLDEST))
+        onEventLoop { seed(msg) }
+        val before = onEventLoop { repository.countProcessable() }
 
-        // sent -> SENT, failed -> FAILED (pending is left untouched by publishing only the two).
-        onEventLoop {
-            OutboxDispatch.dispatchOnce(repository, BATCH) { e ->
-                when (e.eventId) {
-                    failed.eventId -> error("fail it")
-                    pending.eventId -> error("keep it out of SENT")
-                    else -> Unit
-                }
-            }
-        }
-        assertThat(onEventLoop { findEntry(sent.eventId) }!!.status).isEqualTo(OutboxStatus.SENT)
+        val result = onEventLoop { OutboxDispatch.dispatchOnce(repository, BATCH) { _ -> throw breakerOpen() } }
 
-        val deleted = onEventLoop { repository.purgeSent(Duration.ZERO, PURGE_BATCH, Instant.now().plusSeconds(1)) }
-        assertThat(deleted).isGreaterThanOrEqualTo(1)
-        assertThat(onEventLoop { findEntry(sent.eventId) }).describedAs("old SENT row purged").isNull()
-        assertThat(onEventLoop { findEntry(pending.eventId) }).describedAs("non-SENT rows survive").isNotNull
-        assertThat(onEventLoop { findEntry(failed.eventId) }).isNotNull
-        assertThat(onEventLoop { repository.purgeDead(Duration.ZERO, PURGE_BATCH, Instant.now().plusSeconds(1)) })
-            .describedAs("no DEAD rows were seeded, so purgeDead deletes nothing here")
-            .isGreaterThanOrEqualTo(0)
-        assertThat(onEventLoop { findEntry(failed.eventId) }).describedAs("purgeDead never touches FAILED").isNotNull
+        assertThat(result.abandoned).isTrue()
+        assertThat(onEventLoop { findEntry(msg.eventId) }!!.status).isEqualTo(OutboxStatus.DISPATCHING)
+        assertThat(onEventLoop { repository.countProcessable() })
+            .describedAs("claimed but unsent rows are still backlog")
+            .isEqualTo(before)
+        assertThat(onEventLoop { repository.oldestProcessableAge(Instant.now()) })
+            .describedAs("the age does not reset because a pod holds the claim")
+            .isNotNull
+            .isGreaterThanOrEqualTo(OLDEST)
+
+        onEventLoop { repository.markSent(msg.eventId) }
     }
+
+    @Test
+    fun `a row waiting on its backoff keeps its age`() {
+        val msg = message(Ids.newId(), 1, "v2.backoff.age", Instant.now().minus(OLDEST))
+        onEventLoop { seed(msg) }
+        onEventLoop { repository.markFailed(msg.eventId, "broker rejected it", Instant.now().plusSeconds(60)) }
+
+        assertThat(onEventLoop { repository.oldestProcessableAge(Instant.now()) })
+            .isNotNull
+            .isGreaterThanOrEqualTo(OLDEST)
+
+        onEventLoop { repository.markSent(msg.eventId) }
+    }
+
+    @Test
+    fun `a late failure cannot reopen a SENT or DEAD row and reports that nothing was recorded`() {
+        val sent = message(Ids.newId(), 1, "v2.late.sent", Instant.now().minusSeconds(60))
+        val dead = message(Ids.newId(), 1, "v2.late.dead", Instant.now().minusSeconds(60))
+        listOf(sent, dead).forEach { onEventLoop { seed(it) } }
+        onEventLoop { repository.markSent(sent.eventId) }
+        failUntilDead(dead.eventId)
+
+        for (settled in listOf(sent, dead)) {
+            val before = onEventLoop { findEntry(settled.eventId) }
+            assertThat(onEventLoop { repository.markFailed(settled.eventId, "late failure") }).isNull()
+            assertThat(onEventLoop { findEntry(settled.eventId) }).isEqualTo(before)
+        }
+        assertThat(onEventLoop { repository.markFailed(Ids.newId(), "no such row") }).isNull()
+    }
+
+    @Test
+    fun `a late success is recorded once whatever another dispatcher did to the row meanwhile`() {
+        val failed = message(Ids.newId(), 1, "v2.ack.failed", Instant.now().minusSeconds(60))
+        val dead = message(Ids.newId(), 1, "v2.ack.dead", Instant.now().minusSeconds(60))
+        listOf(failed, dead).forEach { onEventLoop { seed(it) } }
+        onEventLoop { repository.markFailed(failed.eventId, "recorded by another dispatcher") }
+        failUntilDead(dead.eventId)
+        val ids = listOf(failed.eventId, dead.eventId)
+
+        // The broker has both events, so SENT is the truth even over FAILED or DEAD.
+        onEventLoop { repository.markSentBatch(ids) }
+        val acknowledged = ids.map { id -> onEventLoop { findEntry(id) }!! }
+        assertThat(acknowledged.map { it.status }).containsOnly(OutboxStatus.SENT)
+
+        // The second acknowledgement of a reclaimed row must not count again or extend its retention.
+        onEventLoop { repository.markSentBatch(ids, Instant.now().plusSeconds(60)) }
+        assertThat(ids.map { id -> onEventLoop { findEntry(id) }!! }).isEqualTo(acknowledged)
+    }
+
+    @Test
+    fun `each purge removes only its own terminal state - every other state survives`() {
+        val cut = Instant.now().plusSeconds(1)
+        // Other cases of this kit leave SENT and DEAD rows behind; the exact counts below need none.
+        while (onEventLoop { repository.purgeSent(Duration.ZERO, PURGE_BATCH, cut) } > 0) Unit
+        while (onEventLoop { repository.purgeDead(Duration.ZERO, PURGE_BATCH, cut) } > 0) Unit
+
+        // Seeded alone and oldest first, so the claim below certainly takes it and leaves the others PENDING.
+        val dispatching = message(Ids.newId(), 1, "v2.purge.dispatching", Instant.now().minus(OLDEST))
+        onEventLoop { seed(dispatching) }
+        onEventLoop { repository.claimProcessable(BATCH) }
+        fun seeded(state: String) = message(Ids.newId(), 1, "v2.purge.$state", Instant.now().minusSeconds(60))
+            .also { onEventLoop { seed(it) } }
+        val pending = seeded("pending")
+        val failed = seeded("failed")
+        val sent = seeded("sent")
+        val dead = seeded("dead")
+        onEventLoop { repository.markFailed(failed.eventId, "fail it") }
+        onEventLoop { repository.markSent(sent.eventId) }
+        failUntilDead(dead.eventId)
+        val eventIds = listOf(dispatching, pending, failed, sent, dead).map { it.eventId }
+        fun surviving() = eventIds.mapNotNull { id -> onEventLoop { findEntry(id) }?.status }
+
+        assertThat(surviving()).containsExactly(
+            OutboxStatus.DISPATCHING,
+            OutboxStatus.PENDING,
+            OutboxStatus.FAILED,
+            OutboxStatus.SENT,
+            OutboxStatus.DEAD,
+        )
+
+        val later = Instant.now().plusSeconds(1)
+        assertThat(onEventLoop { repository.purgeSent(Duration.ZERO, PURGE_BATCH, later) }).isEqualTo(1)
+        assertThat(surviving()).containsExactly(
+            OutboxStatus.DISPATCHING,
+            OutboxStatus.PENDING,
+            OutboxStatus.FAILED,
+            OutboxStatus.DEAD,
+        )
+
+        assertThat(onEventLoop { repository.purgeDead(Duration.ZERO, PURGE_BATCH, later) }).isEqualTo(1)
+        assertThat(surviving()).containsExactly(OutboxStatus.DISPATCHING, OutboxStatus.PENDING, OutboxStatus.FAILED)
+        onEventLoop { repository.markSent(dispatching.eventId) }
+    }
+
+    private fun failUntilDead(eventId: UUID) {
+        val reached = (1..MAX_FAILURES).any {
+            onEventLoop { repository.markFailed(eventId, "poison") } == OutboxStatus.DEAD
+        }
+        check(reached) { "row did not reach DEAD in $MAX_FAILURES failures" }
+    }
+
+    /** By name because this kit has no fault-tolerance dependency; every dispatcher module does. */
+    private fun breakerOpen(): Exception = Class.forName(
+        OutboxDispatch.TRANSPORT_UNAVAILABLE_EXCEPTIONS.first {
+            it.endsWith("CircuitBreakerOpenException")
+        },
+    )
+        .getConstructor(String::class.java)
+        .newInstance("circuit breaker is open") as Exception
 
     private companion object {
         const val BATCH = 25
         const val PURGE_BATCH = 1_000
         const val DRAIN_ROUNDS = 12
         const val SLACK_MS = 250L
+        const val MAX_FAILURES = 100
+
+        /** Older than anything the other cases seed, so the row under test is the table's oldest. */
+        val OLDEST: Duration = Duration.ofDays(1)
     }
 }

@@ -13,7 +13,7 @@ lineage:
   upstream:
     - serviceName: openbank-fetch-broker
       relationType: api
-      description: web.fetch (MCP, ADR-0387) of one OSV advisory record per candidate CVE; the
+      description: web.fetch (MCP, ADR-0387) of the public record (OSV, else CVE Program) per candidate CVE; the
         only way this agent reads the public web
     - serviceName: litellm
       relationType: api

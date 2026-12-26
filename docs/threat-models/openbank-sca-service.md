@@ -64,6 +64,23 @@ is the **authentication assurance gate** for payments and consent — defeating 
 
 ## 6. Change log
 
+- **2026-12-24** — **psd2-service becomes a scoped SCA consumer (#15016).** New caller `service-account-openbank-psd2` (`ROLE_API`), admitted by `rules.yaml: scoped_sca_consumers` to `scaChallenge.initiate` and `scaChallenge.consume`, and exempt from four eyes on consume (a ceremony-only identity, ADR-0280).
+  - **S**poofing / **E**oP: the domain confines it to `ReservedNamespace.PSD2`. At initiate the id must be well formed and match the purpose (`psd2-consent:` with `CONSENT_GRANT`, `psd2-payment:` with `APPROVAL` and an amount); at consume it may spend nothing outside the namespace. Every other caller is refused a `psd2-` challenge at both ends, so an approved consent cannot be spent as a payment.
+  - **T**ampering: a consent challenge must repeat its id in `reference`, the field a `CONSENT_GRANT` signature covers.
+  - **I**nfo disclosure: no `scaChallenge.read`. That action also lists the pending challenges of any party with amounts and creditors, and policy cannot tell the two routes apart. psd2-service learns the outcome from consume, which answers `SCA_CHALLENGE_PENDING` until the PSU decides.
+  - **Order of rollout:** the confinement is in the sca-service and consent-service images, the grant in the policy bundles. Create the `openbank-psd2` client only after both images containing this change are live; a client that already exists stays disabled until then, or the images go live before the policy. Before returning either service to an earlier image, disable the client. A full revert removes the grant first. Steps: `docs/runbooks/0009-keycloak-realm-import-reconcile.md`.
+  - `ScaChallengeResponse` now returns `approvalRequestId`, so consent-service can check which consent was signed. It is an opaque id; amounts and creditors are still not returned.
+  - The Keycloak client does not have to exist for this change; until it does the grant has no holder. Covered by `ConsumerScopeTest`, `ConsumerScopesRulesParityTest`, `McpClientConnectScaTest` and `sca_rest_ext_test.rego`.
+- **2026-12-24** — **Input validation of a new challenge.** A challenge carries only linking fields its
+  purpose signs: `approvalRequestId` and `payloadSha256` are accepted for `APPROVAL` and
+  `MCP_CLIENT_CONNECT` (a `CONSENT_GRANT` may repeat its signed `reference` as `approvalRequestId`),
+  and an `APPROVAL` carries no document or card field. Amounts are limited in length, scale and
+  integer digits before any arithmetic, at initiate and at consume. An `APPROVAL` is stored in the
+  form its device signs, so the text a signer reads back is the text that is verified; vectors in
+  `openbank-contracts/openbank-sca-service/approval-linking-vectors.json`. No new caller, route or stored
+  field. Rollback: redeploy the previous image; no data changes. Tests: `ChallengeInputInitiateTest`
+  (enumerates every purpose), `ApprovalLinkingPayloadTest`, `DynamicLinkingDataTest`,
+  `ScaApprovalLinkingIT`.
 - **2026-11-23** — **Delegation reads the consumed MCP connect receipt (ADR-0385).**
   The Delegation read-issuer calls SCA's private mTLS listener with its workload certificate and
   service access token. It uses the receipt to verify that the consumed challenge, customer,

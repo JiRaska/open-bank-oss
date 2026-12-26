@@ -7,7 +7,7 @@
 
 export type VulnNote = {
   vulnId: string
-  advisoryUrl: string | null
+  recordUrl: string | null
   affectedImages: string[]
   summary: string | null
   mitigation: string | null
@@ -23,16 +23,25 @@ const STALE_MS = 26 * 3_600_000
 const CLOCK_SKEW_MS = 300_000
 export const NOTES_UNAVAILABLE: VulnNotes = { state: 'unavailable', lastRunAt: null, reason: null, notes: [] }
 
+/** The public page of the record the agent read. An address from any other source gives no link. */
+const RECORD_PAGES = [
+  { api: 'https://api.osv.dev/v1/vulns/', page: 'https://osv.dev/vulnerability/' },
+  { api: 'https://cveawg.mitre.org/api/cve/', page: 'https://www.cve.org/CVERecord?id=' },
+]
+function recordPage(url: string | null, vulnId: string): string | null {
+  const source = RECORD_PAGES.find(s => url === s.api + vulnId)
+  return source ? source.page + encodeURIComponent(vulnId) : null
+}
+
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v : null)
 const isTime = (v: unknown): v is string => typeof v === 'string' && Number.isFinite(Date.parse(v))
 
 function parseNote(v: unknown): VulnNote | null {
   if (!isObject(v) || !text(v.vulnId) || !isTime(v.recordedAt)) return null
-  const url = text(v.advisoryUrl)
   return {
     vulnId: v.vulnId as string,
-    advisoryUrl: url?.startsWith('https://api.osv.dev/v1/vulns/') ? url : null,
+    recordUrl: recordPage(text(v.advisoryUrl), v.vulnId as string),
     affectedImages: Array.isArray(v.affectedImages) ? v.affectedImages.filter((i): i is string => typeof i === 'string') : [],
     summary: text(v.summary), mitigation: text(v.mitigation), modelId: text(v.modelId), recordedAt: v.recordedAt,
   }

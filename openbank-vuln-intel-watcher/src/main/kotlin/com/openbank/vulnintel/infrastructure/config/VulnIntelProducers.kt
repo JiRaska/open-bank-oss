@@ -7,6 +7,7 @@ package com.openbank.vulnintel.infrastructure.config
 import com.openbank.libs.llm.LlmGatewayPort
 import com.openbank.libs.llm.OpenAiCompatibleLlmGatewayClient
 import com.openbank.libs.observability.LlmCallMetrics
+import com.openbank.vulnintel.application.AdvisoryHosts
 import com.openbank.vulnintel.application.VulnIntelLimits
 import com.openbank.vulnintel.application.VulnIntelRunService
 import com.openbank.vulnintel.application.port.DraftTicketPolicyPort
@@ -73,14 +74,13 @@ class VulnIntelProducers {
             runsPerDay = config.runsPerDay(),
             maxNotesPerRun = config.maxNotesPerRun(),
             maxLookupsPerRun = config.maxLookupsPerRun(),
-            lookback = config.lookback(),
             fetchInterval = config.fetchInterval(),
         ),
-        config.osvBaseUrl(),
+        AdvisoryHosts(osv = config.osvBaseUrl(), cveProgram = config.cveProgramBaseUrl()),
     ).also { it.killed = !config.enabled() }
 
     private fun loadPrompt(): String {
-        val path = "/governance-prompts/vuln-intel-watcher/system.v1.md"
+        val path = "/governance-prompts/vuln-intel-watcher/system.v2.md"
         return VulnIntelProducers::class.java.getResourceAsStream(path)?.bufferedReader()?.use { it.readText() }
             ?: error("prompt registry resource missing: $path — packaged by build.gradle.kts (ADR-0148)")
     }

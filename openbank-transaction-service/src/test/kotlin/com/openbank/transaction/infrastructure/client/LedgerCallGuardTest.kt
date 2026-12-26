@@ -9,6 +9,9 @@ import io.mockk.mockk
 import io.mockk.verify
 import io.smallrye.mutiny.Uni
 import org.assertj.core.api.Assertions.assertThat
+import org.eclipse.microprofile.faulttolerance.CircuitBreaker
+import org.eclipse.microprofile.faulttolerance.Retry
+import org.eclipse.microprofile.faulttolerance.Timeout
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.util.UUID
@@ -50,6 +53,17 @@ class LedgerCallGuardTest {
         assertThat(result.id).isEqualTo(journalId)
         assertThat(result.status).isEqualTo("POSTED")
         verify(exactly = 1) { ledgerClient.postJournal(request) }
+    }
+
+    @Test
+    fun `a refund posting is one bounded call that hands back the answer of the ledger`() {
+        val calls = LedgerCallGuard::class.java.declaredMethods
+            .filter { it.name in setOf("postRefundJournal", "postBookedRefundJournal") }
+        assertThat(calls).hasSize(2).allSatisfy {
+            assertThat(it.isAnnotationPresent(Timeout::class.java)).isTrue()
+            assertThat(it.isAnnotationPresent(Retry::class.java)).isFalse()
+            assertThat(it.isAnnotationPresent(CircuitBreaker::class.java)).isFalse()
+        }
     }
 
     @Test

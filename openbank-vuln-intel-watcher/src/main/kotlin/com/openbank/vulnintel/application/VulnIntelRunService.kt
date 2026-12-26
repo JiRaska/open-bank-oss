@@ -10,11 +10,12 @@ import com.openbank.vulnintel.application.port.InventoryPort
 import com.openbank.vulnintel.application.port.TriageNotePort
 import com.openbank.vulnintel.application.port.VulnIntelStatePort
 import com.openbank.vulnintel.application.port.WebFetchPort
+import com.openbank.vulnintel.domain.AdvisorySource
 import com.openbank.vulnintel.domain.FindingDisposition
 import com.openbank.vulnintel.domain.InventoryEntry
 import com.openbank.vulnintel.domain.InventorySnapshot
 import com.openbank.vulnintel.domain.RelevanceRule
-import com.openbank.vulnintel.domain.SourceOutcome
+import com.openbank.vulnintel.domain.SourceFetch
 import com.openbank.vulnintel.domain.TriageNote
 import com.openbank.vulnintel.domain.VulnFinding
 import com.openbank.vulnintel.domain.VulnIntelAudit
@@ -31,10 +32,14 @@ data class VulnIntelLimits(
     val runsPerDay: Int,
     val maxNotesPerRun: Int,
     val maxLookupsPerRun: Int,
-    val lookback: Duration,
-    /** Pause between two lookups: the broker refuses, not queues, a request that comes too soon. */
+    /** Pause between two CVEs: the broker refuses, not queues, a request that comes too soon. */
     val fetchInterval: Duration,
 )
+
+/** The two public record sources, by base URL. */
+data class AdvisoryHosts(val osv: String, val cveProgram: String)
+
+private class ReadRecord(val fetch: SourceFetch, val basis: String)
 
 private class RunTally {
     var fetched = 0
@@ -51,8 +56,9 @@ private class RunTally {
  *  1. Read the running inventory. Unreachable or empty ⇒ the run is BLIND: no lookups, no
  *     findings, and no liveness — never "nothing affects us".
  *  2. Every CRITICAL CVE in it that no earlier run already stored a note for is a candidate; up to
- *     `maxLookupsPerRun` of them get their OSV record read through the broker.
- *  3. [RelevanceRule] decides relevance. The model only drafts the triage note; it is never asked
+ *     `maxLookupsPerRun` of them get their public record read through the broker: from OSV, or from
+ *     the CVE Program when OSV has none.
+ *  3. [RelevanceRule] decides which get a note. The model only drafts the triage note; it is never asked
  *     whether to record, so injected advisory text cannot suppress (or cause) a finding.
  *  4. draft.ticket, after the OPA check: the finding is stored in this agent's own database, which
  *     admin-ui reads for authorised staff. It is never written to GitHub: which CVE runs in which
@@ -65,7 +71,7 @@ class VulnIntelRunService(
     private val policy: DraftTicketPolicyPort,
     private val state: VulnIntelStatePort,
     private val limits: VulnIntelLimits,
-    private val osvBaseUrl: String,
+    private val hosts: AdvisoryHosts,
     private val clock: Clock = Clock.systemUTC(),
 ) {
     @Volatile
@@ -132,26 +138,44 @@ class VulnIntelRunService(
     }
 
     private suspend fun examine(cve: String, occurrences: List<InventoryEntry>, tally: RunTally) {
-        val url = "${osvBaseUrl.trimEnd('/')}/v1/vulns/$cve"
-        val fetch = web.fetch(url)
-        val advisory = if (fetch.outcome == SourceOutcome.FETCHED) OsvAdvisoryParser.parse(fetch.content) else null
-        if (advisory == null) {
+        val record = readRecord(cve)
+        if (record == null) {
             tally.unverified++
             state.recordExamined(cve, OUTCOME_UNVERIFIED, clock.instant())
             return
         }
         tally.fetched++
-        val basis = RelevanceRule.match(cve, advisory, occurrences, clock.instant(), limits.lookback)
-        state.recordExamined(cve, if (basis == null) OUTCOME_NOT_RELEVANT else OUTCOME_RELEVANT, clock.instant())
-        if (basis == null) return
+        state.recordExamined(cve, OUTCOME_RELEVANT, clock.instant())
         tally.relevant++
-        deliver(VulnFinding(cve, url, fetch.sha256, basis, occurrences, note = null), fetch, tally)
+        val fetch = record.fetch
+        deliver(VulnFinding(cve, fetch.url, fetch.sha256, record.basis, occurrences, note = null), fetch, tally)
+    }
+
+    /**
+     * OSV first. The CVE Program is asked only when OSV answered that it has no record: a refusal or
+     * an outage says nothing about the record, and the next run asks OSV again. Null = no public
+     * record that names this CVE was read, which counts as UNVERIFIED and never as "not affected".
+     */
+    private suspend fun readRecord(cve: String): ReadRecord? {
+        val osv = web.fetch("${hosts.osv.trimEnd('/')}/v1/vulns/$cve")
+        if (!osv.noSuchRecord || !CVE_ID.matches(cve)) return verified(cve, AdvisorySource.OSV, osv)
+        val program = web.fetch("${hosts.cveProgram.trimEnd('/')}/api/cve/$cve")
+        return verified(cve, AdvisorySource.CVE_PROGRAM, program)
+    }
+
+    /** A fetch that was not FETCHED carries no content, so it parses to null. */
+    private fun verified(cve: String, source: AdvisorySource, fetch: SourceFetch): ReadRecord? {
+        val advisory = when (source) {
+            AdvisorySource.OSV -> AdvisoryParser.parseOsv(fetch.content)
+            AdvisorySource.CVE_PROGRAM -> AdvisoryParser.parseCveProgram(fetch.content)
+        }
+        return advisory?.let { RelevanceRule.match(cve, it, source) }?.let { ReadRecord(fetch, it) }
     }
 
     private suspend fun draftNote(
         cve: String,
         occurrences: List<InventoryEntry>,
-        fetch: com.openbank.vulnintel.domain.SourceFetch,
+        fetch: SourceFetch,
         tally: RunTally,
     ): TriageNote? {
         if (tally.tokens + notes.maxTokensPerCall > limits.tokensPerRun) return null
@@ -161,11 +185,7 @@ class VulnIntelRunService(
     }
 
     /** The policy decides before the model is called: a denied finding costs no tokens. */
-    private suspend fun deliver(
-        match: VulnFinding,
-        fetch: com.openbank.vulnintel.domain.SourceFetch,
-        tally: RunTally,
-    ) {
+    private suspend fun deliver(match: VulnFinding, fetch: SourceFetch, tally: RunTally) {
         val decision = policy.decide()
         if (!decision.allow) {
             tally.deferred++
@@ -211,7 +231,6 @@ class VulnIntelRunService(
 
     companion object {
         const val OUTCOME_UNVERIFIED = "UNVERIFIED"
-        const val OUTCOME_NOT_RELEVANT = "NOT_RELEVANT"
         const val OUTCOME_RELEVANT = "RELEVANT"
 
         /**
@@ -219,5 +238,8 @@ class VulnIntelRunService(
          * advisory-id characters pass, so a report cannot steer the fetch elsewhere.
          */
         val VULN_ID = Regex("^[A-Z][A-Z0-9]{1,9}-[0-9A-Za-z-]{4,40}$")
+
+        /** The CVE Program has records for CVE ids only, not for GHSA or other ids. */
+        val CVE_ID = Regex("^CVE-[0-9]{4}-[0-9]{4,}$")
     }
 }

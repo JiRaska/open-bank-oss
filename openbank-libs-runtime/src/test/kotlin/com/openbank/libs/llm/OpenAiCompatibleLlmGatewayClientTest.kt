@@ -151,7 +151,7 @@ class OpenAiCompatibleLlmGatewayClientTest {
     }
 
     @Test
-    fun `a provider that omits usage still yields the completion, with zero tokens`() {
+    fun `a provider that omits usage still yields the completion, with tokens unknown`() {
         // Nullable on purpose: no provider PROMISES `usage`, and dropping the completion because
         // telemetry was missing would trade a working feature for a metric.
         val base = startStub(200, """{"choices":[{"message":{"role":"assistant","content":"ok"}}]}""")
@@ -160,8 +160,9 @@ class OpenAiCompatibleLlmGatewayClientTest {
         val answer = runBlocking { client(base, metrics = metrics).chat("s", "u") }
 
         assertThat(answer).isEqualTo("ok")
-        assertThat(metrics.calls.single().promptTokens).isEqualTo(0)
-        assertThat(metrics.calls.single().completionTokens).isEqualTo(0)
+        // Unknown, not zero: zero would claim the provider measured a free call.
+        assertThat(metrics.calls.single().promptTokens).isEqualTo(LlmCallMetricsPort.TOKENS_UNKNOWN)
+        assertThat(metrics.calls.single().completionTokens).isEqualTo(LlmCallMetricsPort.TOKENS_UNKNOWN)
     }
 
     @Test
@@ -199,5 +200,38 @@ class OpenAiCompatibleLlmGatewayClientTest {
         assertThat(call.durationNanos).isGreaterThan(0)
         // An unrecognised endpoint must not invent a series of its own (the stub is on 127.0.0.1).
         assertThat(call.provider).isEqualTo(LlmCallMetricsPort.PROVIDER_OTHER)
+    }
+
+    @Test
+    fun `a null content yields no answer but still records the reported usage`(): Unit = runBlocking {
+        val metrics = RecordingMetrics()
+        val base = startStub(
+            200,
+            """{"choices":[{"message":{"role":"assistant","content":null}}],""" +
+                """"usage":{"prompt_tokens":9,"completion_tokens":4}}""",
+        )
+
+        assertThat(client(base, metrics = metrics).chat("s", "u")).isNull()
+
+        val call = metrics.calls.single()
+        assertThat(call.outcome).isEqualTo(LlmCallMetricsPort.OUTCOME_SUCCESS)
+        assertThat(call.promptTokens).isEqualTo(9)
+        assertThat(call.completionTokens).isEqualTo(4)
+    }
+
+    @Test
+    fun `explicit null token counts are unknown, not zero`(): Unit = runBlocking {
+        val metrics = RecordingMetrics()
+        val base = startStub(
+            200,
+            """{"choices":[{"message":{"role":"assistant","content":"ok"}}],""" +
+                """"usage":{"prompt_tokens":null,"completion_tokens":null}}""",
+        )
+
+        assertThat(client(base, metrics = metrics).chat("s", "u")).isEqualTo("ok")
+
+        val call = metrics.calls.single()
+        assertThat(call.promptTokens).isEqualTo(LlmCallMetricsPort.TOKENS_UNKNOWN)
+        assertThat(call.completionTokens).isEqualTo(LlmCallMetricsPort.TOKENS_UNKNOWN)
     }
 }

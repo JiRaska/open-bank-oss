@@ -20,7 +20,13 @@ import org.eclipse.microprofile.rest.client.inject.RegisterRestClient
 import org.eclipse.microprofile.rest.client.inject.RestClient
 import java.util.UUID
 
-data class ScaChallengeClientResponse(val id: UUID, val partyId: UUID, val purpose: String, val status: String)
+data class ScaChallengeClientResponse(
+    val id: UUID,
+    val partyId: UUID,
+    val purpose: String,
+    val status: String,
+    val approvalRequestId: String? = null,
+)
 
 @Path("/api/v1/sca/challenges")
 @RegisterRestClient(configKey = "sca-service")
@@ -45,6 +51,7 @@ class ResilientScaChallengeClient @Inject constructor(@RestClient private val cl
             partyId = response.partyId,
             purpose = response.purpose,
             status = response.status,
+            approvalRequestId = response.approvalRequestId,
         )
     }
 }

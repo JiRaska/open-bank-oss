@@ -30,7 +30,7 @@ class SegmentResource(private val query: SegmentQuery) {
 
     /** Every targetable segment, with its version and what it selects, in words. */
     @GET
-    @Authorize(action = "campaign.read", resource = "#none")
+    @Authorize(action = "campaign.read")
     suspend fun list(): Response = Response.ok(query.list()).build()
 
     /**

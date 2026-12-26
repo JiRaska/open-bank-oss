@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: regulatory-obligations-watcher
     app.kubernetes.io/part-of: regulatory-obligations-watcher
   annotations:
-    openbank.tech/policy-checksum: "d902dc3fe0fa09e8"
+    openbank.tech/policy-checksum: "c4a74d022d13484b"
 data:
   agents.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -613,11 +613,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web
