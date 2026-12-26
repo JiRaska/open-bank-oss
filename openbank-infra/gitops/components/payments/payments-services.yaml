@@ -67,6 +67,13 @@ spec:
             # Remove in the separate re-enable PR only after no v1 API pod remains.
             - name: OPENBANK_OUTBOX_DISPATCH_ENABLED
               value: "false"
+            # An older image can start on a schema that a newer version has extended. Safe only for an
+            # image that can still read and write its tables on the newer schema and does not miss a
+            # rule that depends on it. Not safe, for example, after a new required column without a
+            # default. This applies to every older image, not only the previous one; otherwise restore
+            # or roll forward.
+            - name: QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS
+              value: "true"
             # Parallel private-CA TLS listener for new east-west clients (first: interest-service's
             # withholding-tax remittance leg). HTTP/8102 stays for existing callers (customer-edge,
             # account, statement, sdd, lending, standing-order, agent, mcp) until their own reviewed
@@ -2900,6 +2907,14 @@ spec:
             # once the live schema_history row is confirmed repaired (one clean boot is
             # enough; safe to leave briefly, repair is a no-op once checksums already match).
             - name: QUARKUS_FLYWAY_REPAIR_AT_START
+              value: "true"
+            # An image can start on a schema that a newer version has extended, and
+            # repair-at-start keeps the newer rows of the Flyway history. Roll this out before an
+            # image that adds a migration. Safe only for an image that can still read and write
+            # its tables on the newer schema and does not miss a rule that depends on it. This
+            # applies to every older image, not only the previous one; otherwise restore or roll
+            # forward.
+            - name: QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS
               value: "true"
             # Durable settlement audit producer, using the shared mTLS pattern.
             - name: KAFKA_BOOTSTRAP_SERVERS
