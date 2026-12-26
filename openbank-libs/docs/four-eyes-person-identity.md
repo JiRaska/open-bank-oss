@@ -46,9 +46,9 @@ The approvals `AuthorizeInterceptor` issues (ADR-0155) also use the person id, m
 - **`openbank.approval.require-person-id=true`** (default `false`) refuses (403) a decision missing a
   person id instead. Turn it on once that counter stays at zero for the service. A customer maker has
   no person id, so do not turn it on where customers are makers.
-- **Coverage:** `RedisApprovalStore` and the Postgres store of settlement keep the maker's person id. The
-  other Postgres stores (sca, domestic-payment) have no column for it yet, so their decisions are
-  account-only and counted, and with the property on they refuse every decision on a person's request.
+- **Coverage:** `RedisApprovalStore` and the Postgres stores of settlement and sca keep the maker's person
+  id. The Postgres store of domestic-payment has no column for it yet, so its decisions are
+  account-only and counted, and with the property on it refuses every decision on a person's request.
 
 The person id is not part of the approval API response and is never logged.
 

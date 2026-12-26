@@ -19,8 +19,11 @@ class ScreeningUnavailableException(cause: Throwable) :
  * message instead of releasing it un-screened.
  */
 interface SanctionsScreeningPort {
-    suspend fun screen(name: String, role: ScreeningRole, idempotencyKey: String): ScreeningResult
+    suspend fun screen(name: String, role: ScreeningRole, idempotencyKey: String): ScreenedName
 }
+
+/** The [result] of screening one name, and [truncated], the completeness flag that sanctions-service sent with it. */
+data class ScreenedName(val result: ScreeningResult, val truncated: Boolean? = null)
 
 /** Everything the rail knows at the message boundary to open an AML case. */
 data class OpenAmlCaseCommand(

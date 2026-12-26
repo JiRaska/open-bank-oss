@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: Apache-2.0
+# SwiftMessageDispatchHeld and its absence companion (#15724).
+rule_files:
+  - payments-openbank-swift-unsettled-alerts.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "no held message, or one that is being sent -> silent"
+    input_series:
+      - series: 'openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SWIFT", state="held", pod="swift-a"}'
+        values: "0x20 60 120 0x30"
+    alert_rule_test:
+      - {eval_time: 21m, alertname: SwiftMessageDispatchHeld, exp_alerts: []}
+      - {eval_time: 50m, alertname: SwiftMessageDispatchHeld, exp_alerts: []}
+  - interval: 1m
+    name: "held past 15 minutes -> critical, and clears when it is resolved"
+    input_series:
+      # The age is 60 s at minute 1. It passes 900 s at minute 16 and is resolved at minute 41.
+      - series: 'openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SWIFT", state="held", pod="swift-a"}'
+        values: "0+60x40 0x20"
+    alert_rule_test:
+      - {eval_time: 15m, alertname: SwiftMessageDispatchHeld, exp_alerts: []}
+      - eval_time: 30m
+        alertname: SwiftMessageDispatchHeld
+        exp_alerts:
+          - exp_labels: {rail: SWIFT, state: held, severity: critical, service: swift-service}
+            exp_annotations:
+              absence: "covered-by:SwiftMessageDispatchMetricsAbsent"
+              subject_period: 30s
+              summary: "SWIFT message may have been sent to the scheme without a recorded answer"
+              description: "The oldest held MT103 has waited 26m 0s. It stays VALIDATED, is never submitted again, and ack and reject answer 409. Ask the scheme what it recorded before any other action, then resolve it by the runbook."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-swift-service/src/main/resources/docs/05-operations.en.md#mt103-held-after-a-possible-scheme-send"
+      - {eval_time: 45m, alertname: SwiftMessageDispatchHeld, exp_alerts: []}
+  - interval: 1m
+    name: "a held SEPA payment -> silent here"
+    input_series:
+      - series: 'openbank_payment_scheme_dispatch_oldest_age_seconds{rail="SEPA", state="held", pod="sepa-a"}'
+        values: "7200x40"
+    alert_rule_test:
+      - {eval_time: 30m, alertname: SwiftMessageDispatchHeld, exp_alerts: []}
+  - interval: 1m
+    name: "rules live before the version with the gauge -> absence stays silent"
+    input_series:
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="swift-booking-age", pod="swift-a"}'
+        values: "10x200"
+    alert_rule_test:
+      - {eval_time: 180m, alertname: SwiftMessageDispatchMetricsAbsent, exp_alerts: []}
+  - interval: 1m
+    name: "sweep alive, gauge missing -> absence fires after 15m"
+    input_series:
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="swift-scheme-dispatch-age", pod="swift-a"}'
+        values: "10x60"
+    alert_rule_test:
+      - {eval_time: 10m, alertname: SwiftMessageDispatchMetricsAbsent, exp_alerts: []}
+      - eval_time: 20m
+        alertname: SwiftMessageDispatchMetricsAbsent
+        exp_alerts:
+          - exp_labels: {rail: SWIFT, state: held, severity: warning, service: swift-service}
+            exp_annotations:
+              summary: "The age of held SWIFT messages is not measured"
+              description: "swift-service reports the liveness of the held-message sweep but not its age gauge, so SwiftMessageDispatchHeld cannot fire. Compare the metric name and labels of the gauge bean with the alert."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-swift-service/src/main/resources/docs/05-operations.en.md#mt103-held-after-a-possible-scheme-send"

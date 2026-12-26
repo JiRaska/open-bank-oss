@@ -325,7 +325,10 @@ replacing the former in-memory stub), so settlement state is durable across rest
   `decided_without_person`; correct assignment of the id is an identity-administration control.
   **STRIDE-I:** two pseudonymous staff ids per approval, kept and deleted with the row, 1826 days
   after it expires (`openbank.settlement.approval-retention-days`); they are neither logged nor returned by
-  the API, and the approval event does not carry them. Rollback: keep the nullable columns; earlier images ignore them.
+  the API, and the approval event does not carry them. Rollback:
+  an abort during the canary returns to the earlier image; after the full rollout, roll forward. Going back
+  then is an emergency step that needs the owner's approval. In both cases keep
+  `QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS=true`, the nullable columns and the check.
 
 - **2026-11-11** — **Four-eyes ENFORCED on `settlement.create` (`AUTHZ_FOUR_EYES_ENFORCE=true`, #15748).**
   The slice-10 maker-checker flow (#10041) shipped with the flag off, so every origination still
