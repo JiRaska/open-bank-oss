@@ -40,8 +40,6 @@ spec:
           ports:
             - name: http
               containerPort: 8080
-            - name: management
-              containerPort: 9000
           # Apicurio 3.x reads the APICURIO_* names and needs the storage kind stated.
           # It has its own database: the 2.x schema in `registrydb` is not upgraded in place.
           env:
@@ -65,10 +63,8 @@ spec:
               value: "8080"
             # OIDC SSO via Keycloak (realm openbank) — same pattern as Grafana.
             # Anonymous READ stays open so schema consumers (e.g. analytics-sink)
-            # keep working without a token; UI + writes require an SSO login.
+            # keep working without a token; writes require a token.
             # The `apicurio-registry` client is public+PKCE (SPA flow), so no secret.
-            - name: AUTH_ENABLED
-              value: "true"
             - name: QUARKUS_OIDC_TENANT_ENABLED
               value: "true"
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
@@ -84,16 +80,18 @@ spec:
             capabilities:
               drop:
                 - ALL
+          # Health is served on the 9000 management listener. The port is not declared by name:
+          # `management` marks a fleet service scraped at /q/metrics, which this image does not serve.
           readinessProbe:
             httpGet:
               path: /health/ready
-              port: management
+              port: 9000
             initialDelaySeconds: 15
             periodSeconds: 10
           livenessProbe:
             httpGet:
               path: /health/live
-              port: management
+              port: 9000
             initialDelaySeconds: 30
             periodSeconds: 15
           resources:

@@ -27,12 +27,12 @@ anonymous read, and the schemas stored in Postgres.
  analytics / admin-ui / messaging pods ──(TB-1: NetworkPolicy, TCP/8080)──▶ apicurio-registry
                                                                               │
                                                                               ├─▶ apicurio-db (CNPG)
-                                                                              └─▶ Keycloak (OIDC, UI and writes)
+                                                                              └─▶ Keycloak (OIDC, writes)
 ```
 
 - **TB-1** — `apicurio-registry-ingress-allow-list` admits the messaging namespace, `analytics`
   and `admin-ui` on 8080. There is no public Ingress or HTTPRoute for this registry.
-- Authentication: `AUTH_ENABLED=true` with the public PKCE client `apicurio-registry`.
+- Authentication: `QUARKUS_OIDC_TENANT_ENABLED=true` with the public PKCE client `apicurio-registry`.
   `APICURIO_AUTH_ANONYMOUS_READ_ACCESS_ENABLED=true`, so reads do not need a token.
 
 ## 3. Assets
@@ -50,7 +50,7 @@ anonymous read, and the schemas stored in Postgres.
 | **Spoofing** | An unauthenticated caller publishes a schema | Writes require Keycloak OIDC; the client is public+PKCE | Anonymous read remains enabled, so schema contents are visible to any allowed namespace |
 | **Tampering** | A modified image serves or stores altered schemas | Image built in CI, digest-pinned, scanned, cosign-signed | Upstream Apicurio supply chain, tracked by the scan gate |
 | **Tampering** | Direct SQL write bypassing registry checks | Database credentials exist only in the registry pod secret | A messaging-namespace compromise that can read the secret can rewrite schemas |
-| **Repudiation** | A writer denies publishing a schema | Registry versions artifacts in Postgres; UI writes go through Keycloak identity | Anonymous readers leave no registry identity |
+| **Repudiation** | A writer denies publishing a schema | Registry versions artifacts in Postgres; writes go through Keycloak identity | Anonymous readers leave no registry identity |
 | **Information disclosure** | Schema contents leak outside the cluster | No public route; ingress allow-list | Allowed namespaces can read schemas without a token |
 | **Denial of service** | Registry unavailable, consumers cannot fetch schemas | Readiness and liveness probes on `/health/ready` and `/health/live`; CNPG backs the store | Single replica: a crash interrupts schema fetch until restart |
 | **Elevation of privilege** | Container escape | `allowPrivilegeEscalation: false`, capabilities dropped | The rebuilt image still runs the upstream process model |
