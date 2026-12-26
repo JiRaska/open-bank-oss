@@ -36,7 +36,7 @@ erDiagram
 
 ## Migrace
 
-Flyway, neměnné skripty jen dopředu. `V1` až `V4` vytvořily transakční outbox, který `V5` zase odstranila (#8510); `V6__ais_access_ledger.sql` vytváří obě tabulky výše, `V7__ais_transaction_page_expiry_index.sql` index pro mazání prošlých kurzorů. Rollback je v hlavičce skriptu.
+Flyway, neměnné skripty jen dopředu. `V1` až `V4` vytvořily transakční outbox, který `V5` zase odstranila (#8510); `V6__ais_access_ledger.sql` vytváří obě tabulky výše, `V7__ais_transaction_page_expiry_index.sql` index pro mazání prošlých kurzorů místo indexu podle souhlasu. Rollback je v hlavičce skriptu.
 
 ## Retence
 

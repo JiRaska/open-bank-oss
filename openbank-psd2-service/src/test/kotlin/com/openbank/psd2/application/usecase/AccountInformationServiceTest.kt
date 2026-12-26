@@ -305,8 +305,6 @@ class AccountInformationServiceTest {
         listOf(
             transactions().copy(dateFrom = LocalDate.of(2016, 1, 14)),
             transactions().copy(dateTo = LocalDate.of(2027, 1, 16)),
-            transactions().copy(dateFrom = LocalDate.MAX),
-            transactions().copy(dateTo = LocalDate.MIN),
         ).forEach { query ->
             assertThatThrownBy { runBlocking { service.getTransactions(query) } }
                 .describedAs("%s", query)

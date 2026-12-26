@@ -271,11 +271,13 @@ class AisRealUpstreamIT {
     @Test
     fun `an expired cursor of another consent is purged when a list continues`(): Unit = runBlocking {
         val cursor = ledger.openPage(page)
+        val live = ledger.openPage(page)
         sql("UPDATE ais_transaction_page SET expires_at = now() - INTERVAL '1 second' WHERE cursor = '$cursor'")
 
         ledger.openPage(page.copy(owner = page.owner.copy(consentId = UUID.randomUUID())))
 
         assertThat(count("SELECT count(*) FROM ais_transaction_page WHERE cursor = '$cursor'")).isZero()
+        assertThat(count("SELECT count(*) FROM ais_transaction_page WHERE cursor = '$live'")).isEqualTo(1)
     }
 
     @Test

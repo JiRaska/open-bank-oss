@@ -36,7 +36,7 @@ erDiagram
 
 ## Migrations
 
-Flyway, immutable forward-only scripts. `V1` to `V4` built a transactional outbox that `V5` removed again (#8510); `V6__ais_access_ledger.sql` creates the two tables above, `V7__ais_transaction_page_expiry_index.sql` an index for the purge of expired cursors. Rollback is in the script header.
+Flyway, immutable forward-only scripts. `V1` to `V4` built a transactional outbox that `V5` removed again (#8510); `V6__ais_access_ledger.sql` creates the two tables above, `V7__ais_transaction_page_expiry_index.sql` an index for the purge of expired cursors in place of the one by consent. Rollback is in the script header.
 
 ## Retention
 

@@ -79,7 +79,7 @@ requests, but the irreversible action lives downstream.
 
 ## 6. Change log
 
-- **2026-12-26** — **AIS limits (#15016).** The service refuses to start with a TLS listener certificate and no trust store of accepted TPP issuers (`TppTrustStoreGuard`). Transaction dates are limited to ten years back and one year ahead (`400` otherwise). Expired cursors of every consent are deleted when a transaction list continues. transaction-service breaks ties between equal initiation times by id, so offset pages have one fixed order.
+- **2026-12-26** — **AIS limits (#15016).** The service refuses to start with a TLS listener certificate and no trust store of accepted TPP issuers, or with a listener set through a named or default TLS configuration (`TppTrustStoreGuard`). Transaction dates are limited to ten years back and one year ahead (`400` otherwise). Expired cursors of every consent are deleted when a transaction list continues. transaction-service breaks ties between equal initiation times by id, so offset pages have one fixed order; until its image with this change is live, a page can repeat an entry initiated at the same instant as the last one delivered.
 
 - **2026-12-24** — Account and transaction reads use the providers' private-CA mTLS listeners (8443) with psd2-service's own client certificate, not plain HTTP (#15016).
 
