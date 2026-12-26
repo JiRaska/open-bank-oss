@@ -53,7 +53,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: transaction-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service:sandbox-3ab42522@sha256:2628683a6d37e0f549b25df34b7fb21a7f0c5719cd649bba9ea62f3deac103b1
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service:sandbox-1dfb107d@sha256:9647ace2d9da705d74c8c669b3e891349f0f52f4e33a4f51e7cf2f0587e4a8a0
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -1648,7 +1648,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: clearing-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-clearing-service:sandbox-ce7150b5@sha256:d20599a3c428566d3ab2c6ef726b7d9f78ba35cb795fb4737e07318396998cfb
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-clearing-service:sandbox-1dfb107d@sha256:0d7a493770ffe7860427f6487461797dc91946dabbef6f35facada576bc11751
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -2304,7 +2304,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: card-issuance-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-card-issuance-service:sandbox-ce7150b5@sha256:03b163d3dceb35cef9d62672949b42bcf8aa9f1cbdb1539d76d33738fb5d5268
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-card-issuance-service:sandbox-1dfb107d@sha256:7fe37e394fc71a20f8b9b85d436fc125b16a33d96d107fcdfa58fc1f0f3eec67
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -3258,7 +3258,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: clearing-simulator
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-clearing-simulator:sandbox-7b93318b@sha256:d5c81a721f8ec55d8577bab7af9d94a1f6cc73aa790d110821f8d700c896a2a4
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-clearing-simulator:sandbox-1dfb107d@sha256:3b3ff0a325bc0592459f1e8d69116cb3b8373f087ce8c532f665e47efb400c45
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
