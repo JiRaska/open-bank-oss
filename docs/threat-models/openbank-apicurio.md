@@ -3,7 +3,7 @@
 **Component:** in-cluster schema registry for Kafka consumers; our own digest-pinned, scanned and
 signed rebuild of upstream Apicurio Registry 3.4.1 with SQL storage (`openbank-infra/docker/apicurio`).
 **Manifests:** `openbank-infra/gitops/components/apicurio/` (`registry.yaml`, `postgres.yaml`,
-`network-policies.yaml`)
+`registry-database.yaml`, `network-policies.yaml`) and `apicurio-runtime/deployments.yaml`
 **ADRs:** ADR-0030 (threat-model discipline), ADR-0048 (API contract versioning is separate from
 this registry)
 **Review cadence:** on any change to authentication, anonymous-read, the ingress allow-list, or an
@@ -33,7 +33,7 @@ anonymous read, and the schemas stored in Postgres.
 - **TB-1** — `apicurio-registry-ingress-allow-list` admits the messaging namespace, `analytics`
   and `admin-ui` on 8080. There is no public Ingress or HTTPRoute for this registry.
 - Authentication: `AUTH_ENABLED=true` with the public PKCE client `apicurio-registry`.
-  `REGISTRY_AUTH_ANONYMOUS_READ_ACCESS_ENABLED=true`, so reads do not need a token.
+  `APICURIO_AUTH_ANONYMOUS_READ_ACCESS_ENABLED=true`, so reads do not need a token.
 
 ## 3. Assets
 
@@ -58,5 +58,5 @@ anonymous read, and the schemas stored in Postgres.
 ## 5. Verification
 
 - Image: `platform-images.yml` rebuild, scan, sign and attest on changes under `openbank-infra/docker/apicurio`.
-- Deployed digest is the GitOps pin in `registry.yaml`.
+- Deployed digest is the GitOps pin in `apicurio-runtime/deployments.yaml`.
 - Network: the generated ingress allow-list is the reachability surface; a change to it is a review trigger for this document.
