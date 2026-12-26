@@ -2602,7 +2602,7 @@ spec:
           # is UNVERIFIABLE forever rather than merely stale. No image carries this tag yet; the
           # first auto-deploy run rewrites the line, and until then the Deployment does not admit,
           # which is the honest state for a service whose image has never been built.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-card-processing-service:sandbox-5cc84e19
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-card-processing-service:sandbox-1c0f1847@sha256:5a02c1e7da30dd7cf55ead4354915dec8ca5960fb74d5b156add975e5c9cfd96
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
