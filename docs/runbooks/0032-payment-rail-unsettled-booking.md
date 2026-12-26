@@ -24,6 +24,65 @@ each SLA is what it is sits next to each rule. Three rules hold for every sectio
   payment completes only on a strictly matched answer. A correction made outside it (a four-eyes
   reversal, a ledger adjustment) does not close the clock; see "Closing a corrected payment" below.
 
+## Domestic approval claims unreconciled
+
+Issue #19318. `DomesticApprovalClaimsUnreconciled` (warning) says the opposite of an unsettled booking
+clock: a four-eyes approval was **spent with no effect at all**. The interceptor commits `EXECUTED` in
+one transaction and the handler writes the payment in a second; a crash between them, or a handler
+refusal (unknown payment, transition not allowed), consumed the approval and moved nothing. Nothing
+retries it — a repeat with the spent id is only re-paused. The rule
+(`openbank-infra/gitops/components/payments/prometheus-rules-approvals.yaml`) reads the gauge
+`openbank_domestic_approval_unreconciled_claims`, which the 5-minute scheduler tick sets to the row
+count of the query below. Two companions say when the finding alert itself is not to be trusted:
+`DomesticApprovalReconciliationGaugeAbsent` (heartbeat present, gauge gone — the finding rule is
+blind) and the fleet `WorkflowLivenessStale` for `workflow="domestic-approval-reconciliation"` (the
+run stopped or fails every tick — check the pod log for an `HR000068` class failure, the
+`openbank.domestic.approval-reconciliation.enabled` switch, and that the image is a `postgres`-variant
+build; the default Redis image registers neither series and is silent by design).
+
+**Never re-execute a spent approval and never set one back to `APPROVED`.** That ordering is what
+makes this window safe in the first place: the reverse order could execute a payment twice, this one
+can only lose it. The remedy is always the maker **resubmitting the request under a NEW approval**,
+decided by a checker.
+
+Act within the evidence window: the approval row is purged ~2 days after creation and the proof — the
+status-change outbox row — disappears with `openbank.outbox.retention.sent-days` (default 7). After
+those windows the query cannot answer this alert anymore.
+
+1. **List the findings.** Run the same read-only query the scheduler runs — safe on a replica:
+
+   ```sh
+   psql -X -v ON_ERROR_STOP=1 \
+     -f openbank-domestic-payment/src/main/resources/db/reconciliation/approval-claims-without-status-change.sql
+   ```
+
+   Columns: `approval_id`, `payment_id`, `payment_status`, `maker_id`, `decided_by`, `claimed_at`,
+   `summary`, `next_status_change_at`. The alert is the count; this query names the rows.
+
+2. **Confirm each claim against the payment.** Compare `next_status_change_at` — the payment's first
+   status change after the claim, whoever made it — with `summary`, the request the checker approved.
+   A change that does not correspond to the summary (the maker's second attempt under a fresh
+   approval, a workflow-driven terminal move) still means THIS approval never took effect. A claim
+   whose payment already moved as approved needs no recovery, only the record of why the id was not
+   named (a pre-rollout replica; step 4).
+
+3. **Resubmit under a NEW approval.** The maker sends the request again through the normal API; a
+   second operator decides the new approval. Do not touch the spent record, and do not hand-write
+   the payment status: the status-change event and the outbox id column must keep telling the truth
+   to this query.
+
+4. **Rule out the rollout artifact.** The listing is valid only for claims after EVERY replica ran
+   the build that writes `domestic_payment_outbox.consumed_approval_id` (V26 era). A claim from a
+   replica of the previous build can be listed although the payment moved — compare `claimed_at` with
+   the rollout completion time and check the payment before asking for a new approval.
+
+5. **Record and close.** Note per row: payment id, decision (resubmitted / no action needed / rollout
+   artifact), and who made it. The gauge does **not** clear on resubmission: the spent claim keeps its
+   own id, so the query lists it until the approval row is purged (~2 days after creation) — silence
+   the alert in Alertmanager with the ticket id, scoped to the alert name, expiring at the purge, the
+   same way "Closing a corrected payment" below works for booking clocks. Do not hand-write a
+   `consumed_approval_id` to force it out; that destroys the exactness of the query.
+
 ## Domestic payments stalled before booking
 
 `DomesticPaymentStrandedBeforeClearing` covers stale RECEIVED and VALIDATED
@@ -630,7 +689,8 @@ Then the remedy depends on step 1:
 **Re-drive command (exhausted message).** Four-eyes, like the stop: a ticket records the message id,
 the step 1 result that justifies it, the approver and the executor (two different people), and the
 executor runs the statement only after the approver has signed off on the ticket. Never re-arm a stopped
-message: a stop means someone is remediating it by hand. This re-arms the sweep's bookkeeping for one message and
+message: a stop means someone is remediating it by hand (one exception, with its own checks:
+[MT103 held after a possible scheme send](../../openbank-swift-service/src/main/resources/docs/05-operations.en.md#mt103-held-after-a-possible-scheme-send)). This re-arms the sweep's bookkeeping for one message and
 touches nothing else: never `booking_first_due_at`, `booking_proven_at` or `booking_transaction_id`,
 and never a message another pod holds. The sweep then picks it up within a minute, under the same key.
 

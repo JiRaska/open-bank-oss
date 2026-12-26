@@ -22,6 +22,8 @@ heists). Message authenticity is paramount.
                                                                          +--> [(swift_outbox)] --> [Kafka swift events]
                                                                          |
                                                                          +--> [clearing-simulator] (pacs.008 out / pacs.002 in; OIDC CC; ADR-0104 D4; flag-gated; MT103→ISO20022)
+                                                                         |
+                                                                         +--> [account-service] (GET account standing before an MT103 release; mTLS 8443; own M2M identity; read-only)
 
 [treasury-service] --(Kafka openbank.treasury.payments, treasury.payment.released.v1; treasury-only Write ACL)--> [swift-service]
     --> [(swift_institution_transfers + swift_outbox, one transaction per transition)]
@@ -362,6 +364,8 @@ the same rule sepa-payment, domestic-payment and fx-service use.
 - **sanctions-service unreachable** (after retry, timeout and circuit breaker): fails closed. The
   message stays `VALIDATED` and a MEDIUM `SCREENING_UNAVAILABLE` case is opened. An unknown or
   missing status parses as ESCALATED, which blocks.
+- **Screening flagged as incomplete** (`truncated`, #15724): the message stays `VALIDATED` with a HIGH
+  case for a person. A BLOCK stays a BLOCK.
 
 **STRIDE**
 - **Tampering / elevation:** a sanctioned beneficiary can no longer be paid by sending MT103 to this
@@ -422,3 +426,21 @@ The worker Deployments are not API Service endpoints. Their worker-specific ingr
 
 The new egress policy of `factoring-service` names the `payments` namespace, but only for the
 `transaction-service` pods on 8443. It opens no path to this service, whose own ingress policy is unchanged.
+
+## 2026-12-24 — Debtor standing before an MT103 release (#15724, ADR-0374)
+
+New outbound edge: swift-service reads one account at account-service over mTLS as
+`service-account-openbank-swift`. No new inbound edge, secret, role or Kafka topic.
+
+- **Tampering:** an MT103 is claimed for the scheme only after an explicit answer that the ordering customer's account is ACTIVE and may be debited. Any other answer, including an error, an unknown account and a contradictory response, sends nothing. An MT103 must name the account it debits.
+- **Repudiation:** a rejection and its status event commit in one transaction. The rejection is one conditional update that applies only while the message is `VALIDATED` and unclaimed, so a message that may have been sent is never recorded as refused. An operator's acknowledgement or rejection is conditional in the same way: under a row lock it applies only while the status is the one the operator saw and no scheme claim is open.
+- **Spoofing:** a 404 is read as an unknown account only with the code `ACCOUNT_NOT_FOUND`. A 404 from a wrong route or a proxy is no answer: the message waits and is checked again.
+- **Information disclosure:** every refusal has one fixed reason, so it does not reveal a restriction or an unknown account. Exhausted retries have a separate technical reason, which says nothing about the account. Logs and metric labels carry no account id and no restriction detail.
+- **Denial of service:** without account-service no MT103 is released. Messages wait `VALIDATED`, are checked at most three more times within about 7 minutes and are then rejected unsent. A message older than 15 minutes is rejected without another check, so a stopped sweep leaves none open once it runs again. A message is stored together with its first retry time, so a crash cannot leave it outside the schedule. `SwiftDebtorStandingUnavailable` and `SwiftDebtorStandingExhausted` report it.
+- **Elevation of privilege:** account-service's policy grants this identity `account.read` and no other account action. Policy tests cover the grant and the denials.
+- **Unsent submission:** the claim is cleared only when the failure proves that nothing was sent, in one write with the next retry time. The message is then submitted again within the same bounded retry or rejected. Any other failure keeps the claim.
+- **Held message:** an MT103 that may have been sent has no automatic end. `SwiftMessageDispatchHeld` reports it after 15 minutes. It is resolved by a manual database change that needs evidence from the scheme and two people (05-operations).
+- **Residual risk:** the account can change between the answer and the submission. The check is the last step before the claim, so the window is one database write and the start of the scheme call. Settlement booking does not repeat the check, because a sent message must be booked.
+- **Evidence:** `SwiftDebtorStandingRetryIT`, `AccountStandingAdapterTest`, `AccountStandingPactConsumerTest`.
+
+Bank-own transfers (pacs.009) debit no customer account and do not use this check.

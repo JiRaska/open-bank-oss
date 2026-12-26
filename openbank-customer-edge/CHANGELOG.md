@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.24.1](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.24.0...customer-edge-v1.24.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **customer-edge:** keep a known merge when party-service does not answer ([#20593](https://github.com/JiRaska/open-bank-oss/issues/20593)) ([44ed654](https://github.com/JiRaska/open-bank-oss/commit/44ed6546a789daaf31a1e80af38041b481c8158a)), refs [#20396](https://github.com/JiRaska/open-bank-oss/issues/20396) [#20600](https://github.com/JiRaska/open-bank-oss/issues/20600)
+
+## [1.24.0](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.23.0...customer-edge-v1.24.0) (2026-12-26)
+
+
+### Features
+
+* **customer-edge:** publish the supported app versions before sign-in ([#20402](https://github.com/JiRaska/open-bank-oss/issues/20402)) ([e624698](https://github.com/JiRaska/open-bank-oss/commit/e624698e53f177482a09df2815a8b6cef79b56c9))
+
 ## [1.23.0](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.22.1...customer-edge-v1.23.0) (2026-12-26)
 
 

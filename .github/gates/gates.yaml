@@ -477,12 +477,36 @@ gates:
       programs in four directories with a required ordering (data before bundles; regenerate before
       commit before check, because two checkers restore their subject to HEAD on failure). #3771
       regenerated none of the three and red-gated main. This gate holds the single entrypoint's
-      inventory to the generators that actually exist, in both directions.
+      inventory to the generators that actually exist, in both directions, and the push filter of
+      derived-artefact-autoheal.yml to the sources that inventory declares.
     review_after: '2027-02-22'
     min_subjects: 40
     selftest_exempt: "is-a-test-suite - the run: IS the entrypoint's own --selftest"
     run: |
       bash .github/scripts/regen-derived.sh --selftest
+
+  - id: regen-derived-inputs
+    name: "every file a generator opens is a declared source in regen-derived.sh (enforced)"
+    group: lint
+    mode: enforced
+    budget_seconds: 120   # 20 s wall locally on 2026-12-25; runs the Python generators over a copy of the tree
+    min_subjects: 14      # 16 generators traced on 2026-12-25
+    rationale: >-
+      The declared sources decide which generators a branch reruns, whether the merge train
+      regenerates, and whether derived-artefact-autoheal starts after a merge. The column was
+      hand-kept: on 2026-12-25 seven of sixteen generators read files it did not name, and the
+      autoheal did not start when openbank-infra/aws changed, which left main stale and stopped the
+      merge train. This gate measures the reads instead of trusting the list. Shell generators and the
+      one with a network source are printed as not traced.
+    review_after: '2027-06-30'
+    selftest: python3 .github/scripts/regen_derived_scope.py --self-test
+    selftest_expect: pass
+    selftest_inputs:
+      - .github/scripts/regen_derived_scope.py
+      - .github/scripts/regen-derived.sh
+      - .github/workflows/derived-artefact-autoheal.yml
+    run: |
+      python3 .github/scripts/regen_derived_scope.py --trace
 
   # The shell probes this repo keeps getting wrong, each held to a known-positive AND a
   # known-negative. The run: IS the self-test; the whole file is the falsification harness.

@@ -326,7 +326,9 @@ class McpClientConnectScaTest {
         val link = if (operation == "payment") {
             linking(requestId = id).copy(amount = "10.00", currency = "CZK", creditorIban = "CZ00")
         } else {
-            linking(requestId = id).copy(reference = id)
+            // A consent signature covers the reference and no payload hash.
+            val sha = "d".repeat(64).takeUnless { purpose == ScaPurpose.CONSENT_GRANT }
+            linking(requestId = id, sha = sha).copy(reference = id)
         }
         return command(link).copy(purpose = purpose, scope = psd2Scope)
     }

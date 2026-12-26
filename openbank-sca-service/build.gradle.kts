@@ -45,6 +45,8 @@ dependencies {
     testImplementation(libs.testcontainers)
     testImplementation(libs.testcontainers.junit)
     testImplementation(libs.testcontainers.postgresql)
+    // OlderImageFlywayHistoryIT runs Flyway outside Quarkus, whose bootstrap would install this plugin.
+    testRuntimeOnly("org.flywaydb:flyway-database-postgresql")
     // sca-events-out Kafka emitter is switched to in-memory connector in tests.
     testImplementation(libs.smallrye.reactive.messaging.inmemory)
     // Consumer-driven contract for this service's outbound money-path call (issue #8345).

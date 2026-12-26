@@ -13,6 +13,7 @@ import com.openbank.libs.fincrime.ScreeningRole
 import com.openbank.swift.application.port.out.AmlCasePort
 import com.openbank.swift.application.port.out.OpenAmlCaseCommand
 import com.openbank.swift.application.port.out.SanctionsScreeningPort
+import com.openbank.swift.application.port.out.ScreenedName
 import com.openbank.swift.application.port.out.ScreeningUnavailableException
 import com.openbank.swift.domain.model.SwiftMessage
 import jakarta.enterprise.context.ApplicationScoped
@@ -42,6 +43,8 @@ enum class SwiftScreeningVerdict {
  *  - REVIEW → [SwiftScreeningVerdict.HOLD] + a HIGH AML case;
  *  - sanctions-service unreachable → [SwiftScreeningVerdict.HOLD] + a MEDIUM case (fail closed);
  *  - a blank debtor or beneficiary name → [SwiftScreeningVerdict.HOLD] (never screened as "nobody");
+ *  - a screening that sanctions-service did not finish (`truncated`) → [SwiftScreeningVerdict.HOLD], also
+ *    when the status is CLEAR; a BLOCK stays a BLOCK;
  *  - CLEAR  → [SwiftScreeningVerdict.RELEASE].
  */
 @ApplicationScoped
@@ -66,7 +69,7 @@ class SwiftSanctionsScreening(
         // old key — which would replay a stale CLEAR after a list update or a name change. Same
         // shape as sdd's CollectionScreeningGate.
         val attempt = "swift-${message.id}-${Ids.randomId()}"
-        val results = try {
+        val screened = try {
             subjects.map { (name, role) ->
                 screeningPort.screen(name, role, "$attempt:${role.name.lowercase()}")
             }
@@ -75,17 +78,30 @@ class SwiftSanctionsScreening(
             openCaseQuietly(message, AmlCaseSeverity.MEDIUM, ALERT_SCREENING_UNAVAILABLE, ex.message, null)
             return SwiftScreeningVerdict.HOLD
         }
-        val decision = ScreeningPolicy.decide(results)
+        return verdict(message, screened)
+    }
+
+    private suspend fun verdict(message: SwiftMessage, screened: List<ScreenedName>): SwiftScreeningVerdict {
+        val decided = ScreeningPolicy.decide(screened.map { it.result })
+        // An unfinished screening clears nobody, whatever its status says.
+        val unfinished = decided == ScreeningDecision.CLEAR && screened.any { it.truncated == true }
+        val decision = if (unfinished) ScreeningDecision.REVIEW else decided
         if (decision != ScreeningDecision.CLEAR) {
-            val nonClear = results.filter {
-                it.status != ScreeningMatchStatus.CLEAR && it.status != ScreeningMatchStatus.WHITELISTED
+            val found = screened.filter {
+                it.truncated == true ||
+                    (
+                        it.result.status != ScreeningMatchStatus.CLEAR &&
+                            it.result.status != ScreeningMatchStatus.WHITELISTED
+                        )
             }
             openCaseQuietly(
                 message,
                 if (decision == ScreeningDecision.BLOCK) AmlCaseSeverity.CRITICAL else AmlCaseSeverity.HIGH,
                 ALERT_SANCTIONS_HIT,
-                nonClear.joinToString("; ") { "${it.role}:${it.status}:${it.score}" },
-                nonClear.firstNotNullOfOrNull { it.matchedEntity },
+                found.joinToString("; ") { (result, truncated) ->
+                    "${result.role}:${result.status}:${result.score}" + if (truncated == true) ":UNFINISHED" else ""
+                },
+                found.firstNotNullOfOrNull { it.result.matchedEntity },
             )
         }
         return when (decision) {

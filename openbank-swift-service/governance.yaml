@@ -14,6 +14,9 @@ lineage:
     - serviceName: transaction-service
       relationType: api
       description: creates
+    - serviceName: account-service
+      relationType: api
+      description: reads
 databaseLineage:
   ownedDatabases:
     - openbank_swift
