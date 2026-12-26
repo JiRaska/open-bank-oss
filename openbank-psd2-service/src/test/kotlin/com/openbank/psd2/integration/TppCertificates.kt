@@ -6,16 +6,24 @@ package com.openbank.psd2.integration
 
 import com.openbank.libs.testing.mtls.ListenerMaterial
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
+import java.net.Socket
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.KeyStore
+import java.security.Principal
+import java.security.PrivateKey
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.util.Base64
 import java.util.UUID
+import java.util.concurrent.ConcurrentLinkedQueue
+import javax.net.ssl.KeyManager
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLEngine
 import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509ExtendedKeyManager
+import javax.net.ssl.X509KeyManager
 
 /** Throwaway certificates made with the JDK's own keytool; nothing is committed. */
 object TppCertificates {
@@ -34,7 +42,7 @@ object TppCertificates {
         Files.newInputStream(file).use { load(it, password.toCharArray()) }
     }
 
-    private const val ALIAS = "tpp"
+    const val ALIAS = "tpp"
 }
 
 /**
@@ -81,6 +89,9 @@ class TppListenerMaterial : QuarkusTestResourceLifecycleManager {
         private const val SERVER_PROPERTY = "openbank.psd2.it.tpp-server"
         private const val PEM_LINE = 64
 
+        /** Subjects of the client certificates handed to a TLS handshake, in order. */
+        val PRESENTED = ConcurrentLinkedQueue<String>()
+
         /** [UNTRUSTED] claims the authorised TPP's identifier: only the issuer tells the two apart. */
         private fun subject(name: String): String {
             val id = if (name == OTHER) "PSDCZ-CNB-ITOTHER" else FakeTppRegistryRestClient.AUTHORIZED_TPP
@@ -104,7 +115,33 @@ class TppListenerMaterial : QuarkusTestResourceLifecycleManager {
                     },
                 )
             }
-            return SSLContext.getInstance("TLSv1.3").apply { init(keys.keyManagers, trust.trustManagers, null) }
+            return SSLContext.getInstance("TLSv1.3").apply {
+                init(
+                    arrayOf<KeyManager>(AlwaysPresents(keys.keyManagers.single() as X509KeyManager)),
+                    trust.trustManagers,
+                    null,
+                )
+            }
         }
     }
+}
+
+/**
+ * Presents the certificate whatever issuers the server names. The JDK's own key manager withholds one
+ * the server would not trust, and the server would then only see a client without a certificate.
+ */
+private class AlwaysPresents(private val keys: X509KeyManager) : X509ExtendedKeyManager() {
+    override fun chooseEngineClientAlias(types: Array<String>?, issuers: Array<Principal>?, engine: SSLEngine?) =
+        TppCertificates.ALIAS
+
+    override fun chooseClientAlias(types: Array<String>?, issuers: Array<Principal>?, socket: Socket?) =
+        TppCertificates.ALIAS
+
+    override fun getClientAliases(type: String?, issuers: Array<Principal>?) = arrayOf(TppCertificates.ALIAS)
+    override fun getServerAliases(type: String?, issuers: Array<Principal>?): Array<String>? = null
+    override fun chooseServerAlias(type: String?, issuers: Array<Principal>?, socket: Socket?): String? = null
+    override fun getCertificateChain(alias: String?): Array<X509Certificate>? = keys.getCertificateChain(alias)
+        ?.also { TppListenerMaterial.PRESENTED += it.first().subjectX500Principal.name }
+
+    override fun getPrivateKey(alias: String?): PrivateKey? = keys.getPrivateKey(alias)
 }

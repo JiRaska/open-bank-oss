@@ -29,6 +29,7 @@ import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.TestProfile
 import io.restassured.RestAssured.given
 import io.restassured.response.ValidatableResponse
+import io.smallrye.faulttolerance.api.CircuitBreakerMaintenance
 import jakarta.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -77,8 +78,13 @@ class AisRealUpstreamIT {
     @Inject
     lateinit var dataSource: DataSource
 
+    @Inject
+    lateinit var breakers: CircuitBreakerMaintenance
+
+    /** The outage tests open the gateways' circuit breakers; the next test must not inherit that. */
     @BeforeEach
     fun freshDay() {
+        breakers.resetAll()
         STATE.clear()
         sql("DELETE FROM ais_access")
     }
@@ -165,6 +171,23 @@ class AisRealUpstreamIT {
         }
 
         assertThat(count("SELECT count(*) FROM ais_access")).isZero()
+    }
+
+    @Test
+    fun `an open circuit breaker is the same neutral 503, without asking the upstream`() {
+        STATE["down"] = "true"
+        // Each read is three attempts and the breaker opens on the tenth.
+        repeat(4) { read("/v1/accounts/$ACCOUNT/balances", OWN).statusCode(503) }
+        STATE.clear()
+
+        read("/v1/accounts/$ACCOUNT/balances", OWN).statusCode(503)
+            .body("tppMessages[0].code", equalTo("SERVICE_UNAVAILABLE"))
+        assertThat(STATE).doesNotContainKey("data.read")
+        assertThat(count("SELECT count(*) FROM ais_access")).isZero()
+
+        // The upstream was healthy all along: only the breaker stood in the way.
+        breakers.resetAll()
+        read("/v1/accounts/$ACCOUNT/balances", OWN).statusCode(200)
     }
 
     @Test

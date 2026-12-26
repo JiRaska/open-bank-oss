@@ -60,6 +60,7 @@ class TppCertificateIdentityIT {
     @BeforeEach
     fun noReadsYet() {
         AisRealUpstreamIT.STATE.clear()
+        TppListenerMaterial.PRESENTED.clear()
     }
 
     @Test
@@ -119,6 +120,13 @@ class TppCertificateIdentityIT {
 
         assertThatThrownBy { get(untrusted, "https", BALANCES, spoof = true) }.isInstanceOf(IOException::class.java)
         assertThat(AisRealUpstreamIT.STATE).doesNotContainKey("data.read")
+        // Refused although it was shown, not because the client kept it back.
+        assertThat(TppListenerMaterial.PRESENTED).isNotEmpty()
+            .allSatisfy { assertThat(it).contains("CN=${TppListenerMaterial.UNTRUSTED}") }
+
+        // The same client code with a trusted certificate gets through, so the listener was up.
+        val trusted = client(TppListenerMaterial.sslContext(TppListenerMaterial.AUTHORIZED))
+        assertThat(get(trusted, "https", BALANCES).statusCode()).isEqualTo(200)
     }
 
     private fun client(context: SSLContext): HttpClient =
