@@ -105,7 +105,68 @@ Opakovaný submit se stejným `idempotencyKey` vrátí stávající zprávu. `40
 
 ### MT103 zadržená po možném odeslání do schématu
 
-Před předáním MT103 schématu služba zapíše `scheme_dispatched_at`. Zpráva ve stavu `VALIDATED` s tímto sloupcem už mohla být odeslána. Znovu se neodesílá. `GET /api/v1/swift/{id}` vrací `schemeDispatchedAt`. Porovnej ji se záznamem schématu. Sloupec vymaž jen tehdy, když schéma prokáže, že zprávu nikdy nedostalo. Selhání, které prokáže, že nic neodešlo, například odmítnuté spojení, claim vymaže, aby šlo zprávu odeslat později.
+Před předáním MT103 schématu služba zapíše `scheme_dispatched_at`. Zpráva ve stavu `VALIDATED` s tímto sloupcem už mohla být odeslána. Služba ji sama neodešle, neodmítne ani nezaúčtuje a `ack` i `reject` odpovídají 409. Po 15 minutách se spustí `SwiftMessageDispatchHeld`. `GET /api/v1/swift/{id}` vrací `schemeDispatchedAt`.
+
+Pro tento stav zatím není žádná akce v API. Končí jen ruční změnou v databázi a ta vyžaduje **důkaz od schématu a dva lidi**: tiket s id zprávy, písemnou odpovědí nebo výpisem schématu, schvalovatelem a tím, kdo změnu provede.
+
+```sql
+-- swift-service-db, read-only.
+SELECT id, transaction_reference, currency, amount_minor_units, value_date, created_at, scheme_dispatched_at,
+       booking_redrive_stopped_at, booking_redrive_stop_reason, booking_proven_at
+FROM swift_messages
+WHERE message_type = 'MT103' AND status = 'VALIDATED' AND scheme_dispatched_at IS NOT NULL
+ORDER BY scheme_dispatched_at;
+```
+
+**1. Zeptej se schématu.** Hledej v jeho výpisu podle reference, částky a data, nebo se zeptej jeho obsluhy. „Zatím není ve výpisu“ nic nedokazuje. Že zpráva nedorazila, dokáže jen výpis za celou dobu po `scheme_dispatched_at` nebo písemná odpověď. Nikdy neposílej znovu, abys to zjistil.
+
+**2. Zapiš odpověď.** Pro příkaz (a) musí být `booking_redrive_stopped_at` NULL; je-li vyplněné, použij místo něj transakci uvedenou níže. Spusť právě jeden z těchto dvou příkazů jako vlastník aplikace a čekej `UPDATE 1`. Při `UPDATE 0` přestaň a řádek přečti znovu. (a) platí, když schéma zprávu přijalo; (b), když ji odmítlo nebo prokazatelně nemá.
+
+**Před (a) ověř, že zákazníkovi ještě nebylo nic strženo.** Najdi `swift-settlement-<messageId>` v transaction-service (dotaz v [runbooku 0032](https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#swift-outbound-booking), krok 1) a na účtu příkazce hledej od `scheme_dispatched_at` dál odepsání s touto částkou, měnou nebo referencí pod jakýmkoli jiným klíčem, včetně ručních zápisů v účetní knize. Oba výsledky zapiš do tiketu. Existuje-li odepsání pod jiným klíčem, nespouštěj (a) a nemaž zarážku: vyřeš to s finančním oddělením. Důvod zarážky nedokazuje, že nikdo nezaúčtoval ručně.
+
+```sql
+-- (a) The scheme ACCEPTED it.
+UPDATE swift_messages
+SET status = 'SENT', booking_first_due_at = scheme_dispatched_at, booking_clock_covered = TRUE,
+    updated_at = now(), version = version + 1
+WHERE id = '<messageId>' AND message_type = 'MT103' AND status = 'VALIDATED'
+  AND scheme_dispatched_at < now() - interval '15 minutes';
+
+-- (b) The scheme REJECTED it, or PROVABLY has no such message.
+UPDATE swift_messages
+SET scheme_dispatched_at = NULL, debtor_standing_next_at = now()
+WHERE id = '<messageId>' AND message_type = 'MT103' AND status = 'VALIDATED'
+  AND scheme_dispatched_at < now() - interval '15 minutes';
+```
+
+**3. Dokonči ji.**
+
+- Po (a) zprávu během několika minut zaúčtuje opakování zaúčtování, pod obvyklým klíčem a bez volání schématu. Ověř stav `COMPLETED` a vyplněné `booking_proven_at`. Jinak pokračuj podle [runbooku 0032](https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#swift-outbound-booking). Ruční změna nepublikuje událost `SENT`; `COMPLETED` se publikuje jako obvykle.
+- Po (b), pokud je zapnuté odesílání do schématu i opakování kontroly účtu, zprávu do minuty převezme plánovač, a protože je starší než 15 minut, odmítne ji neodeslanou s důvodem `TECHNICAL_ERROR` a publikuje událost. Ověř stav `REJECTED`. Je-li jedno z nich vypnuté (`SWIFT_SCHEME_SUBMISSION_ENABLED`, `SWIFT_DEBTOR_STANDING_RETRY_ENABLED`), plánovač neběží: zavolej místo toho `POST /api/v1/swift/{id}/reject` s neutrálním důvodem. Zákazník pak může platbu zadat znovu jako novou.
+
+**Je-li `booking_redrive_stopped_at` vyplněné,** zaúčtování se po (a) nespustí. S důvodem `operator-ack` nebo `operator-reject` patří zarážka u zprávy `VALIDATED` k rozhodnutí operátora, které bylo odmítnuto. Samotné tyto dva důvody neznamenají, že je bezpečné zarážku smazat: někdo mohl později zaúčtovat ručně a krok S1 runbooku 0032 pak nic nezmění ani nezaznamená tiket. Zarážku smaž jen tehdy, když je důvod jeden z těchto dvou, `booking_proven_at` je NULL a kontrola odepsání výše nenašla nic pod jiným klíčem. Ve všech ostatních případech ji nech a postupuj podle [runbooku 0032](https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#swift-outbound-booking). Je to jediná výjimka z jeho pravidla zastavenou zprávu znovu nespouštět. Obě změny proveď v jedné transakci, pod jedním schválením:
+
+```sql
+-- Expect UPDATE 1 from BOTH statements. Otherwise run ROLLBACK instead of COMMIT.
+BEGIN;
+
+UPDATE swift_messages
+SET booking_redrive_stopped_at = NULL, booking_redrive_stop_reason = NULL
+WHERE id = '<messageId>' AND booking_redrive_stop_reason IN ('operator-ack', 'operator-reject')
+  AND booking_proven_at IS NULL AND booking_waived_at IS NULL;
+
+UPDATE swift_messages
+SET status = 'SENT', booking_first_due_at = scheme_dispatched_at, booking_clock_covered = TRUE,
+    updated_at = now(), version = version + 1
+WHERE id = '<messageId>' AND message_type = 'MT103' AND status = 'VALIDATED'
+  AND scheme_dispatched_at < now() - interval '15 minutes';
+
+COMMIT; -- ROLLBACK; unless both returned UPDATE 1
+```
+
+**Zadrženou zprávu nelze odeslat znovu.** Plánovač nikdy neodešle zprávu starší než 15 minut. Vždy nastav oba sloupce jako v (b): s `debtor_standing_next_at` NULL by zprávu nic nepřevzalo.
+
+Selhání, které prokáže, že nic neodešlo, například odmítnuté spojení nebo otevřený circuit breaker, není zadržení. Claim se vymaže a další kontrola se naplánuje jedním zápisem, takže se zpráva zkontroluje a odešle znovu v rámci omezeného opakování níže. Zůstane-li schéma nedostupné, zpráva se odmítne s `TECHNICAL_ERROR`. Každé jiné selhání, například timeout, claim ponechá.
 
 ## Testy & pokrytí
 
@@ -187,3 +248,42 @@ obnoví před expirací; bez této volby by proces dál předkládal ten starý,
 neodmítla, zatímco všechny signály expirace měřily obnovený Secret a hlásily zelenou. Po obnově
 se nový certifikát použije do hodiny, bez restartu. Gate `tls-certificate-reload` hlídá, aby
 žádná taková konfigurace nevypadla.
+
+## Kontrola účtu plátce před odesláním MT103 (#15724)
+
+Těsně před odesláním MT103 do schématu se služba zeptá account-service
+(`GET /api/v1/accounts/{accountId}`, mTLS na 8443, vlastní strojová identita), zda lze účet plátce
+zatížit.
+
+| Odpověď | Výsledek |
+|---|---|
+| ACTIVE a `standing.mayDebit = true` | Zpráva se zabere a odešle. |
+| `standing.mayDebit = false`, jiný stav než ACTIVE nebo neznámý účet (404 s kódem `ACCOUNT_NOT_FOUND`) | `REJECTED`, důvod `PAYMENT_NOT_EXECUTED`. Neodesláno, nezaúčtováno. |
+| Žádná použitelná odpověď: nedostupná služba, jakékoli jiné 404, neúplná odpověď, neaktuální data o omezeních | Zůstává `VALIDATED`, neodeslaná, a kontrola se opakuje. |
+
+`SwiftDebtorStandingRetryScheduler` opakuje kontrolu po 1, 2 a 4 minutách
+(`openbank.swift.debtor-standing-retry.*`), včetně sankčního screeningu. Po poslední, asi po 7
+minutách, je zpráva `REJECTED` s důvodem `TECHNICAL_ERROR` a zákazník může platbu zadat znovu.
+Stejně, už bez další kontroly, skončí zpráva starší než 15 minut, například když plánovač stál.
+`PAYMENT_NOT_EXECUTED` nikdy neříká, proč účet nelze zatížit. Výsledky počítá metrika `openbank_swift_debtor_standing_total{outcome}`. Alarmy: `SwiftDebtorStandingUnavailable`
+a `SwiftDebtorStandingExhausted`. První se spustí při druhé chybějící odpovědi, asi 3 minuty po první, tedy
+dřív než dojde k odmítnutí.
+
+**Pořadí nasazení:** politika account-service, která dává `service-account-openbank-swift` akci
+`account.read`, musí běžet dřív než tato verze swift-service. Bez ní je každé čtení účtu zamítnuto a každá
+MT103 skončí asi po 7 minutách jako `REJECTED` s důvodem `TECHNICAL_ERROR`. Při návratu nechte oprávnění
+v platnosti, dokud neskončí poslední pod této verze.
+
+Tuto verzi nasaď až ve chvíli, kdy běží account-service s #20383 a je ověřeno, že pro běžný účet vrací
+`mayDebit=true`. Do té doby ji nenasazuj.
+
+Pořadí se sanctions-service: nejdřív verze swift-service, která čte `truncated`, potom verze
+sanctions-service, která ho posílá.
+
+MT103 se ukládá rovnou s časem prvního opakování (`debtor_standing_next_at`, za 5 minut), takže zprávu,
+jejíž zpracování se přerušilo, třeba restartem, převezme stejný plánovač. Zpráva `VALIDATED` s NULL
+čeká z jiného důvodu, nebo je starší než tato kontrola, a plánovač ji nikdy nevezme. Zpráva s vyplněným `scheme_dispatched_at` se
+nekontroluje, neopakuje ani neodmítá. Vlastní převody banky (pacs.009) nezatěžují účet zákazníka a
+nekontrolují se.
+
+MT103 bez `orderingCustomerAccountId` je odmítnuta se stavem 400.

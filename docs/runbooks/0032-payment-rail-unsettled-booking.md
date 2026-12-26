@@ -630,7 +630,8 @@ Then the remedy depends on step 1:
 **Re-drive command (exhausted message).** Four-eyes, like the stop: a ticket records the message id,
 the step 1 result that justifies it, the approver and the executor (two different people), and the
 executor runs the statement only after the approver has signed off on the ticket. Never re-arm a stopped
-message: a stop means someone is remediating it by hand. This re-arms the sweep's bookkeeping for one message and
+message: a stop means someone is remediating it by hand (one exception, with its own checks:
+[MT103 held after a possible scheme send](../../openbank-swift-service/src/main/resources/docs/05-operations.en.md#mt103-held-after-a-possible-scheme-send)). This re-arms the sweep's bookkeeping for one message and
 touches nothing else: never `booking_first_due_at`, `booking_proven_at` or `booking_transaction_id`,
 and never a message another pod holds. The sweep then picks it up within a minute, under the same key.
 

@@ -101,7 +101,7 @@ Idempotence je na **úrovni payloadu**, ne hlavičky: klient dodává `idempoten
 - `POST /api/v1/swift/{id}/ack` — tělo `{ "ackRef": "ACKREF…" }`. Přepne zprávu na `ACKNOWLEDGED` a nastaví `ackReceivedAt`. Chráněno `@Authorize(action = "swift.acknowledge", resource = "#id")` (OPA, ADR-0034).
 - `POST /api/v1/swift/{id}/reject` — tělo `{ "reason": "…" }`. Přepne na `REJECTED` a zaznamená `rejectionReason`.
 
-Oba vracejí aktualizovanou `SwiftMessage`; `404` při neznámém id; `409`, pokud zpráva není ve stavu vhodném pro ack/reject (dle OpenAPI).
+Oba vracejí aktualizovanou `SwiftMessage`; `404` při neznámém id; `409`, pokud se zpráva od přečtení změnila, mohla už odejít do schématu (`VALIDATED` s vyplněným `schemeDispatchedAt`), nebo se právě znovu zkouší její zaúčtování. Nic se pak nezapíše; zprávu načtěte znovu.
 
 ## Dotaz na stav — `GET /api/v1/swift/status/{status}`
 

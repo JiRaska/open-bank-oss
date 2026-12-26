@@ -1,0 +1,79 @@
+{
+  "consumer": {
+    "name": "openbank-swift-service"
+  },
+  "interactions": [
+    {
+      "description": "GET the ordering customer's account with its standing before an MT103 is released",
+      "providerStates": [
+        {
+          "name": "an account owned by a known party exists"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/accounts/11111111-2222-4333-8444-555555555555"
+      },
+      "response": {
+        "body": {
+          "id": "11111111-2222-4333-8444-555555555555",
+          "standing": {
+            "mayDebit": true
+          },
+          "status": "ACTIVE"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "GET the standing of an ordering customer's account that does not exist",
+      "providerStates": [
+        {
+          "name": "no account exists for the requested account"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/accounts/7d7d7d7d-0000-4000-8000-7d7d7d7d7d7d"
+      },
+      "response": {
+        "body": {
+          "code": "ACCOUNT_NOT_FOUND"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 404
+      }
+    },
+    {
+      "description": "GET the ordering customer's account with no M2M identity is refused",
+      "providerStates": [
+        {
+          "name": "no valid M2M identity is presented"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/accounts/11111111-2222-4333-8444-555555555555"
+      },
+      "response": {
+        "status": 401
+      }
+    }
+  ],
+  "metadata": {
+    "pact-jvm": {
+      "version": "4.7.7"
+    },
+    "pactSpecification": {
+      "version": "3.0.0"
+    }
+  },
+  "provider": {
+    "name": "openbank-account-service"
+  }
+}
