@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: dispute-service
     app.kubernetes.io/part-of: dispute
   annotations:
-    openbank.tech/policy-checksum: "38b943822ca53244"
+    openbank.tech/policy-checksum: "f2c058eff58a2262"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
