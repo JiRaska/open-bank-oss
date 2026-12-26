@@ -1536,6 +1536,7 @@ public abstract class com/openbank/libs/persistence/outbox/AbstractPanacheOutbox
 	public fun claimProcessable (ILjava/time/Duration;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun countProcessable (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	protected final fun getClock ()Ljava/time/Clock;
+	public fun getDeadRetentionExempt ()Z
 	protected final fun getEntityClass ()Ljava/lang/Class;
 	protected fun getMaxAttempts ()I
 	public fun getRetentionLabel ()Ljava/lang/String;
@@ -1562,7 +1563,7 @@ public final class com/openbank/libs/persistence/outbox/OutboxSentRetentionJob {
 	public field clock Ljava/time/Clock;
 	public field metrics Lcom/openbank/libs/observability/DomainMetrics;
 	public field targets Ljakarta/enterprise/inject/Instance;
-	public fun <init> (ZJII)V
+	public fun <init> (ZJIIZJ)V
 	public final fun getClock ()Ljava/time/Clock;
 	public final fun getMetrics ()Lcom/openbank/libs/observability/DomainMetrics;
 	public final fun getTargets ()Ljakarta/enterprise/inject/Instance;

@@ -3552,6 +3552,7 @@ public final class com/openbank/libs/persistence/outbox/ClaimFencedOutboxReposit
 	public static fun claimProcessable (Lcom/openbank/libs/persistence/outbox/ClaimFencedOutboxRepositoryV2;ILjava/time/Duration;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun claimWithTokens$default (Lcom/openbank/libs/persistence/outbox/ClaimFencedOutboxRepositoryV2;ILjava/time/Duration;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static fun countProcessable (Lcom/openbank/libs/persistence/outbox/ClaimFencedOutboxRepositoryV2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun getDeadRetentionExempt (Lcom/openbank/libs/persistence/outbox/ClaimFencedOutboxRepositoryV2;)Z
 	public static fun getRetentionLabel (Lcom/openbank/libs/persistence/outbox/ClaimFencedOutboxRepositoryV2;)Ljava/lang/String;
 	public static fun getSentRetentionExempt (Lcom/openbank/libs/persistence/outbox/ClaimFencedOutboxRepositoryV2;)Z
 	public static synthetic fun markClaimFailed$default (Lcom/openbank/libs/persistence/outbox/ClaimFencedOutboxRepositoryV2;Lcom/openbank/libs/persistence/outbox/OutboxClaim;Ljava/lang/String;Ljava/time/Instant;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
@@ -3745,6 +3746,7 @@ public final class com/openbank/libs/persistence/outbox/OutboxRepository$Default
 }
 
 public abstract interface class com/openbank/libs/persistence/outbox/OutboxRepositoryV2 : com/openbank/libs/persistence/outbox/OutboxRepository, com/openbank/libs/persistence/outbox/SentOutboxRetention {
+	public fun getDeadRetentionExempt ()Z
 	public abstract fun markSentBatch (Ljava/util/Collection;Ljava/time/Instant;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun markSentBatch$default (Lcom/openbank/libs/persistence/outbox/OutboxRepositoryV2;Ljava/util/Collection;Ljava/time/Instant;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public abstract fun oldestProcessableAge (Ljava/time/Instant;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -3756,6 +3758,7 @@ public abstract interface class com/openbank/libs/persistence/outbox/OutboxRepos
 public final class com/openbank/libs/persistence/outbox/OutboxRepositoryV2$DefaultImpls {
 	public static fun claimProcessable (Lcom/openbank/libs/persistence/outbox/OutboxRepositoryV2;ILjava/time/Duration;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun countProcessable (Lcom/openbank/libs/persistence/outbox/OutboxRepositoryV2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun getDeadRetentionExempt (Lcom/openbank/libs/persistence/outbox/OutboxRepositoryV2;)Z
 	public static fun getRetentionLabel (Lcom/openbank/libs/persistence/outbox/OutboxRepositoryV2;)Ljava/lang/String;
 	public static fun getSentRetentionExempt (Lcom/openbank/libs/persistence/outbox/OutboxRepositoryV2;)Z
 	public static synthetic fun markSentBatch$default (Lcom/openbank/libs/persistence/outbox/OutboxRepositoryV2;Ljava/util/Collection;Ljava/time/Instant;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
@@ -3769,6 +3772,7 @@ public final class com/openbank/libs/persistence/outbox/OutboxRetention {
 	public static final field DEFAULT_SENT_DAYS J
 	public static final field INSTANCE Lcom/openbank/libs/persistence/outbox/OutboxRetention;
 	public final fun deriveLabel (Ljava/lang/String;)Ljava/lang/String;
+	public final fun purgeDeadUntilShort (Lcom/openbank/libs/persistence/outbox/OutboxRepositoryV2;Ljava/time/Duration;IILjava/time/Instant;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun purgeSentUntilShort (Lcom/openbank/libs/persistence/outbox/SentOutboxRetention;Ljava/time/Duration;IILjava/time/Instant;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 

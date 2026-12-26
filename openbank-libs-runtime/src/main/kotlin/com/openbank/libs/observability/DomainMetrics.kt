@@ -434,12 +434,12 @@ class DomainMetrics {
     }
 
     /**
-     * Increment each time a scheduled outbox gauge refresh (backlog or dead-letter count) fails to
+     * Increment each time a scheduled outbox gauge refresh (backlog, dead-letter or oldest age) fails to
      * read the database. The gauge keeps its last good value, so this counter is the only signal
      * that the reading has gone stale: alert on `increase(...)`, not on the gauge.
      *
      * @param service service name
-     * @param gauge   which gauge failed to refresh (`backlog` or `dead_lettered`)
+     * @param gauge   which gauge failed to refresh (`backlog`, `dead_lettered` or `oldest_age`)
      */
     fun outboxGaugeRefreshFailed(service: String, gauge: String) {
         counter("openbank.outbox.gauge_refresh_failed", "service", service, "gauge", gauge)
@@ -447,14 +447,14 @@ class DomainMetrics {
 
     /**
      * Register the outbox backlog gauge — the single most important operational signal
-     * (ADR-0077): processable (PENDING + FAILED) rows not yet relayed to the broker. A
+     * (ADR-0077): rows not yet relayed to the broker. A
      * rising backlog means money/events are stuck. Call **once at startup** with a supplier
      * that reads the count cheaply (e.g. `SELECT count(*) ... WHERE status IN (...)`); the
      * registry samples the supplier on scrape. Re-registration with the same name+tag is a
      * no-op, so it is safe to call from a `@Startup` observer.
      *
      * @param service  service name (e.g. `ledger`, `sepa-payment`)
-     * @param backlog  cheap supplier of the current processable row count
+     * @param backlog  cheap supplier of the current unsent, non-DEAD row count
      */
     fun registerOutboxBacklog(service: String, backlog: () -> Number) {
         reg()?.let { r ->
@@ -497,7 +497,7 @@ class DomainMetrics {
 
     /**
      * Register the outbox **oldest-row age** gauge (ADR-0327 D10): seconds since `created_at` of
-     * the oldest row eligible for dispatch right now, 0 when nothing is eligible. This is the
+     * the oldest unsent, non-DEAD row (claimed or backing off included), 0 when there is none. The
      * signal finding 7 of that ADR lacked — a backlog of 99 rows that are three days old never
      * trips `openbank_outbox_backlog > 100`, and does trip `OutboxOldestRowStale`.
      *
