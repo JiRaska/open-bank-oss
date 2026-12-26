@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.3](https://github.com/JiRaska/open-bank-oss/compare/incentive-service-v0.9.2...incentive-service-v0.9.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **incentive:** take the customer reservation party from the verified scope ([#20261](https://github.com/JiRaska/open-bank-oss/issues/20261)) ([88dad80](https://github.com/JiRaska/open-bank-oss/commit/88dad80b2e0230a7ecf1f24cfb91f3533b794f71))
+
 ## [0.9.2](https://github.com/JiRaska/open-bank-oss/compare/incentive-service-v0.9.1...incentive-service-v0.9.2) (2026-12-15)
 
 

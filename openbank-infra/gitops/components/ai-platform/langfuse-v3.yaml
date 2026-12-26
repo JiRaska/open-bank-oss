@@ -155,7 +155,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: langfuse-web
-          image: docker.io/langfuse/langfuse:4.101.0@sha256:4992628a2ba61e49224819c66a7de2aac7a0c7255ee51e1023ee492480ca0a47
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-langfuse@sha256:c1bce5010579b9b2532721dd47bd01dfb9291448656ae38366cb34d1e62edb07
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -290,7 +290,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: langfuse-worker
-          image: docker.io/langfuse/langfuse-worker:4.101.0@sha256:870d9eda1a14f7667a13c2078a966a5968e932ac156f23651737d488a7729a85
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/langfuse/langfuse-worker@sha256:9fda713583df1b903b9c8c3652a26e9a1a0a8a382ab3c29b178eb3aa6c2b1349
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

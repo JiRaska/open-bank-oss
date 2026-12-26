@@ -5,6 +5,7 @@
 package com.openbank.libs.security
 
 import com.openbank.libs.governance.StaffIdentity
+import io.quarkus.security.identity.SecurityIdentity
 import org.eclipse.microprofile.jwt.JsonWebToken
 
 /**
@@ -35,6 +36,10 @@ object StaffIdentities {
         val amr = claimStrings(jwt.getClaim<Any?>(AMR_CLAIM))
         return StaffIdentity(account = account, personId = personId, strongAuth = amr.any { it in SECOND_FACTOR_AMR })
     }
+
+    /** The person id of a request identity; `null` when it is not a JWT or the claim cannot be read. */
+    fun personOf(identity: SecurityIdentity): String? =
+        runCatching { from(identity.principal as? JsonWebToken).person }.getOrNull()
 
     /**
      * Normalises a claim to strings. SmallRye JWT hands back `jakarta.json` values (a `JsonString`

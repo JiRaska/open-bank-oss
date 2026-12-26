@@ -38,6 +38,9 @@ import com.openbank.sca.domain.model.DeviceDecisionType
 import com.openbank.sca.domain.model.DeviceRevocationRefusal
 import com.openbank.sca.domain.model.DynamicLinkingData
 import com.openbank.sca.domain.model.EnrolledDevice
+import com.openbank.sca.domain.model.MAX_AMOUNT_INTEGER_DIGITS
+import com.openbank.sca.domain.model.MAX_AMOUNT_LENGTH
+import com.openbank.sca.domain.model.REQUEST_LINKED_PURPOSES
 import com.openbank.sca.domain.model.ReservedNamespace
 import com.openbank.sca.domain.model.ScaChallenge
 import com.openbank.sca.domain.model.ScaMethod
@@ -45,6 +48,7 @@ import com.openbank.sca.domain.model.ScaPurpose
 import com.openbank.sca.domain.model.ScaStatus
 import com.openbank.sca.domain.model.canonicalAmount
 import com.openbank.sca.domain.model.dynamicLinkingPayload
+import com.openbank.sca.domain.model.signedByApproval
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import org.eclipse.microprofile.config.inject.ConfigProperty
@@ -212,13 +216,19 @@ class ScaService(
         // saving one nobody can ever complete (#8432).
         val method = command.preferredMethod ?: ScaMethod.PUSH_NOTIFICATION
         if (method in UNDELIVERABLE_METHODS) throw ScaMethodNotDeliverableException(method)
+        requireBoundedAmount(command)
         requireApprovalLinking(command)
         requireMcpConnectLinking(command)
         requireDeviceRevocationLinking(command)
         // After the shape checks: a malformed request is a 400 whoever sends it.
         requireInitiateScope(command)
+        // After the scope: a consumer that may not raise this purpose is told that first.
+        requireSignedRequestLinking(command)
         val ttlSeconds = 300L
-        val idempotencyKey = buildIdempotencyKey(command, method)
+        // An approval is stored as it is signed: the text a device reads back is the text it signs.
+        val linking = command.dynamicLinkingData
+            ?.let { if (command.purpose == ScaPurpose.APPROVAL) it.signedByApproval() else it }
+        val idempotencyKey = buildIdempotencyKey(command.copy(dynamicLinkingData = linking), method)
 
         idempotencyStore.get(idempotencyKey)?.let { existingId ->
             // Only replay an idempotent challenge while it is still actionable. A rapid
@@ -242,7 +252,7 @@ class ScaService(
             purpose = command.purpose,
             method = method,
             expiresAt = now.plusSeconds(ttlSeconds),
-            dynamicLinkingData = command.dynamicLinkingData,
+            dynamicLinkingData = linking,
             redirectUrl = command.redirectUrl,
             createdAt = now,
             onBehalfOfPartyId = command.onBehalfOfPartyId,
@@ -671,6 +681,29 @@ class ScaService(
         else -> checkNotNull(STATIC_PUSH_MESSAGES[purpose]) { "no push message for $purpose" }
     }
 
+    /** Before any arithmetic, and for every purpose: no longer amount can be stored either. */
+    private fun requireBoundedAmount(command: InitiateScaCommand) {
+        val length = command.dynamicLinkingData?.amount?.length ?: return
+        require(length <= MAX_AMOUNT_LENGTH) { "amount must be at most $MAX_AMOUNT_LENGTH characters" }
+    }
+
+    /**
+     * A challenge carries only fields its purpose signs: approvalRequestId and payloadSha256 belong
+     * to [REQUEST_LINKED_PURPOSES].
+     *
+     * One exception: a CONSENT_GRANT may repeat its `reference` as approvalRequestId, because its
+     * signature covers the reference.
+     */
+    private fun requireSignedRequestLinking(command: InitiateScaCommand) {
+        if (command.purpose in REQUEST_LINKED_PURPOSES) return
+        val dl = command.dynamicLinkingData ?: return
+        val id = dl.approvalRequestId
+        val signedAsReference = command.purpose == ScaPurpose.CONSENT_GRANT && id == dl.reference
+        require(dl.payloadSha256 == null && (id == null || signedAsReference)) {
+            "approvalRequestId and payloadSha256 are not signed by a ${command.purpose} challenge"
+        }
+    }
+
     /**
      * An APPROVAL challenge that is not bound to an approval request and its frozen payload would
      * be a bare "I signed something" — exactly what dynamic linking exists to prevent. Refused at
@@ -690,12 +723,16 @@ class ScaService(
         // A payment approval signs amount, currency and creditor in canonical form (see
         // approvalLinkingPayload): all three or none, and an amount that has a canonical form.
         val dl = requireNotNull(command.dynamicLinkingData)
-        if (dl.amount != null) {
-            require(!dl.currency.isNullOrBlank() && !dl.creditorIban.isNullOrBlank()) {
+        // The canonical form of an approval has no document or card segment.
+        require(listOfNotNull(dl.documentSha256, dl.ceremonyId, dl.cardId, dl.cardAction).isEmpty()) {
+            "APPROVAL challenge carries no document or card linking"
+        }
+        if (dl.amount != null || dl.currency != null || dl.creditorIban != null) {
+            require(dl.amount != null && !dl.currency.isNullOrBlank() && !dl.creditorIban.isNullOrBlank()) {
                 "a payment APPROVAL challenge needs amount, currency and creditorIban together"
             }
             require(runCatching { canonicalAmount(dl.amount) }.isSuccess) {
-                "amount must be a decimal with at most two fractional digits"
+                "amount must be a decimal with at most $MAX_AMOUNT_INTEGER_DIGITS integer and two fractional digits"
             }
         }
     }
@@ -715,12 +752,35 @@ class ScaService(
         ) {
             throw ScaInitiateScopeViolationException(command.purpose)
         }
+        requirePsd2InitiateScope(command)
         val scope = command.scope as? ConsumerScope.Reserved ?: return
         if (scope.namespace != ReservedNamespace.MCP_CONNECT) return
         val id = command.dynamicLinkingData?.approvalRequestId
         if (command.purpose !in scope.namespace.purposes || id == null || !scope.namespace.isWellFormed(id)) {
             throw ScaInitiateScopeViolationException(command.purpose)
         }
+    }
+
+    /**
+     * #15016: psd2-service raises only challenges of its own namespace, and nobody else raises one.
+     * The operation in the id must match the purpose, and a consent challenge must repeat the id as
+     * `reference`: that is the field a CONSENT_GRANT signature covers.
+     */
+    private fun requirePsd2InitiateScope(command: InitiateScaCommand) {
+        val dl = command.dynamicLinkingData
+        val id = dl?.approvalRequestId
+        val inNamespace = id?.startsWith(ReservedNamespace.PSD2.prefix) == true
+        val isPsd2 = command.scope == ConsumerScope.Reserved(ReservedNamespace.PSD2)
+        if (!isPsd2 && !inNamespace) return
+        val matches = isPsd2 &&
+            id != null &&
+            ReservedNamespace.PSD2.isWellFormed(id) &&
+            when (command.purpose) {
+                ScaPurpose.CONSENT_GRANT -> id.startsWith("psd2-consent:") && dl.reference == id && dl.amount == null
+                ScaPurpose.APPROVAL -> id.startsWith("psd2-payment:") && dl.amount != null
+                else -> false
+            }
+        if (!matches) throw ScaInitiateScopeViolationException(command.purpose)
     }
 
     /**

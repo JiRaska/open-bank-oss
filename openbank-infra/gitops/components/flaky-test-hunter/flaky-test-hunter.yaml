@@ -27,7 +27,7 @@ spec:
         app.kubernetes.io/part-of: flaky-test-hunter
       annotations:
         # Generated with the bundle: subPath mounts require a pod rollout on policy changes.
-        openbank.tech/policy-checksum: "d902dc3fe0fa09e8"
+        openbank.tech/policy-checksum: "c4a74d022d13484b"
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -46,7 +46,7 @@ spec:
           env:
             - name: SNAPSHOT_REF
               value: main
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-ci-runner@sha256:9f227805610d42bb0f3ace66248c7aba271c78fe6f0e8c5e26fc5d9ca53a32f9
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-ci-runner@sha256:46d2a1f5841c5c37acfb38f3a04cc0d2721a93fee6d31d64f5a17572af472e07
           command: [/bin/bash, -ec]
           args:
             - |
@@ -199,7 +199,7 @@ spec:
             periodSeconds: 30
         # The PR-path gate queries this pod's agents-only policy bundle over localhost:8181.
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.23.3
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
           imagePullPolicy: IfNotPresent
           args:
             - run

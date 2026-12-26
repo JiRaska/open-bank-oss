@@ -27,20 +27,14 @@ deploy_holds:
   # when ANY GitOps pin of a held service differs from it (whole tree, not only the PR diff); a hold
   # without one is reported, not failed. Changing it is an owner approval: review it as one.
   services:
-    openbank-card-processing-service:
-      issue: "#13231"
-      reason: "Automatic ledger posting re-drive must wait for verified provider-wide idempotency protection."
-      release_condition: "The provider V22 migration is committed and its registry, partition triggers and cross-date idempotency checks are verified; the owner explicitly approves re-driving the existing clearing backlog."
-      approved_image: 'openbank-card-processing-service:sandbox-5cc84e19@sha256:d18fdaa8b58dd824bb7828b4c129d3ad8b56fbe657ea48f7fb3525084850af0f'
-    # Migrated from deploy branches (issue #11503). Entries inherited from deploy PR #12948
-    # recorded no reason and were released; money-path services carry a staged wave entry in
-    # their place. Every entry with its own issue, reason or release condition is kept.
-    openbank-lending-service:
-      all_of:
-      - issue: '#11503'
-        reason: 'Staged release wave 2b after wave 1 healthy. Replaces the inherited #12948 hold, which recorded no reason; money-path images are released in waves of at most 12, matching one reconcile tick.'
-        release_condition: 'Wave 1 (non-money-path) has deployed and stayed healthy for 24h: Argo Synced/Healthy, no new restarts or 5xx alerts on the released services. Wave 2a has then met the same condition. Remove the wave 2b entries in one reviewed change.'
-      approved_image: 'openbank-lending-service:sandbox-7f966f31@sha256:9c0a06e63cccbf2c13c4dd77e908cb4bbc06145cf212f22951e34e228524cb4a'
+    openbank-domestic-payment:
+      issue: "#15724"
+      reason: "Images built from 128bf95a3c or later read account standing from account-service before submission. That answer is verified in sandbox first"
+      release_condition: "In sandbox, the deployed account-service answers a read of a normal active account with standing.mayDebit = true, and the evidence is recorded on #15724. Remove this entry in its own reviewed change"
+    openbank-balance-service:
+      issue: "#15724"
+      reason: "Images built from 6fdae8a0aa or later read account standing from account-service before a direct credit. That answer is verified in sandbox first"
+      release_condition: "In sandbox, the deployed account-service answers a read of a normal active account with standing.mayCredit = true, and the evidence is recorded on #15724. Remove this entry in its own reviewed change"
 # ---------------------------------------------------------------------------------------
 # Conventional Commits — the vocabulary (mirrors CONTRIBUTING.md, authoritative here).
 # ---------------------------------------------------------------------------------------
@@ -248,7 +242,7 @@ change_requirements:
       - "every declared day-close participant is waited for by the ledger, with the same principal, and reported by its service (ADR-0342 D2)"
     gate: close-participants-declared
     enforced: advisory
-    target_enforce_date: "2027-01-17"   # ADR-0342: enforce once billing and lending participants have landed through it
+    target_enforce_date: "2027-03-31"   # ADR-0342; moved 2026-12-23: billing and lending ARE declared (gate green: 4 participants, 0 findings) but LEDGER_CLOSE_PARTICIPANTS_MODE still defaults to shadow and #13167 is open — "landed through it" (a real day-close waited on them) is not yet demonstrable
     ci_producer: ".github/scripts/check-close-participants.py"
   kafka_acl_coverage_deployed:
     detect: ["channel config of each service's application.yaml/properties AT its gitops sandbox image pin, plus its msg-override ConfigMap, vs the KafkaUser ACLs and KafkaTopic CRs under openbank-infra/gitops"]
@@ -648,7 +642,7 @@ change_requirements:
     # non-nullable field is a real replay break. A ruling plus a 40-finding burn-down is not three
     # days of work, and leaving the date would have failed EVERY PR in the repo via
     # gate-graduation-guard rather than failing this rule.
-    target_enforce_date: "2026-12-31"   # ADR-0144; moved 2026-11-01: replay ruling and measured finding burn-down still pending
+    target_enforce_date: "2027-03-31"   # ADR-0144; moved 2026-12-23: the replay ruling (is an added non-nullable field a real replay break?) is still an owner decision and the 40-finding burn-down has not started — the 2026-11-01 note's own logic applies: leaving the date fails EVERY PR via gate-graduation-guard
     # GRADUATION EVIDENCE, CORRECTED 2026-09-05 by a second-agent replay. The first pass
     # recorded "0 findings on 20 commits"; both numbers were wrong and the verdict inverted.
     # Replaying TODAY'S checker as an imported module over the REAL population — the 22 commits
@@ -846,8 +840,6 @@ change_requirements:
         reason: "Issue creation through SafeHttpClient (GitHubIssueAdapter, ADR-0320), not a @RegisterRestClient; draft.ticket is the charter's only write (ADR-0387 S4)."
       - edge: "openbank-fetch-broker->openbank-vuln-intel-watcher:api"
         reason: "MCP JSON-RPC over plain java.net.http (BrokerWebFetchAdapter, POST /mcp), not a per-target @RegisterRestClient; the gitops env FETCH_BROKER_MCP_URL is the witness (ADR-0408 D4)."
-      - edge: "openbank-vuln-intel-watcher->github:api"
-        reason: "Issue create/comment through SafeHttpClient (GitHubIssueAdapter, ADR-0320), not a @RegisterRestClient; draft.ticket is the charter's only write (ADR-0408 D4)."
       - edge: "openbank-document-service->openbank-document-renderer:api"
         reason: "HttpPdfRenderAdapter POSTs HTML to /render through plain java.net.http.HttpClient, not a per-target @RegisterRestClient; the document-service Deployment env WEASYPRINT_URL=http://document-renderer.documents.svc:8200 is the independent witness (ADR-0162 D3)."
       - edge: "openbank-copilot-service->openbank-balance-service:api"
@@ -954,7 +946,7 @@ change_requirements:
       - "test added/updated for new behavior"
     gate: version-bump
     enforced: advisory
-    target_enforce_date: "2026-12-31"   # ADR-0144; moved 2026-10-01: no diff-aware test-added detector exists (#11692)
+    target_enforce_date: "2027-03-31"   # ADR-0144; moved 2026-12-23: #11692 (diff-aware test-added detector) re-verified still open today; the redefine-to-coverage-ratchet option recorded in blocked_on is an undecided rule change
     blocked_on: "the version-bump half is effectively covered by release-please + check-app-version-override.sh; 'test added for new behavior' has no automated diff-aware detector (not yet written) — may get redefined to lean on the coverage ratchet gate instead of a literal test-added check"
   release_scope_mismatch:
     # Release-please requires BOTH a releasing type and a package path outside its
@@ -1032,7 +1024,10 @@ change_requirements:
     enforced: advisory
     # Moved 2026-09-30 -> 2026-12-31 (#11683): re-measured 2026-10-01 at 185 occurrences (still
     # growing); retirement needs a ruling on the ~170 keys the enforced ratchet never reads.
-    target_enforce_date: "2026-12-31"   # ADR-0144
+    # Moved 2026-12-31 -> 2027-03-31 (#9020): #11683 is still open and the owner ruling per key
+    # family (retire this gate vs widen the enforced kafka-dotted-key-ratchet) is still pending —
+    # the gates.yaml `verified` note of 2026-10-17 records the same blocker as current.
+    target_enforce_date: "2027-03-31"   # ADR-0144
     # RE-MEASURED 2026-09-05, and this note had gone stale in exactly the way it warns about.
     # Both issues it sequences on are CLOSED (#3928, #3931), and the count is not 16:
     # `check-dotted-mp-messaging-keys.sh --enforce` reports 171 occurrences today.
@@ -1110,7 +1105,7 @@ change_requirements:
       - "test added/updated for new behavior"
     gate: version-bump
     enforced: advisory
-    target_enforce_date: "2026-12-31"   # ADR-0144; moved 2026-10-01: no diff-aware test-added detector exists (#11692)
+    target_enforce_date: "2027-03-31"   # ADR-0144; moved 2026-12-23: same gap as service_code_change — #11692 re-verified still open today
     blocked_on: "the version.txt==package.json half is already enforced (check-admin-ui-version-sync.sh, ci.yml); 'test added for new behavior' has no automated detector, same gap as service_code_change"
   admin_ui_docs_currency:
     # Documentation must stay current. Any change to a process or an admin-ui
@@ -1672,10 +1667,10 @@ four_eyes:
                                          # caller today and stays human-only") — see the guardrail note below before adding
                                          # any further verb here.
     - grant                             # consent: create a new TPP<->customer data-access consent (renamed from consent.create,
-                                         # issue #938 follow-up). Confirmed no M2M caller (consent-service's own rego: "consent.grant
-                                         # and consent.revoke are NOT granted to M2M clients").
-    - revoke                            # consent: operator-initiated revocation of a customer's active consent. Confirmed no M2M caller
-                                         # (same rego note as consent.grant above).
+                                         # issue #938 follow-up). Has M2M callers, each confined by consent-service's own rego
+                                         # and code; the four_eyes_enforcement allowlist lists them.
+    - revoke                            # consent: operator-initiated revocation of a customer's active consent. Has M2M callers
+                                         # (same note as consent.grant above).
     - sweep                             # transaction: move a duplicate party's balance to the surviving party during an
                                          # identity merge (ADR-0179). Confirmed no M2M caller — POST /transactions/merge-sweep
                                          # is a NEW endpoint introduced with this verb, admits only ROLE_OPERATOR/ROLE_ADMIN
@@ -1848,6 +1843,7 @@ four_eyes:
       - service-account-openbank-services                          # delegation grant-accept, document-signing (#3734)
       - service-account-openbank-pension                           # ADR-0335: scope is DATA, see scoped_sca_consumers
       - service-account-openbank-keycloak-mcp                      # ADR-0385 D3: connect ceremony only, see scoped_sca_consumers
+      - service-account-openbank-psd2                              # #15016: XS2A consent/payment ceremony only, see scoped_sca_consumers
     # ADR-0397 D2 / #16324: Balance revokes an expired, unconsumed legal permit only after its OWN
     # maker/checker release (ROLE_LEGAL_SUPERVISOR requests, a different ROLE_LEGAL_APPROVER
     # approves), so the four eyes already happened upstream; a second human gate here would park
@@ -1899,7 +1895,7 @@ four_eyes_enforcement:
       reason: "clearingBatch.settle: no admin-ui checker workbench for the clearing approval queue and no maker retry with X-Approval-Id."
     openbank-consent-service:
       expires: "2027-03-10"
-      reason: "consent.grant/revoke are granted to machines (service-consent-m2m-marketing, service-consent-m2m-credit, edge-service-consent); enforcing would park those automated flows. Needs four_eyes.exemptions for the verified identities."
+      reason: "consent.grant/revoke are granted to machines (service-consent-m2m-marketing, service-consent-m2m-credit, edge-service-consent, service-consent-psd2); enforcing would park those automated flows. Needs four_eyes.exemptions for the verified identities."
     openbank-delegation-service:
       expires: "2027-03-10"
       reason: "delegation.revoke/disclosure.release/reserve.release are granted to the edge M2M identity (edge-service-delegation) and the service wires no shared ApprovalStore; enforcing would 503 or park customer self-service."
@@ -1982,11 +1978,48 @@ admin_elevation:
     - legal.case.browse
     - legal.case.inspect
     - legal.case.timeline.inspect
+    - legal.restriction.inspect
     - account.protected.read
+    - account.protected.queue
+    - account.protected.status
+    - account.protected.partyStatus
+    - account.protected.client-document-inventory   # ids, kinds and times; no content
+  # Only a WRITE elevation reaches these. An action granted to an elevatable role must be in exactly
+  # one of the three lists: the policy refuses an unlisted one. Two-person rules in the services
+  # still apply.
+  write_actions:
+    - legal.inbox.extract
+    - legal.inbox.assign
+    - legal.inbox.court-notice.attest
+    - legal.receipt.classify
+    - legal.reply.draft
+    - legal.reply.approve                # final once sent; the maker can never approve
+    - legal.reply.withdraw
+    - legal.reply.requeue
+    - legal.court-notification.draft
+    - legal.case.create
+    - legal.case.assign
+    - legal.case.instrument.revise
+    - legal.restriction.propose
+    - legal.restriction.confirm
+    - account.protected.request
+    - account.protected.client-document
+    - account.protected.notice
+    - account.protected.propose
+    - account.protected.establish
+    - account.protected.withdraw
+    - account.protected.withdrawDecide
+    - account.protected.redesignationRequest
+    - account.protected.redesignate
+    - account.protected.redesignationDecide
+    - balance.legal.release.request
+    - balance.legal.release.approve
   # Refused even under an elevation: tipping-off and AML surfaces. OPEN QUESTION for the owner
   # (ADR-0406 "Open questions"): keep excluded, or admit under a separate, stricter elevation.
   excluded_actions:
     - legal.court-notification.unmatched.read
+    # Irreversible, and one person is enough: compliance or counsel acts under their own role.
+    - account.protected.client-document-erase
 
 # ---------------------------------------------------------------------------------------
 # Staff step-up authentication (ADR-0399, proposed; #16327). A listed action is allowed only when
@@ -2068,7 +2101,12 @@ coverage:
     enforced: advisory                  # weekly advisory runs are live; blocking flip pending sustained >=70%
     # Moved 2026-09-30 -> 2026-12-31 (#11684): pitest run 36545321433 (2026-09-29) has balance
     # 69.7% and sepa-payment 69.6% below 70, ledger at 70.0; not "sustained".
-    target_enforce_date: "2026-12-31"   # ADR-0144
+    # Moved 2026-12-31 -> 2027-03-31 (#9020): run 50604527847 (2026-12-20) still has SIX
+    # services below 70 — psd2 33, clearing 54, billing 60, balance 61, settlement 61,
+    # account 64. Four of them are the thin-domain modules wired into the matrix only on
+    # 2026-12-10, so the rollout itself reset the sustained-score clock. Leaving the date
+    # would fail every PR in the repo via gate-graduation-guard from 2027-01-01.
+    target_enforce_date: "2027-03-31"   # ADR-0144
     ci_producer: .github/workflows/pitest.yml
     # Current state (2026-12-10): all 28 money-path modules have pitest configuration and a place
     # in the weekly matrix; check-pitest-money-path-coverage.py's EXCLUDED is empty, making the
@@ -2106,11 +2144,11 @@ coverage:
     # So the flip is blocked by FIVE services, not four, and the two the record has been
     # pointing at for a month are no longer among them. Read the weekly run before quoting a
     # number here; these move.
-    blocked_on: "blocking flip requires each service to sustain >=70% mutation kill score on the weekly run; balance 60, interest 60, ledger 63, sanctions 69 and sepa-payment 69 are below it as of run 33289385445 (2026-08-30)"
+    blocked_on: "blocking flip requires each service to sustain >=70% mutation kill score on the weekly run; psd2 33, clearing 54, billing 60, balance 61, settlement 61 and account 64 are below it as of run 50604527847 (2026-12-20) — interest, ledger, sanctions and sepa-payment have since cleared (92, 85, 78, 90)"
   dast:
     tool: "OWASP ZAP API scan (zaproxy/action-api-scan), authenticated, OpenAPI-driven"   # ADR-0030 D3, #12097
     enforced: advisory                  # FINDINGS are report-only; a NON-SCAN (no token, never ready, 0 ops, >=95% 401/403) fails the run
-    target_enforce_date: "2026-12-31"   # revisit once findings are triaged via the D1 lifecycle
+    target_enforce_date: "2027-03-31"   # moved 2026-12-23: weekly scans green (last scheduled run 2026-12-20) and no DAST finding issue is open, but the D1-lifecycle decision on what the enforce flip changes for a report-only findings lane is unmade, and readiness attestations are being re-verified under the #9020 horizon watch
     ci_producer: .github/workflows/dast-zap-baseline.yml
     # Scope decision (2026-07-07, issue #265 D3): customer-edge is the true internet-facing edge
     # (ADR-0065) but is a gitops-only Rollout/proxy with no Gradle module or image build in this
@@ -4395,6 +4433,16 @@ scoped_sca_consumers:
     purposes: [MCP_CLIENT_CONNECT]
     approval_request_prefix: "mcp-connect:"
     adr: ADR-0385
+  # #15016 — psd2-service: the PSU's approval of a third party's consent (`psd2-consent:<id>`) or
+  # payment (`psd2-payment:<id>`). sca-service refuses it any other challenge to raise
+  # (requirePsd2InitiateScope) or spend (ConsumerScope), and refuses `psd2-` ids to everyone else.
+  - principal: service-account-openbank-psd2
+    # No scaChallenge.read: it also opens every party's pending list, with amounts and creditors.
+    # psd2-service learns the outcome from consume (SCA_CHALLENGE_PENDING until the PSU decides).
+    actions: [scaChallenge.initiate, scaChallenge.consume]
+    purposes: [APPROVAL, CONSENT_GRANT]
+    approval_request_prefix: "psd2-"
+    adr: ADR-0335
 
 # ADR-0335 D5/D6 — scoped payment initiators. Same shape as scoped_sca_consumers: the policy
 # (gen-domestic-payment-opa-bundle.sh, sdd_rest_ext.rego) reads `principal`, `service` and
@@ -4545,8 +4593,10 @@ product_ir_authoring_parity:
     - "IrLintContractTest calls the catalog lint endpoint used by the Studio JSON editor for every committed IR and checks both canonical bytes and revision hash"
     - "the Studio form surface is declared PENDING until product-catalog has a draft-from-form path (phase 6)"
   gate: product-ir-authoring-parity
-  enforced: advisory
-  target_enforce_date: "2026-12-31"   # ADR-0144; CLI+MCP surfaces in scope since phase 5a, Studio joins in phase 6
+  # Enforced for every surface that exists. The Studio form surface is only printed as PENDING: it does
+  # not fail the gate, and it needs its own parity test when a draft-from-form path lands.
+  enforced: enforce
+  enforced_since: "2026-12-24"
   ci_producer: ".github/scripts/check-product-ir-authoring-parity.py"
 
 product_ir_formal_properties:
@@ -4624,7 +4674,7 @@ product_bearing_services:
     - "every service whose migrations declare a catalog product reference column is listed under services or not_product_bearing"
   gate: product-revision-pinned
   enforced: advisory
-  target_enforce_date: "2026-12-31"   # ADR-0144; enforce once lending and card-issuance have each decided pinned or out of scope
+  target_enforce_date: "2027-03-31"   # ADR-0144; moved 2026-12-23: lending and card-issuance are both still adoption: pending in product_bearing_services (measured today — neither has a pin_column migration), so the enforce condition is unchanged and unmet
   ci_producer: ".github/scripts/check-product-revision-pinned.py"
 
 realm_devci_artifact_parity:
@@ -4972,9 +5022,12 @@ security_sensitive_paths:
       - "src/main/kotlin/**/*LedgerClient*.kt"
       - "src/main/kotlin/**/*PaymentService*.kt"
       - "src/main/kotlin/**/*PaymentConfirmation*.kt"
+      - "src/main/kotlin/com/openbank/swift/infrastructure/client/AccountServiceClient.kt"
       - "src/main/kotlin/com/openbank/swift/infrastructure/client/ClearingSimulatorClient.kt"
       - "src/main/kotlin/com/openbank/swift/infrastructure/client/AmlServiceClient.kt"
       - "src/main/kotlin/com/openbank/swift/infrastructure/client/SanctionsServiceClient.kt"
+      - "src/main/kotlin/com/openbank/swift/application/usecase/SwiftSanctionsScreening.kt"
+      - "src/main/kotlin/com/openbank/swift/infrastructure/rest/SwiftResource.kt"
     pii:
       - "src/main/kotlin/**/*Party*.kt"
       - "src/main/kotlin/**/*Customer*.kt"

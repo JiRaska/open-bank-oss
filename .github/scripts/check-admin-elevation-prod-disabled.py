@@ -91,6 +91,8 @@ ALLOW: dict[str, tuple[str, tuple[str, ...]]] = {
     "AdminElevationHttpTest.kt": ("test profile with elevation on", ()),
     "openbank-legal-process-service/src/test/kotlin/com/openbank/legalprocess/elevation/"
     "AdminElevationBootTest.kt": ("starts the packaged service with each label", ()),
+    "openbank-legal-process-service/src/test/kotlin/com/openbank/legalprocess/elevation/"
+    "AdminElevationApprovalHttpTest.kt": ("test profile with elevation and approval on", ()),
 }
 RUNTIME = (
     "@Startup\n@ApplicationScoped\ninternal class AdminElevationSettings(\n",

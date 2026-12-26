@@ -888,6 +888,17 @@ resource "helm_release" "argocd" {
       name  = "repoServer.tolerations[1].effect"
       value = "NoSchedule"
     },
+    # Chart 10.20.12 defaults redis to 8.6.4-alpine, which trivy proves carries 24
+    # CRITICAL/HIGH findings; 8.6.10-alpine (published 2026-12-11) drops that to 9 —
+    # the remaining ones are the alpine-OS tail every alpine image shares (busybox
+    # CVE-2026-124747, CVE-2026-140044, CVE-2026-38754). The eleven fixed CVEs are
+    # the queued argocd-redis tickets of the #20297 bump matrix (local scan of both
+    # tags, linux/amd64, 2026-12-26). Same digest-in-tag pattern as global.image.tag
+    # above: the chart has no digest field, so the tag carries the index digest.
+    {
+      name  = "redis.image.tag"
+      value = "8.6.10-alpine@sha256:5624857f9a20b7d187dcf8d14b2aa7a5e4bf853ffb8658ceb83b6dfa74d6ab22"
+    },
     {
       name  = "redis.nodeSelector.karpenter\\.sh/nodepool"
       value = "stateful"
@@ -964,22 +975,21 @@ resource "helm_release" "argocd" {
 }
 
 # ---------------------------------------------------------------------------
-# ArgoCD root Application (app-of-apps seed). Applied immediately after the
-# ArgoCD Helm chart so that ArgoCD takes ownership of every Application under
-# gitops/apps/ — from this point, all further infra changes flow through git,
-# not direct kubectl (ADR-0027). The manifest is sourced from the repo rather
-# than inlined here so a single `git push` drives both the bootstrap YAML and
-# the Terraform that applies it.
+# ArgoCD root Application (app-of-apps seed): deliberately NOT managed here.
+# root-app.yaml declares automated sync with prune and selfHeal, and its finalizer
+# cascades to every Application. As a kubectl_manifest, an apply could write that
+# sync policy back over a paused root (ignore_changes does not stop the provider),
+# and a replacement would delete it. On a new cluster, run the create-only script
+# openbank-infra/scripts/bootstrap-argocd-root.sh once after this environment.
+#
+# Keep this block: without it, a state that still holds the resource would DESTROY root.
 # ---------------------------------------------------------------------------
-resource "kubectl_manifest" "argocd_root_app" {
-  depends_on = [helm_release.argocd]
+removed {
+  from = kubectl_manifest.argocd_root_app
 
-  # server_side_apply prevents field-manager conflicts on re-apply: ArgoCD uses
-  # SSA internally, so letting Terraform also drive the field with SSA avoids
-  # spurious drift detection on subsequent plan runs.
-  server_side_apply = true
-
-  yaml_body = file("${path.module}/../../../gitops/bootstrap/root-app.yaml")
+  lifecycle {
+    destroy = false
+  }
 }
 
 # ---------------------------------------------------------------------------

@@ -10,6 +10,8 @@ import com.openbank.domestic.application.port.out.AccountStandingLookup
 import com.openbank.libs.fincrime.admission.UnavailableCause
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import java.util.UUID
 
 /**
@@ -20,7 +22,8 @@ import java.util.UUID
 class AccountStandingMappingTest {
     private val mapper = jacksonObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
 
-    private fun lookup(json: String) = mapper.readValue(json, AccountDto::class.java).toStandingLookup()
+    private fun lookup(json: String) =
+        mapper.readValue(json, AccountDto::class.java).toStandingLookup(UUID.fromString(ACCOUNT_ID))
 
     @Test
     fun `an answer without usable standing is unavailable, never may-debit`() {
@@ -38,6 +41,40 @@ class AccountStandingMappingTest {
             lookup("""{"id":"$ACCOUNT_ID",$party,"standing":{"mayDebit":true,"mayCredit":true,"reason":null}}"""),
         )
             .isEqualTo(AccountStandingLookup.Known(UUID.fromString(OWNER_PARTY_ID), true, null))
+    }
+
+    @Test
+    fun `a false that could not be established is unavailable, and an established one is an answer`() {
+        fun restricted(reason: String) = lookup(
+            """{"id":"$ACCOUNT_ID","partyId":"$OWNER_PARTY_ID","standing":{"mayDebit":false,"mayCredit":false,""" +
+                """"reason":"ACCOUNT_FROZEN","restrictionReason":"$reason"}}""",
+        )
+
+        assertThat(restricted("ACCOUNT_RESTRICTION_UNKNOWN"))
+            .isEqualTo(AccountStandingLookup.Unavailable(UnavailableCause.MISSING_DATA))
+        assertThat(restricted("ACCOUNT_RESTRICTED"))
+            .isEqualTo(AccountStandingLookup.Known(UUID.fromString(OWNER_PARTY_ID), false, "ACCOUNT_FROZEN"))
+    }
+
+    @Test
+    fun `an answer about another account is no answer`() {
+        assertThat(
+            lookup("""{"id":"$OWNER_PARTY_ID","partyId":"$OWNER_PARTY_ID","standing":{"mayDebit":true}}"""),
+        ).isEqualTo(AccountStandingLookup.Unavailable(UnavailableCause.MISSING_DATA))
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["CLOSED", "FROZEN", "DORMANT", "PENDING_ACTIVATION"])
+    fun `a status that is known and not ACTIVE refuses even while the restriction is unknown`(status: String) {
+        fun withStatus(value: String) = lookup(
+            """{"id":"$ACCOUNT_ID","partyId":"$OWNER_PARTY_ID","status":"$value","standing":{"mayDebit":false,""" +
+                """"mayCredit":false,"reason":"ACCOUNT_FROZEN","restrictionReason":"ACCOUNT_RESTRICTION_UNKNOWN"}}""",
+        )
+
+        assertThat(withStatus(status))
+            .isEqualTo(AccountStandingLookup.Known(UUID.fromString(OWNER_PARTY_ID), false, "ACCOUNT_$status"))
+        assertThat(withStatus("ACTIVE"))
+            .isEqualTo(AccountStandingLookup.Unavailable(UnavailableCause.MISSING_DATA))
     }
 
     private companion object {

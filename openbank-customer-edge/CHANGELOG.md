@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.24.0](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.23.0...customer-edge-v1.24.0) (2026-12-26)
+
+
+### Features
+
+* **customer-edge:** publish the supported app versions before sign-in ([#20402](https://github.com/JiRaska/open-bank-oss/issues/20402)) ([e624698](https://github.com/JiRaska/open-bank-oss/commit/e624698e53f177482a09df2815a8b6cef79b56c9))
+
+## [1.23.0](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.22.1...customer-edge-v1.23.0) (2026-12-26)
+
+
+### Features
+
+* **customer-edge:** bind the payee check into SEPA payment authentication ([#20347](https://github.com/JiRaska/open-bank-oss/issues/20347)) ([7a9ad11](https://github.com/JiRaska/open-bank-oss/commit/7a9ad117994120e3c9c38f6cf4cf98b06487d979))
+
+
+### Bug Fixes
+
+* **customer-edge:** honour the closed party status on every route ([#20378](https://github.com/JiRaska/open-bank-oss/issues/20378)) ([5e36bc4](https://github.com/JiRaska/open-bank-oss/commit/5e36bc41f3a4155c21b136e075e11b0d60abbfc3))
+* **customer-edge:** read every client amount through one bounded parser ([#20392](https://github.com/JiRaska/open-bank-oss/issues/20392)) ([b046fbb](https://github.com/JiRaska/open-bank-oss/commit/b046fbb95523303e538e96c44d10d2d7e9fbfe22))
+
 ## [1.22.1](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.22.0...customer-edge-v1.22.1) (2026-12-23)
 
 

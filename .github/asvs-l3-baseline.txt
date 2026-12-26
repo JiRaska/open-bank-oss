@@ -115,6 +115,8 @@ V9.1 openbank-infra/gitops/components/mcp/mcp-service.yaml:68: plaintext http://
 V9.1 openbank-infra/gitops/components/mcp/mcp-service.yaml:70: plaintext http:// env value http://balance-service.balances.svc:8103
 V9.1 openbank-infra/gitops/components/mcp/mcp-service.yaml:72: plaintext http:// env value http://transaction-service.payments.svc:8102
 V9.1 openbank-infra/gitops/components/mcp/mcp-service.yaml:74: plaintext http:// env value http://consent-service.consent.svc:8106
+V9.1 openbank-infra/gitops/components/mcp/mcp-service.yaml:287: plaintext http:// env value http://statement-service.statements.svc:8136
+V9.1 openbank-infra/gitops/components/mcp/mcp-service.yaml:289: plaintext http:// env value http://sepa-payment.payments.svc:8115
 V9.1 openbank-infra/gitops/components/observability/holmes-rca.yaml:183: plaintext http:// env value http://holmesgpt-holmes.observability.svc:80
 V9.1 openbank-infra/gitops/components/observability/holmes-rca.yaml:185: plaintext http:// env value http://loki.observability.svc:3100
 V9.1 openbank-infra/gitops/components/observability/cronjob-journey-public-edge.yaml:146: plaintext http:// env value http://kube-prometheus-stack-prometheus.observability.svc:90
@@ -365,6 +367,5 @@ V9.1 openbank-infra/gitops/components/payments/transaction-temporal-workers.yaml
 V9.1 openbank-infra/gitops/components/payments/transaction-temporal-workers.yaml:114: plaintext http:// env value http://balance-service.balances.svc:8103
 V9.1 openbank-infra/gitops/components/payments/transaction-temporal-workers.yaml:118: plaintext http:// env value http://tempo.observability.svc:4317
 V9.1 openbank-infra/gitops/components/vuln-intel-watcher/vuln-intel-watcher.yaml:88: plaintext http:// env value http://openbank-fetch-broker.fetch-broker.svc:8172/mcp
-V9.1 openbank-infra/gitops/components/vuln-intel-watcher/vuln-intel-watcher.yaml:95: plaintext http:// env value http://prometheus-operated.observability.svc:9090
 V9.1 openbank-infra/gitops/components/vuln-intel-watcher/vuln-intel-watcher.yaml:110: plaintext http:// env value http://litellm.ai-platform.svc:4000
 V9.1 openbank-infra/gitops/components/vuln-intel-watcher/vuln-intel-watcher.yaml:128: plaintext http:// env value http://tempo.observability.svc:4317

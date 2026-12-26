@@ -43,6 +43,10 @@ class DeclineReviewRepositoryImpl :
         find("applicationId", applicationId).firstResult<DeclineReviewEntity>().map { it?.let(::toDomain) }
 
     @WithSession
+    override fun hasPending(partyId: UUID): Uni<Boolean> =
+        count("partyId = ?1 and status = ?2", partyId, DeclineReviewStatus.REQUESTED).map { it > 0 }
+
+    @WithSession
     override fun listPending(limit: Int): Uni<List<DeclineReview>> =
         find("status = ?1 order by requestedAt, id", DeclineReviewStatus.REQUESTED)
             .page<DeclineReviewEntity>(0, limit).list<DeclineReviewEntity>().map { rows -> rows.map(::toDomain) }

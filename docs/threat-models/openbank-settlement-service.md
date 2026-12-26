@@ -317,6 +317,16 @@ replacing the former in-memory stub), so settlement state is durable across rest
 
 ## Change log
 
+- **2026-12-26** — **Operator approvals compare persons (#15724, ADR-0374).** V8 adds the nullable
+  `maker_person_id` and `decided_by_person_id` to `settlement_operator_approvals`; both come from the verified
+  token. **STRIDE-E:** a checker who is the maker's person on another account is refused with 403 under the
+  same row lock as the account comparison, and a table CHECK repeats it. The account comparison always
+  applies as well. Residual risk: a side whose token has no person id is compared by account and counted as
+  `decided_without_person`; correct assignment of the id is an identity-administration control.
+  **STRIDE-I:** two pseudonymous staff ids per approval, kept and deleted with the row, 1826 days
+  after it expires (`openbank.settlement.approval-retention-days`); they are neither logged nor returned by
+  the API, and the approval event does not carry them. Rollback: keep the nullable columns; earlier images ignore them.
+
 - **2026-11-11** — **Four-eyes ENFORCED on `settlement.create` (`AUTHZ_FOUR_EYES_ENFORCE=true`, #15748).**
   The slice-10 maker-checker flow (#10041) shipped with the flag off, so every origination still
   ran on one operator (`required_not_enforced`). The Rollout now sets it: an operator's
@@ -583,6 +593,10 @@ The worker Deployments are not API Service endpoints. Their worker-specific ingr
 
 The new egress policy of `factoring-service` names the `payments` namespace, but only for the
 `transaction-service` pods on 8443. It opens no path to this service, whose own ingress policy is unchanged.
+
+## 2026-12-23 — A refused payee credit reverses the debit (#19363)
+
+balance-service now refuses a direct credit when the payee's published standing says `mayCredit` is false. Settlement maps that 422 `ACCOUNT_NOT_CREDITABLE` to a non-retryable activity failure. The workflow reverses the payer debit and rejects the settlement. That reversal credits `settlement-debit-reversal-<id>` for the same amount and currency after `settlement-debit-<id>` landed, so a later standing refusal on the payer cannot block the refund. It does not record `BALANCE_STATE_UNKNOWN`, because the refusal is answered before the credit is applied. A timeout or an unreadable standing stays on the existing unknown-outcome path. No new caller, endpoint, credential, or privilege: the credit still uses the existing balance client.
 
 ## 2026-12-19 — Activity continuations stay on the safe Vert.x context (#18759)
 

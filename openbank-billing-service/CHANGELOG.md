@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.22.2](https://github.com/JiRaska/open-bank-oss/compare/billing-service-v0.22.1...billing-service-v0.22.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **billing,interest:** retry shadow comparisons after an outage ([#20429](https://github.com/JiRaska/open-bank-oss/issues/20429)) ([74dccb6](https://github.com/JiRaska/open-bank-oss/commit/74dccb6efad867738232c36f9b60b45069638418))
+* **billing:** compare a monthly fee next to a monthly capitalisation ([#20331](https://github.com/JiRaska/open-bank-oss/issues/20331)) ([a1ac94e](https://github.com/JiRaska/open-bank-oss/commit/a1ac94e1b2d9e48008572fe4ed7f327739960f04))
+
 ## [0.22.1](https://github.com/JiRaska/open-bank-oss/compare/billing-service-v0.22.0...billing-service-v0.22.1) (2026-12-23)
 
 

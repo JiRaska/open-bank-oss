@@ -193,6 +193,20 @@ gates:
     run: |
       python3 .github/scripts/check-api-call-budgets.py --root .
 
+  - id: testcontainers-public-images
+    name: "hosted Testcontainers images are in the digest-pinned public inventory (#19080)"
+    group: supplychain
+    mode: enforced
+    rationale: "GitHub-hosted pull-request builds cannot depend on Docker Hub authentication. A test image missing from the public inventory is pulled from Docker Hub at test time and fails as a false assertion failure when that registry rate-limits the runner."
+    review_after: "2027-06-22"
+    budget_seconds: 30
+    min_subjects: 40
+    selftest: python3 .github/scripts/check-testcontainers-public-images.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-testcontainers-public-images.py", ".github/testcontainers-public-images.tsv", ".github/scripts/service-ci-steps/prewarm-public-images.sh"]
+    run: |
+      python3 .github/scripts/check-testcontainers-public-images.py --enforce
+
   - id: verification-metadata-additive-check
     name: "Dependabot metadata refresh accepts only additive verification metadata (#15355)"
     group: supplychain
@@ -463,12 +477,36 @@ gates:
       programs in four directories with a required ordering (data before bundles; regenerate before
       commit before check, because two checkers restore their subject to HEAD on failure). #3771
       regenerated none of the three and red-gated main. This gate holds the single entrypoint's
-      inventory to the generators that actually exist, in both directions.
+      inventory to the generators that actually exist, in both directions, and the push filter of
+      derived-artefact-autoheal.yml to the sources that inventory declares.
     review_after: '2027-02-22'
     min_subjects: 40
     selftest_exempt: "is-a-test-suite - the run: IS the entrypoint's own --selftest"
     run: |
       bash .github/scripts/regen-derived.sh --selftest
+
+  - id: regen-derived-inputs
+    name: "every file a generator opens is a declared source in regen-derived.sh (enforced)"
+    group: lint
+    mode: enforced
+    budget_seconds: 120   # 20 s wall locally on 2026-12-25; runs the Python generators over a copy of the tree
+    min_subjects: 14      # 16 generators traced on 2026-12-25
+    rationale: >-
+      The declared sources decide which generators a branch reruns, whether the merge train
+      regenerates, and whether derived-artefact-autoheal starts after a merge. The column was
+      hand-kept: on 2026-12-25 seven of sixteen generators read files it did not name, and the
+      autoheal did not start when openbank-infra/aws changed, which left main stale and stopped the
+      merge train. This gate measures the reads instead of trusting the list. Shell generators and the
+      one with a network source are printed as not traced.
+    review_after: '2027-06-30'
+    selftest: python3 .github/scripts/regen_derived_scope.py --self-test
+    selftest_expect: pass
+    selftest_inputs:
+      - .github/scripts/regen_derived_scope.py
+      - .github/scripts/regen-derived.sh
+      - .github/workflows/derived-artefact-autoheal.yml
+    run: |
+      python3 .github/scripts/regen_derived_scope.py --trace
 
   # The shell probes this repo keeps getting wrong, each held to a known-positive AND a
   # known-negative. The run: IS the self-test; the whole file is the falsification harness.
@@ -1060,6 +1098,23 @@ gates:
       # Also a scheme-less vault-namespace host on port 8200, and a NetworkPolicy admitting 8200 to vault/openbao pods.
       # Declared debt (8200 listener; legacy k8s/base netpol) is checked both ways. 26 self-test cases.
       python3 .github/scripts/check-openbao-tls-only.py --enforce
+
+  - id: root-app-create-only
+    name: "the Argo CD root Application is created once by a script and never managed by OpenTofu"
+    group: gitops
+    budget_seconds: 30
+    mode: enforced
+    min_subjects: 30   # .tf files in the repository
+    rationale: "root-app.yaml declares automated sync with prune and selfHeal, and its finalizer cascades to every Application. An OpenTofu resource for it can switch a paused root back on, or delete it on a replacement; ignore_changes prevents neither."
+    review_after: "2027-06-24"
+    selftest: python3 .github/scripts/check-root-app-create-only.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-root-app-create-only.py"]
+    run: |
+      # Falsified: exit 1 on main (resource, no removed block, no script, README says apply), 0 after.
+      # The second command runs the bootstrap script with the real kubectl against an in-memory API.
+      python3 .github/scripts/check-root-app-create-only.py
+      python3 openbank-infra/scripts/bootstrap_argocd_root_test.py
 
   - id: tofu-image-pull-through
     name: "a tofu-managed image ref is already the ECR pull-through path (else Kyverno makes it a perpetual plan diff)"
@@ -4453,6 +4508,21 @@ gates:
     run: |
       python3 .github/scripts/check-opa-sidecar-bundle-shape.py --enforce
 
+  - id: opa-version-parity
+    name: "OPA install copies and sidecar images match .github/opa-pin.yaml (#19385)"
+    group: gitops
+    mode: enforced
+    rationale: "Four workflows each carried their own OPA version and checksums, and #19323 bumped only one copy. The sidecar tag lives separately in gitops. The pin file is the one source; this gate fails when a workflow download, a checksum, or a sidecar image differs from it."
+    review_after: "2027-06-22"
+    # 22.0s CPU measured on the merge ref (86 self-test fixtures + 88 subjects); the
+    # enumeration grows with the fleet, so the budget carries headroom, not the measurement.
+    budget_seconds: 40
+    min_subjects: 40
+    selftest: python3 .github/scripts/check-opa-version-parity.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-opa-version-parity.py"]
+    run: python3 .github/scripts/check-opa-version-parity.py --enforce
+
   # campaign-service's rollout died on `secrets "campaign-service" is forbidden` (#2872/#2851):
   # the ESO cert-reader Role grants by resourceNames, a HAND-KEPT list, and adding a service to
   # the fleet means editing it while nothing says so. Four of that rollout's five boot failures
@@ -5340,6 +5410,20 @@ gates:
     run: |
       python3 .github/scripts/check-rest-client-async-return-type.py --root .
 
+  - id: no-class-level-authorize
+    name: "No class-level @Authorize (issue #20379, enforced)"
+    group: kotlin
+    mode: enforced
+    rationale: "A class-level @Authorize has no per-method action to decide on: since #20413 the interceptor refuses every call the class covers whose method carries no annotation of its own — a fail-closed 503 for the whole resource once AUTHZ_ENFORCE is true, invisible to ktlint and unit tests. The annotation keeps CLASS as a target only for the interceptor's own binding, which the gate exempts by path. Baseline is empty and stale-checked both ways (fleet measured clean 2026-12-26)."
+    review_after: "2027-06-26"
+    budget_seconds: 30
+    min_subjects: 2200   # 4406 non-test .kt files measured 2026-12-26; half
+    selftest: python3 .github/scripts/check-no-class-level-authorize.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-no-class-level-authorize.py"]
+    run: |
+      python3 .github/scripts/check-no-class-level-authorize.py --root .
+
   - id: unconfined-in-subscribe-and-await
     name: "No Dispatchers.Unconfined inside subscribeAndAwait, baseline-ratcheted (issue #18759, enforced)"
     group: kotlin
@@ -6199,6 +6283,7 @@ gates:
       - ".github/scripts/test-verify-release-evidence-manifest.py"
       - ".github/workflows/release-please.yml"
       - ".github/workflows/verify-release-evidence.yml"
+      - ".github/workflows/backfill-release-evidence.yml"
       - ".github/scripts/release_support_period.py"
     selftest: |
       python3 .github/scripts/check-release-evidence-coverage.py --self-test
@@ -9501,7 +9586,8 @@ gates:
   #   product-ir-purity       ProductIrPurityRule (detekt) is registered and active, and no source
   #                           under com.openbank.libs.product imports I/O, clock, logging or metrics.
   # All three ENFORCED since the end of phase 2 (2026-10-23), as ADR-0352 §8 decides — before any
-  # consumer switches (phase 3). A fourth, product-ir-authoring-parity, starts advisory below.
+  # consumer switches (phase 3). A fourth, product-ir-authoring-parity,
+  # is enforced since 2026-12-24, when all four authoring surfaces that exist were covered.
   - id: product-ir-determinism
     name: "product IR golden set is indexed and deterministic (ADR-0352, enforced)"
     group: kotlin
@@ -9539,19 +9625,19 @@ gates:
   # ProductIrAuthoringParityTest (obp CLI == MCP), and IrLintContractTest (Studio JSON editor's
   # catalog lint endpoint == committed IR). Draft-from-form authoring is reported as pending.
   - id: product-ir-authoring-parity
-    name: "product IR canonical parity across DSL, CLI, MCP and Studio JSON lint (ADR-0352, advisory)"
+    name: "product IR canonical parity across DSL, CLI, MCP and Studio JSON lint (ADR-0352, enforced)"
     group: kotlin
-    mode: advisory
+    mode: enforced
     rationale: "A hash on origin/main is what the catalog may publish (ADR-0352 §7); if two authoring surfaces yield two hashes for one product, the review approved neither. The JVM tests assert runtime parity. This check keeps their scope equal to the committed files and registered surfaces."
     review_after: "2027-03-31"
-    verified: "2026-10-29 — 3 committed reference IRs each have a DSL product and both parity tests. STATIC half: 23 --self-test cases (a missing, disabled, one-sided, comment-only or status-blind surface test each red). Surface half covers lint/compile/simulate/explain plus invalid-IR and unknown-rule failures on RAW bytes and isError==non-zero exit; proven red by perturbing the MCP handler in place (EUR->CZK bytes: 3/3 red; failures not flagged isError: 3/3 red), green on revert. Studio form surface PENDING (no draft-from-form path on main)"
+    verified: "2026-10-29 — 3 committed reference IRs each have a DSL product and both parity tests. STATIC half: 23 --self-test cases (a missing, disabled, one-sided, comment-only or status-blind surface test each red). Surface half covers lint/compile/simulate/explain plus invalid-IR and unknown-rule failures on RAW bytes and isError==non-zero exit; proven red by perturbing the MCP handler in place (EUR->CZK bytes: 3/3 red; failures not flagged isError: 3/3 red), green on revert. Studio form surface PENDING (no draft-from-form path on main); flipped to enforced 2026-12-24 for the DSL, CLI, MCP and Studio JSON editor surfaces: 6 committed IRs pass with --enforce, removing ir/savings-czk.json exits 1"
     budget_seconds: 10
     min_subjects: 3   # three reference products at introduction (2026-10-23)
     selftest: python3 .github/scripts/check-product-ir-authoring-parity.py --self-test
     selftest_expect: pass
     selftest_inputs: [".github/scripts/check-product-ir-authoring-parity.py"]
     run: |
-      python3 .github/scripts/check-product-ir-authoring-parity.py --root .
+      python3 .github/scripts/check-product-ir-authoring-parity.py --root . --enforce
 
   - id: product-ir-purity
     name: "product interpreter package is pure: detekt rule active, no I/O/clock/logging/metrics imports (ADR-0352)"

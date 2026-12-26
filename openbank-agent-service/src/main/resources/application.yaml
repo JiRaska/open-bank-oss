@@ -102,14 +102,6 @@ quarkus:
       url: http://localhost:8103
       connect-timeout: 2000
       read-timeout: 5000
-    consent-service:
-      url: http://localhost:8106
-      connect-timeout: 2000
-      read-timeout: 5000
-    psd2-service:
-      url: http://localhost:8107
-      connect-timeout: 2000
-      read-timeout: 5000
     product-catalog:
       url: http://localhost:8104
       connect-timeout: 2000

@@ -9,14 +9,18 @@ import com.openbank.libs.approval.ApprovalStatus
 import com.openbank.libs.approval.InMemoryApprovalStore
 import com.openbank.libs.approval.MakerActorKind
 import com.openbank.libs.approval.SelfApprovalNotAllowedException
+import com.openbank.libs.observability.DomainMetrics
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import io.quarkus.security.identity.SecurityIdentity
+import jakarta.ws.rs.ForbiddenException
 import jakarta.ws.rs.NotFoundException
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.eclipse.microprofile.jwt.JsonWebToken
 import org.junit.jupiter.api.Test
 import java.security.Principal
 
@@ -77,6 +81,120 @@ class ApprovalEndpointSupportTest {
         assertThat(body.makerActorKind).isEqualTo("AI_AGENT")
         assertThat(body.resourceId).isEqualTo("res-1")
         assertThat(body.createdAt).isEqualTo(approval.createdAt.toString())
+    }
+
+    private val registry = SimpleMeterRegistry()
+    private val domainMetrics = DomainMetrics().apply {
+        registryInstance = mockk {
+            every { isResolvable } returns true
+            every { get() } returns this@ApprovalEndpointSupportTest.registry
+        }
+    }
+
+    private fun support(requirePerson: Boolean) = ApprovalEndpointSupport(store, { requirePerson }, { domainMetrics })
+
+    private fun decidedWithoutPerson() =
+        registry.find("openbank.authz.four_eyes").tag("outcome", "decided_without_person").counter()?.count() ?: 0.0
+
+    private fun staff(account: String, person: String?): SecurityIdentity {
+        val jwt = mockk<JsonWebToken> {
+            every { name } returns account
+            every { getClaim<Any?>("person_id") } returns person
+            every { getClaim<Any?>("amr") } returns null
+        }
+        return mockk { every { principal } returns jwt }
+    }
+
+    private suspend fun pendingBy(person: String?, kind: MakerActorKind = MakerActorKind.HUMAN) =
+        store.createByPerson("opsmessage.compose", null, "maker-1", person, makerActorKind = kind)
+
+    @Test
+    fun `the checker's person comes from the token, so a second account of the maker is refused`(): Unit = runBlocking {
+        val approval = pendingBy("EMP-1")
+        assertThatThrownBy {
+            runBlocking {
+                support.decide(approval.id, DecideApprovalRequest(approve = true)) { staff("maker-1b", "EMP-1") }
+            }
+        }.isInstanceOf(SelfApprovalNotAllowedException::class.java)
+        assertThat(store.find(approval.id)!!.status).isEqualTo(ApprovalStatus.PENDING)
+    }
+
+    @Test
+    fun `by default a decision without a person on either side is allowed and counted`(): Unit = runBlocking {
+        val lenient = support(requirePerson = false)
+        for ((maker, checker) in listOf(null to "EMP-2", "EMP-1" to null)) {
+            val approval = pendingBy(maker)
+            val response = lenient.decide(approval.id, DecideApprovalRequest(true)) { staff("checker-1", checker) }
+            assertThat(response.status).isEqualTo(200)
+        }
+        assertThat(decidedWithoutPerson()).isEqualTo(2.0)
+
+        val bound = pendingBy("EMP-1")
+        lenient.decide(bound.id, DecideApprovalRequest(true)) { staff("checker-1", "EMP-2") }
+        assertThat(decidedWithoutPerson()).isEqualTo(2.0)
+    }
+
+    @Test
+    fun `when a person id is required a decision missing one is refused and nothing is written`(): Unit = runBlocking {
+        val strict = support(requirePerson = true)
+        for ((maker, checker) in listOf(null to "EMP-2", "EMP-1" to null)) {
+            val approval = pendingBy(maker)
+            assertThatThrownBy {
+                runBlocking {
+                    strict.decide(approval.id, DecideApprovalRequest(true)) { staff("checker-1", checker) }
+                }
+            }.isInstanceOf(ForbiddenException::class.java)
+            assertThat(store.find(approval.id)!!.status).isEqualTo(ApprovalStatus.PENDING)
+        }
+    }
+
+    @Test
+    fun `when a person id is required two persons decide, and a machine maker needs none`(): Unit = runBlocking {
+        val strict = support(requirePerson = true)
+        for (approval in listOf(pendingBy("EMP-1"), pendingBy(null, MakerActorKind.AI_AGENT))) {
+            val response = strict.decide(approval.id, DecideApprovalRequest(true)) { staff("checker-1", "EMP-2") }
+            assertThat(response.status).isEqualTo(200)
+        }
+        assertThat(decidedWithoutPerson()).isZero()
+    }
+
+    @Test
+    fun `when a person id is required the maker is still told they may not decide their own request`(): Unit =
+        runBlocking {
+            val approval = pendingBy(null)
+            assertThatThrownBy {
+                runBlocking {
+                    support(requirePerson = true)
+                        .decide(approval.id, DecideApprovalRequest(true)) { staff("maker-1", null) }
+                }
+            }.isInstanceOf(SelfApprovalNotAllowedException::class.java)
+        }
+
+    @Test
+    fun `a record issued with a cut summary can be rejected but not approved`(): Unit = runBlocking {
+        val cut = store.create(
+            "opsmessage.compose",
+            null,
+            "maker-1",
+            binding = ApprovalRequestBinding("fp", "x".repeat(1023) + "…"),
+        )
+        assertThatThrownBy {
+            runBlocking { support.decide(cut.id, DecideApprovalRequest(approve = true)) { identityOf("checker-1") } }
+        }.isInstanceOf(IllegalStateException::class.java).hasMessageContaining("shortened summary")
+        assertThat(store.find(cut.id)!!.status).isEqualTo(ApprovalStatus.PENDING)
+
+        support.decide(cut.id, DecideApprovalRequest(approve = false)) { identityOf("checker-1") }
+        assertThat(store.find(cut.id)!!.status).isEqualTo(ApprovalStatus.REJECTED)
+    }
+
+    @Test
+    fun `a full summary of the same length, or one ending in an ellipsis, is approved`(): Unit = runBlocking {
+        for (summary in listOf("x".repeat(1024), "x".repeat(1024) + "…", "short…")) {
+            val binding = ApprovalRequestBinding("fp", summary)
+            val whole = store.create("opsmessage.compose", null, "maker-1", binding = binding)
+            support.decide(whole.id, DecideApprovalRequest(approve = true)) { identityOf("checker-1") }
+            assertThat(store.find(whole.id)!!.status).isEqualTo(ApprovalStatus.APPROVED)
+        }
     }
 
     @Test

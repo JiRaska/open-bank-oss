@@ -118,7 +118,13 @@ locals {
   # thing that answers the question:
   #   signature OK · cyclonedx OK · slsaprovenance OK
   #
-  runner_image   = "${data.aws_caller_identity.current.account_id}.dkr.ecr.${data.aws_region.current.name}.amazonaws.com/openbank-ci-runner@sha256:9f227805610d42bb0f3ace66248c7aba271c78fe6f0e8c5e26fc5d9ca53a32f9"
+  # 2026-12-25: re-pinned to sha256:46d2a1f5… (runner-image.yml run 51435576546), runner 2.337.0
+  # to 2.339.1. GitHub refuses runner versions that fall too far behind; the refused runner exits,
+  # ARC marks the whole scale set Outdated and stops its listener, and jobs queue without an error.
+  # A Dockerfile bump alone changes nothing here: this digest has to follow it. Signature,
+  # cyclonedx and slsaprovenance verified against the same policy key.
+  #
+  runner_image   = "${data.aws_caller_identity.current.account_id}.dkr.ecr.${data.aws_region.current.name}.amazonaws.com/openbank-ci-runner@sha256:46d2a1f5841c5c37acfb38f3a04cc0d2721a93fee6d31d64f5a17572af472e07"
   runner_command = ["/home/runner/run.sh"]
 
   # -------------------------------------------------------------------------
@@ -270,15 +276,26 @@ locals {
         dst="$cache_root/$version/arm64"
         if [ -e "$dst.complete" ]; then
           echo "jdk toolcache: $version already present, skipping"
-          continue
+        else
+          echo "jdk toolcache: populating $version"
+          tmp="$(mktemp -d "$cache_root/.preload-XXXXXX")"
+          cp -r "$version_dir/arm64/." "$tmp/"
+          mkdir -p "$cache_root/$version"
+          rm -rf "$dst"
+          mv "$tmp" "$dst"
+          touch "$dst.complete"
         fi
-        echo "jdk toolcache: populating $version"
-        tmp="$(mktemp -d "$cache_root/.preload-XXXXXX")"
-        cp -r "$version_dir/arm64/." "$tmp/"
-        mkdir -p "$cache_root/$version"
-        rm -rf "$dst"
-        mv "$tmp" "$dst"
-        touch "$dst.complete"
+        # setup-java v6 looks in <version>/aarch64, the image ships <version>/arm64. Without this
+        # link every cold node downloads the JDK, and fails when the vendor API is down.
+        # On nodes that are already warm too, so it stays outside the branch above.
+        alias="$cache_root/$version/aarch64"
+        if [ ! -e "$alias" ]; then
+          ln -sfn arm64 "$alias"
+        fi
+        # A real directory here belongs to a job that may still be extracting: mark only our link.
+        if [ -L "$alias" ]; then
+          touch "$alias.complete"
+        fi
       done
       echo "jdk toolcache: ready"
       SH
@@ -1039,11 +1056,20 @@ resource "aws_iam_role_policy" "arc_build_codeartifact" {
   role  = aws_iam_role.arc_build_runner[0].id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Effect   = "Allow"
-      Action   = ["codeartifact:GetAuthorizationToken", "sts:GetServiceBearerToken"]
-      Resource = "*"
-    }]
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["codeartifact:GetAuthorizationToken", "sts:GetServiceBearerToken"]
+        Resource = "*"
+      },
+      # The token only authenticates; each GET is authorised separately. Without this every read is
+      # a 403 and Gradle falls back to the public repositories, which rate-limit the shared NAT.
+      {
+        Effect   = "Allow"
+        Action   = ["codeartifact:ReadFromRepository"]
+        Resource = "arn:aws:codeartifact:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:repository/openbank-sandbox/maven-central-proxy"
+      },
+    ]
   })
 }
 

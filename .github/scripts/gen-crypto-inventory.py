@@ -92,6 +92,13 @@ def _row(category: str, kind: str, file: str, subject: str, algorithm: str, stat
             "subject": subject, "algorithm": algorithm, "cnsaStatus": status, "basis": basis}
 
 
+def _nth(base: str, seen: dict[str, int]) -> str:
+    """Subjects never cite a line or offset: an unrelated edit above would change the row's id and
+    make the committed file stale. Repeats of one name in one file are numbered instead."""
+    seen[base] = seen.get(base, 0) + 1
+    return base if seen[base] == 1 else f"{base}#{seen[base]}"
+
+
 # ── file enumeration ─────────────────────────────────────────────────────────────────────────────
 def tracked(root: pathlib.Path) -> list[str]:
     """git-tracked files when root is a checkout (so CI and a dirty laptop agree), else a walk."""
@@ -211,10 +218,11 @@ _HCL_LISTENER = re.compile(r'listener\s+"tcp"\s*\{(.*?)\n\s*\}', re.S)
 
 def _openbao_rows(rel: str, text: str) -> list[dict]:
     rows = []
+    seen: dict[str, int] = {}
     for m in _HCL_LISTENER.finditer(text):
         body = "\n".join(l.split("#", 1)[0] for l in m.group(1).splitlines())
         addr = re.search(r'address\s*=\s*"([^"]+)"', body)
-        subj = addr.group(1) if addr else f"offset {m.start()}"
+        subj = addr.group(1) if addr else _nth("listener tcp", seen)
         if re.search(r"tls_disable\s*=\s*(1|true|\"1\"|\"true\")", body):
             rows.append(_row("key-exchange", "openbao-listener", rel, subj, "plaintext", "gap",
                              "tls_disable — no key exchange on this listener"))
@@ -263,14 +271,15 @@ _TLS_OVERRIDE = re.compile(
 
 def _override_rows(rel: str, text: str) -> list[dict]:
     rows = []
-    for n, line in enumerate(text.splitlines(), 1):
+    seen: dict[str, int] = {}
+    for line in text.splitlines():
         code = line.split("#", 1)[0]
         m = _TLS_OVERRIDE.search(code)
         if not m:
             continue
         val = m.group(3).strip()
         status = "interim-ok" if MLKEM_RE.search(val) or "protocols" in m.group(1) else "gap"
-        rows.append(_row("key-exchange", "jvm-tls-override", rel, f"{m.group(1)}@{n}", val, status,
+        rows.append(_row("key-exchange", "jvm-tls-override", rel, _nth(m.group(1), seen), val, status,
                          "explicit TLS override in service config"))
     return rows
 
@@ -287,6 +296,18 @@ def _tf_blocks(text: str):
             depth += {"{": 1, "}": -1}.get(text[i], 0)
             i += 1
         yield m.group(1), m.group(2), text[m.end():i - 1]
+
+
+_TF_TOP = re.compile(r'^(\w+)((?:[ \t]+"[\w-]+")*)[ \t]*\{', re.M)
+
+
+def _tf_address(text: str, pos: int) -> str:
+    """Address of the top-level block enclosing `pos`: kubectl_manifest.x, module.y, locals."""
+    addr = "top-level"
+    for m in _TF_TOP.finditer(text, 0, pos):
+        labels = re.findall(r'"([\w-]+)"', m.group(2))
+        addr = ".".join(labels if m.group(1) == "resource" else [m.group(1), *labels])
+    return addr
 
 
 def _tf_rows(rel: str, text: str, sse_by_bucket: dict) -> list[dict]:
@@ -328,16 +349,17 @@ def _tf_rows(rel: str, text: str, sse_by_bucket: dict) -> list[dict]:
             rows.append(_row("at-rest", "openbao-transit-key", rel, name, v,
                              "compliant" if v == "aes256-gcm96" else "gap",
                              "CNSA 2.0 symmetric = AES-256"))
+    seen: dict[str, int] = {}
     for m in re.finditer(r"blockDeviceMappings\s*=\s*\[(.*?)\]", text, re.S):
         enc = re.search(r"encrypted\s*=\s*(true|\"true\")", m.group(1))
-        line = text[:m.start()].count("\n") + 1
-        rows.append(_row("at-rest", "ebs-volume", rel, f"blockDeviceMappings@{line}",
+        subj = _nth(f"{_tf_address(text, m.start())}/blockDeviceMappings", seen)
+        rows.append(_row("at-rest", "ebs-volume", rel, subj,
                          "EBS AES-256-XTS" if enc else "unencrypted", "compliant" if enc else "gap",
                          "EBS encryption uses AES-256 (XTS) under a KMS key"))
     for m in re.finditer(r'provisioner\s*=\s*"ebs\.csi\.aws\.com"(.*?)\n\s*\}', text, re.S):
         enc = re.search(r"encrypted\s*=\s*\"?true", m.group(1))
-        line = text[:m.start()].count("\n") + 1
-        rows.append(_row("at-rest", "ebs-volume", rel, f"StorageClass@{line}",
+        subj = _nth(f"{_tf_address(text, m.start())}/StorageClass", seen)
+        rows.append(_row("at-rest", "ebs-volume", rel, subj,
                          "EBS AES-256-XTS" if enc else "unencrypted", "compliant" if enc else "gap",
                          "EBS CSI StorageClass parameters.encrypted"))
     return rows
@@ -363,6 +385,7 @@ _KEYLEN = re.compile(r"(KEY_(?:LENGTH|SIZE)_?(BYTES|BITS)?\w*)\s*=\s*(\d+)")
 
 def _cipher_rows(rel: str, text: str) -> list[dict]:
     rows = []
+    seen: dict[str, int] = {}
     for m in _CIPHER.finditer(text):
         tr = m.group(2)
         if tr is None:
@@ -381,8 +404,8 @@ def _cipher_rows(rel: str, text: str) -> list[dict]:
             status, why = "gap", f"AES with a {bits}-bit key; CNSA 2.0 requires 256"
         else:
             status, why = "unknown-default", "AES key length not derivable from the file"
-        line = text[:m.start()].count("\n") + 1
-        rows.append(_row("at-rest", "app-cipher", rel, f"line {line}", alg, status, why))
+        subj = _nth(f"Cipher.getInstance({m.group(3) or tr})", seen)
+        rows.append(_row("at-rest", "app-cipher", rel, subj, alg, status, why))
     return rows
 
 
@@ -396,7 +419,7 @@ _HASHES = (
 
 
 def strip_comments(src: str) -> str:
-    """Drop comments but keep line numbers stable (subjects cite the line)."""
+    """Drop comments, keeping the line count."""
     src = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), src, flags=re.S)
     return "\n".join("" if l.lstrip().startswith("//") else l for l in src.splitlines())
 
@@ -641,7 +664,7 @@ def self_test() -> int:
                 expect(gate(tmp) == [], f"compliant fixture: gate must be green, got {gate(tmp)}")
                 expect(by[("envoy-client-traffic-policy", "gw/edge")]["cnsaStatus"] == "interim-ok", "hybrid CTP must be interim-ok")
                 expect(by[("cert-manager-certificate", "svc/svc-tls")]["cnsaStatus"] == "interim-ok", "P-384 cert must be interim-ok")
-                expect(by[("app-cipher", "line 4")]["cnsaStatus"] == "compliant", "AES-256 cipher must be compliant")
+                expect(by[("app-cipher", "Cipher.getInstance(TRANSFORMATION)")]["cnsaStatus"] == "compliant", "AES-256 cipher must be compliant")
                 expect(by[("hash-usage", "SHA-384")]["cnsaStatus"] == "compliant", "SHA-384 must be compliant")
                 expect(by[("aws-kms-key", "data")]["cnsaStatus"] == "compliant", "symmetric KMS key must be compliant")
                 expect(by[("openbao-listener", "[::]:8200")]["cnsaStatus"] == "interim-ok",
@@ -651,7 +674,7 @@ def self_test() -> int:
                 want = {("envoy-client-traffic-policy", "gw/edge"), ("cert-manager-certificate", "svc/svc-tls"),
                         ("cert-manager-certificate", "legacy"), ("openbao-listener", "[::]:8200"),
                         ("jvm-default-named-groups", "temurin-21"), ("openbao-transit-key", "k"),
-                        ("app-cipher", "line 4")}
+                        ("app-cipher", "Cipher.getInstance(TRANSFORMATION)")}
                 got = {(r["kind"], r["subject"]) for r in gated_bad}
                 expect(want <= got, f"gap fixture: missing flags {sorted(want - got)}")
                 expect(any(r["kind"] == "ebs-volume" for r in gated_bad), "unencrypted EBS must be flagged")
@@ -670,6 +693,36 @@ def self_test() -> int:
                 expect(any("expired" in e for e in errs), "an expired acknowledgement must fail")
                 expect(build(tmp)["entries"][0].get("acknowledged") is not None
                        or any(r["acknowledged"] for r in build(tmp)["entries"]), "acks must be joined onto rows")
+    # lines inserted above a configured artefact must not change a single byte of the output
+    with tempfile.TemporaryDirectory() as d:
+        tmp = pathlib.Path(d)
+        _fixture(tmp, False)
+        tf = "openbank-infra/aws/envs/e/main.tf"
+        sc = '''resource "kubectl_manifest" "sc" {
+  yaml_body = <<-YAML
+    provisioner: x
+  YAML
+  spec = {
+    provisioner = "ebs.csi.aws.com"
+    parameters  = { encrypted = "true" }
+  }
+}
+'''
+        _w(tmp / tf, (tmp / tf).read_text() + sc + sc.replace('"sc"', '"sc2"'))
+        app = "openbank-x/src/main/resources/application.properties"
+        _w(tmp / app, "quarkus.tls.protocols=TLSv1.3\n")
+        bao = "openbank-infra/gitops/components/openbao/openbao.yaml"
+        _w(tmp / bao, (tmp / bao).read_text() + '  listener "tcp" {\n    tls_disable = 1\n  }\n')
+        before = render(tmp)
+        subjects = {r["subject"] for r in derive(tmp)}
+        want = {"kubectl_manifest.sc/StorageClass", "kubectl_manifest.sc2/StorageClass",
+                "locals/blockDeviceMappings", "quarkus.tls.protocols", "listener tcp",
+                "Cipher.getInstance(TRANSFORMATION)"}
+        expect(want <= subjects, f"stable subjects: missing {sorted(want - subjects)}")
+        for rel, filler in ((tf, "# filler\n"), (app, "# filler\n"), (bao, "# filler\n"),
+                            ("openbank-y/src/main/kotlin/C.kt", "// filler\n")):
+            _w(tmp / rel, filler * 3 + (tmp / rel).read_text())
+            expect(render(tmp) == before, f"lines inserted above in {rel} changed the output")
     for f in failures:
         print(f"SELF-TEST FAIL: {f}")
     print(f"self-test: {cases} cases, {len(failures)} failure(s)")

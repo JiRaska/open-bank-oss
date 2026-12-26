@@ -152,6 +152,10 @@ present while enabled. To roll back, stop new delegated creates, drain/reconcile
 binding and outbox record, then disable the writer — never reintroduce Redis or an unprovable legacy
 fingerprint as request authority.
 
+### Unreadable stored payment (500)
+
+Every read of the payment (list, detail, confirmation) answers 500 with "A stored payment cannot be read" when a row holds a value the service does not know, for example a `reject_reason` written directly to the database. The list fails as a whole on purpose: it must not silently lack a payment. The log line "Stored domestic payment <paymentId> cannot be read" names the payment, the unknown value and, as `correlationId`, the `traceId` from the response. If a newer version of the service wrote the value (a rollout in progress or a rollback), the data is right: deploy the version that knows it. Otherwise correct the stored value through an approved data correction and keep the original value in the record of that correction. Do not put it in `reject_detail`, which customer-edge receives for most reasons. Never add an enum value just to make one row readable.
+
 ### Illegal status transition (409)
 
 The caller attempted a transition the state machine forbids (see [03 — API](./03-api.md)). Not retryable; fix the caller's target status.
@@ -200,6 +204,24 @@ With the flag on, the `fraudGate` workflow activity fails closed: only a real AL
 
 In production, `/api/*` accepts only bearer authentication, on both the plain HTTP listener and the client-authenticated mTLS listener, and requires an authenticated caller. A trusted client certificate is required for the TLS handshake on the mTLS listener but is transport authentication only: it cannot replace the caller's OIDC bearer token, so a certificate without a bearer receives HTTP 401. `GET /api/v1/info` and `GET /api/v1/config` remain public metadata. Route roles and OPA still decide what an authenticated caller may do. `DomesticPaymentListenerAuthParityIT` uses the production listener shape and verifies over real HTTP that a certificate-only request receives 401.
 
+## Debtor account check before submission (ADR-0374)
+
+Right before a payment is claimed for the scheme, `submitScheme` reads `standing.mayDebit` of its debtor account from account-service. This happens with the admission chain on or off, for every transfer scope and every caller, and also after a hold was released. The answer is never kept.
+
+- **`true`**: the payment goes on. Only an `ACTIVE` account without a restriction answers `true`, so `DORMANT`, `FROZEN`, `CLOSED` and `PENDING_ACTIVATION` accounts do not.
+- **`false`, an account status other than `ACTIVE`, or an account that account-service does not know** (404 with `ACCOUNT_NOT_FOUND`): the payment is `REJECTED` with `DEBTOR_ACCOUNT_BLOCKED`. Nothing was sent or booked, and the status event releases a delegated spend. The customer reads a neutral text without a reason.
+- **No usable answer** (timeout, error, no `standing`, another account id, or `restrictionReason=ACCOUNT_RESTRICTION_UNKNOWN`): the payment is not sent and stays `VALIDATED`. The activity asks again after about 1 and 7 minutes, sooner if little is left of its ten minutes. If the last attempt has no answer either, the payment is `REJECTED` with `TECHNICAL_ERROR` and the payer can submit it again.
+
+A payment that already carries `scheme_dispatched_at` may have been sent, so it is not checked and never refused here.
+
+Metrics: `openbank_payment_debtor_standing_checks_total{rail="DOMESTIC",outcome="may_debit|may_not_debit|unavailable"}` (one per attempt) and `openbank_payment_debtor_standing_given_up_total{rail="DOMESTIC"}`. Alerts: `DomesticDebtorStandingUnavailable`, `DomesticDebtorStandingGivenUp`, `DomesticDebtorStandingRefusalsHigh`. For the first two, check that account-service is up and that its restriction coverage is current. For the third, check whether the refused payments share one debtor account, for example one that a service pays out from.
+
+If the account owner cannot be resolved when a payment is rejected, the notice is sent by a run of its own, `domestic-failed-notice-<payment id>`, on the task queue `<rail queue>-notices`. It retries for 7 days; giving up is counted in `openbank_payment_failed_notice_given_up_total`.
+
+If the run of a payment fails before submission, for example because no worker ran for ten minutes, a sweep every 5 minutes rejects the payment. A fraud or screening rejection that was already decided keeps its reason; everything else ends as `TECHNICAL_ERROR`. The owner is told only if no control objected. The sweep acts only for a `VALIDATED` payment without `scheme_dispatched_at` whose run Temporal reports as failed, and counts it in `openbank_payment_submission_abandoned_total` by `step`. A payment rejected with `SANCTIONS_HIT`, `AML_HOLD` or `FRAUD_SUSPECTED` is never announced to the owner. The scheme code `RR04` maps to `AML_HOLD`.
+
+Rollout needs no order: the payment workflow and its history are unchanged. Rollback is the previous image; open notice runs then wait until a newer worker is back.
+
 ## Payment admission chain (ADR-0374)
 
 `openbank.domestic.admission.enabled` (env `OPENBANK_DOMESTIC_ADMISSION_ENABLED`) is **off by default**. While off, every payment follows the path described above and no payment is ever `HELD`.
@@ -220,7 +242,7 @@ A **hold that needs a human** writes a `PAYMENT_HELD` event in the same transact
 
 Before moving a cleared payment to `VALIDATED`, the rail reads the debtor account's available balance in the payment currency from account-service. Insufficient funds rejects the payment as `INSUFFICIENT_FUNDS` before scheme submission. If no usable balance is returned, the payment stays `HELD` and retries within its original expiry. The check reads the balance at the time of release.
 
-The customer is not shown a hold, nor which control rejected a payment: the customer edge reads a `HELD` payment as `RECEIVED`, on the payment resource and on the submission lookup, and reads a rejection for `AML_HOLD`, `SANCTIONS_HIT`, `FRAUD_SUSPECTED` or `DEBTOR_ACCOUNT_BLOCKED` with no `rejectReason` and no `rejectDetail`. Operators and the admin UI read the real status, reason and detail.
+The customer is not shown a hold, nor which control rejected a payment: the customer edge reads a `HELD` payment as `RECEIVED`, on the payment resource and on the submission lookup, and reads a rejection for `AML_HOLD`, `SANCTIONS_HIT`, `FRAUD_SUSPECTED` or `DEBTOR_ACCOUNT_BLOCKED` as `DECLINED`. It never reads `rejectDetail`, which can carry a code of the scheme. Operators and the admin UI read the real status, reason and detail.
 
 **A hold lives on the payment row, not in its workflow run.** The row records when the payment was held (`held_at`), when its case was requested (`hold_case_requested_at`) and what the case decided (`hold_decision`). The decision is written to the row by the consumer before the run is told anything, and the run only ever reads the row: when nudged, and every 15 minutes regardless. So it does not matter in which order the decision, the run and a restart happen. On every tick the screening re-drive sweep offers a run to the least recently checked `HELD` payments (`run_checked_at`); Temporal refuses the offer while a run is open, and a payment whose run is gone gets a new one. `openbank_payment_admission_hold_runs_recovered_total` counts those; any increment is a run that died. `redrive_attempts` counts re-drives that started a run, nothing else.
 

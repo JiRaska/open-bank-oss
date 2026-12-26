@@ -356,8 +356,10 @@ class AgentChatService {
                 )
             }
             lastModel = response.modelId
-            // D2: accumulate tokens across all turns in this run.
-            totalTokens += response.usage.inputTokens + response.usage.outputTokens
+            // D2: accumulate tokens across all turns in this run. An unmeasured turn contributes
+            // nothing (TOKENS_UNKNOWN must not be summed into counters); metrics and audit record
+            // it as unknown in its own right.
+            totalTokens += (response.usage.inputTokens ?: 0) + (response.usage.outputTokens ?: 0)
 
             val incompleteReason = when {
                 !toolFreeChat -> null
