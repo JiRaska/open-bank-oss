@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.13.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.12.0...admin-ui-v6.13.0) (2026-12-26)
+
+
+### Features
+
+* **admin-ui:** display scoped operational resilience assessments ([#20110](https://github.com/JiRaska/open-bank-oss/issues/20110)) ([dcaaec2](https://github.com/JiRaska/open-bank-oss/commit/dcaaec219cd66bda771dd2a143b4933caf9e0a3a))
+
 ## [6.12.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.11.0...admin-ui-v6.12.0) (2026-12-26)
 
 
