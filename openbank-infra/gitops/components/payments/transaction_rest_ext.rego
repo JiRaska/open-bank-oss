@@ -118,7 +118,8 @@ allowed_reasons contains "operator-transaction-sweep" if {
 # sensitive as the flagged write it releases (transaction.reverse / transaction.sweep / a
 # parked transaction.create), so it is the identical human-operator grant, settlement pattern
 # (gen-settlement-opa-bundle.sh operator-settlement-approval-decide). Self-approval is refused
-# by the approval store (SelfApprovalNotAllowedException -> 422), not here.
+# by the approval store (SelfApprovalNotAllowedException -> 403 via libs-runtime
+# SelfApprovalNotAllowedMapper, #1394), not here.
 # transaction.approval.read (the queue and one record) is reached by base operator-read-any
 # for human operators.
 allowed_reasons contains "operator-transaction-approval-decide" if {
