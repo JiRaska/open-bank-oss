@@ -40,7 +40,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: sca-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sca-service:sandbox-0a1ba959@sha256:5569a3e72309946c1197e7b1b96d569c6e22e9a390f200bd7d06f58433c34727
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sca-service:sandbox-9ed6369f@sha256:761c6321b8a49f2cd98149727bcf1032b58d31742f3255dfa80e1d12ea20e3c2
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
