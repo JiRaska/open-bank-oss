@@ -73,11 +73,11 @@ class ExposureQualityRepositoryImpl(private val sf: Mutiny.SessionFactory) :
 
     /** Every count statement binds the report date and the end of that day in the bank's zone. */
     private fun count(s: Mutiny.Session, sql: String, asOf: LocalDate, endOfDay: OffsetDateTime): Uni<Long> =
-        s.createNativeQuery(sql, Number::class.java)
+        // The exact boxed type: Hibernate Reactive reads a result declared as Number as binary and fails.
+        s.createNativeQuery(sql, Long::class.javaObjectType)
             .setParameter("asOf", asOf)
             .setParameter("endOfDay", endOfDay)
             .singleResult
-            .map { it.toLong() }
 
     private fun lines(s: Mutiny.Session, asOf: LocalDate, endOfDay: OffsetDateTime): Uni<List<ExposureQualityLine>> =
         s.createNativeQuery(LINES_SQL, Array<Any?>::class.java)

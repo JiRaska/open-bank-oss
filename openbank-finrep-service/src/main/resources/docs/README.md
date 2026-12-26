@@ -78,7 +78,7 @@ The amounts come from `GET /api/v1/lending/reporting/exposure-quality` for the r
 | `OPENBANK_FINREP_LENDING_ENABLED` | `false` | While off, both templates render with no cells and the data gap `EXPOSURE_QUALITY_UNAVAILABLE`. |
 | `LENDING_SERVICE_URL` | `http://localhost:8126` | Deployed environments use lending's mTLS listener with the finrep client certificate. |
 
-Switch the read on only after the running lending image serves the route. With the read on, a failed or incomplete lending answer fails the request and is counted with the reason `LENDING_UNAVAILABLE`; the template never falls back to partial figures.
+Switch the read on only after the running lending image serves the route. With the read on, a failed or incomplete lending answer fails the request and is counted with the reason `LENDING_UNAVAILABLE`; a failed call or a missing required field never produces figures.
 
 The outstanding principal is compared with GL 1200 and the expected credit loss with GL 1400. A difference is reported as `LOAN_BOOK_NOT_TIED_TO_LEDGER` or `LOAN_ALLOWANCE_NOT_TIED_TO_LEDGER` with both amounts.
 

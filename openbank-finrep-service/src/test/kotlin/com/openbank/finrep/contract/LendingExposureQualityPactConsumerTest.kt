@@ -75,6 +75,26 @@ class LendingExposureQualityPactConsumerTest {
         )
         .toPact()
 
+    /** The negative half (ADR-0279): lending must refuse the read when nobody is identified. */
+    @Pact(consumer = "openbank-finrep-service", provider = "openbank-lending-service")
+    fun anonymousReadRefusedPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given("no valid identity is presented")
+        .uponReceiving("GET the recorded credit quality with no identity")
+        .path("/api/v1/lending/reporting/exposure-quality")
+        .query("asOf=2020-06-30")
+        .method("GET")
+        .willRespondWith()
+        .status(HTTP_UNAUTHORIZED)
+        .toPact()
+
+    @Test
+    @PactTestFor(pactMethod = "anonymousReadRefusedPact")
+    fun `an anonymous read is refused with 401`(server: MockServer) {
+        given().baseUri(server.getUrl()).queryParam("asOf", "2020-06-30")
+            .get(LendingExposureQualityRestClient::class.java.getAnnotation(Path::class.java).value)
+            .then().statusCode(HTTP_UNAUTHORIZED)
+    }
+
     @Test
     @PactTestFor(pactMethod = "exposureQualityPact")
     fun `the recorded credit quality binds into what the mappers read`(server: MockServer) {
@@ -99,5 +119,9 @@ class LendingExposureQualityPactConsumerTest {
         assertThat(line.nonPerforming).isTrue()
         assertThat(line.forborne).isTrue()
         assertThat(line.outstandingPrincipal).isEqualByComparingTo("2009.95")
+    }
+
+    private companion object {
+        const val HTTP_UNAUTHORIZED = 401
     }
 }

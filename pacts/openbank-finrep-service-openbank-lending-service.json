@@ -4,6 +4,26 @@
   },
   "interactions": [
     {
+      "description": "GET the recorded credit quality with no identity",
+      "providerStates": [
+        {
+          "name": "no valid identity is presented"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/lending/reporting/exposure-quality",
+        "query": {
+          "asOf": [
+            "2020-06-30"
+          ]
+        }
+      },
+      "response": {
+        "status": 401
+      }
+    },
+    {
       "description": "GET the recorded credit quality of the loan book on a FINREP report date",
       "providerStates": [
         {

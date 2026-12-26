@@ -6,6 +6,7 @@ package com.openbank.finrep.infrastructure.client
 
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
+import com.openbank.finrep.application.port.out.ExposureQualityLookup
 import io.smallrye.mutiny.Uni
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
@@ -24,7 +25,7 @@ class LendingExposureQualityAdapterTest {
         "demonstrationModel":true,"outstandingPrincipal":10.5,"expectedCreditLoss":1,"collateralReceived":0,
         "guaranteesReceived":0}]}"""
 
-    private fun read(body: String, enabled: Boolean = true) = runBlocking {
+    private fun read(body: String, enabled: Boolean = true): ExposureQualityLookup = runBlocking {
         LendingExposureQualityAdapter(
             object : LendingExposureQualityRestClient {
                 override fun exposureQuality(asOf: String): Uni<ExposureQualityResponse> {

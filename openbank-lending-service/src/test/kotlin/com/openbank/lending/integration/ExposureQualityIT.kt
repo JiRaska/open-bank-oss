@@ -173,7 +173,8 @@ class ExposureQualityIT {
     fun `V42 recovers measures granted before the table existed from the service's own events`() {
         val schema = "v42_backfill_${UUID.randomUUID().toString().replace("-", "")}"
         try {
-            flyway(schema, "41").migrate()
+            // The last version below V42 on this branch; versions merged in between are applied with V42.
+            flyway(schema, "38").migrate()
             val assessedBefore = loan("CZK", "ACTIVE", schema)
             val neverAssessed = loan("CZK", "ACTIVE", schema)
             val ownTime = loan("CZK", "ACTIVE", schema)
