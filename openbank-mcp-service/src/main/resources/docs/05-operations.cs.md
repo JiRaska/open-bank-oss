@@ -241,6 +241,16 @@ Pokud je OIDC vydavatel nedostupný, Quarkus OIDC odmítne předložený token s
 
 `customers-hosted` je zafixován také, protože sdílí vydavatele customers a nemá omezení cesty, takže ponechání bez fixace by drželo otevřenou cestu pro RS256. Klienti hostovaní bankou stále dostávají přístupové tokeny RS256, proto je před zapnutím hostovaného OAuth převeďte na EC custody piny a odstraňte jejich per-klientský RS256 pin.
 
+## Audience tokenu zákaznického tenantu (#17835)
+
+Tenanty `customers` a `customers-hosted` nastavují `quarkus.oidc.<tenant>.token.audience: openbank-mcp-service` (RFC 8707). OIDC tenant pak sám odmítne platně podepsaný token z customers realmu, jehož `aud` nejmenuje tuto službu — například běžný zákaznický token `openbank-app`, který nese pouze `aud: openbank-edge`/`openbank-rum` — odpovědí HTTP 401 **dříve**, než doběhne jakákoli logika zákaznické větve nebo politiky. Jde o vlastnost „odmítnuto před voláním politiky“, kterou customer-edge zafixoval v #19056/#19151, aplikovanou na MCP zákaznický kanál.
+
+Je to doplněk na úrovni tenantu ke kontrole audience na úrovni endpointu `/mcp` výše: ta chrání staff/výchozí tenant v `McpEndpoint`/`CallerContextResolver` (nemůže být v `quarkus.oidc.token.audience`, protože `/api/v1/mcp/sessions` používá vlastní token operátora); tato chrání zákaznické tenanty na vrstvě OIDC, kde je každý token na těchto tenantech vydán pro tuto službu.
+
+Změna realmu není potřeba: všech šest aktivních MCP klientů v customers realmu už nese mapper `mcp-service-audience` (#16664); vypnutý read-delegation klient nic nevydává. Baseline brány inbound-audience klesá 69 → 67 (oba MCP tenanty jsou nyní vynucené místo baselinované).
+
+**Podmínka nasazení (krok vlastníka):** ověřte, že ŽIVÝ `openbank-customers` realm skutečně vydává `aud: openbank-mcp-service`, než se tento klíč dostane do podů. Import realmu běží pouze při cold startu Keycloaku (#3246) a CronJob driftu realmu porovnává role, ne mappery — pokud živý mapper chybí, vynucení audience by odmítlo 401 každý pravý zákaznický token. Podle potřeby sjednejte nápravu dle runbooku 0009.
+
 ## Allowlist hlavičky Authorization na staff rootu (#16590, #17099)
 
 Na staff rootu `/mcp` je hlavička `Authorization` volitelná, ale pokud je přítomna, musí jít o přesně
