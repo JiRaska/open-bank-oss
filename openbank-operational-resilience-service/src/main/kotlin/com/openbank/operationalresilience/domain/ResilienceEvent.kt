@@ -26,6 +26,8 @@ data class ResilienceEvent(
     val asOf: String? = null,
     val resultHash: String? = null,
     val outcomeCount: Int? = null,
+    val replacementAssessmentId: UUID? = null,
+    val replacementRevision: Int? = null,
 ) {
     companion object {
         const val EVENT_TYPE = "resilienceEvent"
