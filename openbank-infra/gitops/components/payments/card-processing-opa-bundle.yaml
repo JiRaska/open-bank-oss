@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: card-processing-service
     app.kubernetes.io/part-of: payments
   annotations:
-    openbank.tech/policy-checksum: "a372ef164d77cfd3"
+    openbank.tech/policy-checksum: "42db3a16764b41ec"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1753,11 +1753,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

@@ -8,8 +8,8 @@ adr: ADR-0408
 
 ## Mission
 
-Once a day, match newly published public vulnerability advisories against what the cluster
-actually runs, and for each relevant critical CVE draft one triage note. The note is stored in the
+Once a day, read the public record of every critical CVE in what the cluster actually runs, and
+for each one without a note draft one triage note. The note is stored in the
 agent's own database and shown in admin-ui to staff holding `vulns:detail`. That `draft.ticket`
 write is its only write: it publishes nothing, opens no PR, writes no VEX statement and bumps
 nothing.
@@ -18,15 +18,15 @@ nothing.
 
 The VEX triage queue (ADR-0030) learns about a CVE when the next CI scan of the affected component
 runs, and third-party infrastructure images are never scanned by CI at all. trivy-operator
-(ADR-0408 D1) reports what running pods contain; this agent closes the gap between "an advisory
-was published" and "a human is looking at it" for the CVEs that actually run.
+(ADR-0408 D1) reports what running pods contain; this agent closes the gap between "a critical
+CVE runs" and "a human is looking at it" for the CVEs that actually run.
 
 ## How it decides
 
 Relevance is a deterministic rule in the runtime, not a model judgement: the CVE is CRITICAL in a
-running image (the findings file of ADR-0408 D3), its OSV record (read through the fetch
-broker, ADR-0387) names it, it was published in the last 30 days, and the record's package name
-matches the running package (or the record lists no package, which the note states). The model
+running image (the findings file of ADR-0408 D3) and a public record read through the fetch broker
+(ADR-0387) names it. There is no age limit, and the scanner's package match is not repeated
+(amendment 2026-12-25). A CVE whose record could not be read stays open and the run says so. The model
 only drafts the triage note from the advisory, so injected advisory text cannot suppress or cause
 a finding.
 
@@ -52,12 +52,13 @@ internet egress and no code path to the tracker.
 ## Limits
 
 `runs_per_day: 2` (the daily cron plus one operator retry), `tokens_per_run: 40000`, at most 25
-OSV lookups (one every 2.5 s, because the broker refuses a faster rate) and 5 notes per run,
+CVEs looked up (one every 2.5 s, because the broker refuses a faster rate) and 5 notes per run,
 kill switch (off by default).
 
 ## Public web
 
-One host: `api.osv.dev` (`GET /v1/vulns/<id>`, JSON, no query string). CISA KEV is not read here:
+Two hosts, both JSON by path with no query string: `api.osv.dev` (`GET /v1/vulns/<id>`) and, only
+when OSV has no record, `cveawg.mitre.org` (`GET /api/cve/<id>`, the CVE Program). CISA KEV is not read here:
 its feed exceeds the broker's content cap and KEV escalation already runs in `vex-triage.py`.
 
 ## Off by default

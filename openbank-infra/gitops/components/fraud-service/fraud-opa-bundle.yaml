@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: fraud-service
     app.kubernetes.io/part-of: fraud
   annotations:
-    openbank.tech/policy-checksum: "5ec18ab05ae70e2c"
+    openbank.tech/policy-checksum: "31cff094c79782e8"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1777,11 +1777,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web
