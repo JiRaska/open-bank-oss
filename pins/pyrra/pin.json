@@ -1,21 +1,21 @@
 {
   "component": "pyrra",
-  "digest": "sha256:45ce5a9987955979499acf6cd2025ffff1024fd6a1b940ca1c07cfad913c9674",
+  "digest": "sha256:229c732230780cb9a4c6217ea3f941654c7d37bfd2a0cca12df5fb2e6fa052a1",
   "image": "265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-pyrra",
-  "image_source_sha": "4a3fc40f2dbc07ddc2034b2ca2d620c94b0d7c05",
-  "manifest_sha": "9ef03d782b9572cd6d5405501674a4e1334cb682",
+  "image_source_sha": "3ab42522f487e190e50e4f4ebd26198e98c067fe",
+  "manifest_sha": "e8c672c4dcba5f59b03289b4a985bdaddee2e379",
   "platform": {
     "generation": [
-      900,
+      929,
       1
     ],
     "high_water": [
-      900,
+      929,
       1
     ],
     "rollback_scan": null,
-    "scan_receipt_sha256": "8eef120eb60f7963222745dd9adf7f906e829caa31f3cc6837d9eff5ecb1bbad"
+    "scan_receipt_sha256": "047e82b10bfa7b491644216524ed3d3f72edc9edfab51915f351cbe4bf7a6768"
   },
   "rollback": false,
-  "tag": "v0.10.2-4a3fc40f2dbc-r51565035567-1-n900"
+  "tag": "v0.10.2-3ab42522f487-r51931559900-1-n929"
 }
