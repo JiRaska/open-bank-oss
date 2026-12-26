@@ -109,6 +109,41 @@ allowed_reasons contains "operator-transaction-sweep" if {
 	input.action == "transaction.sweep"
 }
 
+# Checker side of the transaction four-eyes flow (ApprovalResource, PATCH
+# /api/v1/transactions/approvals/{id}; #15748). transaction.approval.decide had NO allow reason
+# anywhere — not in this ext, not in the base policy, not in rules.yaml's role_action_matrix —
+# while the service runs AUTHZ_ENFORCE=true: flipping AUTHZ_FOUR_EYES_ENFORCE without this door
+# would park every flagged maker at 202 and 403 every checker, a jam worse than the gap it
+# closes (proven by opa eval on the deployed bundle, AZ-03). Deciding an approval is as
+# sensitive as the flagged write it releases (transaction.reverse / transaction.sweep / a
+# parked transaction.create), so it is the identical human-operator grant, settlement pattern
+# (gen-settlement-opa-bundle.sh operator-settlement-approval-decide). Self-approval is refused
+# by the approval store (SelfApprovalNotAllowedException -> 403 via libs-runtime
+# SelfApprovalNotAllowedMapper, #1394), not here.
+# transaction.approval.read (the queue and one record) is reached by base operator-read-any
+# for human operators.
+allowed_reasons contains "operator-transaction-approval-decide" if {
+	input.principal.type == "HUMAN"
+	some role in {"ROLE_OPERATOR", "ROLE_ADMIN"}
+	role in input.principal.roles
+	not principal_is_machine
+	input.action == "transaction.approval.decide"
+}
+
+# The operator-approval queue exposes the maker, the action and the full bound instruction of
+# every pending transaction. Base operator-read-any is role-only (its machine admission is
+# pinned open in rest_test.rego pending the ADR-0223 D2(b) edge inventory), and both realm M2M
+# clients (service-account-openbank-services, service-account-openbank-edge) are classified
+# HUMAN with ROLE_OPERATOR in at least one realm, so without this veto they could read the
+# queue — and a future matrix grant of the decide action could never be vetoed per-reason
+# (matrix-allows is keyed by no reason list; AZ-03). No M2M consumer of either action exists
+# (admin-ui's BFF and the federated inbox forward the operator's own token). Identity, never
+# principal.type, decides (AZ-02). Settlement pattern, both queue actions.
+prohibited if {
+	machine_grant_ok
+	input.action in {"transaction.approval.read", "transaction.approval.decide"}
+}
+
 # Read-only viewer path (see note above) — RBAC already admits ROLE_VIEWER on
 # list/search/read; enforce must not silently disable it. Never create/reverse.
 allowed_reasons contains "viewer-transaction-read" if {

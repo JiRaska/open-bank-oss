@@ -45,6 +45,12 @@ rules_real := {
 		"openbank-fx-service",
 		"openbank-consent-service",
 		"openbank-sanctions-service",
+		# #15748 PR-1: both are in the real rules.yaml money_path_services; the fixture needs
+		# them so the four-eyes exemption tests below can fire the verb clause for the
+		# balance.* and transaction.* scopes at all (human-still-flagged would be vacuous
+		# without the scope, machine-not-flagged vacuously green).
+		"openbank-balance-service",
+		"openbank-transaction-service",
 	],
 	"money_path_action_prefixes": {
 		"sepa-payment": ["sepaPayment"],
@@ -67,6 +73,14 @@ rules_real := {
 		"exemptions": {
 			"device.enroll": ["service-account-openbank-edge"],
 			"scaChallenge.consume": ["service-account-openbank-edge", "service-account-openbank-services"],
+			# #15748 PR-1: the five balance/consent/transaction entries, mirroring
+			# rules.yaml four_eyes.exemptions EXACTLY (same actions, same ids) — see the
+			# admission-bar comment there and the falsification tests below.
+			"balance.credit": ["service-account-openbank-settlement", "service-account-openbank-services"],
+			"balance.debit": ["service-account-openbank-settlement", "service-account-openbank-services"],
+			"consent.grant": ["service-account-openbank-edge", "service-account-openbank-services"],
+			"consent.revoke": ["service-account-openbank-edge", "service-account-openbank-services"],
+			"transaction.reverse": ["service-account-openbank-sepa-payment"],
 		},
 	},
 	"feature_flags": {
@@ -1318,6 +1332,202 @@ test_four_eyes_exemptions_key_absent_is_backward_compatible if {
 		"principal": {"service_account": false, "type": "HUMAN", "id": "operator-1", "roles": ["ROLE_OPERATOR"]},
 	}
 		with data.rules as {"four_eyes": {"verbs": [], "actions": ["opsmessage.compose"]}}
+}
+
+# ---------------------------------------------------------------------------------------
+# #15748 PR-1 — caller-aware four-eyes exemptions for the balance/consent/transaction
+# enforcement rollout. rules.yaml four_eyes.exemptions gains FIVE entries (balance.credit,
+# balance.debit, consent.grant, consent.revoke, transaction.reverse) so those three
+# services can run AUTHZ_FOUR_EYES_ENFORCE=true without parking their verified M2M
+# callers at 202. Admission bar (rules.yaml: four_eyes.exemptions): every exempt id is a
+# `service-account-*` identity with an in-repo identity-scoped allow rule for exactly
+# this action —
+#   balance.credit/debit:    service-settlement-balance-move (settlement), service-balance-m2m (services)
+#   consent.grant/revoke:    service-consent-m2m-credit (edge, credit switches),
+#                            base edge-service-consent (edge, the app's consent screen),
+#                            service-consent-m2m-marketing (services, marketing-comms forwarder)
+#   transaction.reverse:     service-sepa-payment-transaction-write (sepa-payment R-transaction return)
+# The shared-client entries (balance.credit/debit, consent.grant/revoke for
+# service-account-openbank-services) ride the scaChallenge.consume precedent: the
+# identity-scoped rules are that identity's ONLY doors to these actions, every user of it
+# is automated, and humans stay flagged (asserted below; the allow-rule half is proven
+# against the regenerated bundle in the PR's opa eval matrix, per AZ-03 — these unit tests
+# see only the flag computation, not the allow rules).
+# Falsification: dropping an exemption entry, exempting the wrong identity, or widening an
+# entry past its action turns one of these red.
+# ---------------------------------------------------------------------------------------
+
+# Verified-machine principal shape (AuthorizeInterceptor ABI): client_credentials tokens
+# are HUMAN-classified, carry the service-account id and — worst-case realm union —
+# ROLE_OPERATOR.
+fe_machine(client) := {
+	"service_account": true,
+	"client_id": sprintf("openbank-%v", [client]),
+	"type": "HUMAN",
+	"id": sprintf("service-account-openbank-%v", [client]),
+	"roles": ["ROLE_OPERATOR"],
+}
+
+fe_human := {"service_account": false, "type": "HUMAN", "id": "operator-1", "roles": ["ROLE_OPERATOR"]}
+
+# --- machine callers NOT flagged, one test per action, iterating its exempt (action, id) pairs
+
+test_four_eyes_exempt_balance_credit_machines if {
+	every client in ["settlement", "services"] {
+		not rest.four_eyes_required with input as {
+			"action": "balance.credit",
+			"principal": fe_machine(client),
+		}
+			with data.rules as rules_real
+	}
+}
+
+test_four_eyes_exempt_balance_debit_machines if {
+	every client in ["settlement", "services"] {
+		not rest.four_eyes_required with input as {
+			"action": "balance.debit",
+			"principal": fe_machine(client),
+		}
+			with data.rules as rules_real
+	}
+}
+
+test_four_eyes_exempt_consent_grant_machines if {
+	every client in ["edge", "services"] {
+		not rest.four_eyes_required with input as {
+			"action": "consent.grant",
+			"principal": fe_machine(client),
+		}
+			with data.rules as rules_real
+	}
+}
+
+test_four_eyes_exempt_consent_revoke_machines if {
+	every client in ["edge", "services"] {
+		not rest.four_eyes_required with input as {
+			"action": "consent.revoke",
+			"principal": fe_machine(client),
+		}
+			with data.rules as rules_real
+	}
+}
+
+test_four_eyes_exempt_transaction_reverse_sepa_payment if {
+	not rest.four_eyes_required with input as {
+		"action": "transaction.reverse",
+		"principal": fe_machine("sepa-payment"),
+	}
+		with data.rules as rules_real
+}
+
+# --- humans STILL flagged, one test per action (the whole point of the rollout)
+
+test_four_eyes_required_balance_credit_human if {
+	rest.four_eyes_required with input as {"action": "balance.credit", "principal": fe_human}
+		with data.rules as rules_real
+}
+
+test_four_eyes_required_balance_debit_human if {
+	rest.four_eyes_required with input as {"action": "balance.debit", "principal": fe_human}
+		with data.rules as rules_real
+}
+
+test_four_eyes_required_consent_grant_human if {
+	rest.four_eyes_required with input as {"action": "consent.grant", "principal": fe_human}
+		with data.rules as rules_real
+}
+
+test_four_eyes_required_consent_revoke_human if {
+	rest.four_eyes_required with input as {"action": "consent.revoke", "principal": fe_human}
+		with data.rules as rules_real
+}
+
+test_four_eyes_required_transaction_reverse_human if {
+	rest.four_eyes_required with input as {"action": "transaction.reverse", "principal": fe_human}
+		with data.rules as rules_real
+}
+
+# --- exemptions are per (action, id): a machine exempt on ONE action inherits nothing ---
+
+# The shared client keeps flowing on transaction.reverse (operator-transaction-write) but
+# STAYS FLAGGED there — only sepa-payment's R-transaction return path is the verified
+# automation; a shared-client reversal is exactly the unverified path four-eyes must park.
+test_four_eyes_transaction_reverse_not_exempt_for_shared_client if {
+	rest.four_eyes_required with input as {
+		"action": "transaction.reverse",
+		"principal": fe_machine("services"),
+	}
+		with data.rules as rules_real
+}
+
+test_four_eyes_balance_credit_not_exempt_for_sepa_payment if {
+	rest.four_eyes_required with input as {
+		"action": "balance.credit",
+		"principal": fe_machine("sepa-payment"),
+	}
+		with data.rules as rules_real
+}
+
+test_four_eyes_consent_grant_not_exempt_for_settlement if {
+	rest.four_eyes_required with input as {
+		"action": "consent.grant",
+		"principal": fe_machine("settlement"),
+	}
+		with data.rules as rules_real
+}
+
+# --- DENY controls (base-policy level, AZ-03). The BINDING machine vetoes live in the
+# service exts (balance_rest_ext.rego's edge `prohibited`; the transaction approval-queue
+# prohibition added in this PR) and are proven against the REGENERATED bundle in the PR's
+# opa eval matrix. What is asserted here is the weaker base half: no reason in rest.rego
+# admits a viewer or the edge identity to the flagged writes, and the exemptions never
+# touch allow/deny at all (they only remove the flag).
+
+test_deny_viewer_the_newly_enforced_actions if {
+	every action in {"balance.credit", "balance.debit", "consent.grant", "consent.revoke", "transaction.reverse"} {
+		not rest.allow with input as {
+			"principal": {"service_account": false, "id": "viewer-1", "type": "HUMAN", "roles": ["ROLE_VIEWER"]},
+			"action": action,
+			"resource": {"type": "x", "id": "x-1"},
+		}
+			with data.openbank.bundle as bundle
+			with data.rules as rules_real
+	}
+}
+
+test_deny_edge_balance_writes_base_level if {
+	every action in {"balance.credit", "balance.debit"} {
+		not rest.allow with input as {
+			"principal": fe_machine("edge"),
+			"action": action,
+			"resource": {"type": "account", "id": "a-1"},
+		}
+			with data.openbank.bundle as bundle
+			with data.rules as rules_real
+	}
+}
+
+test_deny_edge_consent_grant_base_level if {
+	# The edge reaches consent.grant ONLY through consent_rest_ext.rego's resource-scoped
+	# service-consent-m2m-credit (grantee `openbank`); base rest.rego's edge-service-consent
+	# is pinned to {consent.list, consent.revoke} and grants no write here.
+	not rest.allow with input as {
+		"principal": fe_machine("edge"),
+		"action": "consent.grant",
+		"resource": {"type": "consent", "id": "tpp-9"},
+	}
+		with data.openbank.bundle as bundle
+		with data.rules as rules_real
+}
+
+# --- the checker side must never be gated by the flag it serves (circularity pin, mirrors
+# test_four_eyes_not_required_for_lending_collateral_decide / party.approval.decide) ---
+
+test_four_eyes_not_required_for_new_checker_decide_actions if {
+	every action in {"balance.approval.decide", "consent.approval.decide", "transaction.approval.decide"} {
+		not rest.four_eyes_required with input as {"action": action, "principal": fe_human}
+			with data.rules as rules_real
+	}
 }
 
 # ---------------------------------------------------------------------------------------

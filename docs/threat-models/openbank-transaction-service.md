@@ -89,10 +89,12 @@ attack surface shrinks. Do not re-introduce an event path without a new threat a
 flag `four_eyes_required`. New endpoint `PATCH /api/v1/transactions/approvals/{id}` lets a DIFFERENT
 operator decide the resulting `PendingApproval`; the maker retries `POST /{transactionId}/reverse`
 with an `X-Approval-Id` header. Unlike `account.freeze` (human-only maker), `transaction.reverse`
-also permits `Roles.SERVICE` (M2M) makers — the checker role set below is unaffected by that, since
-**`authz.four-eyes.enforce` stays `false` in this PR** — the `ApprovalStore`/endpoint are wired
-(mirroring the account-service rollout, issue #413), but blocking is a deliberate follow-up flip,
-not bundled here (see ADR-0155).
+also permits M2M makers. `authz.four-eyes.enforce` was wired `false` in the rollout PR (mirroring
+the account-service rollout, issue #413) with blocking as a deliberate follow-up flip (ADR-0155);
+**that flip has landed** — `AUTHZ_FOUR_EYES_ENFORCE=true` ships on ALL THREE workloads running
+the image (the API Rollout plus both Temporal worker Deployments), with the sepa-payment
+exemption and the new `operator-transaction-approval-decide` checker door (see the 2026-12-24
+change-log entry, #15748).
 
 This service had **no Redis client wired before this change**. The `ApprovalStore` (Redis-backed)
 is wired onto the payments namespace's existing shared Redis instance (`redis.payments.svc:6379`,
@@ -115,8 +117,9 @@ dedicated instance — no new trust boundary or NetworkPolicy edge is introduced
 /api/v1/transactions/approvals/{id} → Redis (approval:*, redis.payments.svc)` alongside the
 existing `POST /{transactionId}/reverse` edge; the maker's retry reuses the existing DFD edge.
 **Risk class:** integrity (segregation of duties) + confidentiality (approval record scope).
-**Rollback:** `authz.four-eyes.enforce=false` (default) — the endpoint and store exist but do not
-change any existing request's outcome until explicitly flipped.
+**Rollback:** set `AUTHZ_FOUR_EYES_ENFORCE=false` (or remove the env — the code default is
+`false`, ADR-0155) on ALL THREE workloads running the image; flagged calls then execute without
+parking again and pending approvals simply expire (TTL-bounded).
 
 ## 4b. Merge balance sweep (ADR-0179) — STRIDE supplement
 
@@ -935,6 +938,17 @@ only, no interactive login). The workload reads the client secret through
 - **Denial of service:** unreadable or missing standing is `503`, not a permanent closed-account refusal, so an account-service outage does not strand a credit as if the account were closed.
 - **Residual:** there is no inbound external-credit intake yet (ADR-0374). When one is added it must return a payment whose target cannot be credited, not retry the `422`. Rails that submit to a scheme before booking must reject an uncreditable in-house payee before submission; domestic-payment does that for `mayCredit: false`. A branch reverse still follows the committed route when current standing cannot be read, so an account-service outage does not strand that refund.
 
+## 2026-12-24 — Four-eyes enforcement flipped on (#15748)
+
+`AUTHZ_FOUR_EYES_ENFORCE=true` now ships on ALL THREE workloads running the openbank-transaction-service image — the API Rollout (`openbank-infra/gitops/components/payments/payments-services.yaml`) and both Temporal worker Deployments (`transaction-temporal-workers.yaml`: legacy + versioned) — and the service's `four_eyes_enforcement.allowlist` waiver is deleted from rules.yaml (fleet burn-down 22 → 19). The gate `four-eyes-enforce-deployed` (`check-four-eyes-enforce.py`) requires the env on EVERY workload running the image; a flip on the Rollout alone fails it (falsification-verified in the PR). The workers run the same binary as the API tier, so they carry the same authz configuration even though the four-eyes interceptor fires on the HTTP path.
+
+A human caller's `transaction.reverse` / `transaction.sweep` request now PARKS: the `AuthorizeInterceptor` answers 202 with an approvalId against a durable `RedisApprovalStore` record (the shared payments Redis); the call executes only after a DIFFERENT operator decides it (`PATCH /api/v1/transactions/approvals/{id}`) and the maker retries the byte-identical request with `X-Approval-Id` — one-time use (`markExecuted`; a replay of a consumed approval is refused) and fingerprint-bound (a tampered body re-parks as a fresh 202). Self-approval is refused in the store itself (`SelfApprovalNotAllowedException` → 403, the shared libs-runtime mapper).
+
+**The checker door landed with the flip (it had to):** `transaction.approval.decide` had NO rego allow anywhere before #15748 PR-1 — eval-DENIED for human operators while `AUTHZ_ENFORCE=true`, so flipping without it would have parked makers at 202 and 403'd every checker (a jam, worse than the status quo). The PR adds `operator-transaction-approval-decide` (`transaction_rest_ext.rego`: HUMAN + ROLE_OPERATOR/ROLE_ADMIN + not-machine, exact action; the settlement pattern) and PROHIBITS `transaction.approval.decide`/`transaction.approval.read` for machine principals — the prohibition is checked at the allow head and beats every reason including a future `role_action_matrix` grant (AZ-02/AZ-03). Eval matrix in the PR: human decide ALLOW, shared-client decide DENY, edge decide DENY, machine queue-read DENY, human queue-read ALLOW (`operator-read-any`).
+
+**Machine exemption (rules.yaml `four_eyes.exemptions`):** `transaction.reverse` is exempted for `service-account-openbank-sepa-payment` ONLY — the action's single identity-scoped machine door (`service-sepa-payment-transaction-write`), a NAMED single-purpose client, not the shared `openbank-services` client. This flip therefore adds NO shared-client residual risk (unlike balance/consent in the same PR). The shared client's role-admitted reverse path (`operator-transaction-write`) stays FLAGGED — such a call parks like any human one (eval-pinned); nobody operates that path as automation today. `transaction.sweep` is human-only (`operator-transaction-sweep`) and needs no exemption: sweeps now park and are released through the decide door.
+
+**Rollback:** set `AUTHZ_FOUR_EYES_ENFORCE=false` (or remove the env — code default `false`, ADR-0155) on all THREE workloads; flagged calls execute without parking again and pending approvals expire (TTL-bounded).
 ## 2026-12-24 — Refund of an unauthorised payment (#15759)
 
 New Kafka trust boundary: `openbank.dispute.events` (written by dispute-service, ACL) asks for a refund, and `openbank.transactions.dispute-refund.outcome` reports what happened. The refund is an ordinary posting of this service, not a record-only one (ADR-0392).

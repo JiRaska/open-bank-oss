@@ -28,7 +28,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-consent-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "a67a86ba6cf67f7a"
+        openbank.tech/policy-checksum: "36df47519c75ae67"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -131,6 +131,16 @@ spec:
             # fine-grained PEP. The money-path canary analysis (openbank-money-path-canary)
             # aborts the rollout if enforce regresses the error rate.
             - name: AUTHZ_ENFORCE
+              value: "true"
+            # Four-eyes ENFORCED (ADR-0155, #15748): consent.grant / consent.revoke
+            # (rules.yaml four_eyes verbs) park a human operator's call with 202 +
+            # approvalId in the RedisApprovalStore until a DIFFERENT operator decides it
+            # (PATCH /api/v1/consents/approvals/{id}); the maker then retries the
+            # byte-identical request with X-Approval-Id. Machine callers named in
+            # rules.yaml four_eyes.exemptions (customer-edge, shared M2M client) execute
+            # without parking; every human caller stays flagged. Gate:
+            # four-eyes-enforce-deployed (check-four-eyes-enforce.py).
+            - name: AUTHZ_FOUR_EYES_ENFORCE
               value: "true"
           startupProbe:
             tcpSocket:

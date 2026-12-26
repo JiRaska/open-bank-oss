@@ -539,12 +539,21 @@ def service_identity(service: str, refs: list[str | None]) -> dict | None:
     short = service.removeprefix("openbank-")
     stem = short.removesuffix("-service")
     cands = {short, stem, f"{stem}-service"}
+    # A Temporal worker Deployment runs the SAME service image but is named
+    # `<stem>-worker-<hash>` (e.g. transaction-worker-b776da75fb77), not `<stem>-service`,
+    # so the exact-name match above misses it. Without recognizing it, owns() falls back to
+    # namespace-sharing and attributes the worker's boundary change to EVERY money-path
+    # service in that namespace (the transaction four-eyes flip flagged 9 payments neighbours
+    # that did not change). Recognize the worker convention so the worker resolves to its
+    # owning service: the owner keeps the finding (true positive) and the neighbours exclude
+    # it as "another identified service's workload" (false positive removed). #15748.
+    worker_prefixes = (f"{stem}-worker-", f"{short}-worker-")
     names: set[str] = set()
     nss: set[str] = set()
     comps: set[str] = set()
     for ref in refs:
         for name, ns, comp in workloads_at(ref):
-            if name in cands:
+            if name in cands or name.startswith(worker_prefixes):
                 names.add(name)
                 if ns:
                     nss.add(ns)
@@ -896,6 +905,44 @@ def shared_namespace_ref_flags(before: str, after: str, workload: str) -> bool:
                          rel, changed_boundary_docs("BASE", "HEAD", rel)) is not None
 
 
+def worker_attribution_self_test() -> bool:
+    """#15748: a Temporal worker Deployment (`<stem>-worker-<hash>`) runs its service's image.
+
+    Its boundary change must flag the OWNING service, not every money-path neighbour sharing
+    the namespace. KNOWN-POSITIVE: the owner is flagged. KNOWN-NEGATIVE: the neighbour is not.
+    Falsifiable: with the worker-recognition removed from service_identity, the worker name
+    drops out of `other`, owns() falls back to namespace-sharing, and the neighbour IS flagged
+    -> this test fails. Exercises the real service_identity -> owns -> reference_hit path.
+    """
+    rel = "openbank-infra/gitops/components/pension/worker-attribution-test.yaml"
+    before = _dep("pension-worker-abc123", "pension", {"X": "a"})
+    after = _dep("pension-worker-abc123", "pension", {"X": "a", "AUTHZ_FOUR_EYES_ENFORCE": "true"})
+    wl = [("pension-service", "pension", "pension"),
+          ("pension-worker-abc123", "pension", "pension"),
+          ("pension-fund-service", "pension", "pension")]
+    _WORKLOADS_CACHE["WBASE"] = wl
+    _WORKLOADS_CACHE["WHEAD"] = wl
+    _PREFETCHED[("WBASE", rel)] = before
+    _PREFETCHED[("WHEAD", rel)] = after
+    read_at_ref.cache_clear()
+    changed_boundary_docs.cache_clear()
+    idents = {}
+    for svc in ("openbank-pension-service", "openbank-pension-fund-service"):
+        _IDENTITY_CACHE.pop((svc, ("WBASE", "WHEAD")), None)
+        idents[svc] = service_identity(svc, ["WBASE", "WHEAD"])
+    other: set[str] = set()
+    for ident in idents.values():
+        if ident:
+            other |= ident["names"]
+    docs = changed_boundary_docs("WBASE", "WHEAD", rel)
+    owner = reference_hit(idents["openbank-pension-service"], other, rel, docs) is not None
+    neighbour = reference_hit(idents["openbank-pension-fund-service"], other, rel, docs) is not None
+    ok = owner and not neighbour
+    print(f"  [{'ok' if ok else 'FAIL'}] worker boundary change flags owning service, not namespace "
+          f"neighbour: owner={owner} neighbour={neighbour} expected owner=True neighbour=False")
+    return ok
+
+
 def self_test() -> int:
     """Feed the classifier diffs it MUST flag and diffs it MUST NOT.
 
@@ -935,6 +982,7 @@ def self_test() -> int:
         if got != expected:
             ok = False
         print(f"  [{mark}] {name}: flagged={got} expected={expected}")
+    ok = worker_attribution_self_test() and ok
     print(f"self-test: {'PASS' if ok else 'FAIL'}")
     return 0 if ok else 1
 

@@ -32,7 +32,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-risk-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "feecd3ac1e61c1fa"
+        openbank.tech/policy-checksum: "0992491d6cc592d4"
       labels:
         app.kubernetes.io/name: risk-engine
         app.kubernetes.io/part-of: risk

@@ -42,7 +42,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-anacredit-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "4fb571af8f04dc5d"
+        openbank.tech/policy-checksum: "431f64ab67634d5f"
     spec:
       securityContext:
         runAsNonRoot: true
