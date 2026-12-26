@@ -119,6 +119,13 @@ spec:
                   key: OIDC_CLIENT_SECRET
             - name: QUARKUS_REDIS_HOSTS
               value: redis://redis.consent.svc:6379
+            # An older image can start on a schema that a newer version has extended. Safe only for an
+            # image that can still read and write its tables on the newer schema and does not miss a
+            # rule that depends on it. Not safe, for example, after a new required column without a
+            # default. This applies to every older image, not only the previous one; otherwise restore
+            # or roll forward.
+            - name: QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS
+              value: "true"
             - name: QUARKUS_HTTP_PORT
               value: "8106"
             - name: QUARKUS_OTEL_EXPORTER_OTLP_ENDPOINT
