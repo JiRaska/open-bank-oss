@@ -526,6 +526,7 @@ public final class com/openbank/libs/lending/RepaymentSchedule {
 
 public final class com/openbank/libs/lending/Settlement {
 	public static final field INSTANCE Lcom/openbank/libs/lending/Settlement;
+	public final fun earlyRepaymentCompensation (Lcom/openbank/libs/domain/money/Money;Ljava/math/BigDecimal;Ljava/math/BigDecimal;)Lcom/openbank/libs/domain/money/Money;
 	public final fun quote (Lcom/openbank/libs/lending/RepaymentSchedule;ILjava/time/LocalDate;Ljava/math/BigDecimal;Ljava/math/BigDecimal;Lcom/openbank/libs/domain/money/Money;I)Lcom/openbank/libs/lending/SettlementQuote;
 	public static synthetic fun quote$default (Lcom/openbank/libs/lending/Settlement;Lcom/openbank/libs/lending/RepaymentSchedule;ILjava/time/LocalDate;Ljava/math/BigDecimal;Ljava/math/BigDecimal;Lcom/openbank/libs/domain/money/Money;IILjava/lang/Object;)Lcom/openbank/libs/lending/SettlementQuote;
 	public final fun withdrawalInterest (Lcom/openbank/libs/domain/money/Money;Ljava/math/BigDecimal;Ljava/time/LocalDate;Ljava/time/LocalDate;)Lcom/openbank/libs/domain/money/Money;

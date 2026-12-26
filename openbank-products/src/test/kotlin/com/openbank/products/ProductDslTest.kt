@@ -17,6 +17,7 @@ import com.openbank.libs.product.ir.ProductIrCanonical
 import com.openbank.libs.product.ir.ProductIrParser
 import com.openbank.libs.product.ir.ProductIrValidationException
 import com.openbank.libs.product.ir.RateType
+import com.openbank.libs.product.ir.RepaymentComponent
 import com.openbank.libs.testing.product.GoldenScenario
 import com.openbank.products.catalog.ReferenceProducts
 import com.openbank.products.dsl.anyOf
@@ -124,6 +125,16 @@ class ProductDslTest {
         assertThat(cap.capitalisationRounding).isEqualTo(CapitalisationRounding.DOWN)
         assertThat(cap.finalResidue).isEqualTo(FinalResidue.WRITE_OFF)
         assertThat(ReferenceProducts.savingsV2FeeFloor.compile().fees.single().floor).isEqualByComparingTo("0")
+    }
+
+    @Test
+    fun `a loan repayment order lands as declared`() {
+        val rev = product("loan", "LOAN-1", "EUR", irVersion = IrVersion.V2) {
+            repayment("repayment.order", RepaymentComponent.INTEREST, RepaymentComponent.PRINCIPAL)
+            prePosting { allocateRepayment("pre.allocate") }
+        }.compile()
+        assertThat(rev.repayment!!.allocationOrder)
+            .containsExactly(RepaymentComponent.INTEREST, RepaymentComponent.PRINCIPAL)
     }
 
     @Test

@@ -164,6 +164,10 @@ class LoanApplicationEntity : PanacheEntityBase() {
     @Column(name = "catalog_schema_version")
     var catalogSchemaVersion: Int? = null
 
+    /** V39: the pinned revision's repayment allocation order, comma separated. */
+    @Column(name = "catalog_allocation_order", length = 64)
+    var catalogAllocationOrder: String? = null
+
     @Column(name = "proposed_by")
     var proposedBy: String = ""
 
@@ -266,6 +270,10 @@ class LoanEntity : PanacheEntityBase() {
     @Column(name = "version")
     var version: Long = 0
 
+    /** V39: comma separated; null = no order pinned. */
+    @Column(name = "allocation_order", length = 64)
+    var allocationOrder: String? = null
+
     @Column(name = "created_at")
     var createdAt: OffsetDateTime = OffsetDateTime.MIN
 }
@@ -315,6 +323,12 @@ class InstallmentEntity : PanacheEntityBase() {
 
     @Column(name = "accrued_at")
     var accruedAt: OffsetDateTime? = null
+
+    @Column(name = "settled_principal", precision = 20, scale = 2)
+    var settledPrincipal: BigDecimal = BigDecimal.ZERO
+
+    @Column(name = "settled_interest", precision = 20, scale = 2)
+    var settledInterest: BigDecimal = BigDecimal.ZERO
 }
 
 @Entity
@@ -447,6 +461,10 @@ class SettlementQuoteEntity : io.quarkus.hibernate.reactive.panache.kotlin.Panac
 
     @Column(name = "unapplied_credit", precision = 20, scale = 2)
     var unappliedCredit: BigDecimal = BigDecimal.ZERO
+
+    /** The part of [unappliedCredit] that pays [accruedInterest]; the rest reduces the principal. */
+    @Column(name = "unapplied_credit_interest", precision = 20, scale = 2)
+    var unappliedCreditInterest: BigDecimal = BigDecimal.ZERO
 
     @Column(name = "total", precision = 20, scale = 2)
     var total: BigDecimal = BigDecimal.ZERO

@@ -6,6 +6,7 @@ package com.openbank.lending.application.usecase
 
 import com.openbank.lending.application.port.out.BorrowerAccountLookupPort
 import com.openbank.lending.application.port.out.BorrowerCreditPort
+import com.openbank.lending.application.port.out.BorrowerDebitOutcome
 import com.openbank.lending.application.port.out.CollateralRepository
 import com.openbank.lending.application.port.out.CollateralValuationPort
 import com.openbank.lending.application.port.out.InstallmentRepository
@@ -124,6 +125,11 @@ class LendingGlOutcomeTest {
         ),
         borrowerAccounts,
         borrowerCredit,
+    )
+
+    private val receipts = InMemoryLoanRepayments().also { service.repayments = it }
+    private val repaymentService = LoanRepaymentService(
+        loans, installments, receipts, mockk(), ledger, borrowerAccounts, borrowerCredit, events, provisioning, clock,
     )
 
     private val partyId = UUID.fromString("11111111-1111-1111-1111-111111111111")
@@ -367,14 +373,15 @@ class LendingGlOutcomeTest {
         // `postings.isEmpty()` passed vacuously without ever demonstrating the harm. With these stubs
         // the unguarded flow RUNS to completion and the assertions below fail on the real GL damage.
         every { installments.findByLoan(loanId) } returns Uni.createFrom().item(schedule)
-        every { installments.markPaid(any(), any()) } returns Uni.createFrom().item(1)
+        every { installments.recordSettlement(any()) } returns Uni.createFrom().item(1)
         // #11487: the repayment now debits the borrower first; stubbed so the unguarded flow still runs.
         every { borrowerAccounts.findCurrentAccount(any(), any()) } returns Uni.createFrom().item(UUID.randomUUID())
-        every { borrowerCredit.debit(any(), any(), any(), any()) } returns Uni.createFrom().item(Unit)
+        every { borrowerCredit.debitOn(any(), any(), any(), any(), any()) } returns
+            Uni.createFrom().item(BorrowerDebitOutcome.CONFIRMED)
         val postings = captureLedger()
 
         val failure = runCatching {
-            service.recordRepayment(loanId, schedule[1].id).await().indefinitely()
+            repaymentService.repayInstallment(loanId, schedule[1].id, "officer").await().indefinitely()
         }.exceptionOrNull()
 
         assertThat(failure).isInstanceOf(IllegalStateException::class.java)
@@ -391,7 +398,7 @@ class LendingGlOutcomeTest {
             Uni.createFrom().item(loan.copy(status = LoanStatus.WRITTEN_OFF)), // the recovery attempt
         )
         every { installments.findByLoan(loanId) } returns Uni.createFrom().item(schedule)
-        every { installments.markPaid(any(), any()) } returns Uni.createFrom().item(1)
+        every { installments.recordSettlement(any()) } returns Uni.createFrom().item(1)
         every { loans.update(any()) } answers { Uni.createFrom().item(firstArg<Loan>()) }
         every { events.emit(any<LendingOutboxMessage>()) } answers {
             val message = firstArg<LendingOutboxMessage>()
@@ -414,10 +421,10 @@ class LendingGlOutcomeTest {
 
         // Both flows against ONE captured ledger: write off the loan, then attempt a recovery on the
         // installment whose receivable WRITE_OFF_INTEREST just derecognized. writeOff mutates no
-        // installment rows, so #2 still reads paid=false/interestAccrued=true and recordRepayment would
+        // installment rows, so #2 still reads paid=false/interestAccrued=true and a repayment would
         // post INTEREST_SETTLEMENT against a receivable that is already gone.
         service.writeOff(loanId, WriteOffRequest(writtenOffBy = "risk-officer")).await().indefinitely()
-        runCatching { service.recordRepayment(loanId, schedule[1].id).await().indefinitely() }
+        runCatching { repaymentService.repayInstallment(loanId, schedule[1].id, "officer").await().indefinitely() }
 
         val b = ledgerBalances(postings)
         // THE ECONOMIC ASSERTION. Unguarded this reads -221.08: WRITE_OFF_INTEREST credits 110.54 and
