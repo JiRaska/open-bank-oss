@@ -4223,11 +4223,11 @@
       "acknowledged": null
     },
     {
-      "id": "ebs-volume:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Farc-runners.tf:blockDeviceMappings%40519",
+      "id": "ebs-volume:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Farc-runners.tf:blockDeviceMappings%40536",
       "category": "at-rest",
       "kind": "ebs-volume",
       "file": "openbank-infra/aws/envs/sandbox-platform/arc-runners.tf",
-      "subject": "blockDeviceMappings@519",
+      "subject": "blockDeviceMappings@536",
       "algorithm": "EBS AES-256-XTS",
       "cnsaStatus": "compliant",
       "basis": "EBS encryption uses AES-256 (XTS) under a KMS key",
