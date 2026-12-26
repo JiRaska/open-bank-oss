@@ -679,15 +679,22 @@ def last_deploy_by_kind(commits: list[dict]) -> dict[str, int | None]:
 
 
 # ── self-test ─────────────────────────────────────────────────────────────────────────────────
+# GitHub serves the PR diff from a view that trails a push by some seconds. On 2026-12-26 the read
+# right after the prune commit still held the dropped pin, so correctly pruned PRs were refused.
+PRUNE_READS = 7
+PRUNE_READ_PAUSE_SECONDS = 5
+
+
 def prune_command(repo: str, number: int, diff: str, require_digest: bool,
                   fresh: Callable[[str, str], bool], gh=_gh, prune=prune_stale_on_branch,
-                  announce=None) -> int:
+                  announce=None, sleep: Callable[[float], None] = time.sleep) -> int:
     """The producer's per-pin gate: 0 all fresh, 1 refused whole, 3 pruned, 4 every pin stale.
 
     Exit 3 mirrors can-i-deploy's UnresolvedServicesError (#15955): the batch proceeds without
     the members that failed, and says which. After pruning, the PR is read and classified again
     and must come back all-fresh; anything else refuses, so a prune that did not take can never
-    be mistaken for one that did.
+    be mistaken for one that did. Only one answer is read again, for a bounded time: a diff that
+    still holds a pin this call just dropped, which is what a trailing diff looks like.
     """
     def read() -> PinVerdict | None:
         got = gh("pr", "diff", str(number), "--repo", repo)
@@ -714,6 +721,11 @@ def prune_command(repo: str, number: int, diff: str, require_digest: bool,
         print(f"::error::could not prune #{number}: {e}", file=sys.stderr)
         return 1
     after = read()
+    for _ in range(PRUNE_READS - 1):
+        if after is None or after.refuse or not set(after.stale) & set(v.stale):
+            break
+        sleep(PRUNE_READ_PAUSE_SECONDS)
+        after = read()
     if after is None or after.refuse or after.stale or not after.fresh:
         print(f"::error::#{number} at {oid[:8]} is not all-fresh after pruning - refusing", file=sys.stderr)
         return 1
@@ -1028,8 +1040,28 @@ def self_test() -> int:
         rc = prune_command("o/r", 15977, retagged, True, only_kyc_stale, fake_gh(retagged), fake_prune)
         check("producer: an identity failure still refuses the WHOLE PR (exit 1), nothing pruned",
               rc == 1 and pruned_with == [])
-        rc = prune_command("o/r", 15977, mixed, True, only_kyc_stale, fake_gh(mixed), fake_prune)
-        check("producer: a prune that did not take refuses (exit 1)", rc == 1)
+        pauses = []
+        rc = prune_command("o/r", 15977, mixed, True, only_kyc_stale, fake_gh(mixed), fake_prune,
+                           sleep=pauses.append)
+        check("producer: a prune that did not take refuses (exit 1) after a bounded wait",
+              rc == 1 and pauses == [PRUNE_READ_PAUSE_SECONDS] * (PRUNE_READS - 1))
+
+        def gh_reads(*diffs):
+            left = list(diffs)
+            return lambda *args, stdin=None: subprocess.CompletedProcess(args, 0, left.pop(0), "")
+        pauses.clear()
+        rc = prune_command("o/r", 15977, mixed, True, only_kyc_stale, gh_reads(mixed, mixed, pruned_diff),
+                           fake_prune, sleep=pauses.append)
+        check("producer: a diff that trails the prune commit is read again, then proceeds (exit 3)",
+              rc == 3 and len(pauses) == 2)
+        pauses.clear()
+        pruned_with.clear()
+        rc = prune_command("o/r", 15977, mixed, True,  # main moves treasury once kyc is pruned
+                           lambda image, tag: not image.endswith(
+                               "/openbank-treasury" if pruned_with else "/openbank-kyc"),
+                           gh_reads(pruned_diff), fake_prune, sleep=pauses.append)
+        check("producer: another pin going stale after the prune refuses at once (exit 1)",
+              rc == 1 and pauses == [])
         check("producer: all fresh -> exit 0, nothing pruned",
               prune_command("o/r", 15977, mixed, True, always, fake_gh(mixed), fake_prune) == 0
               and pruned_with == [["openbank-kyc"]])
