@@ -1200,6 +1200,37 @@ spec:
     retention.ms: 2592000000
     cleanup.policy: delete
 ---
+# openbank-transaction-service :: channel `dispute-refund-requests-in` (#15759)
+# A record here is a refund owed by the end of a business day that nobody has stored. Replay promptly.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: openbank.dlq.transaction-service.dispute-refund-requests-in
+  namespace: messaging
+  labels:
+    strimzi.io/cluster: openbank-cluster
+spec:
+  partitions: 1
+  replicas: 1
+  config:
+    retention.ms: 2592000000
+    cleanup.policy: delete
+---
+# openbank-dispute-service :: channel `refund-outcome-in` (#15759)
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: openbank.dlq.dispute-service.refund-outcome-in
+  namespace: messaging
+  labels:
+    strimzi.io/cluster: openbank-cluster
+spec:
+  partitions: 1
+  replicas: 1
+  config:
+    retention.ms: 2592000000
+    cleanup.policy: delete
+---
 # openbank-legal-process-service :: channel `court-notification-events-in` (#18099)
 # A record here is a protected-account event whose §304c(1) court notifications were never
 # recorded: the statutory 7-day clock runs while it waits. Replay promptly.

@@ -256,7 +256,8 @@ object OutboxDispatch {
                 // policy with the same maxAttempts), never by the type system, and a future repo
                 // impl with different backoff/maxAttempts would silently desync this metric from
                 // the DB's real row status.
-                val persistedStatus = repository.markFailed(entry.eventId, ex.message ?: ex.javaClass.simpleName)
+                val persistedStatus =
+                    repository.markFailed(entry.eventId, ex.message ?: ex.javaClass.simpleName) ?: continue
                 outcomes += OutboxDispatchOutcome.Failed(entry, terminal = persistedStatus == OutboxStatus.DEAD)
             }
         }
@@ -345,10 +346,10 @@ object OutboxDispatch {
             val eventId = failure.entry.eventId
             val message = ex.message ?: ex.javaClass.simpleName
             val persistedStatus = if (repository is ClaimFencedOutboxRepositoryV2) {
-                repository.markClaimFailed(fencedClaims.getValue(eventId), message) ?: continue
+                repository.markClaimFailed(fencedClaims.getValue(eventId), message)
             } else {
                 repository.markFailed(eventId, message)
-            }
+            } ?: continue
             outcomes += OutboxDispatchOutcome.Failed(failure.entry, terminal = persistedStatus == OutboxStatus.DEAD)
         }
         return outcomes

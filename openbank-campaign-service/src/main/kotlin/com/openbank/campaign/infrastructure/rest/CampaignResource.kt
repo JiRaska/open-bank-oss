@@ -244,7 +244,7 @@ class CampaignResource(
 ) {
 
     @GET
-    @Authorize(action = "campaign.read", resource = "#id")
+    @Authorize(action = "campaign.read")
     suspend fun list(): Response = Response.ok(service.list()).build()
 
     @GET

@@ -18,6 +18,7 @@
         "body": {
           "currencyCode": "CZK",
           "id": "11111111-2222-4333-8444-555555555555",
+          "partyId": "66666666-7777-4888-8999-aaaaaaaaaaaa",
           "standing": {
             "mayCredit": true
           }

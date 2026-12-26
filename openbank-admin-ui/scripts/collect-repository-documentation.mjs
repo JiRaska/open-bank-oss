@@ -2,6 +2,7 @@
 import { lstatSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { parse as parseYaml } from 'yaml'
+import { ADMIN_UI_CONTENT_MAX_BYTES } from '../src/lib/evidence/contentSnapshotLimits.ts'
 
 function documents(root, corpus, readSource) {
   const directory = `docs/${corpus}`
@@ -22,7 +23,7 @@ export function collectRepositoryDocumentation({ root, catalog, events, readSour
   const read = (repo, path) => {
     const text = readSource(repo, path)
     rawBytes += Buffer.byteLength(text, 'utf8')
-    if (rawBytes > 8 * 1024 * 1024) throw new Error('repository documentation sources exceed size limit')
+    if (rawBytes > ADMIN_UI_CONTENT_MAX_BYTES) throw new Error('repository documentation sources exceed size limit')
     return text
   }
   const services = new Map(catalog.services.map(service => [service.name.replace(/^openbank-/, ''), service]))

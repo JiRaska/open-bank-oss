@@ -131,6 +131,12 @@ Některé upstreamy omezují jen podle `accountId` (party hlavička je tam jen p
 - `CustomerHoldingsResource` (`/holdings/{holdingId}`) — wealth-service pracuje jen s id aktiva, takže edge aktivum načte a před každým čtením, přeceněním nebo stažením ověří `ownerPartyId == party volajícího`. Nevlastněné, neznámé i chybně zapsané id vrací shodně **404**, takže odpověď nic neprozradí; upstream dostane jen kanonické UUID. Zdroj ocenění nastavuje edge (`CUSTOMER_DECLARED`), nikdy ho nečte z těla.
 - Debtor id platby se parsuje Jacksonem (last-wins, shodně s upstreamem), aby se zavřel obejití IDOR přes dvojitý klíč; `cursor` je URL-enkódovaný, aby nemohl injektovat další query parametry.
 
+### Uzavřená party
+
+`ClosedPartyFilter` běží na každé cestě a volajícího, jehož party je `CLOSED`, odmítne s 403 `SERVICE_NOT_AVAILABLE`. Registrace passkey, přihlášení a obnovení relace zákaznický token nenesou, proto se `ClosedPartyGuard` ptají samy, než relaci vydají. Možné zůstává jen ukončení relace. Nejdřív se následuje sloučení, i z duplicity uzavřené až po sloučení, takže rozhoduje přeživší party. Za uzavřenou firmu nelze jednat přes `X-Acting-For`. Každý jiný stav než `CLOSED` projde, stejně jako volající bez záznamu party.
+
+Dotaz se vzdá po jedné sekundě. Když selže, požadavek pokračuje a roste `openbank_edge_closed_party_lookup_failed_total`; po deseti minutách se spustí `CustomerEdgeClosedPartyLookupFailing`. `CLOSED` se drží v cache natrvalo, jiný stav pět minut na repliku.
+
 **Známé omezení:** `getChallenge` není na edge kontrolován na vlastnictví (neprůhledné id challenge, žádná citlivá data kromě status/method/expires) — sledováno v threat modelu. Plné vynucení přes OPA sidecar je follow-up fleet sweepu ADR-0034 (ADR-0065 §3).
 
 ## Principy
