@@ -24,6 +24,12 @@ bean" branch, so the sidecar is never asked. `AUTHZ_ENFORCE` in the deployment d
 deny blocks the request or is only logged as an advisory `would DENY`; the service is deployed
 advisory until that log is clean. Tests run with `authz.enforce: false` under `%test`.
 
+`resource = "#id"` on `@Authorize` passes the named method parameter to the policy as the resource
+identifier. The read endpoints without such a parameter (the lists of campaigns, segments, templates
+and triggers, plus the cadence and contact-guardrail settings) declare only the action,
+`campaign.read`. A `resource` that names no parameter of its method is a wiring fault:
+with `AUTHZ_ENFORCE` on, the call is refused with 503; in advisory mode it is logged and proceeds.
+
 ## Bulk admission
 
 `POST /api/v1/campaigns/{id}/bulk-runs` creates a durable run for an active campaign. The scheduler

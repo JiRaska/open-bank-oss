@@ -17,6 +17,7 @@ import com.openbank.billing.application.usecase.VerifiedRevisionResolver
 import com.openbank.billing.domain.ProductShadowInput
 import com.openbank.billing.domain.ShadowLegacyFee
 import com.openbank.libs.finance.deposit.FinanceProductArithmetic
+import com.openbank.libs.product.ir.ProductEvaluationException
 import com.openbank.libs.product.ir.ProductInterpreter
 import com.openbank.libs.product.ir.ProductIrParser
 import com.openbank.libs.productrevision.HmacIrSigner
@@ -24,10 +25,15 @@ import com.openbank.libs.productrevision.IrSignatureVerifierPort
 import com.openbank.libs.productrevision.IrSigningException
 import com.openbank.libs.productrevision.RevisionIdentity
 import com.openbank.libs.productrevision.shadow.ProductShadowRecorder
+import com.openbank.libs.security.FieldProtectionException
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import java.io.IOException
 import java.math.BigDecimal
 import java.util.UUID
 
@@ -42,13 +48,47 @@ class ProductShadowServiceTest {
         val completed = mutableMapOf<UUID, String>()
         val compared = mutableSetOf<UUID>()
         val retried = mutableMapOf<UUID, String>()
-        override suspend fun claim(limit: Int) = pending.take(limit).also { pending.removeAll(it) }
-        override suspend fun complete(id: UUID, outcome: String, compared: Boolean) {
-            completed[id] = outcome
-            if (compared) this.compared += id
+
+        /** Claims at their current attempt count, to offer retried rows again. */
+        private val claimed = mutableMapOf<UUID, QueuedShadowInput>()
+        var retries = 0
+
+        /** This many row writes fail before the queue works. */
+        var failWrites = 0
+        var failTouch = false
+
+        /** Another claim takes every row over after this many calls on it; null = never. */
+        var takenOverAfter: Int? = null
+        private var calls = 0
+
+        private fun held() = takenOverAfter.let { it == null || calls++ < it }
+        private fun written(): Boolean {
+            if (failWrites-- > 0) error("database down")
+            return held()
         }
-        override suspend fun retryLater(id: UUID, outcome: String) {
-            retried[id] = outcome
+        fun offerRetriedAgain() {
+            pending += retried.keys.map { id -> claimed.getValue(id).let { it.copy(attempts = it.attempts + 1) } }
+            retried.clear()
+        }
+        override suspend fun touch(item: QueuedShadowInput): Boolean {
+            check(!failTouch) { "database down" }
+            return held()
+        }
+        override suspend fun claim(limit: Int) = pending.take(limit).also { batch ->
+            pending.removeAll(batch)
+            batch.forEach { claimed[it.id] = it }
+        }
+        override suspend fun complete(item: QueuedShadowInput, outcome: String, compared: Boolean): Boolean {
+            if (!written()) return false
+            completed[item.id] = outcome
+            if (compared) this.compared += item.id
+            return true
+        }
+        override suspend fun retryLater(item: QueuedShadowInput, outcome: String): Boolean {
+            if (!written()) return false
+            retries++
+            retried[item.id] = outcome
+            return true
         }
         override suspend fun eraseExpiredFacts(maxAge: java.time.Duration, limit: Int) = 0
     }
@@ -56,7 +96,13 @@ class ProductShadowServiceTest {
     private class Copies : RevisionIrCopyPort {
         val rows = mutableMapOf<String, StoredRevisionIr>()
         override suspend fun find(revisionId: String) = rows[revisionId]
-        override suspend fun store(copy: StoredRevisionIr) = rows.getOrPut(copy.revisionId) { copy }
+
+        /** This many writes fail before the store works. */
+        var failStores = 0
+        override suspend fun store(copy: StoredRevisionIr): StoredRevisionIr {
+            if (failStores-- > 0) error("database down")
+            return rows.getOrPut(copy.revisionId) { copy }
+        }
     }
 
     private fun signed(revisionId: String, json: String = ShadowFixtures.IR) = StoredRevisionIr(
@@ -78,6 +124,7 @@ class ProductShadowServiceTest {
         fetch: (String) -> StoredRevisionIr,
         verifier: IrSignatureVerifierPort? = signer,
         copies: Copies = Copies(),
+        comparator: FeeShadowComparator = FeeShadowComparator(ProductInterpreter(FinanceProductArithmetic)),
     ) = ProductShadowService(
         queue,
         VerifiedRevisionResolver(
@@ -88,7 +135,7 @@ class ProductShadowServiceTest {
             verifier,
             registry,
         ),
-        FeeShadowComparator(ProductInterpreter(FinanceProductArithmetic)),
+        comparator,
         ProductShadowRecorder(registry, "billing"),
         registry,
         maxAttempts = 2,
@@ -264,7 +311,7 @@ class ProductShadowServiceTest {
     }
 
     @Test
-    fun `an unexpected failure completes that item as IR_EVALUATION_FAILED and the batch carries on`(): Unit =
+    fun `an unexpected failure retries that item, an unmappable row is final, and the batch carries on`(): Unit =
         runBlocking {
             val poison = ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged()))
             val healthy = ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged()))
@@ -273,10 +320,9 @@ class ProductShadowServiceTest {
             service(queue, { id ->
                 if (id == poison.productRevisionId) throw NullPointerException("interpreter defect") else signed(id)
             }).runOnce(10)
-            assertThat(queue.completed.values)
-                .containsExactlyInAnyOrder("IR_EVALUATION_FAILED", "IR_EVALUATION_FAILED", "AGREED")
-            assertThat(queue.retried).isEmpty()
-            assertThat(count(ProductShadowRecorder.NOT_COMPARABLE, "reason", "ir_evaluation_failed")).isEqualTo(2.0)
+            assertThat(queue.completed.values).containsExactlyInAnyOrder("IR_EVALUATION_FAILED", "AGREED")
+            assertThat(queue.retried.values).containsExactly("TRANSIENT_FAILURE")
+            assertThat(count(ProductShadowRecorder.NOT_COMPARABLE, "reason", "ir_evaluation_failed")).isEqualTo(1.0)
             // Only the compared item may have its frozen facts erased.
             assertThat(queue.compared).hasSize(1)
         }
@@ -381,5 +427,119 @@ class ProductShadowServiceTest {
         }, copies = copies).runOnce(10)
         assertThat(queue.completed.values).containsExactly("VERIFICATION_FAILED")
         assertThat(copies.rows).isEmpty()
+    }
+
+    @Test
+    fun `a failed verifier login is VERIFIER_UNAVAILABLE and retried, never a verdict on the IR`(): Unit = runBlocking {
+        val queue = Queue(ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged())))
+        val loginFails = IrSignatureVerifierPort { _, _ -> throw FieldProtectionException("login refused") }
+        service(queue, { signed(it) }, verifier = loginFails).runOnce(10)
+        assertThat(queue.retried.values).containsExactly("VERIFIER_UNAVAILABLE")
+        assertThat(queue.completed).isEmpty()
+        assertThat(count(ProductShadowRecorder.NOT_COMPARABLE, "reason", "verifier_unavailable")).isEqualTo(1.0)
+        assertThat(count(ProductShadowRecorder.NOT_COMPARABLE, "reason", "ir_evaluation_failed")).isZero()
+    }
+
+    @Test
+    fun `a failing copy store is retried, and the input is compared once the store works`(): Unit = runBlocking {
+        val copies = Copies().apply { failStores = 1 }
+        val queue = Queue(ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged())))
+        val worker = service(queue, { signed(it) }, copies = copies)
+        worker.runOnce(10)
+        assertThat(queue.retried.values).containsExactly("TRANSIENT_FAILURE")
+        assertThat(queue.completed).isEmpty()
+        queue.offerRetriedAgain()
+        worker.runOnce(10)
+        assertThat(queue.completed.values).containsExactly("AGREED")
+        assertThat(registry.find(ProductShadowRecorder.NOT_COMPARABLE).counters().sumOf { it.count() }).isZero()
+    }
+
+    @Test
+    fun `an evaluation the interpreter refuses is final on the first attempt`(): Unit = runBlocking {
+        val refusing = mockk<FeeShadowComparator>()
+        every { refusing.compare(any(), any()) } throws ProductEvaluationException("run limit")
+        val queue = Queue(ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged())))
+        service(queue, { signed(it) }, comparator = refusing).runOnce(10)
+        assertThat(queue.completed.values).containsExactly("IR_EVALUATION_FAILED")
+        assertThat(queue.retried).isEmpty()
+        assertThat(count(ProductShadowRecorder.NOT_COMPARABLE, "reason", "ir_evaluation_failed")).isEqualTo(1.0)
+        assertThat(count(ProductShadowService.COMPLETED, "outcome", "IR_EVALUATION_FAILED")).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `retries of a failure that stays are bounded and end under their own outcome`(): Unit = runBlocking {
+        val queue = Queue(ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged())))
+        val worker = service(queue, { throw IOException("connection reset") })
+        worker.runOnce(10)
+        repeat(ATTEMPTS_ENOUGH) {
+            queue.offerRetriedAgain()
+            worker.runOnce(10)
+        }
+        assertThat(queue.retries).isEqualTo(2 - 1)
+        assertThat(queue.completed.values).containsExactly("TRANSIENT_FAILURE_EXHAUSTED")
+        assertThat(count(ProductShadowService.COMPLETED, "outcome", "TRANSIENT_FAILURE_EXHAUSTED")).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `a queue write that fails emits nothing, is counted and does not stop the batch`(): Unit = runBlocking {
+        val queue = Queue(
+            ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged())),
+            ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged())),
+        )
+        queue.failWrites = 1
+        service(queue, { signed(it) }).runOnce(10)
+        assertThat(queue.completed.values).containsExactly("AGREED")
+        assertThat(count(ProductShadowRecorder.COMPARED)).isEqualTo(1.0)
+        assertThat(count(ProductShadowService.PERSIST_FAILED, "consumer", "billing")).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `an item taken over by another claim is neither processed nor written nor measured`(): Unit = runBlocking {
+        var fetches = 0
+        // Taken over before processing: the renewal says so and the catalog is never asked.
+        val early = Queue(ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged())))
+        early.takenOverAfter = 0
+        service(early, { signed(it).also { fetches++ } }).runOnce(10)
+        assertThat(fetches).describedAs("catalog reads of a row already taken over").isZero()
+        // Taken over while it was processed: the write is refused and its comparison is not counted.
+        val late = Queue(ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged())))
+        late.takenOverAfter = 1
+        service(late, { signed(it) }).runOnce(10)
+        assertThat(early.completed.keys + late.completed.keys + early.retried.keys + late.retried.keys).isEmpty()
+        assertThat(count(ProductShadowRecorder.COMPARED)).isZero()
+        assertThat(count(ProductShadowService.LOST_LEASE)).isEqualTo(2.0)
+    }
+
+    @Test
+    fun `a row whose claims used up every attempt ends as CLAIM_EXHAUSTED unprocessed`(): Unit = runBlocking {
+        val queue = Queue()
+        queue.pending += QueuedShadowInput(UUID.randomUUID(), ShadowFixtures.input("1.00", emptyList()), attempts = 2)
+        service(queue, { error("must not be processed") }).runOnce(10)
+        assertThat(queue.completed.values).containsExactly("CLAIM_EXHAUSTED")
+    }
+
+    @Test
+    fun `a failed lease renewal is retried without processing the item`(): Unit = runBlocking {
+        val queue = Queue(ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged())))
+        queue.failTouch = true
+        var fetches = 0
+        service(queue, { signed(it).also { fetches++ } }).runOnce(10)
+        assertThat(fetches).describedAs("catalog reads without a renewed lease").isZero()
+        assertThat(queue.retried.values).containsExactly("TRANSIENT_FAILURE")
+    }
+
+    @Test
+    fun `cancellation and JVM errors still propagate`(): Unit = runBlocking {
+        for (fatal in listOf(CancellationException("shutdown"), NoClassDefFoundError("broken"))) {
+            val queue = Queue(ShadowFixtures.input("500.00", listOf(ShadowFixtures.charged())))
+            val failure = runCatching { service(queue, { throw fatal }).runOnce(10) }.exceptionOrNull()
+            assertThat(failure).isInstanceOf(fatal.javaClass)
+            assertThat(queue.completed.keys + queue.retried.keys).isEmpty()
+        }
+    }
+
+    private companion object {
+        /** More runs than the attempt cap allows, so an unbounded retry would show. */
+        const val ATTEMPTS_ENOUGH = 20
     }
 }

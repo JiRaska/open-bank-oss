@@ -5,17 +5,25 @@
 package com.openbank.notification.infrastructure.rest
 
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.CustomerContext
+import com.openbank.libs.authz.CustomerContextResolver
+import com.openbank.libs.authz.CustomerScope
+import com.openbank.libs.authz.ServiceAccountIdentity
+import com.openbank.notification.domain.AccountRestrictionCopy
+import com.openbank.notification.domain.ReleaseFailureCopy
 import com.openbank.notification.domain.model.NotificationTemplate
 import com.openbank.notification.domain.model.OperatorMessageTemplate
 import com.openbank.notification.domain.model.OperatorMessageTemplateSensitivity
 import com.openbank.notification.domain.model.TemplateSensitivity
 import com.openbank.notification.infrastructure.persistence.entity.NotificationEntity
 import com.openbank.notification.infrastructure.persistence.repository.NotificationRepository
+import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
 import jakarta.inject.Inject
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.DefaultValue
 import jakarta.ws.rs.GET
+import jakarta.ws.rs.HeaderParam
 import jakarta.ws.rs.PATCH
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
@@ -39,6 +47,10 @@ private const val KEYSET_PAGE_MODE = "KEYSET"
 class NotificationResource {
 
     @Inject lateinit var repo: NotificationRepository
+
+    @Inject lateinit var customerContext: CustomerContextResolver
+
+    @Inject lateinit var identity: SecurityIdentity
 
     @GET
     @RolesAllowed("ROLE_VIEWER", "ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_API")
@@ -82,14 +94,26 @@ class NotificationResource {
         ).build()
     }
 
+    /**
+     * The verified token decides the reach, never the header's absence (#17843). A caller that acts for
+     * a customer reads that customer's own record only; without the header it reads nothing. The stored
+     * text goes to a signed-in member of staff alone, so every machine reads the customer copy. Each
+     * refusal is the same 404 as an unknown id.
+     */
     @GET
     @Path("/{id}")
     @RolesAllowed("ROLE_VIEWER", "ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_API")
     @Authorize(action = "notification.read", resource = "#id")
     @Operation(summary = "Get notification by ID")
-    suspend fun getNotification(@PathParam("id") id: UUID): Response {
-        val n = repo.findById(id) ?: return Response.status(404).build()
-        return Response.ok(notificationView(n)).build()
+    suspend fun getNotification(
+        @PathParam("id") id: UUID,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID? = null,
+    ): Response {
+        val scope = customerContext.scope(customerPartyId)
+        val n = repo.findById(id)?.takeIf { scope.permits(it.partyId) } ?: return Response.status(404).build()
+        val staff = scope == CustomerScope.Unscoped &&
+            ServiceAccountIdentity.isInteractiveHumanToken(identity.principal)
+        return Response.ok(notificationView(n, forCustomer = !staff)).build()
     }
 
     /**
@@ -111,11 +135,25 @@ class NotificationResource {
         val n = repo.findByIdAndParty(id, partyId)
             ?: return Response.status(Response.Status.NOT_FOUND)
                 .entity(mapOf("code" to "NOT_FOUND", "message" to "Notification not found")).build()
-        return Response.ok(notificationView(n, includeProposalId = true)).build()
+        return Response.ok(notificationView(n, includeProposalId = true, forCustomer = true)).build()
     }
 
-    private fun notificationView(n: NotificationEntity, includeProposalId: Boolean = false) =
-        notificationSummary(n, includeProposalId) + ("body" to bodyForRead(n.template, n.body))
+    private fun notificationView(
+        n: NotificationEntity,
+        includeProposalId: Boolean = false,
+        forCustomer: Boolean,
+    ): Map<String, Any?> {
+        val body = bodyForRead(n.template, n.body)
+        return notificationSummary(n, includeProposalId) +
+            ("body" to if (forCustomer) bodyForCustomer(n.template, body) else body)
+    }
+
+    /** Copy that names no reason to the customer; staff read the stored text. */
+    private fun bodyForCustomer(template: String, body: String): String = when (template) {
+        NotificationTemplate.ACCOUNT_FROZEN.name -> AccountRestrictionCopy.forCustomer(body)
+        NotificationTemplate.PAYMENT_RELEASE_FAILED.name -> ReleaseFailureCopy.forCustomer(body)
+        else -> body
+    }
 
     private fun notificationSummary(n: NotificationEntity, includeProposalId: Boolean): Map<String, Any?> = buildMap {
         put("id", n.notificationId)
