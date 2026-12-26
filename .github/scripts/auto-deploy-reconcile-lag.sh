@@ -100,6 +100,13 @@
 #     This narrows candidates; it does not bypass stale-tree, hold, Pact, or freshness checks.
 #   RECONCILE_HOLDS (env): space-separated services held by live main governance.
 #     Excluded before the oldest-first cap, so a held service cannot consume a slot.
+#   RECONCILE_REQUIRE_CI_EVIDENCE (env): "true" drops, BEFORE the cap, every lagging service
+#     for which main has no finished Services CI build+contract at an equivalent source. The
+#     gate refuses such a service anyway, after its image was built: on 2026-12-25 and 12-26 a
+#     tick minutes after a shared-library merge built 12 images and had all 12 refused (#20299).
+#     This only chooses what to build; the gate repeats the full proof. Evidence that cannot be
+#     read leaves the selection as it was. Ignored for RECONCILE_TARGETS: an operator who names
+#     a service gets the gate's own reason. Needs GH_TOKEN and GITHUB_REPOSITORY.
 # Must run inside a full-history checkout (fetch-depth: 0) with main checked out. Any CWD
 # inside that checkout works: the probe anchors itself at the repository root (a relative
 # gitops-root argument is resolved against the caller's CWD first).
@@ -269,6 +276,40 @@ ranked="$(printf '%s\n' "${lagging[@]:-}" \
   | awk -F'\t' 'NF==3 && !seen[$3]++' \
   | sort -t'	' -k1,1n -k2,2n -k3,3)"
 [ -n "$ranked" ] || { echo '[]'; exit 0; }
+
+# Keep the ranking, drop the services the gate is certain to refuse. See the header.
+if [ "${RECONCILE_REQUIRE_CI_EVIDENCE:-false}" = "true" ] && [ "$TARGET_COUNT" -eq 0 ]; then
+  asked="$(cut -f3 <<< "$ranked" | jq -R . | jq -sc .)"
+  evidence_rc=0
+  evidence="$(python3 "${SCRIPT_DIR}/verify-successful-service-ci.py" \
+    --select-reconcile-candidates "$asked" "$HEAD_SHA")" || evidence_rc=$?
+  # The three lists must partition exactly what was asked; anything else is not an answer.
+  if [ "$evidence_rc" -ne 0 ] || ! jq -e --argjson asked "$asked" '
+      type == "object" and
+      ((.proven + .unproven + .not_reached) | sort) == ($asked | sort)
+    ' >/dev/null 2>&1 <<< "$evidence"; then
+    echo "::warning::reconcile could not read Services CI evidence (exit ${evidence_rc}); selecting without it, the gate still decides" >&2
+  else
+    # A service the search did not reach is unknown, not unproven. It is offered only when
+    # nothing is proven, so that it cannot take a slot from a service that can deploy.
+    keep="$(jq -r 'if (.proven | length) > 0 then .proven[] else .not_reached[] end' <<< "$evidence")"
+    while IFS= read -r svc; do
+      [ -n "$svc" ] || continue
+      grep -qxF "$svc" <<< "$keep" && continue
+      why="no finished Services CI build+contract on main at an equivalent source yet"
+      jq -e --arg svc "$svc" '.not_reached | index($svc) != null' >/dev/null <<< "$evidence" \
+        && why="the evidence search did not reach it; services with evidence go first"
+      echo "::notice::reconcile skipped ${svc}: ${why}" >&2
+    done < <(cut -f3 <<< "$ranked")
+    ranked="$(awk -F'\t' 'NR==FNR { if ($0 != "") ok[$0]=1; next } ok[$3]' \
+      <(printf '%s\n' "$keep") <(printf '%s\n' "$ranked"))"
+    if [ -z "$ranked" ]; then
+      echo "::warning::reconcile: $(jq length <<< "$asked") service(s) are behind main but none has finished Services CI evidence yet; nothing is built this tick" >&2
+      echo '[]'
+      exit 0
+    fi
+  fi
+fi
 
 # Rotating window over a list presented on stdin: prints the first `take` lines of the
 # list rotated by (tick * take) mod total. With take >= total the whole list passes

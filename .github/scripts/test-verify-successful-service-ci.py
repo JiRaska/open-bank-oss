@@ -626,6 +626,87 @@ class ResolveReconcileSourceTest(unittest.TestCase):
         self.assertEqual(caught.exception.resolved[SERVICE]["sha"], self.OLDER)
         self.assertIsInstance(caught.exception, MODULE.VerificationError)
 
+    def _select(self, run, jobs, services, **patches):
+        def fake_urlopen(request, timeout):
+            del timeout
+            path = urlsplit(request.full_url).path
+            if path.endswith("/services-ci.yml/runs"):
+                return FixtureResponse({"workflow_runs": [run]})
+            return FixtureResponse({"jobs": jobs})
+
+        checks = {
+            "_expected_verification_jobs": lambda *_a, **_k: set(),
+            "_is_ancestor": lambda *_a, **_k: True,
+            "_tree_equivalent": lambda *_a, **_k: True,
+            **patches,
+        }
+        with (
+            patch.object(MODULE, "urlopen", fake_urlopen),
+            patch.object(MODULE.sys, "stderr", io.StringIO()),
+            patch.object(MODULE, "_exact_pact_exists", side_effect=AssertionError("no broker")),
+            patch.multiple(MODULE, **checks),
+        ):
+            return MODULE.select_reconcile_candidates(
+                services, self.TIP, REPOSITORY, "fixture-token", "https://api.github.test"
+            )
+
+    def test_candidate_selection_applies_the_gate_proof_without_the_broker(self):
+        """Only a finished run with this service's own green jobs at an equivalent tree counts."""
+        other = "openbank-anacredit-service"
+        done = self.run_record(41, self.OLDER, "2026-12-25T17:18:14Z", event="workflow_dispatch")
+        jobs = job_fixture()["jobs"][:3]
+        self.assertEqual(
+            self._select(done, jobs, [SERVICE, other]),
+            {"proven": [SERVICE], "unproven": [other], "not_reached": []},
+        )
+        nothing = {"proven": [], "unproven": [SERVICE], "not_reached": []}
+        running = {**done, "status": "in_progress", "conclusion": None}
+        self.assertEqual(self._select(running, jobs, [SERVICE]), nothing)
+        self.assertEqual(self._select(done, jobs[:2], [SERVICE]), nothing)  # no contract job
+        self.assertEqual(
+            self._select(done, jobs, [SERVICE], _tree_equivalent=lambda *_a, **_k: False), nothing
+        )
+        self.assertEqual(
+            self._select(done, jobs, [SERVICE], _is_ancestor=lambda *_a, **_k: False), nothing
+        )
+
+    def test_candidate_selection_calls_an_unfinished_search_not_reached(self):
+        run = self.run_record(42, self.OLDER, "2026-12-25T17:18:14Z", event="workflow_dispatch")
+        with patch.object(MODULE, "RECONCILE_REQUEST_BUDGET", 1):
+            verdict = self._select(run, job_fixture()["jobs"][:3], [SERVICE])
+        self.assertEqual(verdict, {"proven": [], "unproven": [], "not_reached": [SERVICE]})
+
+    def test_candidate_selection_never_searches_for_a_module_services_ci_cannot_build(self):
+        """One such module read the jobs of every past run and starved the whole fleet."""
+        renderer = "openbank-document-renderer"
+        run = self.run_record(43, self.OLDER, "2026-12-25T17:18:14Z", event="workflow_dispatch")
+        jobs = job_fixture()["jobs"][:3]
+        asked: list[list[str]] = []
+        real = MODULE._resolve_sources
+
+        def spy(services, *args, **kwargs):
+            asked.append(list(services))
+            return real(services, *args, **kwargs)
+
+        modules = {"_gradle_module_dirs": lambda *_a, **_k: frozenset({SERVICE})}
+        verdict = self._select(run, jobs, [renderer, SERVICE], _resolve_sources=spy, **modules)
+        self.assertEqual(verdict, {"proven": [SERVICE], "unproven": [renderer], "not_reached": []})
+        self.assertEqual(asked, [[SERVICE]])
+        self.assertEqual(self._select(run, jobs, [renderer], **modules)["unproven"], [renderer])
+
+    def test_candidate_selection_refuses_to_guess_when_the_api_fails(self):
+        with (
+            patch.object(MODULE, "urlopen", side_effect=URLError("down")),
+            patch.object(MODULE, "_read_backoff"),
+            patch.object(MODULE.sys, "stderr", io.StringIO()),
+            self.assertRaises(MODULE.VerificationError) as caught,
+        ):
+            MODULE.select_reconcile_candidates(
+                [SERVICE], self.TIP, REPOSITORY, "fixture-token", "https://api.github.test"
+            )
+        self.assertNotIsInstance(caught.exception, MODULE.UnresolvedServicesError)
+        self.assertIsNone(MODULE._METER)
+
     def test_budget_exhaustion_keeps_the_proven_half_and_names_the_rest(self):
         """An exhausted time budget is a per-service refusal, never a whole-batch one.
 

@@ -189,7 +189,8 @@ jobs:
       contents: write
       pull-requests: write
       id-token: write  # GitHub OIDC → assume the build runner role (webhook-independent AWS auth)
-    timeout-minutes: 5
+      actions: read  # reconcile reads Services CI evidence before it selects what to build
+    timeout-minutes: 12  # the evidence search is bounded at 7 minutes; other events take about 1
     outputs:
       source_commit: ${{ steps.source.outputs.sha }}
       services: ${{ steps.detect.outputs.services }}
@@ -230,6 +231,7 @@ jobs:
 
       - id: detect
         env:
+          GH_TOKEN: ${{ github.token }}
           DEPLOY_AFTER_SERVICES_CI_ENABLED: ${{ vars.DEPLOY_AFTER_SERVICES_CI_ENABLED }}
           INPUT_CODEPLOY: ${{ github.event.inputs.codeploy }}
           INPUT_CODEPLOY_PACT_VERSIONS: ${{ github.event.inputs.codeploy_pact_versions }}
@@ -263,6 +265,7 @@ jobs:
             RECONCILE_SERVICES="$ALL_SERVICES" \
               RECONCILE_TARGETS="${INPUT_RECONCILE_SERVICES:-}" \
               RECONCILE_HOLDS="$held" \
+              RECONCILE_REQUIRE_CI_EVIDENCE=true \
               bash .github/scripts/auto-deploy-reconcile-lag.sh
           }
 
@@ -355,7 +358,7 @@ jobs:
                 if [ -n "${INPUT_RECONCILE_SERVICES:-}" ]; then
                   echo "Reconcile: no requested service has an eligible stale GitOps image pin (up to date or held)."
                 else
-                  echo "Reconcile: every deployable service is up to date."
+                  echo "Reconcile: nothing to deploy (up to date, held, or no Services CI evidence yet; see above)."
                 fi
                 echo "services=[]" >> "$GITHUB_OUTPUT"
                 echo "any=false" >> "$GITHUB_OUTPUT"
@@ -449,7 +452,7 @@ jobs:
           if [ "${{ github.event_name }}" = "schedule" ]; then
             SERVICES_JSON="$(reconcile_candidates)"
             if [ "$SERVICES_JSON" = "[]" ] || [ -z "$SERVICES_JSON" ]; then
-              echo "Reconcile: every deployable service is up to date."
+              echo "Reconcile: nothing to deploy (up to date, held, or no Services CI evidence yet; see above)."
               echo "services=[]" >> "$GITHUB_OUTPUT"
               echo "any=false" >> "$GITHUB_OUTPUT"
               exit 0
