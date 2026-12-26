@@ -58,9 +58,11 @@ def run_tick(pending: bool) -> tuple[dict[str, str], str, str]:
             bin_dir / "git": "#!/bin/sh\nexit 0\n",
             venv / "python": "#!/bin/sh\nexit 0\n",
             scripts / "auto-deploy-reconcile-lag.sh": PROBE_STUB,
-            scripts / "libs-change-dependents.sh": "exit 0\n",
-            scripts / "auto-deploy-template-dependents.sh": "exit 0\n",
-            scripts / "runtime_resource_inputs.py": "",
+            # These three are fed through a pipe. A stub that exits without reading it can end the
+            # writer with SIGPIPE, which `pipefail` turns into a failed step with no message.
+            scripts / "libs-change-dependents.sh": "cat > /dev/null\n",
+            scripts / "auto-deploy-template-dependents.sh": "cat > /dev/null\n",
+            scripts / "runtime_resource_inputs.py": "import sys\nsys.stdin.read()\n",
         }
         for path, text in stubs.items():
             path.write_text(text)
