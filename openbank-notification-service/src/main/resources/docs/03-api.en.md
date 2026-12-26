@@ -33,6 +33,16 @@ Party-scoped history includes an optional `proposalId` for `MCP_PAYMENT_DRAFT` w
 
 Get a single notification by `notificationId` (uuid). Returns the full record including `body`. `404` if not found.
 
+With `X-Customer-Party-Id` the record must belong to that customer, otherwise the answer is `404`. A caller that acts for customers must send the header. Only a signed-in member of staff who sends no header reads the stored text of the two templates below; every other caller reads the customer text.
+
+### Account restriction text
+
+`ACCOUNT_FROZEN` has one fixed text in Czech and English, the same for every restriction. It names the account and asks the customer to contact support. The `reason` variable is accepted and not rendered. A read for a customer returns this text; staff read the stored record.
+
+### Text for a payment that was not sent
+
+A read of `PAYMENT_RELEASE_FAILED` for a customer names the payment and the business and says that no money left the account. It names no reason; staff read the stored record.
+
 ## Devices (push token registry)
 
 ### `POST /api/v1/devices`
