@@ -108,7 +108,8 @@ class CustomerDelegationResource(private val upstream: UpstreamClient) {
     @POST
     @Path("/approval-groups/sca-reference")
     @Authorize(action = "customer.delegation.approval-group.manage", resource = "")
-    suspend fun approvalGroupScaReference(body: String?): Response =
+    @Blocking // the upstream call and the request filters block
+    fun approvalGroupScaReference(body: String?): Response =
         upstream.post("$delegationServiceUrl$UPSTREAM/approval-groups/sca-reference", partyId(), body ?: "{}")
 
     @POST
