@@ -328,6 +328,8 @@ export const PERMISSIONS = {
   "sanctions:screen":     [ROLES.ADMIN, ROLES.OPERATOR],
   "sanctions:manage":     [ROLES.ADMIN, ROLES.OPERATOR],
   "sanctions:review":     [ROLES.ADMIN, ROLES.OPERATOR],
+  // Matches operational_resilience_rest_ext.rego: read requires ROLE_COMPLIANCE or ROLE_RISK.
+  "operational-resilience:view": [ROLES.COMPLIANCE, ROLES.RISK],
   "regulatory:view":          [ROLES.ADMIN, ROLES.COMPLIANCE],
   "regulatory:submit":        [ROLES.ADMIN, ROLES.COMPLIANCE],
   // ADR-0336 statutory returns (tax-reporting-service StatutoryReturnResource). Reads mirror its
@@ -492,6 +494,7 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ['templates:view', ['/document-templates']],
   ['delegations:view', ['/delegations']],
   ['feedback:view', ['/feedback']],
+  ['operational-resilience:view', ['/operational-resilience', '/api/operational-resilience']],
   ['regulatory:view', ['/regulatory']],
   // Longest prefix wins: the statutory-returns workbench is the operator's (ADR-0336), and the
   // bare '/regulatory' guard (ADMIN, COMPLIANCE) would wall out the only role allowed to act.
