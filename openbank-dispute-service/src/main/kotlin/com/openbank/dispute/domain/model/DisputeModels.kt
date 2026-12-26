@@ -53,6 +53,8 @@ data class Dispute(
     /** Compensated amount when [remediationOutcome] is [RemediationOutcome.PARTIAL] (or the full
      * [amount] convenience-copied when [RemediationOutcome.UPHELD]); null otherwise. */
     val remediationAmount: BigDecimal? = null,
+    /** Set for [DisputeType.UNAUTHORIZED] only (#15759). */
+    val refund: DisputeRefund? = null,
     val createdAt: OffsetDateTime,
     val updatedAt: OffsetDateTime,
 )
@@ -132,6 +134,18 @@ data class ResolveDisputeRequest(
     val resolvedBy: String,
     val notes: String? = null,
 )
+
+/** The [DisputeRefund.revision] the second person reviewed. Nullable, so a missing one is a 400. */
+data class ReviewedRefund(val revision: Int? = null)
+
+/** Records that an unauthorised payment was refunded outside the automatic refund. */
+data class ManualRefundRequest(val reference: String)
+
+/**
+ * What was really debited, when the customer's claim named something else. [remediationAmount] is
+ * set for a partial refund and null for a full one.
+ */
+data class CorrectClaimRequest(val amount: BigDecimal, val currency: String, val remediationAmount: BigDecimal? = null)
 
 /** Result of walking a dispute's evidence chain (see `EvidenceChain.verify`). */
 data class EvidenceChainVerification(

@@ -80,6 +80,8 @@ audit-service čte také `openbank.swift.institution-transfers`, stav každého 
 
 audit-service odebírá také `openbank.accounts.account.status-changed` a `openbank.accounts.savings-withdrawal.approved` (#9073); `TopicProducers` je přiřazuje službě `account-service`. Odběr vzniká dřív, než account-service tyto události přesune z `openbank.accounts.account.created`, takže při přepnutí se žádná neztratí; KafkaUser auditu má na obou topicích Read.
 
+audit-service odebírá také `openbank.transactions.dispute-refund.outcome` (#15759): zda bylo vrácení neautorizované platby zaúčtováno, odmítnuto nebo předáno pracovníkům. `TopicProducers` je přiřazuje službě `transaction-service` a KafkaUser auditu má na topicu Read.
+
 audit-service odebírá také `openbank.delegation.payment-proposal-events` (ADR-0383 D6, #16590), životní cyklus platebních návrhů, které zákazníkův MCP klient podává přes delegation-service. `TopicProducers` je přiřazuje službě `delegation-service` a KafkaUser auditu má na topicu Read. Odběr vzniká dřív, než producent začne publikovat, takže do té doby je konzument nečinný; tuto výjimku consumer-first eviduje `rules.yaml` a PR producenta ji odstraní.
 
 audit-service odebírá také `openbank.delegation.mcp-client-events` (ADR-0384 D2, #16605): fakta o životním cyklu MCP_CLIENT připojení a nouzové pozastavení klienta. `TopicProducers` je přiřazuje službě `delegation-service` a KafkaUser auditu má na topicu Read. Kterého operátora banky se akce týkala, zaznamenává vlastní auditní událost delegation-service; tento topic nese samotné fakty.

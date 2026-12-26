@@ -12,13 +12,13 @@ import { DataUnavailable, type UnavailableKind } from '@/components/feedback/Dat
 import { PageHeader } from '@/components/ui/PageHeader'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { breachLabel, catalogueLabel } from '@/components/regulatory/registerLabels'
-import { Actor, StatusText, SubjectText } from '@/components/regulatory/RegisterText'
+import { Actor, StatusText, SubjectText, UncheckedText } from '@/components/regulatory/RegisterText'
 import {
   ceuFilings, GSFT_CATALOGUE, latestByCode, loadStatutoryReturns, runReturnAction,
   type ActionResult, type BreachState, type ReturnAction, type ReturnCapability, type ReturnCatalogue, type StatutoryReturn,
 } from '@/components/regulatory/statutoryReturns'
 
-type Snapshot = { capability: ReturnCapability; returns: StatutoryReturn[]; catalogues: ReturnCatalogue[] | null; breaches: BreachState }
+type Snapshot = { capability: ReturnCapability; returns: StatutoryReturn[]; truncated: boolean; catalogues: ReturnCatalogue[] | null; breaches: BreachState }
 type State = { status: 'loading' } | { status: 'error'; kind: UnavailableKind } | { status: 'ready'; data: Snapshot }
 
 export default function StatutoryReturnsPage() {
@@ -54,16 +54,18 @@ export default function StatutoryReturnsPage() {
           <p>{t('Sestavení, schválení a záznam odeslání provádí pouze operátor (ROLE_OPERATOR). Schválit nesmí ten, kdo revizi sestavil (čtyři oči) — služba to odmítne.',
             'Only an operator (ROLE_OPERATOR) assembles, approves and records submission. The person who assembled a revision may not approve it (four eyes) — the service refuses.')}</p>
         </section>
+        {state.data.truncated && <p role="status">{t('Tato stránka vychází jen z 2 000 naposledy sestavených revizí. Starší najdete v registru podání.', 'This page covers only the 2,000 most recently assembled revisions. Find older ones in the submission register.')}</p>}
         <CatalogueSection catalogues={state.data.catalogues} returns={state.data.returns} onChanged={reload} />
         <section aria-labelledby="breaches-heading" className="card" style={{ padding: 20, marginBottom: 16 }}>
           <h2 id="breaches-heading">{t('Překročené termíny', 'Missed deadlines')}</h2>
-          {!state.data.breaches.known ? <p role="status">{t('Kontrolu termínů nelze vyhodnotit: služba ji odmítla spočítat (např. není nastaven začátek reportingu nebo seznam fondů). Nejde o potvrzení, že žádný termín nebyl překročen.', 'Deadline status cannot be evaluated: the service refused to compute it (for example, no reporting start or fund roster is configured). This is not a confirmation that no deadline was missed.')}
+          {!state.data.breaches.known ? <p role="status">{t('Kontrolu termínů nelze vyhodnotit: služba ji nevrátila. Nejde o potvrzení, že žádný termín nebyl překročen.', 'Deadline status cannot be evaluated: the service did not return it. This is not a confirmation that no deadline was missed.')}
               {state.data.breaches.reason ? ` ${t('Důvod služby', 'Service reason')}: ${state.data.breaches.reason}` : ''}</p> :
-            state.data.breaches.items.length === 0 ? <p>{t('API nehlásí žádný překročený termín.', 'The API reports no missed deadline.')}</p> :
+            state.data.breaches.items.length === 0 ? state.data.breaches.unchecked.length === 0 && <p>{t('API nehlásí žádný překročený termín.', 'The API reports no missed deadline.')}</p> :
             <ul>{state.data.breaches.items.map(item =>
               <li key={`${item.catalogueId}/${item.returnCode}/${item.entityId}/${item.period}`}>
                 {item.returnCode} · <SubjectText id={item.entityId} /> · {item.period} · <span title={item.kind}>{t(breachLabel(item.kind).cs, breachLabel(item.kind).en)}</span> · {t('termín', 'due')} {item.dueDate}
               </li>)}</ul>}
+          {state.data.breaches.known && <UncheckedText items={state.data.breaches.unchecked} />}
         </section>
         <CeuSection returns={state.data.returns} />
         <section aria-labelledby="returns-heading" className="card" style={{ padding: 20 }}>

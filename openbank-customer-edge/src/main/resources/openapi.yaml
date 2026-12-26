@@ -79,7 +79,10 @@ info:
   # 1.109.0 -> 1.110.0 (#15751): additive, POST /credit-applications/{applicationId}/decline-review.
   # 1.110.0 -> 1.111.0: additive — GET /me/protected-account and
   # /me/protected-account/accounts/{accountId} (debtor's own §304c protected-account status).
-  version: 1.111.0
+  # 1.111.0 -> 1.112.0 (#15759): additive — optional payeeConfirmation and the payee verification
+  # answers (409, and payeeVerification/scaLinking on 403) on the SEPA routes and proposal approval.
+  # 1.112.0 -> 1.113.0: additive — the 403 code SERVICE_NOT_AVAILABLE on any route.
+  version: 1.113.0
   description: >-
     Customer-facing edge proxy (ADR-0065). Single internet-facing entry point for the
     retail customer app. Validates JWTs from the openbank-customers Keycloak realm,
@@ -89,6 +92,10 @@ info:
     Onboarding (ADR-0069): /onboarding/start is unauthenticated (party creation before
     Keycloak user exists). /onboarding/account requires a valid customer session and
     enforces the KYC gate (party must be ACTIVE) before opening a bank account.
+
+    Any route may answer 403 with the code SERVICE_NOT_AVAILABLE when the party of the session is
+    closed. The answer is final for that session; the client should sign out and not retry. Signing
+    in and refreshing a session answer the same.
   license:
     name: Apache-2.0
     url: https://www.apache.org/licenses/LICENSE-2.0
@@ -4190,6 +4197,12 @@ paths:
         currency, payee, approvalRequestId (mcp-proposal:<id>) and payloadSha256. The edge
         recomputes the hash from the stored instruction; no SCA exemption applies. Idempotent per
         proposal. The response is the payment initiation response.
+
+
+        With payee verification enabled a SEPA proposal can also answer 409
+        PAYEE_CONFIRMATION_REQUIRED or 403 with payeeVerification and scaLinking. The challenge is
+        then raised over that scaLinking, whose payloadSha256 covers the proposal's own hash; the
+        request body still carries the proposal's payloadSha256.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: X-SCA-Challenge-Id, in: header, required: true, schema: { type: string, format: uuid } }
@@ -4202,12 +4215,13 @@ paths:
               required: [payloadSha256]
               properties:
                 payloadSha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+                payeeConfirmation: {$ref: '#/components/schemas/PayeeConfirmation'}
       responses:
         '201': { description: Payment initiated from the approved proposal }
         '400': { description: Missing or malformed payloadSha256 }
         '403': { description: SCA required or rejected, or not the app session }
         '404': { description: No such proposal for this customer }
-        '409': { description: Proposal not PENDING, hash mismatch, or stored hash invalid }
+        '409': { description: 'Proposal not PENDING, hash mismatch, stored hash invalid, or PAYEE_CONFIRMATION_REQUIRED' }
         '503': { description: Proposal store temporarily unavailable; retry with a fresh SCA challenge }
   /domestic-payments:
     post:
@@ -4471,6 +4485,13 @@ paths:
         Ownership is enforced (debtorAccountId must belong to the JWT party); an incomplete body
         (missing creditorIban / creditorName / amount) is rejected with 400. Initiation creates +
         screens only; money movement stays SCA-gated.
+
+
+        Payee verification (ADR-0171), where the bank has enabled it: the edge verifies the payee
+        itself on every call and never reads a result from the request. Anything but a match answers
+        409 PAYEE_CONFIRMATION_REQUIRED until payeeConfirmation repeats that outcome. The challenge
+        must then be an APPROVAL challenge raised over the returned scaLinking, so the customer's
+        signature covers the payee, the amount and the result they were shown.
       operationId: createSepaPayment
       security:
         - customerOidc: [payments:initiate]
@@ -4483,6 +4504,13 @@ paths:
             the company's signing policy (#10281): may answer 202 instead of 201.
           schema: {type: string, format: uuid}
         - {name: Idempotency-Key, in: header, required: true, schema: {type: string}}
+        - name: X-SCA-Challenge-Id
+          in: header
+          required: false
+          description: >-
+            The customer's approved challenge for this payment; without one the answer is 403
+            SCA_REQUIRED.
+          schema: {type: string, format: uuid}
       requestBody:
         required: true
         content:
@@ -4498,6 +4526,7 @@ paths:
                 creditorName: {type: string}
                 creditorBic: {type: string, nullable: true}
                 reference: {type: string, nullable: true}
+                payeeConfirmation: {$ref: '#/components/schemas/PayeeConfirmation'}
       responses:
         '202':
           description: >-
@@ -4513,7 +4542,21 @@ paths:
         '400':
           description: Incomplete body (need creditorIban, creditorName, amount) or unresolvable debtor
         '403':
-          description: Debtor account does not belong to caller
+          description: >-
+            Debtor account does not belong to caller, SCA_REQUIRED / SCA_REJECTED, or
+            SERVICE_NOT_AVAILABLE. With payee verification enabled both SCA answers carry
+            payeeVerification and scaLinking.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PayeeVerificationRefusal'}
+        '409':
+          description: >-
+            PAYEE_CONFIRMATION_REQUIRED: the bank could not confirm the payee as a match. Show the
+            result, and if the customer decides to continue send its outcome as payeeConfirmation.
+            No challenge was spent and nothing was sent.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PayeeVerificationRefusal'}
         '503':
           description: >-
             Under X-Acting-For only: the company's signing policy could not be evaluated, so the
@@ -4807,6 +4850,13 @@ paths:
       description: >-
         The edge resolves the debtor IBAN/name and generates endToEndId server-side.
         Money movement is SCA-gated — the challenge must already be approved.
+
+
+        Payee verification (ADR-0171), where the bank has enabled it: the edge verifies the payee
+        itself on every call and never reads a result from the request. Anything but a match answers
+        409 PAYEE_CONFIRMATION_REQUIRED until payeeConfirmation repeats that outcome. The challenge
+        must then be an APPROVAL challenge raised over the returned scaLinking, so the customer's
+        signature covers the payee, the amount and the result they were shown.
       operationId: createSepaInstant
       security:
         - customerOidc: [payments:initiate]
@@ -4835,6 +4885,7 @@ paths:
                 amount: {type: string}
                 currency: {type: string, default: EUR}
                 reference: {type: string, nullable: true}
+                payeeConfirmation: {$ref: '#/components/schemas/PayeeConfirmation'}
       responses:
         '202':
           description: >-
@@ -4850,7 +4901,21 @@ paths:
         '400':
           description: Missing or malformed field
         '403':
-          description: Debtor account does not belong to caller, or SCA missing/rejected
+          description: >-
+            Debtor account does not belong to caller, SCA_REQUIRED / SCA_REJECTED, or
+            SERVICE_NOT_AVAILABLE. With payee verification enabled both SCA answers carry
+            payeeVerification and scaLinking.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PayeeVerificationRefusal'}
+        '409':
+          description: >-
+            PAYEE_CONFIRMATION_REQUIRED: the bank could not confirm the payee as a match. Show the
+            result, and if the customer decides to continue send its outcome as payeeConfirmation.
+            No challenge was spent and nothing was sent.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PayeeVerificationRefusal'}
         '503':
           description: >-
             Under X-Acting-For only: the company's signing policy could not be evaluated, so the
@@ -7930,6 +7995,41 @@ components:
           schema: {$ref: '#/components/schemas/PensionContract'}
 
   schemas:
+    PayeeConfirmation:
+      type: string
+      enum: [close_match, no_match, not_verifiable, unavailable]
+      description: >-
+        The customer's decision to pay although the payee was not confirmed: the outcome they were
+        shown. It counts only while it equals what the bank finds on this call. Omit it for a match.
+    PayeeVerificationRefusal:
+      type: object
+      description: >-
+        payeeVerification and scaLinking are present only where payee verification is enabled.
+      required: [error]
+      properties:
+        error: {type: string}
+        code: {type: string, description: 'PAYEE_CONFIRMATION_REQUIRED, SCA_REQUIRED, SCA_REJECTED or SERVICE_NOT_AVAILABLE'}
+        payeeVerification:
+          type: object
+          required: [outcome, confirmationRequired]
+          properties:
+            outcome:
+              type: string
+              enum: [match, close_match, no_match, not_verifiable, unavailable]
+              description: >-
+                not_verifiable: no answer exists for this account, which includes every account at
+                another bank and every foreign IBAN today. unavailable: the check did not work now.
+                Neither means that the name matches.
+            confirmationRequired: {type: boolean}
+            matchedName: {type: string, description: The holder's name. Only for close_match.}
+        scaLinking:
+          type: object
+          description: What to raise the challenge over, together with amount, currency and creditor.
+          required: [purpose, approvalRequestId, payloadSha256]
+          properties:
+            purpose: {type: string, enum: [APPROVAL]}
+            approvalRequestId: {type: string}
+            payloadSha256: {type: string, pattern: '^[0-9a-f]{64}$'}
     McpSpendingMandateRequest:
       type: object
       required: [currency, payeePolicy]

@@ -24,10 +24,8 @@ spec:
     repoURL: https://argoproj.github.io/argo-helm
     chart: argo-rollouts
     # Pin to a specific chart version — update to latest stable before each upgrade.
-    # Chart 2.43.5 ships Argo Rollouts controller v1.10.0 (v1.9 -> v1.10: CRD
-    # versions unchanged, schema additions only; no breaking changes for our
-    # dual-Service canary setup).
-    targetRevision: 2.43.5
+    # Chart 2.44.2 ships Argo Rollouts controller v1.11.0.
+    targetRevision: 2.44.2
     helm:
       releaseName: argo-rollouts
       valuesObject:
@@ -90,6 +88,8 @@ spec:
         # Or: kubectl port-forward svc/argo-rollouts-dashboard 3100:3100 -n argo-rollouts
         dashboard:
           enabled: true
+          # The dashboard binds to 127.0.0.1 by default, which its Service cannot reach.
+          address: 0.0.0.0
           service:
             type: ClusterIP
             port: 3100
