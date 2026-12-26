@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: sca-service
     app.kubernetes.io/part-of: sca
   annotations:
-    openbank.tech/policy-checksum: "765dbc719eb87005"
+    openbank.tech/policy-checksum: "7c2ee8d3d6d5606a"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1844,11 +1844,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

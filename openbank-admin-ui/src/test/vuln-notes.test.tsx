@@ -35,9 +35,15 @@ describe('parseVulnNotes', () => {
   it.each([[null], [[]], [{}], [{ enabled: true, findings: null }], [{ enabled: true, lastRun: run(), findings: [{ vulnId: 'CVE-1' }] }]])(
     'an answer it does not recognise is unavailable, never an empty list: %j', body => expect(parseVulnNotes(body, now)).toEqual(NOTES_UNAVAILABLE))
 
-  it('keeps no advisory address from another host', () => {
-    const body = { enabled: true, lastRun: run(), findings: [{ ...finding, advisoryUrl: 'https://evil.example/x' }] }
-    expect(parseVulnNotes(body, now).notes[0].advisoryUrl).toBeNull()
+  it.each([
+    ['https://api.osv.dev/v1/vulns/CVE-2026-1', 'https://osv.dev/vulnerability/CVE-2026-1'],
+    ['https://cveawg.mitre.org/api/cve/CVE-2026-1', 'https://www.cve.org/CVERecord?id=CVE-2026-1'],
+    ['https://cveawg.mitre.org/api/cve/CVE-2026-2', null],
+    ['https://cveawg.mitre.org.evil.example/api/cve/CVE-2026-1', null],
+    ['https://evil.example/x', null],
+  ])('links a note only to the page of the record it was read from: %s', (advisoryUrl, page) => {
+    const body = { enabled: true, lastRun: run(), findings: [{ ...finding, advisoryUrl }] }
+    expect(parseVulnNotes(body, now).notes[0].recordUrl).toBe(page)
   })
 })
 
@@ -77,14 +83,14 @@ describe('VulnTriageNotes', () => {
 
   it('an empty list reads as "nothing found" only after a successful recent run', async () => {
     show(parseVulnNotes({ enabled: true, lastRun: run(), findings: [] }, now))
-    expect(await screen.findByText(/No newly published critical/)).toBeTruthy()
+    expect(await screen.findByText(/found no critical vulnerability/)).toBeTruthy()
     cleanup()
     show(parseVulnNotes({ enabled: true, lastRun: run({ outcome: 'PARTIAL', reason: '3 not examined' }), findings: [] }, now))
     expect(await screen.findByText(/3 not examined/)).toBeTruthy()
-    expect(screen.queryByText(/No newly published critical/)).toBeNull()
+    expect(screen.queryByText(/found no critical vulnerability/)).toBeNull()
     cleanup()
     show(NOTES_UNAVAILABLE)
     expect(await screen.findByText(/does not mean that nothing affects us/)).toBeTruthy()
-    expect(screen.queryByText(/No newly published critical/)).toBeNull()
+    expect(screen.queryByText(/found no critical vulnerability/)).toBeNull()
   })
 })

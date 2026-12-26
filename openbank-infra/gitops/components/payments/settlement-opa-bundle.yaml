@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: settlement-service
     app.kubernetes.io/part-of: payments
   annotations:
-    openbank.tech/policy-checksum: "cee8d68a557c5a70"
+    openbank.tech/policy-checksum: "7c21ea330aa50647"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1743,11 +1743,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

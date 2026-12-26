@@ -43,16 +43,22 @@ data class SourceFetch(
     val content: String?,
     val reason: String?,
     val fetchedAt: Instant,
-)
+) {
+    /** The host answered that it has no such record. A refusal, a timeout or a server error is not that. */
+    val noSuchRecord: Boolean
+        get() = outcome == SourceOutcome.NOT_RENDERABLE && reason == BROKER_NOT_FOUND
 
-/** The OSV fields the relevance rule reads. Parsed from untrusted JSON; nothing else is kept. */
-data class Advisory(
-    val id: String,
-    val aliases: List<String>,
-    val published: Instant?,
-    /** (ecosystem, package name) pairs, as OSV lists them under `affected[].package`. */
-    val packages: List<Pair<String, String>>,
-)
+    companion object {
+        /** The fetch broker's reason for an HTTP 404 (`PlainHttpRenderer`). */
+        const val BROKER_NOT_FOUND = "http status 404"
+    }
+}
+
+/** Where a public record was read. OSV is asked first; the CVE Program only when OSV has no record. */
+enum class AdvisorySource(val label: String) { OSV("OSV"), CVE_PROGRAM("CVE Program") }
+
+/** What the relevance rule reads from a public record. Parsed from untrusted JSON; nothing else is kept. */
+data class Advisory(val id: String, val aliases: List<String>)
 
 /** What happened to a relevant advisory. A refused or skipped draft is never representable as a recorded one. */
 enum class FindingDisposition {

@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: finrep-service
     app.kubernetes.io/part-of: finrep
   annotations:
-    openbank.tech/policy-checksum: "db03d07d1c54907b"
+    openbank.tech/policy-checksum: "37498da048e7ad87"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1680,11 +1680,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

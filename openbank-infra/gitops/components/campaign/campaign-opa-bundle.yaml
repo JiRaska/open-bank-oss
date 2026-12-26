@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: campaign-service
     app.kubernetes.io/part-of: campaign
   annotations:
-    openbank.tech/policy-checksum: "eb6e5c22859eeb68"
+    openbank.tech/policy-checksum: "a3069cf02435e91b"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1729,11 +1729,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

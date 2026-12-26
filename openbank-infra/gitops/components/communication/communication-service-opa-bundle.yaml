@@ -10,7 +10,7 @@ metadata:
     app.kubernetes.io/name: communication-service
     app.kubernetes.io/part-of: communication
   annotations:
-    openbank.tech/policy-checksum: "7bf948d0880e5a14"
+    openbank.tech/policy-checksum: "d1b37df762b82970"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2580,11 +2580,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

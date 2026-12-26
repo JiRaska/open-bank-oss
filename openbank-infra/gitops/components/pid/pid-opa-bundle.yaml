@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: pid-service
     app.kubernetes.io/part-of: pid
   annotations:
-    openbank.tech/policy-checksum: "77c6857b399c1651"
+    openbank.tech/policy-checksum: "2cd9fc9438462018"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1760,11 +1760,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

@@ -10,7 +10,7 @@ metadata:
     app.kubernetes.io/name: customer-edge
     app.kubernetes.io/part-of: customer-edge
   annotations:
-    openbank.tech/policy-checksum: "4a8be108f92761c9"
+    openbank.tech/policy-checksum: "b1b2ec16fe1fb5ce"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2627,11 +2627,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

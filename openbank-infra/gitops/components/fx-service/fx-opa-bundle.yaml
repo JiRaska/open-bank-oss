@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: fx-service
     app.kubernetes.io/part-of: fx
   annotations:
-    openbank.tech/policy-checksum: "d8974e1d149f907a"
+    openbank.tech/policy-checksum: "35e0ba05f738e0dc"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1794,11 +1794,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

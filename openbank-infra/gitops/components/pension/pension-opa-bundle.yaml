@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: pension-service
     app.kubernetes.io/part-of: pension
   annotations:
-    openbank.tech/policy-checksum: "a496c73de5f9cd94"
+    openbank.tech/policy-checksum: "ad6dd6ef60e22afe"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1965,11 +1965,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: kyc-service
     app.kubernetes.io/part-of: kyc
   annotations:
-    openbank.tech/policy-checksum: "a9cafd5ff434945f"
+    openbank.tech/policy-checksum: "8f1063d5769bd064"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1722,11 +1722,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

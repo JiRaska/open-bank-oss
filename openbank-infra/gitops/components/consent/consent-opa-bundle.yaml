@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: consent-service
     app.kubernetes.io/part-of: consent
   annotations:
-    openbank.tech/policy-checksum: "26a68dd6505d5bf3"
+    openbank.tech/policy-checksum: "28f534b25f574056"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1845,11 +1845,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

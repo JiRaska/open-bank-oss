@@ -10,6 +10,9 @@ Four-eyes (maker/checker) for settlement origination, #10041 slice 10. Service r
   and decides with `PATCH /api/v1/settlements/approvals/{id}` `{"approve": true|false}`; the maker
   repeats the IDENTICAL request with header `X-Approval-Id`, which executes once. Any change to the
   instruction re-parks it. Service accounts are refused the queue by policy (human operators only).
+- **Person comparison:** the checker must be another person, not only another account, when both tokens
+  carry `person_id`; the same person gets 403. A side without one is compared by account and counted as
+  `openbank.authz.four_eyes{outcome="decided_without_person"}`.
 - **Admin review:** the admin approval inbox lists this queue (source `settlement`) and links to
   `/approvals/settlement/{id}` (operators and administrators only), which shows the bound
   `summary`, offers no decision on an expired approval or to the maker, and after a lost response

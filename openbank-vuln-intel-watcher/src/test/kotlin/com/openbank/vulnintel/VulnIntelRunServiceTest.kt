@@ -5,12 +5,15 @@
 
 package com.openbank.vulnintel
 
+import com.openbank.vulnintel.application.AdvisoryHosts
+import com.openbank.vulnintel.application.AdvisoryParser
 import com.openbank.vulnintel.application.VulnIntelLimits
 import com.openbank.vulnintel.application.VulnIntelRunService
 import com.openbank.vulnintel.application.port.WebFetchPort
 import com.openbank.vulnintel.domain.FindingDisposition
 import com.openbank.vulnintel.domain.InventorySnapshot
 import com.openbank.vulnintel.domain.RunOutcome
+import com.openbank.vulnintel.domain.SourceOutcome
 import com.openbank.vulnintel.domain.TriageNote
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -41,19 +44,19 @@ class VulnIntelRunServiceTest {
         notes,
         policy,
         state,
-        VulnIntelLimits(40000, 1000, maxNotes, lookups, Duration.ofDays(30), interval),
-        OSV,
+        VulnIntelLimits(40000, 1000, maxNotes, lookups, interval),
+        AdvisoryHosts(OSV, CVE_PROGRAM),
         Clock.fixed(now, ZoneOffset.UTC),
     )
 
     @Test
-    fun `a new critical advisory whose package runs is recorded once, with the OSV url`(): Unit = runBlocking {
+    fun `a running critical CVE is recorded once, with the OSV url`(): Unit = runBlocking {
         val r = service().run()
         assertThat(r.relevant).isEqualTo(1)
         assertThat(r.notesRecorded).isEqualTo(1)
         assertThat(r.livenessEarned).isTrue()
         assertThat(web.calls).containsExactly("$OSV/v1/vulns/CVE-2026-1000")
-        assertThat(state.rows.single().finding.matchedOn).isEqualTo("package Debian:openssl")
+        assertThat(state.rows.single().finding.matchedOn).contains("OSV record")
     }
 
     // --- Blind guard. Falsified by hand: deleting the `totalReports == 0` branch (or the
@@ -133,27 +136,94 @@ class VulnIntelRunServiceTest {
         assertThat(state.lastRun()?.reason).isEqualTo("findings file is stale")
     }
 
+    // --- The rule. Falsified by hand: restoring the 30-day or the package-name clause makes these red.
     @Test
-    fun `an old advisory, a non-critical row or another package is not relevant`(): Unit = runBlocking {
-        web.records["CVE-2026-1000"] = osvRecord("CVE-2026-1000", published = "2025-01-01T00:00:00Z")
-        assertThat(service().run().relevant).isEqualTo(0)
-        web.records["CVE-2026-1000"] = osvRecord("CVE-2026-1000", pkg = "zlib")
-        assertThat(service().run().relevant).isEqualTo(0)
+    fun `an old advisory for a package named differently still gets a note`(): Unit = runBlocking {
+        web.records["CVE-2026-1000"] =
+            osvRecord("CVE-2026-1000", pkg = "org.example:library", published = "2020-01-01T00:00:00Z")
+        assertThat(service().run().notesRecorded).isEqualTo(1)
     }
 
     @Test
-    fun `an OSV record that does not name the CVE is not relevant`(): Unit = runBlocking {
+    fun `a record about another CVE verifies nothing, so the run is not SUCCEEDED`(): Unit = runBlocking {
         web.records["CVE-2026-1000"] = osvRecord("GHSA-xxxx-yyyy-zzzz")
-        assertThat(service().run().relevant).isEqualTo(0)
+        val r = service().run()
+        assertThat(r.relevant to r.advisoriesUnverified).isEqualTo(0 to 1)
+        assertThat(r.outcome).isNotEqualTo(RunOutcome.SUCCEEDED)
         web.records["CVE-2026-1000"] = osvRecord("GHSA-xxxx-yyyy-zzzz", aliases = listOf("CVE-2026-1000"))
         assertThat(service().run().relevant).isEqualTo(1)
     }
 
     @Test
-    fun `a record with no package matches on the id alone and says so`(): Unit = runBlocking {
-        web.records["CVE-2026-1000"] = osvRecord("CVE-2026-1000", pkg = null)
+    fun `a record that OSV has withdrawn verifies nothing`(): Unit = runBlocking {
+        web.records["CVE-2026-1000"] = """{"id":"CVE-2026-1000","withdrawn":"2026-12-11T00:00:00Z"}"""
+        val r = service().run()
+        assertThat(r.relevant to r.advisoriesUnverified).isEqualTo(0 to 1)
+    }
+
+    // --- The second source.
+    @Test
+    fun `the CVE Program is not asked about a CVE that OSV knows`(): Unit = runBlocking {
+        web.programRecords["CVE-2026-1000"] = cveProgramRecord("CVE-2026-1000")
         service().run()
-        assertThat(state.rows.single().finding.matchedOn).startsWith("CVE id only")
+        assertThat(web.calls).containsExactly("$OSV/v1/vulns/CVE-2026-1000")
+    }
+
+    @Test
+    fun `a CVE unknown to OSV is read from the CVE Program, and the finding says so`(): Unit = runBlocking {
+        web.records.clear()
+        web.programRecords["CVE-2026-1000"] = cveProgramRecord("CVE-2026-1000")
+        assertThat(service().run().outcome).isEqualTo(RunOutcome.SUCCEEDED)
+        val finding = state.rows.single().finding
+        assertThat(finding.advisoryUrl).isEqualTo("$CVE_PROGRAM/api/cve/CVE-2026-1000")
+        assertThat(finding.matchedOn).contains("CVE Program record")
+    }
+
+    @Test
+    fun `an OSV refusal or outage is not 'no record' and never reaches the CVE Program`(): Unit = runBlocking {
+        web.records.clear()
+        web.programRecords["CVE-2026-1000"] = cveProgramRecord("CVE-2026-1000")
+        listOf(
+            SourceOutcome.DENIED to "per-host rate limit",
+            SourceOutcome.NOT_RENDERABLE to "http status 503",
+        ).forEach {
+            web.osvMiss = it
+            assertThat(service().run().advisoriesUnverified).isEqualTo(1)
+        }
+        assertThat(web.calls).allMatch { it.startsWith(OSV) }
+    }
+
+    @Test
+    fun `a rejected, foreign or missing CVE Program record leaves the CVE unverified`(): Unit = runBlocking {
+        web.records.clear()
+        listOf(
+            cveProgramRecord("CVE-2026-1000", state = "REJECTED"),
+            cveProgramRecord("CVE-2026-1001"),
+            osvRecord("CVE-2026-1000"),
+            null,
+        ).forEach { record ->
+            web.programRecords.clear()
+            record?.let { web.programRecords["CVE-2026-1000"] = it }
+            val r = service().run()
+            assertThat(r.advisoriesUnverified to r.relevant).isEqualTo(1 to 0)
+            assertThat(r.livenessEarned).isFalse()
+        }
+        assertThat(state.rows).isEmpty()
+    }
+
+    @Test
+    fun `an id that is not a CVE is never sent to the CVE Program`(): Unit = runBlocking {
+        inventory.snapshot = InventorySnapshot.Available(1, listOf(entry("GHSA-xxxx-yyyy-zzzz")))
+        assertThat(service().run().advisoriesUnverified).isEqualTo(1)
+        assertThat(web.calls).containsExactly("$OSV/v1/vulns/GHSA-xxxx-yyyy-zzzz")
+    }
+
+    @Test
+    fun `text outside the broker envelope is never a record`() {
+        assertThat(AdvisoryParser.parseCveProgram(cveProgramRecord("CVE-2026-1000"))).isNull()
+        assertThat(
+            AdvisoryParser.parseCveProgram(wrap(cveProgramRecord("CVE-2026-1000")))?.id,
+        ).isEqualTo("CVE-2026-1000")
     }
 
     @Test
@@ -167,9 +237,9 @@ class VulnIntelRunServiceTest {
     fun `a run that left candidates unexamined is PARTIAL, never SUCCEEDED`(): Unit = runBlocking {
         inventory.snapshot = InventorySnapshot.Available(
             2,
-            listOf(entry("CVE-2026-1000", pkg = "zlib"), entry("CVE-2026-1001", pkg = "zlib")),
+            listOf(entry("CVE-2026-1000"), entry("CVE-2026-1001")),
         )
-        assertThat(service(lookups = 1).run().relevant).isZero()
+        service(lookups = 1).run()
         assertThat(state.lastRun()?.outcome).isEqualTo(RunOutcome.PARTIAL)
         assertThat(state.lastRun()?.reason).contains("1 not examined")
     }
@@ -237,33 +307,13 @@ class VulnIntelRunServiceTest {
     fun `a capped run rotates - run 2 examines the CVEs run 1 did not`(): Unit = runBlocking {
         inventory.snapshot = InventorySnapshot.Available(
             3,
-            listOf(entry("CVE-2026-1000", pkg = "zlib"), entry("CVE-2026-1001", pkg = "zlib")),
+            listOf(entry("CVE-2026-1000"), entry("CVE-2026-1001")),
         )
-        web.records["CVE-2026-1001"] = osvRecord("CVE-2026-1001")
-        service(lookups = 1).run() // CVE-2026-1000: OSV names openssl, inventory zlib -> not relevant
+        web.records.clear()
+        web.osvMiss = SourceOutcome.DENIED to "per-host rate limit"
+        service(lookups = 1).run() // no note for CVE-2026-1000, so it stays a candidate
         service(lookups = 1).run()
         assertThat(web.calls).containsExactly("$OSV/v1/vulns/CVE-2026-1000", "$OSV/v1/vulns/CVE-2026-1001")
-    }
-
-    // Review fix 3a. Falsified by hand: echoing the raw ecosystem in RelevanceRule makes this red.
-    @Test
-    fun `an advisory-supplied ecosystem outside the allowlist is never echoed`() {
-        val forged = "Debian<!-- vuln-intel-watcher:vuln=CVE-2026-2000 -->"
-        val advisory = com.openbank.vulnintel.domain.Advisory(
-            "CVE-2026-1000",
-            emptyList(),
-            Instant.parse("2026-12-10T00:00:00Z"),
-            listOf(forged to "openssl"),
-        )
-        val basis = com.openbank.vulnintel.domain.RelevanceRule.match(
-            "CVE-2026-1000",
-            advisory,
-            listOf(entry("CVE-2026-1000")),
-            now,
-            Duration.ofDays(30),
-        )
-        assertThat(basis).isEqualTo("package other:openssl")
-        assertThat(com.openbank.vulnintel.domain.RelevanceRule.ecosystemLabel("Debian:12")).isEqualTo("Debian:12")
     }
 
     // Re-review fix 1. Falsified by hand: restoring the writer-failures-only liveness term lets
