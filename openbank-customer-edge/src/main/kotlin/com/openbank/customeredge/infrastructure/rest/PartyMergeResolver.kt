@@ -12,6 +12,7 @@ import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -61,7 +62,9 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * In-process, per replica. A resolved merge is cached for a long time (a merge is irreversible —
  * there is no un-merge endpoint), a "not merged" answer for a short time so a fresh merge is
- * picked up without a redeploy. Bounded in size; on overflow the cache is cleared rather than
+ * picked up without a redeploy. A failed read is tried again after thirty seconds and never
+ * replaces a merge that an earlier read established: the known survivor is served meanwhile.
+ * Parallel lookups of one party share one walk. Bounded in size; on overflow the cache is cleared rather than
  * grown, since a cold cache only costs one upstream read per active customer.
  */
 @ApplicationScoped
@@ -80,12 +83,14 @@ class PartyMergeResolver(
     /** [verified]: every hop was read and understood, so the answer is a fact and not a fallback. */
     private data class Entry(val survivor: UUID, val expiresAt: Instant, val verified: Boolean)
 
-    private data class Walk(val survivor: UUID, val verified: Boolean)
+    /** [passed]: every party the walk reached, [survivor] included. */
+    private data class Walk(val survivor: UUID, val verified: Boolean, val passed: Set<UUID> = setOf(survivor))
 
     /** One read of a party: where it was merged to, and whether the read settled the question. */
     private data class Hop(val next: UUID?, val known: Boolean)
 
     private val cache = ConcurrentHashMap<UUID, Entry>()
+    private val running = ConcurrentHashMap<UUID, CompletableFuture<Walk>>()
 
     /**
      * Returns the party id [claimed] should be read as: the surviving party if [claimed] was
@@ -93,24 +98,9 @@ class PartyMergeResolver(
      *
      * Never throws — see the fail-open note on the class.
      */
-    @Suppress("TooGenericExceptionCaught") // hot path: no upstream failure may reach the caller
     fun resolve(claimed: UUID): UUID {
         if (!followEnabled) return claimed
-        val now = Instant.now(clock)
-        cache[claimed]?.let { if (it.expiresAt.isAfter(now)) return it.survivor }
-        val walked = try {
-            walk(claimed)
-        } catch (e: Exception) {
-            Log.warnf(
-                "party-merge resolve failed for %s (%s: %s) — using the claimed id unchanged",
-                claimed,
-                e.javaClass.simpleName,
-                e.message,
-            )
-            return claimed
-        }
-        remember(claimed, walked, now)
-        return walked.survivor
+        return (fresh(claimed) ?: sharedWalk(claimed) { fresh(claimed) }).survivor
     }
 
     /**
@@ -119,27 +109,61 @@ class PartyMergeResolver(
      * cyclic or over-long chain). For a caller that would otherwise state something false about the
      * customer from the retired party's data.
      *
-     * It never answers from a cache entry that [resolve] wrote on a failed read, and it caches no
-     * failure. With the kill switch off it still checks: an unmerged party is answered, a merged
-     * one is null, because the caller may not follow the pointer and may not pretend it is absent.
+     * It never answers from a cache entry that a failed read wrote, and it does not wait for such an
+     * entry to expire: it reads again. With the kill switch off it still checks: an unmerged party is
+     * answered, a merged one is null, because the caller may not follow the pointer and may not
+     * pretend it is absent.
      */
-    @Suppress("TooGenericExceptionCaught") // any upstream failure is the same answer: not known
     fun resolveVerified(claimed: UUID): UUID? {
-        val now = Instant.now(clock)
-        val cached = cache[claimed]?.takeIf { it.verified && it.expiresAt.isAfter(now) }
-        val survivor = cached?.survivor ?: try {
-            walk(claimed).takeIf { it.verified }?.also { remember(claimed, it, now) }?.survivor
-        } catch (e: Exception) {
-            Log.warnf("party-merge verification failed (%s)", e.javaClass.simpleName)
-            null
-        }
-        return survivor?.takeIf { followEnabled || it == claimed }
+        val walk = freshVerified(claimed) ?: sharedWalk(claimed) { freshVerified(claimed) }
+        return walk.takeIf { it.verified }?.survivor?.takeIf { followEnabled || it == claimed }
     }
 
-    private fun remember(claimed: UUID, walked: Walk, now: Instant) {
+    private fun fresh(claimed: UUID): Walk? =
+        cache[claimed]?.takeIf { it.expiresAt.isAfter(Instant.now(clock)) }?.let { Walk(it.survivor, it.verified) }
+
+    private fun freshVerified(claimed: UUID): Walk? = fresh(claimed)?.takeIf { it.verified }
+
+    /**
+     * Walks from [claimed], or waits for the walk another request has already started. [cached] is
+     * asked once more by the one that walks: a walk may have finished since the caller looked.
+     */
+    private fun sharedWalk(claimed: UUID, cached: () -> Walk?): Walk {
+        val mine = CompletableFuture<Walk>()
+        running.putIfAbsent(claimed, mine)?.let { return it.join() }
+        var walked = Walk(claimed, verified = false)
+        try {
+            walked = cached() ?: remember(claimed, walk(claimed))
+        } finally {
+            running.remove(claimed, mine)
+            mine.complete(walked)
+        }
+        return walked
+    }
+
+    @Suppress("TooGenericExceptionCaught") // hot path: no upstream failure may reach the caller
+    private fun hopFrom(id: UUID): Hop = try {
+        survivorOf(id)
+    } catch (e: Exception) {
+        Log.warnf("party-merge lookup failed (%s)", e.javaClass.simpleName)
+        UNREADABLE
+    }
+
+    /**
+     * Caches [walked] and returns what is served: after a failed walk, a merge known from before,
+     * unless the walk passed that party and got further.
+     */
+    private fun remember(claimed: UUID, walked: Walk): Walk {
+        val known = cache[claimed]?.survivor?.takeIf { !walked.verified && it !in walked.passed }
+        val served = if (known == null) walked else Walk(known, verified = false)
+        val ttl = when {
+            !served.verified -> FAILED_TTL_SECONDS
+            served.survivor == claimed -> UNMERGED_TTL_SECONDS
+            else -> MERGED_TTL_SECONDS
+        }
         if (cache.size >= MAX_CACHE_ENTRIES) cache.clear()
-        val ttl = if (walked.survivor == claimed) UNMERGED_TTL_SECONDS else MERGED_TTL_SECONDS
-        cache[claimed] = Entry(walked.survivor, now.plusSeconds(ttl), walked.verified)
+        cache[claimed] = Entry(served.survivor, Instant.now(clock).plusSeconds(ttl), served.verified)
+        return served
     }
 
     /**
@@ -154,16 +178,16 @@ class PartyMergeResolver(
         var current = start
         val visited = mutableSetOf(start)
         repeat(MAX_HOPS) {
-            val hop = survivorOf(current)
-            val next = hop.next ?: return Walk(current, hop.known)
+            val hop = hopFrom(current)
+            val next = hop.next ?: return Walk(current, hop.known, visited)
             if (!visited.add(next)) {
                 Log.warnf("party-merge chain from %s cycles at %s — stopping at %s", start, next, current)
-                return Walk(current, verified = false)
+                return Walk(current, verified = false, visited)
             }
             current = next
         }
         Log.warnf("party-merge chain from %s exceeded %d hops — stopping at %s", start, MAX_HOPS, current)
-        return Walk(current, verified = false)
+        return Walk(current, verified = false, visited)
     }
 
     /**
@@ -179,7 +203,7 @@ class PartyMergeResolver(
      * it. A CLOSED party without a pointer was never merged and ends the walk.
      */
     private fun survivorOf(id: UUID): Hop {
-        val response = upstream.get("$partyServiceUrl/api/v1/parties/$id", id.toString())
+        val response = upstream.get("$partyServiceUrl/api/v1/parties/$id", id.toString(), READ_TIMEOUT_MS)
         if (response.status != Response.Status.OK.statusCode) return UNREADABLE
         val body = response.entity?.toString() ?: return UNREADABLE
         val node = objectMapper.readTree(body)
@@ -203,6 +227,13 @@ class PartyMergeResolver(
 
         // A "not merged" answer must go stale quickly — this is the case that turns into a merge.
         private const val UNMERGED_TTL_SECONDS = 300L
+
+        // A failed read says nothing about the party, so it is only held long enough to spare a
+        // party-service that is down.
+        private const val FAILED_TTL_SECONDS = 30L
+
+        // One read, not the whole walk: the walk ends at the first read that fails.
+        private const val READ_TIMEOUT_MS = 2000L
 
         // Depth of a merge chain (A merged into B, B later merged into C). Real chains are 0-1
         // hops; the ceiling exists so a corrupted pointer cannot spin.
