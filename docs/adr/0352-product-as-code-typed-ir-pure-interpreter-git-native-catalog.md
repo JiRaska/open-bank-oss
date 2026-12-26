@@ -8,7 +8,7 @@ superseded-by: []
 delivery-repos: []
 tags: [product-catalog, interest, fees-billing, libs]
 summary: "Product behaviour becomes a typed, total, signed JSON IR authored in git and executed by one pure interpreter shared by production, simulation, CI and Studio; publishing needs both PR review and Studio role approval."
-followup: "#668 — phases 1-2, 4 and 5 built; phase 6 built except multi-entity parameters (#14227, undefined until an ADR decides them); phase 3 partial: billing, interest and account run signature-verified shadow and carry an ir decision mode that is off everywhere, the switch and legacy removal wait for a full cadence of zero divergence (#19025); lending has no IR consumer because IR v2 does not model repayment allocation"
+followup: "#668 — phases 1-2, 4 and 5 built; phase 6 built except multi-entity parameters (#14227, undefined until an ADR decides them); phase 3 partial: billing, interest and account run signature-verified shadow and carry an ir decision mode that is off everywhere, the switch and legacy removal wait for a full cadence of zero divergence (#19025); lending has no IR consumer yet: IR v2 models the repayment allocation order, not the amortisation method or restructuring"
 ---
 
 # ADR-0352 — Product as Code: typed IR, pure interpreter, git-native product catalog
@@ -118,6 +118,12 @@ v1 scope is **deposit products** only:
 because ADR-0264 phase D needs durable component balances the lending aggregate does not carry yet
 (issue #668, 2026-10-06) and because v1 must prove the pipeline on the product with the smallest
 state. The loan pack's `allocationOrder` vocabulary (ADR-0264) is the v2 input, not re-decided here.
+
+> **Amendment 2026-12-24 (#20317).** The owner chose to extend v2 with the repayment allocation order
+> instead of adding a v3. A schema version is immutable once a revision is published under it, and no v2
+> revision had been published. A v3 would have required removing v1, with every product on it. The
+> section is optional: a v2 document without it keeps its canonical bytes and hash. Amortisation method
+> and restructuring stay out of the IR; adding them after the first published v2 revision needs a new version.
 
 ### 2. Lifecycle hooks, instructions, hard run limits
 

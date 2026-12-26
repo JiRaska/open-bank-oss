@@ -14,6 +14,7 @@ import com.openbank.libs.product.ir.Instruction
 import com.openbank.libs.product.ir.InstructionCanonical
 import com.openbank.libs.product.ir.IrJson
 import com.openbank.libs.product.ir.IrLimits
+import com.openbank.libs.product.ir.LoanDue
 import com.openbank.libs.product.ir.Posting
 import com.openbank.libs.product.ir.PostingDirection
 import com.openbank.libs.product.ir.ProductClock
@@ -86,6 +87,15 @@ data class GoldenScenario(
             else -> error("not a decimal: $v")
         }
 
+        /** Every component must be stated: an omitted or misspelled one is not "nothing owed". */
+        private fun loanDue(v: Any): LoanDue {
+            val t = requireNotNull(v as? Map<*, *>) { "loanDue must be an object" }
+            require(t.keys == setOf("fees", "penalty", "interest", "principal") && t.values.none { it == null }) {
+                "loanDue needs exactly fees, penalty, interest and principal, got ${t.keys}"
+            }
+            return LoanDue(dec(t["fees"]), dec(t["penalty"]), dec(t["interest"]), dec(t["principal"]))
+        }
+
         @Suppress("UNCHECKED_CAST")
         private fun state(t: Map<String, Any?>): ProductState = ProductState(
             currency = t.getValue("currency") as String,
@@ -106,6 +116,8 @@ data class GoldenScenario(
                 BalanceSample(LocalDate.parse(it.getValue("on") as String), dec(it["balance"]))
             },
             parameters = (t["parameters"] as? Map<String, Any?> ?: emptyMap()).mapValues { dec(it.value) },
+            loanDue = t["loanDue"]?.let { loanDue(it) },
+            maturesOn = t["maturesOn"]?.let { LocalDate.parse(it as String) },
         )
 
         @Suppress("UNCHECKED_CAST")
