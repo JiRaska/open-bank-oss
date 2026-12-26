@@ -20,6 +20,7 @@ Image skládá `.github/workflows/Dockerfile.deploy` z fast-jaru sestaveného na
 | Cesta | Port | Účel |
 |---|---|---|
 | `/open-banking/v2/...` | 8107 | Open Banking AIS / PIS / souhlasy (směrem k TPP) |
+| `/open-banking/v2/...` | 8443 | totéž přes TLS 1.3 s klientským certifikátem TPP, je-li nastaven certifikát serveru |
 | `/open-banking/sandbox/v2/...` | 8107 | sandbox fixtures (bez autentizace) |
 | `/open-banking/docs` | 8107 | Swagger UI |
 | `/api/v1/info` | 8107 | service / build metadata |
@@ -39,6 +40,7 @@ Management rozhraní je zapnuté na samostatném portu (`quarkus.management.port
 | `quarkus.redis.hosts` | `redis://localhost:6379` | idempotenční cache |
 | `quarkus.oidc.auth-server-url` | `http://localhost:8080/realms/openbank` | Keycloak realm |
 | `openbank.psd2.idempotency-ttl-seconds` | `86400` | TTL idempotenční cache |
+| `OPENBANK_PSD2_SANDBOX_TPP_CA_ENABLED` | `false` | dovolí start s CA syntetických TPP v úložišti důvěry; **pouze sandbox** |
 | `openbank.rate-limit.max-concurrent-requests` | `100` | strop souběhu |
 | `openbank.outbox.poll-interval` / `initial-delay` | `5s` / `5s` | kadence dispatcheru outboxu |
 | `BUILD_TIME` / `GIT_COMMIT` | `unknown` | build provenance vystavená na `/api/v1/info` |
