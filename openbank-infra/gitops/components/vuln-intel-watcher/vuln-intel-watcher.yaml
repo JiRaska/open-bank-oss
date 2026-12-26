@@ -1,5 +1,5 @@
-# vuln-intel-watcher (ADR-0408 D4, slice S4): daily, matches newly published OSV advisories —
-# read ONLY through openbank-fetch-broker's web.fetch — against the findings file the vuln-findings
+# vuln-intel-watcher (ADR-0408 D4, slice S4): daily, reads the public records (OSV, else CVE Program) —
+# ONLY through openbank-fetch-broker's web.fetch — of the critical CVEs in the findings file the vuln-findings
 # CronJob publishes, and stores one triage note per relevant CVE (draft.ticket) in its own database.
 # admin-ui shows the notes to staff with vulns:detail. It never writes to GitHub: which CVE runs in
 # which image is restricted evidence and the tracker is public.
@@ -44,7 +44,7 @@ spec:
         app.kubernetes.io/part-of: vuln-intel-watcher
       annotations:
         # Generated with the bundle: subPath mounts require a pod rollout on policy changes.
-        openbank.tech/policy-checksum: "d902dc3fe0fa09e8"
+        openbank.tech/policy-checksum: "c4a74d022d13484b"
     spec:
       serviceAccountName: vuln-intel-watcher
       terminationGracePeriodSeconds: 45
@@ -59,11 +59,13 @@ spec:
       containers:
         - name: vuln-intel-watcher
           # auto-deploy re-pins this line to sandbox-<sha>@sha256.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-vuln-intel-watcher:sandbox-ce7150b5@sha256:0ca5fd7d7ee7456ba8abe575ba48e8be87c7c3092cb03625100dfa364d36adfe
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-vuln-intel-watcher:sandbox-7a9ad117@sha256:e60730fefbadaa7df0685318149e5fedbfe41e29f263d25ff06f45fec29ff867
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
               containerPort: 8174
+            - name: https
+              containerPort: 8443
             - name: management
               containerPort: 8085
           env:
@@ -71,6 +73,16 @@ spec:
               value: http://keycloak.iam.svc:8080/realms/openbank
             - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
               value: ES256
+            # admin-ui sends the signed-in user's token here, so it calls this listener, not 8174.
+            - name: QUARKUS_HTTP_SSL_CERTIFICATE_FILES
+              value: /mnt/internal-tls/tls.crt
+            - name: QUARKUS_HTTP_SSL_CERTIFICATE_KEY_FILES
+              value: /mnt/internal-tls/tls.key
+            # Re-read the pair cert-manager rewrites 15 days before expiry (check-tls-certificate-reload.py).
+            - name: QUARKUS_HTTP_SSL_CERTIFICATE_RELOAD_PERIOD
+              value: 1h
+            - name: QUARKUS_HTTP_SSL_PORT
+              value: "8443"
             - name: KEYCLOAK_TOKEN_URL
               value: http://keycloak.iam.svc:8080/realms/openbank/protocol/openid-connect/token
             - name: QUARKUS_DATASOURCE_REACTIVE_URL
@@ -93,7 +105,7 @@ spec:
               value: /config/vuln-findings/vuln-findings.json.gz
             # Kill switch (charter limits.kill_switch): "false" skips every run.
             - name: OPENBANK_VULN_INTEL_WATCHER_ENABLED
-              value: "false"
+              value: "true"
             - name: OPENBANK_VULN_INTEL_WATCHER_IDENTITY_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
@@ -139,6 +151,9 @@ spec:
               mountPath: /tmp
             - name: vuln-findings
               mountPath: /config/vuln-findings
+              readOnly: true
+            - name: internal-tls
+              mountPath: /mnt/internal-tls
               readOnly: true
           resources:
             requests:
@@ -210,6 +225,9 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {}
+        - name: internal-tls
+          secret:
+            secretName: vuln-intel-watcher-internal-tls
         # A directory mount, not a subPath: the kubelet refreshes it in place. Optional, so the pod
         # starts before the first copy exists; the run is blind until then.
         - name: vuln-findings
@@ -237,6 +255,9 @@ spec:
     - name: http
       port: 8174
       targetPort: http
+    - name: https
+      port: 8443
+      targetPort: https
     - name: management
       port: 8085
       targetPort: management

@@ -1395,6 +1395,20 @@ clients through 401, 429, 500, 503, malformed answers, a dropped connection, a t
 covers the check before submission, and `PaymentAdmissionJourneyIT` reads its columns from the real database.
 `DomesticBookingClockIT` runs the claim and the rejection in both orders against the real database.
 
+## 2026-12-24 — An unreadable stored payment is a server error (#20422)
+
+A stored value the service cannot read (an unknown reject reason, for example) used to answer 400 with
+the exception text, so the caller was blamed and could read the stored value. Reads now answer 500 with
+a fixed message and a trace id. The payment id and the stored value go to the log only.
+
+- **Repudiation / tampering:** the list fails as a whole and never leaves a payment out, so a row changed
+  outside the service is noticed.
+- **Denial of service (residual):** one unreadable row still blocks every list page that contains it until
+  the stored value is corrected. The causes are a direct database write and version skew: an older
+  version reading a value that a newer one wrote. No API request can cause it.
+
+No new caller, endpoint, credential, or privilege. Rollback: revert the exception.
+
 ## 2026-12-22 — MCP payment-confirmation URL opens a platform ingress peer
 
 `mcp-service` now declares `QUARKUS_REST_CLIENT_DOMESTIC_PAYMENT_SERVICE_URL` as

@@ -53,7 +53,7 @@ class LegalDisbursementExpiryScheduler(private val service: LegalFundsService, p
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
     suspend fun expire() {
-        clusterLock.tryRunExclusively(JOB_NAME) {
+        val ran = clusterLock.tryRunExclusively(JOB_NAME) {
             // Rethrow so the scheduler records a failed tick; the next tick retries and liveness exposes a stuck job.
             @Suppress("TooGenericExceptionCaught")
             try {
@@ -70,12 +70,13 @@ class LegalDisbursementExpiryScheduler(private val service: LegalFundsService, p
                         it.accountId,
                     )
                 }
-                liveness?.recordSuccess()
             } catch (ex: Exception) {
                 log.errorf(ex, "Legal disbursement expiry failed: %s", ex.message)
                 throw ex
             }
         }
+        // After commit: a rolled-back run is not a success.
+        if (ran != null) liveness?.recordSuccess()
     }
 
     companion object {

@@ -82,7 +82,8 @@ info:
   # 1.111.0 -> 1.112.0 (#15759): additive — optional payeeConfirmation and the payee verification
   # answers (409, and payeeVerification/scaLinking on 403) on the SEPA routes and proposal approval.
   # 1.112.0 -> 1.113.0: additive — the 403 code SERVICE_NOT_AVAILABLE on any route.
-  version: 1.113.0
+  # 1.113.0 -> 1.114.0: additive — public GET /app/version-policy.
+  version: 1.114.0
   description: >-
     Customer-facing edge proxy (ADR-0065). Single internet-facing entry point for the
     retail customer app. Validates JWTs from the openbank-customers Keycloak realm,
@@ -201,6 +202,49 @@ paths:
                     additionalProperties: {type: string, maxLength: 240}
         '502': {description: Invalid upstream document}
         '503': {description: Copy service unavailable; retain local fallback}
+  /app/version-policy:
+    get:
+      tags: [Reference]
+      operationId: getAppVersionPolicy
+      summary: App versions that are still supported, per platform
+      description: |
+        Public and the same for every caller. The app asks before sign-in, without a token. The edge does
+        not know which version is asking; the app compares. Send no token: as on any route, a session of a
+        closed party is refused.
+
+        - The app is unsupported only when `minimumVersion` is present for its platform and its own
+          marketing version is lower. It then shows a blocking request to update.
+        - Compare major, minor and patch as numbers, one after the other, never as text: 1.10.0 is newer
+          than 1.9.0. Ignore build numbers and suffixes.
+        - `latestVersion` is information only and never blocks. It is always present with `minimumVersion`.
+        - The app must stay usable when the call fails, times out, answers anything but 200, or answers
+          something the app cannot read. A missing platform or field means no requirement. Ignore unknown
+          fields.
+        - Do not remember a refusal beyond the cache time: ask again at the next start, so that a lowered
+          minimum lets the app in again.
+        - Open `storeUrl` only when it is an https address. Without it, show the request without a link.
+      security: []
+      responses:
+        '200':
+          description: The current policy. Without configuration both platforms are empty objects.
+          headers:
+            Cache-Control: { schema: { type: string, const: 'public, max-age=300' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppVersionPolicy' }
+              examples:
+                noRequirement:
+                  summary: Nothing configured
+                  value: { ios: {}, android: {} }
+                minimumRaised:
+                  summary: iOS below 1.4.0 must update, Android has no minimum
+                  value:
+                    ios:
+                      minimumVersion: 1.4.0
+                      latestVersion: 1.10.2
+                      storeUrl: https://apps.example/openbank
+                    android:
+                      latestVersion: 1.10.2
   /external-disclosures/{id}/verify-otp:
     post:
       tags: [External disclosures]
@@ -7995,6 +8039,27 @@ components:
           schema: {$ref: '#/components/schemas/PensionContract'}
 
   schemas:
+    AppVersionPolicy:
+      type: object
+      required: [ios, android]
+      properties:
+        ios: { $ref: '#/components/schemas/AppPlatformVersionPolicy' }
+        android: { $ref: '#/components/schemas/AppPlatformVersionPolicy' }
+    AppPlatformVersionPolicy:
+      type: object
+      description: An absent field means no requirement or not known. Fields are never null.
+      properties:
+        minimumVersion: { $ref: '#/components/schemas/AppMarketingVersion' }
+        latestVersion: { $ref: '#/components/schemas/AppMarketingVersion' }
+        storeUrl:
+          type: string
+          format: uri
+          pattern: '^https://'
+          description: Where to update the app
+    AppMarketingVersion:
+      type: string
+      description: Marketing version x.y.z; every part is a number without leading zeros
+      pattern: '^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$'
     PayeeConfirmation:
       type: string
       enum: [close_match, no_match, not_verifiable, unavailable]

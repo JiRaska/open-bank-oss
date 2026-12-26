@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.6](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.6.5...legal-process-service-v0.6.6) (2026-12-26)
+
+
+### Security
+
+* **legal-process:** reject and list pending admin elevations, verify them for other services ([#20353](https://github.com/JiRaska/open-bank-oss/issues/20353)) ([07145dc](https://github.com/JiRaska/open-bank-oss/commit/07145dcb0e73bbd2450ef4846afd3a9d213f29c3))
+
 ## [0.6.5](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.6.4...legal-process-service-v0.6.5) (2026-12-19)
 
 

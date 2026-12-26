@@ -277,14 +277,15 @@ journeys:
       public token endpoint and public customer edge. Read-only, but it depends on a durable
       FIXTURE the owner creates once: one ACTIVE account of the canary's SYNTHETIC party whose
       balance equals FIXTURE_BALANCE / FIXTURE_CURRENCY on the CronJob, seeded by a single
-      tainted posting and never moved by any journey. Until the fixture exists the listing and
+      tainted posting and never moved by any journey. Another ACTIVE account may hold money only if
+      it is listed in KNOWN_EXTRA_ACCOUNT_IDS on the CronJob. Until the fixture exists the listing and
       balance checks fail, which is missing fixture evidence and not a balance-service result.
       Severity is `ticket` until the fixture is seeded and the first green run is observed.
     falsification: >-
       Pause the balance projection consumer, or change FIXTURE_BALANCE on the CronJob by one
       cent: authentication and the account listing still pass, but "the balance equals the
-      seeded fixture balance" must fail. Opening a second ACTIVE account for the canary party
-      must fail the listing check, and pointing CUSTOMER_BASE at a host that serves 200 for
+      seeded fixture balance" must fail. A funded ACTIVE account of the canary party that is not
+      listed in KNOWN_EXTRA_ACCOUNT_IDS (or an emptied list) must fail the listing check, and pointing CUSTOMER_BASE at a host that serves 200 for
       every path must fail the 401 and 403 negative checks rather than read as availability.
 
   - id: synthetic-own-account-transfer
