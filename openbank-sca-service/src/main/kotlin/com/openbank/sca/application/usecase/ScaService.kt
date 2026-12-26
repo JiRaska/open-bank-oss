@@ -648,7 +648,7 @@ class ScaService(
         linking: DynamicLinkingData?,
         command: ConsumeScaCommand,
         purpose: ScaPurpose,
-    ): Boolean = linking?.authorises(
+    ): Boolean = (linking ?: DynamicLinkingData.NONE).authorises(
         command.amount,
         command.currency,
         command.creditor,
@@ -660,12 +660,7 @@ class ScaService(
         command.payloadSha256,
         reference = command.reference,
         purpose = purpose,
-    ) ?: (
-        command.amount == null &&
-            command.documentSha256 == null &&
-            command.cardId == null &&
-            command.approvalRequestId == null
-        )
+    )
 
     private fun buildPushMessage(purpose: ScaPurpose, data: DynamicLinkingData?): String = when (purpose) {
         ScaPurpose.PAYMENT_INITIATION ->
