@@ -1681,3 +1681,12 @@ The notification request for a frozen account carries the account number only. T
 the account is frozen and whom to contact, in one text for every freeze that notifies. The reason stays on
 `AccountStatusChanged` for staff and audit. No new endpoint, role, data store or network edge. Evidence:
 `KafkaNotificationRequestPublisherTest`, `AccountServiceLifecycleTest`.
+
+## 2026-12-26 — Count of the standing that account reads return (#15724)
+
+Each answered read of one account is counted by account status and by the returned `mayDebit` and
+`mayCredit`. **I:** the labels are closed sets with no identifier and no reason, so a series says no more
+than the answers themselves; standing that could not be established is counted as `unavailable`, never as
+`false`. The counts are operational data for internal dashboards. **D:** a metric that fails is logged and
+the read is still answered; the number of series is fixed. No new endpoint, caller, role, data store or
+network edge, and no change to an answer. Evidence: `AccountStandingAnswerCountTest`.
