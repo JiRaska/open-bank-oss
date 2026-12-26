@@ -375,6 +375,14 @@ CARRIER_PRIORITY_S = 120 * 60
 # A fleet-wide train member deferred by a scoped majority still wins the class once it has been armed
 # this long, so a lone libs PR is never starved by a steady stream of scoped ones (ADR-0343, 2026-12-12).
 FLEET_SPLIT_STARVATION_S = 90 * 60
+# A FLEET-WIDE carrier (FLEET_WIDE_RE) holds the strict lane this long instead (ADR-0343, 2026-12-24). Its CI
+# builds every module: #20366 and #20400 went all-green after 246 and 249 min, with no failed check, so the 120
+# min above released the strict lane halfway and every one was voided by a strict merge. 300 = the longest
+# measured run plus 20 %. Not while main is red or an urgent PR is admitted: those lanes keep the 120 min bound.
+FLEET_CARRIER_PRIORITY_S = 300 * 60
+# Publish ends a fleet-wide carrier's title with this; settle and build read the class back from the title.
+FLEET_CARRIER_MARK = " (fleet-wide)"
+ORDINARY_CARRIER_TITLE = "merge-train carrier "   # neither the strict nor the expedite carrier's title
 # Fast lane's turn (ADR-0360): the train's turn above protects carriers, never the FAST lane, whose PRs
 # are not train candidates. With strict PRs queued, every reservation end was followed in the very next
 # tick by the next strict update-branch, so the fast lane was held for whole reservations back to back.
@@ -656,7 +664,9 @@ BISECT_RE = re.compile(r"^bisect size ([0-9]+)$")
 # status on the members it halves, so the age measures one step, not the whole chain; a step is one carrier
 # build plus its CI (tens of minutes). Measured 2026-12-02: #17827 still carried `bisect size 1` 19 h after
 # an infra-only carrier failure nothing re-judged, pinning every carrier that applied it to ONE member.
-BISECT_TTL_S = 4 * 3600
+# 9 h = the original 4 h plus one fleet-wide turn (FLEET_CARRIER_PRIORITY_S), which may run between two scoped
+# steps: at 4 h the size expired during it and the scoped batch went red and was halved from the start again.
+BISECT_TTL_S = 9 * 3600
 
 
 class AppStatus(tuple):
@@ -2964,6 +2974,9 @@ class TrainBuilder:
         self.main_drift: list[str] = []      # paths main ALONE regenerates dirty (base_drift), for this train
         self.last_regen = False              # whether the train _build_split returned carries a regeneration commit
 
+    # Whether the newest ordinary train carrier was fleet-wide (gh.last_carrier_fleet_wide, set by mode_build).
+    last_fleet_wide = None
+
     def git(self, *args: str, check: bool = True) -> subprocess.CompletedProcess:
         return sh(["git", "-c", "core.hooksPath=/dev/null", *args], cwd=self.workdir, check=check, env=self.env)
 
@@ -3024,8 +3037,26 @@ class TrainBuilder:
         return False, f"scoped majority {n_scoped} > fleet-wide {n_fleet}"
 
     def _build_split(self, base: str, members: list[Member]) -> tuple[str, list[int], list[int]]:
-        tip, applied, dropped, regen, gate = self._build(base, members)
         held: list[int] = []
+        lost: list[int] = []   # scoped members that conflict with main, found before the turn passed back
+        fleet_c = [m for m in members if fleet_wide(m.files)] if self.separate_fleet_wide else []
+        scoped_c = [m for m in members if m not in fleet_c]
+        built = None
+        if fleet_c and scoped_c and self.last_fleet_wide is not None and self.last_fleet_wide():
+            # Alternate (2026-12-24): #19064, past the starvation cap, was re-picked after each voided carrier and
+            # 11-15 green scoped members waited all day. Whatever ended the last fleet-wide carrier, scoped members
+            # ride next. Decided on the CANDIDATES, so a fleet-wide `bisect size 1` cannot fill the batch first;
+            # when no scoped one applies, the turn passes back, or nothing would ever be built.
+            built = self._build(base, scoped_c)
+            members, other = (scoped_c, fleet_c) if built[1] else (fleet_c, scoped_c)
+            lost = [] if built[1] else built[2]
+            held = [m.number for m in other if m.number not in lost]
+            log(f"build: the previous train carrier was fleet-wide — "
+                f"{'scoped members take this turn' if built[1] else 'but no scoped member applies, so fleet-wide ones ride'}, "
+                f"deferring {held}")
+            if not built[1]:
+                built = None
+        tip, applied, dropped, regen, gate = built or self._build(base, members)
         if self.separate_fleet_wide:
             fleet = {m.number for m in members if fleet_wide(m.files)}
             if fleet & set(applied) and set(applied) - fleet:
@@ -3043,7 +3074,7 @@ class TrainBuilder:
             self.deferred = held
             if held:
                 log(f"build: deferred {self.deferred} to the next train")
-            return tip, applied, dropped
+            return tip, applied, lost + dropped
         # Keep the class of the OLDEST applied member, so neither class starves behind the other.
         keep_gate = applied[0] in gate
         keep = [m for m in members if (m.number in gate) == keep_gate]
@@ -3058,7 +3089,7 @@ class TrainBuilder:
         self.last_regen = regen2
         self.deferred = held + [m.number for m in members if m.number not in kept]
         log(f"build: deferred {self.deferred} to the next train")
-        return tip, applied2, dropped2
+        return tip, applied2, lost + dropped2
 
     def _build(self, base: str, members: list[Member]) -> tuple[str, list[int], list[int], bool, list[int]]:
         self.git("checkout", "-q", "--detach", "-f", base)
@@ -4570,12 +4601,12 @@ class GitHub:
         if code != 200:
             log(f"::error::merge train: tracking issue #{number} not closed ({code}): {json.dumps(detail)[:200]}")
 
-    def create_carrier(self, branch: str, expedite: bool = False) -> int | None:
+    def create_carrier(self, branch: str, expedite: bool = False, fleet: bool = False) -> int | None:
         assert_train_branch(branch)
         kind = ("strict carrier" if STRICT_TRAIN_BRANCH_RE.fullmatch(branch)
                 else "expedite carrier" if expedite else "carrier")
         code, data = api("POST", f"/repos/{self.repo}/pulls", {
-            "title": f"merge-train {kind} {branch}", "head": branch, "base": self.branch, "draft": True,
+            "title": f"merge-train {kind} {branch}{FLEET_CARRIER_MARK if fleet else ''}", "head": branch, "base": self.branch, "draft": True,
             "body": f"{COMMENT_MARK}\nMerge-train {kind} (ADR-0343): CI on this head verifies one "
                     f"{'strict-lane batch' if kind == 'strict carrier' else 'train'}. "
                     "Closed automatically by the next settle. Never merge this PR."})
@@ -4723,6 +4754,32 @@ class GitHub:
             log(f"::warning::expedite daily count unreadable ({code}) — the lane stays closed")
             return None
         return count_expedite_hits(data, day)
+
+    def last_carrier_fleet_wide(self) -> bool:
+        """Whether the train's previous ordinary carrier, open or closed, was fleet-wide. Read only for a mixed
+        batch. Unreadable = False: the majority and starvation rules then decide alone (scheduling only)."""
+        q = urllib.parse.quote(f'repo:{self.repo} is:pr author:app/{BOT_LOGIN.removesuffix("[bot]")} '
+                               f'in:title "{ORDINARY_CARRIER_TITLE.strip()}"')
+        try:
+            code, data = api("GET", f"/search/issues?q={q}&sort=created&order=desc&per_page=50")
+        except (SystemExit, ApiAbort) as exc:
+            code, data = type(exc).__name__, None
+        fleet = newest_carrier_fleet_wide(data) if code == 200 else None
+        if fleet is None:
+            log(f"::notice::previous carrier's class unreadable ({code}) — fleet split decided without alternation")
+        return bool(fleet)
+
+
+def newest_carrier_fleet_wide(data) -> bool | None:
+    """Whether the newest ordinary train carrier in one /search/issues answer (newest first) was fleet-wide;
+    None = no usable answer. Expedite and strict carriers are not a turn of the train and are stepped over."""
+    if not isinstance(data, dict) or data.get("incomplete_results") or not isinstance(data.get("items"), list):
+        return None
+    for p in data["items"]:
+        title = p.get("title") or ""
+        if (p.get("user") or {}).get("login") == BOT_LOGIN and "pull_request" in p and title.startswith(ORDINARY_CARRIER_TITLE):
+            return title.endswith(FLEET_CARRIER_MARK)
+    return None
 
 
 def is_carrier(pr: dict, repo: str) -> bool:
@@ -5188,6 +5245,7 @@ def mode_build(gh, git, builder: TrainBuilder, repo: str, out_dir: str, batch_si
                 log(f"build: expedite lane for #{expedite}: {'one-member train' if batch else 'not a live candidate, no train'}")
     builder.sizes, builder.default_size = sizes, batch_size
     builder.armed_since = gh.armed_since
+    builder.last_fleet_wide = gh.last_carrier_fleet_wide
     capped = sorted({sizes[m.number] for m in batch if sizes.get(m.number)})
     if capped:
         log(f"build: bisect size(s) {capped} on candidates — the cap counts only members that apply")
@@ -5461,6 +5519,8 @@ def mode_publish(gh, git, repo: str, bundle_dir: str, run_id: str, attempt: str,
         # A re-derived train's drops may come only from a member having left, so no drop notice is sent.
         for n in v.dropped:
             gh.comment(n, DROP_MESSAGE)
+    # Scheduling hint only (FLEET_WIDE_RE): how long this carrier holds the strict lane, and whose turn is next.
+    mark = {"fleet": True} if any(fleet_wide(live[n].files) for n in v.applied) else {}
     if stack:
         hn, hh = stack
         why = stack_target_problem(gh, git, base, hn, hh)
@@ -5479,7 +5539,7 @@ def mode_publish(gh, git, repo: str, bundle_dir: str, run_id: str, attempt: str,
             gh.post_status(tip, "success", f"stacked over {hh} of #{hn}", context=STACK_CONTEXT)
             # Recorded on the holder head BEFORE the carrier exists: settle identifies a stacked carrier by it.
             gh.post_status(hh, "success", f"stacked carrier {branch} over #{hn}", context=STACK_CONTEXT)
-            gh.create_carrier(branch)
+            gh.create_carrier(branch, **mark)
             log(f"published {branch} STACKED over #{hn} head {hh[:12]} (main {base[:12]}): members {v.applied}")
             return "published"
         log(f"::notice::not stacked over #{hn}: {why}")
@@ -5500,9 +5560,9 @@ def mode_publish(gh, git, repo: str, bundle_dir: str, run_id: str, attempt: str,
     if expedite is not None:
         # Marked BEFORE the carrier exists: settle identifies an expedite carrier by this status alone.
         gh.post_status(v.tip, "success", f"expedite lane: #{expedite} alone over {base[:12]}", context=EXPEDITE_CONTEXT)
-        gh.create_carrier(branch, expedite=True)
+        gh.create_carrier(branch, expedite=True, **mark)
     else:
-        gh.create_carrier(branch)
+        gh.create_carrier(branch, **mark)
     record_deferral(gh, git, repo, base, branch)
     log(f"published {branch} over {base[:12]}: members {v.applied}, dropped {v.dropped}")
     return "published"
@@ -5790,6 +5850,14 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
             Pusher(git, branch, gh.remote).delete()
             acted = True
             continue
+        if pending and stacked_over is None and carrier_outrun(gh, git, p):
+            # Closed now, not when its CI ends: #20366 kept the train in flight for two hours after main had moved.
+            log(f"::warning::carrier #{carrier}: main moved since publish while its CI runs — closed with no verdict, "
+                f"nobody blamed; the next train is built over live main")
+            summary["rejected"].append(carrier)
+            gh.close_carrier(carrier)
+            Pusher(git, branch, gh.remote).delete()
+            continue
         gate_inconclusive = False   # inconclusive because a GATE overran its budget / was not evaluated
         main_extra = [c for c in failing if c in extra and c in main_red]
         failing = [c for c in failing if c not in main_extra]   # red on main too: never a culprit
@@ -5833,10 +5901,11 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
             summary.setdefault("pending_carriers", []).append(carrier)
             if stacked_over is None and not is_expedite_carrier(gh, p):
                 pending_carrier = carrier
-            if carrier_holds_strict(p):
+            fleet_hold = not main_red and not urgent
+            if carrier_holds_strict(p, fleet_hold=fleet_hold):
                 carrier_in_flight = True
             else:
-                log(f"carrier #{carrier}: CI still running after > {CARRIER_PRIORITY_S // 60} min — no longer holds the strict lane")
+                log(f"carrier #{carrier}: CI still running after > {carrier_hold_s(p, fleet_hold) // 60} min — no longer holds the strict lane")
             continue
         if not failing and inconclusive:
             # Wait for a terminal non-cancelled result: re-run the cancelled jobs ONCE, then the
@@ -6154,7 +6223,8 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
     # behind "train's turn" for ~2 h of red main). An open carrier still keeps its turn.
     with settle_measure("train-turn"):
         yield_why = train_turn(gh, git, base, train_waiting,
-                               any(is_carrier(p, repo) and carrier_holds_strict(p) for p in gh.open_prs()), main_red=main_red)
+                               any(is_carrier(p, repo) and carrier_holds_strict(p, fleet_hold=not main_red and not urgent)
+                                   for p in gh.open_prs()), main_red=main_red)
     yield_why = urgent_yield(yield_why, urgent_now)
     if holder is None and not yield_why and not main_red and urgent_now is None:
         # A reservation already running is never affected; the fast lane only gets the gap between two.
@@ -6466,11 +6536,29 @@ def carrier_age_s(p: dict, now: float | None = None) -> float | None:
     return (time.time() if now is None else now) - t.timestamp()
 
 
-def carrier_holds_strict(p: dict, now: float | None = None) -> bool:
-    """A running carrier keeps the strict lane waiting only while younger than CARRIER_PRIORITY_S. An
+def carrier_hold_s(p: dict, fleet_hold: bool) -> int:
+    """How long this running carrier may keep the strict lane waiting. `fleet_hold` = neither a red main nor
+    an admitted urgent PR needs the strict lane, so a fleet-wide carrier gets its longer bound."""
+    fleet = fleet_hold and (p.get("title") or "").endswith(FLEET_CARRIER_MARK)
+    return FLEET_CARRIER_PRIORITY_S if fleet else CARRIER_PRIORITY_S
+
+
+def carrier_holds_strict(p: dict, now: float | None = None, fleet_hold: bool = False) -> bool:
+    """A running carrier keeps the strict lane waiting only while younger than carrier_hold_s. An
     unreadable age holds (today's behaviour); a carrier past the bound releases the strict lane."""
     age = carrier_age_s(p, now)
-    return age is None or age <= CARRIER_PRIORITY_S
+    return age is None or age <= carrier_hold_s(p, fleet_hold)
+
+
+def carrier_outrun(gh, git, p: dict) -> bool:
+    """True when live main is provably not in this unstacked carrier's history: main moved since publish, and
+    main never moves back, so the verdict can only be "rebuild" (chain[0] != live main). Exactly exit 1 of
+    merge-base counts; an unreadable branch or a main commit this clone lacks is not proof (keep waiting)."""
+    ref = "refs/merge-train/settle"
+    if git("fetch", "-q", "origin", f"+refs/heads/{p['head']['ref']}:{ref}", check=False).returncode != 0:
+        return False
+    sha = git("rev-parse", ref, check=False).stdout.strip()
+    return sha == p["head"]["sha"] and git("merge-base", "--is-ancestor", gh.main_sha(), sha, check=False).returncode == 1
 
 
 def selftest_deploy_fix(check) -> None:
@@ -10245,6 +10333,7 @@ class FakeGitHub:
     def head_refspec(self, n): return f"refs/heads/{self.prs[n]['head']['ref']}"
     # Hotfix lane / strict aging (end-to-end cases): fixtures default to "nothing labelled, times unknowable".
     def pr_timeline(self, n): return list(self.__dict__.get("timelines", {}).get(n, []))
+    def issue_events(self, n): return self.pr_timeline(n)
     def urgent_grants_today(self, day, owner, label=URGENT_LABEL):
         evs = [{**e, "issue": {"number": n}} for n, t in self.__dict__.get("timelines", {}).items() for e in t]
         return urgent_grants(evs, owner, day, label)
@@ -10420,14 +10509,19 @@ class FakeGitHub:
         self.stuck_writes.append(None)
         self.stuck_open = (None, None)
 
-    def create_carrier(self, branch, expedite=False):
+    def create_carrier(self, branch, expedite=False, fleet=False):
         n = 9000 + len(self.carriers)
-        self.carriers[n] = {"number": n, "state": "open", "draft": True, "user": {"login": BOT_LOGIN}, "created_at": "",
+        self.carriers[n] = {"title": f"{ORDINARY_CARRIER_TITLE}{branch}{FLEET_CARRIER_MARK if fleet else ''}", "number": n, "state": "open", "draft": True, "user": {"login": BOT_LOGIN}, "created_at": "",
                             "expedite": expedite,
                             "head": {"ref": branch, "sha": self.g("rev-parse", branch).stdout.strip(), "repo": {"full_name": "o/r"}}}
         return n
 
     def close_carrier(self, n): self.carriers[n]["state"] = "closed"
+
+    def last_carrier_fleet_wide(self):
+        turns = [c for c in self.carriers.values() if not c.get("expedite") and not c.get("earlier_scenario")
+                 and "/strict-" not in c["head"]["ref"]]
+        return bool(turns) and turns[-1]["title"].endswith(FLEET_CARRIER_MARK)
 
     def expedite_carriers_today(self, day):
         if getattr(self, "expedite_unreadable", False):
@@ -11040,7 +11134,9 @@ def retry_planner_self_test(check) -> None:
 # module-disjoint, cases (22)-(24)) spawns=24,247 at 847 cases, measured locally; ceiling 24,800 (~2.3 %).
 # Cross-module test reads (#16357, cases (25)-(28)): spawns=24,949 at 855 cases, measured locally on 2026-11-15;
 # ceiling 25,500 (~2.2 %).
-SELF_TEST_SPAWN_CEILING = 25500
+# Fleet-wide carrier livelock (#20446, scenarios 153-155): the four shards summed to spawns=26,585 at 1,627 cases
+# before scenario 155 (~500 more), measured locally on 2026-12-24; ceiling 27,700 (~2.3 %).
+SELF_TEST_SPAWN_CEILING = 27700
 
 # Sharding the synthetic self-test (#17006). Its cases are SELF_TEST_SCENARIOS numbered scenarios:
 # scenario 0 is the pure-logic block, 1..N-1 are the real-tick scenarios, each one or more
@@ -11051,7 +11147,7 @@ SELF_TEST_SPAWN_CEILING = 25500
 # each scenario exactly as the full run does. Ownership is a pure function of the index, so
 # the shards partition the scenarios by construction; self_test_shard_plan() asserts it, and
 # every run asserts it saw exactly the scenarios 0..SELF_TEST_SCENARIOS-1, each once, in order.
-SELF_TEST_SCENARIOS = 153
+SELF_TEST_SCENARIOS = 156
 SELF_TEST_SHARDS = 4   # gates.yaml: merge-train-declaration runs 0/4, merge-train-selftest-shard-{1,2,3}
 
 
@@ -12482,8 +12578,9 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
 
         class _SplitBuilder(TrainBuilder):
             """build()'s class split over a stub _build: `drop` members fail to apply, the rest apply."""
-            def __init__(self, drop=(), split=True, armed=None, now=None):   # noqa: no super(): no workdir, no git
+            def __init__(self, drop=(), split=True, armed=None, now=None, alone=()):   # noqa: no super(): no workdir, no git
                 self.drop, self.calls, self.deferred = set(drop), [], []
+                self.alone = set(alone)   # members carrying `bisect size 1`
                 self.separate_gate_code, self.separate_fleet_wide = True, split
                 self.armed_since = (armed or {}).get
                 self.now = now
@@ -12491,7 +12588,8 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
             def _build(self, base, members):
                 nums = [m.number for m in members]
                 self.calls.append(nums)
-                return "tip", [n for n in nums if n not in self.drop], [n for n in nums if n in self.drop], False, []
+                ok = [n for n in nums if n not in self.drop]
+                return "tip", ok[:1] if ok and ok[0] in self.alone else ok, [n for n in nums if n in self.drop], False, []
 
         def fm(n: int, fleet: bool) -> Member:
             return Member(n, "", "", "a" * 40, "", "", files=["openbank-libs-domain/x.kt" if fleet else f"openbank-s{n}/x.kt"])
@@ -12522,6 +12620,89 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
         _t, ap, _d = sb.build("b", [fm(1, False), fm(2, False), fm(3, False), fm(4, True)])
         check("fleet split: a fleet-wide member armed past FLEET_SPLIT_STARVATION_S wins despite a scoped majority",
               ap == [4] and sb.deferred == [1, 2, 3], f"{ap} {sb.deferred}")
+        # Alternation (2026-12-24, #19064: re-picked after every voided carrier, scoped members never rode).
+        for case, members in (("a starved fleet-wide member", [fm(1, False), fm(2, False), fm(4, True)]),
+                              ("a fleet-wide majority", [fm(1, False), fm(4, True), fm(5, True)])):
+            for prev in (True, False):
+                sb = _SplitBuilder(armed={4: t_split - FLEET_SPLIT_STARVATION_S - 60, 5: t_split}, now=t_split)
+                sb.last_fleet_wide = lambda prev=prev: prev
+                _t, ap, _d = sb.build("b", members)
+                check(f"fleet split: {case} {'waits one scoped carrier' if prev else 'rides'} when the previous carrier "
+                      f"was {'fleet-wide' if prev else 'scoped'}",
+                      all(fleet_wide(m.files) != prev for m in members if m.number in ap) and bool(ap), f"{ap} {sb.deferred}")
+        sb = _SplitBuilder(alone=(1,))
+        sb.last_fleet_wide = lambda: True
+        _t, ap, _d = sb.build("b", [fm(1, True), fm(2, False), fm(3, False)])
+        check("fleet split: an older fleet-wide member at bisect size 1 does not take the scoped members' turn",
+              ap == [2, 3] and sb.deferred == [1], f"{ap} {sb.deferred}")
+        sb = _SplitBuilder(drop=(2,))
+        sb.last_fleet_wide = lambda: True
+        _t, ap, _d = sb.build("b", [fm(1, True), fm(2, False)])
+        check("fleet split: when no scoped member applies, the turn passes back instead of building nothing, "
+              "and the conflicting scoped member is reported as dropped, not deferred",
+              ap == [1] and _d == [2] and sb.deferred == [], f"{ap} {_d} {sb.deferred}")
+
+        class _OutrunGit:
+            def __init__(self, fetch=0, tip="c" * 40, ancestor=1):
+                self.rc = {"fetch": fetch, "merge-base": ancestor}
+                self.tip = tip
+
+            def __call__(self, *a, check=True, auth=False):
+                return subprocess.CompletedProcess(a, self.rc.get(a[0], 0), self.tip + "\n" if a[0] == "rev-parse" else "", "")
+
+        class _OutrunGh:
+            @staticmethod
+            def main_sha():
+                return "d" * 40
+        op = {"head": {"ref": "train/1-1", "sha": "c" * 40}}
+        outrun = [carrier_outrun(_OutrunGh, g, op) for g in (
+            _OutrunGit(), _OutrunGit(ancestor=0), _OutrunGit(ancestor=128), _OutrunGit(fetch=1), _OutrunGit(tip="e" * 40))]
+        check("outrun carrier: closed only on proof - not over live main, an unknown main commit (exit 128), "
+              "an unreadable branch or a moved head", outrun == [True, False, False, False, False], str(outrun))
+        sb = _SplitBuilder()
+        sb.last_fleet_wide = lambda: True
+        _t, ap, _d = sb.build("b", [fm(4, True), fm(5, True)])
+        check("fleet split: with no scoped member waiting, fleet-wide members ride again at once",
+              ap == [4, 5] and sb.deferred == [], f"{ap} {sb.deferred}")
+
+        def found(title, login=BOT_LOGIN, **kw):
+            return {"title": title, "user": {"login": login}, "pull_request": {}, **kw}
+        plain, wide = f"{ORDINARY_CARRIER_TITLE}train/1-1", f"{ORDINARY_CARRIER_TITLE}train/2-1{FLEET_CARRIER_MARK}"
+        answers = [({"items": [found(wide), found(plain)]}, True), ({"items": [found(plain), found(wide)]}, False),
+                   ({"items": [found(f"{EXPEDITE_CARRIER_TITLE} train/3-1"), found("merge-train strict carrier train/strict-4-1"),
+                               found(plain, login="someone"), found(wide)]}, True),
+                   ({"items": []}, None), ({"incomplete_results": True, "items": [found(wide)]}, None), ({"message": "x"}, None)]
+        check("previous carrier: the newest ordinary App carrier decides; an incomplete answer decides nothing",
+              [newest_carrier_fleet_wide(a) for a, _ in answers] == [w for _, w in answers],
+              str([newest_carrier_fleet_wide(a) for a, _ in answers]))
+        saved_api, sent = globals()["api"], []
+
+        def canned_api(reply):
+            def call(method, path, body=None, **_kw):
+                sent.append((path, body))
+                if isinstance(reply, BaseException):
+                    raise reply
+                return reply
+            return call
+        try:
+            real = GitHub("o/r", "main", "")
+            globals()["api"] = canned_api((200, {"items": [found(wide)]}))
+            fleet_read = real.last_carrier_fleet_wide()
+            globals()["api"] = canned_api((403, {}))
+            refused_read = real.last_carrier_fleet_wide()
+            globals()["api"] = canned_api(ApiAbort("quota", "fixture"))
+            aborted_read = real.last_carrier_fleet_wide()
+            globals()["api"] = canned_api((201, {"number": 9}))
+            sent.clear()
+            real.create_carrier("train/2-1", fleet=True)
+            real.create_carrier("train/1-1")
+        finally:
+            globals()["api"] = saved_api
+        check("previous carrier: an unreadable class never aborts the build and falls back to the other rules",
+              (fleet_read, refused_read, aborted_read) == (True, False, False), f"{fleet_read} {refused_read} {aborted_read}")
+        check("carrier title: publish's title is the one settle and build read the class from",
+              [b["title"] for p, b in sent if p.endswith("/pulls")] == [wide, plain], str(sent))
+
         sb = _SplitBuilder()
         _t, ap, _d = sb.build("b", [fm(1, False), fm(2, False)])
         check("fleet split: a single-class train builds once and defers nothing",
@@ -12901,7 +13082,7 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                 for p in gh.prs.values():
                     p["state"] = "closed"
                 for c in gh.carriers.values():
-                    c["state"] = "closed"
+                    c["state"], c["earlier_scenario"] = "closed", True
                 gh.merged.clear()
                 gh.comments.clear()
                 gh.statuses.clear()
@@ -18023,6 +18204,118 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                       gh.merged == [] and st[0] != "failure" and not gh.comments,
                       f"{gh.merged} {st} {gh.comments}")
                 reset()
+            _sc = _scenario(153)
+
+            # Fleet-wide carrier livelock (2026-12-24, #19064): three carriers of 4 h CI each, two of them green,
+            # voided by a strict merge past the 120 min bound, re-picked every time over 11-15 scoped members.
+            def fleet_open():
+                return [c for c in gh.carriers.values() if c["state"] == "open"]
+
+            def fleet_age(minutes):
+                for c in fleet_open():
+                    c["created_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - minutes * 60))
+
+            def fleet_setup():
+                open_only("pW", "p1", "p2", "p4", "pE1")                 # pE1 (build-logic/) is fleet-wide
+                gh.head_checks[gh.prs[35]["head"]["sha"]] = {"gates (data)": None}   # strict holder, CI running
+                gh.armed_at = {93: time.time() - FLEET_SPLIT_STARVATION_S - 3600}
+                known = set(gh.carriers)
+                _s, st = tick()
+                gh.pending_shas.update(c["head"]["sha"] for c in fleet_open())
+                gh.head_checks.clear()                                   # the strict holder goes green first
+                return st, [c for n, c in gh.carriers.items() if n not in known]
+
+            def fleet_reset():
+                gh.pending_shas.clear()
+                gh.head_checks.clear()
+                gh.main_override = {}
+                gh.__dict__.pop("armed_at", None)
+                reset()
+            if _sc:
+                st, first = fleet_setup()
+                check("fleet livelock (1): the starved fleet-wide member rides alone on a marked carrier",
+                      st == "published" and len(first) == 1 and first[0]["title"].endswith(FLEET_CARRIER_MARK), f"{st} {first}")
+                fleet_age(250)                                           # the measured CI time, past 120 min
+                s = settle_now()
+                check("fleet livelock (2): a fleet-wide carrier inside its own CI time is not voided by a green strict PR",
+                      gh.merged == [] and len(fleet_open()) == 1, f"{s} merged={gh.merged}")
+                gh.pending_shas.clear()
+                s = settle_now()
+                check("fleet livelock (3): it goes green and lands; the strict PR is served next",
+                      gh.merged == [93] and gh.updates == [35], f"{s} merged={gh.merged} updates={gh.updates}")
+                s = settle_now()
+                check("fleet livelock (4): the strict lane progresses right after the fleet-wide carrier",
+                      gh.merged == [93, 35], f"{s} merged={gh.merged}")
+                fleet_reset()
+            _sc = _scenario(154)
+            if _sc:
+                # The hold is bounded, and a voided fleet-wide carrier frees the train at once, scoped members first.
+                fleet_setup()
+                fleet_age(FLEET_CARRIER_PRIORITY_S // 60 + 1)
+                s = settle_now()
+                check("fleet livelock (5): bounded - past FLEET_CARRIER_PRIORITY_S the strict PR merges",
+                      gh.merged == [35], f"{s} merged={gh.merged}")
+                s, st = tick()                                           # its CI still runs, but main has moved
+                now_open = fleet_open()
+                check("fleet livelock (6): the outrun carrier is closed while its CI runs, nobody blamed, a train is built",
+                      len(s["rejected"]) == 1 and st == "published" and len(now_open) == 1
+                      and not s["culprits"] and not s["bisected"] and not gh.comments, f"{s} {st} {now_open}")
+                check("fleet livelock (7): that train carries the scoped members, not the fleet-wide one again",
+                      not now_open[0]["title"].endswith(FLEET_CARRIER_MARK), f"{now_open}")
+                gh.pending_shas.clear()
+                s, st = tick()
+                check("fleet livelock (8): the scoped members land and the fleet-wide member gets the next carrier",
+                      sorted(gh.merged) == [1, 2, 4, 35] and st == "published"
+                      and fleet_open()[0]["title"].endswith(FLEET_CARRIER_MARK), f"{s} {st} merged={gh.merged}")
+                fleet_reset()
+                # The longer hold never delays the lanes that repair main or that the owner made urgent.
+                p = {"title": f"{ORDINARY_CARRIER_TITLE}train/1-1{FLEET_CARRIER_MARK}",
+                     "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 200 * 60))}
+                check("fleet hold: only a marked carrier, and only when no red main or urgent PR needs the strict lane",
+                      carrier_holds_strict(p, fleet_hold=True) and not carrier_holds_strict(p, fleet_hold=False)
+                      and not carrier_holds_strict({**p, "title": f"{ORDINARY_CARRIER_TITLE}train/1-1"}, fleet_hold=True))
+                fleet_setup()
+                fleet_age(200)
+                gh.main_override = {"gates (data)": "failure"}
+                s = settle_now()
+                check("fleet hold: on a red main a fleet-wide carrier past 120 min does not hold back the fix",
+                      len(gh.merged) == 1 and s["strict"] == gh.merged, f"{s} merged={gh.merged}")
+                fleet_reset()
+
+            def fleet_urgent():
+                gh.prs[35]["labels"] = [{"name": URGENT_LABEL}]
+                gh.timelines = {35: [{"event": "labeled", "label": {"name": URGENT_LABEL}, "actor": {"login": "o"},
+                                      "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time()))}]}
+            _sc = _scenario(155)
+            if _sc:
+                fleet_setup()
+                fleet_age(200)
+                fleet_urgent()
+                s = settle_now()
+                check("fleet hold: an admitted urgent PR is not held past 120 min",
+                      s.get("urgent") == [35] and gh.merged == [35], f"{s} merged={gh.merged}")
+                fleet_reset()
+                # The same bounds for a strict PR that is BEHIND main: whether its update-branch may start.
+                for case, want in (("nothing special", []), ("urgent", [35]), ("a fix for red main", [35])):
+                    gh.g("commit", "-q", "--allow-empty", "-m", "main advances")
+                    open_only("pE1")
+                    tick()                                               # the fleet-wide carrier over the new main
+                    gh.pending_shas.update(c["head"]["sha"] for c in fleet_open())
+                    fleet_age(200)
+                    open_only("pW")                                      # green, behind main
+                    if case == "urgent":
+                        fleet_urgent()
+                    fix_was = globals()["fix_contexts"]
+                    if case == "a fix for red main":
+                        gh.main_override = {"gates (data)": "failure"}
+                        globals()["fix_contexts"] = lambda _gh, _git, _b, v, *_a, **_k: ["gates (data)"] if v["number"] == 35 else []
+                    try:
+                        s = settle_now()
+                    finally:
+                        globals()["fix_contexts"] = fix_was
+                    check(f"fleet hold, strict PR behind main ({case}): update-branch {'waits' if want == [] else 'starts'}",
+                          s.get("pending_carriers") and gh.updates == want, f"{s} updates={gh.updates}")
+                    fleet_reset()
     finally:
         for k, v in saved.items():
             if v is None:

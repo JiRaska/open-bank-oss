@@ -262,6 +262,119 @@ spec:
               {{ $value }} domestic payment(s) are RECEIVED with no re-drive attempt left. Nothing
               automatic will move them. Find out why admission or screening never finished for each,
               then end it through the operator status endpoint (REJECTED or CANCELLED).
+        - alert: DomesticDebtorStandingUnavailable
+          # Every payment is checked against its debtor account right before submission. Without an
+          # answer it is not sent; it waits and asks again at about 1 and 7 minutes. Every series is
+          # registered at 0 at boot, so increase() sees the first event. Two misses are enough, so a
+          # single waiting payment warns before it is rejected. The limit is 1.5 because increase() can
+          # extrapolate one miss to slightly more than 1.
+          expr: |
+            sum by (rail) (
+              increase(openbank_payment_debtor_standing_checks_total{rail="DOMESTIC", outcome="unavailable"}[15m])
+            ) > 1.5
+          for: 1m
+          labels:
+            severity: warning
+            service: domestic-payment
+          annotations:
+            absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+            subject_period: continuous
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payment-debtor-standing-check.md"
+            summary: "Domestic payments are waiting for the debtor account check"
+            description: >-
+              {{ $value | humanize }} checks of a debtor account got no usable answer in 15 minutes. The
+              payments are not sent. Each is rejected as a technical failure if about 7 minutes pass
+              without an answer. Check account-service and its restriction coverage.
+        - alert: DomesticDebtorStandingGivenUp
+          expr: |
+            sum by (rail) (
+              increase(openbank_payment_debtor_standing_given_up_total{rail="DOMESTIC"}[15m])
+            ) > 0
+          for: 1m
+          labels:
+            severity: critical
+            service: domestic-payment
+          annotations:
+            absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+            subject_period: continuous
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payment-debtor-standing-check.md"
+            summary: "Domestic payments rejected because the debtor account could not be checked"
+            description: >-
+              {{ $value | humanize }} domestic payment(s) were rejected unsent in 15 minutes because no attempt
+              could read the debtor account's standing. Nothing was booked. Restore account-service; the
+              payer has to submit the payment again.
+        - alert: DomesticDebtorStandingRefusalsHigh
+          # A refusal is a normal answer, so one does not alert. A high share of them means the answer
+          # itself is suspect, or an account that a service debits may no longer be debited.
+          expr: |
+            sum by (rail) (
+              increase(openbank_payment_debtor_standing_checks_total{rail="DOMESTIC", outcome="may_not_debit"}[1h])
+            ) > 4
+            and
+            sum by (rail) (
+              increase(openbank_payment_debtor_standing_checks_total{rail="DOMESTIC", outcome="may_not_debit"}[1h])
+            )
+            > 0.2 * sum by (rail) (
+              increase(openbank_payment_debtor_standing_checks_total{rail="DOMESTIC"}[1h])
+            )
+          for: 5m
+          labels:
+            severity: warning
+            service: domestic-payment
+          annotations:
+            absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+            subject_period: continuous
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payment-debtor-standing-check.md"
+            summary: "Unusually many domestic payments refused by the debtor account check"
+            description: >-
+              {{ $value | humanize }} domestic payments were rejected before submission in an hour because
+              their debtor account may not be debited, more than a fifth of all checks. Check whether they
+              share one debtor account, and whether account-service answers correctly.
+        - alert: DomesticPaymentAbandonedRejected
+          expr: |
+            sum by (rail, step) (
+              increase(openbank_payment_submission_abandoned_total{rail="DOMESTIC"}[15m])
+            ) > 0
+          for: 1m
+          labels:
+            severity: warning
+            service: domestic-payment
+          annotations:
+            absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+            subject_period: continuous
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payment-debtor-standing-check.md"
+            summary: "Domestic payments rejected because their workflow run had failed"
+            description: "{{ $value | humanize }} domestic payment(s) were rejected unsent in 15 minutes because their run failed before submission (step: {{ $labels.step }}). Nothing was booked. Check the payment workers and follow the runbook for the step: except for technical, the payer was told nothing and staff decide."
+        - alert: DomesticPaymentAbandonedCheckFailing
+          expr: |
+            sum by (rail) (
+              increase(openbank_payment_submission_abandoned_check_failed_total{rail="DOMESTIC"}[30m])
+            ) > 2.5
+          for: 1m
+          labels:
+            severity: warning
+            service: domestic-payment
+          annotations:
+            absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+            subject_period: continuous
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payment-debtor-standing-check.md"
+            summary: "Domestic payments whose state the sweep cannot establish"
+            description: "The sweep that ends unsent domestic payments failed {{ $value | humanize }} time(s) in 30 minutes to read or write the state of a payment. The log line \"could not settle the state of payment\" names it. The payment is not sent and is tried again every 5 minutes."
+        - alert: DomesticPaymentNoticeGivenUp
+          expr: |
+            sum by (rail) (
+              increase(openbank_payment_failed_notice_given_up_total{rail="DOMESTIC"}[15m])
+            ) > 0
+          for: 1m
+          labels:
+            severity: warning
+            service: domestic-payment
+          annotations:
+            absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+            subject_period: continuous
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payment-debtor-standing-check.md"
+            summary: "The owner of a rejected domestic payment was never told"
+            description: "{{ $value | humanize }} notice(s) about a rejected domestic payment were given up after 7 days. Tell the account owner by another way."
         - alert: DomesticPaymentOutboxBacklogStuck
           # The gauge has been published by DomesticPaymentOutboxBacklogGauge all along; nothing
           # read it. That is why 13 events reaching DEAD on a missing Kafka ACL (#3271) went

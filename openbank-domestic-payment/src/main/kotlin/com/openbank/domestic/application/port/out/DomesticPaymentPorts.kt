@@ -157,6 +157,12 @@ interface DomesticPaymentRepository {
     suspend fun findHeldToReconcile(heldBefore: Instant, limit: Int): List<HeldPaymentRef> = emptyList()
 
     /**
+     * `VALIDATED` payments without a dispatch claim, unchanged since [unchangedSince], the least recently
+     * checked first ([markRunChecked]).
+     */
+    suspend fun findUnsentValidated(unchangedSince: Instant, limit: Int): List<UUID> = emptyList()
+
+    /**
      * Note that the sweep offered [paymentId] a run at [at]. Ordering only; it spends nothing.
      * Written before the offer, so a payment whose offer fails goes to the back of the queue.
      */

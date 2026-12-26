@@ -35,6 +35,8 @@ payments, including payments that never opened a booking clock.
 2. For RECEIVED and VALIDATED, match the payment to its workflow and screening
    outcome. For SENT_TO_CLEARING, reconcile clearing acceptance and outcome,
    then check the transaction and ledger evidence if a booking was attempted.
+   For VALIDATED, [what may be rejected](payment-debtor-standing-check.md#a-payment-that-stays-validated)
+   depends on the dispatch claim.
 3. Record which hand-off was missing and the owner's recovery decision. Apply
    the normal recovery procedure for that rail and reuse the existing booking
    identity for any approved re-drive.

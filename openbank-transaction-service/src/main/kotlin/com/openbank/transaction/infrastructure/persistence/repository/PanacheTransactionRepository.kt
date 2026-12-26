@@ -156,7 +156,8 @@ class PanacheTransactionRepository(private val outboxRepository: TransactionOutb
     private fun versionMatched(
         transaction: Transaction,
         expectedStatus: TransactionStatus? = null,
-    ): Uni<TransactionEntity?> = find("id = ?1 and version = ?2", transaction.id, transaction.version).firstResult()
+    ): Uni<TransactionEntity?> = refuseReversalOfRefunded(transaction)
+        .flatMap { find("id = ?1 and version = ?2", transaction.id, transaction.version).firstResult() }
         .invoke { entity ->
             if (entity == null) {
                 throw TransactionUpdateConflictException(
@@ -284,7 +285,30 @@ data class TransactionSearchQuery(
     val offset: Int = 0,
 )
 
-private fun TransactionEntity.toDomain(): com.openbank.transaction.domain.model.Transaction {
+// #15759: a payment refunded to the customer after a dispute stays COMPLETED, so its status
+// alone would still allow a reversal, which is a second refund. A refund accepted after this
+// read increments the payment's version, and the flush below then fails.
+private fun refuseReversalOfRefunded(transaction: Transaction): Uni<Unit> {
+    if (transaction.status != TransactionStatus.REVERSED) return Uni.createFrom().item(Unit)
+    return Panache.getSession().flatMap { session ->
+        session.createNativeQuery(REFUNDED_SQL, Boolean::class.javaObjectType)
+            .setParameter("original", transaction.id)
+            .singleResult
+    }.map { refunded ->
+        if (refunded) {
+            throw TransactionUpdateConflictException("Transaction ${transaction.id} was already refunded")
+        }
+    }
+}
+
+private const val REFUNDED_SQL = """
+    SELECT EXISTS (
+        SELECT 1 FROM dispute_refunds
+        WHERE original_transaction_id = :original AND status <> 'REFUSED'
+    )
+"""
+
+internal fun TransactionEntity.toDomain(): com.openbank.transaction.domain.model.Transaction {
     val currency = CurrencyCode(currencyCode)
     val baseCurrency = CurrencyCode(baseCurrencyCode)
     return com.openbank.transaction.domain.model.Transaction(
@@ -351,7 +375,7 @@ private fun bookingContext(
     BookingContext(it, checkNotNull(establishmentId), checkNotNull(hostCountry), checkNotNull(mode))
 }
 
-private fun com.openbank.transaction.domain.model.Transaction.toEntity() = TransactionEntity().apply {
+internal fun com.openbank.transaction.domain.model.Transaction.toEntity() = TransactionEntity().apply {
     id = this@toEntity.id
     referenceNumber = this@toEntity.referenceNumber
     type = this@toEntity.type.name

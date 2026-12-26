@@ -81,7 +81,8 @@ info:
   # /me/protected-account/accounts/{accountId} (debtor's own §304c protected-account status).
   # 1.111.0 -> 1.112.0 (#15759): additive — optional payeeConfirmation and the payee verification
   # answers (409, and payeeVerification/scaLinking on 403) on the SEPA routes and proposal approval.
-  version: 1.112.0
+  # 1.112.0 -> 1.113.0: additive — the 403 code SERVICE_NOT_AVAILABLE on any route.
+  version: 1.113.0
   description: >-
     Customer-facing edge proxy (ADR-0065). Single internet-facing entry point for the
     retail customer app. Validates JWTs from the openbank-customers Keycloak realm,
@@ -91,6 +92,10 @@ info:
     Onboarding (ADR-0069): /onboarding/start is unauthenticated (party creation before
     Keycloak user exists). /onboarding/account requires a valid customer session and
     enforces the KYC gate (party must be ACTIVE) before opening a bank account.
+
+    Any route may answer 403 with the code SERVICE_NOT_AVAILABLE when the party of the session is
+    closed. The answer is final for that session; the client should sign out and not retry. Signing
+    in and refreshing a session answer the same.
   license:
     name: Apache-2.0
     url: https://www.apache.org/licenses/LICENSE-2.0
@@ -4538,8 +4543,9 @@ paths:
           description: Incomplete body (need creditorIban, creditorName, amount) or unresolvable debtor
         '403':
           description: >-
-            Debtor account does not belong to caller, or SCA_REQUIRED / SCA_REJECTED. With payee
-            verification enabled both SCA answers carry payeeVerification and scaLinking.
+            Debtor account does not belong to caller, SCA_REQUIRED / SCA_REJECTED, or
+            SERVICE_NOT_AVAILABLE. With payee verification enabled both SCA answers carry
+            payeeVerification and scaLinking.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/PayeeVerificationRefusal'}
@@ -4896,8 +4902,9 @@ paths:
           description: Missing or malformed field
         '403':
           description: >-
-            Debtor account does not belong to caller, or SCA_REQUIRED / SCA_REJECTED. With payee
-            verification enabled both SCA answers carry payeeVerification and scaLinking.
+            Debtor account does not belong to caller, SCA_REQUIRED / SCA_REJECTED, or
+            SERVICE_NOT_AVAILABLE. With payee verification enabled both SCA answers carry
+            payeeVerification and scaLinking.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/PayeeVerificationRefusal'}
@@ -8001,7 +8008,7 @@ components:
       required: [error]
       properties:
         error: {type: string}
-        code: {type: string, description: 'PAYEE_CONFIRMATION_REQUIRED, SCA_REQUIRED or SCA_REJECTED'}
+        code: {type: string, description: 'PAYEE_CONFIRMATION_REQUIRED, SCA_REQUIRED, SCA_REJECTED or SERVICE_NOT_AVAILABLE'}
         payeeVerification:
           type: object
           required: [outcome, confirmationRequired]

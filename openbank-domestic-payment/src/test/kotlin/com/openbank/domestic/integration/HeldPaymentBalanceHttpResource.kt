@@ -14,6 +14,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
+data class AccountAnswer(val status: Int, val json: String, val delayMs: Long = 0)
+
 /** HTTP seam for the held payment's real account client, including its bearer token exchange. */
 class HeldPaymentBalanceHttpResource : QuarkusTestResourceLifecycleManager {
     private var server: HttpServer? = null
@@ -28,7 +30,12 @@ class HeldPaymentBalanceHttpResource : QuarkusTestResourceLifecycleManager {
                 .takeIf { it.endsWith("/balance") }
                 ?.removeSuffix("/balance")
                 ?.let(UUID::fromString)
+            val account = accounts[exchange.requestURI.path.substringAfterLast('/')]
             when {
+                account != null -> {
+                    Thread.sleep(account.delayMs)
+                    exchange.reply(account.status, account.json)
+                }
                 accountId == null || exchange.requestMethod != "GET" -> exchange.reply(404, "{}")
                 exchange.requestHeaders.getFirst("Authorization") != "Bearer $TOKEN" -> exchange.reply(401, "{}")
                 else -> {
@@ -91,6 +98,9 @@ class HeldPaymentBalanceHttpResource : QuarkusTestResourceLifecycleManager {
         private val DEFAULT_AVAILABLE = BigDecimal("10000000")
         private val hits = ConcurrentHashMap<UUID, AtomicInteger>()
         val balances = ConcurrentHashMap<UUID, BigDecimal>()
+
+        /** What `GET /accounts/{id}` answers, by id; any other id is a 404 without a code. */
+        val accounts = ConcurrentHashMap<String, AccountAnswer>()
         val unavailable: MutableSet<UUID> = ConcurrentHashMap.newKeySet()
 
         /** The accounts this bank holds; any other IBAN is answered 404. */
@@ -107,6 +117,7 @@ class HeldPaymentBalanceHttpResource : QuarkusTestResourceLifecycleManager {
         fun reset() {
             hits.clear()
             balances.clear()
+            accounts.clear()
             unavailable.clear()
             accountsByIban.clear()
             ibanLookupDown.set(false)

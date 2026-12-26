@@ -131,6 +131,12 @@ Several upstreams scope only by `accountId` (the party header is advisory there)
 - `CustomerHoldingsResource` (`/holdings/{holdingId}`) — wealth-service acts on a holding id alone, so the edge reads the holding and confirms `ownerPartyId == resolved party` before every read, revaluation or withdrawal. A non-owned, unknown or malformed id returns **404** for all three, so the answer is the same and reveals nothing; only the canonical UUID goes upstream. The valuation source is set by the edge (`CUSTOMER_DECLARED`), never read from the body.
 - Payment debtor id is parsed with Jackson (last-wins, matching the upstream) to close a double-key IDOR bypass; `cursor` is URL-encoded so it cannot inject extra query params.
 
+### A closed party
+
+`ClosedPartyFilter` runs on every route and refuses a caller whose party is `CLOSED` with 403 `SERVICE_NOT_AVAILABLE`. Passkey enrolment, sign-in and session refresh carry no customer token, so they ask `ClosedPartyGuard` themselves before they hand out a session. Only ending a session stays possible. A merge is followed first, also from a duplicate that was closed after the merge, so the surviving party decides. A closed company cannot be acted for under `X-Acting-For`. Any status other than `CLOSED` passes, and so does a caller without a party record.
+
+The lookup gives up after one second. When it fails, the request goes on and `openbank_edge_closed_party_lookup_failed_total` grows; `CustomerEdgeClosedPartyLookupFailing` fires after ten minutes. `CLOSED` is cached for good, any other status for five minutes per replica.
+
 **Known limitation:** `getChallenge` is not ownership-checked at the edge (opaque challenge id, no sensitive data beyond status/method/expires) — tracked in the threat model. Full OPA-sidecar enforcement is an ADR-0034 fleet-sweep follow-up (ADR-0065 §3).
 
 ## Principles

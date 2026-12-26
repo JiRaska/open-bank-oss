@@ -148,7 +148,7 @@ class PartyMergeResolver(
      * Bounded two ways because a corrupted pointer must not hang a customer request: a hop
      * ceiling, and a visited set so a cycle (A -> B -> A) terminates at the last id that was not
      * already seen rather than looping. Any non-200 read, or a party that is not MERGED, ends the
-     * walk at the current id.
+     * walk at the current id, except a CLOSED one that was merged before.
      */
     private fun walk(start: UUID): Walk {
         var current = start
@@ -170,9 +170,13 @@ class PartyMergeResolver(
      * One hop: the party [id] was merged into, or no next party if it was not merged or could not be
      * read; [Hop.known] tells those two apart.
      *
-     * Requires BOTH `status == MERGED` and a non-null `mergedIntoPartyId`. Reading only the
+     * Requires BOTH a retired status and a non-null `mergedIntoPartyId`. Reading only the
      * pointer would follow a field that party-service leaves populated on a row it no longer
      * considers retired; reading only the status would drop the caller's identity on the floor.
+     *
+     * A merged duplicate that is closed later keeps its pointer, so CLOSED is followed as MERGED is:
+     * the merge is what says that both rows are one person, and closing the duplicate does not undo
+     * it. A CLOSED party without a pointer was never merged and ends the walk.
      */
     private fun survivorOf(id: UUID): Hop {
         val response = upstream.get("$partyServiceUrl/api/v1/parties/$id", id.toString())
@@ -180,14 +184,17 @@ class PartyMergeResolver(
         val body = response.entity?.toString() ?: return UNREADABLE
         val node = objectMapper.readTree(body)
         val status = node.path("status")
-        if (status.asText() != MERGED_STATUS) return Hop(null, known = status.isTextual && status.asText().isNotBlank())
+        if (status.asText() !in RETIRED_STATUSES) {
+            return Hop(null, known = status.isTextual && status.asText().isNotBlank())
+        }
         val pointer = node.path("mergedIntoPartyId").takeIf { !it.isNull && !it.isMissingNode }?.asText()
-            ?: return UNREADABLE
+            ?: return if (status.asText() == MERGED_STATUS) UNREADABLE else Hop(null, known = true)
         return runCatching { UUID.fromString(pointer) }.getOrNull()?.let { Hop(it, known = true) } ?: UNREADABLE
     }
 
     companion object {
         private const val MERGED_STATUS = "MERGED"
+        private val RETIRED_STATUSES = setOf(MERGED_STATUS, "CLOSED")
         private val UNREADABLE = Hop(null, known = false)
 
         // A merge is irreversible (there is no un-merge endpoint), so the positive answer can be
