@@ -406,18 +406,39 @@ public final class com/openbank/libs/approval/ApprovalStatus : java/lang/Enum {
 }
 
 public abstract interface class com/openbank/libs/approval/ApprovalStore {
+	public static final field Companion Lcom/openbank/libs/approval/ApprovalStore$Companion;
+	public static final field DEFAULT_MAX_SUMMARY_LENGTH I
 	public abstract fun create (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JLcom/openbank/libs/approval/ApprovalRequestBinding;Lcom/openbank/libs/approval/MakerActorKind;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun create$default (Lcom/openbank/libs/approval/ApprovalStore;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JLcom/openbank/libs/approval/ApprovalRequestBinding;Lcom/openbank/libs/approval/MakerActorKind;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public fun createByPerson (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JLcom/openbank/libs/approval/ApprovalRequestBinding;Lcom/openbank/libs/approval/MakerActorKind;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun createByPerson$default (Lcom/openbank/libs/approval/ApprovalStore;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JLcom/openbank/libs/approval/ApprovalRequestBinding;Lcom/openbank/libs/approval/MakerActorKind;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public abstract fun decide (Ljava/lang/String;Ljava/lang/String;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun decideByPerson (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun find (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun findPending (ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun findPending$default (Lcom/openbank/libs/approval/ApprovalStore;ILkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public fun getMaxSummaryLength ()I
 	public abstract fun markExecuted (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class com/openbank/libs/approval/ApprovalStore$Companion {
+	public static final field DEFAULT_MAX_SUMMARY_LENGTH I
 }
 
 public final class com/openbank/libs/approval/ApprovalStore$DefaultImpls {
 	public static synthetic fun create$default (Lcom/openbank/libs/approval/ApprovalStore;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JLcom/openbank/libs/approval/ApprovalRequestBinding;Lcom/openbank/libs/approval/MakerActorKind;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static fun createByPerson (Lcom/openbank/libs/approval/ApprovalStore;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JLcom/openbank/libs/approval/ApprovalRequestBinding;Lcom/openbank/libs/approval/MakerActorKind;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun createByPerson$default (Lcom/openbank/libs/approval/ApprovalStore;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JLcom/openbank/libs/approval/ApprovalRequestBinding;Lcom/openbank/libs/approval/MakerActorKind;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static fun decideByPerson (Lcom/openbank/libs/approval/ApprovalStore;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun findPending$default (Lcom/openbank/libs/approval/ApprovalStore;ILkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static fun getMaxSummaryLength (Lcom/openbank/libs/approval/ApprovalStore;)I
+}
+
+public final class com/openbank/libs/approval/ApprovalSummaryTooLongException : java/lang/IllegalStateException {
+	public fun <init> (Ljava/lang/String;II)V
+	public final fun getAction ()Ljava/lang/String;
+	public final fun getLength ()I
+	public final fun getLimit ()I
 }
 
 public final class com/openbank/libs/approval/InvalidApprovalStateException : java/lang/IllegalStateException {
@@ -436,11 +457,12 @@ public final class com/openbank/libs/approval/MakerActorKind : java/lang/Enum {
 }
 
 public final class com/openbank/libs/approval/PendingApproval {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/openbank/libs/approval/ApprovalStatus;Ljava/time/OffsetDateTime;Ljava/lang/String;Ljava/time/OffsetDateTime;Ljava/lang/String;Ljava/lang/String;Lcom/openbank/libs/approval/MakerActorKind;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/openbank/libs/approval/ApprovalStatus;Ljava/time/OffsetDateTime;Ljava/lang/String;Ljava/time/OffsetDateTime;Ljava/lang/String;Ljava/lang/String;Lcom/openbank/libs/approval/MakerActorKind;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/openbank/libs/approval/ApprovalStatus;Ljava/time/OffsetDateTime;Ljava/lang/String;Ljava/time/OffsetDateTime;Ljava/lang/String;Ljava/lang/String;Lcom/openbank/libs/approval/MakerActorKind;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/openbank/libs/approval/ApprovalStatus;Ljava/time/OffsetDateTime;Ljava/lang/String;Ljava/time/OffsetDateTime;Ljava/lang/String;Ljava/lang/String;Lcom/openbank/libs/approval/MakerActorKind;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component10 ()Ljava/lang/String;
 	public final fun component11 ()Lcom/openbank/libs/approval/MakerActorKind;
+	public final fun component12 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Ljava/lang/String;
 	public final fun component4 ()Ljava/lang/String;
@@ -449,8 +471,8 @@ public final class com/openbank/libs/approval/PendingApproval {
 	public final fun component7 ()Ljava/lang/String;
 	public final fun component8 ()Ljava/time/OffsetDateTime;
 	public final fun component9 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/openbank/libs/approval/ApprovalStatus;Ljava/time/OffsetDateTime;Ljava/lang/String;Ljava/time/OffsetDateTime;Ljava/lang/String;Ljava/lang/String;Lcom/openbank/libs/approval/MakerActorKind;)Lcom/openbank/libs/approval/PendingApproval;
-	public static synthetic fun copy$default (Lcom/openbank/libs/approval/PendingApproval;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/openbank/libs/approval/ApprovalStatus;Ljava/time/OffsetDateTime;Ljava/lang/String;Ljava/time/OffsetDateTime;Ljava/lang/String;Ljava/lang/String;Lcom/openbank/libs/approval/MakerActorKind;ILjava/lang/Object;)Lcom/openbank/libs/approval/PendingApproval;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/openbank/libs/approval/ApprovalStatus;Ljava/time/OffsetDateTime;Ljava/lang/String;Ljava/time/OffsetDateTime;Ljava/lang/String;Ljava/lang/String;Lcom/openbank/libs/approval/MakerActorKind;Ljava/lang/String;)Lcom/openbank/libs/approval/PendingApproval;
+	public static synthetic fun copy$default (Lcom/openbank/libs/approval/PendingApproval;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/openbank/libs/approval/ApprovalStatus;Ljava/time/OffsetDateTime;Ljava/lang/String;Ljava/time/OffsetDateTime;Ljava/lang/String;Ljava/lang/String;Lcom/openbank/libs/approval/MakerActorKind;Ljava/lang/String;ILjava/lang/Object;)Lcom/openbank/libs/approval/PendingApproval;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAction ()Ljava/lang/String;
 	public final fun getCreatedAt ()Ljava/time/OffsetDateTime;
@@ -459,6 +481,7 @@ public final class com/openbank/libs/approval/PendingApproval {
 	public final fun getId ()Ljava/lang/String;
 	public final fun getMakerActorKind ()Lcom/openbank/libs/approval/MakerActorKind;
 	public final fun getMakerId ()Ljava/lang/String;
+	public final fun getMakerPersonId ()Ljava/lang/String;
 	public final fun getRequestFingerprint ()Ljava/lang/String;
 	public final fun getResourceId ()Ljava/lang/String;
 	public final fun getStatus ()Lcom/openbank/libs/approval/ApprovalStatus;
@@ -3552,6 +3575,7 @@ public final class com/openbank/libs/persistence/outbox/ClaimFencedOutboxReposit
 	public static fun claimProcessable (Lcom/openbank/libs/persistence/outbox/ClaimFencedOutboxRepositoryV2;ILjava/time/Duration;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun claimWithTokens$default (Lcom/openbank/libs/persistence/outbox/ClaimFencedOutboxRepositoryV2;ILjava/time/Duration;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static fun countProcessable (Lcom/openbank/libs/persistence/outbox/ClaimFencedOutboxRepositoryV2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun getDeadRetentionExempt (Lcom/openbank/libs/persistence/outbox/ClaimFencedOutboxRepositoryV2;)Z
 	public static fun getRetentionLabel (Lcom/openbank/libs/persistence/outbox/ClaimFencedOutboxRepositoryV2;)Ljava/lang/String;
 	public static fun getSentRetentionExempt (Lcom/openbank/libs/persistence/outbox/ClaimFencedOutboxRepositoryV2;)Z
 	public static synthetic fun markClaimFailed$default (Lcom/openbank/libs/persistence/outbox/ClaimFencedOutboxRepositoryV2;Lcom/openbank/libs/persistence/outbox/OutboxClaim;Ljava/lang/String;Ljava/time/Instant;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
@@ -3745,6 +3769,7 @@ public final class com/openbank/libs/persistence/outbox/OutboxRepository$Default
 }
 
 public abstract interface class com/openbank/libs/persistence/outbox/OutboxRepositoryV2 : com/openbank/libs/persistence/outbox/OutboxRepository, com/openbank/libs/persistence/outbox/SentOutboxRetention {
+	public fun getDeadRetentionExempt ()Z
 	public abstract fun markSentBatch (Ljava/util/Collection;Ljava/time/Instant;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun markSentBatch$default (Lcom/openbank/libs/persistence/outbox/OutboxRepositoryV2;Ljava/util/Collection;Ljava/time/Instant;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public abstract fun oldestProcessableAge (Ljava/time/Instant;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -3756,6 +3781,7 @@ public abstract interface class com/openbank/libs/persistence/outbox/OutboxRepos
 public final class com/openbank/libs/persistence/outbox/OutboxRepositoryV2$DefaultImpls {
 	public static fun claimProcessable (Lcom/openbank/libs/persistence/outbox/OutboxRepositoryV2;ILjava/time/Duration;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun countProcessable (Lcom/openbank/libs/persistence/outbox/OutboxRepositoryV2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun getDeadRetentionExempt (Lcom/openbank/libs/persistence/outbox/OutboxRepositoryV2;)Z
 	public static fun getRetentionLabel (Lcom/openbank/libs/persistence/outbox/OutboxRepositoryV2;)Ljava/lang/String;
 	public static fun getSentRetentionExempt (Lcom/openbank/libs/persistence/outbox/OutboxRepositoryV2;)Z
 	public static synthetic fun markSentBatch$default (Lcom/openbank/libs/persistence/outbox/OutboxRepositoryV2;Ljava/util/Collection;Ljava/time/Instant;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
@@ -3769,6 +3795,7 @@ public final class com/openbank/libs/persistence/outbox/OutboxRetention {
 	public static final field DEFAULT_SENT_DAYS J
 	public static final field INSTANCE Lcom/openbank/libs/persistence/outbox/OutboxRetention;
 	public final fun deriveLabel (Ljava/lang/String;)Ljava/lang/String;
+	public final fun purgeDeadUntilShort (Lcom/openbank/libs/persistence/outbox/OutboxRepositoryV2;Ljava/time/Duration;IILjava/time/Instant;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun purgeSentUntilShort (Lcom/openbank/libs/persistence/outbox/SentOutboxRetention;Ljava/time/Duration;IILjava/time/Instant;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
@@ -4463,6 +4490,7 @@ public final class com/openbank/libs/product/ir/IrDayCount : java/lang/Enum {
 
 public final class com/openbank/libs/product/ir/IrJson {
 	public static final field INSTANCE Lcom/openbank/libs/product/ir/IrJson;
+	public final fun boundedDecimal (Ljava/lang/String;)Ljava/math/BigDecimal;
 	public final fun parse (Ljava/lang/String;)Ljava/lang/Object;
 }
 
@@ -5688,6 +5716,7 @@ public final class com/openbank/libs/security/MalwareScanResult {
 
 public final class com/openbank/libs/security/MalwareScanStatus : java/lang/Enum {
 	public static final field CLEAN Lcom/openbank/libs/security/MalwareScanStatus;
+	public static final field INCOMPLETE Lcom/openbank/libs/security/MalwareScanStatus;
 	public static final field INFECTED Lcom/openbank/libs/security/MalwareScanStatus;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lcom/openbank/libs/security/MalwareScanStatus;

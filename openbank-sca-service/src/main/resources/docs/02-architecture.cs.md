@@ -87,6 +87,13 @@ kromě tohoto jmenného prostoru. Odmítnutý pokus vrátí 403 ještě před co
 nespálí. Rozsah deklaruje `rules.yaml: scoped_sca_consumers` a `ConsumerScopesRulesParityTest` drží
 kód v souladu. Flyway V17 rozšiřuje sloupec approval id.
 
+## Souhlasy a platby třetích stran (#15016)
+
+`service-account-openbank-psd2` je `Reserved(PSD2)`. Zakládá a spotřebovává výzvy svého jmenného
+prostoru a na žádnou jinou nedosáhne: `psd2-consent:<id>` je `CONSENT_GRANT`, jehož `reference` id
+opakuje, takže ho podpis zařízení kryje; `psd2-payment:<id>` je `APPROVAL` s částkou. Nesoulad id
+a účelu služba odmítne 403 už při založení a nikdo jiný výzvu `psd2-` nezaloží ani nespotřebuje.
+
 ## Připojení MCP klienta (ADR-0385 D3)
 
 `MCP_CLIENT_CONNECT` je schválení v aplikaci, kterým zákazník připojí MCP klienta. Je vázané na

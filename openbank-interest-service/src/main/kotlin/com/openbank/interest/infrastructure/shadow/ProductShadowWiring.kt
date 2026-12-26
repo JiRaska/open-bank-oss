@@ -173,6 +173,7 @@ class ProductShadowWiring(
         resolver = VerifiedRevisionResolver(copies, catalog, verifier(), meters),
         comparator = InterestShadowComparator(ProductInterpreter(FinanceProductArithmetic)),
         recorder = ProductShadowRecorder(meters, CONSUMER),
+        meters = meters,
     )
 
     /**

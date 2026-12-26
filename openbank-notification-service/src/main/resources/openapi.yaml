@@ -8,7 +8,9 @@ info:
   # payloadRef — all optional) on ApprovalResponse; no breaking change.
   # 1.13.0 -> 1.14.0 (#12165): additive governed notification templates and dispatch controls.
   # 1.14.0 -> 1.15.0 (#12216): additive keyset paging (beforeCreatedAt/beforeId, pageMode).
-  version: 1.16.0
+  # 1.16.0 -> 1.17.0 (#17843): additive, the notification reads and read marks document X-Customer-Party-Id and the
+  # answers to a malformed header and to a party that does not match.
+  version: 1.17.0
   description: Notification delivery management — query sent/pending notifications, manage push device tokens.
   license:
     name: Apache-2.0
@@ -227,6 +229,15 @@ paths:
           in: query
           description: UUID tie-breaker for beforeCreatedAt (partyId required).
           schema: {type: string, format: uuid}
+        - name: X-Customer-Party-Id
+          in: header
+          required: false
+          description: >-
+            Party the caller acts for. Whenever it is sent, it must equal partyId. It must be sent when
+            the verified token was issued to customer-edge.
+          schema:
+            type: string
+            format: uuid
       responses:
         '200':
           description: A page of notifications
@@ -234,6 +245,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/NotificationPage'
+        '400':
+          description: Malformed X-Customer-Party-Id, or an incomplete or invalid paging key
+        '404':
+          description: partyId is not the customer the caller acts for, or a required header is missing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
 
   /api/v1/notifications/{id}:
     get:
@@ -247,6 +266,15 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: X-Customer-Party-Id
+          in: header
+          required: false
+          description: >-
+            Party the caller acts for. Must be sent when the verified token was issued to
+            customer-edge. The record must belong to this party, otherwise the answer is 404.
+          schema:
+            type: string
+            format: uuid
       responses:
         '200':
           description: Notification detail
@@ -254,6 +282,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/NotificationResponse'
+        '400':
+          description: Malformed X-Customer-Party-Id
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -280,6 +310,15 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: X-Customer-Party-Id
+          in: header
+          required: false
+          description: >-
+            Party the caller acts for. Must equal partyId; if it is missing or different, the
+            answer is 404.
+          schema:
+            type: string
+            format: uuid
       responses:
         '200':
           description: Notification detail
@@ -288,7 +327,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/NotificationResponse'
         '400':
-          description: Missing partyId
+          description: Missing partyId, or malformed X-Customer-Party-Id
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -310,11 +349,20 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: X-Customer-Party-Id
+          in: header
+          required: false
+          description: >-
+            Party the caller acts for. Whenever it is sent, it must equal partyId. It must be sent when
+            the verified token was issued to customer-edge. Otherwise the answer is 404 and nothing changes.
+          schema:
+            type: string
+            format: uuid
       responses:
         '204':
           description: Marked read (or already read)
         '400':
-          description: Missing partyId
+          description: Missing partyId, or malformed X-Customer-Party-Id
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -330,9 +378,26 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: X-Customer-Party-Id
+          in: header
+          required: false
+          description: >-
+            Party the caller acts for. Whenever it is sent, it must equal partyId. It must be sent when
+            the verified token was issued to customer-edge. Otherwise the answer is 404 and nothing changes.
+          schema:
+            type: string
+            format: uuid
       responses:
         '200':
           description: Count of notifications flipped to read
+        '400':
+          description: Missing partyId, or malformed X-Customer-Party-Id
+        '404':
+          description: partyId is not the customer the caller acts for, or a required header is missing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
 
   /api/v1/notifications/messages:
     post:

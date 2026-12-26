@@ -22,8 +22,12 @@ The REST contract is described in [`openapi.yaml`](../openapi.yaml) (OpenAPI **3
 | `GET` | `/api/v1/disputes/account/{accountId}` | any role | List disputes for an account |
 | `POST` | `/api/v1/disputes/{id}/evidence` | OPERATOR/ADMIN/SERVICE | Add evidence → `201` |
 | `GET` | `/api/v1/disputes/{id}/evidence` | any role | List evidence |
-| `POST` | `/api/v1/disputes/{id}/withdraw?actor=` | OPERATOR/ADMIN/SERVICE | Withdraw a dispute |
-| `POST` | `/api/v1/disputes/{id}/escalate?actor=` | OPERATOR/ADMIN/SERVICE | Escalate a dispute |
+| `POST` | `/api/v1/disputes/{id}/withdraw` | OPERATOR/ADMIN/SERVICE | Withdraw a dispute |
+| `POST` | `/api/v1/disputes/{id}/escalate` | OPERATOR/ADMIN/SERVICE | Escalate a dispute |
+| `POST` | `/api/v1/disputes/{id}/refund/approve` | OPERATOR/ADMIN | Approve a refund another person decided |
+| `POST` | `/api/v1/disputes/{id}/refund/correct` | OPERATOR/ADMIN | Correct the claimed amount and currency on the same dispute |
+| `POST` | `/api/v1/disputes/{id}/refund/manual-payment` | OPERATOR/ADMIN | Record a refund paid by staff |
+| `POST` | `/api/v1/disputes/{id}/refund/manual-payment/confirm` | OPERATOR/ADMIN | Confirm a manual refund another person recorded |
 | `GET` | `/api/v1/disputes/{id}/timeline` | any role | Get the dispute timeline |
 | `GET` | `/api/v1/disputes/{id}/evidence/verify` | OPERATOR/ADMIN/API | Verify the tamper-evident evidence hash chain |
 
@@ -70,7 +74,25 @@ Legacy rows may only form a prefix of the chain; a legacy row after a versioned 
 { "status": "RESOLVED_CUSTOMER", "resolution": "CHARGEBACK", "chargebackAmount": 129.90, "resolvedBy": "operator-42" }
 ```
 
+An amount in a request is positive, with at most 16 digits before the decimal point and 4 after it. Anything else is a `400`, or a `422` from `.../refund/correct`.
+
 `status` ∈ `OPEN | UNDER_REVIEW | PENDING_CUSTOMER | PENDING_MERCHANT | RESOLVED_CUSTOMER | RESOLVED_MERCHANT | WITHDRAWN | ESCALATED`. Reaching `RESOLVED_*` or `WITHDRAWN` stamps `resolvedAt`.
+
+## Refund of an unauthorised payment
+
+An `UNAUTHORIZED` dispute carries a `refund` object with a legal deadline: the end of the business day after the report (Directive 2015/2366 Art. 73).
+
+1. `POST /api/v1/disputes/{id}/resolve` with `UPHELD` or `PARTIAL` moves it to `AWAITING_APPROVAL`.
+2. `POST /api/v1/disputes/{id}/refund/approve`, by a signed-in person who neither decided nor corrected it, with the `refund.revision` they reviewed, moves it to `REQUESTED` and asks transaction-service to book it.
+3. The outcome comes back as `POSTED`, `REFUSED` or `MANUAL_DUE`. For `MANUAL_DUE`, staff pay the customer and record it with `POST /api/v1/disputes/{id}/refund/manual-payment`; a different person confirms it with `.../manual-payment/confirm` and the revision. If anything changed since that revision, both answer `409`.
+
+A `REFUSED` claim that named a wrong amount or currency is put right with `POST /api/v1/disputes/{id}/refund/correct`, on the same dispute, so the deadline still runs from the first report. The correction is a new decision and goes back to step 2.
+
+An `UNAUTHORIZED` dispute opened before refunds existed gets the same object, due from its original report date. If its claim was already accepted, the refund is `REFUSED` with the reason `DECIDED_BEFORE_REFUNDS` until staff decide it again.
+
+`POST /api/v1/disputes` and `GET /api/v1/disputes/account/{accountId}` answer the customer view: no names of staff, no internal reasons, and only `IN_PROGRESS`, `PAID` or `NOT_DUE` for the refund. The other reads are for staff.
+
+Reopening, escalating or deciding for the merchant before step 2 voids the decision. After step 2 the dispute can no longer be withdrawn or changed. `RESOLVED_CUSTOMER` cannot be set through `PUT` for this type.
 
 ## Idempotency
 

@@ -15,11 +15,11 @@
     "key-exchange": {
       "compliant": 0,
       "interim-ok": 40,
-      "gap": 96,
+      "gap": 98,
       "unknown-default": 81
     },
     "at-rest": {
-      "compliant": 100,
+      "compliant": 101,
       "interim-ok": 0,
       "gap": 0,
       "unknown-default": 0
@@ -246,6 +246,22 @@
       "kind": "cert-manager-certificate",
       "file": "openbank-infra/gitops/components/balances/balance-mcp-server-tls.yaml",
       "subject": "balances/balance-mcp-server-tls",
+      "algorithm": "ECDSA-256",
+      "cnsaStatus": "gap",
+      "basis": "declared privateKey; below CNSA 1.0 (P-384 / RSA-3072) and not ML-DSA-87",
+      "acknowledged": {
+        "reason": "Every internal and edge Certificate is ECDSA P-256. cert-manager has no ML-DSA key type, and P-384 (the CNSA 1.0 interim) has not been decided. Handshake authentication only, so harvest-now-decrypt-later does not apply.",
+        "owner": "platform-security",
+        "issue": "#18710",
+        "reviewAfter": "2027-06-30"
+      }
+    },
+    {
+      "id": "cert-manager-certificate:openbank-infra%2Fgitops%2Fcomponents%2Fbalances%2Fbalance-service-client-tls.yaml:balances%2Fbalance-service-client-tls",
+      "category": "key-exchange",
+      "kind": "cert-manager-certificate",
+      "file": "openbank-infra/gitops/components/balances/balance-service-client-tls.yaml",
+      "subject": "balances/balance-service-client-tls",
       "algorithm": "ECDSA-256",
       "cnsaStatus": "gap",
       "basis": "declared privateKey; below CNSA 1.0 (P-384 / RSA-3072) and not ML-DSA-87",
@@ -1526,6 +1542,22 @@
       "kind": "cert-manager-certificate",
       "file": "openbank-infra/gitops/components/treasury/treasury-internal-tls.yaml",
       "subject": "treasury/treasury-internal-tls",
+      "algorithm": "ECDSA-256",
+      "cnsaStatus": "gap",
+      "basis": "declared privateKey; below CNSA 1.0 (P-384 / RSA-3072) and not ML-DSA-87",
+      "acknowledged": {
+        "reason": "Every internal and edge Certificate is ECDSA P-256. cert-manager has no ML-DSA key type, and P-384 (the CNSA 1.0 interim) has not been decided. Handshake authentication only, so harvest-now-decrypt-later does not apply.",
+        "owner": "platform-security",
+        "issue": "#18710",
+        "reviewAfter": "2027-06-30"
+      }
+    },
+    {
+      "id": "cert-manager-certificate:openbank-infra%2Fgitops%2Fcomponents%2Fvuln-intel-watcher%2Fvuln-intel-watcher-internal-tls.yaml:vuln-intel-watcher%2Fvuln-intel-watcher-internal-tls",
+      "category": "key-exchange",
+      "kind": "cert-manager-certificate",
+      "file": "openbank-infra/gitops/components/vuln-intel-watcher/vuln-intel-watcher-internal-tls.yaml",
+      "subject": "vuln-intel-watcher/vuln-intel-watcher-internal-tls",
       "algorithm": "ECDSA-256",
       "cnsaStatus": "gap",
       "basis": "declared privateKey; below CNSA 1.0 (P-384 / RSA-3072) and not ML-DSA-87",
@@ -3305,22 +3337,22 @@
       }
     },
     {
-      "id": "app-cipher:openbank-card-issuance-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fcardissuance%2Finfrastructure%2Fcrypto%2FAesGcmCardSecretCipher.kt:line%20107",
+      "id": "app-cipher:openbank-card-issuance-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fcardissuance%2Finfrastructure%2Fcrypto%2FAesGcmCardSecretCipher.kt:Cipher.getInstance%28TRANSFORMATION%29",
       "category": "at-rest",
       "kind": "app-cipher",
       "file": "openbank-card-issuance-service/src/main/kotlin/com/openbank/cardissuance/infrastructure/crypto/AesGcmCardSecretCipher.kt",
-      "subject": "line 107",
+      "subject": "Cipher.getInstance(TRANSFORMATION)",
       "algorithm": "AES/GCM/NoPadding (256-bit key)",
       "cnsaStatus": "compliant",
       "basis": "AES with a 256-bit key",
       "acknowledged": null
     },
     {
-      "id": "app-cipher:openbank-card-issuance-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fcardissuance%2Finfrastructure%2Fcrypto%2FAesGcmCardSecretCipher.kt:line%20116",
+      "id": "app-cipher:openbank-card-issuance-service%2Fsrc%2Fmain%2Fkotlin%2Fcom%2Fopenbank%2Fcardissuance%2Finfrastructure%2Fcrypto%2FAesGcmCardSecretCipher.kt:Cipher.getInstance%28TRANSFORMATION%29%232",
       "category": "at-rest",
       "kind": "app-cipher",
       "file": "openbank-card-issuance-service/src/main/kotlin/com/openbank/cardissuance/infrastructure/crypto/AesGcmCardSecretCipher.kt",
-      "subject": "line 116",
+      "subject": "Cipher.getInstance(TRANSFORMATION)#2",
       "algorithm": "AES/GCM/NoPadding (256-bit key)",
       "cnsaStatus": "compliant",
       "basis": "AES with a 256-bit key",
@@ -4185,6 +4217,17 @@
       "acknowledged": null
     },
     {
+      "id": "cnpg-backup:openbank-infra%2Fgitops%2Fcomponents%2Fvuln-intel-watcher%2Fpostgres.yaml:vuln-intel-watcher%2Fvulnintel-db",
+      "category": "at-rest",
+      "kind": "cnpg-backup",
+      "file": "openbank-infra/gitops/components/vuln-intel-watcher/postgres.yaml",
+      "subject": "vuln-intel-watcher/vulnintel-db",
+      "algorithm": "S3 default SSE-S3 (AES-256)",
+      "cnsaStatus": "compliant",
+      "basis": "barman data/wal encryption, or S3's default object encryption (AES-256)",
+      "acknowledged": null
+    },
+    {
       "id": "cnpg-backup:openbank-infra%2Fgitops%2Fcomponents%2Fwealth%2Fpostgres.yaml:wealth%2Fwealth-db",
       "category": "at-rest",
       "kind": "cnpg-backup",
@@ -4196,36 +4239,36 @@
       "acknowledged": null
     },
     {
-      "id": "ebs-volume:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Farc-runners.tf:blockDeviceMappings%40519",
+      "id": "ebs-volume:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Farc-runners.tf:kubectl_manifest.ec2nodeclass_runners%2FblockDeviceMappings",
       "category": "at-rest",
       "kind": "ebs-volume",
       "file": "openbank-infra/aws/envs/sandbox-platform/arc-runners.tf",
-      "subject": "blockDeviceMappings@519",
+      "subject": "kubectl_manifest.ec2nodeclass_runners/blockDeviceMappings",
       "algorithm": "EBS AES-256-XTS",
       "cnsaStatus": "compliant",
       "basis": "EBS encryption uses AES-256 (XTS) under a KMS key",
       "acknowledged": null
     },
     {
-      "id": "ebs-volume:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Fmain.tf:StorageClass%401002",
+      "id": "ebs-volume:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Fmain.tf:kubectl_manifest.ec2nodeclass_default%2FblockDeviceMappings",
       "category": "at-rest",
       "kind": "ebs-volume",
       "file": "openbank-infra/aws/envs/sandbox-platform/main.tf",
-      "subject": "StorageClass@1002",
+      "subject": "kubectl_manifest.ec2nodeclass_default/blockDeviceMappings",
+      "algorithm": "EBS AES-256-XTS",
+      "cnsaStatus": "compliant",
+      "basis": "EBS encryption uses AES-256 (XTS) under a KMS key",
+      "acknowledged": null
+    },
+    {
+      "id": "ebs-volume:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Fmain.tf:kubectl_manifest.storageclass_gp3_default%2FStorageClass",
+      "category": "at-rest",
+      "kind": "ebs-volume",
+      "file": "openbank-infra/aws/envs/sandbox-platform/main.tf",
+      "subject": "kubectl_manifest.storageclass_gp3_default/StorageClass",
       "algorithm": "EBS AES-256-XTS",
       "cnsaStatus": "compliant",
       "basis": "EBS CSI StorageClass parameters.encrypted",
-      "acknowledged": null
-    },
-    {
-      "id": "ebs-volume:openbank-infra%2Faws%2Fenvs%2Fsandbox-platform%2Fmain.tf:blockDeviceMappings%40203",
-      "category": "at-rest",
-      "kind": "ebs-volume",
-      "file": "openbank-infra/aws/envs/sandbox-platform/main.tf",
-      "subject": "blockDeviceMappings@203",
-      "algorithm": "EBS AES-256-XTS",
-      "cnsaStatus": "compliant",
-      "basis": "EBS encryption uses AES-256 (XTS) under a KMS key",
       "acknowledged": null
     },
     {
@@ -4542,7 +4585,7 @@
       "kind": "hash-usage",
       "file": "openbank-customer-edge",
       "subject": "SHA-256",
-      "algorithm": "SHA-256 in 9 file(s)",
+      "algorithm": "SHA-256 in 10 file(s)",
       "cnsaStatus": "gap",
       "basis": "CNSA 2.0 hashing is SHA-384/512; listed only, never gated",
       "acknowledged": null

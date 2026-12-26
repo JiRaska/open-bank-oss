@@ -42,7 +42,7 @@ spec:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-transaction-opa-bundle.sh via the trailing marker comment
         # (do not hand-edit, do not drop the marker).
-        openbank.tech/policy-checksum: "2bd105fa0540fc44" # transaction-opa-bundle
+        openbank.tech/policy-checksum: "4d825bfb5aad27d5" # transaction-opa-bundle
     spec:
       securityContext:
         runAsNonRoot: true
@@ -53,7 +53,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: transaction-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service:sandbox-ed77b420@sha256:6a4e0da7c402a670db51856b078933ea6f630be616d81d97399734ef5ee7eb43
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service:sandbox-3ab42522@sha256:2628683a6d37e0f549b25df34b7fb21a7f0c5719cd649bba9ea62f3deac103b1
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -67,6 +67,13 @@ spec:
             # Remove in the separate re-enable PR only after no v1 API pod remains.
             - name: OPENBANK_OUTBOX_DISPATCH_ENABLED
               value: "false"
+            # An older image can start on a schema that a newer version has extended. Safe only for an
+            # image that can still read and write its tables on the newer schema and does not miss a
+            # rule that depends on it. Not safe, for example, after a new required column without a
+            # default. This applies to every older image, not only the previous one; otherwise restore
+            # or roll forward.
+            - name: QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS
+              value: "true"
             # Parallel private-CA TLS listener for new east-west clients (first: interest-service's
             # withholding-tax remittance leg). HTTP/8102 stays for existing callers (customer-edge,
             # account, statement, sdd, lending, standing-order, agent, mcp) until their own reviewed
@@ -192,6 +199,9 @@ spec:
             # factoring gets a retryable 503. Change a pair only while no factoring accounting work is pending.
             - name: OPENBANK_TRANSACTION_RECORD_ONLY_FACTORING_BINDINGS
               value: "CREDIT:b0000000-0000-0000-0000-000000000001,DEBIT:b0000000-0000-0000-0000-000000000002"
+            # #15759: books refunds of unauthorised payments. Off: staff pay them (MANUAL_DUE).
+            - name: DISPUTE_REFUND_BOOKING_ENABLED
+              value: "false"
             # OPA sidecar is deployed (ADR-0034 Phase 5, issue #266). AUTHZ_ENFORCE=true
             # enables the @Authorize HTTP interceptor to enforce decisions from
             # data.openbank.rest.allow. RBAC via OIDC remains the outer gate; OPA is the
@@ -251,7 +261,7 @@ spec:
         # @Authorize-annotated endpoints in transaction-service (transaction.*). Bundle
         # mounted from transaction-opa-bundle ConfigMap (gen-transaction-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.23.3
+          image: docker.io/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
           imagePullPolicy: IfNotPresent
           args:
             - run
@@ -448,7 +458,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-sepa-payment-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "e0e32cdd8718deab"
+        openbank.tech/policy-checksum: "bcd32886f2dce9ed"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -476,7 +486,7 @@ spec:
         - name: sepa-payment
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-payment:sandbox-ce7150b5@sha256:40cef4a80f244db655524e87dac85b4ab75abc7264d9d6bcdc3534adea303428
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-payment:sandbox-f2afa82c@sha256:1b8b948b96884012ab5bd578f5a715300b9e9b1929d47fd539ac8dfded90b351
 
           imagePullPolicy: IfNotPresent
           ports:
@@ -667,7 +677,7 @@ spec:
         # all @Authorize-annotated endpoints in sepa-payment (sepaPayment.*).
         # Bundle mounted from sepa-payment-opa-bundle ConfigMap (gen-sepa-payment-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.23.3
+          image: docker.io/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
           imagePullPolicy: IfNotPresent
           args:
             - run
@@ -856,7 +866,7 @@ spec:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-domestic-payment-opa-bundle.sh via the trailing marker
         # comment (do not hand-edit, do not drop the marker).
-        openbank.tech/policy-checksum: "80fb4762253004c9" # domestic-payment-opa-bundle
+        openbank.tech/policy-checksum: "c1d539838825dbfa" # domestic-payment-opa-bundle
     spec:
       securityContext:
         runAsNonRoot: true
@@ -870,7 +880,7 @@ spec:
         - name: domestic-payment
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-domestic-payment:sandbox-ce7150b5@sha256:d6c689fa3b631b49990660a2a1ff8accd95ac1e50eb309bc2b10a13cd1abbe77
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-domestic-payment:sandbox-9ef03d78@sha256:7dff32177928dc9f0a55ea4fb4ce0c1c693037be433986390fc8db1b8483a79f
 
           imagePullPolicy: IfNotPresent
           ports:
@@ -1073,7 +1083,7 @@ spec:
         # Bundle mounted from domestic-payment-opa-bundle ConfigMap
         # (gen-domestic-payment-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.23.3
+          image: docker.io/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
           imagePullPolicy: IfNotPresent
           args:
             - run
@@ -1266,7 +1276,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-sepa-instant-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "d5a5e5199f698fed"
+        openbank.tech/policy-checksum: "70cf81dbf7390251"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -1429,7 +1439,7 @@ spec:
         # all @Authorize-annotated endpoints in sepa-instant (sctInstPayment.*).
         # Bundle mounted from sepa-instant-opa-bundle ConfigMap (gen-sepa-instant-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.23.3
+          image: docker.io/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
           imagePullPolicy: IfNotPresent
           args:
             - run
@@ -1610,7 +1620,7 @@ spec:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-clearing-opa-bundle.sh via the trailing marker comment
         # (do not hand-edit, do not drop the marker).
-        openbank.tech/policy-checksum: "e051b39dd0eb2339" # clearing-opa-bundle
+        openbank.tech/policy-checksum: "400041f24f46fcb7" # clearing-opa-bundle
     spec:
       securityContext:
         runAsNonRoot: true
@@ -1752,7 +1762,7 @@ spec:
         # all @Authorize-annotated endpoints in clearing-service (clearingBatch.*).
         # Bundle mounted from clearing-opa-bundle ConfigMap (gen-clearing-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.23.3
+          image: docker.io/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
           imagePullPolicy: IfNotPresent
           args:
             - run
@@ -1944,7 +1954,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes (ADR-0034). Value is stamped by
         # gen-standing-order-opa-bundle.sh — do not hand-edit.
-        openbank.tech/policy-checksum: "5a51adc8983da47e" # standing-order-opa-bundle
+        openbank.tech/policy-checksum: "8b831e95884a4cf5" # standing-order-opa-bundle
     spec:
       securityContext:
         runAsNonRoot: true
@@ -2122,7 +2132,7 @@ spec:
         # endpoint). Bundle mounted from standing-order-opa-bundle ConfigMap
         # (gen-standing-order-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.23.3
+          image: docker.io/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
           imagePullPolicy: IfNotPresent
           args:
             - run
@@ -2266,7 +2276,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-card-issuance-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "7ac6af8fcdd1ea24"
+        openbank.tech/policy-checksum: "5220892301155835"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -2437,7 +2447,7 @@ spec:
         # card-issuance-service (card.*). Bundle mounted from card-issuance-opa-bundle
         # ConfigMap (gen-card-issuance-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.23.3
+          image: docker.io/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
           imagePullPolicy: IfNotPresent
           args:
             - run
@@ -2582,7 +2592,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-card-processing-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "b7221788cafa3df3"
+        openbank.tech/policy-checksum: "42db3a16764b41ec"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -2599,7 +2609,7 @@ spec:
           # is UNVERIFIABLE forever rather than merely stale. No image carries this tag yet; the
           # first auto-deploy run rewrites the line, and until then the Deployment does not admit,
           # which is the honest state for a service whose image has never been built.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-card-processing-service:sandbox-5cc84e19
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-card-processing-service:sandbox-1c0f1847@sha256:5a02c1e7da30dd7cf55ead4354915dec8ca5960fb74d5b156add975e5c9cfd96
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -2728,7 +2738,7 @@ spec:
         # cardprocessing.* actions. Bundle from the card-processing-opa-bundle ConfigMap
         # (gen-card-processing-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.23.3
+          image: docker.io/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
           imagePullPolicy: IfNotPresent
           args:
             - run
@@ -2855,7 +2865,7 @@ spec:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-settlement-opa-bundle.sh via the trailing marker comment
         # (do not hand-edit, do not drop the marker).
-        openbank.tech/policy-checksum: "594c474b76986060" # settlement-opa-bundle
+        openbank.tech/policy-checksum: "afb7d5220184644f" # settlement-opa-bundle
     spec:
       securityContext:
         runAsNonRoot: true
@@ -2897,6 +2907,14 @@ spec:
             # once the live schema_history row is confirmed repaired (one clean boot is
             # enough; safe to leave briefly, repair is a no-op once checksums already match).
             - name: QUARKUS_FLYWAY_REPAIR_AT_START
+              value: "true"
+            # An image can start on a schema that a newer version has extended, and
+            # repair-at-start keeps the newer rows of the Flyway history. Roll this out before an
+            # image that adds a migration. Safe only for an image that can still read and write
+            # its tables on the newer schema and does not miss a rule that depends on it. This
+            # applies to every older image, not only the previous one; otherwise restore or roll
+            # forward.
+            - name: QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS
               value: "true"
             # Durable settlement audit producer, using the shared mTLS pattern.
             - name: KAFKA_BOOTSTRAP_SERVERS
@@ -3032,7 +3050,7 @@ spec:
         # the @Authorize-annotated endpoint in settlement-service (settlement.create).
         # Bundle mounted from settlement-opa-bundle ConfigMap (gen-settlement-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.23.3
+          image: docker.io/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
           imagePullPolicy: IfNotPresent
           args:
             - run
@@ -3332,7 +3350,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-swift-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "edbfb55008f65615"
+        openbank.tech/policy-checksum: "00a02c292f86dd7a"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -3488,7 +3506,7 @@ spec:
         # all @Authorize-annotated endpoints in swift-service (swift.*). Bundle
         # mounted from swift-opa-bundle ConfigMap (gen-swift-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.23.3
+          image: docker.io/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
           imagePullPolicy: IfNotPresent
           args:
             - run
@@ -3677,7 +3695,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-vop-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "f021586f9fa61004"
+        openbank.tech/policy-checksum: "9067d90f22dd77cf"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -3690,7 +3708,7 @@ spec:
       containers:
         - name: vop-service
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-vop-service:sandbox-ce7150b5@sha256:0d5abfccb1834f2a905eb621601de02122f3b1b718581bb95f26930c6d8209f6
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-vop-service:sandbox-3ab42522@sha256:561f23956f5b34af65644c19d1dd119ee1e98af987d6feb8322516da1d56dd45
 
           imagePullPolicy: IfNotPresent
           ports:
@@ -3791,7 +3809,7 @@ spec:
         # OPA policy-decision sidecar (ADR-0034). Serves data.openbank.rest.allow for
         # vop.verify. Bundle mounted from vop-opa-bundle ConfigMap (gen-vop-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.23.3
+          image: docker.io/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
           imagePullPolicy: IfNotPresent
           args:
             - run

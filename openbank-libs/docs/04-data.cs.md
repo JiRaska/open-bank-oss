@@ -2,6 +2,10 @@
 
 `OutboxTableShape.sentAtColumn` (výchozí `sent_at`) pojmenovává sloupec s časem doručení u tabulky starší než jednotný tvar; `incentive_outbox` v incentive používá `published_at` (#11902).
 
+`TopicProducers` přiřazuje `openbank.transactions.dispute-refund.outcome` službě `transaction-service`.
+Topik sděluje dispute-service, jak skončilo vrácení neautorizované platby; řádek eviduje producenta
+a knihovna událost sama nepublikuje ani neodebírá.
+
 ## Vlastnictví nároku na outbox řádek
 
 Služba může zapnout ověřování vlastnictví nároku pomocí `AbstractClaimFencedOutboxRepository`
@@ -27,3 +31,21 @@ commitnuté spec vektory. Oprava zároveň odstranila značku `known_defect` u `
 z `identifier-spec-vectors/isin.json` a záznam `isin-prefix-not-iso3166` z `KNOWN_DEFECTS`
 diferenciálního testu: judge selže, dokud opravená chyba drží značku, a s migrovaným
 regexem zmizel i baseline záznam ratchetu `isin-regex` pro treasury `Portfolio.kt`.
+
+## Nedoručené řádky outboxu, pozdní potvrzení a mazání DEAD
+
+Pro repository postavená na `AbstractPanacheOutboxRepository`:
+
+- `openbank_outbox_backlog` počítá každý řádek, který není `SENT` ani `DEAD`: `PENDING`, `FAILED`
+  a `DISPATCHING`. `openbank_outbox_oldest_age_seconds` je stáří nejstaršího takového řádku od
+  `created_at`. Počítá se i řádek převzatý dispatcherem a řádek čekající na další pokus, takže
+  nedostupný broker je vidět jako rostoucí počet. Repository, které přepisuje `countProcessable`
+  vlastním dotazem, hlásí to, co počítá jeho dotaz.
+- `markFailed` vrací uložený stav, nebo `null`, když nic neuložil, protože řádek už je `SENT` nebo
+  `DEAD`, případně neexistuje. Dispatcher pro `null` nehlásí selhání. Pozdní úspěch se stále zapíše
+  jako `SENT`, a to jednou, protože broker událost má.
+- `OutboxSentRetentionJob` řádky `DEAD` ve výchozím stavu ponechává. `openbank.outbox.retention.dead-enabled=true`
+  smaže řádky starší než `openbank.outbox.retention.dead-days` (30) a počet zapíše do logu na úrovni WARN.
+  Řádek `DEAD` je událost, která nebyla nikdy doručena, proto volbu zapněte jen tam, kde je její ztráta
+  přijatelná. Repository, jehož řádky `DEAD` musí zůstat, nastaví `deadRetentionExempt = true` a mazání
+  ho přeskočí; dělá to pension-fund.

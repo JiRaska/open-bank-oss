@@ -36,6 +36,31 @@ class ProductToolkitTest {
     }
 
     @Test
+    fun `simulate rejects a fixture decimal outside the bounds`() {
+        listOf("\"1e1000\"", "1e1000", "\"5e-1000\"", "\"${"0".repeat(100)}1\"").forEach {
+            val fixture = portfolio.replace("\"500.00\"", it)
+            assertThatThrownBy { ProductToolkit.simulate(rev, fixture, IrFixtures.StubArithmetic) }
+                .describedAs(it)
+                .isInstanceOf(ProductInputException::class.java)
+                .hasMessageContaining("number out of range")
+        }
+    }
+
+    @Test
+    fun `an echoed value cannot carry an unbounded or non-string value`() {
+        listOf("1e1000", "7", "{}").forEach {
+            assertThatThrownBy {
+                ProductToolkit.simulate(rev, portfolio.replace("\"a1\"", it), IrFixtures.StubArithmetic)
+            }
+                .describedAs(it)
+                .isInstanceOf(ProductInputException::class.java)
+            assertThatThrownBy { ProductToolkit.explainInstruction(rev, "{\"ruleId\":\"x\",\"type\":$it}") }
+                .describedAs(it)
+                .isInstanceOf(ProductInputException::class.java)
+        }
+    }
+
+    @Test
     fun `lint of a valid document carries its hash and ruleId count`() {
         val report = ProductToolkit.lint(IrFixtures.savingsJson)
         assertThat(report["ok"]).isEqualTo(true)

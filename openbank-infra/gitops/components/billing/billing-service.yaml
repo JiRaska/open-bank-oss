@@ -36,7 +36,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-billing-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "1f04e8a2488d3e40"
+        openbank.tech/policy-checksum: "1f5b20f57911ee54"
     spec:
       # ADR-0352: a dedicated ServiceAccount so OpenBao's kubernetes-auth role binds to THIS
       # workload, not to every pod running as `default` in the namespace.
@@ -50,7 +50,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: billing-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-billing-service:sandbox-40eefcae@sha256:7c34a37fd073fca7efa18fa43d1cdafd3ea717100af72c8b27aff4d10078d887
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-billing-service:sandbox-74dccb6e@sha256:32f778623c62176fca0cde8659eff95d54a04c8f6e4e78f058d546607e161d09
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -217,7 +217,7 @@ spec:
         # all @Authorize-annotated endpoints in billing-service (billing.*).
         # Bundle mounted from billing-opa-bundle ConfigMap (gen-billing-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.23.3
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
           imagePullPolicy: IfNotPresent
           args:
             - run

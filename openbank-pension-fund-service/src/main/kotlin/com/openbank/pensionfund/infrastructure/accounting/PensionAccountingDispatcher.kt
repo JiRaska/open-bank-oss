@@ -29,6 +29,10 @@ class PensionAccountingDispatcher(
     override val outboxRepository: OutboxRepository get() = repo
     override val outboxEventPublisher: OutboxEventPublisher get() = publisher
 
+    // The publisher stores receipts through Panache, whose session lives on the Vert.x context that all
+    // deliveries of one batch share. One row per claim keeps them apart; the drain loop takes the next.
+    override val dispatchBatchSize: Int get() = 1
+
     @Scheduled(
         every = "\${openbank.pension-fund.accounting.poll-interval:5s}",
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,

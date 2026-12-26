@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
-"""Point the Apicurio runner Class-Path at the patched Netty and Avro jars."""
+"""Point the Apicurio runner Class-Path at the patched Netty, Avro and Kafka client jars."""
 from __future__ import annotations
 
 import sys
@@ -39,12 +39,16 @@ def main() -> int:
         manifest = unfold(zin.read("META-INF/MANIFEST.MF").decode())
         rewritten = manifest.replace("4.1.108.Final", "4.1.137.Final").replace(
             "avro-1.11.3.jar", "avro-1.11.4.jar"
-        )
-        if "4.1.108" in rewritten or "avro-1.11.3" in rewritten:
+        ).replace("kafka-clients-3.5.1.jar", "kafka-clients-4.3.2.jar")
+        if "4.1.108" in rewritten or "avro-1.11.3" in rewritten or "kafka-clients-3.5.1" in rewritten:
             print("manifest still names an unpatched jar", file=sys.stderr)
             return 1
-        if rewritten.count("4.1.137.Final") != 14 or "avro-1.11.4.jar" not in rewritten:
-            print("manifest rewrite missed a Netty or Avro entry", file=sys.stderr)
+        if (
+            rewritten.count("4.1.137.Final") != 14
+            or "avro-1.11.4.jar" not in rewritten
+            or rewritten.count("kafka-clients-4.3.2.jar") != 1
+        ):
+            print("manifest rewrite missed a Netty, Avro or Kafka entry", file=sys.stderr)
             return 1
         folded = fold(rewritten)
         with zipfile.ZipFile(dst, "w") as zout:

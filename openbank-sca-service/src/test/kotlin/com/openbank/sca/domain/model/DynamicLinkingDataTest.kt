@@ -39,6 +39,14 @@ class DynamicLinkingDataTest {
         }
 
         @Test
+        fun `an amount outside the accepted bounds authorises nothing, not even itself`() {
+            listOf("1E9999", "1E-9999", "1".repeat(31)).forEach {
+                val dl = DynamicLinkingData(it, "CZK", null, null, null)
+                assertThat(dl.authorises(it, "CZK", null)).`as`(it).isFalse()
+            }
+        }
+
+        @Test
         fun `currency comparison is case-insensitive`() {
             val dl = DynamicLinkingData("100.00", "czk", null, null, null)
             assertThat(dl.authorises("100.00", "CZK", null)).isTrue()

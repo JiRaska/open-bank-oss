@@ -1395,6 +1395,20 @@ clients through 401, 429, 500, 503, malformed answers, a dropped connection, a t
 covers the check before submission, and `PaymentAdmissionJourneyIT` reads its columns from the real database.
 `DomesticBookingClockIT` runs the claim and the rejection in both orders against the real database.
 
+## 2026-12-24 — An unreadable stored payment is a server error (#20422)
+
+A stored value the service cannot read (an unknown reject reason, for example) used to answer 400 with
+the exception text, so the caller was blamed and could read the stored value. Reads now answer 500 with
+a fixed message and a trace id. The payment id and the stored value go to the log only.
+
+- **Repudiation / tampering:** the list fails as a whole and never leaves a payment out, so a row changed
+  outside the service is noticed.
+- **Denial of service (residual):** one unreadable row still blocks every list page that contains it until
+  the stored value is corrected. The causes are a direct database write and version skew: an older
+  version reading a value that a newer one wrote. No API request can cause it.
+
+No new caller, endpoint, credential, or privilege. Rollback: revert the exception.
+
 ## 2026-12-22 — MCP payment-confirmation URL opens a platform ingress peer
 
 `mcp-service` now declares `QUARKUS_REST_CLIENT_DOMESTIC_PAYMENT_SERVICE_URL` as
@@ -1417,3 +1431,40 @@ not yet `SENT_TO_CLEARING`, the change is refused, because the payment may alrea
 `SENT_TO_CLEARING` means the scheme accepted the payment; the payee-unresolved rejection in runbook
 0032 still lands, and the marker stays set. No new caller, endpoint, credential, or privilege.
 Rollback: revert the status-endpoint write.
+
+## 2026-12-24 — Debtor standing is checked before submission
+
+`submitScheme` reads `standing.mayDebit` of the debtor account right before the dispatch claim, whether or not
+the admission chain is on. It uses the port, the rule and the reject reason of the chain's standing step, so the
+two cannot decide differently about one state of the account.
+
+- **Tampering / elevation of privilege:** a payment goes to the scheme only after an explicit `mayDebit: true`.
+  The answer is read at submission, so it also covers a change during a hold or a re-drive.
+- **Denial of service:** no usable answer never sends the payment. The activity asks again after about 1 and
+  7 minutes without occupying a worker, then rejects the payment as `TECHNICAL_ERROR`. Its ten minutes also run
+  while no worker is there. An attempt that starts late shortens the next delay, or rejects at once if no time is
+  left for another attempt, so a worker that was away for some minutes does not leave the payment `VALIDATED`.
+  If no worker runs again before the ten minutes end, or one dies during the last attempt, the run fails. A sweep
+  then rejects the payment, but only if it carries no dispatch claim, decided under the row lock. A claimed payment
+  may have been sent and is left for reconciliation. Alerts cover missing answers, abandoned payments and payments
+  that stay `VALIDATED`.
+- **Information disclosure (tipping-off):** the reject reason follows from the step at which the run ended. No notice is
+  sent for `SANCTIONS_HIT`, `AML_HOLD` or `FRAUD_SUSPECTED`, or if the step does not establish the reason; staff are
+  alerted instead. The scheme code `RR04` maps to `AML_HOLD`. The notice text and the customer's read of a payment
+  follow from one mapping, and the customer edge does not read `rejectDetail`.
+- **Repudiation:** otherwise the owner is told of the rejection even if account-service could not name the owner at
+  that time. A separate run retries the notice for 7 days. It holds the payment id only.
+- **Spoofing:** an answer about another account id counts as no answer. A 404 counts as an unknown account, and so
+  as a refusal, only with account-service's own code; any other 404 is no answer.
+- **Information disclosure:** the customer reads `DECLINED` and "we could not complete it". The reason
+  account-service gives is not stored, logged by this check, put in an event or used as a metric label.
+- **Repudiation / double effect:** the rejection is written under the row lock and is refused once a dispatch was
+  claimed. A claimed payment is neither checked nor refused, because it may already have been sent.
+- **Residual risk:** an account that changes between the answer and the dispatch claim is not seen here. The
+  booking has its own account checks in transaction-service.
+- An account that a service debits, such as the pension payout account, has to be `ACTIVE` and unrestricted.
+- No new caller, endpoint, credential or privilege: the account read, its network path and its grant are the ones
+  the in-house payee check and the owner lookup already use.
+
+Tests: `DebtorStandingBeforeSubmissionTest` (including the real workflow), `AccountStandingMappingTest`, and
+`PaymentAdmissionJourneyIT` on committed rows. Rollback: the previous image.

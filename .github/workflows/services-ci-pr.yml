@@ -44,6 +44,7 @@ name: Services CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -86,6 +87,19 @@ jobs:
       verification-shards-json: ${{ steps.detect.outputs.verification-shards-json }}
       admin-ui-pact-changed: ${{ steps.detect.outputs.admin-ui-pact-changed }}
     steps:
+      # Operational switch, off by default: with the repository variable SERVICE_CI_DRAFT_BUILDS=off
+      # a draft PR gets no service builds. Failing HERE is deliberate: every build needs this job and
+      # `all-green` refuses a run whose detection did not succeed, so a held draft is never green.
+      # `ready_for_review` starts a full run. Merge-train carriers are drafts too and must always
+      # build, or the train stops.
+      - name: Hold service builds while this PR is a draft
+        if: >-
+          github.event_name == 'pull_request' && github.event.pull_request.draft
+          && vars.SERVICE_CI_DRAFT_BUILDS == 'off'
+          && !(startsWith(github.head_ref, 'train/') && github.event.pull_request.head.repo.full_name == github.repository)
+        run: |
+          echo "::error title=Draft PR::Service builds are switched off for drafts (SERVICE_CI_DRAFT_BUILDS=off). Nothing was built. Mark the PR ready for review to run them."
+          exit 1
       # GITHUB_TOKEN quota meter (GET /rate_limit is free); never fails the job.
       - name: quota-meter start
         continue-on-error: true

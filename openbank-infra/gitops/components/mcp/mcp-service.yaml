@@ -47,7 +47,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-mcp-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "ec086ce727e07106"
+        openbank.tech/policy-checksum: "c3aea8b33145ec8b"
     spec:
       serviceAccountName: mcp-service
       automountServiceAccountToken: false
@@ -75,7 +75,7 @@ spec:
               app.kubernetes.io/name: mcp-service
       containers:
         - name: mcp-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-mcp-service:sandbox-d0ea79b8@sha256:f4cee5f987c3b1a4d97512b79cd6b788d4a99f432b64c1db559f6b59d02aab2a
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-mcp-service:sandbox-3ab42522@sha256:3f858c4514ff27d7cfae9f522d184a60b35dc57875d76b9d2650d0481a1ae9ba
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -432,7 +432,7 @@ spec:
         # probes reach /health (the image is scratch — no shell for an exec probe); reachability
         # is fenced by the pod network, and OPA serves only policy decisions, no secrets.
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.23.3
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
           imagePullPolicy: IfNotPresent
           args:
             - run

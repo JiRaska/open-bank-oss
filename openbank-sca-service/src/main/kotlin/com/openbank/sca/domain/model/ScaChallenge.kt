@@ -267,7 +267,7 @@ data class DynamicLinkingData(
 private fun amountEq(a: String?, b: String?): Boolean = when {
     a == null && b == null -> true
     a == null || b == null -> false
-    else -> runCatching { java.math.BigDecimal(a).compareTo(java.math.BigDecimal(b)) == 0 }.getOrDefault(false)
+    else -> runCatching { boundedAmount(a).compareTo(boundedAmount(b)) == 0 }.getOrDefault(false)
 }
 
 /** Equality ignoring spacing and case — how IBANs, currencies and hex ids are compared. */
