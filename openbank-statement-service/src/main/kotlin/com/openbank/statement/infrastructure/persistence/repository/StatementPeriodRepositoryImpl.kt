@@ -4,12 +4,10 @@
 package com.openbank.statement.infrastructure.persistence.repository
 
 import com.openbank.libs.persistence.outbox.OutboxMessage
-import com.openbank.libs.persistence.outbox.OutboxStatus
 import com.openbank.statement.application.port.out.StatementOutbox
 import com.openbank.statement.application.port.out.StatementPeriodRepository
 import com.openbank.statement.domain.model.PeriodCloseStatus
 import com.openbank.statement.domain.model.StatementPeriod
-import com.openbank.statement.infrastructure.persistence.entity.StatementOutboxEntity
 import com.openbank.statement.infrastructure.persistence.entity.StatementPeriodEntity
 import com.openbank.statement.infrastructure.persistence.mapper.StatementMapper
 import io.quarkus.hibernate.reactive.panache.common.WithSession
@@ -19,7 +17,6 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import org.hibernate.reactive.mutiny.Mutiny
 import java.math.BigDecimal
-import java.time.Clock
 import java.time.LocalDate
 import java.util.UUID
 
@@ -27,7 +24,6 @@ import java.util.UUID
 class StatementPeriodRepositoryImpl @Inject constructor(
     private val sf: Mutiny.SessionFactory,
     private val mapper: StatementMapper,
-    private val clock: Clock,
 ) : StatementPeriodRepository {
 
     @WithSession
@@ -48,18 +44,7 @@ class StatementPeriodRepositoryImpl @Inject constructor(
     @WithTransaction
     override fun saveWithOutbox(period: StatementPeriod, event: OutboxMessage): Uni<StatementPeriod> {
         val pe = mapper.toEntity(period)
-        val now = clock.instant()
-        val oe = StatementOutboxEntity().apply {
-            eventId = event.eventId
-            synthetic = event.synthetic
-            aggregateId = event.aggregateId
-            eventType = event.eventType
-            payload = event.payload
-            status = OutboxStatus.PENDING.name
-            attemptCount = 0
-            createdAt = now
-            updatedAt = now
-        }
+        val oe = event.toOutboxEntity()
         // Both persists run in ONE transaction → atomic. If the outbox insert fails, the period
         // insert rolls back with it, so a CLOSED period can never exist without its emitted event.
         return sf.withTransaction { s ->
@@ -74,18 +59,7 @@ class StatementPeriodRepositoryImpl @Inject constructor(
         event: OutboxMessage,
     ): Uni<StatementPeriod> {
         val pe = mapper.toEntity(replacement)
-        val now = clock.instant()
-        val oe = StatementOutboxEntity().apply {
-            eventId = event.eventId
-            synthetic = event.synthetic
-            aggregateId = event.aggregateId
-            eventType = event.eventType
-            payload = event.payload
-            status = OutboxStatus.PENDING.name
-            attemptCount = 0
-            createdAt = now
-            updatedAt = now
-        }
+        val oe = event.toOutboxEntity()
         return sf.withTransaction { s ->
             // The superseded row is loaded MANAGED and mutated, so Hibernate issues an UPDATE on
             // flush. Do NOT round-trip it through persist(): `id` is application-assigned, so a
@@ -166,23 +140,11 @@ class StatementPeriodRepositoryImpl @Inject constructor(
 }
 
 @ApplicationScoped
-class StatementOutboxImpl @Inject constructor(private val sf: Mutiny.SessionFactory, private val clock: Clock) :
-    StatementOutbox {
+class StatementOutboxImpl @Inject constructor(private val sf: Mutiny.SessionFactory) : StatementOutbox {
 
     @WithTransaction
     override fun append(message: OutboxMessage): Uni<Void> {
-        val now = clock.instant()
-        val e = StatementOutboxEntity().apply {
-            eventId = message.eventId
-            synthetic = message.synthetic
-            aggregateId = message.aggregateId
-            eventType = message.eventType
-            payload = message.payload
-            status = OutboxStatus.PENDING.name
-            attemptCount = 0
-            createdAt = now
-            updatedAt = now
-        }
+        val e = message.toOutboxEntity()
         return sf.withTransaction { s -> s.persist(e) }.replaceWithVoid()
     }
 }
