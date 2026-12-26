@@ -32,9 +32,11 @@ RUN set -eu; \
     go version -m /out/kafka_exporter | grep -E 'go1\.27\.5|x/net|klauspost/compress|sarama'
 
 FROM docker.io/library/golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS jars
-ADD --checksum=sha256:b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c \
-    https://repo1.maven.org/maven2/com/google/guava/guava/33.7.2-jre/guava-33.7.2-jre.jar /jars/
-RUN chmod 0644 /jars/*.jar
+RUN set -eu; \
+    mkdir /jars; cd /jars; \
+    wget -q https://repo1.maven.org/maven2/com/google/guava/guava/33.7.2-jre/guava-33.7.2-jre.jar; \
+    echo "b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c  guava-33.7.2-jre.jar" | sha256sum -c -; \
+    chmod 0644 guava-33.7.2-jre.jar
 
 # The upstream image has no working rpm, so its file system is edited from a UBI stage
 # of the same release and copied out whole.
