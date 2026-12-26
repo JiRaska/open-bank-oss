@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: risk-engine
     app.kubernetes.io/part-of: risk
   annotations:
-    openbank.tech/policy-checksum: "a8a56e5f76c2b7c2"
+    openbank.tech/policy-checksum: "4f3e449d10d18e7f"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0

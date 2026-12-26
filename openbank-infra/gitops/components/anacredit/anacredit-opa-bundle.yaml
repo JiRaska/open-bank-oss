@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: anacredit-service
     app.kubernetes.io/part-of: anacredit
   annotations:
-    openbank.tech/policy-checksum: "5c9dfb8cdb1a7fa7"
+    openbank.tech/policy-checksum: "e798a9855b2ff9d1"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0

@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: sanctions-service
     app.kubernetes.io/part-of: sanctions
   annotations:
-    openbank.tech/policy-checksum: "74f456d5b42de7ad"
+    openbank.tech/policy-checksum: "01bc769c3e3edfd3"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0

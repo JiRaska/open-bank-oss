@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: finrep-service
     app.kubernetes.io/part-of: finrep
   annotations:
-    openbank.tech/policy-checksum: "7a248f88a86e39ce"
+    openbank.tech/policy-checksum: "585865ca8b050f7f"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0

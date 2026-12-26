@@ -5,7 +5,7 @@ metadata:
   name: operational-resilience-opa-bundle
   namespace: operational-resilience
   annotations:
-    openbank.tech/policy-checksum: "cd284cd5a5be3953"
+    openbank.tech/policy-checksum: "df642a16b2edbc2c"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0

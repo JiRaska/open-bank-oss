@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: mcp-service
     app.kubernetes.io/part-of: platform
   annotations:
-    openbank.tech/policy-checksum: "538280a972d548a0"
+    openbank.tech/policy-checksum: "d2b40402ab50372d"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0

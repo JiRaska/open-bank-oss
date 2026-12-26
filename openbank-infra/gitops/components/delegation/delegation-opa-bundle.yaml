@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: delegation-service
     app.kubernetes.io/part-of: delegation
   annotations:
-    openbank.tech/policy-checksum: "085ec956f65d3af6"
+    openbank.tech/policy-checksum: "388397dedee2b65d"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0

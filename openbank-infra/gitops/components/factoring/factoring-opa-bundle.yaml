@@ -5,7 +5,7 @@ metadata:
   name: factoring-opa-bundle
   namespace: factoring
   annotations:
-    openbank.tech/policy-checksum: "4e9ce32f392496fc"
+    openbank.tech/policy-checksum: "0296e14ddd2e75c9"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0

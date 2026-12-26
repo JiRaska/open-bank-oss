@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: vop-service
     app.kubernetes.io/part-of: payments
   annotations:
-    openbank.tech/policy-checksum: "405d6d9749af9d96"
+    openbank.tech/policy-checksum: "a31360451c91efbd"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0

@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: sepa-instant
     app.kubernetes.io/part-of: payments
   annotations:
-    openbank.tech/policy-checksum: "eece7b5c7d617916"
+    openbank.tech/policy-checksum: "41eafab535b0822a"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0

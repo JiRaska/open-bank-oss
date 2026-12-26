@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: pricing-service
     app.kubernetes.io/part-of: pricing
   annotations:
-    openbank.tech/policy-checksum: "2a4028be2093e7f9"
+    openbank.tech/policy-checksum: "ec2fe7c894b478d4"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0

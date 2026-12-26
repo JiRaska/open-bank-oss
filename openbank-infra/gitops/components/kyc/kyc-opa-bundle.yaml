@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: kyc-service
     app.kubernetes.io/part-of: kyc
   annotations:
-    openbank.tech/policy-checksum: "58e0922a3115146f"
+    openbank.tech/policy-checksum: "47385fa80419a3fc"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0

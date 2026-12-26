@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: balance-service
     app.kubernetes.io/part-of: balances
   annotations:
-    openbank.tech/policy-checksum: "526b580f5f6d9c9e"
+    openbank.tech/policy-checksum: "329664dbfe895316"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0

@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: onboarding-service
     app.kubernetes.io/part-of: onboarding
   annotations:
-    openbank.tech/policy-checksum: "b682c0f2b20498c9"
+    openbank.tech/policy-checksum: "d993812751b7c2a6"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
