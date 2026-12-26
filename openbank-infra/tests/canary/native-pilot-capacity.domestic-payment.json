@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "issue": 16630,
+  "stage": "capacity",
+  "review": {
+    "status": "pending",
+    "reviewer": "",
+    "evidence_ref": ""
+  },
+  "rollout": {
+    "replicas": 10,
+    "max_surge": 1,
+    "steps": [
+      { "weight": 10, "maximum_canary_endpoint_fraction": 0.1 },
+      { "weight": 30, "maximum_canary_endpoint_fraction": 0.3 },
+      { "weight": 100, "maximum_canary_endpoint_fraction": 1.0 }
+    ]
+  },
+  "database": {
+    "max_connections": 100,
+    "non_pilot_reserve": 20,
+    "reactive_max_per_pod": 4,
+    "jdbc_max_per_pod": 2,
+    "caps_explicit_in_service_config": true,
+    "caps_reviewed": false,
+    "reserve_reviewed": false,
+    "cap_config_evidence": "openbank-infra/gitops/components/payments/payments-services.yaml — domestic-payment Rollout env QUARKUS_DATASOURCE_REACTIVE_MAX_SIZE=\"4\" and QUARKUS_DATASOURCE_JDBC_MAX_SIZE=\"2\" (added by #16630 capacity stage; explicit in deployed config, values are the owner-review subject)",
+    "capacity_evidence": "cnpg_pg_settings_setting{name=\"max_connections\"} for CNPG Cluster domestic-payment-db (namespace payments, 2 instances; openbank-infra/gitops/components/payments/postgres.yaml declares no max_connections override, so Postgres default 100 — confirm from the scraped series or a read-only SHOW max_connections before approval)"
+  }
+}
