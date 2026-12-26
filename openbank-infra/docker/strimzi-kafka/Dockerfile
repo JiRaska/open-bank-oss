@@ -57,8 +57,8 @@ RUN cd /rootfs/opt; \
     test -e "kafka/libs/kafka-clients-${STRIMZI_KAFKA_VERSION##*-}.jar"
 # The upstream image lags behind the UBI repositories, so its packages are brought up to
 # date here. The second run fails the build if an update was left out.
-RUN update() { microdnf -y --installroot=/rootfs --releasever=9 --config=/etc/dnf/dnf.conf \
-      --setopt=reposdir=/etc/yum.repos.d --setopt=cachedir=/tmp/dnf --setopt=install_weak_deps=0 \
+RUN update() { microdnf -y --installroot=/rootfs --releasever=9 --config=/etc/dnf/dnf.conf --noplugins \
+      --setopt=reposdir=/etc/yum.repos.d --setopt=varsdir=/etc/dnf/vars --setopt=cachedir=/tmp/dnf --setopt=install_weak_deps=0 \
       --setopt=tsflags=nodocs update; }; \
     test -n "$(rpm --root /rootfs -q --qf '%{VERSION}' glibc)"; \
     update; \
