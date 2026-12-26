@@ -84,6 +84,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import io
+import itertools
 import os
 import pathlib
 import re
@@ -238,17 +239,18 @@ def ancestry_local(root: str, old: str, new: str) -> str | None:
     # be present as objects while the path between them is cut at the shallow boundary, so
     # `--is-ancestor` answers "no" in BOTH directions for a plain forward move — which used to be
     # reported as DIVERGED (#16696: ec4e56af -> 19698b6d, a forward move on main).
-    # Completeness is therefore read BEFORE the answers it vouches for: another gate of the shard may
-    # complete this shared checkout at any moment, and a check made afterwards vouched for answers given
-    # while the history was still cut (#20654, #20656). If it was cut, ask once more: the history may be
-    # complete by now. Still cut is not diverged: defer to the API.
+    # Completeness is therefore read on BOTH sides of the answers it vouches for: another gate of the
+    # shard may complete this shared checkout at any moment, or cut it with a `--depth=1` fetch. A check
+    # made only afterwards vouched for answers given while the history was still cut (#20654, #20656). If
+    # it was cut on either side, ask once more: the history may be complete by now. Still cut is not
+    # diverged: defer to the API.
     for _attempt in range(2):
         complete = not is_shallow(root)
         if git(root, "merge-base", "--is-ancestor", old, new, check=False).returncode == 0:
             return OK
         if git(root, "merge-base", "--is-ancestor", new, old, check=False).returncode == 0:
             return DOWNGRADE
-        if complete:
+        if complete and not is_shallow(root):
             return DIVERGED
     return None
 
@@ -847,12 +849,13 @@ def self_test() -> int:
         # #20654, #20656: gates of one shard share a checkout, and deploy-pin-branch-contract unshallows it.
         # When that lands after a negative ancestry answer but before the completeness check, the "no" of a
         # cut history used to be confirmed by the now complete one: a forward move reported as DIVERGED.
-        # Real git, history completed right before the Nth git call, for every N the check can make.
+        # Real git, history completed right before the Nth git call, for every N the check can make; and the
+        # opposite race, a complete history cut there by another gate's `fetch --depth=1`.
         subprocess.run(["git", "-C", shallow, "fetch", "-q", "--depth=1", "origin", side], check=True,
                        capture_output=True, env=env)
         real_git = git
 
-        def complete_before(clone: str, nth: int, calls: list[str], command: tuple[str, ...]) -> Callable:
+        def interfere_before(clone: str, nth: int, calls: list[str], command: tuple[str, ...]) -> Callable:
             """`git`, but another process runs `command` in `clone` right before this process's nth call."""
             def wrapped(where: str, *args: str, check: bool = True) -> subprocess.CompletedProcess:
                 calls.append(args[0])
@@ -861,26 +864,32 @@ def self_test() -> int:
                 return real_git(where, *args, check=check)
             return wrapped
 
+        full = os.path.join(root, "full")
+        subprocess.run(["git", "clone", "-q", f"file://{root}", full], check=True, capture_output=True, env=env)
+        check("full fixture is complete", not is_shallow(full))
         unshallow = ("fetch", "-q", "--unshallow", "origin", "main", side)
-        for label, old, new, truth in (("forward", c2, c3, OK), ("rollback", c3, c1, DOWNGRADE),
-                                       ("divergence", c2, side, DIVERGED)):
+        for (race, start, command), (label, old, new, truth) in itertools.product(
+                (("completed", shallow, unshallow), ("cut", full, None)),
+                (("forward", c2, c3, OK), ("rollback", c3, c1, DOWNGRADE), ("divergence", c2, side, DIVERGED))):
+            # A cut must hit the commit whose ancestry the answer walks: the newer one of a linear pair.
+            command = command or ("fetch", "-q", "--depth=1", "origin", old if label == "rollback" else new)
             proven = 0
-            for nth in range(1, 11):
-                clone = os.path.join(root, f"race-{label}-{nth}")
-                shutil.copytree(shallow, clone, symlinks=True)
+            for nth in range(1, 13):
+                clone = os.path.join(root, f"race-{race}-{label}-{nth}")
+                shutil.copytree(start, clone, symlinks=True)
                 calls: list[str] = []
-                with patch.dict(globals(), {"git": complete_before(clone, nth, calls, unshallow)}):
+                with patch.dict(globals(), {"git": interfere_before(clone, nth, calls, command)}):
                     seen = ancestry_local(clone, old, new)
                 # None = "not proven here", which the compare API then decides; any other answer must be true.
-                check(f"history completed before git call {nth}: {label} is never misjudged", seen in (truth, None),
+                check(f"history {race} before git call {nth}: {label} is never misjudged", seen in (truth, None),
                       f"{seen} after {calls}")
                 proven += seen == truth
                 shutil.rmtree(clone)
                 if len(calls) < nth:
                     break   # the check ended before call nth: every interleaving has been tried
             else:
-                check(f"every interleaving of the {label} case was tried", False, "more git calls than expected")
-            check(f"{label}: a history completed during the check is used, not only deferred", proven > 0)
+                check(f"every interleaving of the {race} {label} case was tried", False, "more git calls than expected")
+            check(f"{label}: a history {race} during the check still gives a proven answer", proven > 0)
 
         # The same race through the whole gate: exit 0 for the forward move, 1 for the real rollback, and 1
         # with NOT_EVALUATED when the history cannot be completed and the compare API does not answer.
