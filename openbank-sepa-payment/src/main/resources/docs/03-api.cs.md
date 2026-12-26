@@ -153,3 +153,15 @@ Události jsou append-only; korekce se provádějí kompenzačním stavovým př
 
 - **Verze API v URL** (`/api/v1/...`); breaking změna ⇒ `/api/v2/...` (ADR-0048, klasifikováno z `oasdiff`).
 - **Evoluce událostí** je aditivní (jen volitelná pole); breaking změna ⇒ nový topic.
+
+## Platby třetích stran (#15016)
+
+psd2-service (`service-account-openbank-psd2`, `ROLE_API`) zakládá platby za klienta, který je schválil u třetí
+strany, a čte je zpět. Žádný jiný volající s `ROLE_API` tato práva nezískává.
+
+- Jeho `Idempotency-Key` má vždy tvar `psd2-payment:<uuid>`. Každý jiný volající s touto předponou dostane 403.
+- `GET /api/v1/sepa-payments/{paymentId}` vrátí 404 pro platbu založenou pod jiným klíčem. Důvod zamítnutí platby se nedozví.
+- `GET /api/v1/sepa-payments/third-party/{initiationId}` vrátí `FOUND` a id platby, nebo `UNKNOWN`. `UNKNOWN` není konečná
+  odpověď: běžící podání se může ještě uložit, volající proto opakuje se stejným klíčem, nebo čeká.
+
+Vlastnictví a stav účtu, limity, podpisy a souhlas klienta ověřuje psd2-service před voláním.

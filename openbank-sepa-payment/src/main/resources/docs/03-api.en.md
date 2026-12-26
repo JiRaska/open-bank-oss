@@ -161,3 +161,15 @@ Events are append-only; corrections are made via a compensating status transitio
 verified customer-edge workload; anyone else gets 403. It is stored with the payment (immutable,
 V15 trigger), covered by the request fingerprint, and published on the created and status-changed
 events. Identifiers only.
+
+## Third-party payments (#15016)
+
+psd2-service (`service-account-openbank-psd2`, `ROLE_API`) creates payments for a PSU who approved them at a third
+party, and reads those payments back. No other `ROLE_API` caller gains these rights.
+
+- Its `Idempotency-Key` is always `psd2-payment:<uuid>`. Every other caller is refused that prefix with 403.
+- `GET /api/v1/sepa-payments/{paymentId}` answers 404 for a payment created under any other key. It is not told why a payment was rejected.
+- `GET /api/v1/sepa-payments/third-party/{initiationId}` answers `FOUND` with the payment id, or `UNKNOWN`. `UNKNOWN` is not
+  final: a submission still running can commit afterwards, so the caller repeats with the same key or waits.
+
+psd2-service checks account ownership and standing, limits, signatures and the PSU's approval before it calls.

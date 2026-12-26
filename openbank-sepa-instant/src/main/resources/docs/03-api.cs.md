@@ -108,3 +108,15 @@ Chyby se vrací jako malý JSON objekt přes exception mappery:
 ## Poznámka k driftu
 
 Zacommitovaný `openapi.yaml` uvádí tělo submitu bez `idempotencyKey`/`debtorIban`/`debtorName`, používá jiný enum stavů (`SUBMITTED/ACCEPTED/SETTLED/REJECTED/RECALLED`), deklaruje stránkování seznamu plátce jako `limit`/`offset` a lokální server na portu `8111`. Běžící služba používá `page`/`size`, enum `PENDING/PROCESSING/SETTLED/REJECTED/TIMEOUT/RECALLED` a port `8127`. Sjednocení kontraktu s implementací je TBD follow-up.
+
+## Platby třetích stran (#15016)
+
+psd2-service (`service-account-openbank-psd2`, `ROLE_API`) zakládá platby za klienta, který je schválil u třetí
+strany, a čte je zpět. Žádný jiný volající s `ROLE_API` tato práva nezískává.
+
+- Jeho `Idempotency-Key` má vždy tvar `psd2-payment:<uuid>`. Každý jiný volající s touto předponou dostane 403.
+- `GET /api/v1/sepa-instant/{paymentId}` vrátí 404 pro platbu založenou pod jiným klíčem.
+- `GET /api/v1/sepa-instant/third-party/{initiationId}` vrátí `FOUND` a id platby, nebo `UNKNOWN`. `UNKNOWN` není konečná
+  odpověď: běžící podání se může ještě uložit, volající proto opakuje se stejným klíčem, nebo čeká.
+
+Vlastnictví a stav účtu, limity, podpisy a souhlas klienta ověřuje psd2-service před voláním.
