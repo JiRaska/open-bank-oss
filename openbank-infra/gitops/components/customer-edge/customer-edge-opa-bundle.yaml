@@ -10,7 +10,7 @@ metadata:
     app.kubernetes.io/name: customer-edge
     app.kubernetes.io/part-of: customer-edge
   annotations:
-    openbank.tech/policy-checksum: "9dab8096653d14e3"
+    openbank.tech/policy-checksum: "b1b2ec16fe1fb5ce"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1026,7 +1026,8 @@ data:
     	not admin_elevation_ordinary_read
     }
 
-    # Nobody has decided whether an elevation may reach this action, so it is refused.
+    # Nobody has decided whether an elevation may reach this action. check-admin-elevation-actions.py
+    # fails the build for the same gap; this is the refusal if it is ever deployed.
     prohibited if {
     	admin_elevated
     	not input.action in admin_elevation_lifecycle_actions
@@ -1858,6 +1859,8 @@ data:
       # Every gitops manifest allowed to set the flag true. Anything else enabling it fails the gate.
       sandbox_manifests:
         - openbank-infra/gitops/components/legal-process/legal-process-service.yaml
+        - openbank-infra/gitops/components/accounts/account-service.yaml
+        - openbank-infra/gitops/components/balances/balance-service.yaml
       # The only roles an elevation may carry; anything else on the record (legal:restricted above all)
       # makes every elevated request a deny. Mirrors ELEVATABLE_ROLES in legal-process.
       elevatable_roles:
@@ -1887,8 +1890,8 @@ data:
         - account.protected.partyStatus
         - account.protected.client-document-inventory   # ids, kinds and times; no content
       # Only a WRITE elevation reaches these. An action granted to an elevatable role must be in exactly
-      # one of the three lists: the policy refuses an unlisted one. Two-person rules in the services
-      # still apply.
+      # one of the three lists: the policy refuses an unlisted one, and check-admin-elevation-actions.py
+      # (gate admin-elevation-actions) fails the build. Two-person rules in the services still apply.
       write_actions:
         - legal.inbox.extract
         - legal.inbox.assign

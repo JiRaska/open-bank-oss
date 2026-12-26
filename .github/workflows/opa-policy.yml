@@ -67,7 +67,21 @@ jobs:
           PATTERN="${PATTERN}|^\.github/scripts/gen-rules-opa-data\.py$"
           PATTERN="${PATTERN}|^\.github/scripts/gen-agents-opa-data\.py$"
           PATTERN="${PATTERN}|^\.github/scripts/gen-case-collaboration-opa-data\.py$"
+          PATTERN="${PATTERN}|^\.github/scripts/check-admin-elevation-actions\.py$"
           PATTERN="${PATTERN}|^\.github/workflows/opa-policy\.yml$"
+
+          # The services that accept admin elevations (ADR-0406): a changed endpoint there can change
+          # which actions a legal role reaches. Gate admin-elevation-actions reads the annotations on
+          # every PR, but only this workflow also asks the policy itself.
+          while IFS= read -r svc; do
+            PATTERN="${PATTERN}|^openbank-${svc}/src/main/"
+          done < <(awk '/^admin_elevation:/ {on = 1; next} /^[^ #]/ {on = 0} on && /sandbox_manifests:/ {list = 1; next}
+                        on && list && /^ *- / {sub(/.*\//, ""); sub(/\.yaml.*/, ""); print; next} {list = 0}' \
+                     openbank-libs/governance/rules.yaml)
+          if [[ "$PATTERN" != *'|^openbank-legal-process-service/src/main/'* ]]; then
+            echo "::error::no elevation services found in rules.yaml: admin_elevation.sandbox_manifests"
+            exit 1
+          fi
 
           # Every component directory that owns a bundle generator — discovered, never
           # hard-coded (issue #1184). The old list named only agent/pid/copilot/
@@ -189,6 +203,11 @@ jobs:
           done
           [ "$FAILED" -eq 0 ] || { echo "::error::One or more rest_ext suites failed."; exit 1; }
           echo "All ${#TESTS[@]} rest_ext suites green."
+
+      - name: Every action the policy grants an elevatable role is classified (ADR-0406)
+        run: |
+          python3 .github/scripts/check-admin-elevation-actions.py --self-test
+          python3 .github/scripts/check-admin-elevation-actions.py --require-opa
 
       - name: Verify agent-opa-bundle ConfigMap is in sync with the policy source
         run: |
