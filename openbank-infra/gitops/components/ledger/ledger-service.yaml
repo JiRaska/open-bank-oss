@@ -49,7 +49,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: ledger-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-ledger-service:sandbox-219ee024@sha256:9482068d2232e33b2d35d2c4828c2878d3bafdb05e1b0572c200b3af20268f4f
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-ledger-service:sandbox-6e305208@sha256:85628d613ee4b2156f29fc3c3fbabab536623a4449b49f90edfadd6a54982992
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
