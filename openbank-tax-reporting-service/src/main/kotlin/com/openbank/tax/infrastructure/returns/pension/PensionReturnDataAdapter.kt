@@ -297,7 +297,7 @@ class PensionReturnDataAdapter(
         val UNSOURCED: Map<String, String> = emptyMap()
 
         /** Company returns read from the pension company's own ledger (ADR-0337). */
-        private val COMPANY_BOOK_RETURNS = setOf("PSP10-12-PS", "PSP20-12-PS", "PEF12-04-PS")
+        internal val COMPANY_BOOK_RETURNS = setOf("PSP10-12-PS", "PSP20-12-PS", "PEF12-04-PS")
 
         /** Company returns read from the corporate register: return code -> the facts it needs. */
         private val CORPORATE_RETURNS: Map<String, List<CorporateFact>> = mapOf(

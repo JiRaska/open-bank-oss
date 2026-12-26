@@ -12,7 +12,7 @@
 
 - ❌ Does not run KYC reviews — `kyc-service` owns the case engine; party-service only records the terminal outcome (via REST or the `openbank.kyc.events` stream).
 - ❌ Does not run AML / sanctions screening — `aml-service` / `sanctions-service` do; party-service records the outcome from `openbank.aml.events`.
-- ❌ Does not store the encrypted birth number (rodné číslo) — that lives in `pid-service`. A birth number is only ever resolved exactly, through the RČ blind index — never by substring or prefix (GDPR data-minimisation).
+- ⚠️ Does store the supplied tax id, which for a Czech person is the birth number (rodné číslo); its protection is described in `06-compliance.md`. It is only ever matched exactly, never by substring or prefix.
 - ❌ Does not open or hold accounts — `account-service` does, keyed by `ownerPartyId`.
 - ❌ Does not move money — party-service is not a money-path service.
 

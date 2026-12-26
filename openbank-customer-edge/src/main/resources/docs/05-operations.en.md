@@ -95,6 +95,19 @@ Symptom: every proxied call returns `{"error":"upstream unavailable"}`.
 
 This is the IDOR guard working as designed: the `accountId` did not resolve to the JWT party. Confirm the account belongs to the calling party in account-service; a 403 is returned (not 404) deliberately, to avoid an existence oracle.
 
+### CustomerEdgeClosedPartyLookupFailing
+
+The edge asks party-service for the status of a caller's party and refuses a closed one. The lookups have failed
+for ten minutes. Requests go on without the check, so customers are not locked out, but a closed party can be
+served until the lookups work again.
+
+1. Check party-service: readiness, restarts, latency of `GET /api/v1/parties/{id}`. The edge gives up after one
+   second, so a slow party-service is enough.
+2. If it is healthy, check the path from the edge: network policy, the edge's service token, and the edge log line
+   `party status could not be read`.
+3. Nothing has to be repaired afterwards. A failed lookup is tried again after 30 seconds, and the alert ends
+   when no lookup has failed for five minutes.
+
 ## Unified notification inbox timeouts
 
 `GET` on the combined notification inbox is bounded by one 10-second aggregate deadline across all of the caller's party feeds. If any feed is slow or fails, or the deadline expires, the response is `502` with `{"code":"NOTIFICATIONS_UNAVAILABLE"}` and no partial inbox is returned; the cause is logged as `Unified notification feed unavailable`. Check notification-service latency first. Concurrency is capped per replica (16 in flight, 128 queued), so a saturated replica can also surface as this 502.
@@ -222,6 +235,13 @@ The inbound `quarkus.oidc` block (customer JWTs from the customers realm) names 
 ## Audit event identity
 
 `EdgeAuditPublisher` mints one UUIDv7 `eventId` per audit event (`Ids.newId()`) and serialises it into the single body sent to `openbank.customer.audit`. audit-service uses a producer `eventId` as the immutable audit entry id (it wins over `ce-id` and over the Kafka topic/partition/offset address), so a broker redelivery or a body-only dead-letter replay lands on the same row instead of appending a duplicate to the append-only store. A `details` entry named `eventId` is ignored; the minted id cannot be overridden by a caller.
+
+## Payee verification switch (#15759)
+
+`PAYEE_VERIFICATION_ENFORCE` (default `false`) and `PAYEE_VERIFICATION_TIMEOUT_MS` (default `4000`). Turn it on only
+after the customer app sends `payeeConfirmation` and signs the returned `scaLinking`: an older app cannot send a SEPA
+payment while it is on. vop-service must count its limit per customer first. Watch the share of
+`outcome="unavailable"` in `openbank_edge_payee_verification_total`. Turning the switch off restores the old flow.
 
 ## Raising the minimum app version
 

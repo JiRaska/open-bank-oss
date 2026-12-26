@@ -95,6 +95,19 @@ Symptom: každé proxované volání vrací `{"error":"upstream unavailable"}`.
 
 Toto je IDOR ochrana fungující dle návrhu: `accountId` se neresolvoval na party z JWT. Ověř, že účet patří volající party v account-service; vrací se 403 (ne 404) záměrně, aby se předešlo existenčnímu oraclu.
 
+### CustomerEdgeClosedPartyLookupFailing
+
+Edge se ptá party-service na stav party volajícího a uzavřenou odmítá. Tato čtení už deset minut selhávají. Požadavky
+jdou dál bez kontroly, takže zákazníci nejsou zablokovaní, ale uzavřená party může být obsloužena, dokud čtení
+nezačnou zase fungovat.
+
+1. Zkontroluj party-service: readiness, restarty a latenci `GET /api/v1/parties/{id}`. Edge čeká nejvýše jednu
+   sekundu, takže stačí i pomalá party-service.
+2. Je-li v pořádku, zkontroluj cestu z edge: network policy, servisní token edge a řádek logu edge
+   `party status could not be read`.
+3. Potom není co opravovat. Neúspěšné čtení se zopakuje po 30 sekundách a alert skončí, když pět minut žádné
+   neselže.
+
 ## Tracing
 
 Edge používá `quarkus-opentelemetry`, takže každý příchozí požadavek otevře serverový span a Redis klient i odchozí REST volání se připojí do stejného trace. OTLP endpoint a argument sampleru dodává nasazený manifest. `CustomerEdgeTraceContractIT` fixuje trace kontrakt: požadavek na WebAuthn challenge a jeho Redis `SET` sdílejí jeden trace a nemají chybový span.

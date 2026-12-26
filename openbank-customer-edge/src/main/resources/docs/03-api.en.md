@@ -169,10 +169,13 @@ The edge returns small JSON error envelopes of the shape `{"error":"…"}` it ge
 | 400 | malformed/incomplete body, bad currency / debtor IBAN / creditor account, unsupported statement format |
 | 401 | missing / invalid customer token (Quarkus OIDC challenge) |
 | 403 | account/debtor not owned by the caller, `partyId` mismatch, missing `party_id`/`sub` claim |
+| 403 | `{"error":"…","code":"SERVICE_NOT_AVAILABLE"}` on any route — the party of the session is closed; sign out, do not retry |
 | 404 | route not in the allow-list; party not found on `POST /onboarding/account` |
 | 422 | `POST /onboarding/account` — KYC not approved (party status ≠ `ACTIVE`) |
 | 502 | upstream transport failure (`{"error":"upstream unavailable"}`) or party-service returned no id on onboarding |
 | *passthrough* | any other status/body returned verbatim from the upstream service |
+
+On the payment, transfer and loan routes an amount may be a JSON number or a decimal string, with at most 30 characters, 15 integer digits and 14 fractional digits. Anything else is a `400`, before any upstream write or SCA.
 
 ## Events
 
@@ -194,7 +197,7 @@ The communication upstream is supplied through `COMMUNICATION_SERVICE_URL` at ru
 
 ## Supported app versions
 
-`GET /customer/v1/app/version-policy` is anonymous. The app calls it before sign-in to learn whether its version is still supported. It returns the same answer to every caller, reads nothing from the request and calls no upstream. Responses are cacheable for five minutes.
+`GET /customer/v1/app/version-policy` is anonymous. The app calls it before sign-in to learn whether its version is still supported. It returns the same answer to every caller, takes no parameter and calls no upstream. Call it without a token: a session of a closed party gets 403 here as on every route. Responses are cacheable for five minutes.
 
 ```json
 {"ios": {"minimumVersion": "1.4.0", "latestVersion": "1.10.2", "storeUrl": "https://apps.example/openbank"}, "android": {}}
@@ -342,3 +345,16 @@ A customer uses the verified company profile for
 authenticated human separately. It creates a device approval from the current frozen operation
 after the customer reads the terms. The app supplies its own idempotency keys for starting a
 collection or device approval. The edge serves these responses with `Cache-Control: no-store`.
+
+## Payee verification in SEPA payments (#15759)
+
+With `openbank.edge.payee-verification.enforce` on (default off), `POST /sepa-payments`, `POST /sepa-instant` and
+the approval of a SEPA proposal verify the payee before anything is authorised:
+
+1. Without a match the answer is `409 PAYEE_CONFIRMATION_REQUIRED` with `payeeVerification.outcome`. Show it. If the
+   customer continues, send that outcome as `payeeConfirmation`.
+2. Raise an APPROVAL challenge over the returned `scaLinking` together with amount, currency and creditor, and repeat
+   the call with it. A match skips step 1; `403 SCA_REQUIRED` then carries the `scaLinking`.
+
+The edge checks again on every call. If the result changed, the confirmation and the challenge no longer count.
+`not_verifiable` and `unavailable` never mean that the name matches.

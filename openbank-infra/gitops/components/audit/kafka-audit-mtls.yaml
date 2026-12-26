@@ -136,6 +136,12 @@ spec:
         host: "*"
       - resource:
           type: topic
+          name: openbank.transactions.dispute-refund.outcome
+          patternType: literal
+        operations: [Read, Describe]
+        host: "*"
+      - resource:
+          type: topic
           name: openbank.balance.events
           patternType: literal
         operations: [Read, Describe]

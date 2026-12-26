@@ -166,10 +166,13 @@ Edge vrací malé JSON chybové obálky tvaru `{"error":"…"}`, které sám gen
 | 400 | vadné/neúplné tělo, špatná měna / debtorův IBAN / kredit účet, nepodporovaný formát výpisu |
 | 401 | chybějící / neplatný zákaznický token (Quarkus OIDC challenge) |
 | 403 | účet/debtor nevlastněný volajícím, nesoulad `partyId`, chybějící claim `party_id`/`sub` |
+| 403 | `{"error":"…","code":"SERVICE_NOT_AVAILABLE"}` na kterékoli cestě — party relace je uzavřená; odhlásit, neopakovat |
 | 404 | cesta není v allow-listu; party nenalezena u `POST /onboarding/account` |
 | 422 | `POST /onboarding/account` — KYC neschváleno (stav party ≠ `ACTIVE`) |
 | 502 | selhání transportu upstreamu (`{"error":"upstream unavailable"}`) nebo party-service nevrátil id při onboardingu |
 | *passthrough* | jakýkoli jiný status/tělo vrácené doslova z upstream služby |
+
+Na cestách pro platby, převody a úvěry smí být částka číslo JSON nebo desetinný řetězec, nejvýše 30 znaků, 15 celých a 14 desetinných míst. Cokoli jiného je `400`, ještě před zápisem do dalších služeb a před SCA.
 
 ## Události
 
@@ -191,7 +194,7 @@ Adresa komunikační služby se dodává při běhu přes `COMMUNICATION_SERVICE
 
 ## Podporované verze aplikace
 
-`GET /customer/v1/app/version-policy` je anonymní. Aplikace ho volá před přihlášením, aby zjistila, zda je její verze ještě podporovaná. Každý volající dostane stejnou odpověď; edge z požadavku nic nečte a nevolá žádnou další službu. Odpověď lze ukládat do cache na pět minut.
+`GET /customer/v1/app/version-policy` je anonymní. Aplikace ho volá před přihlášením, aby zjistila, zda je její verze ještě podporovaná. Každý volající dostane stejnou odpověď; cesta nemá žádný parametr a edge nevolá žádnou další službu. Volejte ji bez tokenu: relace uzavřené party tu dostane 403 jako na každé cestě. Odpověď lze ukládat do cache na pět minut.
 
 ```json
 {"ios": {"minimumVersion": "1.4.0", "latestVersion": "1.10.2", "storeUrl": "https://apps.example/openbank"}, "android": {}}

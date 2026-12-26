@@ -161,13 +161,23 @@ class FeeShadowComparator(
         return interest?.bonus?.predicate?.let { facts.truth(it) == null } ?: false
     }
 
+    /** A floor (IR v2) bounds the charge by the balance, so an absent balance decides nothing. */
+    private fun ProductRevisionIr.unknownFee(
+        action: Action.ChargeFee,
+        input: ProductShadowInput,
+        facts: FrozenPredicateFacts,
+    ): Boolean {
+        val fee = fees.firstOrNull { it.ruleId == action.feeRuleId } ?: return false
+        if (fee.floor != null && input.balance == null) return true
+        return fee.waiver?.let { facts.truth(it) == null } ?: false
+    }
+
     private fun ProductRevisionIr.unknownAction(
         action: Action,
         input: ProductShadowInput,
         facts: FrozenPredicateFacts,
     ): Boolean = when (action) {
-        is Action.ChargeFee -> fees.firstOrNull { it.ruleId == action.feeRuleId }?.waiver
-            ?.let { facts.truth(it) == null } ?: false
+        is Action.ChargeFee -> unknownFee(action, input, facts)
         Action.AccrueInterest -> unknownAccrual(input, facts)
         // A present interest section reads accruedInterest, not yet supplied by the legacy snapshot.
         Action.CapitaliseInterest -> interest != null
@@ -232,6 +242,10 @@ private class FrozenPredicateFacts(
  * Only one unconditional ON_OPEN registration is supported. Opening guards cannot be re-evaluated
  * with today's facts, and any possible opening rejection discards emitted schedule instructions.
  * Duplicate registrations retain their multiplicity; neither cadence nor a shared tag resolves it.
+ * A billing cycle fires fee schedules only, so a tag that charges no fee (interest capitalisation)
+ * does not compete for the cadence; two fee tags sharing one cadence stay ambiguous (#20316).
+ * The balance frozen with the assessment decides the fee; whether that month's capitalisation had
+ * already posted into it is a fact of the capture, exactly as it is for the legacy decision.
  */
 internal fun ProductRevisionIr.uniqueScheduledTag(cadence: String?): String? {
     if (cadence == null || hooks[Hook.ON_OPEN].orEmpty().any { it.action is Action.Reject }) return null
@@ -240,7 +254,13 @@ internal fun ProductRevisionIr.uniqueScheduledTag(cadence: String?): String? {
             (rule.action as? Action.Schedule)?.takeIf { it.hook == Hook.SCHEDULED }?.let { Triple(hook, rule, it) }
         }
     }
-    val producer = producers.filter { it.third.cadence.name == cadence }.singleOrNull() ?: return null
+    val feeTags = hooks[Hook.SCHEDULED].orEmpty()
+        .filter { it.action is Action.ChargeFee }
+        .mapNotNull { it.trigger }
+        .toSet()
+    val onCadence = producers.filter { it.third.cadence.name == cadence }
+    // With no fee tag at all the plain rule stays: the fee is then reported as unmapped, not unknown.
+    val producer = onCadence.filter { it.third.tag in feeTags }.ifEmpty { onCadence }.singleOrNull() ?: return null
     if (producer.first != Hook.ON_OPEN || producer.second.whenPredicate != null) return null
     return producer.third.tag.takeIf { tag -> producers.count { it.third.tag == tag } == 1 }
 }

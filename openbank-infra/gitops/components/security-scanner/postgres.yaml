@@ -42,7 +42,7 @@ spec:
   # from. Same tag (18.1) as before, only the registry changes; verified this ref resolves
   # via the pull-through cache before this PR (previously only 16.14 had ever been pulled
   # through). Non-money-path, single-instance, low-traffic DB — safe rollout candidate.
-  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-202612140810-system-trixie@sha256:aa612272d7842711011a266d763111ff0ada3a61b7c040d1e6905654fdd5b0f5
+  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-dpkg-20261223@sha256:c702ea6f4b11bb3f2aff57963d6d0d23b10813f02eac915429cc5fa4aaca977a
   storage:
     storageClass: gp3
     size: 2Gi
