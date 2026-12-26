@@ -91,8 +91,10 @@ class SwiftService(
         val errors = msg.validate()
         require(errors.isEmpty()) { "SWIFT validation failed: ${errors.joinToString("; ")}" }
         val validated = msg.copy(status = SwiftStatus.VALIDATED, updatedAt = Instant.now(clock))
-        val saved = repo.save(validated)
-        return submitToScheme(saved)
+        // Stored together with its first retry time: a crash before the release ends must not lose it.
+        val released = validated.isReleased(schemeSubmissionEnabled)
+        val standingCheckAt = if (released) schemeDispatch.leaseUntil(Instant.now(clock)) else null
+        return release(repo.save(validated, standingCheckAt))
     }
 
     /**
@@ -100,14 +102,17 @@ class SwiftService(
      * it to the scheme gateway. `ACSC` → SENT → settlement booked → COMPLETED;
      * `RJCT` → REJECTED. Fails closed: gateway unreachable → payment stays VALIDATED. No-op
      * unless the pilot flag is on or the message type is not MT103.
+     *
+     * Also the #15724 retry entry: a message that got no debtor standing answer goes through every
+     * gate again, and the scheme claim still allows one submission.
      */
-    private suspend fun submitToScheme(message: SwiftMessage): SwiftMessage {
-        if (!schemeSubmissionEnabled || message.messageType != SwiftMessageType.MT103) return message
-        if (message.status != SwiftStatus.VALIDATED) return message
+    suspend fun release(message: SwiftMessage): SwiftMessage {
+        if (!message.isReleased(schemeSubmissionEnabled) || message.status != SwiftStatus.VALIDATED) return message
         when (screening.screen(message)) {
             SwiftScreeningVerdict.RELEASE -> Unit
             SwiftScreeningVerdict.HOLD -> {
                 log.warnf("SWIFT message %s held in VALIDATED by sanctions screening", message.id)
+                schemeDispatch.cancelStandingRetry(message.id)
                 return message
             }
             SwiftScreeningVerdict.REJECT -> {
@@ -116,7 +121,8 @@ class SwiftService(
                     rejectionReason = SANCTIONS_REJECTION_REASON,
                     updatedAt = Instant.now(clock),
                 )
-                return repo.saveWithOutbox(rejected, statusChangedEvent(rejected))
+                // Conditional: a retry that lost the race to a dispatched message must not reject it.
+                return repo.rejectUndispatched(rejected, statusChangedEvent(rejected))
             }
         }
         val persisted = schemeDispatch.dispatch(message)
@@ -181,7 +187,7 @@ class SwiftService(
 
     /**
      * #8718: an operator acknowledgement is a status transition like any other, so it writes its
-     * outbox row in the SAME transaction as the state change — `saveWithOutbox`, never `save`.
+     * outbox row in the SAME transaction as the state change — `decideByOperator`, never `save`.
      *
      * It published nothing before, which made the service announce every SCHEME decision and no
      * OPERATOR one. `audit-service` subscribes to `openbank.payments.swift.event`, so the audit
@@ -192,27 +198,30 @@ class SwiftService(
     override suspend fun acknowledge(id: UUID, ackRef: String): SwiftMessage {
         val msg = repo.findById(id) ?: error("SWIFT message not found: $id")
         val now = Instant.now(clock)
-        redrive.stopForOperator(id, "operator-ack", now)
         val acknowledged = msg.copy(
             status = SwiftStatus.ACKNOWLEDGED,
             ackReceivedAt = now,
             updatedAt = now,
         )
-        return repo.saveWithOutbox(acknowledged, statusChangedEvent(acknowledged))
+        redrive.stopForOperator(msg, "operator-ack", now)
+        return repo.decideByOperator(acknowledged, msg.status, statusChangedEvent(acknowledged))
     }
 
     /** #8718: see [acknowledge] — an operator rejection publishes on the same terms. */
     override suspend fun reject(id: UUID, reason: String): SwiftMessage {
         val msg = repo.findById(id) ?: error("SWIFT message not found: $id")
-        redrive.stopForOperator(id, "operator-reject", Instant.now(clock))
         val rejected = msg.copy(
             status = SwiftStatus.REJECTED,
             rejectionReason = reason,
             updatedAt = Instant.now(clock),
         )
-        return repo.saveWithOutbox(rejected, statusChangedEvent(rejected))
+        redrive.stopForOperator(msg, "operator-reject", Instant.now(clock))
+        return repo.decideByOperator(rejected, msg.status, statusChangedEvent(rejected))
     }
 }
+
+private fun SwiftMessage.isReleased(schemeSubmissionEnabled: Boolean) =
+    schemeSubmissionEnabled && messageType == SwiftMessageType.MT103
 
 /**
  * #13686: an operator decision takes the message out of the settlement re-drive for good, and is refused
@@ -224,9 +233,13 @@ class SwiftService(
  * books it (the alert keeps firing); it can never leave a message re-drivable that an operator decided on.
  * A re-drive that stalled past its lease can still complete after the stop: that booking is under the same
  * `swift-settlement-<messageId>` key, its proof is recorded, and it is counted as a late completion.
+ *
+ * A message read as VALIDATED has no re-drive to stop. A stop written for it would survive a refused
+ * decision, and if the message was sent meanwhile nothing would book it (#15724).
  */
-private suspend fun SwiftSettlementRedrivePort.stopForOperator(id: UUID, reason: String, now: Instant) {
-    if (!stop(id, reason, now)) {
-        throw ResourceConflictException("SWIFT message $id is being re-driven for settlement; retry shortly")
+private suspend fun SwiftSettlementRedrivePort.stopForOperator(seen: SwiftMessage, reason: String, now: Instant) {
+    if (seen.status == SwiftStatus.VALIDATED) return
+    if (!stop(seen.id, reason, now)) {
+        throw ResourceConflictException("SWIFT message ${seen.id} is being re-driven for settlement; retry shortly")
     }
 }

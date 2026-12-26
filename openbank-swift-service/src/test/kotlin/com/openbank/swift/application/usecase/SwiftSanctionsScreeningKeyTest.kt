@@ -9,6 +9,7 @@ import com.openbank.libs.fincrime.ScreeningResult
 import com.openbank.libs.fincrime.ScreeningRole
 import com.openbank.swift.application.port.out.AmlCasePort
 import com.openbank.swift.application.port.out.SanctionsScreeningPort
+import com.openbank.swift.application.port.out.ScreenedName
 import com.openbank.swift.domain.model.SwiftMessage
 import com.openbank.swift.domain.model.SwiftMessageType
 import com.openbank.swift.domain.model.SwiftPriority
@@ -42,7 +43,8 @@ class SwiftSanctionsScreeningKeyTest {
             keys += role to key
             val listed = listedNow && role == ScreeningRole.CREDITOR
             val status = stored.getOrPut(key) { if (listed) ScreeningMatchStatus.HIT else ScreeningMatchStatus.CLEAR }
-            ScreeningResult(firstArg(), role, status, if (status == ScreeningMatchStatus.HIT) 1.0 else 0.0, null)
+            val score = if (status == ScreeningMatchStatus.HIT) 1.0 else 0.0
+            ScreenedName(ScreeningResult(firstArg(), role, status, score, null))
         }
     }
     private val aml = mockk<AmlCasePort>().also { coEvery { it.openCase(any()) } returns Unit }
