@@ -299,3 +299,7 @@ Volat smí jen vlastní aplikační relace zákazníka.
 příjemce v account-service. Seznam je stránkovaný objekt (`data` a `pagination`); holé pole i obálka
 `items` se čtou stejně, takže změna obálky na straně služby nemůže tiše proměnit každé vyhledání
 v odpověď „žádný příjemce pro toto číslo“.
+
+### Firemní platba příjemci poblízku nebo kontaktu
+
+Zákazník vidí a podepisuje maskovaný účet. customer-edge zjistí účet z platební relace, uloží celé číslo do požadavku na schválení a sdělí to službě delegation-service (`creditorFromPaymentSession`).

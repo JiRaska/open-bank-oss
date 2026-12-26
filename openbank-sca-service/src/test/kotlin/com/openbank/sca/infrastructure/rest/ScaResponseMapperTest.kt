@@ -48,6 +48,32 @@ class ScaResponseMapperTest {
     }
 
     @Test
+    fun `ScaChallengeResponse states what was signed, and nothing for an unlinked challenge`() {
+        val unlinked = ScaChallenge(
+            partyId = UUID.randomUUID(),
+            purpose = ScaPurpose.APPROVAL,
+            method = ScaMethod.PUSH_NOTIFICATION,
+            status = ScaStatus.COMPLETED,
+            expiresAt = now.plusMinutes(5),
+            createdAt = now,
+        )
+        val signed = DynamicLinkingData(
+            amount = "10.00",
+            currency = "EUR",
+            creditorIban = "CZ6508000000192000145399",
+            creditorName = "Creditor",
+            reference = "INV-1",
+            approvalRequestId = "request",
+            payloadSha256 = "a".repeat(64),
+        )
+
+        assertThat(ScaChallengeResponse.from(unlinked).linking).isNull()
+        assertThat(ScaChallengeResponse.from(unlinked.copy(dynamicLinkingData = signed)).linking).isEqualTo(
+            SignedLinkingResponse("10.00", "EUR", "CZ6508000000192000145399", "request", "a".repeat(64)),
+        )
+    }
+
+    @Test
     fun `ScaChallengeResponse maps status fields and null-safe timestamps`() {
         val completed = now.plusMinutes(1)
         val consumed = now.plusMinutes(2)

@@ -262,6 +262,13 @@ class ScaPactFolderProviderVerificationTest {
         Unit
     }
 
+    @State(HeldPaymentApprovalPactFixture.STATE)
+    fun stateConsumedPaymentApproval() = runOnVertxContext {
+        val existing = challengeRepo.findById(HeldPaymentApprovalPactFixture.challengeId)
+        challengeRepo.save(HeldPaymentApprovalPactFixture.challenge(existing?.version ?: 0))
+        Unit
+    }
+
     @State("a COMPLETED DELEGATION_GRANT SCA challenge exists")
     fun stateCompletedDelegationGrantChallengeExists() = runOnVertxContext {
         challengeRepo.save(

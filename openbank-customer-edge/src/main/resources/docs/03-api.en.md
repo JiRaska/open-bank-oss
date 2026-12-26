@@ -346,6 +346,10 @@ authenticated human separately. It creates a device approval from the current fr
 after the customer reads the terms. The app supplies its own idempotency keys for starting a
 collection or device approval. The edge serves these responses with `Cache-Control: no-store`.
 
+### Company payment to a nearby payee or a contact
+
+The customer sees and signs a masked account. customer-edge resolves the account from its payment session, freezes the full account in the approval request and tells delegation-service that it did so (`creditorFromPaymentSession`).
+
 ## Payee verification in SEPA payments (#15759)
 
 With `openbank.edge.payee-verification.enforce` on (default off), `POST /sepa-payments`, `POST /sepa-instant` and
