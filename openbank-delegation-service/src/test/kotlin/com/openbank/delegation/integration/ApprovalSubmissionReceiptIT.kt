@@ -5,6 +5,7 @@
 package com.openbank.delegation.integration
 
 import com.openbank.delegation.application.port.out.ApprovalScaVerifier
+import com.openbank.delegation.application.port.out.InitiatorLink
 import com.openbank.delegation.it.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
@@ -204,6 +205,22 @@ class ApprovalSubmissionReceiptIT {
         assertThat(post("/approval-requests", body).statusCode).isEqualTo(HTTP_FORBIDDEN)
         assertThat(lookupSubmission(correlation).statusCode).isEqualTo(HTTP_FORBIDDEN)
         assertThat(receiptCount(correlation)).isZero()
+
+        val session = paymentBody(alice, sca.initiator(alice)) + ("creditorFromPaymentSession" to true)
+        assertThat(post("/approval-requests", session).statusCode).isEqualTo(HTTP_FORBIDDEN)
+    }
+
+    @Test
+    fun `only customer-edge can say that it resolved the creditor from a payment session`() {
+        register.joint(entity, 2, alice, bob)
+        val typed = sca.initiator(alice)
+        post("/approval-requests", paymentBody(alice, typed)).then().statusCode(HTTP_CREATED)
+        assertThat(sca.initiatorLinks.getValue(typed).creditorFromPaymentSession).isFalse()
+
+        val resolved = sca.initiator(alice)
+        val body = paymentBody(alice, resolved) + ("creditorFromPaymentSession" to true)
+        post("/approval-requests", body).then().statusCode(HTTP_CREATED)
+        assertThat(sca.initiatorLinks.getValue(resolved).creditorFromPaymentSession).isTrue()
     }
 
     /** Exactly the body customer-edge (#10314) sends. */
@@ -224,8 +241,14 @@ class ApprovalSubmissionReceiptIT {
                 "creditorIban" to CREDITOR,
                 "creditorName" to "Dodavatel s.r.o.",
                 "reference" to "INV-2026-09",
-                "railRequest" to
-                    mapOf("amount" to amount, "currency" to "CZK", "creditorAccount" to mapOf("iban" to CREDITOR)),
+                "debtorAccountId" to DEBTOR,
+                "railRequest" to mapOf(
+                    "debtorAccountId" to DEBTOR,
+                    "amount" to amount,
+                    "currency" to "CZK",
+                    "creditorAccountNumber" to "19-2000145399",
+                    "creditorBankCode" to "0800",
+                ),
             ),
         )
         submissionCorrelation?.let { put("submissionCorrelation", it) }
@@ -261,12 +284,15 @@ class ApprovalSubmissionReceiptIT {
         val ready = CompletableDeferred<Unit>()
         val arrivals = AtomicInteger()
         scaSeam.delegate = object : ApprovalScaVerifier by sca {
-            override suspend fun verifyConsumedInitiatorChallenge(challengeId: UUID, partyId: UUID) =
-                withTimeout(TimeUnit.SECONDS.toMillis(BARRIER_SECONDS)) {
-                    if (arrivals.incrementAndGet() == 2) ready.complete(Unit)
-                    ready.await()
-                    sca.verifyConsumedInitiatorChallenge(challengeId, partyId)
-                }
+            override suspend fun verifyConsumedInitiatorChallenge(
+                challengeId: UUID,
+                partyId: UUID,
+                link: InitiatorLink,
+            ) = withTimeout(TimeUnit.SECONDS.toMillis(BARRIER_SECONDS)) {
+                if (arrivals.incrementAndGet() == 2) ready.complete(Unit)
+                ready.await()
+                sca.verifyConsumedInitiatorChallenge(challengeId, partyId, link)
+            }
         }
         val pool = Executors.newFixedThreadPool(2)
         return try {
@@ -321,6 +347,7 @@ class ApprovalSubmissionReceiptIT {
 
     private companion object {
         const val CREDITOR = "CZ6508000000192000145399"
+        const val DEBTOR = "d1575900-0000-4000-8000-000000000001"
         const val HTTP_OK = 200
         const val HTTP_CREATED = 201
         const val HTTP_FORBIDDEN = 403

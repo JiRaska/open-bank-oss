@@ -47,6 +47,17 @@ data class ApprovalLink(
     val creditorIban: String?,
 )
 
+/** What the initiator's own challenge must have signed: the instruction that is being held. */
+data class InitiatorLink(
+    val amount: SigningAmount?,
+    /** The creditor account, or the SEPA creditor identifier of an SDD mandate. */
+    val creditor: String,
+    /** customer-edge resolved the creditor from its own payment session; the payer saw only a mask. */
+    val creditorFromPaymentSession: Boolean = false,
+    /** Payee verification exists on this rail, so the initiator may have signed an APPROVAL over its result. */
+    val payeeVerificationRail: Boolean = false,
+)
+
 enum class ScaVerdict { VERIFIED, REFUSED, UNAVAILABLE }
 
 interface ApprovalScaVerifier {
@@ -54,9 +65,9 @@ interface ApprovalScaVerifier {
      * The initiator's payment SCA was consumed by customer-edge with dynamic linking to amount,
      * currency and creditor before the request is created. Verified by READ: the challenge must be
      * the initiator's, a payment initiation (or, with payee verification bound in, an approval,
-     * #15759), completed AND consumed.
+     * #15759), completed AND consumed, and it must have signed the instruction in [link].
      */
-    suspend fun verifyConsumedInitiatorChallenge(challengeId: UUID, partyId: UUID): ScaVerdict
+    suspend fun verifyConsumedInitiatorChallenge(challengeId: UUID, partyId: UUID, link: InitiatorLink): ScaVerdict
 
     /**
      * A co-signer's challenge is consumed HERE, stating the linking data, so sca-service refuses a

@@ -58,6 +58,51 @@
       }
     },
     {
+      "description": "GET what the initiator of a held payment signed",
+      "providerStates": [
+        {
+          "name": "a consumed payment APPROVAL SCA challenge exists"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/sca/challenges/c1575900-0000-4000-8000-000000000001"
+      },
+      "response": {
+        "body": {
+          "consumedAt": "2026-12-24T00:00:00Z",
+          "id": "c1575900-0000-4000-8000-000000000001",
+          "linking": {
+            "amount": "120000.00",
+            "approvalRequestId": "payee-verification:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "creditorIban": "CZ6508000000192000145399",
+            "currency": "CZK",
+            "payloadSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          },
+          "partyId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+          "purpose": "APPROVAL",
+          "status": "COMPLETED"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.consumedAt": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^[0-9T:+.Z-]+$"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
       "description": "POST consume a company and device bound statutory approval",
       "providerStates": [
         {
