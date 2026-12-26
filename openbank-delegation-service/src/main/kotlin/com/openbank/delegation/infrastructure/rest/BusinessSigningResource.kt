@@ -88,7 +88,7 @@ class BusinessSigningResource(
         val amount = if (kind == ApprovalKind.SDD_MANDATE && body.amount == null) {
             null
         } else {
-            SigningAmount(
+            SigningAmount.requested(
                 requireNotNull(body.amount) { "amount is required" },
                 requireNotNull(body.currency?.uppercase()) { "currency is required" },
             )
@@ -343,10 +343,8 @@ class BusinessSigningResource(
 
     private fun paymentAmount(payload: Map<String, Any?>, modeBound: Boolean): SigningAmount {
         val currency = payload["currency"] as? String
-        return MoneyBody(
-            payload["amount"]?.toString()?.toBigDecimalOrNull(),
-            if (modeBound) currency?.trim() else currency,
-        ).toDomain("payload")
+        return MoneyBody.ofPayload(payload["amount"], if (modeBound) currency?.trim() else currency)
+            .toDomain("payload")
     }
 
     private fun debitAccountId(payload: Map<String, Any?>): UUID = UUID.fromString(

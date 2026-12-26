@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: Apache-2.0
+# A counter born above zero has no prior sample. A single divergence must still alert.
+evaluation_interval: 1m
+rule_files:
+  - prometheus-rules-product-shadow.yaml
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'openbank_product_shadow_diverged_total{consumer="billing",product="TEST-IR",rule_id="fee.maintenance",instance="first"}'
+        values: "_x10 1x70"
+      - series: 'openbank_product_shadow_last_diverged_timestamp_seconds{consumer="billing",product="TEST-IR",rule_id="fee.maintenance",instance="first"}'
+        values: "_x10 660x70"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: ProductShadowDiverged
+        exp_alerts:
+          - exp_labels:
+              consumer: billing
+              product: TEST-IR
+              rule_id: fee.maintenance
+              severity: warning
+            exp_annotations:
+              subject_period: 5m
+              summary: "billing: product IR decided rule fee.maintenance of TEST-IR differently"
+              description: >-
+                The product IR and the legacy billing path disagreed on at least one decision of
+                rule fee.maintenance in the last hour. The legacy decision is the one that posted. The
+                consumer may switch to the IR only after this has been zero across a full cadence of every rule
+                it owns (ADR-0352 §9); the shadow input table records the outcome per assessment.
+      - eval_time: 72m
+        alertname: ProductShadowDiverged
+        exp_alerts: []

@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: dispute-service
     app.kubernetes.io/part-of: dispute
   annotations:
-    openbank.tech/policy-checksum: "3e498464e1b51a74"
+    openbank.tech/policy-checksum: "6a74aba11b3899b9"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1159,7 +1159,7 @@ data:
     #    against the advisory decision log before the enforce flip: if a real viewer shows up as
     #    a would-DENY, narrow @RolesAllowed rather than widening this file.
     #
-    # ENDPOINT → ACTION → GRANTING RULE map (all 14 @Authorize methods):
+    # ENDPOINT → ACTION → GRANTING RULE map (all 18 @Authorize methods):
     #
     #   DisputeResource (/api/v1/disputes)
     #     GET  /                        dispute.list    → operator-read-any (base)  [admin-ui staff]
@@ -1171,6 +1171,15 @@ data:
     #     GET  /{id}/evidence/verify    dispute.read    → operator-read-any (base)
     #     PUT  /{id}                    dispute.update  → dispute-staff-write   (THIS FILE)
     #     POST /{id}/resolve            dispute.resolve → dispute-staff-write   (THIS FILE)
+    #     POST /{id}/withdraw           dispute.withdraw → dispute-staff-write  (THIS FILE)
+    #     POST /{id}/escalate           dispute.escalate → dispute-staff-write  (THIS FILE)
+    #
+    #   DisputeRefundResource (/api/v1/disputes/{id}/refund, #15759)
+    #     POST /approve                 dispute.refund.approve      → dispute-staff-write  (THIS FILE)
+    #     POST /correct                 dispute.refund.correct      → dispute-staff-write  (THIS FILE)
+    #     POST /manual-payment          dispute.refund.recordManual → dispute-staff-write  (THIS FILE)
+    #     POST /manual-payment/confirm  dispute.refund.confirmManual → dispute-staff-write (THIS FILE)
+    #     The second person is enforced by the service, which compares both authenticated principals.
     #
     #   ComplaintResource (/api/v1/complaints)
     #     GET  /                        complaint.list   → operator-read-any (base)
@@ -1207,7 +1216,7 @@ data:
     # in rest.rego (ADR-0176 D4/D5), used here for the same reason: to distinguish real staff from
     # an M2M identity that merely happens to carry the role.
     #
-    # The action set is an explicit three-element set, NOT a `startswith(input.action, "dispute.")`
+    # The action set is explicit, NOT a `startswith(input.action, "dispute.")`
     # prefix: a future write action (e.g. dispute.chargeback or complaint.reopen) must be added
     # here consciously, with its own caller evidence, rather than inheriting the staff write grant
     # by name. It also keeps ROLE_VIEWER out of the write plane regardless of item 6 above.
@@ -1219,6 +1228,12 @@ data:
     	input.action in {
     		"dispute.update",
     		"dispute.resolve",
+    		"dispute.withdraw",
+    		"dispute.escalate",
+    		"dispute.refund.approve",
+    		"dispute.refund.correct",
+    		"dispute.refund.recordManual",
+    		"dispute.refund.confirmManual",
     		"complaint.update",
     	}
     }
