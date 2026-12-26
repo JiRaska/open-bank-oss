@@ -270,6 +270,16 @@ test_other_machines_may_not_read_exposure_quality if {
 	}
 }
 
+test_shared_client_with_staff_roles_may_not_read_exposure_quality if {
+	every role in {"ROLE_OPERATOR", "ROLE_COMPLIANCE", "ROLE_CREDIT_RISK", "ROLE_ADMIN"} {
+		not rest.allow with input as {
+			"principal": object.union(risk_engine, {"roles": ["ROLE_API", role]}),
+			"action": "lending.exposureQuality.read",
+		}
+			with data.rules as rules_mock
+	}
+}
+
 test_credit_risk_may_read_exposure_quality if {
 	rest.allow with input as {"principal": credit_risk, "action": "lending.exposureQuality.read"}
 		with data.rules as rules_mock

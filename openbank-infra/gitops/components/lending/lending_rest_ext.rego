@@ -231,6 +231,14 @@ prohibited if {
 	not machine_named("service-account-openbank-party")
 }
 
+# One machine reads the exposure quality. A service account that carries ROLE_OPERATOR or
+# ROLE_COMPLIANCE in some realm would otherwise pass operator-read-any or compliance-read-any.
+prohibited if {
+	input.action == "lending.exposureQuality.read"
+	principal_is_machine
+	not machine_named("service-account-openbank-finrep")
+}
+
 # NO BLANKET SERVICE (M2M) rule on purpose: in-repo M2M callers are the ones named above (the
 # admin-ui BFF reaches only the unauthenticated /api/v1/info discovery, the observability/security
 # scanners use the management port, and ledger posting is an OUTBOUND call from lending). A blanket

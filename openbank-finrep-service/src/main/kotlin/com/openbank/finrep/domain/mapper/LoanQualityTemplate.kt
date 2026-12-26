@@ -112,6 +112,26 @@ internal object LoanQualityTemplate {
                 ),
             )
         }
+        if (quality.loansWithForeignCurrencySecurity > 0) {
+            add(
+                FinrepDataGap(
+                    "FOREIGN_CURRENCY_SECURITY_NOT_CONVERTED",
+                    "$templateId/$ROW: collateral and guarantee columns",
+                    "${quality.loansWithForeignCurrencySecurity} loan(s) have approved collateral or guarantees in " +
+                        "another currency. It is left out: no verified conversion exists for it.",
+                ),
+            )
+        }
+        if (quality.reschedulesWithoutMeasure > 0) {
+            add(
+                FinrepDataGap(
+                    "FORBEARANCE_MEASURE_NOT_RECORDED",
+                    "$templateId/$ROW",
+                    "${quality.reschedulesWithoutMeasure} rescheduled loan(s) have no recorded forbearance measure " +
+                        "and are not counted as forborne.",
+                ),
+            )
+        }
         val foreign = quality.lines.map { it.currency }.filter { it != CZK }.distinct().sorted()
         if (foreign.isNotEmpty()) {
             add(

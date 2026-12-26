@@ -53,7 +53,7 @@ class Eba42DatapointFixtureTest {
             ledgerReportsBalanced = true,
         )
         val asOf = LocalDate.of(2026, 6, 30)
-        val quality = ExposureQualityLookup.found(ExposureQuality(asOf, "COMPLETE", 0, emptyList()))
+        val quality = ExposureQualityLookup.found(ExposureQuality(asOf, "COMPLETE", 0, 0, 0, emptyList()))
         val actual = listOf(
             F0101Mapper.map(snapshot, asOf),
             F0102Mapper.map(snapshot, asOf),

@@ -37,7 +37,7 @@ object F1900Mapper {
             cell("c0010", forborne.gross()),
             cell("c0020", performing.gross()),
             cell("c0030", performing.gross()),
-            cell("c0050", performing.formerlyNonPerforming().gross()),
+            cell("c0050", performing.filter(::reclassifiedFromNonPerforming).gross()),
             cell("c0060", nonPerforming.gross()),
             cell("c0070", nonPerforming.gross()),
             cell("c0090", nonPerforming.gross()),
@@ -53,6 +53,10 @@ object F1900Mapper {
             cell("c0185", nonPerforming.guarantees()),
         )
     }
+
+    /** Performing now, but in stage 3 when a measure was granted or on a day after it. */
+    private fun reclassifiedFromNonPerforming(line: ExposureQualityLine) =
+        line.nonPerformingBeforeForbearance == true || line.nonPerformingSinceForbearance
 
     private fun gaps(lines: List<ExposureQualityLine>): List<FinrepDataGap> = buildList {
         val forborne = lines.filter { it.forborne }

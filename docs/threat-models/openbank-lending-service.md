@@ -663,12 +663,13 @@ disbursement controls (§7) are passed.
 
 | Threat | Scenario | Mitigation |
 |---|---|---|
-| **S**poofing / **E**levation of privilege | Another backend uses the route, or finrep reaches other lending actions through it | OPA rule `service-finrep-exposure-quality-read` names one action and one client, finrep's own. Tests deny the shared client, party-service, another `ROLE_API` client and the edge, and deny finrep every other lending action tried. |
+| **S**poofing / **E**levation of privilege | Another backend uses the route, or finrep reaches other lending actions through it | OPA rule `service-finrep-exposure-quality-read` names one action and one client, finrep's own. A veto refuses every other service account whatever its roles. Tests deny the shared client (also with staff roles), party-service, another `ROLE_API` client and the edge, and deny finrep every other lending action tried. |
 | **I**nformation disclosure | The caller learns one borrower's state | No loan, party or contract identifier is returned. A sum over a single loan is still that loan's amount, without anything that names it. The route is not on the customer edge. |
 | **T**ampering / misleading | A partial assessment is read as the whole book | The answer carries the day's provisioning-cycle status and the number of loans on the book without an assessment. Finrep turns both into data gaps and compares the sums with the ledger. |
-| **T**ampering / misleading | A measure is recorded but its reschedule does not finish | The measure is written first, keyed by loan and loan version. A retry finds it. A reschedule that is never retried leaves the loan reported as forborne, which overstates forbearance and never hides it. |
+| **T**ampering / misleading | A measure is recorded but its reschedule does not finish | The measure is written before the schedule, keyed by loan and loan version. A retry replaces its facts with its own. A reschedule that is never retried leaves the loan reported as forborne, which overstates forbearance and never hides it. |
 | **R**epudiation | Nobody can show who granted a measure or when | The row holds the authenticated principal, the accounting day and the assessment that stood then. Measures from before this change are recovered from the service's own events and marked as such. |
-| **D**oS | The read loads lending's database | One caller, one indexed day of provisioning rows, a small aggregated answer. |
+| **D**oS | The read loads lending's database | One caller, one day of provisioning rows read through an index on the date (V42), a small aggregated answer. |
+| **T**ampering / misleading | An instance older than V42 serves a reschedule during a rollout and records no measure | The report counts loans with a `loan.rescheduled` event and no measure, and finrep turns the count into a data gap. |
 
 ## 10. Change log
 

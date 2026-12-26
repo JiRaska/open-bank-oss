@@ -348,7 +348,7 @@ class FinrepServiceTest {
         val asOf = LocalDate.of(2026, 6, 30)
         coEvery { ledgerPort.getTrialBalance(asOf) } returns snapshot(emptyList(), ledgerSays = true)
         coEvery { exposures.exposureQualityAt(asOf) } returns
-            ExposureQualityLookup.found(ExposureQuality(asOf, "COMPLETE", 0, emptyList()))
+            ExposureQualityLookup.found(ExposureQuality(asOf, "COMPLETE", 0, 0, 0, emptyList()))
         val service = FinrepService(ledgerPort, exposures, FinrepMetricsAdapter(registry))
 
         for (id in listOf("F18.00", "F19.00")) {

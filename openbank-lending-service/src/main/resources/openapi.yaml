@@ -2819,21 +2819,34 @@ components:
         reason: { type: string, nullable: true }
     ExposureQualityReport:
       type: object
-      required: [asOf, unassessedLoans, lines]
+      required: [asOf, unassessedLoans, loansWithForeignCurrencySecurity, reschedulesWithoutMeasure, lines]
       properties:
         asOf: { type: string, format: date }
         cycleStatus:
           type: [string, 'null']
           enum: [MISSED, RUNNING, COMPLETE, INCOMPLETE, null]
           description: The provisioning cycle's own evidence for asOf; null when no run was recorded.
-        unassessedLoans: { type: integer, format: int64 }
+        unassessedLoans:
+          type: integer
+          format: int64
+          description: >-
+            Loans on the book without an assessment for asOf. A loan closed since counts only when a later
+            assessment shows it was still on the book.
+        loansWithForeignCurrencySecurity:
+          type: integer
+          format: int64
+          description: Assessed loans with approved security in another currency, which is in no line.
+        reschedulesWithoutMeasure:
+          type: integer
+          format: int64
+          description: Assessed loans that were rescheduled but have no recorded measure, so forborne is false.
         lines:
           type: array
           items: { $ref: '#/components/schemas/ExposureQualityLine' }
     ExposureQualityLine:
       type: object
       description: Loans that share every classification fact, summed in their own currency.
-      required: [currency, stage, daysPastDue, forborne, demonstrationModel, loans, outstandingPrincipal,
+      required: [currency, stage, daysPastDue, forborne, nonPerformingSinceForbearance, demonstrationModel, loans, outstandingPrincipal,
         expectedCreditLoss, collateralReceived, guaranteesReceived]
       properties:
         currency: { type: string }
@@ -2845,6 +2858,9 @@ components:
         nonPerformingBeforeForbearance:
           type: [boolean, 'null']
           description: Whether a measure was granted while the loan was in stage 3; null when not known.
+        nonPerformingSinceForbearance:
+          type: boolean
+          description: The forborne loan was in stage 3 on a day from its first measure to asOf.
         demonstrationModel:
           type: boolean
           description: The credit loss came from demonstration risk parameters.

@@ -4,6 +4,7 @@
 
 package com.openbank.lending.domain.model
 
+import com.openbank.libs.domain.identifiers.LoanId
 import com.openbank.libs.lending.Ifrs9Stage
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -28,9 +29,13 @@ data class ForbearanceMeasure(
  */
 data class ExposureQualityReport(
     val asOf: LocalDate,
-    /** The provisioning cycle's own evidence for [asOf]: COMPLETE, INCOMPLETE, RUNNING, MISSED; null = no run recorded. */
+    /** The provisioning cycle's own evidence for [asOf]; null = no run recorded. */
     val cycleStatus: String?,
     val unassessedLoans: Long,
+    /** Assessed loans with approved security in another currency; it is not in any line (no conversion here). */
+    val loansWithForeignCurrencySecurity: Long,
+    /** Loans whose reschedule was announced but has no recorded measure; they are not marked forborne. */
+    val reschedulesWithoutMeasure: Long,
     val lines: List<ExposureQualityLine>,
 )
 
@@ -43,6 +48,8 @@ data class ExposureQualityLine(
     val forborne: Boolean,
     /** For a forborne line: was any measure granted while non-performing. Null = not known, or not forborne. */
     val nonPerformingBeforeForbearance: Boolean?,
+    /** For a forborne line: was it assessed as stage 3 on any day from the first measure to the report date. */
+    val nonPerformingSinceForbearance: Boolean,
     /** The credit loss came from the demonstration risk parameters, not a calibrated model. */
     val demonstrationModel: Boolean,
     val loans: Long,

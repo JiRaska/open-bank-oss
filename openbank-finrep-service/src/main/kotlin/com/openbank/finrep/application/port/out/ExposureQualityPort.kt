@@ -19,6 +19,8 @@ data class ExposureQualityLine(
     val forborne: Boolean,
     /** Any forbearance measure granted while non-performing; null when lending does not know. */
     val nonPerformingBeforeForbearance: Boolean?,
+    /** The forborne loan was in stage 3 on a day from its first measure to the report date. */
+    val nonPerformingSinceForbearance: Boolean,
     val demonstrationModel: Boolean,
     val outstandingPrincipal: BigDecimal,
     val expectedCreditLoss: BigDecimal,
@@ -38,6 +40,10 @@ data class ExposureQuality(
     /** The provisioning cycle's status on [asOf]; null when no run was recorded. */
     val cycleStatus: String?,
     val unassessedLoans: Long,
+    /** Loans with security in another currency than their own; that security is in no line. */
+    val loansWithForeignCurrencySecurity: Long,
+    /** Rescheduled loans without a recorded measure; they are not marked forborne. */
+    val reschedulesWithoutMeasure: Long,
     val lines: List<ExposureQualityLine>,
 )
 

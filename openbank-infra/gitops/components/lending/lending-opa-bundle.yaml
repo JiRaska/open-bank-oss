@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: lending-service
     app.kubernetes.io/part-of: lending
   annotations:
-    openbank.tech/policy-checksum: "9b8a181c48dd40c6"
+    openbank.tech/policy-checksum: "93396e42189852cb"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1289,6 +1289,14 @@ data:
     prohibited if {
     	input.action == "lending.openCredit.read"
     	not machine_named("service-account-openbank-party")
+    }
+
+    # One machine reads the exposure quality. A service account that carries ROLE_OPERATOR or
+    # ROLE_COMPLIANCE in some realm would otherwise pass operator-read-any or compliance-read-any.
+    prohibited if {
+    	input.action == "lending.exposureQuality.read"
+    	principal_is_machine
+    	not machine_named("service-account-openbank-finrep")
     }
 
     # NO BLANKET SERVICE (M2M) rule on purpose: in-repo M2M callers are the ones named above (the

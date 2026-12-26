@@ -47,6 +47,7 @@ data class ExposureQualityLineResponse(
     val daysPastDue: Int?,
     val forborne: Boolean?,
     val nonPerformingBeforeForbearance: Boolean?,
+    val nonPerformingSinceForbearance: Boolean?,
     val demonstrationModel: Boolean?,
     val outstandingPrincipal: BigDecimal,
     val expectedCreditLoss: BigDecimal,
@@ -58,10 +59,15 @@ data class ExposureQualityResponse(
     val asOf: String,
     val cycleStatus: String?,
     val unassessedLoans: Long?,
+    val loansWithForeignCurrencySecurity: Long?,
+    val reschedulesWithoutMeasure: Long?,
     val lines: List<ExposureQualityLineResponse>,
 )
 
-/** Behind `openbank.finrep.lending.enabled` (default off): while off, F 18.00 and F 19.00 are data gaps, never a 5xx. */
+/**
+ * Behind `openbank.finrep.lending.enabled` (default off): while off, F 18.00 and F 19.00 are data
+ * gaps, never a 5xx.
+ */
 @ApplicationScoped
 class LendingExposureQualityAdapter(
     @RestClient private val client: LendingExposureQualityRestClient,
@@ -78,6 +84,12 @@ class LendingExposureQualityAdapter(
                 asOf = asOf,
                 cycleStatus = response.cycleStatus,
                 unassessedLoans = requireNotNull(response.unassessedLoans) { "lending omitted unassessedLoans" },
+                loansWithForeignCurrencySecurity = requireNotNull(response.loansWithForeignCurrencySecurity) {
+                    "lending omitted loansWithForeignCurrencySecurity"
+                },
+                reschedulesWithoutMeasure = requireNotNull(response.reschedulesWithoutMeasure) {
+                    "lending omitted reschedulesWithoutMeasure"
+                },
                 lines = response.lines.map(::toLine),
             ),
         )
@@ -91,6 +103,9 @@ class LendingExposureQualityAdapter(
             daysPastDue = requireNotNull(line.daysPastDue) { "lending omitted daysPastDue" },
             forborne = requireNotNull(line.forborne) { "lending omitted forborne" },
             nonPerformingBeforeForbearance = line.nonPerformingBeforeForbearance,
+            nonPerformingSinceForbearance = requireNotNull(line.nonPerformingSinceForbearance) {
+                "lending omitted nonPerformingSinceForbearance"
+            },
             demonstrationModel = requireNotNull(line.demonstrationModel) { "lending omitted demonstrationModel" },
             outstandingPrincipal = line.outstandingPrincipal,
             expectedCreditLoss = line.expectedCreditLoss,

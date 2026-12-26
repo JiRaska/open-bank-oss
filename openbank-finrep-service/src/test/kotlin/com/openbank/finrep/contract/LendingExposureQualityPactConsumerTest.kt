@@ -54,6 +54,8 @@ class LendingExposureQualityPactConsumerTest {
                 o.stringValue("asOf", "2020-06-30")
                 o.stringValue("cycleStatus", "COMPLETE")
                 o.integerType("unassessedLoans", 0)
+                o.integerType("loansWithForeignCurrencySecurity", 0)
+                o.integerType("reschedulesWithoutMeasure", 0)
                 o.array("lines") { lines ->
                     lines.`object` { l ->
                         l.stringValue("currency", "CZK")
@@ -61,6 +63,7 @@ class LendingExposureQualityPactConsumerTest {
                         l.numberValue("daysPastDue", 120)
                         l.booleanValue("forborne", true)
                         l.booleanValue("nonPerformingBeforeForbearance", true)
+                        l.booleanValue("nonPerformingSinceForbearance", true)
                         l.booleanValue("demonstrationModel", false)
                         l.numberType("outstandingPrincipal", BigDecimal("2009.95"))
                         l.numberType("expectedCreditLoss", BigDecimal("900.00"))

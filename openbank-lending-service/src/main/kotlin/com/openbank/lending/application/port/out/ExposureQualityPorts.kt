@@ -9,9 +9,12 @@ import com.openbank.lending.domain.model.ForbearanceMeasure
 import io.smallrye.mutiny.Uni
 import java.time.LocalDate
 
-/** Granted forbearance measures. Append-only: a measure is a fact about the day it was granted. */
+/** Granted forbearance measures. */
 interface ForbearanceMeasureRepository {
-    /** Idempotent per (loan, loan version). */
+    /**
+     * One row per (loan, loan version). The version moves only when a reschedule completes, so a second
+     * call for the same pair is a retry of one that did not, and its facts replace the abandoned ones.
+     */
     fun record(measure: ForbearanceMeasure): Uni<Unit>
 }
 

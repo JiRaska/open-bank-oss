@@ -26,12 +26,13 @@ class LoanQualityMappersTest {
         ecl: Int = 0,
         forborne: Boolean = false,
         before: Boolean? = null,
+        since: Boolean = false,
         collateral: Int = 0,
         guarantees: Int = 0,
         currency: String = "CZK",
         demo: Boolean = false,
     ) = ExposureQualityLine(
-        currency, stage, dpd, forborne, before, demo,
+        currency, stage, dpd, forborne, before, since, demo,
         gross.toBigDecimal(), ecl.toBigDecimal(), collateral.toBigDecimal(), guarantees.toBigDecimal(),
     )
 
@@ -44,8 +45,15 @@ class LoanQualityMappersTest {
         return TrialBalanceSnapshot(assets + gl("3000", -total.toInt(), "EQUITY"), ledgerReportsBalanced = true)
     }
 
-    private fun quality(vararg lines: ExposureQualityLine, status: String? = "COMPLETE", unassessed: Long = 0) =
-        ExposureQualityLookup.found(ExposureQuality(asOf, status, unassessed, lines.toList()))
+    private fun quality(
+        vararg lines: ExposureQualityLine,
+        status: String? = "COMPLETE",
+        unassessed: Long = 0,
+        foreignSecurity: Long = 0,
+        unrecorded: Long = 0,
+    ) = ExposureQualityLookup.found(
+        ExposureQuality(asOf, status, unassessed, foreignSecurity, unrecorded, lines.toList()),
+    )
 
     private fun FinrepTemplate.at(column: String): Int =
         cells.single { it.rowRef == "r0070" && it.colRef == column }.value.intValueExact()
@@ -67,8 +75,8 @@ class LoanQualityMappersTest {
                 loan(128, "STAGE_3", 365, ecl = 8),
                 loan(256, "STAGE_3", 366, ecl = 9),
                 loan(512, "STAGE_3", 731, ecl = 10),
-                loan(1024, "STAGE_3", 1826, ecl = 11),
-                loan(2048, "STAGE_3", 2556, ecl = 12),
+                loan(1024, "STAGE_3", 1827, ecl = 11),
+                loan(2048, "STAGE_3", 2558, ecl = 12),
             ),
             asOf,
         )
@@ -92,6 +100,34 @@ class LoanQualityMappersTest {
     }
 
     @Test
+    fun `a leap day does not push an exact anniversary into the next band`() {
+        // 2023-11-30 to 2024-11-30 is 366 days, because of 29 February 2024.
+        val date = LocalDate.of(2024, 11, 30)
+        val lookup = ExposureQualityLookup.found(
+            ExposureQuality(date, "COMPLETE", 0, 0, 0, listOf(loan(1, "STAGE_3", 366), loan(2, "STAGE_3", 367))),
+        )
+
+        val template = F1800Mapper.map(ledger(3, 0), lookup, date)
+
+        assertThat(listOf("c0090", "c0101").map { template.at(it) }).containsExactly(1, 2)
+    }
+
+    @Test
+    fun `F19 probation column also holds a loan that defaulted after the measure and was cured`() {
+        val template = F1900Mapper.map(
+            ledger(111, 0),
+            quality(
+                loan(1, "STAGE_1", 0, forborne = true, before = false, since = true),
+                loan(10, "STAGE_1", 0, forborne = true, before = false),
+                loan(100, "STAGE_3", 95, forborne = true, before = false, since = true),
+            ),
+            asOf,
+        )
+
+        assertThat(listOf("c0050", "c0110").map { template.at(it) }).containsExactly(1, 0)
+    }
+
+    @Test
     fun `F18 splits collateral and guarantees by performing status`() {
         val template = F1800Mapper.map(
             ledger(300, 0),
@@ -102,7 +138,7 @@ class LoanQualityMappersTest {
             asOf,
         )
 
-        assertThat(listOf("c0201", "c0200", "c0205", "c0210").map(template::at)).containsExactly(40, 70, 5, 9)
+        assertThat(listOf("c0201", "c0200", "c0205", "c0210").map { template.at(it) }).containsExactly(40, 70, 5, 9)
     }
 
     @Test
@@ -161,6 +197,8 @@ class LoanQualityMappersTest {
                 loan(77, "STAGE_1", 0, currency = "EUR"),
                 status = null,
                 unassessed = 2,
+                foreignSecurity = 1,
+                unrecorded = 1,
             ),
             asOf,
         )
@@ -170,6 +208,8 @@ class LoanQualityMappersTest {
             "LOANS_WITHOUT_ASSESSMENT",
             "DEMONSTRATION_RISK_MODEL",
             "FOREIGN_CURRENCY_LOANS_NOT_CONVERTED",
+            "FOREIGN_CURRENCY_SECURITY_NOT_CONVERTED",
+            "FORBEARANCE_MEASURE_NOT_RECORDED",
             "LOAN_BOOK_NOT_TIED_TO_LEDGER",
             "LOAN_ALLOWANCE_NOT_TIED_TO_LEDGER",
             "ACCRUED_INTEREST_NOT_CLASSIFIED",

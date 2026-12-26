@@ -17,8 +17,10 @@ class LendingExposureQualityAdapterTest {
     private val asOf = LocalDate.of(2026, 11, 30)
     private var calls = 0
 
-    private val complete = """{"asOf":"2026-11-30","cycleStatus":null,"unassessedLoans":1,"lines":[{"currency":"CZK",
+    private val complete = """{"asOf":"2026-11-30","cycleStatus":null,"unassessedLoans":1,
+        "loansWithForeignCurrencySecurity":2,"reschedulesWithoutMeasure":3,"lines":[{"currency":"CZK",
         "stage":"STAGE_2","daysPastDue":40,"forborne":false,"nonPerformingBeforeForbearance":null,
+        "nonPerformingSinceForbearance":false,
         "demonstrationModel":true,"outstandingPrincipal":10.5,"expectedCreditLoss":1,"collateralReceived":0,
         "guaranteesReceived":0}]}"""
 
@@ -59,6 +61,9 @@ class LendingExposureQualityAdapterTest {
             complete.replace("\"forborne\":false,", ""),
             complete.replace("\"demonstrationModel\":true,", ""),
             complete.replace("\"unassessedLoans\":1,", ""),
+            complete.replace("\"loansWithForeignCurrencySecurity\":2,", ""),
+            complete.replace("\"reschedulesWithoutMeasure\":3,", ""),
+            complete.replace("\"nonPerformingSinceForbearance\":false,", ""),
         )
         for (body in broken) {
             assertThat(body).isNotEqualTo(complete)

@@ -7,7 +7,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.lending.application.port.out.ForbearanceMeasureRepository
 import com.openbank.lending.domain.model.ForbearanceMeasure
-import com.openbank.lending.domain.model.LoanId
+import com.openbank.libs.domain.identifiers.LoanId
 import com.openbank.libs.testing.containers.PostgresRedisTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
@@ -22,6 +22,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
 import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -44,7 +45,7 @@ class ExposureQualityIT {
     fun removeOwnRows() {
         // Shared test database: only this test's rows.
         for (loan in seeded) {
-            for (table in listOf("loan_forbearance_measure", "loan_provisioning", "collateral")) {
+            for (table in listOf("loan_forbearance_measure", "loan_provisioning", "collateral", "installment")) {
                 sql("DELETE FROM $table WHERE loan_id = ?", loan)
             }
             sql("DELETE FROM lending_outbox WHERE aggregate_id = ?", loan)
@@ -62,6 +63,7 @@ class ExposureQualityIT {
         val later = loan("CZK", "ACTIVE").also { provision(it, AS_OF, "300.00", 0, "STAGE_1", "3.00") }
         // Settled since, but on the book and assessed on the report date.
         loan("CZK", "SETTLED").also { provision(it, AS_OF, "200.00", 0, "STAGE_1", "2.00") }
+        val unrecorded = loan("CZK", "ACTIVE").also { provision(it, AS_OF, "0.00", 0, "STAGE_1", "0.00") }
         // Never assessed on the report date: counted, not classified.
         loan("CZK", "ACTIVE").also { provision(it, AS_OF.minusDays(1), "77.00", 0, "STAGE_1", "1.00") }
         grant(npl, AS_OF.minusDays(10), wasNonPerforming = true)
@@ -71,6 +73,18 @@ class ExposureQualityIT {
         security(npl, "VEHICLE", "400.00")
         security(npl, "GUARANTEE", "900.00")
         security(modified, "REAL_ESTATE", "9000.00", status = "PENDING")
+        // Approved, but in euro: counted, never added to a crown amount.
+        security(modified, "GUARANTEE", "50.00", currency = "EUR")
+        // Stage 3 between the measure and the report date, performing again on it.
+        provision(modified, AS_OF.minusDays(3), "500.00", 95, "STAGE_3", "50.00")
+        grant(modified, AS_OF.minusDays(4), wasNonPerforming = false, version = 2)
+        // Announced by an instance that did not record the measure.
+        sql(
+            "INSERT INTO lending_outbox (event_id, aggregate_id, event_type, payload, status, created_at) " +
+                "VALUES (?, ?, 'loan.rescheduled', '{}', 'SENT', TIMESTAMPTZ '2097-12-30 10:00+00')",
+            UUID.randomUUID(),
+            unrecorded,
+        )
         sql(
             "INSERT INTO provisioning_cycle_run (period, status, started_at, checked_at, missing_loans) " +
                 "VALUES (?, 'INCOMPLETE', now(), now(), 1)",
@@ -82,6 +96,8 @@ class ExposureQualityIT {
         assertThat(report["asOf"].asText()).isEqualTo(AS_OF.toString())
         assertThat(report["cycleStatus"].asText()).isEqualTo("INCOMPLETE")
         assertThat(report["unassessedLoans"].asLong()).isGreaterThanOrEqualTo(1)
+        assertThat(report["loansWithForeignCurrencySecurity"].asLong()).isEqualTo(1)
+        assertThat(report["reschedulesWithoutMeasure"].asLong()).isEqualTo(1)
         val lines = report["lines"].filter { it["currency"].asText() == "CZK" }
         assertThat(lines).hasSize(3)
         val bad = lines.single { it["stage"].asText() == "STAGE_3" }
@@ -93,9 +109,12 @@ class ExposureQualityIT {
         assertThat(bad["guaranteesReceived"].decimalValue()).isEqualByComparingTo("200")
         val forborne = lines.single { it["stage"].asText() == "STAGE_1" && it["forborne"].asBoolean() }
         assertThat(forborne["nonPerformingBeforeForbearance"].isNull).isTrue()
+        assertThat(forborne["nonPerformingSinceForbearance"].asBoolean()).isTrue()
+        assertThat(forborne["guaranteesReceived"].decimalValue()).isEqualByComparingTo("0")
         assertThat(forborne["collateralReceived"].decimalValue()).isEqualByComparingTo("0")
         val clean = lines.single { !it["forborne"].asBoolean() }
-        assertThat(clean["loans"].asLong()).isEqualTo(2)
+        assertThat(clean["loans"].asLong()).isEqualTo(3)
+        assertThat(clean["nonPerformingSinceForbearance"].asBoolean()).isFalse()
         assertThat(clean["outstandingPrincipal"].decimalValue()).isEqualByComparingTo("500")
         assertThat(clean["demonstrationModel"].asBoolean()).isFalse()
     }
@@ -118,18 +137,41 @@ class ExposureQualityIT {
     }
 
     @Test
-    fun `recording the same reschedule twice keeps one measure`() {
+    fun `a retried reschedule keeps one measure with the facts of the retry`() {
         val loan = loan("CZK", "ACTIVE")
         grant(loan, AS_OF, wasNonPerforming = true)
         grant(loan, AS_OF.plusDays(3), wasNonPerforming = false)
 
-        assertThat(measureRows("loan_forbearance_measure", loan)).containsExactly("$AS_OF true")
+        assertThat(measureRows("loan_forbearance_measure", loan)).containsExactly("${AS_OF.plusDays(3)} false")
+    }
+
+    @Test
+    @TestSecurity(user = "credit-risk", roles = ["ROLE_CREDIT_RISK"])
+    fun `rescheduling an assessed loan over HTTP succeeds and records the measure`() {
+        for ((stage, expected) in listOf("STAGE_3" to true, "STAGE_1" to false)) {
+            val loan = loan("CZK", "ACTIVE")
+            provision(loan, AS_OF, "1000.00", 0, stage, "1.00")
+            sql(
+                "INSERT INTO installment (loan_id, number, due_date, currency, opening_balance, principal, interest, " +
+                    "payment, closing_balance) VALUES (?, 1, '2098-07-01', 'CZK', 1000, 1000, 0, 1000, 0)",
+                loan,
+            )
+
+            given().contentType("application/json").body(
+                """{"newNominalAnnualRate":0.04,"newTermPeriods":6,"newFirstDueDate":"2098-08-01",
+                    "principalForgiveness":{"amount":"0.00","currency":{"code":"CZK"}}}""",
+            ).post("/api/v1/lending/loans/$loan/reschedule").then().statusCode(200)
+
+            val today = LocalDate.now(ZoneId.of("Europe/Prague"))
+            assertThat(measureRows("loan_forbearance_measure", loan)).containsExactly("$today $expected")
+        }
     }
 
     @Test
     fun `V42 recovers measures granted before the table existed from the service's own events`() {
         val assessedBefore = loan("CZK", "ACTIVE")
         val neverAssessed = loan("CZK", "ACTIVE")
+        val ownTime = loan("CZK", "ACTIVE")
         val schema = "v42_backfill_${UUID.randomUUID().toString().replace("-", "")}"
         try {
             flyway(schema, "41").migrate()
@@ -137,12 +179,18 @@ class ExposureQualityIT {
                 sql("INSERT INTO $schema.$table SELECT * FROM public.$table WHERE ${owner(table)} = ?", application)
             }
             provision(assessedBefore, AS_OF.minusDays(5), "10.00", 95, "STAGE_3", "1.00", schema)
-            for (loan in listOf(assessedBefore, neverAssessed)) {
+            val events = mapOf(
+                assessedBefore to "{}",
+                neverAssessed to "{}",
+                ownTime to """{"occurredAt":"2097-03-05T10:00:00Z"}""",
+            )
+            for ((loan, payload) in events) {
                 sql(
                     "INSERT INTO $schema.lending_outbox (event_id, aggregate_id, event_type, payload, status, " +
-                        "created_at) VALUES (?, ?, 'loan.rescheduled', '{}', 'SENT', TIMESTAMPTZ '2097-12-30 23:30+00')",
+                        "created_at) VALUES (?, ?, 'loan.rescheduled', ?, 'SENT', TIMESTAMPTZ '2097-12-30 23:30+00')",
                     UUID.randomUUID(),
                     loan,
+                    payload,
                 )
             }
 
@@ -153,6 +201,9 @@ class ExposureQualityIT {
                 .containsExactly("2097-12-31 true")
             assertThat(measureRows("$schema.loan_forbearance_measure", neverAssessed))
                 .containsExactly("2097-12-31 null")
+            assertThat(measureRows("$schema.loan_forbearance_measure", ownTime))
+                .describedAs("the event's own time wins over the outbox row's")
+                .containsExactly("2097-03-05 null")
         } finally {
             sql("DROP SCHEMA IF EXISTS $schema CASCADE")
         }
@@ -206,8 +257,9 @@ class ExposureQualityIT {
         ecl: String,
         schema: String = "public",
     ) = sql(
-        "INSERT INTO $schema.loan_provisioning (loan_id, period, as_of, outstanding_balance, currency, days_past_due, " +
-            "bucket, stage, expected_credit_loss, model_version, created_at) VALUES (?, ?, ?, ?::numeric, 'CZK', ?, " +
+        "INSERT INTO $schema.loan_provisioning (loan_id, period, as_of, outstanding_balance, currency, " +
+            "days_past_due, bucket, stage, expected_credit_loss, model_version, created_at) " +
+            "VALUES (?, ?, ?, ?::numeric, 'CZK', ?, " +
             "'CURRENT', '$stage', ?::numeric, 'calibrated-v1', ?)",
         loan,
         asOf.toString(),
@@ -218,17 +270,24 @@ class ExposureQualityIT {
         OffsetDateTime.parse("${asOf}T05:00:00Z"),
     )
 
-    private fun security(loan: UUID, type: String, value: String, status: String = "APPROVED") = sql(
+    private fun security(
+        loan: UUID,
+        type: String,
+        value: String,
+        status: String = "APPROVED",
+        currency: String = "CZK",
+    ) = sql(
         "INSERT INTO collateral (loan_id, type, market_value, currency, haircut, status, registered_by, decided_by, " +
-            "decided_at) VALUES (?, '$type', ?::numeric, 'CZK', 0, '$status', 'maker', 'checker', '2097-06-01 09:00+00')",
+            "decided_at) VALUES (?, '$type', ?::numeric, '$currency', 0, '$status', 'maker', 'checker', " +
+            "'2097-06-01 09:00+00')",
         loan,
         value,
     )
 
-    private fun grant(loan: UUID, on: LocalDate, wasNonPerforming: Boolean?) {
+    private fun grant(loan: UUID, on: LocalDate, wasNonPerforming: Boolean?, version: Long = 1) {
         VertxContextSupport.subscribeAndAwait {
             measures.record(
-                ForbearanceMeasure(LoanId(loan), 1, on, wasNonPerforming, "officer", OffsetDateTime.now()),
+                ForbearanceMeasure(LoanId(loan), version, on, wasNonPerforming, "officer", OffsetDateTime.now()),
             )
         }
     }
