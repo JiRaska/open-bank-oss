@@ -168,6 +168,7 @@ The edge returns small JSON error envelopes of the shape `{"error":"…"}` it ge
 | 400 | malformed/incomplete body, bad currency / debtor IBAN / creditor account, unsupported statement format |
 | 401 | missing / invalid customer token (Quarkus OIDC challenge) |
 | 403 | account/debtor not owned by the caller, `partyId` mismatch, missing `party_id`/`sub` claim |
+| 403 | `{"error":"…","code":"SERVICE_NOT_AVAILABLE"}` on any route — the party of the session is closed; sign out, do not retry |
 | 404 | route not in the allow-list; party not found on `POST /onboarding/account` |
 | 422 | `POST /onboarding/account` — KYC not approved (party status ≠ `ACTIVE`) |
 | 502 | upstream transport failure (`{"error":"upstream unavailable"}`) or party-service returned no id on onboarding |
