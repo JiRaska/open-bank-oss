@@ -146,6 +146,35 @@ spec:
             subject_period: continuous
             summary: "Bank-own transfer needs manual reconciliation ({{ $labels.rail }}, {{ $labels.cause }})"
             description: "swift-service stopped automating a bank-own transfer because the scheme's answer was ambiguous. It will NOT be resent. Find the transfer in swift_institution_transfers with status MANUAL_RECONCILIATION, confirm its UETR with the scheme, and settle or reject it by hand; treasury still sees it as RELEASED or SENT."
+        # #15724: an MT103 is released only on a definite answer about the ordering customer's
+        # account. Every outcome is registered at 0 at boot, so increase() sees the first one.
+        - alert: SwiftDebtorStandingUnavailable
+          # A waiting message is asked about at about 0, 1, 3 and 7 minutes and is then rejected. Two misses
+          # are enough, so one waiting message warns before that. The limit is 1.5 because increase()
+          # can extrapolate one miss to slightly more than 1.
+          expr: sum(increase(openbank_swift_debtor_standing_total{outcome=~"unavailable|retry-error"}[15m])) > 1.5
+          for: 1m
+          labels:
+            severity: warning
+            service: swift
+          annotations:
+            subject_period: continuous
+            absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-swift-service/src/main/resources/docs/05-operations.en.md#debtor-standing-before-an-mt103-release-15724"
+            summary: "MT103 releases are waiting for an account answer"
+            description: "swift-service repeatedly got no usable answer from account-service about whether an ordering customer's account may be debited. The messages stay VALIDATED and unsent and are checked again; each is rejected unsent when its retries run out. Check account-service, the policy grant of service-account-openbank-swift and the freshness of the account restriction data."
+        - alert: SwiftDebtorStandingExhausted
+          expr: sum(increase(openbank_swift_debtor_standing_total{outcome="exhausted"}[30m])) > 0
+          labels:
+            severity: critical
+            service: swift
+          annotations:
+            subject_period: continuous
+            absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+            for_zero_reason: "each increase is one payment that was finally rejected; a for: would only delay the page"
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-swift-service/src/main/resources/docs/05-operations.en.md#debtor-standing-before-an-mt103-release-15724"
+            summary: "An MT103 was rejected unsent because its retries ran out"
+            description: "swift-service rejected at least one MT103 after its bounded retries got no answer from account-service or no connection to the scheme. Nothing was sent or booked. Restore the failing connection first; the customer may then submit the payment again."
         # SwiftMtMessageProcessingStalled was REMOVED in #5733, for the same reason as
         # ClearingSettlementWindowMissed above. It watched `openbank_swift_messages_processed_total`,
         # which nothing emits, and swift-service does not ingest messages on a cadence: every entry
