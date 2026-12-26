@@ -1670,3 +1670,10 @@ One new caller of `GET /api/v1/accounts/{accountId}`: `service-account-openbank-
 existing mTLS listener. The policy grants it `account.read` only (**E**); every other account action
 stays denied and is tested. The response is the one existing machine readers get (**I**). No new
 endpoint, role, secret or ingress rule: the `payments` namespace was already admitted.
+
+## 2026-12-24 — Customer text for a frozen account
+
+The notification request for a frozen account carries the account number only. The customer learns that
+the account is frozen and whom to contact, in one text for every freeze that notifies. The reason stays on
+`AccountStatusChanged` for staff and audit. No new endpoint, role, data store or network edge. Evidence:
+`KafkaNotificationRequestPublisherTest`, `AccountServiceLifecycleTest`.
