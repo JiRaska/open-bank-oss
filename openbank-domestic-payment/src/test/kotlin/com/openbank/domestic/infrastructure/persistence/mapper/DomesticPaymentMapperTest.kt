@@ -11,6 +11,7 @@ import com.openbank.domestic.domain.model.DomesticRejectReason
 import com.openbank.domestic.domain.model.DomesticTransferScope
 import com.openbank.libs.domain.money.Money
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.Instant
@@ -132,5 +133,15 @@ class DomesticPaymentMapperTest {
         assertThat(entity.requestFingerprint).isNull()
         assertThat(entity.delegationId).isNull()
         assertThat(entity.reservationId).isNull()
+    }
+
+    @Test
+    fun `an unreadable stored value names the payment and keeps the original value`() {
+        val entity = fullyPopulated().toEntity().also { it.rejectReason = "WRITTEN_BY_HAND" }
+
+        assertThatThrownBy { entity.toDomain() }
+            .isInstanceOf(UnreadableDomesticPaymentException::class.java)
+            .hasMessageContaining(entity.paymentId.toString())
+            .hasMessageContaining("WRITTEN_BY_HAND")
     }
 }

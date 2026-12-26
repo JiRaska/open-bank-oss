@@ -26,7 +26,7 @@ import java.util.UUID
 class NotificationResourceReadTest {
 
     private val repo = mockk<NotificationRepository>()
-    private val resource = NotificationResource().also { it.repo = repo }
+    private val resource = TestCallers.resource(repo)
 
     private fun entity(id: UUID, partyId: UUID) = NotificationEntity().also {
         it.notificationId = id

@@ -78,9 +78,18 @@ class PanacheTransactionRepository(private val outboxRepository: TransactionOutb
         limit: Int,
         afterId: UUID?,
     ): List<com.openbank.transaction.domain.model.Transaction> = Panache.withSession {
-        find("sourceAccountId = ?1 or targetAccountId = ?1 order by initiatedAt desc", accountId)
-            .range(0, limit - 1)
-            .list()
+        if (afterId == null) {
+            find("$OF_ACCOUNT $NEWEST_FIRST", accountId).range(0, limit - 1).list()
+        } else {
+            // The cursor row must belong to the account, so a cursor of another account is refused
+            // exactly like one that does not exist.
+            find("$OF_ACCOUNT and id = ?2", accountId, afterId).firstResult().flatMap { cursorRow ->
+                val last = requireNotNull(cursorRow) { "Invalid transaction cursor for account" }
+                find("$OF_ACCOUNT and $AFTER_CURSOR $NEWEST_FIRST", accountId, last.initiatedAt, last.id)
+                    .range(0, limit - 1)
+                    .list()
+            }
+        }
     }.awaitSuspending().map { it.toDomain() }
 
     override suspend fun save(
@@ -203,6 +212,14 @@ class PanacheTransactionRepository(private val outboxRepository: TransactionOutb
     }
 
     private companion object {
+        const val OF_ACCOUNT = "(sourceAccountId = ?1 or targetAccountId = ?1)"
+
+        /** Total order of the account list: the id decides between equal times. */
+        const val NEWEST_FIRST = "order by initiatedAt desc, id desc"
+
+        /** The rows behind the cursor in [NEWEST_FIRST]; the first condition alone bounds the index scan. */
+        const val AFTER_CURSOR = "initiatedAt <= ?2 and (initiatedAt < ?2 or id < ?3)"
+
         /**
          * The saga is still in flight in exactly these two states; COMPLETED / FAILED / REVERSED
          * are terminal. Stored as the enum *names* because `TransactionEntity.status` is a String
