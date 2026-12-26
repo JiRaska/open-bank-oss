@@ -695,7 +695,11 @@ def prune_command(repo: str, number: int, diff: str, require_digest: bool,
     and must come back all-fresh; anything else refuses, so a prune that did not take can never
     be mistaken for one that did. Only one answer is read again, for a bounded time: a diff that
     still holds a pin this call just dropped, which is what a trailing diff looks like.
+    Each pin's freshness is computed once per call: main is checked out once and does not move, and
+    one pass over a full-fleet PR takes about 90 seconds, so repeating it would outlast the job.
     """
+    fresh = lru_cache(maxsize=None)(fresh)
+
     def read() -> PinVerdict | None:
         got = gh("pr", "diff", str(number), "--repo", repo)
         if got.returncode != 0:
@@ -1054,14 +1058,31 @@ def self_test() -> int:
                            fake_prune, sleep=pauses.append)
         check("producer: a diff that trails the prune commit is read again, then proceeds (exit 3)",
               rc == 3 and len(pauses) == 2)
+        asked = []
+        def counted(image, tag):
+            asked.append((image, tag))
+            return only_kyc_stale(image, tag)
+        prune_command("o/r", 15977, mixed, True, counted, fake_gh(mixed), fake_prune, sleep=pauses.append)
+        check("producer: repeated reads judge each pin once", len(asked) == len(set(asked)) == 3)
+        for what, last in (("unreadable diff", (1, "")), ("identity failure", (0, retagged)),
+                           ("diff without pins", (0, ""))):
+            pauses.clear()
+            left = [(0, mixed), last]
+            rc = prune_command("o/r", 15977, mixed, True, only_kyc_stale,
+                               lambda *args, stdin=None: subprocess.CompletedProcess(args, *left.pop(0), ""),
+                               fake_prune, sleep=pauses.append)
+            check(f"producer: a trailing diff followed by an {what} refuses at once (exit 1)"
+                  .replace("an diff", "a diff"), rc == 1 and len(pauses) == 1)
         pauses.clear()
-        pruned_with.clear()
-        rc = prune_command("o/r", 15977, mixed, True,  # main moves treasury once kyc is pruned
-                           lambda image, tag: not image.endswith(
-                               "/openbank-treasury" if pruned_with else "/openbank-kyc"),
-                           gh_reads(pruned_diff), fake_prune, sleep=pauses.append)
-        check("producer: another pin going stale after the prune refuses at once (exit 1)",
+        other_stale = pruned_diff + pin_hunk("aml", f"sandbox-aaa{dg('a')}", f"sandbox-bbb{dg('b')}")
+        rc = prune_command("o/r", 15977, mixed, True,
+                           lambda image, tag: not image.endswith(("/openbank-kyc", "/openbank-aml")),
+                           gh_reads(other_stale), fake_prune, sleep=pauses.append)
+        check("producer: a stale pin this call did not drop refuses at once (exit 1)",
               rc == 1 and pauses == [])
+        check("producer: the wait stays within its documented 30 seconds",
+              (PRUNE_READS - 1) * PRUNE_READ_PAUSE_SECONDS <= 30)
+        pruned_with[:] = [["openbank-kyc"]]
         check("producer: all fresh -> exit 0, nothing pruned",
               prune_command("o/r", 15977, mixed, True, always, fake_gh(mixed), fake_prune) == 0
               and pruned_with == [["openbank-kyc"]])
