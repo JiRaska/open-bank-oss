@@ -68,7 +68,7 @@ class FlakyTestAuditOutbox @Inject constructor() :
 
     suspend fun published(eventId: UUID) = markSent(eventId)
 
-    suspend fun failed(eventId: UUID, error: String): OutboxStatus = markFailed(eventId, error)
+    suspend fun failed(eventId: UUID, error: String): OutboxStatus? = markFailed(eventId, error)
 }
 
 private fun OutboxMessage.toEntity(): FlakyTestAuditOutboxEntity = FlakyTestAuditOutboxEntity().also {
