@@ -254,3 +254,23 @@ test_no_machine_reaches_the_erasure_actions if {
 		not allow.allow with input as {"principal": shared, "action": action}
 	}
 }
+
+# --- psd2-service: the payer name and nothing else (#15016) ---
+
+psd2 := {"service_account": true, "client_id": "openbank-psd2", "type": "HUMAN", "id": "service-account-openbank-psd2", "roles": ["ROLE_API"]}
+
+test_psd2_reads_payer_name if {
+	allow.allow with input as {"principal": psd2, "action": "party.payer-name.disclose"}
+}
+
+test_psd2_granted_no_other_party_action if {
+	every action in {"party.read", "party.list", "party.create", "party.update", "party.merge", "party.amlProfile.read", "party.mandate.read", "party.reporting.taxFacts", "party.pii.reveal"} {
+		not allow.allow with input as {"principal": psd2, "action": action}
+	}
+}
+
+test_payer_name_is_for_psd2_only if {
+	every principal in [other_api_sa, shared_api_only, kyc_analyst, viewer, kyb, object.union(psd2, {"client_id": "another-client"}), object.union(psd2, {"service_account": null})] {
+		not allow.allow with input as {"principal": principal, "action": "party.payer-name.disclose"}
+	}
+}

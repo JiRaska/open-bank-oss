@@ -220,3 +220,12 @@ allowed_reasons contains "edge-native-passkey-age-effective-read" if {
     "ROLE_OPERATOR" in input.principal.roles
     input.action in {"party.mcpNativePasskeyAgeException.effective", "party.mcpNativePasskeyAgePolicy.effective"}
 }
+
+# #15016: psd2-service names the payer of a payment that a third party initiates. This one name read is its
+# whole access to parties; PartyPayerNameResource pins the same principal.
+allowed_reasons contains "psd2-payer-name" if {
+	input.principal.type == "HUMAN"
+	input.principal.service_account == true
+	machine_named("service-account-openbank-psd2")
+	input.action == "party.payer-name.disclose"
+}
