@@ -10,7 +10,10 @@ SCA exposes a maker/checker queue to operators and administrators:
 
 The checker is the authenticated caller (`principal.name`, the same representation the
 interceptor records as the maker); the body never names the checker. The maker cannot decide
-their own approval, and an approval can be decided once.
+their own approval, and an approval can be decided once. When both tokens carry `person_id`, the
+persons are compared as well as the accounts, and the same person gets 403 from any account. A side
+without one is compared by account and counted as
+`openbank.authz.four_eyes{outcome="decided_without_person"}`.
 
 When `authz.enforce` and `authz.four-eyes.enforce` are both enabled and OPA flags the action
 `four_eyes_required` (today `device.enroll`, `device.revoke` and `scaChallenge.consume`, minus the
@@ -95,6 +98,8 @@ snapshot to resurrect a consumed authorization.
   queue, error mapping, customer denial and the existing service-account exemptions.
 - `ScaOperatorApprovalDurabilityIT` — retained expiry evidence, concurrent checker/claim races,
   the per-maker pending bound under concurrency, binding round-trip and rollback on audit failure.
+- `ScaApprovalPersonIT` — the maker and the checker compared as persons in the store, in the table and
+  over HTTP, and a parked revocation decided by another person.
 - `OperatorApprovalRetentionTest` and `OperatorApprovalPurgeSchedulerIT` — cutoff, batching and
   the per-run cap; the real cron deletes decided, claimed and expired-pending rows past retention and
   keeps rows inside retention and a live PENDING approval.
