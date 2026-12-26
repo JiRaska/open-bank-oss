@@ -54,20 +54,7 @@ class PartyDocumentScannerOutageIT {
         ],
     )
     fun `scanner outage returns 503 and persists no document`() {
-        val partyId = UUID.randomUUID()
-        given().contentType("application/json")
-            .header("Idempotency-Key", UUID.randomUUID().toString())
-            .body(
-                """{"id":"$partyId","partyType":"INDIVIDUAL","legalName":"Scanner outage",""" +
-                    """"email":"outage-$partyId@openbank.test"}""",
-            )
-            .`when`().post("/api/v1/parties").then().statusCode(201)
-        dataSource.connection.use { connection ->
-            connection.prepareStatement("UPDATE parties SET keycloak_sub = 'test-sub' WHERE party_id = ?").use {
-                it.setObject(1, partyId)
-                assertThat(it.executeUpdate()).isEqualTo(1)
-            }
-        }
+        val partyId = createOwnedParty()
 
         val unsupported = given()
             .multiPart("type", "PASSPORT")
@@ -103,5 +90,74 @@ class PartyDocumentScannerOutageIT {
                 }
             }
         }
+    }
+
+    /** The insert names the columns that a release from before V31 knows. */
+    @Test
+    @TestSecurity(
+        user = "00000000-0000-0000-0000-000000000099",
+        roles = ["ROLE_CUSTOMER", "ROLE_VIEWER", "ROLE_OPERATOR"],
+    )
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "sub", value = "test-sub"),
+            Claim(key = "preferred_username", value = "00000000-0000-0000-0000-000000000099"),
+        ],
+    )
+    fun `a file stored without a scan status is PENDING and is not served unscanned`() {
+        val partyId = createOwnedParty()
+        val fileId = UUID.randomUUID()
+        dataSource.connection.use { connection ->
+            connection.prepareStatement(
+                "INSERT INTO party_document_files " +
+                    "(id, party_id, document_type, file_name, mime_type, content, uploaded_at) " +
+                    "VALUES (?, ?, 'PASSPORT', 'clean.pdf', 'application/pdf', ?, now())",
+            ).use {
+                it.setObject(1, fileId)
+                it.setObject(2, partyId)
+                it.setBytes(3, "%PDF-1.4\nordinary document".toByteArray())
+                assertThat(it.executeUpdate()).isEqualTo(1)
+            }
+        }
+        assertThat(scanStatus(fileId)).isEqualTo("PENDING")
+
+        val refusal = given().`when`().get("/api/v1/parties/$partyId/documents/$fileId/content")
+            .then().statusCode(503).contentType("application/json").extract().body().jsonPath()
+
+        assertThat(refusal.getString("code")).isEqualTo("MALWARE_SCAN_UNAVAILABLE")
+        assertThat(scanStatus(fileId)).isEqualTo("PENDING")
+    }
+
+    private fun scanStatus(fileId: UUID): String = dataSource.connection.use { connection ->
+        connection.prepareStatement("SELECT scan_status FROM party_document_files WHERE id = ?").use {
+            it.setObject(1, fileId)
+            it.executeQuery().use { row ->
+                assertThat(row.next()).isTrue()
+                row.getString(1)
+            }
+        }
+    }
+
+    private fun createOwnedParty(): UUID {
+        val partyId = UUID.randomUUID()
+        given().contentType("application/json")
+            .header("Idempotency-Key", UUID.randomUUID().toString())
+            .body(
+                """{"id":"$partyId","partyType":"INDIVIDUAL","legalName":"Scanner outage",""" +
+                    """"email":"outage-$partyId@openbank.test"}""",
+            )
+            .`when`().post("/api/v1/parties").then().statusCode(201)
+        dataSource.connection.use { connection ->
+            // keycloak_sub is unique, and every test signs in as the same subject.
+            connection.createStatement().use {
+                it.executeUpdate("UPDATE parties SET keycloak_sub = NULL WHERE keycloak_sub = 'test-sub'")
+            }
+            connection.prepareStatement("UPDATE parties SET keycloak_sub = 'test-sub' WHERE party_id = ?").use {
+                it.setObject(1, partyId)
+                assertThat(it.executeUpdate()).isEqualTo(1)
+            }
+        }
+        return partyId
     }
 }
