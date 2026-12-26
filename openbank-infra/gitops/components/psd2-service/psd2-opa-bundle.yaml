@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: psd2-service
     app.kubernetes.io/part-of: psd2
   annotations:
-    openbank.tech/policy-checksum: "1fc89dc79f6565db"
+    openbank.tech/policy-checksum: "54fe5fe79be30035"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
