@@ -657,9 +657,9 @@ class ResolveReconcileSourceTest(unittest.TestCase):
         jobs = job_fixture()["jobs"][:3]
         self.assertEqual(
             self._select(done, jobs, [SERVICE, other]),
-            {"proven": [SERVICE], "unproven": [other], "not_reached": []},
+            {"proven": [SERVICE], "unproven": [other], "not_reached": [], "not_built": []},
         )
-        nothing = {"proven": [], "unproven": [SERVICE], "not_reached": []}
+        nothing = {"proven": [], "unproven": [SERVICE], "not_reached": [], "not_built": []}
         running = {**done, "status": "in_progress", "conclusion": None}
         self.assertEqual(self._select(running, jobs, [SERVICE]), nothing)
         self.assertEqual(self._select(done, jobs[:2], [SERVICE]), nothing)  # no contract job
@@ -674,7 +674,24 @@ class ResolveReconcileSourceTest(unittest.TestCase):
         run = self.run_record(42, self.OLDER, "2026-12-25T17:18:14Z", event="workflow_dispatch")
         with patch.object(MODULE, "RECONCILE_REQUEST_BUDGET", 1):
             verdict = self._select(run, job_fixture()["jobs"][:3], [SERVICE])
-        self.assertEqual(verdict, {"proven": [], "unproven": [], "not_reached": [SERVICE]})
+        self.assertEqual(verdict["not_reached"], [SERVICE])
+        self.assertEqual(verdict["proven"] + verdict["unproven"], [])
+
+    def test_candidate_selection_reports_a_set_aside_service_as_not_reached(self):
+        """Set aside for using too much time is not the same as searched and found absent."""
+        other = "openbank-anacredit-service"
+        third = "openbank-ledger-service"
+        run = self.run_record(44, self.OLDER, "2026-12-25T17:18:14Z", event="workflow_dispatch")
+        verdict = self._select(
+            run,
+            job_fixture()["jobs"][:3],
+            [SERVICE, other, third],
+            _is_starving=lambda name, *_a: name == other,
+        )
+        self.assertEqual(
+            verdict,
+            {"proven": [SERVICE], "unproven": [third], "not_reached": [other], "not_built": []},
+        )
 
     def test_candidate_selection_never_searches_for_a_module_services_ci_cannot_build(self):
         """One such module read the jobs of every past run and starved the whole fleet."""
@@ -690,9 +707,12 @@ class ResolveReconcileSourceTest(unittest.TestCase):
 
         modules = {"_gradle_module_dirs": lambda *_a, **_k: frozenset({SERVICE})}
         verdict = self._select(run, jobs, [renderer, SERVICE], _resolve_sources=spy, **modules)
-        self.assertEqual(verdict, {"proven": [SERVICE], "unproven": [renderer], "not_reached": []})
+        self.assertEqual(
+            verdict,
+            {"proven": [SERVICE], "unproven": [], "not_reached": [], "not_built": [renderer]},
+        )
         self.assertEqual(asked, [[SERVICE]])
-        self.assertEqual(self._select(run, jobs, [renderer], **modules)["unproven"], [renderer])
+        self.assertEqual(self._select(run, jobs, [renderer], **modules)["not_built"], [renderer])
 
     def test_candidate_selection_refuses_to_guess_when_the_api_fails(self):
         with (

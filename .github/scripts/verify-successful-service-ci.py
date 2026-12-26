@@ -1143,18 +1143,19 @@ def select_reconcile_candidates(
     proof except the Pact version, which needs broker credentials the caller does not have. It
     only chooses what to build: the gate repeats the whole proof, so a wrong "proven" costs a
     build and never a deploy. "not_reached" means the search did not finish, not that the
-    evidence is absent. A failure to read the evidence raises, like the resolver.
+    evidence is absent; "not_built" names modules Services CI has no build job for, whose
+    evidence can never exist. A failure to read the evidence raises, like the resolver.
     """
     global _METER
     meter = _METER = RequestMeter()
     unproven: list[str] = []
     not_reached: list[str] = []
-    # Services CI has no build job for a module without a Gradle build, so its evidence never
-    # exists. Its own tree rarely moves, so searching for it reads the jobs of every past run
-    # and used up the whole budget for the other members (226 requests for one such module).
+    # Services CI has no build job for a module without a Gradle build. Its own tree rarely
+    # moves, so searching for it reads the jobs of every past run and used up the whole budget
+    # for the other members (226 requests for one such module).
     modules = _gradle_module_dirs(tip_sha, None)
     searchable = [name for name in services if not modules or name in modules]
-    unproven.extend(name for name in services if name not in searchable)
+    not_built = sorted(set(services) - set(searchable))
     resolved: dict[str, dict[str, str | int]] = {}
     try:
         if searchable:
@@ -1164,11 +1165,16 @@ def select_reconcile_candidates(
     except UnresolvedServicesError as exc:
         resolved = exc.resolved
         not_reached = sorted(exc.not_searched)
-        unproven.extend(set(exc.missing) - set(not_reached))
+        unproven = sorted(set(exc.missing) - set(not_reached))
     finally:
         _METER = None
     print(f"reconcile candidate check used {meter.used} API requests", file=sys.stderr)
-    return {"proven": sorted(resolved), "unproven": sorted(unproven), "not_reached": not_reached}
+    return {
+        "proven": sorted(resolved),
+        "unproven": unproven,
+        "not_reached": not_reached,
+        "not_built": not_built,
+    }
 
 
 def _resolve_sources(

@@ -331,14 +331,16 @@ if os.environ.get("STUB_RC", "0") != "0":
     sys.exit(int(os.environ["STUB_RC"]))
 proven = [s for s in asked if s in os.environ.get("STUB_PROVEN", "").split()]
 late = [s for s in asked if s in os.environ.get("STUB_NOT_REACHED", "").split()]
-rest = [s for s in asked if s not in proven + late]
+never = [s for s in asked if s in os.environ.get("STUB_NOT_BUILT", "").split()]
+rest = [s for s in asked if s not in proven + late + never]
 if os.environ.get("STUB_DROP"):
     rest = rest[1:]
-print(json.dumps({"proven": proven, "unproven": rest, "not_reached": late}))
+print(json.dumps({"proven": proven, "unproven": rest, "not_reached": late, "not_built": never}))
 STUB
 export STUB_ASKED="$WORK/ev-asked"
 ev_probe() {
-  RECONCILE_REQUIRE_CI_EVIDENCE=true RECONCILE_SERVICES='' RECONCILE_TICK=0 \
+  : > "$WORK/ev-out"
+  RECONCILE_OUTPUT="$WORK/ev-out" RECONCILE_REQUIRE_CI_EVIDENCE=true RECONCILE_SERVICES='' RECONCILE_TICK=0 \
     bash "$EV/auto-deploy-reconcile-lag.sh" "$WORK/prio" 2>"$WORK/ev-err" | jq -c .
 }
 # prio: stale-svc ranks first, then release-svc, then lib-svc. With one slot stale-svc
@@ -359,6 +361,14 @@ GOT_EV="$(STUB_PROVEN='openbank-release-svc openbank-stale-svc' RECONCILE_MAX=1 
 GOT_EV="$(STUB_PROVEN='' ev_probe)"
 [ "$GOT_EV" = '[]' ] && grep -q '::warning::reconcile: 3 service(s) are behind main' "$WORK/ev-err" \
   || fail "no evidence anywhere builds nothing and warns" '[] plus a warning' "$GOT_EV $(cat "$WORK/ev-err")"
+[ "$(cat "$WORK/ev-out")" = 'evidence_pending=true' ] \
+  || fail "stale services with nothing to offer set evidence_pending" 'evidence_pending=true' "$(cat "$WORK/ev-out")"
+# A module Services CI never builds is not promised evidence that cannot come.
+GOT_EV="$(STUB_PROVEN=openbank-lib-svc STUB_NOT_BUILT=openbank-stale-svc ev_probe)"
+[ "$GOT_EV" = '["openbank-lib-svc"]' ] && [ ! -s "$WORK/ev-out" ] \
+  && grep -q 'reconcile skipped openbank-stale-svc: Services CI does not build it' "$WORK/ev-err" \
+  && ! grep -q 'openbank-stale-svc: no finished' "$WORK/ev-err" \
+  || fail "a module without a CI build gets its own reason" 'Services CI does not build it' "$GOT_EV $(cat "$WORK/ev-err")"
 # Not reached is unknown: offered when nothing is proven, never ahead of a proven service.
 GOT_EV="$(STUB_NOT_REACHED=openbank-stale-svc ev_probe)"
 [ "$GOT_EV" = '["openbank-stale-svc"]' ] \
@@ -366,6 +376,12 @@ GOT_EV="$(STUB_NOT_REACHED=openbank-stale-svc ev_probe)"
 GOT_EV="$(STUB_PROVEN=openbank-lib-svc STUB_NOT_REACHED=openbank-stale-svc RECONCILE_MAX=1 ev_probe)"
 [ "$GOT_EV" = '["openbank-lib-svc"]' ] \
   || fail "a proven service goes before an unsearched one" '["openbank-lib-svc"]' "$GOT_EV"
+# ...but it gets the slots the proven ones leave free, so it cannot wait forever.
+GOT_EV="$(STUB_PROVEN=openbank-lib-svc STUB_NOT_REACHED='openbank-stale-svc openbank-release-svc' RECONCILE_MAX=2 ev_probe)"
+[ "$GOT_EV" = '["openbank-lib-svc","openbank-stale-svc"]' ] \
+  || fail "unsearched services fill the free slots, in rank order" '["openbank-lib-svc","openbank-stale-svc"]' "$GOT_EV"
+grep -q 'reconcile deferred .*: openbank-release-svc' "$WORK/ev-err" \
+  || fail "an unsearched service past the cap is deferred, not lost" 'deferred openbank-release-svc' "$(cat "$WORK/ev-err")"
 # Evidence that cannot be read, or an answer that loses a service, changes nothing.
 for broken in STUB_RC=1 STUB_RC=4 STUB_DROP=1; do
   GOT_EV="$(export "${broken?}"; STUB_PROVEN=openbank-lib-svc RECONCILE_MAX=1 ev_probe)"
@@ -390,7 +406,9 @@ image: repo/openbank-lib-svc:sandbox-${TIP}
 # never re-drive a service on every schedule tick.
 # formerly openbank-stale-svc:sandbox-${C0}
 EOF
-GOT2="$(bash "$PROBE" "$WORK/gitops")"
+: > "$WORK/ev-out"
+GOT2="$(RECONCILE_OUTPUT="$WORK/ev-out" RECONCILE_REQUIRE_CI_EVIDENCE=true bash "$PROBE" "$WORK/gitops")"
+[ ! -s "$WORK/ev-out" ] || fail "up to date must not report pending evidence" 'no output' "$(cat "$WORK/ev-out")"
 if [ "$(jq -c . <<< "$GOT2")" != "[]" ]; then
   echo "FAIL: current pins, including a manual-refresh tag, must not lag (would loop). got: $GOT2"
   exit 1
