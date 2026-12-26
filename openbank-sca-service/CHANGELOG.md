@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.26.0](https://github.com/JiRaska/open-bank-oss/compare/sca-service-v0.25.0...sca-service-v0.26.0) (2026-12-26)
+
+
+### Features
+
+* **sca:** compare persons in the operator approval store ([#20578](https://github.com/JiRaska/open-bank-oss/issues/20578)) ([9ed6369](https://github.com/JiRaska/open-bank-oss/commit/9ed6369fde3cc7b8662da26790b9d89aa5ebcc12)), refs [#15724](https://github.com/JiRaska/open-bank-oss/issues/15724)
+
 ## [0.25.0](https://github.com/JiRaska/open-bank-oss/compare/sca-service-v0.24.2...sca-service-v0.25.0) (2026-12-26)
 
 
