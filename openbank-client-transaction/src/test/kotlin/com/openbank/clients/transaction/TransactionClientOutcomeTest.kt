@@ -7,6 +7,7 @@ package com.openbank.clients.transaction
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.openbank.clients.transaction.api.TransactionsApi
 import com.openbank.clients.transaction.model.TransactionResponse
 import com.sun.net.httpserver.HttpServer
 import io.mockk.every
@@ -33,6 +34,7 @@ import java.io.InputStream
 import java.lang.reflect.Type
 import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -97,6 +99,39 @@ class TransactionClientOutcomeTest {
         assertThat(result.status).isEqualTo(201)
         assertThat(result.body).isNull()
         assertThat(result.bodyError).isNotNull()
+    }
+
+    @Test
+    fun `search asks for one account by booking date and page, and for nothing else`() {
+        val api = mockk<TransactionsApi>()
+        val account = UUID.randomUUID()
+        val from = LocalDate.of(2026, 1, 1)
+        val to = LocalDate.of(2026, 1, 31)
+        status = 200
+        body = """{"data":[]}"""
+        every {
+            api.searchTransactions(
+                accountId = account,
+                iban = null,
+                bban = null,
+                referenceNumber = null,
+                endToEndId = null,
+                counterparty = null,
+                status = null,
+                type = null,
+                dateFrom = from,
+                dateTo = to,
+                amountMin = null,
+                amountMax = null,
+                limit = 20,
+                offset = 40,
+            )
+        } returns post()
+
+        val result = TransactionClient(api).search(account, from, to, limit = 20, offset = 40)
+            .await().indefinitely() as TransactionCallOutcome.HttpSuccess
+
+        assertThat(result.body?.data).isEmpty()
     }
 
     @Test

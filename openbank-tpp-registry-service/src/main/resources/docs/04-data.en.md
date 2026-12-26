@@ -70,12 +70,13 @@ Indexes: `idx_tpp_outbox_status_created_at(status, created_at ASC)` (drain order
 | V5 | `V5__tpp_outbox_claimed_at.sql` | `tpp_outbox.claimed_at` for the atomic `FOR UPDATE SKIP LOCKED` claim | `ALTER TABLE tpp_outbox DROP COLUMN claimed_at;` |
 | V6 | `V6__tpp_entries_entry_uuid.sql` | `tpp_entries.entry_uuid` — the domain id, distinct from the internal BIGSERIAL PK (#2340) | `ALTER TABLE tpp_entries DROP COLUMN entry_uuid;` |
 | V7 | `V7__tpp_entries_seq_past_seeded_rows.sql` | `setval` on `tpp_entries_seq` past V1's seeded ids — without it the first registration collides on `tpp_entries_pkey` and answers 500 (#4007) | `SELECT setval('tpp_entries_seq', 1, false);` |
+| V11 | `V11__sandbox_tpps_by_certificate_identifier.sql` | two synthetic TPPs under the identifier a PSD2 certificate carries (#15016) | `DELETE FROM tpp_entries WHERE tpp_id IN ('PSDCZ-CNB-SANDBOX001', 'PSDCZ-CNB-SANDBOX002');` |
 
 > **Note:** there is no `V2` in the tree (migration history skips it). The V4 comment documents the cross-service pattern (same defect fixed for party V6 and notification V4/V5): `BIGSERIAL` alone only creates `<table>_id_seq`, but Panache expects `<table>_seq`.
 
 ### Seed data (V1)
 
-Three sandbox/test TPPs are inserted for local/dev: `CZ-CNB-SANDBOX-001` (AISP,PISP), `CZ-CNB-TEST-AISP` (AISP), `CZ-CNB-TEST-PISP` (PISP) — all `ACTIVE`, country `CZ`, NCA `CNB`.
+Three sandbox/test TPPs are inserted for local/dev: `CZ-CNB-SANDBOX-001` (AISP,PISP), `CZ-CNB-TEST-AISP` (AISP), `CZ-CNB-TEST-PISP` (PISP) — all `ACTIVE`, country `CZ`, NCA `CNB`. V11 adds `PSDCZ-CNB-SANDBOX001` (AISP,PISP) and `PSDCZ-CNB-SANDBOX002` (AISP), the format that psd2-service reads from a certificate.
 
 > These three take ids 1..3 from the implicit `tpp_entries_id_seq`, while Panache allocates from `tpp_entries_seq`, which V4 created starting at 1. Until V7 that made the FIRST registration through the API a guaranteed `duplicate key value violates unique constraint "tpp_entries_pkey"` → 500. Nobody had hit it: measured on the sandbox 2026-08-16, `tpp_entries_seq` read `last_value = 1, is_called = f` — never called, so no registration had ever been attempted in a deployed environment (#4007).
 

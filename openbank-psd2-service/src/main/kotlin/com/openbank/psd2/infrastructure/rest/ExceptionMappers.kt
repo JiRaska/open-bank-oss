@@ -4,6 +4,9 @@
 
 package com.openbank.psd2.infrastructure.rest
 
+import com.openbank.psd2.application.port.out.UpstreamUnavailableException
+import com.openbank.psd2.application.usecase.AccessExceededException
+import com.openbank.psd2.application.usecase.ConsentExpiredException
 import com.openbank.psd2.application.usecase.ConsentNotFoundException
 import com.openbank.psd2.application.usecase.ConsentUnauthorizedException
 import com.openbank.psd2.application.usecase.InvalidPaymentProductException
@@ -12,6 +15,7 @@ import com.openbank.psd2.application.usecase.TppNotAuthorizedException
 import jakarta.ws.rs.core.Response
 import jakarta.ws.rs.ext.ExceptionMapper
 import jakarta.ws.rs.ext.Provider
+import org.jboss.logging.Logger
 
 private fun tppMsg(category: String, code: String, text: String) =
     mapOf("tppMessages" to listOf(mapOf("category" to category, "code" to code, "text" to text)))
@@ -26,6 +30,31 @@ class ConsentNotFoundMapper : ExceptionMapper<ConsentNotFoundException> {
 class ConsentUnauthorizedMapper : ExceptionMapper<ConsentUnauthorizedException> {
     override fun toResponse(e: ConsentUnauthorizedException): Response =
         Response.status(401).entity(tppMsg("ERROR", "CONSENT_INVALID", e.message ?: "Unauthorized")).build()
+}
+
+@Provider
+class ConsentExpiredMapper : ExceptionMapper<ConsentExpiredException> {
+    override fun toResponse(e: ConsentExpiredException): Response = Response.status(Response.Status.UNAUTHORIZED)
+        .entity(tppMsg("ERROR", "CONSENT_EXPIRED", e.message ?: "Consent expired")).build()
+}
+
+@Provider
+class AccessExceededMapper : ExceptionMapper<AccessExceededException> {
+    override fun toResponse(e: AccessExceededException): Response = Response.status(Response.Status.TOO_MANY_REQUESTS)
+        .entity(tppMsg("ERROR", "ACCESS_EXCEEDED", e.message ?: "Access exceeded")).build()
+}
+
+/** Fail closed and say so: the TPP may retry, and must not read an outage as an answer about the PSU. */
+@Provider
+class UpstreamUnavailableMapper : ExceptionMapper<UpstreamUnavailableException> {
+    private val log = Logger.getLogger(UpstreamUnavailableMapper::class.java)
+
+    override fun toResponse(e: UpstreamUnavailableException): Response {
+        log.warnf(e.cause, "XS2A request refused: %s", e.message)
+        return Response.status(Response.Status.SERVICE_UNAVAILABLE)
+            .entity(tppMsg("ERROR", "SERVICE_UNAVAILABLE", "The service is temporarily unavailable"))
+            .build()
+    }
 }
 
 @Provider

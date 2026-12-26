@@ -13,19 +13,19 @@ Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 
 The PSD2/XS2A facade exposed to **external Third Party Providers** (TPPs): AIS (account information,
 P1) and PIS (payment initiation, P2). It is the bank's *only* internet-facing API for third parties,
 so it is the primary external attack surface. It does **not** hold the ledger or move money itself —
-PIS delegates value transfer to `transaction-service` (a gated money-path service) and consent checks
-to `consent-service`. This service is therefore *money-path-adjacent*: it authorises and shapes
+PIS is not connected to a payment rail yet and refuses with `503` (#15016); consent checks go to
+`consent-service`. This service is therefore *money-path-adjacent*: it authorises and shapes
 requests, but the irreversible action lives downstream.
 
 ## 2. Data flow (DFD)
 
 ```
-[External TPP] --(eIDAS QWAC mTLS + X-TPP-ID)--> (REST /v1/consents, /v1/accounts, /v1/payments) --> [openbank-psd2-service]
+[External TPP] --(eIDAS QWAC mTLS)--> (REST /v1/consents, /v1/accounts, /v1/payments) --> [openbank-psd2-service]
                                                                                                           |
                                             EidasMtlsFilter (QWAC + AISP/PISP role via tpp-registry)      |
                                                                                                           +--> [consent-service]   (validateConsent)
-                                                                                                          +--> [transaction-service] (initiatePayment — money path)
-                                                                                                          +--> [account/balance] (AIS reads)
+                                                                                                          +--> [transaction-service] (history search, AIS)
+                                                                                                          +--> [account-service] (accounts, balances)
 ```
 
 - **External entities:** TPPs (AISP/PISP), the eIDAS trust chain, downstream consent/transaction/account services.
@@ -34,8 +34,9 @@ requests, but the irreversible action lives downstream.
 
 ## 3. Authn/Authz
 
-- **TPP authentication:** eIDAS **QWAC** (mTLS) terminated at ingress; `EidasMtlsFilter` requires
-  `X-TPP-ID`/`SSL-CLIENT-S-DN` and calls `tpp-registry` to confirm the TPP is authorised for the role.
+- **TPP authentication:** eIDAS **QWAC** (mTLS) terminated by this service's own listener, which
+  verifies the certificate against its trust store. `EidasMtlsFilter` takes the PSD2
+  `organizationIdentifier` from that certificate, reads no identity header, and calls `tpp-registry` to confirm the TPP is authorised for the role.
 - **Role gate:** path `/payments` ⇒ **PISP**, everything else ⇒ **AISP** (deny-by-default; registry
   circuit-open ⇒ 503, never fail-open).
 - **Consent gate:** AIS data calls require a valid `Consent-ID`; PIS requires a consent that authorises
@@ -47,12 +48,12 @@ requests, but the irreversible action lives downstream.
 
 | Threat | Vector | Mitigation |
 |---|---|---|
-| **S**poofing | Forged/lifted TPP identity | eIDAS QWAC mTLS + tpp-registry authorisation per request; role-scoped |
+| **S**poofing | Forged/lifted TPP identity | Identity only from the client certificate the listener verified (`QwacTppIdentitySource`), so a proxy must pass TLS through; tpp-registry authorisation per request; role-scoped. `TppCertificateIdentityIT` sends spoofed identity headers over HTTP and TLS and asserts that nothing is read |
 | **T**ampering | Alter amount/creditor in a payment in flight | TLS in transit; server-validated instruction; idempotency key (`X-Request-ID` / bespoke `Idempotency-Key`) bound to a request fingerprint — same key + different payment/consent is 409, not a replay (#10916); downstream transaction-service is authoritative; **QSEAL `Digest`+`Signature` verification** (`QsealSignatureFilter` / `QsealVerifier`, P4) binds the body and signing string per message |
 | **R**epudiation | TPP denies initiating a payment | AuditEvent + `X-Request-ID` correlation + SCA evidence (sca-service, ADR-0021); **QSEAL signature** over the request gives per-message non-repudiation (P4, advisory→enforce) |
-| **I**nfo disclosure | Account/transaction harvesting across consents | Per-`Consent-ID` scoping; AISP role; reads are owner/consent-bounded; amounts rendered without added precision |
+| **I**nfo disclosure | Account/transaction harvesting across consents | Per-`Consent-ID` scoping; AISP role; the consent must name this TPP as grantee, the account must be in its IBAN list and belong to the consenting party, and consent-service validates the scope for that IBAN; amounts rendered without added precision |
 | **I**nfo disclosure | Error bodies / metrics leak PII | Berlin `tppMessages` carry codes not PII; `/q/metrics` cluster-internal, low-cardinality (ADR-0077/0079) — no IBAN/amount/payment-id labels |
-| **D**oS | Initiation/AIS flooding from a TPP | Idempotency replay; consent `frequencyPerDay` cap; ingress rate limit; registry circuit breaker |
+| **D**oS | Initiation/AIS flooding from a TPP | Idempotency replay; four AIS accesses per consent and resource in 24 h (100 with the PSU stated present), counted atomically in PostgreSQL; ingress rate limit; registry circuit breaker |
 | **E**oP | AISP initiates a payment, or consent reused beyond scope | Distinct PISP role on `/payments`; consent validated for the specific action+debtor before initiation |
 
 ## 5. Residual risks / assumptions
@@ -78,6 +79,14 @@ requests, but the irreversible action lives downstream.
 
 ## 6. Change log
 
+- **2026-12-24** — Account and transaction reads use the providers' private-CA mTLS listeners (8443) with psd2-service's own client certificate, not plain HTTP (#15016).
+
+- **2026-12-24** — **AIS reads the real services; no stub is left in the service (#15016).** Accounts and balances come from account-service and transactions from transaction-service, as psd2's own principal `service-account-openbank-psd2` (`ROLE_API`; OPA grants it `account.read` and `transaction.search` by name and nothing else).
+  - **S**poofing: the TPP is identified by the verified client certificate and by nothing else. Without a TLS listener and a trust store of accepted issuers every XS2A call is `401 CERTIFICATE_MISSING`. The trust store decides who may issue a TPP identity: it must hold QWAC issuers only. A workload certificate carries no PSD2 identifier and names no TPP. Not checked yet: certificate revocation (OCSP/CRL) and the roles in the PSD2 QCStatement; tpp-registry status and roles decide instead.
+  - **I**nfo disclosure: every read, including consent `GET`/status, now requires that the consent was given to the calling TPP. A foreign consent, an unknown one and an account outside the consent give one and the same `401 CONSENT_INVALID`, so the API does not confirm what exists. The account must be named by IBAN in the consent and belong to the party that gave it.
+  - **D**oS / RTS Art. 36(5)(b): four accesses per consent and resource in 24 hours without the PSU, recorded in `ais_access` in the same transaction that counts them. A transaction-list cursor is random, bound to consent, TPP and account, and carries its own window, so it cannot widen a read. One atomic `DELETE … RETURNING` spends it, so a replay or a concurrent second use fails; a read that failed upstream puts it back with its original expiry. The expiry is set when the list is opened (15 minutes) and copied to later pages, and entries initiated after that are left out, so paging is no way to poll without using accesses.
+  - **T**ampering / integrity: the empty-list, `UNKNOWN`, `PDNG` and `ACSC` fallbacks and stubs are gone. An upstream without an authoritative answer is `503`. Payment initiation, payment status and consent create/revoke refuse with `503` until they are connected; before this a payment could be reported without money moving.
+  - Residual: `PSU-IP-Address` is the TPP's own statement, by regulation, and nothing here can verify it. It must be a literal IP address (`400` otherwise, no name lookup), and accesses that carry it are recorded and stop at 100 per consent and resource in 24 hours. A dishonest TPP can therefore make up to 100 unattended reads instead of four; `ais_access.psu_present` is the evidence. The 90-day limit on history without a fresh SCA (RTS Art. 10) is not enforced. psd2's principal can technically read any account, so the consent check in this service is the control; a compromised psd2 pod is bounded by read-only grants. Offset paging can repeat an entry initiated at the same instant as the last one delivered.
 - **2026-10-29** — **Registry denial no longer reported as an outage (#12695).** `TppAuthorizationGuard` let tpp-registry's documented business denial (HTTP 403 with an `authorized:false` result body) escape as an exception, so an unauthorised TPP got `503` instead of `401 CERTIFICATE_INVALID` and the denial also counted against the registry circuit breaker. The guard now translates only a 403 whose body is a well-formed denial for the same `tppId`; any other status, a malformed 403 or a transport failure still throws and keeps the fail-closed `503`. No access is widened: a denial remains a refusal, and an ambiguous answer is never read as authorisation. The registry's free-text `reason` is logged server-side only: the TPP-facing `CERTIFICATE_INVALID` text is fixed (`EidasMtlsFilterTest`, planted reason asserted absent), and the 403 body read is capped at 16 KiB, oversize counted as malformed (still 503). Covered by `TppAuthorizationGuardTest` (red on the old code) and `TppAuthorizationRestClientIT`.
 - **2026-10-08** — **CZK-only `domestic-cz` initiation (#12185).** Both the bespoke and Berlin PIS entry points reject another currency with `400 FORMAT_ERROR` before an idempotency marker, consent lookup or downstream payment call; the use case repeats the guard for non-HTTP callers. Risk class: payment-instruction integrity at the external TPP boundary. A refused request leaves its key available for a corrected CZK retry. The Berlin v1 body schema remains broad and the transaction client remains a stub (#1500), so the runtime guard and its HTTP tests are the evidence for the currency rule. Rollback would reaccept unsupported currencies and must be coordinated with the CZK-only domestic rail.
 
@@ -167,8 +176,8 @@ requests, but the irreversible action lives downstream.
   Read-only + consent reuse, no money path. Extended `EidasMtlsFilter` to gate `v1/`. Risk class =
   **confidentiality**, mitigated by per-consent scoping.
 
-- **2026-09-26** — **`sanitizeForLog` de-duplication (#10937), no behavior change.** `StubClients.kt`
-  (outbound client edge), `EidasMtlsFilter.kt` and `QsealSignatureFilter.kt` (inbound REST surface)
+- **2026-09-26** — **`sanitizeForLog` de-duplication (#10937), no behavior change.** The outbound
+  client adapters, `EidasMtlsFilter.kt` and `QsealSignatureFilter.kt` (inbound REST surface)
   drop their locally-copied `String?.sanitizeForLog()` helper for the single shared implementation in
   `openbank-libs-domain`. The function only replaces CR/LF with `_` (log-forging / CWE-117
   mitigation) — there is no length cap in either the shared function or the copies it replaces; an

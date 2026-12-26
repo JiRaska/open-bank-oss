@@ -371,6 +371,7 @@ openbao:
     - keycloak/party-service
     - keycloak/pension-fund-service
     - keycloak/pension-service
+    - keycloak/psd2-service
     - keycloak/sdd-service
     - keycloak/sepa-instant
     - keycloak/sepa-payment

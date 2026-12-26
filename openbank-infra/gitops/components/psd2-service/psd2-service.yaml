@@ -27,7 +27,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-psd2-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "e9423e0f5b32086b"
+        openbank.tech/policy-checksum: "1fc89dc79f6565db"
       labels: {app.kubernetes.io/name: psd2-service, app.kubernetes.io/part-of: psd2}
     spec:
       securityContext:
@@ -96,6 +96,19 @@ spec:
                   name: psd2-service-oidc
                   key: OIDC_CLIENT_SECRET
                   optional: false
+            # #15016: psd2-service's OWN Keycloak client (openbank-psd2, ROLE_API only) for the AIS
+            # reads - the named oidc-client `m2m`. optional: false so an unseeded Vault entry is a
+            # loud CreateContainerConfigError. Provision the client (runbook 0009) BEFORE this syncs.
+            - name: OIDC_M2M_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: psd2-service-m2m-oidc
+                  key: OIDC_M2M_CLIENT_SECRET
+                  optional: false
+            - name: ACCOUNT_SERVICE_URL
+              value: https://account-service.accounts.svc:8443
+            - name: TRANSACTION_SERVICE_URL
+              value: https://transaction-service.payments.svc:8443
             # eIDAS QSEAL message signing stays advisory in the sandbox (no TPP certs / truststore).
             - name: OPENBANK_PSD2_QSEAL_ENFORCE
               value: "false"
@@ -144,6 +157,9 @@ spec:
               readOnly: true
             - name: kafka-truststore
               mountPath: /mnt/kafka-truststore
+              readOnly: true
+            - name: upstream-tls
+              mountPath: /mnt/upstream-tls
               readOnly: true
           resources:
             requests: {cpu: 250m, memory: 430Mi}
@@ -223,6 +239,9 @@ spec:
           emptyDir: {}
         - name: opa-tmp
           emptyDir: {}
+        - name: upstream-tls
+          secret:
+            secretName: psd2-service-client-tls
         - name: opa-bundle
           configMap:
             name: psd2-opa-bundle

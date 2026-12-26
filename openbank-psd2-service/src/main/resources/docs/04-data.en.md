@@ -2,56 +2,46 @@
 
 ## Storage posture
 
-`openbank-psd2-service` owns **no business data**. Per its governance manifest the primary datastore is *PostgreSQL* (`databaseName: openbank_psd2`) and the data-lineage role is *consumer*. The only persisted table is the **transactional outbox** used to publish asynchronous notifications to Kafka; Redis backs the idempotency store on top of that. All domain data (accounts, balances, transactions, consents, payments) lives in the owning services and is read on demand:
+`openbank-psd2-service` owns **no business data**. Accounts and balances are read from `account-service`, transactions from `transaction-service` and consents from `consent-service`, on demand. Its database `openbank_psd2` (PostgreSQL, `dataClassification: confidential`) holds only what it needs to keep the AIS access limit; Redis holds the idempotency store.
 
-- accounts / balances / transactions → `account-service`
-- consents → `consent-service`
-- payment status → `transaction-service`
-
-There are no business tables; the service uses Hibernate Reactive (Panache) only for the outbox entity. Flyway owns the schema — three migrations (`V1__create_psd2_outbox.sql`, `V2__hibernate_sequences.sql`, `V3__psd2_outbox_claimed_at.sql`) — and the tables live in the `public` schema of `openbank_psd2`. (`databaseName: openbank_psd2`, `dataClassification: confidential`.)
-
-## Outbox schema
+## Schema
 
 ```mermaid
 erDiagram
-  PSD2_OUTBOX {
-    bigint id PK
-    uuid event_id UK
-    uuid aggregate_id
-    varchar event_type "≤128"
-    text payload "serialized event JSON"
-    varchar status "PENDING|SENT|FAILED"
-    integer attempt_count "default 0"
-    timestamptz sent_at
-    text last_error
-    timestamptz created_at "default NOW()"
-    timestamptz updated_at "default NOW()"
+  AIS_ACCESS {
+    uuid id PK
+    uuid consent_id
+    varchar tpp_id
+    varchar resource "accounts, balances:id, transactions:id"
+    boolean psu_present
+    timestamptz accessed_at "database clock"
+  }
+  AIS_TRANSACTION_PAGE {
+    uuid cursor PK
+    uuid consent_id
+    varchar tpp_id
+    uuid account_id
+    date date_from
+    date date_to
+    varchar booking_status
+    integer page_size
+    integer next_offset
+    timestamptz not_after
+    timestamptz expires_at "15 minutes"
   }
 ```
 
-Status lifecycle (`Psd2OutboxStatus`): `PENDING → SENT` on a successful Kafka publish, `PENDING → FAILED` on error (with `last_error` recorded). The dispatcher reads processable rows in batches of 25 every 5 s.
+- `ais_access`: one row per AIS access. At most four rows without the PSU present may fall into any 24 hours for one consent and one resource, and at most 100 with the PSU present. The count and the insert happen in one transaction under an advisory lock, so parallel requests cannot exceed the limit. A read that fails removes its row.
+- `ais_transaction_page`: where a transaction list continues. A cursor works once, and only for the consent, TPP and account it was issued for. Its expiry is set when the list is opened and copied to later pages. `not_after` keeps entries that arrive later out of the list. A continuation is not a new access.
 
 ## Migrations
 
-Flyway, immutable forward-only scripts:
-
-| Script | What it does |
-|---|---|
-| `V1__create_psd2_outbox.sql` | Table `psd2_outbox` + indexes `idx_psd2_outbox_status_created_at` (status, created_at ASC) and `idx_psd2_outbox_aggregate_id` |
-| `V2__hibernate_sequences.sql` | `CREATE SEQUENCE psd2_outbox_seq INCREMENT BY 50` — required because Panache allocates ids from `<table>_seq` while the table uses `BIGSERIAL`; without it every INSERT fails with `relation "psd2_outbox_seq" does not exist`. Rollback: `DROP SEQUENCE psd2_outbox_seq;` |
-
-There is a CI gate (`hibernate-sequence-guard`) that protects the V2 sequence convention.
-
-## Indexes
-
-- `psd2_outbox(event_id)` — UNIQUE, dedup of emitted events.
-- `psd2_outbox(status, created_at ASC)` — dispatcher poll for `PENDING` rows oldest-first.
-- `psd2_outbox(aggregate_id)` — lookups by aggregate.
+Flyway, immutable forward-only scripts. `V1` to `V4` built a transactional outbox that `V5` removed again (#8510); `V6__ais_access_ledger.sql` creates the two tables above. Rollback is in the script header.
 
 ## Retention
 
 - **Governance retention policy:** 5 years (`retentionPolicy: 5 years`), reflecting the PSD2/AML evidentiary horizon for the events this facade emits.
-- **Outbox rows:** operationally short-lived — once `SENT`, rows are kept only for troubleshooting/replay and can be pruned. (No automated purge job is present in the current code; see [05 — Operations](./05-operations.md).)
+- **Access rows:** only the last 24 hours decide anything; older rows are evidence of access. There is no automated purge yet. Expired cursors are deleted when the next one is issued for the same consent.
 
 ## PII handling
 
@@ -59,12 +49,10 @@ This service does not store account holders' PII. PII transits the service in fl
 
 | Data in flight | Classification | Handling |
 |---|---|---|
-| IBAN (debtor / creditor) | PII (direct identifier) | masked in logs — the stub transaction client logs only `****<last4>`; never logged in full |
+| IBAN (debtor / creditor) | PII (direct identifier) | never logged |
 | `creditorName`, address | PII | not logged at INFO |
 | `Consent-ID`, `tppId` | identifiers | logged for traceability |
 | account/balance/transaction payloads | confidential | passed through, not persisted |
-
-The outbox `payload` may contain confidential event data; it is retained transiently and protected by the same in-cluster controls as the rest of the platform.
 
 ## GDPR note
 

@@ -4,6 +4,7 @@
 
 package com.openbank.psd2.infrastructure.rest
 
+import com.openbank.psd2.application.port.`in`.AccountBalances
 import com.openbank.psd2.application.port.`in`.AccountInformationUseCase
 import com.openbank.psd2.application.port.`in`.GetAccountsQuery
 import com.openbank.psd2.application.port.`in`.GetBalancesQuery
@@ -84,7 +85,8 @@ class AisResourceTest {
         val balances = listOf(
             ObBalance(ObAmount("CZK", BigDecimal("10.00")), "closingBooked", null, null),
         )
-        coEvery { ais.getBalances(GetBalancesQuery("consent-1", "tpp-1", "acc-1")) } returns balances
+        coEvery { ais.getBalances(GetBalancesQuery("consent-1", "tpp-1", "acc-1")) } returns
+            AccountBalances("CZ-IBAN", balances)
 
         val response = resource.getBalances("acc-1", "consent-1", ctxWithTpp("tpp-1"))
 
@@ -94,7 +96,7 @@ class AisResourceTest {
 
         @Suppress("UNCHECKED_CAST")
         val account = body["account"] as Map<String, Any?>
-        assertThat(account["iban"]).isEqualTo("acc-1")
+        assertThat(account["iban"]).isEqualTo("CZ-IBAN")
         assertThat(body["balances"]).isEqualTo(balances)
     }
 
@@ -120,7 +122,7 @@ class AisResourceTest {
                         afterCursor = null,
                     ),
                 )
-            } returns TransactionPage(booked = emptyList(), pending = emptyList(), nextCursor = null)
+            } returns TransactionPage(iban = "CZ-IBAN", booked = emptyList(), pending = emptyList(), nextCursor = null)
 
             val response = resource.getTransactions(
                 "acc-1",
@@ -154,7 +156,7 @@ class AisResourceTest {
                     afterCursor = "cur-1",
                 ),
             )
-        } returns TransactionPage(booked = emptyList(), pending = emptyList(), nextCursor = "cur-2")
+        } returns TransactionPage(iban = "CZ-IBAN", booked = emptyList(), pending = emptyList(), nextCursor = "cur-2")
 
         val response = resource.getTransactions(
             "acc-1",
