@@ -612,3 +612,20 @@ Behind `openbank.edge.payee-verification.enforce`, off by default.
   `openbank_edge_payee_verification_total`.
 - **Residual.** Domestic CZK, SWIFT and standing orders are not covered.
   Tests: `PayeeVerificationIT`, `PayeeVerificationTest`.
+
+## Public app version policy
+
+- **Exposure.** `GET /customer/v1/app/version-policy` needs no token. It answers the same configured
+  values to every caller, calls no upstream and logs nothing. A request that does carry a customer token
+  passes the rate limit and the closed-party check like on every route. It adds no other public path;
+  `AppVersionPolicyIT` checks its neighbours.
+- **Denial of service.** The gateway limits requests per client address, as for the other public routes.
+  The answer is built from memory and may be cached for five minutes.
+- **Lockout by configuration.** A minimum set too high keeps customers out of the app. A malformed value,
+  or a minimum without the latest version or above it, stops the new pod at startup, so the rollout does not
+  proceed. A well-formed but wrong minimum is not detected; it is a reviewed GitOps change, and lowering
+  it works the same way.
+- **Tampering.** The app opens `storeUrl`, so only an https address is accepted at startup.
+- **Not a security control.** The app compares and decides. A modified app, or one that cannot reach the
+  route, continues. The edge does not refuse unsupported versions, so a vulnerable old version must not
+  be considered shut out by raising the minimum.
