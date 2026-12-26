@@ -130,6 +130,13 @@ current Party mandate evidence for company acceptance.
 
 ### Business factoring receivables (read only)
 
+The estimate uses the same direct-session and current-mandate checks as the list.
+An invoice ID is a single opaque route segment. The edge accepts only a complete,
+positive-advance CZK calculation or an unavailable response without amounts.
+It drops additional fields such as internal limits, risk decisions and journal IDs.
+A foreign or absent invoice gives the same empty 404. The mobile app must label
+this read as illustrative, with no promise of eligibility or approval.
+
 The customer app calls `GET /customer/v1/business/factoring/receivables` with a
 customer token, one `X-Acting-For` business profile and a page offset. The edge
 checks the direct first-party session, verifies the human's surviving party and

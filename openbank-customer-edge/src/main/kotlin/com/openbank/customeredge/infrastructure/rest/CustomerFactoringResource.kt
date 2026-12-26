@@ -11,14 +11,15 @@ import jakarta.ws.rs.BadRequestException
 import jakarta.ws.rs.ForbiddenException
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.HeaderParam
+import jakarta.ws.rs.NotFoundException
 import jakarta.ws.rs.Path
+import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
 import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.jwt.JsonWebToken
-import java.time.LocalDate
 import java.util.Optional
 import java.util.UUID
 
@@ -48,6 +49,19 @@ class CustomerFactoringResource(
         @QueryParam("offset") offsets: List<String>?,
     ): Response {
         val offset = offsetOf(offsets)
+        return project(read(actingFor, "?offset=$offset"), offset)
+    }
+
+    @GET
+    @Path("/{id}/estimate")
+    @Blocking
+    @Authorize(action = "customer.business.factoring.read", resource = "")
+    fun estimate(@HeaderParam("X-Acting-For") actingFor: List<String>?, @PathParam("id") id: String): Response {
+        if (!INVOICE_ID.matches(id)) throw NotFoundException()
+        return project(read(actingFor, "/$id/estimate"), null)
+    }
+
+    private fun read(actingFor: List<String>?, suffix: String): Response {
         val business = uuid(actingFor?.singleOrNull()) ?: throw ForbiddenException()
         val actor = verifiedActor(business)
         if (!entitlement.isResolvable || !entitlement.get().permitsRead(actor, business)) {
@@ -55,12 +69,11 @@ class CustomerFactoringResource(
         }
         verifyMandate(actor, business)
         val base = serviceUrl.orElseThrow { ForbiddenException() }
-        val result = upstream.getWithHeaders(
-            "$base/api/v1/factoring/customer/receivables?offset=$offset",
+        return upstream.getWithHeaders(
+            "$base/api/v1/factoring/customer/receivables$suffix",
             business.toString(),
             mapOf("X-Factoring-Actor-Id" to actor.toString()),
         )
-        return project(result, offset)
     }
 
     private fun verifiedActor(business: UUID): UUID {
@@ -78,40 +91,26 @@ class CustomerFactoringResource(
         profiles.resolve(actor, business.toString())
     }
 
-    private fun project(result: Response, offset: Int): Response {
+    private fun project(result: Response, offset: Int?): Response {
         val status = when (result.status) {
             Response.Status.OK.statusCode -> Response.Status.OK
+
             Response.Status.FORBIDDEN.statusCode -> Response.Status.FORBIDDEN
+
+            Response.Status.NOT_FOUND.statusCode ->
+                if (offset == null) Response.Status.NOT_FOUND else Response.Status.BAD_GATEWAY
+
             else -> Response.Status.BAD_GATEWAY
         }
         val response = Response.status(status).header("Cache-Control", "private, no-store")
         if (status != Response.Status.OK) return response.build()
         val page = runCatching { mapper.readTree(result.entity as? String ?: return@runCatching null) }.getOrNull()
-        val rows = page?.path("items")
-        val more = page?.path("hasMore")
-        if (rows == null || !rows.isArray || more?.isBoolean != true) {
-            return Response.status(Response.Status.BAD_GATEWAY).build()
+        return if (offset == null) {
+            CustomerFactoringProjection.price(page, response)
+        } else {
+            CustomerFactoringProjection.list(page, offset, response)
         }
-        if (rows.size() > PAGE_SIZE) return Response.status(Response.Status.BAD_GATEWAY).build()
-        // Project a fixed set of fields; upstream additions and error bodies stay internal.
-        val items = rows.map { row ->
-            val item = FIELDS.associateWith { key ->
-                row.path(key).takeIf { it.isTextual }?.textValue()
-                    ?: return Response.status(Response.Status.BAD_GATEWAY).build()
-            }
-            if (!valid(item)) return Response.status(Response.Status.BAD_GATEWAY).build()
-            item
-        }
-        val hasMore = more.booleanValue() && offset <= MAX_OFFSET - PAGE_SIZE
-        return response.entity(mapOf("items" to items, "hasMore" to hasMore)).build()
     }
-
-    private fun valid(item: Map<String, String>): Boolean = item.getValue("currency") == "CZK" &&
-        item.getValue("status") in PUBLIC_STATUSES &&
-        MONEY.matches(item.getValue("originalValue")) &&
-        MONEY.matches(item.getValue("fundedAmount")) &&
-        item.values.none { it.isBlank() } &&
-        runCatching { LocalDate.parse(item.getValue("dueDate")).toString() == item["dueDate"] }.getOrDefault(false)
 
     private fun offsetOf(offsets: List<String>?): Int {
         val offset = if (offsets.isNullOrEmpty()) {
@@ -120,7 +119,7 @@ class CustomerFactoringResource(
             offsets.singleOrNull()?.toIntOrNull()
                 ?: throw BadRequestException("Invalid offset")
         }
-        if (offset !in 0..MAX_OFFSET) throw BadRequestException("Invalid offset")
+        if (offset !in 0..CustomerFactoringProjection.MAX_OFFSET) throw BadRequestException("Invalid offset")
         return offset
     }
 
@@ -128,20 +127,7 @@ class CustomerFactoringResource(
         ?.takeIf { it.toString().equals(raw, ignoreCase = true) }
 
     private companion object {
-        const val PAGE_SIZE = 20
-        const val MAX_OFFSET = 100_000
-        val MONEY = Regex("[0-9]+[.][0-9]{2}")
-        val PUBLIC_STATUSES = setOf(
-            "SUBMITTED",
-            "VERIFIED",
-            "APPROVED",
-            "FUNDING_PENDING",
-            "FUNDED",
-            "RECOURSE_PENDING",
-            "RECOURSED",
-            "SETTLED",
-        )
+        val INVOICE_ID = Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,35}")
         val BUSINESS_TYPES = setOf("COMPANY", "SOLE_TRADER")
-        val FIELDS = listOf("id", "invoiceNumber", "dueDate", "originalValue", "fundedAmount", "status", "currency")
     }
 }

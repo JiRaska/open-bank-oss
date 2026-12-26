@@ -12,6 +12,7 @@ import jakarta.ws.rs.ForbiddenException
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.HeaderParam
 import jakarta.ws.rs.Path
+import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
 import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.MediaType
@@ -47,16 +48,34 @@ class CustomerReceivablesResource(
         @HeaderParam("X-Factoring-Actor-Id") actors: List<String>?,
         @QueryParam("offset") offsets: List<String>?,
     ): Response {
+        val facility = verifiedScope(parties, actors)
+        val offset = offsetOf(offsets)
+        return Response.ok(query.page(facility.facilityId, facility.sellerId, offset))
+            .header("Cache-Control", "private, no-store")
+            .build()
+    }
+
+    @GET
+    @Path("/{id}/estimate")
+    @FactoringAuthorize("factoring.customerReceivables")
+    fun estimate(
+        @HeaderParam("X-Customer-Party-Id") parties: List<String>?,
+        @HeaderParam("X-Factoring-Actor-Id") actors: List<String>?,
+        @PathParam("id") id: String,
+    ): Response {
+        val facility = verifiedScope(parties, actors)
+        val estimate = query.estimate(facility.facilityId, facility.sellerId, id)
+        val response = if (estimate == null) Response.status(Response.Status.NOT_FOUND) else Response.ok(estimate)
+        return response.header("Cache-Control", "private, no-store").build()
+    }
+
+    private fun verifiedScope(parties: List<String>?, actors: List<String>?): VerifiedSellerFacility {
         if (!ServiceAccountIdentity.isClient(identity, setOf("openbank-edge")) || !authority.isResolvable) {
             throw ForbiddenException()
         }
         val actor = uuid(actors.orEmpty())
         val business = uuid(parties.orEmpty())
-        val facility = verifiedFacility(actor, business)
-        val offset = offsetOf(offsets)
-        return Response.ok(query.page(facility.facilityId, facility.sellerId, offset))
-            .header("Cache-Control", "private, no-store")
-            .build()
+        return verifiedFacility(actor, business)
     }
 
     private fun verifiedFacility(actor: UUID, business: UUID): VerifiedSellerFacility {

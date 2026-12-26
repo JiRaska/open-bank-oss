@@ -23,9 +23,9 @@ import java.math.BigDecimal
 import java.time.LocalDate
 
 /** The same exposure the service compares with the limits before funding. */
-private const val USED = "COALESCE(SUM(r.fundedAmount - " +
+internal const val USED_EXPOSURE = "COALESCE(SUM(r.fundedAmount - " +
     "CASE WHEN r.collectedAmount < r.fundedAmount THEN r.collectedAmount ELSE r.fundedAmount END), 0)"
-private const val ACTIVE = "r.status IN ('FUNDING_PENDING', 'FUNDED', 'RECOURSE_PENDING')"
+internal const val ACTIVE_EXPOSURE = "r.status IN ('FUNDING_PENDING', 'FUNDED', 'RECOURSE_PENDING')"
 private const val RESERVED = "(SELECT COALESCE(SUM(a.amount), 0) FROM AllocationEntity a " +
     "WHERE a.receiptId = c.id AND a.journalId IS NULL)"
 
@@ -160,7 +160,8 @@ class JpaFactoringOverviewStore @Inject constructor(private val em: EntityManage
     private fun used(field: String, values: List<String>): Map<String, Money> {
         if (values.isEmpty()) return emptyMap()
         return em.createQuery(
-            "SELECT r.$field, $USED FROM ReceivableEntity r WHERE $ACTIVE AND r.$field IN :values GROUP BY r.$field",
+            "SELECT r.$field, $USED_EXPOSURE FROM ReceivableEntity r " +
+                "WHERE $ACTIVE_EXPOSURE AND r.$field IN :values GROUP BY r.$field",
             Array<Any>::class.java,
         ).setParameter("values", values).resultList.associate { (key, used) -> key as String to money(used) }
     }

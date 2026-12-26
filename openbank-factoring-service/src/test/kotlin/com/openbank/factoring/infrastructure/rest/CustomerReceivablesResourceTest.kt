@@ -2,6 +2,7 @@
 package com.openbank.factoring.infrastructure.rest
 
 import com.openbank.factoring.application.port.out.Page
+import com.openbank.factoring.infrastructure.persistence.CustomerFactoringEstimate
 import com.openbank.factoring.infrastructure.persistence.CustomerReceivable
 import com.openbank.factoring.infrastructure.persistence.CustomerReceivablesQuery
 import com.openbank.factoring.infrastructure.persistence.ReceivableEntity
@@ -77,6 +78,47 @@ class CustomerReceivablesResourceTest {
         assertTrue(result.getHeaderString("Cache-Control").contains("no-store"))
         verify(exactly = 1) { query.page("verified-facility", "verified-seller", 20) }
         assertThrows<ForbiddenException> { resource().list(listOf(UUID.randomUUID().toString()), actors, emptyList()) }
+    }
+
+    @Test
+    fun `the estimate requires a trusted edge and the same independent facility mandate`() {
+        every { authority.isResolvable } returns false
+        assertThrows<ForbiddenException> { resource().estimate(parties, actors, "invoice-1") }
+        every { authority.isResolvable } returns true
+        every { authority.get() } returns FactoringReadMandate { human, seller ->
+            if (human == actor && seller == business) {
+                VerifiedSellerFacility("verified-facility", "verified-seller")
+            } else {
+                null
+            }
+        }
+        assertThrows<ForbiddenException> { resource("other-client").estimate(parties, actors, "invoice-1") }
+        assertThrows<ForbiddenException> { resource().estimate(parties, actors + actors, "invoice-1") }
+        assertThrows<ForbiddenException> { resource().estimate(parties, parties, "invoice-1") }
+        assertThrows<ForbiddenException> {
+            resource().estimate(listOf(UUID.randomUUID().toString()), actors, "invoice-1")
+        }
+        verify(exactly = 0) { query.estimate(any(), any(), any()) }
+    }
+
+    @Test
+    fun `invoices outside the verified facility are indistinguishable from missing invoices`() {
+        every { authority.isResolvable } returns true
+        every { authority.get() } returns FactoringReadMandate { _, _ ->
+            VerifiedSellerFacility("verified-facility", "verified-seller")
+        }
+        val price = CustomerFactoringEstimate(true, "90000.00", "1200.00", "8800.00")
+        every { query.estimate("verified-facility", "verified-seller", any()) } returnsMany listOf(null, null, price)
+        val endpoint = resource()
+        for (id in listOf("another-seller", "unknown-id")) {
+            val result = endpoint.estimate(parties, actors, id)
+            assertEquals(404, result.status)
+            assertEquals(null, result.entity)
+            assertTrue(result.getHeaderString("Cache-Control").contains("no-store"))
+        }
+        val own = endpoint.estimate(parties, actors, "invoice-1")
+        assertEquals(200, own.status)
+        assertEquals(price, own.entity)
     }
 
     @Test

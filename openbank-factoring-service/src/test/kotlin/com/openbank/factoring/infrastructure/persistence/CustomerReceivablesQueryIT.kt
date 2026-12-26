@@ -9,6 +9,7 @@ import jakarta.inject.Inject
 import jakarta.persistence.EntityManager
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
@@ -48,6 +49,54 @@ class CustomerReceivablesQueryIT {
         assertEquals(1, read.page(other.id, other.sellerId, 0).items.size)
         assertTrue(read.page(other.id, own.sellerId, 0).items.isEmpty())
         assertTrue(read.page(own.id, other.sellerId, 0).items.isEmpty())
+    }
+
+    @Test
+    @TestTransaction
+    fun `estimate binds both ownership keys and uses current facility capacity without cross seller exposure`() {
+        val own = facility()
+        val other = facility()
+        val debtor = "12345678"
+        em.merge(DebtorLimitEntity(debtor, BigDecimal("20000.00")))
+        val mine = invoice(own, own.sellerId, "INV-1", debtor)
+        val foreign = invoice(other, other.sellerId, "INV-1", debtor)
+        val mismatch = invoice(other, own.sellerId, "INCORRECT", debtor)
+        val used = invoice(own, own.sellerId, "INV-2", debtor)
+        recordExposure(foreign, "9900.00", "0.00")
+        recordExposure(used, "9200.00", "0.00")
+        em.flush()
+        em.clear()
+
+        assertNull(read.estimate(own.id, own.sellerId, foreign))
+        assertNull(read.estimate(other.id, other.sellerId, mine))
+        assertNull(read.estimate(other.id, own.sellerId, mismatch))
+        assertNull(read.estimate(own.id, own.sellerId, UUID.randomUUID().toString()))
+        assertEquals(CustomerFactoringEstimate(false), read.estimate(own.id, own.sellerId, mine))
+        // One posted collection restores exactly enough for this invoice. The other seller's usage stays private.
+        recordExposure(used, "9200.00", "0.16")
+        em.flush()
+        em.clear()
+        assertEquals(
+            CustomerFactoringEstimate(true, "800.16", "0.00", "200.04"),
+            read.estimate(own.id, own.sellerId, mine),
+        )
+        assertEquals(CustomerFactoringEstimate(false), read.estimate(own.id, own.sellerId, used))
+
+        val contradictory = invoice(own, other.sellerId, "UNBOUND", debtor)
+        recordExposure(contradictory, "10.00", "0.00")
+        em.flush()
+        em.clear()
+        assertNull(read.estimate(own.id, own.sellerId, contradictory))
+        assertEquals(CustomerFactoringEstimate(false), read.estimate(own.id, own.sellerId, mine))
+    }
+
+    private fun recordExposure(id: String, funded: String, collected: String) {
+        val invoice = em.find(ReceivableEntity::class.java, id)
+        invoice.status = "FUNDED"
+        invoice.originalValue = BigDecimal("10000.00")
+        invoice.outstandingValue = invoice.originalValue - BigDecimal(collected)
+        invoice.fundedAmount = BigDecimal(funded)
+        invoice.collectedAmount = BigDecimal(collected)
     }
 
     private fun facility() = FacilityEntity(

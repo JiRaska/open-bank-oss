@@ -14,6 +14,7 @@ import io.mockk.verify
 import jakarta.enterprise.inject.Instance
 import jakarta.ws.rs.BadRequestException
 import jakarta.ws.rs.ForbiddenException
+import jakarta.ws.rs.NotFoundException
 import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -137,6 +138,84 @@ class CustomerFactoringResourceTest {
         allow()
         every { profiles.profilesOf(actor) } returns emptyList()
         assertThatThrownBy { resource.receivables(party, emptyList()) }.isInstanceOf(ForbiddenException::class.java)
+        verify(exactly = 0) { client.getWithHeaders(any(), any(), any()) }
+    }
+
+    @Test
+    fun `indicative estimate binds the same actor and seller and never forwards internal terms`() {
+        allow()
+        val invoice = "invoice-1"
+        every {
+            client.getWithHeaders(
+                "http://factoring$path/$invoice/estimate",
+                business.toString(),
+                mapOf("X-Factoring-Actor-Id" to actor.toString()),
+            )
+        } returns Response.ok(
+            """{"available":true,"currency":"CZK","advance":"90000.00","fee":"1200.00",
+                "reserveRelease":"8800.00","riskBand":"staff-only","limitRemaining":"60000.00"}""",
+        ).build()
+        val result = resource.estimate(party, invoice)
+        assertThat(result.status).isEqualTo(200)
+        assertThat(result.getHeaderString("Cache-Control")).contains("no-store")
+        assertThat(result.entity).isEqualTo(
+            mapOf(
+                "available" to true,
+                "currency" to "CZK",
+                "advance" to "90000.00",
+                "fee" to "1200.00",
+                "reserveRelease" to "8800.00",
+            ),
+        )
+        every { profiles.profilesOf(actor) } returns emptyList()
+        assertThatThrownBy { resource.estimate(party, invoice) }.isInstanceOf(ForbiddenException::class.java)
+        verify(exactly = 1) { client.getWithHeaders(any(), any(), any()) }
+    }
+
+    @Test
+    fun `unavailable price absent invoice and malformed estimate are distinct safe results`() {
+        allow()
+        every { client.getWithHeaders(any(), any(), any()) } returnsMany listOf(
+            Response.ok("""{"available":false,"currency":"CZK","staffNote":"private"}""").build(),
+            Response.status(404).entity("staff diagnostics").build(),
+            Response.ok("""{"available":false,"currency":"CZK","fee":"12.34"}""").build(),
+        )
+        val unavailable = resource.estimate(party, "invoice-1")
+        assertThat(unavailable.entity).isEqualTo(mapOf("available" to false, "currency" to "CZK"))
+        val absent = resource.estimate(party, "invoice-2")
+        assertThat(absent.status).isEqualTo(404)
+        assertThat(absent.entity).isNull()
+        assertThat(resource.estimate(party, "invoice-3").status).isEqualTo(502)
+    }
+
+    @Test
+    fun `invalid estimates never leak partial prices or pass numeric JSON in place of exact money`() {
+        allow()
+        val valid = """{"available":true,"currency":"CZK","advance":"90000.00",
+            "fee":"1200.00","reserveRelease":"8800.00"}"""
+        val invalid = listOf(
+            valid.replace("CZK", "EUR"),
+            valid.replace("90000.00", "0.00"),
+            valid.replace("90000.00", "-0.01"),
+            valid.replace("1200.00", "1200.005"),
+            valid.replace("\"8800.00\"", "8800.00"),
+            valid.replace("\"advance\"", "\"headroom\""),
+        )
+        every { client.getWithHeaders(any(), any(), any()) } returnsMany invalid.map { Response.ok(it).build() }
+        repeat(invalid.size) {
+            val result = resource.estimate(party, "invoice-1")
+            assertThat(result.status).isEqualTo(502)
+            assertThat(result.entity).isNull()
+        }
+    }
+
+    @Test
+    fun `estimate rejects paths and absent product authority before upstream`() {
+        every { grants.isResolvable } returns false
+        assertThatThrownBy { resource.estimate(party, "invoice-1") }.isInstanceOf(ForbiddenException::class.java)
+        allow()
+        assertThatThrownBy { resource.estimate(party, "../seller?offset=0") }
+            .isInstanceOf(NotFoundException::class.java)
         verify(exactly = 0) { client.getWithHeaders(any(), any(), any()) }
     }
 

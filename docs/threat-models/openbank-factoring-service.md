@@ -25,6 +25,15 @@ Synthetic factoring facilities, debtor limits, receivables, cash allocations and
 
 ## Customer-edge read boundary
 
+The estimate adds an invoice identifier to the facility and seller predicates.
+It uses the original face value, that facility's current rates and the seller's
+outstanding exposure in the facility. The only customer-visible outcome of inadequate
+seller capacity is an unavailable calculation. The estimate never queries shared
+debtor headroom or other sellers' facilities. Eligibility and debtor capacity remain
+separate funding checks. No approval, accounting event or posting results from this
+calculation. A verified relationship is still required even for a guessed ID.
+The arithmetic boundary is exercised by `CustomerEstimateTest`.
+
 The internal `GET /api/v1/factoring/customer/receivables` route is separate from
 the staff portfolio. The only intended machine caller is customer-edge. It needs
 a verified service token for this audience, the named client check in
