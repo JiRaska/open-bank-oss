@@ -214,6 +214,38 @@ test_party_arrears_rule_opens_nothing_else if {
 		with data.rules as rules_mock
 }
 
+party_service := {"service_account": true, "client_id": "openbank-party", "type": "HUMAN", "id": "service-account-openbank-party", "roles": ["ROLE_API"]}
+
+test_party_service_may_read_open_credit if {
+	rest.allow with input as {"principal": party_service, "action": "lending.openCredit.read"}
+		with data.rules as rules_mock
+}
+
+test_other_clients_may_not_read_open_credit if {
+	every principal in {other_api_client, risk_engine} {
+		not rest.allow with input as {"principal": principal, "action": "lending.openCredit.read"}
+			with data.rules as rules_mock
+	}
+}
+
+test_staff_and_the_edge_may_not_read_open_credit if {
+	every role in {"ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_COMPLIANCE", "ROLE_LENDING_OFFICER", "ROLE_CREDIT_RISK", "ROLE_API"} {
+		staff := {"service_account": false, "type": "HUMAN", "id": "staff-1", "roles": [role]}
+		not rest.allow with input as {"principal": staff, "action": "lending.openCredit.read"}
+			with data.rules as rules_mock
+	}
+	edge := {"service_account": true, "client_id": "openbank-edge", "type": "HUMAN", "id": "service-account-openbank-edge", "roles": ["ROLE_OPERATOR"]}
+	not rest.allow with input as {"principal": edge, "action": "lending.openCredit.read"}
+		with data.rules as rules_mock
+}
+
+test_party_service_may_read_nothing_else_here if {
+	every action in {"lending.arrears.read", "lending.book.read", "lending.list", "lending.disburse"} {
+		not rest.allow with input as {"principal": party_service, "action": action}
+			with data.rules as rules_mock
+	}
+}
+
 test_credit_risk_may_read_loan_book if {
 	rest.allow with input as {"principal": credit_risk, "action": "lending.book.read"}
 		with data.rules as rules_mock

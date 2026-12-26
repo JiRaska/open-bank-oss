@@ -13,6 +13,7 @@ import com.github.tomakehurst.wiremock.core.WireMockConfiguration.options
 import com.openbank.libs.iso20022.Pacs002Builder
 import com.openbank.libs.iso20022.PaymentStatus
 import com.openbank.libs.iso20022.PaymentStatusReport
+import com.openbank.sepa.domain.model.SepaPayment
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -67,22 +68,25 @@ class ClearingSimulatorWireMockResource : QuarkusTestResourceLifecycleManager {
 
         const val CREDIT_TRANSFERS_PATH = "/api/v1/clearing/credit-transfers"
 
-        /** Default: the scheme settles the transfer (`ACSC`). */
-        fun stubSettle() = stubPacs002(PaymentStatus.ACSC, reasonCode = null)
+        /** A successful response names its submitted payment; absent payment is an uncorrelated default. */
+        fun stubSettle(payment: SepaPayment? = null) =
+            stubPacs002(PaymentStatus.ACSC, reasonCode = null, payment = payment)
 
         /** Re-stub so the scheme rejects with the given ISO 20022 reason code (e.g. `AC04`). */
-        fun stubReject(reasonCode: String) = stubPacs002(PaymentStatus.RJCT, reasonCode)
+        fun stubReject(reasonCode: String, payment: SepaPayment) = stubPacs002(PaymentStatus.RJCT, reasonCode, payment)
 
-        private fun stubPacs002(status: PaymentStatus, reasonCode: String?) {
+        private fun stubPacs002(status: PaymentStatus, reasonCode: String?, payment: SepaPayment?) {
             val xml = Pacs002Builder().build(
                 PaymentStatusReport(
                     messageId = "SIM-STS-IT",
                     creationDateTime = OffsetDateTime.of(2026, 6, 22, 10, 0, 0, 0, ZoneOffset.UTC),
-                    originalEndToEndId = "E2E-IT-0001",
+                    originalEndToEndId = payment?.endToEndId,
                     originalTransactionId = null,
                     status = status,
                     reasonCode = reasonCode,
                     additionalInfo = reasonCode?.let { "scheme reject $it" },
+                    originalMessageId = payment?.id?.toString()?.replace("-", ""),
+                    originalMessageNameId = "pacs.008.001.08",
                 ),
             )
             server.stubFor(

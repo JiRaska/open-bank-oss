@@ -32,6 +32,7 @@ dependencies {
     implementation(project(":openbank-libs-runtime"))
     // ADR-0319: transaction-service client GENERATED from its openapi.yaml.
     implementation(project(":openbank-client-transaction"))
+    testImplementation(libs.pdfbox) // generates test documents
     testImplementation(libs.quarkus.test.security)
     testImplementation(libs.quarkus.test.security.oidc)
     testImplementation(libs.mockk)

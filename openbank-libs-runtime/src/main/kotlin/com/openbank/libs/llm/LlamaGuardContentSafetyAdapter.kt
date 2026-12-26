@@ -101,8 +101,8 @@ class LlamaGuardContentSafetyAdapter(
             callMetrics.recordCall(
                 model,
                 LlmCallMetricsPort.OUTCOME_SUCCESS,
-                parsed.usage?.promptTokens ?: 0,
-                parsed.usage?.completionTokens ?: 0,
+                parsed.usage?.promptTokens ?: LlmCallMetricsPort.TOKENS_UNKNOWN,
+                parsed.usage?.completionTokens ?: LlmCallMetricsPort.TOKENS_UNKNOWN,
                 System.nanoTime() - startedAt,
             )
             interpret(role, parsed.choices.firstOrNull()?.message?.content)

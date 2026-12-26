@@ -21,6 +21,7 @@ Scope: ADR-0407 PoC; KYC binary upload, operator download, scan evidence and the
 | Information disclosure to staff or callers | Only authorized `CLEAN` content is returned; infected legacy bytes are never returned. Errors omit threat and socket details; no content logs. | Other document metadata endpoints and direct DB access are unchanged and must remain access-controlled. |
 | Denial of service through slow/unavailable/malformed scanner or multipart volume | Connect/read/overall deadlines, bounded per-pod sessions and queue wait, 8 KiB chunks, bounded replies, 11 MiB transport cap before multipart parsing and 10 MiB decoded-file cap; fail closed with 503/413. | Synchronous scanning consumes request capacity. The scan bound is per application pod, not distributed; clamd and replica capacity require deployment review. Local load evidence is not a production SLO. |
 | Elevation through malicious content or scanner protocol | No upload executes or is rendered by party-service; strict `OK`/`FOUND` parser; ClamAV drops capabilities and has no public ingress; the scanner pod has no internet egress (DNS and the in-cluster signature mirror only), so a parser compromise cannot exfiltrate KYC content or reach cluster, VPC or metadata addresses. | ClamAV and document parser CVEs require ordinary image/database update operations. Scanning is defense in depth, not sanitization. |
+| Content that cannot be inspected completely | The adapter returns `INCOMPLETE` when the scanner reports a reached limit or password-protected content, and party-service also refuses every encrypted PDF. All of these answer 422 `DOCUMENT_NOT_FULLY_SCANNABLE` without storing or releasing the document. Reaching the time limit is scanner unavailability (503). | Customers must remove encryption from a PDF before the upload, also when it only restricts printing or editing. |
 | Legacy bypass | Migration makes every existing row `PENDING`; first authorized read scans and persists evidence before release. `INFECTED` stays blocked without rescanning. | Other direct byte readers must not be introduced outside the gated port. No background backfill is included. |
 
 ## Operational boundaries
@@ -39,3 +40,17 @@ A party merge calls account-service twice, both as the named client `openbank-pa
 | --- | --- | --- |
 | A merge retires a party while account-service still holds an unfinished protected-account request | `PartyService.mergeParty` refuses the merge when `PartyProtectionClient.hasRequestInProgress` is true, and when that answer cannot be established. Only an explicit `false`, or account-service's `PROTECTION_PARTY_NOT_FOUND`, permits it. The 409 does not name the request. | The check and the merge are not one transaction. Intake in account-service does not ask whether the party is already merged. `PartyMergeProtectionGuardIT` covers the refusal over HTTP; `PartyProtectionPactConsumerTest` pins the boolean and the 404 code. |
 | An unreadable status is treated as "nothing in progress" | A missing field, a 404 without `PROTECTION_PARTY_NOT_FOUND`, a refused token and a transport error all abort the merge. | Availability of account-service becomes availability of merge. That is the fail-closed choice. |
+
+## Tax id at rest (#16898)
+
+`parties.tax_id` may hold a birth number. The expand step adds a Transit ciphertext and a keyed index next to it and is inert until `openbank.party.tax-id.storage-mode` leaves `plaintext`.
+
+| Threat | Control | Residual risk / verification |
+| --- | --- | --- |
+| Disclosure from a database copy or backup | AES-256-GCM through OpenBao Transit; the key never leaves OpenBao. Search uses an HMAC with a separate pepper and its own domain. | The plaintext stays until the contract migration, and older backups keep it for their own retention. |
+| A ciphertext moved to another row to read it through that party's export | The party id is associated data; the export answers 503. A plaintext in the same row is never used as a fallback. | `PartyTaxIdProtectionIT`. The backfill first proves that the key enforces this and refuses to run otherwise. |
+| The index is guessed (birth numbers are few enough to enumerate) | Guessing needs the pepper, held apart from the database. Search stays exact and authorised. | Whoever holds both the pepper and the database can enumerate. |
+| The key service is down | `dual` keeps the plaintext and counts the row; `encrypted` refuses the write; the export answers 503. | In `encrypted` mode a party cannot be created with a tax id while OpenBao is down. |
+| The backfill restores an identifier erased meanwhile | The row is locked, re-read and compared in full before the write. | `PartyTaxIdProtectionIT`. |
+
+Declared foreign tax numbers in `party_aml_profiles.tax_residencies` remain in clear.

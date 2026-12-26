@@ -369,6 +369,9 @@ class BusinessSigningService(
         cap: SigningAmount?,
     ): ApprovalRequest {
         // Validates the proposal before anyone is asked to sign it.
+        require(cap == null || cap.fitsTrustedPayeeCap()) {
+            "trustedPayeeCap must have at most 15 integer digits and 4 decimal places"
+        }
         SigningPolicy(entityPartyId = entityPartyId, version = 1, rules = rules, trustedPayeeCap = cap)
         val payload =
             mapOf("change" to "POLICY", "rules" to rules.map { it.toMap() }, "trustedPayeeCap" to cap?.toMap())
@@ -723,19 +726,34 @@ class BusinessSigningService(
                 now,
             )
             ApprovalKind.POLICY_CHANGE -> {
-                if (context.currentPolicyVersion != signed.policyVersion) {
-                    val superseded = signed.copy(
+                policyChangeRefusal(signed, payload, context)?.let { reason ->
+                    val refused = signed.copy(
                         status = ApprovalStatus.REJECTED,
-                        rejection = ApprovalRejection(null, SUPERSEDED, now),
+                        rejection = ApprovalRejection(null, reason, now),
                     )
-                    events += event(ApprovalRejected.EVENT_TYPE, superseded, null, now, reason = SUPERSEDED)
-                    return Transition(superseded, events)
+                    events += event(ApprovalRejected.EVENT_TYPE, refused, null, now, reason = reason)
+                    return Transition(refused, events)
                 }
                 policyChange(signed, payload, now)
             }
         }
         events += event(ApprovalCompleted.EVENT_TYPE, signed, null, now)
         return Transition(signed, events, change)
+    }
+
+    /** Why a fully signed policy change is not applied. What is stored must equal what was signed. */
+    @Suppress("UNCHECKED_CAST")
+    private fun policyChangeRefusal(
+        signed: ApprovalRequest,
+        payload: Map<String, Any?>,
+        context: TransitionContext,
+    ): String? {
+        val cap = (payload["trustedPayeeCap"] as Map<String, Any?>?)?.let { amountFromMap(it) }
+        return when {
+            context.currentPolicyVersion != signed.policyVersion -> SUPERSEDED
+            cap != null && !cap.fitsTrustedPayeeCap() -> CAP_OUT_OF_RANGE
+            else -> null
+        }
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -1114,6 +1132,7 @@ class BusinessSigningService(
         const val UNPROCESSABLE = 422
         const val UNAVAILABLE = 503
         const val SUPERSEDED = "SUPERSEDED"
+        const val CAP_OUT_OF_RANGE = "TRUSTED_PAYEE_CAP_OUT_OF_RANGE"
         private const val LIST_LIMIT = 200
         private const val EXPIRY_BATCH = 200
         private const val MAX_REASON = 500

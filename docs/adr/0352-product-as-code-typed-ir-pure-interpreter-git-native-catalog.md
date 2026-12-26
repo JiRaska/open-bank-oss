@@ -8,7 +8,7 @@ superseded-by: []
 delivery-repos: []
 tags: [product-catalog, interest, fees-billing, libs]
 summary: "Product behaviour becomes a typed, total, signed JSON IR authored in git and executed by one pure interpreter shared by production, simulation, CI and Studio; publishing needs both PR review and Studio role approval."
-followup: "#668 — phases 1-2 built (IR, interpreter, finance primitives, golden runner, gates; signing in publish-ir, pinned-revision loader, openbank-products with DSL/reference products/obp, gates enforced); phases 3-6 (consumers, simulation, Studio, formal properties) unbuilt"
+followup: "#668 — phases 1-2, 4 and 5 built; phase 6 built except multi-entity parameters (#14227, undefined until an ADR decides them); phase 3 partial: billing, interest and account run signature-verified shadow and carry an ir decision mode that is off everywhere, the switch and legacy removal wait for a full cadence of zero divergence (#19025); lending has no IR consumer because IR v2 does not model repayment allocation"
 ---
 
 # ADR-0352 — Product as Code: typed IR, pure interpreter, git-native product catalog
@@ -371,6 +371,9 @@ Recorded when phase 1 landed (#13608), so the text matches what the IR v1 schema
 - The bit-exact characterisation test in `openbank-libs-finance` (generated inputs) does **not**
   discharge section 10: golden data exported from the running interest-service remains a
   precondition of the phase-3 interest switch.
+  `RecordedInterestGoldenTest` in interest-service now holds the IR to 671 accruals and 14
+  capitalisations the sandbox service recorded up to 2026-12-24. They cover CZK, one rate and ACT/365;
+  any other currency, rate type or day count needs its own export before it switches.
 
 ## Alternatives considered
 

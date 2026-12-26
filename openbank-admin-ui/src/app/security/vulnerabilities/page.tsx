@@ -22,6 +22,7 @@ import { bi, type Bilingual } from '@/lib/i18n/bilingual'
 import { useLanguage, type Language } from '@/lib/i18n/LanguageContext'
 import type { Finding, PostureSummary, Severity } from '@/lib/security/vulnPosture'
 import { VulnZoneMap, zoneBarView } from '@/components/security/VulnZones'
+import { VulnTriageNotes } from '@/components/security/VulnTriageNotes'
 import { ZONE_IDS, type ZoneKey, type ZoneSummary, type ProtectionCoverage } from '@/lib/security/vulnZones'
 import { CLOCKS, type Clock, type Window, type RemediationMetrics } from '@/lib/security/remediationMetrics'
 import type { DigestCoverage, ExactScanCoverage } from '@/lib/security/vulnFindingsFile'
@@ -239,6 +240,7 @@ function Vulnerabilities() {
         <StatCard label={t('Netýká se nás', 'Does not apply')} value={`${ge}${data.impactCounts.notApplicable}`} tone="success" />
       </div>
     </section>}
+    <VulnTriageNotes />
     {counted && !data?.impactCounts && <p role="status">{t('Dopad zatím není vyhodnocený.', 'Impact has not been assessed yet.')}</p>}
     {counted && <>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12 }}>

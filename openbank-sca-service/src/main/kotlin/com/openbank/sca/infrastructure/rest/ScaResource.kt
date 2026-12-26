@@ -145,6 +145,8 @@ data class ScaChallengeResponse(
     val onBehalfOfPartyId: UUID? = null,
     /** Whose enrolled device decided this challenge (#10281 item 3); null while undecided. */
     val decidedByPartyId: UUID? = null,
+    /** The business object the signature covers, so a reader can tell WHICH one was approved (#15016). */
+    val approvalRequestId: String? = null,
 ) {
     companion object {
         fun from(c: ScaChallenge) = ScaChallengeResponse(
@@ -160,6 +162,7 @@ data class ScaChallengeResponse(
             maxAttempts = c.maxAttempts,
             onBehalfOfPartyId = c.onBehalfOfPartyId,
             decidedByPartyId = c.decidedByPartyId,
+            approvalRequestId = c.dynamicLinkingData?.approvalRequestId,
         )
     }
 }

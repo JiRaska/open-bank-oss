@@ -105,7 +105,68 @@ A repeated submit with the same `idempotencyKey` returns the existing message. A
 
 ### MT103 held after a possible scheme send
 
-Before an MT103 is handed to the scheme, the service commits `scheme_dispatched_at`. A `VALIDATED` message with that column set may already have been sent. It is not submitted again. `GET /api/v1/swift/{id}` returns `schemeDispatchedAt`. Reconcile it against the scheme record. Clear the column only when the scheme proves the message was never received. A failure that proves nothing left, such as a refused connection, clears the claim so the message can be submitted later.
+Before an MT103 is handed to the scheme, the service commits `scheme_dispatched_at`. A `VALIDATED` message with that column set may already have been sent. The service never submits, rejects or books it on its own, and `ack` and `reject` answer 409. `SwiftMessageDispatchHeld` fires after 15 minutes. `GET /api/v1/swift/{id}` returns `schemeDispatchedAt`.
+
+There is no API action for this state yet. It ends only by a manual database change, which needs **evidence from the scheme and two people**: a ticket with the message id, the scheme's written answer or settlement report, the approver and the executor.
+
+```sql
+-- swift-service-db, read-only.
+SELECT id, transaction_reference, currency, amount_minor_units, value_date, created_at, scheme_dispatched_at,
+       booking_redrive_stopped_at, booking_redrive_stop_reason, booking_proven_at
+FROM swift_messages
+WHERE message_type = 'MT103' AND status = 'VALIDATED' AND scheme_dispatched_at IS NOT NULL
+ORDER BY scheme_dispatched_at;
+```
+
+**1. Ask the scheme.** Search its settlement report by the transaction reference, amount and date, or ask its operator. "Not in the report yet" proves nothing. Only a report that covers the whole period after `scheme_dispatched_at`, or a written answer, proves that the message was not received. Never send again to find out.
+
+**2. Record the answer.** `booking_redrive_stopped_at` must be NULL for the statement (a) below; if it is set, use the transaction further down instead. Run exactly one of the two statements below as the application owner and expect `UPDATE 1`. On `UPDATE 0` stop and read the row again.
+
+**Before (a), check that the customer has not been debited yet.** Look up `swift-settlement-<messageId>` in transaction-service (query in [runbook 0032](https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#swift-outbound-booking), step 1), and search the ordering customer's account from `scheme_dispatched_at` onwards for a debit with this amount, currency or reference under any other key, including manual ledger entries. Record both results in the ticket. If there is a debit under another key, do not run (a) and do not clear the stop: reconcile with finance. The stop reason does not prove that nobody booked by hand.
+
+```sql
+-- (a) The scheme ACCEPTED it.
+UPDATE swift_messages
+SET status = 'SENT', booking_first_due_at = scheme_dispatched_at, booking_clock_covered = TRUE,
+    updated_at = now(), version = version + 1
+WHERE id = '<messageId>' AND message_type = 'MT103' AND status = 'VALIDATED'
+  AND scheme_dispatched_at < now() - interval '15 minutes';
+
+-- (b) The scheme REJECTED it, or PROVABLY has no such message.
+UPDATE swift_messages
+SET scheme_dispatched_at = NULL, debtor_standing_next_at = now()
+WHERE id = '<messageId>' AND message_type = 'MT103' AND status = 'VALIDATED'
+  AND scheme_dispatched_at < now() - interval '15 minutes';
+```
+
+**3. Finish it.**
+
+- After (a) the settlement re-drive books the message within a few minutes, under its usual key and without calling the scheme. Check that it is `COMPLETED` and `booking_proven_at` is set. If not, continue with [runbook 0032](https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#swift-outbound-booking). The manual change publishes no `SENT` event; `COMPLETED` is published as usual.
+- After (b), while scheme submission and the debtor standing retry are switched on, the sweep picks the message up within a minute and, because it is older than 15 minutes, rejects it unsent with `TECHNICAL_ERROR` and publishes the event. Check that it is `REJECTED`. If either is off (`SWIFT_SCHEME_SUBMISSION_ENABLED`, `SWIFT_DEBTOR_STANDING_RETRY_ENABLED`), no sweep runs: call `POST /api/v1/swift/{id}/reject` with a neutral reason instead. The customer may then submit the payment again as a new one.
+
+**If `booking_redrive_stopped_at` is set,** the booking does not start after (a). With the reason `operator-ack` or `operator-reject` the stop on a `VALIDATED` message belongs to an operator decision that was refused. These two reasons alone do not make it safe to clear the stop: somebody may have booked by hand afterwards, and step S1 of runbook 0032 then changes nothing and records no ticket. Clear the stop only when the reason is one of these two, `booking_proven_at` is NULL and the debit check above found nothing under another key. In every other case leave the stop and follow [runbook 0032](https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#swift-outbound-booking). This is the only exception to its rule never to re-arm a stopped message. Run both changes in one transaction, under one approval:
+
+```sql
+-- Expect UPDATE 1 from BOTH statements. Otherwise run ROLLBACK instead of COMMIT.
+BEGIN;
+
+UPDATE swift_messages
+SET booking_redrive_stopped_at = NULL, booking_redrive_stop_reason = NULL
+WHERE id = '<messageId>' AND booking_redrive_stop_reason IN ('operator-ack', 'operator-reject')
+  AND booking_proven_at IS NULL AND booking_waived_at IS NULL;
+
+UPDATE swift_messages
+SET status = 'SENT', booking_first_due_at = scheme_dispatched_at, booking_clock_covered = TRUE,
+    updated_at = now(), version = version + 1
+WHERE id = '<messageId>' AND message_type = 'MT103' AND status = 'VALIDATED'
+  AND scheme_dispatched_at < now() - interval '15 minutes';
+
+COMMIT; -- ROLLBACK; unless both returned UPDATE 1
+```
+
+**The same message cannot be resubmitted after a hold.** The sweep never sends a message older than 15 minutes. Always set both columns as in (b): with `debtor_standing_next_at` NULL nothing would pick the message up.
+
+A failure that proves nothing was sent, such as a refused connection or an open circuit breaker, is not a hold. The claim is cleared and the next check is scheduled in one write, so the message is checked and submitted again within the bounded retry below. If the scheme stays unreachable, the message is rejected with `TECHNICAL_ERROR`. Any other failure, such as a timeout, keeps the claim.
 
 ## Bank-own transfers released by treasury
 
@@ -195,3 +256,44 @@ Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.str
 ## Telemetry export settings
 
 The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.
+
+## Debtor standing before an MT103 release (#15724)
+
+Right before an MT103 is claimed for the scheme, the service asks account-service
+(`GET /api/v1/accounts/{accountId}`, mTLS on 8443, own machine identity) whether the ordering
+customer's account may be debited.
+
+| Answer | Result |
+|---|---|
+| ACTIVE and `standing.mayDebit = true` | The message is claimed and submitted. |
+| `standing.mayDebit = false`, a status other than ACTIVE, or an unknown account (404 with the code `ACCOUNT_NOT_FOUND`) | `REJECTED`, reason `PAYMENT_NOT_EXECUTED`. Not sent, not booked. |
+| No usable answer: unreachable, any other 404, incomplete response, restriction data not current | Stays `VALIDATED`, unsent, and is checked again. |
+
+`SwiftDebtorStandingRetryScheduler` checks waiting messages again after 1, 2 and 4
+minutes (`openbank.swift.debtor-standing-retry.*`), sanctions screening included. After the last
+one, about 7 minutes in, the message is `REJECTED` with reason `TECHNICAL_ERROR`, and the customer
+may submit the payment again. The same happens without another check when a message is older than
+15 minutes, for example because the sweep was stopped. `PAYMENT_NOT_EXECUTED` never says why the
+account may not be debited. The metric counts the outcomes: `openbank_swift_debtor_standing_total{outcome}` with `allowed`, `refused`,
+`unavailable`, `exhausted` and `retry-error`. Alerts: `SwiftDebtorStandingUnavailable` and
+`SwiftDebtorStandingExhausted`. The first one fires at the second missing answer, about 3 minutes after the
+first, so it comes before the rejection.
+
+**Rollout order:** the account-service policy that grants `service-account-openbank-swift` the action
+`account.read` must be live before this version of swift-service. Without it every account read is denied,
+and every MT103 is rejected with `TECHNICAL_ERROR` after about 7 minutes. Keep the grant in place until
+the last pod of this version is gone when rolling back.
+
+Deploy this version only after account-service with #20383 is live and its answer for a normal account has
+been verified to report `mayDebit=true`. Until then do not deploy it.
+
+Order with sanctions-service: the swift-service version that reads `truncated` goes live first, then the
+sanctions-service version that sends it.
+
+An MT103 is stored together with its first retry time (`debtor_standing_next_at`, 5 minutes ahead), so a
+message whose release broke off, for example in a restart, is picked up by the same sweep. A `VALIDATED`
+message with NULL there is held for another reason, or is older than this check, and is never picked up. A message with
+`scheme_dispatched_at` set is never checked, retried or rejected by this. Bank-own transfers
+(pacs.009) debit no customer account and are not checked.
+
+An MT103 without `orderingCustomerAccountId` is refused with 400.

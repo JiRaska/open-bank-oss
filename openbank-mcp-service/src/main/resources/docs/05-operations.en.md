@@ -254,6 +254,16 @@ If the OIDC issuer cannot be reached, Quarkus OIDC fails a presented token with 
 
 `customers-hosted` is pinned too, because it shares the customers issuer and has no path restriction, so leaving it unpinned would keep an RS256 route open. Bank-hosted clients still receive RS256 access tokens, so before hosted OAuth is enabled, move them to EC custody pins and drop their per-client RS256 pin.
 
+## Customer-tenant token audience (#17835)
+
+The `customers` and `customers-hosted` tenants set `quarkus.oidc.<tenant>.token.audience: openbank-mcp-service` (RFC 8707). The OIDC tenant itself then refuses a validly-signed customers-realm token whose `aud` does not name this service — for example a plain `openbank-app` customer token, which carries only `aud: openbank-edge`/`openbank-rum` — with HTTP 401 **before** any customer-branch or policy logic runs. This is the rejected-before-the-policy-call property customer-edge pinned in #19056/#19151, applied to the MCP customer channel.
+
+This is the tenant-layer complement to the endpoint-layer `/mcp` audience check above: that one guards the staff/default tenant in `McpEndpoint`/`CallerContextResolver` (it cannot live in `quarkus.oidc.token.audience` because `/api/v1/mcp/sessions` uses the operator's own token); this one guards the customer tenants at the OIDC layer, where every token on those tenants is minted for this service.
+
+No realm change is needed: all six active MCP clients in the customers realm already carry the `mcp-service-audience` mapper (#16664); the disabled read-delegation client mints nothing. The inbound-audience gate baseline drops 69 → 67 (both MCP tenants now enforced rather than baselined).
+
+**Deploy precondition (owner step):** observe the LIVE `openbank-customers` realm actually issuing `aud: openbank-mcp-service` before this key reaches pods. The realm import runs only on Keycloak cold start (#3246) and the realm-drift CronJob compares roles, not mappers — if the live mapper is absent, enforcing the audience would 401 every genuine customer token. Reconcile per runbook 0009 if needed.
+
 ## Staff-root Authorization allowlist (#16590, #17099)
 
 On the staff root `/mcp`, an `Authorization` header is optional, but if it is present it must be exactly
@@ -693,7 +703,7 @@ The customer MCP endpoint accepts bearer tokens for enabled Tier H clients with 
 
 The allowlist declares ChatGPT's exact published OAuth client ID and callback. The generated realm client pins the reviewed RS256 key set and uses private-key JWT authentication. The declaration stays disabled until sandbox deployment verifies the hosted authorization and refresh flow. Review key rotation against the vendor's published JWKS before updating the pin.
 
-The Claude sandbox registration is disabled by default and uses a confidential client exception authorized for 30 days. Start the sandbox with a dedicated secret from the bank secret store and supply it only to the authorized connector operator. Keep the callback fixed to the published Claude URL. Remove the sandbox registration and revoke its token families when the exception ends.
+The separate Claude sandbox registration in the customers realm was removed when its 30-day exception ended on 2026-12-24. Claude uses the bank-owned registration `mcp-bank-hosted-claude`, which authenticates with `private_key_jwt`. In a realm where the removed client `mcp-claude-sandbox` still exists, revoke its token families and delete it.
 
 ### Hosted OAuth adapter
 

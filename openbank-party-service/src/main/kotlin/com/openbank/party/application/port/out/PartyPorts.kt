@@ -40,6 +40,9 @@ interface PartyRepository {
 
     suspend fun findById(id: UUID): Party?
 
+    /** The party's tax id in clear. The only read that returns it: a loaded [Party] has `taxId == null`. */
+    suspend fun revealTaxId(id: UUID): String?
+
     suspend fun findByEmail(email: String): Party?
 
     /** Pay-to-phone: parties that opted in AND whose phone hash is in [hashes]. */

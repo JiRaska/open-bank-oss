@@ -38,10 +38,22 @@ class InMemoryApprovalStore(
 
     private fun key(id: String) = "$namespace:$id"
 
+    override val maxSummaryLength: Int = ApprovalRequestBinding.MAX_SUMMARY_LENGTH
+
     override suspend fun create(
         action: String,
         resourceId: String?,
         makerId: String,
+        ttlSeconds: Long,
+        binding: ApprovalRequestBinding?,
+        makerActorKind: MakerActorKind,
+    ): PendingApproval = createByPerson(action, resourceId, makerId, null, ttlSeconds, binding, makerActorKind)
+
+    override suspend fun createByPerson(
+        action: String,
+        resourceId: String?,
+        makerId: String,
+        makerPersonId: String?,
         ttlSeconds: Long,
         binding: ApprovalRequestBinding?,
         makerActorKind: MakerActorKind,
@@ -59,6 +71,7 @@ class InMemoryApprovalStore(
             requestFingerprint = binding?.fingerprint,
             summary = binding?.summary,
             makerActorKind = makerActorKind,
+            makerPersonId = makerPersonId,
         )
         created += approval
         backing[key(approval.id)] = approval
@@ -73,21 +86,31 @@ class InMemoryApprovalStore(
     }
 
     override suspend fun decide(id: String, decidedBy: String, approve: Boolean): PendingApproval? =
-        synchronized(lock) {
-            val approval = backing[key(id)] ?: return null
-            // Segregation of duties, checked BEFORE the status guard — same order as RedisApprovalStore,
-            // and the contract test asserts that order rather than assuming it.
-            if (decidedBy == approval.makerId) throw SelfApprovalNotAllowedException(approval.makerId)
-            if (approval.status != ApprovalStatus.PENDING) {
-                throw InvalidApprovalStateException(id, ApprovalStatus.PENDING, approval.status)
-            }
-            val decided = approval.copy(
-                status = if (approve) ApprovalStatus.APPROVED else ApprovalStatus.REJECTED,
-                decidedBy = decidedBy,
-            )
-            backing[key(id)] = decided
-            decided
+        decideByPerson(id, decidedBy, null, approve)
+
+    override suspend fun decideByPerson(
+        id: String,
+        decidedBy: String,
+        decidedByPersonId: String?,
+        approve: Boolean,
+    ): PendingApproval? = synchronized(lock) {
+        val approval = backing[key(id)] ?: return null
+        // Segregation of duties, checked BEFORE the status guard — same order as RedisApprovalStore,
+        // and the contract test asserts that order rather than assuming it.
+        if (decidedBy == approval.makerId) throw SelfApprovalNotAllowedException(approval.makerId)
+        if (decidedByPersonId != null && decidedByPersonId == approval.makerPersonId) {
+            throw SelfApprovalNotAllowedException(approval.makerId)
         }
+        if (approval.status != ApprovalStatus.PENDING) {
+            throw InvalidApprovalStateException(id, ApprovalStatus.PENDING, approval.status)
+        }
+        val decided = approval.copy(
+            status = if (approve) ApprovalStatus.APPROVED else ApprovalStatus.REJECTED,
+            decidedBy = decidedBy,
+        )
+        backing[key(id)] = decided
+        decided
+    }
 
     override suspend fun markExecuted(id: String): PendingApproval? = synchronized(lock) {
         val approval = backing[key(id)] ?: return null
