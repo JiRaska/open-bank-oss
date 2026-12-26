@@ -64,6 +64,8 @@ spec:
           ports:
             - name: http
               containerPort: 8174
+            - name: https
+              containerPort: 8443
             - name: management
               containerPort: 8085
           env:
@@ -71,6 +73,16 @@ spec:
               value: http://keycloak.iam.svc:8080/realms/openbank
             - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
               value: ES256
+            # admin-ui sends the signed-in user's token here, so it calls this listener, not 8174.
+            - name: QUARKUS_HTTP_SSL_CERTIFICATE_FILES
+              value: /mnt/internal-tls/tls.crt
+            - name: QUARKUS_HTTP_SSL_CERTIFICATE_KEY_FILES
+              value: /mnt/internal-tls/tls.key
+            # Re-read the pair cert-manager rewrites 15 days before expiry (check-tls-certificate-reload.py).
+            - name: QUARKUS_HTTP_SSL_CERTIFICATE_RELOAD_PERIOD
+              value: 1h
+            - name: QUARKUS_HTTP_SSL_PORT
+              value: "8443"
             - name: KEYCLOAK_TOKEN_URL
               value: http://keycloak.iam.svc:8080/realms/openbank/protocol/openid-connect/token
             - name: QUARKUS_DATASOURCE_REACTIVE_URL
@@ -139,6 +151,9 @@ spec:
               mountPath: /tmp
             - name: vuln-findings
               mountPath: /config/vuln-findings
+              readOnly: true
+            - name: internal-tls
+              mountPath: /mnt/internal-tls
               readOnly: true
           resources:
             requests:
@@ -210,6 +225,9 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {}
+        - name: internal-tls
+          secret:
+            secretName: vuln-intel-watcher-internal-tls
         # A directory mount, not a subPath: the kubelet refreshes it in place. Optional, so the pod
         # starts before the first copy exists; the run is blind until then.
         - name: vuln-findings
@@ -237,6 +255,9 @@ spec:
     - name: http
       port: 8174
       targetPort: http
+    - name: https
+      port: 8443
+      targetPort: https
     - name: management
       port: 8085
       targetPort: management
