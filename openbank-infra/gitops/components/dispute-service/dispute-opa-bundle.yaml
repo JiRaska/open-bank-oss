@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: dispute-service
     app.kubernetes.io/part-of: dispute
   annotations:
-    openbank.tech/policy-checksum: "7eb912613c4bb5db"
+    openbank.tech/policy-checksum: "0378b5f297c315f7"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -931,10 +931,14 @@ data:
     #  - a machine principal can never act under an elevation;
     #  - missing or malformed policy data or elevation attributes deny elevated application actions;
     #  - an expired elevation is refused, whatever the service cached;
-    #  - an action in admin_elevation.excluded_actions (tipping-off / AML surfaces, open question in
-    #    the ADR) is refused even when elevated;
+    #  - an action in admin_elevation.excluded_actions (tipping-off / AML surfaces, irreversible
+    #    erasure) is refused even when elevated;
+    #  - an action in none of read_actions, write_actions and excluded_actions is refused, so a new
+    #    action granted to a legal role is out of reach until someone classifies it. Only what the same
+    #    person may do without the elevation is exempt (admin_elevation_own_grant);
     #  - a READ elevation reaches only admin_elevation.read_actions (fail closed: an unlisted action
-    #    counts as a write), plus the five lifecycle actions so the admin can always END it.
+    #    counts as a write), plus the lifecycle actions so the admin can always END it, plus any
+    #    ordinary read the same person may make without the elevation (admin_elevation_ordinary_read).
     # ---------------------------------------------------------------------------------------
     # Keep in sync with the @Authorize actions declared by AdminElevationResource.
     admin_elevation_lifecycle_actions := {
@@ -943,6 +947,8 @@ data:
     	"legal.admin-elevation.request",
     	"legal.admin-elevation.end",
     	"legal.admin-elevation.approve",
+    	"legal.admin-elevation.reject",
+    	"legal.admin-elevation.pending.browse",
     }
 
     admin_elevated if {
@@ -959,11 +965,15 @@ data:
     	}
     }
 
+    # Dotted segments that start in lower case; later letters may be upper case (`partyStatus`).
+    admin_elevation_action_pattern := "^[a-z][a-zA-Z0-9-]*(\\.[a-z][a-zA-Z0-9-]*)+$"
+
     admin_elevation_config_valid if {
     	config := data.rules.admin_elevation
     	valid_elevation_list(config.elevatable_roles, "^ROLE_LEGAL_(INTAKE|OFFICER|APPROVER|COUNSEL|SUPERVISOR)$")
-    	valid_elevation_list(config.read_actions, "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$")
-    	valid_elevation_list(config.excluded_actions, "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$")
+    	valid_elevation_list(config.read_actions, admin_elevation_action_pattern)
+    	valid_elevation_list(config.write_actions, admin_elevation_action_pattern)
+    	valid_elevation_list(config.excluded_actions, admin_elevation_action_pattern)
     	"legal.court-notification.unmatched.read" in config.excluded_actions
     }
 
@@ -1012,6 +1022,40 @@ data:
     	input.attributes.admin_elevation_access == "READ"
     	not input.action in admin_elevation_lifecycle_actions
     	not input.action in data.rules.admin_elevation.read_actions
+    	not admin_elevation_ordinary_read
+    }
+
+    # Nobody has decided whether an elevation may reach this action, so it is refused.
+    prohibited if {
+    	admin_elevated
+    	not input.action in admin_elevation_lifecycle_actions
+    	not admin_elevation_classified
+    	not admin_elevation_own_grant
+    }
+
+    admin_elevation_classified if input.action in data.rules.admin_elevation.read_actions
+
+    admin_elevation_classified if input.action in data.rules.admin_elevation.write_actions
+
+    # What the admin holds anyway: still allowed once the elevated roles are taken away, so an elevated
+    # role can never satisfy it. Legal and protected-account actions never qualify, even where a broad
+    # ADMIN rule would match their name: there the service's own role check is what keeps a plain ADMIN
+    # out, and the elevated role has already satisfied it. The words count anywhere in the name and in any
+    # letter case (`account.protectedStatus.read`), so a near miss is refused rather than let through.
+    admin_elevation_own_grant if {
+    	not regex.match(`(?i)(legal|protected)`, input.action)
+    	own_roles := [role |
+    		some role in input.principal.roles
+    		not role in input.attributes.admin_elevation_roles
+    	]
+    	count(allowed_reasons) > 0 with input.principal.roles as own_roles
+    }
+
+    # The same for a READ elevation, for reads only: writes never qualify, so it still changes nothing.
+    admin_elevation_ordinary_read if {
+    	some verb in {"list", "read", "search"}
+    	endswith(input.action, sprintf(".%s", [verb]))
+    	admin_elevation_own_grant
     }
   dispute_rest_ext.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1115,7 +1159,7 @@ data:
     #    against the advisory decision log before the enforce flip: if a real viewer shows up as
     #    a would-DENY, narrow @RolesAllowed rather than widening this file.
     #
-    # ENDPOINT → ACTION → GRANTING RULE map (all 14 @Authorize methods):
+    # ENDPOINT → ACTION → GRANTING RULE map (all 18 @Authorize methods):
     #
     #   DisputeResource (/api/v1/disputes)
     #     GET  /                        dispute.list    → operator-read-any (base)  [admin-ui staff]
@@ -1127,6 +1171,15 @@ data:
     #     GET  /{id}/evidence/verify    dispute.read    → operator-read-any (base)
     #     PUT  /{id}                    dispute.update  → dispute-staff-write   (THIS FILE)
     #     POST /{id}/resolve            dispute.resolve → dispute-staff-write   (THIS FILE)
+    #     POST /{id}/withdraw           dispute.withdraw → dispute-staff-write  (THIS FILE)
+    #     POST /{id}/escalate           dispute.escalate → dispute-staff-write  (THIS FILE)
+    #
+    #   DisputeRefundResource (/api/v1/disputes/{id}/refund, #15759)
+    #     POST /approve                 dispute.refund.approve      → dispute-staff-write  (THIS FILE)
+    #     POST /correct                 dispute.refund.correct      → dispute-staff-write  (THIS FILE)
+    #     POST /manual-payment          dispute.refund.recordManual → dispute-staff-write  (THIS FILE)
+    #     POST /manual-payment/confirm  dispute.refund.confirmManual → dispute-staff-write (THIS FILE)
+    #     The second person is enforced by the service, which compares both authenticated principals.
     #
     #   ComplaintResource (/api/v1/complaints)
     #     GET  /                        complaint.list   → operator-read-any (base)
@@ -1163,7 +1216,7 @@ data:
     # in rest.rego (ADR-0176 D4/D5), used here for the same reason: to distinguish real staff from
     # an M2M identity that merely happens to carry the role.
     #
-    # The action set is an explicit three-element set, NOT a `startswith(input.action, "dispute.")`
+    # The action set is explicit, NOT a `startswith(input.action, "dispute.")`
     # prefix: a future write action (e.g. dispute.chargeback or complaint.reopen) must be added
     # here consciously, with its own caller evidence, rather than inheriting the staff write grant
     # by name. It also keeps ROLE_VIEWER out of the write plane regardless of item 6 above.
@@ -1175,6 +1228,12 @@ data:
     	input.action in {
     		"dispute.update",
     		"dispute.resolve",
+    		"dispute.withdraw",
+    		"dispute.escalate",
+    		"dispute.refund.approve",
+    		"dispute.refund.correct",
+    		"dispute.refund.recordManual",
+    		"dispute.refund.confirmManual",
     		"complaint.update",
     	}
     }
@@ -2578,11 +2637,48 @@ data:
         - legal.case.browse
         - legal.case.inspect
         - legal.case.timeline.inspect
+        - legal.restriction.inspect
         - account.protected.read
+        - account.protected.queue
+        - account.protected.status
+        - account.protected.partyStatus
+        - account.protected.client-document-inventory   # ids, kinds and times; no content
+      # Only a WRITE elevation reaches these. An action granted to an elevatable role must be in exactly
+      # one of the three lists: the policy refuses an unlisted one. Two-person rules in the services
+      # still apply.
+      write_actions:
+        - legal.inbox.extract
+        - legal.inbox.assign
+        - legal.inbox.court-notice.attest
+        - legal.receipt.classify
+        - legal.reply.draft
+        - legal.reply.approve                # final once sent; the maker can never approve
+        - legal.reply.withdraw
+        - legal.reply.requeue
+        - legal.court-notification.draft
+        - legal.case.create
+        - legal.case.assign
+        - legal.case.instrument.revise
+        - legal.restriction.propose
+        - legal.restriction.confirm
+        - account.protected.request
+        - account.protected.client-document
+        - account.protected.notice
+        - account.protected.propose
+        - account.protected.establish
+        - account.protected.withdraw
+        - account.protected.withdrawDecide
+        - account.protected.redesignationRequest
+        - account.protected.redesignate
+        - account.protected.redesignationDecide
+        - balance.legal.release.request
+        - balance.legal.release.approve
       # Refused even under an elevation: tipping-off and AML surfaces. OPEN QUESTION for the owner
       # (ADR-0406 "Open questions"): keep excluded, or admit under a separate, stricter elevation.
       excluded_actions:
         - legal.court-notification.unmatched.read
+        # Irreversible, and one person is enough: compliance or counsel acts under their own role.
+        - account.protected.client-document-erase
 
     step_up:
       gate: step-up-actions

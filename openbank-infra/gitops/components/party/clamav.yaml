@@ -63,7 +63,7 @@ spec:
       containers:
         - name: clamav
           # Official multi-architecture Debian image: amd64, arm64 and ppc64le in this digest.
-          image: docker.io/clamav/clamav-debian:1.5.5@sha256:e079692100c1c8b4d615dcecf9f198f192193cd384c66575680859823868676a
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/clamav/clamav-debian@sha256:968da5151f1c03e0be19b908f501db6107e90460ef361d233a5c2fa9c2b3f10d
           imagePullPolicy: IfNotPresent
           # Bypass /init: it chowns /var/lib/clamav and starts freshclam as user clamav, both of
           # which require root. This process is already the image user.
@@ -121,7 +121,7 @@ spec:
               cpu: "1"
               memory: 2Gi
         - name: signature-metrics
-          image: docker.io/clamav/clamav-debian:1.5.5@sha256:e079692100c1c8b4d615dcecf9f198f192193cd384c66575680859823868676a
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/clamav/clamav-debian@sha256:968da5151f1c03e0be19b908f501db6107e90460ef361d233a5c2fa9c2b3f10d
           imagePullPolicy: IfNotPresent
           command: ["/bin/sh", "/health/metrics-server.sh"]
           env:
@@ -271,7 +271,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: freshclam
-          image: docker.io/clamav/clamav-debian:1.5.5@sha256:e079692100c1c8b4d615dcecf9f198f192193cd384c66575680859823868676a
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/clamav/clamav-debian@sha256:968da5151f1c03e0be19b908f501db6107e90460ef361d233a5c2fa9c2b3f10d
           imagePullPolicy: IfNotPresent
           command: ["freshclam", "--daemon", "--foreground", "--stdout", "--checks=12", "--config-file=/config/mirror.conf"]
           securityContext:
@@ -297,7 +297,7 @@ spec:
               cpu: "1"
               memory: 1536Mi
         - name: http
-          image: docker.io/library/nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/library/nginx@sha256:9184c745697b8b73e7e6ae2c7b847c6e825f34aad850aa1ecf9a6ddc375d3372
           imagePullPolicy: IfNotPresent
           command: ["nginx", "-c", "/config/nginx.conf", "-g", "daemon off;"]
           ports:

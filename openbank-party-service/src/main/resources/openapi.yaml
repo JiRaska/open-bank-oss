@@ -24,7 +24,11 @@ info:
   # 1.34.0 -> 1.35.0: document the existing binary upload size-limit response.
   # 1.35.0 -> 1.35.1 (#19284): description only — merge is also refused while account-service holds
   # an unfinished request for the duplicate.
-  version: 1.35.1
+  # 1.35.1 -> 1.36.0 (#16898): additive — 503 on create and on the Art. 15 export when the tax id cannot be
+  # encrypted or opened.
+  # 1.36.0 -> 1.37.0: additive — the 422 on KYC binary upload/download can carry
+  # DOCUMENT_NOT_FULLY_SCANNABLE next to MALWARE_DETECTED.
+  version: 1.37.0
   description: Legal entity and individual party management with document storage.
   license:
     name: Apache-2.0
@@ -82,6 +86,14 @@ paths:
       responses:
         '201':
           description: Party created
+        '503':
+          description: >-
+            SERVICE_UNAVAILABLE. The tax id could not be encrypted and the party was not stored. It
+            can occur only while the service stores tax ids in encrypted form only.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
 
   /api/v1/parties/search:
     get:
@@ -845,7 +857,11 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '422':
-          description: Stored document was identified as malware and is not released
+          description: >-
+            The stored document is not released. MALWARE_DETECTED means it was identified as malware;
+            DOCUMENT_NOT_FULLY_SCANNABLE means its content could not be inspected completely, for
+            example because it is encrypted. Every encrypted PDF is refused, including one that only
+            restricts printing or editing.
         '503':
           description: A legacy document cannot be released because malware scanning is unavailable
 
@@ -880,7 +896,11 @@ paths:
         '415':
           description: Only PDF, JPEG and PNG content is accepted, detected from bytes
         '422':
-          description: Document rejected by malware scanning
+          description: >-
+            The document was not stored. MALWARE_DETECTED means it was identified as malware;
+            DOCUMENT_NOT_FULLY_SCANNABLE means its content could not be inspected completely, for
+            example because it is encrypted. Every encrypted PDF is refused, including one that only
+            restricts printing or editing.
         '503':
           description: Document was not stored because malware scanning is unavailable
   /api/v1/parties/resolve:
@@ -982,6 +1002,14 @@ paths:
           description: >-
             A downstream aggregation hop (kyc-service or card-issuance-service) refused the
             call with 401/403. The export is NOT returned — retry once the M2M grant is fixed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '503':
+          description: >-
+            SERVICE_UNAVAILABLE. An encrypted tax id could not be opened. The export is NOT returned
+            without it.
           content:
             application/json:
               schema:

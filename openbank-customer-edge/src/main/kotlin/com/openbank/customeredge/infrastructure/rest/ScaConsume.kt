@@ -47,9 +47,9 @@ internal object ScaConsume {
         mapOf("code" to "SCA_REQUIRED") + extra,
     )
 
-    fun rejected(): Response = EdgeJson.error(
+    fun rejected(extra: Map<String, Any?> = emptyMap()): Response = EdgeJson.error(
         Response.Status.FORBIDDEN.statusCode,
         "Strong customer authentication failed",
-        mapOf("code" to "SCA_REJECTED"),
+        mapOf("code" to "SCA_REJECTED") + extra,
     )
 }

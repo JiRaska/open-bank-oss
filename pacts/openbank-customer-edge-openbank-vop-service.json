@@ -1,0 +1,150 @@
+{
+  "consumer": {
+    "name": "openbank-customer-edge"
+  },
+  "interactions": [
+    {
+      "description": "verify a payee with no caller identity is refused",
+      "providerStates": [
+        {
+          "name": "no valid M2M identity is presented"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/api/v1/vop/verify"
+      },
+      "response": {
+        "status": 401
+      }
+    },
+    {
+      "description": "verify a different name",
+      "providerStates": [
+        {
+          "name": "the bank holds a CZ account of Ji\u0159ina Nov\u00E1\u010Dkov\u00E1"
+        }
+      ],
+      "request": {
+        "body": {
+          "creditorIban": "CZ6508000000192000145399",
+          "creditorName": "Petr Dvorak"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/api/v1/vop/verify"
+      },
+      "response": {
+        "body": {
+          "status": "no_match"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "verify a near miss of the holder name",
+      "providerStates": [
+        {
+          "name": "the bank holds a CZ account of Ji\u0159ina Nov\u00E1\u010Dkov\u00E1"
+        }
+      ],
+      "request": {
+        "body": {
+          "creditorIban": "CZ6508000000192000145399",
+          "creditorName": "Nov\u00E1\u010Dkov\u00E1 Ji\u0159ina"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/api/v1/vop/verify"
+      },
+      "response": {
+        "body": {
+          "matchedName": "Ji\u0159ina Nov\u00E1\u010Dkov\u00E1",
+          "status": "close_match"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "verify a payee at a foreign bank",
+      "providerStates": [
+        {
+          "name": "the bank holds a CZ account of Ji\u0159ina Nov\u00E1\u010Dkov\u00E1"
+        }
+      ],
+      "request": {
+        "body": {
+          "creditorIban": "DE89370400440532013000",
+          "creditorName": "Erika Mustermann"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/api/v1/vop/verify"
+      },
+      "response": {
+        "body": {
+          "reason": "no_scheme_connectivity",
+          "status": "no_data"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "verify the exact holder name",
+      "providerStates": [
+        {
+          "name": "the bank holds a CZ account of Ji\u0159ina Nov\u00E1\u010Dkov\u00E1"
+        }
+      ],
+      "request": {
+        "body": {
+          "creditorIban": "CZ6508000000192000145399",
+          "creditorName": "Jirina Novackova"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/api/v1/vop/verify"
+      },
+      "response": {
+        "body": {
+          "status": "match"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    }
+  ],
+  "metadata": {
+    "pact-jvm": {
+      "version": "4.7.7"
+    },
+    "pactSpecification": {
+      "version": "3.0.0"
+    }
+  },
+  "provider": {
+    "name": "openbank-vop-service"
+  }
+}

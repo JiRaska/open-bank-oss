@@ -119,6 +119,18 @@ data class TransferRequest(
     val originalStartDate: LocalDate? = null,
     val incentiveHistory: List<IncentiveHistoryEntry> = emptyList(),
     val redemptionRef: String? = null,
+    /**
+     * Set and stored before the receiving provider is paid (#19361). Once this is present the
+     * payment may have left, so compensation must not reverse the redemption. Null on rows written
+     * before this field existed.
+     */
+    val paymentIntentAt: Instant? = null,
+    /**
+     * Set and stored before compensation reverses the redemption. Once this is present the
+     * transfer is reserved for compensation, so settlement must not pay. Null on rows written
+     * before this field existed.
+     */
+    val compensationIntentAt: Instant? = null,
     val failureReason: String? = null,
     val compensation: Compensation = Compensation.NONE,
     val version: Long = 0,

@@ -26,6 +26,7 @@ Třída resource je role-gated; **jednající principal je vždy ověřený JWT 
 | `/applications/{id}/disburse` | `POST` | `ROLE_LENDING_OFFICER`, `ROLE_ADMIN` | Čerpání ve `READY_TO_DISBURSE` se zaznamenaným rozhodnutím. Čerpající se musí lišit od navrhovatele i schvalovatele. 201 / 409 |
 | `/loans` | `GET` | (role třídy) | Seznam úvěrů dle `partyId` (povinný query) |
 | `/parties/{partyId}/arrears` | `GET` | `ROLE_API` | Zda je některý otevřený úvěr strany po splatnosti v účetním dni banky. Tělo je `{"overdue": boolean}`. Uzavřené, vypořádané, zrušené, stažené a odepsané úvěry se nepočítají. Engagement smaže `ARREARS` jen když toto čtení uspěje a `overdue` je false. |
+| `/parties/{partyId}/open-credit` | `GET` | servisní účet party-service | Zda má strana úvěr, žádost nebo přezkum zamítnuté žádosti, který není ukončený. Tělo je `{"open": boolean}`. Uzavřený a zrušený úvěr je ukončený, odepsaný ne. Party-service odmítne GDPR výmaz, když je odpověď `true` nebo chybí. |
 | `/loans/{id}` | `GET` | (role třídy) | 200 / 404 |
 | `/loans/{id}/schedule` | `GET` | (role třídy) | Splátkový kalendář |
 | `/loans/{id}/installments/{installmentId}/repay` | `POST` | (role třídy) | Zaznamenat splátku. 200 / 409 |
@@ -111,3 +112,7 @@ Zákazník, jehož žádost rozhodovací engine zamítl, může požádat o poso
 - **Co vidí zákazník**: jen stav přezkumu. Opakovaná žádost s novým klíčem vrátí aktuální stav.
 - **Než to nabídne aplikace**: zákaznická aplikace nesmí přezkum nabízet, dokud zákazník nemůže připojit vyjádření, které posuzovatel uvidí.
 - **Klienti**: tyto endpointy slouží customer-edge a nástrojům pro zaměstnance. Zda jsou v daném prostředí dostupné zákazníkům nebo posuzovatelům, záleží na tam nasazených verzích customer-edge a admin-ui.
+
+## Identita volajícího customer-edge
+
+`POST /api/v1/lending/intake/quotes` bere stranu zákazníka z `CustomerContext.scope` nad hlavičkou `X-Customer-Party-Id`. Volající jednající za zákazníka, který hlavičku vynechá nebo pošle hodnotu, jež není UUID, dostane 400 a cenu nedostane. Kontrola pojmenovaného principála customer-edge se nemění.

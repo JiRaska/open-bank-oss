@@ -7,6 +7,8 @@ published semantics. Owners name the modules and enums that currently declare ea
 
 | Code | Category | Retryable | Title | Owners |
 |---|---|---|---|---|
+| `ACCOUNT_NOT_CREDITABLE` | `RULE_VIOLATION` | false | The account cannot receive a credit | openbank-balance-service.BalanceErrorCode |
+| `ACCOUNT_STANDING_UNAVAILABLE` | `UNAVAILABLE` | true | Account standing is temporarily unavailable | openbank-balance-service.BalanceErrorCode |
 | `AMOUNT_NOT_POSITIVE` | `VALIDATION` | false | The amount must be greater than zero | openbank-libs-domain.PlatformErrorCode |
 | `AMOUNT_SCALE_EXCEEDED` | `VALIDATION` | false | The amount has more decimal places than its currency allows | openbank-libs-domain.PlatformErrorCode |
 | `BUSINESS_RULE_VIOLATION` | `RULE_VIOLATION` | false | A business rule refuses the request | openbank-libs-domain.PlatformErrorCode |
@@ -21,6 +23,7 @@ published semantics. Owners name the modules and enums that currently declare ea
 | `COURT_NOTICE_UNVERIFIED` | `CONFLICT` | false | Court notice is unverified | openbank-account-service.ProtectedAccountErrorCode |
 | `CURRENCY_NOT_ALLOWED` | `VALIDATION` | false | The currency is not allowed by the payment scheme | openbank-domestic-payment.DomesticSchemeErrorCode, openbank-sepa-instant.SctInstErrorCode, openbank-sepa-payment.SctErrorCode, openbank-standing-order-service.StandingOrderErrorCode |
 | `CURRENCY_UNSUPPORTED` | `VALIDATION` | false | The currency is not supported | openbank-libs-domain.PlatformErrorCode |
+| `DOCUMENT_NOT_FULLY_SCANNABLE` | `RULE_VIOLATION` | false | Document could not be fully checked; upload it without encryption or password protection, or as a simpler file | openbank-party-service.DocumentScanError |
 | `FORBIDDEN` | `FORBIDDEN` | false | The caller is not allowed to do this | openbank-libs-domain.PlatformErrorCode |
 | `FOUR_EYES_SAME_IDENTITY` | `FORBIDDEN` | false | Different staff identities are required | openbank-account-service.ProtectedAccountErrorCode |
 | `IDEMPOTENCY_KEY_REUSED` | `CONFLICT` | false | The idempotency key was used for a different request | openbank-libs-domain.PlatformErrorCode |

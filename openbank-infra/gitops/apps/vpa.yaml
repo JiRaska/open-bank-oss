@@ -24,10 +24,10 @@ spec:
   source:
     repoURL: https://charts.fairwinds.com/stable
     chart: vpa
-    # 4.12.5 ships recommender 1.6.0. 1.0.0 still carries Critical
+    # The recommender image is pinned below. 1.0.0 still carries Critical
     # CVE-2024-24790 and CVE-2025-68121. The chart CRD keeps v1 served and
     # stops serving v1beta2; every live VerticalPodAutoscaler uses v1.
-    targetRevision: 4.12.5
+    targetRevision: 5.2.2
     helm:
       releaseName: vpa
       valuesObject:
@@ -37,6 +37,9 @@ spec:
 
         recommender:
           enabled: true
+          image:
+            repository: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/k8s/autoscaling/vpa-recommender
+            tag: "1.7.3@sha256:4e70601c96f3a9aafde5bf132f710387a9b4b8965f0a555f534d5c9ccd01333c"
           extraArgs:
             # Lower confidence threshold → recommendations appear faster on
             # low-traffic sandbox pods (default 0.95 needs >100 samples).

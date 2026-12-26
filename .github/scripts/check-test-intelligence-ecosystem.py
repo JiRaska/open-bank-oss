@@ -286,7 +286,7 @@ def admin_ui_deploy_liveness_errors(root: Path) -> list[str]:
         "name": "Mint repository read token",
         "id": "read_token",
         "if": "env.GITOPS_APP_ID != ''",
-        "uses": "actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc",
+        "uses": "actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e",
         "with": {
             "app-id": "${{ secrets.GITOPS_APP_ID }}",
             "private-key": "${{ secrets.GITOPS_APP_PRIVATE_KEY }}",
@@ -1535,7 +1535,7 @@ def self_test() -> int:
             "      - name: Mint repository read token\n"
             "        id: read_token\n"
             "        if: env.GITOPS_APP_ID != ''\n"
-            "        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc\n"
+            "        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e\n"
             "        with:\n"
             "          app-id: ${{ secrets.GITOPS_APP_ID }}\n"
             "          private-key: ${{ secrets.GITOPS_APP_PRIVATE_KEY }}\n"

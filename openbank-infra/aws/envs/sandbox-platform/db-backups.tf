@@ -479,6 +479,10 @@ locals {
     # ADR-0315 (money-path). Declared with the cluster, never after: a barmanObjectStore with no
     # association archives to NOWHERE and reports success (only `aws s3 ls` tells the two apart).
     treasury = { namespace = "treasury", sa = "treasury-db" }
+    # ADR-0408 S4: the vuln-intel-watcher keeps its triage notes and the record of what it decided
+    # not to report only in this database. Applied BEFORE its cluster archives (Pod Identity injects
+    # credentials at admission).
+    vuln-intel-watcher = { namespace = "vuln-intel-watcher", sa = "vulnintel-db" }
   }
 }
 
