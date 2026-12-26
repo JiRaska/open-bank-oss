@@ -275,7 +275,7 @@ class AisRealUpstreamIT {
     }
 
     /** consent-, account- and transaction-service and the token endpoint, on one loopback port. */
-    class Upstreams : QuarkusTestResourceLifecycleManager {
+    open class Upstreams : QuarkusTestResourceLifecycleManager {
         private var server: HttpServer? = null
 
         override fun start(): Map<String, String> {
