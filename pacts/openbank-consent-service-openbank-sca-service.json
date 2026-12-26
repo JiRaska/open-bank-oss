@@ -4,6 +4,63 @@
   },
   "interactions": [
     {
+      "description": "GET SCA challenge signed for a third-party consent",
+      "providerStates": [
+        {
+          "name": "a COMPLETED SCA challenge signed for a third-party consent exists"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/sca/challenges/99999999-9999-9999-9999-9999999915a6"
+      },
+      "response": {
+        "body": {
+          "approvalRequestId": "psd2-consent:77777777-7777-7777-7777-777777777777",
+          "id": "e2490de5-5bd3-43d5-b7c4-526e33f71304",
+          "partyId": "e2490de5-5bd3-43d5-b7c4-526e33f71304",
+          "purpose": "CONSENT_GRANT",
+          "status": "COMPLETED"
+        },
+        "generators": {
+          "body": {
+            "$.id": {
+              "type": "Uuid"
+            },
+            "$.partyId": {
+              "type": "Uuid"
+            }
+          }
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.id": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            },
+            "$.partyId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
       "description": "GET SCA challenge by id",
       "providerStates": [
         {
@@ -57,6 +114,21 @@
           }
         },
         "status": 200
+      }
+    },
+    {
+      "description": "GET an unknown SCA challenge",
+      "providerStates": [
+        {
+          "name": "no SCA challenge exists for the id"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/sca/challenges/00000000-0000-4000-8000-0000000015a6"
+      },
+      "response": {
+        "status": 404
       }
     }
   ],

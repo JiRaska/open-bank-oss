@@ -134,6 +134,8 @@ The onboarding funnel, feedback and credit funnel events now carry a producer-mi
 
 The delegated-payment Pact test checks the authorization request sent to account-service. It constructs the edge with an in-memory payment-session store for the contract run; this is test-only, while the running service uses Redis. Run that contract with `./gradlew :openbank-customer-edge:consumerPactTest --tests '*CustomerEdgeDelegatedPaymentPactConsumerTest*'`.
 
+The edge returns dispute answers unchanged. `CustomerDisputeViewTest` reads the contract that dispute-service publishes and checks that its customer view names no staff and gives no internal reason.
+
 ## Tech stack
 
 | Component | Version |
@@ -242,3 +244,19 @@ The inbound `quarkus.oidc` block (customer JWTs from the customers realm) names 
 after the customer app sends `payeeConfirmation` and signs the returned `scaLinking`: an older app cannot send a SEPA
 payment while it is on. vop-service must count its limit per customer first. Watch the share of
 `outcome="unavailable"` in `openbank_edge_payee_verification_total`. Turning the switch off restores the old flow.
+
+## Raising the minimum app version
+
+The values behind `GET /customer/v1/app/version-policy` are environment variables of the `customer-edge` container in `openbank-infra/gitops/components/customer-edge/customer-edge.yaml`. All are optional. `ANDROID` takes the place of `IOS` for the other platform.
+
+| Variable | Value |
+|---|---|
+| `OPENBANK_EDGE_APP_VERSION_POLICY_IOS_MINIMUM_VERSION` | the lowest supported version, `x.y.z`; unset means no minimum |
+| `OPENBANK_EDGE_APP_VERSION_POLICY_IOS_LATEST_VERSION` | the version in the store, `x.y.z`; information only |
+| `OPENBANK_EDGE_APP_VERSION_POLICY_IOS_STORE_URL` | https address of the store page |
+
+Quote the values in YAML. Raise a minimum only when that version is in the store for everybody: customers below it cannot use the app until they update. A minimum needs the latest version of the same platform, so that a mistyped minimum above it is caught. An empty value means the same as no value: no minimum.
+
+A malformed version, a minimum without the latest version or above it, or a store address that is not https stops the new pod at startup. The rollout then does not proceed and the running pods keep the old values. A misspelled variable name is not detected; read the public route after the rollout.
+
+The change takes effect after the merge, the Argo CD sync and the canary rollout, which pauses for five minutes with one new pod beside an old one. Until it ends, the answer depends on the pod. Clients may then keep a cached answer for five more minutes. Lowering or removing a minimum takes the same way. Installed app versions without this check are not affected by it.

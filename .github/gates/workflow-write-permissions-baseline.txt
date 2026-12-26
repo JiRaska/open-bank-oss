@@ -334,6 +334,8 @@ vex-triage.yml|job:vex-triage|issues
 test-evidence-reconcile.yml|job:reconcile|id-token
 merge-train-stall-watch.yml|job:watch|issues
 merge-train-wake.yml|job:wake|actions
+# ADR-0343 amendment 2026-12-25 (#20517): settle cancels the unfinished CI of a carrier it has just closed.
+merge-train.yml|job:settle|actions
 
 # Communication artifact producer: OIDC authenticates registry push and KMS attestations only.
 communication-image-only.yml|job:build-push|id-token
