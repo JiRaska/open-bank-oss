@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.0](https://github.com/JiRaska/open-bank-oss/compare/domestic-payment-v1.11.0...domestic-payment-v1.12.0) (2026-12-26)
+
+
+### Features
+
+* **domestic-payment:** reconcile consumed approval claims on a schedule ([#19318](https://github.com/JiRaska/open-bank-oss/issues/19318)) ([#20543](https://github.com/JiRaska/open-bank-oss/issues/20543)) ([ed78b22](https://github.com/JiRaska/open-bank-oss/commit/ed78b22aadcec32d4ba384d7ea8c55967bd5bcdb))
+
 ## [1.11.0](https://github.com/JiRaska/open-bank-oss/compare/domestic-payment-v1.10.3...domestic-payment-v1.11.0) (2026-12-26)
 
 
