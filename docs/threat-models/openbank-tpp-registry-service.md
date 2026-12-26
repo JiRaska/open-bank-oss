@@ -11,7 +11,7 @@ Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 
 ## 1. Scope & purpose
 
 The TPP registry is the authorisation gate that `openbank-psd2-service` calls to confirm whether an
-incoming TPP (identified by QWAC `SSL-CLIENT-S-DN` + `X-TPP-ID`) holds a valid AISP or PISP licence.
+incoming TPP (identified by the PSD2 `organizationIdentifier` of its verified QWAC) holds a valid AISP or PISP licence.
 It maintains the list of authorised TPPs (sourced from EBA Register + local onboarding), their roles,
 and their suspension/revocation status. A **fail-closed** design: if the registry is unreachable, the
 PSD2 service returns 503 rather than fail-open.
@@ -38,7 +38,7 @@ PSD2 service returns 503 rather than fail-open.
 
 | Threat | Vector | Mitigation |
 |---|---|---|
-| **S**poofing | Impersonate a revoked or unlicensed TPP | `X-TPP-ID` validated against registry record per request; EBA register sync keeps revocations current; fail-closed on circuit-open |
+| **S**poofing | Impersonate a revoked or unlicensed TPP | The identifier from the QWAC that psd2-service verified is checked against the registry record per request; EBA register sync keeps revocations current; fail-closed on circuit-open |
 | **T**ampering | Alter TPP role (AISP→PISP) in the registry without authorisation | `@RolesAllowed(ROLE_OPERATOR, ROLE_ADMIN)` on write paths; AuditEvent per change; immutable audit trail via outbox |
 | **T**ampering | Reuse of an `Idempotency-Key` across a DIFFERENT request (register/blacklist), which would otherwise replay the first response for a second, unrelated request | `IdempotencyStore.reserve` atomically binds the key to a SHA-256 fingerprint of (method, path, canonicalised body) before the use case runs; a different fingerprint under the same key answers 409 IDEMPOTENCY_KEY_REUSED instead of executing or replaying. `POST /sync/eba` fingerprints method+path only (no request-specific content), so this control there is reserve/in-flight serialisation only — a mismatch can never occur and is not claimed for that endpoint (only 409 IDEMPOTENCY_REQUEST_IN_PROGRESS is possible/documented) |
 | **R**epudiation | Deny authorising a TPP for PISP role | AuditEvent per role grant/revocation with operator identity; change log in the entity |

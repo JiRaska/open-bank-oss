@@ -935,6 +935,10 @@ only, no interactive login). The workload reads the client secret through
 - **Denial of service:** unreadable or missing standing is `503`, not a permanent closed-account refusal, so an account-service outage does not strand a credit as if the account were closed.
 - **Residual:** there is no inbound external-credit intake yet (ADR-0374). When one is added it must return a payment whose target cannot be credited, not retry the `422`. Rails that submit to a scheme before booking must reject an uncreditable in-house payee before submission; domestic-payment does that for `mayCredit: false`. A branch reverse still follows the committed route when current standing cannot be read, so an account-service outage does not strand that refund.
 
+## 2026-12-24 — psd2-service searches transactions for AIS (#15016)
+
+A new named reader, `service-account-openbank-psd2` (`ROLE_API` only), gets `transaction.search` and nothing else; `transaction_rest_ext_test.rego` checks that it cannot read by id, list, initiate, reverse or record. The network allow-list admits the `psd2` namespace. **Information disclosure:** the search accepts more filters than an account id, and OPA does not see them. psd2-service always sends one account id, taken from an account it has already matched to the consent, and its contract test pins that query. The residual is a compromised psd2-service, which could search more widely but could not move money.
+
 ## 2026-12-24 — Refund of an unauthorised payment (#15759)
 
 New Kafka trust boundary: `openbank.dispute.events` (written by dispute-service, ACL) asks for a refund, and `openbank.transactions.dispute-refund.outcome` reports what happened. The refund is an ordinary posting of this service, not a record-only one (ADR-0392).
