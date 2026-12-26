@@ -298,9 +298,17 @@ def remove_region(text, markers):
     return before.rstrip(' ') + after.split('\n', 1)[1].lstrip('\n')
 
 
+# Only a main push can defer its builds; the PR lane reports the required context literally.
+MAIN_AGGREGATE_NAME = ("    name: ${{ needs.changes.outputs.deferred == 'true' && "
+                       "'service builds deferred to a later commit' || 'all-green' }}\n")
+
+
 def pr_workflow_source(canonical, modules):
     """The pull_request lane: same body, PR callers only, no push/schedule/dispatch triggers."""
     text = generated(canonical, modules, ('pr',))
+    if text.count(MAIN_AGGREGATE_NAME) != 1:
+        raise ValueError('the main-push aggregate name must occur exactly once')
+    text = text.replace(MAIN_AGGREGATE_NAME, '    name: all-green\n')
     text = replace_region(text, TRIGGERS, PR_TRIGGER)
     text = text.replace(TRIGGERS[0] + '\n', '', 1).replace(TRIGGERS[1] + '\n', '', 1)
     return PR_HEADER + remove_region(text, NON_PR_JOBS).rstrip('\n') + '\n'
@@ -428,6 +436,7 @@ def self_test():
                  "!(startsWith(github.head_ref, 'train/')", "head.repo.full_name == github.repository"):
         assert part in hold['if'], part
     assert hold['run'].rstrip().endswith('exit 1') and 'continue-on-error' not in hold
+    assert yaml.safe_load(pr)['jobs']['all-green']['name'] == 'all-green'
     assert 'nightly-health-alert' not in pr.split('\njobs:', 1)[1] and 'nightly-health-alert:' in other
     # Startup ceiling, both directions, on the real canonical source and real reusable callees.
     # Negative: the OLD single-file shape (both lanes in one run) with one module beyond 89, the

@@ -4037,6 +4037,21 @@ gates:
     run: |
       python3 .github/scripts/check-main-push-concurrency.py
 
+  # Services CI stays per commit above, but a merge batch builds its services once, on its last
+  # commit. A wrong rule is silent in the worst direction: a service nobody built, or a skipped
+  # commit read as deploy evidence. The suite drives the rule over real git histories.
+  - id: service-ci-main-batch
+    name: "Services CI merge batch: built once, every changed service covered (enforced)"
+    group: registry
+    mode: enforced
+    selftest_exempt: "is-a-test-suite"
+    rationale: "Each member of a merge-train carrier rebuilt the same services on main (11042 build minutes against 6058 for the union, nine batches, 2026-12-25/26). The last commit of a batch now builds the whole batch; this proves that a service changed only in an earlier commit is still built, that each commit is in exactly one building scope, and that a deferred commit deploys nothing."
+    review_after: "2027-03-26"
+    budget_seconds: 120
+    min_subjects: 17
+    run: |
+      python3 .github/scripts/test-service-ci-main-batch.py
+
   # The DECLARATION half of the auto-deploy red watch (issue #9130). Measured 2026-09-13: the
   # scheduled auto-deploy lane had been red for 27 hours — ten scheduled runs in a row — and
   # the watch had run green throughout, because its population was the three newest completed

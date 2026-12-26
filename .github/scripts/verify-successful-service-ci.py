@@ -839,11 +839,28 @@ def _own_tree_differs(
     return _paths_differ(source_sha, target_sha, [service], deadline)
 
 
-def _pushed_paths(sha: str, deadline: float | None) -> list[str] | None:
-    """Paths a commit changed against its first parent; None when that cannot be read."""
+@functools.lru_cache(maxsize=1)
+def _main_batch() -> dict:
+    return runpy.run_path(os.path.join(SCRIPT_DIR, "service-ci-main-batch.py"))
+
+
+def _run_scope_parent(sha: str, tip_sha: str) -> str:
+    """What the push run of `sha` diffed against: the last commit of a merge batch builds it all.
+
+    Only used to rule runs out before the real proof. When it cannot be computed, the commit's
+    own parent can at most lose a candidate, never add one.
+    """
+    try:
+        return _main_batch()["scope_parent"](sha, tip_sha)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return f"{sha}^"
+
+
+def _pushed_paths(sha: str, tip_sha: str, deadline: float | None) -> list[str] | None:
+    """Paths the push run of `sha` answers for; None when that cannot be read."""
     try:
         return subprocess.run(
-            ["git", "diff", "--name-only", f"{sha}^", sha],
+            ["git", "diff", "--name-only", _run_scope_parent(sha, tip_sha), sha],
             check=True,
             capture_output=True,
             text=True,
@@ -961,17 +978,17 @@ def _tree_equivalent(
 
 
 def _push_might_build_service(
-    service: str, sha: str, *, deadline: float | None = None
+    service: str, sha: str, tip_sha: str, *, deadline: float | None = None
 ) -> bool:
     """Avoid Actions jobs API requests for unrelated docs-only main pushes.
 
     Services CI is push-path-scoped. If this commit's complete build-input tree for
-    the service is unchanged from its first parent, the push matrix could not have
+    the service is unchanged from the start of its run's scope, the push matrix could not have
     selected it. Unknown diffs and workflow/Pact edits stay eligible.
     """
     try:
         parent = subprocess.run(
-            ["git", "rev-parse", "--verify", f"{sha}^"],
+            ["git", "rev-parse", "--verify", _run_scope_parent(sha, tip_sha)],
             check=True,
             capture_output=True,
             text=True,
@@ -1062,7 +1079,9 @@ def _candidate_service(
     is_push: bool,
     deadline: float | None,
 ) -> bool:
-    if is_push and not _push_might_build_service(service, sha, deadline=deadline):
+    if is_push and not _push_might_build_service(
+        service, sha, tip_sha, deadline=deadline
+    ):
         return False
     return _tree_equivalent(service, sha, tip_sha, deadline=deadline)
 
@@ -1223,7 +1242,7 @@ def _resolve_sources(
                     if not _own_tree_differs(service, sha, tip_sha, deadline=deadline)
                 ]
                 if possible and run.get("event") == "push":
-                    changed = _pushed_paths(sha, deadline)
+                    changed = _pushed_paths(sha, tip_sha, deadline)
                     possible = [s for s in possible if _push_could_select(s, changed, modules)]
                 if not possible:
                     continue
