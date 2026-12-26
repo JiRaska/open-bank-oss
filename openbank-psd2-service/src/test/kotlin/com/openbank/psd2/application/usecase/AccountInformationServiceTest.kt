@@ -300,6 +300,30 @@ class AccountInformationServiceTest {
 
     private fun balances(accountId: String = "$ACCOUNT") = GetBalancesQuery(CONSENT, TPP, accountId)
 
+    @Test
+    fun `a date more than ten years back or one year ahead is refused before an access is counted`() {
+        listOf(
+            transactions().copy(dateFrom = LocalDate.of(2016, 1, 14)),
+            transactions().copy(dateTo = LocalDate.of(2027, 1, 16)),
+            transactions().copy(dateFrom = LocalDate.MAX),
+            transactions().copy(dateTo = LocalDate.MIN),
+        ).forEach { query ->
+            assertThatThrownBy { runBlocking { service.getTransactions(query) } }
+                .describedAs("%s", query)
+                .isInstanceOf(Psd2RequestFormatException::class.java)
+        }
+        nothingRead()
+    }
+
+    @Test
+    fun `the first and the last allowed date are accepted`(): Unit = runBlocking {
+        coEvery { history.getTransactions(any(), any()) } returns TransactionSlice(emptyList(), hasMore = false)
+
+        val edges = transactions().copy(dateFrom = LocalDate.of(2016, 1, 15), dateTo = LocalDate.of(2027, 1, 15))
+
+        assertThat(service.getTransactions(edges).booked).isEmpty()
+    }
+
     private fun transactions() =
         GetTransactionsQuery(CONSENT, TPP, "$ACCOUNT", null, null, BookingStatus.BOOKED, limit = 50)
 

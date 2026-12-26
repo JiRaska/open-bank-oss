@@ -49,7 +49,7 @@ class PgAisAccessLedger(private val pool: PgPool) : AisAccessLedger {
 
     override suspend fun openPage(page: AisPage): UUID {
         val cursor = Ids.randomId()
-        pool.preparedQuery(PURGE_PAGES).execute(Tuple.of(page.owner.consentId)).awaitSuspending()
+        pool.query(PURGE_PAGES).execute().awaitSuspending()
         insert(cursor, page)
         return cursor
     }
@@ -106,7 +106,14 @@ class PgAisAccessLedger(private val pool: PgPool) : AisAccessLedger {
             ) < $6::integer
         """
 
-        const val PURGE_PAGES = "DELETE FROM ais_transaction_page WHERE consent_id = $1 AND expires_at < now()"
+        // Runs whenever a list continues, for every consent and in small batches, so a consent that is
+        // never used again keeps no cursor. SKIP LOCKED: a parallel purge is no reason to wait.
+        const val PURGE_PAGES = """
+            DELETE FROM ais_transaction_page WHERE cursor IN (
+                SELECT cursor FROM ais_transaction_page WHERE expires_at < now()
+                ORDER BY expires_at LIMIT 100 FOR UPDATE SKIP LOCKED
+            )
+        """
 
         const val INSERT_PAGE = """
             INSERT INTO ais_transaction_page (cursor, consent_id, tpp_id, account_id, date_from, date_to,
