@@ -2,6 +2,10 @@
 
 `OutboxTableShape.sentAtColumn` (výchozí `sent_at`) pojmenovává sloupec s časem doručení u tabulky starší než jednotný tvar; `incentive_outbox` v incentive používá `published_at` (#11902).
 
+`TopicProducers` přiřazuje `openbank.transactions.dispute-refund.outcome` službě `transaction-service`.
+Topik sděluje dispute-service, jak skončilo vrácení neautorizované platby; řádek eviduje producenta
+a knihovna událost sama nepublikuje ani neodebírá.
+
 ## Vlastnictví nároku na outbox řádek
 
 Služba může zapnout ověřování vlastnictví nároku pomocí `AbstractClaimFencedOutboxRepository`
