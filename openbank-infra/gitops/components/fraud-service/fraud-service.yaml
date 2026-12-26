@@ -34,7 +34,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: fraud-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-fraud-service:sandbox-ce7150b5@sha256:6d674bb5c4028308c86138c5aa35f3071a3d5477bfec883d5f6b0b644111aaf9
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-fraud-service:sandbox-12f2b9e1@sha256:9d5c27465c4c2b9ef98b1bf10bac7d50513d07fe6c740d84585b29f1e84c0595
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8133}

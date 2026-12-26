@@ -40,7 +40,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: consent-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-consent-service:sandbox-ce7150b5@sha256:721f1930560306a8d0f0508131a53e2d17e709d159b23378e04bc87962705b61
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-consent-service:sandbox-12f2b9e1@sha256:c9917ecdf1bd7d462b12a4e57c1581eda0a2b0b26e5f0e24db001d0f23b5cc34
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

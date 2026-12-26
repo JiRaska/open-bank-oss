@@ -73,7 +73,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: analytics-sink
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-analytics-sink:sandbox-ce7150b5@sha256:03429de80ca4226ff295fbdb8b4117626c650dea87cd38a677de56904124196d
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-analytics-sink:sandbox-12f2b9e1@sha256:2036d548d01b98cda46ff28fc59848c4ff5d09e9d9cdeb6eebc5e4838b390609
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
