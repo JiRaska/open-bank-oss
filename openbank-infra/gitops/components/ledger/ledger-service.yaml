@@ -38,7 +38,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-ledger-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "20cc89ad4b8c5524"
+        openbank.tech/policy-checksum: "e334f9d3916d429a"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -261,7 +261,7 @@ spec:
         # reverse/approve/trigger). Bundle mounted from ledger-opa-bundle ConfigMap
         # (gen-ledger-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.23.3
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
           imagePullPolicy: IfNotPresent
           args:
             - run

@@ -116,3 +116,29 @@ prohibited if {
 	input.action in admin_elevation_lifecycle_actions
 	principal_is_machine
 }
+
+# ADR-0406 slice 2: account-service and balance-service are to verify each elevation for their
+# elevated legal actions (protected accounts, legal funds release) against THIS service's record,
+# never against anything the client sent; no service calls these routes yet. Identity-pinned to exactly those two clients (machine_named
+# binds the fixed name to the verified client id); the service checks the same pin in code. Not a
+# lifecycle action: a human, even the elevated admin, never reaches these routes.
+admin_elevation_verifiers := {"service-account-openbank-account", "service-account-openbank-balance"}
+
+admin_elevation_verification_actions := {"legal.admin-elevation.live.verify", "legal.admin-elevation.use.record"}
+
+allowed_reasons contains "admin-elevation-remote-verification" if {
+	input.action in admin_elevation_verification_actions
+	input.principal.type == "HUMAN"
+	some name in admin_elevation_verifiers
+	machine_named(name)
+}
+
+prohibited if {
+	input.action in admin_elevation_verification_actions
+	not admin_elevation_verifier
+}
+
+admin_elevation_verifier if {
+	some name in admin_elevation_verifiers
+	machine_named(name)
+}

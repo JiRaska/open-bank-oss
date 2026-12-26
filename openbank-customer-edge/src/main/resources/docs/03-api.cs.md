@@ -17,6 +17,7 @@ Kontrakt **je** formalizován v `openapi.yaml`. URL prefix je `/customer/v1` (po
 | Cesta | Auth |
 |---|---|
 | `POST /onboarding/start` | **anonymní** (`@PermitAll`, v `OnboardingResource`) |
+| `GET /app/version-policy`, `GET /app-copy` | **anonymní** (`@PermitAll`, vlastní třídy) |
 | vše ostatní | vyžadována `ROLE_CUSTOMER` (`@RolesAllowed`, třídní na `CustomerEdgeResource`) |
 
 Lazy autentizace (`quarkus.http.auth.proactive=false`) drží veřejnou cestu skutečně anonymní, zatímco všechny ostatní cesty stále 401 bez platného zákaznického tokenu.
@@ -165,10 +166,13 @@ Edge vrací malé JSON chybové obálky tvaru `{"error":"…"}`, které sám gen
 | 400 | vadné/neúplné tělo, špatná měna / debtorův IBAN / kredit účet, nepodporovaný formát výpisu |
 | 401 | chybějící / neplatný zákaznický token (Quarkus OIDC challenge) |
 | 403 | účet/debtor nevlastněný volajícím, nesoulad `partyId`, chybějící claim `party_id`/`sub` |
+| 403 | `{"error":"…","code":"SERVICE_NOT_AVAILABLE"}` na kterékoli cestě — party relace je uzavřená; odhlásit, neopakovat |
 | 404 | cesta není v allow-listu; party nenalezena u `POST /onboarding/account` |
 | 422 | `POST /onboarding/account` — KYC neschváleno (stav party ≠ `ACTIVE`) |
 | 502 | selhání transportu upstreamu (`{"error":"upstream unavailable"}`) nebo party-service nevrátil id při onboardingu |
 | *passthrough* | jakýkoli jiný status/tělo vrácené doslova z upstream služby |
+
+Na cestách pro platby, převody a úvěry smí být částka číslo JSON nebo desetinný řetězec, nejvýše 30 znaků, 15 celých a 14 desetinných míst. Cokoli jiného je `400`, ještě před zápisem do dalších služeb a před SCA.
 
 ## Události
 
@@ -187,6 +191,16 @@ Publikuje však zákaznické auditní a telemetrické záznamy popsané v `openb
 Anonymní `GET /customer/v1/app-copy` vrací pouze `{version, messages}` ze zveřejněného komunikačního stylu pro klienty. Neobsahuje osobní údaje ani interní instrukce persony. Zveřejněné odpovědi lze ukládat do cache na 60 sekund. Chybějící nebo vyřazená publikace vrací verzi nula a prázdnou mapu, což výslovně ruší klientské přepisy.
 
 Adresa komunikační služby se dodává při běhu přes `COMMUNICATION_SERVICE_URL`. Chybějící konfigurace nebo nedostupná služba vrací 503; neplatný dokument vrací 502. Klient v obou případech zachová ověřené uložené nebo vestavěné texty a tímto volitelným požadavkem neblokuje spuštění. Volání používá identitu služby bez hlavičky klientské party.
+
+## Podporované verze aplikace
+
+`GET /customer/v1/app/version-policy` je anonymní. Aplikace ho volá před přihlášením, aby zjistila, zda je její verze ještě podporovaná. Každý volající dostane stejnou odpověď; cesta nemá žádný parametr a edge nevolá žádnou další službu. Volejte ji bez tokenu: relace uzavřené party tu dostane 403 jako na každé cestě. Odpověď lze ukládat do cache na pět minut.
+
+```json
+{"ios": {"minimumVersion": "1.4.0", "latestVersion": "1.10.2", "storeUrl": "https://apps.example/openbank"}, "android": {}}
+```
+
+Aplikace porovná `minimumVersion` se svou marketingovou verzí po částech jako čísla a zablokuje se jen tehdy, když je její verze nižší. Chybějící pole znamená žádný požadavek. Když volání selže nebo odpověď nejde přečíst, aplikace musí zůstat použitelná. Bez konfigurace jsou obě platformy prázdné. Jak minimum zvýšit: [Provoz](05-operations.cs.md#zvýšení-minimální-verze-aplikace).
 
 ## Zákaznické penzijní API (ADR-0334 S6)
 

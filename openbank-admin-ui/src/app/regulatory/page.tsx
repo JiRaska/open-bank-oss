@@ -607,7 +607,8 @@ export default function RegulatoryPage() {
   const exportReadiness = evaluateExportReadiness(previewData)
 
   const implementedPreviewCount = REPORTS.filter(r => dataSourceOf(r) === 'implemented').length
-  const catalogueOnlyCount = REPORTS.length - implementedPreviewCount
+  const workbenchCount = REPORTS.filter(r => workbenchOf(r) !== null).length
+  const catalogueOnlyCount = REPORTS.length - implementedPreviewCount - workbenchCount
 
   const authorities = REPORTS.reduce((acc, r) => {
     const key = r.authority.includes('CNB') ? t('ČNB', 'CNB') : r.authority.includes('FAÚ') ? 'FAÚ' : r.authority.includes('ECB') ? 'ECB' : t('Ostatní', 'Other')
@@ -651,6 +652,7 @@ export default function RegulatoryPage() {
         {[
           { label: t('Katalog výkazů', 'Report catalogue'), value: REPORTS.length, color: 'var(--accent)' },
           { label: t('Implementovaný náhled', 'Implemented preview'), value: implementedPreviewCount, color: 'var(--info-text)' },
+          { label: t('Ve statutárních výkazech', 'In statutory returns'), value: workbenchCount, color: 'var(--success-text)' },
           { label: t('Bez datového zdroje', 'No data source'), value: catalogueOnlyCount, color: 'var(--text-tertiary)' },
           { label: t('Napojené odesílání', 'Connected submission'), value: 0, color: 'var(--warning-text)' },
         ].map(s => (

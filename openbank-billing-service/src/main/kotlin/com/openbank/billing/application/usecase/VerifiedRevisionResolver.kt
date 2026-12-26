@@ -19,6 +19,7 @@ import com.openbank.libs.productrevision.RevisionIdentity
 import com.openbank.libs.productrevision.RevisionLoadOutcome
 import com.openbank.libs.productrevision.SignedRevisionCopy
 import com.openbank.libs.productrevision.shadow.ShadowNotComparable
+import com.openbank.libs.security.FieldProtectionException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -80,6 +81,10 @@ class VerifiedRevisionResolver(
             } else {
                 Resolution.Refused(ShadowNotComparable.VERIFICATION_FAILED)
             }
+        } catch (e: FieldProtectionException) {
+            // The verifier's OpenBao login throws this; the loader maps only a failed signature check.
+            log.warnf("product IR of revision %s: the verifier could not log in: %s", expected.revisionId, e.message)
+            return Resolution.Refused(ShadowNotComparable.VERIFIER_UNAVAILABLE, retry = true)
         }
         // Verify the full signed pin before inserting or enriching an immutable local copy.
         if (copies.store(stored) != stored) return Resolution.Refused(ShadowNotComparable.VERIFICATION_FAILED)

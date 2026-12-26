@@ -82,7 +82,7 @@ data class GoldenScenario(
 
         private fun dec(v: Any?): BigDecimal = when (v) {
             is BigDecimal -> v
-            is String -> BigDecimal(v)
+            is String -> IrJson.boundedDecimal(v)
             null -> BigDecimal.ZERO
             else -> error("not a decimal: $v")
         }

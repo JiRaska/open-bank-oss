@@ -8,6 +8,7 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
+import kotlin.coroutines.cancellation.CancellationException
 
 class PartitionMaintenanceTest {
 
@@ -98,6 +99,20 @@ class PartitionMaintenanceTest {
         assertThat(report.defaultPartitionRows).isEqualTo(7)
         assertThat(executor.audits).anyMatch {
             it.action == PartitionAction.DEFAULT_NONEMPTY && !it.dryRun
+        }
+    }
+
+    @Test
+    fun `a failed default partition count is not reported as zero rows`(): Unit = runBlocking {
+        listOf(IllegalStateException("count failed"), CancellationException("cancelled")).forEach { failure ->
+            val executor = object : PartitionExecutor by FakeExecutor(children = emptyList()) {
+                override suspend fun rowCount(table: String): Long = throw failure
+            }
+            val policy = PartitionPolicy(parentTable = "journal_entries", prefix = "journal_entries")
+
+            val thrown = runCatching { PartitionMaintenance.maintain(today, policy, executor) }.exceptionOrNull()
+
+            assertThat(thrown).isSameAs(failure)
         }
     }
 }

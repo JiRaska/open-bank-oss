@@ -10,9 +10,12 @@ import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.transaction.application.port.out.BalanceCoverPort
 import com.openbank.transaction.application.port.out.TransactionEventPublisher
 import com.openbank.transaction.application.port.out.TransactionRepository
+import com.openbank.transaction.application.usecase.refundTransaction
 import com.openbank.transaction.domain.model.Transaction
 import com.openbank.transaction.domain.model.TransactionStatus
 import com.openbank.transaction.domain.model.TransactionType
+import com.openbank.transaction.domain.model.refundRequest
+import com.openbank.transaction.domain.model.refundablePayment
 import com.openbank.transaction.infrastructure.client.BookedJournalRequest
 import com.openbank.transaction.infrastructure.client.JournalResponse
 import com.openbank.transaction.infrastructure.client.LedgerCallGuard
@@ -25,9 +28,13 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import io.mockk.verify
 import io.smallrye.mutiny.Uni
+import io.temporal.failure.ApplicationFailure
+import jakarta.ws.rs.WebApplicationException
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
+import org.eclipse.microprofile.faulttolerance.exceptions.CircuitBreakerOpenException
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -229,6 +236,50 @@ class PaymentActivitiesImplTest {
     }
 
     @Test
+    fun `a refund has its own ledger call, with and without booking attribution`(): Unit = runBlocking {
+        val payment = refundablePayment()
+        val refund = refundTransaction(refundRequest(payment), payment, clock.instant())
+        val journalId = UUID.randomUUID()
+        val posted = Uni.createFrom().item(JournalResponse(journalId, refund.id, "POSTED"))
+        coEvery { transactionRepository.findById(refund.id) } returns refund
+        every { ledgerCallGuard.postRefundJournal(any(), false) } returns posted
+        every { ledgerCallGuard.postBookedRefundJournal(any()) } returns posted
+
+        assertThat(activities.postJournal(refund.id)).isEqualTo(journalId)
+        coEvery { bookingProjection.resolve(refund) } returns AccountBookingContext(
+            schemaVersion = 1,
+            contextVersionId = UUID.randomUUID(),
+            legalEntityId = UUID.randomUUID(),
+            bookingBookId = UUID.randomUUID(),
+            operatingMode = BookingOperatingMode.DOMESTIC,
+            establishmentId = null,
+        )
+        assertThat(activities.postJournal(refund.id)).isEqualTo(journalId)
+        verify(exactly = 1) { ledgerCallGuard.postRefundJournal(any(), false) }
+        verify(exactly = 1) { ledgerCallGuard.postBookedRefundJournal(any()) }
+    }
+
+    @Test
+    fun `a refund the ledger keeps refusing ends each time, under one key, whatever the ordinary call answers`(): Unit =
+        runBlocking {
+            val payment = refundablePayment()
+            val refund = refundTransaction(refundRequest(payment), payment, clock.instant())
+            val sent = mutableListOf<PostJournalRequest>()
+            coEvery { transactionRepository.findById(refund.id) } returns refund
+            every { ledgerCallGuard.postJournal(any(), any()) } returns
+                Uni.createFrom().failure(CircuitBreakerOpenException("open"))
+            every { ledgerCallGuard.postRefundJournal(capture(sent), false) } returns
+                Uni.createFrom().failure(WebApplicationException(CONFLICT))
+            every { ledgerCallGuard.journalsOf(refund.id) } returns Uni.createFrom().item(emptyList())
+
+            repeat(2) {
+                val ended = runCatching { activities.postJournal(refund.id) }.exceptionOrNull()
+                assertThat((ended as? ApplicationFailure)?.isNonRetryable).isTrue()
+            }
+            assertThat(sent.map { it.idempotencyKey }).containsOnly("workflow-${refund.id}-ledger").hasSize(2)
+        }
+
+    @Test
     fun `releaseHold delegates to balance cover port`(): Unit = runBlocking {
         val holdId = UUID.randomUUID()
         coEvery { balanceCoverPort.releaseHold(holdId) } returns Unit
@@ -300,6 +351,8 @@ class PaymentActivitiesImplTest {
         version = 0L,
     )
 }
+
+private const val CONFLICT = 409
 
 /** Runs the activity bodies synchronously, bypassing the real Vert.x-context bridge. */
 private class TestableActivities(

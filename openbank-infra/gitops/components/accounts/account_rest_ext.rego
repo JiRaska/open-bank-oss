@@ -343,3 +343,10 @@ allowed_reasons contains "service-transaction-account-read" if {
 	machine_named("service-account-openbank-transaction")
 	input.action == "account.read"
 }
+
+# #15724: Swift asks whether the ordering customer's account may be debited before it releases an MT103.
+allowed_reasons contains "service-swift-account-read" if {
+	input.principal.type == "HUMAN"
+	machine_named("service-account-openbank-swift")
+	input.action == "account.read"
+}

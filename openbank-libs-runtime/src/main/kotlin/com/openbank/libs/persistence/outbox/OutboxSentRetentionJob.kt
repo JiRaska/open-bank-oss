@@ -38,6 +38,11 @@ import java.time.Instant
  * - `sent-days` (default 7) — the ADR-0327 D8 contract window. A service that reads its own SENT
  *   rows (case-coordinator's `CaseThreadProjection`) must not set it below that reader's need.
  * - `batch-size` (5 000), `max-batches` (200) — bound one run per outbox.
+ * - `dead-enabled` (default **`false`**), `dead-days` (default 30) — purge DEAD rows too. A DEAD row
+ *   is an event that was never delivered, so deleting it loses the event for good. That is a
+ *   per-service decision: the default keeps every DEAD row, and a purge that deletes any logs the
+ *   count at WARN. Applies to kernel [OutboxRepositoryV2] targets only, never to one that is
+ *   [OutboxRepositoryV2.deadRetentionExempt], and never when `enabled` is off.
  * - `cron` (`0 17 3 * * ?`) — nightly, off the hour so it does not stack on other 03:00 jobs.
  *
  * ## Failure and liveness (ADR-0237)
@@ -62,6 +67,10 @@ class OutboxSentRetentionJob(
     internal val batchSize: Int,
     @ConfigProperty(name = "openbank.outbox.retention.max-batches", defaultValue = "200")
     internal val maxBatches: Int,
+    @ConfigProperty(name = "openbank.outbox.retention.dead-enabled", defaultValue = "false")
+    internal val deadEnabled: Boolean,
+    @ConfigProperty(name = "openbank.outbox.retention.dead-days", defaultValue = "30")
+    internal val deadDays: Long,
 ) {
 
     @Inject
@@ -86,6 +95,7 @@ class OutboxSentRetentionJob(
         require(sentDays > 0) { "openbank.outbox.retention.sent-days must be positive, was $sentDays" }
         require(batchSize > 0) { "openbank.outbox.retention.batch-size must be positive, was $batchSize" }
         require(maxBatches > 0) { "openbank.outbox.retention.max-batches must be positive, was $maxBatches" }
+        require(deadDays > 0) { "openbank.outbox.retention.dead-days must be positive, was $deadDays" }
         if (targets.stream().anyMatch { !it.sentRetentionExempt }) {
             liveness = metrics.registerWorkflowLiveness(WORKFLOW_NAME, EXPECTED_INTERVAL)
             targets.forEach { target ->
@@ -140,6 +150,9 @@ class OutboxSentRetentionJob(
                 ) {
                     log.infof("outbox.retention.purged service=%s count=%d older_than=%s", label, count, retention)
                 }
+                if (deadEnabled && target is OutboxRepositoryV2 && !target.deadRetentionExempt) {
+                    purgeDead(target, label, now)
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -150,6 +163,23 @@ class OutboxSentRetentionJob(
         }
         if (allSucceeded) liveness?.recordSuccess()
         return purged
+    }
+
+    private suspend fun purgeDead(target: OutboxRepositoryV2, label: String, now: Instant) {
+        val retention = Duration.ofDays(deadDays)
+        var count = 0L
+        try {
+            OutboxRetention.purgeDeadUntilShort(target, retention, batchSize, maxBatches, now) { count += it }
+        } finally {
+            if (count > 0) {
+                log.warnf(
+                    "outbox.retention.dead_purged service=%s count=%d older_than=%s; these events were never delivered",
+                    label,
+                    count,
+                    retention,
+                )
+            }
+        }
     }
 
     companion object {
