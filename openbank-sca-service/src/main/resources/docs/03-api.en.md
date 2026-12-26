@@ -45,7 +45,7 @@ Send `Idempotency-Key` (preferred) or `X-Request-ID`. A replay returns the cache
 
 Request: `{ "partyId": "uuid", "otp": "123456" }` (`otp` required for TOTP).
 - **OTP methods**: a correct OTP ⇒ `COMPLETED`; a wrong OTP increments `attemptCount` and, once `maxAttempts` (3) is reached, the challenge becomes `FAILED` and the call returns `401`.
-- **Decoupled methods (PUSH/BIOMETRIC)**: returns the current challenge. `COMPLETED` only if the enrolled device already posted an APPROVED decision; otherwise it stays `PENDING` (no attempt consumed) — never auto-approved (ADR-0021).
+- **Decoupled methods (PUSH/BIOMETRIC)**: returns the current challenge. `COMPLETED` only if the enrolled device already posted an APPROVED decision; a DENIED one makes it `FAILED` at once (`401` here, `400` with `VALIDATION_ERROR` on consume); otherwise it stays `PENDING` (no attempt consumed) — never auto-approved (ADR-0021).
 
 ## Get — `GET /api/v1/sca/challenges/{id}`
 

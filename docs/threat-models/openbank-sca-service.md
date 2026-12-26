@@ -64,6 +64,12 @@ is the **authentication assurance gate** for payments and consent — defeating 
 
 ## 6. Change log
 
+- **2026-12-27** — **An explicit denial on the customer's device ends the challenge (#15016).** The first read
+  of a signed DENIED decision makes the challenge FAILED: the first `verify` answers `401` and later ones
+  `429`; consume and a device revocation answer `400` with `VALIDATION_ERROR` every time. **E**oP: no operation can be
+  approved on a challenge its owner refused; the decision itself was already write-once. **R**epudiation: the
+  row names the credential that refused. A wrong one-time code keeps its three attempts.
+
 - **2026-12-26** — **Operator approvals compare persons (#15724, ADR-0374).** V19 adds the nullable
   `maker_person_id` and `decided_by_person_id` to `sca_operator_approvals`; both come from the verified
   token. **E**oP: a checker who is the maker's person on another account is refused with 403 under the same

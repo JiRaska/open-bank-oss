@@ -141,6 +141,14 @@ data class ScaChallenge(
         failureReason = if (attemptCount + 1 >= maxAttempts) reason else null,
     )
 
+    /** The customer refused. Final at once: [maxAttempts] is for mistyped codes, not for asking again. */
+    fun deny(now: OffsetDateTime): ScaChallenge = copy(
+        status = ScaStatus.FAILED,
+        attemptCount = attemptCount + 1,
+        failedAt = now,
+        failureReason = "Denied on device",
+    )
+
     /**
      * Why this challenge does not authorise [partyId] to revoke [deviceId] at [now], or null when it
      * does. The one rule for that question: the use case asks it to choose the answer, and the
