@@ -1255,6 +1255,48 @@ class LendingServiceTest {
         verify(exactly = 0) { ledger.post(any()) }
     }
 
+    @Test
+    fun `party arrears is true when an open loan has an unpaid installment already due`() {
+        val loanId = LoanId.random()
+        val loan = activeLoan(loanId)
+        every { loans.findByParty(partyId) } returns Uni.createFrom().item(listOf(loan))
+        every { installments.findByLoan(loanId) } returns Uni.createFrom().item(
+            listOf(unpaidInstallment(loanId, UUID.randomUUID()).copy(dueDate = LocalDate.parse("2023-12-01"))),
+        )
+
+        assertThat(service.partyHasOverdueLoan(partyId).await().indefinitely()).isTrue()
+    }
+
+    @Test
+    fun `party arrears ignores a closed loan and a loan whose unpaid installment is not yet due`() {
+        val closedId = LoanId.random()
+        val currentId = LoanId.random()
+        val closed = activeLoan(closedId).copy(status = LoanStatus.CLOSED)
+        val current = activeLoan(currentId)
+        every { loans.findByParty(partyId) } returns Uni.createFrom().item(listOf(closed, current))
+        every { installments.findByLoan(currentId) } returns Uni.createFrom().item(
+            listOf(unpaidInstallment(currentId, UUID.randomUUID()).copy(dueDate = LocalDate.parse("2024-02-01"))),
+        )
+
+        assertThat(service.partyHasOverdueLoan(partyId).await().indefinitely()).isFalse()
+        verify(exactly = 0) { installments.findByLoan(closedId) }
+    }
+
+    @Test
+    fun `party arrears uses the Prague bank day after midnight while UTC is still the previous date`() {
+        // 23:30 UTC on 1 Jan is 00:30 on 2 Jan in Prague. An installment due on 1 Jan is
+        // current on the UTC date and one day past due on the bank day.
+        clock.now = Instant.parse("2024-01-01T23:30:00Z")
+        val loanId = LoanId.random()
+        val loan = activeLoan(loanId)
+        every { loans.findByParty(partyId) } returns Uni.createFrom().item(listOf(loan))
+        every { installments.findByLoan(loanId) } returns Uni.createFrom().item(
+            listOf(unpaidInstallment(loanId, UUID.randomUUID()).copy(dueDate = LocalDate.parse("2024-01-01"))),
+        )
+
+        assertThat(service.partyHasOverdueLoan(partyId).await().indefinitely()).isTrue()
+    }
+
     private fun activeLoan(loanId: LoanId) = Loan(
         id = loanId,
         applicationId = LoanApplicationId.random(),

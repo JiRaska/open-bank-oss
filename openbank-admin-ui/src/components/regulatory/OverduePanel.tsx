@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { loadOverdue, type OverdueReport } from './overdueReturns'
 import { catalogueLabel, subjectLabel } from './registerLabels'
-import { StatusText } from './RegisterText'
+import { StatusText, UncheckedText } from './RegisterText'
 import { REGISTER_SOURCES, type RegisterSource } from './submissionRegister'
 
 const SHOWN = 10
@@ -32,7 +32,7 @@ export function OverduePanel() {
 function Result({ report }: { report: OverdueReport }) {
   const { t } = useLanguage()
   const names = (ids: RegisterSource[]) => ids.map(id => { const s = REGISTER_SOURCES.find(x => x.id === id)!; return t(s.label.cs, s.label.en) }).join(', ')
-  const certain = report.unread.length === 0 && report.denied.length === 0 && report.neverStartedKnown
+  const certain = report.unread.length === 0 && report.denied.length === 0 && report.neverStartedKnown && report.unchecked.length === 0
   const late = report.items.length > 0
   return (
     <section className="card" aria-labelledby="overdue-heading"
@@ -61,6 +61,7 @@ function Result({ report }: { report: OverdueReport }) {
         {t('Mohou tu chybět zmeškané termíny.', 'Missed deadlines may be absent here.')}</p>}
       {report.denied.length > 0 && <p>{t('K těmto zdrojům vaše role nemá přístup:', 'Your role has no access to:')} {names(report.denied)}.{' '}
         {t('Zmeškané termíny z nich tu nejsou.', 'Their missed deadlines are not shown here.')}</p>}
+      <UncheckedText items={report.unchecked} />
       {!report.neverStartedKnown && <p>{report.neverStartedDenied
         ? t('Kontrolu výkazů, které nikdo nezačal sestavovat, vaše role nevidí.', 'Your role cannot see the check for returns nobody has started.')
         : t('Výkazy, které nikdo ani nezačal sestavovat, teď nelze zkontrolovat.', 'Returns nobody has started cannot be checked right now.')}</p>}

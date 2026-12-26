@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Operational resilience events
-  version: 1.0.0
+  version: 1.1.0
   description: Reviewed operational resilience changes, dispatched at least once.
 channels:
   resilienceEvents:
@@ -46,6 +46,8 @@ components:
           grantId: { type: string, format: uuid }
           assessmentId: { type: string, format: uuid }
           arrangementId: { type: string, format: uuid }
+          replacementAssessmentId: { type: string, format: uuid }
+          replacementRevision: { type: integer, minimum: 1 }
           revision: { type: integer, minimum: 1 }
           entityId: { type: string, minLength: 1 }
           establishmentId: { type: string, minLength: 1 }
@@ -62,6 +64,8 @@ components:
             then: { required: [grantId] }
           - if: { properties: { eventType: { enum: [bia.submit, bia.approve, bia.supersede] } } }
             then: { required: [assessmentId, revision, entityId, establishmentId, action] }
+          - if: { properties: { eventType: { const: bia.supersede } } }
+            then: { required: [replacementAssessmentId, replacementRevision] }
           - if: { properties: { eventType: { enum: [arrangement.submit, arrangement.approve, arrangement.activate, arrangement.terminate] } } }
             then: { required: [arrangementId, revision, entityId, establishmentId, action] }
           - if: { properties: { eventType: { enum: [RegimeActivationProposed, RegimeActivationApproved, RegimeActivationExecuted] } } }

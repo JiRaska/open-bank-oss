@@ -17,8 +17,17 @@
       "vulnerability": {
         "name": "CVE-2026-45292"
       },
-      "status": "affected",
-      "action_statement": "Resolved io.opentelemetry:opentelemetry-api is 1.60.1 (bundled by the Quarkus platform BOM io.quarkus.platform:quarkus-bom:3.37.2). The unbounded W3C-baggage memory allocation is fixed in 1.62.0, which is binary-incompatible with the OpenTelemetry extension Quarkus 3.37.2 ships (a force to 1.62.0 fails every service at boot with NoClassDefFoundError: io/opentelemetry/common/impl/ApiUsageLogger, verified and reverted in PR #1367), so remediation requires the Quarkus platform bump tracked in issue #1446. Compensating control: the `baggage` propagator only parses the W3C `baggage` header on the in-mesh trace-context path (Istio STRICT mTLS between services); the customer-facing edge does not accept or forward an attacker-supplied baggage header, so the oversized-baggage parse path is not reachable from untrusted input. Residual risk: medium-severity DoS only, no data exposure."
+      "status": "fixed",
+      "timestamp": "2026-12-23T19:30:00Z",
+      "products": [
+        {
+          "@id": "pkg:maven/io.opentelemetry/opentelemetry-api@1.62.0?type=jar"
+        },
+        {
+          "@id": "pkg:maven/io.opentelemetry/opentelemetry-api@1.62.0"
+        }
+      ],
+      "action_statement": "Resolved io.opentelemetry:opentelemetry-api is 1.62.0, managed by the Quarkus platform BOM io.quarkus.platform:quarkus-bom:3.40.2.1 (openbank-libs/gradle/libs.versions.toml); the platform bump this verdict awaited (#1446) has landed. CVE-2026-45292 is the unbounded W3C-baggage memory allocation on the `baggage` header parse path, fixed upstream in 1.62.0. Artifact evidence: javap -p -c on the exact resolved jar (sha256 d58143928c049233653e6bf1282ff8a767ebdd5e6a82b3f336158c30e40b431d, pinned for opentelemetry-api-1.62.0.jar in gradle/verification-metadata.xml) shows W3CBaggagePropagator carrying MAX_BAGGAGE_ENTRIES, MAX_BAGGAGE_BYTES and the encodedEntryLength size accounting; all three are absent from the known-unfixed 1.60.1 jar, so the probe discriminates fixed from unfixed. The verdict rests on these inspected bytes rather than version arithmetic alone. The prior compensating-control argument (baggage parse unreachable from untrusted input on the in-mesh path) is recorded here as history only; it is no longer load-bearing now that the resolved artifact carries the fix."
     },
     {
       "vulnerability": {

@@ -276,7 +276,7 @@ class BranchPaymentRecoveryIT {
                 com.github.tomakehurst.wiremock.client.WireMock.get(urlEqualTo("/api/v1/accounts/$id"))
                     .willReturn(
                         com.github.tomakehurst.wiremock.client.WireMock.okJson(
-                            """{"id":"$id","currencyCode":"EUR","bookingContext":{"bankId":"$bank","establishmentId":"$book","hostCountry":"$country","mode":"BRANCH"}}""",
+                            """{"id":"$id","currencyCode":"EUR","bookingContext":{"bankId":"$bank","establishmentId":"$book","hostCountry":"$country","mode":"BRANCH"},"standing":{"mayCredit":true}}""",
                         ),
                     ),
             )

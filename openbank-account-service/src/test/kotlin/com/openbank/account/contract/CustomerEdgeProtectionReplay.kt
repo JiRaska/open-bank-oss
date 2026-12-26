@@ -30,13 +30,16 @@ object CustomerEdgeProtectionReplay {
 
     fun appliesTo(description: String): Boolean = description.contains("protected-account status of a party")
 
-    fun identity(): QuarkusSecurityIdentity {
-        val name = "service-account-openbank-edge"
+    fun identity(): QuarkusSecurityIdentity = serviceIdentity("openbank-edge")
+
+    /** The verified client_credentials identity of [client], holding ROLE_API only. */
+    internal fun serviceIdentity(client: String): QuarkusSecurityIdentity {
+        val name = "service-account-$client"
         val jwt = object : JsonWebToken {
             private val claims: Map<String, Any> = mapOf(
-                "azp" to "openbank-edge",
+                "azp" to client,
                 "preferred_username" to name,
-                "sub" to "customer-edge-sa-subject",
+                "sub" to "$client-sa-subject",
             )
 
             override fun getName(): String = name

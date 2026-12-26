@@ -201,6 +201,28 @@ allowed_reasons contains "service-risk-loan-book-read" if {
 	input.action == "lending.book.read"
 }
 
+# Engagement clears a party's arrears exclusion only after lending says no open loan is past
+# due (#19255). It authenticates on the SHARED `openbank-services` client, so this identity is
+# every backend service at once. Scoped to ONE read that returns a boolean and no loan ids.
+allowed_reasons contains "service-party-arrears-read" if {
+	machine_named("service-account-openbank-services")
+	input.action == "lending.arrears.read"
+}
+
+# party-service asks before a GDPR Art. 17 erasure whether the party still has credit (#15755). Its own
+# client, ONE read that returns a boolean and no loan ids.
+allowed_reasons contains "service-party-open-credit-read" if {
+	machine_named("service-account-openbank-party")
+	input.action == "lending.openCredit.read"
+}
+
+# The answer exists for one caller. operator-lending-write, operator-read-any and compliance-read-any
+# would otherwise admit staff and the edge, and @RolesAllowed would be the only thing in their way.
+prohibited if {
+	input.action == "lending.openCredit.read"
+	not machine_named("service-account-openbank-party")
+}
+
 # NO BLANKET SERVICE (M2M) rule on purpose: in-repo M2M callers are the ones named above (the
 # admin-ui BFF reaches only the unauthenticated /api/v1/info discovery, the observability/security
 # scanners use the management port, and ledger posting is an OUTBOUND call from lending). A blanket

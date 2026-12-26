@@ -20,6 +20,7 @@ import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
 import jakarta.inject.Inject
+import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
 import java.math.BigDecimal
 import java.time.OffsetDateTime
@@ -99,26 +100,25 @@ class ValueDateRollScheduler(
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
     suspend fun rollDaily() {
-        val ran = clusterLock.tryRunExclusively(JOB_NAME) {
-            try {
+        try {
+            val ran = clusterLock.tryRunExclusively(JOB_NAME) {
                 announceMaturities()
-                // Only on the path that completed. A heartbeat inside (or after) the catch would
-                // assert the very thing it exists to disprove — and this tick swallows its own
-                // exception, so a permanently broken roll is otherwise indistinguishable from a
-                // healthy quiet one: no exception escapes, and "0 matured" is the normal case on
-                // most days.
-                liveness?.recordSuccess()
-            } catch (ex: Exception) {
-                // observed-by: the workflow-liveness gauge for JOB_NAME. `recordSuccess()` above runs
-                // only on the completed path, so a permanently failing roll leaves the gauge climbing
-                // until WorkflowLivenessStale fires (ADR-0237) — the failure IS visible, just not
-                // through a DLQ. Never crash the runtime: the money figures are derived and already
-                // correct without this job, so a failure here costs a notification, not a balance.
-                log.errorf(ex, "Value-date roll failed: %s", ex.message)
             }
-        }
-        if (ran == null) {
-            log.infof("Value-date roll: another pod already holds this tick's lock — skipping")
+            if (ran == null) {
+                log.infof("Value-date roll: another pod already holds this tick's lock — skipping")
+            } else {
+                // After commit, never inside the block: a rolled-back run is not a success.
+                liveness?.recordSuccess()
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (ex: Exception) {
+            // observed-by: the workflow-liveness gauge for JOB_NAME. `recordSuccess()` above runs
+            // only on the completed path, so a permanently failing roll leaves the gauge climbing
+            // until WorkflowLivenessStale fires (ADR-0237) — the failure IS visible, just not
+            // through a DLQ. Never crash the runtime: the money figures are derived and already
+            // correct without this job, so a failure here costs a notification, not a balance.
+            log.errorf(ex, "Value-date roll failed: %s", ex.message)
         }
     }
 

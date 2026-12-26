@@ -82,4 +82,22 @@ class BalanceCreditAdapterTest {
             runBlocking { BalanceCreditAdapter(balanceClient, repo).credit(settlement.id) }
         }.isInstanceOf(RuntimeException::class.java).hasMessageContaining("balance-service down")
     }
+
+    @Test
+    fun `credit maps a standing refusal to a non-retryable failure`(): Unit = runBlocking {
+        val balanceClient = mockk<BalanceRestClient>()
+        val repo = mockk<SettlementRepository>()
+        coEvery { repo.findById(settlement.id) } returns settlement
+        val response = jakarta.ws.rs.core.Response.status(422)
+            .entity("""{"code":"ACCOUNT_NOT_CREDITABLE"}""")
+            .build()
+        every { balanceClient.credit(any(), any()) } returns
+            Uni.createFrom().failure(jakarta.ws.rs.WebApplicationException(response))
+
+        assertThatThrownBy {
+            runBlocking { BalanceCreditAdapter(balanceClient, repo).credit(settlement.id) }
+        }.isInstanceOf(io.temporal.failure.ApplicationFailure::class.java)
+            .extracting { (it as io.temporal.failure.ApplicationFailure).type }
+            .isEqualTo("ACCOUNT_NOT_CREDITABLE")
+    }
 }

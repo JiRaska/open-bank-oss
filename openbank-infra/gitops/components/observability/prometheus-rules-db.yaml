@@ -319,15 +319,6 @@ spec:
             namespace: regulatory-obligations-watcher
             cluster: regwatcher-db
             reason: rebuildable-watcher-state-pending-backup
-        # vuln-intel watcher (ADR-0408 S4): exempt only while disabled. Its not-filed and
-        # examination rows are audit evidence that exists nowhere else, so backup must land
-        # (tofu-first two-PR order) before the kill switch is turned on.
-        - record: openbank:cnpg_backup_exempt
-          expr: vector(1)
-          labels:
-            namespace: vuln-intel-watcher
-            cluster: vulnintel-db
-            reason: rebuildable-watcher-state-pending-backup
         # factoring proof of concept (#19283): synthetic data only. Its state cannot be rebuilt, so a
         # backup must be proven before Argo CD adopts the directory or any real data arrives.
         - record: openbank:cnpg_backup_exempt

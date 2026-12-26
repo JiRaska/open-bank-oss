@@ -8,6 +8,7 @@ import com.openbank.balance.domain.model.Balance
 import com.openbank.balance.domain.model.BalanceEvent
 import com.openbank.balance.domain.model.BalanceHold
 import java.math.BigDecimal
+import java.time.OffsetDateTime
 import java.util.UUID
 
 /** Outbound persistence port for the per-account, per-currency balance aggregate. */
@@ -91,6 +92,13 @@ interface HoldRepository {
     suspend fun findById(holdId: UUID): BalanceHold?
 
     suspend fun findActiveByAccountId(accountId: UUID): List<BalanceHold>
+
+    /**
+     * Unreleased ordinary holds whose `expires_at` is at or before [now]. Legal-hold reasons,
+     * synthetic holds, and holds with no expiry are excluded: the expiry job must not release
+     * those (#19254).
+     */
+    suspend fun findExpiredOrdinary(now: OffsetDateTime, excludedReasons: Set<String>, limit: Int): List<BalanceHold>
 
     /**
      * Active (not yet released) holds whose referenceId matches — used by the ledger projection to
@@ -213,4 +221,18 @@ interface BalanceMovementPort {
         amount: BigDecimal,
         actorId: String,
     ): MovementOutcome
+
+    /**
+     * True when this credit reference already landed. A replay must return the stored balance
+     * even if the account can no longer be credited; the standing check applies only to the
+     * first application (#19363).
+     */
+    suspend fun creditAlreadyApplied(accountId: UUID, currency: String, referenceId: String): Boolean
+
+    /**
+     * The amount of this debit if that reference already landed, otherwise null. A settlement
+     * debit reversal restores that amount; the standing check must not refuse the restoration
+     * after the account is closed.
+     */
+    suspend fun appliedDebitAmount(accountId: UUID, currency: String, referenceId: String): BigDecimal?
 }

@@ -4,6 +4,7 @@
 
 package com.openbank.pension.application.exit.workflow
 
+import com.openbank.pension.application.annuity.PartnerUnavailableException
 import com.openbank.pension.application.exit.AnnuityPaymentUnresolvedException
 import io.mockk.every
 import io.mockk.mockk
@@ -99,6 +100,19 @@ class ExitWorkflowsTest {
         assertThatThrownBy { stub(RegularPayoutWorkflow::class.java, "p-p5").run("p5") }
             .isInstanceOf(WorkflowFailedException::class.java)
         verify(exactly = 1) { activities.payoutSingle("p5") }
+    }
+
+    @Test
+    fun `a partner outage is retried`() {
+        every { activities.payoutPlan(any()) } returns emptyList()
+        var attempts = 0
+        every { activities.payoutSingle("p6") } answers {
+            attempts += 1
+            if (attempts == 1) throw PartnerUnavailableException("partner answered HTTP 503")
+        }
+        stub(RegularPayoutWorkflow::class.java, "p-p6").run("p6")
+        verify(exactly = 2) { activities.payoutSingle("p6") }
+        verify(exactly = 1) { activities.payoutComplete("p6") }
     }
 
     @Test

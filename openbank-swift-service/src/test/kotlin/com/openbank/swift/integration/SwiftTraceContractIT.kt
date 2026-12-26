@@ -41,8 +41,8 @@ import java.util.UUID
  * its own: an interbank payment instruction no operator can reconstruct from telemetry.
  *
  * The scheme gateway and settlement adapters are the same CDI alternatives the sibling IT enables
- * through its profile ([AcceptingSchemeGateway], [AccountIdDrivenSettlement]); with no
- * `orderingCustomerAccountId` the settlement leg is a no-op and the message ends at SENT, so one
+ * through its profile ([AcceptingSchemeGateway], [AccountIdDrivenSettlement]); for
+ * [SwiftOutboxAtomicityIT.UNBOOKED_ACCOUNT_ID] nothing is booked and the message ends at SENT, so one
  * request exercises the scheme-verdict write in isolation.
  *
  * This module had zero trace evidence before this test (the evidence matrix lists trace as a gap
@@ -103,7 +103,7 @@ class SwiftTraceContractIT {
                   "currency": "EUR",
                   "amountMinorUnits": 125000,
                   "orderingCustomerAccount": "DE89370400440532013000",
-                  "orderingCustomerAccountId": null,
+                  "orderingCustomerAccountId": "${SwiftOutboxAtomicityIT.UNBOOKED_ACCOUNT_ID}",
                   "orderingCustomerName": "Alice",
                   "beneficiaryAccount": "GB33BUKB20201555555555",
                   "beneficiaryName": "Bob",

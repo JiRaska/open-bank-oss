@@ -14,7 +14,7 @@ stateDiagram-v2
     TOOL_POLICY_CHECK --> TOOL_ALLOWED : OPA transport error + EnforcementMode=ADVISORY\n(pdpError=true, audited, call proceeds)
     TOOL_POLICY_CHECK --> TOOL_DENIED : OPA transport error + EnforcementMode=BLOCK\n(pdpError=true, fail closed, pdp_unavailable_denied)
     TOOL_DENIED --> RUNNING : DENY injected into context\nmodel continues without tool result
-    TOOL_ALLOWED --> RUNNING : tool result returned\n(capped to 3 000 chars)
+    TOOL_ALLOWED --> RUNNING : tool result returned\n(key fields, whole rows, max 3 000 chars)
 
     RUNNING --> PROPOSAL_PENDING : ProposalDetector flags reply\n(isProposal=true, ADR-0031 D4)
 

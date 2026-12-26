@@ -9,9 +9,10 @@ import com.openbank.libs.productrevision.IrSignature
 import java.util.UUID
 
 /**
- * A queued legacy decision, claimed by one comparator run. [attempts] counts earlier retries. [input] is
- * null when the stored row could not be mapped back to a [ProductShadowInput]: the row is still handed
- * to the comparator, so it is completed instead of being re-claimed (and starving the queue) forever.
+ * A queued legacy decision, claimed by one comparator run. [attempts] counts earlier retries and expired
+ * claims; it differs between any two claims of one row, so it also identifies this claim. [input] is null
+ * when the stored row could not be mapped back to a [ProductShadowInput]: the row is still handed to the
+ * comparator, so it is completed instead of being re-claimed (and starving the queue) forever.
  */
 data class QueuedShadowInput(val id: UUID, val input: ProductShadowInput?, val attempts: Int)
 
@@ -21,18 +22,27 @@ data class QueuedShadowInput(val id: UUID, val input: ProductShadowInput?, val a
  * here, off the posting path.
  */
 interface ProductShadowQueuePort {
-    /** Claims up to [limit] inputs that are due; a claim not completed within the lease is re-offered. */
+    /**
+     * Claims up to [limit] inputs that are due; a claim not completed within the lease is re-offered. An expired
+     * claim counts as an attempt.
+     */
     suspend fun claim(limit: Int): List<QueuedShadowInput>
+
+    /**
+     * Renews the lease of [item]'s claim. Like every write below it changes the row only while that claim
+     * still holds it, and returns whether it did.
+     */
+    suspend fun touch(item: QueuedShadowInput): Boolean
 
     /**
      * Terminal: the input was compared or definitively could not be. [outcome] is recorded for audit.
      * [compared] is true only when the IR actually re-decided the input; only then are the frozen account
      * facts erased. A not-comparable input keeps them, so it can still be compared once the cause is fixed.
      */
-    suspend fun complete(id: UUID, outcome: String, compared: Boolean)
+    suspend fun complete(item: QueuedShadowInput, outcome: String, compared: Boolean): Boolean
 
     /** Transient failure: offered again after a back-off. */
-    suspend fun retryLater(id: UUID, outcome: String)
+    suspend fun retryLater(item: QueuedShadowInput, outcome: String): Boolean
 
     /**
      * Retention bound on the frozen account facts: erases them on up to [limit] rows captured more than

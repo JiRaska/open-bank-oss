@@ -22,7 +22,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-fx-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "c88731505a04f665"
+        openbank.tech/policy-checksum: "cafffbf63379031b"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -33,7 +33,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: fx-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-fx-service:sandbox-ce7150b5@sha256:8985c9d07f65ad2acc00c2d6ae02c0e4b777353b7d7d110cdf965028bb259c08
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-fx-service:sandbox-1dfb107d@sha256:1c6d959f23a771f9c5886d872235c1b8d732a89afc995e7d48e281b58e48609a
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8119}
@@ -182,7 +182,7 @@ spec:
         # all @Authorize-annotated endpoints in fx-service (fx.*). Bundle mounted from
         # fx-opa-bundle ConfigMap (gen-fx-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.23.3
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
           imagePullPolicy: IfNotPresent
           args:
             - run

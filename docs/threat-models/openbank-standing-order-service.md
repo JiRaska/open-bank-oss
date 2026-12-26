@@ -73,7 +73,13 @@ openbank-sdd-service.
   an exclusion alone would have broken customer self-service pause. The pin is one client id
   rather than `startswith("service-account-")`: pausing mutates a customer's payment schedule and
   has exactly one legitimate caller, so any-service-account would re-create the exposure.
-  Ownership is still enforced in the handler (`X-Customer-Party-Id`); OPA grants the action class.
+  OPA grants the action class only. Ownership is decided in the handler from the verified
+  token (`CustomerContext`, #17843): customer-edge without `X-Customer-Party-Id` is refused,
+  and a header cannot name a different party than the order. The previous sentence claimed
+  the handler already enforced the header; it used the header only as an actor label and
+  treated absence as `system`, so a direct call with the edge token could pause, resume or
+  cancel any order. Customer-edge still checks ownership before it forwards, and that check
+  is no longer the only one.
 - The scheduler/consumer path has no human in the loop by design; there is no operator
   force-execute endpoint.
 
@@ -276,6 +282,17 @@ A Ready candidate pod with no server-side workflow or activity poller is unavail
 Sandbox GitOps retains an immutable unversioned SDK 1.25.1 transaction worker and adds a versioned SDK 1.40 worker by copying the reviewed transaction API pod environment; API replicas disable only their Temporal worker and remain outbox dispatchers. For standing-order-service this introduces no new inbound or outbound call, credential, OIDC role, Kafka topic/ACL, event schema or API listener. Existing transaction identity, authorization, TLS/OPA configuration and egress NetworkPolicies remain the controls for copied standing-order references.
 
 The worker Deployments are not API Service endpoints. Their worker-specific ingress admits only observability to management port 8085. Residual risk is incompatible or pinned workflow execution and copied dependency availability, owned by the transaction runbook; this documentation does not establish live connectivity or acceptance. Routing activation, API promotion and drainage remain owner-only, and no rollout or Temporal routing change has been executed.
+
+## 2026-12-22 — Customer scope is decided from the verified token (#17843)
+
+`StandingOrderResource` now resolves `CustomerContext` on every route. A customer-acting
+caller (customer-edge) without `X-Customer-Party-Id` cannot list, read, create, pause,
+resume or cancel. A customer-scoped call reaches only the named party's orders; the
+unfiltered list and `record-execution` / `record-failure` refuse that caller. Staff and
+other machine callers, including pension-service, that send no header stay unscoped.
+No new endpoint, role, or network edge. Residual: resume and cancel still have no
+`@Authorize`, so OPA is not consulted for those writes; the handler ownership check is
+what stops a customer-acting token from changing another party's order.
 
 ## 2026-12-18 — Factoring egress names the shared payments namespace
 

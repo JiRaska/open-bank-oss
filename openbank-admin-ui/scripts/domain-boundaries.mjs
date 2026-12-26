@@ -16,6 +16,7 @@ export const DOMAIN_ROOTS = Object.freeze([
   { owner: 'approvals', roots: ['src/app/approvals', 'src/components/approvals', 'src/lib/approvals'] },
   { owner: 'risk', roots: ['src/app/risk', 'src/lib/risk'] },
   { owner: 'lending', roots: ['src/app/lending', 'src/components/lending', 'src/lib/lending'] },
+  { owner: 'factoring', roots: ['src/app/factoring', 'src/components/factoring'] },
   { owner: 'party', roots: ['src/app/parties', 'src/components/party', 'src/lib/party'] },
   { owner: 'customer360', roots: ['src/app/customer-360', 'src/lib/customer360'] },
   { owner: 'loyalty', roots: ['src/app/loyalty', 'src/lib/loyalty'] },

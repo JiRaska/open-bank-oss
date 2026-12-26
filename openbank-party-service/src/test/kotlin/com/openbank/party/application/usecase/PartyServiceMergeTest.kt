@@ -39,6 +39,7 @@ class PartyServiceMergeTest {
         documentFileRepo = mockk()
         gdprAggregation = mockk(relaxed = true)
         accountGuard = mockk()
+        protectionGuard = mockk()
         metrics = mockk(relaxed = true)
         changeMetrics = mockk(relaxed = true)
         rcPepper = Optional.empty()
@@ -78,6 +79,7 @@ class PartyServiceMergeTest {
         coEvery { service.partyRepo.findById(sourceId) } returns party(sourceId)
         coEvery { service.partyRepo.findById(targetId) } returns party(targetId)
         coEvery { service.accountGuard.findOpenAccounts(sourceId) } returns emptyList()
+        coEvery { service.protectionGuard.hasRequestInProgress(sourceId) } returns false
         val saved = slot<Party>()
         val eventSlot = slot<PartyEvent>()
         stubModify(service.partyRepo, saved, eventSlot)
@@ -123,6 +125,36 @@ class PartyServiceMergeTest {
         assertThatThrownBy { runBlocking { service.mergeParty(cmd()) } }
             .isInstanceOf(RuntimeException::class.java)
             .hasMessageContaining("connection refused")
+
+        coVerify(exactly = 0) { service.partyRepo.modify(any(), any()) }
+    }
+
+    @Test
+    fun `merge is refused while the source has an unfinished protected-account request`(): Unit = runBlocking {
+        val service = service()
+        coEvery { service.partyRepo.findById(sourceId) } returns party(sourceId)
+        coEvery { service.partyRepo.findById(targetId) } returns party(targetId)
+        coEvery { service.accountGuard.findOpenAccounts(sourceId) } returns emptyList()
+        coEvery { service.protectionGuard.hasRequestInProgress(sourceId) } returns true
+
+        assertThatThrownBy { runBlocking { service.mergeParty(cmd()) } }
+            .isInstanceOf(PartyMergeRejectedException::class.java)
+            .hasMessageContaining("unfinished request")
+            // ROLE_ADMIN may merge but may not learn that the party is in enforcement (ADR-0397 D5).
+            .message().doesNotContainIgnoringCase("protected").doesNotContainIgnoringCase("enforcement")
+
+        coVerify(exactly = 0) { service.partyRepo.modify(any(), any()) }
+    }
+
+    @Test
+    fun `an unknown protection status aborts the merge rather than allowing it`(): Unit = runBlocking {
+        val service = service()
+        coEvery { service.partyRepo.findById(sourceId) } returns party(sourceId)
+        coEvery { service.partyRepo.findById(targetId) } returns party(targetId)
+        coEvery { service.accountGuard.findOpenAccounts(sourceId) } returns emptyList()
+        coEvery { service.protectionGuard.hasRequestInProgress(sourceId) } throws RuntimeException("read timed out")
+
+        assertThatThrownBy { runBlocking { service.mergeParty(cmd()) } }.hasMessageContaining("read timed out")
 
         coVerify(exactly = 0) { service.partyRepo.modify(any(), any()) }
     }

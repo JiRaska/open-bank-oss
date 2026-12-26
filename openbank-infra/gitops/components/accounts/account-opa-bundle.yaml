@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: account-service
     app.kubernetes.io/part-of: accounts
   annotations:
-    openbank.tech/policy-checksum: "aa450de3a095a583"
+    openbank.tech/policy-checksum: "0ef4bb9ea14c6f62"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -931,10 +931,14 @@ data:
     #  - a machine principal can never act under an elevation;
     #  - missing or malformed policy data or elevation attributes deny elevated application actions;
     #  - an expired elevation is refused, whatever the service cached;
-    #  - an action in admin_elevation.excluded_actions (tipping-off / AML surfaces, open question in
-    #    the ADR) is refused even when elevated;
+    #  - an action in admin_elevation.excluded_actions (tipping-off / AML surfaces, irreversible
+    #    erasure) is refused even when elevated;
+    #  - an action in none of read_actions, write_actions and excluded_actions is refused, so a new
+    #    action granted to a legal role is out of reach until someone classifies it. Only what the same
+    #    person may do without the elevation is exempt (admin_elevation_own_grant);
     #  - a READ elevation reaches only admin_elevation.read_actions (fail closed: an unlisted action
-    #    counts as a write), plus the five lifecycle actions so the admin can always END it.
+    #    counts as a write), plus the lifecycle actions so the admin can always END it, plus any
+    #    ordinary read the same person may make without the elevation (admin_elevation_ordinary_read).
     # ---------------------------------------------------------------------------------------
     # Keep in sync with the @Authorize actions declared by AdminElevationResource.
     admin_elevation_lifecycle_actions := {
@@ -943,6 +947,8 @@ data:
     	"legal.admin-elevation.request",
     	"legal.admin-elevation.end",
     	"legal.admin-elevation.approve",
+    	"legal.admin-elevation.reject",
+    	"legal.admin-elevation.pending.browse",
     }
 
     admin_elevated if {
@@ -959,11 +965,15 @@ data:
     	}
     }
 
+    # Dotted segments that start in lower case; later letters may be upper case (`partyStatus`).
+    admin_elevation_action_pattern := "^[a-z][a-zA-Z0-9-]*(\\.[a-z][a-zA-Z0-9-]*)+$"
+
     admin_elevation_config_valid if {
     	config := data.rules.admin_elevation
     	valid_elevation_list(config.elevatable_roles, "^ROLE_LEGAL_(INTAKE|OFFICER|APPROVER|COUNSEL|SUPERVISOR)$")
-    	valid_elevation_list(config.read_actions, "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$")
-    	valid_elevation_list(config.excluded_actions, "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$")
+    	valid_elevation_list(config.read_actions, admin_elevation_action_pattern)
+    	valid_elevation_list(config.write_actions, admin_elevation_action_pattern)
+    	valid_elevation_list(config.excluded_actions, admin_elevation_action_pattern)
     	"legal.court-notification.unmatched.read" in config.excluded_actions
     }
 
@@ -1012,6 +1022,40 @@ data:
     	input.attributes.admin_elevation_access == "READ"
     	not input.action in admin_elevation_lifecycle_actions
     	not input.action in data.rules.admin_elevation.read_actions
+    	not admin_elevation_ordinary_read
+    }
+
+    # Nobody has decided whether an elevation may reach this action, so it is refused.
+    prohibited if {
+    	admin_elevated
+    	not input.action in admin_elevation_lifecycle_actions
+    	not admin_elevation_classified
+    	not admin_elevation_own_grant
+    }
+
+    admin_elevation_classified if input.action in data.rules.admin_elevation.read_actions
+
+    admin_elevation_classified if input.action in data.rules.admin_elevation.write_actions
+
+    # What the admin holds anyway: still allowed once the elevated roles are taken away, so an elevated
+    # role can never satisfy it. Legal and protected-account actions never qualify, even where a broad
+    # ADMIN rule would match their name: there the service's own role check is what keeps a plain ADMIN
+    # out, and the elevated role has already satisfied it. The words count anywhere in the name and in any
+    # letter case (`account.protectedStatus.read`), so a near miss is refused rather than let through.
+    admin_elevation_own_grant if {
+    	not regex.match(`(?i)(legal|protected)`, input.action)
+    	own_roles := [role |
+    		some role in input.principal.roles
+    		not role in input.attributes.admin_elevation_roles
+    	]
+    	count(allowed_reasons) > 0 with input.principal.roles as own_roles
+    }
+
+    # The same for a READ elevation, for reads only: writes never qualify, so it still changes nothing.
+    admin_elevation_ordinary_read if {
+    	some verb in {"list", "read", "search"}
+    	endswith(input.action, sprintf(".%s", [verb]))
+    	admin_elevation_own_grant
     }
   account_rest_ext.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1100,8 +1144,8 @@ data:
     		"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL",
     		"ROLE_COMPLIANCE", "ROLE_AUDITOR",
     	},
-    	# The same status by party (Customer 360). A separate action so the one machine grant below
-    	# (customer-edge) reaches this read and nothing else.
+    	# The same status by party (Customer 360). A separate action so the two machine grants below
+    	# (customer-edge, party-service) reach this read and nothing else.
     	"account.protected.partyStatus": {
     		"ROLE_OPERATOR", "ROLE_SUPERVISOR",
     		"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL",
@@ -1146,9 +1190,10 @@ data:
     	principal_is_machine
     	startswith(input.action, "account.protected.")
     	not edge_party_protection_status
+    	not party_merge_protection_status
     }
 
-    # The ONE machine exception: customer-edge's own client reads a party's protection status to show
+    # Machine exception 1 of 2: customer-edge's own client reads a party's protection status to show
     # a customer their own protected account. Caller: CustomerProtectedAccountResource, which takes the
     # party only from the customer's token; contract: pacts/openbank-customer-edge-openbank-account-service.json.
     # Identity-pinned via machine_named; the per-account read, the request surface and every other
@@ -1161,6 +1206,19 @@ data:
     allowed_reasons contains "service-edge-protected-party-status" if {
     	input.principal.type == "HUMAN"
     	edge_party_protection_status
+    }
+
+    # Machine exception 2 of 2: party-service's own client reads the same status before it retires a
+    # party, and refuses the merge while a request is in progress (#19284). Caller: PartyProtectionClient;
+    # contract: pacts/openbank-party-service-openbank-account-service.json. Same narrow reach as above.
+    party_merge_protection_status if {
+    	machine_named("service-account-openbank-party")
+    	input.action == "account.protected.partyStatus"
+    }
+
+    allowed_reasons contains "service-party-protected-party-status" if {
+    	input.principal.type == "HUMAN"
+    	party_merge_protection_status
     }
 
     # Erasure is not part of an elevation (ADR-0406): it belongs to compliance and counsel in their own
@@ -1250,6 +1308,7 @@ data:
     #   document-service AccountClient            GET /accounts?partyId=             account.list
     #   lending-service  AccountServiceRestClient GET /accounts?partyId=             account.list
     #   party-service    AccountServiceRestClient GET /accounts?partyId= (GDPR Art. 15) account.list
+    #                    (its protected-account status read has its own grant above)
     # account.list is not narrowable by query parameter at this layer (`/accounts/active` is the whole
     # active book), so each grant is a real PII read and each identity is named individually.
     allowed_reasons contains "service-analytics-sink-account-read" if {
@@ -1342,6 +1401,13 @@ data:
     allowed_reasons contains "service-transaction-account-read" if {
     	input.principal.type == "HUMAN"
     	machine_named("service-account-openbank-transaction")
+    	input.action == "account.read"
+    }
+
+    # #15724: Swift asks whether the ordering customer's account may be debited before it releases an MT103.
+    allowed_reasons contains "service-swift-account-read" if {
+    	input.principal.type == "HUMAN"
+    	machine_named("service-account-openbank-swift")
     	input.action == "account.read"
     }
   agents.rego: |
@@ -1946,11 +2012,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web
@@ -2467,10 +2531,10 @@ data:
                                              # caller today and stays human-only") — see the guardrail note below before adding
                                              # any further verb here.
         - grant                             # consent: create a new TPP<->customer data-access consent (renamed from consent.create,
-                                             # issue #938 follow-up). Confirmed no M2M caller (consent-service's own rego: "consent.grant
-                                             # and consent.revoke are NOT granted to M2M clients").
-        - revoke                            # consent: operator-initiated revocation of a customer's active consent. Confirmed no M2M caller
-                                             # (same rego note as consent.grant above).
+                                             # issue #938 follow-up). Has M2M callers, each confined by consent-service's own rego
+                                             # and code; the four_eyes_enforcement allowlist lists them.
+        - revoke                            # consent: operator-initiated revocation of a customer's active consent. Has M2M callers
+                                             # (same note as consent.grant above).
         - sweep                             # transaction: move a duplicate party's balance to the surviving party during an
                                              # identity merge (ADR-0179). Confirmed no M2M caller — POST /transactions/merge-sweep
                                              # is a NEW endpoint introduced with this verb, admits only ROLE_OPERATOR/ROLE_ADMIN
@@ -2643,6 +2707,7 @@ data:
           - service-account-openbank-services                          # delegation grant-accept, document-signing (#3734)
           - service-account-openbank-pension                           # ADR-0335: scope is DATA, see scoped_sca_consumers
           - service-account-openbank-keycloak-mcp                      # ADR-0385 D3: connect ceremony only, see scoped_sca_consumers
+          - service-account-openbank-psd2                              # #15016: XS2A consent/payment ceremony only, see scoped_sca_consumers
         # ADR-0397 D2 / #16324: Balance revokes an expired, unconsumed legal permit only after its OWN
         # maker/checker release (ROLE_LEGAL_SUPERVISOR requests, a different ROLE_LEGAL_APPROVER
         # approves), so the four eyes already happened upstream; a second human gate here would park
@@ -2678,11 +2743,48 @@ data:
         - legal.case.browse
         - legal.case.inspect
         - legal.case.timeline.inspect
+        - legal.restriction.inspect
         - account.protected.read
+        - account.protected.queue
+        - account.protected.status
+        - account.protected.partyStatus
+        - account.protected.client-document-inventory   # ids, kinds and times; no content
+      # Only a WRITE elevation reaches these. An action granted to an elevatable role must be in exactly
+      # one of the three lists: the policy refuses an unlisted one. Two-person rules in the services
+      # still apply.
+      write_actions:
+        - legal.inbox.extract
+        - legal.inbox.assign
+        - legal.inbox.court-notice.attest
+        - legal.receipt.classify
+        - legal.reply.draft
+        - legal.reply.approve                # final once sent; the maker can never approve
+        - legal.reply.withdraw
+        - legal.reply.requeue
+        - legal.court-notification.draft
+        - legal.case.create
+        - legal.case.assign
+        - legal.case.instrument.revise
+        - legal.restriction.propose
+        - legal.restriction.confirm
+        - account.protected.request
+        - account.protected.client-document
+        - account.protected.notice
+        - account.protected.propose
+        - account.protected.establish
+        - account.protected.withdraw
+        - account.protected.withdrawDecide
+        - account.protected.redesignationRequest
+        - account.protected.redesignate
+        - account.protected.redesignationDecide
+        - balance.legal.release.request
+        - balance.legal.release.approve
       # Refused even under an elevation: tipping-off and AML surfaces. OPEN QUESTION for the owner
       # (ADR-0406 "Open questions"): keep excluded, or admit under a separate, stricter elevation.
       excluded_actions:
         - legal.court-notification.unmatched.read
+        # Irreversible, and one person is enough: compliance or counsel acts under their own role.
+        - account.protected.client-document-erase
 
     step_up:
       gate: step-up-actions
@@ -3091,6 +3193,16 @@ data:
         purposes: [MCP_CLIENT_CONNECT]
         approval_request_prefix: "mcp-connect:"
         adr: ADR-0385
+      # #15016 — psd2-service: the PSU's approval of a third party's consent (`psd2-consent:<id>`) or
+      # payment (`psd2-payment:<id>`). sca-service refuses it any other challenge to raise
+      # (requirePsd2InitiateScope) or spend (ConsumerScope), and refuses `psd2-` ids to everyone else.
+      - principal: service-account-openbank-psd2
+        # No scaChallenge.read: it also opens every party's pending list, with amounts and creditors.
+        # psd2-service learns the outcome from consume (SCA_CHALLENGE_PENDING until the PSU decides).
+        actions: [scaChallenge.initiate, scaChallenge.consume]
+        purposes: [APPROVAL, CONSENT_GRANT]
+        approval_request_prefix: "psd2-"
+        adr: ADR-0335
 
     scoped_payment_initiators:
       - principal: service-account-openbank-pension

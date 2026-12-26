@@ -37,6 +37,7 @@ SmallRye Health je na management rozhraní (`/q`, port 8085):
 - **Liveness:** `/q/health/live`
 - **Readiness:** `/q/health/ready` (konektivita DB)
 - **Metriky:** `/q/metrics` (Micrometer / Prometheus)
+- **Standing pro kredit (#19363):** zaúčtování s cílovým účtem se odmítne `422` `TARGET_ACCOUNT_NOT_CREDITABLE`, když account-service zveřejní `mayCredit: false` (`CLOSED`, `FROZEN`, `PENDING_ACTIVATION` nebo omezení). Nečitelný standing je `503`, ne odmítnutí uzavřeného účtu. Rail, který účtuje až po přijetí schématem, musí toto `422` brát jako konečné. Reverse stejné odmítnutí použije na refund účet dřív, než se originál označí `REVERSED`. Branch reverse při nečitelném standingu pořád dokončí potvrzenou trasu.
 - **Docs:** `/q/openbank/docs` (tato dokumentace)
 
 OpenTelemetry traces exportují do OTLP `http://localhost:4317` (`service.name = openbank-transaction-service`).
@@ -68,8 +69,12 @@ Přesná čísla latence SLO jsou TBD do změření v sandboxu; downstream volá
 
 ### Sága zaseknutá za běhu
 1. Dotaz `payment_sagas WHERE state NOT IN ('COMPLETED','COMPENSATED','FAILED')` (pokryto partial indexem).
-2. Sága, která vyhodila výjimku za běhu, by už měla být COMPENSATED/FAILED (kompenzace je best-effort a idempotentní). Řádek ponechaný ve FUNDS_RESERVED značí vložený hold — balance-service jej expiruje po TTL 300 s, takže prostředky neunikají.
+2. Sága, která vyhodila výjimku za běhu, by už měla být COMPENSATED/FAILED (kompenzace je best-effort a idempotentní). Řádek ponechaný ve FUNDS_RESERVED značí vložený hold — balance-service expiruje nebranchový hold po TTL 1500 s, takže prostředky neunikají.
 3. Ověř konzistenci ledgeru: zaúčtovaný journal je při kompenzaci reverzován; zachycený debet je vrácen (`compensation-{txId}`).
+
+### Reverzace transakce se dvěma účty
+
+`POST /api/v1/transactions/{id}/reverse` odmítne dokončenou transakci, která má zdrojový i cílový účet, pokud nejde o režim pobočky. Odmítnutí je HTTP 422 a původní transakce zůstane `COMPLETED`. Jednostranný debet bez cílového účtu se dál reverzuje. Toto odmítnutí není selhané vypořádání: kredit příjemce zůstává a oprava patří financím.
 
 ### Flyway checksum mismatch při startu
 - Nikdy nepřepisuj aplikovanou migraci. Pokud checksum mismatch blokuje start, nastav `QUARKUS_FLYWAY_REPAIR_AT_START=true` v gitops env, nech DB ustálit, pak odeber.
@@ -82,6 +87,11 @@ Přesná čísla latence SLO jsou TBD do změření v sandboxu; downstream volá
 
 Stejný callback nastavuje pro V29 transakční limit čekání na zámek 5 s a zachovává její kontrolní součet. Pokud získání zámku selže, ověř rollback V29 a opakuj migraci podle schváleného postupu přepnutí Transaction outboxu. Dispatch zůstává pozastavený do ověření připravenosti a ochrany proti souběžnému zápisu.
 - Repozitářové testy nenaplňují environment evidence záznam. Deploy holdy transaction, rollout workerů ADR-0355 a re-drive card backlogu zůstávají samostatnými owner rozhodnutími.
+
+### Horizont partitionů `transactions` (#17101)
+- `TransactionPartitionMaintainer` běží každých 24 hodin pod cluster lockem a udržuje vytvořené partitiony pro aktuální rok a `openbank.transaction.partition.future-years` dalších let (výchozí 2).
+- Neúspěšný běh se celý vrátí zpět (rollback), včetně partitionů a auditních řádků vytvořených dříve ve stejném běhu. Úspěch se zapíše až po commitu a další běh chybějící partitiony naplánuje znovu.
+- Opakovaná selhání ukáže `WorkflowLivenessStale` pro `transaction-partition-maintenance`.
 
 ### FX kurz nedostupný
 - Iniciace v jiné měně selže s `FxRateUnavailableException`, když fx-service nemá kotaci. Ověř `FX_SERVICE_URL` a zdraví fx-service; zúčtování ve stejné měně nejsou dotčena (žádný FX leg).
@@ -99,6 +109,19 @@ původ.
 Před zapnutím syntetického převodu ověřte, že všichni workeři načtou nový sloupec a účetní služba
 obsluhuje syntetický endpoint pro důvěryhodnou identitu transaction-service. Při rollbacku zastavte
 zadávání syntetických transakcí a dokončete běžící syntetická workflow kompatibilním workerem.
+
+### Vrácení neautorizované platby (#15759)
+- `dispute-refund-requests-in` uloží každý požadavek z `openbank.dispute.events` do `dispute_refunds`; plánovač ho zaúčtuje a výsledek ohlásí na `openbank.transactions.dispute-refund.outcome`.
+- `DISPUTE_REFUND_BOOKING_ENABLED` (výchozí `false`) řídí jen zaúčtování. Dokud je vypnutý, dostanou vrácení pracovníci jako `MANUAL_DUE`.
+- Jedna platba má nejvýše jedno platné vrácení, včetně částečných a ručních, a vrácenou platbu nelze stornovat.
+- Zaúčtování, které hlavní kniha trvale odmítne, a převod mezi dvěma účty téhož zákazníka dostanou také pracovníci jako `MANUAL_DUE`.
+- Každý pokus o zaúčtování vrácení je jedno volání hlavní knihy, nejvýše 2 s. U účtu vedeného na pobočce jsou to nejvýše čtyři taková volání, dohromady asi 10 s. Temporal pokus opakuje se stejným idempotency klíčem a s pauzou rostoucí z 2 s na 30 s.
+- O odmítnutém požadavku se znovu rozhoduje jen s vyšším `refundAttempt`, poté co dispute-service nárok opraví.
+- Vyšší `refundAttempt` v jiném stavu dostane odpověď, ale nikdy se nezaúčtuje: znovu `MANUAL_DUE`, dokud platbu dluží pracovník, jinak `REFUSED`.
+- Než se přepínač zapne, musí být v Temporalu aktuální (Current) worker z image, který obsahuje kód vracení. Starší worker opakuje zaúčtování, které hlavní kniha trvale odmítla, donekonečna, takže vrácení zůstane `BOOKING`. `temporal worker deployment describe --name payment-execution` musí jako aktuální build ID ukázat digest nového image.
+- Výsledky včetně `MANUAL_DUE` odcházejí přes outbox. Dokud je `OPENBANK_OUTBOX_DISPATCH_ENABLED` `false`, zůstane reklamace `REQUESTED`.
+- Změna přepínače změní i manifest workerů, a tím jednou restartuje každý jejich pod.
+- Stavy, celá kontrola a postup: `docs/runbooks/unauthorised-payment-refund.md`.
 
 ## Deploy
 

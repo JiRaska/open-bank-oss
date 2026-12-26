@@ -2,6 +2,7 @@
 package com.openbank.operationalresilience.infrastructure.persistence
 
 import com.openbank.libs.domain.error.AccessDenied
+import com.openbank.libs.domain.error.Conflict
 import com.openbank.operationalresilience.application.bia.AssessmentAction
 import com.openbank.operationalresilience.application.bia.AssessmentPrincipal
 import com.openbank.operationalresilience.application.bia.AssessmentScope
@@ -105,6 +106,33 @@ class PgAssessmentStore(
         }.awaitSuspending()
     }
 
+    /**
+     * A late approval must not replace newer approved content. Revisions order one assessment;
+     * across assessments of the same function the immutable creation time does.
+     */
+    private suspend fun rejectStaleCandidate(
+        connection: SqlConnection,
+        scope: AssessmentScope,
+        candidate: BusinessImpactAssessment,
+    ) {
+        val newer = connection.preparedQuery(
+            """
+            SELECT 1 FROM resilience_bia_revisions approved
+            JOIN resilience_bia_revisions candidate ON candidate.assessment_id = $4 AND candidate.revision = $5
+            WHERE approved.function_id = $1 AND approved.entity_id = $2 AND approved.establishment_id = $3
+              AND approved.state = 'APPROVED'
+              AND CASE WHEN approved.assessment_id = candidate.assessment_id
+                       THEN approved.revision > candidate.revision
+                       ELSE approved.created_at > candidate.created_at
+                  END
+            """.trimIndent(),
+        ).execute(
+            Tuple.tuple().addUUID(UUID.fromString(candidate.functionId)).addString(scope.entityId)
+                .addString(scope.establishmentId).addUUID(UUID.fromString(candidate.id)).addLong(candidate.revision),
+        ).awaitSuspending().rowCount()
+        if (newer > 0) throw Conflict("A newer assessment revision is already approved")
+    }
+
     @Suppress("LongMethod") // One transaction keeps authorization, supersession, approval and audit together.
     private suspend fun updateAndPublish(
         connection: SqlConnection,
@@ -132,6 +160,7 @@ class PgAssessmentStore(
             ) {
                 return false
             }
+            rejectStaleCandidate(connection, scope, after)
             val previous = connection.preparedQuery(
                 """
                 UPDATE resilience_bia_revisions SET state = 'SUPERSEDED', row_version = row_version + 1

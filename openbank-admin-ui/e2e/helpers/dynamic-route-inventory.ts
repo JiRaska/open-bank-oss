@@ -53,6 +53,7 @@ export const DYNAMIC_ROUTE_FIXTURES: Record<string, DynamicRouteFixture> = {
   '/services/[name]/docs/[[...slug]]': { path: '/services/libs/docs/01-overview', kind: 'repository-document', evidence: 'openbank-libs/docs/01-overview.en.md', existingPopulatedSpec: false },
   '/settlements/[id]': { path: '/settlements/settlement-test-1', kind: 'synthetic-id', evidence: 'no route-specific record fixture found', existingPopulatedSpec: false },
   '/swift/[id]': { path: '/swift/message-test-1', kind: 'synthetic-id', evidence: 'no route-specific record fixture found', existingPopulatedSpec: false },
+  '/factoring/invoices/[id]': { path: '/factoring/invoices/invoice-1', kind: 'known-fixture-id', evidence: 'e2e/factoring.spec.ts', existingPopulatedSpec: true },
   '/tools/posture-reports/findings/[id]': { path: '/tools/posture-reports/findings/finding-1', kind: 'synthetic-id', evidence: 'src/test/posture-reports.test.tsx (component fixture; e2e has no cluster, so only the unavailable state renders)', existingPopulatedSpec: false },
   '/treasury/deals/[id]': { path: '/treasury/deals/deal-7', kind: 'known-fixture-id', evidence: 'src/test/approval-queue-evidence.test.tsx (link fixture; render only)', existingPopulatedSpec: false },
 }

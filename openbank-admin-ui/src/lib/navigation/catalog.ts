@@ -75,6 +75,7 @@ import {
   TrainFront,
   Rocket,
   KeyRound,
+  HandCoins,
 } from 'lucide-react'
 import { hasPermission, type Permission } from '@/lib/auth/roles'
 import { DOMAIN_GROUPS, domainLabel } from '@/lib/governance/domains'
@@ -107,6 +108,7 @@ export const coreNav: NavItem[] = [
 const revenueNav: NavItem[] = [
   { nameCs: 'Úvěry',        nameEn: 'Lending',      href: '/lending',      icon: TrendingUp,    permission: 'payments:view', owner: 'lending' },
   { nameCs: 'Kreditní riziko', nameEn: 'Credit risk', href: '/lending/risk', icon: ShieldAlert, permission: 'lending:risk:view', owner: 'lending' },
+  { nameCs: 'Faktoring',    nameEn: 'Factoring',    href: '/factoring',    icon: HandCoins,     permission: 'factoring:view', owner: 'factoring' },
   { nameCs: 'Přezkumy zamítnutí úvěrů', nameEn: 'Declined credit reviews', href: '/lending/decline-reviews', icon: ShieldAlert, permission: 'lending:decline-review:manage', owner: 'lending' },
   { nameCs: 'Poplatky',     nameEn: 'Fees',         href: '/fees',         icon: Receipt,         permission: 'payments:view', owner: 'product-catalog' },
 ]
@@ -185,6 +187,7 @@ export const marketsNav: NavItem[] = [
 ]
 
 export const complianceNav: NavItem[] = [
+  { nameCs: 'Provozní odolnost', nameEn: 'Operational resilience', href: '/operational-resilience', icon: ShieldCheck, permission: 'operational-resilience:view', owner: 'operational-resilience' },
   { nameCs: 'AML',                nameEn: 'AML',              href: '/aml',               icon: AlertOctagon,          permission: 'compliance:view', owner: 'aml' },
   { nameCs: 'Fraud',              nameEn: 'Fraud',            href: '/fraud',             icon: ShieldAlert,           permission: 'compliance:view', owner: 'fraud' },
   { nameCs: 'Sankce',             nameEn: 'Sanctions',        href: '/sanctions',         icon: Shield,                permission: 'sanctions:view', owner: 'sanctions' },

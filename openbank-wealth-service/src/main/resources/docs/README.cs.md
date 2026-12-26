@@ -11,7 +11,7 @@ Dokumentaci publikuje služba na management endpointu `/q/openbank/docs` (Docs-a
 - **Události:** transakční outbox (ADR-0003) do `openbank.wealth.events`; syntetický provoz je v outboxu označený (ADR-0252)
 - **Autentizace:** jen M2M, `ROLE_API`, `ROLE_OPERATOR` nebo `ROLE_ADMIN`. Vlastník přichází v hlavičce `X-Customer-Party-Id`.
 - **Syntetická značka (ADR-0252):** aktivum deklarované důvěryhodným kanárkovým principálem se uloží se `synthetic = true` a každá událost o něm nese Kafka hlavičku `x-openbank-synthetic`, včetně přecenění a stažení. Značka patří aktivu, ne requestu, který na něj sáhl.
-- **Hranice důvěry:** routy podle id pracují jen s id aktiva a vlastníka NEOVĚŘUJÍ. Zákazník se ke službě dostane jen přes customer-edge, která vlastnictví ověří před každým voláním podle id.
+- **Hranice důvěry:** vlastníka určuje `CustomerContext` z ověřeného `azp` a hlavičky `X-Customer-Party-Id` (#17843). Volající jednající za zákazníka (customer-edge) bez této hlavičky nemůže aktiva vypsat, deklarovat ani na ně sáhnout. Čtení, přecenění, historie ani stažení podle id, jehož scope aktivum nevlastní, odpoví 404. Personál bez hlavičky si ponechá dosah, který už dovoluje jeho grant OPA. Customer-edge vlastnictví před předáním dál stále ověřuje.
 
 ## API
 

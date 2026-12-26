@@ -2,6 +2,7 @@
 package com.openbank.operationalresilience.integration
 
 import com.openbank.libs.domain.error.AccessDenied
+import com.openbank.libs.domain.error.Conflict
 import com.openbank.operationalresilience.application.bia.AssessmentAction
 import com.openbank.operationalresilience.application.bia.AssessmentPrincipal
 import com.openbank.operationalresilience.application.bia.AssessmentScope
@@ -215,6 +216,40 @@ class PgAssessmentStoreIT {
         assertEquals("APPROVED", requireNotNull(store.find(scope, first.toString(), 1)).assessment.state.name)
         assertEquals("SUBMITTED", requireNotNull(store.find(scope, second.toString(), 1)).assessment.state.name)
         assertEquals(0, supersedeEvents(first))
+    }
+
+    @Test
+    fun `a stale submitted BIA cannot supersede a newer approved one`(): Unit = runBlocking {
+        val function = UUID.randomUUID()
+        val older = UUID.randomUUID()
+        val newer = UUID.randomUUID()
+        val entity = "entity-${UUID.randomUUID()}"
+        val scope = AssessmentScope(entity, "branch")
+        val maker = AssessmentPrincipal("maker-account", "maker", true)
+        val checker = AssessmentPrincipal("checker-account", "checker", true)
+        seedDraft(function, older, entity)
+        val olderDraft = requireNotNull(store.find(scope, older.toString(), 1))
+        assertTrue(
+            store.transition(scope, olderDraft, olderDraft.assessment.submit(maker), maker, AssessmentAction.SUBMIT),
+        )
+        seedSubmittedReplacement(function, newer, entity, maker, scope)
+        val newerSubmitted = requireNotNull(store.find(scope, newer.toString(), 1))
+        approveAndAssertEvidence(
+            scope,
+            newer,
+            entity,
+            newerSubmitted,
+            newerSubmitted.assessment.approve(checker, java.time.Instant.now()),
+            checker,
+        )
+        val stale = requireNotNull(store.find(scope, older.toString(), 1))
+        val staleApproval = stale.assessment.approve(checker, java.time.Instant.now())
+        assertThrows(Conflict::class.java) {
+            runBlocking { store.transition(scope, stale, staleApproval, checker, AssessmentAction.APPROVE) }
+        }
+        assertEquals("APPROVED", requireNotNull(store.find(scope, newer.toString(), 1)).assessment.state.name)
+        assertEquals("SUBMITTED", requireNotNull(store.find(scope, older.toString(), 1)).assessment.state.name)
+        assertEquals(0, supersedeEvents(newer))
     }
 
     private suspend fun seedApproved(

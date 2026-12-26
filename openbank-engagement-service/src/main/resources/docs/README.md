@@ -2,6 +2,10 @@
 
 In-app engagement surfaces (ADR-0220), first infrastructure slice.
 
+## Arrears exclusion
+
+The party `ARREARS` exclusion is derived from per-loan observations. See [Arrears exclusion is per loan](10-arrears-per-loan.en.md).
+
 ## Interface
 
 The committed `src/main/resources/openapi.yaml` defines the API contract. Read `/q/openapi` on the running service for the exact paths, request bodies, responses, and contract version of its image.

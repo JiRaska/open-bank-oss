@@ -29,6 +29,7 @@ import com.openbank.kyb.application.port.`in`.StartCaseCommand
 import com.openbank.kyb.application.port.`in`.WithdrawExitCommand
 import com.openbank.kyb.application.port.out.BeneficialOwnershipPort
 import com.openbank.kyb.application.usecase.CaseCallerMismatchException
+import com.openbank.kyb.application.usecase.CaseNotFoundException
 import com.openbank.kyb.domain.model.CaseStatus
 import com.openbank.kyb.domain.model.FindingDisposition
 import com.openbank.kyb.domain.model.IdentifierScheme
@@ -60,6 +61,9 @@ import com.openbank.kyb.infrastructure.rest.dto.SignRequest
 import com.openbank.kyb.infrastructure.rest.dto.StartCaseRequest
 import com.openbank.kyb.infrastructure.rest.dto.UboResponse
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.CustomerContext
+import com.openbank.libs.authz.CustomerContextResolver
+import com.openbank.libs.authz.CustomerScope
 import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.governance.StaffIdentity
 import com.openbank.libs.security.Roles
@@ -92,6 +96,8 @@ import java.util.UUID
  * `X-Customer-Party-Id` — the authenticated human — and by the admin console for the review
  * queue. **The customer identity comes from that header on every customer route and never from
  * the body**: a body that names a different initiator is refused before any use case runs.
+ * Whether the call is made for a customer comes from the verified token (`CustomerContext`,
+ * #17843). The edge service account holds `ROLE_OPERATOR`, so a missing header is not staff reach.
  */
 @Tag(name = "KYB", description = "Legal-entity verification and business onboarding (ADR-0284)")
 @Path("/api/v1/kyb")
@@ -112,6 +118,8 @@ class KybResource {
     @Inject lateinit var representation: RepresentationAttestationUseCase
 
     @Inject lateinit var identity: SecurityIdentity
+
+    @Inject lateinit var customerContext: CustomerContextResolver
 
     @Inject lateinit var packs: com.openbank.kyb.infrastructure.registry.CountryPackRegistry
 
@@ -236,11 +244,11 @@ class KybResource {
     @Operation(summary = "Start a business onboarding case for the authenticated human as initiator")
     suspend fun start(
         request: StartCaseRequest?,
-        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
     ): Response {
         requireNotNull(request) { "request body is required" }
         val initiator = requireNotNull(request.initiatorPartyId) { "initiatorPartyId is required" }
-        requireCaller(customerPartyId, initiator)
+        requireCaller(customerContext.scope(customerPartyId), initiator)
         val lookupReq = LookupRequest(request.scheme, request.identifier, request.declared)
         val case = onboarding.start(
             StartCaseCommand(lookupReq.scheme(), lookupReq.identifier(), initiator, request.declared?.toCommand()),
@@ -259,10 +267,12 @@ class KybResource {
         @QueryParam("status") status: String?,
         @QueryParam("page") @DefaultValue("0") page: Int,
         @QueryParam("size") @DefaultValue("20") size: Int,
-        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
     ): Response {
+        val scope = customerContext.scope(customerPartyId)
+        requireListScope(scope, partyId)
         if (partyId != null) {
-            requireCaller(customerPartyId, partyId)
+            requireCaller(scope, partyId)
             return Response.ok(onboarding.listForParty(partyId).map { CaseResponse.from(it, partyId) }).build()
         }
         requireOperator()
@@ -284,18 +294,28 @@ class KybResource {
     @GET
     @Path("/cases/{id}")
     @Authorize(action = "kyb.case.read", resource = "#id")
-    suspend fun get(@PathParam("id") id: UUID, @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?): Response {
-        val case = onboarding.get(id)
-        if (customerPartyId != null) {
+    suspend fun get(@PathParam("id") id: UUID, @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?): Response {
+        val scope = customerContext.scope(customerPartyId)
+        if (scope is CustomerScope.MissingCustomer) return notFound()
+        val viewer = (scope as? CustomerScope.Customer)?.partyId
+        // A customer read must not tell a missing case from a foreign one. Loading first threw
+        // CASE_NOT_FOUND, whose body names the id; a foreign existing case already used notFound().
+        val case = try {
+            onboarding.get(id)
+        } catch (missing: CaseNotFoundException) {
+            if (viewer != null) return notFound()
+            throw missing
+        }
+        if (viewer != null) {
             val involved =
-                case.initiatorPartyId == customerPartyId || case.signers.any { it.partyId == customerPartyId }
+                case.initiatorPartyId == viewer || case.signers.any { it.partyId == viewer }
             if (!involved) return notFound()
         } else {
             requireOperator()
         }
         // Where each subject stands with the registry is the operator's to see, on this one-case read only.
-        val registry = if (customerPartyId == null) onboarding.monitoringStates(id) else emptyMap()
-        return Response.ok(CaseResponse.from(case, customerPartyId, registry)).build()
+        val registry = if (viewer == null) onboarding.monitoringStates(id) else emptyMap()
+        return Response.ok(CaseResponse.from(case, viewer, registry)).build()
     }
 
     @POST
@@ -305,10 +325,10 @@ class KybResource {
     suspend fun matchInitiator(
         @PathParam("id") id: UUID,
         request: MatchInitiatorRequest?,
-        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
     ): Response {
         requireNotNull(request) { "request body is required" }
-        val caller = requireCustomer(customerPartyId)
+        val caller = requireCustomer(customerContext.scope(customerPartyId))
         val case = onboarding.matchInitiator(
             MatchInitiatorCommand(
                 id,
@@ -330,10 +350,10 @@ class KybResource {
     suspend fun inviteCosigners(
         @PathParam("id") id: UUID,
         request: InviteCosignersRequest?,
-        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
     ): Response {
         requireNotNull(request) { "request body is required" }
-        val caller = requireCustomer(customerPartyId)
+        val caller = requireCustomer(customerContext.scope(customerPartyId))
         val case = onboarding.inviteCosigners(
             InviteCosignersCommand(id, caller, request.representativeIndexes.orEmpty()),
         )
@@ -347,11 +367,12 @@ class KybResource {
     suspend fun claim(
         @PathParam("token") token: String,
         request: ClaimInvitationRequest?,
-        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
     ): Response {
-        val claimant = request?.partyId ?: customerPartyId
+        val scope = customerContext.scope(customerPartyId)
+        val claimant = request?.partyId ?: (scope as? CustomerScope.Customer)?.partyId
         val caller = requireCustomer(claimant)
-        requireCaller(customerPartyId, caller)
+        requireCaller(scope, caller)
         val case = onboarding.claimInvitation(ClaimInvitationCommand(token, caller))
         return Response.ok(CaseResponse.from(case, caller)).build()
     }
@@ -365,9 +386,9 @@ class KybResource {
     suspend fun questionnaire(
         @PathParam("id") id: UUID,
         request: QuestionnaireRequest?,
-        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
     ): Response {
-        val caller = requireCustomer(customerPartyId)
+        val caller = requireCustomer(customerContext.scope(customerPartyId))
         val q = requireNotNull(request) { "request body is required" }.toDomain()
         val case = onboarding.answerQuestionnaire(AnswerQuestionnaireCommand(id, caller, q))
         return Response.ok(CaseResponse.from(case, caller)).build()
@@ -381,9 +402,9 @@ class KybResource {
     )
     suspend fun questionnairePrefill(
         @PathParam("id") id: UUID,
-        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
     ): Response {
-        val caller = requireCustomer(customerPartyId)
+        val caller = requireCustomer(customerContext.scope(customerPartyId))
         val prefill = onboarding.questionnairePrefill(id, caller)
         return Response.ok(QuestionnairePrefillResponse.from(prefill, caller)).build()
     }
@@ -395,9 +416,9 @@ class KybResource {
     suspend fun declarations(
         @PathParam("id") id: UUID,
         request: DeclarationsRequest?,
-        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
     ): Response {
-        val caller = requireCustomer(customerPartyId)
+        val caller = requireCustomer(customerContext.scope(customerPartyId))
         val d = requireNotNull(request) { "request body is required" }.toDomain()
         val case = onboarding.makeDeclarations(MakeDeclarationsCommand(id, caller, d))
         return Response.ok(CaseResponse.from(case, caller)).build()
@@ -413,9 +434,9 @@ class KybResource {
     suspend fun agreement(
         @PathParam("id") id: UUID,
         @QueryParam("lang") lang: String?,
-        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
     ): Response {
-        val caller = requireCustomer(customerPartyId)
+        val caller = requireCustomer(customerContext.scope(customerPartyId))
         val language = lang?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: DEFAULT_LANG
         val view = onboarding.prepareAgreement(PrepareAgreementCommand(id, caller, language))
         return Response.ok(BusinessAgreementResponse.from(view)).build()
@@ -428,9 +449,9 @@ class KybResource {
     suspend fun acceptAgreement(
         @PathParam("id") id: UUID,
         request: AcceptDisclosuresRequest?,
-        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
     ): Response {
-        val caller = requireCustomer(customerPartyId)
+        val caller = requireCustomer(customerContext.scope(customerPartyId))
         val accepted = requireNotNull(request) { "request body is required" }.toDomain()
         val case = onboarding.acceptDisclosures(AcceptDisclosuresCommand(id, caller, accepted))
         return Response.ok(CaseResponse.from(case, caller)).build()
@@ -446,9 +467,9 @@ class KybResource {
     suspend fun sign(
         @PathParam("id") id: UUID,
         request: SignRequest?,
-        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
     ): Response {
-        val caller = requireCustomer(customerPartyId)
+        val caller = requireCustomer(customerContext.scope(customerPartyId))
         val ref = requireNotNull(request?.signatureRef?.takeIf { it.isNotBlank() }) { "signatureRef is required" }
         val case = onboarding.sign(SignCommand(id, caller, ref))
         return Response.ok(CaseResponse.from(case, caller)).build()
@@ -459,9 +480,9 @@ class KybResource {
     @Authorize(action = "kyb.case.abandon", resource = "#id")
     suspend fun abandon(
         @PathParam("id") id: UUID,
-        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
     ): Response {
-        val caller = requireCustomer(customerPartyId)
+        val caller = requireCustomer(customerContext.scope(customerPartyId))
         return Response.ok(CaseResponse.from(onboarding.abandon(id, caller), caller)).build()
     }
 
@@ -632,9 +653,12 @@ class KybResource {
     suspend fun monitoringHolds(
         @QueryParam("page") @DefaultValue("0") page: Int,
         @QueryParam("size") @DefaultValue("20") size: Int,
-        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
     ): Response {
-        if (customerPartyId != null) throw CaseCallerMismatchException("the monitoring queue is an operator route")
+        val scope = customerContext.scope(customerPartyId)
+        if (scope != CustomerScope.Unscoped) {
+            throw CaseCallerMismatchException("the monitoring queue is an operator route")
+        }
         requireMonitoringReviewer()
         return Response.ok(
             onboarding.listMonitoringHolds(page.coerceAtLeast(0), size.coerceIn(1, MAX_PAGE)).map {
@@ -718,11 +742,39 @@ class KybResource {
     private fun requireCustomer(customerPartyId: UUID?): UUID = customerPartyId
         ?: throw CaseCallerMismatchException("$CUSTOMER_PARTY_HEADER header is required on customer routes")
 
-    private fun requireCaller(customerPartyId: UUID?, claimed: UUID) {
-        if (customerPartyId == null) {
-            requireOperator()
-        } else if (customerPartyId != claimed) {
-            throw CaseCallerMismatchException("party $claimed is not the authenticated customer")
+    private fun requireCustomer(scope: CustomerScope): UUID = when (scope) {
+        is CustomerScope.Customer -> scope.partyId
+        CustomerScope.Unscoped, CustomerScope.MissingCustomer ->
+            throw CaseCallerMismatchException("$CUSTOMER_PARTY_HEADER header is required on customer routes")
+    }
+
+    /**
+     * A customer-acting token with no header is refused (#17843): the edge holds ROLE_OPERATOR, so
+     * treating a missing header as staff reach would let that token start, list, or read any case.
+     * Staff and other machine callers stay unscoped and keep the operator role check.
+     */
+    /**
+     * A customer-scoped list names the party it acts for. Omitting `partyId` must not fall through
+     * to the operator queue: the edge service account holds ROLE_OPERATOR.
+     */
+    private fun requireListScope(scope: CustomerScope, partyId: UUID?) {
+        if (scope is CustomerScope.MissingCustomer) {
+            throw CaseCallerMismatchException("customer party header is required")
+        }
+        if (scope is CustomerScope.Customer && partyId == null) {
+            throw CaseCallerMismatchException("partyId is required on a customer-scoped list")
+        }
+    }
+
+    private fun requireCaller(scope: CustomerScope, claimed: UUID) {
+        when (scope) {
+            is CustomerScope.Customer ->
+                if (scope.partyId != claimed) {
+                    throw CaseCallerMismatchException("party $claimed is not the authenticated customer")
+                }
+            CustomerScope.Unscoped -> requireOperator()
+            CustomerScope.MissingCustomer ->
+                throw CaseCallerMismatchException("customer party header is required")
         }
     }
 

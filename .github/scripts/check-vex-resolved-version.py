@@ -32,9 +32,11 @@ An artifact not present in verification-metadata is counted as UNVERIFIABLE, not
 claim may cite evidence about a jar this repo does not resolve, and a gate cannot fail on what
 it cannot check.
 
-The 49 known-stale citations are BASELINED below with their issue, ratchet-only: a NEW mismatch
-fails, a baseline entry that stops occurring fails too (so the baseline cannot rot), and the
-tail stays visible until the overlays are re-triaged.
+The 49 known-stale citations were BASELINED here ratchet-only (a NEW mismatch fails, a baseline
+entry that stops occurring fails too, so the baseline cannot rot). The #7987 re-triage sweep
+landed — every CVE-2026-45292 statement now cites the resolved 1.62.0 with pinned-bytecode
+evidence — so the baseline is EMPTY and stays empty: any entry re-appearing here needs its own
+issue and reason.
 
 Usage:  check-vex-resolved-version.py [--root .] [--enforce]
         check-vex-resolved-version.py --self-test
@@ -51,62 +53,11 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 # key: <overlay file>|<group>:<artifact>|<cited version>. Every entry needs a reason + issue.
-# #7987: CVE-2026-45292 statements asserting opentelemetry-api 1.60.1 while 1.62.0 is resolved.
-OTEL = "io.opentelemetry:opentelemetry-api"
-BASELINE: set[str] = {
-    f"{overlay}|{OTEL}|1.60.1"  # noqa: S105 — version string, not a secret
-    for overlay in [
-        "account-service.openvex.json",
-        "agent-service.openvex.json",
-        "aml-service.openvex.json",
-        "anacredit-service.openvex.json",
-        "ap2-service.openvex.json",
-        "audit-service.openvex.json",
-        "authz-policy-auditor.openvex.json",
-        "balance-service.openvex.json",
-        "billing-service.openvex.json",
-        "card-issuance-service.openvex.json",
-        "clearing-service.openvex.json",
-        "clearing-simulator.openvex.json",
-        "consent-service.openvex.json",
-        "control-liveness-sentinel.openvex.json",
-        "copilot-service.openvex.json",
-        "customer-edge.openvex.json",
-        "devops-agent.openvex.json",
-        "dispute-service.openvex.json",
-        "docs-truth-agent.openvex.json",
-        "document-service.openvex.json",
-        "domestic-payment.openvex.json",
-        "finops-agent.openvex.json",
-        "flaky-test-hunter.openvex.json",
-        "fraud-service.openvex.json",
-        "fx-service.openvex.json",
-        "governance-auditor.openvex.json",
-        "interest-service.openvex.json",
-        "kyc-service.openvex.json",
-        "ledger-service.openvex.json",
-        "lending-service.openvex.json",
-        "mcp-service.openvex.json",
-        "notification-service.openvex.json",
-        "onboarding-service.openvex.json",
-        "party-service.openvex.json",
-        "pid-service.openvex.json",
-        "psd2-service.openvex.json",
-        "release-steward.openvex.json",
-        "sanctions-service.openvex.json",
-        "sca-service.openvex.json",
-        "sdd-service.openvex.json",
-        "sepa-instant.openvex.json",
-        "sepa-payment.openvex.json",
-        "settlement-service.openvex.json",
-        "standing-order-service.openvex.json",
-        "statement-service.openvex.json",
-        "swift-service.openvex.json",
-        "transaction-service.openvex.json",
-        "tpp-registry-service.openvex.json",
-        "vop-service.openvex.json",
-    ]
-}
+# EMPTY since the #7987 sweep: all 49 CVE-2026-45292 statements were re-triaged from the stale
+# "opentelemetry-api is 1.60.1, blocked on the platform bump (#1446)" claim to `fixed` on the
+# resolved 1.62.0 (quarkus-bom 3.40.2.1), anchored to the pinned jar's bytecode. A new entry
+# here means a new stale claim that a human has decided to carry — record the issue and reason.
+BASELINE: set[str] = set()
 
 # "Resolved io.opentelemetry:opentelemetry-api is 1.60.1", markdown backticks/bold tolerated.
 # The version must start with a digit, so phrasings like "resolved ... is pinned as ..." do not

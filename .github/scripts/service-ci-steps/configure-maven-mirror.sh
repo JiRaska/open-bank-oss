@@ -15,19 +15,31 @@ CA_TOKEN=$(aws codeartifact get-authorization-token \
 CA_URL="https://openbank-sandbox-265175468565.d.codeartifact.eu-north-1.amazonaws.com/maven/maven-central-proxy/"
 mkdir -p "${GRADLE_USER_HOME}/init.d"
 cat > "${GRADLE_USER_HOME}/init.d/codeartifact-mirror.gradle" <<GRADLE_INIT
-allprojects {
-  repositories.all { repo ->
-    if (repo instanceof MavenArtifactRepository) {
-      def url = repo.url.toString()
-      if (url.contains("repo1.maven.org") || url.contains("repo.maven.apache.org") ||
-          url.contains("plugins.gradle.org")) {
-        repo.setUrl("${CA_URL}")
-        repo.credentials {
-          username "aws"
-          password "${CA_TOKEN}"
-        }
+def rewriteMavenMirror = { repo ->
+  if (repo instanceof MavenArtifactRepository) {
+    def url = repo.url.toString()
+    // plugins.gradle.org must stay DIRECT: plugin markers (e.g.
+    // org.gradle.toolchains.foojay-resolver-convention.gradle.plugin) are published
+    // only to the Plugin Portal, and the Central proxy 404s them, failing every
+    // settings.gradle.kts that applies such a plugin (#20229 broke main this way).
+    if (url.contains("repo1.maven.org") || url.contains("repo.maven.apache.org") ||
+        url.contains("maven-central.storage-download.googleapis.com")) {
+      repo.setUrl("${CA_URL}")
+      repo.credentials {
+        username "aws"
+        password "${CA_TOKEN}"
       }
     }
   }
+}
+// pluginManagement and included-build dependencyResolutionManagement are settings
+// repositories. allprojects does not rewrite them, so Maven Central dependency
+// resolution in plugin/included builds would still leave the proxy.
+beforeSettings { settings ->
+  settings.pluginManagement.repositories.configureEach(rewriteMavenMirror)
+  settings.dependencyResolutionManagement.repositories.configureEach(rewriteMavenMirror)
+}
+allprojects {
+  repositories.all(rewriteMavenMirror)
 }
 GRADLE_INIT

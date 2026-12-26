@@ -2,6 +2,10 @@
 
 Customer-to-party delegated access (ADR-0232): granular, SCA-bound grants over products (accounts, savings goals, cards) and single objects (payment, statement, document).
 
+## Customer scope
+
+A call from customer-edge is scoped by `X-Customer-Party-Id`. The edge service account also holds `ROLE_OPERATOR`, so the absence of that header is not staff reach. `DelegationResource` and `SpendReservationResource` decide from the verified token (`CustomerContext`, #17843): customer-edge without the header is refused, and a staff or other machine caller without the header keeps the reach its role and OPA grant already decide. A reservation write with no party is not treated as a bank call.
+
 ## KYB authority client
 
 The statutory representation read contract uses the named Delegation workload and the private
@@ -75,6 +79,9 @@ This service's `build.gradle.kts` does not list the dependencies every Quarkus s
 The original consumed SCA challenge replays only the same entity, initiator, instruction kind
 and canonical frozen payload. A changed instruction with the same challenge receives HTTP 409
 before a new request or outbox event can be written.
+
+The initiator's consumed challenge may have the purpose `PAYMENT_INITIATION` or, when customer-edge binds the payee
+verification into the authentication (#15759), `APPROVAL`. Both must be completed, consumed and the initiator's own.
 
 ## Which resource types a new offer may name (ADR-0375 D5 + D6)
 

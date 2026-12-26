@@ -17,6 +17,8 @@ Base URL (lokální dev): `http://localhost:8122`. JSON in/out (`application/jso
 
 > **Drift kontraktu k narovnání:** `SwiftResource.listAll()` vystavuje `GET /api/v1/swift/messages`, který není popsán v `openapi.yaml`. OpenAPI soubor by měl být aktualizován o tento endpoint (nebo endpoint odstraněn), aby kontraktní test zůstal zelený. Označeno jako TBD.
 
+Odpověď zprávy obsahuje `schemeDispatchedAt`. Když je nastavené a stav je stále `VALIDATED`, MT103 už mohla být odeslána do schématu a je zadržená, místo aby se odeslala znovu.
+
 ## Submit — `POST /api/v1/swift`
 
 Tělo požadavku `SendSwiftCommand` (povinná pole): `idempotencyKey`, `messageType`, `senderBic`, `receiverBic`, `transactionReference`, `valueDate`, `currency`, `amountMinorUnits`, `beneficiaryAccount`, `beneficiaryName`. Volitelná: `relatedReference`, `orderingCustomerAccount`, `orderingCustomerName`, `remittanceInfo`, `chargeCode` (výchozí `SHA`), `priority` (výchozí `NORMAL`).
@@ -99,7 +101,7 @@ Idempotence je na **úrovni payloadu**, ne hlavičky: klient dodává `idempoten
 - `POST /api/v1/swift/{id}/ack` — tělo `{ "ackRef": "ACKREF…" }`. Přepne zprávu na `ACKNOWLEDGED` a nastaví `ackReceivedAt`. Chráněno `@Authorize(action = "swift.acknowledge", resource = "#id")` (OPA, ADR-0034).
 - `POST /api/v1/swift/{id}/reject` — tělo `{ "reason": "…" }`. Přepne na `REJECTED` a zaznamená `rejectionReason`.
 
-Oba vracejí aktualizovanou `SwiftMessage`; `404` při neznámém id; `409`, pokud zpráva není ve stavu vhodném pro ack/reject (dle OpenAPI).
+Oba vracejí aktualizovanou `SwiftMessage`; `404` při neznámém id; `409`, pokud se zpráva od přečtení změnila, mohla už odejít do schématu (`VALIDATED` s vyplněným `schemeDispatchedAt`), nebo se právě znovu zkouší její zaúčtování. Nic se pak nezapíše; zprávu načtěte znovu.
 
 ## Dotaz na stav — `GET /api/v1/swift/status/{status}`
 

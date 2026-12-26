@@ -61,7 +61,7 @@ Partitioning by `booking_date` makes year-granularity archival a partition detac
 | Art. 16 | Incident management | lifecycle events emitted to audit-service for evidence |
 | Art. 28 | Third-party risk | no third-party SaaS — ledger/balance/fx are self-hosted internal services |
 
-Resilience controls on the money path: SmallRye Fault Tolerance on the ledger client (`LedgerCallGuard`) and the outbox dispatcher (`@CircuitBreaker`, `@Retry`, `@Timeout`, `@Bulkhead`); a 300 s hold TTL so a reservation can never leak; idempotent ledger posting and compensation refunds.
+Resilience controls on the money path: SmallRye Fault Tolerance on the ledger client (`LedgerCallGuard`) and the outbox dispatcher (`@CircuitBreaker`, `@Retry`, `@Timeout`, `@Bulkhead`); a 1500 s hold TTL so a reservation can never leak and cover outlives the placeHold and journal retry windows; idempotent ledger posting and compensation refunds.
 
 ## AML — screening boundary
 

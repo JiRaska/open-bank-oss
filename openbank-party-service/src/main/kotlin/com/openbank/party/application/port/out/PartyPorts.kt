@@ -40,6 +40,9 @@ interface PartyRepository {
 
     suspend fun findById(id: UUID): Party?
 
+    /** The party's tax id in clear. The only read that returns it: a loaded [Party] has `taxId == null`. */
+    suspend fun revealTaxId(id: UUID): String?
+
     suspend fun findByEmail(email: String): Party?
 
     /** Pay-to-phone: parties that opted in AND whose phone hash is in [hashes]. */
@@ -221,6 +224,16 @@ interface PartyAccountGuardPort {
      * answer cannot be established. An empty list is the only result that permits a merge.
      */
     suspend fun findOpenAccounts(partyId: UUID): List<String>
+}
+
+/**
+ * ADR-0179: the second merge precondition (#19284). A protected-account request owns no account until
+ * it is completed, so [PartyAccountGuardPort] cannot see it, and account-service does not move it on
+ * PARTY_MERGED. **Fail-closed** in the same way: an answer that cannot be established aborts the merge.
+ */
+interface PartyProtectionGuardPort {
+    /** Whether [partyId] has an unfinished request, or throws when that is not known. */
+    suspend fun hasRequestInProgress(partyId: UUID): Boolean
 }
 
 // The `PartyEventPublisher` port that used to live here — a bare `@Channel("party-events-out")`

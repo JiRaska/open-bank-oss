@@ -3,9 +3,9 @@
 openapi: 3.1.0
 info:
   title: Standing Order Service API
-  # 1.7 -> 1.8 (#11938): additive — create documents 400 CURRENCY_NOT_ALLOWED (a SEPA_CREDIT
-  # order executes as an SCT, which is euro-only).
-  version: 1.8.0
+  # 1.8 -> 1.9 (#17843): additive — customer-acting callers send X-Customer-Party-Id.
+  # A customer-edge token without that header is refused; a header cannot name another party.
+  version: 1.9.0
   description: Recurring payment orders — create, pause, resume, cancel.
   license:
     name: Apache-2.0
@@ -24,6 +24,8 @@ paths:
       description: >-
         The unfiltered collection. Requires ROLE_API, ROLE_OPERATOR or ROLE_ADMIN.
       operationId: listStandingOrders
+      parameters:
+        - $ref: '#/components/parameters/customerPartyId'
       responses:
         '200':
           description: All standing orders
@@ -31,6 +33,8 @@ paths:
       tags: [Standing Orders]
       summary: Create a standing order
       operationId: createStandingOrder
+      parameters:
+        - $ref: '#/components/parameters/customerPartyId'
       requestBody:
         required: true
         content:
@@ -66,6 +70,7 @@ paths:
       operationId: getStandingOrder
       parameters:
         - $ref: '#/components/parameters/orderId'
+        - $ref: '#/components/parameters/customerPartyId'
       responses:
         '200':
           description: Standing order detail
@@ -77,6 +82,7 @@ paths:
       operationId: cancelStandingOrder
       parameters:
         - $ref: '#/components/parameters/orderId'
+        - $ref: '#/components/parameters/customerPartyId'
       responses:
         '204':
           description: Cancelled
@@ -93,6 +99,7 @@ paths:
           schema:
             type: string
             format: uuid
+        - $ref: '#/components/parameters/customerPartyId'
       responses:
         '200':
           description: Standing orders
@@ -104,6 +111,7 @@ paths:
       operationId: pauseStandingOrder
       parameters:
         - $ref: '#/components/parameters/orderId'
+        - $ref: '#/components/parameters/customerPartyId'
       responses:
         '200':
           description: Paused
@@ -115,6 +123,7 @@ paths:
       operationId: resumeStandingOrder
       parameters:
         - $ref: '#/components/parameters/orderId'
+        - $ref: '#/components/parameters/customerPartyId'
       responses:
         '200':
           description: Resumed
@@ -126,6 +135,7 @@ paths:
       operationId: recordExecution
       parameters:
         - $ref: '#/components/parameters/orderId'
+        - $ref: '#/components/parameters/customerPartyId'
       responses:
         '200':
           description: Execution confirmed; failure count reset
@@ -139,6 +149,7 @@ paths:
       operationId: recordFailure
       parameters:
         - $ref: '#/components/parameters/orderId'
+        - $ref: '#/components/parameters/customerPartyId'
       responses:
         '200':
           description: Failure recorded
@@ -151,6 +162,17 @@ components:
       name: id
       in: path
       required: true
+      schema:
+        type: string
+        format: uuid
+    customerPartyId:
+      name: X-Customer-Party-Id
+      in: header
+      required: false
+      description: >-
+        Party the customer-acting caller acts for. Required when the verified token was
+        issued to customer-edge. A staff or other machine caller that omits it keeps the
+        reach its role already grants. A customer-scoped call reaches only this party's orders.
       schema:
         type: string
         format: uuid

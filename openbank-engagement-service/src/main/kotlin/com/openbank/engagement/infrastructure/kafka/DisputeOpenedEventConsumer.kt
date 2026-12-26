@@ -32,7 +32,8 @@ import java.util.UUID
  * `party_adverse_state` is keyed by (party, state) with no per-dispute reference, so a party with
  * two concurrent disputes has the exclusion lifted by whichever resolves first. Erring towards
  * fewer suppressed marketing surfaces rather than towards a state that can never be cleared, and
- * matching the existing FRAUD_HOLD/ARREARS shape rather than introducing a second one.
+ * matching the existing FRAUD_HOLD shape rather than introducing a second one. ARREARS is
+ * tracked per loan and does not share this limitation.
  *
  * Poison-pill safe for a MALFORMED event: an unparseable payload or a missing partyId is logged and
  * acked, because replaying it fails identically forever. A failure of the `adverseState` write is

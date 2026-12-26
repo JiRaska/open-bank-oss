@@ -32,6 +32,9 @@ BOT_LOGIN = "openbank-gitops-bot[bot]"
 BOT_ID = 305_862_397   # the App bot's numeric user id (read off carrier #13817's `user.id`); a login string alone is a name
 RECORD_CONTEXT = "merge-train/record"          # publish's record of the tree it pushed (merge-train.py)
 RECORD_RE = re.compile(r"^tree=([0-9a-f]{40})$")
+STACK_CONTEXT = "merge-train/stacked-carrier"  # App marker: a carrier was stacked on a holder head
+STACK_TIP_RE = re.compile(r"^stacked over ([0-9a-f]{40}) of #([0-9]+)$")       # on the carrier head
+STACK_DESC_RE = re.compile(r"^stacked carrier (train/[0-9]+-[0-9]+) over #([0-9]+)$")  # on the holder head
 CARRIER_LABEL = "merge-train"
 # A train carrier (`train/<run>-<attempt>`, built by build/publish) or a strict carrier
 # (`train/strict-<run>-<attempt>`, built execution-free by settle, ADR-0343 amendment 2026-11-05): both
@@ -131,11 +134,8 @@ def deepen_for_chain(base: str, head: str = "HEAD", cwd: str | None = None, time
             time.sleep(min(0.1, remaining))
 
 
-def carrier_members(base: str, head: str = "HEAD", cwd: str | None = None,
-                    deepen_timeout: float = RESOLVE_DEADLINE_S) -> list[tuple[int, str]]:
-    """[(member PR number, the train's own commit for it)] in train order. Raises CarrierError
-    (CarrierUnavailable when the history could not be fetched in time)."""
-    deepen_for_chain(base, head, cwd, timeout=deepen_timeout)
+def _chain_members(base: str, head: str, cwd: str | None) -> list[tuple[int, str]]:
+    """Members of a carrier whose commits sit directly on `base`. Raises CarrierError."""
     revs = _git("rev-list", "--reverse", "--no-merges", f"{base}..{head}", cwd=cwd, check=False)
     if revs.returncode != 0:
         raise CarrierError(f"cannot list {base}..{head}: {revs.stderr.strip()[:200]}")
@@ -159,6 +159,92 @@ def carrier_members(base: str, head: str = "HEAD", cwd: str | None = None,
     if not members or len({n for n, _ in members}) != len(members):
         raise CarrierError("carrier has no members, or a member twice")
     return members
+
+
+def gh_stack_status(repo: str, sha: str, timeout: float = 10) -> tuple[str, str] | None:
+    """The App's latest `merge-train/stacked-carrier` status on exactly `sha`: ("", "") when the App
+    recorded none, None when the statuses could not be read. Other creators are ignored."""
+    if not REPO_RE.fullmatch(repo or "") or not re.fullmatch(r"[0-9a-f]{40}", sha or ""):
+        return None
+    try:
+        r = subprocess.run(["gh", "api", f"repos/{repo}/commits/{sha}/statuses?per_page=100"],
+                           capture_output=True, text=True, check=True, timeout=max(1.0, timeout))
+        data = json.loads(r.stdout)
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError):
+        return None
+    if not isinstance(data, list):
+        return None
+    mine = [st for st in data if isinstance(st, dict) and st.get("context") == STACK_CONTEXT
+            and (st.get("creator") or {}).get("login") == BOT_LOGIN and (st.get("creator") or {}).get("id") == BOT_ID]
+    if not mine:
+        return "", ""
+    newest = max(mine, key=lambda st: st.get("id") or 0)
+    return str(newest.get("state") or ""), str(newest.get("description") or "")
+
+
+def stacked_holder_base(head: str, cwd: str | None, repo: str, branch: str,
+                        fetch_stack=None, fetch_holder=None) -> str | None:
+    """The recorded holder head a stacked carrier was built on, or None when this head is not stacked.
+
+    A stacked carrier's PR base is still main, so main..carrier contains the holder PR's own commits.
+    Those commits are not train members. Members are the commits after the holder head, and only when
+    the App markers on the carrier head and the holder head agree, the holder head is an ancestor of
+    the carrier, and that head is the live head of an open holder PR or of a holder that has merged.
+    An unreadable marker is unavailable, never "not stacked"."""
+    fetch_stack = fetch_stack or gh_stack_status
+    fetch_holder = fetch_holder or gh_pr
+    sha = _git("rev-parse", "--verify", "--quiet", f"{head}^{{commit}}", cwd=cwd, check=False).stdout.strip()
+    if not re.fullmatch(r"[0-9a-f]{40}", sha) or not repo or not branch:
+        return None
+    tip = fetch_stack(repo, sha)
+    if tip is None:
+        raise CarrierUnavailable(f"stacked-carrier marker on {sha[:12]} is unreadable")
+    state, desc = tip
+    matched = STACK_TIP_RE.fullmatch(desc) if state == "success" else None
+    if matched is None:
+        return None
+    holder, number = matched.group(1), int(matched.group(2))
+    if _git("merge-base", "--is-ancestor", holder, sha, cwd=cwd, check=False).returncode != 0:
+        raise CarrierError(f"recorded holder head {holder[:12]} is not an ancestor of carrier {sha[:12]}")
+    held = fetch_stack(repo, holder)
+    if held is None:
+        raise CarrierUnavailable(f"stacked-carrier marker on holder {holder[:12]} is unreadable")
+    held_state, held_desc = held
+    recorded = STACK_DESC_RE.fullmatch(held_desc) if held_state == "success" else None
+    if recorded is None or recorded.group(1) != branch or int(recorded.group(2)) != number:
+        raise CarrierError(f"holder head {holder[:12]} carries no matching stacking record for {branch}")
+    pr = fetch_holder(repo, number)
+    if pr is None:
+        raise CarrierUnavailable(f"holder PR #{number} is unreadable")
+    live_head = str((pr.get("head") or {}).get("sha") or "")
+    if pr.get("merged_at"):
+        return holder
+    if pr.get("state") != "open" or live_head != holder:
+        raise CarrierError(f"holder #{number} is not open at the recorded head {holder[:12]}")
+    return holder
+
+
+def carrier_members(base: str, head: str = "HEAD", cwd: str | None = None,
+                    deepen_timeout: float = RESOLVE_DEADLINE_S, repo: str | None = None,
+                    branch: str | None = None, fetch_stack=None, fetch_holder=None) -> list[tuple[int, str]]:
+    """[(member PR number, the train's own commit for it)] in train order. Raises CarrierError
+    (CarrierUnavailable when the history could not be fetched in time).
+
+    A carrier published over main is judged on base..head. A stacked carrier is judged on
+    holder..head, and only after the App stacking markers agree (#15772). The holder's own commits
+    never become members."""
+    deepen_for_chain(base, head, cwd, timeout=deepen_timeout)
+    try:
+        return _chain_members(base, head, cwd)
+    except CarrierUnavailable:
+        raise
+    except CarrierError as ordinary:
+        repo = repo if repo is not None else os.environ.get("GITHUB_REPOSITORY", "")
+        branch = branch if branch is not None else os.environ.get("GITHUB_HEAD_REF", "")
+        holder = stacked_holder_base(head, cwd, repo, branch, fetch_stack=fetch_stack, fetch_holder=fetch_holder)
+        if not holder or holder == base:
+            raise ordinary
+        return _chain_members(holder, head, cwd)
 
 
 def regen_commits(base: str, head: str = "HEAD", cwd: str | None = None) -> list[str]:
@@ -263,7 +349,8 @@ def _resolve_uncached(base: str, env, cwd, fetch_pr, fetch_bodies, deadline: flo
     if not is_verified_carrier(pr, repo):
         return Resolution("none", pr)
     try:
-        members = carrier_members(base, "HEAD", cwd=cwd, deepen_timeout=max(1.0, left()))
+        members = carrier_members(base, "HEAD", cwd=cwd, deepen_timeout=max(1.0, left()),
+                                  repo=repo, branch=str((pr.get("head") or {}).get("ref") or ""))
     except CarrierUnavailable as exc:
         return Resolution("unavailable", pr, reason=str(exc))
     except CarrierError as exc:

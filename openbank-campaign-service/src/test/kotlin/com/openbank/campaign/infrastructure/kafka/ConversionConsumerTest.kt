@@ -24,7 +24,6 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.slot
-import io.mockk.verify
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.reactive.messaging.Message
@@ -54,8 +53,8 @@ class ConversionConsumerTest {
         coVerify(exactly = 1) { sendLog.record(capture(recorded)) }
         assertThat(recorded.captured.campaignId).isEqualTo(newerCampaignId)
         assertThat(recorded.captured.outcome).isEqualTo(SendOutcome.CONVERTED)
-        verify(exactly = 1) { journeys.signalGoalReached(newerCampaignId, partyId) }
-        verify(exactly = 0) { journeys.signalGoalReached(olderCampaignId, partyId) }
+        coVerify(exactly = 1) { journeys.signalGoalReached(newerCampaignId, partyId) }
+        coVerify(exactly = 0) { journeys.signalGoalReached(olderCampaignId, partyId) }
     }
 
     @Test
@@ -65,7 +64,7 @@ class ConversionConsumerTest {
         consumer().onAccountEvent(accountCreatedMessage())
 
         coVerify(exactly = 0) { sendLog.record(any()) }
-        verify(exactly = 0) { journeys.signalGoalReached(any(), any()) }
+        coVerify(exactly = 0) { journeys.signalGoalReached(any(), any()) }
     }
 
     @Test
@@ -86,7 +85,7 @@ class ConversionConsumerTest {
 
         coVerify(exactly = 1) { sendLog.record(capture(recorded)) }
         assertThat(recorded.captured.campaignId).isEqualTo(newerCampaignId)
-        verify(exactly = 0) { journeys.signalGoalReached(any(), any()) }
+        coVerify(exactly = 0) { journeys.signalGoalReached(any(), any()) }
     }
 
     private fun givenOverlappingCampaigns(newerAlreadyConverted: Boolean) {

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.4](https://github.com/JiRaska/open-bank-oss/compare/engagement-service-v0.16.3...engagement-service-v0.16.4) (2026-12-23)
+
+
+### Bug Fixes
+
+* **engagement:** keep the arrears exclusion until every loan is cured ([#20216](https://github.com/JiRaska/open-bank-oss/issues/20216)) ([9883e69](https://github.com/JiRaska/open-bank-oss/commit/9883e69a0f7eb341a4a1f4f9384685ea766f5776))
+
 ## [0.16.3](https://github.com/JiRaska/open-bank-oss/compare/engagement-service-v0.16.2...engagement-service-v0.16.3) (2026-12-03)
 
 

@@ -104,7 +104,7 @@ sequenceDiagram
   Saga->>Saga: STARTED → PAYMENT_INITIATED
   opt source account present
     Saga->>Saga: → FUNDS_RESERVED
-    Saga->>Bal: placeHold(source, baseAmount, TTL 300s)
+    Saga->>Bal: placeHold(source, baseAmount, TTL 1500s)
   end
   Saga->>Saga: → LEDGER_POSTING
   Saga->>Led: postJournal(idempotencyKey=saga-{id}-ledger)
@@ -121,7 +121,7 @@ sequenceDiagram
 
 Key invariants:
 - **Idempotent entry** — `startSaga` returns the existing saga for a known `idempotencyKey`; the ledger post is keyed `saga-{id}-ledger`.
-- **Hold TTL safety net** — a hold carries a 300 s TTL so balance-service expires it even if `releaseHold` fails.
+- **Hold TTL safety net** — a non-branch hold carries a 1500 s TTL, longer than the 10-minute placeHold window plus the 10-minute journal retry window, so balance-service expires it even if `releaseHold` fails and does not free cover while booking can still retry.
 - **Compensation refunds the pocket** — a journal reversal alone would not return money to the booked balance, so a captured debit is explicitly credited back (idempotency-tagged `compensation-{txId}`).
 - An **incoming credit with no source account** skips the fund-reservation legs and posts straight to the ledger.
 

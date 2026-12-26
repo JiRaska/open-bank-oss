@@ -43,7 +43,7 @@ class CampaignContactGuardrailResource(
 ) {
 
     @GET
-    @Authorize(action = "campaign.read", resource = "#id")
+    @Authorize(action = "campaign.read")
     suspend fun guardrails(): Response {
         val platformDefaults = ContactPolicy()
         return Response.ok(

@@ -35,6 +35,57 @@ class ReleaseSourceTest(unittest.TestCase):
         self.assertFalse(any(x.get("name") == "Generate per-component SBOMs" for x in steps))
 
 
+    def test_backfill_signs_before_verifying_and_uploads_after_recheck(self):
+        # The manifest verifier reads the local `.sig` files, so in the backfill workflow it
+        # must run AFTER signing and BEFORE any upload — the same order as release-please.yml.
+        # #18873 put it in the prepare step (before signing existed) and every backfill since
+        # failed on "required ... signature ... is missing or empty" (#16343 evidence gap).
+        import yaml
+        workflow = yaml.safe_load((SCRIPTS.parent / "workflows/backfill-release-evidence.yml").read_text())
+        steps = workflow["jobs"]["backfill"]["steps"]
+        prepare = next(x["run"] for x in steps if x.get("name") == "Prepare evidence from the release commit")
+        self.assertNotIn("verify-release-evidence-manifest.py", prepare)
+        publish = next(x["run"] for x in steps if x.get("name") == "Sign and attach the verified evidence bundle")
+        signed = publish.index('sign "$doc"')
+        verified = publish.index('python3 .github/scripts/verify-release-evidence-manifest.py', signed)
+        rechecked = publish.index('--check-remote "$TAG" "$SOURCE_COMMIT"', verified)
+        uploaded = publish.index('upload_asset "$asset"', rechecked)
+        self.assertLess(signed, verified)
+        self.assertLess(verified, rechecked)
+        self.assertLess(rechecked, uploaded)
+
+
+    def test_backfill_recovery_verifies_before_attesting_and_refuses_partial(self):
+        # Recovery (#20497) is the ONLY path allowed to reuse published evidence: it must
+        # verify every signature (cosign verify-blob against the KMS key) and re-run the
+        # manifest binding + remote source recheck before the published cdx becomes the
+        # provenance subject; partial bundles (1..3 docs) must refuse; an already-complete
+        # bundle must no-op and skip the provenance job entirely.
+        import yaml
+        workflow = yaml.safe_load((SCRIPTS.parent / "workflows/backfill-release-evidence.yml").read_text())
+        self.assertIn("recovery", workflow[True]["workflow_dispatch"]["inputs"])
+        steps = workflow["jobs"]["backfill"]["steps"]
+        publish = next(x for x in steps if x.get("name") == "Sign and attach the verified evidence bundle")
+        self.assertEqual(str(publish["env"]["RECOVERY"]), "${{ inputs.recovery }}")
+        run = publish["run"]
+        refused = run.index("recovery refused")
+        verified_blob = run.index("verify-blob")
+        manifest = run.index("verify-release-evidence-manifest.py", verified_blob)
+        subject = run.index("sbom_subject=", manifest)
+        self.assertLess(refused, verified_blob)
+        self.assertLess(verified_blob, manifest)
+        self.assertLess(manifest, subject)
+        skip = run.index("skip_provenance=true")
+        self.assertLess(skip, verified_blob)
+        self.assertIn("skip_provenance", workflow["jobs"]["provenance"].get("if", ""))
+        # The SLSA generator self-verifies against its version TAG; a SHA-pinned ref
+        # silently breaks provenance (final: SUCCESS=false, upload-assets uploads
+        # nothing) — measured on every 2026-12-25 backfill dispatch (#20497).
+        self.assertEqual(
+            workflow["jobs"]["provenance"]["uses"],
+            "slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.1.0")
+
+
     def test_builder_uses_actual_release_checkout_not_trigger_sha(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

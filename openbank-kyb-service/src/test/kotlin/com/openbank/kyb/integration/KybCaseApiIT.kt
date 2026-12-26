@@ -12,6 +12,8 @@ import com.openbank.libs.testing.containers.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
+import io.quarkus.test.security.oidc.Claim
+import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.module.kotlin.extensions.Given
 import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
@@ -180,11 +182,23 @@ class KybCaseApiIT {
             ).extract().path<String>("signers[1].invitationToken")
         assertThat(token).isNotBlank()
 
-        // ...but a stranger reading the case gets 404, never the token
-        Given {
-            header("X-Customer-Party-Id", UUID.randomUUID().toString())
-        } When { get("/api/v1/kyb/cases/$caseId") } Then
-            { statusCode(404) }
+        // ...but a stranger reading the case gets 404, never the token.
+        // A missing id must answer the same body, or the status pair is an existence oracle.
+        val foreignBody = (
+            Given {
+                header("X-Customer-Party-Id", UUID.randomUUID().toString())
+            } When { get("/api/v1/kyb/cases/$caseId") } Then
+                { statusCode(404) }
+            ).extract().asString()
+        val missingBody = (
+            Given {
+                header("X-Customer-Party-Id", initiator.toString())
+            } When { get("/api/v1/kyb/cases/${UUID.randomUUID()}") } Then
+                { statusCode(404) }
+            ).extract().asString()
+        assertThat(missingBody).isEqualTo(foreignBody)
+        assertThat(foreignBody).contains("case not found")
+        assertThat(foreignBody).doesNotContain(caseId)
 
         // 6. Eva onboards as herself and claims; she sees the case but not the token
         Given {
@@ -342,6 +356,41 @@ class KybCaseApiIT {
         } When
             { post("/api/v1/kyb/lookup") } Then
             { statusCode(404) }
+    }
+
+    @Test
+    @TestSecurity(user = "service-account-openbank-edge", roles = ["ROLE_API", "ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "5f0c2a8e-7d1b-4c3e-9a6f-2b8d4e1c7a90"),
+            Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = "service-account-openbank-edge"),
+        ],
+    )
+    fun `customer-edge without the party header cannot start or read a case`() {
+        Given {
+            contentType("application/json")
+            body("""{"scheme":"CZ_ICO","identifier":"45274649","initiatorPartyId":"$initiator"}""")
+        } When { post("/api/v1/kyb/cases") } Then { statusCode(403) }
+        // A random missing id only proves the omitted header is refused. An existing case must
+        // answer the same 404 body, or a headerless read still distinguishes the two.
+        val caseId = (
+            Given {
+                contentType("application/json")
+                header("X-Customer-Party-Id", initiator.toString())
+                body("""{"scheme":"CZ_ICO","identifier":"26185610","initiatorPartyId":"$initiator"}""")
+            } When { post("/api/v1/kyb/cases") } Then { statusCode(201) }
+            ).extract().path<String>("id")
+        val omittedExisting = (
+            Given { this } When { get("/api/v1/kyb/cases/$caseId") } Then { statusCode(404) }
+            ).extract().asString()
+        val omittedMissing = (
+            Given { this } When { get("/api/v1/kyb/cases/${UUID.randomUUID()}") } Then { statusCode(404) }
+            ).extract().asString()
+        assertThat(omittedExisting).isEqualTo(omittedMissing)
+        assertThat(omittedExisting).contains("case not found")
+        assertThat(omittedExisting).doesNotContain(caseId)
+        Given { this } When { get("/api/v1/kyb/cases") } Then { statusCode(403) }
     }
 
     @Test

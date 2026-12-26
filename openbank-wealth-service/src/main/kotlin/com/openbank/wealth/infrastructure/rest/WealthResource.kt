@@ -5,12 +5,16 @@
 package com.openbank.wealth.infrastructure.rest
 
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.CustomerContext
+import com.openbank.libs.authz.CustomerContextResolver
+import com.openbank.libs.authz.CustomerScope
 import com.openbank.libs.security.Roles
 import com.openbank.libs.web.SYNTHETIC_TAINT_PROPERTY
 import com.openbank.wealth.application.port.`in`.DeclareHoldingCommand
 import com.openbank.wealth.application.port.`in`.DeclaredHoldingUseCase
 import com.openbank.wealth.application.port.`in`.RevalueHoldingCommand
 import com.openbank.wealth.application.port.out.HoldingNotFoundException
+import com.openbank.wealth.domain.model.DeclaredHolding
 import com.openbank.wealth.domain.model.Valuation
 import com.openbank.wealth.infrastructure.rest.dto.DeclareHoldingRequest
 import com.openbank.wealth.infrastructure.rest.dto.HoldingResponse
@@ -39,6 +43,10 @@ import java.util.UUID
 /**
  * Declared off-platform holdings (ADR-0301 D1).
  *
+ * The owner is the customer scope from the verified caller (#17843), not the mere presence of a
+ * header. A customer-acting caller without the party header is refused. A by-id call whose scope
+ * does not own the holding answers 404, the same answer as an unknown id.
+ *
  * NOTE the annotation order: `@Path` must sit immediately above `class`, with no top-level
  * declaration between them. A Kotlin annotation binds to the NEXT declaration, so a helper
  * function slipped in there silently steals the `@Path` — the resource is then never registered
@@ -57,6 +65,9 @@ class WealthResource {
     @Inject
     lateinit var holdings: DeclaredHoldingUseCase
 
+    @Inject
+    lateinit var customerContext: CustomerContextResolver
+
     /**
      * The header is declared NULLABLE and checked in the body, and that is the only shape that
      * works. JAX-RS injects `null` for an absent parameter; on a plain `fun` Kotlin emits
@@ -68,14 +79,13 @@ class WealthResource {
     @Operation(summary = "Declare a holding the bank does not hold")
     @Authorize(action = "wealth.holding.declare")
     suspend fun declare(
-        @HeaderParam("X-Customer-Party-Id") ownerPartyId: String?,
+        @HeaderParam(CustomerContext.HEADER) ownerPartyId: String?,
         request: DeclareHoldingRequest,
         @Context requestContext: ContainerRequestContext,
     ): Response {
-        val owner = requireNotNull(ownerPartyId) { "header 'X-Customer-Party-Id' is required" }
         val holding = holdings.declare(
             DeclareHoldingCommand(
-                ownerPartyId = UUID.fromString(owner),
+                ownerPartyId = listedParty(customerContext.scope(partyUuid(ownerPartyId)), ownerPartyId),
                 holdingType = request.holdingType,
                 label = request.label,
                 valuation = request.valuation.toDomain(),
@@ -95,38 +105,76 @@ class WealthResource {
     @GET
     @Operation(summary = "List a party's active and pledged holdings")
     @Authorize(action = "wealth.holding.read")
-    suspend fun list(@HeaderParam("X-Customer-Party-Id") ownerPartyId: String?): List<HoldingResponse> {
-        val owner = requireNotNull(ownerPartyId) { "header 'X-Customer-Party-Id' is required" }
-        return holdings.listForParty(UUID.fromString(owner)).map(HoldingResponse::from)
-    }
+    suspend fun list(@HeaderParam(CustomerContext.HEADER) ownerPartyId: String?): List<HoldingResponse> =
+        holdings.listForParty(listedParty(customerContext.scope(partyUuid(ownerPartyId)), ownerPartyId))
+            .map(HoldingResponse::from)
 
     @GET
     @Path("/{id}")
     @Operation(summary = "Read one holding")
     @Authorize(action = "wealth.holding.read", resource = "#id")
-    suspend fun get(@PathParam("id") id: UUID): HoldingResponse =
-        holdings.findById(id)?.let(HoldingResponse::from) ?: throw HoldingNotFoundException(id)
+    suspend fun get(
+        @PathParam("id") id: UUID,
+        @HeaderParam(CustomerContext.HEADER) ownerPartyId: String?,
+    ): HoldingResponse = HoldingResponse.from(owned(id, customerContext.scope(partyUuid(ownerPartyId))))
 
     @GET
     @Path("/{id}/valuations")
     @Operation(summary = "Every value ever asserted for this holding, newest first")
     @Authorize(action = "wealth.holding.read", resource = "#id")
-    suspend fun valuationHistory(@PathParam("id") id: UUID): List<RecordedValuationResponse> =
-        holdings.valuationHistory(id).map(RecordedValuationResponse::from)
+    suspend fun valuationHistory(
+        @PathParam("id") id: UUID,
+        @HeaderParam(CustomerContext.HEADER) ownerPartyId: String?,
+    ): List<RecordedValuationResponse> {
+        owned(id, customerContext.scope(partyUuid(ownerPartyId)))
+        return holdings.valuationHistory(id).map(RecordedValuationResponse::from)
+    }
 
     @PUT
     @Path("/{id}/valuation")
     @Operation(summary = "Restate a holding's value; does not move any loan's ECL")
     @Authorize(action = "wealth.holding.revalue", resource = "#id")
-    suspend fun revalue(@PathParam("id") id: UUID, request: RevalueHoldingRequest): HoldingResponse =
-        HoldingResponse.from(holdings.revalue(RevalueHoldingCommand(id, request.valuation.toDomain())))
+    suspend fun revalue(
+        @PathParam("id") id: UUID,
+        @HeaderParam(CustomerContext.HEADER) ownerPartyId: String?,
+        request: RevalueHoldingRequest,
+    ): HoldingResponse {
+        owned(id, customerContext.scope(partyUuid(ownerPartyId)))
+        return HoldingResponse.from(holdings.revalue(RevalueHoldingCommand(id, request.valuation.toDomain())))
+    }
 
     @DELETE
     @Path("/{id}")
     @Operation(summary = "Withdraw a holding; refused while pledged as lending collateral")
     @Authorize(action = "wealth.holding.withdraw", resource = "#id")
-    suspend fun withdraw(@PathParam("id") id: UUID): HoldingResponse = HoldingResponse.from(holdings.withdraw(id))
+    suspend fun withdraw(
+        @PathParam("id") id: UUID,
+        @HeaderParam(CustomerContext.HEADER) ownerPartyId: String?,
+    ): HoldingResponse {
+        owned(id, customerContext.scope(partyUuid(ownerPartyId)))
+        return HoldingResponse.from(holdings.withdraw(id))
+    }
+
+    /** Missing or non-owning customer scope answers 404, so existence is not disclosed. */
+    private suspend fun owned(id: UUID, scope: CustomerScope): DeclaredHolding {
+        val holding = holdings.findById(id) ?: throw HoldingNotFoundException(id)
+        scope.requireOwnership(holding.ownerPartyId)
+        return holding
+    }
 }
+
+/**
+ * Declare and list still name one party. A customer-acting caller without the header is
+ * [CustomerScope.MissingCustomer]; staff without the header stays [CustomerScope.Unscoped].
+ * Both are a 400, the answer this contract already gave for an absent header.
+ */
+private fun listedParty(scope: CustomerScope, header: String?): UUID = when (scope) {
+    is CustomerScope.Customer -> scope.partyId
+    CustomerScope.Unscoped, CustomerScope.MissingCustomer ->
+        requireNotNull(partyUuid(header)) { "party header is required" }
+}
+
+private fun partyUuid(header: String?): UUID? = header?.let(UUID::fromString)
 
 private fun ValuationDto.toDomain() = Valuation(
     amount = amount,

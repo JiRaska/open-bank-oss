@@ -279,6 +279,8 @@ openbank-admin-ui/cost-footprints.json
 # Bundled copy of the AI-agent charters (source: openbank-libs/governance/agents.yaml);
 # baked into the admin-ui image by the Dockerfile, never committed in the UI dir.
 openbank-admin-ui/agents.yaml
+# Excalidraw fonts copied from node_modules (scripts/copy-excalidraw-fonts.mjs). Derived.
+openbank-admin-ui/public/excalidraw/
 playwright-report/
 allure-results/
 allure-report/

@@ -107,6 +107,11 @@ export const PERMISSIONS = {
   // Credit-risk console (ADR-0230 D1): the same set CreditRiskResource admits — the desk that may
   // read the ADR-0214 evidence bundle, and nobody wider (it exposes every applicant's income).
   "lending:risk:view":          [ROLES.ADMIN, ROLES.COMPLIANCE, ROLES.CREDIT_RISK, ROLES.LENDING_OFFICER],
+  // Factoring (#19283): the roles of FactoringResource and factoring_rest_ext.rego. The person who
+  // verified an invoice may not approve it; the service compares the two people, not the roles.
+  "factoring:view":             [ROLES.ADMIN, ROLES.OPERATOR, ROLES.CREDIT_RISK, ROLES.VIEWER],
+  "factoring:operate":          [ROLES.ADMIN, ROLES.OPERATOR],
+  "factoring:approve":          [ROLES.ADMIN, ROLES.CREDIT_RISK],
   "lending:decline-review:manage": [ROLES.ADMIN, ROLES.CREDIT_RISK],
   // Balance sheet & risk (#10618). Reads mirror RiskResource/CurveSetResource's class-level
   // @RolesAllowed minus OPERATOR/API — the section belongs to the two departments and ADMIN. The
@@ -323,6 +328,8 @@ export const PERMISSIONS = {
   "sanctions:screen":     [ROLES.ADMIN, ROLES.OPERATOR],
   "sanctions:manage":     [ROLES.ADMIN, ROLES.OPERATOR],
   "sanctions:review":     [ROLES.ADMIN, ROLES.OPERATOR],
+  // Matches operational_resilience_rest_ext.rego: read requires ROLE_COMPLIANCE or ROLE_RISK.
+  "operational-resilience:view": [ROLES.COMPLIANCE, ROLES.RISK],
   "regulatory:view":          [ROLES.ADMIN, ROLES.COMPLIANCE],
   "regulatory:submit":        [ROLES.ADMIN, ROLES.COMPLIANCE],
   // ADR-0336 statutory returns (tax-reporting-service StatutoryReturnResource). Reads mirror its
@@ -487,6 +494,7 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ['templates:view', ['/document-templates']],
   ['delegations:view', ['/delegations']],
   ['feedback:view', ['/feedback']],
+  ['operational-resilience:view', ['/operational-resilience', '/api/operational-resilience']],
   ['regulatory:view', ['/regulatory']],
   // Longest prefix wins: the statutory-returns workbench is the operator's (ADR-0336), and the
   // bare '/regulatory' guard (ADMIN, COMPLIANCE) would wall out the only role allowed to act.
@@ -540,6 +548,7 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ['referral:program:create', ['/campaigns/referrals/new']],
   ['lending:compliance:view', ['/lending/compliance-packs']],
   ['lending:risk:view', ['/lending/risk']],
+  ['factoring:view', ['/factoring']],
   ['lending:decline-review:manage', ['/lending/decline-reviews']],
   [['payments:view', 'lending:decline-review:manage'], ['/lending/applications']],
   ['balance-sheet:view', ['/balance-sheet']],
@@ -559,7 +568,7 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ['settlements:view', ['/settlements']],
   // Longest-prefix-wins: beats the bare '/security' system:view entry below.
   ['keys:view', ['/security/keys', '/api/security/keys']],
-  ['vulns:detail', ['/security/vulnerabilities', '/api/security/vulns/findings']],
+  ['vulns:detail', ['/security/vulnerabilities', '/api/security/vulns/findings', '/api/security/vulns/notes']],
   ['system:view', [
     '/api/platform-versions', '/api/finops', '/api/test-intelligence',
     '/devops', '/finops', '/iaops', '/infrastructure', '/observability', '/temporal',

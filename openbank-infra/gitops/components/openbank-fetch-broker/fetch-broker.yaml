@@ -53,7 +53,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-fetch-broker-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "3dd9f21782a96cb6"
+        openbank.tech/policy-checksum: "9b5913c474b985b6"
     spec:
       serviceAccountName: openbank-fetch-broker
       automountServiceAccountToken: false
@@ -70,7 +70,7 @@ spec:
           # Pinned to the S2 commit that introduced the module. That image is not built yet:
           # auto-deploy builds it on the first merge touching openbank-fetch-broker/ and re-pins
           # this line to sandbox-<sha>@sha256; until then the pod cannot pull and stays Pending.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-fetch-broker:sandbox-ce7150b5@sha256:5cd712ebd2a9c3cec06560cc02e4824cf6bdfce885a353af4218706254985d9a
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-fetch-broker:sandbox-40801fa6@sha256:bd3bc6593582841f29db42bb9a40833ec9dd3988e04bcbdb1ded60aec9a1ada1
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -154,7 +154,7 @@ spec:
         # OPA policy-decision sidecar (ADR-0034). Serves data.openbank.rest.allow; the bundle is
         # the shared policy set (rest.rego + agents.rego + derived charter/rules data).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.23.3
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
           imagePullPolicy: IfNotPresent
           args:
             - run

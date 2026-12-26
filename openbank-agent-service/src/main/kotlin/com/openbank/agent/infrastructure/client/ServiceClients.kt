@@ -92,19 +92,6 @@ interface BalanceServiceClient {
     fun getHolds(@PathParam("accountId") accountId: String): JsonNode
 }
 
-@RegisterRestClient(configKey = "consent-service")
-@RegisterProvider(SyntheticTaintClientFilter::class)
-@RegisterProvider(OidcClientRequestReactiveFilter::class)
-@Path("/api/v1")
-@Produces(MediaType.APPLICATION_JSON)
-@Consumes(MediaType.APPLICATION_JSON)
-interface ConsentServiceClient {
-
-    @GET
-    @Path("/consents/{id}")
-    fun getConsent(@PathParam("id") id: String): JsonNode
-}
-
 // product-catalog now authenticates its callers (issue #401, #743): its reads require a valid
 // token, so propagate the openbank-services bearer like every other client here. The MCP
 // list_products/get_product/get_product_fees tools would otherwise 401 once #743 deploys.

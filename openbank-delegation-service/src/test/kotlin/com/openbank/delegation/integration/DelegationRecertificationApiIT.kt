@@ -151,6 +151,32 @@ class DelegationRecertificationApiIT {
         }
     }
 
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_API", "ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "5f0c2a8e-7d1b-4c3e-9a6f-2b8d4e1c7a90"),
+            Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `customer-edge without the party header cannot list another grantor's recertifications`() {
+        seedCycle()
+        RestAssured.given()
+            .get("/api/v1/delegations/recertifications/grantor/$grantor")
+            .then().statusCode(HTTP_NOT_FOUND)
+    }
+
+    @Test
+    @TestSecurity(user = "test-bank-operator", roles = ["ROLE_OPERATOR"])
+    fun `staff without the party header can still list a grantor's pending recertifications`() {
+        val cycle = seedCycle()
+        val ids = RestAssured.given()
+            .get("/api/v1/delegations/recertifications/grantor/$grantor")
+            .then().statusCode(HTTP_OK).extract().jsonPath().getList<String>("id")
+        assertThat(ids).contains(cycle.id.toString())
+    }
+
     private fun assertStaffRejected(cycle: DelegationRecertificationCycle) {
         confirm(cycle, grantor).statusCode(HTTP_FORBIDDEN)
         confirm(cycle, null).statusCode(HTTP_FORBIDDEN)
@@ -267,5 +293,6 @@ class DelegationRecertificationApiIT {
         const val CUSTOMER_HEADER = "X-Customer-Party-Id"
         const val HTTP_OK = 200
         const val HTTP_FORBIDDEN = 403
+        const val HTTP_NOT_FOUND = 404
     }
 }

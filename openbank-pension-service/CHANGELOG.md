@@ -1,5 +1,19 @@
 # Changelog
 
+## [3.1.9](https://github.com/JiRaska/open-bank-oss/compare/pension-service-v3.1.8...pension-service-v3.1.9) (2026-12-23)
+
+
+### Bug Fixes
+
+* **pension:** claim a transfer-out payment before paying the receiving provider ([#20217](https://github.com/JiRaska/open-bank-oss/issues/20217)) ([a9cf682](https://github.com/JiRaska/open-bank-oss/commit/a9cf68287536d021d6917b90194481f08e8c7e9d))
+
+## [3.1.8](https://github.com/JiRaska/open-bank-oss/compare/pension-service-v3.1.7...pension-service-v3.1.8) (2026-12-23)
+
+
+### Bug Fixes
+
+* **pension:** restart an annuity purchase left APPLIED ([#20218](https://github.com/JiRaska/open-bank-oss/issues/20218)) ([165fa4d](https://github.com/JiRaska/open-bank-oss/commit/165fa4d0ffc86050937e4de99c2c40221e6efddd))
+
 ## [3.1.7](https://github.com/JiRaska/open-bank-oss/compare/pension-service-v3.1.6...pension-service-v3.1.7) (2026-12-19)
 
 

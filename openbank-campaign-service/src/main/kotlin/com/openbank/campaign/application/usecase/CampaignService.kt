@@ -40,8 +40,6 @@ import com.openbank.libs.domain.identifiers.Ids
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Duration
@@ -532,8 +530,8 @@ class CampaignService @Inject constructor(
             // Bulk runs use their durable recipient ledger and cursor. Direct requests persist an
             // independent intent so a process crash can be recovered without another HTTP call.
             val intent = if (source == null) candidate else startIntents.begin(candidate)
-            // A blocking Temporal gRPC call: off the Vert.x context the sweep's continuations run on.
-            withContext(Dispatchers.IO) { journeys.startJourney(campaign.id, partyId, intent.journeyType) }
+            // The adapter moves the blocking Temporal call off this caller's thread (#19357).
+            journeys.startJourney(campaign.id, partyId, intent.journeyType)
             enrolments.save(intent.enrolment())
             if (source != null) startIntents.complete(campaign.id, partyId)
             metrics.enrolmentRecorded(EnrolmentAttempt.STARTED)
@@ -551,7 +549,11 @@ private fun Campaign.journeyType(): JourneyType =
  * Campaign control targets only live journeys. Completed enrolments have no workflow to wake and
  * signalling them turns an O(actively running) operation into O(all historical recipients).
  */
-private suspend fun signalActiveEnrolments(enrolments: EnrolmentRepository, campaignId: UUID, signal: (UUID) -> Unit) {
+private suspend fun signalActiveEnrolments(
+    enrolments: EnrolmentRepository,
+    campaignId: UUID,
+    signal: suspend (UUID) -> Unit,
+) {
     enrolments.listByCampaign(campaignId)
         .asSequence()
         .filter { it.state == EnrolmentState.ACTIVE }

@@ -92,7 +92,7 @@ The attempt counter alone does not establish durable age or reconciliation. The 
 
 An in-house transfer (`OWN_ACCOUNTS`, `INTERNAL_CLIENT`) is booked with the payee's account or not at all. account-service is asked for that account twice.
 
-**Before submission to the scheme.** If account-service answers that it does not hold the account (404 with the code `ACCOUNT_NOT_FOUND`), or the coordinates denote no issuable Czech account, the payment is `REJECTED` with `INVALID_ACCOUNT_NUMBER`. Nothing is sent or booked, no booking clock opens, and the customer is notified. If account-service gives no answer, the payment is not rejected; it goes on and settlement asks again.
+**Before submission to the scheme.** If account-service answers that it does not hold the account (404 with the code `ACCOUNT_NOT_FOUND`), or the coordinates denote no issuable Czech account, the payment is `REJECTED` with `INVALID_ACCOUNT_NUMBER`. If the same lookup says the payee may not be credited (`mayCredit: false`), the payment is `REJECTED` with `BENEFICIARY_ACCOUNT_CLOSED`. Nothing is sent or booked, no booking clock opens, and the customer is notified. If account-service gives no answer, or the answer does not say whether the account may be credited, the payment is not rejected; it goes on and settlement asks again. A booking that transaction-service then refuses with `TARGET_ACCOUNT_NOT_CREDITABLE` is terminal: the payment is `REJECTED` rather than retried.
 
 **At settlement**, before the booking is requested:
 
@@ -152,6 +152,10 @@ present while enabled. To roll back, stop new delegated creates, drain/reconcile
 binding and outbox record, then disable the writer — never reintroduce Redis or an unprovable legacy
 fingerprint as request authority.
 
+### Unreadable stored payment (500)
+
+Every read of the payment (list, detail, confirmation) answers 500 with "A stored payment cannot be read" when a row holds a value the service does not know, for example a `reject_reason` written directly to the database. The list fails as a whole on purpose: it must not silently lack a payment. The log line "Stored domestic payment <paymentId> cannot be read" names the payment, the unknown value and, as `correlationId`, the `traceId` from the response. If a newer version of the service wrote the value (a rollout in progress or a rollback), the data is right: deploy the version that knows it. Otherwise correct the stored value through an approved data correction and keep the original value in the record of that correction. Do not put it in `reject_detail`, which customer-edge receives for most reasons. Never add an enum value just to make one row readable.
+
 ### Illegal status transition (409)
 
 The caller attempted a transition the state machine forbids (see [03 — API](./03-api.md)). Not retryable; fix the caller's target status.
@@ -200,6 +204,24 @@ With the flag on, the `fraudGate` workflow activity fails closed: only a real AL
 
 In production, `/api/*` accepts only bearer authentication, on both the plain HTTP listener and the client-authenticated mTLS listener, and requires an authenticated caller. A trusted client certificate is required for the TLS handshake on the mTLS listener but is transport authentication only: it cannot replace the caller's OIDC bearer token, so a certificate without a bearer receives HTTP 401. `GET /api/v1/info` and `GET /api/v1/config` remain public metadata. Route roles and OPA still decide what an authenticated caller may do. `DomesticPaymentListenerAuthParityIT` uses the production listener shape and verifies over real HTTP that a certificate-only request receives 401.
 
+## Debtor account check before submission (ADR-0374)
+
+Right before a payment is claimed for the scheme, `submitScheme` reads `standing.mayDebit` of its debtor account from account-service. This happens with the admission chain on or off, for every transfer scope and every caller, and also after a hold was released. The answer is never kept.
+
+- **`true`**: the payment goes on. Only an `ACTIVE` account without a restriction answers `true`, so `DORMANT`, `FROZEN`, `CLOSED` and `PENDING_ACTIVATION` accounts do not.
+- **`false`, an account status other than `ACTIVE`, or an account that account-service does not know** (404 with `ACCOUNT_NOT_FOUND`): the payment is `REJECTED` with `DEBTOR_ACCOUNT_BLOCKED`. Nothing was sent or booked, and the status event releases a delegated spend. The customer reads a neutral text without a reason.
+- **No usable answer** (timeout, error, no `standing`, another account id, or `restrictionReason=ACCOUNT_RESTRICTION_UNKNOWN`): the payment is not sent and stays `VALIDATED`. The activity asks again after about 1 and 7 minutes, sooner if little is left of its ten minutes. If the last attempt has no answer either, the payment is `REJECTED` with `TECHNICAL_ERROR` and the payer can submit it again.
+
+A payment that already carries `scheme_dispatched_at` may have been sent, so it is not checked and never refused here.
+
+Metrics: `openbank_payment_debtor_standing_checks_total{rail="DOMESTIC",outcome="may_debit|may_not_debit|unavailable"}` (one per attempt) and `openbank_payment_debtor_standing_given_up_total{rail="DOMESTIC"}`. Alerts: `DomesticDebtorStandingUnavailable`, `DomesticDebtorStandingGivenUp`, `DomesticDebtorStandingRefusalsHigh`. For the first two, check that account-service is up and that its restriction coverage is current. For the third, check whether the refused payments share one debtor account, for example one that a service pays out from.
+
+If the account owner cannot be resolved when a payment is rejected, the notice is sent by a run of its own, `domestic-failed-notice-<payment id>`, on the task queue `<rail queue>-notices`. It retries for 7 days; giving up is counted in `openbank_payment_failed_notice_given_up_total`.
+
+If the run of a payment fails before submission, for example because no worker ran for ten minutes, a sweep every 5 minutes rejects the payment. A fraud or screening rejection that was already decided keeps its reason; everything else ends as `TECHNICAL_ERROR`. The owner is told only if no control objected. The sweep acts only for a `VALIDATED` payment without `scheme_dispatched_at` whose run Temporal reports as failed, and counts it in `openbank_payment_submission_abandoned_total` by `step`. A payment rejected with `SANCTIONS_HIT`, `AML_HOLD` or `FRAUD_SUSPECTED` is never announced to the owner. The scheme code `RR04` maps to `AML_HOLD`.
+
+Rollout needs no order: the payment workflow and its history are unchanged. Rollback is the previous image; open notice runs then wait until a newer worker is back.
+
 ## Payment admission chain (ADR-0374)
 
 `openbank.domestic.admission.enabled` (env `OPENBANK_DOMESTIC_ADMISSION_ENABLED`) is **off by default**. While off, every payment follows the path described above and no payment is ever `HELD`.
@@ -220,13 +242,13 @@ A **hold that needs a human** writes a `PAYMENT_HELD` event in the same transact
 
 Before moving a cleared payment to `VALIDATED`, the rail reads the debtor account's available balance in the payment currency from account-service. Insufficient funds rejects the payment as `INSUFFICIENT_FUNDS` before scheme submission. If no usable balance is returned, the payment stays `HELD` and retries within its original expiry. The check reads the balance at the time of release.
 
-The customer is not shown a hold, nor which control rejected a payment: the customer edge reads a `HELD` payment as `RECEIVED`, on the payment resource and on the submission lookup, and reads a rejection for `AML_HOLD`, `SANCTIONS_HIT`, `FRAUD_SUSPECTED` or `DEBTOR_ACCOUNT_BLOCKED` with no `rejectReason` and no `rejectDetail`. Operators and the admin UI read the real status, reason and detail.
+The customer is not shown a hold, nor which control rejected a payment: the customer edge reads a `HELD` payment as `RECEIVED`, on the payment resource and on the submission lookup, and reads a rejection for `AML_HOLD`, `SANCTIONS_HIT`, `FRAUD_SUSPECTED` or `DEBTOR_ACCOUNT_BLOCKED` as `DECLINED`. It never reads `rejectDetail`, which can carry a code of the scheme. Operators and the admin UI read the real status, reason and detail.
 
 **A hold lives on the payment row, not in its workflow run.** The row records when the payment was held (`held_at`), when its case was requested (`hold_case_requested_at`) and what the case decided (`hold_decision`). The decision is written to the row by the consumer before the run is told anything, and the run only ever reads the row: when nudged, and every 15 minutes regardless. So it does not matter in which order the decision, the run and a restart happen. On every tick the screening re-drive sweep offers a run to the least recently checked `HELD` payments (`run_checked_at`); Temporal refuses the offer while a run is open, and a payment whose run is gone gets a new one. `openbank_payment_admission_hold_runs_recovered_total` counts those; any increment is a run that died. `redrive_attempts` counts re-drives that started a run, nothing else.
 
 **Fraud is scored once per payment.** The first real score is stored on the payment and reused by every later evaluation, because fraud-service stores and counts every score it gives.
 
-`PATCH /api/v1/domestic-payments/{id}/status` answers 409 for a `HELD` payment always. With the chain on it also answers 409 for a `RECEIVED` payment while a re-drive attempt is left or a workflow run is open. A `RECEIVED` payment with its re-drive attempts spent and no open run is picked up by nothing; an operator can end it with `REJECTED` or `CANCELLED` (never `VALIDATED`). `openbank_domestic_payments_redrive_exhausted` counts such payments and `DomesticPaymentRedriveExhausted` alerts on them. The endpoint starts no workflow and cannot be used to release a hold.
+`PATCH /api/v1/domestic-payments/{id}/status` answers 409 for a `HELD` payment always. With the chain on it also answers 409 for a `RECEIVED` payment while a re-drive attempt is left or a workflow run is open. A `RECEIVED` payment with its re-drive attempts spent and no open run is picked up by nothing; an operator can end it with `REJECTED` or `CANCELLED` (never `VALIDATED`). `openbank_domestic_payments_redrive_exhausted` counts such payments and `DomesticPaymentRedriveExhausted` alerts on them. The endpoint starts no workflow and cannot be used to release a hold. It also answers 409 for `REJECTED` or `CANCELLED` while `scheme_dispatched_at` is set and the payment is not yet `SENT_TO_CLEARING`: that payment may already have been sent, so the operator change does not land. After the scheme accepts, the `SENT_TO_CLEARING` rejection in the payee-unresolved procedure above still lands.
 
 Metrics: `openbank_payment_admission_decisions_total{rail,decision}`, `openbank_payment_admission_step_unavailable_total{rail,step,cause}` (an outage, as opposed to a suspicious payment), `openbank_payment_admission_hold_ends_total{rail,end}`, `openbank_payment_admission_hold_resolutions_total{rail,decision,delivery}`, `openbank_domestic_payments_held_oldest_age_seconds` (age of the longest-running hold, counted from the hold; `DomesticPaymentHeldPastExpiry` alerts above 50 hours), and `status="HELD"` on the non-terminal payment gauges. `delivery="NOT_WAITING"` means a case decision that was not accepted: the hold already had a decision, had run its term, or had ended; the payment's current status stands.
 
@@ -286,9 +308,13 @@ The PostgreSQL record retains the original authorization deadline and request bi
 
 The claim and the payment change commit in two transactions, claim first. A crash in between, or a transition the service refuses, spends the approval without moving the payment. A retry with the spent approval ID is paused again and returns a new approval ID; it does not execute.
 
-While the PostgreSQL store is in use, run the read-only query daily against the payments database. Approvals are deleted one day after expiry, about two days after creation, and an older claim can no longer be found.
+The `ApprovalClaimReconciliation` scheduler runs this read-only query on a schedule — `openbank.domestic.approval-reconciliation.cron`, default every 5 minutes (`0 */5 * * * ?`), with kill switch `openbank.domestic.approval-reconciliation.enabled` (default `true`). The bean exists **only in the `postgres` approval-store build variant**; the default Redis image does not carry it and registers nothing. Each run sets the gauge `openbank_domestic_approval_unreconciled_claims` to the finding count (0 when clean, initialised to 0 at registration) and records a `domestic-approval-reconciliation` workflow-liveness heartbeat with a 5-minute expected interval.
 
-> **Limit to resolve before PostgreSQL becomes the default store.** This check is manual. Nothing schedules it and no alert reports a lost claim, so a claim nobody looks for within about two days disappears. Enabling the store by default requires a scheduled check that raises an alert.
+Alerts (`openbank-infra/gitops/components/payments/prometheus-rules-approvals.yaml`, behaviour-tested by `openbank-infra/tests/promtool/approval_reconciliation_alerts_test.yaml`): `DomesticApprovalClaimsUnreconciled` (warning) fires while the gauge stays above 0 for two schedule intervals (`for: 10m`); the fleet `WorkflowLivenessStale` fires when the run itself stops succeeding (age past 2x its expected interval, `for: 15m`); `DomesticApprovalReconciliationGaugeAbsent` (warning) fires when the heartbeat exists but the gauge series does not, i.e. the finding alert has gone blind. The operator follow-up for a finding is runbook `docs/runbooks/0032-payment-rail-unsettled-booking.md` ("Domestic approval claims unreconciled").
+
+**Retention invariant — evidence dies with outbox retention.** The query proves "no status change names this claim" only while the SENT `domestic.payment.status-changed` outbox rows are still there, so `openbank.outbox.retention.sent-days` (default 7) must exceed the schedule interval (5 min) + the query's 5-minute recency window + the approval lifetime (~2 days: approvals are deleted one day after expiry, which is ~24 h after creation). A shorter setting must not go below that sum or claims that DID take effect start being listed too. Once both windows have passed, an unreconciled claim is invisible to the query and purged from the approvals table — coverage ends with retention, so act on a finding within it.
+
+For a manual pass (scheduler disabled, or a pre-alert pod) run the query against the payments database:
 
 ```sh
 psql -X -v ON_ERROR_STOP=1 -f openbank-domestic-payment/src/main/resources/db/reconciliation/approval-claims-without-status-change.sql

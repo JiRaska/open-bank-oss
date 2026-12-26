@@ -33,12 +33,16 @@ jobs:
     name: Read ruleset bypass configuration
     # Environment credentials are restricted to the main branch by repository policy.
     environment: ruleset-evidence
-    runs-on: ubuntu-latest
+    # ubuntu-slim, not ubuntu-latest: this ~10 s job gates two CI jobs that hold a runner while
+    # they wait for it. Measured 2026-12-24 under saturation: it queued 36 min (p50) on
+    # ubuntu-latest, while ubuntu-slim jobs in the same hours queued 0.7 min (p50). Still a
+    # GitHub-hosted runner: the App key must never reach a self-hosted pool (#11442).
+    runs-on: ubuntu-slim
     timeout-minutes: 3
     steps:
       - name: Mint repository-scoped ruleset reader
         id: token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           app-id: ${{ secrets.RULESET_EVIDENCE_APP_ID }}
           private-key: ${{ secrets.RULESET_EVIDENCE_APP_PRIVATE_KEY }}

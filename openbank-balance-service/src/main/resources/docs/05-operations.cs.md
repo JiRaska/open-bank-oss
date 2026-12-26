@@ -90,11 +90,22 @@ Denní recon job (viz `04-data.md`) emituje `balance.reconciliation.diverged.v1`
 
 ### Hold expiry worker zaspal
 
-Symptom: `balance_holds WHERE expires_at < now() AND released_at IS NULL` má > 0 řádků > 5 min staré.
+Symptom: běžné nesyntetické holdy (`reason` není `LEGAL_PROTECTED_WITHDRAWAL` ani `LEGAL_REMITTANCE`) s `expires_at < now()` a `released_at IS NULL` zůstávají déle než 5 minut po expiraci. Právní holdy a syntetické holdy mají zůstat: právní holdy, dokud se nezaúčtují nebo je neuvolní právní maker-checker, syntetické holdy do vlastní cesty uvolnění.
 
-1. Check `BalanceOutboxDispatcher` logy
-2. Restart pod
-3. Pokud problém přetrvává: spusť `POST /q/admin/expire-holds` (interní admin endpoint)
+1. Zkontroluj liveness gauge `balance-ordinary-hold-expiry` a logy scheduleru
+2. Restartuj pod
+3. Admin endpoint expire-holds neexistuje. Job je `OrdinaryHoldExpiryScheduler`.
+
+### Plánovaná úloha selhala
+
+Úlohy pod cluster lockem neúspěšný běh vrátí zpět (rollback) a workflow liveness zapíšou až po commitu. Co další běh dožene, závisí na úloze:
+
+| Úloha | Po neúspěšném běhu |
+|---|---|
+| Expirace běžných holdů, expirace právních výplat | Další běh (výchozí interval 5 minut) vybere stejnou práci znovu. |
+| Rekonciliace zůstatků | Další denní běh kontroluje jen svůj den. Vynechaný den spusť přes `POST /api/v1/balances/reconciliation?asOf=YYYY-MM-DD`. |
+| Rekonciliace pobočkových knih | Reporty se zapisují mimo transakci locku, takže už zapsané zůstanou. Další běh zapíše nové. |
+| Value-date roll | Neúspěšný den se neopakuje (#20412). Chybí jen jeho oznámení `BALANCE_UPDATED`; efektivní zůstatky se odvozují při čtení a zůstávají správné. Jeden vynechaný den nevyvolá `WorkflowLivenessStale`. |
 
 ## Tech-stack matrix
 

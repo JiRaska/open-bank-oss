@@ -86,8 +86,14 @@ class FactoringApiTest {
         val receiptId = given().contentType(ContentType.JSON).header("Idempotency-Key", "receipt-${invoice.id}")
             .body("""{"externalId":"bank-${invoice.id}","amount":"30000.00"}""").post("/receipts")
             .then().statusCode(200).body("unallocated", equalTo("30000.00")).extract().path<String>("id")
+        given().contentType(ContentType.JSON).header("Idempotency-Key", "stale-allocation-${invoice.id}")
+            .body("""{"receivableId":"${invoice.id}","expectedAmount":"40000.00"}""")
+            .post("/receipts/$receiptId/allocations")
+            .then().statusCode(409)
+        assertEquals(Money.ZERO, service.receipt(receiptId).allocatedAmount)
         given().contentType(ContentType.JSON).header("Idempotency-Key", "allocate-${invoice.id}")
-            .body("""{"receivableId":"${invoice.id}"}""").post("/receipts/$receiptId/allocations")
+            .body("""{"receivableId":"${invoice.id}","expectedAmount":"30000.00"}""")
+            .post("/receipts/$receiptId/allocations")
             .then().statusCode(200).body("amount", equalTo("30000.00")).extract().path<String>("id")
             .let { service.completeFixtureAccounting(it) }
         post(
@@ -104,6 +110,23 @@ class FactoringApiTest {
             .body("collectedAmount", equalTo("30000.00"))
             .body("recourseAmount", equalTo("60000.00"))
             .body("outstandingValue", equalTo("0.00"))
+    }
+
+    @Test
+    fun `legacy allocation request remains compatible and replays its original allocation`() {
+        post("/approval", "approve-${invoice.id}").statusCode(200)
+        post("/funding", "fund-${invoice.id}").statusCode(200)
+        completeFunding(invoice.id)
+        val receiptId = given().contentType(ContentType.JSON).header("Idempotency-Key", "receipt-${invoice.id}")
+            .body("""{"externalId":"bank-${invoice.id}","amount":"30000.00"}""").post("/receipts")
+            .then().statusCode(200).extract().path<String>("id")
+        fun allocate() = given().contentType(ContentType.JSON).header("Idempotency-Key", "allocate-${invoice.id}")
+            .body("""{"receivableId":"${invoice.id}"}""").post("/receipts/$receiptId/allocations")
+            .then().statusCode(200).body("amount", equalTo("30000.00")).extract().path<String>("id")
+        val id = allocate()
+        assertEquals(id, allocate())
+        service.completeFixtureAccounting(id)
+        assertEquals(Money.czk("30000"), service.receipt(receiptId).allocatedAmount)
     }
 
     @Test

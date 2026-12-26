@@ -41,6 +41,23 @@ interface AdverseStateRepository {
     suspend fun activeStates(partyId: UUID): Set<AdverseState>
 }
 
+/**
+ * Per-loan arrears observations (issue #19255). [record] ignores an event that is not strictly
+ * newer than the observation already stored for that loan, then reports whether any loan of the
+ * party is still overdue. The party-level ARREARS exclusion is derived from that answer.
+ */
+interface LoanArrearsRepository {
+    suspend fun record(loanId: UUID, partyId: UUID, overdue: Boolean, observedAt: Instant): Boolean
+}
+
+/**
+ * Live lending read used before the party ARREARS exclusion is cleared (#19255).
+ * A failure must propagate: an unread book is not a cure.
+ */
+interface PartyArrearsPort {
+    suspend fun hasOverdueLoan(partyId: UUID): Boolean
+}
+
 /** Latest placement wins within each closed app surface; there is no hidden cross-surface ranking. */
 interface CampaignBannerPlacementRepository {
     suspend fun save(placement: CampaignBannerPlacement)

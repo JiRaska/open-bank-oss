@@ -38,6 +38,9 @@ class HoldNotFoundMapper : ExceptionMapper<HoldNotFoundException> {
         Response.status(404).entity(mapOf("error" to "NOT_FOUND", "message" to e.message)).build()
 }
 
+// Credit standing refusals are DomainException subclasses. libs-runtime's DomainExceptionMapper
+// answers 422 ACCOUNT_NOT_CREDITABLE and 503 ACCOUNT_STANDING_UNAVAILABLE (ADR-0326, #19363).
+
 // SelfApprovalNotAllowedMapper / InvalidApprovalStateMapper (403/409) moved to
 // openbank-libs-runtime's CommonExceptionMappers (issue #1394) — a service-local copy of the
 // same exact type would collide non-deterministically with the shared one (issue #526).

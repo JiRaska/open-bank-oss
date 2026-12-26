@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: OpenBank Wealth Service API
   # 1.0.0: first contract (ADR-0301 D1, issue #9771).
-  version: 1.0.0
+  version: 1.1.0
   description: |
     Customer-declared off-platform holdings (ADR-0301). A declared holding is an asset or
     liability the customer asserts and the bank does NOT hold: real estate, collectibles,
@@ -73,6 +73,7 @@ paths:
       summary: Read one holding
       parameters:
         - $ref: '#/components/parameters/HoldingId'
+        - $ref: '#/components/parameters/OptionalCustomerPartyId'
       responses:
         '200':
           description: Holding
@@ -90,6 +91,7 @@ paths:
         arrives as a lending event; this service never calls lending (ADR-0301 D3).
       parameters:
         - $ref: '#/components/parameters/HoldingId'
+        - $ref: '#/components/parameters/OptionalCustomerPartyId'
       responses:
         '200':
           description: Holding withdrawn
@@ -111,6 +113,7 @@ paths:
         is legitimate, so the two can disagree by years.
       parameters:
         - $ref: '#/components/parameters/HoldingId'
+        - $ref: '#/components/parameters/OptionalCustomerPartyId'
       responses:
         '200':
           description: The valuation series
@@ -132,6 +135,7 @@ paths:
         registration time and owns it from then on (ADR-0301 D3).
       parameters:
         - $ref: '#/components/parameters/HoldingId'
+        - $ref: '#/components/parameters/OptionalCustomerPartyId'
       requestBody:
         required: true
         content:
@@ -165,6 +169,17 @@ components:
       in: header
       required: true
       description: The owning party, stamped by the customer edge from the token it validated.
+      schema:
+        type: string
+        format: uuid
+    OptionalCustomerPartyId:
+      name: X-Customer-Party-Id
+      in: header
+      required: false
+      description: |
+        Required when the verified caller acts for a customer. A customer-acting caller without
+        this header cannot read or change a holding. A scope that does not own the holding
+        answers 404. Staff without the header keep the reach their grant already allows.
       schema:
         type: string
         format: uuid

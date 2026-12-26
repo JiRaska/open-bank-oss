@@ -1,0 +1,11 @@
+/* Excalidraw has no option to turn its shape library off. The library links to an external
+   catalogue and its content would be lost with the sketch, so both entry points are hidden. */
+.canvas {
+  flex: 1;
+  min-height: 0;
+}
+
+.canvas :global(.default-sidebar-trigger),
+.canvas :global(.library-menu-browse-button) {
+  display: none !important;
+}

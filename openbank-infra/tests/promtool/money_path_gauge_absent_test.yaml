@@ -216,3 +216,49 @@ tests:
       - eval_time: 40m
         alertname: SubledgerTieOutBreakCounterAbsent
         exp_alerts: []
+  - interval: 1m
+    name: "PensionAnnuityPurchaseAppliedGaugeAbsent: fires"
+    input_series:
+      - series: 'openbank_workflow_success_recorded{workflow="pension-state-gauges",pod="p1"}'
+        values: "1+0x45"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: PensionAnnuityPurchaseAppliedGaugeAbsent
+        exp_alerts:
+          - exp_labels:
+              queue: annuity_purchases_applied
+              severity: warning
+              team: pension
+            exp_annotations:
+              summary: "The pension state gauges succeeded but publish no APPLIED annuity age"
+              description: "The pension-state-gauges job recorded a success, yet openbank_pension_queue_oldest_age_seconds{queue=\"annuity_purchases_applied\"} does not exist, so PensionAnnuityPurchaseAppliedStuck cannot fire."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/pension-alerts.md#pensionannuitypurchaseappliedgaugeabsent"
+  - interval: 1m
+    name: "PensionAnnuityPurchaseAppliedGaugeAbsent: not yet succeeded -> silent"
+    input_series:
+      - series: 'openbank_workflow_success_recorded{workflow="pension-state-gauges",pod="p1"}'
+        values: "0+0x45"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: PensionAnnuityPurchaseAppliedGaugeAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "PensionAnnuityPurchaseAppliedGaugeAbsent: another job succeeded -> silent"
+    input_series:
+      - series: 'openbank_workflow_success_recorded{workflow="pension-state-contribution-deadlines",pod="p1"}'
+        values: "1+0x45"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: PensionAnnuityPurchaseAppliedGaugeAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "PensionAnnuityPurchaseAppliedGaugeAbsent: gauge present -> silent"
+    input_series:
+      - series: 'openbank_workflow_success_recorded{workflow="pension-state-gauges",pod="p1"}'
+        values: "1+0x45"
+      - series: 'openbank_pension_queue_oldest_age_seconds{queue="annuity_purchases_applied",pod="p1"}'
+        values: "0+0x45"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: PensionAnnuityPurchaseAppliedGaugeAbsent
+        exp_alerts: []

@@ -10,6 +10,7 @@ import com.openbank.lending.application.usecase.CreditOfferEligibilityService
 import com.openbank.lending.domain.model.BorrowerDistressSignals
 import com.openbank.lending.domain.model.CourtRegisterSignalState
 import com.openbank.lending.infrastructure.intake.CustomerIntakeConfig
+import com.openbank.libs.authz.CustomerContextResolver
 import io.quarkus.security.identity.SecurityIdentity
 import io.quarkus.security.runtime.QuarkusSecurityIdentity
 import org.assertj.core.api.Assertions.assertThat
@@ -84,7 +85,13 @@ class CustomerQuoteResourceTest {
         principal: String = edge,
         who: SecurityIdentity = identity(principal),
         service: CreditOfferEligibilityService = eligibility(),
-    ) = CustomerQuoteResource(config, service, who, clock)
+    ) = CustomerQuoteResource(
+        config,
+        service,
+        who,
+        clock,
+        CustomerContextResolver(who, "openbank-edge", true),
+    )
 
     /**
      * #12448: a `service-account-<client>` name becomes that client's OWN verified service-account

@@ -52,6 +52,13 @@ data class AnnuityApplication(
 
 enum class PartnerPolicyState { APPLIED, PREMIUM_RECEIVED, ACTIVE, REFUSED, CANCELLED }
 
+/**
+ * The partner answered 5xx, so the application or the status check may succeed later (#19368).
+ * NOT an IllegalStateException: the exit workflow does not retry that type, and one partner outage
+ * would end a purchase that is still `APPLIED`.
+ */
+class PartnerUnavailableException(message: String) : RuntimeException(message)
+
 enum class PartnerCancellationReason { COOLING_OFF, PREMIUM_NOT_SENT }
 
 /** A partner's view of one application/policy. */

@@ -12,6 +12,13 @@ and what keeps it honest.
 events. Each one dead-letters to its own topic, `openbank.dlq.tax-reporting.<channel>`. A record
 sitting on a DLQ is a fact missing from the register until someone replays it.
 
+The account channel reads both `openbank.accounts.account.created` and
+`openbank.accounts.account.status-changed`. Openings still arrive on the created topic.
+Closures still arrive there too, until account-service honours the status topic its callers
+already name (#9073). The second subscription is in place before that cutover, and it uses
+`auto.offset.reset=latest`, so this consumer has to be running before the producer moves.
+A closure is recorded once: the fact id is the event id.
+
 Each event becomes an **append-only bitemporal fact** in `ceu_register_fact`:
 
 - `effectiveOn` is the valid time: the Prague business day the change took effect.

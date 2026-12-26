@@ -8,7 +8,7 @@ import java.time.Duration
 import java.time.Instant
 
 /**
- * The framework-free half of SENT-row retention (ADR-0327 D8): the bounded batch loop, kept here
+ * The framework-free half of outbox retention (ADR-0327 D8): the bounded batch loop, kept here
  * so it is unit-testable without a database. The scheduler that drives it lives in libs-runtime
  * (`OutboxSentRetentionJob`).
  */
@@ -36,13 +36,37 @@ object OutboxRetention {
         batch: Int,
         maxBatches: Int,
         now: Instant,
+    ): Long = untilShort("SENT", olderThan, batch, maxBatches) { target.purgeSent(olderThan, batch, now) }
+
+    /**
+     * The same bounded loop over [target]'s DEAD rows. Deletes events that never reached the broker,
+     * so [onDeleted] receives each batch's count as it commits: a later batch that throws must not
+     * hide what is already gone.
+     */
+    suspend fun purgeDeadUntilShort(
+        target: OutboxRepositoryV2,
+        olderThan: Duration,
+        batch: Int,
+        maxBatches: Int,
+        now: Instant,
+        onDeleted: (Int) -> Unit,
+    ): Long = untilShort("DEAD", olderThan, batch, maxBatches) {
+        target.purgeDead(olderThan, batch, now).also(onDeleted)
+    }
+
+    private suspend fun untilShort(
+        status: String,
+        olderThan: Duration,
+        batch: Int,
+        maxBatches: Int,
+        purge: suspend () -> Int,
     ): Long {
-        require(!olderThan.isNegative && !olderThan.isZero) { "SENT retention must be positive, was $olderThan" }
+        require(!olderThan.isNegative && !olderThan.isZero) { "$status retention must be positive, was $olderThan" }
         require(batch > 0) { "retention batch must be positive, was $batch" }
         require(maxBatches > 0) { "retention max-batches must be positive, was $maxBatches" }
         var total = 0L
         repeat(maxBatches) {
-            val deleted = target.purgeSent(olderThan, batch, now)
+            val deleted = purge()
             total += deleted
             if (deleted < batch) return total
         }

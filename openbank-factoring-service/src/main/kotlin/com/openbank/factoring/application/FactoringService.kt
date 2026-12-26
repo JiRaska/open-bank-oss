@@ -186,8 +186,18 @@ class FactoringService @Inject constructor(
     }
 
     @Transactional
-    fun allocateReceipt(receiptId: String, receivableId: String, identity: String, key: String): Allocation {
-        val fingerprint = hash("ALLOCATE", receiptId, receivableId, identity)
+    fun allocateReceipt(
+        receiptId: String,
+        receivableId: String,
+        identity: String,
+        key: String,
+        expectedAmount: Money? = null,
+    ): Allocation {
+        val fingerprint = if (expectedAmount == null) {
+            hash("ALLOCATE", receiptId, receivableId, identity)
+        } else {
+            hash("ALLOCATE", receiptId, receivableId, identity, expectedAmount)
+        }
         return command(key, fingerprint, "ALLOCATION", store::allocation) {
             store.lockReceipt(receiptId)
             store.lockReceivable(receivableId)
@@ -200,6 +210,9 @@ class FactoringService @Inject constructor(
             require(available > Money.ZERO) { "Receipt has no unallocated cash" }
             val amount = minOf(available, current.outstandingValue)
             require(amount > Money.ZERO) { "Receivable has no outstanding value" }
+            if (expectedAmount != null && amount != expectedAmount) {
+                throw FactoringConflictException("Allocation amount changed; refresh and confirm again")
+            }
             val allocation = Allocation(id(), receiptId, receivableId, amount)
             store.saveAllocation(allocation)
             store.saveAccounting(accounting(AccountingKind.COLLECTION, allocation.id, receivableId, amount, identity))

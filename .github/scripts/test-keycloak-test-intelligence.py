@@ -31,7 +31,7 @@ def main() -> None:
             {"schemaVersion": 1, "resource": "keycloak", "image": "quay.io/keycloak/keycloak:27.0.0", "lifecycle": "started", "observedAt": "2026-08-22T21:10:20Z", "resourceScopeId": second},
             {"schemaVersion": 1, "resource": "keycloak", "image": "quay.io/keycloak/keycloak:27.0.0", "lifecycle": "stopped", "observedAt": "2026-08-22T21:11:01Z", "resourceScopeId": first},
             {"schemaVersion": 1, "resource": "keycloak", "image": "quay.io/keycloak/keycloak:27.0.0", "lifecycle": "stopped", "observedAt": "2026-08-22T21:11:20Z", "resourceScopeId": second},
-            {"schemaVersion": 1, "resource": "opa", "image": "openpolicyagent/opa:1.4.2", "lifecycle": "started", "observedAt": "2026-08-22T21:10:01Z"},
+            {"schemaVersion": 1, "resource": "opa", "image": "openpolicyagent/opa:1.23.3", "lifecycle": "started", "observedAt": "2026-08-22T21:10:01Z"},
             {"schemaVersion": 1, "resource": "keycloak", "image": "keycloak:27.0.0", "lifecycle": "started", "observedAt": "bad"},
         ]
         (runtime / "testcontainers.jsonl").write_text("\n".join(map(json.dumps, rows)) + "\n")

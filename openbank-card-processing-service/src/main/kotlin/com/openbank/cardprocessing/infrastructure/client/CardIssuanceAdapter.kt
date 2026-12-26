@@ -11,12 +11,16 @@ import com.openbank.cardprocessing.application.port.out.CardOwnership
 import com.openbank.cardprocessing.application.port.out.IssuerDecision
 import com.openbank.cardprocessing.domain.model.CountedSpend
 import com.openbank.cardprocessing.domain.model.PresentmentChannel
+import io.quarkus.oidc.client.OidcClientException
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.ProcessingException
 import jakarta.ws.rs.WebApplicationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.rest.client.inject.RestClient
 import org.jboss.logging.Logger
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.UUID
 
 /**
@@ -61,10 +65,19 @@ class CardIssuanceAdapter(
             throw CardIssuerUnavailableException(e)
         }
     } catch (e: ProcessingException) {
-        // Connection refused, DNS, timeout: the REST client raises these as ProcessingException, not
-        // WebApplicationException, and they are the most likely shape of an outage.
-        log.warnf(e, "card-issuance unreachable for card %s", cardId)
-        throw CardIssuerUnavailableException(e)
+        throw unreachable(cardId, e)
+    } catch (e: OidcClientException) {
+        // The token is minted before the request leaves. An unreachable token issuer is not a
+        // ProcessingException, so without this the lookup answers 500 instead of failing closed.
+        throw unreachable(cardId, e)
+    } catch (e: ConnectException) {
+        // The reactive client raises a refused connection as ConnectException, not
+        // ProcessingException. AnnotatedConnectException is a ConnectException.
+        throw unreachable(cardId, e)
+    } catch (e: UnknownHostException) {
+        throw unreachable(cardId, e)
+    } catch (e: SocketTimeoutException) {
+        throw unreachable(cardId, e)
     }
 
     override suspend fun decide(
@@ -91,8 +104,27 @@ class CardIssuanceAdapter(
         )
         IssuerDecision(response.approved, response.declineReason, response.category)
     } catch (e: WebApplicationException) {
-        log.errorf(e, "card-issuance did not answer for card %s — declining", cardId)
-        IssuerDecision(approved = false, reason = ISSUER_UNAVAILABLE, category = UNMAPPED)
+        declineUnavailable(cardId, e)
+    } catch (e: ProcessingException) {
+        declineUnavailable(cardId, e)
+    } catch (e: OidcClientException) {
+        declineUnavailable(cardId, e)
+    } catch (e: ConnectException) {
+        declineUnavailable(cardId, e)
+    } catch (e: UnknownHostException) {
+        declineUnavailable(cardId, e)
+    } catch (e: SocketTimeoutException) {
+        declineUnavailable(cardId, e)
+    }
+
+    private fun unreachable(cardId: UUID, cause: Exception): CardIssuerUnavailableException {
+        log.warnf(cause, "card-issuance unreachable for card %s", cardId)
+        return CardIssuerUnavailableException(cause)
+    }
+
+    private fun declineUnavailable(cardId: UUID, cause: Exception): IssuerDecision {
+        log.errorf(cause, "card-issuance did not answer for card %s — declining", cardId)
+        return IssuerDecision(approved = false, reason = ISSUER_UNAVAILABLE, category = UNMAPPED)
     }
 
     private companion object {

@@ -10,7 +10,7 @@ rule_files:
 
 tests:
   # ---------------------------------------------------------------------------
-  # 1. OutboxOldestRowStale: a 6-minute-old eligible row fires after `for: 10m`;
+  # 1. OutboxOldestRowStale: a 6-minute-old unsent row fires after `for: 10m`;
   #    a cold pod reading 0 (the seeded value) and a 4-minute-old row never do.
   # ---------------------------------------------------------------------------
   - interval: 1m
@@ -32,8 +32,8 @@ tests:
               severity: critical
               service: ledger
             exp_annotations:
-              summary: "Outbox oldest eligible row stale on ledger"
-              description: "ledger has had an eligible outbox row older than 5m for >10m — the dispatcher is not draining (ADR-0327 D10). Value: 6m 0s."
+              summary: "Outbox oldest unsent row stale on ledger"
+              description: "ledger has had an undelivered outbox row older than 5m for >10m — the dispatcher is not draining, the broker is unavailable, or a row keeps failing (ADR-0327 D10). Value: 6m 0s."
 
   # ---------------------------------------------------------------------------
   # 2. OutboxOldestRowStale control: an age that rises and is drained again

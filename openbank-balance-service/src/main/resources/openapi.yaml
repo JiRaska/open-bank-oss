@@ -15,7 +15,10 @@ info:
   # POST-only path; endpoint and consumer pact ship together (#13071).
   # 1.18.0 -> 1.19.0: additive protected funds and creditor remittance under a legal order
   # (four legal routes; #17949, ADR-0397).
-  version: 1.20.0
+  # 1.20.0 -> 1.21.0: place hold answers 503 when the pocket lock is not taken within 2 s (#19254).
+  # 1.21.0 -> 1.22.0: additive credit refusal when account standing says the account may not
+  # be credited, and 503 when that standing cannot be read (#19363).
+  version: 1.22.0
   description: >-
     Account balance management — holds, credits, debits, multi-currency. Per ADR-0039 (Phase A) a
     read-only reconciliation ties out, per currency, the ledger deposit-control balance against the
@@ -518,6 +521,8 @@ paths:
           $ref: '#/components/responses/InvalidMoney'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '503':
+          description: The pocket lock was not taken within 2 seconds. Nothing was reserved; retry.
 
   /api/v1/balances/{accountId}/holds/synthetic:
     post:
@@ -582,6 +587,8 @@ paths:
                     enum: [INSUFFICIENT_FUNDS]
                   message:
                     type: string
+        '503':
+          description: The pocket lock was not taken within 2 seconds. Nothing was reserved; retry.
 
   /api/v1/balances/holds/{holdId}:
     delete:
@@ -619,6 +626,12 @@ paths:
         Idempotent on the request `referenceId`: a retried credit with the same referenceId applies
         the movement exactly once (the dedup marker and the balance change are written in one
         transaction), so an at-least-once delivery or client retry never double-counts.
+        The first application reads account-service standing and refuses the credit with
+        `ACCOUNT_NOT_CREDITABLE` when `mayCredit` is false. A standing answer that cannot be read
+        is 503, not a credit. A replay of a reference that already landed returns the stored
+        balance even if the account can no longer be credited. A settlement debit reversal of the
+        same amount and currency restores the paired debit after that debit landed, so a later
+        standing refusal cannot leave the payer debited.
       operationId: creditAccount
       parameters:
         - $ref: '#/components/parameters/accountId'
@@ -639,6 +652,10 @@ paths:
           $ref: '#/components/responses/InvalidMoney'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '422':
+          description: The account standing refuses a credit. The response `code` is `ACCOUNT_NOT_CREDITABLE`.
+        '503':
+          description: Account standing could not be read, so the credit was not applied. The response `code` is `ACCOUNT_STANDING_UNAVAILABLE`.
 
   /api/v1/balances/{accountId}/debit:
     post:

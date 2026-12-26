@@ -12,6 +12,10 @@ Zkušební verze odkupu pohledávek v sandboxu, nad syntetickými daty v CZK. Ú
 
 Pohledávka se změní, až když existuje záznam v hlavní knize. Odmítnutý záznam pohledávku zablokuje, dokud operátor operaci nezopakuje.
 
+## Čtení pro operátora
+
+Pracovník s oprávněním `factoring:view` otevře pracovní plochu ve správě na `/factoring`. Služba vrací přehled portfolia, rámce, limity odběratelů, pohledávky, přijaté platby, stárnutí a ředění. U pohledávky jde přečíst události a účetní operace. Tato čtení neúčtují a neposílají peníze.
+
 ## Co chybí
 
-Platby, bankovní výpisy, kontrola sankcí a firem, obrazovka pro správu a čtení faktur pomocí AI. Koncový bod AI se vždy zdrží.
+Platby, bankovní výpisy, kontrola sankcí a firem a čtení faktur pomocí AI. Koncový bod AI se vždy zdrží.
