@@ -53,7 +53,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: anacredit-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-anacredit-service:sandbox-40eefcae@sha256:ae88da4f934ec678ede11f12d7b6edf6765b039674a7f294a55925cedea999b1
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-anacredit-service:sandbox-af1cb443@sha256:f6f3116a11fda87e452f467a65244852f26c96e4eba38ffe461c62126860f885
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
