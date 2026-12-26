@@ -172,6 +172,8 @@ quarkus:
       outgoing:
         swift-institution-transfers-out:
           connector: smallrye-in-memory
+        notification-requests-out:
+          connector: smallrye-in-memory
 openbank:
   # Four-eyes ApprovalStore (ADR-0155): BUILD-time switch for libs-runtime's
   # RedisApprovalStoreProducer, which replaced this service's own ApprovalConfig. Removing it
@@ -198,6 +200,10 @@ openbank:
     scheme-submission:
       # ADR-0104 D4 SWIFT pilot. OFF by default; when off, behaviour is exactly as before.
       enabled: ${SWIFT_SCHEME_SUBMISSION_ENABLED:false}
+    # #15724: write a notice request for a rejected customer payment. OFF by default. Turn it on only
+    # after the rollout is complete; order and rollback: docs/05-operations.
+    customer-notice:
+      enabled: ${SWIFT_CUSTOMER_NOTICE_ENABLED:false}
     # #13686: re-drive of an accepted MT103 whose settlement booking is unproven. Same
     # swift-settlement-<messageId> key, never resubmits to the scheme; bounded backoff, then exhausted.
     settlement-redrive:
@@ -289,6 +295,14 @@ mp:
       swift-institution-transfers-out:
         connector: smallrye-kafka
         topic: openbank.swift.institution-transfers
+        value:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
+        key:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
+      # The notice to a customer whose payment was rejected, written only through the outbox dispatcher.
+      notification-requests-out:
+        connector: smallrye-kafka
+        topic: openbank.notification.requests
         value:
           serializer: org.apache.kafka.common.serialization.StringSerializer
         key:

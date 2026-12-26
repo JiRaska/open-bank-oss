@@ -284,6 +284,11 @@ first, so it comes before the rejection.
 and every MT103 is rejected with `TECHNICAL_ERROR` after about 7 minutes. Keep the grant in place until
 the last pod of this version is gone when rolling back.
 
+**Before a rollback to a version older than #20387:** stop MT103 dispatch to the scheme and wait until every
+pod runs with it stopped. The outbox keeps running. Then redeploy the older version and keep dispatch stopped
+while it runs. Otherwise roll forward. A rollback that removes only the customer notice does not need this;
+follow the steps in the notice section. A rollback past both needs both: first the notice steps, then these.
+
 Deploy this version only after account-service with #20383 is live and its answer for a normal account has
 been verified to report `mayDebit=true`. Until then do not deploy it.
 
@@ -297,3 +302,40 @@ message with NULL there is held for another reason, or is older than this check,
 (pacs.009) debit no customer account and are not checked.
 
 An MT103 without `orderingCustomerAccountId` is refused with 400.
+
+## Customer notice after a rejection (#15724)
+
+A payment submitted through customer-edge carries the customer's party id. When it is rejected because
+of the account check, because that check got no answer, or by the scheme, the rejection and a notice
+request commit in one transaction. The outbox sends the request to `openbank.notification.requests`
+(template `TRANSACTION_FAILED`, one neutral text). `CustomerRejection` decides which rejections are
+announced. Screening rejections and operator decisions are not.
+
+- One notice per payment: only the write that rejects the message creates the request, and
+  notification-service drops a repeated `deduplicationKey` (the message id).
+- No notice for a message without a party id: submitted by staff or another service, or stored without one.
+- The rejection does not depend on Kafka. If the topic grant is missing, the row is retried and then
+  goes `DEAD`, and `SwiftOutboxDeadLettered` fires. Fix the grant and requeue the row.
+
+`openbank.swift.customer-notice.enabled` (`SWIFT_CUSTOMER_NOTICE_ENABLED`) is **off by default**, and while
+it is off no notice row is written. Deploy in this order:
+
+1. Apply the Kafka grant.
+2. Deploy the version with the switch off and wait until every pod runs it.
+3. Turn the switch on in a separate deployment of the same version.
+
+A payment rejected while the switch is off gets no notice, also after it is turned on. Turning the switch
+off stops new notices only; rows already written are still sent to the right topic.
+
+**Before a rollback to a version without the notice:** turn the switch off, let that rollout complete, then
+check that no unsent notice is left:
+
+```sql
+SELECT status, count(*) FROM swift_outbox
+WHERE event_type = 'swift.customer-notice.requested' AND status IN ('PENDING', 'FAILED', 'DISPATCHING')
+GROUP BY status;
+```
+
+Roll back only at zero rows. If they do not drain, for example because the grant is missing, let them run out
+of retries: a `DEAD` row is not claimed. Those customers get no notice; the
+rejection itself is not affected. Requeue a `DEAD` notice only when every pod runs the version with the notice.
