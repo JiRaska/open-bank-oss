@@ -578,6 +578,7 @@ design (court notice, maker-checker), and the edge has no customer step-up write
   allows are unchanged, and a body that cannot be read is not forwarded.
 - **Staff and audit.** They read the owning service, which keeps the original values.
 - **Free text.** Only the two fixed texts recorded for a revocation are listed; other free text is left out.
+  A grant answer does not say who recorded a revocation text.
 - **Evidence:** `CustomerRestrictionViewTest`.
 
 ## Customer-requested review of an automated lending decline
