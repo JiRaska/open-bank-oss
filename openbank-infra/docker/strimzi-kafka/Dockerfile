@@ -1,0 +1,84 @@
+# syntax=docker/dockerfile:1
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+#
+# Kafka broker image for the Strimzi operator, based on the upstream image:
+#   - without Cruise Control: no Kafka resource here declares `spec.cruiseControl`.
+#     A cluster that needs it must use the upstream image;
+#   - with kafka_exporter rebuilt on a current Go toolchain and current modules;
+#   - with current guava, and Sova on the same snappy and lz4 builds as the broker;
+#   - without operating system packages that no process in this image uses.
+#
+# The tag names both versions because Strimzi publishes one image per pair, and the
+# operator only runs broker images of its own release.
+#
+# Bump = change STRIMZI_KAFKA_VERSION, the upstream tag and the digest together, then
+# drop each replacement below that upstream has caught up with. The checks fail when a
+# file they replace is no longer there.
+
+ARG STRIMZI_KAFKA_VERSION=1.4.0-kafka-4.3.2
+
+FROM docker.io/library/golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS exporter
+ARG EXPORTER_VERSION=1.12.0
+ENV CGO_ENABLED=0 GOFLAGS=-mod=mod
+WORKDIR /src
+# The module proxy and checksum database authenticate the source and every module.
+RUN set -eu; \
+    go mod download "github.com/danielqsj/kafka_exporter@v${EXPORTER_VERSION}"; \
+    cp -r "$(go env GOMODCACHE)/github.com/danielqsj/kafka_exporter@v${EXPORTER_VERSION}/." .; \
+    chmod -R u+w .; \
+    go get github.com/IBM/sarama@v1.61.0 golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2; \
+    go build -trimpath -tags netgo -ldflags "-s -w -X main.version=${EXPORTER_VERSION}" -o /out/kafka_exporter .; \
+    go version -m /out/kafka_exporter | grep -E 'go1\.27\.5|x/net|klauspost/compress|sarama'
+
+FROM docker.io/library/golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS jars
+ADD --checksum=sha256:b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c \
+    https://repo1.maven.org/maven2/com/google/guava/guava/33.7.2-jre/guava-33.7.2-jre.jar /jars/
+RUN chmod 0644 /jars/*.jar
+
+FROM registry.access.redhat.com/ubi9/ubi-minimal:9.9@sha256:66d1fdeeb28ccb47a769750494fddba2b23ddbca7dc3958f67ede3ff1d501b3d AS rpm
+
+FROM quay.io/strimzi/kafka:1.4.0-kafka-4.3.2@sha256:a6510260e8b84b20c240a6bf5c3f0c16649b1234623aa7b7b7d14a1e0b3f97c3
+ARG STRIMZI_KAFKA_VERSION
+USER 0
+COPY --from=jars /jars/guava-33.7.2-jre.jar /opt/kafka/libs/
+COPY --from=exporter --chmod=0755 /out/kafka_exporter /opt/kafka-exporter/kafka_exporter
+COPY --from=rpm /usr/bin/rpm /usr/bin/rpm
+RUN set -eu; \
+    test "${STRIMZI_KAFKA_VERSION}" = "${STRIMZI_VERSION}-kafka-${KAFKA_VERSION}"; \
+    rm -r /opt/cruise-control; \
+    rm /opt/kafka/libs/guava-33.5.0-android.jar; \
+    rm /opt/sova/libs/org.xerial.snappy.snappy-java-1.1.10.7.jar /opt/sova/libs/at.yawk.lz4.lz4-java-1.11.2.jar; \
+    cp /opt/kafka/libs/snappy-java-1.1.10.11.jar /opt/sova/libs/org.xerial.snappy.snappy-java-1.1.10.11.jar; \
+    cp /opt/kafka/libs/lz4-java-1.11.4.jar /opt/sova/libs/at.yawk.lz4.lz4-java-1.11.4.jar; \
+    test -e "/opt/kafka/libs/kafka-clients-${KAFKA_VERSION}.jar"; \
+    unused=""; \
+    for p in tar cracklib cracklib-dicts dbus dbus-broker dbus-common dbus-libs \
+             systemd systemd-libs systemd-pam systemd-rpm-macros pam \
+             util-linux util-linux-core libsmartcols libmount libblkid libfdisk libuuid \
+             cups-libs avahi-libs alsa-lib; do \
+      if rpm -q "$p" >/dev/null 2>&1; then unused="$unused $p"; fi; \
+    done; \
+    echo "removing:$unused"; \
+    if [ -n "$unused" ]; then rpm -e --nodeps --noscripts $unused; fi; \
+    rpm -qa | sort; \
+    rm /usr/bin/rpm
+USER 1001
+# The runtime user must still be able to start every program this image is used for.
+RUN set -eu; \
+    java -version; \
+    /opt/kafka/bin/kafka-topics.sh --version; \
+    /opt/kafka-exporter/kafka_exporter --version; \
+    /usr/bin/tini --version; \
+    export LOG_DIR=/tmp/check; \
+    sed 's#^log.dirs=.*#log.dirs=/tmp/check/data#' /opt/kafka/config/server.properties > /tmp/check.properties; \
+    /opt/kafka/bin/kafka-storage.sh format --standalone -t "$(/opt/kafka/bin/kafka-storage.sh random-uuid)" -c /tmp/check.properties; \
+    /opt/kafka/bin/kafka-server-start.sh /tmp/check.properties >/tmp/check.log 2>&1 & \
+    broker=$!; ok=0; \
+    for _ in $(seq 1 30); do \
+      if /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --if-not-exists --topic check; then ok=1; break; fi; \
+      sleep 2; \
+    done; \
+    kill "$broker" || true; wait "$broker" || true; \
+    if [ "$ok" != 1 ]; then tail -50 /tmp/check.log; exit 1; fi; \
+    rm -rf /tmp/check /tmp/check.properties /tmp/check.log
