@@ -87,10 +87,11 @@ openbank:
     runs-per-day: 2
     max-notes-per-run: 5
     max-lookups-per-run: 25
-    lookback: P30D
     # Above the fetch broker's per-host-min-interval (PT2S), which refuses an earlier request.
     fetch-interval: PT2.5S
     osv-base-url: https://api.osv.dev
+    # Asked only when OSV has no record of the CVE.
+    cve-program-base-url: https://cveawg.mitre.org
     inventory:
       findings-file: ${VULN_FINDINGS_FILE:/config/vuln-findings/vuln-findings.json.gz}
     broker:

@@ -37,8 +37,8 @@ class StubUpstreams : QuarkusTestResourceLifecycleManager {
                 "url" to url,
                 "fetched_at" to "2026-12-17T06:00:00Z",
                 "sha256" to text?.let { "ab".repeat(32) },
-                "outcome" to if (text != null) "FETCHED" else "DENIED",
-                "reason" to if (text != null) null else "host not on the caller's allowlist",
+                "outcome" to if (text != null) "FETCHED" else "NOT_RENDERABLE",
+                "reason" to if (text != null) null else "http status 404",
                 "content" to text?.let { wrap(it) },
             )
             val rpc = mapOf(

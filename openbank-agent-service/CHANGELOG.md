@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.39.2](https://github.com/JiRaska/open-bank-oss/compare/agent-service-v1.39.1...agent-service-v1.39.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **agent:** record missing LLM token usage as unknown, not zero ([#20576](https://github.com/JiRaska/open-bank-oss/issues/20576)) ([5d7e958](https://github.com/JiRaska/open-bank-oss/commit/5d7e958ba69ddf5506027602e15a8dba0e0d94db))
+
 ## [1.39.1](https://github.com/JiRaska/open-bank-oss/compare/agent-service-v1.39.0...agent-service-v1.39.1) (2026-12-25)
 
 

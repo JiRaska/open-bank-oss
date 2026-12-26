@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: tpp-registry-service
     app.kubernetes.io/part-of: tpp-registry
   annotations:
-    openbank.tech/policy-checksum: "2b823a37b959b4fd"
+    openbank.tech/policy-checksum: "68d420ecc8981da8"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1700,11 +1700,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

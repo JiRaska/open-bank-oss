@@ -44,6 +44,8 @@ spec:
         - name: management
           containerPort: 8085
         env:
+        - name: QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS
+          value: 'true'
         - name: QUARKUS_HTTP_SSL_CERTIFICATE_FILES
           value: /mnt/internal-tls/tls.crt
         - name: QUARKUS_HTTP_SSL_CERTIFICATE_RELOAD_PERIOD
@@ -367,6 +369,8 @@ spec:
         - name: management
           containerPort: 8085
         env:
+        - name: QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS
+          value: 'true'
         - name: QUARKUS_HTTP_SSL_CERTIFICATE_FILES
           value: /mnt/internal-tls/tls.crt
         - name: QUARKUS_HTTP_SSL_CERTIFICATE_RELOAD_PERIOD

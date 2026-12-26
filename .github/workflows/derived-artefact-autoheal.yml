@@ -36,26 +36,60 @@ on:
   push:
     branches: [main]
     paths:
-      # The generator SOURCES, taken from the inventory in .github/scripts/regen-derived.sh.
-      # A source not listed here cannot make an artefact stale — and the `--selftest` assertion
-      # below is what stops that inventory silently growing past this list.
-      - "docs/adr/**"
-      - "openbank-libs/governance/rules.yaml"
-      - "openbank-libs/governance/agents.yaml"
-      - "prompts/registry.yaml"
-      # A new released component is a `version.txt` appearing anywhere, and the registry pair is
-      # derived from exactly that set (gen-release-registry.py). Without this path the autoheal
-      # cannot repair the failure it exists for: a clean merge dropping a registered component,
-      # which git reports as success and only `release-registration-consistency` sees.
-      - "*/version.txt"
+      # DERIVED from the sources column of GENERATORS in .github/scripts/regen-derived.sh: every
+      # declared source, plus the generator programs. Never edit it alone: declare the source there,
+      # then run `python3 .github/scripts/regen_derived_scope.py --check-paths`, which prints this
+      # list. `regen-derived.sh --selftest` (an enforced gate) fails when the two differ, and the gate
+      # `regen-derived-inputs` fails when a generator reads a file that is not declared.
+      - "**.github/scripts/clickhouse_replay_plan.py**"
+      - "**.github/scripts/error-code-catalogue-baseline.tsv**"
+      - "**.github/scripts/error-code-duplicate-owners.tsv**"
+      - "**.github/scripts/error_code_catalogue.py**"
+      - "**.github/scripts/gatelib.py**"
+      - "**.rego**"
+      - "**Dockerfile**"
+      - "**build.gradle.kts**"
+      - "**docs/adr/**"
+      - "**docs/threat-models/**"
+      - "**mcp-client-allowlist.yaml**"
+      - "**mcp-clients/**"
+      - "**openbank-infra/aws/**"
+      - "**openbank-infra/gitops/**"
+      - "**openbank-infra/scripts/gitops_facts.py**"
+      - "**openbank-libs/governance/agents.yaml**"
+      - "**openbank-libs/governance/ai-rollout.yaml**"
+      - "**openbank-libs/governance/card-capabilities.yaml**"
+      - "**openbank-libs/governance/egress-allowlists/github-api-cidrs.yaml**"
+      - "**openbank-libs/governance/evals/**"
+      - "**openbank-libs/governance/ml-systems.yaml**"
+      - "**openbank-libs/governance/rules.yaml**"
+      - "**prompts/registry.yaml**"
+      - "**pyrra-slo-money-path.yaml**"
+      - "**slo-dashboard-base.json**"
+      - "**src/main**"
+      - "**version.txt**"
+      - "**/gen-*opa-bundle*.sh"
+      - ".github/scripts/gen-adr-delivery-checks.py"
+      - ".github/scripts/gen-agents-opa-data.py"
+      - ".github/scripts/gen-ai-governance-snapshot.py"
+      - ".github/scripts/gen-card-capability-matrix.py"
+      - ".github/scripts/gen-case-collaboration-opa-data.py"
+      - ".github/scripts/gen-changelog-fragments.py"
+      - ".github/scripts/gen-crypto-inventory.py"
+      - ".github/scripts/gen-error-code-catalogue.py"
+      - ".github/scripts/gen-eu-ai-act.py"
+      - ".github/scripts/gen-github-api-cidrs.py"
+      - ".github/scripts/gen-mcp-realm-clients.py"
       - ".github/scripts/gen-release-registry.py"
-      - "**/*.rego"
-      - ".github/scripts/gen-*.py"
-      - "docs/adr/gen-index.sh"
+      - ".github/scripts/gen-rules-opa-data.py"
+      - ".github/scripts/gen-signing-algorithm-inventory.py"
+      - ".github/scripts/gen-slo-dashboard.py"
+      - ".github/scripts/regen-derived.sh"
       - ".github/workflows/derived-artefact-autoheal.yml"
+      - "openbank-infra/scripts/gen-service-alert-rules.py"
   schedule:
-    # Daily backstop. The push trigger is the real mechanism; this catches a drift introduced by a
-    # path this list does not name, and a push whose workflow dispatch GitHub dropped (a delivery
+    # Daily backstop. The push trigger is the real mechanism; this catches a drift from a source
+    # outside the repository, and a push whose workflow dispatch GitHub dropped (a delivery
     # GitHub loses is never acquired retroactively — CLAUDE.md).
     - cron: "23 5 * * *"
   workflow_dispatch:
@@ -123,9 +157,8 @@ jobs:
       - name: Install pyyaml (hash-pinned)
         run: bash .github/scripts/install-pyyaml-hash-pinned.sh
 
-      # The inventory this workflow's `paths:` filter mirrors must be complete, and regen-derived.sh
-      # already derives that claim from the filesystem. Running its self-test here means a generator
-      # added later cannot be silently left out of the autoheal.
+      # The self-test holds the inventory to the generators on disk and this workflow's `paths:` to
+      # the inventory, so neither a generator nor a source can be silently left out of the autoheal.
       - name: Assert the generator inventory is complete
         run: bash .github/scripts/regen-derived.sh --selftest
 

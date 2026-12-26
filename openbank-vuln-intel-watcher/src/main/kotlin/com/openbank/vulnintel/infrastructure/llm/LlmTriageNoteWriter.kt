@@ -7,7 +7,7 @@ package com.openbank.vulnintel.infrastructure.llm
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.llm.LlmGatewayPort
-import com.openbank.vulnintel.application.OsvAdvisoryParser
+import com.openbank.vulnintel.application.AdvisoryParser
 import com.openbank.vulnintel.application.port.TriageNotePort
 import com.openbank.vulnintel.domain.InventoryEntry
 import com.openbank.vulnintel.domain.SourceFetch
@@ -18,7 +18,7 @@ import java.security.SecureRandom
 
 /**
  * The model step, behind the shared LiteLLM gateway (ADR-0174) with the registered prompt
- * (ADR-0148, `prompts/vuln-intel-watcher/system.v1.md`, read byte-for-byte so the audited
+ * (ADR-0148, `prompts/vuln-intel-watcher/system.v2.md`, read byte-for-byte so the audited
  * prompt_hash resolves to the registry file).
  *
  * The model WRITES A NOTE; it decides nothing. Relevance is [com.openbank.vulnintel.domain.RelevanceRule]'s,
@@ -44,7 +44,7 @@ class LlmTriageNoteWriter(
 
     @Suppress("ReturnCount")
     override suspend fun draft(vulnId: String, occurrences: List<InventoryEntry>, advisory: SourceFetch): TriageNote? {
-        val record = OsvAdvisoryParser.innerText(advisory.content) ?: return null
+        val record = AdvisoryParser.innerText(advisory.content) ?: return null
         val nonce = ByteArray(NONCE_BYTES).also(random::nextBytes).joinToString("") { "%02x".format(it) }
         val user = buildString {
             append("<cve>").append(vulnId).append("</cve>\n<running>\n")

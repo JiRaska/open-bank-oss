@@ -1,5 +1,19 @@
 # Changelog
 
+## [6.12.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.11.0...admin-ui-v6.12.0) (2026-12-26)
+
+
+### Features
+
+* **vuln-intel-watcher:** note every running critical CVE, with the CVE Program as second source ([#20531](https://github.com/JiRaska/open-bank-oss/issues/20531)) ([40801fa](https://github.com/JiRaska/open-bank-oss/commit/40801fa6f3e637045383936f2b56d5c5a4301e03))
+
+
+### Bug Fixes
+
+* **admin-ui:** give crypto inventory rows line-independent ids ([#20526](https://github.com/JiRaska/open-bank-oss/issues/20526)) ([c3952c2](https://github.com/JiRaska/open-bank-oss/commit/c3952c21a975ec4a5e02f380af57336c5fd4072d)), refs [#18710](https://github.com/JiRaska/open-bank-oss/issues/18710)
+* **infra:** give admin-ui the vuln-intel watcher address ([#20488](https://github.com/JiRaska/open-bank-oss/issues/20488)) ([1dfdd2d](https://github.com/JiRaska/open-bank-oss/commit/1dfdd2d014142c1fa29834305b385452511c9652))
+* **infra:** pin CI runners to runner 2.339.1 and let setup-java find the preloaded JDK ([#20501](https://github.com/JiRaska/open-bank-oss/issues/20501)) ([45a20b5](https://github.com/JiRaska/open-bank-oss/commit/45a20b593800d6b3de34e7f3b9f8ab6c7f33068b))
+
 ## [6.11.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.10.0...admin-ui-v6.11.0) (2026-12-26)
 
 

@@ -131,6 +131,10 @@ Některé upstreamy omezují jen podle `accountId` (party hlavička je tam jen p
 - `CustomerHoldingsResource` (`/holdings/{holdingId}`) — wealth-service pracuje jen s id aktiva, takže edge aktivum načte a před každým čtením, přeceněním nebo stažením ověří `ownerPartyId == party volajícího`. Nevlastněné, neznámé i chybně zapsané id vrací shodně **404**, takže odpověď nic neprozradí; upstream dostane jen kanonické UUID. Zdroj ocenění nastavuje edge (`CUSTOMER_DECLARED`), nikdy ho nečte z těla.
 - Debtor id platby se parsuje Jacksonem (last-wins, shodně s upstreamem), aby se zavřel obejití IDOR přes dvojitý klíč; `cursor` je URL-enkódovaný, aby nemohl injektovat další query parametry.
 
+### Sloučená party
+
+`PartyMergeResolver` se party-service ptá, zda byla party z tokenu sloučena, a na všech cestách pak používá přeživší party. Každá replika si sloučení drží hodinu, odpověď „nesloučeno“ pět minut a neúspěšné čtení třicet sekund. Když party-service neodpovídá, sloučení zjištěné dřívějším čtením platí dál; bez něj se použije party z tokenu. Selžou-li dvě čtení po sobě, platí to, které došlo v řetězu sloučení dál. Souběžné požadavky jedné party sdílejí jeden dotaz a každé čtení se vzdá po dvou sekundách.
+
 ### Uzavřená party
 
 `ClosedPartyFilter` běží na každé cestě a volajícího, jehož party je `CLOSED`, odmítne s 403 `SERVICE_NOT_AVAILABLE`. Registrace passkey, přihlášení a obnovení relace zákaznický token nenesou, proto se `ClosedPartyGuard` ptají samy, než relaci vydají. Možné zůstává jen ukončení relace. Nejdřív se následuje sloučení, i z duplicity uzavřené až po sloučení, takže rozhoduje přeživší party. Za uzavřenou firmu nelze jednat přes `X-Acting-For`. Každý jiný stav než `CLOSED` projde, stejně jako volající bez záznamu party.

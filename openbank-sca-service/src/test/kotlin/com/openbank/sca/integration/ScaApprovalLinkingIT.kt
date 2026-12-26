@@ -86,11 +86,14 @@ class ScaApprovalLinkingIT {
 
     @Test
     @TestSecurity(user = "00000000-0000-0000-0000-000000000099", roles = ["ROLE_OPERATOR"])
-    fun `an amount outside the accepted bounds is refused at initiate`() {
-        val payee = """"currency":"CZK","creditorIban":"$iban""""
+    fun `linking data the purpose does not sign, or an unbounded amount, is refused at initiate`() {
         val request = """"approvalRequestId":"${UUID.randomUUID()}","payloadSha256":"$sha""""
+        val payee = """"currency":"CZK","creditorIban":"$iban""""
         listOf(
+            "PAYMENT_INITIATION" to """"amount":"1000.00",$payee,$request""",
+            "LOGIN" to request,
             "APPROVAL" to """"amount":"1E9999",$payee,$request""",
+            "APPROVAL" to "$payee,$request",
             "PAYMENT_INITIATION" to """"amount":"${"1".repeat(31)}",$payee""",
         ).forEach { (purpose, linking) ->
             Given {
@@ -103,6 +106,7 @@ class ScaApprovalLinkingIT {
                 post("/api/v1/sca/challenges")
             } Then {
                 statusCode(400)
+                body("code", equalTo("VALIDATION_ERROR"))
             }
         }
     }
@@ -118,6 +122,16 @@ class ScaApprovalLinkingIT {
         enrol(human, credentialId, keys.spki(), expect = 201)
 
         val challengeId = initiateApproval(human, entity, approvalId, sha)
+        // The pending list hands out the text the device signs, not the text the challenge was raised with.
+        Given {
+            accept("application/json")
+        } When {
+            get("/api/v1/sca/parties/$human/challenges/pending")
+        } Then {
+            statusCode(200)
+            body("[0].id", equalTo(challengeId))
+            body("[0].amount", equalTo("1000.00"))
+        }
         // The canonical APPROVAL form (DeviceApproval.approvalLinkingPayload), spelled out literally.
         val payload = "$challengeId|APPROVED|APPROVAL|$approvalId|$sha|1000.00|CZK|$iban"
         Given {
@@ -158,7 +172,7 @@ class ScaApprovalLinkingIT {
             """
                 {"partyId":"$human","purpose":"APPROVAL","preferredMethod":"PUSH_NOTIFICATION",
                  "onBehalfOfPartyId":"$entity",
-                 "dynamicLinkingData":{"amount":"1000.00","currency":"CZK","creditorIban":"$iban",
+                 "dynamicLinkingData":{"amount":"1000","currency":"CZK","creditorIban":"$iban",
                    "creditorName":"Dodavatel","reference":"INV-1",
                    "approvalRequestId":"$approvalId","payloadSha256":"$payloadSha"}}
             """.trimIndent(),

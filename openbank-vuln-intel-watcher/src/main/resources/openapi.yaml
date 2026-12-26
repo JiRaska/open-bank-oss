@@ -5,7 +5,7 @@
 openapi: 3.1.0
 info:
   title: Vuln Intel Watcher API
-  version: 1.1.0
+  version: 1.1.1
   description: >-
     Internal control-plane agent API (ADR-0408 D4). The recorded triage notes with the state of
     the last run, and one operator trigger for a run, bound by the same charter limits as the daily
@@ -42,7 +42,7 @@ paths:
       operationId: triggerVulnIntelRun
       summary: Run the vuln-intel watcher once
       description: >-
-        Reads the running inventory, looks up OSV records for new critical CVEs and records
+        Reads the running inventory, looks up the public record of each critical CVE without a note and records
         at most max-notes-per-run triage notes, subject to runs_per_day, the kill switch and
         tokens_per_run. A run refused by a limit answers 200 with `skippedReason` set; a run that
         could not see the inventory answers 200 with `blindReason` set and `livenessEarned: false`.
@@ -104,7 +104,7 @@ components:
         inventorySeries: { type: integer, minimum: 0 }
         candidates: { type: integer, minimum: 0 }
         advisoriesFetched: { type: integer, minimum: 0 }
-        advisoriesUnverified: { type: integer, minimum: 0, description: 'OSV reads that answered DENIED, NOT_RENDERABLE or did not parse' }
+        advisoriesUnverified: { type: integer, minimum: 0, description: 'CVEs for which no public record naming them could be read (OSV, else the CVE Program)' }
         relevant: { type: integer, minimum: 0 }
         notesRecorded: { type: integer, minimum: 0 }
         issuesFiled: { type: integer, minimum: 0, deprecated: true, description: Always 0. The agent no longer writes issues }

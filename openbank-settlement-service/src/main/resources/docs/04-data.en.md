@@ -20,9 +20,11 @@ erDiagram
     uuid id PK "approval id returned in the 202 body"
     text action "settlement.create"
     text maker_id "operator who parked the request"
+    text maker_person_id "person behind the maker, nullable"
     varchar status "PENDING|APPROVED|REJECTED|EXECUTED"
     timestamptz expires_at "authorization deadline"
     text decided_by "checker, never the maker (CHECK)"
+    text decided_by_person_id "person behind the checker, differs from the maker person (CHECK), nullable"
     timestamptz claimed_at "set once when the approved retry executes"
     varchar request_fingerprint "SHA-256 of the exact bound request"
     varchar summary "redacted rendering shown to the checker"
@@ -50,6 +52,7 @@ Flyway, immutable historical scripts, forward-only (`migrate-at-start=true`). **
 |---|---|---|
 | `V1__create_settlements.sql` | Table `settlements`: application-assigned UUID PK, payer/payee account ids, `NUMERIC(19,4)` amount, ISO-4217 currency, lifecycle `status`, `created_at`/`updated_at` with `DEFAULT NOW()` | `DROP TABLE settlements;` — the table is standalone (no FKs in either direction, no sequences, no dependent views), so the drop is complete and needs no ordering. Destroys all settlement history: take a logical dump first (`pg_dump -t settlements`), because the settlement rows are the only record of which payment legs were booked, and the 7-year `retentionPolicy` applies to them. |
 | `V6__durable_operator_approvals.sql` | Table `settlement_operator_approvals` (durable four-eyes approvals, request binding, pending/maker/retention indexes); `settlement_outbox` gains the generated `settlement_ref` FK and an event-type CHECK, and drops the plain `aggregate_id` FK so approval events can be stored | Do **not** drop: the table and its outbox events are authorisation evidence. Roll back by setting `AUTHZ_FOUR_EYES_ENFORCE=false` and letting live approvals expire. Old pods claim outbox rows with `RETURNING *`, so pause their dispatch before migrating. |
+| `V8__operator_approval_persons.sql` | `settlement_operator_approvals` gains the nullable `maker_person_id` and `decided_by_person_id` (the persons behind the maker and the checker) and a CHECK that they differ. Not backfilled | Keep the columns; earlier images ignore them. |
 
 ## Indexes
 
@@ -70,6 +73,8 @@ Flyway, immutable historical scripts, forward-only (`migrate-at-start=true`). **
 ## Operator approvals (four-eyes)
 
 `settlement.create` is in `rules.yaml` `four_eyes.actions`. With `AUTHZ_FOUR_EYES_ENFORCE=true` (default `false`) the interceptor parks an operator's `POST /api/v1/settlements` with **202** and a PENDING row in `settlement_operator_approvals`, bound to the exact instruction by `request_fingerprint`; nothing is created. A different operator reads `GET /api/v1/settlements/approvals` (queue) or `GET /api/v1/settlements/approvals/{id}` (any status, with the `summary`) and decides with `PATCH /api/v1/settlements/approvals/{id}`. The maker repeats the identical request with `X-Approval-Id`; it executes once. A changed instruction is parked again. Each transition writes a `SETTLEMENT_OPERATOR_APPROVAL_CHANGED` outbox event.
+
+The maker and the checker are compared by account and, when both tokens carry a `person_id`, also by person: one person cannot decide their own request from another account (403). A side without a person id is compared by account, and the decision is counted as `openbank.authz.four_eyes{outcome="decided_without_person"}`.
 
 Reading and deciding the queue is **human-operator only**: the OPA policy denies every `service-account-*` principal on `settlement.approval.*`, and `settlement.create` is no longer granted to service accounts.
 
@@ -98,6 +103,7 @@ sequenceDiagram
 | Field | Classification | Note |
 |---|---|---|
 | `payer_account_id` / `payee_account_id` | pseudonymized ids | reference account-service; no names, IBANs or addresses stored here |
+| `maker_person_id` / `decided_by_person_id` | pseudonymized staff identifiers | operator approvals only; not logged, not in the API or the approval event; kept and deleted with the approval row, 1826 days after it expires |
 | `amount` / `currency` | financial data | confidential; identifies a transaction's value, not a person |
 | `status` / timestamps | operational | lifecycle and audit trail |
 

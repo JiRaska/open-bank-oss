@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: anacredit-service
     app.kubernetes.io/part-of: anacredit
   annotations:
-    openbank.tech/policy-checksum: "e798a9855b2ff9d1"
+    openbank.tech/policy-checksum: "8bef277fef169a8d"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1704,11 +1704,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web
