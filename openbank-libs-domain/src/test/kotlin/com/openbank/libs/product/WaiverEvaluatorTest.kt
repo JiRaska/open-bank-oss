@@ -127,4 +127,45 @@ class WaiverEvaluatorTest {
         )
         assertThat(r).isEqualTo(WaiveReason.WAIVED_BY_CONDITION)
     }
+
+    @Test
+    fun `a comma that is not a thousands grouping is unparseable`() {
+        listOf("2,5", "0,500", "01,000", "1,00", "1 000,5", "1 500,000", "1,000,00", ",500").forEach {
+            assertThat(WaiveConditionParser.parse("Balance > $it EUR"))
+                .describedAs(it)
+                .isInstanceOf(WaivePredicate.Unparseable::class.java)
+        }
+    }
+
+    @Test
+    fun `a well formed thousands grouping still parses`() {
+        mapOf("1,500" to "1500", "50,000.50" to "50000.50", "1,000,000" to "1000000").forEach { (authored, value) ->
+            val c = WaiveConditionParser.parse("Balance > $authored EUR") as WaivePredicate.Comparison
+            assertThat(c.threshold).describedAs(authored).isEqualByComparingTo(value)
+        }
+    }
+
+    @Test
+    fun `an exponent or an absurd magnitude is unparseable`() {
+        val padded = "0".repeat(100) + "5"
+        listOf("1e40", "1E3", "5e-40", ".5", "5.", "1234567890123456789", "1,234,567,890,123,456,789", padded).forEach {
+            assertThat(WaiveConditionParser.parse("Balance > $it EUR"))
+                .describedAs(it)
+                .isInstanceOf(WaivePredicate.Unparseable::class.java)
+        }
+    }
+
+    @Test
+    fun `trailing clauses or a comma after a text operator are unparseable`() {
+        listOf(
+            "segment == PREMIUM and balance",
+            "segment != RETAIL or SME",
+            "segment != RETAIL,SME",
+            "currency == EUR only",
+        ).forEach {
+            assertThat(WaiveConditionParser.parse(it))
+                .describedAs(it)
+                .isInstanceOf(WaivePredicate.Unparseable::class.java)
+        }
+    }
 }

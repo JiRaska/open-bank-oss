@@ -560,6 +560,23 @@ def verify(app, sql, temporal, maker, checker, promote=None):
     }
 
 
+def legal_process_tls_options(directory: Path) -> list[str]:
+    """PEM files for balance-service's %prod client bucket to legal-process (ADR-0406).
+
+    The service cannot boot without them. This proof never calls legal-process, so a throwaway
+    self-signed pair is enough.
+    """
+    cert, key = directory / "legal-process-tls.crt", directory / "legal-process-tls.key"
+    subprocess.run(
+        ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost",
+         "-keyout", str(key), "-out", str(cert)],
+        check=True, capture_output=True,
+    )
+    prefix = "-Dquarkus.tls.legal-process-authority."
+    return [f"{prefix}key-store.pem.client.cert={cert}", f"{prefix}key-store.pem.client.key={key}",
+            f"{prefix}trust-store.pem.certs={cert}"]
+
+
 def verify_ledger(directory, cleanup, key, app_env, app, sql, cli, kafka, launch, pg_port, temporal_cli, promote=None):
     payer = str(uuid.uuid4())
     # Balance V16 grants privileges to openbank. CNPG already bootstrapped that application role.
@@ -653,7 +670,9 @@ def verify_ledger(directory, cleanup, key, app_env, app, sql, cli, kafka, launch
         return f"http://127.0.0.1:{main_port}"
 
     ledger = start("ledger", "ledger")
-    balance = start("balance", "balances", properties=("-Dmp.messaging.incoming.ledger-events-in.auto.offset.reset=earliest",))
+    balance = start("balance", "balances", properties=(
+        "-Dmp.messaging.incoming.ledger-events-in.auto.offset.reset=earliest", *legal_process_tls_options(directory),
+    ))
     build = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     transaction = start("transaction", "payments", {
         "ACCOUNT_SERVICE_URL": fixture_url, "QUARKUS_OIDC_CLIENT_M2M_CLIENT_ENABLED": "true",

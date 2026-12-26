@@ -12,7 +12,7 @@ The logic of each script belongs to its own component. This model covers what th
 
 ## Trust boundaries
 
-- Each job uses its own service account. The image has no rights of its own.
+- Most jobs have their own service account. Two pairs share one: the two cost collectors use `cost-collector`, and scale-down and scale-up use `finops-scaledown`. The image has no rights of its own.
 - Some jobs receive a secret, for example the ClickHouse password or the Keycloak administrator credentials.
 
 ## Assets
@@ -29,7 +29,7 @@ The logic of each script belongs to its own component. This model covers what th
 |---|---|---|---|
 | Spoofing | Another image runs in place of this one | Manifests pin the digest | None known |
 | Tampering | A modified tool misuses a token or falsifies a result | The manifests pin a digest | The image was rebuilt outside `platform-images.yml`. The registry holds signature and attestation entries for it, which have not been verified. Issue #20349 moves the build into the reviewed workflow. |
-| Repudiation | A change made by a job cannot be traced | API server requests carry the job's service account | Depends on audit log retention |
+| Repudiation | A change made by a job cannot be traced | API server requests carry the job's service account | Jobs that share an account cannot be told apart by it; depends on audit log retention |
 | Information disclosure | A tool leaks a mounted secret | Secrets are given only to the jobs that need them | One bad image reaches all those jobs |
 | Denial of service | The image cannot be pulled and jobs stop | The registry is in the same account; alerts watch for stale jobs | All these jobs fail together |
 | Elevation of privilege | Container escape | Non-root, all capabilities dropped; main containers use a read-only root filesystem | Some init containers have a writable filesystem |
