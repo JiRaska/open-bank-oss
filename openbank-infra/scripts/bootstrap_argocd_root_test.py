@@ -33,16 +33,16 @@ def merge(old, new):
 class FakeApi:
     """Serves one Application and records every request that is not a GET."""
 
-    def __init__(self, live=None, broken=False):
+    def __init__(self, live=None, broken=None):
         self.live, self.broken, self.writes, self.created = live, broken, [], 0
 
     def write(self, verb, path, body):
         self.writes.append(verb)
         if self.broken:
-            return self.status(500, "InternalError")
+            return self.status(500, "InternalError", self.broken)
         if verb == "POST":
             if self.live:
-                return self.status(409, "AlreadyExists")
+                return self.status(409, "AlreadyExists", 'applications.argoproj.io "root" already exists')
             self.created += 1
             self.live = merge(body, {"metadata": {"uid": f"uid-{self.created}", "resourceVersion": "1"}})
             return 201, self.live
@@ -75,9 +75,9 @@ class FakeApi:
         return self.status(404, "NotFound")
 
     @staticmethod
-    def status(code, reason):
+    def status(code, reason, message=None):
         return code, {"kind": "Status", "apiVersion": "v1", "status": "Failure", "code": code,
-                      "reason": reason, "message": f"applications \"root\": {reason}"}
+                      "reason": reason, "message": message or f"applications \"root\": {reason}"}
 
     @contextlib.contextmanager
     def serve(self):
@@ -149,9 +149,11 @@ class BootstrapTest(unittest.TestCase):
         self.assertEqual(json.dumps(api.live), before)
 
     def test_other_errors_fail(self):
-        api = FakeApi(broken=True)
-        self.assertNotEqual(self.run_script(api).returncode, 0)
-        self.assertIsNone(api.live)
+        for message in ("storage is down", 'webhook failed: (AlreadyExists) lease "x" already exists'):
+            with self.subTest(message=message):
+                api = FakeApi(broken=message)
+                self.assertNotEqual(self.run_script(api).returncode, 0)
+                self.assertIsNone(api.live)
 
 
 if __name__ == "__main__":

@@ -30,6 +30,8 @@ class ConsentScaChallengePactConsumerTest {
 
     // Fixed UUID — must match the @State seed in ScaPactProviderVerificationTest.
     private val challengeId = "99999999-9999-9999-9999-999999999999"
+    private val unknownChallengeId = "00000000-0000-4000-8000-0000000015a6"
+    private val boundChallengeId = "99999999-9999-9999-9999-9999999915a6"
 
     @Pact(consumer = "openbank-consent-service", provider = "openbank-sca-service")
     fun getScaChallengePact(builder: PactDslWithProvider): RequestResponsePact = builder
@@ -56,6 +58,57 @@ class ConsentScaChallengePactConsumerTest {
             }.build(),
         )
         .toPact()
+
+    /** An unknown challenge activates nothing: consent-service turns this 404 into its own refusal. */
+    @Pact(consumer = "openbank-consent-service", provider = "openbank-sca-service")
+    fun getUnknownChallengePact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given("no SCA challenge exists for the id")
+        .uponReceiving("GET an unknown SCA challenge")
+        .path("/api/v1/sca/challenges/$unknownChallengeId")
+        .method("GET")
+        .willRespondWith()
+        .status(404)
+        .toPact()
+
+    @Test
+    @PactTestFor(pactMethod = "getUnknownChallengePact")
+    fun `an unknown challenge is a 404`(mockServer: MockServer) {
+        given().baseUri(mockServer.getUrl()).get("/api/v1/sca/challenges/$unknownChallengeId").then().statusCode(404)
+    }
+
+    /** #15016: activation compares `approvalRequestId` with the consent, so its exact value is the contract. */
+    @Pact(consumer = "openbank-consent-service", provider = "openbank-sca-service")
+    fun getBoundChallengePact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given("a COMPLETED SCA challenge signed for a third-party consent exists")
+        .uponReceiving("GET SCA challenge signed for a third-party consent")
+        .path("/api/v1/sca/challenges/$boundChallengeId")
+        .method("GET")
+        .willRespondWith()
+        .status(200)
+        .headers(mapOf("Content-Type" to "application/json"))
+        .body(
+            newJsonBody { o ->
+                o.uuid("id")
+                o.uuid("partyId")
+                o.stringValue("purpose", "CONSENT_GRANT")
+                o.stringValue("status", "COMPLETED")
+                o.stringValue("approvalRequestId", "psd2-consent:77777777-7777-7777-7777-777777777777")
+            }.build(),
+        )
+        .toPact()
+
+    @Test
+    @PactTestFor(pactMethod = "getBoundChallengePact")
+    fun `getChallenge returns the object the PSU signed for`(mockServer: MockServer) {
+        val body = given()
+            .baseUri(mockServer.getUrl())
+            .get("/api/v1/sca/challenges/$boundChallengeId")
+            .then()
+            .statusCode(200)
+            .extract().jsonPath()
+
+        assertThat(body.getString("approvalRequestId")).startsWith("psd2-consent:")
+    }
 
     @Test
     @PactTestFor(pactMethod = "getScaChallengePact")
