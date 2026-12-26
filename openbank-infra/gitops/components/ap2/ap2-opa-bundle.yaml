@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: mcp-service
     app.kubernetes.io/part-of: platform
   annotations:
-    openbank.tech/policy-checksum: "390164591fa734ab"
+    openbank.tech/policy-checksum: "805b19072a323b1e"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2181,10 +2181,10 @@ data:
                                              # caller today and stays human-only") — see the guardrail note below before adding
                                              # any further verb here.
         - grant                             # consent: create a new TPP<->customer data-access consent (renamed from consent.create,
-                                             # issue #938 follow-up). Confirmed no M2M caller (consent-service's own rego: "consent.grant
-                                             # and consent.revoke are NOT granted to M2M clients").
-        - revoke                            # consent: operator-initiated revocation of a customer's active consent. Confirmed no M2M caller
-                                             # (same rego note as consent.grant above).
+                                             # issue #938 follow-up). Has M2M callers, each confined by consent-service's own rego
+                                             # and code; the four_eyes_enforcement allowlist lists them.
+        - revoke                            # consent: operator-initiated revocation of a customer's active consent. Has M2M callers
+                                             # (same note as consent.grant above).
         - sweep                             # transaction: move a duplicate party's balance to the surviving party during an
                                              # identity merge (ADR-0179). Confirmed no M2M caller — POST /transactions/merge-sweep
                                              # is a NEW endpoint introduced with this verb, admits only ROLE_OPERATOR/ROLE_ADMIN
@@ -2357,6 +2357,7 @@ data:
           - service-account-openbank-services                          # delegation grant-accept, document-signing (#3734)
           - service-account-openbank-pension                           # ADR-0335: scope is DATA, see scoped_sca_consumers
           - service-account-openbank-keycloak-mcp                      # ADR-0385 D3: connect ceremony only, see scoped_sca_consumers
+          - service-account-openbank-psd2                              # #15016: XS2A consent/payment ceremony only, see scoped_sca_consumers
         # ADR-0397 D2 / #16324: Balance revokes an expired, unconsumed legal permit only after its OWN
         # maker/checker release (ROLE_LEGAL_SUPERVISOR requests, a different ROLE_LEGAL_APPROVER
         # approves), so the four eyes already happened upstream; a second human gate here would park
@@ -2844,6 +2845,16 @@ data:
         purposes: [MCP_CLIENT_CONNECT]
         approval_request_prefix: "mcp-connect:"
         adr: ADR-0385
+      # #15016 — psd2-service: the PSU's approval of a third party's consent (`psd2-consent:<id>`) or
+      # payment (`psd2-payment:<id>`). sca-service refuses it any other challenge to raise
+      # (requirePsd2InitiateScope) or spend (ConsumerScope), and refuses `psd2-` ids to everyone else.
+      - principal: service-account-openbank-psd2
+        # No scaChallenge.read: it also opens every party's pending list, with amounts and creditors.
+        # psd2-service learns the outcome from consume (SCA_CHALLENGE_PENDING until the PSU decides).
+        actions: [scaChallenge.initiate, scaChallenge.consume]
+        purposes: [APPROVAL, CONSENT_GRANT]
+        approval_request_prefix: "psd2-"
+        adr: ADR-0335
 
     scoped_payment_initiators:
       - principal: service-account-openbank-pension

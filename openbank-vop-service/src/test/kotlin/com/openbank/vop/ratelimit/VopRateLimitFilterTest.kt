@@ -154,7 +154,7 @@ class VopRateLimitFilterTest {
         filter().run(context())
         filter().run(context(path = "/q/health/ready"))
 
-        assertThat(registry.find("openbank.vop.rate_limit.decisions").counters()).isEmpty()
+        assertThat(registry.find(DECISIONS).counters()).isEmpty()
     }
 
     /** A verified client-credentials token of [client], as the edge presents it. */
@@ -190,10 +190,20 @@ class VopRateLimitFilterTest {
     @Test
     fun `the edge as a whole stays bounded however many customers it names`() {
         serviceAccount("openbank-edge")
-        every { limiter.isAllowed(match { it.contains(":customer:") }, 60) } returns allowed(true)
+        // Every other key is allowed: a filter that never asks for the total lets the request pass.
+        // An unstubbed key would throw, and fail-closed would turn that into the expected 429.
+        every { limiter.isAllowed(any(), any()) } returns allowed(true)
         every { limiter.isAllowed("service-account-openbank-edge:total", 3000) } returns allowed(false)
 
-        assertThat(filter().run(forCustomer(QUIET))?.status).isEqualTo(429)
+        val response = filter().run(forCustomer(QUIET))
+
+        assertThat(response?.status).isEqualTo(429)
+        // This is the shared limit, so it must not read as one customer over their own.
+        assertThat(response!!.getHeaderString("X-RateLimit-Limit")).isEqualTo("3000")
+        @Suppress("UNCHECKED_CAST")
+        assertThat((response.entity as Map<String, String>)["message"]).contains("all customers together")
+        assertThat(decisions("edge_total_throttled")).isEqualTo(1.0)
+        assertThat(registry.find(DECISIONS).tag("outcome", "throttled").counter()).isNull()
     }
 
     @Test
@@ -220,9 +230,10 @@ class VopRateLimitFilterTest {
     private companion object {
         const val BUSY = "11111111-1111-4111-8111-111111111111"
         const val QUIET = "22222222-2222-4222-8222-222222222222"
+        const val DECISIONS = "openbank.vop.rate_limit.decisions"
     }
 
-    private fun decisions(outcome: String): Double = registry.get("openbank.vop.rate_limit.decisions")
+    private fun decisions(outcome: String): Double = registry.get(DECISIONS)
         .tag("service", "vop")
         .tag("outcome", outcome)
         .counter().count()

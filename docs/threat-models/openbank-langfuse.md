@@ -6,7 +6,7 @@ Owner: Platform engineering. Method: STRIDE. Related: ADR-0030.
 
 ## Scope
 
-The `langfuse-web` Deployment in `ai-platform`: the UI and API that store traces of LLM calls. The worker uses the upstream worker image. The LiteLLM gateway, ClickHouse and the CNPG operator are out of scope.
+The `langfuse-web` Deployment in `ai-platform`: the UI and API that store traces of LLM calls. The separate `langfuse-worker` runs its own rebuilt image and holds the same database, ClickHouse and application secrets as the web pod, so a compromised worker exposes the same data. The LiteLLM gateway, ClickHouse and the CNPG operator are out of scope.
 
 Manifests: `langfuse-v3.yaml`, `langfuse-httproute.yaml` and `network-policies.yaml` in `openbank-infra/gitops/components/ai-platform/`.
 

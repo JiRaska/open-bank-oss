@@ -28,7 +28,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-sca-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "4df191ebb6e7aecf"
+        openbank.tech/policy-checksum: "765dbc719eb87005"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -40,7 +40,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: sca-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sca-service:sandbox-ce7150b5@sha256:94f9a21830ae9bcda03957d113d8c877d99d1204a3b23feda09fea45cd2bd779
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sca-service:sandbox-dd494553@sha256:8b5fa220ce50bfa1d56d530a9c01a3a968be1d7c2e0cd37218c6997e3fca433d
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

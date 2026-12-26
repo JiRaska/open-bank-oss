@@ -133,6 +133,7 @@ jobs:
     environment: merge-train-branch-update
     permissions:
       contents: read
+      actions: write   # cancel the CI of a carrier settle has just closed (CANCEL_RUNS_TOKEN)
     outputs:
       in_flight: ${{ steps.settle.outputs.in_flight }}
       # Speculative-stacking window (holder PR, holder head): data only, re-validated live by publish.
@@ -173,6 +174,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
           UPDATE_BRANCH_TOKEN: ${{ steps.branch_updater_token.outputs.token }}
+          CANCEL_RUNS_TOKEN: ${{ github.token }}  # job token: lists and cancels a closed carrier's runs, nothing else
           GITOPS_APP_ID: ${{ secrets.GITOPS_APP_ID }}  # an id, not a credential; the guard pins the ruleset to it
           APP_REPO: ${{ vars.APP_REPO }}  # consumed only by the default-branch source-tree scan
           MERGE_TRAIN_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
