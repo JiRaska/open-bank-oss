@@ -5,6 +5,8 @@
 package com.openbank.swift.application.usecase
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.libs.authz.CustomerContext
+import com.openbank.libs.authz.CustomerContextResolver
 import com.openbank.swift.application.port.`in`.SendSwiftCommand
 import com.openbank.swift.application.port.`in`.SwiftUseCase
 import com.openbank.swift.domain.model.SwiftMessage
@@ -96,7 +98,8 @@ class CustomerRejectionNoticeTest {
             every { principal } returns caller
             every { isAnonymous } returns false
         }
-        SwiftResource(useCase, identity).send(request(), header)
+        val customerContext = CustomerContextResolver(identity, CustomerContext.DEFAULT_CUSTOMER_ACTING_CLIENTS, true)
+        SwiftResource(useCase, identity, customerContext).send(request(), header)
         command.captured.customerPartyId
     }
 

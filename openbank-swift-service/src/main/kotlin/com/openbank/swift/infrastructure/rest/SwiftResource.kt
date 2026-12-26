@@ -6,6 +6,7 @@ package com.openbank.swift.infrastructure.rest
 
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.CustomerContext
+import com.openbank.libs.authz.CustomerContextResolver
 import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.security.Roles
 import com.openbank.swift.application.port.`in`.SwiftUseCase
@@ -30,7 +31,11 @@ import java.util.UUID
 @Path("/api/v1/swift")
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
-class SwiftResource(private val useCase: SwiftUseCase, private val identity: SecurityIdentity) {
+class SwiftResource(
+    private val useCase: SwiftUseCase,
+    private val identity: SecurityIdentity,
+    private val customerContext: CustomerContextResolver,
+) {
     @POST
     @RolesAllowed(Roles.OPERATOR, Roles.PAYMENTS, Roles.ADMIN)
     @Authorize(action = "swift.send", resource = "")
@@ -46,14 +51,15 @@ class SwiftResource(private val useCase: SwiftUseCase, private val identity: Sec
         // key — a refused amount/currency consumes no key and persists nothing. The refusal is
         // libs-runtime's InvalidMoneyExceptionMapper (400 AMOUNT_SCALE_EXCEEDED /
         // CURRENCY_UNSUPPORTED / VALIDATION_ERROR, field named, value never echoed).
-        val command = request.toCommand().copy(customerPartyId = customerOf(customerPartyId))
+        val customer = customerContext.scope(uuidOrNull(customerPartyId)).customerPartyIdOrNull
+        val command = request.toCommand().copy(customerPartyId = customer.takeIf { sentByEdge() })
         return Response.status(201).entity(useCase.send(command).toView()).build()
     }
 
     /** The header names the customer only when customer-edge itself sent it. From anyone else it is ignored. */
-    private fun customerOf(header: String?): UUID? = header
-        ?.takeIf { ServiceAccountIdentity.isPrincipal(identity, EDGE_PRINCIPAL) }
-        ?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+    private fun sentByEdge(): Boolean = ServiceAccountIdentity.isPrincipal(identity, EDGE_PRINCIPAL)
+
+    private fun uuidOrNull(value: String?): UUID? = value?.let { runCatching { UUID.fromString(it) }.getOrNull() }
 
     @GET
     @Path("/messages")

@@ -14,7 +14,6 @@ import io.quarkus.hibernate.reactive.panache.kotlin.PanacheRepository
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
-import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.time.Clock
 
 /**
@@ -26,15 +25,12 @@ import java.time.Clock
  * the message row and its outbox row in one commit (#8353).
  */
 @ApplicationScoped
-class SwiftOutboxRepositoryImpl(
-    clock: Clock,
-    @ConfigProperty(name = "openbank.swift.customer-notice.enabled", defaultValue = "false")
-    private val customerNoticeEnabled: Boolean,
-) : AbstractPanacheOutboxRepository<SwiftOutboxEntity>(
-    OutboxTableShape("swift_outbox"),
-    SwiftOutboxEntity::class.java,
-    clock,
-),
+class SwiftOutboxRepositoryImpl(clock: Clock, private val customerNotice: CustomerNoticeSwitch) :
+    AbstractPanacheOutboxRepository<SwiftOutboxEntity>(
+        OutboxTableShape("swift_outbox"),
+        SwiftOutboxEntity::class.java,
+        clock,
+    ),
     SwiftOutboxRepository,
     PanacheRepository<SwiftOutboxEntity> {
 
@@ -55,7 +51,7 @@ class SwiftOutboxRepositoryImpl(
      */
     fun persistRows(outbox: SwiftOutboxMessage, notice: SwiftOutboxMessage?): Uni<Void> =
         persistWithinCurrentTransaction(outbox).chain { _ ->
-            if (notice != null && customerNoticeEnabled) {
+            if (notice != null && customerNotice.enabled) {
                 persistWithinCurrentTransaction(notice).replaceWithVoid()
             } else {
                 Uni.createFrom().voidItem()
