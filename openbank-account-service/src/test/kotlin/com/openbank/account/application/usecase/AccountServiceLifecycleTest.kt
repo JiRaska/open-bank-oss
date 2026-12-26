@@ -757,11 +757,10 @@ class AccountServiceLifecycleTest {
 
     /**
      * The one a customer would want most, and the one never sent: an account freeze is otherwise
-     * invisible until they try to pay and fail. The operator's reason is carried because the
-     * template renders it.
+     * invisible until they try to pay and fail. The recorded reason stays with the account event.
      */
     @Test
-    fun `freezeAccount tells the customer, with the operator's reason`(): Unit = runBlocking {
+    fun `freezeAccount tells the customer which account is frozen`(): Unit = runBlocking {
         val acc = account(status = AccountStatus.ACTIVE)
         coEvery { accountRepository.findById(acc.id) } returns acc
         coEvery { accountRepository.update(any()) } answers { firstArg() }
@@ -770,11 +769,7 @@ class AccountServiceLifecycleTest {
         service.freezeAccount(FreezeAccountCommand(acc.id, "Suspected fraud", UUID.randomUUID()))
 
         coVerify(exactly = 1) {
-            notificationRequestPort.notifyAccountFrozen(
-                acc.partyId,
-                "CZ6508000000192000145399",
-                "Suspected fraud",
-            )
+            notificationRequestPort.notifyAccountFrozen(acc.partyId, "CZ6508000000192000145399")
         }
     }
 
@@ -791,7 +786,7 @@ class AccountServiceLifecycleTest {
             runBlocking { service.freezeAccount(FreezeAccountCommand(acc.id, "Suspected fraud", UUID.randomUUID())) }
         }.isInstanceOf(IllegalStateException::class.java)
 
-        coVerify(exactly = 0) { notificationRequestPort.notifyAccountFrozen(any(), any(), any()) }
+        coVerify(exactly = 0) { notificationRequestPort.notifyAccountFrozen(any(), any()) }
     }
 
     /**

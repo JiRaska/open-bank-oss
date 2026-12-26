@@ -44,7 +44,7 @@ spec:
         app.kubernetes.io/part-of: regulatory-obligations-watcher
       annotations:
         # Generated with the bundle: subPath mounts require a pod rollout on policy changes.
-        openbank.tech/policy-checksum: "d902dc3fe0fa09e8"
+        openbank.tech/policy-checksum: "c4a74d022d13484b"
     spec:
       serviceAccountName: regulatory-obligations-watcher
       terminationGracePeriodSeconds: 45
@@ -155,7 +155,7 @@ spec:
         # draft.ticket decision point (ADR-0031 D9): the agents-only bundle, queried over localhost
         # before every issue. Decision API bound to loopback; probes use the diagnostic listener.
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
           imagePullPolicy: IfNotPresent
           args:
             - run

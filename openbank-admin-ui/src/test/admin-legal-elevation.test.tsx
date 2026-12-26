@@ -8,8 +8,10 @@ import { render, screen, cleanup, fireEvent, act } from '@testing-library/react'
 import { LanguageProvider } from '@/lib/i18n/LanguageContext'
 import { hasPermission, pathAllowedByRoles, PERMISSIONS, ROLES } from '@/lib/auth/roles'
 import {
-  effectiveRoles, elevationSchema, resolveElevationPath, validateElevationRequest, type Elevation,
+  canDecideElevation, effectiveRoles, elevationSchema, pendingElevationSchema, resolveElevationPath, validateElevationRequest,
+  type Elevation, type PendingElevation,
 } from '@/lib/legal/elevation'
+import { AdminElevationApprovalsView } from '@/components/legal/AdminElevationApprovals'
 import { AdminElevationBannerView } from '@/components/legal/AdminElevationBanner'
 import { AdminElevationRequest } from '@/components/legal/AdminElevationRequest'
 
@@ -109,6 +111,14 @@ describe('banner', () => {
 })
 
 describe('BFF allow-list', () => {
+  it('maps the approver inbox and the reject decision (slice 2)', () => {
+    expect(resolveElevationPath('GET', ['pending'])).toEqual({ path: '/api/v1/admin-elevations/pending', body: false })
+    expect(resolveElevationPath('POST', ['11111111-1111-4111-8111-111111111111', 'reject'])?.path)
+      .toBe('/api/v1/admin-elevations/11111111-1111-4111-8111-111111111111/reject')
+    expect(resolveElevationPath('POST', ['pending'])).toBeNull()
+    expect(resolveElevationPath('GET', ['11111111-1111-4111-8111-111111111111', 'reject'])).toBeNull()
+    expect(resolveElevationPath('POST', ['../x', 'reject'])).toBeNull()
+  })
   it('maps only the five endpoints', () => {
     expect(resolveElevationPath('GET', ['config'])?.path).toBe('/api/v1/admin-elevations/config')
     expect(resolveElevationPath('GET', ['current'])?.path).toBe('/api/v1/admin-elevations/current')
@@ -118,5 +128,61 @@ describe('BFF allow-list', () => {
     expect(resolveElevationPath('POST', ['../x', 'approve'])).toBeNull()
     expect(resolveElevationPath('DELETE', ['current'])).toBeNull()
     expect(resolveElevationPath('GET', ['other'])).toBeNull()
+  })
+})
+
+describe('approver inbox (slice 2)', () => {
+  const pending = (over: Partial<PendingElevation> = {}): PendingElevation => ({
+    id: '33333333-3333-4333-8333-333333333333', subject: 'other-admin-sub', username: 'other-admin', roles: [ROLES.LEGAL_APPROVER], access: 'WRITE',
+    reason: 'repair a stuck protected-account request', ticketRef: '#18908', requestedAt: '2026-12-13T09:59:00Z',
+    requestedByCaller: false, ...over,
+  })
+  it('parses the service row and never lets the requester decide their own', () => {
+    expect(pendingElevationSchema.parse(pending())).toEqual(pending())
+    expect(canDecideElevation(pending())).toBe(true)
+    expect(canDecideElevation(pending({ requestedByCaller: true }))).toBe(false)
+  })
+  it('shows who asked (username and sub), when, and how long ago', () => {
+    wrap(<AdminElevationApprovalsView now={NOW} pending={[pending({ requestedAt: '2026-12-13T09:25:00Z' })]} busy={null} message="" onDecide={() => {}} />)
+    const row = screen.getByTestId('pending-elevation-33333333-3333-4333-8333-333333333333')
+    expect(row.textContent).toContain('other-admin')
+    expect(row.querySelector('code')?.textContent).toBe('other-admin-sub')
+    expect(row.querySelector('time')?.getAttribute('datetime')).toBe('2026-12-13T09:25:00Z')
+    expect(row.textContent).toContain('35 min')
+  })
+  it('keeps the sub visible when the username was never recorded', () => {
+    wrap(<AdminElevationApprovalsView now={NOW} pending={[pending({ username: null })]} busy={null} message="" onDecide={() => {}} />)
+    expect(screen.getByText(/Name unknown|Jméno neznámé/)).toBeTruthy()
+    expect(screen.getByText('other-admin-sub')).toBeTruthy()
+  })
+  it('renders approve / reject for another admin\'s request and calls back with the decision', () => {
+    const onDecide = vi.fn()
+    wrap(<AdminElevationApprovalsView now={NOW} pending={[pending()]} busy={null} message="" onDecide={onDecide} />)
+    fireEvent.click(screen.getByRole('button', { name: /Approve|Schválit/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Reject|Zamítnout/ }))
+    expect(onDecide.mock.calls).toEqual([
+      ['33333333-3333-4333-8333-333333333333', 'approve'],
+      ['33333333-3333-4333-8333-333333333333', 'reject'],
+    ])
+  })
+  it('renders no decision control on the caller\'s own request (self-approval rejected)', () => {
+    const onDecide = vi.fn()
+    wrap(<AdminElevationApprovalsView now={NOW} pending={[pending({ requestedByCaller: true })]} busy={null} message="" onDecide={onDecide} />)
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.getByText(/cannot decide your own|nemůžete rozhodnout/)).toBeTruthy()
+  })
+  it('disables every control while a decision is in flight', () => {
+    wrap(<AdminElevationApprovalsView now={NOW} pending={[pending()]} busy="33333333-3333-4333-8333-333333333333" message="" onDecide={() => {}} />)
+    for (const b of screen.getAllByRole('button')) expect((b as HTMLButtonElement).disabled).toBe(true)
+  })
+  it('uses design-system classes and no colour literals', () => {
+    const { container } = wrap(<AdminElevationApprovalsView now={NOW} pending={[pending()]} busy={null} message="" onDecide={() => {}} />)
+    expect(container.querySelector('table.table')).toBeTruthy()
+    expect(container.innerHTML).not.toMatch(/#[0-9a-f]{6}\b|rgb\(/i)
+    expect(container.querySelector('[style]')).toBeNull()
+  })
+  it('shows an empty state when nothing is pending', () => {
+    wrap(<AdminElevationApprovalsView now={NOW} pending={[]} busy={null} message="" onDecide={() => {}} />)
+    expect(screen.queryByTestId('admin-elevation-approvals')).toBeNull()
   })
 })

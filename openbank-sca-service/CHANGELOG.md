@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.25.0](https://github.com/JiRaska/open-bank-oss/compare/sca-service-v0.24.2...sca-service-v0.25.0) (2026-12-26)
+
+
+### Features
+
+* **consent:** let psd2-service run the third-party consent and payment approval ([#20337](https://github.com/JiRaska/open-bank-oss/issues/20337)) ([5dfd947](https://github.com/JiRaska/open-bank-oss/commit/5dfd947b8bc908da04f1e48559b520500fb56ecc))
+
+## [0.24.2](https://github.com/JiRaska/open-bank-oss/compare/sca-service-v0.24.1...sca-service-v0.24.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **sca:** bound the amount of a challenge ([#20391](https://github.com/JiRaska/open-bank-oss/issues/20391)) ([dd49455](https://github.com/JiRaska/open-bank-oss/commit/dd4945531f70be6e98635a56e1c3286d0d83b237))
+
 ## [0.24.1](https://github.com/JiRaska/open-bank-oss/compare/sca-service-v0.24.0...sca-service-v0.24.1) (2026-12-19)
 
 

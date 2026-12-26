@@ -43,7 +43,7 @@ spec:
       annotations:
         # Roll the pod when the OPA policy bundle changes (subPath mounts don't hot-reload).
         # Must match agent-opa-bundle's openbank.tech/policy-checksum (CI verifies, no drift).
-        openbank.tech/policy-checksum: "d902dc3fe0fa09e8"
+        openbank.tech/policy-checksum: "c4a74d022d13484b"
     spec:
       # ADR-0177 Phase 1: workload identity pilot. The projected SA token
       # (volume below) is what Keycloak's 'kubernetes' IdP exchanges; the
@@ -59,7 +59,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: agent-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-agent-service:sandbox-2bc6851f@sha256:6974fc28170fe209c9bc6834649713a79ba819d348c14c6ded4a7242df6950f1
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-agent-service:sandbox-9ef03d78@sha256:9462c7eae3dbfd2fc4cb731bf70b32dda7c8b806b82728016fcf3d0f23af3df9
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -359,7 +359,7 @@ spec:
         # agents.rego bundle (agent-opa-bundle ConfigMap) over localhost:8181. The
         # agent-service policy gate queries data.openbank.agents.decision per tool call.
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.23.3
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
           imagePullPolicy: IfNotPresent
           args:
             - run

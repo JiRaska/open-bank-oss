@@ -38,7 +38,8 @@ gh workflow run auto-deploy.yml -f services=vop-service
 |---|---|---|
 | `openbank.vop.domestic-iban-prefixes` | `CZ` | IBAN country prefixes we can answer for ourselves. Anything else → `no_data`/`no_scheme_connectivity`. |
 | `openbank.vop.max-edit-distance` | `1` | Levenshtein budget for a typo-tolerant `close_match`. |
-| `openbank.vop.rate-limit.requests-per-minute` | `60` | Per requester. |
+| `openbank.vop.rate-limit.requests-per-minute` | `60` | Per requester; for the customer edge, per customer. |
+| `openbank.vop.rate-limit.edge-total-per-minute` | `3000` | All customers of the edge together. |
 | `openbank.vop.rate-limit.enabled` | `true` | Disable for local development only. |
 
 ## The rate limit is a security control, not throughput management
@@ -49,7 +50,7 @@ VoP truthfully answers "does this name hold this IBAN?" to any authenticated cal
 
 - **Valkey-backed, not in-process** — vop-service runs multiple replicas; a local counter would give an attacker `limit × replicas` and reset on every pod roll.
 - **Fails CLOSED** — if Valkey is unreachable we cannot prove a caller is under the limit, so we 429. This does **not** contradict VoP failing open: a 429 makes the caller render `no_data` and the payment still flows with a warning.
-- **Residual:** the limit is per *principal*. N colluding principals still amplify N-fold; there is no global cap. And the platform has no WAF or edge rate limiting at all ([audit](../../../../docs/audits/2026-07-16-platform-audit.md) §4.3), so this is an application-layer control only — it bounds an authenticated caller, not a volumetric attack.
+- **Residual:** the limit is per *principal*, or per customer for the customer edge. N colluding principals still amplify N-fold; only the edge as a whole has a cap. And the platform has no WAF or edge rate limiting at all ([audit](../../../../docs/audits/2026-07-16-platform-audit.md) §4.3), so this is an application-layer control only — it bounds an authenticated caller, not a volumetric attack.
 
 ## SLO
 
@@ -76,7 +77,13 @@ The latency SLO is the tight one: a verify is a two-hop lookup on the payer's cr
 
 ### 429s across the board
 
-Almost certainly Valkey, not abuse — the limiter fails closed. Check `redis.payments.svc`. Payers see `no_data` and can still pay; the exposure is that the enumeration control is off while it lasts.
+Read `openbank_vop_rate_limit_decisions_total` by `outcome` first:
+
+- `store_unavailable` ⇒ Valkey; the limiter fails closed. Check `redis.payments.svc`.
+- `edge_total_throttled` ⇒ calls from the customer edge together passed `edge-total-per-minute`. The check is unavailable for the rest of that minute and payments continue with a warning. Check whether the traffic is real before raising the limit.
+- `throttled` ⇒ single callers or customers over their own limit.
+
+Payers see `no_data` and can still pay. The enumeration control stays on, because the limiter is refusing; what is missing while it lasts is the payee check itself.
 
 ### A `close_match` complaint ("it showed the wrong name")
 

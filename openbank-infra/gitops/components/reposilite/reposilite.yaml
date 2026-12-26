@@ -105,7 +105,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: reposilite
-          image: docker.io/dzikoysk/reposilite:3.6.9@sha256:324bf49d9ef869230469a5302d0474dfd4f1cc8481802fdb2e88990a0e76f22a
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/dzikoysk/reposilite@sha256:76c6d424f242c6c484604ae35956d9041496d06326746310b348eb70a837bb2d
           args:
             - "--working-directory=/data/reposilite"
             - "--port=8080"

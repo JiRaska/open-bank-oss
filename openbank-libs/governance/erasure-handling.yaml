@@ -239,6 +239,9 @@ services:
   openbank-vop-service:
     handling: not-handled
     reason: 'Not assessed yet. The data is classified as personal or confidential.'
+  openbank-vuln-intel-watcher:
+    handling: no-party-data
+    reason: 'Vulnerability findings, runs and examinations only; no table links to a party (migrations V1 and V2).'
   openbank-wealth-service:
     handling: not-handled
     reason: 'Not assessed yet. The schema keeps a party id.'

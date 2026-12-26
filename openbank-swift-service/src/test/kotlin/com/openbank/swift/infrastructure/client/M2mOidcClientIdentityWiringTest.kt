@@ -24,7 +24,8 @@ class M2mOidcClientIdentityWiringTest : M2mOidcClientIdentityWiringConformance()
 
     override val clientId = "openbank-swift"
 
-    override val namedClients: List<Class<*>> = listOf(TransactionServiceClient::class.java)
+    override val namedClients: List<Class<*>> =
+        listOf(TransactionServiceClient::class.java, AccountServiceClient::class.java)
 
     @Test
     fun `the not-yet-migrated rest-clients keep the default (shared) client`() {

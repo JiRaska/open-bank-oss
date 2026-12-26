@@ -23,23 +23,47 @@ describe('account opening response contracts', () => {
     const product = { id: expected.productId, code: 'TERM_DEPOSIT_6M_CZK', name: 'Term deposit', type: 'TERM_DEPOSIT', currency: 'CZK', status: 'ACTIVE', internal: true,
       termsAndConditions: [{ version: '2.1', url: 'https://example.test/terms/2.1', effectiveFrom: '2026-01-01', effectiveTo: null }],
     }
-    expect(parseAccountOpeningProducts([product], new Date('2026-09-10T00:00:00Z'))).toEqual([{
-      id: expected.productId, code: 'TERM_DEPOSIT_6M_CZK', name: 'Term deposit',
-      type: 'TERM_DEPOSIT', currency: 'CZK', status: 'ACTIVE',
-      terms: { version: '2.1', url: 'https://example.test/terms/2.1', effectiveFrom: '2026-01-01' },
-    }])
+    expect(parseAccountOpeningProducts([product], new Date('2026-09-10T00:00:00Z'))).toEqual({
+      products: [{
+        id: expected.productId, code: 'TERM_DEPOSIT_6M_CZK', name: 'Term deposit',
+        type: 'TERM_DEPOSIT', currency: 'CZK', status: 'ACTIVE',
+        terms: { version: '2.1', url: 'https://example.test/terms/2.1', effectiveFrom: '2026-01-01' },
+      }],
+      withoutCurrentTerms: [],
+    })
   })
 
   it.each([
     ['wrapper instead of the service array', { products: [] }],
     ['inactive item', [{ id: expected.productId, code: 'X', name: 'X', type: 'CURRENT', currency: 'CZK', status: 'DRAFT', termsAndConditions: [] }]],
-    ['non-customer product', [{ id: expected.productId, code: 'LOAN', name: 'Loan', type: 'LOAN', currency: 'CZK', status: 'ACTIVE', termsAndConditions: [] }]],
     ['invalid currency', [{ id: expected.productId, code: 'X', name: 'X', type: 'CURRENT', currency: 'czk', status: 'ACTIVE', termsAndConditions: [] }]],
-    ['term deposit without current terms', [{ id: expected.productId, code: 'TD', name: 'Deposit', type: 'TERM_DEPOSIT', currency: 'CZK', status: 'ACTIVE', termsAndConditions: [] }]],
+    ['row without a type', [{ id: expected.productId, code: 'X', name: 'X', currency: 'CZK', status: 'ACTIVE', termsAndConditions: [] }]],
+    ['invalid id', [{ id: 'not-a-uuid', code: 'X', name: 'X', type: 'CURRENT', currency: 'CZK', status: 'ACTIVE', termsAndConditions: [] }]],
+    ['malformed term deposit without terms', [{ id: 'not-a-uuid', code: 'TD', name: 'Deposit', type: 'TERM_DEPOSIT', currency: 'CZK', status: 'ACTIVE', termsAndConditions: [] }]],
+    ['malformed account product next to a loan', [
+      { id: '00000000-2222-0000-0000-000000000009', code: 'LOAN', name: 'Loan', type: 'LOAN', currency: 'CZK', status: 'ACTIVE' },
+      { id: expected.productId, code: 'X', name: 'X', type: 'CURRENT', currency: 'czk', status: 'ACTIVE', termsAndConditions: [] },
+    ]],
     ['insecure terms URL', [{ id: expected.productId, code: 'TD', name: 'Deposit', type: 'TERM_DEPOSIT', currency: 'CZK', status: 'ACTIVE', termsAndConditions: [{ version: '1', url: 'data:text/html,<script>alert(1)</script>', effectiveFrom: '2026-01-01' }] }]],
     ['credential-bearing terms URL', [{ id: expected.productId, code: 'TD', name: 'Deposit', type: 'TERM_DEPOSIT', currency: 'CZK', status: 'ACTIVE', termsAndConditions: [{ version: '1', url: 'https://bank.example@attacker.example/terms', effectiveFrom: '2026-01-01' }] }]],
   ])('rejects %s', (_label, raw) => {
     expect(() => parseAccountOpeningProducts(raw)).toThrow()
+  })
+
+  it('keeps the account products of a mixed catalogue and reports deposits without terms in force', () => {
+    const row = (n: number, type: string, terms: unknown[] = []) => ({
+      id: `00000000-2222-0000-0000-00000000000${n}`, code: `P${n}`, name: `Product ${n}`, type,
+      currency: 'CZK', status: 'ACTIVE', termsAndConditions: terms,
+    })
+    const term = (effectiveFrom: string, effectiveTo: string | null) => ({ version: '1', url: 'https://example.test/terms/1', effectiveFrom, effectiveTo })
+    const parsed = parseAccountOpeningProducts([
+      row(1, 'LOAN'), row(2, 'CURRENT'), row(3, 'MORTGAGE'), row(4, 'CREDIT_CARD'), row(5, 'SAVINGS'),
+      row(6, 'TERM_DEPOSIT', [term('2026-01-01', null)]),
+      row(7, 'TERM_DEPOSIT', [term('2025-01-01', '2025-12-31')]),
+      row(8, 'TERM_DEPOSIT'), row(9, 'OVERDRAFT'),
+    ], new Date('2026-09-10T00:00:00Z'))
+    expect(parsed.products.map(product => product.code)).toEqual(['P2', 'P5', 'P6'])
+    expect(parsed.withoutCurrentTerms.map(product => product.code)).toEqual(['P7', 'P8'])
   })
 
   it('accepts a complete matching AccountResponse and allow-lists it', () => {

@@ -10,6 +10,7 @@ import com.openbank.libs.fincrime.ScreeningRole
 import com.openbank.swift.application.port.out.AmlCasePort
 import com.openbank.swift.application.port.out.OpenAmlCaseCommand
 import com.openbank.swift.application.port.out.SanctionsScreeningPort
+import com.openbank.swift.application.port.out.ScreenedName
 import jakarta.annotation.Priority
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Alternative
@@ -25,7 +26,7 @@ import jakarta.enterprise.inject.Alternative
 @ApplicationScoped
 class ClearSanctionsScreeningPort : SanctionsScreeningPort {
     override suspend fun screen(name: String, role: ScreeningRole, idempotencyKey: String) =
-        ScreeningResult(name, role, ScreeningMatchStatus.CLEAR, 0.0, null)
+        ScreenedName(ScreeningResult(name, role, ScreeningMatchStatus.CLEAR, 0.0, null))
 }
 
 @Alternative

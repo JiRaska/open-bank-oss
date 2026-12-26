@@ -316,7 +316,7 @@ spec:
       labelSelector:
         matchLabels:
           cnpg.io/cluster: temporal-db
-  imageName: ghcr.io/cloudnative-pg/postgresql:18.6
+  imageName: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.7-dpkg-20261223@sha256:c702ea6f4b11bb3f2aff57963d6d0d23b10813f02eac915429cc5fa4aaca977a
   # Explicit restricted-PSS contract for the operator-generated instance Pods.
   podSecurityContext:
     runAsNonRoot: true

@@ -119,11 +119,12 @@ fun ScaChallenge.dynamicLinkingPayload(decision: DeviceDecisionType): ByteArray 
  * <challengeId>|<decision>|APPROVAL|<approvalRequestId>|<payloadSha256>|<amount>|<currency>|<creditorIban> (payment)
  * ```
  *
- * Canonicalisation, applied to what was stored at initiate so the app and this service can never
- * disagree on formatting:
+ * Canonicalisation ([signedByApproval]), applied when the challenge is raised, so the pending list
+ * hands out exactly the text the device signs, and again here. The vectors in
+ * `openbank-contracts/openbank-sca-service/approval-linking-vectors.json` pin it for every signer:
  *  - `payloadSha256`: lower-case hex;
- *  - `amount`: plain decimal, dot separator, exactly two fractional digits (`1000` → `1000.00`,
- *    `250.5` → `250.50`); an amount that needs more than two digits is refused at initiate;
+ *  - `amount`: plain decimal, dot separator, exactly two fractional digits in every currency
+ *    (`1000` → `1000.00`, `250.5` → `250.50`); an amount that needs more is refused at initiate;
  *  - `currency`: upper-case ISO code;
  *  - `creditorIban`: upper-case, all spaces removed.
  *
@@ -136,7 +137,7 @@ fun ScaChallenge.dynamicLinkingPayload(decision: DeviceDecisionType): ByteArray 
  * binds the whole frozen instruction.
  */
 fun ScaChallenge.approvalLinkingPayload(decision: DeviceDecisionType): ByteArray {
-    val dl = dynamicLinkingData
+    val dl = dynamicLinkingData?.signedByApproval()
     // The purpose segment is the challenge's own: `APPROVAL` for every challenge that signed this
     // form before ADR-0385 (byte-identical), `MCP_CLIENT_CONNECT` for a connect — so a signature
     // over one can never verify as the other.
@@ -145,12 +146,12 @@ fun ScaChallenge.approvalLinkingPayload(decision: DeviceDecisionType): ByteArray
         decision.name,
         purpose.name,
         dl?.approvalRequestId.orEmpty(),
-        dl?.payloadSha256.orEmpty().lowercase(),
+        dl?.payloadSha256.orEmpty(),
     )
     dl?.amount?.let { amount ->
-        segments += canonicalAmount(amount)
-        segments += dl.currency.orEmpty().uppercase()
-        segments += dl.creditorIban.orEmpty().replace(" ", "").uppercase()
+        segments += amount
+        segments += dl.currency.orEmpty()
+        segments += dl.creditorIban.orEmpty()
     }
     return segments.joinToString("|").toByteArray(Charsets.UTF_8)
 }
@@ -172,9 +173,36 @@ fun ScaChallenge.deviceRevocationPayload(decision: DeviceDecisionType): ByteArra
 /** Purposes whose device signature is the request-linked canonical form of [approvalLinkingPayload]. */
 val REQUEST_LINKED_PURPOSES: Set<ScaPurpose> = setOf(ScaPurpose.APPROVAL, ScaPurpose.MCP_CLIENT_CONNECT)
 
+/** The linking fields exactly as an approval signs them; throws for an amount without a canonical form. */
+fun DynamicLinkingData.signedByApproval(): DynamicLinkingData = copy(
+    amount = amount?.let(::canonicalAmount),
+    currency = currency?.uppercase(),
+    creditorIban = creditorIban?.replace(" ", "")?.uppercase(),
+    payloadSha256 = payloadSha256?.lowercase(),
+)
+
 /** Plain decimal with exactly two fractional digits; throws for a malformed or over-precise amount. */
 fun canonicalAmount(amount: String): String =
-    java.math.BigDecimal(amount.trim()).setScale(2, java.math.RoundingMode.UNNECESSARY).toPlainString()
+    boundedAmount(amount.trim()).setScale(2, java.math.RoundingMode.UNNECESSARY).toPlainString()
+
+/** Length of the `dynamic_amount` column. */
+const val MAX_AMOUNT_LENGTH = 30
+
+const val MAX_AMOUNT_INTEGER_DIGITS = 18
+
+/**
+ * Parses client text as an amount. Length, scale and integer digits are checked before anything is
+ * computed with the value. Throws [IllegalArgumentException] outside the bounds.
+ */
+internal fun boundedAmount(amount: String): java.math.BigDecimal {
+    require(amount.length <= MAX_AMOUNT_LENGTH) { "amount is too long" }
+    val value = requireNotNull(amount.toBigDecimalOrNull()) { "amount is not a decimal" }
+    val integerDigits = value.precision().toLong() - value.scale()
+    require(value.scale() <= MAX_AMOUNT_LENGTH && integerDigits <= MAX_AMOUNT_INTEGER_DIGITS) {
+        "amount is out of range"
+    }
+    return value
+}
 
 /**
  * One conditionally-appended dynamic-linking pair: both segments or neither, never one. An absent

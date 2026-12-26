@@ -565,7 +565,7 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ['settlements:view', ['/settlements']],
   // Longest-prefix-wins: beats the bare '/security' system:view entry below.
   ['keys:view', ['/security/keys', '/api/security/keys']],
-  ['vulns:detail', ['/security/vulnerabilities', '/api/security/vulns/findings']],
+  ['vulns:detail', ['/security/vulnerabilities', '/api/security/vulns/findings', '/api/security/vulns/notes']],
   ['system:view', [
     '/api/platform-versions', '/api/finops', '/api/test-intelligence',
     '/devops', '/finops', '/iaops', '/infrastructure', '/observability', '/temporal',

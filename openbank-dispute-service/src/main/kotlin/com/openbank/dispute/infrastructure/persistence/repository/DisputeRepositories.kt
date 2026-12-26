@@ -15,6 +15,7 @@ import io.quarkus.hibernate.reactive.panache.common.WithTransaction
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
+import jakarta.persistence.LockModeType
 import org.hibernate.reactive.mutiny.Mutiny
 import java.util.UUID
 
@@ -28,7 +29,7 @@ class DisputeRepositoryImpl @Inject constructor(
         return sf.withTransaction { s -> s.persist(e).map { mapper.toDomain(e) } }
     }
 
-    // Mirrors update(dispute, outbox): one transaction, so a dispute cannot exist without the
+    // Mirrors change(): one transaction, so a dispute cannot exist without the
     // event that announced it, nor an event without the dispute.
     override fun save(dispute: Dispute, outbox: List<OutboxMessage>): Uni<Dispute> = sf.withTransaction { s ->
         val e = mapper.toEntity(dispute)
@@ -63,26 +64,26 @@ class DisputeRepositoryImpl @Inject constructor(
         ).setParameter("s", status).resultList
     }.map { it.map(mapper::toDomain) }
 
-    @WithTransaction override fun update(dispute: Dispute): Uni<Dispute> = sf.withTransaction { s ->
-        s.find(DisputeEntity::class.java, dispute.id).flatMap { e ->
-            applyUpdate(e!!, dispute)
-            s.persist(e).map { mapper.toDomain(e) }
-        }
-    }
-
-    @WithTransaction
-    override fun update(dispute: Dispute, outbox: List<OutboxMessage>): Uni<Dispute> = sf.withTransaction { s ->
-        s.find(DisputeEntity::class.java, dispute.id).flatMap { e ->
-            applyUpdate(e!!, dispute)
-            var chain = s.persist(e)
-            for (message in outbox) {
-                chain = chain.flatMap { s.persist(message.toOutboxEntity()) }
+    override fun change(id: UUID, change: (Dispute) -> DisputeChange?): Uni<Dispute?> = sf.withTransaction { s ->
+        s.find(DisputeEntity::class.java, id, LockModeType.PESSIMISTIC_WRITE).flatMap { e ->
+            val changed = e?.let { change(mapper.toDomain(it)) }
+            if (e == null || changed == null) {
+                Uni.createFrom().item(e?.let(mapper::toDomain))
+            } else {
+                applyUpdate(e, changed.dispute)
+                var chain = s.persist(mapper.toEntity(changed.timeline))
+                for (message in changed.outbox) {
+                    chain = chain.flatMap { s.persist(message.toOutboxEntity()) }
+                }
+                chain.map { mapper.toDomain(e) }
             }
-            chain.map { mapper.toDomain(e) }
         }
     }
 
     private fun applyUpdate(e: DisputeEntity, dispute: Dispute) {
+        mapper.applyRefund(e, dispute.refund)
+        e.amount = dispute.amount
+        e.currency = dispute.currency
         e.status = dispute.status
         e.resolution = dispute.resolution
         e.chargebackAmount = dispute.chargebackAmount

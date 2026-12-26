@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.54.1](https://github.com/JiRaska/open-bank-oss/compare/ledger-service-v1.54.0...ledger-service-v1.54.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **libs:** roll back a job that fails under the cluster lock ([#20409](https://github.com/JiRaska/open-bank-oss/issues/20409)) ([12f2b9e](https://github.com/JiRaska/open-bank-oss/commit/12f2b9e178c61eca2f91bc32180667873a54e2b7))
+
 ## [1.54.0](https://github.com/JiRaska/open-bank-oss/compare/ledger-service-v1.53.2...ledger-service-v1.54.0) (2026-12-22)
 
 

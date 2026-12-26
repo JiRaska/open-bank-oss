@@ -125,7 +125,7 @@ test('the overview says what needs a person and each step filters the list', asy
   await expectAccessible(page)
 })
 
-test('an operator verifies but cannot approve; credit risk approves but cannot book', async ({ page, context, baseURL }) => {
+test('an operator verifies but cannot approve', async ({ page, context, baseURL }) => {
   await signIn(context, baseURL!, ['ROLE_OPERATOR'])
   const service = await mockService(page)
   await page.goto(`/factoring/invoices/${ID}`)
@@ -138,9 +138,13 @@ test('an operator verifies but cannot approve; credit risk approves but cannot b
   await expect(main.getByRole('button', { name: /Schválit financování|Approve the financing/ })).toHaveCount(0)
   await expect(main.getByText(/Tento krok dělá: kreditní riziko|Done by: credit risk/)).toBeVisible()
   expect(service.posts[0].key).toBeTruthy()
+})
 
+test('credit risk approves but cannot book', async ({ page, context, baseURL }) => {
   await signIn(context, baseURL!, ['ROLE_CREDIT_RISK'])
-  await page.reload()
+  await mockService(page, { status: 'VERIFIED', verifiedBy: 'eva.operator' })
+  await page.goto(`/factoring/invoices/${ID}`)
+  const main = page.locator('main')
   await main.getByRole('button', { name: /Schválit financování|Approve the financing/ }).click({ timeout: 20_000 })
   await main.getByRole('button', { name: /Ano, potvrdit|Yes, confirm/ }).click()
   await expect(main.getByRole('heading', { name: /Zaúčtujte zálohu|Book the advance/ })).toBeVisible()

@@ -7,7 +7,6 @@ package com.openbank.domestic.infrastructure.rest
 import com.openbank.domestic.application.port.`in`.DomesticPaymentUseCase
 import com.openbank.domestic.application.port.`in`.ListDomesticPaymentsQuery
 import com.openbank.domestic.application.port.`in`.PaymentConfirmationUseCase
-import com.openbank.domestic.domain.model.CustomerFacingRejectReason
 import com.openbank.domestic.domain.model.DomesticPayment
 import com.openbank.domestic.domain.model.DomesticPaymentStatus
 import com.openbank.domestic.infrastructure.rest.dto.CreateDomesticPaymentRequest
@@ -285,7 +284,7 @@ class DomesticPaymentResource(
  * The payment as this caller may see it. The customer edge serves the customer, who is not
  * shown that a payment is held (ADR-0374 D13): it reads a hold as RECEIVED on every read of this
  * resource, as on the submission lookup. Nor is the customer told which control rejected a
- * payment: a reason that names one reads as the neutral DECLINED, its detail withheld
+ * payment: a reason that names one reads as the neutral DECLINED, and the detail is always withheld
  * ([com.openbank.domestic.domain.model.CustomerFacingRejectReason]). Every other caller reads
  * the real status, reason and detail.
  */
@@ -296,8 +295,8 @@ internal fun DomesticPayment.forCaller(identity: SecurityIdentity): DomesticPaym
         response.copy(
             status = status.customerFacing.asRailStatus,
             rejectReason = shown?.asRailReason,
-            // The detail explains the real reason; next to a neutral one it would give it away.
-            rejectDetail = rejectDetail.takeIf { shown != null && shown != CustomerFacingRejectReason.DECLINED },
+            // It explains the real reason and can carry the scheme's own code, also next to a reason that is shown.
+            rejectDetail = null,
         )
     } else {
         response
