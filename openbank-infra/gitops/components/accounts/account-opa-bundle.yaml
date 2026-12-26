@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: account-service
     app.kubernetes.io/part-of: accounts
   annotations:
-    openbank.tech/policy-checksum: "776301d5f6279438"
+    openbank.tech/policy-checksum: "0ef4bb9ea14c6f62"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2012,11 +2012,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

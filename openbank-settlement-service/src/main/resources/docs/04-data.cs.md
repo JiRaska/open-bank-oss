@@ -20,9 +20,11 @@ erDiagram
     uuid id PK "approval id returned in the 202 body"
     text action "settlement.create"
     text maker_id "operator who parked the request"
+    text maker_person_id "person behind the maker, nullable"
     varchar status "PENDING|APPROVED|REJECTED|EXECUTED"
     timestamptz expires_at "authorization deadline"
     text decided_by "checker, never the maker (CHECK)"
+    text decided_by_person_id "person behind the checker, differs from the maker person (CHECK), nullable"
     timestamptz claimed_at "set once when the approved retry executes"
     varchar request_fingerprint "SHA-256 of the exact bound request"
     varchar summary "redacted rendering shown to the checker"
@@ -50,6 +52,7 @@ Flyway, nemměnné historické skripty, pouze dopředu (`migrate-at-start=true`)
 |---|---|---|
 | `V1__create_settlements.sql` | Tabulka `settlements`: UUID PK přiřazované aplikací, id účtů plátce/příjemce, částka `NUMERIC(19,4)`, ISO-4217 valuta, `status` životního cyklu, `created_at`/`updated_at` s `DEFAULT NOW()` | `DROP TABLE settlements;` — tabulka stojí samostatně (žádné FK ani jedním směrem, žádné sekvence, žádné závislé view), takže drop je úplný a nepotřebuje pořadí. Zničí celou historii settlementů: nejdřív logický dump (`pg_dump -t settlements`), protože tyto řádky jsou jediný záznam o tom, které nohy platby byly zaúčtovány, a platí pro ně sedmiletá `retentionPolicy`. |
 | `V6__durable_operator_approvals.sql` | Tabulka `settlement_operator_approvals` (trvalá schválení čtyř očí, vazba na požadavek, indexy pro pending/tvůrce/retenci); `settlement_outbox` dostává generovaný FK `settlement_ref` a CHECK typu události a ruší prostý FK `aggregate_id`, aby šlo ukládat události schválení | **Nedropovat**: tabulka a její outbox události jsou důkaz autorizace. Rollback = `AUTHZ_FOUR_EYES_ENFORCE=false` a nechat živá schválení vypršet. Staré pody claimují outbox přes `RETURNING *`, proto před migrací pozastavit jejich dispatch. |
+| `V8__operator_approval_persons.sql` | `settlement_operator_approvals` dostává nullable `maker_person_id` a `decided_by_person_id` (osoby za zadavatelem a schvalovatelem) a CHECK, že se liší. Bez zpětného doplnění | Sloupce ponechat; dřívější obrazy je ignorují. |
 
 ## Indexy
 
@@ -70,6 +73,8 @@ Flyway, nemměnné historické skripty, pouze dopředu (`migrate-at-start=true`)
 ## Schvalování operátorů (čtyři oči)
 
 `settlement.create` je v `rules.yaml` `four_eyes.actions`. Při `AUTHZ_FOUR_EYES_ENFORCE=true` (výchozí `false`) interceptor odloží operátorův `POST /api/v1/settlements` s **202** a PENDING řádkem v `settlement_operator_approvals`, svázaným s přesnou instrukcí přes `request_fingerprint`; nic se nevytvoří. Jiný operátor čte `GET /api/v1/settlements/approvals` (fronta) nebo `GET /api/v1/settlements/approvals/{id}` (libovolný stav, se `summary`) a rozhodne přes `PATCH /api/v1/settlements/approvals/{id}`. Tvůrce zopakuje identický požadavek s `X-Approval-Id`; provede se jednou. Změněná instrukce se odloží znovu. Každý přechod zapíše outbox událost `SETTLEMENT_OPERATOR_APPROVAL_CHANGED`.
+
+Zadavatel a schvalovatel se porovnávají podle účtu, a pokud oba tokeny nesou `person_id`, také podle osoby: jedna osoba nemůže rozhodnout o vlastním požadavku z jiného účtu (403). Strana bez identifikátoru osoby se porovná podle účtu a rozhodnutí se započte jako `openbank.authz.four_eyes{outcome="decided_without_person"}`.
 
 Čtení a rozhodování fronty je **jen pro lidské operátory**: OPA politika zamítá každý `service-account-*` principal na `settlement.approval.*` a `settlement.create` už service accountům povolen není.
 
@@ -98,6 +103,7 @@ sequenceDiagram
 | Pole | Klasifikace | Poznámka |
 |---|---|---|
 | `payer_account_id` / `payee_account_id` | pseudonymizovaná id | odkazují na account-service; žádná jména, IBANy ani adresy tady nejsou |
+| `maker_person_id` / `decided_by_person_id` | pseudonymizované identifikátory zaměstnanců | jen u schválení operátorů; nelogují se, nejsou v API ani v události schválení; uchovávají se a mažou s řádkem schválení, 1826 dní po jeho vypršení |
 | `amount` / `currency` | finanční data | confidential; identifikují hodnotu transakce, ne osobu |
 | `status` / časové značky | provozní | životní cyklus a audit trail |
 

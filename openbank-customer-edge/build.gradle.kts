@@ -83,6 +83,11 @@ dependencies {
 // build, but run it in a fresh test JVM after `test` has released its Kafka/Redis containers and
 // Vert.x threads. Kover still instruments this Test task and the check lifecycle still requires it.
 tasks.named<Test>("test") {
+    // CustomerDisputeViewTest reads the contract dispute-service publishes; without this a change to
+    // that file alone would leave the test up to date.
+    inputs.file(rootProject.file("openbank-dispute-service/src/main/resources/openapi.yaml"))
+        .withPropertyName("disputeServiceOpenApi")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     exclude("**/PaymentSessionStoreCrossReplicaTest.class")
     // The suite boots many distinct @QuarkusTest applications in one JVM; at the default heap the
     // executor died with OutOfMemoryError once DelegatedAccountsListIT added one more boot.

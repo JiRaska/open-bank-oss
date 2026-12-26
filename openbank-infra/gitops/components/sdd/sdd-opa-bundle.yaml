@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: sdd-service
     app.kubernetes.io/part-of: sdd
   annotations:
-    openbank.tech/policy-checksum: "b194676e3509afee"
+    openbank.tech/policy-checksum: "cb534684b88ffe31"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1791,11 +1791,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

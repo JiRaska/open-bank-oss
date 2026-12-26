@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: ledger-service
     app.kubernetes.io/part-of: ledger-pension-co
   annotations:
-    openbank.tech/policy-checksum: "e50946b2a4e0eeaa"
+    openbank.tech/policy-checksum: "5413fb451f2778c4"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2179,11 +2179,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web
