@@ -89,12 +89,19 @@ jobs:
   changes:
     name: Detect changed services
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # A main push waits up to 80 s for the rest of its merge batch and may select twice.
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read # does the commit this one defers to have a run?
     outputs:
       admission: ${{ steps.admit.outputs.proceed }}
       library-quality-applicable: ${{ steps.library-scope.outputs.applicable }}
-      services: ${{ steps.detect.outputs.services }}
-      any: ${{ steps.detect.outputs.any }}
+      # Only a main push runs the batch step; everywhere else the detected scope stands.
+      services: ${{ steps.batch.outputs.services || steps.detect.outputs.services }}
+      any: ${{ steps.batch.outputs.any || steps.detect.outputs.any }}
+      deferred: ${{ steps.batch.outputs.deferred }}
       renderer-changed: ${{ steps.detect.outputs.renderer-changed }}
       verification-modules: ${{ steps.detect.outputs.verification-modules }}
       verification-modules-json: ${{ steps.detect.outputs.verification-modules-json }}
@@ -216,6 +223,16 @@ jobs:
             echo "services=$JSON" >> "$GITHUB_OUTPUT"
             echo "any=true" >> "$GITHUB_OUTPUT"
           fi
+      # A merge batch lands as several commits seconds apart. All but the last leave their service
+      # builds to the last one, which builds the whole batch's scope. Everything else in this run
+      # stays per commit. The rule and its limits: service-ci-main-batch.py.
+      - id: batch
+        name: Build a merge batch once, on its last commit
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.admit.outputs.proceed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWN_SERVICES: ${{ steps.detect.outputs.services }}
+        run: python3 .github/scripts/service-ci-main-batch.py scope
       - id: library-scope
         name: Classify exact PR library proof scope
         if: github.event_name == 'pull_request' && steps.admit.outputs.proceed == 'true'
@@ -3878,7 +3895,9 @@ jobs:
   # renamed in place (see the same warning on issue-hygiene.yml); it takes a two-step ruleset
   # change. #3955 tracks that decision.
   all-green:
-    name: all-green
+    # A deferred commit has no service verdict, so it must not report the required context: readers
+    # of main's own state then fall through to the commit before it instead of reading a green.
+    name: ${{ needs.changes.outputs.deferred == 'true' && 'service builds deferred to a later commit' || 'all-green' }}
     # BEGIN GENERATED SERVICE CI NEEDS
     needs:
       - changes

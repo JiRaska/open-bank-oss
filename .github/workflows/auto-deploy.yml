@@ -189,6 +189,7 @@ jobs:
       contents: write
       pull-requests: write
       id-token: write  # GitHub OIDC → assume the build runner role (webhook-independent AWS auth)
+      actions: read  # did the completed Services CI run build services, or defer them?
     timeout-minutes: 5
     outputs:
       source_commit: ${{ steps.source.outputs.sha }}
@@ -208,6 +209,8 @@ jobs:
 
       - name: Validate Services CI producer before source checkout
         id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           source_commit="$GITHUB_SHA"
@@ -218,6 +221,13 @@ jobs:
             git cat-file -e "${source_commit}^{commit}"
             git merge-base --is-ancestor "$source_commit" origin/main
             git checkout --detach "$source_commit"
+            # Services CI builds a merge batch on its last commit. Check out that run's scope as a
+            # one-commit diff (empty for a deferred commit), by the rule the run itself used. The
+            # source is on main by now; its SHA stays the output.
+            if [ -f .github/scripts/service-ci-main-batch.py ]; then
+              scope_commit="$(python3 .github/scripts/service-ci-main-batch.py handoff-commit "$source_commit")"
+              git checkout --detach "$scope_commit"
+            fi
           fi
           printf 'sha=%s\n' "$source_commit" >> "$GITHUB_OUTPUT"
 

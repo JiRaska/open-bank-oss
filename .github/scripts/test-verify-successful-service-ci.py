@@ -78,6 +78,21 @@ class VerifySuccessfulServiceCiTest(unittest.TestCase):
             f"/repos/{REPOSITORY}/actions/runs/{RUN_ID}/attempts/{ATTEMPT}/jobs": job_fixture(),
         }
 
+    def test_a_deferred_merge_batch_commit_is_never_evidence(self):
+        # Shape of a run that left its builds to the batch tip: success, aggregate renamed, no builds.
+        path = f"/repos/{REPOSITORY}/actions/runs/{RUN_ID}/attempts/{ATTEMPT}/jobs"
+        deferred = [
+            {"name": "service builds deferred to a later commit", "conclusion": "success"},
+            {"name": f"Not selected (other, {SERVICE})", "conclusion": "skipped"},
+        ]
+        self.responses[path] = {"jobs": deferred}
+        with self.assertRaises(MODULE.VerificationError):
+            self.verify()
+        # Each half refuses on its own: the build jobs without the aggregate prove nothing either.
+        self.responses[path] = {"jobs": deferred[:1] + job_fixture()["jobs"][1:3]}
+        with self.assertRaises(MODULE.VerificationError):
+            self.verify()
+
     def verify(self):
         requested: list[str] = []
 
@@ -372,7 +387,7 @@ class VerifySuccessfulServiceCiTest(unittest.TestCase):
         services = [f"openbank-svc-{i}" for i in range(8)]
         barrier = threading.Barrier(len(services), timeout=5)
 
-        def push_might(service, _sha, *, deadline=None):
+        def push_might(service, _sha, _tip, *, deadline=None):
             barrier.wait()  # deadlocks (BrokenBarrierError) if the probes run serially
             return service != "openbank-svc-1"
 
@@ -503,6 +518,9 @@ class ResolveReconcileSourceTest(unittest.TestCase):
         }
 
     def test_push_prefilter_skips_inert_changes_and_keeps_unknown_inputs(self):
+        scope = patch.object(MODULE, "_run_scope_parent", return_value="a" * 40)
+        scope.start()
+        self.addCleanup(scope.stop)
         parent = subprocess.CompletedProcess(
             args=[], returncode=0, stdout=f"{'a' * 40}\n", stderr=""
         )
@@ -513,7 +531,7 @@ class ResolveReconcileSourceTest(unittest.TestCase):
             patch.object(MODULE.subprocess, "run", side_effect=[parent, docs]),
             patch.object(MODULE, "_tree_equivalent", return_value=True) as equivalent,
         ):
-            self.assertFalse(MODULE._push_might_build_service(SERVICE, self.TIP))
+            self.assertFalse(MODULE._push_might_build_service(SERVICE, self.TIP, self.TIP))
         equivalent.assert_called_once_with(SERVICE, "a" * 40, self.TIP, deadline=None)
 
         workflow = subprocess.CompletedProcess(
@@ -526,7 +544,7 @@ class ResolveReconcileSourceTest(unittest.TestCase):
             patch.object(MODULE.subprocess, "run", side_effect=[parent, workflow]),
             patch.object(MODULE, "_tree_equivalent") as equivalent,
         ):
-            self.assertTrue(MODULE._push_might_build_service(SERVICE, self.TIP))
+            self.assertTrue(MODULE._push_might_build_service(SERVICE, self.TIP, self.TIP))
         equivalent.assert_not_called()
 
         unknown = subprocess.CompletedProcess(
@@ -536,7 +554,7 @@ class ResolveReconcileSourceTest(unittest.TestCase):
             patch.object(MODULE.subprocess, "run", side_effect=[parent, unknown]),
             patch.object(MODULE, "_tree_equivalent", return_value=False),
         ):
-            self.assertTrue(MODULE._push_might_build_service(SERVICE, self.TIP))
+            self.assertTrue(MODULE._push_might_build_service(SERVICE, self.TIP, self.TIP))
 
     def test_batch_reads_jobs_once_for_multiple_reconcile_services(self):
         second_service = "openbank-ledger-service"
