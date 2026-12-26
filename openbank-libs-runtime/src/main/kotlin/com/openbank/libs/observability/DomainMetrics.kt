@@ -316,7 +316,8 @@ class DomainMetrics {
      * "would DENY" population a rollout needs to be empty before flipping.
      *
      * @param action        the `@Authorize(action = ...)` value, e.g. `card.block` — a bounded set
-     * @param outcome       `allow` | `deny` | `pdp_unavailable` | `pdp_unconfigured`
+     * @param outcome       `allow` | `deny` | `pdp_unavailable` | `pdp_unconfigured` |
+     *                      `misconfigured` (the annotation itself cannot be decided on)
      * @param enforced      the `authz.enforce` value in effect for this call. `false` means the
      *                      call PROCEEDED regardless of `outcome`
      * @param principalType `HUMAN` | `AI_AGENT` | `ANONYMOUS` | `unknown` (unknown only when the
@@ -343,7 +344,8 @@ class DomainMetrics {
      *
      * @param action   the `@Authorize(action = ...)` value
      * @param outcome  `required_not_enforced` | `no_approval_store` | `pending_approval` |
-     *                 `approval_satisfied`
+     *                 `approval_satisfied` | `decided_without_person` (accounts were compared, but at
+     *                 least one side carried no person id)
      */
     fun authzFourEyes(action: String, outcome: String) {
         counter("openbank.authz.four_eyes", "action", action, "outcome", outcome)
