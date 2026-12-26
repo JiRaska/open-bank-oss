@@ -41,7 +41,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: communication-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-communication-service:sandbox-ce7150b5@sha256:882f177e02920ccace20078f7e3318f4ea1d315526f4a4c2315a538111362bb2
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-communication-service:sandbox-8641b08d@sha256:c4307ebb891ec626caad84d738f10e2fdc77f0cc6fbf158676dbaa421ab1ba60
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

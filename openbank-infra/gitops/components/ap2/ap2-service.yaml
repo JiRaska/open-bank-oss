@@ -50,7 +50,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: ap2-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-ap2-service:sandbox-ce7150b5@sha256:454cae3af4c86cf9cd7227a8c372a2d6b50a055cb99cfb32a8e5d296e3fdade8
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-ap2-service:sandbox-8641b08d@sha256:9aef78aa20ba176e0f1b3baa910d14c84c228583031803cd269db4fc90f6edb2
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

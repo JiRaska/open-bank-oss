@@ -50,7 +50,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: billing-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-billing-service:sandbox-40eefcae@sha256:7c34a37fd073fca7efa18fa43d1cdafd3ea717100af72c8b27aff4d10078d887
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-billing-service:sandbox-8641b08d@sha256:fd4a750116b03203a521408e10270e12e958636aadfeb0e7c91333903020ed6b
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
