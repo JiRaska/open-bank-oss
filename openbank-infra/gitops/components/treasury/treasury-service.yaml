@@ -52,7 +52,7 @@ spec:
           # First build lands via auto-deploy on the merge that adds openbank-treasury-service to
           # ALL_SERVICES; the auto-deploy gitops PR rewrites this pin to the built sha. Until then
           # the tag is the declared placeholder (fleet-attestation-placeholders.txt).
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-treasury-service:sandbox-ce7150b5@sha256:c69ecaaa35458de3d52e5ac6b6f1effde541d78c9bc2397fe4b901dcee3ee644
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-treasury-service:sandbox-03e899e5@sha256:49c07b98a2ff2e563386fb38e62c3837015274a5be17d739f9c50f003210b2ab
           imagePullPolicy: IfNotPresent
           ports:
             # HTTP 8160 and management 8090 — both read off the service's own application.yaml
