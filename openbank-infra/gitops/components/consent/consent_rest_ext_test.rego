@@ -218,3 +218,27 @@ test_edge_denied_entirely_on_consent_validate if {
 		"resource": marketing_resource,
 	}
 }
+
+# --- #15016: psd2-service's own identity runs the third-party consent ceremony ---
+
+psd2 := {"service_account": true, "client_id": "openbank-psd2", "type": "HUMAN", "id": "service-account-openbank-psd2", "roles": ["ROLE_API"]}
+
+test_psd2_runs_the_consent_ceremony if {
+	every action in {"consent.read", "consent.validate", "consent.grant", "consent.revoke", "consent.activate", "consent.reject"} {
+		"service-consent-psd2" in allowed_reasons with input as {"principal": psd2, "action": action, "resource": other_resource}
+	}
+}
+
+test_psd2_denied_every_other_consent_action if {
+	every action in {"consent.list", "consent.approval.decide", "suppression.manage", "suppression.read"} {
+		count(allowed_reasons) == 0 with input as {"principal": psd2, "action": action, "resource": other_resource}
+	}
+}
+
+test_psd2_name_without_the_machine_marker_denied if {
+	every p in [object.union(psd2, {"service_account": false}), object.remove(psd2, ["service_account", "client_id"]), object.union(psd2, {"client_id": "openbank-edge"})] {
+		every action in {"consent.grant", "consent.activate"} {
+			not "service-consent-psd2" in allowed_reasons with input as {"principal": p, "action": action, "resource": other_resource}
+		}
+	}
+}
