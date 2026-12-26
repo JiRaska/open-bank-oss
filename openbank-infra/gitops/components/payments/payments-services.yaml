@@ -192,6 +192,9 @@ spec:
             # factoring gets a retryable 503. Change a pair only while no factoring accounting work is pending.
             - name: OPENBANK_TRANSACTION_RECORD_ONLY_FACTORING_BINDINGS
               value: "CREDIT:b0000000-0000-0000-0000-000000000001,DEBIT:b0000000-0000-0000-0000-000000000002"
+            # #15759: books refunds of unauthorised payments. Off: staff pay them (MANUAL_DUE).
+            - name: DISPUTE_REFUND_BOOKING_ENABLED
+              value: "false"
             # OPA sidecar is deployed (ADR-0034 Phase 5, issue #266). AUTHZ_ENFORCE=true
             # enables the @Authorize HTTP interceptor to enforce decisions from
             # data.openbank.rest.allow. RBAC via OIDC remains the outer gate; OPA is the
@@ -870,7 +873,7 @@ spec:
         - name: domestic-payment
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-domestic-payment:sandbox-ce7150b5@sha256:d6c689fa3b631b49990660a2a1ff8accd95ac1e50eb309bc2b10a13cd1abbe77
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-domestic-payment:sandbox-9ef03d78@sha256:7dff32177928dc9f0a55ea4fb4ce0c1c693037be433986390fc8db1b8483a79f
 
           imagePullPolicy: IfNotPresent
           ports:

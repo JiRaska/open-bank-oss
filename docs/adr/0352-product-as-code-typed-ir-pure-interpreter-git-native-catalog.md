@@ -371,6 +371,9 @@ Recorded when phase 1 landed (#13608), so the text matches what the IR v1 schema
 - The bit-exact characterisation test in `openbank-libs-finance` (generated inputs) does **not**
   discharge section 10: golden data exported from the running interest-service remains a
   precondition of the phase-3 interest switch.
+  `RecordedInterestGoldenTest` in interest-service now holds the IR to 671 accruals and 14
+  capitalisations the sandbox service recorded up to 2026-12-24. They cover CZK, one rate and ACT/365;
+  any other currency, rate type or day count needs its own export before it switches.
 
 ## Alternatives considered
 

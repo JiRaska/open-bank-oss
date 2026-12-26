@@ -126,6 +126,10 @@ def make_fixture(repo: Path, fixture: Path) -> tuple[Path, Path]:
     # Copy source inputs, never live outputs or project-local incremental state.
     shutil.copytree(repo / "build-logic", fixture / "build-logic",
                     ignore=shutil.ignore_patterns("build", ".gradle", ".kotlin"))
+    # build-logic compiles this one libs-domain source (build-logic/build.gradle.kts).
+    secure_xml = "openbank-libs-domain/src/main/kotlin/com/openbank/libs/xml/SecureXml.kt"
+    (fixture / secure_xml).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(repo / secure_xml, fixture / secure_xml)
     catalog = fixture / "openbank-libs/gradle/libs.versions.toml"
     catalog.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(repo / "openbank-libs/gradle/libs.versions.toml", catalog)
