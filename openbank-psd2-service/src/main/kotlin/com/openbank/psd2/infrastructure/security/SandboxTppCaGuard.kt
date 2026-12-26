@@ -15,22 +15,28 @@ import java.util.Optional
 /**
  * The sandbox CA signs synthetic third parties, so whoever trusts it accepts made-up ones. The service
  * refuses to start with it unless a switch allows that, and the gate `demo-only-flags` allows the switch in
- * the sandbox only. `@Startup`, because a lazy bean would check nothing at boot.
+ * the sandbox only. A store that yields no X.509 certificate stops the start too: nothing in it was checked.
+ * Only the files present at the start are read, so a store replaced later is checked at the next start.
+ * `@Startup`, because a lazy bean would check nothing at boot.
  */
 @Startup
 @ApplicationScoped
 class SandboxTppCaGuard(
     @ConfigProperty(name = "quarkus.http.ssl.certificate.trust-store-files") trustStores: Optional<List<String>>,
+    @ConfigProperty(name = "quarkus.http.ssl.certificate.trust-store-file") trustStore: Optional<String>,
     @ConfigProperty(name = "openbank.psd2.sandbox-tpp-ca.enabled", defaultValue = "false") allowed: Boolean,
 ) {
     init {
-        val sandbox = trustStores.orElse(emptyList()).filter { holdsSandboxCa(Path.of(it.trim())) }
+        val stores = trustStores.orElse(emptyList()) + listOfNotNull(trustStore.orElse(null))
+        val sandbox = stores.filter { holdsSandboxCa(Path.of(it.trim())) }
         check(allowed || sandbox.isEmpty()) { "The TPP trust store holds the sandbox CA: $sandbox" }
     }
 
-    private fun holdsSandboxCa(file: Path): Boolean = Files.newInputStream(file).use { input ->
-        CertificateFactory.getInstance("X.509").generateCertificates(input)
-            .any { SANDBOX_CA in (it as X509Certificate).subjectX500Principal.name }
+    private fun holdsSandboxCa(file: Path): Boolean {
+        val x509 = CertificateFactory.getInstance("X.509")
+        val issuers = Files.newInputStream(file).use { x509.generateCertificates(it) }
+        check(issuers.isNotEmpty()) { "The TPP trust store $file holds no X.509 certificate" }
+        return issuers.any { SANDBOX_CA in (it as X509Certificate).subjectX500Principal.name }
     }
 
     private companion object {

@@ -23,9 +23,9 @@ class SandboxTppCaGuardTest {
     fun `the sandbox CA stops the service unless it is allowed`() {
         val trust = trustStore("sandbox", sandboxCaName())
 
-        assertThatThrownBy { SandboxTppCaGuard(Optional.of(listOf(trust)), allowed = false) }
+        assertThatThrownBy { guard(listOf(trust)) }
             .isInstanceOf(IllegalStateException::class.java)
-        assertThatCode { SandboxTppCaGuard(Optional.of(listOf(trust)), allowed = true) }.doesNotThrowAnyException()
+        assertThatCode { guard(listOf(trust), allowed = true) }.doesNotThrowAnyException()
     }
 
     @Test
@@ -34,7 +34,7 @@ class SandboxTppCaGuardTest {
         val stores = listOf(trustStore("other", "Some QTSP"), trustStore("sandbox", sandboxCaName()))
         Files.writeString(both, stores.joinToString("") { Files.readString(Path.of(it)) })
 
-        assertThatThrownBy { SandboxTppCaGuard(Optional.of(listOf("$both")), allowed = false) }
+        assertThatThrownBy { guard(listOf("$both")) }
             .isInstanceOf(IllegalStateException::class.java)
     }
 
@@ -42,11 +42,34 @@ class SandboxTppCaGuardTest {
     fun `another issuer, or none, needs no permission`() {
         val trust = trustStore("other", "Some QTSP")
 
-        assertThatCode { SandboxTppCaGuard(Optional.of(listOf(trust)), allowed = false) }.doesNotThrowAnyException()
-        assertThatCode { SandboxTppCaGuard(Optional.empty(), allowed = false) }.doesNotThrowAnyException()
+        assertThatCode { guard(listOf(trust)) }.doesNotThrowAnyException()
+        assertThatCode { guard() }.doesNotThrowAnyException()
     }
 
-    /** Read from the deployed manifest, so renaming the CA there cannot switch the guard off unnoticed. */
+    @Test
+    fun `it is found in a single trust store file too`() {
+        val trust = trustStore("sandbox", sandboxCaName())
+
+        assertThatThrownBy { guard(single = trust) }.isInstanceOf(IllegalStateException::class.java)
+        assertThatCode { guard(single = trust, allowed = true) }.doesNotThrowAnyException()
+    }
+
+    @Test
+    fun `a store that cannot be checked stops the service, allowed or not`() {
+        val empty = Files.writeString(dir.resolve("empty.pem"), "").toString()
+        trustStore("sandbox", sandboxCaName())
+        val keyStore = dir.resolve("sandbox.p12").toString()
+
+        listOf(empty, keyStore, dir.resolve("missing.pem").toString()).forEach { store ->
+            assertThatThrownBy { guard(listOf(store), allowed = true) }.describedAs(store)
+                .isInstanceOf(Exception::class.java)
+        }
+    }
+
+    private fun guard(stores: List<String>? = null, single: String? = null, allowed: Boolean = false) =
+        SandboxTppCaGuard(Optional.ofNullable(stores), Optional.ofNullable(single), allowed)
+
+    /** Read from the deployed manifest, so this test notices a CA renamed there whenever it runs. */
     private fun sandboxCaName(): String {
         val manifest = generateSequence(Path.of("").toAbsolutePath()) { it.parent }
             .map { it.resolve("openbank-infra/gitops/components/psd2-service/psd2-tls.yaml") }

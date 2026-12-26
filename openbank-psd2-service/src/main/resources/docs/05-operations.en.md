@@ -45,6 +45,8 @@ Management interface is enabled on a separate port (`quarkus.management.port=808
 | `openbank.outbox.poll-interval` / `initial-delay` | `5s` / `5s` | outbox dispatcher cadence |
 | `BUILD_TIME` / `GIT_COMMIT` | `unknown` | build provenance surfaced in `/api/v1/info` |
 
+**TPP trust store:** An issuer added to or removed from the trust store takes effect only after a restart; the server certificate is reloaded hourly.
+
 Resilience knobs live under `openbank.resilience.{circuit-breaker,retry,timeout}` and the topic mapping under `mp.messaging.outgoing.psd2-events-out` (topic `openbank.psd2.events`, String serializers).
 
 Security response headers are set globally (`X-Content-Type-Options`, `X-Frame-Options: DENY`, CSP `default-src 'self'`, HSTS, `Referrer-Policy`, `Permissions-Policy`). CORS is restricted to `http://localhost:3000` with the Open Banking header allowlist (`Consent-ID`, `Idempotency-Key`, `TPP-*`, …).

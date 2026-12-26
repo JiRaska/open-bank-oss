@@ -66,6 +66,7 @@ spec:
             # The trust store above holds the CA of synthetic TPPs; without this the service refuses to start.
             - name: OPENBANK_PSD2_SANDBOX_TPP_CA_ENABLED
               value: "true"
+            # Reloads the server certificate only; a changed trust store needs a restart.
             - name: QUARKUS_HTTP_SSL_CERTIFICATE_RELOAD_PERIOD
               value: 1h
             # With a certificate set, keep plain 8107 for the probes and the sandbox surface.

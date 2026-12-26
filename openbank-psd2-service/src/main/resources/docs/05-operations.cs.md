@@ -45,6 +45,8 @@ Management rozhraní je zapnuté na samostatném portu (`quarkus.management.port
 | `openbank.outbox.poll-interval` / `initial-delay` | `5s` / `5s` | kadence dispatcheru outboxu |
 | `BUILD_TIME` / `GIT_COMMIT` | `unknown` | build provenance vystavená na `/api/v1/info` |
 
+**Úložiště důvěry pro TPP:** Vydavatel přidaný do úložiště důvěry nebo z něj odebraný platí až po restartu; certifikát serveru se načítá znovu každou hodinu.
+
 Parametry odolnosti žijí pod `openbank.resilience.{circuit-breaker,retry,timeout}` a mapování topicu pod `mp.messaging.outgoing.psd2-events-out` (topic `openbank.psd2.events`, String serializery).
 
 Bezpečnostní response hlavičky jsou nastaveny globálně (`X-Content-Type-Options`, `X-Frame-Options: DENY`, CSP `default-src 'self'`, HSTS, `Referrer-Policy`, `Permissions-Policy`). CORS je omezen na `http://localhost:3000` s allowlistem Open Banking hlaviček (`Consent-ID`, `Idempotency-Key`, `TPP-*`, …).
