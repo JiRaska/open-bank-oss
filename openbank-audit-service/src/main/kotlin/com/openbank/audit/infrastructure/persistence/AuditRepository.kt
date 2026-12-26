@@ -394,11 +394,21 @@ class AuditRepository : PanacheRepository<AuditEntryEntity> {
      * true of: an id that never had anything merged into it (the common case, and every non-party
      * aggregate) resolves to just itself, so this is unconditionally correct to call for both
      * callers of this method — the auditor investigator route AND the customer's own access log.
+     *
+     * [eventTypes] narrows the trail in the query, before the page is cut, so a filtered page is
+     * not shorter because of rows the caller is not shown.
      */
-    suspend fun findByAggregateId(aggregateId: String, limit: Int = 100): List<AuditEntry> {
+    suspend fun findByAggregateId(
+        aggregateId: String,
+        limit: Int = 100,
+        eventTypes: Set<String>? = null,
+    ): List<AuditEntry> {
         val ids = if (::mergeIndex.isInitialized) mergeIndex.ancestorsOf(aggregateId) else listOf(aggregateId)
         return Panache.withSession {
-            if (ids.size == 1) {
+            if (eventTypes != null) {
+                find("aggregateId in ?1 AND eventType in ?2 ORDER BY occurredAt DESC", ids, eventTypes)
+                    .page(0, limit).list()
+            } else if (ids.size == 1) {
                 find("aggregateId = ?1 ORDER BY occurredAt DESC", aggregateId).page(0, limit).list()
             } else {
                 find("aggregateId in ?1 ORDER BY occurredAt DESC", ids).page(0, limit).list()

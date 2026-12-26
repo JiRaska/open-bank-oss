@@ -11,8 +11,8 @@ import com.openbank.party.application.port.`in`.ErasePartyCommand
 import com.openbank.party.application.port.`in`.UpdateMarketingConsentCommand
 import com.openbank.party.domain.model.KycStatus
 import com.openbank.party.domain.model.Party
-import com.openbank.party.domain.model.PartyGdprExport
 import com.openbank.party.domain.model.PartyStatus
+import com.openbank.party.domain.model.PartySubjectExport
 import com.openbank.party.domain.model.PartyType
 import io.mockk.coEvery
 import io.mockk.coJustRun
@@ -104,8 +104,8 @@ class PartyResourceAuditTest {
     fun `exportPartyGdpr emits a party_gdpr-export audit event with the actor and subject`(): Unit = runBlocking {
         val events = mutableListOf<AuditEvent>()
         val res = resource(events)
-        coEvery { res.partyUseCase.exportPartyData(partyId) } returns
-            PartyGdprExport(sampleParty(), emptyList(), now)
+        coEvery { res.partyUseCase.exportSubjectData(partyId) } returns
+            PartySubjectExport(sampleParty(), emptyList(), emptyList(), null, now)
 
         res.exportPartyGdpr(partyId, null)
 
@@ -137,8 +137,8 @@ class PartyResourceAuditTest {
             }
         }
         coEvery { res.partyUseCase.getPartyKeycloakSub(partyId) } returns "somebody-else"
-        coEvery { res.partyUseCase.exportPartyData(partyId) } returns
-            PartyGdprExport(sampleParty(), emptyList(), now)
+        coEvery { res.partyUseCase.exportSubjectData(partyId) } returns
+            PartySubjectExport(sampleParty(), emptyList(), emptyList(), null, now)
 
         val response = res.exportPartyGdpr(partyId, null)
 
@@ -154,7 +154,7 @@ class PartyResourceAuditTest {
     fun `exportPartyGdpr does not emit an audit event when the subject fetch fails`(): Unit = runBlocking {
         val events = mutableListOf<AuditEvent>()
         val res = resource(events)
-        coEvery { res.partyUseCase.exportPartyData(partyId) } throws RuntimeException("not found")
+        coEvery { res.partyUseCase.exportSubjectData(partyId) } throws RuntimeException("not found")
 
         runCatching { res.exportPartyGdpr(partyId, null) }
 

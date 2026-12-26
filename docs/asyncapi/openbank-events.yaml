@@ -321,6 +321,8 @@ channels:
     messages:
       PartyPiiRevealed:
         $ref: '#/components/messages/PartyPiiRevealed'
+      PartyFullRecordExported:
+        $ref: '#/components/messages/PartyFullRecordExported'
 
   consent-events:
     address: openbank.consent.events
@@ -877,6 +879,13 @@ components:
       contentType: application/json
       payload:
         $ref: '#/components/schemas/PartyPiiRevealedPayload'
+
+    PartyFullRecordExported:
+      name: PartyFullRecordExported
+      description: Staff read of a complete party record after a second approval. Contains no record values.
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/PartyFullRecordExportedPayload'
 
     ConsentEvent:
       name: ConsentEvent
@@ -1875,6 +1884,44 @@ components:
         reason:
           type: string
           enum: [KYC_REVIEW, CUSTOMER_SUPPORT, DATA_CORRECTION]
+        occurredAt:
+          type: string
+          format: date-time
+
+    PartyFullRecordExportedPayload:
+      type: object
+      additionalProperties: false
+      required: [eventId, eventType, partyId, sourceService, actorId, actorType, purpose, caseReference, approvalId, approvedBy, occurredAt]
+      properties:
+        eventId:
+          type: string
+          format: uuid
+        eventType:
+          type: string
+          const: PARTY_FULL_RECORD_EXPORTED
+        partyId:
+          type: string
+          format: uuid
+        sourceService:
+          type: string
+          const: party-service
+        actorId:
+          type: string
+          description: Verified interactive staff subject identifier.
+        actorType:
+          type: string
+          const: HUMAN
+        purpose:
+          type: string
+          enum: [DATA_SUBJECT_REQUEST, SUPERVISORY_AUTHORITY_REQUEST, COMPLAINT_OR_DISPUTE, DATA_PROTECTION_REVIEW]
+        caseReference:
+          type: string
+          pattern: '^[A-Z]{2,8}-[0-9]{1,8}$'
+        approvalId:
+          type: string
+        approvedBy:
+          type: string
+          description: Username of the second person.
         occurredAt:
           type: string
           format: date-time

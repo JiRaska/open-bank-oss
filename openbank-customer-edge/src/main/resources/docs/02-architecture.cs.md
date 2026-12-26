@@ -149,7 +149,7 @@ Dotaz se vzdá po jedné sekundě. Když selže, požadavek pokračuje a roste `
 
 ## Delegované akce nad kartou se ptají na capability té akce (ADR-0375 D7)
 
-Ke sdílené kartě se chodí přes `mayControlCard(id, party, capability)`: držitel a majitel účtu
+Ke sdílené kartě se chodí přes `cardAccess(id, party, capability)`: držitel a majitel účtu
 projdou rovnou, kdokoli jiný potřebuje ACTIVE delegaci nesoucí capability **té konkrétní akce**.
 Na kterou capability se která akce ptá, je celá ta kontrola — a dřív to byla pro všechno stejná:
 

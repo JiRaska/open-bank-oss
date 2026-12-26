@@ -285,3 +285,9 @@ caller without a bearer token. Resource role checks and OPA authorization remain
 `AuditListenerAuthParityIT` reads the production HTTP-auth configuration and checks both
 listeners with real certificates and signed bearer tokens. Its policy mode is advisory to
 isolate listener identity; `AuditAuthzWiringIT` separately exercises enforced OPA decisions.
+
+### Customer's own log
+
+`GET /api/v1/audit/customer/{partyId}` returns categories from an allowlist of event types
+(`CustomerAccessLogView`). The filter runs in the query, before the page is cut. The actor and the recording system are the same in
+every row. Residual: the times of the customer's own actions are shown.

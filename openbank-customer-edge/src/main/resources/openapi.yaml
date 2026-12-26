@@ -83,7 +83,9 @@ info:
   # answers (409, and payeeVerification/scaLinking on 403) on the SEPA routes and proposal approval.
   # 1.112.0 -> 1.113.0: additive — the 403 code SERVICE_NOT_AVAILABLE on any route.
   # 1.113.0 -> 1.114.0: additive — public GET /app/version-policy.
-  version: 1.114.0
+  # 1.114.0 -> 1.115.0: additive — the access log lists neutral categories; the Art. 15 export
+  # describes the customer's own data; GET /kyc and /profile carry the overall state and nextStep.
+  version: 1.115.0
   description: >-
     Customer-facing edge proxy (ADR-0065). Single internet-facing entry point for the
     retail customer app. Validates JWTs from the openbank-customers Keycloak realm,
@@ -2059,7 +2061,7 @@ paths:
         - customerOidc: [accounts:read]
       responses:
         '200':
-          description: Access-log entries for the caller's party (event metadata only)
+          description: The caller's own actions and product events by neutral category, newest first
           content:
             application/json:
               schema:
@@ -2072,12 +2074,10 @@ paths:
       tags: [Privacy]
       summary: The caller's own GDPR Art. 15 subject-access export
       description: >
-        The full PII set the bank holds for the caller, aggregated by party-service across
-        party, KYC and card records (ADR-0118 §6). Party-scoped by the caller's own token —
-        there is no path or query parameter, so a customer can only ever export their own
-        record. Distinct from /privacy/portability-export: Art. 15 is the right of ACCESS and
-        reaches data held under every lawful basis, including Art. 6(1)(c) legal-obligation
-        KYC/AML fields that Art. 20 must exclude.
+        The caller's own data as party-service exports it: party record, identity-document
+        metadata, their declaration and their cards (ADR-0118 §6). Party-scoped by the caller's own
+        token — there is no path or query parameter. Distinct from
+        /privacy/portability-export, which adds accounts and transactions.
       operationId: gdprExport
       security:
         - customerOidc: [accounts:read]
@@ -3804,36 +3804,45 @@ paths:
   /kyc:
     get:
       tags: [KYC]
-      summary: The caller's own KYC case status (party-scoped, projected)
+      summary: The caller's own verification state
       description: >-
-        Bespoke alias over kyc-service's `GET /cases/party/{partyId}` — there is no bare
-        `/kyc` route upstream. Internal-only fields (risk level, due-diligence tier, notes,
-        assignee) are deliberately dropped. Fails soft: no case, or kyc-service unreachable,
-        both return `{"status": "NONE", "checks": []}` rather than an error.
+        One overall state for the whole verification. The bank does not list its individual checks
+        here. Without a case the answer is
+        `{"status": "NONE", "nextStep": "START_VERIFICATION", "checks": []}`.
       operationId: getKycStatus
       security:
         - customerOidc: [accounts:read]
       responses:
         '200':
-          description: KYC status and checks (always 200 — fail-soft)
+          description: Verification state
           content:
             application/json:
               schema:
                 type: object
-                required: [status, checks]
+                required: [status, nextStep, checks]
                 properties:
                   status:
                     type: string
                     enum: [NONE, OPEN, DOCUMENTS_REQUIRED, UNDER_REVIEW, APPROVED, REJECTED, EXPIRED]
-                  verifiedAt: {type: string, format: date-time, description: Present only once the case has been reviewed}
+                    description: >-
+                      One overall verification state. OPEN and REJECTED are no longer returned.
+                  nextStep:
+                    type: string
+                    enum: [START_VERIFICATION, PROVIDE_DOCUMENTS, WAIT, CONTACT_BANK, NONE]
+                    description: What the customer does next.
+                  verifiedAt: {type: string, format: date-time, deprecated: true, description: No longer returned.}
                   checks:
                     type: array
+                    description: Always empty; kept for older clients.
                     items:
                       type: object
                       properties:
                         type: {type: string, enum: [IDENTITY, ADDRESS, PEP_SCREENING, SANCTIONS_SCREENING, ADVERSE_MEDIA]}
                         status: {type: string, enum: [PENDING, PASSED, FAILED, MANUAL_REVIEW]}
                         performedAt: {type: string, format: date-time}
+        '503':
+          description: >-
+            The state could not be read; try again later.
 
   /mcp/connections:
     get:
@@ -6652,6 +6661,7 @@ paths:
                         legalName: { type: string, nullable: true }
                         status: { type: string, nullable: true }
                         kycStatus: { type: string, nullable: true }
+                        nextStep: { type: string, nullable: true, description: What the customer does next; null when there is nothing to do. }
                         hasProducts: { type: boolean }
                         registrationNumber: { type: string, nullable: true }
                         registrationCountry: { type: string, nullable: true }
@@ -9117,18 +9127,21 @@ components:
         truthful: {type: boolean}
         riskFactors:
           type: array
+          deprecated: true
+          description: Computed from the answers in this declaration when it was made.
           items:
             type: string
             enum: [PEP, US_PERSON, CASH_INTENSIVE, HIGH_RISK_COUNTRY, HIGH_TURNOVER]
-        eddRequired: {type: boolean}
+        eddRequired: {type: boolean, deprecated: true}
         reviewStatus:
           type: string
+          deprecated: true
           enum: [STANDARD, ENHANCED_DUE_DILIGENCE]
           description: ENHANCED_DUE_DILIGENCE — tell the customer the account needs a check.
-        pepFlag: {type: boolean}
+        pepFlag: {type: boolean, deprecated: true, description: The same answer as pep.isPep}
         pepCategory: {type: string, nullable: true}
-        fatcaStatus: {type: string, enum: [US_PERSON, NON_US]}
-        crsStatus: {type: string, enum: [REPORTABLE, NON_REPORTABLE]}
+        fatcaStatus: {type: string, enum: [US_PERSON, NON_US], deprecated: true}
+        crsStatus: {type: string, enum: [REPORTABLE, NON_REPORTABLE], deprecated: true}
 
     BusinessQuestionnaire:
       type: object
@@ -9819,10 +9832,11 @@ components:
           type: integer
     AccessLogEntry:
       type: object
-      description: One audit event whose aggregate is the caller's party (metadata only,
-        no event payload — audit-service's customer-facing privacy projection).
+      description: One entry of the caller's own log. Only the category and the time vary.
       properties:
-        eventType: {type: string}
+        eventType:
+          type: string
+          description: Neutral category, for example PROFILE, CONSENT, ACCOUNT, PAYMENT.
         aggregateType: {type: string}
         actorType: {type: string, nullable: true}
         sourceService: {type: string}
@@ -10234,6 +10248,12 @@ components:
         kycStatus:
           type: string
           enum: [NOT_STARTED, IN_PROGRESS, APPROVED, REJECTED, EXPIRED]
+          description: >-
+            One overall verification state. REJECTED is no longer returned.
+        nextStep:
+          type: string
+          enum: [CONTACT_BANK]
+          description: What the customer does next; absent when there is nothing to do.
         address:
           $ref: '#/components/schemas/ProfileAddress'
         createdAt:
@@ -10242,6 +10262,8 @@ components:
         updatedAt:
           type: string
           format: date-time
+          deprecated: true
+          description: No longer returned.
         consentGdpr:
           type: boolean
           nullable: true
@@ -10859,8 +10881,8 @@ components:
       type: object
       properties:
         id: {type: string, format: uuid}
-        partyId: {type: string, format: uuid}
-        accountId: {type: string, format: uuid}
+        partyId: {type: string, format: uuid, description: Absent on a card that is only shared with the caller.}
+        accountId: {type: string, format: uuid, description: Absent on a card that is only shared with the caller.}
         productCode: {type: string, example: CURRENT_CZK}
         cardType: {type: string, enum: [VIRTUAL, SINGLE_USE, PHYSICAL]}
         network: {type: string, enum: [VISA, MASTERCARD]}
@@ -10873,10 +10895,32 @@ components:
         monthlyLimitMinorUnits: {type: integer, format: int64}
         currency: {type: string, example: CZK}
         activatedAt: {type: string, format: date-time, nullable: true}
-        blockedAt: {type: string, format: date-time, nullable: true}
-        blockedReason: {type: string, nullable: true}
+        blockedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Present together with `blockedReason`, otherwise null.
+        blockedReason:
+          type: string
+          nullable: true
+          description: LOST_OR_STOLEN or CUSTOMER_REQUEST when the customer blocked the card, otherwise null.
+        closedReason:
+          type: string
+          nullable: true
+          description: >-
+            SINGLE_USE_CONSUMED or VALIDITY_EXPIRED when the card reached its end of life, LOST_OR_STOLEN or
+            CUSTOMER_CANCEL when the customer closed it, otherwise null.
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: SINGLE_USE only. When the card stops being usable even if never used.
         createdAt: {type: string, format: date-time}
-        updatedAt: {type: string, format: date-time}
+        updatedAt:
+          type: string
+          format: date-time
+          deprecated: true
+          description: No longer sent.
         contactlessEnabled: {type: boolean}
         onlineEnabled: {type: boolean}
         atmEnabled: {type: boolean}

@@ -26,11 +26,11 @@ party-service drží identitu zákazníka (PII) a životní cyklus KYC/AML, tak�
 
 | Právo | Aplikace |
 |---|---|
-| Přístup (čl. 15) | `GET /api/v1/parties/{id}` vrací plný záznam subjektu |
+| Přístup (čl. 15) | `GET /api/v1/parties/{id}/gdpr-export` vrací vlastní údaje subjektu, po oddílech podle výčtu povolených polí. Oprávnění pracovníci čtou úplný záznam na `/gdpr-export/full` s účelem, číslem případu a schválením druhého administrátora nebo DPO na `/full-record-approvals` (audit `PARTY_FULL_RECORD_EXPORTED`); oba pracovní účty musí mít v tokenu ověřenou osobu |
 | Oprava (čl. 16) | `PATCH /api/v1/parties/{id}` (auditováno přes event) |
 | Výmaz (čl. 17) | `DELETE /api/v1/parties/{id}` — anonymizuje PII, zachová nekorelovatelný tombstone e-mail, nastaví `status=CLOSED`, emituje `PARTY_ERASED`. *Fakt* vztahu je zachován pro AML, kde je výmaz přebit |
 | Omezení (čl. 18) | `status=SUSPENDED` |
-| Přenositelnost (čl. 20) | strukturované JSON přes `GET /parties/{id}` (export nástroje TBD) |
+| Přenositelnost (čl. 20) | `GET /api/v1/parties/{id}/gdpr-portability-export` (ADR-0204); pole party a dokumentů vycházejí ze stejného výčtu; účty, transakce nebo karty, které se nepodařilo načíst, jsou null a uvedené v `missingSections`; `limitNotice` je vyplněn, když export obsahuje 50 účtů nebo 200 transakcí jednoho účtu, tedy nejvíc, kolik pojme |
 | Námitka (čl. 21) | `marketing_consent=false` |
 
 ### Minimalizace dat

@@ -33,10 +33,11 @@ import com.openbank.party.domain.model.DocumentType
 import com.openbank.party.domain.model.KycStatus
 import com.openbank.party.domain.model.Party
 import com.openbank.party.domain.model.PartyClassification
-import com.openbank.party.domain.model.PartyGdprExport
 import com.openbank.party.domain.model.PartyStatus
 import com.openbank.party.domain.model.PartyType
 import com.openbank.party.domain.model.Payee
+import com.openbank.party.domain.model.customerKycStatus
+import com.openbank.party.domain.model.subjectView
 import io.quarkus.security.Authenticated
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
@@ -407,7 +408,7 @@ class PartyResource {
     @GET
     @Path("/{id}/gdpr-export")
     @Authenticated
-    @Operation(summary = "Export all PII held for a party — GDPR Art. 15 Right of Access (ADR-0118)")
+    @Operation(summary = "The subject's own data — GDPR Art. 15 Right of Access (ADR-0118)")
     suspend fun exportPartyGdpr(
         @PathParam("id") id: UUID,
         @HeaderParam(CUSTOMER_PARTY_HEADER) partyHeader: String?,
@@ -418,7 +419,9 @@ class PartyResource {
         val byStaffOrSubject = isAdmin || isDpo || isSelf
         val viaEdge = !byStaffOrSubject && edgeActsForSubject(partyHeader, id)
         if (!byStaffOrSubject && !viaEdge) return Response.status(Response.Status.FORBIDDEN).build()
-        val export = partyUseCase.exportPartyData(id)
+        // The same document whoever fetches it: a DPO who answers a request hands over exactly what
+        // the subject would download. The complete record is on PartyStaffExportResource.
+        val export = partyUseCase.exportSubjectData(id)
         // ADR-0118 / ADR-0086: a subject-access read exposes the full PII set — audit the
         // access itself (Art. 30). Emitted only after a successful fetch; a 404 (party not
         // found) throws before this line, so no SUCCESS event is recorded for a miss.
@@ -558,7 +561,7 @@ class PartyResource {
         val sub = jwt?.subject ?: return Response.status(401).build()
         val party = partyUseCase.getMyParty(sub)
             ?: return Response.status(404).entity(mapOf("code" to "NOT_REGISTERED")).build()
-        return Response.ok(party.toResponse()).build()
+        return Response.ok(party.toSubjectProfile()).build()
     }
 
     @POST
@@ -587,9 +590,9 @@ class PartyResource {
             ),
         )
         return if (isNew) {
-            Response.created(URI.create("/api/v1/parties/${party.id}")).entity(party.toResponse()).build()
+            Response.created(URI.create("/api/v1/parties/${party.id}")).entity(party.toSubjectProfile()).build()
         } else {
-            Response.ok(party.toResponse()).header("X-Resumed", "true").build()
+            Response.ok(party.toSubjectProfile()).header("X-Resumed", "true").build()
         }
     }
 
@@ -935,53 +938,17 @@ fun Party.toResponse() = mapOf(
     "crsStatus" to crsStatus.takeIf { amlProfileDeclared },
 )
 
-fun PartyGdprExport.toResponse() = mapOf(
-    "subject" to mapOf(
-        "id" to party.id,
-        "partyType" to party.partyType,
-        "classification" to party.classification,
-        "status" to party.status,
-        "legalName" to party.legalName,
-        "tradingName" to party.tradingName,
-        "dateOfBirth" to party.dateOfBirth,
-        "nationality" to party.nationality,
-        "taxId" to party.taxId,
-        "registrationNumber" to party.registrationNumber,
-        "email" to party.email,
-        "phone" to party.phone,
-        "address" to party.address,
-        "kycStatus" to party.kycStatus,
-        "amlStatus" to party.amlStatus,
-        "createdAt" to party.createdAt,
-        "updatedAt" to party.updatedAt,
-        // Consent state is PII the subject agreed to/withheld — belongs in an Art 15 access
-        // export same as everything else here. Gap pre-dates this PR (never wired in when
-        // consentGdpr/consentMarketing were added) — closing it now since it's adjacent.
-        "consentGdpr" to party.consentGdpr,
-        "consentCapturedAt" to party.consentCapturedAt,
-        "consentMarketing" to party.consentMarketing,
-        "consentMarketingUpdatedAt" to party.consentMarketingUpdatedAt,
-    ),
-    "documents" to documents.map {
-        mapOf(
-            "documentType" to it.documentType,
-            "documentNumber" to it.documentNumber,
-            "issuingCountry" to it.issuingCountry,
-            "expiryDate" to it.expiryDate,
-            "verifiedAt" to it.verifiedAt,
-            "createdAt" to it.createdAt,
-        )
-    },
-    "kyc" to kycData,
-    "cards" to cardData,
-    "exportedAt" to exportedAt,
-    "scope" to GDPR_EXPORT_SCOPE,
-)
+/**
+ * The party record for the person themselves: the fields in [SUBJECT_PROFILE_FIELDS].
+ */
+internal fun Party.toSubjectProfile(): Map<String, Any?> = toResponse().filterKeys { it in SUBJECT_PROFILE_FIELDS } +
+    mapOf("kycStatus" to customerKycStatus, "address" to address?.subjectView())
 
-private const val GDPR_EXPORT_SCOPE =
-    "party-service direct PII and identity-document metadata. KYC PII (kyc-service) and " +
-        "card PII (card-issuance-service) are held by those services; aggregating them into this " +
-        "subject-access response is a tracked follow-up (ADR-0118 §6)."
+private val SUBJECT_PROFILE_FIELDS = setOf(
+    "id", "partyType", "status", "legalName", "tradingName", "email", "phone",
+    "registrationNumber", "registrationCountry", "legalForm", "address", "createdAt",
+    "consentGdpr", "consentCapturedAt", "consentMarketing", "consentMarketingUpdatedAt", "mergedIntoPartyId",
+)
 
 /** Address-book hashes to match. See PhoneDirectory for what the hashing does and does not buy. */
 data class DirectoryLookupRequest(

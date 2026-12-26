@@ -25,6 +25,10 @@ ADR-0214 D3 evidence bundle (#11900): every entry the chain holds about one aggr
 - What it proves: each row is unaltered. What it does not: that no row was deleted or re-ordered — that is the full walk at `GET /api/v1/audit/integrity`.
 - An aggregate with no history returns an empty bundle (200), not 404.
 
+### `GET /api/v1/audit/customer/{partyId}`
+
+The customer's own log, read through customer-edge only. Rows come from an allowlist of event types (`CustomerAccessLogView`), each shown as a neutral category with its time. The filter is part of the query. A new event type is absent until it is listed.
+
 ### `GET /api/v1/audit/entries/{aggregateId}`
 
 Retrieve the audit trail for a single aggregate (an account, party, transaction, consent, KYC case, …), most recent first.

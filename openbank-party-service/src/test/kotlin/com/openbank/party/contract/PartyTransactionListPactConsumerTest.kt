@@ -163,9 +163,11 @@ class PartyTransactionListPactConsumerTest {
     @PactTestFor(pactMethod = "postedTransactionForPortability")
     fun `the generated route returns a complete portability transaction`(mockServer: MockServer) {
         assertClientRouteMatchesContract()
-        val accounts = runBlocking { adapterFor(mockServer).fetchAccountsWithTransactions(UUID.fromString(PARTY_ID)) }
+        val accounts = runBlocking {
+            adapterFor(mockServer).fetchAccountsWithTransactions(UUID.fromString(PARTY_ID)).orEmpty()
+        }
         assertThat(accounts).hasSize(1)
-        val transaction = accounts.single().transactions.single()
+        val transaction = accounts.single().transactions.orEmpty().single()
         assertThat(transaction.transactionId).isEqualTo(PORTABILITY_TRANSACTION_ID)
         assertThat(transaction.reference).isEqualTo("TXN-PARTY-PACT-001")
         assertThat(transaction.amount).isEqualTo("100.0")
@@ -200,10 +202,10 @@ class PartyTransactionListPactConsumerTest {
     fun `an account without history has an empty slice`(mockServer: MockServer) {
         assertClientRouteMatchesContract()
         val accounts = runBlocking {
-            adapterFor(mockServer, EMPTY_ACCOUNT_ID).fetchAccountsWithTransactions(UUID.fromString(PARTY_ID))
+            adapterFor(mockServer, EMPTY_ACCOUNT_ID).fetchAccountsWithTransactions(UUID.fromString(PARTY_ID)).orEmpty()
         }
         assertThat(accounts).hasSize(1)
-        assertThat(accounts.single().transactions).isEmpty()
+        assertThat(accounts.single().transactions).isNotNull().isEmpty()
     }
 
     @Pact(consumer = CONSUMER, provider = PROVIDER)

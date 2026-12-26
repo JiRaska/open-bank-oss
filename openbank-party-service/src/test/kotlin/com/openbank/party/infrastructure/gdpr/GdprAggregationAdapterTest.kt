@@ -5,6 +5,7 @@
 package com.openbank.party.infrastructure.gdpr
 
 import com.openbank.party.application.port.out.GdprAggregationAuthException
+import com.openbank.party.domain.model.KycSection
 import com.openbank.party.infrastructure.client.CardServiceRestClient
 import com.openbank.party.infrastructure.client.KycServiceRestClient
 import io.mockk.every
@@ -29,7 +30,7 @@ import java.util.UUID
  * no KYC case and no cards. Both read as a successful, empty export.
  *
  * So the contract has two halves and each needs its own assertion:
- *  - absent (404) or unavailable (5xx, connect failure) → degrade to null/empty, export ships;
+ *  - absent (404) or unavailable (5xx, connect failure) → told apart, and the export ships;
  *  - refused (401/403) → [GdprAggregationAuthException], export must NOT ship.
  */
 class GdprAggregationAdapterTest {
@@ -49,7 +50,7 @@ class GdprAggregationAdapterTest {
         every { kycClient.getCaseByParty(partyId) } returns
             Uni.createFrom().item(mapOf<String, Any?>("status" to "APPROVED", "riskLevel" to "LOW"))
 
-        val result = adapter.fetchKycData(partyId)
+        val result = adapter.fetchKycData(partyId).case
 
         assertThat(result).isNotNull
         assertThat(result!!["status"]).isEqualTo("APPROVED")
@@ -57,25 +58,25 @@ class GdprAggregationAdapterTest {
     }
 
     @Test
-    fun `fetchKycData degrades to null when the party genuinely has no KYC case (404)`(): Unit = runBlocking {
+    fun `fetchKycData says there is no case on 404, not that it is unreadable`(): Unit = runBlocking {
         every { kycClient.getCaseByParty(partyId) } returns failing(404)
 
-        assertThat(adapter.fetchKycData(partyId)).isNull()
+        assertThat(adapter.fetchKycData(partyId)).isEqualTo(KycSection(case = null, readable = true))
     }
 
     @Test
-    fun `fetchKycData degrades to null when kyc-service is unavailable (503)`(): Unit = runBlocking {
+    fun `fetchKycData says the case is unreadable when kyc-service is unavailable (503)`(): Unit = runBlocking {
         every { kycClient.getCaseByParty(partyId) } returns failing(503)
 
-        assertThat(adapter.fetchKycData(partyId)).isNull()
+        assertThat(adapter.fetchKycData(partyId)).isEqualTo(KycSection(case = null, readable = false))
     }
 
     @Test
-    fun `fetchKycData degrades to null when kyc-service is unreachable`(): Unit = runBlocking {
+    fun `fetchKycData says the case is unreadable when kyc-service is unreachable`(): Unit = runBlocking {
         every { kycClient.getCaseByParty(partyId) } returns
             Uni.createFrom().failure(java.net.ConnectException("connection refused"))
 
-        assertThat(adapter.fetchKycData(partyId)).isNull()
+        assertThat(adapter.fetchKycData(partyId)).isEqualTo(KycSection(case = null, readable = false))
     }
 
     @Test
@@ -106,7 +107,7 @@ class GdprAggregationAdapterTest {
         val result = adapter.fetchCardData(partyId)
 
         assertThat(result).hasSize(1)
-        assertThat(result.single()["maskedPan"]).isEqualTo("**** **** **** 1234")
+        assertThat(result.orEmpty().single()["maskedPan"]).isEqualTo("**** **** **** 1234")
     }
 
     @Test
@@ -117,10 +118,10 @@ class GdprAggregationAdapterTest {
     }
 
     @Test
-    fun `fetchCardData degrades to empty when card-issuance-service errors (500)`(): Unit = runBlocking {
+    fun `fetchCardData says the cards are missing when card-issuance-service errors (500)`(): Unit = runBlocking {
         every { cardClient.listByParty(partyId) } returns failing(500)
 
-        assertThat(adapter.fetchCardData(partyId)).isEmpty()
+        assertThat(adapter.fetchCardData(partyId)).isNull()
     }
 
     @Test

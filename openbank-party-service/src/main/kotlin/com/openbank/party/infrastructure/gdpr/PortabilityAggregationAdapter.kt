@@ -9,6 +9,7 @@ import com.openbank.clients.transaction.TransactionClient
 import com.openbank.clients.transaction.TransactionHttpException
 import com.openbank.party.application.port.out.GdprAggregationAuthException
 import com.openbank.party.application.port.out.PortabilityAggregationPort
+import com.openbank.party.domain.model.PartyPortabilityExport
 import com.openbank.party.domain.model.PortabilityAccount
 import com.openbank.party.domain.model.PortabilityCard
 import com.openbank.party.domain.model.PortabilityTransaction
@@ -45,8 +46,8 @@ class PortabilityAggregationAdapter(
     // The single place a transaction-service answer is classified (ADR-0319); never call the raw client.
     private val transactions = TransactionClient(transactionClient)
 
-    override suspend fun fetchAccountsWithTransactions(partyId: UUID): List<PortabilityAccount> =
-        accountClient.listByParty(partyId, ACCOUNT_PAGE_SIZE, null)
+    override suspend fun fetchAccountsWithTransactions(partyId: UUID): List<PortabilityAccount>? =
+        accountClient.listByParty(partyId, PartyPortabilityExport.MAX_ACCOUNTS, null)
             .onFailure().recoverWithUni(recover(ACCOUNTS, partyId, null))
             .awaitSuspending()
             ?.data
@@ -61,10 +62,9 @@ class PortabilityAggregationAdapter(
                     transactions = fetchTransactions(accountId),
                 )
             }
-            ?: emptyList()
 
-    private suspend fun fetchTransactions(accountId: UUID): List<PortabilityTransaction> =
-        transactions.list(accountId, TRANSACTION_PAGE_SIZE, null)
+    private suspend fun fetchTransactions(accountId: UUID): List<PortabilityTransaction>? =
+        transactions.list(accountId, PartyPortabilityExport.MAX_TRANSACTIONS, null)
             .onFailure().recoverWithUni(recover(TRANSACTIONS, accountId, null))
             .awaitSuspending()
             .let { (it as? TransactionCallOutcome.HttpSuccess)?.body }
@@ -87,9 +87,8 @@ class PortabilityAggregationAdapter(
                     reference = tx.referenceNumber,
                 )
             }
-            ?: emptyList()
 
-    override suspend fun fetchCards(partyId: UUID): List<PortabilityCard> = cardClient.listByParty(partyId)
+    override suspend fun fetchCards(partyId: UUID): List<PortabilityCard>? = cardClient.listByParty(partyId)
         .onFailure().recoverWithUni(recover(CARDS, partyId, null))
         .awaitSuspending()
         // The Art. 20 payload keeps only contract-basis card metadata (ADR-0204). maskedPan
@@ -106,7 +105,6 @@ class PortabilityAggregationAdapter(
                 expiryYear = expiry?.substring(YEAR_START, YEAR_END)?.toIntOrNull(),
             )
         }
-        ?: emptyList()
 
     /**
      * Splits a downstream failure into "refused" and "absent or unavailable" — the same shape
@@ -136,8 +134,6 @@ class PortabilityAggregationAdapter(
         private const val ACCOUNTS = "account-service"
         private const val TRANSACTIONS = "transaction-service"
         private const val CARDS = "card-issuance-service"
-        private const val ACCOUNT_PAGE_SIZE = 50
-        private const val TRANSACTION_PAGE_SIZE = 200
         private const val YEAR_START = 0
         private const val YEAR_END = 4
         private const val MONTH_START = 5

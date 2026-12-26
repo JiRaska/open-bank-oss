@@ -12,8 +12,8 @@ import java.time.Instant
  *
  * Scope is consent (Art. 6(1)(a)) and contract (Art. 6(1)(b)) data ONLY — the ADR's D1 filter.
  * KYC/AML due-diligence fields, risk ratings, PEP flags and sanctions-screening state are all
- * Art. 6(1)(c) legal-obligation data and are excluded by construction: this model has no field
- * that could carry them, which is why kyc-service is not consulted for this export at all.
+ * Art. 6(1)(c) legal-obligation data. kyc-service is not consulted for this export at all, and
+ * [party] and [documents] are written through the [subjectView] allowlists, never as whole models.
  *
  * Contents and their basis:
  *  - [party] + [documents] — subject-provided identity data, Art. 6(1)(b) contract.
@@ -31,19 +31,50 @@ import java.time.Instant
 data class PartyPortabilityExport(
     val party: Party,
     val documents: List<PartyDocument>,
-    val accounts: List<PortabilityAccount>,
-    val cards: List<PortabilityCard>,
+    /** Null when the accounts could not be read. */
+    val accounts: List<PortabilityAccount>?,
+    /** Null when the cards could not be read. */
+    val cards: List<PortabilityCard>?,
     val exportedAt: Instant,
 ) {
+    /** The sections that are null because they could not be read, not because there is nothing. */
+    val missingSections: List<String>
+        get() = listOfNotNull(
+            "accounts".takeIf { accounts == null },
+            "transactions".takeIf { accounts?.any { it.transactions == null } == true },
+            "cards".takeIf { cards == null },
+        )
+
+    /** Set only when a list is as long as it can be, so that more may exist than is shown. */
+    val limitNotice: Map<String, String>?
+        get() = LIMIT_NOTICE.takeIf {
+            accounts.orEmpty().size >= MAX_ACCOUNTS ||
+                accounts.orEmpty().any { it.transactions.orEmpty().size >= MAX_TRANSACTIONS }
+        }
+
     fun toResponse(): Map<String, Any?> = mapOf(
         "gdprArticle" to "20",
         "scope" to "Art. 6(1)(a) consent + Art. 6(1)(b) contract data only (ADR-0204 D1)",
-        "party" to party,
-        "documents" to documents,
-        "accounts" to accounts.map { it.toResponse() },
-        "cards" to cards.map { it.toResponse() },
+        "party" to party.subjectView(),
+        "documents" to documents.map { it.subjectView() },
+        "missingSections" to missingSections,
+        "limitNotice" to limitNotice,
+        "accounts" to accounts?.map { it.toResponse() },
+        "cards" to cards?.map { it.toResponse() },
         "exportedAt" to exportedAt.toString(),
     )
+
+    companion object {
+        const val MAX_ACCOUNTS = 50
+        const val MAX_TRANSACTIONS = 200
+
+        private val LIMIT_NOTICE = mapOf(
+            "en" to "This export holds at most $MAX_ACCOUNTS accounts and $MAX_TRANSACTIONS transactions per " +
+                "account. The limit was reached, so there may be more; ask the bank for the rest.",
+            "cs" to "Tento export obsahuje nejvýše $MAX_ACCOUNTS účtů a $MAX_TRANSACTIONS transakcí na účet. " +
+                "Limitu bylo dosaženo, údajů proto může být více; o zbytek požádejte banku.",
+        )
+    }
 }
 
 data class PortabilityAccount(
@@ -52,7 +83,8 @@ data class PortabilityAccount(
     val currency: String,
     val productCode: String?,
     val status: String?,
-    val transactions: List<PortabilityTransaction>,
+    /** Null when the transactions of this account could not be read. */
+    val transactions: List<PortabilityTransaction>?,
 ) {
     fun toResponse(): Map<String, Any?> = mapOf(
         "accountId" to accountId,
@@ -60,7 +92,7 @@ data class PortabilityAccount(
         "currency" to currency,
         "productCode" to productCode,
         "status" to status,
-        "transactions" to transactions.map { it.toResponse() },
+        "transactions" to transactions?.map { it.toResponse() },
     )
 }
 

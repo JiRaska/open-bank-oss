@@ -25,6 +25,10 @@ Důkazní balík podle ADR-0214 D3 (#11900): všechny záznamy, které řetězec
 - Co dokazuje: každý řádek je nezměněný. Co nedokazuje: že žádný řádek nebyl smazán nebo přeřazen — to je úplný průchod `GET /api/v1/audit/integrity`.
 - Agregát bez historie vrátí prázdný balík (200), ne 404.
 
+### `GET /api/v1/audit/customer/{partyId}`
+
+Vlastní přehled klienta, čtený jen přes customer-edge. Řádky vycházejí z výčtu typů událostí (`CustomerAccessLogView`), každý jako neutrální kategorie s časem. Filtr je součástí dotazu. Nový typ události chybí, dokud není ve výčtu.
+
 ### `GET /api/v1/audit/entries/{aggregateId}`
 
 Získá auditní stopu pro jeden agregát (účet, klient, transakce, consent, KYC case, …), nejnovější první.
