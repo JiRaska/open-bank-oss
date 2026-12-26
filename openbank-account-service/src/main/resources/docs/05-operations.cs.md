@@ -121,7 +121,8 @@ standing nešlo zjistit, a nikdy se nepočítá jako `false`. Seznamy, odmítnut
 nepočítají. Štítky neobsahují žádný identifikátor. Když počítání selže, čtení se přesto zodpoví.
 
 - Než na standing začne záviset další služba, `increase(...{account_status="active", may_debit="true",
-  may_credit="true"}[1h])` nad nulou ukazuje, že běžná čtení vracejí použitelnou odpověď.
+  may_credit="true"}[1h])` nad nulou ukazuje, že běžná čtení vracejí některému volajícímu použitelnou
+  odpověď. Neukazuje, že účty smí číst i vlastní identita nové služby; to ověřte zvlášť.
 - Roste `unavailable`: nejdřív zkontrolujte `openbank_account_restriction_source_failure_active`.
 
 ### Product-IR onOpen shadow (ADR-0352 §9)

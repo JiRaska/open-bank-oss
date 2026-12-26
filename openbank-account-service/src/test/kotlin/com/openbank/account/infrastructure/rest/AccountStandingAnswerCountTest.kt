@@ -15,6 +15,8 @@ import com.openbank.account.domain.model.AccountType
 import com.openbank.account.domain.model.restriction.AccountRestriction
 import com.openbank.account.infrastructure.observability.MicrometerAccountStandingAnswerMetrics
 import com.openbank.account.infrastructure.rest.dto.AccountResponse
+import com.openbank.libs.api.pagination.CursorPage
+import com.openbank.libs.api.pagination.PageInfo
 import com.openbank.libs.authz.CustomerContext
 import com.openbank.libs.authz.CustomerContextResolver
 import com.openbank.libs.domain.account.Iban
@@ -30,6 +32,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.quarkus.runtime.Startup
 import io.quarkus.security.identity.SecurityIdentity
 import io.quarkus.security.runtime.QuarkusSecurityIdentity
 import kotlinx.coroutines.runBlocking
@@ -95,6 +98,14 @@ class AccountStandingAnswerCountTest {
     }
 
     @Test
+    fun `a list answers with standing and counts nothing`(): Unit = runBlocking {
+        val response = resource().listAccounts(owner, 20, null, null)
+
+        assertThat(response.status).isEqualTo(200)
+        assertThat(counted()).isEmpty()
+    }
+
+    @Test
     fun `a failing metric does not fail the read`(): Unit = runBlocking {
         val r = resource(metrics = { _, _ -> error("registry is closed") })
 
@@ -104,6 +115,7 @@ class AccountStandingAnswerCountTest {
 
     @Test
     fun `every series exists at zero before the first read and carries only bounded labels`() {
+        assertThat(MicrometerAccountStandingAnswerMetrics::class.java).hasAnnotation(Startup::class.java)
         MicrometerAccountStandingAnswerMetrics(registry)
 
         val series = registry.find(METRIC).counters()
@@ -138,6 +150,8 @@ class AccountStandingAnswerCountTest {
             coEvery { useCase.getAccount(any()) } returns account
         }
         coEvery { useCase.getAccountByIban(any()) } returns account
+        coEvery { useCase.listAccounts(any()) } returns
+            CursorPage(listOf(account), PageInfo(limit = 20, hasNextPage = false))
         val projection = mockk<AccountRestrictionProjection>()
         if (projectionFails) {
             coEvery { projection.findForAccounts(any()) } throws IllegalStateException("no projection")

@@ -122,7 +122,8 @@ could not be established and is never counted as `false`. Lists, refused reads a
 counted. The labels carry no identifier. If counting fails, the read is still answered.
 
 - Before a service starts to depend on standing, `increase(...{account_status="active", may_debit="true",
-  may_credit="true"}[1h])` above zero shows that ordinary reads return a usable answer.
+  may_credit="true"}[1h])` above zero shows that ordinary reads return a usable answer
+  to some caller. It does not show that the new service's own identity may read accounts; check that separately.
 - `unavailable` rising: check `openbank_account_restriction_source_failure_active` first.
 
 ### Product-IR onOpen shadow (ADR-0352 §9)
