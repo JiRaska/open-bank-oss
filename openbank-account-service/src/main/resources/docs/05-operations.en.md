@@ -113,6 +113,18 @@ pin; nothing is persisted on a refusal). Outcomes are counted by
 - `openbank_account_product_revision_unpinned` is the backfill debt (accounts opened before V33); it
   must not grow. A rise means an opening path skipped the pin. See 04-data, backfill plan.
 
+### Which standing do account reads return?
+
+`openbank_account_standing_answers_total{account_status, may_debit, may_credit}` counts each answered read
+of one account (`GET /api/v1/accounts/{accountId}` and `GET /api/v1/accounts/iban/{iban}`) by the standing it
+returned. `may_debit` and `may_credit` are `true`, `false` or `unavailable`; `unavailable` means that standing
+could not be established and is never counted as `false`. Lists, refused reads and unknown accounts are not
+counted. The labels carry no identifier. If counting fails, the read is still answered.
+
+- Before a service starts to depend on standing, `increase(...{account_status="active", may_debit="true",
+  may_credit="true"}[1h])` above zero shows that ordinary reads return a usable answer.
+- `unavailable` rising: check `openbank_account_restriction_source_failure_active` first.
+
 ### Product-IR onOpen shadow (ADR-0352 §9)
 
 The legacy opening path decides; the shadow only compares. `ProductShadowScheduler` (every 5 m,
