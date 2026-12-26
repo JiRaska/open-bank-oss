@@ -3,7 +3,9 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.notification.integration
 
+import com.openbank.libs.approval.ApprovalRequestBinding
 import com.openbank.libs.approval.ApprovalStore
+import com.openbank.libs.approval.SelfApprovalNotAllowedException
 import com.openbank.notification.it.RedisTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
@@ -14,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.future.future
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 
 /**
@@ -54,5 +57,18 @@ class ApprovalStoreWiringIT {
 
         val decided = onVertxContext { approvalStore.decide(pending.id, decidedBy = "operator-2", approve = true) }
         assertThat(decided?.decidedBy).isEqualTo("operator-2")
+    }
+
+    // Through the injected client proxy on purpose: the person-aware operations have interface
+    // defaults that compare accounts only, and the proxy must reach the Redis overrides instead.
+    @Test
+    fun `the produced ApprovalStore bean refuses the maker's person on a second account`() {
+        val pending = onVertxContext {
+            approvalStore.createByPerson("opsmessage.compose", null, "operator-1", makerPersonId = "EMP-1")
+        }
+        assertThatThrownBy {
+            onVertxContext { approvalStore.decideByPerson(pending.id, "operator-1b", "EMP-1", approve = true) }
+        }.hasStackTraceContaining(SelfApprovalNotAllowedException::class.java.name)
+        assertThat(approvalStore.maxSummaryLength).isEqualTo(ApprovalRequestBinding.MAX_SUMMARY_LENGTH)
     }
 }

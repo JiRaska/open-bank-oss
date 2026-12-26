@@ -39,9 +39,10 @@ class BranchBookReconciliationScheduler(
     )
     suspend fun reconcile() {
         if (!enabled) return
-        lock.tryRunExclusively("balance.branch-book-reconciliation") {
+        val ran = lock.tryRunExclusively("balance.branch-book-reconciliation") {
             reports.banks().forEach { reports.run(it, LocalDate.now(clock)) }
-            liveness?.recordSuccess()
         }
+        // After commit: a rolled-back run is not a success.
+        if (ran != null) liveness?.recordSuccess()
     }
 }
