@@ -43,6 +43,9 @@ import org.eclipse.microprofile.openapi.annotations.tags.Tag
  * missing from the live realm — a split on one of those would be a gate nobody could pass.
  * ROLE_OPERATOR and ROLE_ADMIN are both live.
  *
+ * Requests for the complete record of a party are not part of this queue; they have their own
+ * endpoint and roles ([PartyFullExportApprovalResource]).
+ *
  * The shared body (`limit` clamping, null-body 400, unknown-id 404, checker id resolution,
  * self-approval propagation, wire DTOs) lives in `ApprovalEndpointSupport` (libs-runtime,
  * issue #10915); only the annotations here are per-service.
@@ -52,7 +55,7 @@ import org.eclipse.microprofile.openapi.annotations.tags.Tag
 @Tag(name = "Party Approvals", description = "Four-eyes decisions for gated party actions")
 class ApprovalResource(approvalStore: ApprovalStore) {
 
-    private val support = ApprovalEndpointSupport(approvalStore)
+    private val support = ApprovalEndpointSupport(ApprovalQueue(approvalStore) { !it.isFullExport() })
 
     @Inject
     lateinit var identity: SecurityIdentity

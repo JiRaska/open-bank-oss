@@ -26,11 +26,11 @@ party-service holds customer identity (PII) and the KYC/AML lifecycle, so it is 
 
 | Right | Application |
 |---|---|
-| Access (Art. 15) | `GET /api/v1/parties/{id}` returns the subject's full record |
+| Access (Art. 15) | `GET /api/v1/parties/{id}/gdpr-export` returns the subject's own data, section by section from an allowlist. Authorised staff read the complete record on `/gdpr-export/full` with a purpose, a case reference and the approval of a second administrator or DPO on `/full-record-approvals` (audited as `PARTY_FULL_RECORD_EXPORTED`); both staff accounts need a verified person in their token |
 | Rectification (Art. 16) | `PATCH /api/v1/parties/{id}` (audit-logged via event) |
 | Erasure (Art. 17) | `DELETE /api/v1/parties/{id}` — anonymises PII, keeps a non-correlatable tombstone email, sets `status=CLOSED`, emits `PARTY_ERASED`. The *fact* of the relationship is retained for AML where erasure is overridden |
 | Restriction (Art. 18) | `status=SUSPENDED` |
-| Portability (Art. 20) | structured JSON via `GET /parties/{id}` (export tooling TBD) |
+| Portability (Art. 20) | `GET /api/v1/parties/{id}/gdpr-portability-export` (ADR-0204); party and document fields come from the same allowlist; accounts, transactions or cards that could not be read are null and named in `missingSections`; `limitNotice` is set when the export holds 50 accounts or 200 transactions of one account, the most it can hold |
 | Object (Art. 21) | `marketing_consent=false` |
 
 ### Data minimisation

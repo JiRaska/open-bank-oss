@@ -105,6 +105,10 @@ MIN_PRODUCERS_DEFAULT = 20
 # (module, emitted value) -> why it is tolerated. Pinning the VALUE, not just the module, is what
 # keeps the entry from absorbing a future third spelling from the same producer.
 BASELINE = {
+    ("openbank-audit-service", "openbank"): (
+        "Not a producer: CustomerAccessLogView answers a customer's access log over REST and names the bank "
+        "as one source instead of the recording system. The stored rows and their attribution are unchanged."
+    ),
     ("openbank-audit-service", "operational-resilience-service"): (
         "The dedicated operational-resilience audit consumer records the producer of the "
         "authenticated Kafka topic, not audit-service as the producer. AttributionSource.TOPIC "

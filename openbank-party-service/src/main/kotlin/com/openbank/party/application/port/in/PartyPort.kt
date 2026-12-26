@@ -180,8 +180,11 @@ interface PartyUseCase {
     suspend fun addDocument(cmd: AddDocumentCommand): PartyDocument
     suspend fun listDocuments(partyId: UUID): List<PartyDocument>
 
-    /** GDPR Art. 15 (Right of Access): all party-service-direct PII for the subject (ADR-0118 §6). */
+    /** The complete record for authorised staff (ADR-0118 §6). Never handed to the subject. */
     suspend fun exportPartyData(id: UUID): PartyGdprExport
+
+    /** GDPR Art. 15 (Right of Access): what the subject receives, section by section. */
+    suspend fun exportSubjectData(id: UUID): PartySubjectExport
 
     /**
      * GDPR Art. 20 (Right to Data Portability): the scoped, filtered projection of the Art. 15

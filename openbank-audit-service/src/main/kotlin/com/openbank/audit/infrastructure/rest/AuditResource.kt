@@ -54,8 +54,8 @@ class AuditResource {
     // before OPA was ever consulted. ROLE_OPERATOR is also held by real staff, so the narrowing
     // is OPA's job: `audit.customerRead` is a DISTINCT action from the auditor-facing
     // `audit.trail.inspect`, granted by rest.rego's `edge-service-audit-customer` rule to exactly the
-    // `service-account-openbank-edge` principal id and nothing else. The payload is deliberately
-    // not projected: the app gets event metadata, not event internals.
+    // `service-account-openbank-edge` principal id and nothing else. The rows are written by
+    // CustomerAccessLogView: neutral categories from an allowlist, never the event itself.
     @RolesAllowed(Roles.API, Roles.OPERATOR, Roles.ADMIN)
     @Authorize(action = "audit.customerRead", resource = "#partyId")
     @Operation(summary = "Get a party's own access log (customer privacy view)")
@@ -63,16 +63,9 @@ class AuditResource {
         @PathParam("partyId") partyId: String,
         @QueryParam("limit") @DefaultValue("100") limit: Int,
     ): Response {
-        val entries = repo.findByAggregateId(partyId, limit.coerceIn(1, 500)).map {
-            mapOf(
-                "eventType" to it.eventType,
-                "aggregateType" to it.aggregateType,
-                "actorType" to it.actorType,
-                "sourceService" to it.sourceService,
-                "occurredAt" to it.occurredAt.toString(),
-            )
-        }
-        return Response.ok(entries).build()
+        val shown = CustomerAccessLogView.CATEGORIES.keys
+        val entries = repo.findByAggregateId(partyId, limit.coerceIn(1, MAX_CUSTOMER_PAGE), shown)
+        return Response.ok(entries.map(CustomerAccessLogView::row)).build()
     }
 
     /**

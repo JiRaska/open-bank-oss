@@ -23,6 +23,7 @@ import com.openbank.party.domain.model.PartyType
 import com.openbank.party.domain.model.PepCategory
 import com.openbank.party.domain.model.PepDeclaration
 import com.openbank.party.domain.model.TaxResidency
+import com.openbank.party.infrastructure.rest.toResponse
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -87,6 +88,31 @@ class PartyAmlProfileServiceTest {
             )
             assertThat(next.version).isEqualTo(5)
         }
+
+    @Test
+    fun `the answer shows what the customer declared, not what the party record says`(): Unit = runBlocking {
+        val marked = person.copy(
+            pepFlag = true,
+            pepCategory = "MINISTER",
+            fatcaStatus = "US_PERSON",
+            crsStatus = "REPORTABLE",
+        )
+        val (declaring, _) = service(marked)
+        val stored = declaring.declareAmlProfile(
+            DeclareAmlProfileCommand(marked.id, PartyAmlProfileTest.valid(), "edge"),
+        )
+        val (reading, _) = service(marked, current = stored)
+
+        val answer = requireNotNull(reading.getAmlProfile(marked.id)).toResponse()
+
+        assertThat(answer["pepFlag"]).isEqualTo(false)
+        assertThat(answer["pepCategory"]).isNull()
+        assertThat(answer["fatcaStatus"]).isEqualTo(FatcaStatus.NON_US)
+        assertThat(answer["crsStatus"]).isEqualTo(CrsStatus.NON_REPORTABLE)
+        assertThat(answer["riskFactors"]).isEqualTo(emptyList<AmlRiskFactor>())
+        assertThat(answer["eddRequired"]).isEqualTo(false)
+        assertThat(answer["reviewStatus"]).isEqualTo("STANDARD")
+    }
 
     @Test
     fun `the derived facts and risk factors travel to the repository and onto PARTY_UPDATED`(): Unit = runBlocking {

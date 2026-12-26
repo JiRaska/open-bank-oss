@@ -39,6 +39,7 @@ allowed_reasons contains "operator-party-write" if {
 	role in input.principal.roles
 	startswith(input.action, "party.")
     input.action != "party.pii.reveal"
+    not startswith(input.action, "party.gdprExport.")
     not startswith(input.action, "party.mcpNativePasskeyAgeException.")
     not startswith(input.action, "party.mcpNativePasskeyAgePolicy.")
 }
@@ -51,6 +52,21 @@ allowed_reasons contains "staff-party-pii-reveal" if {
     some role in {"ROLE_ADMIN", "ROLE_KYC"}
     role in input.principal.roles
     input.action == "party.pii.reveal"
+}
+
+# The complete record of a party. The endpoint additionally requires a stated purpose, a case
+# reference and a second person's approval, and records the read before it returns data. The second
+# person is again an administrator or the DPO; operators neither see nor decide these requests.
+allowed_reasons contains "staff-party-full-record" if {
+    input.principal.type == "HUMAN"
+    not principal_is_machine
+    some role in {"ROLE_ADMIN", "ROLE_DPO"}
+    role in input.principal.roles
+    input.action in {
+        "party.gdprExport.full",
+        "party.gdprExport.approval.inspect",
+        "party.gdprExport.approval.decide",
+    }
 }
 
 # M2M callers (verified in-repo).

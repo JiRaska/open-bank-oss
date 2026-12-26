@@ -17,6 +17,7 @@ import com.openbank.party.domain.model.DocumentScanStatus
 import com.openbank.party.domain.model.DocumentType
 import com.openbank.party.domain.model.KycStatus
 import com.openbank.party.domain.model.Party
+import com.openbank.party.domain.model.PartyAmlProfile
 import com.openbank.party.domain.model.PartyClassification
 import com.openbank.party.domain.model.PartyDocument
 import com.openbank.party.domain.model.PartyDocumentFile
@@ -186,12 +187,15 @@ class PartyServiceTest {
         coEvery { service.partyRepo.findById(party.id) } returns party
         coEvery { service.documentRepo.findByPartyId(party.id) } returns listOf(doc)
         coEvery { service.partyRepo.revealTaxId(party.id) } returns "TAX-REVEALED"
+        val declared = mockk<PartyAmlProfile>()
+        service.amlProfileRepo = mockk { coEvery { findCurrent(party.id) } returns declared }
 
         val export = service.exportPartyData(party.id)
 
         assertThat(export.party).isEqualTo(party.copy(taxId = "TAX-REVEALED"))
         assertThat(export.documents).containsExactly(doc)
         assertThat(export.exportedAt).isEqualTo(now)
+        assertThat(export.declaration).isSameAs(declared)
     }
 
     @Test

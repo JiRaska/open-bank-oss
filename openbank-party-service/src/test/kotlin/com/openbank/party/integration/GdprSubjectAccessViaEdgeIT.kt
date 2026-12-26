@@ -4,10 +4,19 @@
 
 package com.openbank.party.integration
 
+import com.openbank.libs.approval.ApprovalRequestBinding
+import com.openbank.libs.approval.ApprovalStatus
+import com.openbank.libs.approval.ApprovalStore
+import com.openbank.libs.approval.PendingApproval
 import com.openbank.libs.testing.containers.PostgresRedpandaTestResource
 import com.openbank.party.infrastructure.rest.PartyResource
+import com.openbank.party.infrastructure.rest.PartyStaffExportResource
+import io.mockk.coEvery
+import io.mockk.mockk
+import io.mockk.slot
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
+import io.quarkus.test.junit.QuarkusMock
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
 import io.quarkus.test.security.oidc.Claim
@@ -16,8 +25,11 @@ import io.restassured.module.kotlin.extensions.Given
 import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
 import jakarta.inject.Inject
+import org.hamcrest.Matchers.equalTo
+import org.hamcrest.Matchers.nullValue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import java.time.OffsetDateTime
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -147,6 +159,90 @@ class GdprSubjectAccessViaEdgeIT {
     }
 
     @Test
+    @TestSecurity(user = EDGE_PRINCIPAL, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "5f0c2a8e-7d1b-4c3e-9a6f-2b8d4e1c7a90"),
+            Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE_PRINCIPAL),
+        ],
+    )
+    fun `the customer edge is refused the complete record`() {
+        Given {
+            header(PartyResource.CUSTOMER_PARTY_HEADER, subjectId)
+            contentType("application/json")
+            body(FULL_EXPORT_REQUEST)
+        } When {
+            post("/api/v1/parties/$subjectId/gdpr-export/full")
+        } Then {
+            statusCode(403)
+        }
+    }
+
+    @Test
+    @TestSecurity(user = "dpo.maker", roles = ["ROLE_DPO"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "1c9d2f4b-6a7e-4d58-8b03-9e5f7a2c1d60"),
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "preferred_username", value = "dpo.maker"),
+            Claim(key = "person_id", value = "EMP-1"),
+        ],
+    )
+    fun `the DPO gets the complete record only after a second approval`() {
+        val store = mockk<ApprovalStore>()
+        val binding = slot<ApprovalRequestBinding>()
+        fun approval(status: ApprovalStatus, checker: String?) = PendingApproval(
+            id = "approval-1",
+            action = PartyStaffExportResource.ACTION,
+            resourceId = subjectId,
+            makerId = "dpo.maker",
+            status = status,
+            createdAt = OffsetDateTime.now(),
+            decidedBy = checker,
+            requestFingerprint = binding.captured.fingerprint,
+            makerPersonId = "EMP-1",
+        )
+        coEvery { store.createByPerson(any(), any(), "dpo.maker", "EMP-1", any(), capture(binding), any()) } answers {
+            approval(ApprovalStatus.PENDING, null)
+        }
+        coEvery { store.find("approval-1") } answers { approval(ApprovalStatus.APPROVED, "admin.checker") }
+        coEvery { store.markExecuted("approval-1") } answers { approval(ApprovalStatus.EXECUTED, "admin.checker") }
+        QuarkusMock.installMockForType(store, ApprovalStore::class.java)
+
+        Given {
+            contentType("application/json")
+            body("{}")
+        } When { post("/api/v1/parties/$subjectId/gdpr-export/full") } Then { statusCode(400) }
+        Given {
+            contentType("application/json")
+            body(FULL_EXPORT_REQUEST)
+        } When { post("/api/v1/parties/$subjectId/gdpr-export/full") } Then {
+            statusCode(202)
+            body("id", equalTo("approval-1"))
+            body("subject", nullValue())
+        }
+        Given {
+            contentType("application/json")
+            header("X-Approval-Id", "approval-1")
+            body(FULL_EXPORT_REQUEST)
+        } When { post("/api/v1/parties/$subjectId/gdpr-export/full") } Then {
+            statusCode(200)
+            body("subject.id", equalTo(subjectId))
+        }
+    }
+
+    @Test
+    @TestSecurity(user = "operator.novak", roles = ["ROLE_OPERATOR"])
+    fun `an operator neither lists nor decides requests for a complete record`() {
+        Given { this } When { get("/api/v1/parties/full-record-approvals") } Then { statusCode(403) }
+        Given {
+            contentType("application/json")
+            body("""{"approve":true}""")
+        } When { patch("/api/v1/parties/full-record-approvals/approval-1") } Then { statusCode(403) }
+    }
+
+    @Test
     @TestSecurity(user = "operator.novak", roles = ["ROLE_OPERATOR"])
     fun `a ROLE_OPERATOR caller that is not the edge is refused even with a matching header`() {
         Given {
@@ -196,6 +292,8 @@ class GdprSubjectAccessViaEdgeIT {
     }
 
     companion object {
+        const val FULL_EXPORT_REQUEST = """{"purpose":"DATA_SUBJECT_REQUEST","caseReference":"DSR-1234"}"""
+
         /**
          * `service-account-<clientId>` is what Keycloak puts in `preferred_username` for a
          * client_credentials token; `rest.rego` hardcodes this same string in three edge rules.

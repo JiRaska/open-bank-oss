@@ -28,7 +28,9 @@ info:
   # encrypted or opened.
   # 1.36.0 -> 1.37.0: additive — the 422 on KYC binary upload/download can carry
   # DOCUMENT_NOT_FULLY_SCANNABLE next to MALWARE_DETECTED.
-  version: 1.37.0
+  # 1.37.0 -> 1.38.0: POST /parties/{id}/gdpr-export/full for staff; the subject exports list their
+  # sections and keys.
+  version: 1.38.0
   description: Legal entity and individual party management with document storage.
   license:
     name: Apache-2.0
@@ -419,7 +421,8 @@ paths:
       tags: [Parties]
       summary: List pending four-eyes approvals, oldest first
       description: >-
-        PENDING maker-checker approvals on party.merge, oldest first. This is the read side of the
+        PENDING maker-checker approvals on party.merge, oldest first. Requests for the complete
+        record of a party are on /api/v1/parties/full-record-approvals. This is the read side of the
         unified approval inbox; deciding remains on PATCH /api/v1/parties/approvals/{id}. Requires
         ROLE_OPERATOR or ROLE_ADMIN.
       operationId: listPendingApprovals
@@ -443,6 +446,73 @@ paths:
                   $ref: '#/components/schemas/ApprovalResponse'
         '403':
           description: Caller lacks ROLE_OPERATOR or ROLE_ADMIN
+
+  /api/v1/parties/full-record-approvals:
+    get:
+      tags: [Parties]
+      summary: List open requests for the complete record of a party, oldest first
+      description: >-
+        ROLE_ADMIN and ROLE_DPO in an interactive session. Operators see these requests neither here
+        nor on /api/v1/parties/approvals.
+      operationId: listFullRecordApprovals
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, default: 50, minimum: 1, maximum: 200 }
+      responses:
+        '200':
+          description: Open requests, oldest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ApprovalResponse'
+        '403':
+          description: >-
+            The caller is neither ROLE_ADMIN nor ROLE_DPO, not an interactive session, or the token
+            names no verified person.
+
+  /api/v1/parties/full-record-approvals/{id}:
+    patch:
+      tags: [Parties]
+      summary: Approve or reject a request for the complete record of a party
+      description: >-
+        ROLE_ADMIN and ROLE_DPO in an interactive session. Two people with the same role can cover
+        each other; the requester cannot decide. A request can be decided once.
+      operationId: decideFullRecordApproval
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                approve: { type: boolean }
+              required: [approve]
+      responses:
+        '200':
+          description: The decided request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalResponse'
+        '403':
+          description: >-
+            The caller is the requester, also on another account, is neither ROLE_ADMIN nor ROLE_DPO,
+            is not in an interactive session, or the token names no verified person.
+        '404':
+          description: No such request for a complete record.
 
   /api/v1/parties/approvals/{id}:
     patch:
@@ -957,15 +1027,12 @@ paths:
   /api/v1/parties/{id}/gdpr-export:
     get:
       tags: [Parties]
-      summary: Export all PII held for a party — GDPR Art. 15 Right of Access
+      summary: The subject's own data — GDPR Art. 15 Right of Access
       description: >-
-        Returns the full PII set held for the data subject: the party-service-direct data
-        (personal details, address, identity-document metadata) plus the KYC case and card
-        records aggregated from kyc-service and card-issuance-service (ADR-0118 §6).
-        A downstream that is unreachable or holds no record degrades to an absent section;
-        a downstream that *refuses* the aggregation call on authorization grounds fails the
-        whole export with 502, because a silently incomplete Art. 15 response is
-        indistinguishable from a complete one.
+        What the data subject receives: their party record, identity-document metadata, their own
+        declaration and their cards (ADR-0118 §6). Each section is an allowlist.
+        The complete record for authorised staff is `/api/v1/parties/{id}/gdpr-export/full`. A card service that refuses the
+        call on authorization grounds fails the export with 502.
       operationId: exportPartyGdpr
       security:
         - bearerAuth: []
@@ -1015,6 +1082,62 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
 
+  /api/v1/parties/{id}/gdpr-export/full:
+    post:
+      tags: [Parties]
+      summary: The complete record of a party for authorised staff, after a second approval
+      description: >-
+        ROLE_ADMIN and ROLE_DPO in an interactive session. It adds the KYC case and the raw card
+        records to the party record and the declaration and is not to be handed to the subject. The first call answers
+        202 with an approval; a different ROLE_ADMIN or ROLE_DPO person decides it on
+        `PATCH /api/v1/parties/full-record-approvals/{id}`; the requester repeats the same call with
+        `X-Approval-Id`. An approval covers one read, for the same purpose and case. The read is
+        recorded as `PARTY_FULL_RECORD_EXPORTED` before the record is returned; when it cannot be
+        recorded, nothing is returned.
+      operationId: exportPartyFullRecord
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/partyId'
+        - name: X-Approval-Id
+          in: header
+          required: false
+          description: The approved request. Absent on the first call.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartyFullExportRequest'
+      responses:
+        '200':
+          description: The complete record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartyFullRecord'
+        '202':
+          description: A second approval was requested. No data is returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalResponse'
+        '400':
+          description: The purpose or the case reference is missing or malformed.
+        '403':
+          description: The caller is neither ROLE_ADMIN nor ROLE_DPO, or not an interactive session.
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The approval is unknown, open, refused, used, expired or for another request.
+        '502':
+          description: kyc-service or card-issuance-service refused the call with 401/403.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+
   /api/v1/parties/{id}/gdpr-portability-export:
     get:
       tags: [Parties]
@@ -1052,7 +1175,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/GdprExport'
+                $ref: '#/components/schemas/PortabilityExport'
         '403':
           description: >-
             The caller is neither ROLE_ADMIN, ROLE_DPO, the subject itself, nor the customer-edge
@@ -1433,11 +1556,12 @@ components:
             a payload pointer.
     GdprExport:
       type: object
-      description: GDPR Art. 15 subject-access export (party-service-direct PII).
+      description: GDPR Art. 15 export for the data subject. Same sections and keys for every party.
       properties:
+        gdprArticle: { type: string, enum: ["15"] }
         subject:
           type: object
-          description: The party's personal data held by party-service.
+          description: The party's own data held by party-service.
           properties:
             id: { type: string, format: uuid }
             partyType: { type: string }
@@ -1452,13 +1576,25 @@ components:
             legalForm: { type: string, nullable: true, description: "ADR-0284: register legal-form code (ARES pravniForma, ISO 20275 ELF)" }
             email: { type: string }
             phone: { type: string, nullable: true }
+            discoverable: { type: boolean }
             address:
               type: object
               nullable: true
-            kycStatus: { type: string }
-            amlStatus: { type: string }
+            consentGdpr: { type: boolean, nullable: true }
+            consentCapturedAt: { type: string, format: date-time, nullable: true }
+            consentMarketing: { type: boolean, nullable: true }
+            consentMarketingUpdatedAt: { type: string, format: date-time, nullable: true }
             createdAt: { type: string, format: date-time }
-            updatedAt: { type: string, format: date-time }
+            kycStatus:
+              type: string
+              enum: [NOT_STARTED, IN_PROGRESS, APPROVED, REJECTED, EXPIRED]
+              description: >-
+                The overall state of the verification; nextStep names what to do. REJECTED is
+                not returned.
+            nextStep:
+              type: string
+              nullable: true
+              description: What the customer does next; null when there is nothing to do.
         documents:
           type: array
           description: Identity-document metadata (no binary content).
@@ -1471,12 +1607,134 @@ components:
               expiryDate: { type: string, nullable: true }
               verifiedAt: { type: string, format: date-time, nullable: true }
               createdAt: { type: string, format: date-time }
+        declaration:
+          type: object
+          description: The customer's own answers in their current declaration; empty when none was made.
+          additionalProperties: true
+        missingSections:
+          type: array
+          description: Sections that could not be read and are therefore null, not empty.
+          items: { type: string, enum: [cards] }
+        cards:
+          type: array
+          nullable: true
+          items:
+            type: object
+            additionalProperties: true
+        notice:
+          type: object
+          description: One standing sentence.
+          properties:
+            en: { type: string }
+            cs: { type: string }
         exportedAt:
           type: string
           format: date-time
-        scope:
+    PortabilityExport:
+      type: object
+      description: GDPR Art. 20 export (ADR-0204).
+      properties:
+        gdprArticle: { type: string, enum: ["20"] }
+        scope: { type: string }
+        party:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            partyType: { type: string }
+            status: { type: string }
+            legalName: { type: string }
+            tradingName: { type: string, nullable: true }
+            dateOfBirth: { type: string, nullable: true }
+            nationality: { type: string, nullable: true }
+            taxId: { type: string, nullable: true }
+            registrationNumber: { type: string, nullable: true }
+            registrationCountry: { type: string, nullable: true, description: "ADR-0284: ISO 3166-1 alpha-2 of the register that issued registrationNumber" }
+            legalForm: { type: string, nullable: true, description: "ADR-0284: register legal-form code (ARES pravniForma, ISO 20275 ELF)" }
+            email: { type: string }
+            phone: { type: string, nullable: true }
+            discoverable: { type: boolean }
+            address:
+              type: object
+              nullable: true
+            consentGdpr: { type: boolean, nullable: true }
+            consentCapturedAt: { type: string, format: date-time, nullable: true }
+            consentMarketing: { type: boolean, nullable: true }
+            consentMarketingUpdatedAt: { type: string, format: date-time, nullable: true }
+            createdAt: { type: string, format: date-time }
+        documents:
+          type: array
+          description: Identity-document metadata (no binary content).
+          items:
+            type: object
+            properties:
+              documentType: { type: string }
+              documentNumber: { type: string }
+              issuingCountry: { type: string }
+              expiryDate: { type: string, nullable: true }
+              verifiedAt: { type: string, format: date-time, nullable: true }
+              createdAt: { type: string, format: date-time }
+        missingSections:
+          type: array
+          description: >-
+            Sections that could not be read and are therefore null, not empty. "transactions" means
+            that the transactions of at least one account are null.
+          items: { type: string, enum: [accounts, transactions, cards] }
+        limitNotice:
+          type: object
+          nullable: true
+          description: >-
+            Set only when the export holds 50 accounts, or 200 transactions of one account. These are
+            the most it can hold, so more may exist.
+          properties:
+            en: { type: string }
+            cs: { type: string }
+        accounts:
+          type: array
+          nullable: true
+          items: { type: object, additionalProperties: true }
+        cards:
+          type: array
+          nullable: true
+          items: { type: object, additionalProperties: true }
+        exportedAt:
           type: string
-          description: What this export does and does not cover.
+          format: date-time
+    PartyFullExportRequest:
+      type: object
+      required: [purpose, caseReference]
+      properties:
+        purpose:
+          type: string
+          enum: [DATA_SUBJECT_REQUEST, SUPERVISORY_AUTHORITY_REQUEST, COMPLAINT_OR_DISPUTE, DATA_PROTECTION_REVIEW]
+        caseReference:
+          type: string
+          pattern: '^[A-Z]{2,8}-[0-9]{1,8}$'
+          description: Identifier of the case in the case system. No data about the person.
+          example: DSR-1234
+    PartyFullRecord:
+      type: object
+      description: The complete record of a party, for authorised staff.
+      properties:
+        subject: { type: object, additionalProperties: true }
+        documents:
+          type: array
+          items: { type: object, additionalProperties: true }
+        declaration:
+          type: object
+          nullable: true
+          additionalProperties: true
+          description: The current declaration as stored; null when the party never made one.
+        kyc: { type: object, nullable: true, additionalProperties: true }
+        missingSections:
+          type: array
+          description: Sections that could not be read and are therefore null, not empty.
+          items: { type: string, enum: [kyc, cards] }
+        cards:
+          type: array
+          nullable: true
+          items: { type: object, additionalProperties: true }
+        exportedAt: { type: string, format: date-time }
+        scope: { type: string }
     GrantMandateRequest:
       type: object
       required: [agentPartyId, role]

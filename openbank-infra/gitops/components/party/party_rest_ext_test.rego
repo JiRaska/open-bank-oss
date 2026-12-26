@@ -185,6 +185,30 @@ test_party_pii_reveal_requires_kyc_or_admin_human if {
 	not allow.allow with input as {"principal": machine_admin, "action": "party.pii.reveal"}
 }
 
+test_party_full_record_requires_dpo_or_admin_human if {
+	every action in {"party.gdprExport.full", "party.gdprExport.approval.inspect", "party.gdprExport.approval.decide"} {
+		every role in {"ROLE_ADMIN", "ROLE_DPO"} {
+			person := object.union(viewer, {"roles": [role]})
+			allow.allow with input as {"principal": person, "action": action}
+			machine := object.union(person, {"service_account": true})
+			not allow.allow with input as {"principal": machine, "action": action}
+		}
+		every role in {"ROLE_OPERATOR", "ROLE_KYC", "ROLE_VIEWER", "ROLE_COMPLIANCE", "ROLE_API"} {
+			person := object.union(viewer, {"roles": [role]})
+			not allow.allow with input as {"principal": person, "action": action}
+		}
+	}
+}
+
+test_the_shared_approval_queue_stays_with_operators if {
+	every action in {"party.approval.read", "party.approval.decide"} {
+		operator := object.union(viewer, {"roles": ["ROLE_OPERATOR"]})
+		allow.allow with input as {"principal": operator, "action": action}
+		dpo := object.union(viewer, {"roles": ["ROLE_DPO"]})
+		not allow.allow with input as {"principal": dpo, "action": action}
+	}
+}
+
 test_native_passkey_age_authority_is_exact if {
 	admin := {"service_account": false, "type": "HUMAN", "id": "admin-fixture", "roles": ["ROLE_ADMIN"]}
 	operator := {"service_account": false, "type": "HUMAN", "id": "operator-fixture", "roles": ["ROLE_OPERATOR"]}

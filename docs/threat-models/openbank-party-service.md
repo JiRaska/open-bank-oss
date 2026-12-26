@@ -54,3 +54,13 @@ A party merge calls account-service twice, both as the named client `openbank-pa
 | The backfill restores an identifier erased meanwhile | The row is locked, re-read and compared in full before the write. | `PartyTaxIdProtectionIT`. |
 
 Declared foreign tax numbers in `party_aml_profiles.tax_residencies` remain in clear.
+
+## Subject export and staff record
+
+| Threat | Control | Residual risk / verification |
+| --- | --- | --- |
+| Information disclosure through a field added later to a model or by another service | `PartySubjectExport` and the portability export write named fields only. Card fields are named one by one. | A free-text field that is already named can still carry unexpected content. `PartySubjectExportTest` pins the exact keys. |
+| An incomplete export is taken for a complete one | The document has a fixed set of sections. Cards that could not be read are named in `missingSections`. The verification is one overall state with a next step. | `PartySubjectExportTest`. |
+| The complete record reaches a customer | It is on a separate route for ROLE_ADMIN and ROLE_DPO in an interactive session, without a branch for the customer channel or a machine identity. The policy grants `party.gdprExport.full` to a person with one of the two roles and to nobody else. | Staff may still forward it. `GdprSubjectAccessViaEdgeIT` covers the refusal of the edge. |
+| Staff read a complete record without need | Each read states a purpose from a closed list and a case reference, and needs the approval of a second person, again ROLE_ADMIN or ROLE_DPO in an interactive session, that covers one read of that party, purpose and case. Operators neither see nor decide these requests, and a machine identity is refused at the decision. Requester and approver are compared by account and by verified person; a token without one is refused. This holds whatever `authz.four-eyes.enforce` says. | Redis must be reachable, otherwise the read is refused. |
+| A read of the complete record leaves no trace | `PARTY_FULL_RECORD_EXPORTED` is written with broker acknowledgement before the response; a failure ends the call without data. | A recorded read may still not have reached the requester. `PartyStaffExportResourceTest` covers the order and the failure. |

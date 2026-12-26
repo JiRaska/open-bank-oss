@@ -62,8 +62,8 @@ class PortabilityAggregationAdapterTest {
         every { transactionClient.listTransactions(accountId, any(), any()) } returns Uni.createFrom().item(
             okPage(TransactionPage(data = listOf(TransactionResponse(id = txId, status = "FAILED")))),
         )
-        val result = adapter.fetchAccountsWithTransactions(partyId)
-        assertThat(result.single().transactions.single().transactionId).isEqualTo(txId.toString())
+        val result = adapter.fetchAccountsWithTransactions(partyId).orEmpty()
+        assertThat(result.single().transactions.orEmpty().single().transactionId).isEqualTo(txId.toString())
     }
 
     @Test
@@ -100,14 +100,14 @@ class PortabilityAggregationAdapterTest {
             ),
         )
 
-        val accounts = adapter.fetchAccountsWithTransactions(partyId)
+        val accounts = adapter.fetchAccountsWithTransactions(partyId).orEmpty()
 
         assertThat(accounts).hasSize(1)
         val account = accounts[0]
         assertThat(account.iban).isEqualTo("CZ6508000000192000145399")
         assertThat(account.currency).isEqualTo("CZK")
         assertThat(account.transactions).hasSize(1)
-        val tx = account.transactions[0]
+        val tx = account.transactions.orEmpty()[0]
         assertThat(tx.transactionId).isEqualTo(txId.toString())
         assertThat(tx.bookingDate).isEqualTo("2026-07-01")
         assertThat(tx.amount).isEqualTo("1200.00")
@@ -130,10 +130,27 @@ class PortabilityAggregationAdapterTest {
     }
 
     @Test
-    fun `an account-service outage degrades to an empty slice - the export still ships`(): Unit = runBlocking {
+    fun `an account-service outage is reported as unreadable, not as no accounts`(): Unit = runBlocking {
         every { accountClient.listByParty(partyId, any(), null) } returns failing(503)
 
-        assertThat(adapter.fetchAccountsWithTransactions(partyId)).isEmpty()
+        assertThat(adapter.fetchAccountsWithTransactions(partyId)).isNull()
+    }
+
+    @Test
+    fun `a customer without accounts and cards gets empty lists`(): Unit = runBlocking {
+        every { accountClient.listByParty(partyId, any(), null) } returns
+            Uni.createFrom().item(AccountPageBody(data = emptyList()))
+        every { cardClient.listByParty(partyId) } returns Uni.createFrom().item(emptyList())
+
+        assertThat(adapter.fetchAccountsWithTransactions(partyId)).isNotNull().isEmpty()
+        assertThat(adapter.fetchCards(partyId)).isNotNull().isEmpty()
+    }
+
+    @Test
+    fun `a card service outage is reported as unreadable, not as no cards`(): Unit = runBlocking {
+        every { cardClient.listByParty(partyId) } returns failing(503)
+
+        assertThat(adapter.fetchCards(partyId)).isNull()
     }
 
     @Test
@@ -143,10 +160,10 @@ class PortabilityAggregationAdapterTest {
         )
         every { transactionClient.listTransactions(accountId, any(), any()) } returns failing(500)
 
-        val accounts = adapter.fetchAccountsWithTransactions(partyId)
+        val accounts = adapter.fetchAccountsWithTransactions(partyId).orEmpty()
 
         assertThat(accounts).hasSize(1)
-        assertThat(accounts[0].transactions).isEmpty()
+        assertThat(accounts[0].transactions).isNull()
     }
 
     @Test
@@ -164,7 +181,7 @@ class PortabilityAggregationAdapterTest {
             ),
         )
 
-        val cards = adapter.fetchCards(partyId)
+        val cards = adapter.fetchCards(partyId).orEmpty()
 
         assertThat(cards).hasSize(1)
         assertThat(cards[0].productCode).isEqualTo("DEBIT_STD")
