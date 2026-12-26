@@ -219,6 +219,55 @@ already mounted for its internal TLS listener. The opening decision stays in sha
 `openbank_product_shadow_compared_total{consumer="account"}` and the corresponding divergence
 and non-comparable counters establish evidence for ADR-0352 §9.
 
+## Party tax-id key (#16898)
+
+Party-service seals `parties.tax_id` with the OpenBao Transit key `party-tax-id`. This stack owns the key and the
+access to it (`party-tax-id.tf`). The rollout of the encryption itself is a separate runbook, `0038`.
+
+| Object | Kind | Grant |
+|---|---|---|
+| `transit/keys/party-tax-id` | Transit key, `aes256-gcm96` | not exportable, no plaintext backup, deletion disallowed |
+| `party-tax-id` | policy | `update` on `transit/encrypt/party-tax-id` and `transit/decrypt/party-tax-id` only |
+| `party-tax-id` | kubernetes-auth role | SA `party/party-service` → `party-tax-id`, 10 min |
+
+The workload cannot create, rotate, rewrap, export or delete the key. The index pepper is not in this stack,
+because its value would land in state.
+
+**Order.** The role trusts the ServiceAccount `party-service`, which the gitops change creates. Merge that first and
+wait for the rollout; the apply does not depend on it, but the must-allow check below does.
+
+**First apply is bootstrap-class.** The change widens `openbao-config-admin.hcl` with these named paths, and the
+admin token cannot widen itself. Apply it with the privileged identity, as in *Bootstrap*. Enable the `transit` mount
+first if it does not exist (see *Product IR signing*). The plan must show one key, one policy, one role and the
+changed admin policy, and nothing destroyed.
+
+**Verify by effect** (privileged identity). Every line has to answer as noted; a missing "deny" is a failure:
+
+```sh
+T="$(bao token create -policy=party-tax-id -ttl=2m -field=token)"
+bao token capabilities "$T" transit/encrypt/party-tax-id          # update
+bao token capabilities "$T" transit/decrypt/party-tax-id          # update
+bao token capabilities "$T" transit/keys/party-tax-id             # deny
+bao token capabilities "$T" transit/keys/party-tax-id/rotate      # deny
+bao token capabilities "$T" transit/rewrap/party-tax-id           # deny
+bao token capabilities "$T" transit/export/encryption-key/party-tax-id   # deny
+bao token capabilities "$T" transit/decrypt/product-ir-publish    # deny
+
+AAD="$(printf 'party:a:tax_id' | base64)"; OTHER="$(printf 'party:b:tax_id' | base64)"
+C="$(BAO_TOKEN="$T" bao write -field=ciphertext transit/encrypt/party-tax-id plaintext="$(printf probe | base64)" associated_data="$AAD")"
+BAO_TOKEN="$T" bao write -field=plaintext transit/decrypt/party-tax-id ciphertext="$C" associated_data="$AAD"     # cHJvYmU=
+BAO_TOKEN="$T" bao write -field=plaintext transit/decrypt/party-tax-id ciphertext="$C" associated_data="$OTHER"   # must fail
+
+J="$(kubectl -n party create token party-service --duration=10m)"
+bao write -field=token_policies auth/kubernetes/login role=party-tax-id jwt="$J"      # contains party-tax-id
+J="$(kubectl -n party create token default --duration=10m)"
+bao write auth/kubernetes/login role=party-tax-id jwt="$J"                            # must fail
+unset T C J
+```
+
+**Removing it.** Revert the policy and the role only while no environment has run in `dual` or `encrypted`. Never
+remove the key: every sealed tax id depends on it.
+
 ## TLS listeners (#18710 phase 2)
 
 Both API listeners are TLS: **8200** (the chart's default port, also `BAO_ADDR` inside the pod)

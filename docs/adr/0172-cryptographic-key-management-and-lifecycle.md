@@ -54,6 +54,7 @@ secret rotation (ADR-0099).
 | **Agent identity** | `pki-agent` CA (ADR-0031 D3b) | OpenBao PKI | Not documented |
 | **Credential issuance** | EUDI issuer EC P-256 private JWK — signs every PID/(Q)EAA | OpenBao KV | **None** |
 | **PII index** | RČ pepper (HMAC-SHA256, `BlindIndex`) | OpenBao KV | Manual + re-index (`index_key_version`) |
+| **PII field** | `transit/keys/party-tax-id` (`aes256-gcm96`) — seals `parties.tax_id`, each ciphertext bound to its party as associated data (#16898); its search index uses a separate pepper (HMAC-SHA256, at least 32 random characters) | Key: OpenBao Transit, OpenTofu (`sandbox-openbao`); non-exportable, no plaintext backup, deletion disallowed; party-service may encrypt and decrypt only. Pepper: OpenBao KV, stored by an operator | Key: **None automatic**; a new key version applies to new writes, and `min_decryption_version` stays at 1 until every row is sealed again. Pepper: manual + re-index (`tax_id_index_key_version`) |
 | **Session** | JWT signing keys, OIDC client secrets | OpenBao KV | **Weekly**, automated (ADR-0099) |
 | **Erasure** | Transit per-subject keys (GDPR Art. 17 crypto-shredding) | OpenBao Transit | Destroyed on erasure |
 | **Public TLS** | Let's Encrypt certs | cert-manager, ACME DNS-01 | Automatic |

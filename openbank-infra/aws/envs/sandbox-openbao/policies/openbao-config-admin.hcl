@@ -141,3 +141,20 @@ path "transit/keys/mcp-hosted-oauth-custody" {
 path "transit/keys/mcp-hosted-oauth-custody/config" {
   capabilities = ["create", "update"]
 }
+
+# #16898: party tax-id key administration, same locks as above (no `delete`).
+path "sys/policies/acl/party-tax-id" {
+  capabilities = ["create", "read", "update"]
+}
+
+path "auth/kubernetes/role/party-tax-id" {
+  capabilities = ["create", "read", "update"]
+}
+
+path "transit/keys/party-tax-id" {
+  capabilities = ["create", "read", "update"]
+}
+
+path "transit/keys/party-tax-id/config" {
+  capabilities = ["create", "update"]
+}
