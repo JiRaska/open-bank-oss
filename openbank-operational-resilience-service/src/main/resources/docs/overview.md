@@ -21,3 +21,14 @@ facts and incompatible signed requirements. Each persisted evaluation has one at
 event identifying the verified actor and exact retained result hash; identical retries return the
 original record. Scoped collection reads use bounded keyset pagination. Production pack and source
 keys and their independent regulatory qualification are provisioned outside the repository.
+
+## Business impact assessment revisions
+
+Business impact drafts record impact bands, recovery targets and a referenced dependency graph.
+A submitted revision retains its maker's natural-person and account identifiers. Approval requires
+an independently authenticated person with strong authentication; the approved revision retains
+both approver identifiers and time. The database refuses content and impact-band edits after
+submission. Draft band changes advance the optimistic row-version token. Submission and approval
+produce versioned audit events in the same transaction as the state transition. The complete graph
+persistence and scoped graph verification, data-dependent RPO, authenticated BIA routes and atomic
+supersession workflows remain in the F06 backlog.
