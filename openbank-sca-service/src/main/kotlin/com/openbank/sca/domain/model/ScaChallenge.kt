@@ -227,7 +227,7 @@ data class DynamicLinkingData(
     ): Boolean {
         if (!amountEq(this.amount, amount)) return false
         if (!normEq(this.currency, currency)) return false
-        if (this.creditorIban != null && !normEq(this.creditorIban, creditor)) return false
+        if (!normEq(this.creditorIban, creditor)) return false
         if (!referenceMatches(reference, purpose)) return false
         if (!normEq(this.documentSha256, documentSha256)) return false
         if (this.ceremonyId != ceremonyId) return false
@@ -255,6 +255,9 @@ data class DynamicLinkingData(
     }
 
     companion object {
+        /** A challenge that signed nothing. */
+        val NONE = DynamicLinkingData(null, null, null, null, null)
+
         val REFERENCE_BOUND_PURPOSES: Set<ScaPurpose> = setOf(
             ScaPurpose.DELEGATION_GRANT,
             ScaPurpose.DELEGATION_APPROVAL_GROUP,

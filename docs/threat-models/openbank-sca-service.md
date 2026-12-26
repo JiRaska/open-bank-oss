@@ -77,6 +77,13 @@ is the **authentication assurance gate** for payments and consent — defeating 
   then is an emergency step that needs the owner's approval. In both cases keep
   `QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS=true`, the nullable columns and the check.
 
+- **2026-12-24** — **The creditor is compared like every other linking field.** An operation that
+  names a creditor needs a challenge that signed the same one. Checked before the change: the app, customer-edge,
+  the MCP and pension flows and the committed pacts either sign the creditor they name or name none.
+  A stored challenge is read back with every linking field it was raised with, including a lone
+  `reference`, and one that signed nothing is compared by the same rule. account-service and
+  delegation-service already state the reference they expect. Rollback: redeploy the previous image; no
+  data changes. Tests: `DynamicLinkingDataTest`, `ScaChallengeEntityTest`, `ScaApprovalLinkingIT`.
 - **2026-12-24** — **psd2-service becomes a scoped SCA consumer (#15016).** New caller `service-account-openbank-psd2` (`ROLE_API`), admitted by `rules.yaml: scoped_sca_consumers` to `scaChallenge.initiate` and `scaChallenge.consume`, and exempt from four eyes on consume (a ceremony-only identity, ADR-0280).
   - **S**poofing / **E**oP: the domain confines it to `ReservedNamespace.PSD2`. At initiate the id must be well formed and match the purpose (`psd2-consent:` with `CONSENT_GRANT`, `psd2-payment:` with `APPROVAL` and an amount); at consume it may spend nothing outside the namespace. Every other caller is refused a `psd2-` challenge at both ends, so an approved consent cannot be spent as a payment.
   - **T**ampering: a consent challenge must repeat its id in `reference`, the field a `CONSENT_GRANT` signature covers.
