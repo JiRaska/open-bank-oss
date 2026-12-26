@@ -67,7 +67,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: notification-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-notification-service:sandbox-948d54f3@sha256:4e544084be9865d6b9375a1000d2c9eb9772607c3552b48fb4f9909919043a52
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-notification-service:sandbox-1dfb107d@sha256:7acff30adb1dcb9c5df8b159c5bf8514622c2108443c19237eff38bfddd3f710
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
