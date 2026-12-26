@@ -28,7 +28,9 @@ import java.security.PrivateKey
  * know, and the request then FALLS BACK to the default (staff) tenant. What keeps a foreign or
  * forged issuer out is that tenant's own signature AND issuer check — so both are asserted, with a
  * third-issuer token signed by the STAFF key (would pass a signature-only check) and a
- * customers-issuer token signed by the staff key (a forged tenant selection).
+ * customers-issuer token signed by the staff key (a forged tenant selection). Audience is a separate
+ * axis pinned here too (#17835): the customers tenant must accept ONLY tokens minted for
+ * `openbank-mcp-service`, refused at the tenant layer before any customer-branch logic runs.
  */
 @QuarkusTest
 @TestProfile(McpCustomerTenantResolutionIT.RealTenants::class)
@@ -59,12 +61,18 @@ class McpCustomerTenantResolutionIT {
         override fun testResources() = GatewayTls.resources
     }
 
-    private fun sign(key: PrivateKey, iss: String, sub: String = "agent:test-agent", cnfJkt: String? = null): String {
+    private fun sign(
+        key: PrivateKey,
+        iss: String,
+        sub: String = "agent:test-agent",
+        cnfJkt: String? = null,
+        aud: String = MCP_AUDIENCE,
+    ): String {
         val claims = JwtClaims()
         cnfJkt?.let { claims.setClaim("cnf", mapOf("jkt" to it)) }
         claims.issuer = iss
         claims.subject = sub
-        claims.setAudience("openbank-mcp-service")
+        claims.setAudience(aud)
         claims.setStringClaim("consent_id", "11111111-1111-1111-1111-111111111111")
         claims.setStringClaim("azp", "mcp-local-test")
         claims.issuedAt = NumericDate.now()
@@ -132,6 +140,54 @@ class McpCustomerTenantResolutionIT {
         assertThat(challenge).startsWith("DPoP").contains("invalid_dpop_proof").contains("resource_metadata=")
     }
 
+    /**
+     * The branch-reach request above with the token's `aud` as the ONLY variable: real customers key,
+     * `iss = CUSTOMERS`, shaped customer subject, correct `cnf.jkt` + DPoP proof, POST `/customer/mcp`
+     * over the mTLS listener. Always a 401 — the assertion lives in what the challenge says:
+     * `resource_metadata=` present means the OIDC tenant ACCEPTED the token and the customer branch
+     * refused it (htu mismatch); absent means the tenant itself refused, before any branch logic ran.
+     */
+    private fun customerRootChallengeWithAudience(aud: String): String {
+        val dpopKey = DpopTestProofs.newKey()
+        val token = sign(
+            OidcItKeys.pair("customers").private,
+            CUSTOMERS,
+            sub = "c0ffee00-0000-0000-0000-000000000001",
+            cnfJkt = DpopTestProofs.jkt(dpopKey),
+            aud = aud,
+        )
+        val proof = DpopTestProofs.proof(dpopKey, htu = "https://other.test.example/customer/mcp", token = token)
+        return GatewayTls.spec().contentType(ContentType.JSON)
+            .header("Host", "other.test.example")
+            .header("Authorization", "DPoP $token")
+            .header("DPoP", proof)
+            .body("""{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}""")
+            .post("/customer/mcp").then()
+            .statusCode(401)
+            .extract().header("WWW-Authenticate")
+    }
+
+    @Test
+    fun `a customers token minted for a DIFFERENT audience is refused by the tenant`() {
+        // RFC 8707 (#17835): `openbank-edge` is the audience a plain openbank-app customer token
+        // actually carries — the real attack token for `/customer/mcp`: validly signed, right issuer,
+        // correct DPoP binding, but never minted for this resource. With
+        // `quarkus.oidc.customers.token.audience` set, the OIDC TENANT layer must refuse it before any
+        // branch logic runs (the rejected-before-the-policy-call property #19151 pinned for
+        // customer-edge), so the challenge must NOT carry resource_metadata=. This test FAILS until
+        // the config key ships — that failure is the live vulnerability, recorded.
+        assertThat(customerRootChallengeWithAudience("openbank-edge"))
+            .doesNotContain("resource_metadata=")
+    }
+
+    @Test
+    fun `control - the identical request with the MCP audience reaches the customer branch`() {
+        // Pairs with the wrong-audience case: byte-identical request apart from `aud`, so its challenge
+        // DOES carry resource_metadata= (tenant accepts, branch refuses on htu). Proves the refusal
+        // above discriminates AUDIENCE, not DPoP/mTLS/issuer wiring.
+        assertThat(customerRootChallengeWithAudience(MCP_AUDIENCE)).contains("resource_metadata=")
+    }
+
     @Test
     fun `a validly signed customers-realm token sent as Bearer to the staff root executes no tool`() {
         // Signature and issuer are both genuine for the customers tenant, and the subject is shaped
@@ -180,5 +236,9 @@ class McpCustomerTenantResolutionIT {
         const val STAFF = "https://kc.test.example/realms/openbank"
         const val CUSTOMERS = "https://kc.test.example/realms/openbank-customers"
         const val THIRD = "https://idp.attacker.example/realms/openbank"
+
+        /** The audience every fixture token carries by default; the real realm issues it via the
+         *  `mcp-service-audience` mapper on all six active MCP clients (#17835). */
+        const val MCP_AUDIENCE = "openbank-mcp-service"
     }
 }
