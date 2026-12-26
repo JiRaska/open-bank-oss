@@ -36,7 +36,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: devops-agent
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-devops-agent:sandbox-ce7150b5@sha256:390913efe38241e7e9e373a315c7bcbd402a26bdb36e4ee8af986fbb4c17b452
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-devops-agent:sandbox-085c7816@sha256:2dd1f9de160b3fa12f2902378af4562e507223ac5ffa028b73f8a181042407ef
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
