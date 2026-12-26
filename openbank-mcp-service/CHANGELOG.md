@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.31.5](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.31.4...mcp-service-v0.31.5) (2026-12-26)
+
+
+### Security
+
+* **mcp:** require the customer-tenant token audience ([#17835](https://github.com/JiRaska/open-bank-oss/issues/17835)) ([#20542](https://github.com/JiRaska/open-bank-oss/issues/20542)) ([886cefb](https://github.com/JiRaska/open-bank-oss/commit/886cefb0a462454a85126bef8fda5f605386e62f))
+
 ## [0.31.4](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.31.3...mcp-service-v0.31.4) (2026-12-25)
 
 

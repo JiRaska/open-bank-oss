@@ -2986,6 +2986,7 @@ gates:
     mode: enforced
     run: |
       bash .github/scripts/test-auto-deploy-reconcile-lag.sh
+      python3 .github/scripts/test-auto-deploy-evidence-pending.py
       bash .github/scripts/test-can-i-deploy-reconcile-source.sh
       python3 .github/scripts/test-verify-successful-service-ci.py
       python3 .github/scripts/test-verify-reconcile-image-map.py
