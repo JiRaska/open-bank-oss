@@ -67,7 +67,7 @@ spec:
             # be DISPATCHED explicitly (`-f services=openbank-delegation-service`): the push
             # path only matches <svc>/src/main or build.gradle.kts, and this change touches
             # neither. The auto-deploy gitops PR then rewrites the pin to the built sha.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-delegation-service:sandbox-eef874dc@sha256:e4dd840ea07d33ab5b167f7dbe6f7e8035d004b78e06e9db351d37b2fcd196be
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-delegation-service:sandbox-7646f72a@sha256:12c2ffeed5ba713d7b5c8b554c67809342f5f7ae255ba485e16cc5de89ee2b3f
           imagePullPolicy: IfNotPresent
           ports:
             # HTTP 8126 and management 8090 — both read off the service's own
