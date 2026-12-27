@@ -104,6 +104,29 @@
       }
     },
     {
+      "description": "POST consume a consent approval that does not exist",
+      "providerStates": [
+        {
+          "name": "no third-party consent approval exists for the requested challenge id"
+        }
+      ],
+      "request": {
+        "body": {
+          "approvalRequestId": "psd2-consent:a5016001-0000-4000-8000-000000000001",
+          "partyId": "b5016002-0000-4000-8000-000000000001",
+          "reference": "psd2-consent:a5016001-0000-4000-8000-000000000001"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/api/v1/sca/challenges/b5016001-0000-4000-8000-000000000004/consume"
+      },
+      "response": {
+        "status": 404
+      }
+    },
+    {
       "description": "POST a challenge for a third-party consent",
       "providerStates": [
         {

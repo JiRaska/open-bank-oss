@@ -101,6 +101,25 @@ class ConsentApprovalPactConsumerTest {
         .body(newJsonBody { it.stringValue("code", "VALIDATION_ERROR") }.build())
         .toPact()
 
+    @Pact(consumer = CONSUMER, provider = PROVIDER)
+    fun unknownApprovalPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given("no third-party consent approval exists for the requested challenge id")
+        .uponReceiving("POST consume a consent approval that does not exist")
+        .path("$EXPECTED_PATH/$UNKNOWN_ID/consume")
+        .method("POST")
+        .headers(JSON)
+        .body(consumeBody)
+        .willRespondWith()
+        .status(404)
+        .toPact()
+
+    @Test
+    @PactTestFor(pactMethod = "unknownApprovalPact")
+    fun `an unknown challenge cannot authorise a consent`(server: MockServer) {
+        given().baseUri(server.getUrl()).contentType(JSON_TYPE).body(consumeBody)
+            .post(consumePath(UNKNOWN_ID)).then().statusCode(404)
+    }
+
     @Test
     @PactTestFor(pactMethod = "refusedPact")
     fun `a refused approval is told from an open one`(server: MockServer) {
@@ -142,6 +161,7 @@ class ConsentApprovalPactConsumerTest {
         const val COMPLETED_ID = "b5016001-0000-4000-8000-000000000001"
         const val PENDING_ID = "b5016001-0000-4000-8000-000000000002"
         const val REFUSED_ID = "b5016001-0000-4000-8000-000000000003"
+        const val UNKNOWN_ID = "b5016001-0000-4000-8000-000000000004"
         const val PARTY_ID = "b5016002-0000-4000-8000-000000000001"
         const val APPROVAL = "psd2-consent:a5016001-0000-4000-8000-000000000001"
 

@@ -126,7 +126,7 @@ spec:
             - name: CONSENT_SERVICE_URL
               value: http://consent-service.consent.svc:8106
             - name: SCA_SERVICE_URL
-              value: http://sca-service.sca.svc:8110
+              value: https://sca-service.sca.svc:8443
             - name: QUARKUS_FLYWAY_MIGRATE_AT_START
               value: "true"
             # An older image can start on a schema that a newer version has extended. Safe only for an

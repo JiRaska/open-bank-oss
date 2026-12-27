@@ -25,7 +25,8 @@ object Psd2ConsentApprovalPactFixture {
     const val COMPLETED_STATE = "a consent approval the PSU has given to psd2-service exists"
     const val PENDING_STATE = "a consent approval the PSU has not decided yet exists"
     const val REFUSED_STATE = "a consent approval the PSU has refused exists"
-    val STATES = setOf(INITIATE_STATE, COMPLETED_STATE, PENDING_STATE, REFUSED_STATE)
+    const val UNKNOWN_STATE = "no third-party consent approval exists for the requested challenge id"
+    val STATES = setOf(INITIATE_STATE, COMPLETED_STATE, PENDING_STATE, REFUSED_STATE, UNKNOWN_STATE)
 
     /** Must equal the ids in openbank-psd2-service's ConsentApprovalPactConsumerTest. */
     val completedId: UUID = UUID.fromString("b5016001-0000-4000-8000-000000000001")

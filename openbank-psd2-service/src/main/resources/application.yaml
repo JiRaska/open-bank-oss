@@ -128,7 +128,7 @@ quarkus:
 
 "%prod":
   quarkus:
-    # Client identity for the internal mTLS listeners of account-service and transaction-service.
+    # Client identity for the internal mTLS listeners of account-service, transaction-service and sca-service.
     tls:
       upstream-authority:
         reload-period: 1h
@@ -145,6 +145,8 @@ quarkus:
       account-service:
         tls-configuration-name: upstream-authority
       transaction-service:
+        tls-configuration-name: upstream-authority
+      sca-service:
         tls-configuration-name: upstream-authority
     http:
       # #15016: the TPP is identified by the client certificate (eIDAS QWAC) this listener verifies
