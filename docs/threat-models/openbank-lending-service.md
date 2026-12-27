@@ -580,6 +580,15 @@ GDPR Art. 17 erasure. It is read-only and answers one boolean: whether a loan or
 | **R**epudiation | Nobody can show why an erasure was refused | Party-service returns every blocker to the caller and records the erasure requests it accepts. |
 | **D**oS | The read loads lending | One query per erasure request, which is a rare staff action. |
 
+**Network edge.** The generated ingress policy now admits the `party` namespace on the service ports, because
+party-service's manifest declares `LENDING_SERVICE_URL`. Party-service uses the private-CA mTLS listener (8443),
+which requires a client certificate, and presents its own workload certificate.
+
+| Threat | Scenario | Mitigation |
+|---|---|---|
+| **S**poofing / **E**levation of privilege | Another pod in the `party` namespace opens a connection to lending | The policy admits a namespace and not a single workload, so it only decides who can connect. Every business route still needs a valid bearer token, and the policy rule above grants this read to party-service's client alone. |
+| **D**oS / availability | The rule is missing in the cluster while party-service already asks | The call is dropped and the erasure is refused; nothing is erased. The rollout order therefore puts this policy before party-service. |
+
 ## 9f. The risk engine's loan-book read (ADR-0314 D4) — STRIDE supplement
 
 `GET /api/v1/lending/loan-book?asOf=` is a NEW inbound REST surface on a money-path service,
