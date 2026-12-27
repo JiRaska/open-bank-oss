@@ -11,6 +11,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.time.Instant
 
@@ -30,6 +31,31 @@ class PaymentLimitPolicyTest {
         assertThat(refusal(money("100.01"))).isEqualTo(PaymentLimitRefusal.PER_PAYMENT)
         assertThat(refusal(money("50.00"), used = "200.00")).isNull()
         assertThat(refusal(money("50.01"), used = "200.00")).isEqualTo(PaymentLimitRefusal.PER_DAY)
+    }
+
+    @ParameterizedTest
+    @CsvSource("CZK,100000.00,100000.01,200000.00", "EUR,4000.00,4000.01,8000.00")
+    fun `approved ceilings include the last minor unit and refuse the next one`(
+        currency: String,
+        perPayment: String,
+        abovePayment: String,
+        perDay: String,
+    ) {
+        val currencyCode = CurrencyCode.of(currency)
+        val configured = ConfiguredPaymentLimitDefaults.parse("CZK:100000.00:200000.00,EUR:4000.00:8000.00")
+        val bankLimits = configured.getValue(currencyCode)
+        val maximum = money(perPayment, currency)
+        val minorUnit = money("0.01", currency)
+        val zero = money("0.00", currency)
+
+        assertThat(bankLimits.perPayment).isEqualTo(maximum)
+        assertThat(bankLimits.perDay).isEqualTo(money(perDay, currency))
+        assertThat(PaymentLimitPolicy.refusal(currencyCode, maximum, bankLimits, zero)).isNull()
+        assertThat(PaymentLimitPolicy.refusal(currencyCode, money(abovePayment, currency), bankLimits, zero))
+            .isEqualTo(PaymentLimitRefusal.PER_PAYMENT)
+        assertThat(PaymentLimitPolicy.refusal(currencyCode, maximum, bankLimits, maximum)).isNull()
+        assertThat(PaymentLimitPolicy.refusal(currencyCode, minorUnit, bankLimits, bankLimits.perDay))
+            .isEqualTo(PaymentLimitRefusal.PER_DAY)
     }
 
     @Test
