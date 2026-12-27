@@ -326,7 +326,7 @@ class McpClientConnectScaTest {
         val link = if (operation == "payment") {
             linking(requestId = id).copy(amount = "10.00", currency = "CZK", creditorIban = "CZ00")
         } else {
-            // A consent signature covers the reference and no payload hash.
+            // A consent repeats its id as the reference and carries no payload hash.
             val sha = "d".repeat(64).takeUnless { purpose == ScaPurpose.CONSENT_GRANT }
             linking(requestId = id, sha = sha).copy(reference = id)
         }
@@ -340,8 +340,10 @@ class McpClientConnectScaTest {
 
         assertThat(challenges.keys).containsExactlyInAnyOrder(consent.id, payment.id)
         // The device signature must cover WHICH consent it confirms.
-        assertThat(String(consent.dynamicLinkingPayload(DeviceDecisionType.APPROVED)))
-            .contains(consent.link().approvalRequestId)
+        listOf(DeviceDecisionType.APPROVED, DeviceDecisionType.DENIED).forEach { decision ->
+            assertThat(String(consent.dynamicLinkingPayload(decision)))
+                .isEqualTo("${consent.id}|$decision|CONSENT_GRANT|${consent.link().approvalRequestId}|")
+        }
     }
 
     @Test
