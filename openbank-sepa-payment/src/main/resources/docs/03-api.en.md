@@ -172,4 +172,4 @@ party, and reads those payments back. No other `ROLE_API` caller gains these rig
 - `GET /api/v1/sepa-payments/third-party/{initiationId}` answers `FOUND` with the payment id, or `UNKNOWN`. `UNKNOWN` is not
   final: a submission still running can commit afterwards, so the caller repeats with the same key or waits.
 
-psd2-service checks account ownership and standing, limits, signatures and the PSU's approval before it calls.
+psd2-service checks account ownership and standing and the PSU's approval before it calls, and refuses accounts not owned by an individual. Customer payment limits have to be applied to these payments before the client is enabled.

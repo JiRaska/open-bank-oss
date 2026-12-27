@@ -164,4 +164,4 @@ strany, a čte je zpět. Žádný jiný volající s `ROLE_API` tato práva nez�
 - `GET /api/v1/sepa-payments/third-party/{initiationId}` vrátí `FOUND` a id platby, nebo `UNKNOWN`. `UNKNOWN` není konečná
   odpověď: běžící podání se může ještě uložit, volající proto opakuje se stejným klíčem, nebo čeká.
 
-Vlastnictví a stav účtu, limity, podpisy a souhlas klienta ověřuje psd2-service před voláním.
+Vlastnictví a stav účtu a schválení klientem ověřuje psd2-service před voláním; účty, které nevlastní fyzická osoba, odmítá. Před povolením klienta je nutné na tyto platby uplatnit zákaznické platební limity.
