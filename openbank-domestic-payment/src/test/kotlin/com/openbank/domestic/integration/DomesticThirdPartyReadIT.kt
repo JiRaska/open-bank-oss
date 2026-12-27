@@ -99,6 +99,21 @@ class DomesticThirdPartyReadIT {
         read(stored(ownKey(), "SETTLED")).statusCode(403)
     }
 
+    @Test
+    @TestSecurity(user = PSD2, roles = ["ROLE_API", "ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUBJECT),
+            Claim(key = "azp", value = "openbank-psd2"),
+            Claim(key = "preferred_username", value = PSD2),
+        ],
+    )
+    fun `psd2-service cannot list payments even with an operator role`() {
+        stored(ownKey(), "SETTLED")
+        stored("customer-${UUID.randomUUID()}", "SETTLED")
+        RestAssured.given().get("/api/v1/domestic-payments").then().statusCode(403)
+    }
+
     private fun ownKey() = "psd2-payment:${UUID.randomUUID()}"
 
     private fun read(paymentId: UUID): ValidatableResponse =

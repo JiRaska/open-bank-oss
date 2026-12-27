@@ -236,6 +236,9 @@ class DomesticPaymentResource(
         @QueryParam("limit") @DefaultValue("50") limit: Int,
         @QueryParam("offset") @DefaultValue("0") offset: Int,
     ): Response {
+        if (initiatorScopes.of(identity) is InitiatorScope.ThirdParty) {
+            throw ForbiddenException("Caller may not list payments")
+        }
         val payments = paymentUseCase.listPayments(
             ListDomesticPaymentsQuery(
                 status = status?.let(DomesticPaymentStatus::valueOf),
