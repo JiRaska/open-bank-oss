@@ -68,6 +68,7 @@ is the **authentication assurance gate** for payments and consent — defeating 
   `psd2-` namespace is signed as `<challengeId>|<decision>|CONSENT_GRANT|<approvalRequestId>|`, the
   request-linked form that `APPROVAL` uses, for an approval and for a denial.
   - **T**ampering: the signature names the purpose and the consent, so it verifies for nothing else.
+    Initiate refuses any other linking field on such a challenge, so none is stored unsigned.
   - **D**oS: an app that does not know the form can neither approve nor deny; the request stays listed
     until it expires. The app release that knows it comes before the first such request.
   - The content of the consent (accounts, scopes, validity) is not in the signature. It cannot change
