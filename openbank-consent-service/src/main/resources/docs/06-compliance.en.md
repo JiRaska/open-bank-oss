@@ -43,6 +43,16 @@ consent-service is a **money-path service** (`rules.yaml: money_path_services`) 
 
 No data leaves the EU/EEA region.
 
+### Erasure of a party (`PARTY_ERASED`)
+
+The service keeps the consents and their accounts as evidence for the period below and reports them as kept.
+Three things are reported as **kept, decision pending** (issue #15755): the IP address and user agent of a
+consent, and suppressions (objections to contact). An erasure does not revoke an active consent.
+
+The answer goes to `openbank.party.erasure-outcomes`; party-service alerts when it is missing. A failed erasure
+changes nothing, is parked in `openbank.dlq.consent.party-events-in` and can be replayed. See
+`docs/runbooks/party-erasure.md`.
+
 ### Retention (Art. 5(1)(e))
 
 | State | Retention |

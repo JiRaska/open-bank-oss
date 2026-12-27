@@ -230,7 +230,7 @@ class CampaignService @Inject constructor(
     }
 
     /**
-     * Whether this sweep passes [partyId] over: already enrolled, or a credit campaign they never
+     * Whether this sweep passes [partyId] over: already enrolled, erased, or a credit campaign they never
      * opted into.
      *
      * One guard rather than two `continue`s in the loop, and the reasoning lives here rather than
@@ -243,6 +243,11 @@ class CampaignService @Inject constructor(
      * and a marketing act cannot be taken back once sent.
      */
     private suspend fun skipParty(campaign: Campaign, partyId: UUID): Boolean {
+        if (enrolments.isErased(partyId)) {
+            // An intent left from before the erasure would keep the party id and be retried.
+            startIntents.complete(campaign.id, partyId)
+            return true
+        }
         if (enrolments.findByCampaignAndParty(campaign.id, partyId) != null) return true
         if (campaign.productKind.isCredit && !hasCreditOffersConsent(partyId)) {
             metrics.enrolmentRecorded(EnrolmentAttempt.SUPPRESSED_CREDIT_CONSENT)
@@ -501,7 +506,7 @@ class CampaignService @Inject constructor(
         beforeStart()
         val cohort = ExperimentCohort.assign(campaign.id, partyId, campaign.holdoutPercent)
         if (cohort == ExperimentCohort.HOLDOUT) {
-            enrolments.save(
+            val stored = enrolments.enrol(
                 Enrolment(
                     id = Ids.newId(),
                     campaignId = campaign.id,
@@ -514,6 +519,7 @@ class CampaignService @Inject constructor(
                     contentVariant = null,
                 ),
             )
+            if (!stored) return false
             metrics.enrolmentRecorded(EnrolmentAttempt.HOLDOUT)
         } else {
             val contentVariant = ContentVariant.assign(campaign.id, partyId)
@@ -529,11 +535,14 @@ class CampaignService @Inject constructor(
             )
             // Bulk runs use their durable recipient ledger and cursor. Direct requests persist an
             // independent intent so a process crash can be recovered without another HTTP call.
-            val intent = if (source == null) candidate else startIntents.begin(candidate)
+            val intent = if (source == null) candidate else startIntents.begin(candidate) ?: return false
             // The adapter moves the blocking Temporal call off this caller's thread (#19357).
             journeys.startJourney(campaign.id, partyId, intent.journeyType)
-            enrolments.save(intent.enrolment())
+            val stored = enrolments.enrol(intent.enrolment())
+            // Erased since skipParty: the journey has started and nothing else would end it.
+            if (!stored) journeys.signalConsentRevoked(campaign.id, partyId)
             if (source != null) startIntents.complete(campaign.id, partyId)
+            if (!stored) return false
             metrics.enrolmentRecorded(EnrolmentAttempt.STARTED)
         }
         return true

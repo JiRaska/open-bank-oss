@@ -152,10 +152,22 @@ class CampaignJourneyActivitiesImplTest {
             completedAt = null,
         )
         coEvery { sendLog.wasHandedOff(any()) } returns false
-        coEvery { sendLog.reserveHandoff(any(), any(), any(), any(), any()) } just Runs
+        coEvery { sendLog.reserveHandoff(any(), any(), any(), any(), any()) } returns true
         coEvery { sendLog.conversionContextFor(campaignId, partyId) } returns ConversionContext(null, false)
         coEvery { consentCheck.hasActiveConsent(partyId, any()) } returns true
         coEvery { sendLog.record(any()) } just Runs
+    }
+
+    @Test
+    fun `nothing is sent when the party was erased after the enrolment was read`() {
+        givenDeliverableStep()
+        coEvery { sendLog.reserveHandoff(any(), any(), any(), any(), any()) } returns false
+
+        assertThat(activities.deliverStep(campaignId, partyId, 1)).isEqualTo(StepOutcome.SUPPRESSED)
+
+        coVerify(exactly = 0) { notificationSend.requestSend(any()) }
+        coVerify(exactly = 0) { sendLog.record(any()) }
+        assertThat(sends("email", "handed_off")).isEqualTo(0.0)
     }
 
     @Test

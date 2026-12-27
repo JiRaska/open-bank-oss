@@ -88,6 +88,7 @@ SINK_PATHS = (
     "/api/v1/transactions/{}/reverse",
     "/api/v1/transactions/merge-sweep",
     "/api/v1/journals",
+    "/api/v1/journals/factoring",
     "/api/v1/journals/synthetic",
     "/api/v1/journals/{}/reverse",
     "/api/v1/ledger/pension-accounting/management-fees",
@@ -643,6 +644,13 @@ def self_test() -> int:
         checks["S-REST: class @Path + method @Path split, @Path before @POST, is selected"] = (
             sigs("openbank-beta-service") == {"S-REST"}
             and "/api/v1/journals/{id}/reverse" in derived["openbank-beta-service"].signatures["S-REST"]
+        )
+        code, mask, _ = strip_kotlin(
+            '@Path("/api/v1") interface FactoringClient {\n'
+            '    @POST\n    @Path("/journals/factoring")\n    fun postJournal(r: Req): Response\n}\n'
+        )
+        checks["S-REST: dedicated factoring journals still book value"] = (
+            [path for _, path in rest_sinks(code, mask)] == ["/api/v1/journals/factoring"]
         )
         checks["S-REST: @POST on a `class` (provider resource) and @GET on a sink path are NOT selected"] = (
             "openbank-provider-like-service" not in derived

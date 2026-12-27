@@ -26,7 +26,7 @@ Every AIS read and PIS initiation calls `consent-service.validateConsent(consent
 
 ### SCA (RTS Art. 4, ADR-0021)
 
-Strong Customer Authentication is **not performed here**. The facade surfaces SCA links (`scaRedirect`, `startAuthorisation`) and `scaStatus`; the decoupled device-approval SCA flow (no auto-approve) lives in `sca-service` — see [ADR 0021](../../../../docs/adr/0021-sca-decoupled-device-approval-no-auto-approve.md).
+Strong Customer Authentication is **not performed here**. The facade surfaces SCA links (`startAuthorisation`, `scaStatus`); the decoupled device-approval SCA flow (no auto-approve) lives in `sca-service` — see [ADR 0021](../../../../docs/adr/0021-sca-decoupled-device-approval-no-auto-approve.md).
 
 ### Payment initiation (PIS, Art. 66)
 
