@@ -251,6 +251,8 @@ earlier is in the runbook `docs/runbooks/protected-account-rollout-rollback.md`.
 
 ## Payment limit reservations
 
+Requests must carry the canonical payment UUID in the `Idempotency-Key` header for every operation. A missing or mismatched key returns 400 before any write.
+
 Only the domestic, SEPA and SEPA instant payment services may call these operations.
 
 | Operation | When the payment service calls it |
