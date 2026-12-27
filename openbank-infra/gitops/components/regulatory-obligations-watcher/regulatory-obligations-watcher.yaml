@@ -60,7 +60,7 @@ spec:
         - name: regulatory-obligations-watcher
           # Not built yet: auto-deploy builds it on the first merge touching the module and re-pins
           # this line to sandbox-<sha>@sha256; until then the pod cannot pull and stays Pending.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-regulatory-obligations-watcher:sandbox-d1fe2830@sha256:26e0adce4391ed158cc875981497986ce177d774a75c164b51460cfeaac44ca5
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-regulatory-obligations-watcher:sandbox-1dfb107d@sha256:16e20d523c15dd3cb548cac9ed996b9e398724a9a2475cf57c2746f859016649
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
