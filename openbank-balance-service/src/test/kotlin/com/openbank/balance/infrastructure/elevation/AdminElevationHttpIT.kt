@@ -4,10 +4,10 @@
 
 package com.openbank.balance.infrastructure.elevation
 
+import com.openbank.balance.it.PostgresRedpandaTestResource
 import com.openbank.libs.authz.AuthzDecision
 import com.openbank.libs.authz.AuthzQuery
 import com.openbank.libs.authz.PolicyDecisionPoint
-import com.openbank.balance.it.PostgresRedpandaTestResource
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import io.quarkus.test.common.QuarkusTestResource
@@ -285,7 +285,6 @@ class AdminElevationHttpIT {
         const val ELEVATION = "e1e1e1e1-0000-4000-8000-000000000001"
     }
 }
-
 
 @Alternative
 @ApplicationScoped

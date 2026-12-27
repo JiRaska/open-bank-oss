@@ -4,10 +4,10 @@
 package com.openbank.legalprocess.elevation
 
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.openbank.legalprocess.LegalInboxDatabase
 import com.openbank.libs.authz.AuthzDecision
 import com.openbank.libs.authz.AuthzQuery
 import com.openbank.libs.authz.PolicyDecisionPoint
-import com.openbank.legalprocess.LegalInboxDatabase
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.common.http.TestHTTPResource
@@ -17,9 +17,9 @@ import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestSecurity
 import io.quarkus.test.security.oidc.Claim
 import io.quarkus.test.security.oidc.OidcSecurity
-import jakarta.inject.Inject
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Alternative
+import jakarta.inject.Inject
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -414,7 +414,6 @@ class AdminElevationHttpTest {
         override fun withZone(zone: ZoneId): Clock = this
     }
 }
-
 
 @Alternative
 @ApplicationScoped
