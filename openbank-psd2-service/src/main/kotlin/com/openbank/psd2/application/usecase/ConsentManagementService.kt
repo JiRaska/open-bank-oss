@@ -8,6 +8,7 @@ import com.openbank.psd2.application.port.`in`.AuthorisationQuery
 import com.openbank.psd2.application.port.`in`.ConsentAuthorisation
 import com.openbank.psd2.application.port.`in`.ConsentManagementUseCase
 import com.openbank.psd2.application.port.`in`.CreateConsentCommand
+import com.openbank.psd2.application.port.`in`.CreateFundsConsentCommand
 import com.openbank.psd2.application.port.`in`.DeleteConsentCommand
 import com.openbank.psd2.application.port.`in`.GetConsentQuery
 import com.openbank.psd2.application.port.`in`.ScaStatusOb
@@ -44,6 +45,10 @@ private const val FREQUENCY_PER_DAY = 4
 private const val MAX_DAYS_AHEAD = 89L
 private const val MAX_ACCOUNTS = 20
 
+/** consent-service keeps a consent without account reading for at most 365 x 24 hours. */
+private const val MAX_FUNDS_DAYS_AHEAD = 364L
+private const val FUNDS_CONSENTS = "/v2/consents/confirmation-of-funds"
+
 /**
  * The life of an account-information consent, on consent-service and sca-service (#15016).
  *
@@ -57,6 +62,7 @@ class ConsentManagementService(
     private val approvals: PsuApprovalClient,
     private val authorisations: ConsentAuthorisationStore,
     private val clock: Clock,
+    private val fundsConfirmation: FundsConfirmationSwitch,
 ) : ConsentManagementUseCase {
 
     override suspend fun createConsent(command: CreateConsentCommand): ObConsentResponse {
@@ -98,6 +104,41 @@ class ConsentManagementService(
                 self = "/open-banking/v2/consents/$consentId",
                 status = "/open-banking/v2/consents/$consentId/status",
                 scaStatus = "/v1/consents/$consentId/authorisations/$challengeId",
+            ),
+        )
+    }
+
+    override suspend fun createFundsConsent(command: CreateFundsConsentCommand): ObConsentResponse {
+        fundsConfirmation.requireOn()
+        val today = LocalDate.now(clock)
+        val validUntil = today.plusDays(MAX_FUNDS_DAYS_AHEAD)
+        val partyId = ownerOf(listOf(command.iban))
+        val (consentId, challengeId) = askPsu(ApprovalRequest(command.tppId, partyId)) {
+            consentClient.createConsent(
+                NewConsent(
+                    partyId = partyId,
+                    granteeId = command.tppId,
+                    granteeName = command.tppName,
+                    scopes = setOf(FUNDS_CONFIRMATION),
+                    accountIbans = listOf(command.iban),
+                    validUntil = validUntil,
+                    redirectUri = command.redirectUri,
+                    requestId = command.requestId,
+                ),
+            )
+        }
+        return ObConsentResponse(
+            consentId = consentId,
+            consentStatus = ConsentStatusOb.RECEIVED,
+            access = ObAccess(accounts = null, balances = null, transactions = null, additionalInformation = null),
+            recurringIndicator = true,
+            validUntil = validUntil,
+            frequencyPerDay = 0,
+            lastActionDate = today,
+            links = ObLinks(
+                self = "$FUNDS_CONSENTS/$consentId",
+                status = "$FUNDS_CONSENTS/$consentId/status",
+                scaStatus = "$FUNDS_CONSENTS/$consentId/authorisations/$challengeId",
             ),
         )
     }

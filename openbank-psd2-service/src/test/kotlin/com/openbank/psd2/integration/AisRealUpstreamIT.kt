@@ -118,6 +118,19 @@ class AisRealUpstreamIT {
     }
 
     @Test
+    fun `confirmation of funds is off by default`() {
+        mapOf(
+            "/v1/funds-confirmations" to
+                """{"account":{"iban":"$IBAN"},"instructedAmount":{"currency":"CZK","amount":1.00}}""",
+            "/v2/consents/confirmation-of-funds" to """{"account":{"iban":"$IBAN"}}""",
+        ).forEach { (path, body) ->
+            given().header("X-TPP-ID", TPP).header("X-Request-ID", "${UUID.randomUUID()}").header("Consent-ID", OWN)
+                .contentType("application/json").body(body).post(path)
+                .then().statusCode(503).body("tppMessages[0].text", equalTo("Confirmation of funds is not available"))
+        }
+    }
+
+    @Test
     fun `another TPP's consent and an account outside the consent are refused alike`() {
         read("/v1/accounts/$ACCOUNT/balances", FOREIGN).statusCode(401)
             .body("tppMessages[0].code", equalTo("CONSENT_INVALID"))

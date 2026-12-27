@@ -184,7 +184,7 @@ quarkus:
       auth:
         permission:
           bearer-only:
-            paths: /v1/*,/open-banking/*,/api/*
+            paths: /v1/*,/v2/*,/open-banking/*,/api/*
             policy: permit
             auth-mechanism: bearer
 
@@ -248,6 +248,9 @@ openbank:
       enabled: ${OPENBANK_PSD2_PAYMENT_INITIATION_ENABLED:false}
       # The SEPA products need this as well; keep it off until a payment without the creditor's BIC can be routed.
       sepa-enabled: ${OPENBANK_PSD2_SEPA_INITIATION_ENABLED:false}
+    # Confirmation of funds for card issuers (FundsConfirmationSwitch). Off unless the value is exactly `true`.
+    funds-confirmation:
+      enabled: ${OPENBANK_PSD2_FUNDS_CONFIRMATION_ENABLED:false}
     # How often approved third-party payments are sent on without the TPP asking for their status.
     payment-sweep:
       every: 30s

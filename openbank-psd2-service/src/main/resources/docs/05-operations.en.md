@@ -43,6 +43,7 @@ Management interface is enabled on a separate port (`quarkus.management.port=808
 | `OPENBANK_PSD2_SANDBOX_TPP_CA_ENABLED` | `false` | lets the service start with the CA of synthetic TPPs in its trust store; **sandbox only** |
 | `OPENBANK_PSD2_PAYMENT_INITIATION_ENABLED` | `false` | payment initiation by third parties; only `true` switches it on. While off, a new payment answers `503`, nothing is sent to a payment service, and account information and consents work. Precondition: customer payment limits apply to these payments |
 | `OPENBANK_PSD2_SEPA_INITIATION_ENABLED` | `false` | needed besides the switch above for `sepa-credit-transfers` and `instant-sepa-credit-transfers`; only `true` switches it on. Preconditions: the SEPA payment services can route a payment without the creditor bank's BIC, or psd2 supplies it; both services have a TLS listener, and the deployment sets `SEPA_PAYMENT_SERVICE_URL` and `SEPA_INSTANT_SERVICE_URL` to it |
+| `OPENBANK_PSD2_FUNDS_CONFIRMATION_ENABLED` | `false` | confirmation of funds for card issuers; only `true` switches it on. While off, a question and a new consent for it answer `503`. Precondition: the app explains this kind of consent to the customer |
 | `openbank.rate-limit.max-concurrent-requests` | `100` | concurrency cap |
 | `openbank.outbox.poll-interval` / `initial-delay` | `5s` / `5s` | outbox dispatcher cadence |
 | `BUILD_TIME` / `GIT_COMMIT` | `unknown` | build provenance surfaced in `/api/v1/info` |

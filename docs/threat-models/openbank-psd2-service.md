@@ -38,7 +38,7 @@ requests, but the irreversible action lives downstream.
 - **TPP authentication:** eIDAS **QWAC** (mTLS) terminated by this service's own listener, which
   verifies the certificate against its trust store. `EidasMtlsFilter` takes the PSD2
   `organizationIdentifier` from that certificate, reads no identity header, and calls `tpp-registry` to confirm the TPP is authorised for the role.
-- **Role gate:** path `/payments` ⇒ **PISP**, everything else ⇒ **AISP** (deny-by-default; registry
+- **Role gate:** path `/payments` ⇒ **PISP**, confirmation of funds and its consent ⇒ **PIISP**, everything else ⇒ **AISP** (deny-by-default; registry
   circuit-open ⇒ 503, never fail-open).
 - **Consent gate:** AIS data calls require a valid `Consent-ID`; a payment needs the PSU's own
   approval of its exact amount and payee, and a `Consent-ID` that is sent along must allow it (fail-closed).
@@ -76,6 +76,13 @@ requests, but the irreversible action lives downstream.
 
 ## 6. Change log
 
+- **2026-12-24** — **Confirmation of funds for card issuers (PSD2 Art. 65, #15016).** New surface `/v1/funds-confirmations` and `/v2/consents/confirmation-of-funds`, behind the same certificate check with the role PIISP.
+  - **I**nfo disclosure: the answer is yes or no. Repeated questions can still narrow a balance down, so one consent gets 100 in 24 hours, recorded in `ais_access` before the balance is read and not given back when the read fails. The balance itself is neither returned nor logged.
+  - **E**oP: the consent has its own scope, `FUNDS_CONFIRMATION`. It opens no account information, and an account information consent does not open this. The PSU approves it like any other consent.
+  - Fail closed: no available balance from account-service is `503`, never "no".
+  - It has its own switch, `openbank.psd2.funds-confirmation.enabled`, off unless the value is exactly `true`. It stays off until the app explains this kind of consent on the approval screen.
+  - An account that cannot be debited answers `false`, without a reason.
+  - Residual: nothing is reserved, so the answer can be out of date when the card payment arrives; Art. 65(4) forbids blocking the funds. A TPP with several consents of one PSU gets the ceiling for each.
 - **2026-12-24** — **Payment initiation reaches the real payment services (#15016).** psd2 calls them, party-service and sca-service as `service-account-openbank-psd2`; it holds no staff role.
   - **S**poofing: the payer is the owner of the debtor account in account-service and their name comes from party-service. The TPP states neither.
   - **E**oP: only an account that account-service says may be debited, of an active individual, pays, checked before the PSU is asked, again before the approval is spent, and before any retry. When account-service cannot establish that, the answer is `503` and nothing is sent. A retry first asks the payment service whether the earlier attempt created the payment; if it did, that payment is reported whatever became of the account. The owner approves, never a delegate; a business, which may need several signatures, is refused. psd2 reads a payment's status only for the TPP that initiated it, and passes on nothing but the status.

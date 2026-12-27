@@ -17,7 +17,7 @@ PSD2 endpoints are **not** Keycloak-gated. TPP identity and role are enforced by
 | Step | Mechanism |
 |---|---|
 | TPP identity | PSD2 `organizationIdentifier` (OID 2.5.4.97, `PSDCZ-CNB-…`) of the eIDAS QWAC client certificate verified in the TLS handshake; no header is read |
-| Role check | `tpp-registry-service` `GET /api/v1/tpp-registry/check?tppId&role`; role = `PISP` for `/payments`, otherwise `AISP` |
+| Role check | `tpp-registry-service` `GET /api/v1/tpp-registry/check?tppId&role`; role = `PISP` for `/payments`, `PIISP` for confirmation of funds, otherwise `AISP` |
 | Per-resource access | `consent-service` `validateConsent(consentId, tppId, scope, iban)` on every AIS read and PIS initiation |
 
 Outcomes from the filter:
@@ -136,6 +136,10 @@ GET /open-banking/v2/payments/{product}/{paymentId}/status
 An unknown `product` value ⇒ `404`.
 
 `transactionStatus` (ISO 20022) values: `RCVD` (received), `PDNG` (pending), `ACTC` (accepted technical validation), `ACSC` (accepted settlement completed), `RJCT` (rejected), `CANC` (cancelled).
+
+## Confirmation of funds
+
+`POST /v1/funds-confirmations` with a `Consent-ID` answers `{ "fundsAvailable": true|false }` for one account and amount. It needs the role `PIISP` and its own consent, created at `POST /v2/consents/confirmation-of-funds` and approved by the PSU in the bank's app. That consent opens no account information. Nothing is reserved. One consent allows 100 questions in 24 hours.
 
 ## Sandbox
 

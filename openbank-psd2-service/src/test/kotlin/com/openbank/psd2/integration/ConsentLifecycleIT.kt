@@ -15,6 +15,7 @@ import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
 import io.restassured.RestAssured.given
 import io.restassured.specification.RequestSpecification
@@ -37,13 +38,19 @@ import javax.sql.DataSource
  * rules psd2 relies on; the contracts themselves are pinned by the pact tests.
  */
 @QuarkusTest
-@TestProfile(Psd2MissingHeaderStatusIT.AuthzOffProfile::class)
+@TestProfile(ConsentLifecycleIT.Profile::class)
 @QuarkusTestResource(
     value = PostgresRedisTestResource::class,
     initArgs = [ResourceArg(name = "db", value = "openbank_psd2_it")],
 )
 @QuarkusTestResource(value = ConsentLifecycleIT.Upstreams::class, restrictToAnnotatedClass = true)
 class ConsentLifecycleIT {
+
+    /** Confirmation of funds is off by default; payment initiation stays at its default, off. */
+    class Profile : QuarkusTestProfile {
+        override fun getConfigOverrides(): Map<String, String> =
+            mapOf("authz.enforce" to "false", "openbank.psd2.funds-confirmation.enabled" to "true")
+    }
 
     @Inject
     lateinit var dataSource: DataSource
@@ -85,7 +92,7 @@ class ConsentLifecycleIT {
 
     @Test
     fun `with payment initiation off, a consent is still granted and withdrawn`() {
-        // This class runs with the service's own default, which is off.
+        // The profile above does not touch the payment switch, which is off by default.
         listOf("/v1/payments/domestic-cz", "/open-banking/v2/payments/domestic-cz").forEach { path ->
             request().contentType("application/json").header("Idempotency-Key", "${UUID.randomUUID()}")
                 .header("Consent-ID", "${UUID.randomUUID()}")
@@ -146,6 +153,38 @@ class ConsentLifecycleIT {
         STATE["sca.down"] = "true"
         request().get("/v1/consents/$id/status").then().statusCode(503)
     }
+
+    @Test
+    fun `funds are confirmed only with an approved consent of that kind`() {
+        val created = request().contentType("application/json").body("""{"account":{"iban":"$IBAN"}}""")
+            .post("/v2/consents/confirmation-of-funds").then().statusCode(201)
+            .body("consentStatus", equalTo("received")).extract().jsonPath()
+        val id = created.getString("consentId")
+        assertThat(STATE["consent.scopes"]).isEqualTo("""["FUNDS_CONFIRMATION"]""")
+
+        confirm(id, "50.00").then().statusCode(401)
+        STATE["challenge.decision"] = "APPROVED"
+        request().get(created.getString("_links.status.href")).then().statusCode(200)
+            .body("consentStatus", equalTo("valid"))
+
+        confirm(id, "100.50").then().statusCode(200).body("fundsAvailable", equalTo(true)).body("size()", equalTo(1))
+        confirm(id, "100.51").then().statusCode(200).body("fundsAvailable", equalTo(false))
+        request().header("Consent-ID", id).get("/v1/accounts").then().statusCode(401)
+    }
+
+    @Test
+    fun `an account information consent confirms no funds`() {
+        val id = create().then().statusCode(201).extract().path<String>("consentId")
+        STATE["challenge.decision"] = "APPROVED"
+        request().get("/v1/consents/$id/status").then().statusCode(200).body("consentStatus", equalTo("valid"))
+
+        confirm(id, "1.00").then().statusCode(401)
+    }
+
+    private fun confirm(consentId: String, amount: String) = request().header("Consent-ID", consentId)
+        .contentType("application/json")
+        .body("""{"account":{"iban":"$IBAN"},"instructedAmount":{"currency":"CZK","amount":$amount}}""")
+        .post("/v1/funds-confirmations")
 
     @Test
     fun `an account the bank does not know creates nothing`() {
@@ -211,7 +250,11 @@ class ConsentLifecycleIT {
                     200 to """{"access_token":"it-token","token_type":"Bearer","expires_in":300}"""
                 path.startsWith("/api/v1/accounts/") && path.endsWith("/$IBAN") ->
                     200 to """{"id":"$ACCOUNT","accountNumber":"$IBAN","partyId":"$PARTY","currencyCode":"CZK",
-                        "accountType":"CURRENT","status":"ACTIVE"}"""
+                        "accountType":"CURRENT","status":"ACTIVE",
+                        "standing":{"mayDebit":true,"mayCredit":true}}"""
+                path == "/api/v1/accounts/$ACCOUNT/balance" ->
+                    200 to """{"accountId":"$ACCOUNT","currencyCode":"CZK","currentBalance":900.00,
+                        "availableBalance":100.50}"""
                 path.startsWith("/api/v1/sca/challenges") -> challenge(path, body)
                 path.startsWith("/api/v1/consents") -> consent(exchange.requestMethod, path, body)
                 else -> 404 to "{}"
@@ -239,7 +282,12 @@ class ConsentLifecycleIT {
                     STATE["consent.partyId"] = body.path("partyId").asText()
                     STATE["consent.granteeId"] = body.path("granteeId").asText()
                     STATE["consent.status"] = "PENDING_SCA"
+                    STATE["consent.scopes"] = body.path("scopes").toString()
                     return 201 to consent()
+                }
+                path.endsWith("/validate") -> {
+                    val scope = "\"${body.path("requiredScope").asText()}\""
+                    return 200 to """{"valid":${scope in STATE["consent.scopes"].orEmpty()}}"""
                 }
                 path.endsWith("/activate") ->
                     if (STATE.containsKey("challenge.spent")) STATE["consent.status"] = "ACTIVE" else return 422 to "{}"
@@ -251,7 +299,7 @@ class ConsentLifecycleIT {
 
         private fun consent() =
             """{"id":"$CONSENT","partyId":"${STATE["consent.partyId"]}","granteeId":"${STATE["consent.granteeId"]}",
-                "granteeType":"TPP","status":"${STATE["consent.status"]}","scopes":["ACCOUNTS_READ","BALANCES_READ"],
+                "granteeType":"TPP","status":"${STATE["consent.status"]}","scopes":${STATE["consent.scopes"]},
                 "accountIbans":["$IBAN"],"validTo":"2099-01-01T00:00:00Z"}"""
     }
 
