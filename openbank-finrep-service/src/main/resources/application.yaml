@@ -61,6 +61,12 @@ quarkus:
       url: ${RISK_ENGINE_URL:http://localhost:8159}
       connect-timeout: 2000
       read-timeout: 5000
+    # #9888: the loan book's recorded credit quality for F 18.00 / F 19.00 (read-only aggregates).
+    # Used only while openbank.finrep.lending.enabled is on; the deployed URL is LENDING_SERVICE_URL.
+    lending-service:
+      url: ${LENDING_SERVICE_URL:http://localhost:8126}
+      connect-timeout: 2000
+      read-timeout: 5000
 
   # Supervisory submission store. Literal JDBC url (check-flyway-default-datasource.py, #3080);
   # the deployed values come from QUARKUS_DATASOURCE_* env in the gitops manifest.
@@ -114,6 +120,9 @@ openbank:
       # Off until finrep's own identity, its risk-engine read grant and the network edge are live
       # (ADR-0313 D6). Off, C 02.00 still renders — every credit-risk row a gap saying so.
       enabled: ${OPENBANK_FINREP_RISK_ENGINE_ENABLED:false}
+    lending:
+      # Off, F 18.00 and F 19.00 still render, with no cells and a data gap saying why (#9888).
+      enabled: ${OPENBANK_FINREP_LENDING_ENABLED:false}
   service:
     name: finrep-service
     port: 8140
@@ -145,6 +154,9 @@ openbank:
         protocols: TLSv1.3
     rest-client:
       risk-engine:
+        tls-configuration-name: risk-authority
+      # Same private CA and the same finrep client certificate; lending's 8443 also requires one.
+      lending-service:
         tls-configuration-name: risk-authority
 
 "%test":

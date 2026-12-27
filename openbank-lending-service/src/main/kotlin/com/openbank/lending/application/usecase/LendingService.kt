@@ -49,6 +49,7 @@ import com.openbank.lending.domain.model.CollateralDecisionRequest
 import com.openbank.lending.domain.model.CollateralRequest
 import com.openbank.lending.domain.model.CollateralStatus
 import com.openbank.lending.domain.model.DecisionRequest
+import com.openbank.lending.domain.model.ForbearanceMeasure
 import com.openbank.lending.domain.model.Loan
 import com.openbank.lending.domain.model.LoanApplication
 import com.openbank.lending.domain.model.LoanApplicationRequest
@@ -76,6 +77,7 @@ import com.openbank.libs.lending.Amortization
 import com.openbank.libs.lending.Delinquency
 import com.openbank.libs.lending.EclInputs
 import com.openbank.libs.lending.Ifrs9
+import com.openbank.libs.lending.Ifrs9Stage
 import com.openbank.libs.lending.compliance.CompliancePackEvaluator
 import com.openbank.libs.lending.origination.FourEyesDecision
 import com.openbank.libs.lending.origination.OriginationActorKind
@@ -156,6 +158,9 @@ class LendingService @Inject constructor(
 
     @Inject
     lateinit var repayments: LoanRepaymentRepository
+
+    @Inject
+    lateinit var forbearance: com.openbank.lending.application.port.out.ForbearanceMeasureRepository
 
     @Inject
     lateinit var signatureIntents: SignatureIntents
@@ -1665,11 +1670,16 @@ class LendingService @Inject constructor(
                 request.principalForgiveness.amount.signum() < 0 ->
                     Uni.createFrom().failure(IllegalArgumentException("Principal forgiveness cannot be negative"))
                 else -> repayments.refuseWhileInProgress(loanId).flatMap { installments.findByLoan(loanId) }
-                    .flatMap { schedule -> rescheduleAgainst(loan, schedule, request) }
+                    .flatMap { schedule -> rescheduleAgainst(loan, schedule, request, rescheduledBy) }
             }
         }
 
-    private fun rescheduleAgainst(loan: Loan, schedule: List<LoanInstallment>, request: RescheduleRequest): Uni<Loan> {
+    private fun rescheduleAgainst(
+        loan: Loan,
+        schedule: List<LoanInstallment>,
+        request: RescheduleRequest,
+        rescheduledBy: String,
+    ): Uni<Loan> {
         val outstanding = outstandingBalance(loan, schedule)
         if (!outstanding.isPositive()) {
             return Uni.createFrom().failure(IllegalStateException("Nothing to reschedule: outstanding balance is zero"))
@@ -1721,8 +1731,26 @@ class LendingService @Inject constructor(
         }
         return forgive
             .flatMap { capitalizeAccruedUnpaidInterest(loan, schedule) }
+            // Recorded before the schedule changes: these writes commit separately, and a retry of an
+            // interrupted reschedule finds the measure by (loan, version) instead of losing it.
+            .flatMap { recordForbearanceMeasure(loan, generation, rescheduledBy) }
             .flatMap { buildAndPersistNewSchedule(loan, schedule, newPrincipal, generation, request) }
     }
+
+    /** The granted measure (#9888), with the assessment that stood when it was granted, not a new one. */
+    private fun recordForbearanceMeasure(loan: Loan, generation: Long, grantedBy: String): Uni<Unit> =
+        provisioning.findLatestByLoan(loan.id).flatMap { latest ->
+            forbearance.record(
+                ForbearanceMeasure(
+                    loanId = loan.id,
+                    loanVersion = generation,
+                    grantedOn = AccountingClock.bank(clock).today(),
+                    wasNonPerforming = latest?.let { it.stage == Ifrs9Stage.STAGE_3 },
+                    grantedBy = grantedBy,
+                    recordedAt = OffsetDateTime.now(clock),
+                ),
+            )
+        }
 
     /** Accrued-but-unpaid interest on the installments a reschedule will discard. */
     private fun accruedUnpaidInterest(loan: Loan, schedule: List<LoanInstallment>): Money = schedule

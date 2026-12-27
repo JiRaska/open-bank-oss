@@ -89,6 +89,7 @@ class LendingGlOutcomeTest {
             loans.findById(firstArg()).flatMap(secondArg<(Loan?) -> Uni<Any>>())
         }
         every { provisioning.findLatestByLoan(any()) } returns Uni.createFrom().nullItem()
+        service.forbearance = mockk { every { record(any()) } returns Uni.createFrom().item(Unit) }
 
         every { events.emit(any<LendingOutboxMessage>()) } answers {
             val message = firstArg<LendingOutboxMessage>()

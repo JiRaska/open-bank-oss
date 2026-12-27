@@ -145,7 +145,10 @@ class AllowanceDeliveryRetentionIT {
     fun `actual V30 upgrades a populated V29 database without fabricating purged deliveries`() {
         sql(
             // Reconstruct the actual V29 fixture, including removal of later additive observations.
-            dropProductIrShadow() +
+            "DROP TABLE loan_forbearance_measure; " +
+                "DROP INDEX idx_loan_provisioning_as_of; " +
+                "DROP INDEX idx_lending_outbox_rescheduled; " +
+                dropProductIrShadow() +
                 dropRepaymentAllocation() +
                 "DROP TRIGGER lending_guard_fos_transition ON loan_application; " +
                 "DROP FUNCTION lending_guard_fos_transition(); " +
@@ -163,7 +166,7 @@ class AllowanceDeliveryRetentionIT {
                 "DROP TABLE loan_decline_review; " +
                 "DROP TABLE lending_close_required_job; " +
                 "DELETE FROM flyway_schema_history " +
-                "WHERE version IN ('31', '32', '33', '34', '35', '36', '37', '38', '39', '40'); " +
+                "WHERE version IN ('31', '32', '33', '34', '35', '36', '37', '38', '39', '40', '42'); " +
                 "DROP TRIGGER record_lending_allowance_delivery ON lending_outbox; " +
                 "DROP FUNCTION record_lending_allowance_delivery(); " +
                 "DROP INDEX idx_lending_allowance_outbox_date_status; " +
