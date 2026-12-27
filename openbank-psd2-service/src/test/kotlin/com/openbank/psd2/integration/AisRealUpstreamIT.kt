@@ -11,6 +11,8 @@ import com.openbank.psd2.application.port.out.AisAccessLedger
 import com.openbank.psd2.application.port.out.AisPage
 import com.openbank.psd2.application.port.out.AisPageOwner
 import com.openbank.psd2.application.port.out.ConsentServiceClient
+import com.openbank.psd2.application.port.out.FundsCheck
+import com.openbank.psd2.application.port.out.FundsCheckLedger
 import com.openbank.psd2.application.port.out.TransactionHistoryClient
 import com.openbank.psd2.application.port.out.TransactionWindow
 import com.openbank.psd2.domain.model.BookingStatus
@@ -38,6 +40,7 @@ import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.hasSize
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import java.math.BigDecimal
 import java.net.InetSocketAddress
 import java.time.Instant
 import java.time.LocalDate
@@ -69,6 +72,9 @@ class AisRealUpstreamIT {
 
     @Inject
     lateinit var ledger: AisAccessLedger
+
+    @Inject
+    lateinit var checks: FundsCheckLedger
 
     @Inject
     lateinit var dataSource: DataSource
@@ -290,6 +296,22 @@ class AisRealUpstreamIT {
         read("/v1/accounts/$ACCOUNT/transactions?afterCursor=$next", OWN).statusCode(200)
         read("/v1/accounts/$ACCOUNT/transactions?afterCursor=$next", OWN).statusCode(400)
             .body("tppMessages[0].code", equalTo("FORMAT_ERROR"))
+    }
+
+    /** The deletion job is off here, so only the next question can start the window again. */
+    @Test
+    fun `a question after 24 hours starts a new window of funds questions`(): Unit = runBlocking {
+        val check = FundsCheck(UUID.randomUUID(), TPP, BigDecimal.TEN)
+        repeat(2) { assertThat(checks.ask(check)).isTrue() }
+        assertThat(checks.answer(check, covered = false)).isTrue()
+        sql("UPDATE funds_check_window SET window_start = window_start - INTERVAL '25 hours'")
+
+        assertThat(checks.ask(check)).isTrue()
+
+        val restarted = "SELECT count(*) FROM funds_check_window WHERE consent_id = '${check.consentId}' " +
+            "AND window_start > now() - INTERVAL '1 minute' AND questions = 1 " +
+            "AND narrowing_refusals = 0 AND lowest_refused IS NULL"
+        assertThat(count(restarted)).isEqualTo(1)
     }
 
     private fun read(path: String, consent: String, psuIp: String? = null): ValidatableResponse = given()
