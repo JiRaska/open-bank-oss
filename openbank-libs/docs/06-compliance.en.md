@@ -111,3 +111,10 @@ Without libs, the same question would mean reviewing separate implementations ac
 `PARTY_ERASED`. A service lists its tables as steps: delete, anonymise, retain with the decision that allows it, or
 pending when nobody has decided. The steps commit together, a repeated run is safe, and the report goes to
 `openbank.party.erasure-outcomes`, where party-service notices a missing answer. The library decides no retention period.
+
+A service implements the port `PartyDataErasure` (libs-domain) for its own data. If a late event or a repeated job could
+store data for the party again, it runs its steps with `PartyErasureSteps.eraseAndRemember` and asks `ErasedParties`
+(libs-runtime) before such a write: `unlessErased` skips the write, `refuseErased` throws `PartyErasedException`. The
+service creates the table `erased_parties` in its own migration; it holds only the party id and the time. The erasure and
+the write take a lock on the party in their transactions, so neither can miss the other. `PartyErasureProbe`
+(libs-testing) overlaps the two in a test on a real database, and each service that uses the marker has to do that.

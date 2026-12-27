@@ -52,7 +52,7 @@ class NotificationOutcomeConsumerTest {
             partyId: UUID,
             stepOrder: Int,
             channel: com.openbank.campaign.domain.model.Channel,
-        ) = Unit
+        ) = true
 
         override suspend fun applyDeliveryOutcome(
             sendId: UUID,

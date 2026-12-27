@@ -251,7 +251,7 @@ obligations:
     transport: SDAT (XBRL-CSV)
     personal_data: "no"
     applicability: always
-    coverage: { status: computed-preview, reports: [cnb-finrep], services: [openbank-finrep-service], tracking: "#5914" }
+    coverage: { status: computed-preview, reports: [cnb-finrep, cnb-finrep-credit-quality], services: [openbank-finrep-service], tracking: "#5914" }
     note: "Backend počítá náhled; podací dokument (XBRL/DPM) se nevytváří a jediný transport je dry-run (DryRunSupervisoryReturnTransport). Viz #5914."
   - id: eba-corep-own-funds
     area: prudential

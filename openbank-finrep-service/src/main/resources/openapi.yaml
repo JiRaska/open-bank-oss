@@ -35,7 +35,9 @@ info:
   # PREFLIGHT_BLOCKED (the message now names the submission id), but is committed as state
   # VALIDATION_FAILED with validationFailures/validationFailedBy/validationFailedAt; the same
   # revision can be packaged again (VALIDATION_FAILED -> PACKAGED). New response enum value + fields.
-  version: 1.19.0
+  # 1.20.0 (#9888): templateId accepts F18.00 (performing and non-performing exposures) and F19.00
+  # (forborne exposures). Additive request enum values; the response shape is unchanged.
+  version: 1.20.0
 tags:
   - name: FINREP
   - name: COREP
@@ -56,7 +58,7 @@ paths:
           in: path
           required: true
           description: EBA FINREP template identifier
-          schema: { type: string, enum: [F01.01, F01.02, F01.03, F02.00] }
+          schema: { type: string, enum: [F01.01, F01.02, F01.03, F02.00, F18.00, F19.00] }
         - name: asOf
           in: query
           required: false
@@ -104,8 +106,12 @@ paths:
       summary: Render a FINREP template as of a reporting date
       description: >-
         Derives the template from the ledger GL trial balance as of `asOf`. Supported
-        `templateId` values are `F01.01` (Assets), `F01.02` (Liabilities), `F01.03` (Equity) and
-        `F02.00` (Profit & Loss); any other value is rejected. Every active account in the governed
+        `templateId` values are `F01.01` (Assets), `F01.02` (Liabilities), `F01.03` (Equity),
+        `F02.00` (Profit & Loss), `F18.00` (Performing and non-performing exposures) and `F19.00`
+        (Forborne exposures); any other value is rejected. F18.00 and F19.00 state row r0070 (loans
+        and advances) from lending-service's recorded assessments for exactly `asOf`, compared with
+        the ledger's loan accounts; what lending does not record is a data gap, and with the read
+        disabled they carry no cells. Every active account in the governed
         chart has an explicit mapping; an unclassified active code produces a visible data gap.
         `FROZEN` (the default) requires immutable FROZEN / LINES_V1 evidence. `LIVE_PREVIEW`
         explicitly reads the mutable period aggregate for internal review only; callers must label
@@ -116,7 +122,7 @@ paths:
           in: path
           required: true
           description: EBA FINREP template identifier
-          schema: { type: string, enum: [F01.01, F01.02, F01.03, F02.00] }
+          schema: { type: string, enum: [F01.01, F01.02, F01.03, F02.00, F18.00, F19.00] }
         - name: asOf
           in: query
           required: false

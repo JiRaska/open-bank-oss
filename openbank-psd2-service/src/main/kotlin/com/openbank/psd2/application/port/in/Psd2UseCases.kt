@@ -15,6 +15,7 @@ import com.openbank.psd2.domain.model.PaymentInitiationResponse
 import com.openbank.psd2.domain.model.PaymentProduct
 import com.openbank.psd2.domain.model.PaymentStatus
 import java.time.LocalDate
+import java.util.UUID
 
 /**
  * `psuPresent`: the TPP states that the PSU is asking right now (Berlin Group `PSU-IP-Address`). Such an
@@ -44,12 +45,18 @@ data class CreateConsentCommand(
     val tppName: String,
     val request: ObConsentRequest,
     val redirectUri: String?,
-    val tppTransactionId: String?,
-    val ipAddress: String?,
+    /** `X-Request-ID`: a retry with the same one creates no second consent. */
+    val requestId: String,
 )
 
 data class GetConsentQuery(val consentId: String, val tppId: String)
 data class DeleteConsentCommand(val consentId: String, val tppId: String)
+data class AuthorisationQuery(val consentId: String, val authorisationId: String, val tppId: String)
+
+/** Berlin Group `scaStatus`, reduced to what a decoupled approval can report. */
+enum class ScaStatusOb(val wire: String) { STARTED("started"), FINALISED("finalised"), FAILED("failed") }
+
+data class ConsentAuthorisation(val authorisationId: UUID, val scaStatus: ScaStatusOb)
 
 data class InitiatePaymentCommand(
     val tppId: String,
@@ -81,6 +88,10 @@ interface ConsentManagementUseCase {
     suspend fun getConsent(query: GetConsentQuery): ObConsentResponse
     suspend fun deleteConsent(command: DeleteConsentCommand)
     suspend fun getConsentStatus(query: GetConsentQuery): ConsentStatusOb
+
+    /** Asks the PSU again, for a consent whose earlier challenge ran out. */
+    suspend fun startAuthorisation(query: GetConsentQuery): ConsentAuthorisation
+    suspend fun getAuthorisation(query: AuthorisationQuery): ConsentAuthorisation
 }
 
 interface PaymentInitiationUseCase {
