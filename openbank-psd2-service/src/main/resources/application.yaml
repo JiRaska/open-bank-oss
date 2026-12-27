@@ -205,6 +205,9 @@ openbank:
       enabled: true
   psd2:
     idempotency-ttl-seconds: 86400
+    # Accept the CA that signs synthetic TPPs (SandboxTppCaGuard). rules.yaml: demo_only_flags.
+    sandbox-tpp-ca:
+      enabled: ${OPENBANK_PSD2_SANDBOX_TPP_CA_ENABLED:false}
   rate-limit:
     enabled: true
     max-concurrent-requests: 100
