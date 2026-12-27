@@ -195,3 +195,10 @@ column is added (ADR-0152). The rollback note is in the migration header.
 V45 records the staff identity that filed the protected-account request. V47 creates the client-document table and V48 adds retention and controlled erasure. Apply them in that order. The earlier filing migration is part of the continuous Flyway history.
 
 Erasure removes document content, its generated hash and the file name, and replaces the free-text reference with the fixed value `ERASED`. The tombstone retains the actor, time and reason, and the same transaction creates the corresponding audit outbox event. The migration headers describe rollback. Erased bytes cannot be reconstructed from a tombstone.
+
+## Payment limit reservations (V49)
+
+`account_payment_limit_reservations` holds one row per payment that takes part of an account's daily
+payment limit. `RESERVED` and `CONFIRMED` rows count towards the Prague calendar day of `reserved_at`;
+`RELEASED` rows do not. Reserving locks the account row first, so two payments cannot use the same
+headroom. The rollback note is in the migration header.

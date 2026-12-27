@@ -685,3 +685,31 @@ test_swift_account_read_needs_the_exact_machine_identity if {
 			with data.rules as b5_rules
 	}
 }
+
+# --- ADR-0374 D5: payment limit reservations belong to the three rails only ---
+
+payment_limit_rails := {"domestic-payment", "sepa-payment", "sepa-instant"}
+
+payment_limit_test_actions := {"account.paymentLimit.reserve", "account.paymentLimit.settle"}
+
+test_rails_may_reserve_and_settle_payment_limits_and_nothing_else if {
+	every name in payment_limit_rails {
+		every action in payment_limit_test_actions {
+			rest.allow with input as {"principal": sa_api(name), "action": action}
+				with data.rules as b5_rules
+		}
+		every action in b5_all_account_actions {
+			not rest.allow with input as {"principal": sa_api(name), "action": action}
+				with data.rules as b5_rules
+		}
+	}
+}
+
+test_nobody_else_may_touch_payment_limits if {
+	every principal in [operator, admin, edge, shared, sa_api("psd2"), sa_api("swift")] {
+		every action in payment_limit_test_actions {
+			not rest.allow with input as {"principal": principal, "action": action}
+				with data.rules as b5_rules
+		}
+	}
+}

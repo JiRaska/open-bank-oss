@@ -1690,3 +1690,17 @@ than the answers themselves; standing that could not be established is counted a
 `false`. The counts are operational data for internal dashboards. **D:** a metric that fails is logged and
 the read is still answered; the number of series is fixed. No new endpoint, caller, role, data store or
 network edge, and no change to an answer. Evidence: `AccountStandingAnswerCountTest`.
+
+## 2026-12-27 — Payment limit reservations (ADR-0374 D5, #15724)
+
+Three new write operations let a payment rail reserve, confirm and release a payment's part of the
+account's payment limits. **E:** the policy admits three machine identities (domestic, SEPA, SEPA
+instant), and a veto closes the operator and matrix paths, so neither staff nor another machine can
+release a reservation and give an account a second daily limit. **T:** the sum and the insert happen under
+a write lock on the account row, so parallel payments cannot share headroom; the payment id is the
+primary key, and a reuse with other content is refused. **I:** a refusal names the limit, never an
+amount. **D:** a currency without limits, or a failed call, gives no reservation; the rail must then not
+submit. **R:** each row records when the amount was reserved and settled. Residual risk: a rail that never
+settles leaves the amount used until the day ends, which costs the customer headroom but never adds any.
+Lowering the limits per customer and the alert on open reservations are separate changes. Evidence:
+`PaymentLimitReservationIT`, `PaymentLimitPolicyTest`, `account_rest_ext_test.rego`.

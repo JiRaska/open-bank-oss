@@ -225,3 +225,21 @@ za její neexistenci.
 Při sloučení stran account-service žádost nepřesouvá. Party-service proto sloučení strany odmítne,
 dokud je `requestInProgress` `true` nebo se nedá přečíst. Jak dohledat žádosti, které takto uvázly
 dříve, popisuje runbook `docs/runbooks/protected-account-rollout-rollback.md`.
+
+## Rezervace platebních limitů
+
+Tyto operace smí volat jen služby domácích plateb, SEPA plateb a okamžitých SEPA plateb.
+
+| Operace | Kdy ji platební služba volá |
+|---|---|
+| `POST /api/v1/accounts/{accountId}/payment-limit-reservations` | Před odesláním platby. |
+| `POST .../{paymentId}/confirm` | Platba byla přijata. |
+| `POST .../{paymentId}/release` | Platba prokazatelně neproběhla. |
+
+Platební služba, která nedostane odpověď, nesmí platbu odeslat. Když je výsledek odeslané platby
+nejasný, rezervace zůstává otevřená.
+
+Výchozí limity banky určuje `openbank.account.payment-limits.defaults` ve tvaru
+`MĚNA:naPlatbu:naDen`, položky oddělují čárky. Žádná částka není zabudovaná. Měna bez položky odpoví 503
+a chybně zapsaná hodnota zabrání startu služby. Všechny účty v dané měně mají stejné limity, včetně
+firemních.

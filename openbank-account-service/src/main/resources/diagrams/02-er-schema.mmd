@@ -61,6 +61,17 @@ erDiagram
         BIGINT version
     }
 
+    account_payment_limit_reservations {
+        UUID payment_id PK
+        UUID account_id FK
+        NUMERIC amount
+        CHAR currency
+        VARCHAR state
+        TIMESTAMPTZ reserved_at
+        TIMESTAMPTZ settled_at
+    }
+
+    accounts ||--o{ account_payment_limit_reservations : "limits"
     accounts ||--o{ account_authorizations : "authorizes"
     accounts ||--o{ account_pockets : "has pockets"
     accounts ||--|| account_balances : "denorm cache"

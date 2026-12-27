@@ -192,3 +192,10 @@ je v hlavičce migrace.
 V45 zaznamenává totožnost pracovníka, který žádost podal. V47 vytváří tabulku klientských dokumentů a V48 přidává uchovávání a řízený výmaz. Migrace se aplikují v tomto pořadí a zachovávají existující historii Flyway.
 
 Výmaz odstraní obsah, jeho odvozený otisk a název souboru a volný text reference nahradí pevnou hodnotou `ERASED`. V záznamu po výmazu zůstává pracovník, čas a důvod. V téže transakci vzniká auditní událost v outboxu. Návratový postup je v hlavičkách migrací. Vymazaný obsah ze záznamu obnovit nelze.
+
+## Rezervace platebních limitů (V49)
+
+`account_payment_limit_reservations` má jeden řádek na platbu, která čerpá denní platební limit účtu.
+Řádky `RESERVED` a `CONFIRMED` se počítají do pražského kalendářního dne z `reserved_at`, řádky
+`RELEASED` ne. Rezervace nejdřív zamkne řádek účtu, takže dvě platby nemohou použít stejnou část
+limitu. Poznámka k rollbacku je v hlavičce migrace.

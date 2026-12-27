@@ -248,3 +248,21 @@ not present it as protection or as its absence.
 account-service does not move a request when parties are merged. party-service therefore refuses to
 merge a party while `requestInProgress` is `true` or cannot be read. How to look for requests stranded
 earlier is in the runbook `docs/runbooks/protected-account-rollout-rollback.md`.
+
+## Payment limit reservations
+
+Only the domestic, SEPA and SEPA instant payment services may call these operations.
+
+| Operation | When the payment service calls it |
+|---|---|
+| `POST /api/v1/accounts/{accountId}/payment-limit-reservations` | Before it submits the payment. |
+| `POST .../{paymentId}/confirm` | The payment was accepted. |
+| `POST .../{paymentId}/release` | The payment definitely did not happen. |
+
+A payment service that gets no answer must not submit the payment. If the outcome of a submitted
+payment is unknown, the reservation stays open.
+
+The bank's default limits come from `openbank.account.payment-limits.defaults`, written as
+`CURRENCY:perPayment:perDay` and separated by commas. There is no built-in amount. A currency without an
+entry answers 503, and a malformed value stops the service from starting. All accounts in a currency
+have the same limits, business accounts included.

@@ -46,7 +46,9 @@ info:
   # party-service's own client may read it to refuse a merge while a request is in progress.
   # 1.40 -> 1.41 (#17843): additive — listing withdrawal proposals documents X-Customer-Party-Id.
   # A customer-edge token without that header is refused instead of reading the operator inbox.
-  version: 1.41.0
+  # 1.41 -> 1.42 (#15724): additive — payment rails reserve, confirm and release a payment's part of
+  # the account's payment limits (ADR-0374 D5).
+  version: 1.42.0
   description: BIAN-aligned account lifecycle management — open, query, freeze, close accounts.
   contact:
     name: OpenBank Platform
@@ -1133,6 +1135,148 @@ paths:
                 $ref: '#/components/schemas/AccountResponse'
         '403':
           $ref: '#/components/responses/Forbidden'
+
+  /api/v1/accounts/{accountId}/payment-limit-reservations:
+    post:
+      tags: [Accounts]
+      summary: Reserve a payment's amount against the account's payment limits
+      description: >-
+        Called by a payment rail before it submits a payment. The amount counts towards the calendar day
+        (Europe/Prague) of the reservation until it is released. `paymentId` is the key: the same payment
+        with the same content gets the same reservation. Amounts are in the account's currency only;
+        nothing is converted. Authorize action `account.paymentLimit.reserve`.
+      operationId: reservePaymentLimit
+      parameters:
+        - $ref: '#/components/parameters/accountId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReservePaymentLimitRequest'
+      responses:
+        '201':
+          description: The payment holds this reservation, newly or from an earlier call
+          headers:
+            X-Idempotency-Replayed:
+              description: "`true` when the reservation already existed"
+              schema:
+                type: string
+                enum: ['true', 'false']
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentLimitReservation'
+        '400':
+          description: Malformed request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: The caller is not a payment rail
+        '404':
+          description: Unknown account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: >-
+            `PAYMENT_LIMIT_KEY_REUSED` (the payment id belongs to other content) or
+            `PAYMENT_LIMIT_RESERVATION_RELEASED` (the payment's reservation was already given back)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '422':
+          description: >-
+            The payment does not fit: `PAYMENT_LIMIT_PER_PAYMENT`, `PAYMENT_LIMIT_PER_DAY` or
+            `PAYMENT_LIMIT_CURRENCY`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '503':
+          description: "`PAYMENT_LIMIT_NOT_CONFIGURED`: no limits are set for the account's currency, no decision was made"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /api/v1/accounts/{accountId}/payment-limit-reservations/{paymentId}/confirm:
+    post:
+      tags: [Accounts]
+      summary: Confirm a payment's limit reservation
+      description: >-
+        The payment was accepted, so its amount stays used. Repeating the call returns the same reservation. Authorize action
+        `account.paymentLimit.settle`.
+      operationId: confirmPaymentLimit
+      parameters:
+        - $ref: '#/components/parameters/accountId'
+        - name: paymentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The settled reservation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentLimitReservation'
+        '403':
+          description: The caller is not a payment rail
+        '404':
+          description: "`PAYMENT_LIMIT_RESERVATION_NOT_FOUND`: this account holds no reservation for the payment"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: "`PAYMENT_LIMIT_RESERVATION_SETTLED`: the reservation was already settled the other way"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /api/v1/accounts/{accountId}/payment-limit-reservations/{paymentId}/release:
+    post:
+      tags: [Accounts]
+      summary: Release a payment's limit reservation
+      description: >-
+        The payment definitely did not happen, so its amount is given back. Repeating the call returns the same reservation. Authorize action
+        `account.paymentLimit.settle`.
+      operationId: releasePaymentLimit
+      parameters:
+        - $ref: '#/components/parameters/accountId'
+        - name: paymentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The settled reservation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentLimitReservation'
+        '403':
+          description: The caller is not a payment rail
+        '404':
+          description: "`PAYMENT_LIMIT_RESERVATION_NOT_FOUND`: this account holds no reservation for the payment"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: "`PAYMENT_LIMIT_RESERVATION_SETTLED`: the reservation was already settled the other way"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
 
   /api/v1/accounts/{accountId}/savings-goal/delegation/check:
     get:
@@ -2868,6 +3012,45 @@ components:
         nextCursor:
           type: string
           description: Opaque cursor for the following page, omitted on the last page.
+
+    ReservePaymentLimitRequest:
+      type: object
+      required: [paymentId, amount, currency]
+      properties:
+        paymentId:
+          type: string
+          format: uuid
+        amount:
+          type: number
+          exclusiveMinimum: 0
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+    PaymentLimitReservation:
+      type: object
+      required: [paymentId, accountId, amount, currency, state, reservedAt]
+      properties:
+        paymentId:
+          type: string
+          format: uuid
+        accountId:
+          type: string
+          format: uuid
+        amount:
+          type: number
+        currency:
+          type: string
+        state:
+          type: string
+          enum: [RESERVED, CONFIRMED, RELEASED]
+        reservedAt:
+          type: string
+          format: date-time
+          description: Decides the day the amount counts towards
+        settledAt:
+          type: [string, 'null']
+          format: date-time
+          description: Null while the reservation is open
 
     ApiError:
       type: object

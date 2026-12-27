@@ -344,6 +344,8 @@ openbank:
     opa-pdp-producer:
       enabled: true
   account:
+    # The bank's default payment limits (ADR-0374 D5): CURRENCY:perPayment:perDay, comma separated.
+    # Set per deployment as OPENBANK_ACCOUNT_PAYMENT_LIMITS_DEFAULTS. Unset = every reservation is refused.
     onboarding:
       # Catch-up for ACTIVE business parties with no business current account (created before
       # business accounts were opened, or activated before this code was deployed). Needs

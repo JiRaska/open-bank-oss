@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+@file:Suppress("ktlint:standard:package-name")
+
+package com.openbank.account.application.port.`in`
+
+import com.openbank.account.domain.model.PaymentLimitReservation
+import com.openbank.libs.domain.money.Money
+import java.util.UUID
+
+data class ReservePaymentLimitCommand(val accountId: UUID, val paymentId: UUID, val amount: Money)
+
+/** [replayed] is true when the payment already held this reservation. */
+data class ReservedPaymentLimit(val reservation: PaymentLimitReservation, val replayed: Boolean)
+
+interface PaymentLimitUseCase {
+    suspend fun reserve(command: ReservePaymentLimitCommand): ReservedPaymentLimit
+
+    /** The payment was accepted: the amount stays used. */
+    suspend fun confirm(accountId: UUID, paymentId: UUID): PaymentLimitReservation
+
+    /** The payment definitely did not happen: the amount is given back. */
+    suspend fun release(accountId: UUID, paymentId: UUID): PaymentLimitReservation
+}
