@@ -80,6 +80,24 @@ class PartyErasureIT {
         assertThat(probe.count("complaints WHERE dispute_id = ?", dispute)).isEqualTo(1)
     }
 
+    @Test
+    fun `a complaint linked only through a transaction belongs to its party on replay`() {
+        val party = UUID.randomUUID()
+        val other = UUID.randomUUID()
+        listOf(seed(party), seed(other)).forEach { dispute ->
+            probe.update(
+                "INSERT INTO complaints (reference, category, channel, description, transaction_id, received_date, due_date) " +
+                    "SELECT ?, 'FEES', 'APP', 'it', transaction_id, current_date, current_date FROM disputes WHERE id = ?",
+                "C-${UUID.randomUUID().toString().take(8)}",
+                dispute,
+            )
+        }
+        val expected = REPORT + ("complaints" to "RETAINED_PENDING_DECISION:2")
+        assertThat(probe.erase(party)).isEqualTo(expected)
+        assertThat(probe.erase(party)).isEqualTo(expected)
+        assertThat(probe.erase(other)).isEqualTo(expected)
+    }
+
     private fun evidence(dispute: UUID) {
         probe.update(
             "INSERT INTO dispute_evidence (dispute_id, submitted_by, evidence_type, " +

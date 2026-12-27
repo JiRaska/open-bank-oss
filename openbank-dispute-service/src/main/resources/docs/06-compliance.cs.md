@@ -4,7 +4,7 @@
 
 ### Příprava výmazu údajů strany
 
-Posouzení uchování je připraveno pro testy. Produkční konzument ani odesílání výsledků nejsou zapnuty. Spory, důkazy, časová osa a související stížnosti čekají na rozhodnutí o době uchování kvůli rozdílným lhůtám. Důkazy propojené hashem musí zůstat zachovány.
+Posouzení uchování je připraveno pro testy. Produkční konzument ani odesílání výsledků nejsou zapnuty. Spory, důkazy, časová osa a související stížnosti čekají na rozhodnutí o době uchování kvůli rozdílným lhůtám. Důkazy propojené hashem musí zůstat zachovány. Dotaz vyhledá stížnosti přes spor, jeho účet nebo transakci. Nulový výsledek platí jen pro tyto vazby. Samostatné stížnosti, zprávy v outboxu a volný text vyžadují zvláštní posouzení.
 
 ## Regulatorní rámec
 

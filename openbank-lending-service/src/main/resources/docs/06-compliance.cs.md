@@ -4,7 +4,7 @@ Toto je **money-path služba** (`rules.yaml: money_path_services`): každá změ
 
 ### Příprava výmazu údajů strany
 
-Posouzení uchování je připraveno pro testy. Produkční konzument ani odesílání výsledků nejsou zapnuty. Úvěry a související žádosti se uchovávají sedm let po uzavření nebo odepsání. Žádosti bez úvěru a přezkumy zamítnutí čekají na rozhodnutí o době uchování.
+Posouzení uchování je připraveno pro testy. Produkční konzument ani odesílání výsledků nejsou zapnuty. Test počítá aktivní úvěry i navázané žádosti mezi uchovávané záznamy po celou dobu trvání úvěru. Pravidla níže uvádějí sedm let od uzavření či odpisu s možností prodloužení při šetření AML. Test neurčuje datum výmazu. Počítá pouze přímé vazby na klienta v úvěrech, žádostech a přezkumech. Neprohledává volný text ani zprávy čekající na odeslání. Žádosti bez úvěru a přezkumy zamítnutí čekají na rozhodnutí o době uchování.
 
 ## Regulatorní rámec
 

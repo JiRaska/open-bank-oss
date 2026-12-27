@@ -25,10 +25,11 @@ class DisputePartyDataErasure : PartyDataErasure {
             ErasureStep.pending("disputes", "party_id = ?1", QUESTION),
             ErasureStep.pending("dispute_evidence", OF_PARTY, QUESTION),
             ErasureStep.pending("dispute_timeline", OF_PARTY, QUESTION),
-            // A complaint has no party id. One that names neither a dispute nor an account of the party is not found.
+            // Complaints have no party id. Only links through this party's disputes are available locally.
             ErasureStep.pending(
                 "complaints",
-                "$OF_PARTY OR account_id IN (SELECT account_id FROM disputes WHERE party_id = ?1)",
+                "$OF_PARTY OR account_id IN (SELECT account_id FROM disputes WHERE party_id = ?1) " +
+                    "OR transaction_id IN (SELECT transaction_id FROM disputes WHERE party_id = ?1)",
                 QUESTION,
             ),
         )

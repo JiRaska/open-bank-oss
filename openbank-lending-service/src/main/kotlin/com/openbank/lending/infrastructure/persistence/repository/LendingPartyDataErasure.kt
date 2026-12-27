@@ -18,7 +18,8 @@ class LendingPartyDataErasure : PartyDataErasure {
     override suspend fun erase(partyId: UUID): List<ErasureItem> = STEPS.erase(partyId)
 
     private companion object {
-        const val CREDIT = "lending-service document 06-compliance: 7 years after the loan is closed or written off"
+        const val CREDIT =
+            "lending-service 06-compliance: while active, 7 years after closure or write-off, longer for AML cases"
         const val NO_LOAN = "#15755: no retention period is decided for an application that never became a loan"
         const val HAS_LOAN = "EXISTS (SELECT 1 FROM loan l WHERE l.application_id = loan_application.id)"
 

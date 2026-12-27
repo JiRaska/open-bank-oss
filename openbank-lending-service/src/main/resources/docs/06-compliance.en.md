@@ -46,7 +46,7 @@ This service stores only the pseudonymous `party_id` plus loan economics and the
 
 ### Party erasure preparation
 
-The retention assessment is implemented for testing only. No production erasure consumer or outcome transport is enabled. Loans and their applications are retained for seven years after closure or write-off. Applications without a loan and decline reviews await a retention decision.
+The retention assessment is implemented for testing only. No production erasure consumer or outcome transport is enabled. The test counts active loans and their linked applications as retained while the loan is open. The policy below specifies seven years after closure or write-off, with a possible extension for an AML case. The assessment does not calculate expiry dates. It covers direct party references on loans, applications and decline reviews. It does not scan free text or outbox payloads. Applications without a loan and decline reviews await a retention decision.
 
 ### Retention (Art. 5(1)(e))
 
