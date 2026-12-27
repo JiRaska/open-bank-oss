@@ -128,7 +128,8 @@ export function evaluateExportReadiness(data: PreviewLike): ExportReadiness {
     return { ok: false, reason: 'missing_cells', templateIds: [] }
   }
 
-  const empty = data.templates.filter(template => template.cells.length === 0)
+  // No cells but a declared gap is a named source problem, not a malformed template: it blocks below.
+  const empty = data.templates.filter(template => template.cells.length === 0 && template.hasDataGaps !== true)
   if (empty.length > 0) {
     return { ok: false, reason: 'missing_cells', templateIds: empty.map(template => template.templateId) }
   }

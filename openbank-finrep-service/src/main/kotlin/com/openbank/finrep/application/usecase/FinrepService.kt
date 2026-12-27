@@ -7,6 +7,8 @@ package com.openbank.finrep.application.usecase
 import com.openbank.finrep.application.port.inbound.FinrepUseCase
 import com.openbank.finrep.application.port.inbound.GetFinrepTemplateQuery
 import com.openbank.finrep.application.port.inbound.TrialBalanceEvidence
+import com.openbank.finrep.application.port.out.ExposureQualityLookup
+import com.openbank.finrep.application.port.out.ExposureQualityPort
 import com.openbank.finrep.application.port.out.FinrepMetricsPort
 import com.openbank.finrep.application.port.out.LedgerPort
 import com.openbank.finrep.application.port.out.RegulatoryFramework
@@ -17,6 +19,8 @@ import com.openbank.finrep.domain.mapper.F0101Mapper
 import com.openbank.finrep.domain.mapper.F0102Mapper
 import com.openbank.finrep.domain.mapper.F0103Mapper
 import com.openbank.finrep.domain.mapper.F0200Mapper
+import com.openbank.finrep.domain.mapper.F1800Mapper
+import com.openbank.finrep.domain.mapper.F1900Mapper
 import com.openbank.finrep.domain.model.FinrepTemplate
 import jakarta.enterprise.context.ApplicationScoped
 import java.time.Duration
@@ -37,7 +41,11 @@ import java.time.LocalDate
  * mappers do not otherwise read.
  */
 @ApplicationScoped
-class FinrepService(private val ledgerPort: LedgerPort, private val metrics: FinrepMetricsPort) : FinrepUseCase {
+class FinrepService(
+    private val ledgerPort: LedgerPort,
+    private val exposures: ExposureQualityPort,
+    private val metrics: FinrepMetricsPort,
+) : FinrepUseCase {
 
     override suspend fun getTemplate(query: GetFinrepTemplateQuery): FinrepTemplate {
         val startedAt = System.nanoTime()
@@ -47,6 +55,8 @@ class FinrepService(private val ledgerPort: LedgerPort, private val metrics: Fin
             "F01.02" -> F0102Mapper.map(snapshot, query.asOf)
             "F01.03" -> F0103Mapper.map(snapshot, query.asOf)
             "F02.00" -> F0200Mapper.map(snapshot, query.asOf)
+            "F18.00" -> F1800Mapper.map(snapshot, exposureQuality(query.asOf), query.asOf)
+            "F19.00" -> F1900Mapper.map(snapshot, exposureQuality(query.asOf), query.asOf)
             else -> {
                 metrics.templateFailed(RegulatoryFramework.FINREP, TemplateFailureReason.UNKNOWN_TEMPLATE)
                 throw IllegalArgumentException("Unknown FINREP template: ${query.templateId}")
@@ -65,6 +75,15 @@ class FinrepService(private val ledgerPort: LedgerPort, private val metrics: Fin
             ),
         )
         return template
+    }
+
+    /** Count-and-rethrow, as for the ledger: a disabled read is a data gap, a failed one is a failure. */
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun exposureQuality(asOf: LocalDate): ExposureQualityLookup = try {
+        exposures.exposureQualityAt(asOf)
+    } catch (e: Exception) {
+        metrics.templateFailed(RegulatoryFramework.FINREP, TemplateFailureReason.LENDING_UNAVAILABLE)
+        throw e
     }
 
     /**
