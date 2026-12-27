@@ -48,6 +48,8 @@ data class HeldPayment(
     val railRequest: String,
     /** Kind-specific fields a signer is shown: frequency, creditorIdentifier, mandateReference. */
     val extras: Map<String, String?> = emptyMap(),
+    /** The payee verification the initiator confirmed (#15759); frozen, so every co-signer signs it too. */
+    val payeeVerification: Map<String, Any?>? = null,
 )
 
 internal data class DomesticApprovalReceipt(val approvalId: UUID, val status: String, val paymentId: UUID?)
@@ -281,6 +283,7 @@ class BusinessPaymentApprovals(
         p.creditorName?.let { put("creditorName", it) }
         p.reference?.let { put("reference", it) }
         put("debtorAccountId", p.debtorAccountId)
+        p.payeeVerification?.let { set<JsonNode>("payeeVerification", objectMapper.valueToTree(it)) }
         val railRequest = if (p.rail == PaymentRail.DOMESTIC) {
             domesticJson.readTree(p.railRequest)
         } else {
@@ -341,6 +344,9 @@ class BusinessPaymentApprovals(
         if (domestic != (rail == PaymentRail.DOMESTIC)) {
             return invalidRelease(entity, approvalId, "frozen rail does not match the release route")
         }
+        if (rail == PaymentRail.SWIFT && !sendsApprovedAmount(payload, railRequest)) {
+            return invalidRelease(entity, approvalId, "frozen rail amount is not the approved amount")
+        }
         val originalKey = node.get("originalSubmissionKeyDigest")
         val digest = originalKey?.textOrNull()?.takeIf(ORIGINAL_KEY_DIGEST_PATTERN::matches)
         if (originalKey != null && (rail != PaymentRail.DOMESTIC || digest == null)) {
@@ -348,6 +354,15 @@ class BusinessPaymentApprovals(
         }
         val resp = dispatchRelease(rail, entity, approvalId, railRequest, digest)
         return recordReleaseOutcome(entity, approvalId, rail, resp, modeBound = digest != null)
+    }
+
+    /** The signers approved [payload]'s amount; the frozen MT103 states it again in minor units. */
+    private fun sendsApprovedAmount(payload: JsonNode, railRequest: JsonNode): Boolean {
+        val approved = CurrencyAmount.parse(payload.path("amount").textOrNull(), payload.path("currency").textOrNull())
+            ?: return false
+        val sent = railRequest.path("amountMinorUnits").takeIf { it.isIntegralNumber && it.canConvertToLong() }
+        return sent?.asLong() == approved.minorUnits &&
+            approved.currency.equals(railRequest.path("currency").textOrNull(), ignoreCase = true)
     }
 
     private fun recordReleaseOutcome(

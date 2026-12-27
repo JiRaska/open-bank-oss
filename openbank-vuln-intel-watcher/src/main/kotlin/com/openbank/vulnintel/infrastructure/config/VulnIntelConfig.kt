@@ -12,7 +12,7 @@ import java.util.Optional
 
 /**
  * `openbank.vuln-intel-watcher.*`. Every secret is `Optional`: an unseeded value degrades the
- * agent to "reads nothing / files nothing" (each adapter fails closed and says so) instead of
+ * agent to "reads nothing / records nothing" (each adapter fails closed and says so) instead of
  * CrashLooping the pod at boot (SRCFG00040 / SRCFG00014).
  */
 @Suppress("TooManyFunctions") // a config mapping: one accessor per key, not behaviour
@@ -34,24 +34,27 @@ interface VulnIntelConfig {
     @WithDefault("24")
     fun runsPerDay(): Int
 
-    /** Spam guard: at most this many issues/comments per run; the rest is deferred to the next run. */
+    /** At most this many triage notes per run; the rest is deferred to the next run. */
     @WithDefault("5")
-    fun maxIssuesPerRun(): Int
+    fun maxNotesPerRun(): Int
 
-    /** OSV records read per run (the broker rate-limits per host; this bounds the run's length). */
+    /** CVEs looked up per run (the broker rate-limits per host; this bounds the run's length). */
     @WithDefault("25")
     fun maxLookupsPerRun(): Int
 
-    /** An advisory published longer ago than this is not "new" (RelevanceRule clause 3). */
-    @WithDefault("P30D")
-    fun lookback(): Duration
-
-    /** ADR-0408 S4 phasing: false = comments on existing VEX triage issues only. */
-    @WithDefault("false")
-    fun createIssues(): Boolean
+    /**
+     * Pause between two CVEs. Must stay above the fetch broker's `per-host-min-interval`:
+     * a request inside that interval is refused, and the advisory then counts as unverified.
+     */
+    @WithDefault("PT2.5S")
+    fun fetchInterval(): Duration
 
     @WithDefault("https://api.osv.dev")
     fun osvBaseUrl(): String
+
+    /** Asked only when OSV has no record of the CVE. */
+    @WithDefault("https://cveawg.mitre.org")
+    fun cveProgramBaseUrl(): String
 
     fun inventory(): Inventory
 
@@ -61,15 +64,15 @@ interface VulnIntelConfig {
 
     fun model(): Model
 
-    fun github(): GitHub
-
     fun policy(): Policy
 
     interface Inventory {
-        fun prometheusUrl(): String
+        /** Written by the vuln-findings CronJob, mounted read-only. */
+        fun findingsFile(): String
 
-        @WithDefault("PT15S")
-        fun timeout(): Duration
+        /** Older than this and the file describes the past: the run is blind. Same bound as admin-ui. */
+        @WithDefault("PT3H")
+        fun maxAge(): Duration
     }
 
     interface Broker {
@@ -98,16 +101,6 @@ interface VulnIntelConfig {
         /** Characters of the advisory record sent to the model per call. */
         @WithDefault("12000")
         fun maxContentChars(): Int
-    }
-
-    interface GitHub {
-        @WithDefault("https://api.github.com")
-        fun apiUrl(): String
-
-        @WithDefault("JiRaska/open-bank-oss")
-        fun repo(): String
-
-        fun token(): Optional<String>
     }
 
     interface Policy {

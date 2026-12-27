@@ -16,7 +16,7 @@ graph LR
   redis[(Valkey<br/>idempotence)]
   db[(PostgreSQL<br/>pouze psd2_outbox)]
 
-  tpp -- "Open Banking v2<br/>QWAC / X-TPP-ID" --> psd2
+  tpp -- "Open Banking v2<br/>QWAC mTLS" --> psd2
   psd2 -- "kontrola role (AISP/PISP)" --> reg
   psd2 -- "ověř / vytvoř / zruš souhlas" --> cons
   psd2 -- "čti účty/zůstatky/tx" --> acc
@@ -39,7 +39,7 @@ graph TB
     filt[EidasMtlsFilter<br/>priorita AUTHENTICATION]
     uc[Application<br/>AccountInformationService<br/>ConsentManagementService<br/>PaymentInitiationService]
     dom[Doména<br/>Open Banking modely<br/>PaymentProduct / ConsentStatusOb / …]
-    cli[Výstupní klienti<br/>Resilient* → Stub*<br/>account / consent / transaction]
+    cli[Výstupní klienti<br/>account / consent / transaction<br/>bez náhradních hodnot]
     guard[TppAuthorizationGuard<br/>RestClient → tpp-registry]
     outbox["Outbox<br/>Psd2OutboxDispatcher<br/>@Scheduled každých 5s"]
     msg[Messaging<br/>KafkaPsd2OutboxEventPublisher]
@@ -69,13 +69,13 @@ com.openbank.psd2/
 │   └── model/                    ObModels.kt: ObAccount, ObBalance, ObTransaction,
 │                                 PaymentInitiation, DomesticCzPayment, SipoPayment,
 │                                 ObConsentRequest/Response, PaymentProduct,
-│                                 PaymentStatus, ConsentStatusOb, TppWebhookEvent
+│                                 PaymentStatus, ConsentStatusOb
 │
 ├── application/                  ◄── orchestrace případů užití
 │   ├── port/in/                  vstupní porty + commands/queries (Psd2UseCases.kt)
 │   ├── port/out/                 výstupní porty: AccountServiceClient,
 │   │                             ConsentServiceClient, TransactionServiceClient,
-│   │                             TppWebhookPublisher, Psd2Outbox* (repo/publisher)
+│   │                             AisAccessLedger
 │   └── usecase/                  AccountInformationService, ConsentManagementService,
 │                                 PaymentInitiationService (Psd2Services.kt)
 │
@@ -83,7 +83,7 @@ com.openbank.psd2/
     ├── rest/                     AisResource, PisResource, ConsentResource,
     │   │                         SandboxResource, ExceptionMappers
     │   └── filter/               EidasMtlsFilter (autentizace TPP)
-    ├── client/                   TppRegistryClient, ResilientClients, StubClients
+    ├── client/                   TppRegistryClient, ConsentServiceRestClient, AccountServiceClients, TransactionHistoryClients
     ├── outbox/                   Psd2OutboxDispatcher (@Scheduled)
     ├── messaging/                KafkaPsd2OutboxEventPublisher
     ├── persistence/              Psd2OutboxEntity, Psd2OutboxRepositoryImpl
@@ -102,7 +102,7 @@ sequenceDiagram
   participant R as tpp-registry-service
   participant Res as AIS/PIS/Consent zdroj
 
-  T->>F: požadavek (QWAC cert SSL-CLIENT-S-DN nebo X-TPP-ID)
+  T->>F: požadavek (ověřený klientský certifikát QWAC)
   alt bez identity TPP
     F-->>T: 401 CERTIFICATE_MISSING
   else
@@ -152,9 +152,10 @@ Každé volání výstupní závislosti je obaleno MicroProfile Fault Tolerance:
 | Volající | Vzor | Pozoruhodné chování |
 |---|---|---|
 | `TppAuthorizationGuard` → tpp-registry | timeout 2 s, retry 2, circuit breaker | circuit-open ⇒ `503 SERVICE_UNAVAILABLE` pro TPP |
-| `ResilientAccountServiceClient` → account-service | CB + retry + timeout 3–5 s, fallback | fallback vrací prázdný seznam / null (čtení degraduje měkce) |
-| `ResilientConsentServiceClient` → consent-service | CB + retry + timeout 2–3 s, fallback | **`validateConsent` fallback vrací `false` — selhává uzavřeně** |
-| `ResilientTransactionServiceClient` → transaction-service | CB (failureRatio 0,3) + retry + timeout 10 s | `initiatePayment` **nemá fallback** — selhání se propaguje (nikdy tiše „úspěch") |
+| `AccountServiceGateway` → account-service | CB + retry + timeout 3 s | bez fallbacku: `503` pro TPP |
+| `ConsentServiceGateway` → consent-service | CB + timeout 2–5 s, retry jen u čtení | bez fallbacku: `503`; `401` jen když odmítne sama consent-service |
+| `ScaServiceGateway` → sca-service | CB + timeout 3 s, bez retry | požádá klienta a spotřebuje schválení; bez fallbacku: `503` |
+| `TransactionServiceGateway` → transaction-service | CB + retry + timeout 5 s | jen vyhledání historie; bez fallbacku |
 | `Psd2OutboxDispatcher.publishWithResilience` | bulkhead 1, CB, retry, timeout 3 s | chrání cestu publikace do Kafky |
 
 Tyto parametry jsou zrcadleny v `application.yaml` pod `openbank.resilience.*`.
@@ -170,8 +171,8 @@ Tyto parametry jsou zrcadleny v `application.yaml` pod `openbank.resilience.*`.
 
 ## Principy
 
-1. **Bezstavová fasáda** — žádná doménová data nejsou perzistována; jedinou tabulkou je outbox.
+1. **Fasáda bez byznysových dat** — ukládá jen AIS přístupy a kurzory seznamů.
 2. **Podmíněno souhlasem** — každé AIS čtení a PIS iniciace nejdřív ověří souhlas; při pochybnosti odepři.
 3. **Překládej, neduplikuj** — Open Banking modely se mapují na interní volání; žádná druhá kopie účtů/souhlasů/plateb.
-4. **Idempotence na okraji** — PIS vyžaduje `Idempotency-Key`; vytvoření souhlasu klíčuje na `X-TPP-ID` + `X-Request-ID`.
+4. **Idempotence na okraji** — PIS vyžaduje `Idempotency-Key`; vytvoření souhlasu klíčuje na TPP + `X-Request-ID`.
 5. **Selhávej uzavřeně u autentizace a souhlasu; nikdy nepředstírej úspěch platby.**

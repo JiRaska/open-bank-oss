@@ -151,16 +151,20 @@ data class Consent(
         updatedAt = now,
     )
 
-    fun activate(scaSessionId: UUID, now: OffsetDateTime): Consent = copy(
-        status = ConsentStatus.ACTIVE,
-        scaSessionId = scaSessionId,
-        updatedAt = now,
-    )
+    /** Only a consent still waiting for its approval can be activated. */
+    fun activate(scaSessionId: UUID, now: OffsetDateTime): Consent {
+        checkAwaitingApproval()
+        return copy(status = ConsentStatus.ACTIVE, scaSessionId = scaSessionId, updatedAt = now)
+    }
 
-    fun reject(now: OffsetDateTime): Consent = copy(
-        status = ConsentStatus.REJECTED,
-        updatedAt = now,
-    )
+    /** Only a consent still waiting for its approval can be rejected; an ACTIVE one is revoked. */
+    fun reject(now: OffsetDateTime): Consent {
+        checkAwaitingApproval()
+        return copy(status = ConsentStatus.REJECTED, updatedAt = now)
+    }
+
+    private fun checkAwaitingApproval() =
+        check(status == ConsentStatus.PENDING_SCA) { "Consent $id is $status, not PENDING_SCA" }
 
     /**
      * Replaced by a newer consent covering the same grantee and the same scopes (issue #6487).
@@ -181,8 +185,13 @@ data class Consent(
      * different grants, and superseding the narrower one would silently widen what the customer
      * agreed to. Overlap is a different question that needs a customer-facing decision, not a
      * comparison operator.
+     *
+     * A consent to confirm funds is given per account, so it replaces only one for the same accounts.
      */
-    fun supersedes(other: Consent): Boolean = other.id != id && other.granteeId == granteeId && other.scopes == scopes
+    fun supersedes(other: Consent): Boolean = other.id != id &&
+        other.granteeId == granteeId &&
+        other.scopes == scopes &&
+        (scopes != FUNDS_ONLY || other.accountIbans.orEmpty().toSet() == accountIbans.orEmpty().toSet())
 
     /**
      * PSD2 RTS Art. 10(2)(b) access-frequency cap for this consent's scopes: an AISP may read the
@@ -220,6 +229,8 @@ data class Consent(
             ConsentScope.CREDIT_PROFILE_USE,
             ConsentScope.CREDIT_AI_AGENT,
         )
+
+        private val FUNDS_ONLY = setOf(ConsentScope.FUNDS_CONFIRMATION)
 
         /** PSD2 RTS Art. 10(2)(b): max AISP accesses per day without fresh SCA. */
         const val AISP_MAX_ACCESSES_PER_DAY = 4

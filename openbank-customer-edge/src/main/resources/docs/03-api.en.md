@@ -17,6 +17,7 @@ A **Keycloak Bearer token** from the `openbank-customers` realm. The issuer is p
 | Route | Auth |
 |---|---|
 | `POST /onboarding/start` | **anonymous** (`@PermitAll`, hosted in `OnboardingResource`) |
+| `GET /app/version-policy`, `GET /app-copy` | **anonymous** (`@PermitAll`, own resource classes) |
 | everything else | `ROLE_CUSTOMER` required (`@RolesAllowed`, class-level on `CustomerEdgeResource`) |
 
 Lazy authentication (`quarkus.http.auth.proactive=false`) keeps the public route truly anonymous while all other routes still 401 without a valid customer token.
@@ -24,6 +25,10 @@ Lazy authentication (`quarkus.http.auth.proactive=false`) keeps the public route
 ### Outbound (edge → upstream)
 
 The customer token is **not** forwarded. The edge fetches a service-account token via `client_credentials` against the operator `openbank` realm (`openbank-edge` client; secret supplied at runtime via `OPENBANK_UPSTREAM_CLIENT_SECRET`) and passes the caller's party via the `X-Customer-Party-Id` header.
+
+## Reject reasons
+
+A payment answer shows a reject reason only when the customer can act on it: `INSUFFICIENT_FUNDS`, `INVALID_ACCOUNT_NUMBER`, `INVALID_BANK_CODE`, `BENEFICIARY_ACCOUNT_CLOSED`, `INVALID_IBAN`, `INVALID_BIC`, `AMOUNT_LIMIT_EXCEEDED` or `TECHNICAL_ERROR`. Any other reason, including one added to a rail later, reads `DECLINED`. Details and the rail's processing fields (`submittedAt`, `updatedAt`, `aggregateRevision` and similar) are left out. This holds for every rail, domestic included. A refused request (4xx) keeps its field-level validation details; an error text that names an unlisted reason or a control reads `The request was not accepted`.
 
 ## Idempotency
 
@@ -60,7 +65,7 @@ All paths are under `/customer/v1`. Scopes are the OAuth scopes declared in `ope
 | `POST /sepa-payments` | `payments:initiate` | enriched; `Idempotency-Key` required |
 | `POST /sca/parties/{partyId}/devices` | `sca:enroll-device` | 403 if partyId ≠ JWT party |
 | `POST /sca/challenges` | `sca:decide` | partyId injected from JWT |
-| `GET /sca/challenges/{id}` | `sca:decide` | challenge status |
+| `GET /sca/challenges/{id}` | `sca:decide` | challenge status; the customer's own only, otherwise `404` |
 | `POST /sca/challenges/{id}/decision` | `sca:decide` | record device decision |
 | `POST /devices` | `accounts:read` | register push token; partyId from JWT |
 | `GET /devices` | `accounts:read` | list devices (tokens never returned) |
@@ -159,6 +164,10 @@ returns at most 20 items per page; item replacement needs `If-Match` with the cu
 and returns 409 on a stale revision. Successful responses expose the server-computed item count,
 total minor units, revision and timestamps as specified in `openapi.yaml`.
 
+## Restriction reasons
+
+An account, card or shared access shows a reason only when it is the customer's own action or a plain lifecycle state. `standing.reason` is `ACCOUNT_PENDING_ACTIVATION`, `ACCOUNT_DORMANT`, `ACCOUNT_CLOSED` or `ACCOUNT_FROZEN`. `blockedReason` is `LOST_OR_STOLEN`, `CUSTOMER_REQUEST` or null. `closedReason` is `SINGLE_USE_CONSUMED`, `VALIDITY_EXPIRED`, `LOST_OR_STOLEN`, `CUSTOMER_CANCEL`, `Revoked by grantor`, `Withdrawn by the customer in the app` or null. When there is no reason, the client asks the customer to contact the bank.
+
 ## Error model
 
 The edge returns small JSON error envelopes of the shape `{"error":"…"}` it generates itself, and otherwise **passes the upstream status and body through unchanged**.
@@ -168,10 +177,13 @@ The edge returns small JSON error envelopes of the shape `{"error":"…"}` it ge
 | 400 | malformed/incomplete body, bad currency / debtor IBAN / creditor account, unsupported statement format |
 | 401 | missing / invalid customer token (Quarkus OIDC challenge) |
 | 403 | account/debtor not owned by the caller, `partyId` mismatch, missing `party_id`/`sub` claim |
+| 403 | `{"error":"…","code":"SERVICE_NOT_AVAILABLE"}` on any route — the party of the session is closed; sign out, do not retry |
 | 404 | route not in the allow-list; party not found on `POST /onboarding/account` |
 | 422 | `POST /onboarding/account` — KYC not approved (party status ≠ `ACTIVE`) |
 | 502 | upstream transport failure (`{"error":"upstream unavailable"}`) or party-service returned no id on onboarding |
 | *passthrough* | any other status/body returned verbatim from the upstream service |
+
+On the payment, transfer and loan routes an amount may be a JSON number or a decimal string, with at most 30 characters, 15 integer digits and 14 fractional digits. Anything else is a `400`, before any upstream write or SCA. A SWIFT payment and a pocket exchange use the currency's own number of decimals (EUR 2, JPY 0, KWD 3): an unknown currency or a non-zero digit beyond them is also a `400`.
 
 ## Events
 
@@ -190,6 +202,16 @@ It does publish customer-audit and telemetry records, described in `openbank-con
 `GET /customer/v1/app-copy` is anonymous and returns only `{version, messages}` projected from the published customer communication style. It exposes no customer information or internal persona instructions. Successful published responses are cacheable for 60 seconds. An absent or retired publication returns version zero and an empty map, explicitly clearing client overrides.
 
 The communication upstream is supplied through `COMMUNICATION_SERVICE_URL` at runtime. A missing configuration or unavailable upstream returns 503; an invalid upstream document returns 502. Clients retain validated cached or bundled copy on either error and must not delay startup waiting for this optional request. The upstream read uses the edge service identity without a customer party header.
+
+## Supported app versions
+
+`GET /customer/v1/app/version-policy` is anonymous. The app calls it before sign-in to learn whether its version is still supported. It returns the same answer to every caller, takes no parameter and calls no upstream. Call it without a token: a session of a closed party gets 403 here as on every route. Responses are cacheable for five minutes.
+
+```json
+{"ios": {"minimumVersion": "1.4.0", "latestVersion": "1.10.2", "storeUrl": "https://apps.example/openbank"}, "android": {}}
+```
+
+The app compares `minimumVersion` with its own marketing version, part by part as numbers, and blocks only when its own is lower. An absent field means no requirement. The app must stay usable when the call fails or the answer is unreadable. Without configuration both platforms are empty. How to raise a minimum: [Operations](05-operations.en.md#raising-the-minimum-app-version).
 
 ## Customer pension API (ADR-0334 S6)
 
@@ -331,3 +353,34 @@ A customer uses the verified company profile for
 authenticated human separately. It creates a device approval from the current frozen operation
 after the customer reads the terms. The app supplies its own idempotency keys for starting a
 collection or device approval. The edge serves these responses with `Cache-Control: no-store`.
+
+## Payee verification in SEPA payments (#15759)
+
+With `openbank.edge.payee-verification.enforce` on (default off), `POST /sepa-payments`, `POST /sepa-instant` and
+the approval of a SEPA proposal verify the payee before anything is authorised:
+
+1. Without a match the answer is `409 PAYEE_CONFIRMATION_REQUIRED` with `payeeVerification.outcome`. Show it. If the
+   customer continues, send that outcome as `payeeConfirmation`.
+2. Raise an APPROVAL challenge over the returned `scaLinking` together with amount, currency and creditor, and repeat
+   the call with it. A match skips step 1; `403 SCA_REQUIRED` then carries the `scaLinking`.
+
+The edge checks again on every call. If the result changed, the confirmation and the challenge no longer count.
+`not_verifiable` and `unavailable` never mean that the name matches.
+
+## Business factoring receivables
+
+Access is closed until the bank verifies the seller relationship and grants
+`business.factoring.read` to the person acting for that business. Use a direct customer
+session and send exactly one `X-Acting-For` header with the business UUID. The edge
+checks the current mandate on both reads. It derives both downstream identities from
+the verified session and mandate.
+
+- `GET /customer/v1/business/factoring/receivables` lists up to 20 invoices by due date
+  and then by ID. Start at offset 0. While `hasMore` is true, add 20 to `offset`
+  for the next page. The largest accepted offset is 100000.
+- `GET /customer/v1/business/factoring/receivables/{id}/estimate` uses an ID from
+  that business's list. A missing invoice and one outside the verified facility both
+  return 404. When `available` is false, show no amounts. Otherwise, present the CZK
+  advance, fee and conditional reserve release as an illustration only.
+
+Do not cache either response. The estimate grants no approval and reserves no funds.

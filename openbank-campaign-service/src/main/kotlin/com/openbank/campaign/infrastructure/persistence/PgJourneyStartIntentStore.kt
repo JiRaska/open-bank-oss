@@ -9,6 +9,8 @@ import com.openbank.campaign.application.usecase.JourneyStartIntent
 import com.openbank.campaign.application.usecase.JourneyStartIntentStore
 import com.openbank.campaign.application.usecase.JourneyStartSource
 import com.openbank.campaign.domain.model.ContentVariant
+import com.openbank.libs.gdpr.ErasedParties
+import io.quarkus.hibernate.reactive.panache.Panache
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.vertx.mutiny.pgclient.PgPool
 import io.vertx.mutiny.sqlclient.Row
@@ -19,28 +21,31 @@ import java.util.UUID
 
 @ApplicationScoped
 class PgJourneyStartIntentStore(private val pool: PgPool) : JourneyStartIntentStore {
-    override suspend fun begin(intent: JourneyStartIntent): JourneyStartIntent {
-        pool.preparedQuery(
-            """
-            INSERT INTO campaign_journey_start_intents
-                (campaign_id, party_id, enrolment_id, journey_type, source,
-                 experiment_cohort, content_variant, created_at)
-            VALUES ($1, $2, $3, $4, $5, 'TREATMENT', $6, $7)
-            ON CONFLICT (campaign_id, party_id) DO NOTHING
-            """.trimIndent(),
-        ).execute(
-            Tuple.tuple()
-                .addValue(intent.campaignId)
-                .addValue(intent.partyId)
-                .addValue(intent.enrolmentId)
-                .addValue(intent.journeyType.name)
-                .addValue(intent.source.name)
-                .addValue(intent.contentVariant?.name)
-                .addValue(intent.createdAt.atOffset(java.time.ZoneOffset.UTC)),
-        ).awaitSuspending()
-        return pool.preparedQuery(
+    override suspend fun begin(intent: JourneyStartIntent): JourneyStartIntent? {
+        val allowed = Panache.withTransaction {
+            Panache.getSession().flatMap { session ->
+                ErasedParties.unlessErased(session, listOf(intent.partyId)) {
+                    session.createNativeQuery<Any>(INSERT)
+                        .setParameter("campaignId", intent.campaignId)
+                        .setParameter("partyId", intent.partyId)
+                        .setParameter("enrolmentId", intent.enrolmentId)
+                        .setParameter("journeyType", intent.journeyType.name)
+                        .setParameter("source", intent.source.name)
+                        .setParameter("contentVariant", intent.contentVariant?.name)
+                        .setParameter("createdAt", intent.createdAt)
+                        .executeUpdate()
+                }
+            }
+        }.awaitSuspending()
+        if (!allowed) return null
+        val stored = pool.preparedQuery(
             "SELECT * FROM campaign_journey_start_intents WHERE campaign_id = $1 AND party_id = $2",
-        ).execute(Tuple.of(intent.campaignId, intent.partyId)).awaitSuspending().first().toIntent()
+        ).execute(Tuple.of(intent.campaignId, intent.partyId)).awaitSuspending().firstOrNull()
+        // Gone since the insert: removed by an erasure, or by another start that finished first.
+        check(stored != null || ErasedParties.isErased(intent.partyId)) {
+            "journey start intent was completed elsewhere"
+        }
+        return stored?.toIntent()
     }
 
     override suspend fun complete(campaignId: UUID, partyId: UUID) {
@@ -91,6 +96,16 @@ class PgJourneyStartIntentStore(private val pool: PgPool) : JourneyStartIntentSt
         pool.preparedQuery(
             "UPDATE campaign_admission_budget SET lease_owner = NULL, lease_until = NULL WHERE id = 1 AND lease_owner = $1",
         ).execute(Tuple.of(owner)).awaitSuspending()
+    }
+
+    private companion object {
+        val INSERT = """
+            INSERT INTO campaign_journey_start_intents
+                (campaign_id, party_id, enrolment_id, journey_type, source,
+                 experiment_cohort, content_variant, created_at)
+            VALUES (:campaignId, :partyId, :enrolmentId, :journeyType, :source, 'TREATMENT', :contentVariant, :createdAt)
+            ON CONFLICT (campaign_id, party_id) DO NOTHING
+        """.trimIndent()
     }
 
     override suspend fun countStale(): Long = pool.query(

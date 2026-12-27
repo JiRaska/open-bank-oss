@@ -28,7 +28,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-sca-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "850488f31f0ed41a"
+        openbank.tech/policy-checksum: "9c15ac7888192c44"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -40,7 +40,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: sca-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sca-service:sandbox-ce7150b5@sha256:94f9a21830ae9bcda03957d113d8c877d99d1204a3b23feda09fea45cd2bd779
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sca-service:sandbox-cec41985@sha256:6c819c47f7dcbffd0278212ded932ac4b3cbe049222c0b9cac47da07fc4903e2
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -123,7 +123,11 @@ spec:
               value: https://party-service.party.svc:8443
             - name: QUARKUS_REDIS_HOSTS
               value: redis://redis.sca.svc:6379
-            - name: QUARKUS_FLYWAY_REPAIR_AT_START
+            # An older image can start on a schema that a newer version has extended. Safe only for an
+            # image that can still read and write its tables on the newer schema and does not miss a
+            # rule that depends on it. This applies to every older image, not only the previous one;
+            # otherwise restore or roll forward.
+            - name: QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS
               value: "true"
             - name: QUARKUS_HTTP_PORT
               value: "8110"
@@ -187,7 +191,7 @@ spec:
         # all @Authorize-annotated endpoints in sca-service (scaChallenge.* / device.*).
         # Bundle mounted from sca-opa-bundle ConfigMap (gen-sca-opa-bundle.sh).
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.23.3
+          image: docker.io/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
           imagePullPolicy: IfNotPresent
           args:
             - run

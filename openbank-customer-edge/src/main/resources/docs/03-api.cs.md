@@ -17,9 +17,14 @@ Kontrakt **je** formalizován v `openapi.yaml`. URL prefix je `/customer/v1` (po
 | Cesta | Auth |
 |---|---|
 | `POST /onboarding/start` | **anonymní** (`@PermitAll`, v `OnboardingResource`) |
+| `GET /app/version-policy`, `GET /app-copy` | **anonymní** (`@PermitAll`, vlastní třídy) |
 | vše ostatní | vyžadována `ROLE_CUSTOMER` (`@RolesAllowed`, třídní na `CustomerEdgeResource`) |
 
 Lazy autentizace (`quarkus.http.auth.proactive=false`) drží veřejnou cestu skutečně anonymní, zatímco všechny ostatní cesty stále 401 bez platného zákaznického tokenu.
+
+## Důvody odmítnutí
+
+Odpověď o platbě ukazuje důvod odmítnutí jen tehdy, když s ním zákazník může něco udělat: `INSUFFICIENT_FUNDS`, `INVALID_ACCOUNT_NUMBER`, `INVALID_BANK_CODE`, `BENEFICIARY_ACCOUNT_CLOSED`, `INVALID_IBAN`, `INVALID_BIC`, `AMOUNT_LIMIT_EXCEEDED` nebo `TECHNICAL_ERROR`. Každý jiný důvod, i ten, který platební služba přidá později, se čte jako `DECLINED`. Podrobnosti a provozní pole platební služby (`submittedAt`, `updatedAt`, `aggregateRevision` a podobná) se vynechávají. Platí to pro všechny platební služby včetně tuzemských plateb. Odmítnutý požadavek (4xx) si ponechává podrobnosti validace jednotlivých polí; chybový text, který jmenuje neuvedený důvod nebo kontrolu, zní `The request was not accepted`.
 
 ## Idempotence
 
@@ -56,7 +61,7 @@ Všechny cesty jsou pod `/customer/v1`. Scopy jsou OAuth scopy deklarované v `o
 | `POST /sepa-payments` | `payments:initiate` | obohaceno; `Idempotency-Key` vyžadován |
 | `POST /sca/parties/{partyId}/devices` | `sca:enroll-device` | 403 pokud partyId ≠ party z JWT |
 | `POST /sca/challenges` | `sca:decide` | partyId injektován z JWT |
-| `GET /sca/challenges/{id}` | `sca:decide` | stav challenge |
+| `GET /sca/challenges/{id}` | `sca:decide` | stav challenge; jen vlastní, jinak `404` |
 | `POST /sca/challenges/{id}/decision` | `sca:decide` | zaznamenat rozhodnutí zařízení |
 | `POST /devices` | `accounts:read` | registrovat push token; partyId z JWT |
 | `GET /devices` | `accounts:read` | vypsat zařízení (tokeny se nikdy nevrací) |
@@ -156,6 +161,10 @@ s aktuální revizí; zastaralá revize vrací 409. Úspěšné odpovědi obsahu
 vypočtený počet položek, součet v nejmenších jednotkách, revizi a časová razítka podle
 `openapi.yaml`.
 
+## Důvody omezení
+
+Účet, karta nebo sdílený přístup ukazují důvod jen tehdy, když jde o vlastní krok zákazníka nebo o běžný stav životního cyklu. `standing.reason` je `ACCOUNT_PENDING_ACTIVATION`, `ACCOUNT_DORMANT`, `ACCOUNT_CLOSED` nebo `ACCOUNT_FROZEN`. `blockedReason` je `LOST_OR_STOLEN`, `CUSTOMER_REQUEST` nebo null. `closedReason` je `SINGLE_USE_CONSUMED`, `VALIDITY_EXPIRED`, `LOST_OR_STOLEN`, `CUSTOMER_CANCEL`, `Revoked by grantor`, `Withdrawn by the customer in the app` nebo null. Když důvod chybí, klient zákazníka vyzve, aby kontaktoval banku.
+
 ## Chybový model
 
 Edge vrací malé JSON chybové obálky tvaru `{"error":"…"}`, které sám generuje, jinak **propouští status a tělo upstreamu beze změny**.
@@ -165,10 +174,13 @@ Edge vrací malé JSON chybové obálky tvaru `{"error":"…"}`, které sám gen
 | 400 | vadné/neúplné tělo, špatná měna / debtorův IBAN / kredit účet, nepodporovaný formát výpisu |
 | 401 | chybějící / neplatný zákaznický token (Quarkus OIDC challenge) |
 | 403 | účet/debtor nevlastněný volajícím, nesoulad `partyId`, chybějící claim `party_id`/`sub` |
+| 403 | `{"error":"…","code":"SERVICE_NOT_AVAILABLE"}` na kterékoli cestě — party relace je uzavřená; odhlásit, neopakovat |
 | 404 | cesta není v allow-listu; party nenalezena u `POST /onboarding/account` |
 | 422 | `POST /onboarding/account` — KYC neschváleno (stav party ≠ `ACTIVE`) |
 | 502 | selhání transportu upstreamu (`{"error":"upstream unavailable"}`) nebo party-service nevrátil id při onboardingu |
 | *passthrough* | jakýkoli jiný status/tělo vrácené doslova z upstream služby |
+
+Na cestách pro platby, převody a úvěry smí být částka číslo JSON nebo desetinný řetězec, nejvýše 30 znaků, 15 celých a 14 desetinných míst. Cokoli jiného je `400`, ještě před zápisem do dalších služeb a před SCA. Platba SWIFT a směna mezi kapsami používají počet desetinných míst dané měny (EUR 2, JPY 0, KWD 3): neznámá měna nebo nenulová číslice navíc je také `400`.
 
 ## Události
 
@@ -187,6 +199,16 @@ Publikuje však zákaznické auditní a telemetrické záznamy popsané v `openb
 Anonymní `GET /customer/v1/app-copy` vrací pouze `{version, messages}` ze zveřejněného komunikačního stylu pro klienty. Neobsahuje osobní údaje ani interní instrukce persony. Zveřejněné odpovědi lze ukládat do cache na 60 sekund. Chybějící nebo vyřazená publikace vrací verzi nula a prázdnou mapu, což výslovně ruší klientské přepisy.
 
 Adresa komunikační služby se dodává při běhu přes `COMMUNICATION_SERVICE_URL`. Chybějící konfigurace nebo nedostupná služba vrací 503; neplatný dokument vrací 502. Klient v obou případech zachová ověřené uložené nebo vestavěné texty a tímto volitelným požadavkem neblokuje spuštění. Volání používá identitu služby bez hlavičky klientské party.
+
+## Podporované verze aplikace
+
+`GET /customer/v1/app/version-policy` je anonymní. Aplikace ho volá před přihlášením, aby zjistila, zda je její verze ještě podporovaná. Každý volající dostane stejnou odpověď; cesta nemá žádný parametr a edge nevolá žádnou další službu. Volejte ji bez tokenu: relace uzavřené party tu dostane 403 jako na každé cestě. Odpověď lze ukládat do cache na pět minut.
+
+```json
+{"ios": {"minimumVersion": "1.4.0", "latestVersion": "1.10.2", "storeUrl": "https://apps.example/openbank"}, "android": {}}
+```
+
+Aplikace porovná `minimumVersion` se svou marketingovou verzí po částech jako čísla a zablokuje se jen tehdy, když je její verze nižší. Chybějící pole znamená žádný požadavek. Když volání selže nebo odpověď nejde přečíst, aplikace musí zůstat použitelná. Bez konfigurace jsou obě platformy prázdné. Jak minimum zvýšit: [Provoz](05-operations.cs.md#zvýšení-minimální-verze-aplikace).
 
 ## Zákaznické penzijní API (ADR-0334 S6)
 
@@ -285,3 +307,22 @@ Volat smí jen vlastní aplikační relace zákazníka.
 příjemce v account-service. Seznam je stránkovaný objekt (`data` a `pagination`); holé pole i obálka
 `items` se čtou stejně, takže změna obálky na straně služby nemůže tiše proměnit každé vyhledání
 v odpověď „žádný příjemce pro toto číslo“.
+
+## Pohledávky firmy ve faktoringu
+
+Přístup je uzavřený, dokud banka neověří vazbu na dodavatele a neudělí člověku
+jednajícímu za firmu oprávnění `business.factoring.read`. Použijte přímou zákaznickou
+relaci a právě jednu hlavičku `X-Acting-For` s UUID firmy. U obou dotazů edge ověří
+aktuální oprávnění k zastupování. Identitu člověka a firmy předá dál na základě
+ověřené relace a oprávnění.
+
+- `GET /customer/v1/business/factoring/receivables` vrátí až 20 faktur seřazených
+  podle splatnosti a poté podle ID. Začněte od nuly. Dokud je `hasMore` rovno
+  `true`, přičtěte k parametru `offset` pro další stránku 20. Nejvyšší povolená
+  hodnota je 100000.
+- `GET /customer/v1/business/factoring/receivables/{id}/estimate` přijímá ID ze
+  seznamu dané firmy. U neexistující faktury i u faktury mimo ověřený rámec vrátí
+  404. Při `available: false` nezobrazujte žádné částky. Jinak uveďte zálohu,
+  poplatek a podmíněné uvolnění rezervy v CZK jako orientační výpočet.
+
+Odpovědi neukládejte do mezipaměti. Výpočet nic neschvaluje ani nerezervuje peníze.

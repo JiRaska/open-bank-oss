@@ -50,7 +50,11 @@ info:
   # 1.47.0 -> 1.47.1: descriptions only. The decline review texts state what the review supports.
   # 1.47.1 -> 1.48.0: additive — GET /api/v1/lending/parties/{partyId}/arrears, a boolean for
   #        whether any open loan of the party is past due on the bank accounting day (#19255).
-  version: 1.48.0
+  # 1.48.0 -> 1.49.0: additive — GET /api/v1/lending/parties/{partyId}/open-credit, a boolean that
+  #        party-service reads before a GDPR Art. 17 erasure (#15755).
+  # 1.49.0 -> 1.50.0: additive — GET /api/v1/lending/reporting/exposure-quality, aggregates of the
+  #        recorded stage, days past due, forbearance and credit loss for FINREP F 18.00/F 19.00 (#9888).
+  version: 1.50.0
   description: >-
     Loan origination, servicing, collateral and IFRS 9 provisioning (ADR-0028). The loan book posts
     cash events to ledger-service and never owns balances. Credit decisions and collateral
@@ -464,6 +468,32 @@ paths:
               schema: { $ref: '#/components/schemas/PartyArrears' }
         '403': { description: Caller is not permitted this action }
 
+  /api/v1/lending/parties/{partyId}/open-credit:
+    get:
+      tags: [Lending]
+      operationId: partyOpenCredit
+      summary: Whether this party has a loan, a loan application or a decline review that is not finished
+      description: >-
+        Asked by party-service before a GDPR Art. 17 erasure. Closed and unwound loans, and
+        disbursed, withdrawn, declined and expired applications, are finished. A written-off loan
+        is not: the debt may still be claimed. A declined application whose review is still pending
+        is not either: the review can open a new application. The body is one boolean. `false` means
+        that lending holds nothing open under this id; it does not prove that the party exists, and
+        it does not cover other ids merged into the party. A caller that gets no answer must not
+        erase.
+      parameters:
+        - name: partyId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Whether the party has open credit
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PartyOpenCredit' }
+        '403': { description: Caller is not permitted this action }
+
   /api/v1/lending/intake/quotes:
     post:
       tags: [Lending]
@@ -691,6 +721,32 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/LoanBook' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/lending/reporting/exposure-quality:
+    get:
+      tags: [Lending]
+      operationId: exposureQuality
+      summary: Recorded credit quality of the loan book on a date, aggregated (FINREP F 18.00, F 19.00)
+      description: >-
+        READ-ONLY aggregates of that day's provisioning records and of the forbearance measures granted
+        by then. Nothing is assessed on read, and no loan, party or contract identifier is returned.
+        Loans on the book that the day's cycle did not cover are counted in unassessedLoans and are not
+        in the lines. Read by finrep-service under its own service account, and by the credit desk.
+      parameters:
+        - name: asOf
+          in: query
+          required: true
+          description: ISO date the provisioning records must carry.
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: The recorded credit quality at asOf
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExposureQualityReport' }
         '400':
           $ref: '#/components/responses/BadRequest'
         '403':
@@ -2461,6 +2517,11 @@ components:
       required: [overdue]
       properties:
         overdue: { type: boolean }
+    PartyOpenCredit:
+      type: object
+      required: [open]
+      properties:
+        open: { type: boolean }
     CreditOfferEligibilityDecision:
       type: object
       required: [allowed, policyVersion]
@@ -2756,6 +2817,62 @@ components:
         newFirstDueDate: { type: string, format: date }
         principalForgiveness: { $ref: '#/components/schemas/Money' }
         reason: { type: string, nullable: true }
+    ExposureQualityReport:
+      type: object
+      required: [asOf, unassessedLoans, loansWithForeignCurrencySecurity, reschedulesWithoutMeasure, lines]
+      properties:
+        asOf: { type: string, format: date }
+        cycleStatus:
+          type: [string, 'null']
+          enum: [MISSED, RUNNING, COMPLETE, INCOMPLETE, null]
+          description: The provisioning cycle's own evidence for asOf; null when no run was recorded.
+        unassessedLoans:
+          type: integer
+          format: int64
+          description: >-
+            Loans on the book without an assessment for asOf. A loan closed since counts only when a later
+            assessment shows it was still on the book.
+        loansWithForeignCurrencySecurity:
+          type: integer
+          format: int64
+          description: Assessed loans with approved security in another currency, which is in no line.
+        reschedulesWithoutMeasure:
+          type: integer
+          format: int64
+          description: Assessed loans that were rescheduled but have no recorded measure, so forborne is false.
+        lines:
+          type: array
+          items: { $ref: '#/components/schemas/ExposureQualityLine' }
+    ExposureQualityLine:
+      type: object
+      description: Loans that share every classification fact, summed in their own currency.
+      required: [currency, stage, daysPastDue, forborne, nonPerformingSinceForbearance, demonstrationModel, loans, outstandingPrincipal,
+        expectedCreditLoss, collateralReceived, guaranteesReceived]
+      properties:
+        currency: { type: string }
+        stage: { type: string, enum: [STAGE_1, STAGE_2, STAGE_3] }
+        daysPastDue: { type: integer, format: int32 }
+        forborne:
+          type: boolean
+          description: A forbearance measure was granted on or before asOf. No exit rule is applied.
+        nonPerformingBeforeForbearance:
+          type: [boolean, 'null']
+          description: Whether a measure was granted while the loan was in stage 3; null when not known.
+        nonPerformingSinceForbearance:
+          type: boolean
+          description: The forborne loan was in stage 3 on a day from its first measure to asOf.
+        demonstrationModel:
+          type: boolean
+          description: The credit loss came from demonstration risk parameters.
+        loans: { type: integer, format: int64 }
+        outstandingPrincipal: { type: number, description: Principal only; accrued interest is not included. }
+        expectedCreditLoss: { type: number }
+        collateralReceived:
+          type: number
+          description: Approved, unreleased collateral, capped per loan at the carrying amount.
+        guaranteesReceived:
+          type: number
+          description: Approved, unreleased guarantees, capped at the carrying amount left after collateral.
     LoanBook:
       type: object
       required: [asOf, loans]

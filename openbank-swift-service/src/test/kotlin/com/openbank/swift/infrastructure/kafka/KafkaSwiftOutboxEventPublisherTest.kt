@@ -23,7 +23,8 @@ class KafkaSwiftOutboxEventPublisherTest {
 
     private val emitter = mockk<MutinyEmitter<String>>(relaxed = true)
     private val transferEmitter = mockk<MutinyEmitter<String>>(relaxed = true)
-    private val publisher = KafkaSwiftOutboxEventPublisher(emitter, transferEmitter)
+    private val noticeEmitter = mockk<MutinyEmitter<String>>(relaxed = true)
+    private val publisher = KafkaSwiftOutboxEventPublisher(emitter, transferEmitter, noticeEmitter)
 
     @BeforeEach
     fun setUp() {
@@ -31,6 +32,15 @@ class KafkaSwiftOutboxEventPublisherTest {
         // callback — awaitSuspending() hangs indefinitely. Stub with a real completed Uni.
         every { emitter.sendMessage(any()) } answers { Uni.createFrom().voidItem() }
         every { transferEmitter.sendMessage(any()) } answers { Uni.createFrom().voidItem() }
+        every { noticeEmitter.sendMessage(any()) } answers { Uni.createFrom().voidItem() }
+    }
+
+    @Test
+    fun `a customer notice goes to the notification topic and never to the event topic`(): Unit = runBlocking {
+        publisher.publish(entry().copy(eventType = "swift.customer-notice.requested"))
+        coVerify(exactly = 1) { noticeEmitter.sendMessage(any()) }
+        coVerify(exactly = 0) { emitter.sendMessage(any()) }
+        coVerify(exactly = 0) { transferEmitter.sendMessage(any()) }
     }
 
     @Test

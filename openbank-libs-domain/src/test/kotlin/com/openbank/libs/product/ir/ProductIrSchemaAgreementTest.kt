@@ -14,6 +14,10 @@ import org.junit.jupiter.api.Test
  * The JSON Schema shipped as `product-ir/v1.schema.json` and the Kotlin parser must agree: a
  * document one accepts and the other rejects is a tool that lies to its author. The schema is
  * exercised with the same validator product-catalog's `JsonSchemaCatalogValidator` uses.
+ *
+ * One deliberate exception: the parser also bounds the length, integer digits and scale of a number,
+ * which the schemas do not state (they are immutable per `irVersion`, ADR-0352 §1). On that point the
+ * parser accepts fewer documents than the schema; `ProductIrNumberBoundsTest` covers it.
  */
 class ProductIrSchemaAgreementTest {
 

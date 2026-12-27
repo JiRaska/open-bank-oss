@@ -61,6 +61,11 @@ interface LedgerRestClient {
     @Path("/{journalId}")
     fun getJournal(@PathParam("journalId") journalId: UUID): Uni<JournalEntryView>
 
+    /** Every journal booked for a transaction; an empty list, not a 404, when there is none. */
+    @GET
+    @Path("/transaction/{transactionId}")
+    fun getJournalsOf(@PathParam("transactionId") transactionId: UUID): Uni<List<JournalResponse>>
+
     @POST
     @Path("/booked")
     fun postBookedJournal(

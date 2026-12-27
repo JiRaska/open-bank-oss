@@ -33,6 +33,9 @@ enum class NotificationStatus { PENDING, SENT, FAILED, BOUNCED, VISIBLE }
 enum class NotificationTemplate(val variables: Set<String>) {
     ACCOUNT_OPENED(setOf("accountNumber")),
     ACCOUNT_CLOSED(setOf("accountNumber")),
+
+    // `reason` is accepted so that a request that still carries it is not refused. It is never rendered
+    // (AccountRestrictionCopy).
     ACCOUNT_FROZEN(setOf("accountNumber", "reason")),
     TRANSACTION_COMPLETED(setOf("amount", "currency")),
     TRANSACTION_FAILED(setOf("amount", "currency", "reason")),
@@ -133,8 +136,8 @@ enum class NotificationTemplate(val variables: Set<String>) {
     /** The request ran out of time before collecting its signatures (APPROVAL_EXPIRED). */
     APPROVAL_EXPIRED(setOf("entityName", "kind", "amountFormatted", "payeeName")),
 
-    /** A fully approved payment was refused by the payment rail at release (PAYMENT_RELEASE_FAILED). */
-    PAYMENT_RELEASE_FAILED(setOf("entityName", "amountFormatted", "payeeName", "reason")),
+    /** A fully approved payment was not carried out at release (PAYMENT_RELEASE_FAILED). It names no reason. */
+    PAYMENT_RELEASE_FAILED(setOf("entityName", "amountFormatted", "payeeName")),
 
     // ── Pension participant notices (ADR-0334, #12392), produced by `openbank-pension-service` on
     // `openbank.notification.requests`. Copy is rendered in Czech or English by PensionCopy. The

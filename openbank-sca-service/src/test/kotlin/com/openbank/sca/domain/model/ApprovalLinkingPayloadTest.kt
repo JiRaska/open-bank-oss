@@ -4,9 +4,11 @@
 
 package com.openbank.sca.domain.model
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import java.io.File
 import java.time.OffsetDateTime
 import java.util.UUID
 
@@ -98,12 +100,78 @@ class ApprovalLinkingPayloadTest {
     }
 
     @Test
+    fun `the published vectors give the signed amount and the signed text`() {
+        val vectors = ObjectMapper()
+            .readTree(File("../openbank-contracts/openbank-sca-service/approval-linking-vectors.json"))
+        assertThat(vectors.path("amounts")).hasSizeGreaterThan(10)
+        vectors.path("amounts").forEach { row ->
+            assertThat(runCatching { canonicalAmount(row.path("sent").asText()) }.getOrNull()).`as`(row.toString())
+                .isEqualTo(row.path("signed").takeIf { it.isTextual }?.asText())
+        }
+        val payload = vectors.path("payload")
+        fun field(name: String) = payload.path(name).asText()
+        val dl = DynamicLinkingData(
+            field("amount"),
+            field("currency"),
+            field("creditorIban"),
+            null,
+            null,
+            approvalRequestId = field("approvalRequestId"),
+            payloadSha256 = field("payloadSha256"),
+        )
+        val challenge = challenge(dl).copy(id = UUID.fromString(field("challengeId")))
+        val decision = DeviceDecisionType.valueOf(field("decision"))
+        assertThat(String(challenge.dynamicLinkingPayload(decision), Charsets.UTF_8)).isEqualTo(field("signed"))
+    }
+
+    @Test
+    fun `the published vectors give the signed text of a third-party consent, approved and denied`() {
+        val requests = ObjectMapper()
+            .readTree(File("../openbank-contracts/openbank-sca-service/approval-linking-vectors.json"))
+            .path("requests")
+        assertThat(requests.map { it.path("decision").asText() }).containsExactlyInAnyOrder("APPROVED", "DENIED")
+        requests.forEach { row ->
+            val signed = consentGrant(row.path("approvalRequestId").asText())
+                .copy(id = UUID.fromString(row.path("challengeId").asText()))
+                .dynamicLinkingPayload(DeviceDecisionType.valueOf(row.path("decision").asText()))
+            assertThat(String(signed, Charsets.UTF_8)).isEqualTo(row.path("signed").asText())
+        }
+    }
+
+    @Test
+    fun `every other consent grant and every other psd2 purpose keeps its bytes`() {
+        val consent = "a5016001-0000-4000-8000-000000000001"
+        assertThat(String(consentGrant(consent).dynamicLinkingPayload(DeviceDecisionType.APPROVED)))
+            .isEqualTo("$id|APPROVED||||$consent")
+        assertThat(
+            String(
+                consentGrant("x").copy(dynamicLinkingData = null).dynamicLinkingPayload(DeviceDecisionType.DENIED),
+            ),
+        ).isEqualTo("$id|DENIED||||")
+        val login = consentGrant("psd2-consent:$consent").copy(purpose = ScaPurpose.LOGIN)
+        assertThat(String(login.dynamicLinkingPayload(DeviceDecisionType.APPROVED)))
+            .isEqualTo("$id|APPROVED||||psd2-consent:$consent")
+    }
+
+    private fun consentGrant(requestId: String) =
+        challenge(DynamicLinkingData(null, null, null, null, requestId, approvalRequestId = requestId))
+            .copy(purpose = ScaPurpose.CONSENT_GRANT)
+
+    @Test
     fun `amount canonical form - two fractional digits, dot, no grouping, over-precision refused`() {
         assertThat(canonicalAmount("1000")).isEqualTo("1000.00")
         assertThat(canonicalAmount("250.5")).isEqualTo("250.50")
         assertThat(canonicalAmount("0.10")).isEqualTo("0.10")
         assertThat(canonicalAmount("1E+3")).isEqualTo("1000.00")
         assertThatThrownBy { canonicalAmount("1.005") }.isInstanceOf(ArithmeticException::class.java)
+    }
+
+    @Test
+    fun `amount canonical form - bounded before it is expanded`() {
+        assertThat(canonicalAmount("999999999999999999.99")).isEqualTo("999999999999999999.99")
+        listOf("1E9999", "1E-9999", "1E+19", "1".repeat(31)).forEach {
+            assertThatThrownBy { canonicalAmount(it) }.`as`(it).isInstanceOf(IllegalArgumentException::class.java)
+        }
     }
 
     @Test

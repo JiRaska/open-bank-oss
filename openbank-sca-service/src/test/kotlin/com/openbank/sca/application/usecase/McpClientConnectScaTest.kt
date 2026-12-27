@@ -318,6 +318,82 @@ class McpClientConnectScaTest {
         assertThat(pushed).isEmpty()
     }
 
+    // Rule: requirePsd2InitiateScope (#15016).
+    private val psd2Scope = ConsumerScope.Reserved(ReservedNamespace.PSD2)
+
+    private fun psd2(operation: String, purpose: ScaPurpose): InitiateScaCommand {
+        val id = "psd2-$operation:${UUID.randomUUID()}"
+        val link = if (operation == "payment") {
+            linking(requestId = id).copy(amount = "10.00", currency = "CZK", creditorIban = "CZ00")
+        } else {
+            // A consent repeats its id as the reference and carries no payload hash.
+            val sha = "d".repeat(64).takeUnless { purpose == ScaPurpose.CONSENT_GRANT }
+            linking(requestId = id, sha = sha).copy(reference = id)
+        }
+        return command(link).copy(purpose = purpose, scope = psd2Scope)
+    }
+
+    @Test
+    fun `psd2 raises a consent and a payment challenge in its namespace`(): Unit = runBlocking {
+        val consent = service.initiate(psd2("consent", ScaPurpose.CONSENT_GRANT))
+        val payment = service.initiate(psd2("payment", ScaPurpose.APPROVAL))
+
+        assertThat(challenges.keys).containsExactlyInAnyOrder(consent.id, payment.id)
+        // The device signature must cover WHICH consent it confirms.
+        listOf(DeviceDecisionType.APPROVED, DeviceDecisionType.DENIED).forEach { decision ->
+            assertThat(String(consent.dynamicLinkingPayload(decision)))
+                .isEqualTo("${consent.id}|$decision|CONSENT_GRANT|${consent.link().approvalRequestId}|")
+        }
+    }
+
+    @Test
+    fun `psd2 raises nothing else, and nobody else raises a psd2 challenge`() {
+        val consent = psd2("consent", ScaPurpose.CONSENT_GRANT)
+        val payment = psd2("payment", ScaPurpose.APPROVAL)
+        val refused = listOf(
+            consent.copy(purpose = ScaPurpose.LOGIN),
+            payment.copy(purpose = ScaPurpose.PAYMENT_INITIATION),
+            psd2("payment", ScaPurpose.CONSENT_GRANT),
+            psd2("consent", ScaPurpose.APPROVAL),
+            consent.copy(dynamicLinkingData = consent.dynamicLinkingData?.copy(reference = null)),
+            payment.copy(dynamicLinkingData = linking(requestId = "business-approval-1")),
+            consent.copy(dynamicLinkingData = null),
+            consent.copy(scope = ConsumerScope.General),
+            payment.copy(scope = ConsumerScope.General),
+            payment.copy(scope = ConsumerScope.Reserved(ReservedNamespace.PENSION)),
+        )
+        refused.forEach { command ->
+            assertThatThrownBy { runBlocking { service.initiate(command) } }
+                .`as`(command.toString())
+                .isInstanceOf(ScaInitiateScopeViolationException::class.java)
+        }
+        assertThat(challenges).isEmpty()
+        assertThat(pushed).isEmpty()
+    }
+
+    @Test
+    fun `a psd2 consent carries nothing the device would not sign`() {
+        val consent = psd2("consent", ScaPurpose.CONSENT_GRANT)
+        val link = requireNotNull(consent.dynamicLinkingData)
+        val unsigned = listOf(
+            link.copy(currency = "CZK"),
+            link.copy(creditorIban = "CZ00"),
+            link.copy(creditorName = "Somebody"),
+            link.copy(documentSha256 = "d".repeat(64)),
+            link.copy(ceremonyId = "ceremony"),
+            link.copy(cardId = "card"),
+            link.copy(cardAction = "ISSUE"),
+            link.copy(payloadSha256 = "d".repeat(64)),
+            link.copy(deviceId = UUID.randomUUID()),
+        )
+        val accepted = unsigned.filter {
+            runCatching { runBlocking { service.initiate(consent.copy(dynamicLinkingData = it)) } }.isSuccess
+        }
+        assertThat(accepted).isEmpty()
+        assertThat(challenges).isEmpty()
+        assertThat(pushed).isEmpty()
+    }
+
     private fun command(dl: DynamicLinkingData?) = InitiateScaCommand(
         partyId = partyId,
         purpose = ScaPurpose.MCP_CLIENT_CONNECT,

@@ -121,7 +121,7 @@ class CampaignCreditDistressGateTest {
         coEvery { sendLog.conversionContextFor(campaignId, partyId) } returns ConversionContext(null, false)
         coEvery { consentCheck.hasActiveConsent(partyId, any()) } returns true
         coEvery { sendLog.record(any()) } just Runs
-        coEvery { sendLog.reserveHandoff(any(), any(), any(), any(), any()) } just Runs
+        coEvery { sendLog.reserveHandoff(any(), any(), any(), any(), any()) } returns true
         coEvery { sendLog.wasHandedOff(any()) } returns false
         coEvery { notificationSend.requestSend(any()) } just Runs
     }

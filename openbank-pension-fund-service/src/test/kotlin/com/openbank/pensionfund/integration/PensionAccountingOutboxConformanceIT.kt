@@ -18,6 +18,8 @@ import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.inject.Inject
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
 import java.util.UUID
 
 /** Exercise the production accounting table's claim, ordering, retry and purge semantics. */
@@ -40,6 +42,12 @@ class PensionAccountingOutboxConformanceIT : OutboxRepositoryV2ConformanceIT() {
     lateinit var outbox: PensionAccountingOutbox
 
     override val repository: OutboxRepositoryV2 get() = outbox
+
+    @Test
+    fun `an undelivered fee is exempt from the shared DEAD purge`() {
+        assertThat(repository.deadRetentionExempt).isTrue()
+        assertThat(repository.sentRetentionExempt).isFalse()
+    }
 
     override suspend fun seed(message: OutboxMessage) {
         val entity = PensionAccountingOutbox.pending().also {

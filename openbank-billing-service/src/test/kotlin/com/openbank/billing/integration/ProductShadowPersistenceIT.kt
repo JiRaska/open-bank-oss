@@ -5,6 +5,7 @@
 package com.openbank.billing.integration
 
 import com.openbank.billing.application.port.out.BillingAssessmentRepository
+import com.openbank.billing.application.port.out.QueuedShadowInput
 import com.openbank.billing.application.port.out.StoredRevisionIr
 import com.openbank.billing.domain.AssessedFee
 import com.openbank.billing.domain.BillingAssessment
@@ -132,7 +133,7 @@ class ProductShadowPersistenceIT {
             // Claimed: a second run within the lease does not see it again.
             assertThat(queue.claim(1000).map { it.input?.accountId }).doesNotContain(accountId)
 
-            queue.complete(claimed.single().id, "AGREED", compared = true)
+            queue.complete(claimed.single(), "AGREED", compared = true)
             assertThat(queue.claim(1000).map { it.input?.accountId }).doesNotContain(accountId)
             dataSource.connection.use { c ->
                 c.prepareStatement(
@@ -164,8 +165,43 @@ class ProductShadowPersistenceIT {
         val accountId = "acc-retry-${UUID.randomUUID()}"
         assessments.persistWithPostingIntent(assessment(accountId, UUID.randomUUID().toString(), withShadow = true))
         val claimed = queue.claim(1000).single { it.input?.accountId == accountId }
-        queue.retryLater(claimed.id, "REVISION_UNAVAILABLE")
+        queue.retryLater(claimed, "REVISION_UNAVAILABLE")
         assertThat(queue.claim(1000).map { it.input?.accountId }).doesNotContain(accountId)
+    }
+
+    @Test
+    fun `an expired claim counts as an attempt and its worker can no longer write the row`(): Unit = onVertxContext {
+        val accountId = "acc-takeover-${UUID.randomUUID()}"
+        assessments.persistWithPostingIntent(assessment(accountId, UUID.randomUUID().toString(), withShadow = true))
+        val late = queue.claim(1000).single { it.input?.accountId == accountId }
+        assertThat(queue.touch(late)).isTrue()
+        expireClaim(accountId)
+        val holder = queue.claim(1000).single { it.input?.accountId == accountId }
+        assertThat(holder.attempts).isEqualTo(late.attempts + 1)
+
+        // While the new claim holds the row, and after it has finished it, the late worker changes nothing.
+        assertLateWritesRefused(late)
+        assertThat(queue.complete(holder, "VERIFICATION_DISABLED", compared = false)).isTrue()
+        assertLateWritesRefused(late)
+        assertThat(queue.retryLater(holder, "TRANSIENT_FAILURE")).isFalse()
+        assertThat(row(accountId).first).isEqualTo("DONE")
+        assertThat(row(accountId).second).isEqualTo("VERIFICATION_DISABLED")
+        assertThat(row(accountId).third).isEqualByComparingTo("500.00")
+    }
+
+    private suspend fun assertLateWritesRefused(late: QueuedShadowInput) {
+        assertThat(queue.touch(late)).isFalse()
+        assertThat(queue.retryLater(late, "TRANSIENT_FAILURE")).isFalse()
+        assertThat(queue.complete(late, "AGREED", compared = true)).isFalse()
+    }
+
+    private fun expireClaim(accountId: String) = dataSource.connection.use { c ->
+        c.prepareStatement(
+            "UPDATE billing_product_shadow_input SET claimed_at = now() - interval '1 hour' WHERE account_id = ?",
+        ).use { st ->
+            st.setString(1, accountId)
+            assertThat(st.executeUpdate()).isEqualTo(1)
+        }
     }
 
     @Test
@@ -243,7 +279,7 @@ class ProductShadowPersistenceIT {
             val accountId = "acc-shadow-keep-${UUID.randomUUID()}"
             assessments.persistWithPostingIntent(assessment(accountId, UUID.randomUUID().toString(), withShadow = true))
             val claimed = queue.claim(1000).single { it.input?.accountId == accountId }
-            queue.complete(claimed.id, "VERIFICATION_DISABLED", compared = false)
+            queue.complete(claimed, "VERIFICATION_DISABLED", compared = false)
             dataSource.connection.use { c ->
                 c.prepareStatement(
                     "SELECT status, balance, evaluated_at FROM billing_product_shadow_input WHERE account_id = ?",
@@ -395,7 +431,7 @@ class ProductShadowPersistenceIT {
                 assessment(notComparable, UUID.randomUUID().toString(), withShadow = true),
             )
             val claimed = queue.claim(1000).single { it.input?.accountId == notComparable }
-            queue.complete(claimed.id, "VERIFICATION_DISABLED", compared = false)
+            queue.complete(claimed, "VERIFICATION_DISABLED", compared = false)
             // Queued after the claim, so these two stay PENDING.
             for (a in listOf(pending, young)) {
                 assessments.persistWithPostingIntent(assessment(a, UUID.randomUUID().toString(), withShadow = true))

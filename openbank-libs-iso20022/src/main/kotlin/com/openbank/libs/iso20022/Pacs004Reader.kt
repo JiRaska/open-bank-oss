@@ -6,7 +6,6 @@ package com.openbank.libs.iso20022
 
 import com.openbank.libs.xml.SecureXml
 import org.w3c.dom.Element
-import java.math.BigDecimal
 import java.time.OffsetDateTime
 
 /** Thrown when a `pacs.004` cannot be parsed into a [PaymentReturn]. */
@@ -31,7 +30,7 @@ class Pacs004Reader {
 
         val root = doc.documentElement
         val grpHdr = root.firstByLocal("GrpHdr") ?: fail("missing GrpHdr")
-        val txInf = root.firstByLocal("TxInf") ?: fail("missing TxInf")
+        val txInf = root.singleTransaction(NS, "TxInf", ::fail)
 
         val messageId = (grpHdr.firstByLocal("MsgId") ?: fail("missing MsgId")).textContent.trim()
         val creDtTmText = (grpHdr.firstByLocal("CreDtTm") ?: fail("missing CreDtTm")).textContent.trim()
@@ -46,9 +45,7 @@ class Pacs004Reader {
             .getOrElse { fail("unknown SttlmMtd: $sttlmMtdText") }
 
         val amtEl = txInf.firstByLocal("RtrdIntrBkSttlmAmt") ?: fail("missing RtrdIntrBkSttlmAmt")
-        val amtText = amtEl.textContent.trim()
-        val returnedAmount = runCatching { BigDecimal(amtText) }
-            .getOrElse { fail("invalid RtrdIntrBkSttlmAmt: $amtText") }
+        val returnedAmount = positiveAmount(amtEl.textContent.trim(), "RtrdIntrBkSttlmAmt", ::fail)
         val currency = amtEl.getAttribute("Ccy").trim().ifEmpty { fail("missing Ccy attribute") }
 
         val rtrRsnInf = txInf.firstByLocal("RtrRsnInf")

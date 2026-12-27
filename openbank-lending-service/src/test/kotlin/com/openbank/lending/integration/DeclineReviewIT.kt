@@ -166,6 +166,9 @@ class DeclineReviewIT {
         post("/api/v1/lending/decline-reviews/$reviewId/decision")
     }
 
+    private fun openCredit(party: String): Boolean =
+        When { get("/api/v1/lending/parties/$party/open-credit") } Then { statusCode(200) } Extract { path("open") }
+
     private fun decideApplication(id: String, approve: Boolean) = Given {
         contentType("application/json")
         body("""{"approve":$approve,"reason":"$REASON"}""")
@@ -252,8 +255,10 @@ class DeclineReviewIT {
     // What the guard really enforces: a reviewer principal NAMED as the applicant's party id. Real staff
     // principals are not party ids and no staff-to-party mapping exists, so a staff member reviewing
     // their own decline as a customer is NOT caught by this service (documented limit, threat model).
-    @TestSecurity(user = PARTY_B, roles = ["ROLE_CREDIT_RISK"])
+    @TestSecurity(user = PARTY_B, roles = ["ROLE_CREDIT_RISK", "ROLE_API"])
     fun `4 - a reviewer whose principal name is the applicant's party id is refused`() {
+        // Both applications are DECLINED here; only the pending review keeps the credit open (#15755).
+        assertThat(openCredit(PARTY_A)).isTrue()
         decideReview(overturnedReview, "OVERTURNED") Then {
             statusCode(409)
             body("error", equalTo("SELF_REVIEW"))
@@ -262,7 +267,7 @@ class DeclineReviewIT {
 
     @Test
     @Order(5)
-    @TestSecurity(user = "dr-it-reviewer", roles = ["ROLE_CREDIT_RISK"])
+    @TestSecurity(user = "dr-it-reviewer", roles = ["ROLE_CREDIT_RISK", "ROLE_API"])
     fun `5 - a reason is mandatory - confirming keeps the application declined and is final`() {
         decideReview(confirmedReview, "CONFIRMED", reason = "short") Then { statusCode(400) }
         decideReview(confirmedReview, "REQUESTED") Then { statusCode(400) }
@@ -275,6 +280,7 @@ class DeclineReviewIT {
         }
         assertThat(status(confirmedApp)).isEqualTo("DECLINED")
         assertThat(outboxCount("credit.decline_review.confirmed", confirmedApp)).isEqualTo(1)
+        assertThat(openCredit(PARTY_A)).isFalse()
 
         decideReview(confirmedReview, "OVERTURNED") Then {
             statusCode(409)
