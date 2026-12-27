@@ -53,7 +53,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: transaction-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service:sandbox-cec41985@sha256:2be1b0c96a3f91dc47bc9ccd35e697761867fe269292c63231dd66be41557733
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service:sandbox-80d78810@sha256:7959369c4fc3b0334f95253b100ed649c1e510b5e5f25e65abf36a9e6fb9743c
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -3387,7 +3387,7 @@ spec:
         - name: swift-service
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-swift-service:sandbox-3f14885a@sha256:76a3de8707831f8d78c15b170d4741b91b3a85dd57f72b899df4176eaf77f47a
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-swift-service:sandbox-80d78810@sha256:c031c9b60708c748726c163d99bcbb1262fef8c8e8f8e25c45e733446feb1907
 
           imagePullPolicy: IfNotPresent
           ports:
