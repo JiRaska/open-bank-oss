@@ -88,6 +88,7 @@ class SwiftService(
             status = SwiftStatus.PENDING, rawMt = null, ackReceivedAt = null, rejectionReason = null,
             createdAt = now, updatedAt = now,
             customerPartyId = cmd.customerPartyId.takeIf { cmd.messageType == SwiftMessageType.MT103 },
+            createdBy = cmd.createdBy, createdByPerson = cmd.createdByPerson,
         )
         val errors = msg.validate()
         require(errors.isEmpty()) { "SWIFT validation failed: ${errors.joinToString("; ")}" }
@@ -114,7 +115,6 @@ class SwiftService(
 
             SwiftScreeningVerdict.HOLD -> {
                 log.warnf("SWIFT message %s held in VALIDATED by sanctions screening", message.id)
-                schemeDispatch.cancelStandingRetry(message.id)
                 return message
             }
 
@@ -204,6 +204,7 @@ class SwiftService(
      */
     override suspend fun acknowledge(id: UUID, ackRef: String): SwiftMessage {
         val msg = repo.findById(id) ?: error("SWIFT message not found: $id")
+        msg.requireDecidable(msg.status.canBeAcknowledged)
         val now = Instant.now(clock)
         val acknowledged = msg.copy(
             status = SwiftStatus.ACKNOWLEDGED,
@@ -217,6 +218,7 @@ class SwiftService(
     /** #8718: see [acknowledge] — an operator rejection publishes on the same terms. */
     override suspend fun reject(id: UUID, reason: String): SwiftMessage {
         val msg = repo.findById(id) ?: error("SWIFT message not found: $id")
+        msg.requireDecidable(msg.status.canBeRejected)
         val rejected = msg.copy(
             status = SwiftStatus.REJECTED,
             rejectionReason = reason,
@@ -226,6 +228,10 @@ class SwiftService(
         val notice = customerRejectionNotice(objectMapper, rejected, CustomerRejection.OPERATOR)
         return repo.decideByOperator(rejected, msg.status, statusChangedEvent(rejected), notice)
     }
+}
+
+private fun SwiftMessage.requireDecidable(allowed: Boolean) {
+    if (!allowed) throw ResourceConflictException("SWIFT message $id is $status; this decision is not possible")
 }
 
 private fun SwiftMessage.isReleased(schemeSubmissionEnabled: Boolean) =

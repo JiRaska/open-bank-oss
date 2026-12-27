@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: swift-service
     app.kubernetes.io/part-of: payments
   annotations:
-    openbank.tech/policy-checksum: "3184f3a2769952bd"
+    openbank.tech/policy-checksum: "88161df739ac0bb4"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1070,6 +1070,8 @@ data:
     #   swift.list         — list messages (all / by status)
     #   swift.acknowledge   — record ACK from the receiving bank
     #   swift.reject        — record a rejection from the receiving bank
+    #   swift.dispatch-resolution.propose / .decide — the scheme's answer about a message that may have been sent
+    #   swift.dispatch-resolution.read               — its history
     #
     # Base rest.rego already grants: operator-read-any / compliance-read-any for
     # swift.read + swift.list (no tenant/attribute check needed for either). SWIFT
@@ -1090,6 +1092,17 @@ data:
     	role in input.principal.roles
     	some verb in {"send", "acknowledge", "reject"}
     	input.action == sprintf("swift.%s", [verb])
+    }
+
+    # The scheme's answer about a message that may have been sent (#15724): one person records it, a
+    # different one decides. The service enforces "different"; this rule keeps machines out, because service
+    # accounts arrive typed HUMAN and one of them holds ROLE_OPERATOR.
+    allowed_reasons contains "operator-swift-dispatch-resolution-write" if {
+    	input.principal.type == "HUMAN"
+    	not principal_is_machine
+    	some role in {"ROLE_OPERATOR", "ROLE_ADMIN"}
+    	role in input.principal.roles
+    	input.action in {"swift.dispatch-resolution.propose", "swift.dispatch-resolution.decide"}
     }
 
     # NOTE — deliberately NO M2M rule (residual risk, see PR description): a repo-wide

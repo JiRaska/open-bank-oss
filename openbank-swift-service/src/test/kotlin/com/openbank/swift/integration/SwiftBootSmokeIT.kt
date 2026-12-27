@@ -12,6 +12,7 @@ import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
 import io.smallrye.reactive.messaging.memory.InMemoryConnector
 import org.assertj.core.api.Assertions.assertThat
+import org.eclipse.microprofile.config.ConfigProvider
 import org.junit.jupiter.api.Test
 
 /**
@@ -49,6 +50,14 @@ class SwiftBootSmokeIT {
     @Test
     fun `the app boots and the readiness probe reports UP`() {
         Given { this } When { get("/q/health/ready") } Then { statusCode(200) }
+    }
+
+    /** `SchemeGatewayAdapter` treats a refused connection as proof that nothing was sent. */
+    @Test
+    fun `the scheme client follows no redirect`() {
+        val config = ConfigProvider.getConfig()
+        assertThat(config.getValue("quarkus.rest-client.clearing-simulator.follow-redirects", Boolean::class.java))
+            .isFalse()
     }
 
     @Test

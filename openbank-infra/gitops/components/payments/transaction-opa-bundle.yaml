@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: transaction-service
     app.kubernetes.io/part-of: payments
   annotations:
-    openbank.tech/policy-checksum: "36c3367f80ba6618"
+    openbank.tech/policy-checksum: "fc6bf299e8c77132"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1287,6 +1287,14 @@ data:
     allowed_reasons contains "service-psd2-transaction-search" if {
     	input.principal.type == "HUMAN"
     	machine_named("service-account-openbank-psd2")
+    	input.action == "transaction.search"
+    }
+
+    # swift-service AccountDebitAdapter GET /transactions/search?accountId= (#15724): before a held MT103 is
+    # booked as sent, the service looks for a debit already made by hand.
+    allowed_reasons contains "service-swift-transaction-search" if {
+    	input.principal.type == "HUMAN"
+    	machine_named("service-account-openbank-swift")
     	input.action == "transaction.search"
     }
 

@@ -5,7 +5,7 @@ asyncapi: 3.0.0
 
 info:
   title: OpenBank AML Service — events
-  version: 1.2.0
+  version: 1.3.0
   description: |
     AML case lifecycle events on openbank.aml.events and minimal, non-PII oversight wake-ups
     for HIGH or CRITICAL case creation (ADR-0031 D9). Both are relayed from the durable outbox.
@@ -195,6 +195,12 @@ components:
         occurredAt:
           type: string
           format: date-time
+        origin:
+          type: string
+          enum: [PAYMENT_HOLD_INTAKE]
+          description: >-
+            Additive (#15724). Present only when the held-payment intake opened the case, and absent on
+            every other case, whose events are unchanged. It tells a payment rail that its hold has a case.
 
     AmlReportStateChangedPayload:
       type: object

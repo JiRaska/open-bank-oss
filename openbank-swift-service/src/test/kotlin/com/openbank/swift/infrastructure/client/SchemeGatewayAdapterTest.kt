@@ -8,6 +8,8 @@ import com.openbank.libs.iso20022.Pacs002Builder
 import com.openbank.libs.iso20022.PaymentStatus
 import com.openbank.libs.iso20022.PaymentStatusReport
 import com.openbank.swift.application.port.out.SchemeGatewayUnavailableException
+import com.openbank.swift.application.port.out.SchemeMessageCheckFailedException
+import com.openbank.swift.application.port.out.SchemeMessageInvalidException
 import com.openbank.swift.domain.model.SwiftMessage
 import com.openbank.swift.domain.model.SwiftMessageType
 import com.openbank.swift.domain.model.SwiftPriority
@@ -90,13 +92,22 @@ class SchemeGatewayAdapterTest {
     @Test
     fun `a missing orderingCustomer account or name fails closed instead of crashing`() {
         // Both are legitimately nullable on SwiftMessage (no validate() requirement), but an
-        // empty IBAN/name violates the pacs.008 XSD — must hold the message, not raise a raw
-        // IllegalStateException past the caller's fail-closed contract.
+        // empty IBAN/name violates the pacs.008 XSD. No retry can heal it, so it is its own failure.
         assertThatThrownBy {
             runBlocking { adapter.submit(message(orderingCustomerAccount = null, orderingCustomerName = null)) }
-        }.isInstanceOf(SchemeGatewayUnavailableException::class.java)
-            .extracting("requestLeftThisProcess")
-            .isEqualTo(false)
+        }.isInstanceOf(SchemeMessageInvalidException::class.java)
+        io.mockk.verify(exactly = 0) { client.submitCreditTransfer(any()) }
+    }
+
+    @Test
+    fun `an exception while building is not a verdict on the message`() {
+        val broken = mockk<SwiftMessage>()
+        every { broken.id } returns UUID.randomUUID()
+        every { broken.valueDate } returns "20260527"
+        every { broken.chargeCode } throws IllegalArgumentException("fault of this service")
+        assertThatThrownBy { runBlocking { adapter.submit(broken) } }
+            .isInstanceOf(SchemeMessageCheckFailedException::class.java)
+        io.mockk.verify(exactly = 0) { client.submitCreditTransfer(any()) }
     }
 
     @Test
