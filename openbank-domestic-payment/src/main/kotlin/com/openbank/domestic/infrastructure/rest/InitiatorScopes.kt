@@ -46,7 +46,6 @@ class InitiatorScopes(
     }
 }
 
-
 internal fun requireNonThirdParty(identity: SecurityIdentity, scopes: InitiatorScopes) {
     if (scopes.of(identity) is InitiatorScope.ThirdParty) {
         throw ForbiddenException("Caller may not access this payment operation")
