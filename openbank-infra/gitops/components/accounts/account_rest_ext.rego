@@ -249,6 +249,8 @@ prohibited if {
 #   lending-service  AccountServiceRestClient GET /accounts?partyId=             account.list
 #   party-service    AccountServiceRestClient GET /accounts?partyId= (GDPR Art. 15) account.list
 #                    (its protected-account status read has its own grant above)
+#   psd2-service     AccountServiceRestClient GET /accounts/iban/{iban}, /{id}, /{id}/balance account.read
+#                    (AIS, #15016; psd2 discloses only what the consent names)
 # account.list is not narrowable by query parameter at this layer (`/accounts/active` is the whole
 # active book), so each grant is a real PII read and each identity is named individually.
 allowed_reasons contains "service-analytics-sink-account-read" if {
@@ -273,6 +275,12 @@ allowed_reasons contains "service-document-account-read" if {
 	input.principal.type == "HUMAN"
 	machine_named("service-account-openbank-document")
 	input.action == "account.list"
+}
+
+allowed_reasons contains "service-psd2-account-read" if {
+	input.principal.type == "HUMAN"
+	machine_named("service-account-openbank-psd2")
+	input.action == "account.read"
 }
 
 allowed_reasons contains "service-lending-account-read" if {
