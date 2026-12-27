@@ -345,6 +345,23 @@ class AccountEventPactProviderVerificationTest {
         }
     }
 
+    /** Seeded directly: a reservation belongs to the identity that made it, here the test's `pact-verifier`. */
+    @State("a domestic payment holds an open limit reservation")
+    fun domesticPaymentHoldsAnOpenLimitReservation() {
+        accountOwnedByKnownParty()
+        dataSource.connection.use { connection ->
+            connection.prepareStatement(
+                "insert into account_payment_limit_reservations " +
+                    "(payment_id, account_id, amount, currency, reserved_by, state, reserved_at) " +
+                    "values ('a1a1a1a1-0000-4000-8000-000000000002', ?, 100, 'CZK', 'pact-verifier', 'RESERVED', now()) " +
+                    "on conflict (payment_id) do update set state = 'RESERVED', settled_at = null",
+            ).use {
+                it.setObject(1, ACCOUNT_ID)
+                it.executeUpdate()
+            }
+        }
+    }
+
     @Inject
     lateinit var pocketRepository: CurrencyPocketRepository
 

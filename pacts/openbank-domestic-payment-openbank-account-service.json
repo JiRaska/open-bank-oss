@@ -4,6 +4,48 @@
   },
   "interactions": [
     {
+      "description": "POST a confirm of a domestic payment's limit reservation",
+      "providerStates": [
+        {
+          "name": "a domestic payment holds an open limit reservation"
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/accounts/11111111-2222-4333-8444-555555555555/payment-limit-reservations/a1a1a1a1-0000-4000-8000-000000000002/confirm"
+      },
+      "response": {
+        "body": {
+          "state": "CONFIRMED"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "POST a release of a domestic payment's limit reservation",
+      "providerStates": [
+        {
+          "name": "a domestic payment holds an open limit reservation"
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/accounts/11111111-2222-4333-8444-555555555555/payment-limit-reservations/a1a1a1a1-0000-4000-8000-000000000002/release"
+      },
+      "response": {
+        "body": {
+          "state": "RELEASED"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 200
+      }
+    },
+    {
       "description": "GET available debtor funds before releasing a held domestic payment",
       "providerStates": [
         {
@@ -142,6 +184,86 @@
           }
         },
         "status": 200
+      }
+    },
+    {
+      "description": "POST a release for a domestic payment that reserved nothing",
+      "providerStates": [
+        {
+          "name": "an account owned by a known party exists"
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/accounts/11111111-2222-4333-8444-555555555555/payment-limit-reservations/a1a1a1a1-0000-4000-8000-000000000003/release"
+      },
+      "response": {
+        "body": {
+          "code": "PAYMENT_LIMIT_RESERVATION_NOT_FOUND"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 404
+      }
+    },
+    {
+      "description": "POST a reservation of a domestic payment over the per-payment limit",
+      "providerStates": [
+        {
+          "name": "an account owned by a known party exists"
+        }
+      ],
+      "request": {
+        "body": {
+          "amount": 999999999.00,
+          "currency": "CZK",
+          "paymentId": "a1a1a1a1-0000-4000-8000-000000000001"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/api/v1/accounts/11111111-2222-4333-8444-555555555555/payment-limit-reservations"
+      },
+      "response": {
+        "body": {
+          "code": "PAYMENT_LIMIT_PER_PAYMENT"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 422
+      }
+    },
+    {
+      "description": "POST a reservation of a domestic payment's part of the account's limits",
+      "providerStates": [
+        {
+          "name": "an account owned by a known party exists"
+        }
+      ],
+      "request": {
+        "body": {
+          "amount": 100.00,
+          "currency": "CZK",
+          "paymentId": "a1a1a1a1-0000-4000-8000-000000000001"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/api/v1/accounts/11111111-2222-4333-8444-555555555555/payment-limit-reservations"
+      },
+      "response": {
+        "body": {
+          "paymentId": "a1a1a1a1-0000-4000-8000-000000000001",
+          "state": "RESERVED"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 201
       }
     },
     {

@@ -18,6 +18,7 @@ import com.openbank.domestic.application.port.out.FraudScoreCommand
 import com.openbank.domestic.application.port.out.FraudScoringPort
 import com.openbank.domestic.application.port.out.OpenAmlCaseCommand
 import com.openbank.domestic.application.port.out.PaymentFailedNoticeRetryPort
+import com.openbank.domestic.application.port.out.PaymentLimitAnswer
 import com.openbank.domestic.application.port.out.SanctionsScreeningPort
 import com.openbank.domestic.application.port.out.SchemeGatewayPort
 import com.openbank.domestic.application.port.out.SchemeGatewayUnavailableException
@@ -29,6 +30,7 @@ import com.openbank.domestic.application.port.out.SettlementUnavailableException
 import com.openbank.domestic.application.port.out.customerSafeReason
 import com.openbank.domestic.application.port.out.mayTellOwner
 import com.openbank.domestic.application.usecase.CzechDomesticIban
+import com.openbank.domestic.application.usecase.PaymentLimitGuard
 import com.openbank.domestic.domain.model.DomesticPayment
 import com.openbank.domestic.domain.model.DomesticPaymentStatus
 import com.openbank.domestic.domain.model.DomesticRejectReason
@@ -42,6 +44,7 @@ import com.openbank.libs.fincrime.ScreeningRole
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.libs.vertx.runOnSafeVertxContext
+import io.temporal.failure.ApplicationFailure
 import jakarta.enterprise.context.ApplicationScoped
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -49,6 +52,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
@@ -59,6 +63,17 @@ private const val ALERT_FRAUD_REVIEW = "FRAUD_REVIEW"
 private const val DEBTOR_MAY_NOT_BE_DEBITED = "debtor account may not be debited"
 private const val NOT_FINISHED = "rejected before transmission: processing did not finish in time"
 private const val DEBTOR_NOT_CHECKED = "rejected before transmission: a required check did not complete in time"
+
+private const val OVER_PAYMENT_LIMIT = "rejected before transmission: over the payment limit of the account"
+private const val NO_LIMIT_IN_CURRENCY =
+    "rejected before transmission: the account has no payment limit in this currency"
+
+private fun limitUnavailable(paymentId: UUID, delay: Duration) = ApplicationFailure.newFailureWithCauseAndDelay(
+    "Payment $paymentId is not submitted: its payment limit could not be reserved",
+    "PaymentLimitUnavailable",
+    null,
+    delay,
+)
 
 /** As long as one settlement attempt, which asks the same question. */
 private const val PAYEE_LOOKUP_TIMEOUT_MS = 8_000L
@@ -90,6 +105,7 @@ open class DomesticPaymentActivitiesImpl(
     private val fraudEnforcementEnabled: Boolean,
     private val debtorStanding: DebtorStandingCheck,
     private val noticeRetry: PaymentFailedNoticeRetryPort,
+    private val paymentLimits: PaymentLimitGuard,
 ) : DomesticPaymentActivities {
 
     private val log = Logger.getLogger(DomesticPaymentActivitiesImpl::class.java)
@@ -376,6 +392,8 @@ open class DomesticPaymentActivitiesImpl(
         if (payment.schemeDispatchedAt == null) {
             refusedByStanding(payment, attempt)?.let { return it }
             refusedByPayee(payment)?.let { return it }
+            // Last, so a payment refused above never takes part of the limit.
+            refusedByLimit(payment, attempt)?.let { return it }
         }
 
         // #4218. VALIDATED alone does not mean "not yet submitted": until this guard existed, a
@@ -452,6 +470,23 @@ open class DomesticPaymentActivitiesImpl(
             }
         }
 
+    /**
+     * ADR-0374 D5: reserves the payment's part of the debtor account's limits. Null means go on. No answer is
+     * handled as in [refusedByStanding]. The reservation stays while the outcome of the payment is unclear.
+     */
+    private suspend fun refusedByLimit(payment: DomesticPayment, attempt: ActivityAttempt): DomesticPaymentStatus? =
+        when (paymentLimits.reserve(payment)) {
+            null, PaymentLimitAnswer.RESERVED -> null
+            PaymentLimitAnswer.OVER_LIMIT ->
+                rejectUnsent(payment, DomesticRejectReason.AMOUNT_LIMIT_EXCEEDED, OVER_PAYMENT_LIMIT)
+            PaymentLimitAnswer.OTHER_CURRENCY ->
+                rejectUnsent(payment, DomesticRejectReason.AMOUNT_LIMIT_EXCEEDED, NO_LIMIT_IN_CURRENCY)
+            PaymentLimitAnswer.UNAVAILABLE -> {
+                DebtorStandingRetry.nextDelay(attempt)?.let { delay -> throw limitUnavailable(payment.id, delay) }
+                rejectUnsent(payment, DomesticRejectReason.TECHNICAL_ERROR, DEBTOR_NOT_CHECKED)
+            }
+        }
+
     /** #19345, #19363: an in-house payee that does not exist or cannot be credited. Null means go on. */
     private suspend fun refusedByPayee(payment: DomesticPayment): DomesticPaymentStatus? {
         val reasonCode = when (accountLookupPort.inHousePayeeRefusal(payment)) {
@@ -490,6 +525,8 @@ open class DomesticPaymentActivitiesImpl(
         } else {
             paymentRepository.update(updated, event)
         }
+        // After the verdict is stored: a failed write must not give the amount back.
+        if (outcome.accepted) paymentLimits.confirm(updated) else paymentLimits.release(updated)
         if (nextStatus == DomesticPaymentStatus.REJECTED) {
             notifyPaymentFailed(updated, reason)
         }
@@ -535,6 +572,7 @@ open class DomesticPaymentActivitiesImpl(
             ),
         )
         log.infof("Payment %s REJECTED before submission (%s): %s", payment.id, reason, detail)
+        paymentLimits.release(updated)
         if (tellOwner) notifyPaymentFailed(updated, reason)
         return updated.status
     }

@@ -19,6 +19,7 @@ import com.openbank.domestic.application.port.out.PaymentFailedNoticeRetryPort
 import com.openbank.domestic.application.port.out.SanctionsScreeningPort
 import com.openbank.domestic.application.port.out.SchemeGatewayPort
 import com.openbank.domestic.application.port.out.SchemeSubmissionOutcome
+import com.openbank.domestic.application.usecase.PaymentLimitGuard
 import com.openbank.domestic.domain.model.DomesticPayment
 import com.openbank.domestic.domain.model.DomesticPaymentPriority
 import com.openbank.domestic.domain.model.DomesticPaymentStatus
@@ -68,6 +69,9 @@ internal fun debtorStandingCheck(
     },
     mockk(relaxed = true),
 )
+
+/** Limits switched off, for tests about something else. */
+internal fun noPaymentLimits() = PaymentLimitGuard(mockk(), mockk(), enabled = false)
 
 /** ADR-0374 D4: what `submitScheme` does about the debtor account right before it claims the dispatch. */
 class DebtorStandingBeforeSubmissionTest {
@@ -154,6 +158,7 @@ class DebtorStandingBeforeSubmissionTest {
             DebtorStandingMetrics().also { it.bindTo(registry) },
         ),
         noticeRetry = retryPort,
+        paymentLimits = noPaymentLimits(),
     ) {
         override fun <T> vtx(block: suspend () -> T): T = runBlocking { block() }
     }

@@ -104,6 +104,7 @@ class DomesticPaymentActivitiesImplTest {
             fraudEnforcementEnabled = false,
             debtorStanding = debtorStandingCheck(),
             noticeRetry = mockk(relaxed = true),
+            paymentLimits = noPaymentLimits(),
         ) {
             override fun <T> vtx(block: suspend () -> T): T = runBlocking { block() }
         }
@@ -139,6 +140,7 @@ class DomesticPaymentActivitiesImplTest {
             fraudEnforcementEnabled = false,
             debtorStanding = debtorStandingCheck(),
             noticeRetry = noticeRetry,
+            paymentLimits = noPaymentLimits(),
         ) {
             override fun <T> vtx(block: suspend () -> T): T = runBlocking { block() }
         }

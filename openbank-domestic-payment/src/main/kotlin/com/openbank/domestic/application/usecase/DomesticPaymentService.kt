@@ -109,6 +109,10 @@ class DomesticPaymentService(
         Clock.systemUTC(),
     )
 
+    /** A field for the same reason as [delegationAuthorityPort]. */
+    @Inject
+    lateinit var paymentLimits: PaymentLimitGuard
+
     /**
      * Field injection, not a constructor parameter, and that is forced rather than stylistic:
      * `config/detekt/detekt.yml` sets `constructorThreshold: 9` and `LongParameterList` fires AT
@@ -539,6 +543,8 @@ class DomesticPaymentService(
             command.targetStatus == DomesticPaymentStatus.CANCELLED
         val endsBeforeAcceptance = endsPayment && payment.status != DomesticPaymentStatus.SENT_TO_CLEARING
         val saved = persistTransition(payment.id, updated, statusChanged, command, endsBeforeAcceptance)
+        // The write above succeeds only for a payment that was never sent.
+        if (endsBeforeAcceptance) paymentLimits.release(saved)
 
         // Only paymentSubmitted() was ever called for this rail (createPayment, above) --
         // paymentCompleted()/paymentProcessingDuration() had no call site anywhere in this file, so
