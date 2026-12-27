@@ -579,16 +579,20 @@ def self_test() -> None:
         assert cli("--allow-no-observations") == EXIT_OK
         # MUST ACCEPT: a real observation -> exit 0 with no override needed.
         envelope = os.path.join(tmp, "obs.json")
+
+        def quiet_week(last: dt.date) -> list[str]:
+            paths = []
+            for back in range(REVIEW_DAYS):
+                polled = last - dt.timedelta(days=back)
+                paths.append(os.path.join(tmp, f"{polled}.json"))
+                with open(paths[-1], "w", encoding="utf-8") as stream:
+                    json.dump({"observedAt": f"{polled}T08:30:00Z", "alerts": []}, stream)
+            return paths
+
         # One instant for the fixture AND for the review that judges it. Reading the clock in both made the
         # window miss its last day whenever a run crossed 08:30 UTC, the daily poll, in between.
         last_day = (now - DAILY_POLL_UTC).date()
-        window = []
-        for back in range(REVIEW_DAYS):
-            day = last_day - dt.timedelta(days=back)
-            path = os.path.join(tmp, f"{day}.json")
-            with open(path, "w", encoding="utf-8") as stream:
-                json.dump({"observedAt": f"{day}T08:30:00Z", "alerts": []}, stream)
-            window.append(path)
+        window = quiet_week(last_day)
         with open(envelope, "w", encoding="utf-8") as stream:
             json.dump({"observedAt": "2026-08-20T08:46:00Z", "alerts": []}, stream)
         assert cli("--observe", envelope) == EXIT_OK, (
@@ -607,8 +611,15 @@ def self_test() -> None:
         next_poll = dt.datetime.combine(last_day + dt.timedelta(days=1), dt.time(), dt.timezone.utc) + DAILY_POLL_UTC
         assert cli(*strict_args, "--observe", *window, at=next_poll - dt.timedelta(seconds=1)) == EXIT_OK
         assert cli(*strict_args, "--observe", *window, at=next_poll) == EXIT_NO_OBSERVATIONS
-        # ... and the real command line follows the clock: this past window does not cover the current week.
+        # ... and the real command line follows the clock: it refuses this past window and accepts the current
+        # one. The clock is read on both sides of the call; if the daily poll passed in between, ask once more.
         assert cli(*strict_args, "--observe", *window) == EXIT_NO_OBSERVATIONS
+        for _attempt in range(2):
+            due = (dt.datetime.now(dt.timezone.utc) - DAILY_POLL_UTC).date()
+            rc_current = cli(*strict_args, "--observe", *quiet_week(due))
+            if due == (dt.datetime.now(dt.timezone.utc) - DAILY_POLL_UTC).date():
+                break
+        assert rc_current == EXIT_OK, "the real command line must accept the current review window"
 
         # A legacy Actions envelope is usable there, but the S3 reader requires the
         # relay heartbeat before it can use an empty snapshot to resolve alerts.
