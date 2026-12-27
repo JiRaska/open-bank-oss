@@ -105,6 +105,25 @@ class PaymentLimitReservationIT {
     }
 
     @Test
+    fun `one rail cannot settle or replay the reservation of another`() {
+        val account = openAccount()
+        val payment = UUID.randomUUID()
+        reserve(account, payment, "3000.00")
+        jdbc { connection ->
+            connection.prepareStatement(
+                "update account_payment_limit_reservations set reserved_by = 'another-rail' where payment_id = ?",
+            ).use {
+                it.setObject(1, payment)
+                assertThat(it.executeUpdate()).isEqualTo(1)
+            }
+        }
+
+        assertCode(settle(account, payment, "release"), 404, "PAYMENT_LIMIT_RESERVATION_NOT_FOUND")
+        assertCode(reserve(account, payment, "3000.00"), 409, "PAYMENT_LIMIT_KEY_REUSED")
+        assertCode(reserve(account, UUID.randomUUID(), "2000.01"), 422, "PAYMENT_LIMIT_PER_DAY")
+    }
+
+    @Test
     fun `yesterday's reservations do not count today`() {
         val account = openAccount()
         val payment = UUID.randomUUID()

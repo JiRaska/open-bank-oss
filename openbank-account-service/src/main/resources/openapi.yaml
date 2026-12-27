@@ -1184,7 +1184,8 @@ paths:
         '409':
           description: >-
             `PAYMENT_LIMIT_KEY_REUSED` (the payment id belongs to other content) or
-            `PAYMENT_LIMIT_RESERVATION_RELEASED` (the payment's reservation was already given back)
+            `PAYMENT_LIMIT_RESERVATION_RELEASED` (the payment's reservation was already given back). The same
+            payment id raced against two accounts answers 409 with the general conflict code.
           content:
             application/json:
               schema:
@@ -1209,7 +1210,7 @@ paths:
       summary: Confirm a payment's limit reservation
       description: >-
         The payment was accepted, so its amount stays used. Repeating the call returns the same reservation. Authorize action
-        `account.paymentLimit.settle`.
+        `account.paymentLimit.finalize`.
       operationId: confirmPaymentLimit
       parameters:
         - $ref: '#/components/parameters/accountId'
@@ -1229,7 +1230,7 @@ paths:
         '403':
           description: The caller is not a payment rail
         '404':
-          description: "`PAYMENT_LIMIT_RESERVATION_NOT_FOUND`: this account holds no reservation for the payment"
+          description: "`PAYMENT_LIMIT_RESERVATION_NOT_FOUND`: the caller made no reservation for this payment on this account"
           content:
             application/json:
               schema:
@@ -1246,7 +1247,7 @@ paths:
       summary: Release a payment's limit reservation
       description: >-
         The payment definitely did not happen, so its amount is given back. Repeating the call returns the same reservation. Authorize action
-        `account.paymentLimit.settle`.
+        `account.paymentLimit.finalize`.
       operationId: releasePaymentLimit
       parameters:
         - $ref: '#/components/parameters/accountId'
@@ -1266,7 +1267,7 @@ paths:
         '403':
           description: The caller is not a payment rail
         '404':
-          description: "`PAYMENT_LIMIT_RESERVATION_NOT_FOUND`: this account holds no reservation for the payment"
+          description: "`PAYMENT_LIMIT_RESERVATION_NOT_FOUND`: the caller made no reservation for this payment on this account"
           content:
             application/json:
               schema:

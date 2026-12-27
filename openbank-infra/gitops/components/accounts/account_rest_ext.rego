@@ -362,7 +362,7 @@ allowed_reasons contains "service-swift-account-read" if {
 # ADR-0374 D5: only the payment rails reserve, confirm and release an account's payment limit, each
 # under its own client. The veto also closes the operator and matrix paths, staff included: a person
 # who could release a reservation could give a customer a second daily limit.
-payment_limit_actions := {"account.paymentLimit.reserve", "account.paymentLimit.settle"}
+payment_limit_actions := {"account.paymentLimit.reserve", "account.paymentLimit.finalize"}
 
 payment_limit_rail if {
 	some caller in {

@@ -690,7 +690,7 @@ test_swift_account_read_needs_the_exact_machine_identity if {
 
 payment_limit_rails := {"domestic-payment", "sepa-payment", "sepa-instant"}
 
-payment_limit_test_actions := {"account.paymentLimit.reserve", "account.paymentLimit.settle"}
+payment_limit_test_actions := {"account.paymentLimit.reserve", "account.paymentLimit.finalize"}
 
 test_rails_may_reserve_and_settle_payment_limits_and_nothing_else if {
 	every name in payment_limit_rails {
@@ -710,6 +710,24 @@ test_nobody_else_may_touch_payment_limits if {
 		every action in payment_limit_test_actions {
 			not rest.allow with input as {"principal": principal, "action": action}
 				with data.rules as b5_rules
+		}
+	}
+}
+
+# Only machines call these, so a second approver could never be asked. `finalize` is not a four-eyes verb.
+payment_limit_four_eyes_rules := object.union(b5_rules, {
+	"four_eyes": {"verbs": ["release", "settle"]},
+	"money_path_services": ["openbank-account-service"],
+})
+
+test_payment_limit_actions_never_need_a_second_approver if {
+	# The control: this data does flag a verb on the list.
+	rest.four_eyes_required with input as {"principal": sa_api("domestic-payment"), "action": "account.settle"}
+		with data.rules as payment_limit_four_eyes_rules
+	every name in payment_limit_rails {
+		every action in payment_limit_test_actions {
+			not rest.four_eyes_required with input as {"principal": sa_api(name), "action": action}
+				with data.rules as payment_limit_four_eyes_rules
 		}
 	}
 }

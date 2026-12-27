@@ -4,6 +4,7 @@
 
 package com.openbank.account.application.usecase
 
+import com.openbank.account.application.port.`in`.PaymentLimitReservationKey
 import com.openbank.account.application.port.`in`.PaymentLimitUseCase
 import com.openbank.account.application.port.`in`.ReservePaymentLimitCommand
 import com.openbank.account.application.port.`in`.ReservedPaymentLimit
@@ -21,7 +22,6 @@ import com.openbank.libs.domain.error.ResourceNotFoundException
 import jakarta.enterprise.context.ApplicationScoped
 import java.time.Clock
 import java.time.temporal.ChronoUnit
-import java.util.UUID
 
 class PaymentLimitRefusedException(val refusal: PaymentLimitRefusal) :
     RuntimeException("payment does not fit the account's limits: $refusal")
@@ -45,6 +45,7 @@ class PaymentLimitService(
             paymentId = command.paymentId,
             accountId = command.accountId,
             amount = command.amount,
+            reservedBy = command.rail,
             reservedAt = now,
         )
         val outcome = reservations.reserve(candidate, PaymentLimitPolicy.dayStart(now)) { currency, usedToday ->
@@ -77,22 +78,21 @@ class PaymentLimitService(
         return ReservedPaymentLimit(stored, replayed = true)
     }
 
-    override suspend fun confirm(accountId: UUID, paymentId: UUID): PaymentLimitReservation =
-        settle(accountId, paymentId, PaymentLimitReservationState.CONFIRMED, PaymentLimitResult.CONFIRMED)
+    override suspend fun confirm(key: PaymentLimitReservationKey): PaymentLimitReservation =
+        settle(key, PaymentLimitReservationState.CONFIRMED, PaymentLimitResult.CONFIRMED)
 
-    override suspend fun release(accountId: UUID, paymentId: UUID): PaymentLimitReservation =
-        settle(accountId, paymentId, PaymentLimitReservationState.RELEASED, PaymentLimitResult.RELEASED)
+    override suspend fun release(key: PaymentLimitReservationKey): PaymentLimitReservation =
+        settle(key, PaymentLimitReservationState.RELEASED, PaymentLimitResult.RELEASED)
 
     /** Repeating the same settlement is harmless; asking for the other one is a conflict. */
     private suspend fun settle(
-        accountId: UUID,
-        paymentId: UUID,
+        key: PaymentLimitReservationKey,
         target: PaymentLimitReservationState,
         result: PaymentLimitResult,
     ): PaymentLimitReservation {
         val settledAt = clock.instant().truncatedTo(ChronoUnit.MICROS)
-        val changed = reservations.settle(accountId, paymentId, target, settledAt)
-        val stored = reservations.find(accountId, paymentId) ?: throw PaymentLimitReservationNotFoundException()
+        val changed = reservations.settle(key, target, settledAt)
+        val stored = reservations.find(key) ?: throw PaymentLimitReservationNotFoundException()
         if (stored.state != target) {
             conflict("PAYMENT_LIMIT_RESERVATION_SETTLED", "The reservation is already ${stored.state}")
         }

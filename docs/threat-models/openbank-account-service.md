@@ -1700,7 +1700,10 @@ release a reservation and give an account a second daily limit. **T:** the sum a
 a write lock on the account row, so parallel payments cannot share headroom; the payment id is the
 primary key, and a reuse with other content is refused. **I:** a refusal names the limit, never an
 amount. **D:** a currency without limits, or a failed call, gives no reservation; the rail must then not
-submit. **R:** each row records when the amount was reserved and settled. Residual risk: a rail that never
-settles leaves the amount used until the day ends, which costs the customer headroom but never adds any.
+submit. **R:** each row records which rail reserved the amount, and when it was reserved and settled. Only that rail
+can settle it. Residual risks: a rail that never settles leaves the amount used until the day ends, which
+costs the customer headroom. The amount counts on the day it was reserved, so a payment reserved before
+midnight and sent after it does not use the next day's limit; rails therefore reserve right before they
+submit. A release that overtakes its own reservation answers 404 and the amount stays used for that day.
 Lowering the limits per customer and the alert on open reservations are separate changes. Evidence:
 `PaymentLimitReservationIT`, `PaymentLimitPolicyTest`, `account_rest_ext_test.rego`.

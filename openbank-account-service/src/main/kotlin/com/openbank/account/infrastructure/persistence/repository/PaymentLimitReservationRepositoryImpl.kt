@@ -4,6 +4,7 @@
 
 package com.openbank.account.infrastructure.persistence.repository
 
+import com.openbank.account.application.port.`in`.PaymentLimitReservationKey
 import com.openbank.account.application.port.out.PaymentLimitReservationRepository
 import com.openbank.account.application.port.out.PaymentLimitReserveOutcome
 import com.openbank.account.domain.model.PaymentLimitRefusal
@@ -71,15 +72,14 @@ class PaymentLimitReservationRepositoryImpl : PaymentLimitReservationRepository 
             }
         }
 
-    override suspend fun find(accountId: UUID, paymentId: UUID): PaymentLimitReservation? = Panache.withSession {
+    override suspend fun find(key: PaymentLimitReservationKey): PaymentLimitReservation? = Panache.withSession {
         Panache.getSession().flatMap { session ->
-            session.find(PaymentLimitReservationEntity::class.java, paymentId)
+            session.find(PaymentLimitReservationEntity::class.java, key.paymentId)
         }
-    }.awaitSuspending()?.takeIf { it.accountId == accountId }?.toDomain()
+    }.awaitSuspending()?.takeIf { it.accountId == key.accountId && it.reservedBy == key.rail }?.toDomain()
 
     override suspend fun settle(
-        accountId: UUID,
-        paymentId: UUID,
+        key: PaymentLimitReservationKey,
         target: PaymentLimitReservationState,
         settledAt: Instant,
     ): Boolean = Panache.withTransaction {
@@ -87,8 +87,9 @@ class PaymentLimitReservationRepositoryImpl : PaymentLimitReservationRepository 
             session.createMutationQuery(SETTLE)
                 .setParameter("target", target)
                 .setParameter("settledAt", settledAt)
-                .setParameter("paymentId", paymentId)
-                .setParameter("accountId", accountId)
+                .setParameter("paymentId", key.paymentId)
+                .setParameter("accountId", key.accountId)
+                .setParameter("rail", key.rail)
                 .setParameter("reserved", PaymentLimitReservationState.RESERVED)
                 .executeUpdate()
         }
@@ -115,6 +116,7 @@ class PaymentLimitReservationRepositoryImpl : PaymentLimitReservationRepository 
                 "where r.accountId = :accountId and r.state <> :released and r.reservedAt >= :dayStart"
         const val SETTLE =
             "update PaymentLimitReservationEntity r set r.state = :target, r.settledAt = :settledAt " +
-                "where r.paymentId = :paymentId and r.accountId = :accountId and r.state = :reserved"
+                "where r.paymentId = :paymentId and r.accountId = :accountId " +
+                "and r.reservedBy = :rail and r.state = :reserved"
     }
 }
