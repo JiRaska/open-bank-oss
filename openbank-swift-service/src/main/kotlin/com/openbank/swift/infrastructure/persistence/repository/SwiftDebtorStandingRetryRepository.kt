@@ -97,10 +97,14 @@ class SwiftDebtorStandingRetryRepository : SwiftDebtorStandingRetryPort {
         }.awaitSuspending()
     }
 
-    override suspend fun cancel(id: UUID) {
+    override suspend fun restart(id: UUID, now: Instant, nextAt: Instant) {
         Panache.withTransaction {
             Panache.getSession().chain { session ->
-                session.createNativeMutationQuery(CANCEL_SQL).setParameter("id", id).executeUpdate()
+                session.createNativeMutationQuery(RESTART_SQL)
+                    .setParameter("id", id)
+                    .setParameter("now", now)
+                    .setParameter("nextAt", nextAt)
+                    .executeUpdate()
             }
         }.awaitSuspending()
     }
@@ -120,7 +124,8 @@ class SwiftDebtorStandingRetryRepository : SwiftDebtorStandingRetryPort {
         const val REOPEN_SQL = "UPDATE swift_messages SET scheme_dispatched_at = NULL, " +
             "debtor_standing_next_at = :nextAt WHERE id = :id"
 
-        const val CANCEL_SQL = "UPDATE swift_messages SET debtor_standing_next_at = NULL " +
-            "WHERE id = :id AND debtor_standing_next_at IS NOT NULL"
+        const val RESTART_SQL = "UPDATE swift_messages SET scheme_dispatched_at = NULL, " +
+            "debtor_standing_attempts = 0, release_window_started_at = :now, " +
+            "debtor_standing_next_at = :nextAt WHERE id = :id AND $CLAIMED"
     }
 }

@@ -39,9 +39,9 @@ class HoldDecisionFourEyesIT : MonitoringDecisionITSupport() {
             """
             INSERT INTO aml_cases
               (id, case_id, idempotency_key, party_id, account_id, customer_reference, screening_type, risk_level,
-               status, alert_code, origin, screened_at, created_at, updated_at)
+               status, alert_code, origin, payment_initiated_by, screened_at, created_at, updated_at)
             VALUES ($4, $1, $2, NULL, $3, 'ref', 'TRANSACTION_MONITORING', 'HIGH', 'UNDER_REVIEW', 'PAYMENT_HELD',
-                    'PAYMENT_HOLD_INTAKE', now(), now(), now())
+                    'PAYMENT_HOLD_INTAKE', 'service-account-openbank-edge', now(), now(), now())
             """.trimIndent(),
             caseId,
             "payment-hold:domestic:$payment",
