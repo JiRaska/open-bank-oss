@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.13.0](https://github.com/JiRaska/open-bank-oss/compare/domestic-payment-v1.12.0...domestic-payment-v1.13.0) (2026-12-27)
+
+
+### Features
+
+* **domestic-payment:** name the creator of a held payment ([#20681](https://github.com/JiRaska/open-bank-oss/issues/20681)) ([d541c64](https://github.com/JiRaska/open-bank-oss/commit/d541c6460e47739f9cf6555985d40345af5f44e1)), refs [#15724](https://github.com/JiRaska/open-bank-oss/issues/15724)
+
 ## [1.12.0](https://github.com/JiRaska/open-bank-oss/compare/domestic-payment-v1.11.0...domestic-payment-v1.12.0) (2026-12-26)
 
 

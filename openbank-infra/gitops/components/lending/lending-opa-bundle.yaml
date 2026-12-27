@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: lending-service
     app.kubernetes.io/part-of: lending
   annotations:
-    openbank.tech/policy-checksum: "730930342b822595"
+    openbank.tech/policy-checksum: "93396e42189852cb"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1162,6 +1162,7 @@ data:
     		"lending.declineReview.decide",
     		# ADR-0314 D4 loan-book read (LoanBookResource admits ROLE_CREDIT_RISK).
     		"lending.book.read",
+    		"lending.exposureQuality.read",
     		"lending.approval.read",
     		"lending.approval.decide",
     		# ADR-0211 explicit origination commands (desk leg; #12748 slice).
@@ -1276,11 +1277,26 @@ data:
     	input.action == "lending.openCredit.read"
     }
 
+    # finrep-service reads the book's recorded credit quality for FINREP F 18.00 and F 19.00 (#9888). Its
+    # own client, ONE read of aggregates: no loan, party or contract identifier.
+    allowed_reasons contains "service-finrep-exposure-quality-read" if {
+    	machine_named("service-account-openbank-finrep")
+    	input.action == "lending.exposureQuality.read"
+    }
+
     # The answer exists for one caller. operator-lending-write, operator-read-any and compliance-read-any
     # would otherwise admit staff and the edge, and @RolesAllowed would be the only thing in their way.
     prohibited if {
     	input.action == "lending.openCredit.read"
     	not machine_named("service-account-openbank-party")
+    }
+
+    # One machine reads the exposure quality. A service account that carries ROLE_OPERATOR or
+    # ROLE_COMPLIANCE in some realm would otherwise pass operator-read-any or compliance-read-any.
+    prohibited if {
+    	input.action == "lending.exposureQuality.read"
+    	principal_is_machine
+    	not machine_named("service-account-openbank-finrep")
     }
 
     # NO BLANKET SERVICE (M2M) rule on purpose: in-repo M2M callers are the ones named above (the
@@ -1319,6 +1335,7 @@ data:
     		# no business reading it, and base operator-read-any would otherwise admit its
     		# ROLE_OPERATOR to any `*.read` (ADR-0314 D4).
     		"lending.book.read",
+    		"lending.exposureQuality.read",
     	}
     }
 
