@@ -507,6 +507,69 @@ class ScaServiceTest {
         }.isInstanceOf(ScaVerificationFailedException::class.java)
     }
 
+    /** The default number of attempts: they are for mistyped codes, a customer's refusal needs only one. */
+    @Test
+    fun `a denial on the device is final the first time it is read`(): Unit = runBlocking {
+        listOf(ScaMethod.PUSH_NOTIFICATION, ScaMethod.BIOMETRIC).forEach { method ->
+            val stored = storedAndDenied(method)
+
+            assertThatThrownBy {
+                runBlocking { service.verify(VerifyScaCommand(stored().id, stored().partyId, otp = null)) }
+            }.isInstanceOf(ScaVerificationFailedException::class.java)
+
+            assertThat(stored().status).isEqualTo(ScaStatus.FAILED)
+            assertThat(stored().failedAt).isNotNull()
+            assertThat(stored().failureReason).isEqualTo("Denied on device")
+            assertThat(stored().decidedByCredentialId).isEqualTo("cred-1")
+            verify(exactly = 1) { metrics.scaChallengeResolved(method.name, "failed") }
+        }
+    }
+
+    @Test
+    fun `every consume of a denied challenge answers not approved, and none spends it`(): Unit = runBlocking {
+        val stored = storedAndDenied(ScaMethod.PUSH_NOTIFICATION)
+
+        repeat(4) {
+            assertThatThrownBy {
+                runBlocking { service.consume(ConsumeScaCommand(stored().id, stored().partyId, null, null, null)) }
+            }.isInstanceOfSatisfying(ScaChallengeNotApprovedException::class.java) {
+                assertThat(it.status).isEqualTo(ScaStatus.FAILED)
+            }
+        }
+        coVerify(exactly = 0) { repository.markConsumed(any()) }
+        coVerify(exactly = 1) { repository.save(any()) }
+        verify(exactly = 1) { metrics.scaChallengeResolved("PUSH_NOTIFICATION", "failed") }
+    }
+
+    @Test
+    fun `a wrong code can still be corrected`(): Unit = runBlocking {
+        var stored = challenge(method = ScaMethod.TOTP)
+        coEvery { repository.findById(stored.id) } answers { stored }
+        coEvery { repository.save(any()) } answers { firstArg<ScaChallenge>().also { stored = it } }
+        coEvery { otpStore.verify(stored.id, "bad") } returns false
+        coEvery { otpStore.verify(stored.id, "good") } returns true
+        coEvery { otpStore.invalidate(stored.id) } returns Unit
+
+        repeat(2) {
+            val answer = service.verify(VerifyScaCommand(stored.id, stored.partyId, otp = "bad"))
+            assertThat(answer.status).isEqualTo(ScaStatus.PENDING)
+        }
+        val answer = service.verify(VerifyScaCommand(stored.id, stored.partyId, otp = "good"))
+
+        assertThat(answer.status).isEqualTo(ScaStatus.COMPLETED)
+    }
+
+    /** A challenge the customer denied, kept the way the repository keeps it between calls. */
+    private fun storedAndDenied(method: ScaMethod): () -> ScaChallenge {
+        var stored = challenge(method = method)
+        coEvery { repository.findById(stored.id) } answers { stored }
+        coEvery { repository.save(match { it.id == stored.id }) } answers {
+            firstArg<ScaChallenge>().also { stored = it }
+        }
+        coEvery { decisionStore.find(stored.id) } returns decision(stored.id, DeviceDecisionType.DENIED)
+        return { stored }
+    }
+
     @Test
     fun `recordDecision verifies the signature and records an APPROVED decision`(): Unit = runBlocking {
         val challenge = challenge(method = ScaMethod.PUSH_NOTIFICATION)

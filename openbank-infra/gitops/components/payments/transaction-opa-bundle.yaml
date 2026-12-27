@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: transaction-service
     app.kubernetes.io/part-of: payments
   annotations:
-    openbank.tech/policy-checksum: "b6a2da0221d1528b"
+    openbank.tech/policy-checksum: "649370208e629a98"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1281,6 +1281,14 @@ data:
     	input.action == "transaction.search"
     }
 
+    # AIS transaction history (#15016): psd2-service searches one account at a time, after the consent
+    # check for that account. Search only; it never records, reverses or initiates.
+    allowed_reasons contains "service-psd2-transaction-search" if {
+    	input.principal.type == "HUMAN"
+    	machine_named("service-account-openbank-psd2")
+    	input.action == "transaction.search"
+    }
+
     allowed_reasons contains "service-agent-transaction-read" if {
     	input.principal.type == "HUMAN"
     	machine_named("service-account-openbank-agent")
@@ -1921,11 +1929,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

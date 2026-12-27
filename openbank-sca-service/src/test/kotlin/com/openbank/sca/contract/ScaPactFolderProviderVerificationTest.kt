@@ -172,6 +172,9 @@ class ScaPactFolderProviderVerificationTest {
         if (context?.interaction?.providerStates?.any { it.name == StatutoryApprovalPactFixture.STATE } == true) {
             testIdentityAssociation.setTestIdentity(StatutoryApprovalPactFixture.identity)
         }
+        if (context?.interaction?.providerStates?.any { it.name in Psd2ConsentApprovalPactFixture.STATES } == true) {
+            testIdentityAssociation.setTestIdentity(Psd2ConsentApprovalPactFixture.identity)
+        }
         context?.verifyInteraction()
     }
 
@@ -278,6 +281,24 @@ class ScaPactFolderProviderVerificationTest {
                 createdAt = OffsetDateTime.now(),
             ),
         )
+        Unit
+    }
+
+    /** #15016: psd2-service's consent approvals; see [Psd2ConsentApprovalPactFixture]. */
+    @State(Psd2ConsentApprovalPactFixture.INITIATE_STATE)
+    fun statePsd2MayAskForApproval() = Unit
+
+    @State(Psd2ConsentApprovalPactFixture.COMPLETED_STATE)
+    fun statePsuApprovedConsent() = runOnVertxContext {
+        val version = challengeRepo.findById(Psd2ConsentApprovalPactFixture.completedId)?.version ?: 0
+        challengeRepo.save(Psd2ConsentApprovalPactFixture.completed(version))
+        Unit
+    }
+
+    @State(Psd2ConsentApprovalPactFixture.PENDING_STATE)
+    fun statePsuHasNotDecided() = runOnVertxContext {
+        val version = challengeRepo.findById(Psd2ConsentApprovalPactFixture.pendingId)?.version ?: 0
+        challengeRepo.save(Psd2ConsentApprovalPactFixture.pending(version))
         Unit
     }
 

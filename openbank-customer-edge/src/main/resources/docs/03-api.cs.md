@@ -57,7 +57,7 @@ Všechny cesty jsou pod `/customer/v1`. Scopy jsou OAuth scopy deklarované v `o
 | `POST /sepa-payments` | `payments:initiate` | obohaceno; `Idempotency-Key` vyžadován |
 | `POST /sca/parties/{partyId}/devices` | `sca:enroll-device` | 403 pokud partyId ≠ party z JWT |
 | `POST /sca/challenges` | `sca:decide` | partyId injektován z JWT |
-| `GET /sca/challenges/{id}` | `sca:decide` | stav challenge |
+| `GET /sca/challenges/{id}` | `sca:decide` | stav challenge; jen vlastní, jinak `404` |
 | `POST /sca/challenges/{id}/decision` | `sca:decide` | zaznamenat rozhodnutí zařízení |
 | `POST /devices` | `accounts:read` | registrovat push token; partyId z JWT |
 | `GET /devices` | `accounts:read` | vypsat zařízení (tokeny se nikdy nevrací) |

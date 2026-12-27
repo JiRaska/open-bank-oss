@@ -32,7 +32,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes (subPath mounts do not hot-reload).
         # Kept in sync by gen-tpp-registry-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "2b823a37b959b4fd"
+        openbank.tech/policy-checksum: "68d420ecc8981da8"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -44,7 +44,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: tpp-registry-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-tpp-registry-service:sandbox-ce7150b5@sha256:a7ab0c2c80a4ce042e622d3b74711884428a6d29d9537f9854f1669e0c76c46d
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-tpp-registry-service:sandbox-3f14885a@sha256:93b183a487c3eda043dab9b26be77d99c5b0db3a53d682c6a8075c8525cb4247
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -63,6 +63,12 @@ spec:
                   key: password
             - name: QUARKUS_REDIS_HOSTS
               value: redis://redis.tpp-registry.svc:6379
+            # An older image can start on a schema that a newer version has extended. Safe only for an
+            # image that can still read and write its tables on the newer schema and does not miss a
+            # rule that depends on it. This applies to every older image, not only the previous one;
+            # otherwise restore or roll forward.
+            - name: QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS
+              value: "true"
             - name: KAFKA_BOOTSTRAP_SERVERS
               value: openbank-cluster-kafka-bootstrap.messaging.svc:9093
             - name: QUARKUS_SMALLRYE_REACTIVE_MESSAGING_KAFKA_BOOTSTRAP_SERVERS

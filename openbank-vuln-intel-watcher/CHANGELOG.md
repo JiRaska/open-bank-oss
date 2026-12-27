@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/JiRaska/open-bank-oss/compare/vuln-intel-watcher-v0.3.0...vuln-intel-watcher-v0.4.0) (2026-12-26)
+
+
+### Features
+
+* **vuln-intel-watcher:** note every running critical CVE, with the CVE Program as second source ([#20531](https://github.com/JiRaska/open-bank-oss/issues/20531)) ([40801fa](https://github.com/JiRaska/open-bank-oss/commit/40801fa6f3e637045383936f2b56d5c5a4301e03))
+
 ## [0.3.0](https://github.com/JiRaska/open-bank-oss/compare/vuln-intel-watcher-v0.2.0...vuln-intel-watcher-v0.3.0) (2026-12-25)
 
 

@@ -44,7 +44,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-kyb-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "206058ae06fdc50f"
+        openbank.tech/policy-checksum: "466a02ad9b75efc2"
       labels:
         app.kubernetes.io/name: kyb-service
         app.kubernetes.io/part-of: kyb
@@ -61,7 +61,7 @@ spec:
         - name: kyb-service
           # First build lands via auto-deploy on the merge that adds openbank-kyb-service to
           # ALL_SERVICES; the auto-deploy gitops PR rewrites this pin to the built sha.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-kyb-service:sandbox-64630c39@sha256:f2cb619be17c7656b805e9bb3cfc99a8c7e0e5d8daccf04a3ffa3fd6d784e3ed
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-kyb-service:sandbox-eef874dc@sha256:3669d25aade30c0d8f72a6b28ebea7a4a042a41728a56fb8d14e3dcde3a28123
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

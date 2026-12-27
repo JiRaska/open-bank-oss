@@ -92,9 +92,10 @@ class CustomerRestrictionViewTest {
         assertThat(answer.getHeaderString("X-Test")).isEqualTo("1")
     }
 
-    @Test
-    fun `a body that cannot be read is not passed on`() {
-        val answer = CustomerRestrictionView.of(mapper, Response.status(502).entity("<html>internal</html>").build())
+    @ParameterizedTest
+    @ValueSource(strings = ["<html>internal</html>", "\"internal operator text\""])
+    fun `an unreadable or scalar answer cannot carry an internal reason`(body: String) {
+        val answer = CustomerRestrictionView.of(mapper, Response.status(502).entity(body).build())
         assertThat(answer.entity).isEqualTo("{}")
         assertThat(answer.status).isEqualTo(502)
     }

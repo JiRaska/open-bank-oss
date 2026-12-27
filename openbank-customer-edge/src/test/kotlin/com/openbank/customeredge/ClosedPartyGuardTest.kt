@@ -141,7 +141,7 @@ class ClosedPartyGuardTest {
     fun `a closed duplicate is not refused while its merge cannot be followed`() {
         val url = "$base/api/v1/parties/$party"
         answer(party, 200, mergedInto(UUID.randomUUID(), "CLOSED"))
-        every { upstream.get(url, any()) } answers { Response.status(502).build() }
+        every { upstream.get(url, any(), 2000L) } answers { Response.status(502).build() }
 
         assertThat(guard.refusalFor(party.toString())).isNull()
         assertThat(failures()).isEqualTo(1.0)
@@ -217,7 +217,7 @@ class ClosedPartyGuardTest {
         answer(party, 502, "{}")
         now += Duration.ofDays(30)
         assertThat(guard.refusalFor(party.toString())?.status).isEqualTo(403)
-        verify(exactly = 2) { upstream.get(any(), any(), any()) }
+        verify(exactly = 2) { upstream.get(any(), any(), 1000L) }
     }
 
     @Test

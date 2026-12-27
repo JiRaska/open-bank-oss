@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: vop-service
     app.kubernetes.io/part-of: payments
   annotations:
-    openbank.tech/policy-checksum: "a31360451c91efbd"
+    openbank.tech/policy-checksum: "9067d90f22dd77cf"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1731,11 +1731,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

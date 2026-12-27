@@ -38,16 +38,12 @@ interface VulnIntelConfig {
     @WithDefault("5")
     fun maxNotesPerRun(): Int
 
-    /** OSV records read per run (the broker rate-limits per host; this bounds the run's length). */
+    /** CVEs looked up per run (the broker rate-limits per host; this bounds the run's length). */
     @WithDefault("25")
     fun maxLookupsPerRun(): Int
 
-    /** An advisory published longer ago than this is not "new" (RelevanceRule clause 3). */
-    @WithDefault("P30D")
-    fun lookback(): Duration
-
     /**
-     * Pause between two OSV lookups. Must stay above the fetch broker's `per-host-min-interval`:
+     * Pause between two CVEs. Must stay above the fetch broker's `per-host-min-interval`:
      * a request inside that interval is refused, and the advisory then counts as unverified.
      */
     @WithDefault("PT2.5S")
@@ -55,6 +51,10 @@ interface VulnIntelConfig {
 
     @WithDefault("https://api.osv.dev")
     fun osvBaseUrl(): String
+
+    /** Asked only when OSV has no record of the CVE. */
+    @WithDefault("https://cveawg.mitre.org")
+    fun cveProgramBaseUrl(): String
 
     fun inventory(): Inventory
 

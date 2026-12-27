@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: clearing-service
     app.kubernetes.io/part-of: payments
   annotations:
-    openbank.tech/policy-checksum: "0d5da53f596fc517"
+    openbank.tech/policy-checksum: "400041f24f46fcb7"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1751,11 +1751,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

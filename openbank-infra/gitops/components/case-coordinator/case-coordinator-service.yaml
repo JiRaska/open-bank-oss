@@ -38,7 +38,7 @@ spec:
       annotations:
         # Roll the pod when the OPA policy bundle changes (subPath mounts don't hot-reload).
         # Must match case-coordinator-opa-bundle's openbank.tech/policy-checksum (CI verifies).
-        openbank.tech/policy-checksum: "f1d9dc9bcaaf2eba"
+        openbank.tech/policy-checksum: "6dc3d9995f1503d8"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -50,7 +50,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: case-coordinator-agent
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-case-coordinator-agent:sandbox-ce7150b5@sha256:9c28f351b8f42a625ed21a1d7d4bd53255e0975b3c0a6abf49c3aa7b8560bace
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-case-coordinator-agent:sandbox-eef874dc@sha256:96093ec2e9722cb02f3cad1ab781b3e782f276e19e9f98476aec191f0174c047
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

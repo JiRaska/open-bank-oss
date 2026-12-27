@@ -61,7 +61,7 @@ All paths are under `/customer/v1`. Scopes are the OAuth scopes declared in `ope
 | `POST /sepa-payments` | `payments:initiate` | enriched; `Idempotency-Key` required |
 | `POST /sca/parties/{partyId}/devices` | `sca:enroll-device` | 403 if partyId ≠ JWT party |
 | `POST /sca/challenges` | `sca:decide` | partyId injected from JWT |
-| `GET /sca/challenges/{id}` | `sca:decide` | challenge status |
+| `GET /sca/challenges/{id}` | `sca:decide` | challenge status; the customer's own only, otherwise `404` |
 | `POST /sca/challenges/{id}/decision` | `sca:decide` | record device decision |
 | `POST /devices` | `accounts:read` | register push token; partyId from JWT |
 | `GET /devices` | `accounts:read` | list devices (tokens never returned) |

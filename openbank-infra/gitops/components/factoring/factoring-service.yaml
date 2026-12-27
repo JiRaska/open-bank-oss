@@ -22,7 +22,7 @@ spec:
   template:
     metadata:
       annotations:
-        openbank.tech/policy-checksum: "0296e14ddd2e75c9"
+        openbank.tech/policy-checksum: "964450407542439d"
       labels:
         app.kubernetes.io/name: factoring-service
         app.kubernetes.io/part-of: factoring
@@ -38,7 +38,7 @@ spec:
       containers:
         - name: factoring-service
           # Placeholder: no image exists for this commit. The running pods use a hand-made image. Auto-deploy replaces this pin after the first build; adopt the directory only then.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-factoring-service:sandbox-1769865e@sha256:c08060ec4d0d270dcf7c53f51f7764194eb47c484e9afa6e26ecbd4d7c0fb90a
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-factoring-service:sandbox-eef874dc@sha256:a62c08566e58e6a8fa2e738c504912e6cd35ccde0cf6df1279dda2d91c43d2ae
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

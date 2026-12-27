@@ -22,7 +22,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-fx-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "9a963ab1bbe9345f"
+        openbank.tech/policy-checksum: "cafffbf63379031b"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -33,7 +33,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: fx-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-fx-service:sandbox-ce7150b5@sha256:8985c9d07f65ad2acc00c2d6ae02c0e4b777353b7d7d110cdf965028bb259c08
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-fx-service:sandbox-eef874dc@sha256:725cd16533831f95e311376a87ff0b07e6e462d1c12742840cfad162835c843b
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8119}

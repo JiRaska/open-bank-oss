@@ -47,6 +47,7 @@ on:
       - openbank-infra/docker/glitchtip/**
       - openbank-infra/docker/ingress-nginx/**
       - openbank-infra/docker/pyrra/**
+      - openbank-infra/docker/strimzi-kafka/**
       - openbank-infra/docker/presidio-analyzer/**
       - openbank-infra/docker/presidio-anonymizer/**
       - e2e/mcp-harness/**
@@ -70,6 +71,7 @@ on:
       - openbank-infra/docker/glitchtip/**
       - openbank-infra/docker/ingress-nginx/**
       - openbank-infra/docker/pyrra/**
+      - openbank-infra/docker/strimzi-kafka/**
       - openbank-infra/docker/presidio-analyzer/**
       - openbank-infra/docker/presidio-anonymizer/**
       - e2e/mcp-harness/**
@@ -83,7 +85,7 @@ on:
       image:
         description: Which image to rebuild
         type: choice
-        options: [all, keycloak, litellm, mcp-harness, apicurio, glitchtip, ingress-nginx, pyrra, presidio-analyzer, presidio-anonymizer]
+        options: [all, keycloak, litellm, mcp-harness, apicurio, glitchtip, ingress-nginx, pyrra, strimzi-kafka, presidio-analyzer, presidio-anonymizer]
         default: all
 
 permissions:
@@ -139,6 +141,7 @@ jobs:
             {"name":"glitchtip","context":"openbank-infra/docker/glitchtip","repo":"openbank-glitchtip","version_arg":"GLITCHTIP_VERSION","suffix":"","refresh":true},
             {"name":"ingress-nginx","context":"openbank-infra/docker/ingress-nginx","repo":"openbank-ingress-nginx","version_arg":"INGRESS_NGINX_VERSION","suffix":"","refresh":true},
             {"name":"pyrra","context":"openbank-infra/docker/pyrra","repo":"openbank-pyrra","version_arg":"PYRRA_VERSION","suffix":"","refresh":true},
+            {"name":"strimzi-kafka","context":"openbank-infra/docker/strimzi-kafka","repo":"openbank-sandbox-kafka","version_arg":"STRIMZI_KAFKA_VERSION","suffix":""},
             {"name":"presidio-analyzer","context":"openbank-infra/docker/presidio-analyzer","repo":"openbank-presidio-analyzer","version_arg":"PRESIDIO_VERSION","suffix":"","refresh":true},
             {"name":"presidio-anonymizer","context":"openbank-infra/docker/presidio-anonymizer","repo":"openbank-presidio-anonymizer","version_arg":"PRESIDIO_VERSION","suffix":"","refresh":true}
           ]'

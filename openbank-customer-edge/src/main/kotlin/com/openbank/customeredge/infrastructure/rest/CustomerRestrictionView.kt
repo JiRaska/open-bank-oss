@@ -49,7 +49,7 @@ internal object CustomerRestrictionView {
         val body = (response.entity as? String)?.takeIf { it.isNotBlank() } ?: return response
         val node = runCatching {
             EdgeJson.decimalReader(mapper).without(JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES).readTree(body)
-        }.getOrNull()
+        }.getOrNull()?.takeIf { it.isContainerNode }
         val writer = mapper.writer().with(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN)
         val shown = node?.let { writer.writeValueAsString(project(it)) }
         return Response.fromResponse(response).entity(shown ?: "{}").build()
