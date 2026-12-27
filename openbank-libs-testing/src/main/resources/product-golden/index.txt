@@ -7,3 +7,4 @@ term-deposit-maturity-and-early-withdrawal.json
 preposting-reject-insufficient-funds.json
 v2-fee-floor-dormant-account.json
 v2-capitalisation-down-and-final-residue.json
+v2-loan-repayment-allocation.json
