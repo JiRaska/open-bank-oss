@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.51.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.50.3...account-service-v0.51.0) (2026-12-27)
+
+
+### Features
+
+* **account:** count the standing that account reads return ([#20631](https://github.com/JiRaska/open-bank-oss/issues/20631)) ([53a7077](https://github.com/JiRaska/open-bank-oss/commit/53a70777d89056594d07b4ad9e8ae41a22febd34))
+
 ## [0.50.3](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.50.2...account-service-v0.50.3) (2026-12-26)
 
 

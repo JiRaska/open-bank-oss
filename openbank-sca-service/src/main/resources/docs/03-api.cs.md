@@ -34,7 +34,9 @@ Request:
 ```
 `preferredMethod`, `dynamicLinkingData`, `redirectUrl` jsou volitelné (metoda výchozí `PUSH_NOTIFICATION`). Odpověď `201` s tělem výzvy (níže). TTL je 300 s.
 
-`amount` má nejvýše 30 znaků; u platebního `APPROVAL` nejvýše 18 celých a dvě desetinná místa. Cokoli jiného skončí odpovědí `400`.
+Výzva nese jen ta pole provázání, která její účel podepisuje, jinak je odpověď `400`: `approvalRequestId` a `payloadSha256` patří k `APPROVAL` a `MCP_CLIENT_CONNECT` (`CONSENT_GRANT` smí zopakovat svou `reference` jako `approvalRequestId`) a `APPROVAL` nenese žádné pole dokumentu ani karty. Platební `APPROVAL` uvádí `amount`, `currency` a `creditorIban` společně. `amount` má nejvýše 30 znaků; u platebního `APPROVAL` nejvýše 18 celých a dvě desetinná místa. `APPROVAL` se ukládá, vypisuje i podepisuje v jednom tvaru: částka jako desetinné číslo s přesně dvěma desetinnými místy v každé měně (`1284` je `1284.00`), měna a IBAN velkými písmeny bez mezer, otisk malými písmeny. Každý jiný účel podepisuje text tak, jak byl poslán. Testovací vektory pro podepisující strany: `openbank-contracts/openbank-sca-service/approval-linking-vectors.json`.
+
+Pokud operace uvádí příjemce, musí výzva podepisovat stejného příjemce. Výzvu, která nepodepisuje žádná data provázání, lze použít jen pro operaci, která žádná neuvádí; navíc smí uvést jen `reference`.
 
 ### Idempotence
 Pošlete `Idempotency-Key` (preferováno) nebo `X-Request-ID`. Replay vrátí cachované tělo `201` s hlavičkou `X-Idempotency-Replayed: true`. REST cache klíč je `sca:initiate:{partyId}:{key}` (Redis, 300 s). Nezávisle use case odvodí idempotenční klíč z celého příkazu (party + účel + metoda + pole dynamického provázání + redirectUrl) a vrací stejnou výzvu pro identické re-inicializace.
@@ -43,7 +45,7 @@ Pošlete `Idempotency-Key` (preferováno) nebo `X-Request-ID`. Replay vrátí ca
 
 Request: `{ "partyId": "uuid", "otp": "123456" }` (`otp` povinné pro TOTP).
 - **OTP metody**: správné OTP ⇒ `COMPLETED`; chybné OTP zvýší `attemptCount` a po dosažení `maxAttempts` (3) se výzva stane `FAILED` a volání vrátí `401`.
-- **Decoupled metody (PUSH/BIOMETRIC)**: vrací aktuální výzvu. `COMPLETED` jen pokud zapsané zařízení už poslalo APPROVED rozhodnutí; jinak zůstává `PENDING` (pokus se nespotřebuje) — nikdy ne automaticky (ADR-0021).
+- **Decoupled metody (PUSH/BIOMETRIC)**: vrací aktuální výzvu. `COMPLETED` jen pokud zapsané zařízení už poslalo APPROVED rozhodnutí; po DENIED je ihned `FAILED` (zde `401`, při consume `400` s `VALIDATION_ERROR`); jinak zůstává `PENDING` (pokus se nespotřebuje) — nikdy ne automaticky (ADR-0021).
 
 ## Získání — `GET /api/v1/sca/challenges/{id}`
 

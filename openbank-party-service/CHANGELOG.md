@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.37.0](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.36.1...party-service-v0.37.0) (2026-12-27)
+
+
+### Features
+
+* **party:** refuse an unsafe erasure and make a missing service visible ([#20336](https://github.com/JiRaska/open-bank-oss/issues/20336)) ([eef874d](https://github.com/JiRaska/open-bank-oss/commit/eef874dceebdd9bede6a735d712053caee5b3aa0))
+
+## [0.36.1](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.36.0...party-service-v0.36.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **party:** store a document without a scan status as PENDING ([#20603](https://github.com/JiRaska/open-bank-oss/issues/20603)) ([7872567](https://github.com/JiRaska/open-bank-oss/commit/787256755e17e2f4fabdc980672b0d85b1542242)), refs [#16898](https://github.com/JiRaska/open-bank-oss/issues/16898)
+
 ## [0.36.0](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.35.1...party-service-v0.36.0) (2026-12-26)
 
 

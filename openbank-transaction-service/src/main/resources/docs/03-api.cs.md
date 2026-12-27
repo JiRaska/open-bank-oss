@@ -40,6 +40,8 @@ Cursor stránkování používá `libs.api.pagination.CursorEncoder`; služba na
 
 Volitelné filtry: `accountId`, `iban`, `bban`, `referenceNumber`, `endToEndId`, `counterparty`, `status` (`PENDING|COMPLETED|REVERSED|FAILED`), `type` (`CREDIT|DEBIT|REVERSAL|FEE`), `dateFrom`, `dateTo` (ISO datum), `amountMin`, `amountMax`, `channel`, `limit` (default 50, **omezeno na 1..200**), `offset` (default 0, omezeno ≥ 0).
 
+Výsledky jsou řazené podle `initiatedAt` sestupně, potom podle `id` sestupně, takže transakce se stejným časem si mezi dvěma stránkami `offset` drží pořadí.
+
 Odpověď `200` — `TransactionSearchResult`:
 
 ```json

@@ -70,8 +70,7 @@ import java.util.concurrent.TimeUnit
  * SCA ownership (ADR-0021):
  * - enrollDevice: enforced here (partyId path param == JWT party_id/sub).
  * - recordDecision: enforced in sca-service via device-party binding.
- * - getChallenge: known edge limitation (challenge id is opaque; no sensitive data
- *   in response beyond status/method/expires). Follow-up tracked in threat model.
+ * - getChallenge: enforced here, a customer reads only their own ([OwnScaChallenge]).
  *
  * Onboarding (ADR-0069):
  * - POST /onboarding/start: unauthenticated; creates a party record and returns partyId.
@@ -4996,7 +4995,8 @@ class CustomerEdgeResource(
     @Blocking
     fun getChallenge(@PathParam("id") id: UUID): Response {
         val customer = customer()
-        return upstream.get("$scaServiceUrl/api/v1/sca/challenges/$id", customer.human.toString())
+        val reply = upstream.get("$scaServiceUrl/api/v1/sca/challenges/$id", customer.human.toString())
+        return OwnScaChallenge.of(customer.human, reply, objectMapper)
     }
 
     /**

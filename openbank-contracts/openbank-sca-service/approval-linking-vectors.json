@@ -1,0 +1,28 @@
+{
+  "description": "What a device signs for a payment APPROVAL challenge: <challengeId>|<decision>|APPROVAL|<approvalRequestId>|<payloadSha256>|<amount>|<currency>|<creditorIban>. The amount has two fractional digits in every currency. A null signed amount has no canonical form and is refused.",
+  "amounts": [
+    {"currency": "CZK", "sent": "1284", "signed": "1284.00"},
+    {"currency": "CZK", "sent": "1284.0", "signed": "1284.00"},
+    {"currency": "CZK", "sent": "1284.00", "signed": "1284.00"},
+    {"currency": "CZK", "sent": "1284.000", "signed": "1284.00"},
+    {"currency": "CZK", "sent": "1284.5", "signed": "1284.50"},
+    {"currency": "EUR", "sent": "0.1", "signed": "0.10"},
+    {"currency": "EUR", "sent": "1E+3", "signed": "1000.00"},
+    {"currency": "EUR", "sent": "10.005", "signed": null},
+    {"currency": "JPY", "sent": "1000", "signed": "1000.00"},
+    {"currency": "JPY", "sent": "1000.00", "signed": "1000.00"},
+    {"currency": "KWD", "sent": "1.23", "signed": "1.23"},
+    {"currency": "KWD", "sent": "1.230", "signed": "1.23"},
+    {"currency": "KWD", "sent": "1.234", "signed": null}
+  ],
+  "payload": {
+    "challengeId": "0f8fad5b-d9cb-469f-a165-70867728950e",
+    "decision": "APPROVED",
+    "approvalRequestId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "payloadSha256": "9F86D081884C7D659A2FEAA0C55AD015A3BF4F1B2B0B822CD15D6C15B0F00A08",
+    "amount": "1284",
+    "currency": "czk",
+    "creditorIban": "cz65 0800 0000 1920 0014 5399",
+    "signed": "0f8fad5b-d9cb-469f-a165-70867728950e|APPROVED|APPROVAL|7c9e6679-7425-40de-944b-e07fc1f90ae7|9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08|1284.00|CZK|CZ6508000000192000145399"
+  }
+}

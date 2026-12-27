@@ -19,6 +19,7 @@
 | V4 | `V4__enrolled_devices.sql` | tabulka `sca_enrolled_devices` + index na `party_id` (ADR-0021). Rollback: `DROP TABLE IF EXISTS sca_enrolled_devices;` (credentialy jsou znovu zapsatelné ze zařízení) |
 | V13 | `V13__durable_device_decisions.sql` | tabulka `sca_device_decisions` + index na `decided_at`; `challenge_id` je její primární klíč a cizí klíč do `sca_challenges`. Rollback: tabulku i důkazy ponechat |
 | V18 | `V18__device_revocation_binding.sql` | `sca_challenges.dynamic_device_id`, zařízení, které výzva `DEVICE_REVOCATION` odebírá. Aditivní; binárku vrať dřív, než sloupec odstraníš |
+| V19 | `V19__operator_approval_persons.sql` | `sca_operator_approvals.maker_person_id` a `decided_by_person_id`, osoby za zadavatelem a schvalovatelem operátorského schválení, s kontrolou, že se liší. Nullable, bez zpětného doplnění. Rollback: přerušení během canary vrací předchozí obraz; po úplném nasazení pokračovat novější verzí. Ponechat `QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS=true`, sloupce i kontrolu |
 
 **Nikdy nepřepisuj aplikovanou migraci** (CLAUDE.md / Flyway gotcha) — přidej novou verzovanou migraci.
 
@@ -63,6 +64,7 @@ Standardní outbox tabulka: `id BIGSERIAL`, `event_id UUID UNIQUE`, `aggregate_i
 | `dynamic_device_id` | challenges | pseudonymní identifikátor | není přímý identifikátor; id zařízení v `sca_enrolled_devices`, s osobou spojené přes `party_id` |
 | `dynamic_creditor_iban` / `dynamic_creditor_name` | challenges | PII (platební kontext) | uchováno pro důkaz dynamického provázání; nikdy nelogováno v plain textu |
 | `public_key_spki` | devices | netajné (veřejný klíč) | bezpečné persistovat; odpovídající privátní klíč zůstává na zařízení |
+| `maker_person_id` / `decided_by_person_id` | `sca_operator_approvals` | pseudonymní identifikátor zaměstnance | neloguje se, není v API ani v události schválení; uchovává se a maže s řádkem schválení |
 | OTP | pouze Redis | tajné, přechodné | TTL 300 s, invalidováno při úspěchu, nikdy nepersistováno do Postgresu |
 | podepsané rozhodnutí zařízení: `signature_b64`, `signed_payload_b64`, `credential_id`, `deciding_party_id` | `sca_device_decisions` (Postgres); kopíruje se do outbox události `SCA_DEVICE_DECIDED` bez `deciding_party_id`, ale s `partyId` výzvy | PII (autentizační důkaz) | obsahuje podpis a přesné bajty, které zařízení podepsalo (Base64, nešifrováno). U platby je v nich částka a IBAN příjemce, u odebrání zařízení id odebíraného zařízení |
 | událost `SCA_DEVICE_DECIDED`: obě pole výše, `credentialId`, `partyId` | Kafka topic `openbank.sca.events`; kopíruje se do audit-service; analytics-sink ji ukládá bez podpisu a podepsaných bajtů | PII (autentizační důkaz) | u odebrání zařízení událost nese id odebraného zařízení, stejně jako událost `DEVICE_REVOKED` (`aggregateId`). Retence je níže |
@@ -74,6 +76,7 @@ Celková klasifikace dat (`governance.yaml`): **restricted**.
 | Data | Retence |
 |---|---|
 | `sca_device_decisions` | `openbank.sca.decision-retention-days` od `decided_at` (výchozí **1826** dní, 5 let), pak je denně maže `DecisionEvidencePurgeScheduler` (`openbank.sca.decision-purge.enabled`, výchozí `true`) |
+| `sca_operator_approvals` | `openbank.sca.approval-retention-days` od `expires_at` (výchozí **1826** dní, 5 let), pak je denně maže `OperatorApprovalPurgeScheduler`; včetně identifikátorů osob zadavatele a schvalovatele |
 | `sca_challenges`, `sca_enrolled_devices` | zamýšleno **5 let** (`governance.yaml: retentionPolicy`), v souladu s uchováváním autentizačních důkazů dle PSD2/AMLD. **Zatím se nevynucuje:** tyto řádky žádný job nemaže (#19286) |
 | `sca_outbox` | řádky `SENT` se ve výchozím nastavení mažou po **7 dnech**; ostatní řádky se automaticky nemažou nikdy (viz níže) |
 | Publikované události | Kafka topic `openbank.sca.events`: **7 dní**; uložené v audit-service: **10 let**; uložené v analytics-sink: **10 let** |

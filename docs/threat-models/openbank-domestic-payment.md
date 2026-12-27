@@ -117,11 +117,21 @@ change. Both stores have this window.
   status also writes the spent approval's id to `domestic_payment_outbox.consumed_approval_id`, so the
   match is exact: neither the maker's replacement nor a transition by the payment workflow hides a
   lost claim. The column is null for a change made without an approval and is not in the event.
-- **Residual risk.** Detection is manual and time-limited. No schedule or alert runs the query, and
-  the purge deletes a claim about two days after the approval was created; a loss nobody looked for
-  by then leaves no trace. **This limit must be resolved, with a scheduled check that raises an alert,
-  before the `postgres` store becomes the default.** With `redis` there is no query: the maker's
-  failed or unanswered request is the only signal.
+  Since #19318 the query is not run by hand: `ApprovalClaimReconciliation` runs it every 5 minutes
+  (cron `openbank.domestic.approval-reconciliation.cron`) in the postgres build variant and sets the
+  gauge `openbank_domestic_approval_unreconciled_claims`. `DomesticApprovalClaimsUnreconciled`
+  (`openbank-infra/gitops/components/payments/prometheus-rules-approvals.yaml`, warning) pages on a
+  finding that persists two schedule intervals; the fleet `WorkflowLivenessStale` pages on a run that
+  stopped or fails, and `DomesticApprovalReconciliationGaugeAbsent` pages when the heartbeat exists
+  but the gauge does not. Operator follow-up: runbook 0032, "Domestic approval claims unreconciled".
+- **Residual risk.** Detection is now automated, but it stays time-limited by evidence: the purge
+  deletes a claim about two days after the approval was created, and the query's proof needs the
+  status-change outbox row inside `openbank.outbox.retention.sent-days` (default 7), so a finding
+  nobody acts on within those windows leaves no trace. The retention invariant (sent-days must exceed
+  the schedule interval + the 5-minute recency window + the approval lifetime) is documented in the
+  service's operations doc and is not CI-enforced. With `redis` there is still no query: the maker's
+  failed or unanswered request is the only signal, and the whole control is compiled out of the
+  default image until the postgres store becomes the default.
 
 **DFD update:** adds `Operator (checker) → GET /api/v1/domestic-payments/approvals → approval store`
 and `Operator (checker) → PATCH /api/v1/domestic-payments/approvals/{id} → approval store`
@@ -1468,3 +1478,18 @@ two cannot decide differently about one state of the account.
 
 Tests: `DebtorStandingBeforeSubmissionTest` (including the real workflow), `AccountStandingMappingTest`, and
 `PaymentAdmissionJourneyIT` on committed rows. Rollback: the previous image.
+
+## 2026-12-27 — A held payment names its creator (#15724, ADR-0374)
+
+- **Spoofing:** the payment stores the login account that created it and the person behind it. Both come from the
+  verified token; no request field or header names them. An ambiguous person claim counts as none.
+- **Tampering:** both values are written once, with the payment, and no update changes them.
+- **Elevation of privilege:** `PAYMENT_HELD` carries both, so that the case service can keep the creator out of the
+  decision on the hold. A payment without a stored creator is reported as `unknown`.
+- **Information disclosure:** the event gains an account name and a person id. The topic, its readers and their grants
+  stay the same. audit-service keeps the whole event for the retention period of its log. The payment API does not
+  return the two values.
+- No new caller, endpoint or privilege.
+
+Tests: `PaymentInitiatorsTest`, `DomesticPaymentMapperTest`, `PaymentHeldEventEvidenceTest`, and
+`PaymentHoldAmlJourneyIT` on the stored event. Rollback: the previous image; the two nullable columns can stay.

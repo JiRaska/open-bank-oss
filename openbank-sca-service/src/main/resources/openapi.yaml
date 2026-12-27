@@ -26,7 +26,10 @@ info:
   # customer edge, ignored for staff) and PendingScaResponse.deviceId. Stricter for every caller but
   # staff. Minor, because no such caller exists: customer-edge has no route to this DELETE, no consumer
   # pact names it, no public route reaches this service, and it does not trust the customers realm.
-  version: 1.23.0
+  # 1.23.0 -> 1.24.0: DynamicLinkingData states which fields a purpose may carry and the bounds of
+  # amount. Stricter at initiate. Minor: no known caller sends a refused
+  # combination (checked: the app, customer-edge, pension, MCP connect and the committed pacts).
+  version: 1.24.0
   description: >-
     Strong Customer Authentication — initiate and verify SCA challenges (OTP, TOTP, push,
     biometric). Decoupled device approval per ADR-0021: enrol a device credential and record a
@@ -696,8 +699,21 @@ components:
         and payloadSha256 over the canonical connect context, and carries nothing else.
         DEVICE_REVOCATION requires deviceId and carries nothing else; the device signs
         `challengeId|decision|DEVICE_REVOCATION|deviceId` with the id in lower case.
+        A challenge may carry only fields its purpose signs, otherwise it is refused with 400:
+        approvalRequestId and payloadSha256 belong to APPROVAL and MCP_CLIENT_CONNECT (a
+        CONSENT_GRANT may repeat its reference as approvalRequestId), and an APPROVAL carries no
+        document or card fields. A payment APPROVAL names amount, currency and creditorIban together.
       properties:
-        amount: { type: string, nullable: true }
+        amount:
+          type: string
+          nullable: true
+          maxLength: 30
+          description: >-
+            Decimal amount. A payment APPROVAL accepts at most 18 integer and two fractional digits.
+            The device signs it as a plain decimal with exactly two fractional digits in every
+            currency (1284 is signed as 1284.00), currency and creditorIban in upper case without
+            spaces and payloadSha256 in lower case. The pending list returns that form. Every other
+            purpose signs the text as it was sent.
         currency: { type: string, nullable: true }
         creditorIban: { type: string, nullable: true }
         creditorName: { type: string, nullable: true }
@@ -746,7 +762,10 @@ components:
         id: { type: string, format: uuid }
         purpose: { type: string }
         method: { type: string }
-        amount: { type: string, nullable: true }
+        amount:
+          type: string
+          nullable: true
+          description: For an APPROVAL the text the device signs, with two fractional digits.
         currency: { type: string, nullable: true }
         creditorIban: { type: string, nullable: true }
         creditorName: { type: string, nullable: true }

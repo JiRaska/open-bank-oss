@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/JiRaska/open-bank-oss/compare/vop-service-v0.6.0...vop-service-v0.6.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **vop:** report the edge-wide payee check limit as its own outcome ([#20539](https://github.com/JiRaska/open-bank-oss/issues/20539)) ([cea06c1](https://github.com/JiRaska/open-bank-oss/commit/cea06c1eee6c76096278beaf75b36226d57737a2)), refs [#15759](https://github.com/JiRaska/open-bank-oss/issues/15759)
+
 ## [0.6.0](https://github.com/JiRaska/open-bank-oss/compare/vop-service-v0.5.6...vop-service-v0.6.0) (2026-12-26)
 
 

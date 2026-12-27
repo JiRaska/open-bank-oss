@@ -213,7 +213,7 @@ class SwiftOperatorTransitionOutboxIT {
                   "currency": "EUR",
                   "amountMinorUnits": 125000,
                   "orderingCustomerAccount": "DE89370400440532013000",
-                  "orderingCustomerAccountId": null,
+                  "orderingCustomerAccountId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
                   "orderingCustomerName": "Alice",
                   "beneficiaryAccount": "GB33BUKB20201555555555",
                   "beneficiaryName": "Bob",

@@ -34,7 +34,9 @@ Request:
 ```
 `preferredMethod`, `dynamicLinkingData`, `redirectUrl` are optional (method defaults to `PUSH_NOTIFICATION`). Response `201` with the challenge body (below). TTL is 300 s.
 
-`amount` has at most 30 characters; for a payment `APPROVAL` at most 18 integer and two fractional digits. Anything else is answered with `400`.
+A challenge carries only the linking fields its purpose signs, otherwise the answer is `400`: `approvalRequestId` and `payloadSha256` belong to `APPROVAL` and `MCP_CLIENT_CONNECT` (a `CONSENT_GRANT` may repeat its `reference` as `approvalRequestId`), and an `APPROVAL` carries no document or card field. A payment `APPROVAL` names `amount`, `currency` and `creditorIban` together. `amount` has at most 30 characters; for a payment `APPROVAL` at most 18 integer and two fractional digits. An `APPROVAL` is stored, listed and signed in one form: the amount as a plain decimal with exactly two fractional digits in every currency (`1284` is `1284.00`), currency and IBAN in upper case without spaces, the hash in lower case. Every other purpose signs the text as it was sent. Test vectors for signers: `openbank-contracts/openbank-sca-service/approval-linking-vectors.json`.
+
+When an operation names a creditor, the challenge must have signed the same creditor. A challenge that signed no linking data is spent only on an operation that states none; only `reference` may be stated in addition.
 
 ### Idempotency
 Send `Idempotency-Key` (preferred) or `X-Request-ID`. A replay returns the cached `201` body with header `X-Idempotency-Replayed: true`. The REST cache key is `sca:initiate:{partyId}:{key}` (Redis, 300 s). Independently, the use case derives an idempotency key from the full command (party + purpose + method + dynamic-linking fields + redirectUrl) and returns the same challenge for identical re-initiations.
@@ -43,7 +45,7 @@ Send `Idempotency-Key` (preferred) or `X-Request-ID`. A replay returns the cache
 
 Request: `{ "partyId": "uuid", "otp": "123456" }` (`otp` required for TOTP).
 - **OTP methods**: a correct OTP ⇒ `COMPLETED`; a wrong OTP increments `attemptCount` and, once `maxAttempts` (3) is reached, the challenge becomes `FAILED` and the call returns `401`.
-- **Decoupled methods (PUSH/BIOMETRIC)**: returns the current challenge. `COMPLETED` only if the enrolled device already posted an APPROVED decision; otherwise it stays `PENDING` (no attempt consumed) — never auto-approved (ADR-0021).
+- **Decoupled methods (PUSH/BIOMETRIC)**: returns the current challenge. `COMPLETED` only if the enrolled device already posted an APPROVED decision; a DENIED one makes it `FAILED` at once (`401` here, `400` with `VALIDATION_ERROR` on consume); otherwise it stays `PENDING` (no attempt consumed) — never auto-approved (ADR-0021).
 
 ## Get — `GET /api/v1/sca/challenges/{id}`
 

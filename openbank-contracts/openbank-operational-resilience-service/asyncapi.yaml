@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Operational resilience events
-  version: 1.0.0
+  version: 1.1.0
   description: Reviewed operational resilience changes, dispatched at least once.
 channels:
   resilienceEvents:
@@ -38,7 +38,7 @@ components:
           eventId: { type: string, format: uuid }
           eventType:
             type: string
-            enum: [entity-grant.proposed, entity-grant.approved, entity-grant.revoked, bia.submit, bia.approve, arrangement.submit, arrangement.approve, arrangement.activate, arrangement.terminate, RegimeActivationProposed, RegimeActivationApproved, RegimeActivationExecuted, RegimeEvaluationRecorded]
+            enum: [entity-grant.proposed, entity-grant.approved, entity-grant.revoked, bia.submit, bia.approve, bia.supersede, arrangement.submit, arrangement.approve, arrangement.activate, arrangement.terminate, RegimeActivationProposed, RegimeActivationApproved, RegimeActivationExecuted, RegimeEvaluationRecorded]
           aggregateId: { type: string, format: uuid }
           occurredAt: { type: string, format: date-time }
           actor: { type: string, minLength: 1 }
@@ -46,6 +46,8 @@ components:
           grantId: { type: string, format: uuid }
           assessmentId: { type: string, format: uuid }
           arrangementId: { type: string, format: uuid }
+          replacementAssessmentId: { type: string, format: uuid }
+          replacementRevision: { type: integer, minimum: 1 }
           revision: { type: integer, minimum: 1 }
           entityId: { type: string, minLength: 1 }
           establishmentId: { type: string, minLength: 1 }
@@ -60,8 +62,10 @@ components:
         allOf:
           - if: { properties: { eventType: { enum: [entity-grant.proposed, entity-grant.approved, entity-grant.revoked] } } }
             then: { required: [grantId] }
-          - if: { properties: { eventType: { enum: [bia.submit, bia.approve] } } }
+          - if: { properties: { eventType: { enum: [bia.submit, bia.approve, bia.supersede] } } }
             then: { required: [assessmentId, revision, entityId, establishmentId, action] }
+          - if: { properties: { eventType: { const: bia.supersede } } }
+            then: { required: [replacementAssessmentId, replacementRevision] }
           - if: { properties: { eventType: { enum: [arrangement.submit, arrangement.approve, arrangement.activate, arrangement.terminate] } } }
             then: { required: [arrangementId, revision, entityId, establishmentId, action] }
           - if: { properties: { eventType: { enum: [RegimeActivationProposed, RegimeActivationApproved, RegimeActivationExecuted] } } }

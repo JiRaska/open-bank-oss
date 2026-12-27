@@ -22,7 +22,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-party-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "d8db8a971711ec68"
+        openbank.tech/policy-checksum: "af5fe2c2e8456633"
       labels:
         app.kubernetes.io/name: party-service
         app.kubernetes.io/part-of: party
@@ -37,7 +37,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: party-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-party-service:sandbox-40eefcae@sha256:07e787cb7fa8b1e82fcd44811d03d0ba312eae4c6c971effaf285c225b8d31e7
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-party-service:sandbox-3f14885a@sha256:0d1c9e4f2dd15c890736c85f34505075439ed58620d40dacc65ed0eec16393ef
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -84,6 +84,15 @@ spec:
             # is a no-op once checksums already match).
             - name: QUARKUS_FLYWAY_REPAIR_AT_START
               value: "true"
+            # Repair-at-start would delete the history rows of migrations this image does not know;
+            # with this setting it keeps them, and the older image still starts once repair is removed.
+            # Must be live, on its own, before an image with a new migration is.
+            # Safe only if the older image can still read AND write correctly on the newer schema,
+            # erasure included: no new required column without a default, no new constraint its writes
+            # can break, no second copy of a value it would leave stale. Check each migration;
+            # otherwise do not start the older image, fix forward.
+            - name: QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS
+              value: "true"
             - name: QUARKUS_DATASOURCE_JDBC_URL
               value: jdbc:postgresql://party-db-rw.party.svc:5432/openbank_parties
             - name: QUARKUS_DATASOURCE_REACTIVE_URL
@@ -120,6 +129,10 @@ spec:
             # even when the M2M bearer is correct.
             - name: OPENBANK_KYC_SERVICE_URL
               value: http://kyc-service.kyc.svc:8114
+            # GDPR Art. 17 guard (#15755): open credit blocks an erasure. Declared here for the same
+            # reason: without the edge the call is dropped and every erasure is refused.
+            - name: LENDING_SERVICE_URL
+              value: https://lending-service.lending.svc:8443
             - name: OPENBANK_CARD_SERVICE_URL
               value: http://card-issuance-service.payments.svc:8118
             - name: QUARKUS_OTEL_EXPORTER_OTLP_ENDPOINT
