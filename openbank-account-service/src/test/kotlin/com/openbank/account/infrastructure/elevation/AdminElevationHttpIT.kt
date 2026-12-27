@@ -40,6 +40,7 @@ class AdminElevationHttpIT {
     class ElevationOn : QuarkusTestProfile {
         override fun getConfigOverrides() = mapOf(
             "openbank.authz.admin-elevation.enabled" to "true",
+            "authz.enforce" to "true",
             "openbank.deployment-environment" to "sandbox",
         )
 

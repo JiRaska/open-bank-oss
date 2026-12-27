@@ -4,6 +4,9 @@
 package com.openbank.legalprocess.elevation
 
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.openbank.libs.authz.AuthzDecision
+import com.openbank.libs.authz.AuthzQuery
+import com.openbank.libs.authz.PolicyDecisionPoint
 import com.openbank.legalprocess.LegalInboxDatabase
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
@@ -15,6 +18,8 @@ import io.quarkus.test.security.TestSecurity
 import io.quarkus.test.security.oidc.Claim
 import io.quarkus.test.security.oidc.OidcSecurity
 import jakarta.inject.Inject
+import jakarta.enterprise.context.ApplicationScoped
+import jakarta.enterprise.inject.Alternative
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -34,8 +39,10 @@ import javax.sql.DataSource
 
 /** Flag ON, no second-person approval (the sandbox shape). */
 class ElevationEnabledProfile : QuarkusTestProfile {
+    override fun getEnabledAlternatives(): Set<Class<*>> = setOf(LegalElevationTestPdp::class.java)
     override fun getConfigOverrides() = mapOf(
         "openbank.authz.admin-elevation.enabled" to "true",
+        "authz.enforce" to "true",
         "openbank.authz.admin-elevation.require-approval" to "false",
         "openbank.deployment-environment" to "sandbox",
     )
@@ -406,4 +413,12 @@ class AdminElevationHttpTest {
 
         override fun withZone(zone: ZoneId): Clock = this
     }
+}
+
+
+@Alternative
+@ApplicationScoped
+class LegalElevationTestPdp : PolicyDecisionPoint {
+    override suspend fun allow(query: AuthzQuery): AuthzDecision =
+        AuthzDecision(allow = query.action.startsWith("legal."), reason = "elevation-test")
 }

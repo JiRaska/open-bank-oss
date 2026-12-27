@@ -34,6 +34,14 @@ class AdminElevationBootTest {
     fun `elevation on in production refuses to start`() = assertRefused("production")
 
     @Test
+    fun `elevation refuses advisory authorization even in sandbox`() {
+        val boot = boot("sandbox", authzEnforced = false)
+        assertFalse(boot.started, boot.log)
+        assertNotEquals(0, boot.exitCode)
+        assertTrue(AUTHZ_REFUSAL in boot.log, boot.log)
+    }
+
+    @Test
     fun `elevation on in exactly sandbox starts`() {
         val boot = boot("sandbox")
         assertTrue(boot.started, boot.log)
@@ -49,7 +57,7 @@ class AdminElevationBootTest {
 
     private class Boot(val started: Boolean, val exitCode: Int?, val log: String)
 
-    private fun boot(environment: String?): Boot {
+    private fun boot(environment: String?, authzEnforced: Boolean = true): Boot {
         val jar = File(checkNotNull(System.getProperty("openbank.test.quarkus-run-jar")))
         check(jar.isFile) { "packaged application is missing: $jar" }
         val log = Files.createTempFile("account-boot", ".log").toFile()
@@ -59,6 +67,7 @@ class AdminElevationBootTest {
                 environment().clear()
                 environment() += SETTINGS
                 environment()["OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED"] = "true"
+                environment()["AUTHZ_ENFORCE"] = authzEnforced.toString()
                 if (environment != null) environment()["OPENBANK_DEPLOYMENT_ENVIRONMENT"] = environment
             }
             .start()
@@ -81,6 +90,7 @@ class AdminElevationBootTest {
     }
 
     companion object {
+        private const val AUTHZ_REFUSAL = "admin elevation requires authz.enforce=true"
         private const val REFUSAL = "admin elevation is refused: the deployment environment is not exactly 'sandbox'"
         private const val STARTED = "Listening on:"
         private const val BOOT_TIMEOUT_SECONDS = 180L

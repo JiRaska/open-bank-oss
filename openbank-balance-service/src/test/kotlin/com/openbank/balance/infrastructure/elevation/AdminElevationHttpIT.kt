@@ -4,6 +4,9 @@
 
 package com.openbank.balance.infrastructure.elevation
 
+import com.openbank.libs.authz.AuthzDecision
+import com.openbank.libs.authz.AuthzQuery
+import com.openbank.libs.authz.PolicyDecisionPoint
 import com.openbank.balance.it.PostgresRedpandaTestResource
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
@@ -16,6 +19,8 @@ import io.quarkus.test.security.TestSecurity
 import io.quarkus.test.security.oidc.Claim
 import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.RestAssured.given
+import jakarta.enterprise.context.ApplicationScoped
+import jakarta.enterprise.inject.Alternative
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -41,8 +46,10 @@ import java.util.concurrent.CopyOnWriteArrayList
 @QuarkusTestResource(AdminElevationHttpIT.LegalProcessStub::class, restrictToAnnotatedClass = true)
 class AdminElevationHttpIT {
     class ElevationOn : QuarkusTestProfile {
+        override fun getEnabledAlternatives(): Set<Class<*>> = setOf(BalanceElevationTestPdp::class.java)
         override fun getConfigOverrides() = mapOf(
             "openbank.authz.admin-elevation.enabled" to "true",
+            "authz.enforce" to "true",
             "openbank.deployment-environment" to "sandbox",
         )
     }
@@ -277,4 +284,12 @@ class AdminElevationHttpIT {
         const val STUB_PORT = 18191
         const val ELEVATION = "e1e1e1e1-0000-4000-8000-000000000001"
     }
+}
+
+
+@Alternative
+@ApplicationScoped
+class BalanceElevationTestPdp : PolicyDecisionPoint {
+    override suspend fun allow(query: AuthzQuery): AuthzDecision =
+        AuthzDecision(allow = query.action.startsWith("balance.legal."), reason = "elevation-test")
 }

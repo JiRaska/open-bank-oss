@@ -13,8 +13,16 @@ import java.util.Optional
 
 /** ADR-0406 D5: this service boots with elevation on only in a deployment that says it is the sandbox. */
 class AdminElevationSettingsTest {
-    private fun settings(enabled: Boolean, environment: String?) =
-        AdminElevationSettings(enabled, Optional.ofNullable(environment))
+    private fun settings(enabled: Boolean, environment: String?, authzEnforced: Boolean = true) =
+        AdminElevationSettings(enabled, Optional.ofNullable(environment), authzEnforced)
+
+    @Test
+    fun `elevation requires enforced authorization`() {
+        assertThrows(IllegalStateException::class.java) {
+            settings(enabled = true, environment = "sandbox", authzEnforced = false)
+        }
+        assertDoesNotThrow { settings(enabled = false, environment = "sandbox", authzEnforced = false) }
+    }
 
     @Test
     fun `enabled with no deployment environment is refused`() {

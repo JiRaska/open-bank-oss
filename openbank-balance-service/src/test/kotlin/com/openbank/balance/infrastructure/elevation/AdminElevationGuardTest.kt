@@ -39,7 +39,7 @@ class AdminElevationGuardTest {
     private val context = mockk<AuthenticationRequestContext>(relaxed = true)
 
     private fun augmentor(enabled: Boolean = true) =
-        AdminElevationAugmentor(AdminElevationSettings(enabled, Optional.of("sandbox")), verifier).also {
+        AdminElevationAugmentor(AdminElevationSettings(enabled, Optional.of("sandbox"), true), verifier).also {
             it.clock =
                 Clock.fixed(now, ZoneOffset.UTC)
         }
