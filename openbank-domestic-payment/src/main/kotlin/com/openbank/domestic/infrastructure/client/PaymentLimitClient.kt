@@ -8,6 +8,7 @@ import com.openbank.domestic.application.port.out.PaymentLimitAnswer
 import com.openbank.domestic.application.port.out.PaymentLimitPort
 import com.openbank.domestic.application.port.out.PaymentLimitSettlement
 import com.openbank.domestic.domain.model.DomesticPayment
+import com.openbank.libs.web.SyntheticTaintClientFilter
 import io.quarkus.oidc.client.filter.OidcClientFilter
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
@@ -21,6 +22,7 @@ import jakarta.ws.rs.Produces
 import jakarta.ws.rs.WebApplicationException
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
+import org.eclipse.microprofile.rest.client.annotation.RegisterProvider
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient
 import org.eclipse.microprofile.rest.client.inject.RestClient
 import org.jboss.logging.Logger
@@ -33,6 +35,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * comes from the named oidc-client `m2m`, not from the shared one the account reads use.
  */
 @RegisterRestClient(configKey = "account-service")
+@RegisterProvider(SyntheticTaintClientFilter::class)
 @OidcClientFilter("m2m")
 @Path("/api/v1/accounts/{accountId}/payment-limit-reservations")
 @Consumes(MediaType.APPLICATION_JSON)
