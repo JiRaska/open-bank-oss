@@ -190,3 +190,7 @@ Doména odvodí z principálu `InitiatorScope`: pension smí platit jen z jednoh
 debetního účtu (`OPENBANK_DOMESTIC_PAYMENT_SCOPED_INITIATORS_PENSION_DEBTOR_ACCOUNT_ID`), nenastavená
 hodnota nepovolí nic a každý jiný stroj jen s ROLE_API je `Undeclared` a nesmí platit z žádného účtu.
 Rozsah se kontroluje před uplatněním `Idempotency-Key`.
+
+psd2-service (#15016) je `ThirdParty`: platí za PSU z libovolného účtu, protože souhlas a SCA váže
+psd2-service, ale jen pod klíči `psd2-payment:<uuid>`. Nikdo jiný ten prefix použít nesmí. Zpět čte jen
+platby s takovým klíčem, a to v zákaznickém pohledu, který neprozradí zadržení.

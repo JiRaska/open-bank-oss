@@ -29,6 +29,7 @@ class InitiatorScopes(
                 ?.let { runCatching { UUID.fromString(it) }.getOrNull() }
             return InitiatorScope.Scoped(PENSION_PRINCIPAL, account)
         }
+        if (ServiceAccountIdentity.isPrincipal(identity, PSD2_PRINCIPAL)) return InitiatorScope.ThirdParty
         val staff = STAFF_ROLES.any(identity::hasRole) && ServiceAccountIdentity.isHumanStaff(identity)
         val edge = identity.hasRole("ROLE_OPERATOR") &&
             ServiceAccountIdentity.isPrincipal(identity, "service-account-openbank-edge")
@@ -37,6 +38,7 @@ class InitiatorScopes(
 
     companion object {
         const val PENSION_PRINCIPAL = "service-account-openbank-pension"
+        const val PSD2_PRINCIPAL = "service-account-openbank-psd2"
         const val PENSION_DEBTOR_ACCOUNT_KEY = "openbank.domestic-payment.scoped-initiators.pension.debtor-account-id"
         val DECLARED: Map<String, String> = mapOf(PENSION_PRINCIPAL to PENSION_DEBTOR_ACCOUNT_KEY)
         private val STAFF_ROLES = listOf("ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_PAYMENTS")
