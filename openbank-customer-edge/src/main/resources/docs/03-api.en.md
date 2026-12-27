@@ -358,3 +358,21 @@ the approval of a SEPA proposal verify the payee before anything is authorised:
 
 The edge checks again on every call. If the result changed, the confirmation and the challenge no longer count.
 `not_verifiable` and `unavailable` never mean that the name matches.
+
+## Business factoring receivables
+
+Access is closed until the bank verifies the seller relationship and grants
+`business.factoring.read` to the person acting for that business. Use a direct customer
+session and send exactly one `X-Acting-For` header with the business UUID. The edge
+checks the current mandate on both reads. It derives both downstream identities from
+the verified session and mandate.
+
+- `GET /customer/v1/business/factoring/receivables` lists up to 20 invoices by due date
+  and then by ID. Start at offset 0. While `hasMore` is true, add 20 to `offset`
+  for the next page. The largest accepted offset is 100000.
+- `GET /customer/v1/business/factoring/receivables/{id}/estimate` uses an ID from
+  that business's list. A missing invoice and one outside the verified facility both
+  return 404. When `available` is false, show no amounts. Otherwise, present the CZK
+  advance, fee and conditional reserve release as an illustration only.
+
+Do not cache either response. The estimate grants no approval and reserves no funds.
