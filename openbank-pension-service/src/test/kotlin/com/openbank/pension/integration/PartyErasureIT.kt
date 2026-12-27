@@ -80,18 +80,19 @@ class PartyErasureIT {
     private fun seed(partyId: UUID): UUID {
         val contract = UUID.randomUUID()
         probe.update(
-            "INSERT INTO pension_contracts (contract_id, participant_party_id, product_line, jurisdiction, " +
+            // Panache allocates positive ids independently of the BIGSERIAL defaults. Keep fixture ids disjoint.
+            "INSERT INTO pension_contracts (id, contract_id, participant_party_id, product_line, jurisdiction, " +
                 "pack_version, provider_entity_id, provider_type, participant_birth_date, status, " +
                 "contribution_amount, contribution_currency, contribution_frequency, created_at, updated_at) " +
-                "VALUES (?, ?, 'DPS', 'CZ', 1, ?, 'PENSION_COMPANY', DATE '1980-01-01', 'DRAFT', 500, " +
-                "'CZK', 'MONTHLY', now(), now())",
+                "VALUES (-nextval('pension_contracts_id_seq'), ?, ?, 'DPS', 'CZ', 1, ?, " +
+                "'PENSION_COMPANY', DATE '1980-01-01', 'DRAFT', 500, 'CZK', 'MONTHLY', now(), now())",
             contract,
             partyId,
             UUID.randomUUID(),
         )
         probe.update(
-            "INSERT INTO pension_death_claims (aggregate_id, contract_id, status, body, updated_at) " +
-                "VALUES (?, ?, 'NOTIFIED', '{}', now())",
+            "INSERT INTO pension_death_claims (id, aggregate_id, contract_id, status, body, updated_at) " +
+                "VALUES (-nextval('pension_death_claims_id_seq'), ?, ?, 'NOTIFIED', '{}', now())",
             UUID.randomUUID(),
             contract,
         )
