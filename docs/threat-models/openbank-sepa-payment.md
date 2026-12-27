@@ -146,6 +146,7 @@ simply stops existing).
 ## 6. Change log
 
 - **2026-12-27** — **psd2-service may initiate and read back its own payments (#15016).** `service-account-openbank-psd2` (`ROLE_API`) is granted create and read by name; no other `ROLE_API` holder gains anything. It acts for a PSU who approved the payment on their own device, so it may name any debtor account; that approval is checked in psd2-service, not here.
+  - Ingress admits namespace `psd2`, where psd2-service runs. The policy above still decides what it may do. psd2-service's payment initiation is off by default.
   - `GET /api/v1/sepa-payments/third-party/{initiationId}` tells psd2-service alone whether an initiation already became a payment, and its id. It reveals no payment made under any other key.
   - Confinement: only under keys `psd2-payment:<uuid>`, a namespace refused to everybody else, and it reads only payments carrying such a key (`404` otherwise). Enforced in the resource as well as by the policy, so an advisory policy does not open the endpoint to other machines.
   - **Obligations of the caller**, met by psd2-service before it calls: the PSU owns the debtor account, and the stated account id, IBAN and name are that account's; its standing permits a debit; only the owner, an individual, pays, so accounts that need several signatures and delegates are refused; a single-use SCA is bound to amount, currency and payee. This rail screens the payment against the sanctions lists; it checks none of the above.

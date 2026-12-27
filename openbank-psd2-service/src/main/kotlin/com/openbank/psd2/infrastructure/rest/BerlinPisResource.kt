@@ -11,6 +11,7 @@ import com.openbank.libs.idempotency.IdempotencyStore
 import com.openbank.libs.idempotency.RequestFingerprints
 import com.openbank.psd2.application.port.`in`.GetPaymentStatusQuery
 import com.openbank.psd2.application.port.`in`.InitiatePaymentCommand
+import com.openbank.psd2.application.port.`in`.PaymentAuthorisationQuery
 import com.openbank.psd2.application.port.`in`.PaymentInitiationUseCase
 import com.openbank.psd2.application.usecase.DomesticCzCurrency
 import com.openbank.psd2.domain.model.DomesticCzPayment
@@ -62,7 +63,6 @@ class BerlinPisResource(
     ): Response {
         val tppId = ctx.getProperty("tppId") as? String ?: return tppMissing()
         val product = BerlinXs2aMappers.productOf(paymentProduct) ?: return productNotSupported()
-        if (consentId.isNullOrBlank()) return missingConsentId()
         if (xRequestId.isNullOrBlank()) return missingRequestId()
         val payment = runCatching {
             val parsed = deserialize(product, body)
@@ -73,6 +73,7 @@ class BerlinPisResource(
             }
         }.getOrElse { return malformedBody() }
 
+        val consent = consentId?.ifBlank { null }
         // X-Request-ID is the NextGenPSD2 request identifier and has always been this surface's
         // idempotency key; it is now bound to the fingerprint of the payment that executes (#10916).
         val cacheKey = "psd2:v1:payment:$tppId:${product.name}:$xRequestId"
@@ -80,7 +81,7 @@ class BerlinPisResource(
             objectMapper,
             "POST",
             "/v1/payments/${BerlinXs2aMappers.productSegment(product)}",
-            mapOf("consentId" to consentId, "payment" to payment),
+            mapOf("consentId" to consent, "payment" to payment),
         )
         return Psd2Idempotency.execute(
             idempotencyStore,
@@ -91,11 +92,12 @@ class BerlinPisResource(
                 Psd2Idempotency.conflictResponse(code, text).header("X-Request-ID", xRequestId)
             },
         ) {
-            val result = pis.initiatePayment(InitiatePaymentCommand(tppId, consentId, product, payment, xRequestId))
+            val result = pis.initiatePayment(InitiatePaymentCommand(tppId, consent, product, payment, xRequestId))
             val body = BerlinXs2aMappers.paymentInitiated(product, result)
             Psd2Idempotency.Completed(
                 Response.status(Response.Status.CREATED)
                     .header("X-Request-ID", xRequestId)
+                    .header("ASPSP-SCA-Approach", "DECOUPLED")
                     .header("Location", "/v1/payments/${BerlinXs2aMappers.productSegment(product)}/${result.paymentId}")
                     .entity(body)
                     .build(),
@@ -120,6 +122,22 @@ class BerlinPisResource(
         return echo(xRequestId).entity(BerlinXs2aMappers.paymentStatus(status)).build()
     }
 
+    @GET
+    @Path("/{paymentProduct}/{paymentId}/authorisations/{authorisationId}")
+    @Authorize(action = "psd2.read", resource = "#paymentId")
+    suspend fun getAuthorisation(
+        @PathParam("paymentProduct") paymentProduct: String,
+        @PathParam("paymentId") paymentId: String,
+        @PathParam("authorisationId") authorisationId: String,
+        @HeaderParam("X-Request-ID") xRequestId: String?,
+        @Context ctx: ContainerRequestContext,
+    ): Response {
+        val tppId = ctx.getProperty("tppId") as? String ?: return tppMissing()
+        val product = BerlinXs2aMappers.productOf(paymentProduct) ?: return productNotSupported()
+        val status = pis.getAuthorisation(PaymentAuthorisationQuery(paymentId, authorisationId, tppId, product))
+        return echo(xRequestId).entity(mapOf("scaStatus" to status.wire)).build()
+    }
+
     /** Bind the JSON body to the product-specific shape — ČOBS products carry VS/SS/KS / SIPO fields. */
     private fun deserialize(product: PaymentProduct, body: JsonNode): Any = when (product) {
         PaymentProduct.SEPA_CREDIT_TRANSFERS,
@@ -134,9 +152,6 @@ class BerlinPisResource(
 
     private fun tppMissing() = Response.status(Response.Status.UNAUTHORIZED)
         .entity(BerlinXs2aMappers.tppError("CERTIFICATE_MISSING")).build()
-
-    private fun missingConsentId() = Response.status(Response.Status.UNAUTHORIZED)
-        .entity(BerlinXs2aMappers.tppError("CONSENT_INVALID", "Consent-ID header is mandatory")).build()
 
     private fun missingRequestId() = Response.status(Response.Status.BAD_REQUEST)
         .entity(BerlinXs2aMappers.tppError("FORMAT_ERROR", "X-Request-ID header is mandatory")).build()

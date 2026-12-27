@@ -7,7 +7,9 @@ package com.openbank.psd2.integration
 import com.openbank.libs.testing.containers.PostgresRedisTestResource
 import com.openbank.psd2.application.port.`in`.GetPaymentStatusQuery
 import com.openbank.psd2.application.port.`in`.InitiatePaymentCommand
+import com.openbank.psd2.application.port.`in`.PaymentAuthorisationQuery
 import com.openbank.psd2.application.port.`in`.PaymentInitiationUseCase
+import com.openbank.psd2.application.port.`in`.ScaStatusOb
 import com.openbank.psd2.domain.model.DomesticCzPayment
 import com.openbank.psd2.domain.model.ObLinks
 import com.openbank.psd2.domain.model.PaymentInitiationResponse
@@ -47,8 +49,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * .RequestFingerprints], `RedisIdempotencyStore.reserve/save/release` and the psd2 conflict
  * envelope — is the production code.
  *
- * psd2 persists no payment initiation itself (no table, no unique key — V5 dropped the last
- * table), so there is no durable second dedupe layer here to test; Redis is the only one.
+ * The durable layer behind it, the unique request id in `payment_initiation`, is covered by
+ * `PaymentInitiationIT`.
  */
 @QuarkusTest
 @TestProfile(PisIdempotencyFingerprintIT.Profile::class)
@@ -59,8 +61,11 @@ import java.util.concurrent.atomic.AtomicInteger
 class PisIdempotencyFingerprintIT {
 
     class Profile : QuarkusTestProfile {
-        override fun getConfigOverrides(): Map<String, String> =
-            mapOf("authz.enforce" to "false", TrustXTppIdFilter.SWITCH to "true")
+        override fun getConfigOverrides(): Map<String, String> = mapOf(
+            "authz.enforce" to "false",
+            "openbank.psd2.payment-initiation.enabled" to "true",
+            TrustXTppIdFilter.SWITCH to "true",
+        )
         override fun getEnabledAlternatives(): MutableSet<Class<*>> =
             mutableSetOf(AllowAllTppGuard::class.java, RecordingPis::class.java)
     }
@@ -122,6 +127,10 @@ class PisIdempotencyFingerprintIT {
         }
 
         override suspend fun getPaymentStatus(query: GetPaymentStatusQuery) = PaymentStatus.RCVD
+
+        override suspend fun getAuthorisation(query: PaymentAuthorisationQuery) = ScaStatusOb.STARTED
+
+        override suspend fun advance(paymentId: UUID) = Unit
 
         fun count(key: String) = calls[key]?.get() ?: 0
     }

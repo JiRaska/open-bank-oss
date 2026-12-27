@@ -41,13 +41,14 @@ Management interface is enabled on a separate port (`quarkus.management.port=808
 | `quarkus.oidc.auth-server-url` | `http://localhost:8080/realms/openbank` | Keycloak realm |
 | `openbank.psd2.idempotency-ttl-seconds` | `86400` | idempotency cache TTL |
 | `OPENBANK_PSD2_SANDBOX_TPP_CA_ENABLED` | `false` | lets the service start with the CA of synthetic TPPs in its trust store; **sandbox only** |
+| `OPENBANK_PSD2_PAYMENT_INITIATION_ENABLED` | `false` | payment initiation by third parties; only `true` switches it on. While off, a new payment answers `503`, nothing is sent to a payment service, and account information and consents work. Precondition: customer payment limits apply to these payments |
 | `openbank.rate-limit.max-concurrent-requests` | `100` | concurrency cap |
 | `openbank.outbox.poll-interval` / `initial-delay` | `5s` / `5s` | outbox dispatcher cadence |
 | `BUILD_TIME` / `GIT_COMMIT` | `unknown` | build provenance surfaced in `/api/v1/info` |
 
 **TPP trust store:** An issuer added to or removed from the trust store takes effect only after a restart; the server certificate is reloaded hourly.
 
-Resilience knobs live under `openbank.resilience.{circuit-breaker,retry,timeout}` and the topic mapping under `mp.messaging.outgoing.psd2-events-out` (topic `openbank.psd2.events`, String serializers).
+Resilience knobs live under `openbank.resilience.{circuit-breaker,retry,timeout}` and the topic mapping under `mp.messaging.outgoing.psd2-payment-events-out` (topic `openbank.psd2.payment.events`, String serializers).
 
 Security response headers are set globally (`X-Content-Type-Options`, `X-Frame-Options: DENY`, CSP `default-src 'self'`, HSTS, `Referrer-Policy`, `Permissions-Policy`). CORS is restricted to `http://localhost:3000` with the Open Banking header allowlist (`Consent-ID`, `Idempotency-Key`, `TPP-*`, …).
 
@@ -69,7 +70,7 @@ _These are design-target SLOs for a production-shaped deployment — they are no
 |---|---|---|
 | Availability | 99.9% | `up{service="openbank-psd2-service"}` |
 | Latency p95 AIS GET | < 150 ms | `http_server_requests_seconds{quantile=0.95}` (incl. consent validate + downstream read) |
-| Latency p95 PIS POST | < 400 ms | includes consent validate + transaction-service initiate |
+| Latency p95 PIS POST | < 400 ms | includes account and payer lookup and the request to the PSU |
 | Outbox lag | < 10 s | age of oldest `PENDING` row (poll interval 5 s) |
 | Error rate | < 0.1% 5xx | `http_server_requests_seconds_count{status=~"5.."}` |
 
@@ -91,9 +92,9 @@ Cause: `consent-service` returned not-valid, the consent was given to another TP
 
 ### Outbox lag growing
 
-1. Count pending rows: `SELECT count(*) FROM psd2_outbox WHERE status='PENDING'`.
-2. Check Kafka reachability and the `openbank.psd2.events` topic.
-3. Inspect `Psd2OutboxDispatcher` logs; the publish path is bulkhead-limited (1) and circuit-broken — a Kafka outage parks rows as `PENDING`/`FAILED` and they retry on the next poll.
+1. Count pending rows: `SELECT count(*) FROM payment_event_outbox WHERE status='PENDING'`.
+2. Check Kafka reachability and the `openbank.psd2.payment.events` topic.
+3. Inspect `PaymentEventOutboxDispatcher` logs; the publish path is bulkhead-limited (1) and circuit-broken — a Kafka outage parks rows as `PENDING`/`FAILED` and they retry on the next poll.
 
 ### Idempotency replay
 

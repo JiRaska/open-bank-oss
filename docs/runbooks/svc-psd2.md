@@ -23,7 +23,7 @@ exercised DR drill, tracked as TTL'd attestations, never faked here. -->
 ## Dependencies
 
 - **Upstream (this service consumes):** _none declared_
-- **Downstream (depends on this service):** `consent-service`, `account-service`, `transaction-service`, `sca-service`, `tpp-registry-service`
+- **Downstream (depends on this service):** `consent-service`, `account-service`, `transaction-service`, `sca-service`, `party-service`, `domestic-payment`, `sepa-payment`, `sepa-instant`, `tpp-registry-service`
 
 A failure here propagates to the downstream services above — check them when
 triaging an incident that starts on `psd2`.
@@ -41,6 +41,14 @@ triaging an incident that starts on `psd2`.
 - **Scale:** `kubectl scale deploy/psd2-service -n psd2 --replicas=<n>` (or edit the GitOps manifest — GitOps is source of truth, a later ArgoCD sync reconciles manual changes).
 - **Config/secret change:** edit the GitOps manifest; ArgoCD syncs. Never `kubectl edit` in place.
 
+- **Payment initiation switch:** `OPENBANK_PSD2_PAYMENT_INITIATION_ENABLED`, off unless the value is exactly
+  `true`; it takes effect after a restart. Off: new payments answer `503`, approvals are not spent, nothing
+  is sent or sent again, account information and consents work. Payments in progress: one the payer has not
+  approved stays `RCVD`, one approved but without a known result stays `PDNG` (an earlier attempt is still
+  looked up), and one already sent keeps reporting its real status. Switched on again, a payment whose
+  approval has expired meanwhile ends as `RJCT`. Switch it on only when customer payment
+  limits apply to these payments.
+
 ## Common failure modes
 
 - **Pod CrashLoopBackOff at boot:** usually a missing/invalid config or secret
@@ -50,6 +58,10 @@ triaging an incident that starts on `psd2`.
   datastore pod/cluster health and connection-pool metrics.
 - **Downstream errors:** verify the upstream dependencies above are healthy before
   assuming the fault is local.
+
+- **A third-party payment stays `PDNG`:** its result is unknown. The service looks it up in the payment
+  service every 30 s and sends it again only under the same key. If it does not settle, find the payment there
+  by the key `psd2-payment:<id>` before any manual step; never create a second one.
 
 ## Disaster recovery
 

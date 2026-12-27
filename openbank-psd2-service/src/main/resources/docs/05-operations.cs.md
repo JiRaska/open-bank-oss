@@ -41,13 +41,14 @@ Management rozhraní je zapnuté na samostatném portu (`quarkus.management.port
 | `quarkus.oidc.auth-server-url` | `http://localhost:8080/realms/openbank` | Keycloak realm |
 | `openbank.psd2.idempotency-ttl-seconds` | `86400` | TTL idempotenční cache |
 | `OPENBANK_PSD2_SANDBOX_TPP_CA_ENABLED` | `false` | dovolí start s CA syntetických TPP v úložišti důvěry; **pouze sandbox** |
+| `OPENBANK_PSD2_PAYMENT_INITIATION_ENABLED` | `false` | iniciace plateb třetími stranami; zapne ji jen hodnota `true`. Ve vypnutém stavu nová platba vrací `503`, platební službě se nic neposílá a informace o účtu i souhlasy fungují. Podmínka zapnutí: na tyto platby se vztahují zákaznické platební limity |
 | `openbank.rate-limit.max-concurrent-requests` | `100` | strop souběhu |
 | `openbank.outbox.poll-interval` / `initial-delay` | `5s` / `5s` | kadence dispatcheru outboxu |
 | `BUILD_TIME` / `GIT_COMMIT` | `unknown` | build provenance vystavená na `/api/v1/info` |
 
 **Úložiště důvěry pro TPP:** Vydavatel přidaný do úložiště důvěry nebo z něj odebraný platí až po restartu; certifikát serveru se načítá znovu každou hodinu.
 
-Parametry odolnosti žijí pod `openbank.resilience.{circuit-breaker,retry,timeout}` a mapování topicu pod `mp.messaging.outgoing.psd2-events-out` (topic `openbank.psd2.events`, String serializery).
+Parametry odolnosti žijí pod `openbank.resilience.{circuit-breaker,retry,timeout}` a mapování topicu pod `mp.messaging.outgoing.psd2-payment-events-out` (topic `openbank.psd2.payment.events`, String serializery).
 
 Bezpečnostní response hlavičky jsou nastaveny globálně (`X-Content-Type-Options`, `X-Frame-Options: DENY`, CSP `default-src 'self'`, HSTS, `Referrer-Policy`, `Permissions-Policy`). CORS je omezen na `http://localhost:3000` s allowlistem Open Banking hlaviček (`Consent-ID`, `Idempotency-Key`, `TPP-*`, …).
 
@@ -69,7 +70,7 @@ _Toto jsou cílové návrhové SLO pro produkčně tvarované nasazení — v je
 |---|---|---|
 | Dostupnost | 99,9 % | `up{service="openbank-psd2-service"}` |
 | Latence p95 AIS GET | < 150 ms | `http_server_requests_seconds{quantile=0.95}` (vč. ověření souhlasu + downstream čtení) |
-| Latence p95 PIS POST | < 400 ms | zahrnuje ověření souhlasu + iniciaci v transaction-service |
+| Latence p95 PIS POST | < 400 ms | zahrnuje dohledání účtu a plátce a žádost klientovi |
 | Zpoždění outboxu | < 10 s | stáří nejstaršího `PENDING` řádku (poll interval 5 s) |
 | Chybovost | < 0,1 % 5xx | `http_server_requests_seconds_count{status=~"5.."}` |
 
@@ -91,9 +92,9 @@ Příčina: `consent-service` vrátil neplatné, souhlas patří jinému TPP, ne
 
 ### Roste zpoždění outboxu
 
-1. Spočítejte čekající řádky: `SELECT count(*) FROM psd2_outbox WHERE status='PENDING'`.
-2. Zkontrolujte dostupnost Kafky a topic `openbank.psd2.events`.
-3. Prozkoumejte logy `Psd2OutboxDispatcher`; publikační cesta je omezena bulkheadem (1) a circuit breakerem — výpadek Kafky parkuje řádky jako `PENDING`/`FAILED` a ty se opakují při dalším pollu.
+1. Spočítejte čekající řádky: `SELECT count(*) FROM payment_event_outbox WHERE status='PENDING'`.
+2. Zkontrolujte dostupnost Kafky a topic `openbank.psd2.payment.events`.
+3. Prozkoumejte logy `PaymentEventOutboxDispatcher`; publikační cesta je omezena bulkheadem (1) a circuit breakerem — výpadek Kafky parkuje řádky jako `PENDING`/`FAILED` a ty se opakují při dalším pollu.
 
 ### Idempotenční replay
 

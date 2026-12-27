@@ -46,6 +46,7 @@ class Psd2PaymentJourneyE2E {
     class Profile : QuarkusTestProfile {
         override fun getConfigOverrides(): Map<String, String> = mapOf(
             "authz.enforce" to "false",
+            "openbank.psd2.payment-initiation.enabled" to "true",
             PisIdempotencyFingerprintIT.TrustXTppIdFilter.SWITCH to "true",
         )
         override fun getEnabledAlternatives(): MutableSet<Class<*>> = mutableSetOf(

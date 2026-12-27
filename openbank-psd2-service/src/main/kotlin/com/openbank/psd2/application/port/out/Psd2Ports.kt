@@ -7,8 +7,6 @@ package com.openbank.psd2.application.port.out
 import com.openbank.psd2.domain.model.BookingStatus
 import com.openbank.psd2.domain.model.ObBalance
 import com.openbank.psd2.domain.model.ObTransaction
-import com.openbank.psd2.domain.model.PaymentStatus
-import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -31,6 +29,11 @@ data class LinkedAccount(
     val accountType: String?,
     val nickname: String?,
     val open: Boolean,
+    /**
+     * Whether money may leave it now. Stricter than [open]: a frozen account is visible but does not pay.
+     * `null` when account-service could not establish it, which stops a payment but not a read.
+     */
+    val debitable: Boolean? = null,
 )
 
 /** Outbound port to account-service. `null` means account-service answered that there is no such account. */
@@ -143,20 +146,4 @@ interface AisAccessLedger {
 
     /** Puts a claimed page back, with its original expiry, after the read failed and nothing was disclosed. */
     suspend fun restorePage(cursor: UUID, page: AisPage)
-}
-
-/** Outbound port backing the PSD2 payment-initiation (PIS) flow: submit a payment and read its status. */
-interface TransactionServiceClient {
-    suspend fun initiatePayment(
-        debtorIban: String,
-        creditorIban: String,
-        creditorName: String,
-        amount: BigDecimal,
-        currency: String,
-        endToEndId: String?,
-        remittanceInfo: String?,
-        idempotencyKey: String,
-    ): String
-
-    suspend fun getPaymentStatus(paymentId: String): PaymentStatus
 }
