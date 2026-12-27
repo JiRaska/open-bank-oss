@@ -6,6 +6,7 @@ package com.openbank.psd2.infrastructure.rest.filter
 
 import com.openbank.libs.security.sanitizeForLog
 import com.openbank.psd2.infrastructure.client.TppAuthorizationGuard
+import com.openbank.psd2.infrastructure.security.TppIdentitySource
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.infrastructure.Infrastructure
 import jakarta.enterprise.context.ApplicationScoped
@@ -38,7 +39,10 @@ import org.jboss.resteasy.reactive.server.ServerRequestFilter
  * request with that response, exactly mirroring the old `ctx.abortWith(...)` calls.
  */
 @ApplicationScoped
-class EidasMtlsFilter(private val tppAuthorizationGuard: TppAuthorizationGuard) {
+class EidasMtlsFilter(
+    private val tppAuthorizationGuard: TppAuthorizationGuard,
+    private val tppIdentity: TppIdentitySource,
+) {
 
     private val log = Logger.getLogger(EidasMtlsFilter::class.java)
 
@@ -55,11 +59,11 @@ class EidasMtlsFilter(private val tppAuthorizationGuard: TppAuthorizationGuard) 
             path.startsWith("v1/")
         if (!gated) return Uni.createFrom().nullItem()
 
-        val tppId = ctx.getHeaderString("X-TPP-ID")
-            ?: ctx.getHeaderString("SSL-CLIENT-S-DN")
+        // From the verified TLS peer certificate only (#15016), never from a request header.
+        val tppId = tppIdentity.tppId()
 
         if (tppId.isNullOrBlank()) {
-            log.warnf("Missing TPP identification on path: %s", path.sanitizeForLog())
+            log.warnf("No verified TPP certificate on path: %s", path.sanitizeForLog())
             return Uni.createFrom().item(certificateMissing())
         }
 
@@ -114,7 +118,7 @@ class EidasMtlsFilter(private val tppAuthorizationGuard: TppAuthorizationGuard) 
                     mapOf(
                         "category" to "ERROR",
                         "code" to "CERTIFICATE_MISSING",
-                        "text" to "eIDAS QWAC certificate or X-TPP-ID header required",
+                        "text" to "eIDAS QWAC client certificate required",
                     ),
                 ),
             ),

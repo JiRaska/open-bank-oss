@@ -52,7 +52,7 @@ import javax.sql.DataSource
 @QuarkusTestResource(com.openbank.swift.it.PostgresRedisTestResource::class)
 @TestSecurity(user = "standing-test", roles = ["ROLE_PAYMENTS"])
 class SwiftDebtorStandingRetryIT {
-    class Profile : QuarkusTestProfile {
+    open class Profile : QuarkusTestProfile {
         override fun getEnabledAlternatives(): Set<Class<*>> = setOf(CountingScheme::class.java, Ledger::class.java)
         override fun getConfigOverrides(): Map<String, String> = mapOf(
             "openbank.swift.scheme-submission.enabled" to "true",

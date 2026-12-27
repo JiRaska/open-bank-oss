@@ -274,6 +274,11 @@ dřív než dojde k odmítnutí.
 MT103 skončí asi po 7 minutách jako `REJECTED` s důvodem `TECHNICAL_ERROR`. Při návratu nechte oprávnění
 v platnosti, dokud neskončí poslední pod této verze.
 
+**Před návratem na verzi starší než #20387:** zastavte odesílání MT103 do schématu a počkejte, až s tím poběží
+všechny pody. Outbox běží dál. Pak nasaďte starší verzi a odesílání nechte zastavené, dokud běží. Jinak nasaďte
+opravenou novější verzi. Návrat, který odebírá jen oznámení zákazníkovi, tohle nepotřebuje; postupujte podle
+části o oznámení. Návrat před obě změny potřebuje obojí: nejdřív kroky pro oznámení, potom tyto.
+
 Tuto verzi nasaď až ve chvíli, kdy běží account-service s #20383 a je ověřeno, že pro běžný účet vrací
 `mayDebit=true`. Do té doby ji nenasazuj.
 
@@ -287,3 +292,40 @@ nekontroluje, neopakuje ani neodmítá. Vlastní převody banky (pacs.009) nezat
 nekontrolují se.
 
 MT103 bez `orderingCustomerAccountId` je odmítnuta se stavem 400.
+
+## Oznámení zákazníkovi po odmítnutí (#15724)
+
+Platba podaná přes customer-edge nese id strany zákazníka. Když je odmítnuta kvůli kontrole účtu, kvůli
+tomu, že kontrola nedostala odpověď, nebo schématem, zapíše se odmítnutí i žádost o oznámení v jedné
+transakci. Outbox pošle žádost do `openbank.notification.requests` (šablona `TRANSACTION_FAILED`, jeden
+neutrální text). O tom, která odmítnutí se oznamují, rozhoduje `CustomerRejection`. Odmítnutí ze
+screeningu a rozhodnutí operátora se neoznamují.
+
+- Jedno oznámení na platbu: žádost vytvoří jen zápis, který zprávu odmítl, a notification-service zahodí
+  opakovaný `deduplicationKey` (id zprávy).
+- Bez id strany se nic neoznamuje: zprávu podal personál nebo jiná služba, nebo je uložená bez něj.
+- Odmítnutí nezávisí na Kafce. Když chybí oprávnění k topicu, řádek se zkouší znovu, pak skončí `DEAD`
+  a spustí se `SwiftOutboxDeadLettered`. Opravte oprávnění a zařaďte řádek znovu.
+
+`openbank.swift.customer-notice.enabled` (`SWIFT_CUSTOMER_NOTICE_ENABLED`) je **ve výchozím stavu vypnutý**
+a dokud je vypnutý, žádný řádek s oznámením nevznikne. Nasazujte v tomto pořadí:
+
+1. Nasaďte oprávnění v Kafce.
+2. Nasaďte verzi s vypnutým přepínačem a počkejte, až ji poběží všechny pody.
+3. Přepínač zapněte samostatným nasazením stejné verze.
+
+Platba odmítnutá při vypnutém přepínači oznámení nedostane, ani po jeho zapnutí. Vypnutí zastaví jen nová
+oznámení; už zapsané řádky se dál posílají do správného topicu.
+
+**Před návratem na verzi bez oznámení:** přepínač vypněte, nechte nasazení doběhnout a ověřte, že nezbývá
+neodeslané oznámení:
+
+```sql
+SELECT status, count(*) FROM swift_outbox
+WHERE event_type = 'swift.customer-notice.requested' AND status IN ('PENDING', 'FAILED', 'DISPATCHING')
+GROUP BY status;
+```
+
+Vracejte se až při nule řádků. Pokud neubývají, třeba kvůli chybějícímu oprávnění, nechte je vyčerpat
+pokusy: řádek `DEAD` se už nezpracuje. Tito zákazníci oznámení nedostanou, samotné odmítnutí to neovlivní.
+Řádek `DEAD` s oznámením zařaďte znovu, až když všechny pody běží ve verzi s oznámením.

@@ -56,6 +56,9 @@ spec:
               kubernetes.io/metadata.name: finrep
         - namespaceSelector:
             matchLabels:
+              kubernetes.io/metadata.name: party
+        - namespaceSelector:
+            matchLabels:
               kubernetes.io/metadata.name: platform
         - namespaceSelector:
             matchLabels:

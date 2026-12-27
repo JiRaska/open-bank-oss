@@ -37,7 +37,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-account-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "0ef4bb9ea14c6f62"
+        openbank.tech/policy-checksum: "0e12d15c8007b451"
     spec:
       serviceAccountName: account-service
       securityContext:
@@ -50,7 +50,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: account-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-account-service:sandbox-dcaaec21@sha256:a42ebd6c8b286f3133bf2b1504f13a2e4d753a366a83cc10ae7e92820a9355fd
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-account-service:sandbox-3f14885a@sha256:b38f70ae6ab86968f608a8dfea44646ee1ebfcbeb3085259acf83b0fd894d2d4
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

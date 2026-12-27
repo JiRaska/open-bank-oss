@@ -42,6 +42,7 @@
 | `raw_mt` | `TEXT` | raw SWIFT MT message text, nullable |
 | `ack_received_at` | `TIMESTAMPTZ` | nullable |
 | `rejection_reason` | `TEXT` | nullable |
+| `customer_party_id` | `UUID` | **pseudonymous personal data** — customer who submitted the payment, nullable, never updated |
 | `created_at` | `TIMESTAMPTZ` | default `NOW()` |
 | `updated_at` | `TIMESTAMPTZ` | default `NOW()` |
 
@@ -74,6 +75,8 @@ Indexes: `idx_swift_outbox_status_created_at(status, created_at ASC)` (drain ord
 | `ordering_customer_account`, `beneficiary_account` | IBAN/account numbers | confidential; mask in logs |
 | `remittance_info` | free-text may contain personal data | confidential |
 | `raw_mt` | full MT message embeds all of the above | confidential at rest |
+| `customer_party_id` | party identifier | kept with the payment record for its retention; after erasure in party-service it points to an anonymised party |
+| `swift_outbox.payload` of a customer notice | party identifier, amount | a sent row is deleted by the shared outbox retention job after 7 days (`openbank.outbox.retention.sent-days`); a `DEAD` row is not deleted by any job and stays until staff requeue or delete it |
 
 `dataClassification: confidential` (per `governance.yaml`).
 
