@@ -65,3 +65,8 @@ header gets 404, a header that names another party gets 404, a malformed one is 
 account reads the customer text whatever it sends. The stored text goes only to an interactive staff token
 without the header. Evidence: `NotificationCopyCatalogTest`,
 `NotificationResourceRedactionTest`, `NotificationReadScopeTest`.
+
+The list and the `/self` read use the same rule. For a customer-acting caller the `partyId` parameter must be
+the party in the header, and `/self` needs that match from every caller, so the parameter alone selects no
+customer's records. Marking one or all records as read follows the rule of the list, and a refused call
+changes nothing.

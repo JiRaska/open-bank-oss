@@ -86,11 +86,14 @@ class ScaApprovalLinkingIT {
 
     @Test
     @TestSecurity(user = "00000000-0000-0000-0000-000000000099", roles = ["ROLE_OPERATOR"])
-    fun `an amount outside the accepted bounds is refused at initiate`() {
-        val payee = """"currency":"CZK","creditorIban":"$iban""""
+    fun `linking data the purpose does not sign, or an unbounded amount, is refused at initiate`() {
         val request = """"approvalRequestId":"${UUID.randomUUID()}","payloadSha256":"$sha""""
+        val payee = """"currency":"CZK","creditorIban":"$iban""""
         listOf(
+            "PAYMENT_INITIATION" to """"amount":"1000.00",$payee,$request""",
+            "LOGIN" to request,
             "APPROVAL" to """"amount":"1E9999",$payee,$request""",
+            "APPROVAL" to "$payee,$request",
             "PAYMENT_INITIATION" to """"amount":"${"1".repeat(31)}",$payee""",
         ).forEach { (purpose, linking) ->
             Given {
@@ -103,6 +106,7 @@ class ScaApprovalLinkingIT {
                 post("/api/v1/sca/challenges")
             } Then {
                 statusCode(400)
+                body("code", equalTo("VALIDATION_ERROR"))
             }
         }
     }
@@ -118,6 +122,16 @@ class ScaApprovalLinkingIT {
         enrol(human, credentialId, keys.spki(), expect = 201)
 
         val challengeId = initiateApproval(human, entity, approvalId, sha)
+        // The pending list hands out the text the device signs, not the text the challenge was raised with.
+        Given {
+            accept("application/json")
+        } When {
+            get("/api/v1/sca/parties/$human/challenges/pending")
+        } Then {
+            statusCode(200)
+            body("[0].id", equalTo(challengeId))
+            body("[0].amount", equalTo("1000.00"))
+        }
         // The canonical APPROVAL form (DeviceApproval.approvalLinkingPayload), spelled out literally.
         val payload = "$challengeId|APPROVED|APPROVAL|$approvalId|$sha|1000.00|CZK|$iban"
         Given {
@@ -152,13 +166,79 @@ class ScaApprovalLinkingIT {
         assertThat(decidedBy(challengeId)).isEqualTo(human to credentialId)
     }
 
+    @Test
+    @TestSecurity(user = "00000000-0000-0000-0000-000000000099", roles = ["ROLE_OPERATOR"])
+    fun `a stored challenge is spent only on the reference it was raised for`() {
+        val human = UUID.randomUUID()
+        val keys = es256()
+        val credentialId = "cred-ref-${UUID.randomUUID()}"
+        enrol(human, credentialId, keys.spki(), expect = 201)
+        val reference = "approval-group:v1:$sha"
+        val challengeId = approved(human, "DELEGATION_APPROVAL_GROUP", reference, keys, credentialId)
+
+        spend(challengeId, human, ""","reference":"approval-group:v1:$otherSha"""", expect = 409)
+        spend(challengeId, human, "", expect = 409)
+        spend(challengeId, human, ""","reference":"$reference"""", expect = 200)
+        spend(challengeId, human, ""","reference":"$reference"""", expect = 409)
+    }
+
+    @Test
+    @TestSecurity(user = "00000000-0000-0000-0000-000000000099", roles = ["ROLE_OPERATOR"])
+    fun `a stored challenge that signed nothing is spent only on an operation that states nothing`() {
+        val human = UUID.randomUUID()
+        val keys = es256()
+        val credentialId = "cred-none-${UUID.randomUUID()}"
+        enrol(human, credentialId, keys.spki(), expect = 201)
+        val challengeId = approved(human, "LOGIN", reference = null, keys, credentialId)
+
+        listOf("currency" to "CZK", "creditor" to iban, "ceremonyId" to "c-1", "cardAction" to "ISSUE").forEach {
+            spend(challengeId, human, ""","${it.first}":"${it.second}"""", expect = 409)
+        }
+        spend(challengeId, human, "", expect = 200)
+    }
+
+    private fun approved(human: UUID, purpose: String, reference: String?, keys: KeyPair, credential: String): String {
+        val linking = reference?.let { ""","dynamicLinkingData":{"reference":"$it"}""" }.orEmpty()
+        val id: String = Given {
+            contentType("application/json")
+            body("""{"partyId":"$human","purpose":"$purpose","preferredMethod":"PUSH_NOTIFICATION"$linking}""")
+        } When {
+            post("/api/v1/sca/challenges")
+        } Then {
+            statusCode(201)
+        } Extract {
+            path("id")
+        }
+        val signature = keys.sign("$id|APPROVED||||${reference.orEmpty()}")
+        Given {
+            contentType("application/json")
+            body("""{"credentialId":"$credential","decision":"APPROVED","signature":"$signature"}""")
+        } When {
+            post("/api/v1/sca/challenges/$id/decision")
+        } Then {
+            statusCode(200)
+        }
+        return id
+    }
+
+    private fun spend(challengeId: String, party: UUID, linking: String, expect: Int) {
+        Given {
+            contentType("application/json")
+            body("""{"partyId":"$party"$linking}""")
+        } When {
+            post("/api/v1/sca/challenges/$challengeId/consume")
+        } Then {
+            statusCode(expect)
+        }
+    }
+
     private fun initiateApproval(human: UUID, entity: UUID, approvalId: String, payloadSha: String): String = Given {
         contentType("application/json")
         body(
             """
                 {"partyId":"$human","purpose":"APPROVAL","preferredMethod":"PUSH_NOTIFICATION",
                  "onBehalfOfPartyId":"$entity",
-                 "dynamicLinkingData":{"amount":"1000.00","currency":"CZK","creditorIban":"$iban",
+                 "dynamicLinkingData":{"amount":"1000","currency":"CZK","creditorIban":"$iban",
                    "creditorName":"Dodavatel","reference":"INV-1",
                    "approvalRequestId":"$approvalId","payloadSha256":"$payloadSha"}}
             """.trimIndent(),

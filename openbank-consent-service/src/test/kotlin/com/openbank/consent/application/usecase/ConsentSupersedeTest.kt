@@ -58,7 +58,7 @@ class ConsentSupersedeTest {
             ScaChallengeSnapshot(scaSessionId, partyId, "CONSENT_GRANT", "COMPLETED")
         coEvery { consentRepository.findActiveByGranteeAndParty(granteeId, partyId) } returns
             listOf(consent(status = ConsentStatus.ACTIVE, id = olderId))
-        coEvery { consentRepository.saveSuperseding(any(), any(), capture(superseded)) } answers { firstArg() }
+        coEvery { consentRepository.saveDecision(any(), any(), capture(superseded)) } answers { firstArg() }
 
         service.activateConsent(consentId, scaSessionId)
 
@@ -89,7 +89,7 @@ class ConsentSupersedeTest {
                 id = UUID.randomUUID(),
             ),
         )
-        coEvery { consentRepository.saveSuperseding(any(), any(), capture(superseded)) } answers { firstArg() }
+        coEvery { consentRepository.saveDecision(any(), any(), capture(superseded)) } answers { firstArg() }
 
         service.activateConsent(consentId, scaSessionId)
 

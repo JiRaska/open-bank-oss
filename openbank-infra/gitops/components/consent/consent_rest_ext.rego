@@ -46,8 +46,8 @@ import rego.v1
 # already warns against ("ROLE_OPERATOR is shared with real human staff, so a role-only check
 # over-grants"). This rule's header comment and the "service-consent-m2m" rule below both claimed
 # consent.grant/consent.revoke were M2M-unreachable — false the whole time this exclusion was
-# missing. M2M access to consent.grant/consent.revoke is scoped exclusively through
-# "service-consent-m2m-marketing" below now.
+# missing. Dedicated PSD2 and edge clients have their own rules. Shared-client grants
+# and revocations are confined to service-consent-m2m-marketing below.
 #
 # 2026-08-05 (#3734): the exclusion widened from the shared client to the `service-account-`
 # prefix — ADR-0206 D5 closed the backend M2M identity but left `service-account-openbank-edge`
@@ -92,6 +92,25 @@ allowed_reasons contains "service-consent-m2m" if {
 	input.action in {"consent.read", "consent.validate", "consent.activate", "consent.reject"}
 }
 
+# #15016: psd2-service runs the third-party consent ceremony with its OWN client, not the shared one.
+# Policy cannot see the grantee type of a stored consent, so consent-service confines this identity to
+# TPP consents and PSD2 scopes, and activation to the challenge signed for that consent
+# (ThirdPartyConsentScope, ConsentService.activateConsent). No consent.list: it opens a party's
+# consents of every kind.
+allowed_reasons contains "service-consent-psd2" if {
+	input.principal.type == "HUMAN"
+	input.principal.service_account == true
+	machine_named("service-account-openbank-psd2")
+	input.action in {
+		"consent.read",
+		"consent.validate",
+		"consent.grant",
+		"consent.revoke",
+		"consent.activate",
+		"consent.reject",
+	}
+}
+
 # ADR-0206: narrow, resource-scoped exception to the "M2M never grants/revokes" stance above.
 # party-service forwards the mobile app's marketing-consent toggle here (ADR-0198/ADR-0205) —
 # it authenticates via the SAME shared M2M client as every other backend service, so this rule
@@ -102,11 +121,9 @@ allowed_reasons contains "service-consent-m2m" if {
 # equals the one fixed grantee party-service's forwarder uses. Any other `openbank-services`
 # caller — or party-service itself, for any OTHER granteeId — still falls through to deny,
 # same as before this rule existed. ConsentService.revokeConsent additionally cross-checks the
-# passed granteeId against the loaded consent's actual granteeId before revoking (defense in
-# depth: the OPA decision alone can't see the DB row on this action, and — see rules.yaml's
-# openbank-consent-service guardrail note — AUTHZ_FOUR_EYES_ENFORCE is false for this service
-# today, so this M2M path isn't paused pending a second human approver; revisit before ever
-# flipping that flag here).
+# passed granteeId against the loaded consent's actual granteeId. The exemption in
+# four_eyes.exemptions skips operator approval for this machine identity, so the resource
+# check here and the service-side grantee check both matter.
 allowed_reasons contains "service-consent-m2m-marketing" if {
 	input.principal.type == "HUMAN"
 	machine_named("service-account-openbank-services")

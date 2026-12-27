@@ -102,12 +102,12 @@ class NotificationResourceRedactionTest {
         val current = AccountRestrictionCopy.render("CZ-1", null).second
 
         assertThat(body(resource.getNotification(id, partyId))["body"]).isEqualTo(current)
-        assertThat(body(resource.getOwnNotification(id, partyId))["body"]).isEqualTo(current)
+        assertThat(body(resource.getOwnNotification(id, partyId, partyId))["body"]).isEqualTo(current)
         assertThat(body(resource.getNotification(id))["body"]).isEqualTo(earlier)
 
         val czech = AccountRestrictionCopy.render("CZ-1", NotificationLanguage.CS).second
         coEvery { repo.findByIdAndParty(id, partyId) } returns row(template, czech)
-        assertThat(body(resource.getOwnNotification(id, partyId))["body"]).isEqualTo(czech)
+        assertThat(body(resource.getOwnNotification(id, partyId, partyId))["body"]).isEqualTo(czech)
     }
 
     @Test
@@ -134,12 +134,12 @@ class NotificationResourceRedactionTest {
                 coEvery { repo.findByIdAndParty(id, partyId) } returns row(template, stored)
 
                 assertThat(body(resource.getNotification(id, partyId))["body"]).isEqualTo(start + end)
-                assertThat(body(resource.getOwnNotification(id, partyId))["body"]).isEqualTo(start + end)
+                assertThat(body(resource.getOwnNotification(id, partyId, partyId))["body"]).isEqualTo(start + end)
                 assertThat(body(resource.getNotification(id))["body"]).isEqualTo(stored)
 
                 // Text without a reason is not changed.
                 coEvery { repo.findByIdAndParty(id, partyId) } returns row(template, start + end)
-                assertThat(body(resource.getOwnNotification(id, partyId))["body"]).isEqualTo(start + end)
+                assertThat(body(resource.getOwnNotification(id, partyId, partyId))["body"]).isEqualTo(start + end)
             }
         }
 

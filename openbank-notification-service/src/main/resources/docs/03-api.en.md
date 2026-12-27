@@ -29,6 +29,8 @@ Party-scoped history accepts `beforeCreatedAt` and `beforeId` together for stabl
 
 Party-scoped history includes an optional `proposalId` for `MCP_PAYMENT_DRAFT` when the proposal reference is available. The party-scoped `GET /api/v1/notifications/{id}/self` returns the same field. The app uses it to open the authenticated proposal detail. Approval remains bound to the draft and requires SCA in the app.
 
+When `X-Customer-Party-Id` is sent, `partyId` must name the same customer, otherwise the answer is `404`. A caller that acts for customers must send both. `/self` always needs both. The same rule holds for `PATCH /api/v1/notifications/{id}/read` and `PATCH /api/v1/notifications/read-all`; a refused call changes nothing. A malformed header is `400`.
+
 ### `GET /api/v1/notifications/{id}`
 
 Get a single notification by `notificationId` (uuid). Returns the full record including `body`. `404` if not found.

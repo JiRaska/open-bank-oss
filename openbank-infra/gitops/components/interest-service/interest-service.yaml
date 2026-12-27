@@ -25,7 +25,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-interest-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "bcecb73ec6ae2520"
+        openbank.tech/policy-checksum: "945b7be93735d2d0"
     spec:
       # ADR-0352: a dedicated ServiceAccount so OpenBao's kubernetes-auth role binds to THIS
       # workload, not to every pod running as `default` in the namespace.
@@ -39,7 +39,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: interest-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-interest-service:sandbox-ce7150b5@sha256:c1256285b75f7d41ae75f8dbc65fa6b48704bfd077ad4b4783800de42b6bc438
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-interest-service:sandbox-eef874dc@sha256:d85013109d408685e65684b83eff00b372e8b09ac938cdbecab1bb736c971a90
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8125}

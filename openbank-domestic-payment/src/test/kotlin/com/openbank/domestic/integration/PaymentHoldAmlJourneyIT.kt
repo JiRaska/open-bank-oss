@@ -13,6 +13,7 @@ import io.quarkus.test.security.TestSecurity
 import io.quarkus.test.security.oidc.Claim
 import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.RestAssured.given
+import io.restassured.path.json.JsonPath
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.inject.ConfigProperty
@@ -26,6 +27,7 @@ import java.util.UUID
 import javax.sql.DataSource
 
 private const val PAYMENT_OPERATOR = "00000000-0000-0000-0000-000000000099"
+private const val PAYMENT_OPERATOR_PERSON = "person-payment-operator"
 
 /**
  * The rail and AML write and dispatch their own outboxes on one Kafka broker. No test publishes a
@@ -40,6 +42,7 @@ private const val PAYMENT_OPERATOR = "00000000-0000-0000-0000-000000000099"
         Claim(key = "azp", value = "openbank-admin-ui"),
         Claim(key = "sub", value = PAYMENT_OPERATOR),
         Claim(key = "preferred_username", value = PAYMENT_OPERATOR),
+        Claim(key = "person_id", value = PAYMENT_OPERATOR_PERSON),
     ],
 )
 @Timeout(120)
@@ -233,8 +236,19 @@ class PaymentHoldAmlJourneyIT {
         val case = cases(payment).single()
         assertThat(case["status"]).isEqualTo("UNDER_REVIEW")
         assertThat(case["alertCode"]).isEqualTo("PAYMENT_HELD")
+        assertThat(heldEventCreator(payment)).isEqualTo(PAYMENT_OPERATOR to PAYMENT_OPERATOR_PERSON)
         return case.getValue("id")
     }
+
+    /** Account and person as the stored `PAYMENT_HELD` event names them. */
+    private fun heldEventCreator(payment: UUID): Pair<String?, String?>? = dataSource.connection.use { connection ->
+        connection.prepareStatement(
+            "SELECT payload FROM domestic_payment_outbox WHERE aggregate_id = ? AND event_type = 'domestic.payment.held'",
+        ).use { statement ->
+            statement.setObject(1, payment)
+            statement.executeQuery().use { rows -> rows.takeIf(ResultSet::next)?.getString("payload") }
+        }
+    }?.let(JsonPath::from)?.let { it.getString("initiatedBy") to it.getString("initiatorPersonId") }
 
     private fun cases(payment: UUID): List<Map<String, String>> =
         given().baseUri(amlUrl).auth().oauth2(proposer).get("/api/v1/aml/cases")

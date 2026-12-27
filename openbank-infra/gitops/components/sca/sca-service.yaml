@@ -28,7 +28,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-sca-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "024e31fb5b6ba085"
+        openbank.tech/policy-checksum: "8cf79febdd850544"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -40,7 +40,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: sca-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sca-service:sandbox-dd494553@sha256:8b5fa220ce50bfa1d56d530a9c01a3a968be1d7c2e0cd37218c6997e3fca433d
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sca-service:sandbox-3f14885a@sha256:ac8df4a4b546dbc251e048517a095f538efde94bb0402818550fc3869dc2695f
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -123,7 +123,11 @@ spec:
               value: https://party-service.party.svc:8443
             - name: QUARKUS_REDIS_HOSTS
               value: redis://redis.sca.svc:6379
-            - name: QUARKUS_FLYWAY_REPAIR_AT_START
+            # An older image can start on a schema that a newer version has extended. Safe only for an
+            # image that can still read and write its tables on the newer schema and does not miss a
+            # rule that depends on it. This applies to every older image, not only the previous one;
+            # otherwise restore or roll forward.
+            - name: QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS
               value: "true"
             - name: QUARKUS_HTTP_PORT
               value: "8110"

@@ -47,7 +47,7 @@ import javax.sql.DataSource
  * - retry of a CONSUMED approval at the flagged endpoint → **fresh 202, new approvalId**, and the
  *   `consents` row count / status assertions around each are what make those discriminating.
  *
- * Which callers the DEPLOYED bundle exempts (edge + services per action, humans still flagged,
+ * Which callers the DEPLOYED bundle exempts (edge, services and psd2 per action, humans still flagged,
  * edge/shared still DENIED outside their resource-scoped doors) is measured with `opa eval`
  * against the regenerated bundle — Task 1's matrix, cases C1-C7. This IT proves the interceptor +
  * store + endpoints consume such decisions end to end.
@@ -61,9 +61,9 @@ class ConsentGrantFourEyesFlowIT {
     /**
      * Stands in for the OPA sidecar (same reasoning as `MergeSweepApprovalBindingIT.AlwaysFourEyesPdp`
      * and its scoping warning): allow everything, flag `consent.grant`/`consent.revoke` — the two
-     * money-path-scope verbs of this service per `rules.yaml four_eyes.verbs` — EXCEPT the two
+     * money-path-scope verbs of this service per `rules.yaml four_eyes.verbs` — EXCEPT the three
      * identities committed under `four_eyes.exemptions["consent.grant"|"consent.revoke"]` for
-     * #15748 (`service-account-openbank-edge`, `service-account-openbank-services`). Keyed on
+     * #15748 (`service-account-openbank-edge`, `service-account-openbank-services`, `service-account-openbank-psd2`). Keyed on
      * `(action, principal.id)` exactly like `rest.rego four_eyes_exempt` — the exemption carries no
      * resource dimension, and the resource-scoped ALLOW doors stay measured by opa eval, not here.
      * `consent.read`, `consent.activate` and `consent.approval.*` stay unflagged: flagging decide
@@ -84,6 +84,7 @@ class ConsentGrantFourEyesFlowIT {
         companion object {
             private val FLAGGED_ACTIONS = setOf("consent.grant", "consent.revoke")
             private val EXEMPT_M2M_CALLERS = setOf(
+                "service-account-openbank-psd2",
                 "service-account-openbank-edge",
                 "service-account-openbank-services",
             )

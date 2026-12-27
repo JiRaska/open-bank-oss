@@ -361,6 +361,8 @@ class BalanceAdjustFourEyesFlowIT {
         const val APPROVALS = "/api/v1/balances/approvals"
         val ACCOUNT: UUID = UUID.randomUUID()
         val MACHINE_ACCOUNT: UUID = UUID.randomUUID()
+        var creditApprovalId: String = ""
+        var debitApprovalId: String = ""
 
         /** Fixed bodies: the approved retry must replay the maker's original request identically. */
         val creditBody = movement("250.00", "four-eyes-credit")

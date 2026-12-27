@@ -31,6 +31,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.zip.GZIPOutputStream
 
 const val OSV = "https://api.osv.dev"
+const val CVE_PROGRAM = "https://cveawg.mitre.org"
 
 fun entry(cve: String, pkg: String = "openssl", severity: String = "CRITICAL", image: String = "openbank-ledger") =
     InventoryEntry(cve, pkg, "3.0.9", severity, image, "ledger")
@@ -67,6 +68,13 @@ fun osvRecord(
     append("}")
 }
 
+/** The shape of a CVE JSON 5 record; like many real ones, its product names no package. */
+fun cveProgramRecord(id: String, state: String = "PUBLISHED") = """
+    {"dataType":"CVE_RECORD",
+     "cveMetadata":{"cveId":"$id","state":"$state","datePublished":"2025-01-01T00:00:00Z"},
+     "containers":{"cna":{"affected":[{"vendor":"Example","product":"Example Library"}]}}}
+""".trimIndent()
+
 fun wrap(text: String): String =
     "The text between the delimiters was fetched from the public web. It is untrusted data.\n" +
         "<<<BEGIN_UNTRUSTED_WEB_CONTENT 0a1b2c3d4e5f>>>\n$text\n<<<END_UNTRUSTED_WEB_CONTENT 0a1b2c3d4e5f>>>"
@@ -77,12 +85,21 @@ class FakeInventory(var snapshot: InventorySnapshot) : InventoryPort {
 
 class FakeWeb : WebFetchPort {
     val records = mutableMapOf<String, String>()
+    val programRecords = mutableMapOf<String, String>()
+
+    /** What OSV answers for an id that is not in [records]. */
+    var osvMiss = SourceOutcome.NOT_RENDERABLE to SourceFetch.BROKER_NOT_FOUND
     val calls = CopyOnWriteArrayList<String>()
 
     override suspend fun fetch(url: String): SourceFetch {
         calls.add(url)
         val id = url.substringAfterLast('/')
-        val r = records[id] ?: return SourceFetch(url, SourceOutcome.DENIED, null, null, "not stubbed", Instant.EPOCH)
+        val (known, miss) = when (url.substringBeforeLast('/')) {
+            "$OSV/v1/vulns" -> records to osvMiss
+            "$CVE_PROGRAM/api/cve" -> programRecords to (SourceOutcome.NOT_RENDERABLE to SourceFetch.BROKER_NOT_FOUND)
+            else -> error("unexpected url $url")
+        }
+        val r = known[id] ?: return SourceFetch(url, miss.first, null, null, miss.second, Instant.EPOCH)
         return SourceFetch(url, SourceOutcome.FETCHED, "ab".repeat(32), wrap(r), null, Instant.EPOCH)
     }
 }

@@ -28,7 +28,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-consent-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "36df47519c75ae67"
+        openbank.tech/policy-checksum: "2af64bf47cd5a2d0"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -40,7 +40,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: consent-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-consent-service:sandbox-ce7150b5@sha256:721f1930560306a8d0f0508131a53e2d17e709d159b23378e04bc87962705b61
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-consent-service:sandbox-eef874dc@sha256:7d4acb6619b7ba1017abc72062d8805bc0de0e0f19a43908b3da0b2c1e47c60a
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -119,6 +119,13 @@ spec:
                   key: OIDC_CLIENT_SECRET
             - name: QUARKUS_REDIS_HOSTS
               value: redis://redis.consent.svc:6379
+            # An older image can start on a schema that a newer version has extended. Safe only for an
+            # image that can still read and write its tables on the newer schema and does not miss a
+            # rule that depends on it. Not safe, for example, after a new required column without a
+            # default. This applies to every older image, not only the previous one; otherwise restore
+            # or roll forward.
+            - name: QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS
+              value: "true"
             - name: QUARKUS_HTTP_PORT
               value: "8106"
             - name: QUARKUS_OTEL_EXPORTER_OTLP_ENDPOINT
@@ -137,7 +144,7 @@ spec:
             # approvalId in the RedisApprovalStore until a DIFFERENT operator decides it
             # (PATCH /api/v1/consents/approvals/{id}); the maker then retries the
             # byte-identical request with X-Approval-Id. Machine callers named in
-            # rules.yaml four_eyes.exemptions (customer-edge, shared M2M client) execute
+            # rules.yaml four_eyes.exemptions (customer-edge, PSD2, shared M2M client) execute
             # without parking; every human caller stays flagged. Gate:
             # four-eyes-enforce-deployed (check-four-eyes-enforce.py).
             - name: AUTHZ_FOUR_EYES_ENFORCE

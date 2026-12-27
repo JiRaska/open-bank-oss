@@ -78,8 +78,8 @@ rules_real := {
 			# admission-bar comment there and the falsification tests below.
 			"balance.credit": ["service-account-openbank-settlement", "service-account-openbank-services"],
 			"balance.debit": ["service-account-openbank-settlement", "service-account-openbank-services"],
-			"consent.grant": ["service-account-openbank-edge", "service-account-openbank-services"],
-			"consent.revoke": ["service-account-openbank-edge", "service-account-openbank-services"],
+			"consent.grant": ["service-account-openbank-psd2", "service-account-openbank-edge", "service-account-openbank-services"],
+			"consent.revoke": ["service-account-openbank-psd2", "service-account-openbank-edge", "service-account-openbank-services"],
 			"transaction.reverse": ["service-account-openbank-sepa-payment"],
 		},
 	},
@@ -1345,7 +1345,8 @@ test_four_eyes_exemptions_key_absent_is_backward_compatible if {
 #   balance.credit/debit:    service-settlement-balance-move (settlement), service-balance-m2m (services)
 #   consent.grant/revoke:    service-consent-m2m-credit (edge, credit switches),
 #                            base edge-service-consent (edge, the app's consent screen),
-#                            service-consent-m2m-marketing (services, marketing-comms forwarder)
+#                            service-consent-m2m-marketing (services, marketing-comms forwarder),
+#                            service-consent-psd2 (dedicated third-party consent client)
 #   transaction.reverse:     service-sepa-payment-transaction-write (sepa-payment R-transaction return)
 # The shared-client entries (balance.credit/debit, consent.grant/revoke for
 # service-account-openbank-services) ride the scaChallenge.consume precedent: the
@@ -1393,7 +1394,7 @@ test_four_eyes_exempt_balance_debit_machines if {
 }
 
 test_four_eyes_exempt_consent_grant_machines if {
-	every client in ["edge", "services"] {
+	every client in ["psd2", "edge", "services"] {
 		not rest.four_eyes_required with input as {
 			"action": "consent.grant",
 			"principal": fe_machine(client),
@@ -1403,7 +1404,7 @@ test_four_eyes_exempt_consent_grant_machines if {
 }
 
 test_four_eyes_exempt_consent_revoke_machines if {
-	every client in ["edge", "services"] {
+	every client in ["psd2", "edge", "services"] {
 		not rest.four_eyes_required with input as {
 			"action": "consent.revoke",
 			"principal": fe_machine(client),

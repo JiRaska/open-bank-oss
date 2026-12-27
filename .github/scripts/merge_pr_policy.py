@@ -22,6 +22,8 @@ MAX_POLICY_BLOB_BASE64 = (MAX_POLICY_BLOB_BYTES + 2) // 3 * 4 * 61 // 60 + 64
 # the canonical first parents of #13750, #13725, #13794 and #13770/#13847 were independently reviewed.
 # Any additional whole-source identity requires the same explicit review before extension.
 REVIEWED_POLICY_BLOBS = frozenset({
+    # merge-train.py that cancels a closed carrier's CI (#20517); reviewed with its introducing PR.
+    '0e68c5f301f70845ec1045231e10a25f7dc5ce23',
     # merge-train.py of the fleet-wide carrier livelock fix (#20446); reviewed with its introducing PR.
     'f4fc4fecf7c9b25a0d97d12409b1335c0a7608e3',
     # OPA pin checker kept strict because its self-test names merge-train.yml; reviewed with #20226.

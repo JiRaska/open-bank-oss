@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.26.1](https://github.com/JiRaska/open-bank-oss/compare/sca-service-v0.26.0...sca-service-v0.26.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **sca:** compare the creditor like every other linking field ([#20636](https://github.com/JiRaska/open-bank-oss/issues/20636)) ([f230177](https://github.com/JiRaska/open-bank-oss/commit/f2301774d5147ee31ef3a5b84eb8ad2e28e26db5)), refs [#15759](https://github.com/JiRaska/open-bank-oss/issues/15759)
+
+## [0.26.0](https://github.com/JiRaska/open-bank-oss/compare/sca-service-v0.25.0...sca-service-v0.26.0) (2026-12-26)
+
+
+### Features
+
+* **sca:** compare persons in the operator approval store ([#20578](https://github.com/JiRaska/open-bank-oss/issues/20578)) ([9ed6369](https://github.com/JiRaska/open-bank-oss/commit/9ed6369fde3cc7b8662da26790b9d89aa5ebcc12)), refs [#15724](https://github.com/JiRaska/open-bank-oss/issues/15724)
+
+## [0.25.0](https://github.com/JiRaska/open-bank-oss/compare/sca-service-v0.24.2...sca-service-v0.25.0) (2026-12-26)
+
+
+### Features
+
+* **consent:** let psd2-service run the third-party consent and payment approval ([#20337](https://github.com/JiRaska/open-bank-oss/issues/20337)) ([5dfd947](https://github.com/JiRaska/open-bank-oss/commit/5dfd947b8bc908da04f1e48559b520500fb56ecc))
+
 ## [0.24.2](https://github.com/JiRaska/open-bank-oss/compare/sca-service-v0.24.1...sca-service-v0.24.2) (2026-12-26)
 
 

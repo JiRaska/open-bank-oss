@@ -949,6 +949,11 @@ A human caller's `transaction.reverse` / `transaction.sweep` request now PARKS: 
 **Machine exemption (rules.yaml `four_eyes.exemptions`):** `transaction.reverse` is exempted for `service-account-openbank-sepa-payment` ONLY — the action's single identity-scoped machine door (`service-sepa-payment-transaction-write`), a NAMED single-purpose client, not the shared `openbank-services` client. This flip therefore adds NO shared-client residual risk (unlike balance/consent in the same PR). The shared client's role-admitted reverse path (`operator-transaction-write`) stays FLAGGED — such a call parks like any human one (eval-pinned); nobody operates that path as automation today. `transaction.sweep` is human-only (`operator-transaction-sweep`) and needs no exemption: sweeps now park and are released through the decide door.
 
 **Rollback:** set `AUTHZ_FOUR_EYES_ENFORCE=false` (or remove the env — code default `false`, ADR-0155) on all THREE workloads; flagged calls execute without parking again and pending approvals expire (TTL-bounded).
+
+## 2026-12-24 — psd2-service searches transactions for AIS (#15016)
+
+A new named reader, `service-account-openbank-psd2` (`ROLE_API` only), gets `transaction.search` and nothing else; `transaction_rest_ext_test.rego` checks that it cannot read by id, list, initiate, reverse or record. The network allow-list admits the `psd2` namespace. **Information disclosure:** the search accepts more filters than an account id, and OPA does not see them. psd2-service always sends one account id, taken from an account it has already matched to the consent, and its contract test pins that query. The residual is a compromised psd2-service, which could search more widely but could not move money.
+
 ## 2026-12-24 — Refund of an unauthorised payment (#15759)
 
 New Kafka trust boundary: `openbank.dispute.events` (written by dispute-service, ACL) asks for a refund, and `openbank.transactions.dispute-refund.outcome` reports what happened. The refund is an ordinary posting of this service, not a record-only one (ADR-0392).
@@ -964,6 +969,7 @@ New Kafka trust boundary: `openbank.dispute.events` (written by dispute-service,
 | **R** | Nobody can say why money moved | The row keeps both people, the due date and the reason; the refund names the original payment |
 | **D** | An unreadable event stops the channel | It is dead-lettered on `openbank.dlq.transaction-service.dispute-refund-requests-in`; the deadline alert of dispute-service still sees the refund as late |
 
+- **Ledger calls:** one posting attempt is one call of at most 2 s, which is not retried inside the attempt. For an account in branch mode the call is retried up to three times, so up to four calls, about 10 s together. The workflow repeats the attempt under the same key.
 - **Switch:** `DISPUTE_REFUND_BOOKING_ENABLED`, default off. While it is off, requests are stored and handed to staff; no money moves and nothing waits to be paid later.
 - **Closed account:** the refund is handed to staff (`MANUAL_DUE`), and the payment stays claimed.
 - **Residual:** the topic ACL is the only proof that dispute-service wrote the event. The refund debits the same clearing account as a reversal; there is no separate loss account yet. A scheme return that arrives after a refund needs manual settlement.

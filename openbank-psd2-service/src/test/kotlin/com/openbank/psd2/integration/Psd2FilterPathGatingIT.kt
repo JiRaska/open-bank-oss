@@ -24,8 +24,8 @@ import org.junit.jupiter.api.Test
  * `Deprecation`/`Sunset`. A unit test that builds its own `UriInfo` chooses the path form itself
  * and cannot see which one the runtime supplies — only real HTTP can.
  *
- * Discriminators: the filter's rejection carries the text "eIDAS QWAC certificate or X-TPP-ID
- * header required" (the resource's carries none), a rejected TPP gets the filter-only
+ * Discriminators: the filter's rejection carries the text "eIDAS QWAC client
+ * certificate required" (the resource's carries none), a rejected TPP gets the filter-only
  * `CERTIFICATE_INVALID`, and an authorised TPP gets PAST the filter to the use case instead of the
  * resource's 401.
  */
@@ -44,7 +44,7 @@ class Psd2FilterPathGatingIT {
         Given { this } When { get(consentPath) } Then {
             statusCode(401)
             body("tppMessages[0].code", equalTo("CERTIFICATE_MISSING"))
-            body("tppMessages[0].text", equalTo("eIDAS QWAC certificate or X-TPP-ID header required"))
+            body("tppMessages[0].text", equalTo("eIDAS QWAC client certificate required"))
         }
     }
 

@@ -7,7 +7,6 @@ package com.openbank.psd2.domain.model
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.OffsetDateTime
-import java.util.UUID
 
 // ─── Enums ───────────────────────────────────────────────────────────────────
 
@@ -185,20 +184,3 @@ data class ObLinks(
     val startAuthorisation: String? = null,
     val account: String? = null,
 )
-
-// ─── Webhook (ČOBS povinné) ───────────────────────────────────────────────────
-
-data class TppWebhookEvent(
-    val eventId: UUID = UUID.randomUUID(),
-    val eventType: TppEventType,
-    val resourceId: String,
-    val resourceType: String,
-    val timestamp: OffsetDateTime,
-)
-
-enum class TppEventType {
-    TRANSACTION_REPORT,
-    CONSENT_REVOKED,
-    PAYMENT_STATUS_CHANGED,
-    ACCOUNT_STATUS_CHANGED,
-}

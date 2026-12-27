@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.39.0](https://github.com/JiRaska/open-bank-oss/compare/audit-service-v0.38.0...audit-service-v0.39.0) (2026-12-27)
+
+
+### Features
+
+* **operational-resilience:** model business impact assessments ([#20101](https://github.com/JiRaska/open-bank-oss/issues/20101)) ([fd51559](https://github.com/JiRaska/open-bank-oss/commit/fd5155986ea6ceafccd3772c68a075ec64a19f6d))
+
 ## [0.38.0](https://github.com/JiRaska/open-bank-oss/compare/audit-service-v0.37.0...audit-service-v0.38.0) (2026-12-26)
 
 

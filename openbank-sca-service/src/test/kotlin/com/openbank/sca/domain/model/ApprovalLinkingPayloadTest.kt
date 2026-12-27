@@ -4,9 +4,11 @@
 
 package com.openbank.sca.domain.model
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import java.io.File
 import java.time.OffsetDateTime
 import java.util.UUID
 
@@ -95,6 +97,31 @@ class ApprovalLinkingPayloadTest {
             "0f8fad5b-d9cb-469f-a165-70867728950e|APPROVED|APPROVAL|7c9e6679-7425-40de-944b-e07fc1f90ae7|" +
                 "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
         )
+    }
+
+    @Test
+    fun `the published vectors give the signed amount and the signed text`() {
+        val vectors = ObjectMapper()
+            .readTree(File("../openbank-contracts/openbank-sca-service/approval-linking-vectors.json"))
+        assertThat(vectors.path("amounts")).hasSizeGreaterThan(10)
+        vectors.path("amounts").forEach { row ->
+            assertThat(runCatching { canonicalAmount(row.path("sent").asText()) }.getOrNull()).`as`(row.toString())
+                .isEqualTo(row.path("signed").takeIf { it.isTextual }?.asText())
+        }
+        val payload = vectors.path("payload")
+        fun field(name: String) = payload.path(name).asText()
+        val dl = DynamicLinkingData(
+            field("amount"),
+            field("currency"),
+            field("creditorIban"),
+            null,
+            null,
+            approvalRequestId = field("approvalRequestId"),
+            payloadSha256 = field("payloadSha256"),
+        )
+        val challenge = challenge(dl).copy(id = UUID.fromString(field("challengeId")))
+        val decision = DeviceDecisionType.valueOf(field("decision"))
+        assertThat(String(challenge.dynamicLinkingPayload(decision), Charsets.UTF_8)).isEqualTo(field("signed"))
     }
 
     @Test

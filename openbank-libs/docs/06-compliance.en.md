@@ -104,3 +104,10 @@ Without libs, the same question would mean reviewing separate implementations ac
 ## Compliance matrix in central docs
 
 `docs/strategy/07-compliance-matrix.md` row "openbank-libs" points to this document as the evidence pillar. During CNB / EBA audits the inspector will receive a link to `/services/libs/docs/06-compliance.md` (admin UI rendering of this section).
+
+## Erasure reports (GDPR Art. 17)
+
+`ErasureReport` (libs-domain), `PartyErasureHandler` and `PartyErasureSteps` (libs-runtime) are the shared way to act on
+`PARTY_ERASED`. A service lists its tables as steps: delete, anonymise, retain with the decision that allows it, or
+pending when nobody has decided. The steps commit together, a repeated run is safe, and the report goes to
+`openbank.party.erasure-outcomes`, where party-service notices a missing answer. The library decides no retention period.

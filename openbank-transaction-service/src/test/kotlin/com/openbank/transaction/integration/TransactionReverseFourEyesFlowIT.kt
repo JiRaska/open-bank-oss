@@ -133,7 +133,7 @@ class TransactionReverseFourEyesFlowIT {
     @Test
     @Order(1)
     @TestSecurity(user = MAKER, roles = ["ROLE_OPERATOR"])
-    fun `seeding a plain transaction.create is not parked`() {
+    fun `seeding a plain transaction is not parked`() {
         originalA = createDebit("four-eyes-rev-a-${UUID.randomUUID()}")
         originalB = createDebit("four-eyes-rev-b-${UUID.randomUUID()}")
         assertThat(originalA).isNotBlank()

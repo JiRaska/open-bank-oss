@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: consent-service
     app.kubernetes.io/part-of: consent
   annotations:
-    openbank.tech/policy-checksum: "36df47519c75ae67"
+    openbank.tech/policy-checksum: "2af64bf47cd5a2d0"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1106,8 +1106,8 @@ data:
     # already warns against ("ROLE_OPERATOR is shared with real human staff, so a role-only check
     # over-grants"). This rule's header comment and the "service-consent-m2m" rule below both claimed
     # consent.grant/consent.revoke were M2M-unreachable — false the whole time this exclusion was
-    # missing. M2M access to consent.grant/consent.revoke is scoped exclusively through
-    # "service-consent-m2m-marketing" below now.
+    # missing. Dedicated PSD2 and edge clients have their own rules. Shared-client grants
+    # and revocations are confined to service-consent-m2m-marketing below.
     #
     # 2026-08-05 (#3734): the exclusion widened from the shared client to the `service-account-`
     # prefix — ADR-0206 D5 closed the backend M2M identity but left `service-account-openbank-edge`
@@ -1152,6 +1152,25 @@ data:
     	input.action in {"consent.read", "consent.validate", "consent.activate", "consent.reject"}
     }
 
+    # #15016: psd2-service runs the third-party consent ceremony with its OWN client, not the shared one.
+    # Policy cannot see the grantee type of a stored consent, so consent-service confines this identity to
+    # TPP consents and PSD2 scopes, and activation to the challenge signed for that consent
+    # (ThirdPartyConsentScope, ConsentService.activateConsent). No consent.list: it opens a party's
+    # consents of every kind.
+    allowed_reasons contains "service-consent-psd2" if {
+    	input.principal.type == "HUMAN"
+    	input.principal.service_account == true
+    	machine_named("service-account-openbank-psd2")
+    	input.action in {
+    		"consent.read",
+    		"consent.validate",
+    		"consent.grant",
+    		"consent.revoke",
+    		"consent.activate",
+    		"consent.reject",
+    	}
+    }
+
     # ADR-0206: narrow, resource-scoped exception to the "M2M never grants/revokes" stance above.
     # party-service forwards the mobile app's marketing-consent toggle here (ADR-0198/ADR-0205) —
     # it authenticates via the SAME shared M2M client as every other backend service, so this rule
@@ -1162,11 +1181,9 @@ data:
     # equals the one fixed grantee party-service's forwarder uses. Any other `openbank-services`
     # caller — or party-service itself, for any OTHER granteeId — still falls through to deny,
     # same as before this rule existed. ConsentService.revokeConsent additionally cross-checks the
-    # passed granteeId against the loaded consent's actual granteeId before revoking (defense in
-    # depth: the OPA decision alone can't see the DB row on this action, and — see rules.yaml's
-    # openbank-consent-service guardrail note — AUTHZ_FOUR_EYES_ENFORCE is false for this service
-    # today, so this M2M path isn't paused pending a second human approver; revisit before ever
-    # flipping that flag here).
+    # passed granteeId against the loaded consent's actual granteeId. The exemption in
+    # four_eyes.exemptions skips operator approval for this machine identity, so the resource
+    # check here and the service-side grantee check both matter.
     allowed_reasons contains "service-consent-m2m-marketing" if {
     	input.principal.type == "HUMAN"
     	machine_named("service-account-openbank-services")
@@ -1825,11 +1842,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web
@@ -2346,10 +2361,10 @@ data:
                                              # caller today and stays human-only") — see the guardrail note below before adding
                                              # any further verb here.
         - grant                             # consent: create a new TPP<->customer data-access consent (renamed from consent.create,
-                                             # issue #938 follow-up). Confirmed no M2M caller (consent-service's own rego: "consent.grant
-                                             # and consent.revoke are NOT granted to M2M clients").
-        - revoke                            # consent: operator-initiated revocation of a customer's active consent. Confirmed no M2M caller
-                                             # (same rego note as consent.grant above).
+                                             # issue #938 follow-up). Has M2M callers, each confined by consent-service's own rego
+                                             # and code; the four_eyes_enforcement allowlist lists them.
+        - revoke                            # consent: operator-initiated revocation of a customer's active consent. Has M2M callers
+                                             # (same note as consent.grant above).
         - sweep                             # transaction: move a duplicate party's balance to the surviving party during an
                                              # identity merge (ADR-0179). Confirmed no M2M caller — POST /transactions/merge-sweep
                                              # is a NEW endpoint introduced with this verb, admits only ROLE_OPERATOR/ROLE_ADMIN
@@ -2522,6 +2537,7 @@ data:
           - service-account-openbank-services                          # delegation grant-accept, document-signing (#3734)
           - service-account-openbank-pension                           # ADR-0335: scope is DATA, see scoped_sca_consumers
           - service-account-openbank-keycloak-mcp                      # ADR-0385 D3: connect ceremony only, see scoped_sca_consumers
+          - service-account-openbank-psd2                              # #15016: XS2A consent/payment ceremony only, see scoped_sca_consumers
         # ADR-0397 D2 / #16324: Balance revokes an expired, unconsumed legal permit only after its OWN
         # maker/checker release (ROLE_LEGAL_SUPERVISOR requests, a different ROLE_LEGAL_APPROVER
         # approves), so the four eyes already happened upstream; a second human gate here would park
@@ -2536,7 +2552,8 @@ data:
         #                          own grantee `openbank`), base edge-service-consent (edge, the
         #                          app's consent screen; revoke/list only), service-consent-m2m-
         #                          marketing (services, resource-scoped to the fixed grantee
-        #                          `party-service:marketing-comms`).
+        #                          `party-service:marketing-comms`), service-consent-psd2 (dedicated
+        #                          PSD2 ceremony client, confined by ThirdPartyConsentScope).
         #   transaction.reverse:   service-sepa-payment-transaction-write (sepa-payment's
         #                          R-transaction return path — the only machine door; the other
         #                          per-service callers of transaction-service never reverse).
@@ -2557,9 +2574,11 @@ data:
           - service-account-openbank-settlement
           - service-account-openbank-services
         consent.grant:
+          - service-account-openbank-psd2         # third-party consent ceremony (#15016)
           - service-account-openbank-edge         # customer credit-consent switches (service-consent-m2m-credit, grantee `openbank`)
           - service-account-openbank-services     # party-service marketing-toggle forwarder (service-consent-m2m-marketing)
         consent.revoke:
+          - service-account-openbank-psd2         # third-party consent ceremony (#15016)
           - service-account-openbank-edge         # the app's own consent screen (base edge-service-consent)
           - service-account-openbank-services     # marketing-comms revocation (resource-scoped door)
         transaction.reverse: [service-account-openbank-sepa-payment]   # R-transaction return; shared client stays FLAGGED (no verified automation)
@@ -3043,6 +3062,16 @@ data:
         purposes: [MCP_CLIENT_CONNECT]
         approval_request_prefix: "mcp-connect:"
         adr: ADR-0385
+      # #15016 — psd2-service: the PSU's approval of a third party's consent (`psd2-consent:<id>`) or
+      # payment (`psd2-payment:<id>`). sca-service refuses it any other challenge to raise
+      # (requirePsd2InitiateScope) or spend (ConsumerScope), and refuses `psd2-` ids to everyone else.
+      - principal: service-account-openbank-psd2
+        # No scaChallenge.read: it also opens every party's pending list, with amounts and creditors.
+        # psd2-service learns the outcome from consume (SCA_CHALLENGE_PENDING until the PSU decides).
+        actions: [scaChallenge.initiate, scaChallenge.consume]
+        purposes: [APPROVAL, CONSENT_GRANT]
+        approval_request_prefix: "psd2-"
+        adr: ADR-0335
 
     scoped_payment_initiators:
       - principal: service-account-openbank-pension

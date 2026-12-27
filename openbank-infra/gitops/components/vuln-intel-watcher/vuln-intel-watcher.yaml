@@ -1,5 +1,5 @@
-# vuln-intel-watcher (ADR-0408 D4, slice S4): daily, matches newly published OSV advisories —
-# read ONLY through openbank-fetch-broker's web.fetch — against the findings file the vuln-findings
+# vuln-intel-watcher (ADR-0408 D4, slice S4): daily, reads the public records (OSV, else CVE Program) —
+# ONLY through openbank-fetch-broker's web.fetch — of the critical CVEs in the findings file the vuln-findings
 # CronJob publishes, and stores one triage note per relevant CVE (draft.ticket) in its own database.
 # admin-ui shows the notes to staff with vulns:detail. It never writes to GitHub: which CVE runs in
 # which image is restricted evidence and the tracker is public.
@@ -44,7 +44,7 @@ spec:
         app.kubernetes.io/part-of: vuln-intel-watcher
       annotations:
         # Generated with the bundle: subPath mounts require a pod rollout on policy changes.
-        openbank.tech/policy-checksum: "d902dc3fe0fa09e8"
+        openbank.tech/policy-checksum: "c4a74d022d13484b"
     spec:
       serviceAccountName: vuln-intel-watcher
       terminationGracePeriodSeconds: 45
@@ -59,7 +59,7 @@ spec:
       containers:
         - name: vuln-intel-watcher
           # auto-deploy re-pins this line to sandbox-<sha>@sha256.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-vuln-intel-watcher:sandbox-7a9ad117@sha256:e60730fefbadaa7df0685318149e5fedbfe41e29f263d25ff06f45fec29ff867
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-vuln-intel-watcher:sandbox-eef874dc@sha256:2d05ec1af72044c2fed8acc0523a51bc43f24ae29d7e69c97d1007708f367acc
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

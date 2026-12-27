@@ -4,6 +4,7 @@
 
 package com.openbank.domestic.application.workflow
 
+import com.google.protobuf.util.Timestamps
 import com.openbank.domestic.application.port.out.AccountLookupPort
 import com.openbank.domestic.application.port.out.AccountStandingLookup
 import com.openbank.domestic.application.port.out.AccountStandingPort
@@ -37,6 +38,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import io.temporal.api.history.v1.HistoryEvent
 import io.temporal.client.WorkflowFailedException
 import io.temporal.client.WorkflowOptions
 import io.temporal.client.WorkflowStub
@@ -400,16 +402,29 @@ class DebtorStandingBeforeSubmissionTest {
                 },
             )
             env.start()
-            val scheduledAt = env.currentTimeMillis()
             TemporalPaymentFailedNoticeRetry(env.workflowClient, TASK_QUEUE).schedule(payment.id)
-            env.workflowClient.newUntypedWorkflowStub(PaymentFailedNoticeRun.workflowId(payment.id))
-                .getResult(Void::class.java)
-            Duration.ofMillis(env.currentTimeMillis() - scheduledAt)
+            val workflowId = PaymentFailedNoticeRun.workflowId(payment.id)
+            env.workflowClient.newUntypedWorkflowStub(workflowId).getResult(Void::class.java)
+            timeUntilFirstActivityEnded(env.workflowClient.fetchHistory(workflowId).events)
         }
 
         assertThat(waited).isBetween(Duration.ofDays(7).minusMinutes(10), Duration.ofDays(7).plusMinutes(10))
         verify(exactly = 1) { endMetrics.recordNoticeGivenUp() }
         coVerify(exactly = 0) { notifications.notifyPaymentFailed(any(), any(), any(), any(), any()) }
+    }
+
+    /**
+     * Read from the recorded events, not from `env.currentTimeMillis()` after the run: until the client has seen
+     * the result the test server skips time, and it may already have jumped to the next timer left in its queue,
+     * the unused seven-day timeout of the counting activity.
+     */
+    private fun timeUntilFirstActivityEnded(history: List<HistoryEvent>): Duration {
+        val scheduled = history.first { it.hasActivityTaskScheduledEventAttributes() }
+        val ended = history.first {
+            it.activityTaskFailedEventAttributes.scheduledEventId == scheduled.eventId ||
+                it.activityTaskTimedOutEventAttributes.scheduledEventId == scheduled.eventId
+        }
+        return Duration.ofMillis(Timestamps.toMillis(ended.eventTime) - Timestamps.toMillis(scheduled.eventTime))
     }
 
     /** [attempt] stays at the first one here, so the activity never ends the payment itself and the run fails. */
