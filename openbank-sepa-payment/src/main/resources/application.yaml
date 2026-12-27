@@ -189,6 +189,8 @@ openbank:
     # OpenBank's own BIC — used as the debtor agent (DbtrAgt) in the pacs.008 (ADR-0104 D3).
     bic: ${OPENBANK_BIC:OPBKCZ22}
   sepa:
+    payment-limits:
+      enabled: ${SEPA_PAYMENT_LIMITS_ENABLED:false}
     scheme-submission:
       # ADR-0104 D3 pilot. OFF by default: when off, behaviour is exactly as before (screening only).
       enabled: ${SEPA_SCHEME_SUBMISSION_ENABLED:false}

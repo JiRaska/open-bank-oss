@@ -748,3 +748,15 @@ listener, so this hop is in-cluster plaintext HTTP, the same shape as the existi
 `customer-edge` caller. The new edge is declared as V9.1 debt in
 `.github/asvs-l3-baseline.txt`. Retiring it means adding an 8443 client-auth listener and
 moving this URL onto it. Rollback: revert the URL and regenerate the NetworkPolicy.
+
+## Payment limit reservation before scheme dispatch (ADR-0374 D5)
+
+Only the winning dispatch claimant calls account-service using this rail's dedicated machine identity.
+The amount, account, currency and payment ID come from the stored payment. Dispatch requires the matching
+reservation. A foreign ID, incomplete response, unknown error or timeout blocks submission. A refusal
+does not reach the gateway. Another claimant must never release the winner's reservation.
+
+Only definitive refusals restore capacity. A lost scheme response, an uncertain write or a failed
+settlement can consume capacity without a completed payment. Reconcile against scheme records before
+releasing any amount. The switch is off by default. Configuration that would bypass dispatch while
+requiring limits fails startup.

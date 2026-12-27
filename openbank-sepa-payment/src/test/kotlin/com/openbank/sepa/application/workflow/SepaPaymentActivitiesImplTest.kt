@@ -15,6 +15,9 @@ import com.openbank.libs.observability.DomainMetrics
 import com.openbank.sepa.application.port.out.AmlCasePort
 import com.openbank.sepa.application.port.out.FraudScoreOutcome
 import com.openbank.sepa.application.port.out.FraudScoringPort
+import com.openbank.sepa.application.port.out.PaymentLimitAnswer
+import com.openbank.sepa.application.port.out.PaymentLimitPort
+import com.openbank.sepa.application.port.out.PaymentLimitSettlement
 import com.openbank.sepa.application.port.out.SanctionsScreeningPort
 import com.openbank.sepa.application.port.out.SchemeGatewayPort
 import com.openbank.sepa.application.port.out.SchemeGatewayUnavailableException
@@ -34,9 +37,11 @@ import io.mockk.CapturingSlot
 import io.mockk.coEvery
 import io.mockk.coJustRun
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import io.smallrye.mutiny.Uni
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
@@ -58,6 +63,7 @@ class SepaPaymentActivitiesImplTest {
     private lateinit var schemeGatewayPort: SchemeGatewayPort
     private lateinit var settlementPort: SettlementPort
     private lateinit var metrics: DomainMetrics
+    private val paymentLimits = mockk<PaymentLimitPort>()
     private lateinit var activities: SepaPaymentActivitiesImpl
 
     private val clock = Clock.systemUTC()
@@ -94,6 +100,8 @@ class SepaPaymentActivitiesImplTest {
         schemeGatewayPort = mockk()
         settlementPort = mockk()
         metrics = mockk(relaxed = true)
+        every { paymentLimits.reserve(any()) } returns Uni.createFrom().item(PaymentLimitAnswer.RESERVED)
+        every { paymentLimits.settle(any(), any()) } returns Uni.createFrom().voidItem()
         activities = TestableActivities(
             paymentRepository,
             screeningPort,
@@ -104,6 +112,7 @@ class SepaPaymentActivitiesImplTest {
             clock = clock,
             metrics = metrics,
             schemeSubmissionEnabled = true,
+            paymentLimits = paymentLimits,
         )
         coJustRun { amlCasePort.openCase(any()) }
         coEvery { settlementPort.settle(any(), any()) } returns
@@ -298,6 +307,30 @@ class SepaPaymentActivitiesImplTest {
     }
 
     @Test
+    fun `a limit refusal rejects before the gateway`() {
+        val validated = payment.copy(status = SepaPaymentStatus.VALIDATED)
+        coEvery { paymentRepository.findById(paymentId) } returns validated
+        every { paymentLimits.reserve(any()) } returns Uni.createFrom().item(PaymentLimitAnswer.REFUSED)
+
+        assertThat(activities.submitToScheme(paymentId)).isEqualTo(SepaPaymentStatus.REJECTED)
+
+        coVerify(exactly = 0) { schemeGatewayPort.submit(any()) }
+        verify(exactly = 0) { paymentLimits.settle(any(), any()) }
+    }
+
+    @Test
+    fun `a missing limit answer leaves an unsent payment eligible for retry`() {
+        val validated = payment.copy(status = SepaPaymentStatus.VALIDATED)
+        coEvery { paymentRepository.findById(paymentId) } returns validated
+        every { paymentLimits.reserve(any()) } returns Uni.createFrom().item(PaymentLimitAnswer.UNAVAILABLE)
+
+        assertThat(activities.submitToScheme(paymentId)).isEqualTo(SepaPaymentStatus.VALIDATED)
+
+        coVerify(exactly = 0) { schemeGatewayPort.submit(any()) }
+        verify(exactly = 0) { paymentLimits.settle(any(), any()) }
+    }
+
+    @Test
     fun `submitToScheme advances a VALIDATED payment through PROCESSING to COMPLETED on scheme accept (ACSC)`() {
         val validated = payment.copy(status = SepaPaymentStatus.VALIDATED)
         coEvery { paymentRepository.findById(paymentId) } returns validated
@@ -322,6 +355,7 @@ class SepaPaymentActivitiesImplTest {
                 any(),
             )
         }
+        verify(exactly = 1) { paymentLimits.settle(any(), PaymentLimitSettlement.CONFIRM) }
     }
 
     @Test
@@ -413,6 +447,7 @@ class SepaPaymentActivitiesImplTest {
                 any(),
             )
         }
+        verify(exactly = 1) { paymentLimits.settle(any(), PaymentLimitSettlement.RELEASE) }
     }
 
     @Test
@@ -426,6 +461,7 @@ class SepaPaymentActivitiesImplTest {
 
         assertThat(result).isEqualTo(SepaPaymentStatus.VALIDATED)
         coVerify(exactly = 0) { paymentRepository.update(any(), any()) }
+        verify(exactly = 0) { paymentLimits.settle(any(), any()) }
     }
 
     @Test
@@ -630,6 +666,7 @@ private class TestableActivities(
         override suspend fun pendingBookingDueAt(paymentId: UUID): Instant? = null
     },
     schemeDispatch: InMemorySchemeDispatch = InMemorySchemeDispatch(paymentRepository),
+    paymentLimits: PaymentLimitPort = PaymentLimitPort.Disabled,
 ) : SepaPaymentActivitiesImpl(
     paymentRepository,
     bookingWrites,
@@ -643,6 +680,7 @@ private class TestableActivities(
     clock,
     metrics,
     schemeSubmissionEnabled,
+    paymentLimits,
 ) {
     override fun <T> runOnVertxContext(block: suspend () -> T): T = runBlocking { block() }
 }

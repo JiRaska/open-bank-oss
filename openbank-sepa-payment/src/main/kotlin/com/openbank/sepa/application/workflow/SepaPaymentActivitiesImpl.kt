@@ -18,6 +18,9 @@ import com.openbank.sepa.application.port.out.AmlCasePort
 import com.openbank.sepa.application.port.out.FraudScoreCommand
 import com.openbank.sepa.application.port.out.FraudScoringPort
 import com.openbank.sepa.application.port.out.OpenAmlCaseCommand
+import com.openbank.sepa.application.port.out.PaymentLimitAnswer
+import com.openbank.sepa.application.port.out.PaymentLimitPort
+import com.openbank.sepa.application.port.out.PaymentLimitSettlement
 import com.openbank.sepa.application.port.out.SanctionsScreeningPort
 import com.openbank.sepa.application.port.out.SchemeGatewayPort
 import com.openbank.sepa.application.port.out.SchemeGatewayUnavailableException
@@ -33,7 +36,9 @@ import com.openbank.sepa.domain.model.SchemeVerdict
 import com.openbank.sepa.domain.model.SepaPayment
 import com.openbank.sepa.domain.model.SepaPaymentStatus
 import com.openbank.sepa.domain.model.SepaRejectReason
+import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
+import jakarta.inject.Inject
 import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
@@ -48,7 +53,7 @@ private const val ALERT_SCREENING_UNAVAILABLE = "SCREENING_UNAVAILABLE"
 
 @Suppress("LongParameterList", "TooManyFunctions")
 @ApplicationScoped
-open class SepaPaymentActivitiesImpl(
+open class SepaPaymentActivitiesImpl @Inject constructor(
     private val paymentRepository: SepaPaymentRepository,
     private val bookingWrites: SepaBookingWrites,
     private val bookingQuery: SepaBookingQuery,
@@ -62,6 +67,7 @@ open class SepaPaymentActivitiesImpl(
     private val metrics: DomainMetrics,
     @ConfigProperty(name = "openbank.sepa.scheme-submission.enabled", defaultValue = "false")
     private val schemeSubmissionEnabled: Boolean,
+    private val paymentLimits: PaymentLimitPort = PaymentLimitPort.Disabled,
 ) : SepaPaymentActivities {
 
     private val log = Logger.getLogger(SepaPaymentActivitiesImpl::class.java)
@@ -258,6 +264,17 @@ open class SepaPaymentActivitiesImpl(
         val claimedAt = Instant.now(clock).truncatedTo(ChronoUnit.MICROS)
         if (!schemeDispatch.claim(payment.id, claimedAt)) return notClaimed(payment.id)
 
+        // Only the claim owner may change the reservation. A losing retry may be racing a live submission.
+        val limit = paymentLimits.reserve(payment).awaitSuspending()
+        when (limit) {
+            PaymentLimitAnswer.REFUSED -> return reject(payment, "PAYMENT_LIMIT", false)
+            PaymentLimitAnswer.UNAVAILABLE -> {
+                schemeDispatch.release(payment.id, claimedAt)
+                return payment.status
+            }
+            PaymentLimitAnswer.RESERVED, PaymentLimitAnswer.BYPASSED -> Unit
+        }
+
         val outcome = try {
             schemeGatewayPort.submit(payment)
         } catch (ex: SchemeGatewayUnavailableException) {
@@ -276,8 +293,11 @@ open class SepaPaymentActivitiesImpl(
         }
 
         if (!outcome.transmitted) {
-            schemeDispatch.release(payment.id, claimedAt)
-            return reject(payment, outcome.reasonCode, transmitted = false)
+            // With the flag off, keep the original claim lifecycle for local gateway refusals.
+            if (limit == PaymentLimitAnswer.BYPASSED) schemeDispatch.release(payment.id, claimedAt)
+            val rejected = reject(payment, outcome.reasonCode, transmitted = false)
+            paymentLimits.settle(payment, PaymentLimitSettlement.RELEASE).awaitSuspending()
+            return rejected
         }
         val answer = if (outcome.accepted) SchemeVerdict.ACCEPTED else SchemeVerdict.REJECTED
         recordAnswer(payment.id, claimedAt, answer, outcome.reasonCode)
@@ -319,8 +339,15 @@ open class SepaPaymentActivitiesImpl(
         reasonCode: String?,
         dueAt: Instant?,
     ): SepaPaymentStatus = when (answer) {
-        SchemeVerdict.ACCEPTED -> settleAfterAcceptance(payment, payment.id, dueAt)
-        SchemeVerdict.REJECTED -> reject(payment, reasonCode, transmitted = true)
+        SchemeVerdict.ACCEPTED -> {
+            paymentLimits.settle(payment, PaymentLimitSettlement.CONFIRM).awaitSuspending()
+            settleAfterAcceptance(payment, payment.id, dueAt)
+        }
+        SchemeVerdict.REJECTED -> {
+            val rejected = reject(payment, reasonCode, transmitted = true)
+            paymentLimits.settle(payment, PaymentLimitSettlement.RELEASE).awaitSuspending()
+            rejected
+        }
     }
 
     private suspend fun reject(payment: SepaPayment, reasonCode: String?, transmitted: Boolean): SepaPaymentStatus {
@@ -408,6 +435,7 @@ open class SepaPaymentActivitiesImpl(
 
     /** Maps an ISO 20022 `ExternalStatusReason1Code` from the scheme onto a [SepaRejectReason]. */
     private fun mapSchemeReason(code: String?): SepaRejectReason = when (code) {
+        "PAYMENT_LIMIT" -> SepaRejectReason.AMOUNT_LIMIT_EXCEEDED
         "AC04" -> SepaRejectReason.ACCOUNT_CLOSED
         "AC06" -> SepaRejectReason.ACCOUNT_FROZEN
         "RC01" -> SepaRejectReason.INVALID_BIC

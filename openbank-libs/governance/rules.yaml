@@ -4938,6 +4938,7 @@ autonomous_agent_prs:
 security_sensitive_paths:
   openbank-sepa-payment:
     auth_crypto_payment:
+      - "src/main/kotlin/com/openbank/sepa/infrastructure/client/PaymentLimitClient.kt"
       - "src/main/kotlin/**/ApprovalResource.kt"
       - "src/main/kotlin/**/approval/**"
       - "src/main/kotlin/**/security/**"

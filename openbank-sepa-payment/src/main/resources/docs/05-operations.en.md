@@ -245,3 +245,16 @@ Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.str
 ## Telemetry export settings
 
 The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.
+
+## Payment limits before scheme dispatch
+
+`SEPA_PAYMENT_LIMITS_ENABLED` defaults to false. Enable scheme submission first. Verify the account-service endpoint,
+this rail's own machine identity and approved EUR limits before enabling the check. A payment with
+no usable answer stays unsent. An explicit refusal ends the payment. Retry under the original ID only
+when there is proof that no request left. Pending and ambiguous outcomes keep the amount reserved.
+Confirm acceptance even if downstream booking is delayed. Only a proven rejection releases the amount.
+
+For rollback, pause new submissions, reconcile open reservations against scheme evidence, then disable
+the rail switch. Resolve failed confirmations and releases by payment ID through the originating rail.
+
+Investigate a payment held at the dispatch claim before redriving it. Check the original scheme reference and the reservation together.

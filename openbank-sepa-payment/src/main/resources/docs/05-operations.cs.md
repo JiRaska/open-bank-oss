@@ -205,3 +205,14 @@ V rámci jednoho volání klient brány (`@Retry`, nejvýš 3 pokusy) opakuje je
 Možnosti jsou `held` (možná odeslaná, bez dokončené odpovědi), `unknown` (ověřila ji verze bez značky) a `unsent` (nikdy neodešla). Obnovují se každých 30 sekund. `unsent` služba vystavuje jen při zapnutém odesílání, takže záměrné vypnutí alarm nevyvolá.
 
 Alarmy: `SepaPaymentDispatchHeld` (held déle než 15 minut, kritický), `SepaPaymentDispatchHeldMore` (další čekající platba, kritický), `SepaPaymentDispatchUnknown` (varování) a `SepaPaymentNotSubmitted` (unsent déle než 1 hodinu, varování). Postup operátora i třífázové nasazení a rollback s vypnutým odesíláním jsou v `docs/runbooks/0032-payment-rail-unsettled-booking.md`.
+
+## Platební limity před odesláním
+
+`SEPA_PAYMENT_LIMITS_ENABLED` je ve výchozím stavu vypnutý. Nejdřív povolte předávání do schématu. Před zapnutím
+ověřte dostupnost account-service, vlastní identitu této služby a schválené limity v EUR. Bez odpovědi
+se platba neodešle. Výslovné zamítnutí platbu ukončí. Opakování pod původním ID je možné jen po důkazu,
+že požadavek neodešel. Při nejistém výsledku zůstává částka rezervovaná. Po přijetí platby se rezervace
+potvrdí i při zpoždění zaúčtování. Částka se uvolní pouze po prokázaném odmítnutí.
+
+Při návratu zastavte nové platby, porovnejte rezervace se záznamy schématu a pak přepínač vypněte.
+Neúspěšná potvrzení a uvolnění řešte přes původní službu se stejným ID platby.
