@@ -94,10 +94,6 @@ spec:
                 secretKeyRef:
                   name: kafka-cluster-ca-truststore
                   key: ca.password
-            # ADR-0374 D13: opens the case of a payment that a rail holds. Without it a hold has no case
-            # and nobody can decide it. Covers every rail of the channel payment-held-in.
-            - name: AML_PAYMENT_HELD_CONSUMER_ENABLED
-              value: "true"
             - name: QUARKUS_HTTP_PORT
               value: "8117"
             # Private-CA mTLS listener for east-west callers (8443). HTTP/8117 stays for the
