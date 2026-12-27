@@ -61,9 +61,30 @@ data class CreateFundsConsentCommand(
 
 data class ConfirmFundsQuery(val consentId: String, val tppId: String, val iban: String, val amount: ObAmount)
 
-data class GetConsentQuery(val consentId: String, val tppId: String)
-data class DeleteConsentCommand(val consentId: String, val tppId: String)
-data class AuthorisationQuery(val consentId: String, val authorisationId: String, val tppId: String)
+/** Which endpoints manage a consent. Each kind is unknown at the endpoints of the other. */
+enum class ConsentKind(val scopes: Set<String>) {
+    ACCOUNT_INFORMATION(
+        setOf("ACCOUNTS_READ", "BALANCES_READ", "TRANSACTIONS_READ", "STANDING_ORDERS_READ", "DIRECT_DEBITS_READ"),
+    ),
+    FUNDS_CONFIRMATION(setOf("FUNDS_CONFIRMATION")),
+}
+
+data class GetConsentQuery(
+    val consentId: String,
+    val tppId: String,
+    val kind: ConsentKind = ConsentKind.ACCOUNT_INFORMATION,
+)
+data class DeleteConsentCommand(
+    val consentId: String,
+    val tppId: String,
+    val kind: ConsentKind = ConsentKind.ACCOUNT_INFORMATION,
+)
+data class AuthorisationQuery(
+    val consentId: String,
+    val authorisationId: String,
+    val tppId: String,
+    val kind: ConsentKind = ConsentKind.ACCOUNT_INFORMATION,
+)
 
 /** Berlin Group `scaStatus`, reduced to what a decoupled approval can report. */
 enum class ScaStatusOb(val wire: String) { STARTED("started"), FINALISED("finalised"), FAILED("failed") }

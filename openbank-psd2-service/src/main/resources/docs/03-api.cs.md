@@ -139,7 +139,7 @@ Hodnoty `transactionStatus` (ISO 20022): `RCVD` (přijato), `PDNG` (čeká), `AC
 
 ## Potvrzení dostupnosti prostředků
 
-`POST /v1/funds-confirmations` s `Consent-ID` odpoví `{ "fundsAvailable": true|false }` pro jeden účet a částku. Vyžaduje roli `PIISP` a vlastní souhlas, který vznikne přes `POST /v2/consents/confirmation-of-funds` a klient ho schválí v aplikaci banky. Tento souhlas neotevírá informace o účtu. Nic se nerezervuje. Jeden souhlas dovolí 100 dotazů za 24 hodin.
+`POST /v1/funds-confirmations` s `Consent-ID` odpoví `{ "fundsAvailable": true|false }` pro jeden účet a částku. Vyžaduje roli `PIISP` a vlastní souhlas, který vznikne přes `POST /v2/consents/confirmation-of-funds` a klient ho schválí v aplikaci banky. Tento souhlas neotevírá informace o účtu. Nic se nerezervuje. Jeden souhlas dovolí 100 dotazů za 24 hodin. Odpověď vychází z disponibilního zůstatku a nepočítá sjednané přečerpání.
 
 ## Sandbox
 

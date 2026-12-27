@@ -9,6 +9,7 @@ import com.openbank.libs.authz.Authorize
 import com.openbank.libs.idempotency.IdempotencyStore
 import com.openbank.libs.idempotency.RequestFingerprints
 import com.openbank.psd2.application.port.`in`.AuthorisationQuery
+import com.openbank.psd2.application.port.`in`.ConsentKind
 import com.openbank.psd2.application.port.`in`.ConsentManagementUseCase
 import com.openbank.psd2.application.port.`in`.CreateFundsConsentCommand
 import com.openbank.psd2.application.port.`in`.DeleteConsentCommand
@@ -96,7 +97,7 @@ class BerlinFundsConsentResource(
         @PathParam("consentId") consentId: String,
         @Context ctx: ContainerRequestContext,
     ): Response {
-        val status = consents.getConsentStatus(GetConsentQuery(consentId, fundsTpp(ctx)))
+        val status = consents.getConsentStatus(GetConsentQuery(consentId, fundsTpp(ctx), FUNDS))
         return Response.ok(mapOf("consentStatus" to BerlinXs2aMappers.consentStatus(status))).build()
     }
 
@@ -108,7 +109,7 @@ class BerlinFundsConsentResource(
         @PathParam("authorisationId") authorisationId: String,
         @Context ctx: ContainerRequestContext,
     ): Response {
-        val found = consents.getAuthorisation(AuthorisationQuery(consentId, authorisationId, fundsTpp(ctx)))
+        val found = consents.getAuthorisation(AuthorisationQuery(consentId, authorisationId, fundsTpp(ctx), FUNDS))
         return Response.ok(mapOf("scaStatus" to found.scaStatus.wire)).build()
     }
 
@@ -119,7 +120,9 @@ class BerlinFundsConsentResource(
         @PathParam("consentId") consentId: String,
         @Context ctx: ContainerRequestContext,
     ): Response {
-        consents.deleteConsent(DeleteConsentCommand(consentId, fundsTpp(ctx)))
+        consents.deleteConsent(DeleteConsentCommand(consentId, fundsTpp(ctx), FUNDS))
         return Response.noContent().build()
     }
 }
+
+private val FUNDS = ConsentKind.FUNDS_CONFIRMATION

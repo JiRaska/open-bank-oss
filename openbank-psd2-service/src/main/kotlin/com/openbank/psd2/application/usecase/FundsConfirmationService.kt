@@ -42,7 +42,7 @@ class FundsConfirmationService(
             throw Psd2RequestFormatException("The amount must be in the currency of the account")
         }
 
-        // Recorded before the balance is read, and kept even if that fails: each answer narrows the balance down.
+        // Recorded before the balance is read, and kept even if that fails: each answer says something about it.
         val access = AisAccess(UUID.fromString(consent.consentId), consent.granteeId, "funds", psuPresent = false)
         accesses.tryRecord(access, CHECKS_PER_DAY) ?: throw AccessExceededException(CHECKS_PER_DAY)
 
@@ -58,7 +58,7 @@ class FundsConfirmationService(
     private fun refused() = ConsentUnauthorizedException("The consent does not allow $FUNDS_CONFIRMATION")
 
     private companion object {
-        /** Our own ceiling: enough for a day of card payments, too few to follow a balance. */
+        /** Bounds the load of one consent. It does not hide the balance: a few dozen answers narrow it down. */
         const val CHECKS_PER_DAY = 100
     }
 }

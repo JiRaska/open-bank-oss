@@ -163,6 +163,10 @@ class ConsentLifecycleIT {
         assertThat(STATE["consent.scopes"]).isEqualTo("""["FUNDS_CONFIRMATION"]""")
 
         confirm(id, "50.00").then().statusCode(401)
+        // The account information endpoints do not know this consent, and ask nobody about it.
+        request().get("/v1/consents/$id/status").then().statusCode(401)
+        request().post("/v1/consents/$id/authorisations").then().statusCode(401)
+        request().delete("/v1/consents/$id").then().statusCode(401)
         STATE["challenge.decision"] = "APPROVED"
         request().get(created.getString("_links.status.href")).then().statusCode(200)
             .body("consentStatus", equalTo("valid"))
@@ -179,6 +183,7 @@ class ConsentLifecycleIT {
         request().get("/v1/consents/$id/status").then().statusCode(200).body("consentStatus", equalTo("valid"))
 
         confirm(id, "1.00").then().statusCode(401)
+        request().get("/v2/consents/confirmation-of-funds/$id/status").then().statusCode(401)
     }
 
     private fun confirm(consentId: String, amount: String) = request().header("Consent-ID", consentId)
