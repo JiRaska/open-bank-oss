@@ -10,7 +10,7 @@ Zkušební verze odkupu pohledávek v sandboxu, nad syntetickými daty v CZK. Ú
 4. Platba odběratele se přiřadí k faktuře. Po úplném zaplacení dostane dodavatel rezervu.
 5. Dobropis se hradí z rezervy. Regres vrací nezaplacenou fakturu dodavateli; ve výchozím stavu je vypnutý.
 
-Pohledávka se změní, až když existuje záznam v hlavní knize. Odmítnutý záznam pohledávku zablokuje, dokud operátor operaci nezopakuje.
+Služba posílá každý účetní zápis na `POST /api/v1/journals/factoring`. Hlavní kniha před zaúčtováním ověří volajícího a označení syntetických dat. Pohledávka se změní, až když existuje záznam v hlavní knize. Odmítnutý záznam pohledávku zablokuje, dokud operátor operaci nezopakuje.
 
 ## Čtení pro operátora
 
