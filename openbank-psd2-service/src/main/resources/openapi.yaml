@@ -234,7 +234,7 @@ paths:
       summary: Confirm that an account covers an amount
       description: |
         Yes or no at this moment. Nothing is reserved and nothing else about the balance is told.
-        At most 100 confirmations per consent in 24 hours.
+        The number of confirmations per consent in 24 hours is limited; `429` says that a limit is reached.
       operationId: berlinConfirmFunds
       parameters:
         - { name: Consent-ID, in: header, required: true, schema: { type: string } }

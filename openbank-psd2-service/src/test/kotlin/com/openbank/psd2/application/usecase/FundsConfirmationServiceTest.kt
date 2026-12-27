@@ -6,9 +6,9 @@ package com.openbank.psd2.application.usecase
 
 import com.openbank.psd2.application.port.`in`.ConfirmFundsQuery
 import com.openbank.psd2.application.port.out.AccountServiceClient
-import com.openbank.psd2.application.port.out.AisAccessLedger
 import com.openbank.psd2.application.port.out.ConsentServiceClient
 import com.openbank.psd2.application.port.out.ConsentSnapshot
+import com.openbank.psd2.application.port.out.FundsCheckLedger
 import com.openbank.psd2.application.port.out.LinkedAccount
 import com.openbank.psd2.application.port.out.UpstreamUnavailableException
 import com.openbank.psd2.domain.model.ObAmount
@@ -31,12 +31,12 @@ import java.util.UUID
 class FundsConfirmationServiceTest {
     private val accounts = mockk<AccountServiceClient>()
     private val consents = mockk<ConsentServiceClient>()
-    private val accesses = mockk<AisAccessLedger>()
+    private val checks = mockk<FundsCheckLedger>()
     private val clock = Clock.fixed(Instant.parse("2026-12-24T10:00:00Z"), ZoneOffset.UTC)
     private val service = service("true")
 
     private fun service(switch: String) =
-        FundsConfirmationService(accounts, consents, accesses, clock, FundsConfirmationSwitch(switch))
+        FundsConfirmationService(accounts, consents, checks, clock, FundsConfirmationSwitch(switch))
 
     private val account =
         LinkedAccount(UUID.randomUUID(), IBAN, PARTY, "CZK", "CURRENT", null, open = true, debitable = true)
@@ -58,7 +58,8 @@ class FundsConfirmationServiceTest {
         coEvery { accounts.findByIban(IBAN) } returns account
         coEvery { accounts.getBalances(account.id) } returns
             listOf(balance("interimBooked", "900.00"), balance("interimAvailable", "100.00"))
-        coEvery { accesses.tryRecord(any(), 100) } returns UUID.randomUUID()
+        coEvery { checks.ask(any()) } returns UUID.randomUUID()
+        coEvery { checks.answer(any(), any(), any()) } returns true
     }
 
     @Test
@@ -88,7 +89,7 @@ class FundsConfirmationServiceTest {
         coEvery { accounts.findByIban(IBAN) } returns account.copy(debitable = false)
 
         assertThat(ask("1.00")).isFalse()
-        coVerify(exactly = 1) { accesses.tryRecord(any(), 100) }
+        coVerify(exactly = 1) { checks.answer(any(), any(), false) }
         coVerify(exactly = 0) { accounts.getBalances(any()) }
     }
 
@@ -118,11 +119,20 @@ class FundsConfirmationServiceTest {
     }
 
     @Test
-    fun `past the daily ceiling the balance is not read`() {
-        coEvery { accesses.tryRecord(any(), 100) } returns null
+    fun `past a limit the balance is not read`() {
+        coEvery { checks.ask(any()) } returns null
 
         assertThatThrownBy { ask("1.00") }.isInstanceOf(AccessExceededException::class.java)
         coVerify(exactly = 0) { accounts.getBalances(any()) }
+    }
+
+    @Test
+    fun `a limit reached meanwhile withholds yes and no alike`() {
+        coEvery { checks.answer(any(), any(), any()) } returns false
+
+        listOf("1.00", "100.01").forEach {
+            assertThatThrownBy { ask(it) }.isInstanceOf(AccessExceededException::class.java)
+        }
     }
 
     @Test

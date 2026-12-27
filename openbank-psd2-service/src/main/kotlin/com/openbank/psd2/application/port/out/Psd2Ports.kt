@@ -7,6 +7,7 @@ package com.openbank.psd2.application.port.out
 import com.openbank.psd2.domain.model.BookingStatus
 import com.openbank.psd2.domain.model.ObBalance
 import com.openbank.psd2.domain.model.ObTransaction
+import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -108,6 +109,25 @@ interface ConsentServiceClient {
 
 /** One AIS access a TPP makes to one resource of one consent. */
 data class AisAccess(val consentId: UUID, val tppId: String, val resource: String, val psuPresent: Boolean)
+
+/** One question about funds: does the account of this consent cover [amount]? */
+data class FundsCheck(val consentId: UUID, val tppId: String, val amount: BigDecimal)
+
+/**
+ * Durable record of the questions about funds, and their limits per consent in 24 hours: a number of
+ * questions, and a number of times "no" is said to a smaller amount than before. Both are counted and
+ * recorded in one atomic step.
+ */
+interface FundsCheckLedger {
+    /** Records the question before the balance is read. `null`: a limit is reached, do not read it. */
+    suspend fun ask(check: FundsCheck): UUID?
+
+    /**
+     * Records the answer before it is given. `false`: a limit was reached meanwhile, so give neither
+     * "yes" nor "no".
+     */
+    suspend fun answer(question: UUID, check: FundsCheck, covered: Boolean): Boolean
+}
 
 /** What a transaction-list cursor is bound to: it opens for exactly this consent, TPP and account. */
 data class AisPageOwner(val consentId: UUID, val tppId: String, val accountId: UUID)

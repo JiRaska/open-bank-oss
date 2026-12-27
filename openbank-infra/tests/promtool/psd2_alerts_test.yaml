@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: Apache-2.0
+rule_files:
+  - prometheus-rules-psd2.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "one consent at its limit fires, and the alert ends after an hour"
+    input_series:
+      - series: 'openbank_psd2_funds_confirmation_limit_reached_total{pod="psd2-0",limit="refusals"}'
+        values: "0+0x9 1+0x110"
+      - series: 'openbank_psd2_funds_confirmation_limit_reached_total{pod="psd2-0",limit="questions"}'
+        values: "0+0x120"
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: Psd2FundsConfirmationLimitReached
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: Psd2FundsConfirmationLimitReached
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: security
+              limit: refusals
+            exp_annotations:
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-psd2.md#psd2fundsconfirmationlimitreached"
+              subject_period: "continuous"
+              absence: "not-applicable:the limits hold without the metric, and a missing psd2 pod has its own alert"
+              summary: "A consent reached its limit of questions about available funds"
+              description: "The limit of refusals was reached in the last hour. The service log names the consent. Check whether its questions follow card payments or search for the balance."
+      - eval_time: 100m
+        alertname: Psd2FundsConfirmationLimitReached
+        exp_alerts: []

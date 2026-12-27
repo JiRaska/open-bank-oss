@@ -43,17 +43,18 @@ erDiagram
 - `ais_transaction_page`: kde seznam transakcí pokračuje. Kurzor platí jednou a jen pro souhlas, TPP a účet, pro které vznikl. Expirace se nastaví při otevření seznamu a kopíruje se na další stránky. `not_after` drží mimo seznam položky, které přibyly později. Pokračování není nový přístup.
 - `consent_authorisation`: jeden řádek za každou žádost třetí strany o schválení klientem, s výzvou založenou v `sca-service`. Do libovolných 24 hodin smí spadnout nejvýš tři řádky na souhlas a deset na dvojici TPP a klient; řádek se spočítá a zapíše v jedné transakci dřív, než je klient osloven, a smaže se jen tehdy, když se o schválení vůbec nepožádalo. Ztracená odpověď se počítá na dvojici TPP a klient, ne na souhlas, protože řádek pak žádný souhlas neuvádí. Samotné rozhodnutí zůstává v `sca-service`.
 - `payment_initiation`: platba, o kterou požádala TPP, uložená neměnně dřív, než je klient požádán, se stavem a s id z platební služby. Jedinečná pro TPP, produkt a id požadavku. Do libovolných 24 hodin smí spadnout nejvýš deset plateb jedné TPP, které jeden plátce neschválil.
+- `funds_check`: jeden řádek na jeden dotaz na dostupné prostředky, s dotazovanou částkou a s tím, zda byla krytá, nikdy se zůstatkem. Oba limity souhlasu za 24 hodin se spočítají a zapíšou v jedné transakci pod advisory zámkem, před čtením zůstatku a znovu před odpovědí.
 - `payment_event_outbox`: kroky těchto plateb na cestě do audit-service. Bez plátce, příjemce a částky.
 
 ## Migrace
 
-Flyway, neměnné skripty jen dopředu. `V1` až `V4` vytvořily transakční outbox, který `V5` zase odstranila (#8510); `V6__ais_access_ledger.sql` vytváří obě tabulky AIS, `V7__ais_transaction_page_expiry_index.sql` index pro mazání prošlých kurzorů místo indexu podle souhlasu a `V8__consent_authorisation.sql` třetí tabulku a `V9__payment_initiation.sql` tabulky plateb s auditní stopou a outboxem. Rollback je v hlavičce skriptu.
+Flyway, neměnné skripty jen dopředu. `V1` až `V4` vytvořily transakční outbox, který `V5` zase odstranila (#8510); `V6__ais_access_ledger.sql` vytváří obě tabulky AIS, `V7__ais_transaction_page_expiry_index.sql` index pro mazání prošlých kurzorů místo indexu podle souhlasu a `V8__consent_authorisation.sql` třetí tabulku a `V9__payment_initiation.sql` tabulky plateb s auditní stopou a outboxem. `V10__funds_check.sql` přidává dotazy na prostředky. Rollback je v hlavičce skriptu.
 
 ## Retence
 
 - **Governance retenční politika:** 5 let (`retentionPolicy: 5 years`), odráží PSD2/AML důkazní horizont pro události, které tato fasáda emituje.
 - **Žádosti o schválení** (`consent_authorisation`): rozhoduje jen posledních 24 hodin; starší řádky jsou doklad o tom, kdo koho žádal, a platí pro ně 5 let uvedených výše. Automatické mazání zatím není.
-- **Řádky přístupů:** rozhoduje jen posledních 24 hodin; starší řádky jsou doklad o přístupu a platí pro ně 5 let uvedených výše. Automatické mazání po této době zatím není. Prošlé kurzory se mažou po malých dávkách, kdykoli seznam transakcí pokračuje, pro všechny souhlasy.
+- **Řádky přístupů a dotazy na prostředky:** rozhoduje jen posledních 24 hodin; starší řádky jsou doklad o přístupu a platí pro ně 5 let uvedených výše. Automatické mazání po této době zatím není. Prošlé kurzory se mažou po malých dávkách, kdykoli seznam transakcí pokračuje, pro všechny souhlasy.
 
 ## Zpracování PII
 

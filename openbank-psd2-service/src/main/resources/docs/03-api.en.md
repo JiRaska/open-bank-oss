@@ -139,7 +139,7 @@ An unknown `product` value ⇒ `404`.
 
 ## Confirmation of funds
 
-`POST /v1/funds-confirmations` with a `Consent-ID` answers `{ "fundsAvailable": true|false }` for one account and amount. It needs the role `PIISP` and its own consent, created at `POST /v2/consents/confirmation-of-funds` and approved by the PSU in the bank's app. That consent opens no account information. Nothing is reserved. One consent allows 100 questions in 24 hours. The answer uses the available balance and does not count an arranged overdraft.
+`POST /v1/funds-confirmations` with a `Consent-ID` answers `{ "fundsAvailable": true|false }` for one account and amount. It needs the role `PIISP` and its own consent, created at `POST /v2/consents/confirmation-of-funds` and approved by the PSU in the bank's app. That consent opens no account information. Nothing is reserved. The questions of one consent are limited in 24 hours: by default 30, and three times "no" to a smaller amount than before. After that the answer is `429` for any amount. The answer uses the available balance and does not count an arranged overdraft.
 
 ## Sandbox
 

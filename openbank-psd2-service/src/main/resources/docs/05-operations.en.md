@@ -44,6 +44,8 @@ Management interface is enabled on a separate port (`quarkus.management.port=808
 | `OPENBANK_PSD2_PAYMENT_INITIATION_ENABLED` | `false` | payment initiation by third parties; only `true` switches it on. While off, a new payment answers `503`, nothing is sent to a payment service, and account information and consents work. Precondition: customer payment limits apply to these payments |
 | `OPENBANK_PSD2_SEPA_INITIATION_ENABLED` | `false` | needed besides the switch above for `sepa-credit-transfers` and `instant-sepa-credit-transfers`; only `true` switches it on. Preconditions: the SEPA payment services can route a payment without the creditor bank's BIC, or psd2 supplies it; both services have a TLS listener, and the deployment sets `SEPA_PAYMENT_SERVICE_URL` and `SEPA_INSTANT_SERVICE_URL` to it |
 | `OPENBANK_PSD2_FUNDS_CONFIRMATION_ENABLED` | `false` | confirmation of funds for card issuers; only `true` switches it on. While off, a question and a new consent for it answer `503`. Precondition: the app explains this kind of consent to the customer |
+| `OPENBANK_PSD2_FUNDS_MAX_QUESTIONS` | `30` | per consent in 24 hours: questions about funds (1 to 100); any other value stops the start |
+| `OPENBANK_PSD2_FUNDS_MAX_NARROWING_REFUSALS` | `3` | per consent in 24 hours: answers "no" to a smaller amount than before (1 to 10); any other value stops the start |
 | `openbank.rate-limit.max-concurrent-requests` | `100` | concurrency cap |
 | `openbank.outbox.poll-interval` / `initial-delay` | `5s` / `5s` | outbox dispatcher cadence |
 | `BUILD_TIME` / `GIT_COMMIT` | `unknown` | build provenance surfaced in `/api/v1/info` |

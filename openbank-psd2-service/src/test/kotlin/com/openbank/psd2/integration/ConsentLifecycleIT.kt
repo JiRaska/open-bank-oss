@@ -9,8 +9,11 @@ import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.testing.containers.PostgresRedisTestResource
 import com.openbank.psd2.application.port.out.ApprovalRequest
 import com.openbank.psd2.application.port.out.ConsentAuthorisationStore
+import com.openbank.psd2.application.port.out.FundsCheck
+import com.openbank.psd2.application.port.out.FundsCheckLedger
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
 import io.quarkus.test.common.ResourceArg
@@ -28,7 +31,9 @@ import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import java.math.BigDecimal
 import java.net.InetSocketAddress
+import java.util.Locale
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -58,10 +63,17 @@ class ConsentLifecycleIT {
     @Inject
     lateinit var authorisations: ConsentAuthorisationStore
 
+    @Inject
+    lateinit var checks: FundsCheckLedger
+
+    @Inject
+    lateinit var registry: MeterRegistry
+
     @BeforeEach
     fun fresh() {
         STATE.clear()
         execute("DELETE FROM consent_authorisation")
+        execute("DELETE FROM funds_check")
     }
 
     @Test
@@ -184,6 +196,104 @@ class ConsentLifecycleIT {
 
         confirm(id, "1.00").then().statusCode(401)
         request().get("/v2/consents/confirmation-of-funds/$id/status").then().statusCode(401)
+    }
+
+    @Test
+    fun `a search for the balance is stopped before it finds it`() {
+        val id = fundsConsent()
+        val reachedBefore = limitReached("refusals")
+        var low = 0.0
+        var high = 1000.0
+        var questions = 0
+        while (questions < 30) {
+            val middle = (low + high) / 2
+            val response = confirm(id, "%.2f".format(Locale.ROOT, middle))
+            if (response.statusCode == 429) break
+            questions++
+            val covered = response.then().statusCode(200).extract().path<Boolean>("fundsAvailable")
+            if (covered) low = middle else high = middle
+        }
+
+        // 500, 250 and 125 are refused; 62.50 would be covered and is not answered any more.
+        assertThat(questions).isEqualTo(3)
+        assertThat(high - low).isEqualTo(125.0)
+        assertThat(limitReached("refusals")).isEqualTo(reachedBefore + 1)
+        // A smaller, an equal and a larger amount get one and the same answer.
+        val answers = listOf("1.00", "125.00", "900.00")
+            .map { confirm(id, it).then().statusCode(429).extract().asString() }
+        assertThat(answers.toSet()).hasSize(1)
+
+        execute("UPDATE funds_check SET asked_at = asked_at - INTERVAL '25 hours'")
+        confirm(id, "1.00").then().statusCode(200)
+    }
+
+    @Test
+    fun `ordinary card payments are not stopped`() {
+        val id = fundsConsent()
+        val covered = listOf("4.90", "62.00", "100.50", "12.30", "89.00", "35.50", "7.00", "99.90", "18.20", "55.00")
+        (covered + covered).forEach { confirm(id, it).then().statusCode(200).body("fundsAvailable", equalTo(true)) }
+        // A declined payment is tried again, then a larger one, then a smaller one, then one that fits.
+        listOf("300.00", "300.00", "300.00", "450.00", "180.00", "180.00").forEach {
+            confirm(id, it).then().statusCode(200).body("fundsAvailable", equalTo(false))
+        }
+        confirm(id, "95.00").then().statusCode(200).body("fundsAvailable", equalTo(true))
+    }
+
+    @Test
+    fun `both limits give the same answer`() {
+        val asked = fundsConsent()
+        repeat(30) { confirm(asked, "1.00").then().statusCode(200) }
+        val tooMany = confirm(asked, "1.00").then().statusCode(429)
+            .body("tppMessages[0].code", equalTo("ACCESS_EXCEEDED")).extract().asString()
+
+        execute("DELETE FROM funds_check")
+        listOf("400.00", "300.00", "200.00").forEach { confirm(asked, it).then().statusCode(200) }
+        assertThat(confirm(asked, "1.00").then().statusCode(429).extract().asString()).isEqualTo(tooMany)
+    }
+
+    @Test
+    fun `simultaneous questions share both limits`(): Unit = runBlocking {
+        val check = FundsCheck(UUID.randomUUID(), TPP, BigDecimal.ONE)
+        val asked = (1..60).map { async(Dispatchers.IO) { checks.ask(check) } }.awaitAll()
+        assertThat(asked.filterNotNull()).hasSize(30)
+        assertThat(checks.ask(check.copy(consentId = UUID.randomUUID()))).isNotNull()
+
+        // Ten questions pass before any is answered; each "no" is smaller than the one before.
+        val other = check.copy(consentId = UUID.randomUUID())
+        val open = (10 downTo 1).map { other.copy(amount = BigDecimal(it)) }.map { it to checks.ask(it)!! }
+        val given = open.map { (question, id) -> checks.answer(id, question, covered = false) }
+        assertThat(given).isEqualTo(List(3) { true } + List(7) { false })
+        assertThat(checks.answer(open.last().second, open.last().first, covered = true)).isFalse()
+
+        // The same, answered at once: never more than three of them count as smaller than all before.
+        val third = check.copy(consentId = UUID.randomUUID())
+        val pending = (10 downTo 1).map { third.copy(amount = BigDecimal(it)) }.map { it to checks.ask(it)!! }
+        pending.map { (question, id) ->
+            async(Dispatchers.IO) { checks.answer(id, question, covered = false) }
+        }.awaitAll()
+        assertThat(narrowing(third.consentId)).isBetween(1, 3)
+    }
+
+    private fun fundsConsent(): String {
+        val created = request().contentType("application/json").body("""{"account":{"iban":"$IBAN"}}""")
+            .post("/v2/consents/confirmation-of-funds").then().statusCode(201).extract().jsonPath()
+        STATE["challenge.decision"] = "APPROVED"
+        request().get(created.getString("_links.status.href")).then().statusCode(200)
+            .body("consentStatus", equalTo("valid"))
+        return created.getString("consentId")
+    }
+
+    private fun limitReached(limit: String): Double =
+        registry.get("openbank.psd2.funds.confirmation.limit.reached").tag("limit", limit).counter().count()
+
+    private fun narrowing(consentId: UUID): Int = dataSource.connection.use { connection ->
+        connection.prepareStatement("SELECT count(*) FROM funds_check WHERE consent_id = ? AND narrowing").use {
+            it.setObject(1, consentId)
+            it.executeQuery().use { rows ->
+                rows.next()
+                rows.getInt(1)
+            }
+        }
     }
 
     private fun confirm(consentId: String, amount: String) = request().header("Consent-ID", consentId)

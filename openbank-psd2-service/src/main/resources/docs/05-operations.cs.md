@@ -44,6 +44,8 @@ Management rozhraní je zapnuté na samostatném portu (`quarkus.management.port
 | `OPENBANK_PSD2_PAYMENT_INITIATION_ENABLED` | `false` | iniciace plateb třetími stranami; zapne ji jen hodnota `true`. Ve vypnutém stavu nová platba vrací `503`, platební službě se nic neposílá a informace o účtu i souhlasy fungují. Podmínka zapnutí: na tyto platby se vztahují zákaznické platební limity |
 | `OPENBANK_PSD2_SEPA_INITIATION_ENABLED` | `false` | vedle přepínače výše je nutný pro `sepa-credit-transfers` a `instant-sepa-credit-transfers`; zapne ho jen hodnota `true`. Podmínky zapnutí: platební služby SEPA umějí směrovat platbu bez BIC banky příjemce, nebo ho psd2 dodá; obě služby mají TLS listener a nasazení na něj nastaví `SEPA_PAYMENT_SERVICE_URL` a `SEPA_INSTANT_SERVICE_URL` |
 | `OPENBANK_PSD2_FUNDS_CONFIRMATION_ENABLED` | `false` | potvrzení dostupnosti prostředků pro vydavatele karet; zapne ho jen hodnota `true`. Ve vypnutém stavu dotaz i nový souhlas vrací `503`. Podmínka zapnutí: aplikace klientovi tento druh souhlasu vysvětlí |
+| `OPENBANK_PSD2_FUNDS_MAX_QUESTIONS` | `30` | na souhlas za 24 hodin: dotazy na prostředky (1 až 100); jiná hodnota zastaví start |
+| `OPENBANK_PSD2_FUNDS_MAX_NARROWING_REFUSALS` | `3` | na souhlas za 24 hodin: odpovědi „ne“ na nižší částku než dřív (1 až 10); jiná hodnota zastaví start |
 | `openbank.rate-limit.max-concurrent-requests` | `100` | strop souběhu |
 | `openbank.outbox.poll-interval` / `initial-delay` | `5s` / `5s` | kadence dispatcheru outboxu |
 | `BUILD_TIME` / `GIT_COMMIT` | `unknown` | build provenance vystavená na `/api/v1/info` |

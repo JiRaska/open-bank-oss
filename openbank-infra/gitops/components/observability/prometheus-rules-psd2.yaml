@@ -1,0 +1,25 @@
+# psd2-service. Fed by PgFundsCheckLedger: openbank_psd2_funds_confirmation_limit_reached_total{limit}, one increment
+# when a consent uses up a limit. Both series exist from the start of the pod at 0, so the first increment is seen.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: openbank-psd2-alerts
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: observability
+spec:
+  groups:
+    - name: openbank.psd2
+      rules:
+        - alert: Psd2FundsConfirmationLimitReached
+          expr: sum by (limit) (increase(openbank_psd2_funds_confirmation_limit_reached_total[1h])) > 0
+          for: 1m
+          labels:
+            severity: warning
+            team: security
+          annotations:
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-psd2.md#psd2fundsconfirmationlimitreached
+            subject_period: "continuous"
+            absence: "not-applicable:the limits hold without the metric, and a missing psd2 pod has its own alert"
+            summary: "A consent reached its limit of questions about available funds"
+            description: "The limit of {{ $labels.limit }} was reached in the last hour. The service log names the consent. Check whether its questions follow card payments or search for the balance."
