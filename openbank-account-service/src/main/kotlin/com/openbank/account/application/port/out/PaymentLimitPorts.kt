@@ -4,6 +4,7 @@
 
 package com.openbank.account.application.port.out
 
+import com.openbank.account.application.port.`in`.PaymentLimitReservationKey
 import com.openbank.account.domain.model.PaymentLimitRefusal
 import com.openbank.account.domain.model.PaymentLimitReservation
 import com.openbank.account.domain.model.PaymentLimitReservationState
@@ -11,7 +12,6 @@ import com.openbank.account.domain.model.PaymentLimits
 import com.openbank.libs.domain.money.CurrencyCode
 import com.openbank.libs.domain.money.Money
 import java.time.Instant
-import java.util.UUID
 
 sealed interface PaymentLimitReserveOutcome {
     data class Created(val reservation: PaymentLimitReservation) : PaymentLimitReserveOutcome
@@ -36,12 +36,11 @@ interface PaymentLimitReservationRepository {
         decide: (accountCurrency: CurrencyCode, usedToday: Money) -> PaymentLimitRefusal?,
     ): PaymentLimitReserveOutcome
 
-    suspend fun find(accountId: UUID, paymentId: UUID): PaymentLimitReservation?
+    suspend fun find(key: PaymentLimitReservationKey): PaymentLimitReservation?
 
     /** Moves a RESERVED row to [target]. False when no row was RESERVED any more. */
     suspend fun settle(
-        accountId: UUID,
-        paymentId: UUID,
+        key: PaymentLimitReservationKey,
         target: PaymentLimitReservationState,
         settledAt: Instant,
     ): Boolean

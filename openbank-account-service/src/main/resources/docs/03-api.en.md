@@ -266,3 +266,6 @@ The bank's default limits come from `openbank.account.payment-limits.defaults`, 
 `CURRENCY:perPayment:perDay` and separated by commas. There is no built-in amount. A currency without an
 entry answers 503, and a malformed value stops the service from starting. All accounts in a currency
 have the same limits, business accounts included.
+
+These limits are one value per currency for the whole bank, for now. ADR-0374 plans to take them from the
+product catalogue, per product.

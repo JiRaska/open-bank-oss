@@ -30,25 +30,30 @@ data class PaymentLimits(val perPayment: Money, val perDay: Money) {
  * Part of an account's daily limit held by one payment (ADR-0374 D5).
  *
  * [paymentId] is the key: one payment holds at most one reservation. [reservedAt] decides which day
- * the amount counts towards, whenever the payment is confirmed.
+ * the amount counts towards, whenever the payment is confirmed. [reservedBy] is the payment rail's own
+ * identity: the row says who reserved, and only that rail can settle.
  */
 data class PaymentLimitReservation(
     val paymentId: UUID,
     val accountId: UUID,
     val amount: Money,
+    val reservedBy: String,
     val state: PaymentLimitReservationState = PaymentLimitReservationState.RESERVED,
     val reservedAt: Instant,
     val settledAt: Instant? = null,
 ) {
     init {
         require(amount.isPositive()) { "a reserved amount must be positive" }
+        require(reservedBy.isNotBlank()) { "a reservation names the rail that made it" }
         require((state == PaymentLimitReservationState.RESERVED) == (settledAt == null)) {
             "settledAt is set exactly when the reservation has left RESERVED (is $state)"
         }
     }
 
-    fun isSamePayment(other: PaymentLimitReservation): Boolean =
-        paymentId == other.paymentId && accountId == other.accountId && amount == other.amount
+    fun isSamePayment(other: PaymentLimitReservation): Boolean = paymentId == other.paymentId &&
+        accountId == other.accountId &&
+        amount == other.amount &&
+        reservedBy == other.reservedBy
 }
 
 enum class PaymentLimitRefusal {

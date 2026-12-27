@@ -243,3 +243,6 @@ Výchozí limity banky určuje `openbank.account.payment-limits.defaults` ve tva
 `MĚNA:naPlatbu:naDen`, položky oddělují čárky. Žádná částka není zabudovaná. Měna bez položky odpoví 503
 a chybně zapsaná hodnota zabrání startu služby. Všechny účty v dané měně mají stejné limity, včetně
 firemních.
+
+Limity jsou zatím jedna hodnota na měnu pro celou banku. ADR-0374 počítá s tím, že se budou brát
+z katalogu produktů podle produktu.

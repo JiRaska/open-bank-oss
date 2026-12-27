@@ -34,6 +34,9 @@ class PaymentLimitReservationEntity {
     @Column(name = "currency", nullable = false, updatable = false, length = 3)
     lateinit var currency: String
 
+    @Column(name = "reserved_by", nullable = false, updatable = false, length = 255)
+    lateinit var reservedBy: String
+
     @Enumerated(EnumType.STRING)
     @Column(name = "state", nullable = false, length = 20)
     lateinit var state: PaymentLimitReservationState
@@ -48,6 +51,7 @@ class PaymentLimitReservationEntity {
         paymentId = paymentId,
         accountId = accountId,
         amount = Money.of(amount, currency),
+        reservedBy = reservedBy,
         state = state,
         reservedAt = reservedAt,
         settledAt = settledAt,
@@ -58,6 +62,7 @@ class PaymentLimitReservationEntity {
             paymentId = reservation.paymentId
             accountId = reservation.accountId
             amount = reservation.amount.amount
+            reservedBy = reservation.reservedBy
             currency = reservation.amount.currency.code
             state = reservation.state
             reservedAt = reservation.reservedAt

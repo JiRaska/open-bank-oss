@@ -10,7 +10,11 @@ import com.openbank.account.domain.model.PaymentLimitReservation
 import com.openbank.libs.domain.money.Money
 import java.util.UUID
 
-data class ReservePaymentLimitCommand(val accountId: UUID, val paymentId: UUID, val amount: Money)
+/** [rail] is the caller's verified identity, never a value from the request. */
+data class ReservePaymentLimitCommand(val accountId: UUID, val paymentId: UUID, val amount: Money, val rail: String)
+
+/** Which reservation to settle. One made by another rail is not found. */
+data class PaymentLimitReservationKey(val accountId: UUID, val paymentId: UUID, val rail: String)
 
 /** [replayed] is true when the payment already held this reservation. */
 data class ReservedPaymentLimit(val reservation: PaymentLimitReservation, val replayed: Boolean)
@@ -19,8 +23,8 @@ interface PaymentLimitUseCase {
     suspend fun reserve(command: ReservePaymentLimitCommand): ReservedPaymentLimit
 
     /** The payment was accepted: the amount stays used. */
-    suspend fun confirm(accountId: UUID, paymentId: UUID): PaymentLimitReservation
+    suspend fun confirm(key: PaymentLimitReservationKey): PaymentLimitReservation
 
     /** The payment definitely did not happen: the amount is given back. */
-    suspend fun release(accountId: UUID, paymentId: UUID): PaymentLimitReservation
+    suspend fun release(key: PaymentLimitReservationKey): PaymentLimitReservation
 }
