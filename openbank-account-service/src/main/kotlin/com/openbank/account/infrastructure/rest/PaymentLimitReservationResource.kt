@@ -14,6 +14,7 @@ import com.openbank.libs.security.Roles
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
 import jakarta.ws.rs.Consumes
+import jakarta.ws.rs.HeaderParam
 import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
@@ -41,9 +42,14 @@ class PaymentLimitReservationResource(
     @Consumes(MediaType.APPLICATION_JSON)
     @Authorize(action = "account.paymentLimit.reserve", resource = "#accountId")
     @Operation(summary = "Reserve a payment's amount against the account's limits")
-    suspend fun reserve(@PathParam("accountId") accountId: UUID, request: ReservePaymentLimitRequest?): Response {
+    suspend fun reserve(
+        @PathParam("accountId") accountId: UUID,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+        request: ReservePaymentLimitRequest?,
+    ): Response {
         requireNotNull(request) { "request body is required" }
         val paymentId = requireNotNull(request.paymentId) { "paymentId is required" }
+        requirePaymentKey(paymentId, idempotencyKey)
         val amount = requireNotNull(request.amount) { "amount is required" }
         val currency = requireNotNull(request.currency) { "currency is required" }
         require(amount.signum() > 0) { "amount must be positive" }
@@ -68,8 +74,9 @@ class PaymentLimitReservationResource(
     suspend fun confirm(
         @PathParam("accountId") accountId: UUID,
         @PathParam("paymentId") paymentId: UUID,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
     ): PaymentLimitReservationResponse =
-        PaymentLimitReservationResponse.from(paymentLimits.confirm(key(accountId, paymentId)))
+        PaymentLimitReservationResponse.from(paymentLimits.confirm(key(accountId, paymentId, idempotencyKey)))
 
     @POST
     @Path("/{paymentId}/release")
@@ -78,11 +85,18 @@ class PaymentLimitReservationResource(
     suspend fun release(
         @PathParam("accountId") accountId: UUID,
         @PathParam("paymentId") paymentId: UUID,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
     ): PaymentLimitReservationResponse =
-        PaymentLimitReservationResponse.from(paymentLimits.release(key(accountId, paymentId)))
+        PaymentLimitReservationResponse.from(paymentLimits.release(key(accountId, paymentId, idempotencyKey)))
 
-    private fun key(accountId: UUID, paymentId: UUID) =
-        PaymentLimitReservationKey(accountId, paymentId, rail = identity.principal.name)
+    private fun key(accountId: UUID, paymentId: UUID, idempotencyKey: String?): PaymentLimitReservationKey {
+        requirePaymentKey(paymentId, idempotencyKey)
+        return PaymentLimitReservationKey(accountId, paymentId, rail = identity.principal.name)
+    }
+
+    private fun requirePaymentKey(paymentId: UUID, idempotencyKey: String?) {
+        require(idempotencyKey == paymentId.toString()) { "Idempotency-Key must equal the paymentId" }
+    }
 }
 
 data class ReservePaymentLimitRequest(val paymentId: UUID?, val amount: BigDecimal?, val currency: String?)

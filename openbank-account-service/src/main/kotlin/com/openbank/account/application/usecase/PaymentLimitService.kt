@@ -17,14 +17,34 @@ import com.openbank.account.domain.model.PaymentLimitPolicy
 import com.openbank.account.domain.model.PaymentLimitRefusal
 import com.openbank.account.domain.model.PaymentLimitReservation
 import com.openbank.account.domain.model.PaymentLimitReservationState
+import com.openbank.libs.domain.error.DomainException
+import com.openbank.libs.domain.error.ErrorCategory
+import com.openbank.libs.domain.error.ErrorCode
 import com.openbank.libs.domain.error.ResourceConflictException
 import com.openbank.libs.domain.error.ResourceNotFoundException
 import jakarta.enterprise.context.ApplicationScoped
 import java.time.Clock
 import java.time.temporal.ChronoUnit
 
-class PaymentLimitRefusedException(val refusal: PaymentLimitRefusal) :
-    RuntimeException("payment does not fit the account's limits: $refusal")
+enum class PaymentLimitErrorCode(override val category: ErrorCategory, override val title: String) : ErrorCode {
+    PAYMENT_LIMIT_PER_PAYMENT(ErrorCategory.RULE_VIOLATION, "The payment is over the per-payment limit"),
+    PAYMENT_LIMIT_PER_DAY(ErrorCategory.RULE_VIOLATION, "The payment is over the daily limit"),
+    PAYMENT_LIMIT_CURRENCY(ErrorCategory.RULE_VIOLATION, "The payment is not in the account's currency"),
+    PAYMENT_LIMIT_NOT_CONFIGURED(ErrorCategory.UNAVAILABLE, "No payment limits are set for this currency"),
+    ;
+
+    override val code: String get() = name
+}
+
+private fun PaymentLimitRefusal.wireError(): PaymentLimitErrorCode = when (this) {
+    PaymentLimitRefusal.PER_PAYMENT -> PaymentLimitErrorCode.PAYMENT_LIMIT_PER_PAYMENT
+    PaymentLimitRefusal.PER_DAY -> PaymentLimitErrorCode.PAYMENT_LIMIT_PER_DAY
+    PaymentLimitRefusal.CURRENCY_MISMATCH -> PaymentLimitErrorCode.PAYMENT_LIMIT_CURRENCY
+    PaymentLimitRefusal.NOT_CONFIGURED -> PaymentLimitErrorCode.PAYMENT_LIMIT_NOT_CONFIGURED
+}
+
+class PaymentLimitRefusedException(reason: PaymentLimitErrorCode) :
+    DomainException(reason.category, reason, reason.title)
 
 class PaymentLimitReservationNotFoundException :
     ResourceNotFoundException("No limit reservation for this payment", "PAYMENT_LIMIT_RESERVATION_NOT_FOUND")
@@ -59,7 +79,7 @@ class PaymentLimitService(
             is PaymentLimitReserveOutcome.Existing -> replay(candidate, outcome.reservation)
             is PaymentLimitReserveOutcome.Refused -> {
                 metrics.record(outcome.refusal.asResult())
-                throw PaymentLimitRefusedException(outcome.refusal)
+                throw PaymentLimitRefusedException(outcome.refusal.wireError())
             }
             PaymentLimitReserveOutcome.AccountNotFound ->
                 throw AccountNotFoundException("Account not found: ${command.accountId}")

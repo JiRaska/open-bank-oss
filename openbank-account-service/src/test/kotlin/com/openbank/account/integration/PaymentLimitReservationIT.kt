@@ -33,6 +33,22 @@ import java.util.concurrent.TimeUnit
 class PaymentLimitReservationIT {
 
     @Test
+    fun `missing or mismatched keys never reserve or settle money`() {
+        val account = openAccount()
+        val payment = UUID.randomUUID()
+        val path = "/api/v1/accounts/$account/payment-limit-reservations"
+        val body = """{"paymentId":"$payment","amount":10,"currency":"CZK"}"""
+        RestAssured.given().contentType("application/json").body(body).post(path).then().statusCode(400)
+        RestAssured.given().contentType("application/json").header("Idempotency-Key", UUID.randomUUID().toString())
+            .body(body).post(path).then().statusCode(400)
+        assertThat(reserve(account, payment, "10.00").statusCode).isEqualTo(201)
+        RestAssured.given().post("$path/$payment/release").then().statusCode(400)
+        RestAssured.given().header("Idempotency-Key", UUID.randomUUID().toString())
+            .post("$path/$payment/confirm").then().statusCode(400)
+        assertThat(settle(account, payment, "release").statusCode).isEqualTo(200)
+    }
+
+    @Test
     fun `racing reservations that only fit one at a time do not all succeed`() {
         val account = openAccount()
         val statuses = race(CALLERS) { reserve(account, UUID.randomUUID(), "3000.00").statusCode }
@@ -167,11 +183,13 @@ class PaymentLimitReservationIT {
     private fun reserve(account: UUID, payment: UUID, amount: String, currency: String = "CZK"): Response =
         RestAssured.given()
             .contentType("application/json")
+            .header("Idempotency-Key", payment.toString())
             .body("""{"paymentId":"$payment","amount":$amount,"currency":"$currency"}""")
             .post("/api/v1/accounts/$account/payment-limit-reservations")
 
-    private fun settle(account: UUID, payment: UUID, how: String): Response =
-        RestAssured.given().post("/api/v1/accounts/$account/payment-limit-reservations/$payment/$how")
+    private fun settle(account: UUID, payment: UUID, how: String): Response = RestAssured.given()
+        .header("Idempotency-Key", payment.toString())
+        .post("/api/v1/accounts/$account/payment-limit-reservations/$payment/$how")
 
     private fun assertCode(response: Response, status: Int, code: String) {
         assertThat(response.statusCode).describedAs(response.body.asString()).isEqualTo(status)
