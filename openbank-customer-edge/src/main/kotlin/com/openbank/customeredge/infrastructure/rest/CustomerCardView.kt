@@ -39,8 +39,10 @@ internal object CustomerCardView {
     fun of(mapper: ObjectMapper, response: Response, delegate: Boolean = false): Response {
         val shown = CustomerRestrictionView.of(mapper, response)
         if (shown.statusInfo.family != Response.Status.Family.SUCCESSFUL) return shown
-        val body = (shown.entity as? String)?.takeIf { it.isNotBlank() } ?: return shown
-        val node = mapper.readTree(body)
+        val body = (shown.entity as? String)?.takeIf { it.isNotBlank() }
+            ?: return Response.fromResponse(shown).entity("{}").build()
+        val node = runCatching { mapper.readTree(body) }.getOrNull()
+            ?: return Response.fromResponse(shown).entity("{}").build()
         val cards: JsonNode = if (node.isArray) {
             mapper.createArrayNode().addAll(node.filterIsInstance<ObjectNode>().map { project(it, delegate) })
         } else {

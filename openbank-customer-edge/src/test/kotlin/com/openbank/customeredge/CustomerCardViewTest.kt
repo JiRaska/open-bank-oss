@@ -147,6 +147,16 @@ class CustomerCardViewTest {
         assertThat(shown.path("closedReason").isNull).isTrue()
     }
 
+    @Test
+    fun `nested card fields and structured entities cannot disclose internal data`() {
+        val shown = view("""{"id":"card-1","status":{"review":"internal-marker"},"currency":"EUR"}""")
+        assertThat(shown.path("id").asText()).isEqualTo("card-1")
+        assertThat(shown.path("currency").asText()).isEqualTo("EUR")
+        assertThat(shown.has("status")).isFalse()
+        val structured = CustomerCardView.of(mapper, Response.ok(mapOf("status" to "internal-marker")).build())
+        assertThat(structured.entity).isEqualTo("{}")
+    }
+
     private fun view(json: String) =
         mapper.readTree(CustomerCardView.of(mapper, Response.ok(json).build()).entity as String)
 

@@ -6,6 +6,7 @@ package com.openbank.customeredge
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.customeredge.infrastructure.rest.CustomerEdgeResource
+import com.openbank.customeredge.infrastructure.rest.CustomerVerificationView
 import com.openbank.customeredge.infrastructure.rest.UpstreamClient
 import com.openbank.customeredge.infrastructure.rest.inMemoryPaymentSessionStore
 import io.mockk.every
@@ -170,6 +171,19 @@ class CustomerVerificationViewTest {
 
         assertThat(answers.map { it.status to it.entity }.toSet())
             .containsExactly(503 to """{"error":"verification state unavailable"}""")
+    }
+
+    @Test
+    fun `profile drops nested values under scalar fields including address lines`() {
+        val body = """{"status":"ACTIVE","legalName":{"review":"internal-marker"},
+            "address":{"line1":{"review":"internal-marker"},"city":"Prague","line2":["internal-marker"]}}"""
+        val response = CustomerVerificationView.profile(mapper, Response.ok(body).build())
+        val shown = mapper.readTree(response.entity as String)
+        assertThat(shown.path("status").asText()).isEqualTo("ACTIVE")
+        assertThat(shown.path("address").path("city").asText()).isEqualTo("Prague")
+        assertThat(shown.toString()).doesNotContain("internal-marker")
+        val structured = CustomerVerificationView.profile(mapper, Response.ok(mapOf("status" to "internal-marker")).build())
+        assertThat(structured.entity).isEqualTo("{}")
     }
 
     private fun profile(status: String, kyc: String, extra: String): String {

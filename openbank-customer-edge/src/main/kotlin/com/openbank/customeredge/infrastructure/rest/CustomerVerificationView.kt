@@ -67,11 +67,18 @@ internal object CustomerVerificationView {
     /** The party record as its owner sees it, with the same status and headers. */
     fun profile(mapper: ObjectMapper, response: Response): Response {
         if (response.statusInfo.family != Response.Status.Family.SUCCESSFUL) return response
-        val body = (response.entity as? String)?.takeIf { it.isNotBlank() } ?: return response
+        val body = (response.entity as? String)?.takeIf { it.isNotBlank() }
+            ?: return Response.fromResponse(response).entity("{}").build()
         val party = runCatching { mapper.readTree(body) }.getOrNull() as? ObjectNode
             ?: return Response.fromResponse(response).entity("{}").build()
         party.retain(PROFILE_FIELDS)
-        party.get("address")?.let { (it as? ObjectNode)?.retain(ADDRESS_FIELDS) ?: party.putNull("address") }
+        party.get("address")?.let {
+            (it as? ObjectNode)?.let { address ->
+                address.retain(ADDRESS_FIELDS)
+                address.removeContainers()
+            } ?: party.putNull("address")
+        }
+        party.removeContainers(except = "address")
         party.text("kycStatus")?.let { raw ->
             party.put("kycStatus", kycStatus(party.text("status"), raw))
         }
@@ -89,6 +96,11 @@ internal object CustomerVerificationView {
         party == ACTIVE -> APPROVED
         party != SUSPENDED && kyc == EXPIRED -> EXPIRED
         else -> IN_PROGRESS
+    }
+
+    /** Only the address may contain an object, and its own fields must be scalar. */
+    private fun ObjectNode.removeContainers(except: String? = null) {
+        properties().filter { it.key != except && it.value.isContainerNode }.map { it.key }.forEach { remove(it) }
     }
 
     private fun JsonNode.text(field: String): String? = get(field)?.takeIf { it.isTextual }?.asText()
