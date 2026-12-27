@@ -338,6 +338,28 @@ guarded_rerun() { # guarded_rerun [--failed]
         decide skipped-stale-pr-head "the PR advanced or this run already has another attempt; an old rerun could cancel current CI"
         return 10
       fi
+      # Same head, newer run: `ready_for_review` starts a second run of the workflow on an unchanged
+      # SHA and cancels the draft's run. Re-running the old one would cancel the live run through the
+      # shared concurrency group and replay the old draft payload, so the SHA check above is not enough.
+      local workflow_id run_number same_head newer
+      workflow_id="$(jq -r '.workflow_id // 0' <<< "${detail}")" || return 1
+      run_number="$(jq -r '.run_number // 0' <<< "${detail}")" || return 1
+      same_head="$(with_retry "same-head runs API" gh_ api -X GET "repos/${GITHUB_REPOSITORY}/actions/runs" -f "head_sha=${run_sha}" -f "event=${event}" -f per_page=100)" || return 1
+      newer="$(jq -r --argjson wf "${workflow_id}" --argjson nr "${run_number}" '
+        if $wf <= 0 or $nr <= 0 or (.workflow_runs | type) != "array" or (.total_count | type) != "number"
+           or .total_count > (.workflow_runs | length)
+        then "unknown" else [.workflow_runs[] | select(.workflow_id == $wf and .run_number > $nr)] | length end
+        ' <<< "${same_head}")" || return 1
+      if [[ ! "${newer}" =~ ^[0-9]+$ ]]; then
+        echo "::error title=spot-kill auto-retry::Cannot tell whether a newer run exists for ${RUN_URL:-${RUN_ID}}; refusing to rerun." >&2
+        decide newer-run-undetermined "the same-head run list was unreadable or incomplete"
+        return 1
+      fi
+      if [ "${newer}" -gt 0 ]; then
+        echo "::notice title=spot-kill auto-retry::NOT re-running ${RUN_URL:-${RUN_ID}} — a newer run of this workflow exists for the same head."
+        decide skipped-newer-run-same-head "a newer run covers this head; re-running the old one could cancel it"
+        return 10
+      fi
       ;;
     push|workflow_dispatch) ;;
     *)
@@ -837,8 +859,18 @@ FIX
  "pull_requests":[{"number":9971,"head":{"sha":"a01b680e0be85051435023b0adc2cce8830d23e8"}}]}
 FIX
   cat > "${tmp}/current-pr.json" <<'FIX'
-{"event":"pull_request","head_sha":"a01b680e0be85051435023b0adc2cce8830d23e8","run_attempt":1,
+{"event":"pull_request","head_sha":"a01b680e0be85051435023b0adc2cce8830d23e8","run_attempt":1,"workflow_id":7,"run_number":50,
  "pull_requests":[{"number":9971,"head":{"sha":"a01b680e0be85051435023b0adc2cce8830d23e8"}}]}
+FIX
+  # Same head: this run itself, an older run, and another workflow's higher-numbered run.
+  cat > "${tmp}/same-head-only-old.json" <<'FIX'
+{"total_count":3,"workflow_runs":[{"workflow_id":7,"run_number":50},{"workflow_id":7,"run_number":49},{"workflow_id":8,"run_number":99}]}
+FIX
+  cat > "${tmp}/same-head-newer.json" <<'FIX'
+{"total_count":2,"workflow_runs":[{"workflow_id":7,"run_number":51},{"workflow_id":7,"run_number":50}]}
+FIX
+  cat > "${tmp}/same-head-truncated.json" <<'FIX'
+{"total_count":2,"workflow_runs":[{"workflow_id":7,"run_number":50}]}
 FIX
   cat > "${tmp}/unknown-pr.json" <<'FIX'
 {"event":"pull_request","head_sha":"a01b680e0be85051435023b0adc2cce8830d23e8","run_attempt":1,"pull_requests":[]}
@@ -1052,7 +1084,11 @@ FIX
   SUPERSEDED_BY=malformed WANT_CALLS=1 WANT_DECISION=skipped-queue-cancel \
     case_ "unproven stale head still reads the original job inventory" cancelled 0 0 "0|@queue-cancel"
   case_ "stale PR head cannot cancel current CI" cancelled 0 0 "0|@reclaim" "0|@raw:stale-pr" "0|@raw:stale-pr-head"
-  WANT_CALLS=4 case_ "current PR head may retry a genuine reclaim" cancelled 0 1 "0|@reclaim" "0|@raw:current-pr" "0|@raw:stale-pr-head" "0|ok"
+  WANT_CALLS=5 case_ "current PR head may retry a genuine reclaim" cancelled 0 1 "0|@reclaim" "0|@raw:current-pr" "0|@raw:stale-pr-head" "0|@raw:same-head-only-old" "0|ok"
+  WANT_CALLS=4 WANT_DECISION=skipped-newer-run-same-head \
+    case_ "a newer run on the same head is never cancelled by a retry" cancelled 0 0 "0|@reclaim" "0|@raw:current-pr" "0|@raw:stale-pr-head" "0|@raw:same-head-newer" "0|ok"
+  WANT_DECISION=newer-run-undetermined \
+    case_ "an incomplete same-head list never authorizes a rerun" cancelled 1 0 "0|@reclaim" "0|@raw:current-pr" "0|@raw:stale-pr-head" "0|@raw:same-head-truncated" "0|ok"
   case_ "missing PR association never authorizes a rerun" cancelled 1 0 "0|@reclaim" "0|@raw:unknown-pr"
   case_ "merged PR with omitted run association is skipped" cancelled 0 0 "0|@reclaim" "0|@raw:merged-pr-unassociated" "0|@raw:closed-branch-prs"
   case_ "open PR with omitted run association remains red" cancelled 1 0 "0|@reclaim" "0|@raw:merged-pr-unassociated" "0|@raw:open-branch-prs"

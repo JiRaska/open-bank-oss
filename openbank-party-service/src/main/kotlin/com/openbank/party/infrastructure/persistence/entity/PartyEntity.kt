@@ -39,6 +39,19 @@ class PartyEntity : PanacheEntity() {
     @Column(name = "tax_id")
     var taxId: String? = null
 
+    /** #16898: Transit envelope sealed for this row's [partyId]; see V32. */
+    @Column(name = "tax_id_ciphertext")
+    var taxIdCiphertext: String? = null
+
+    @Column(name = "tax_id_blind_index", length = 64)
+    var taxIdBlindIndex: String? = null
+
+    @Column(name = "tax_id_index_key_version")
+    var taxIdIndexKeyVersion: Int? = null
+
+    @Column(name = "tax_id_verified_at")
+    var taxIdVerifiedAt: Instant? = null
+
     @Column(name = "registration_number")
     var registrationNumber: String? = null
 

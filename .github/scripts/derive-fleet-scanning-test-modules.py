@@ -75,7 +75,7 @@ TEMPDIR_NAME = re.compile(r'@TempDir\s+(?:(?:lateinit\s+)?(?:val|var)\s+)?([A-Za
 TREE_READ = re.compile(r'(?:File|Path\.of|Paths\.get|resolve)\(\s*(?:[^",()]+,\s*)?"([A-Za-z0-9_.-]+)"\s*\)')
 MAIN_TREE_WALK = re.compile(r'File\(\s*module\s*,\s*"src/main/kotlin"\s*\)\.walkTopDown\(\)')
 AUDITED_WALKER = "openbank-libs-runtime/src/test/kotlin/com/openbank/libs/observability/OutboxDeadLetterAlertNamingTest.kt"
-AUDITED_WALKER_SHA256 = "939288f0fd99b9d85cb5d4c5f17f5f4af20a91f117408c62ccad47b7f2faf559"
+AUDITED_WALKER_SHA256 = "44b31f32d2d7249e174a5b61af5f7a80f5a95d2e9a68745da38b255020e61032"
 KOTLIN_TREE = re.compile(r"^openbank-[^/]+(?:$|/src(?:$|/main(?:$|/kotlin(?:$|/))))")
 TEST_SOURCE = re.compile(r"^openbank-[^/]+/src/test/")
 

@@ -127,6 +127,7 @@ test_transaction_service_own_identity_has_no_grant_here if {
 read_grants := {
 	"party": {"reason": "service-party-transaction-read", "actions": {"transaction.list"}},
 	# #10486 batch 7
+	"psd2": {"reason": "service-psd2-transaction-search", "actions": {"transaction.search"}},
 	"statement": {"reason": "service-statement-transaction-search", "actions": {"transaction.search"}},
 	"agent": {"reason": "service-agent-transaction-read", "actions": {"transaction.list", "transaction.read"}},
 	"mcp": {"reason": "service-mcp-transaction-read", "actions": {"transaction.list"}},

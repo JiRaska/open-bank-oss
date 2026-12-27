@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.27.4](https://github.com/JiRaska/open-bank-oss/compare/balance-service-v1.27.3...balance-service-v1.27.4) (2026-12-26)
+
+
+### Bug Fixes
+
+* **libs:** roll back a job that fails under the cluster lock ([#20409](https://github.com/JiRaska/open-bank-oss/issues/20409)) ([12f2b9e](https://github.com/JiRaska/open-bank-oss/commit/12f2b9e178c61eca2f91bc32180667873a54e2b7))
+
 ## [1.27.3](https://github.com/JiRaska/open-bank-oss/compare/balance-service-v1.27.2...balance-service-v1.27.3) (2026-12-23)
 
 

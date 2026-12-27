@@ -4,11 +4,11 @@
 
 package com.openbank.psd2.infrastructure.rest
 
+import com.openbank.psd2.application.port.`in`.AccountBalances
 import com.openbank.psd2.application.port.`in`.TransactionPage
 import com.openbank.psd2.domain.model.ConsentStatusOb
 import com.openbank.psd2.domain.model.ObAccount
 import com.openbank.psd2.domain.model.ObAmount
-import com.openbank.psd2.domain.model.ObBalance
 import com.openbank.psd2.domain.model.ObConsentResponse
 import com.openbank.psd2.domain.model.ObTransaction
 import com.openbank.psd2.domain.model.PaymentInitiationResponse
@@ -103,9 +103,9 @@ object BerlinXs2aMappers {
     )
 
     /** `GET /v1/accounts/{id}/balances`. */
-    fun balances(accountId: String, balances: List<ObBalance>): Map<String, Any?> = mapOf(
-        "account" to mapOf("iban" to accountId),
-        "balances" to balances.map { b ->
+    fun balances(result: AccountBalances): Map<String, Any?> = mapOf(
+        "account" to mapOf("iban" to result.iban),
+        "balances" to result.balances.map { b ->
             mapOf(
                 "balanceType" to b.balanceType,
                 "balanceAmount" to amount(b.balanceAmount),
@@ -125,7 +125,7 @@ object BerlinXs2aMappers {
             }
         }
         return mapOf(
-            "account" to mapOf("iban" to accountId),
+            "account" to mapOf("iban" to page.iban),
             "transactions" to tx,
             "_links" to mapOf("account" to href("$BASE/accounts/$accountId")),
         )

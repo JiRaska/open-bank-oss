@@ -22,7 +22,19 @@ interface SchemeGatewayPort {
  * [accepted] is true for `ACSC` (settled at the scheme); [reasonCode] carries the ISO 20022
  * `ExternalStatusReason1Code` on a reject (e.g. `AC04`, `AM05`, `RR04`, `FF01`).
  */
-data class SchemeSubmissionOutcome(val accepted: Boolean, val reasonCode: String?)
+data class SchemeSubmissionOutcome(
+    val accepted: Boolean,
+    val reasonCode: String?,
+    /** False when the rail rejected the payment itself and nothing was sent to the scheme. */
+    val transmitted: Boolean = true,
+)
 
-/** Thrown when the scheme gateway is unreachable; the rail fails closed (holds, never releases). */
-class SchemeGatewayUnavailableException(cause: Throwable) : RuntimeException("scheme gateway unavailable", cause)
+/**
+ * Thrown when the gateway gave no final answer; the rail holds the payment in VALIDATED.
+ *
+ * [requestLeftThisProcess] decides whether the payment may be submitted again (#19423). False is a
+ * positive claim about every attempt of the call: nothing was sent, and nothing can be sent later.
+ * A timeout, a reset, an HTTP error or an unreadable answer is never that, so the default is true.
+ */
+class SchemeGatewayUnavailableException(cause: Throwable, val requestLeftThisProcess: Boolean = true) :
+    RuntimeException("scheme gateway unavailable", cause)

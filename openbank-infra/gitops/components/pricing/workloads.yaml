@@ -26,7 +26,7 @@ spec:
         app.kubernetes.io/name: pricing-service
         app.kubernetes.io/part-of: pricing
       annotations:
-        openbank.tech/policy-checksum: "42b35bd9cb3e836c"
+        openbank.tech/policy-checksum: "cedbf3cc8e26f894"
     spec:
       containers:
       - env:
@@ -136,7 +136,7 @@ spec:
         - --log-level=info
         - --bundle
         - /bundle
-        image: docker.io/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
+        image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
         imagePullPolicy: IfNotPresent
         name: opa
         ports:

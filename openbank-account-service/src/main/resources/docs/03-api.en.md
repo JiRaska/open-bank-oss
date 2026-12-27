@@ -113,6 +113,10 @@ freeze placed through `POST .../freeze` is never lifted by a party event, and fr
 that is frozen because of its party makes the freeze the operator's. `reason` is `ACCOUNT_FROZEN`
 in both cases. No customer notification is sent for a party-standing freeze.
 
+**Customer notification.** A freeze through `POST .../freeze` requests the `ACCOUNT_FROZEN`
+notification with the account number only. The recorded reason stays on `AccountStatusChanged` for staff
+and audit.
+
 ### Authorizations
 
 ```http

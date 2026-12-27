@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+#
+# The running inventory for the watcher (ADR-0408 D3, D4). The vuln-findings CronJob in admin-ui
+# writes the key vuln-findings.json.gz here together with its admin-ui copy, so both read one
+# observation. The key is deliberately absent below: Argo CD owns the object, the job owns the data.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vuln-findings
+  namespace: vuln-intel-watcher
+  labels:
+    app.kubernetes.io/name: vuln-findings
+    app.kubernetes.io/part-of: vuln-intel-watcher
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: vuln-findings-writer
+  namespace: vuln-intel-watcher
+  labels:
+    app.kubernetes.io/name: vuln-findings
+    app.kubernetes.io/part-of: vuln-intel-watcher
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["vuln-findings"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: vuln-findings-writer
+  namespace: vuln-intel-watcher
+  labels:
+    app.kubernetes.io/name: vuln-findings
+    app.kubernetes.io/part-of: vuln-intel-watcher
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: vuln-findings-writer
+subjects:
+  - kind: ServiceAccount
+    name: vuln-findings
+    namespace: admin-ui

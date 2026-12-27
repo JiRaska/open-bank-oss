@@ -25,6 +25,9 @@ class PensionAccountingOutbox(clock: Clock) :
         clock,
     ),
     PanacheRepository<PensionAccountingOutboxEntity> {
+    // Day close stays blocked until the fee is delivered, and this row is the only one that can be requeued.
+    override val deadRetentionExempt: Boolean get() = true
+
     companion object {
         fun pending() = PensionAccountingOutboxEntity().also { it.status = OutboxStatus.PENDING.name }
     }

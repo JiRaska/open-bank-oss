@@ -48,6 +48,8 @@ data class HeldPayment(
     val railRequest: String,
     /** Kind-specific fields a signer is shown: frequency, creditorIdentifier, mandateReference. */
     val extras: Map<String, String?> = emptyMap(),
+    /** The payee verification the initiator confirmed (#15759); frozen, so every co-signer signs it too. */
+    val payeeVerification: Map<String, Any?>? = null,
 )
 
 internal data class DomesticApprovalReceipt(val approvalId: UUID, val status: String, val paymentId: UUID?)
@@ -281,6 +283,7 @@ class BusinessPaymentApprovals(
         p.creditorName?.let { put("creditorName", it) }
         p.reference?.let { put("reference", it) }
         put("debtorAccountId", p.debtorAccountId)
+        p.payeeVerification?.let { set<JsonNode>("payeeVerification", objectMapper.valueToTree(it)) }
         val railRequest = if (p.rail == PaymentRail.DOMESTIC) {
             domesticJson.readTree(p.railRequest)
         } else {

@@ -360,9 +360,12 @@ public final class com/openbank/libs/approval/impl/RedisApprovalStore : com/open
 	public fun <init> (Lio/quarkus/redis/datasource/ReactiveRedisDataSource;Ljava/time/Clock;Ljava/lang/String;I)V
 	public synthetic fun <init> (Lio/quarkus/redis/datasource/ReactiveRedisDataSource;Ljava/time/Clock;Ljava/lang/String;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun create (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JLcom/openbank/libs/approval/ApprovalRequestBinding;Lcom/openbank/libs/approval/MakerActorKind;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun createByPerson (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;JLcom/openbank/libs/approval/ApprovalRequestBinding;Lcom/openbank/libs/approval/MakerActorKind;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun decide (Ljava/lang/String;Ljava/lang/String;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun decideByPerson (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun find (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun findPending (ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun getMaxSummaryLength ()I
 	public fun markExecuted (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
@@ -382,6 +385,7 @@ public final class com/openbank/libs/approval/impl/RedisApprovalStoreProducer$Co
 public final class com/openbank/libs/approval/web/ApprovalEndpointSupport {
 	public static final field Companion Lcom/openbank/libs/approval/web/ApprovalEndpointSupport$Companion;
 	public static final field MAX_PENDING_LIMIT I
+	public static final field REQUIRE_PERSON_CONFIG_KEY Ljava/lang/String;
 	public fun <init> (Lcom/openbank/libs/approval/ApprovalStore;)V
 	public final fun decide (Ljava/lang/String;Lcom/openbank/libs/approval/web/DecideApprovalRequest;Lkotlin/jvm/functions/Function0;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun listPending (ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -1172,6 +1176,52 @@ public final class com/openbank/libs/flags/FlagdProvider : com/openbank/libs/fla
 	public fun string (Ljava/lang/String;Ljava/lang/String;Lcom/openbank/libs/flags/EvalContext;)Lcom/openbank/libs/flags/FlagEvaluation;
 }
 
+public final class com/openbank/libs/gdpr/ErasureReportJson {
+	public static final field EVENT_TYPE Ljava/lang/String;
+	public static final field INSTANCE Lcom/openbank/libs/gdpr/ErasureReportJson;
+	public static final field TOPIC Ljava/lang/String;
+	public final fun read (Lcom/fasterxml/jackson/databind/ObjectMapper;Ljava/lang/String;)Lcom/openbank/libs/gdpr/ErasureReport;
+	public final fun write (Lcom/fasterxml/jackson/databind/ObjectMapper;Lcom/openbank/libs/gdpr/ErasureReport;)Ljava/lang/String;
+}
+
+public final class com/openbank/libs/gdpr/ErasureStep {
+	public static final field Companion Lcom/openbank/libs/gdpr/ErasureStep$Companion;
+}
+
+public final class com/openbank/libs/gdpr/ErasureStep$Companion {
+	public final fun anonymise (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/openbank/libs/gdpr/ErasureStep;
+	public final fun delete (Ljava/lang/String;Ljava/lang/String;)Lcom/openbank/libs/gdpr/ErasureStep;
+	public final fun pending (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/openbank/libs/gdpr/ErasureStep;
+	public static synthetic fun pending$default (Lcom/openbank/libs/gdpr/ErasureStep$Companion;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/openbank/libs/gdpr/ErasureStep;
+	public final fun retain (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/openbank/libs/gdpr/ErasureStep;
+	public static synthetic fun retain$default (Lcom/openbank/libs/gdpr/ErasureStep$Companion;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/openbank/libs/gdpr/ErasureStep;
+}
+
+public final class com/openbank/libs/gdpr/PartyErased {
+	public fun <init> (Ljava/util/UUID;Ljava/time/Instant;)V
+	public final fun component1 ()Ljava/util/UUID;
+	public final fun component2 ()Ljava/time/Instant;
+	public final fun copy (Ljava/util/UUID;Ljava/time/Instant;)Lcom/openbank/libs/gdpr/PartyErased;
+	public static synthetic fun copy$default (Lcom/openbank/libs/gdpr/PartyErased;Ljava/util/UUID;Ljava/time/Instant;ILjava/lang/Object;)Lcom/openbank/libs/gdpr/PartyErased;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getErasedAt ()Ljava/time/Instant;
+	public final fun getPartyId ()Ljava/util/UUID;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/gdpr/PartyErasureHandler {
+	public fun <init> (Ljava/lang/String;Lcom/fasterxml/jackson/databind/ObjectMapper;Ljava/time/Clock;Lorg/jboss/logging/Logger;)V
+	public synthetic fun <init> (Ljava/lang/String;Lcom/fasterxml/jackson/databind/ObjectMapper;Ljava/time/Clock;Lorg/jboss/logging/Logger;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun handle (Ljava/lang/String;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class com/openbank/libs/gdpr/PartyErasureSteps {
+	public fun <init> ([Lcom/openbank/libs/gdpr/ErasureStep;)V
+	public final fun erase (Ljava/util/UUID;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun on (Lorg/hibernate/reactive/mutiny/Mutiny$Session;Ljava/util/UUID;)Lio/smallrye/mutiny/Uni;
+}
+
 public final class com/openbank/libs/governance/RulesYamlSections {
 	public static final field INSTANCE Lcom/openbank/libs/governance/RulesYamlSections;
 	public final fun allowlistValues (Ljava/util/List;Ljava/lang/String;Ljava/lang/String;)Ljava/util/Set;
@@ -1536,6 +1586,7 @@ public abstract class com/openbank/libs/persistence/outbox/AbstractPanacheOutbox
 	public fun claimProcessable (ILjava/time/Duration;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun countProcessable (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	protected final fun getClock ()Ljava/time/Clock;
+	public fun getDeadRetentionExempt ()Z
 	protected final fun getEntityClass ()Ljava/lang/Class;
 	protected fun getMaxAttempts ()I
 	public fun getRetentionLabel ()Ljava/lang/String;
@@ -1562,7 +1613,7 @@ public final class com/openbank/libs/persistence/outbox/OutboxSentRetentionJob {
 	public field clock Ljava/time/Clock;
 	public field metrics Lcom/openbank/libs/observability/DomainMetrics;
 	public field targets Ljakarta/enterprise/inject/Instance;
-	public fun <init> (ZJII)V
+	public fun <init> (ZJIIZJ)V
 	public final fun getClock ()Ljava/time/Clock;
 	public final fun getMetrics ()Lcom/openbank/libs/observability/DomainMetrics;
 	public final fun getTargets ()Ljakarta/enterprise/inject/Instance;
@@ -2277,6 +2328,7 @@ public final class com/openbank/libs/security/StaffIdentities {
 	public static final field PERSON_ID_CLAIM Ljava/lang/String;
 	public final fun from (Lorg/eclipse/microprofile/jwt/JsonWebToken;)Lcom/openbank/libs/governance/StaffIdentity;
 	public final fun getSECOND_FACTOR_AMR ()Ljava/util/Set;
+	public final fun personOf (Lio/quarkus/security/identity/SecurityIdentity;)Ljava/lang/String;
 }
 
 public final class com/openbank/libs/storage/ObjectStoreBlobEntity : io/quarkus/hibernate/reactive/panache/kotlin/PanacheEntityBase {

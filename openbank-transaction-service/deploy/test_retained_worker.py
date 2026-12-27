@@ -160,6 +160,11 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
     candidate_digest = "b776da75fb773d611f99aa69060b53d807adc9e875b879bdccd01a9d39f9c5ae"
     registry = "265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service"
     candidate_recovery_token = "2026-12-10T16:45:23Z"
+    # Literals on purpose: they name images built before the refund code, whichever worker comes next.
+    workers_before_refunds = frozenset({
+        "4098cd84fd6c5fd39351c9fe6b94d57bb482fcb1e6e3c7a6874cbc655b4305d1",
+        "b776da75fb773d611f99aa69060b53d807adc9e875b879bdccd01a9d39f9c5ae",
+    })
 
     def setUp(self):
         payments = self.repo / "openbank-infra/gitops/components/payments"
@@ -304,6 +309,28 @@ class EnvironmentWorkerManifestTest(unittest.TestCase):
                 recovery_token=None if legacy else self.candidate_recovery_token,
             ))
         self.assertEqual(self.worker_documents, expected, self.rerender_message())
+
+    def refund_switch_refusal(self, api_env, digests):
+        """Refunds end in a workflow activity, so the switch needs a worker that has its code."""
+        if api_env.get("DISPUTE_REFUND_BOOKING_ENABLED") != "true" or set(digests) - self.workers_before_refunds:
+            return None
+        return ("DISPUTE_REFUND_BOOKING_ENABLED needs a retained worker built after the refund change, and it "
+                "must be Current in Temporal: docs/runbooks/unauthorised-payment-refund.md")
+
+    def test_refund_switch_stays_off_while_every_worker_predates_refunds(self):
+        digests = [doc["spec"]["template"]["metadata"]["annotations"]["openbank.tech/worker-image-digest"]
+                   for doc in self.worker_documents if doc["kind"] == "Deployment"]
+        self.assertGreaterEqual(len(digests), 2)
+        self.assertIsNone(self.refund_switch_refusal(self.env(self.rollout), digests))
+
+        on = {"DISPUTE_REFUND_BOOKING_ENABLED": "true"}
+        old = sorted(self.workers_before_refunds)
+        self.assertIn("built after the refund change", self.refund_switch_refusal(on, old))
+        self.assertIsNone(self.refund_switch_refusal(on, old + ["a" * 64]))
+
+        # The new worker replaces the candidate, and the constants above move with the manifest.
+        self.legacy_digest, self.candidate_digest = self.candidate_digest, "a" * 64
+        self.assertIsNone(self.refund_switch_refusal(on, [self.legacy_digest, self.candidate_digest]))
 
     def test_worker_yaml_has_no_aliases_for_security_inventory(self):
         text = (self.repo / "openbank-infra/gitops/components/payments" /

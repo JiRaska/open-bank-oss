@@ -94,6 +94,23 @@ LEGIT = {
     "GET with session cookie": ("GET", "/", {**H, "cookie": "session=" + "aZ0-_" * 600}, None),
     "HEAD": ("HEAD", "/", H, None),
 }
+# Real requests the shared baseline once matched; each needs an exclusion in waf-baseline.yaml.
+BASELINE_LEGIT = {
+    "Next.js route chunk": ("GET", "/_next/static/chunks/app/parties/%5Bid%5D/page-a596f9b4b04ebb29.js", H, None),
+    "Next.js route chunk, two levels": ("GET", "/_next/static/chunks/app/docs/release-notes/%5Bservice%5D/page-9d42fd1e692a43b3.js", H, None),
+    "registry layer upload": ("PUT", "/v2/openbank/developer-memory/blobs/uploads/859223a4-3c3a-44aa-9d1f-5a2f1c0e7b11?digest=sha256%3Aabc",
+                              {**H, "content-type": "application/octet-stream"}, "x"),
+    "registry layer chunk": ("PATCH", "/v2/openbank/developer-memory/blobs/uploads/859223a4-3c3a-44aa-9d1f-5a2f1c0e7b11",
+                             {**H, "content-type": "application/octet-stream"}, "x"),
+}
+# The exclusions must stay narrow: the same rules still match next to the excluded input.
+BASELINE_ATTACK = {
+    "shell expression in a chunk query": ("GET", f"/_next/static/x.js?c=$(id)&d={CANARY}", H, None),
+    "shell expression in another path": ("GET", f"/app/$(id)/x?d={CANARY}", H, None),
+    "unexpected content type outside uploads": ("PUT", f"/api/v1/x?c={CANARY}", {**H, "content-type": "application/octet-stream"}, "x"),
+    "SQL injection in an upload path": ("PUT", f"/v2/a/blobs/uploads/1?id=1%27{S}UNION{S}SELECT{S}password{S}FROM{S}users--{CANARY}",
+                                        {**H, "content-type": "application/octet-stream"}, "x"),
+}
 ATTACK = {
     "SQL injection": ("GET", f"/x?id=1%27{S}UNION{S}SELECT{S}password{S}FROM{S}users--{CANARY}", H, None),
     "cross-site scripting": ("GET", f"/x?q=%3Cscript%3Ealert(1)%3C/script%3E{CANARY}", H, None),
@@ -255,18 +272,21 @@ def run(tag, pols, alloy):
     for name, cfg in pols:
         mode = engine(cfg)
         body = "SecRequestBodyAccess On" in cfg["directives"]
-        for k, r in LEGIT.items():
+        baseline = name == "edge-waf-baseline"
+        attacks = {**ATTACK, **(BODY_ATTACK if body else {}), **(BASELINE_ATTACK if baseline else {})}
+        for k, r in {**LEGIT, **(BASELINE_LEGIT if baseline else {})}.items():
             code, _ = send(port[name], *r)
             check(code == 200, f"{name}: {k} passes ({code})")
         after_legit = sum(v for i, v in counters(admin).get(name, {}).items() if i in ("949110", "949111"))
         check(after_legit == 0, f"{name}: no legitimate request reaches the anomaly threshold")
-        for k, r in {**ATTACK, **(BODY_ATTACK if body else {})}.items():
+        for k, r in attacks.items():
             code, _ = send(port[name], *r)
             want = 403 if mode == "On" else 200
             check(code == want, f"{name}: {k} answers {want} ({code})")
-        n = len(ATTACK) + (len(BODY_ATTACK) if body else 0)
+        n = len(attacks)
         got = counters(admin).get(name, {})
-        scored = got.get("949110", 0) + got.get("949111", 0)
+        # In detection a match in phase 1 raises both threshold rules, so count the final one only.
+        scored = got.get("949110", 0) + (got.get("949111", 0) if mode == "On" else 0)
         check(scored == (0 if mode == "Off" else n), f"{name}: {scored} of {n} attacks recorded over the threshold, engine {mode}")
         if mode == "Off":
             continue

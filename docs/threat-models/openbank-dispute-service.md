@@ -91,8 +91,9 @@ Trust-boundary crossings:
 - **(2)** App → Postgres: reactive Panache, Vault-projected credentials, forward-only Flyway.
 - **(3)** Outbox dispatcher → Kafka: transactional-outbox pattern (ADR-0049); at-least-once
   delivery; no direct producer call from the use case — only row insertion in the same DB tx.
-- **(4)** Kafka → downstream: consumers are external; the service does **not** consume any topic
-  in Phase 1. No outbound HTTP clients.
+- **(4)** Kafka → downstream: consumers are external. No outbound HTTP clients.
+- **(5)** transaction-service → Kafka → this service: `openbank.transactions.dispute-refund.outcome`,
+  the result of a refund this service asked for (#15759). Only transaction-service may write it (ACL).
 
 ---
 
@@ -109,6 +110,24 @@ Trust-boundary crossings:
 | D1 | POST /complaints | **Denial of Service** — flood of complaint creation requests exhausts the regulatory queue and blocks legitimate breach-monitoring (a complaint backlog > 15 BD is itself a regulatory violation) | Reactive non-blocking stack (Mutiny/Vert.x); per-service k8s resource limits; outbox decouples Kafka fan-out from the request path | No rate limiting at the endpoint level (gateway rate-limit is infra scope); a burst of malformed requests that reach the DB will consume connections; **open** — rate-limit at gateway or via Quarkus `@RateLimited` |
 | E1 | ROLE_OPERATOR | **Elevation of privilege** — operator promotes own actions to close complaints outside a four-eyes requirement (single operator can file, then immediately close the same complaint without a second approver) | `@Authorize(action="complaint.update")` on `/resolve` and `/close`; OPA advisory policy logs the action; every close records `rootCauseCode` (traceability) | Four-eyes enforcement for complaint close is **not yet implemented** (Phase 2 ADR-0085 §4); a single `ROLE_OPERATOR` can complete the full lifecycle; **open** |
 | S2 | OIDC credential | **Spoofing (shared-credential blast radius)** — dispute-service reuses the shared `openbank-services` Keycloak confidential client; compromise of that credential mints tokens accepted across services | Secret Vault-projected (never in git/state); confidential (not public) client | Per-service dedicated OIDC credential not provisioned (sandbox risk-accepted; required before prod — ADR-0030) — **open** |
+
+---
+
+### Refund of an unauthorised payment (#15759)
+
+| STRIDE | Threat | Mitigation | Residual |
+|---|---|---|---|
+| **S/E** | One person accepts a claim and approves the refund, alone or under a second name | Both people are the authenticated principals, compared by the service and by a database CHECK; `resolvedBy` in the request body is never used. OPA grants every refund action to staff only, never to a service account | `resolvedBy` stays client text and is display only |
+| **T** | A decision is approved after the dispute was reopened, or withdrawn while it is being paid | Every transition runs under a row lock. Reopening, escalating or deciding for the merchant voids the decision; once requested, only the booking outcome moves it | |
+| **T** | The same payment is refunded twice: a redelivered event, a second dispute, or a manual payment | transaction-service holds one claim per payment. A manual payment is accepted only after that service handed the refund over, and the claim is kept | Money paid outside without recording it is invisible |
+| **T** | A forged outcome closes a dispute without a refund | Kafka ACL; an outcome is applied only to a refund in `REQUESTED`, and `POSTED` must name its transaction | |
+| **R** | Nobody can say who approved | `refund_decided_by`, `refund_approved_by`, the timeline and the event carry both people | |
+| **S/E** | One person claims a refund was paid outside, and the customer never gets it | A recorded manual payment stays open and overdue until a different signed-in person confirms it; the service and a database CHECK compare both | Two people acting together |
+| **T** | A correction of the claim pays a different payment, or restarts the deadline | Only amount and currency change, never the payment, the account or the due date; a decided claim needs a new approval; transaction-service compares the new facts with the payment | A wrong payment or account needs a new dispute |
+| **T** | The amount or the payment reference is changed after the second person looked at it, or two people take turns at correcting and approving | Every decision, correction and recorded payment raises `refund.revision`; the second person sends the one they reviewed and it is compared under the row lock. Nobody who changed the claim since the last approval may approve it. The event carries the revision, amount, currency, account and manual reference | A client that sends a revision nobody looked at |
+| **T** | An answer to an earlier request settles a later one | Request and outcome carry `refundAttempt`; another number is ignored | |
+| **I** | The customer sees who decided, or why a refund was refused | The two answers customer-edge forwards are built field by field as `CustomerDispute` | |
+| **D** | A refund gets stuck and misses the legal deadline | `openbank_disputes_refund_overdue` counts every late refund in the database, whatever it waits for, and pages; `openbank_disputes_refund_due_today` warns on the last day. Disputes from before refunds existed are included | |
 
 ---
 
@@ -186,3 +205,4 @@ context (corresponding to ADR-0085 §3–§5, which are **not yet implemented**)
 |---|---|---|
 | 2026-06-23 | Initial draft — ADR-0085 Phase 1 (complaints + disputes, STRIDE §3, invariants §4) | ADR-0030 D2 requirement |
 | 2026-11-16 | §5: evidence-chain legacy segment (hash_version, V12) as accepted residual risk | #16473 |
+| 2026-12-24 | §3: refund of an unauthorised payment, first consumed topic, OPA actions for withdraw and escalate | #15759 |
