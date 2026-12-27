@@ -9,6 +9,7 @@ import com.openbank.libs.authz.CustomerContext
 import com.openbank.libs.authz.CustomerContextResolver
 import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.security.Roles
+import com.openbank.libs.security.StaffIdentities
 import com.openbank.swift.application.port.`in`.SwiftUseCase
 import com.openbank.swift.domain.model.SwiftStatus
 import com.openbank.swift.infrastructure.rest.dto.SendSwiftRequest
@@ -26,6 +27,7 @@ import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
+import org.eclipse.microprofile.jwt.JsonWebToken
 import java.util.UUID
 
 @Path("/api/v1/swift")
@@ -52,7 +54,11 @@ class SwiftResource(
         // libs-runtime's InvalidMoneyExceptionMapper (400 AMOUNT_SCALE_EXCEEDED /
         // CURRENCY_UNSUPPORTED / VALIDATION_ERROR, field named, value never echoed).
         val customer = customerContext.scope(uuidOrNull(customerPartyId)).customerPartyIdOrNull
-        val command = request.toCommand().copy(customerPartyId = customer.takeIf { sentByEdge() })
+        val command = request.toCommand().copy(
+            customerPartyId = customer.takeIf { sentByEdge() },
+            createdBy = identity.principal.name,
+            createdByPerson = StaffIdentities.from(identity.principal as? JsonWebToken).person,
+        )
         return Response.status(201).entity(useCase.send(command).toView()).build()
     }
 

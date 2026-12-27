@@ -14,6 +14,8 @@
 | `V1__create_swift.sql` | `swift_messages` table + indexes on status / sender_bic / receiver_bic |
 | `V2__create_swift_outbox.sql` | `swift_outbox` table + indexes on (status, created_at) and aggregate_id |
 | `V3__hibernate_sequences.sql` | `swift_outbox_seq` (INCREMENT BY 50) — required because Panache allocates ids from `<table>_seq` while DDL used `BIGSERIAL`; without it every outbox INSERT fails at runtime |
+| `V17__swift_screening_cases.sql` | `swift_screening_cases` and `swift_messages.release_window_started_at`, `created_by`, `created_by_person` (#15724) |
+| `V18__swift_dispatch_resolutions.sql` | `swift_dispatch_resolutions`; a decided row cannot change and no row can be deleted (#15724) |
 
 `migrate-at-start: true`, `validate-on-migrate: false`, connect-retries 10 × 2s. **Never rewrite an applied migration** — a checksum mismatch crashes startup (use `QUARKUS_FLYWAY_REPAIR_AT_START=true` to recover, then remove).
 
@@ -66,6 +68,14 @@ Transactional outbox row (`SwiftOutboxEntity`, mapped to `swift_outbox`):
 | `created_at` / `updated_at` | `TIMESTAMPTZ` | default `NOW()` |
 
 Indexes: `idx_swift_outbox_status_created_at(status, created_at ASC)` (drain order), `idx_swift_outbox_aggregate_id(aggregate_id)`.
+
+## Table — `swift_screening_cases`
+
+One row per MT103 stopped by sanctions screening: verdict (`HOLD` / `REJECT`), alert code, the number of the hold (`review`), and the decision on it. Findings are SHA-256 hashes. A `HOLD` is stored together with the `PAYMENT_HELD` outbox event that asks for its case; `held_event` keeps a copy, which names list entries and the staff account, until the case is reported and is then erased. For a `REJECT`, `alert_detail` and `matched_entity` hold what the case needs and are erased when the case is open. `swift_messages.created_by` and `created_by_person` name who created the message, so that this person decides neither its hold nor its held submission; they are NULL when no creator is stored. `swift_messages.release_window_started_at` restarts the retry deadline of a message that a person let go on.
+
+## Table — `swift_dispatch_resolutions`
+
+What the scheme answered about an MT103 that may have been sent: answer, evidence reference, the submission it is about, who proposed and who decided. `proposed_by_person` and `decided_by_person` hold the person id behind each account. A constraint refuses the same account and the same person in both roles, one resolution per message can wait at a time, and triggers refuse any change of a decided row and any deletion. `unrelated_debits` lists the debits that the decider found to be other payments, each with a reason. `proposed_by`, `decided_by` and the two texts name staff; keep customer data out of the texts.
 
 ## PII fields
 
