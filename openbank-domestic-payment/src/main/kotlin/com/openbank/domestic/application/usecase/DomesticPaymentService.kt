@@ -180,7 +180,7 @@ class DomesticPaymentService(
         if (!command.initiatorScope.permits(command.debtorAccountId)) {
             throw InitiatorScopeViolationException(command.debtorAccountId)
         }
-        if (command.initiatorScope is InitiatorScope.Scoped) {
+        if (command.initiatorScope is InitiatorScope.Scoped || command.initiatorScope is InitiatorScope.ThirdParty) {
             val normalized = DomesticPaymentRequestFingerprint.normalize(command)
             val debtorIban = CzechDomesticIban.fromAccountNumber(
                 accountNumber = normalized.debtorAccountNumber,
@@ -341,6 +341,9 @@ class DomesticPaymentService(
         require(command.idempotencyKey.length <= IDEMPOTENCY_KEY_MAX_LENGTH) {
             "Idempotency-Key must be at most $IDEMPOTENCY_KEY_MAX_LENGTH characters"
         }
+        if (!command.initiatorScope.permitsKey(command.idempotencyKey)) {
+            throw InitiatorScopeViolationException(command.debtorAccountId)
+        }
         val normalized = DomesticPaymentRequestFingerprint.normalize(command)
         val requestFingerprint = DomesticPaymentRequestFingerprint.sha256(normalized)
 
@@ -426,7 +429,11 @@ class DomesticPaymentService(
         command: CreateDomesticPaymentCommand,
     ) {
         // ADR-0400 D7: a legacy row has no fingerprint, so the origin is compared on its own too.
-        if (existing.initiationOrigin != command.initiationOrigin) throw DomesticPaymentIdempotencyConflictException()
+        if (existing.initiationOrigin != command.initiationOrigin ||
+            existing.initiatedByPsd2 != (command.initiatorScope is InitiatorScope.ThirdParty)
+        ) {
+            throw DomesticPaymentIdempotencyConflictException()
+        }
         if (existing.requestFingerprint != requestFingerprint ||
             existing.customerSubmissionScope != command.customerSubmissionScope ||
             existing.originalSubmissionKeyDigest != command.originalSubmissionKeyDigest
@@ -466,6 +473,7 @@ class DomesticPaymentService(
             endToEndId = command.endToEndId ?: generateEndToEndId(command.priority),
             initiatedByPartyId = command.actorId,
             initiator = command.initiator,
+            initiatedByPsd2 = command.initiatorScope is InitiatorScope.ThirdParty,
             requestFingerprint = requestFingerprint,
             customerSubmissionScope = command.customerSubmissionScope,
             originalSubmissionKeyDigest = command.originalSubmissionKeyDigest,

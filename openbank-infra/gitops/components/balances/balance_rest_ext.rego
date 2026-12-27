@@ -250,7 +250,6 @@ prohibited if {
 		"balance.initialize",
 		"balance.reconciliation.run",
 		"balance.overdraftLimit",
-		"balance.approval.decide",
 	}
 }
 
@@ -292,4 +291,11 @@ prohibited if {
 prohibited if {
 	principal_is_machine
 	input.action in {"balance.legal.release.request", "balance.legal.release.approve"}
+}
+
+# Operator read access also matches machines carrying a staff role. Keep the
+# pending instructions and checker decisions off that path (ADR-0155).
+prohibited if {
+	machine_grant_ok
+	input.action in {"balance.approval.read", "balance.approval.decide"}
 }

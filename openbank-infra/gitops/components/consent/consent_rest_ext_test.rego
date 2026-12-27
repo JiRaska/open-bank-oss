@@ -242,3 +242,16 @@ test_psd2_name_without_the_machine_marker_denied if {
 		}
 	}
 }
+
+# The queue contains the maker's instruction. A machine can carry a staff role,
+# but only a human checker may inspect or decide a parked request.
+test_approval_queue_is_for_staff if {
+	every action in {"consent.approval.read", "consent.approval.decide"} {
+		decision := allow with input as {"principal": operator, "action": action}
+		decision.allow == true
+		every caller in {services_m2m, edge} {
+			allow == false with input as {"principal": caller, "action": action}
+			prohibited with input as {"principal": caller, "action": action}
+		}
+	}
+}

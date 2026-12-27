@@ -54,8 +54,7 @@ import rego.v1
 # (customer-facing, HUMAN-classified, ROLE_OPERATOR) admitted to EVERY consent.* write via this
 # rule. The edge's legitimate consent access is exactly {consent.list, consent.revoke} via base
 # rest.rego's edge-service-consent (the customer's PSD2 consent screen) — deliberate, scoped,
-# and pinned by consent_rest_ext_test.rego. No prohibition clause: rules.yaml's matrix grants no
-# consent.* write to ROLE_OPERATOR, so matrix-allows admits nothing this exclusion doesn't close.
+# and pinned by consent_rest_ext_test.rego. The separate approval queue veto also covers reads.
 allowed_reasons contains "operator-consent-write" if {
 	input.principal.type == "HUMAN"
 	not principal_is_machine
@@ -179,4 +178,11 @@ allowed_reasons contains "service-suppression-m2m-read" if {
 	input.principal.type == "HUMAN"
 	machine_named("service-account-openbank-services")
 	input.action == "suppression.read"
+}
+
+# Operator read access also matches machines carrying a staff role. Keep the
+# pending instructions and checker decisions off that path (ADR-0155).
+prohibited if {
+	machine_grant_ok
+	input.action in {"consent.approval.read", "consent.approval.decide"}
 }

@@ -4,6 +4,124 @@
   },
   "interactions": [
     {
+      "description": "GET the live admin elevation",
+      "providerStates": [
+        {
+          "name": "a live admin elevation for the requested admin"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/internal/admin-elevations/live",
+        "query": {
+          "subject": [
+            "pact-elevated-admin"
+          ]
+        }
+      },
+      "response": {
+        "body": {
+          "access": "WRITE",
+          "expiresAt": "2099-01-01T00:00:00Z",
+          "id": "e1e1e1e1-0000-4000-8000-000000000001",
+          "roles": [
+            "ROLE_LEGAL_APPROVER"
+          ],
+          "subject": "pact-elevated-admin"
+        },
+        "headers": {
+          "Cache-Control": "no-store",
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.expiresAt": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "POST a use of a live admin elevation before the action runs",
+      "providerStates": [
+        {
+          "name": "a live admin elevation for the requested admin"
+        }
+      ],
+      "request": {
+        "body": {
+          "method": "POST",
+          "path": "/api/v1/protected-account-requests/1/proposal/approve",
+          "subject": "pact-elevated-admin"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/api/v1/internal/admin-elevations/e1e1e1e1-0000-4000-8000-000000000001/uses"
+      },
+      "response": {
+        "body": {
+          "access": "WRITE",
+          "expiresAt": "2099-01-01T00:00:00Z",
+          "id": "e1e1e1e1-0000-4000-8000-000000000001",
+          "roles": [
+            "ROLE_LEGAL_APPROVER"
+          ],
+          "subject": "pact-elevated-admin"
+        },
+        "headers": {
+          "Cache-Control": "no-store",
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.expiresAt": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    },
+    {
+      "description": "POST a use of an admin elevation held by another admin",
+      "providerStates": [
+        {
+          "name": "a live admin elevation for the requested admin"
+        }
+      ],
+      "request": {
+        "body": {
+          "method": "POST",
+          "path": "/api/v1/protected-account-requests/1/proposal/approve",
+          "subject": "pact-other-admin"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/api/v1/internal/admin-elevations/e1e1e1e1-0000-4000-8000-000000000001/uses"
+      },
+      "response": {
+        "status": 409
+      }
+    },
+    {
       "description": "GET verified court-notice evidence",
       "providerStates": [
         {
@@ -47,6 +165,92 @@
           }
         },
         "status": 200
+      }
+    },
+    {
+      "description": "GET an admin elevation that has expired",
+      "providerStates": [
+        {
+          "name": "an expired admin elevation for the requested admin"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/internal/admin-elevations/live",
+        "query": {
+          "subject": [
+            "pact-elevated-admin"
+          ]
+        }
+      },
+      "response": {
+        "status": 404
+      }
+    },
+    {
+      "description": "POST a use of an expired admin elevation",
+      "providerStates": [
+        {
+          "name": "an expired admin elevation for the requested admin"
+        }
+      ],
+      "request": {
+        "body": {
+          "method": "POST",
+          "path": "/api/v1/protected-account-requests/1/proposal/approve",
+          "subject": "pact-elevated-admin"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/api/v1/internal/admin-elevations/e1e1e1e1-0000-4000-8000-000000000001/uses"
+      },
+      "response": {
+        "status": 409
+      }
+    },
+    {
+      "description": "GET an admin elevation that does not exist",
+      "providerStates": [
+        {
+          "name": "no admin elevation for the requested admin"
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/internal/admin-elevations/live",
+        "query": {
+          "subject": [
+            "pact-other-admin"
+          ]
+        }
+      },
+      "response": {
+        "status": 404
+      }
+    },
+    {
+      "description": "POST a use of an unknown admin elevation",
+      "providerStates": [
+        {
+          "name": "no admin elevation for the requested admin"
+        }
+      ],
+      "request": {
+        "body": {
+          "method": "POST",
+          "path": "/api/v1/protected-account-requests/1/proposal/approve",
+          "subject": "pact-other-admin"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/api/v1/internal/admin-elevations/e1e1e1e1-0000-4000-8000-000000000002/uses"
+      },
+      "response": {
+        "status": 409
       }
     },
     {

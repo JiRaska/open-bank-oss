@@ -48,7 +48,7 @@ spec:
       annotations:
         # Rolls the Deployment when the OPA policy bundle changes (subPath mounts don't
         # hot-reload). Kept in sync by gen-notification-opa-bundle.sh.
-        openbank.tech/policy-checksum: "97ec8dcdfe6a4221"
+        openbank.tech/policy-checksum: "a096e3f93459e8ac"
       labels:
         app.kubernetes.io/name: notification-service
         app.kubernetes.io/part-of: notifications

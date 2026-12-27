@@ -107,7 +107,7 @@ A repeated submit with the same `idempotencyKey` returns the existing message. A
 
 Before an MT103 is handed to the scheme, the service commits `scheme_dispatched_at`. A `VALIDATED` message with that column set may already have been sent. The service never submits, rejects or books it on its own, and `ack` and `reject` answer 409. `SwiftMessageDispatchHeld` fires after 15 minutes. `GET /api/v1/swift/{id}` returns `schemeDispatchedAt`.
 
-There is no API action for this state yet. It ends only by a manual database change, which needs **evidence from the scheme and two people**: a ticket with the message id, the scheme's written answer or settlement report, the approver and the executor.
+It ends by an action of **two people with evidence from the scheme**: one records the answer, a different one approves it ([03 — API](./03-api.md)). The manual database change below is only for when that action is not available. Either way keep a ticket with the message id, the scheme's written answer or settlement report and both people.
 
 ```sql
 -- swift-service-db, read-only.
@@ -120,7 +120,13 @@ ORDER BY scheme_dispatched_at;
 
 **1. Ask the scheme.** Search its settlement report by the transaction reference, amount and date, or ask its operator. "Not in the report yet" proves nothing. Only a report that covers the whole period after `scheme_dispatched_at`, or a written answer, proves that the message was not received. Never send again to find out.
 
-**2. Record the answer.** `booking_redrive_stopped_at` must be NULL for the statement (a) below; if it is set, use the transaction further down instead. Run exactly one of the two statements below as the application owner and expect `UPDATE 1`. On `UPDATE 0` stop and read the row again.
+**2. Record the answer.** `POST /api/v1/swift/{id}/dispatch-resolutions` with `SENT`, `NOT_SENT` or `REFUSED` and the evidence reference. Both accounts need the claim `person_id`, and the second one a second factor. If the service answers that the person who created the message is not known, use the manual change below. A second person checks the evidence and approves with `PATCH …/{resolutionId}`.
+
+- Before approving `SENT` or `NOT_SENT`, check that nobody booked or sent this payment by hand, search the ledger for a manual entry, and confirm with `noManualBooking: true`. The service searches the account's debits itself. `ALREADY_DEBITED`: do not book or resubmit, reconcile with finance. It also fires for an unrelated debit of the same amount. The answer lists the transactions: if each of them is proven to be another payment, the second person approves again and names them in `unrelatedDebits` with the reason. A debit that carries the message id cannot be named. `DEBIT_CHECK_UNAVAILABLE`: check transaction-service and its policy grant `transaction.search`, then try again.
+- After `NOT_SENT` the sweep checks and submits the message within a minute, or rejects it unsent when its value date is more than one business day old by the calendar of its currency (`openbank.swift.debtor-standing-retry.value-date-past-tolerance-business-days`; currencies other than EUR and CZK only skip weekends). If the sweep or scheme submission is off, nothing picks it up.
+- A 409 about a stopped booking means that somebody is handling it by hand. Follow [runbook 0032](https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#swift-outbound-booking).
+
+**2b. Only without the action: the manual change.** `booking_redrive_stopped_at` must be NULL for the statement (a) below; if it is set, use the transaction further down instead. Run exactly one of the two statements below as the application owner and expect `UPDATE 1`. On `UPDATE 0` stop and read the row again.
 
 **Before (a), check that the customer has not been debited yet.** Look up `swift-settlement-<messageId>` in transaction-service (query in [runbook 0032](https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#swift-outbound-booking), step 1), and search the ordering customer's account from `scheme_dispatched_at` onwards for a debit with this amount, currency or reference under any other key, including manual ledger entries. Record both results in the ticket. If there is a debit under another key, do not run (a) and do not clear the stop: reconcile with finance. The stop reason does not prove that nobody booked by hand.
 
@@ -164,9 +170,36 @@ WHERE id = '<messageId>' AND message_type = 'MT103' AND status = 'VALIDATED'
 COMMIT; -- ROLLBACK; unless both returned UPDATE 1
 ```
 
-**The same message cannot be resubmitted after a hold.** The sweep never sends a message older than 15 minutes. Always set both columns as in (b): with `debtor_standing_next_at` NULL nothing would pick the message up.
+**The manual change cannot resubmit the message.** Without `release_window_started_at`, which only the action sets, the sweep never sends a message older than 15 minutes. Always set both columns as in (b): with `debtor_standing_next_at` NULL nothing would pick the message up.
 
-A failure that proves nothing was sent, such as a refused connection or an open circuit breaker, is not a hold. The claim is cleared and the next check is scheduled in one write, so the message is checked and submitted again within the bounded retry below. If the scheme stays unreachable, the message is rejected with `TECHNICAL_ERROR`. Any other failure, such as a timeout, keeps the claim.
+A failure that proves nothing was sent, such as a refused connection or an open circuit breaker, is not a hold. The claim is cleared and the next check is scheduled in one write, so the message is checked and submitted again within the bounded retry below. If the scheme stays unreachable, the message is rejected with `TECHNICAL_ERROR`. Any other failure, such as a timeout, keeps the claim. This proof holds only while the scheme client follows no redirect; do not enable `follow-redirects` for it.
+
+A message whose content does not fit the scheme's format, for example without the ordering customer's name, is rejected at once with `MESSAGE_NOT_VALID`. Nothing was sent, and the same content would fail again. When the format check itself fails, the message is not judged by it: it stays `VALIDATED` and unsent, starts over with all its retries, and `SwiftMessageCheckFailed` reports the fault of this service.
+
+### MT103 stopped by sanctions screening
+
+A hold is stored in `swift_screening_cases` together with a `PAYMENT_HELD` event in the outbox. aml-service opens the case from that event (channel `payment-held-in`, switched on by `AML_PAYMENT_HELD_CONSUMER_ENABLED` in its manifest) and reports it on `openbank.aml.events`. Until it does, swift-service sends the same event again after 5, 15, 35 and 75 minutes and then every hour. The event has the same case key, so there is only ever one case. Two compliance analysts decide such a case, one proposes and another confirms, and neither may be the person who created the message. If the token of that person named no person id, the case cannot be cleared, only `BLOCKED`, or an operator rejects the message.
+
+**Before the first decision, check the identity provider:** each analyst needs a `person_id` claim, two of them with different values, and the person who created the message needs a third one. The one who confirms also needs a second factor that the token reports in `amr` (`otp`, `mfa`, `hwk`, `swk`, `sc`, `fido` or `webauthn`). For a held submission two operators need the claims: the one who decides must be a person other than the proposer and the creator, and needs the second factor. Without these claims the service answers 409, every hold stays, and the only way out is a rejection. An operator can reject a held message alone, which never sends it, but cannot acknowledge it.
+
+A rejection by screening opens its case directly, for information. If that fails it is tried again after 1, 2 and 4 minutes and then every 15 minutes until it is open (`openbank.swift.screening-case-retry.*`).
+
+The decision on the case arrives on `openbank.aml.events` and counts only with the key of the stored hold and the origin `PAYMENT_HOLD_INTAKE`:
+
+| Decision | Held message |
+|---|---|
+| `CLEARED` | Goes through screening, the account check and the claim again within a minute. The case lists every list entry that sanctions-service returned for both names, and clearing it clears all of them. A list that is too long for the case, or not confirmed as complete, cannot be cleared. A new or changed finding ends the clearance and stops the message again. With a value date more than one business day old it is rejected unsent. |
+| `BLOCKED` | `REJECTED`, reason `SANCTIONS_HIT`. |
+| anything else | Stays held. |
+
+- `SwiftScreeningHoldWaiting`: the oldest hold is older than two hours. Ask compliance to decide the case. If it is decided, look at the consumer group `swift-service-screening-decisions` and the topic `openbank.dlq.swift-service.screening-decisions-in`. Replaying a record is safe, because only the first decision counts.
+- `SwiftScreeningHoldNotClearable`: a hold that nobody can clear; the first line of the case gives the reason. `CLEARED` releases nothing here: the names are screened again, and what is then found becomes a new case. If that one cannot be cleared either, reject the message: compliance decides `BLOCKED`, or an operator calls `POST /api/v1/swift/{id}/reject`.
+- `SwiftScreeningCaseNotOpened`: a hold or a rejection has had no case for more than 10 minutes. For a hold check, in this order: the intake of aml-service is on, `openbank.dlq.aml.payment-held-in`, and `openbank.dlq.swift-service.screening-decisions-in`. If the case exists and only its report was lost, replay that record, or decide the case, which ends the alert too. For a rejection check aml-service. A held message that an operator has rejected no longer counts here, but its case is still asked for.
+- `SwiftScreeningMetricsAbsent`: the ages are not measured.
+
+No alert, sweep or decision touches a `VALIDATED` message without a stored stop.
+
+**Rollout order:** the Kafka topic for the dead letters and the grants of the KafkaUser, and the transaction-service policy with `transaction.search` for `service-account-openbank-swift`, must be live before this version. So must the aml-service version that opens SWIFT holds and reports them, with its intake (`AML_PAYMENT_HELD_CONSUMER_ENABLED`) switched on. Without the first the consumer cannot start reading; without the second `SENT` cannot be approved. The sanctions-service version that sends `truncated` goes live after this version and after the domestic-payment version that reads `truncated`. A message held for a match can be cleared only when sanctions-service confirms its list as complete. Otherwise it waits or is rejected, and `SwiftScreeningHoldNotClearable` reports it. There is no bulk release: every held message needs its own decision by two people, so plan the staff for it.
 
 ## Bank-own transfers released by treasury
 
@@ -275,8 +308,8 @@ one, about 7 minutes in, the message is `REJECTED` with reason `TECHNICAL_ERROR`
 may submit the payment again. The same happens without another check when a message is older than
 15 minutes, for example because the sweep was stopped. `PAYMENT_NOT_EXECUTED` never says why the
 account may not be debited. The metric counts the outcomes: `openbank_swift_debtor_standing_total{outcome}` with `allowed`, `refused`,
-`unavailable`, `exhausted` and `retry-error`. Alerts: `SwiftDebtorStandingUnavailable` and
-`SwiftDebtorStandingExhausted`. The first one fires at the second missing answer, about 3 minutes after the
+`unavailable`, `exhausted`, `submission-reopened` (the scheme was not reached), `message-check-failed` (the format check failed) and `retry-error`. Alerts: `SwiftDebtorStandingUnavailable` and
+`SwiftDebtorStandingExhausted`. The first one fires at the second missing answer or unreached scheme, about 3 minutes after the
 first, so it comes before the rejection.
 
 **Rollout order:** the account-service policy that grants `service-account-openbank-swift` the action
@@ -306,10 +339,11 @@ An MT103 without `orderingCustomerAccountId` is refused with 400.
 ## Customer notice after a rejection (#15724)
 
 A payment submitted through customer-edge carries the customer's party id. When it is rejected because
-of the account check, because that check got no answer, or by the scheme, the rejection and a notice
-request commit in one transaction. The outbox sends the request to `openbank.notification.requests`
+of the account check, because that check got no answer, because the scheme format does not allow its
+content, or by the scheme, the rejection and a notice request commit in one transaction. That includes a
+refusal of the scheme that two people recorded for a held message. The outbox sends the request to `openbank.notification.requests`
 (template `TRANSACTION_FAILED`, one neutral text). `CustomerRejection` decides which rejections are
-announced. Screening rejections and operator decisions are not.
+announced. Screening rejections, a `BLOCKED` case and an operator's own rejection are not.
 
 - One notice per payment: only the write that rejects the message creates the request, and
   notification-service drops a repeated `deduplicationKey` (the message id).

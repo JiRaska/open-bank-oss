@@ -17,6 +17,9 @@ enum class CustomerRejection(val notifiesCustomer: Boolean) {
     ACCOUNT_STANDING(true),
     NO_STANDING_ANSWER(true),
     SCHEME(true),
+
+    /** The scheme format does not allow the content, so the payment was never sent. */
+    MESSAGE_NOT_VALID(true),
     SCREENING(false),
     OPERATOR(false),
 }

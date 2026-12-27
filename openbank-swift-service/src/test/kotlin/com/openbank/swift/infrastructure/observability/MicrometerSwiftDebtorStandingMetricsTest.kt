@@ -19,7 +19,15 @@ class MicrometerSwiftDebtorStandingMetricsTest {
         val meters = registry.meters
         assertThat(meters.map { it.id.tags.map { tag -> tag.key } }).allMatch { it == listOf("outcome") }
         assertThat(meters.map { it.id.getTag("outcome") })
-            .containsExactlyInAnyOrder("allowed", "refused", "unavailable", "exhausted", "retry-error")
+            .containsExactlyInAnyOrder(
+                "allowed",
+                "refused",
+                "unavailable",
+                "exhausted",
+                "submission-reopened",
+                "message-check-failed",
+                "retry-error",
+            )
 
         metrics.record(DebtorStandingOutcome.EXHAUSTED)
         val counts = DebtorStandingOutcome.entries.associateWith {

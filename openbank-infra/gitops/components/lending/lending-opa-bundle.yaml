@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: lending-service
     app.kubernetes.io/part-of: lending
   annotations:
-    openbank.tech/policy-checksum: "263889660d817214"
+    openbank.tech/policy-checksum: "ab63c85f2e41f5b5"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1025,7 +1025,8 @@ data:
     	not admin_elevation_ordinary_read
     }
 
-    # Nobody has decided whether an elevation may reach this action, so it is refused.
+    # Nobody has decided whether an elevation may reach this action. check-admin-elevation-actions.py
+    # fails the build for the same gap; this is the refusal if it is ever deployed.
     prohibited if {
     	admin_elevated
     	not input.action in admin_elevation_lifecycle_actions
@@ -1162,6 +1163,7 @@ data:
     		"lending.declineReview.decide",
     		# ADR-0314 D4 loan-book read (LoanBookResource admits ROLE_CREDIT_RISK).
     		"lending.book.read",
+    		"lending.exposureQuality.read",
     		"lending.approval.read",
     		"lending.approval.decide",
     		# ADR-0211 explicit origination commands (desk leg; #12748 slice).
@@ -1276,11 +1278,26 @@ data:
     	input.action == "lending.openCredit.read"
     }
 
+    # finrep-service reads the book's recorded credit quality for FINREP F 18.00 and F 19.00 (#9888). Its
+    # own client, ONE read of aggregates: no loan, party or contract identifier.
+    allowed_reasons contains "service-finrep-exposure-quality-read" if {
+    	machine_named("service-account-openbank-finrep")
+    	input.action == "lending.exposureQuality.read"
+    }
+
     # The answer exists for one caller. operator-lending-write, operator-read-any and compliance-read-any
     # would otherwise admit staff and the edge, and @RolesAllowed would be the only thing in their way.
     prohibited if {
     	input.action == "lending.openCredit.read"
     	not machine_named("service-account-openbank-party")
+    }
+
+    # One machine reads the exposure quality. A service account that carries ROLE_OPERATOR or
+    # ROLE_COMPLIANCE in some realm would otherwise pass operator-read-any or compliance-read-any.
+    prohibited if {
+    	input.action == "lending.exposureQuality.read"
+    	principal_is_machine
+    	not machine_named("service-account-openbank-finrep")
     }
 
     # NO BLANKET SERVICE (M2M) rule on purpose: in-repo M2M callers are the ones named above (the
@@ -1319,6 +1336,7 @@ data:
     		# no business reading it, and base operator-read-any would otherwise admit its
     		# ROLE_OPERATOR to any `*.read` (ADR-0314 D4).
     		"lending.book.read",
+    		"lending.exposureQuality.read",
     	}
     }
 
@@ -2716,6 +2734,8 @@ data:
       # Every gitops manifest allowed to set the flag true. Anything else enabling it fails the gate.
       sandbox_manifests:
         - openbank-infra/gitops/components/legal-process/legal-process-service.yaml
+        - openbank-infra/gitops/components/accounts/account-service.yaml
+        - openbank-infra/gitops/components/balances/balance-service.yaml
       # The only roles an elevation may carry; anything else on the record (legal:restricted above all)
       # makes every elevated request a deny. Mirrors ELEVATABLE_ROLES in legal-process.
       elevatable_roles:
@@ -2745,8 +2765,8 @@ data:
         - account.protected.partyStatus
         - account.protected.client-document-inventory   # ids, kinds and times; no content
       # Only a WRITE elevation reaches these. An action granted to an elevatable role must be in exactly
-      # one of the three lists: the policy refuses an unlisted one. Two-person rules in the services
-      # still apply.
+      # one of the three lists: the policy refuses an unlisted one, and check-admin-elevation-actions.py
+      # (gate admin-elevation-actions) fails the build. Two-person rules in the services still apply.
       write_actions:
         - legal.inbox.extract
         - legal.inbox.assign
@@ -3205,6 +3225,13 @@ data:
         actions: [domestic-payment.create]
         # Pays only FROM this account (pension payout account), CZK only (domestic scheme rule).
         debtor_account_config: openbank.domestic-payment.scoped-initiators.pension.debtor-account-id
+        adr: ADR-0335
+      - principal: service-account-openbank-psd2
+        service: openbank-domestic-payment
+        actions: [domestic-payment.create, domestic-payment.read]
+        # #15016: any debtor account (psd2-service binds the PSU's consent and SCA), but only under this
+        # key namespace, which no other caller may use; reads are confined to payments carrying it.
+        idempotency_key_prefix: "psd2-payment:"
         adr: ADR-0335
       - principal: service-account-openbank-pension
         service: openbank-sdd-service
