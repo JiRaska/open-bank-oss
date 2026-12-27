@@ -14,6 +14,12 @@ lineage:
     - serviceName: consent-service
       relationType: api
       description: checks
+    - serviceName: account-service
+      relationType: api
+      description: reads
+    - serviceName: transaction-service
+      relationType: api
+      description: reads
     # Removed (issue #3982): `sca-service (api, "triggers")`. psd2-service's only REST client is
     # ConsentServiceRestClient, and its Deployment env reaches consent-service and
     # tpp-registry-service only — never sca-service. SCA is reached INDIRECTLY: psd2 returns an

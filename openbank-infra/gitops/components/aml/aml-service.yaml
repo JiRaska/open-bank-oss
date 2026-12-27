@@ -47,7 +47,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: aml-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-aml-service:sandbox-ce7150b5@sha256:8e8a5971594c0b7bc333e82fffb6264d86765557dc7f09e431cb61d81198e5c5
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-aml-service:sandbox-eef874dc@sha256:363a601704a47411789ab5954fc99c90da515d5e3860fdc4bf76f3ad98c002c4
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -57,6 +57,13 @@ spec:
             - name: management
               containerPort: 8085
           env:
+            # An older image can start on a schema that a newer version has extended. Safe only for an
+            # image that can still read and write its tables on the newer schema and does not miss a
+            # rule that depends on it. Not safe, for example, after a new required column without a
+            # default. This applies to every older image, not only the previous one; otherwise restore
+            # or roll forward.
+            - name: QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS
+              value: "true"
             - name: QUARKUS_DATASOURCE_JDBC_URL
               value: jdbc:postgresql://aml-db-rw.aml.svc:5432/openbank_aml
             - name: QUARKUS_DATASOURCE_REACTIVE_URL

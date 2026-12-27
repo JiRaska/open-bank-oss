@@ -119,10 +119,30 @@ The service data classification is **restricted** (`governance.yaml`). `tax_id` 
 `PartyRepositoryImpl.anonymize(id)` in a transaction:
 - `legal_name = "ANONYMIZED"`
 - `email = "erased-<random-uuid>@erased.invalid"` (keeps the UNIQUE constraint satisfiable, non-correlatable)
-- `phone, trading_name, date_of_birth, nationality, tax_id*, registration_number, address_*` → null
+- `phone, phone_hash, trading_name, date_of_birth, nationality, tax_id*, rc_*, registration_number, legal_form, registration_country, address_*` → null
+- `consent_marketing_updated_at, onboarding_agent_id` → null; `consent_marketing`, `discoverable` and `marketing_consent` → false
 - `status = CLOSED`, `updated_at = now()`
 
-Then `PARTY_ERASED` is emitted so downstream consumers can erase their projections.
+The row is **not anonymous** afterwards. It keeps its id and `kyc_status, aml_status, risk_rating, risk_rated_at, last_review_at, next_review_due, sanctions_*, pep_*, fatca_status, crs_status, consent_gdpr, consent_captured_at, gdpr_consent_*`,
+because no retention period is decided for them, and the erasure reports it as `RETAINED_PENDING_DECISION`. The full list per
+column is `columns` in `openbank-libs/governance/erasure-handling.yaml`; `PartyErasureIT` compares it with the table.
+
+The erasure does not remove the sign-in account at the identity provider. `keycloak_sub`, the link to it, is kept until
+that account is removed, because it can be the only way to find it.
+
+The same transaction deletes uploaded files, saved payees and the marketing-consent projection, records which
+services have to answer, and writes `PARTY_ERASED` to the outbox. It refuses while the party has an open account,
+open credit, an unfinished protected-account request or a legal hold.
+
+`party_documents`, `party_aml_profiles`, `party_mandates`, `party_statutory_representation_rules` and
+`mcp_native_passkey_age_exception_audit` are **kept**, because no retention period is decided for them. The
+erasure reports each as `RETAINED_PENDING_DECISION`.
+
+| Table | Content |
+|---|---|
+| `party_erasure_holds` | Legal holds with a reason code and a case number |
+| `party_erasure_requests` | Latest erasure of a party and the services that have to answer |
+| `party_erasure_outcomes` | Every answer of each service, one per erasure: datasets, actions and counts, no personal data |
 
 ## Retention
 

@@ -28,7 +28,7 @@
 
 ### Domain (`com.openbank.sca.domain.model`)
 Pure Kotlin, no framework. Holds the invariants:
-- `ScaChallenge` — state machine helpers `isExpired()`, `canAttempt()`, `complete()`, `fail(reason)`. `fail` only flips to `FAILED` (and records `failedAt`/`failureReason`) once `attemptCount + 1 >= maxAttempts` (default 3); earlier failures stay `PENDING`.
+- `ScaChallenge` — state machine helpers `isExpired()`, `canAttempt()`, `complete()`, `fail(reason)`, `deny()`. `deny` (the customer refused on their device) is `FAILED` at once. `fail` only flips to `FAILED` (and records `failedAt`/`failureReason`) once `attemptCount + 1 >= maxAttempts` (default 3); earlier failures stay `PENDING`.
 - `EnrolledDevice`, `DeviceApprovalDecision`, `SignatureAlgorithm` (ES256 / ED25519), `DeviceDecisionType` (APPROVED / DENIED).
 - `ScaChallenge.dynamicLinkingPayload(decision)` — the exact bytes the device must sign (RTS Art. 5 dynamic linking): `id | decision | amount | currency | creditorIban | reference`. Null linking fields collapse to empty segments so login/consent challenges keep a stable format.
 

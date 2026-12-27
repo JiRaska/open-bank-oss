@@ -9,6 +9,7 @@ import com.openbank.domestic.domain.model.DomesticPaymentPriority
 import com.openbank.domestic.domain.model.DomesticPaymentStatus
 import com.openbank.domestic.domain.model.DomesticRejectReason
 import com.openbank.domestic.domain.model.DomesticTransferScope
+import com.openbank.domestic.domain.model.PaymentInitiator
 import com.openbank.libs.domain.money.Money
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -52,6 +53,7 @@ class DomesticPaymentMapperTest {
         createdAt = Instant.parse("2026-06-01T09:00:00Z"),
         updatedAt = Instant.parse("2026-06-01T12:00:00Z"),
         initiatedByPartyId = initiatedByPartyId,
+        initiator = PaymentInitiator("operator-1", "person-1"),
         requestFingerprint = requestFingerprint,
         delegationId = delegationId,
         reservationId = reservationId,
@@ -117,6 +119,8 @@ class DomesticPaymentMapperTest {
         assertThat(entity.rejectReason).isEqualTo("SANCTIONS_HIT")
         assertThat(entity.amount).isEqualByComparingTo(original.amount.amount)
         assertThat(entity.initiatedByPartyId).isEqualTo(initiatedByPartyId)
+        assertThat(entity.initiatedByAccount).isEqualTo("operator-1")
+        assertThat(entity.initiatorPersonId).isEqualTo("person-1")
         assertThat(entity.requestFingerprint).isEqualTo(requestFingerprint)
         assertThat(entity.delegationId).isEqualTo(delegationId)
         assertThat(entity.reservationId).isEqualTo(reservationId)
@@ -130,6 +134,8 @@ class DomesticPaymentMapperTest {
         assertThat(entity.submittedAt).isNull()
         assertThat(entity.settledAt).isNull()
         assertThat(entity.initiatedByPartyId).isNull()
+        assertThat(entity.initiatedByAccount).isNull()
+        assertThat(entity.initiatorPersonId).isNull()
         assertThat(entity.requestFingerprint).isNull()
         assertThat(entity.delegationId).isNull()
         assertThat(entity.reservationId).isNull()
