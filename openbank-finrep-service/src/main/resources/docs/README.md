@@ -1,6 +1,6 @@
 # OpenBank FINREP / COREP Service
 
-Supervisory financial and prudential reporting (ADR-0097): renders EBA FINREP templates (F01.01 Assets, F01.02 Liabilities, F01.03 Equity, F02.00 Profit & Loss) and the COREP C 01.00 Own Funds template from openbank-ledger-service's GL trial balance.
+Supervisory financial and prudential reporting (ADR-0097): renders EBA FINREP templates (F01.01 Assets, F01.02 Liabilities, F01.03 Equity, F02.00 Profit & Loss, F18.00 performing and non-performing exposures, F19.00 forborne exposures) and the COREP C 01.00 Own Funds template from openbank-ledger-service's GL trial balance.
 
 F01 and COREP stock cells read the ledger's cumulative closing balance for the report month. F02 profit and loss reads movements from January 1 through the report month, resetting at each calendar year. A frozen F02 render requires an attested close for every month in that range; a working preview reads the live journal only through the exact requested date. A date inside a month cannot request frozen F02 evidence.
 
@@ -66,6 +66,26 @@ The ADR-0344 instrument chart (ledger V35) and the V26/V34 additions are classif
 | 9000-9021 / 9100-9121 | Off-balance memo pairs (forward commitments, collateral received and pledged) | None. Excluded from every F01/F02 figure; counted as governed, not as a data gap |
 
 Accrued interest receivable (1520/1521) is one account shared by interbank placements and the ČNB deposit facility, so the facility's accrued interest is reported with loans and advances rather than with cash. Accrued interest payable 2310/2311 is likewise included in aggregate deposits. F01.02 r0130 is debt securities issued and r0150 is hedge-accounting derivatives, not central-bank or credit-institution deposits; both are zero for the current ledger chart. The datapoint ids for these rows and F01.01 r0030 were verified against the pinned Framework 4.2 / DPM 4.2.1 annotated workbook (#13603).
+
+## Credit quality templates F18.00 and F19.00
+
+Both templates fill one row, r0070 (loans and advances), in CZK. Other rows need the counterparty sector or a credit assessment of treasury exposures, which no service holds.
+
+The amounts come from `GET /api/v1/lending/reporting/exposure-quality` for the report date. Lending returns sums of its own recorded assessments: outstanding principal, IFRS 9 stage, days past due, expected credit loss, security received and granted forbearance measures. Non-performing means stage 3 was recorded. Forborne means a reschedule was granted; an assessment that recommends one does not count.
+
+| Setting | Default | Effect |
+|---|---|---|
+| `OPENBANK_FINREP_LENDING_ENABLED` | `false` | While off, both templates render with no cells and the data gap `EXPOSURE_QUALITY_UNAVAILABLE`. |
+| `LENDING_SERVICE_URL` | `http://localhost:8126` | Deployed environments use lending's mTLS listener with the finrep client certificate. |
+
+Switch the read on only after the running lending image serves the route. With the read on, a failed or incomplete lending answer fails the request and is counted with the reason `LENDING_UNAVAILABLE`; a failed call or a missing required field never produces figures.
+
+The outstanding principal is compared with GL 1200 and the expected credit loss with GL 1400. A difference is reported as `LOAN_BOOK_NOT_TIED_TO_LEDGER` or `LOAN_ALLOWANCE_NOT_TIED_TO_LEDGER` with both amounts.
+
+Both templates always carry data gaps, so the preflight blocks their packaging:
+
+- **Always:** counterparty sector. F18.00 also lacks credit impairment at origination, and F19.00 lacks refinancing.
+- **When the data shows it:** an incomplete provisioning cycle, loans without an assessment, a demonstration risk model, a performing loan more than 90 days past due, foreign-currency loans or security, a reschedule without a recorded measure, an unknown status before forbearance, a forborne loan whose exit from forbearance cannot be judged, accrued interest, and treasury exposures.
 
 ## COREP liquidity coverage previews
 
