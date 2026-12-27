@@ -30,7 +30,7 @@ class DomesticCzCurrencyTest {
             mockk(),
             rails,
             Clock.systemUTC(),
-            PaymentInitiationSwitch("true"),
+            PaymentInitiationSwitch("true", "true"),
         )
 
     @Test

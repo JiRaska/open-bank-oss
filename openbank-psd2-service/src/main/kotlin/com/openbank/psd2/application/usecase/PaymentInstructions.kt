@@ -37,6 +37,7 @@ internal object PaymentInstructions {
 
     private fun sepa(body: Any, clock: Clock): PaymentInstruction {
         val payment = body as PaymentInitiation
+        refuseAgent(payment.creditorAgent)
         requireToday(payment.requestedExecutionDate, clock)
         if (currency(payment.instructedAmount) != "EUR") refuse("SEPA payments require EUR")
         return PaymentInstruction(
@@ -54,6 +55,7 @@ internal object PaymentInstructions {
         // Non-HTTP callers must meet the same currency and symbol rules as the endpoints.
         val payment = withNormalisedPaymentSymbols(DomesticCzCurrency.normalize(body as DomesticCzPayment))
             as DomesticCzPayment
+        refuseAgent(payment.creditorAgent)
         requireToday(payment.requestedExecutionDate, clock)
         val creditor = iban(payment.creditorAccount, "creditorAccount")
         if (!creditor.startsWith("CZ")) refuse("domestic-cz requires a Czech creditor account")
@@ -105,6 +107,11 @@ internal object PaymentInstructions {
 /** Nothing here waits for a later day, so such a request must not be taken and paid at once. */
 private fun requireToday(date: LocalDate?, clock: Clock) {
     if (date != null && date != LocalDate.now(clock)) refuse("Only payments for today are supported")
+}
+
+/** Not ignored: the third party would believe that the bank it named is used. */
+private fun refuseAgent(creditorAgent: String?) {
+    if (creditorAgent != null) refuse("creditorAgent is not supported")
 }
 
 private fun refuse(reason: String): Nothing = throw Psd2RequestFormatException(reason)

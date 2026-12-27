@@ -30,6 +30,7 @@ import org.eclipse.microprofile.faulttolerance.Timeout
 import org.eclipse.microprofile.rest.client.annotation.RegisterProvider
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient
 import org.eclipse.microprofile.rest.client.inject.RestClient
+import org.jboss.logging.Logger
 import java.math.BigDecimal
 import java.util.UUID
 
@@ -175,7 +176,16 @@ class PaymentRailGateway(
         RailAnswer.Accepted(requireNotNull(id) { "payment without an id" })
     } catch (e: WebApplicationException) {
         // Only these two say that the order was read and turned down. 401, 403, 409 and 5xx do not.
-        if (e.response.status !in REFUSALS) throw e
+        if (e.response.status !in REFUSALS) {
+            if (e.response.status in NEEDS_OPERATOR) {
+                log.errorf(
+                    "Payment service answered %d to payment %s; it needs an operator if this repeats",
+                    e.response.status,
+                    initiation.id,
+                )
+            }
+            throw e
+        }
         RailAnswer.Refused
     }
 
@@ -273,7 +283,11 @@ class PaymentRailGateway(
     }
 
     private companion object {
+        val log: Logger = Logger.getLogger(PaymentRailGateway::class.java)
         val REFUSALS = setOf(400, 422)
+
+        /** Repeating the call does not cure these: access is missing, or the key carries another order. */
+        val NEEDS_OPERATOR = setOf(401, 403, 409)
         const val BANK_AT = 4
         const val PREFIX_AT = 8
         const val NUMBER_AT = 14

@@ -42,6 +42,7 @@ Management rozhraní je zapnuté na samostatném portu (`quarkus.management.port
 | `openbank.psd2.idempotency-ttl-seconds` | `86400` | TTL idempotenční cache |
 | `OPENBANK_PSD2_SANDBOX_TPP_CA_ENABLED` | `false` | dovolí start s CA syntetických TPP v úložišti důvěry; **pouze sandbox** |
 | `OPENBANK_PSD2_PAYMENT_INITIATION_ENABLED` | `false` | iniciace plateb třetími stranami; zapne ji jen hodnota `true`. Ve vypnutém stavu nová platba vrací `503`, platební službě se nic neposílá a informace o účtu i souhlasy fungují. Podmínka zapnutí: na tyto platby se vztahují zákaznické platební limity |
+| `OPENBANK_PSD2_SEPA_INITIATION_ENABLED` | `false` | vedle přepínače výše je nutný pro `sepa-credit-transfers` a `instant-sepa-credit-transfers`; zapne ho jen hodnota `true`. Podmínka zapnutí: platební služby SEPA umějí směrovat platbu bez BIC banky příjemce, nebo ho psd2 dodá |
 | `openbank.rate-limit.max-concurrent-requests` | `100` | strop souběhu |
 | `openbank.outbox.poll-interval` / `initial-delay` | `5s` / `5s` | kadence dispatcheru outboxu |
 | `BUILD_TIME` / `GIT_COMMIT` | `unknown` | build provenance vystavená na `/api/v1/info` |

@@ -20,11 +20,13 @@ CREATE TABLE payment_initiation (
     rail_payment_id    UUID,
     claim_token        UUID,
     claimed_until      TIMESTAMPTZ,
+    approved_at        TIMESTAMPTZ,
     sent_at            TIMESTAMPTZ,
     touched_at         TIMESTAMPTZ  NOT NULL DEFAULT clock_timestamp(),
     created_at         TIMESTAMPTZ  NOT NULL DEFAULT clock_timestamp(),
     UNIQUE (tpp_id, product, request_id),
-    CHECK ((state = 'SUBMITTED') = (rail_payment_id IS NOT NULL))
+    CHECK ((state = 'SUBMITTED') = (rail_payment_id IS NOT NULL)),
+    CHECK (state <> 'APPROVED' OR approved_at IS NOT NULL)
 );
 
 CREATE INDEX idx_payment_initiation_unfinished ON payment_initiation (touched_at)

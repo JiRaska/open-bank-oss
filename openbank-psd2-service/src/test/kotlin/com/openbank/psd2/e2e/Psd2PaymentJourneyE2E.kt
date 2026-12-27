@@ -47,6 +47,7 @@ class Psd2PaymentJourneyE2E {
         override fun getConfigOverrides(): Map<String, String> = mapOf(
             "authz.enforce" to "false",
             "openbank.psd2.payment-initiation.enabled" to "true",
+            "openbank.psd2.payment-initiation.sepa-enabled" to "true",
             PisIdempotencyFingerprintIT.TrustXTppIdFilter.SWITCH to "true",
         )
         override fun getEnabledAlternatives(): MutableSet<Class<*>> = mutableSetOf(

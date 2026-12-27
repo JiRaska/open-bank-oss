@@ -63,4 +63,6 @@ data class Initiation(
     val consentId: String? = null,
     /** When the order was last sent to the payment service; null while it never was. */
     val sentAt: Instant? = null,
+    /** When the PSU's approval was recorded. Retries do not move it. */
+    val approvedAt: Instant? = null,
 )

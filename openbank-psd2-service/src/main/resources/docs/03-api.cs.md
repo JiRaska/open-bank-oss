@@ -121,6 +121,8 @@ Tělo požadavku se liší dle produktu:
 2. Klient v aplikaci banky schválí přesnou částku a příjemce. Schválení se spotřebuje jednou.
 3. Čtení stavu nebo úloha každých 30 sekund odešle schválenou platbu do platební služby pod jedním idempotentním klíčem. `transactionStatus` pak pochází z této služby. Dokud výsledek není znám, odpověď je `503`, nikdy `ACSC`.
 
+Schválená platba se odesílá jednu hodinu od schválení. Potom se už jen dohledává: platba, kterou platební služba má, hlásí svůj skutečný stav, a ta, kterou nemá, skončí jako `RJCT`. `creditorAgent` se odmítá s `400 FORMAT_ERROR`. Produkty SEPA mají vlastní přepínač a ve vypnutém stavu vracejí `503`.
+
 Odmítnuté nebo prošlé schválení skončí jako `RJCT`. SIPO nemá platební kanál a vrací `400 PRODUCT_INVALID`.
 
 Pro `domestic-cz` přijímají obě PIS rozhraní (bespoke i Berlin) pouze CZK. Jiná měna vrátí `400 FORMAT_ERROR` ještě před rezervací `Idempotency-Key` / `X-Request-ID` a kontrolou souhlasu, takže opravený požadavek může použít stejný klíč. Chybějící identita TPP vrátí `401` před iniciací platby.

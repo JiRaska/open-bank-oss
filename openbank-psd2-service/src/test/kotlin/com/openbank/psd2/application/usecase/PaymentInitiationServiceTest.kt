@@ -55,8 +55,15 @@ class PaymentInitiationServiceTest {
     private val payer = PayerResolver(accounts, payers)
     private val service = service()
 
-    private fun service(switch: String = "true") =
-        PaymentInitiationService(store, payer, consents, approvals, rails, clock, PaymentInitiationSwitch(switch))
+    private fun service(switch: String = "true", sepa: String = "true") = PaymentInitiationService(
+        store,
+        payer,
+        consents,
+        approvals,
+        rails,
+        clock,
+        PaymentInitiationSwitch(switch, sepa),
+    )
 
     @BeforeEach
     fun upstreams() {
@@ -114,6 +121,21 @@ class PaymentInitiationServiceTest {
     }
 
     @Test
+    fun `the SEPA products need their own switch, and domestic payments do not`() {
+        decide(PsuDecision.PENDING)
+        listOf(PaymentProduct.SEPA_CREDIT_TRANSFERS, PaymentProduct.INSTANT_SEPA_CREDIT_TRANSFERS).forEach { product ->
+            val command = InitiatePaymentCommand(TPP, null, product, sepa("EUR"), "request-$product")
+            assertThatThrownBy { runBlocking { service(sepa = "false").initiatePayment(command) } }
+                .describedAs("%s", product).isInstanceOf(PaymentInitiationUnavailableException::class.java)
+        }
+        assertThat(store.rows).isEmpty()
+
+        val domestic = InitiatePaymentCommand(TPP, null, PaymentProduct.DOMESTIC_CZ, domestic(), "request-1")
+        runBlocking { service(sepa = "false").initiatePayment(domestic) }
+        assertThat(store.rows).hasSize(1)
+    }
+
+    @Test
     fun `switched off, an approval is not spent and nothing is sent`() {
         decide(PsuDecision.APPROVED)
         val id = initiate()
@@ -166,6 +188,15 @@ class PaymentInitiationServiceTest {
         coEvery { rails.submit(any()) } returns RailAnswer.Refused
 
         assertThat(status(initiate())).isEqualTo(PaymentStatus.RJCT)
+    }
+
+    @Test
+    fun `a refusal does not hide a payment that the rail holds`() {
+        decide(PsuDecision.APPROVED)
+        coEvery { rails.submit(any()) } returns RailAnswer.Refused
+        coEvery { rails.find(any()) } returns RAIL_ID
+
+        assertThat(status(initiate())).isEqualTo(PaymentStatus.ACSC)
     }
 
     @Test
@@ -342,6 +373,57 @@ class PaymentInitiationServiceTest {
     }
 
     @Test
+    fun `an old approval that was never sent pays nothing, whether switched on or off`() {
+        listOf("true", "false").forEach { switch ->
+            decide(PsuDecision.PENDING)
+            val id = initiate(requestId = "old-$switch")
+            approvedLongAgo(id)
+
+            runBlocking { service(switch).advance(UUID.fromString(id)) }
+
+            assertThat(store.state(id)).describedAs(switch).isEqualTo(InitiationState.REJECTED)
+        }
+        coVerify(exactly = 0) { rails.submit(any()) }
+    }
+
+    @Test
+    fun `an old approval whose payment exists reports the real status`() {
+        val id = initiateAndLoseTheAnswer()
+        approvedLongAgo(id)
+        coEvery { rails.find(any()) } returns RAIL_ID
+
+        assertThat(status(id)).isEqualTo(PaymentStatus.ACSC)
+        coVerify(exactly = 1) { rails.submit(any()) }
+    }
+
+    @Test
+    fun `an old approval claims no result while the earlier attempt is unknown, and is never sent again`() {
+        val id = initiateAndLoseTheAnswer()
+        approvedLongAgo(id)
+        assertThat(status(id)).describedAs("the attempt can still arrive").isEqualTo(PaymentStatus.PDNG)
+
+        store.sentAt = clock.instant().minus(Duration.ofMinutes(11))
+        coEvery { rails.find(any()) } throws UpstreamUnavailableException("payment rail")
+        assertThatThrownBy { status(id) }.isInstanceOf(UpstreamUnavailableException::class.java)
+        assertThat(store.state(id)).isEqualTo(InitiationState.APPROVED)
+
+        coEvery { rails.find(any()) } returns null
+        assertThat(status(id)).isEqualTo(PaymentStatus.RJCT)
+        coVerify(exactly = 1) { rails.submit(any()) }
+    }
+
+    @Test
+    fun `an approval just inside the limit is still sent, once`() {
+        decide(PsuDecision.PENDING)
+        val id = initiate()
+        approvedLongAgo(id, Duration.ofMinutes(59))
+
+        assertThat(status(id)).isEqualTo(PaymentStatus.ACSC)
+        assertThat(status(id)).isEqualTo(PaymentStatus.ACSC)
+        coVerify(exactly = 1) { rails.submit(any()) }
+    }
+
+    @Test
     fun `while the account's standing is unknown the approval is not spent`() {
         decide(PsuDecision.APPROVED)
         val id = initiate()
@@ -374,6 +456,7 @@ class PaymentInitiationServiceTest {
             domestic(creditor = "CZ0001000000000123456788"),
             domestic(creditor = DEBTOR),
             domestic(date = LocalDate.of(2026, 12, 25)),
+            domestic().copy(creditorAgent = "GIBACZPX"),
             domestic().copy(creditorName = " "),
             domestic().copy(creditorName = "x".repeat(71)),
             domestic().copy(remittanceInformationUnstructured = "a\nb"),
@@ -398,8 +481,10 @@ class PaymentInitiationServiceTest {
         decide(PsuDecision.PENDING)
         initiate(product = PaymentProduct.INSTANT_SEPA_CREDIT_TRANSFERS, payment = sepa("EUR"))
 
-        assertThatThrownBy { initiate(product = PaymentProduct.SEPA_CREDIT_TRANSFERS, payment = sepa("CZK")) }
-            .isInstanceOf(Psd2RequestFormatException::class.java)
+        listOf(sepa("CZK"), sepa("EUR").copy(creditorAgent = "COBADEFF")).forEach { payment ->
+            assertThatThrownBy { initiate(product = PaymentProduct.SEPA_CREDIT_TRANSFERS, payment = payment) }
+                .isInstanceOf(Psd2RequestFormatException::class.java)
+        }
         assertThatThrownBy {
             initiate(product = PaymentProduct.SIPO, payment = SipoPayment(account(DEBTOR), "1234567890", "1", null))
         }.isInstanceOf(InvalidPaymentProductException::class.java)
@@ -442,6 +527,12 @@ class PaymentInitiationServiceTest {
         coEvery { rails.submit(any()) } throws UpstreamUnavailableException("payment rail")
         return initiate().also {
             assertThatThrownBy { status(it) }.isInstanceOf(UpstreamUnavailableException::class.java)
+        }
+    }
+
+    private fun approvedLongAgo(id: String, age: Duration = Duration.ofMinutes(61)) {
+        store.rows.computeIfPresent(UUID.fromString(id)) { _, row ->
+            row.copy(state = InitiationState.APPROVED, approvedAt = clock.instant().minus(age))
         }
     }
 
@@ -497,8 +588,9 @@ class PaymentInitiationServiceTest {
 
         override suspend fun find(id: UUID) = rows[id]
 
-        override suspend fun attachChallenge(id: UUID, challengeId: UUID) {
-            rows.computeIfPresent(id) { _, row -> row.copy(challengeId = challengeId) }
+        override suspend fun attachChallenge(id: UUID, challengeId: UUID): UUID {
+            rows.computeIfPresent(id) { _, row -> row.copy(challengeId = row.challengeId ?: challengeId) }
+            return checkNotNull(rows.getValue(id).challengeId)
         }
 
         override suspend fun claim(id: UUID) =
@@ -506,7 +598,8 @@ class PaymentInitiationServiceTest {
 
         override suspend fun advance(claim: ClaimedInitiation, state: InitiationState, railPaymentId: UUID?) {
             rows.computeIfPresent(claim.initiation.id) { _, row ->
-                row.copy(state = state, railPaymentId = railPaymentId)
+                val approvedAt = if (state == InitiationState.APPROVED) clock.instant() else row.approvedAt
+                row.copy(state = state, railPaymentId = railPaymentId, approvedAt = approvedAt)
             }
         }
 

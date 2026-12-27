@@ -57,11 +57,9 @@ class PgPaymentInitiationStore(private val pool: PgPool, private val json: Objec
     override suspend fun find(id: UUID): Initiation? =
         query("SELECT * FROM payment_initiation WHERE id = $1", Tuple.of(id)).firstOrNull()?.toInitiation(json)
 
-    override suspend fun attachChallenge(id: UUID, challengeId: UUID) {
-        query(
-            "UPDATE payment_initiation SET challenge_id = $2 WHERE id = $1 AND state = 'AWAITING_PSU'",
-            Tuple.of(id, challengeId),
-        )
+    override suspend fun attachChallenge(id: UUID, challengeId: UUID): UUID {
+        query(ATTACH, Tuple.of(id, challengeId))
+        return checkNotNull(find(id)?.challengeId) { "the initiation has no challenge" }
     }
 
     override suspend fun claim(id: UUID): ClaimedInitiation? {
@@ -125,6 +123,11 @@ class PgPaymentInitiationStore(private val pool: PgPool, private val json: Objec
             SELECT $12::uuid, id, $13::varchar, $14::text FROM added
         """
 
+        const val ATTACH = """
+            UPDATE payment_initiation SET challenge_id = $2
+            WHERE id = $1 AND state = 'AWAITING_PSU' AND challenge_id IS NULL
+        """
+
         // Longer than the lookup, the standing check, the approval and the submission together; all have timeouts.
         const val CLAIM = """
             UPDATE payment_initiation
@@ -137,7 +140,8 @@ class PgPaymentInitiationStore(private val pool: PgPool, private val json: Objec
 
         const val ADVANCE = """
             WITH moved AS (
-                UPDATE payment_initiation SET state = $3, rail_payment_id = $4
+                UPDATE payment_initiation SET state = $3::varchar, rail_payment_id = $4,
+                    approved_at = CASE WHEN $3::varchar = 'APPROVED' THEN clock_timestamp() ELSE approved_at END
                 WHERE id = $1 AND claim_token = $2 AND claimed_until > clock_timestamp()
                   AND state IN ('AWAITING_PSU', 'APPROVED')
                 RETURNING id
@@ -178,5 +182,6 @@ private fun Row.toInitiation(json: ObjectMapper): Initiation {
         railPaymentId = getUUID("rail_payment_id"),
         consentId = getString("consent_id"),
         sentAt = getOffsetDateTime("sent_at")?.toInstant(),
+        approvedAt = getOffsetDateTime("approved_at")?.toInstant(),
     )
 }

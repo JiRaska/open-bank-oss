@@ -21,7 +21,8 @@ interface PaymentInitiationStore {
 
     suspend fun find(id: UUID): Initiation?
 
-    suspend fun attachChallenge(id: UUID, challengeId: UUID)
+    /** Keeps the first challenge attached and returns it, so simultaneous requests name the same one. */
+    suspend fun attachChallenge(id: UUID, challengeId: UUID): UUID
 
     /** Takes an unfinished initiation for a short time, or returns `null` when it is finished or taken. */
     suspend fun claim(id: UUID): ClaimedInitiation?

@@ -235,7 +235,7 @@ class PaymentInitiationIT {
 
     @Test
     fun `only one holder advances a payment, and a lapsed or foreign claim changes nothing`(): Unit = runBlocking {
-        val stored = store.addOrGet(initiation("claim-${UUID.randomUUID()}"))
+        val stored = checkNotNull(store.addOrGet(initiation("claim-${UUID.randomUUID()}")))
 
         val claims = (1..10).map { async(Dispatchers.IO) { store.claim(stored.id) } }.awaitAll().filterNotNull()
         assertThat(claims).hasSize(1)
@@ -250,9 +250,30 @@ class PaymentInitiationIT {
     fun `simultaneous copies of one request become one payment`(): Unit = runBlocking {
         val requestId = "copies-${UUID.randomUUID()}"
 
-        val ids = (1..10).map { async(Dispatchers.IO) { store.addOrGet(initiation(requestId)).id } }.awaitAll()
+        val ids = (1..10).map { async(Dispatchers.IO) { store.addOrGet(initiation(requestId))?.id } }.awaitAll()
 
-        assertThat(ids.toSet()).hasSize(1)
+        assertThat(ids.toSet()).hasSize(1).doesNotContainNull()
+    }
+
+    @Test
+    fun `the first challenge attached to a payment stays`(): Unit = runBlocking {
+        val stored = checkNotNull(store.addOrGet(initiation("challenge-${UUID.randomUUID()}")))
+        val first = store.attachChallenge(stored.id, UUID.randomUUID())
+
+        assertThat(store.attachChallenge(stored.id, UUID.randomUUID())).isEqualTo(first)
+        assertThat(store.find(stored.id)?.challengeId).isEqualTo(first)
+    }
+
+    @Test
+    fun `an approval that has grown old is not sent any more`() {
+        val id = initiate().then().statusCode(201).extract().path<String>("paymentId")
+        change(
+            "UPDATE payment_initiation SET state = 'APPROVED', " +
+                "approved_at = clock_timestamp() - INTERVAL '61 minutes' WHERE id = '$id'",
+        )
+
+        status(id, "RJCT")
+        assertThat(STATE).doesNotContainKey("rail.total")
     }
 
     private fun initiation(requestId: String) = Initiation(

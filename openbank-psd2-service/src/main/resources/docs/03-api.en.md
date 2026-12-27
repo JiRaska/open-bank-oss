@@ -121,6 +121,8 @@ Request body varies by product:
 2. The PSU approves the exact amount and payee in the bank's app. The approval is spent once.
 3. A status read, or the sweep every 30 seconds, sends the approved payment to its payment service under one idempotency key. `transactionStatus` then comes from that service. While the result is not known the answer is `503`, never `ACSC`.
 
+An approved payment is sent for one hour after the approval. Later it is only looked up: one the payment service holds reports its real status, one it does not hold ends as `RJCT`. `creditorAgent` is refused with `400 FORMAT_ERROR`. The SEPA products have their own switch and answer `503` while it is off.
+
 A refused or expired approval ends as `RJCT`. SIPO has no payment rail and answers `400 PRODUCT_INVALID`.
 
 For `domestic-cz`, both the bespoke and Berlin PIS endpoints accept CZK only. A different currency returns `400 FORMAT_ERROR` before reserving `Idempotency-Key` / `X-Request-ID` or checking consent, so a corrected request can reuse the key. Missing TPP credentials return `401` before payment initiation.

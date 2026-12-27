@@ -242,7 +242,7 @@ paths:
         - { name: TPP-Signature-Certificate, in: header, required: false, schema: { type: string }, description: 'QSEAL — TPP signing X.509 certificate (PEM)' }
       requestBody:
         required: true
-        description: 'SEPA products use PisPaymentRequest; domestic-cz / sipo use PisCzechPaymentRequest (ČOBS). domestic-cz requires CZK.'
+        description: 'SEPA products use PisPaymentRequest; domestic-cz / sipo use PisCzechPaymentRequest (ČOBS). domestic-cz requires CZK. A creditorAgent is refused with 400: the bank of the creditor follows from the IBAN.'
         content:
           application/json:
             schema:

@@ -31,7 +31,7 @@ class PaymentSymbolValidationTest {
         mockk(),
         mockk(),
         Clock.systemUTC(),
-        PaymentInitiationSwitch("true"),
+        PaymentInitiationSwitch("true", "true"),
     )
 
     @ParameterizedTest

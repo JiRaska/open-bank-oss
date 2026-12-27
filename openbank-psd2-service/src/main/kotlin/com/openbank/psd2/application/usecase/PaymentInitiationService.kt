@@ -48,7 +48,7 @@ class PaymentInitiationService(
 ) : PaymentInitiationUseCase {
 
     override suspend fun initiatePayment(command: InitiatePaymentCommand): PaymentInitiationResponse {
-        switch.requireOn()
+        switch.requireOn(command.product)
         val instruction = PaymentInstructions.of(command.product, command.payment, clock)
         if (command.idempotencyKey.length > MAX_REQUEST_ID) {
             throw Psd2RequestFormatException("The request id is too long")
@@ -61,7 +61,7 @@ class PaymentInitiationService(
             throw PaymentRequestReusedException()
         }
         val challengeId = initiation.challengeId
-            ?: approvals.requestPaymentApproval(initiation).also { store.attachChallenge(initiation.id, it) }
+            ?: store.attachChallenge(initiation.id, approvals.requestPaymentApproval(initiation))
 
         val self = "/v1/payments/${command.product.name.lowercase().replace('_', '-')}/${initiation.id}"
         return PaymentInitiationResponse(
@@ -106,7 +106,8 @@ class PaymentInitiationService(
         val claim = store.claim(initiation.id) ?: return store.find(initiation.id) ?: initiation
         try {
             when (claim.initiation.state) {
-                InitiationState.AWAITING_PSU -> if (switch.on && approvedNow(claim)) submit(claim, nothingSent = true)
+                InitiationState.AWAITING_PSU ->
+                    if (switch.isOn(initiation.product) && approvedNow(claim)) submit(claim, nothingSent = true)
                 InitiationState.APPROVED -> resume(claim)
                 InitiationState.SUBMITTED, InitiationState.REJECTED -> Unit
             }
@@ -137,15 +138,19 @@ class PaymentInitiationService(
         return false
     }
 
-    /** An earlier attempt may have paid, so its result is settled before anything else is decided. */
+    /**
+     * An earlier attempt may have paid, so its result is settled before anything else is decided. An order
+     * is sent only while the approval is recent: the PSU approved a payment for that day, not for later.
+     */
     private suspend fun resume(claim: ClaimedInitiation) {
         val initiation = claim.initiation
         val nothingSent = initiation.sentAt?.isBefore(clock.instant() - ATTEMPT_IS_OVER) ?: true
+        val recent = initiation.approvedAt?.isAfter(clock.instant() - APPROVAL_IS_RECENT) ?: false
         val earlier = initiation.sentAt?.let { rails.find(initiation) }
         when {
             earlier != null -> store.advance(claim, InitiationState.SUBMITTED, earlier)
-            !switch.on -> Unit
-            payers.canStillPay(initiation) -> submit(claim, nothingSent)
+            recent && !switch.isOn(initiation.product) -> Unit
+            recent && payers.canStillPay(initiation) -> submit(claim, nothingSent)
             nothingSent -> store.advance(claim, InitiationState.REJECTED)
         }
     }
@@ -155,13 +160,15 @@ class PaymentInitiationService(
         store.sending(claim)
         when (val answer = rails.submit(claim.initiation)) {
             is RailAnswer.Accepted -> store.advance(claim, InitiationState.SUBMITTED, answer.paymentId)
-            // While an earlier attempt can still arrive, a refusal does not prove that nothing was paid.
-            RailAnswer.Refused ->
-                if (nothingSent) {
-                    store.advance(claim, InitiationState.REJECTED)
-                } else {
-                    throw UpstreamUnavailableException("payment rail")
+            // A refusal is final only when the payment service also holds no payment, and none can still arrive.
+            RailAnswer.Refused -> {
+                val existing = rails.find(claim.initiation)
+                when {
+                    existing != null -> store.advance(claim, InitiationState.SUBMITTED, existing)
+                    nothingSent -> store.advance(claim, InitiationState.REJECTED)
+                    else -> throw UpstreamUnavailableException("payment rail")
                 }
+            }
         }
     }
 
@@ -192,6 +199,9 @@ class PaymentInitiationService(
 
         /** Far longer than any request to a payment service, or its idempotency reservation, can live. */
         val ATTEMPT_IS_OVER: Duration = Duration.ofMinutes(10)
+
+        /** After this an approved payment is no longer sent, only looked up. */
+        val APPROVAL_IS_RECENT: Duration = Duration.ofHours(1)
     }
 }
 
