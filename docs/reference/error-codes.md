@@ -38,6 +38,10 @@ published semantics. Owners name the modules and enums that currently declare ea
 | `MANDATE_WIDENING_REQUIRES_SCA` | `FORBIDDEN` | false | This mandate change requires strong customer authentication | openbank-delegation-service.McpMandateErrorCode |
 | `MCP_MANDATE_GRANT_NOT_FOUND` | `NOT_FOUND` | false | MCP grant not found | openbank-delegation-service.McpMandateErrorCode |
 | `NOT_FOUND` | `NOT_FOUND` | false | The resource does not exist | openbank-libs-domain.PlatformErrorCode |
+| `PAYMENT_LIMIT_CURRENCY` | `RULE_VIOLATION` | false | The payment is not in the account's currency | openbank-account-service.PaymentLimitErrorCode |
+| `PAYMENT_LIMIT_NOT_CONFIGURED` | `UNAVAILABLE` | true | No payment limits are set for this currency | openbank-account-service.PaymentLimitErrorCode |
+| `PAYMENT_LIMIT_PER_DAY` | `RULE_VIOLATION` | false | The payment is over the daily limit | openbank-account-service.PaymentLimitErrorCode |
+| `PAYMENT_LIMIT_PER_PAYMENT` | `RULE_VIOLATION` | false | The payment is over the per-payment limit | openbank-account-service.PaymentLimitErrorCode |
 | `POLICY_DECISION_POINT_UNAVAILABLE` | `UNAVAILABLE` | true | Authorization is temporarily unavailable | openbank-libs-domain.PlatformErrorCode |
 | `PRODUCT_CATALOG_UNAVAILABLE` | `UNAVAILABLE` | true | The product catalog is temporarily unavailable | openbank-account-service.ProtectedAccountErrorCode |
 | `PRODUCT_CODE_ALREADY_EXISTS` | `CONFLICT` | false | The product code already exists | openbank-product-catalog.CatalogErrorCode |
