@@ -57,6 +57,13 @@ spec:
             - name: management
               containerPort: 8085
           env:
+            # An older image can start on a schema that a newer version has extended. Safe only for an
+            # image that can still read and write its tables on the newer schema and does not miss a
+            # rule that depends on it. Not safe, for example, after a new required column without a
+            # default. This applies to every older image, not only the previous one; otherwise restore
+            # or roll forward.
+            - name: QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS
+              value: "true"
             - name: QUARKUS_DATASOURCE_JDBC_URL
               value: jdbc:postgresql://aml-db-rw.aml.svc:5432/openbank_aml
             - name: QUARKUS_DATASOURCE_REACTIVE_URL
