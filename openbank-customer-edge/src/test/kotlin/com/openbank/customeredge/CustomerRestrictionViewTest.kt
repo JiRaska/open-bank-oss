@@ -177,7 +177,7 @@ class CustomerRestrictionViewTest {
     @Test
     fun `the revocation text of the app is shown whoever recorded it`() {
         val text = CustomerRestrictionView.WITHDRAWN_IN_APP
-        listOf(party.toString(), "staff").forEach { closer ->
+        listOf(party.toString(), "staff", "another").forEach { closer ->
             val answer = view("""{"status":"REVOKED","closedReason":"$text","closedBy":"$closer"}""")
             assertThat(answer.path("closedReason").textValue()).isEqualTo(text)
         }

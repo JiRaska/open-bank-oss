@@ -573,10 +573,12 @@ design (court notice, maker-checker), and the edge has no customer step-up write
 ## Restrictions on accounts, cards and shared access
 
 - **Disclosure.** Account, card and delegation answers pass one view before they leave the edge. A reason is
-  shown only when it is listed: the customer's own action or a plain lifecycle state. The status and what
-  the account or card allows are unchanged, and a body that cannot be read is not forwarded.
-- **Staff and audit.** They read the owning service.
-- **Free text.** The fixed text of the app for a revocation is listed.
+  shown only when it is listed: the customer's own action or a plain lifecycle state. Any other value,
+  including one added upstream later, gets the same fixed answer. The status and what the account or card
+  allows are unchanged, and an unreadable or scalar response body is replaced with {}.
+- **Staff and audit.** They read the owning service, which keeps the original values.
+- **Free text.** Only the two fixed texts recorded for a revocation are listed; other free text is left out.
+  A grant answer does not say who recorded a revocation text.
 - **Cards.** Only listed card fields pass, for the holder, the account owner and a delegate alike, so a field
   added to the card service stays inside until it is listed. The time of a block is shown only with its reason.
 - **Evidence:** `CustomerRestrictionViewTest`, `CustomerCardViewTest`.
@@ -599,6 +601,20 @@ design (court notice, maker-checker), and the edge has no customer step-up write
   customer role, not scopes, and the customers realm issues no lending write scope.
 - **Condition for the app.** The app must not offer this review until a customer can attach a statement
   that the reviewer sees (#19273). Until then the review rests on the data the engine already had.
+
+## Payment answers shown to the customer
+
+- **Disclosure.** Domestic, SEPA, SEPA Instant and SWIFT answers pass one view before they leave the edge. A
+  reject reason is shown only when it is listed as one the customer can act on; every other value, including
+  one a rail adds later, reads `DECLINED`. Details and processing fields, among them the submission and update
+  times and the revision, are left out, and a body that is not a JSON object or array is not forwarded.
+- **Refused requests.** A 4xx keeps its field-level validation details. An error text that names an unlisted
+  reason or a control is replaced as a whole.
+- **Company approvals.** A signer sees that a payment was not carried out, not the rail's error text: in the
+  approval list, its detail, the answer to the last signature, and the notification, which names no reason.
+- **Staff and audit.** They read the rail and the approval record, which keep the original values.
+- **Evidence:** `CustomerPaymentViewTest`; for the notification `ApprovalNotificationConsumerTest` and
+  `ApprovalCopyTest` in notification-service.
 
 ## Payee verification bound into SEPA authentication (#15759, ADR-0171)
 

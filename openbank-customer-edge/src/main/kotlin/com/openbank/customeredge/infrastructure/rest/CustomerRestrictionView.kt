@@ -14,11 +14,13 @@ import jakarta.ws.rs.core.Response
 /**
  * What a customer is shown of a restriction on an account, a card or a shared access.
  *
- * A reason passes only when it is listed here: the customer's own action or a plain lifecycle state.
- * Staff and audit read the owning service and keep the original values.
+ * The status says that something is restricted. A reason passes only when it is listed here: the
+ * customer's own action or a plain lifecycle state. Any other value, including one added upstream
+ * later, gets the same fixed answer. Staff and audit read the owning service, which keeps the
+ * original values.
  */
 internal object CustomerRestrictionView {
-    /** The standing reason used when none is listed. */
+    /** The standing reason shown for any value that is not listed. */
     const val RESTRICTED = "ACCOUNT_FROZEN"
 
     /** Recorded when a customer revokes a shared access and gives no reason. */
