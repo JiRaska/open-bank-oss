@@ -45,7 +45,7 @@ class ConsentResource(
     ): Response {
         val tppId = ctx.getProperty("tppId") as? String
             ?: return tppMissing()
-        val tppName = ctx.getHeaderString("TPP-Name") ?: tppId
+        val tppName = ctx.getProperty("tppName") as? String ?: tppId
 
         if (xRequestId.isNullOrBlank()) throw Psd2RequestFormatException("X-Request-ID header is required")
 
@@ -69,8 +69,7 @@ class ConsentResource(
                     tppName = tppName,
                     request = request,
                     redirectUri = redirectUri,
-                    tppTransactionId = xRequestId,
-                    ipAddress = null,
+                    requestId = xRequestId,
                 ),
             )
             Psd2Idempotency.Completed(

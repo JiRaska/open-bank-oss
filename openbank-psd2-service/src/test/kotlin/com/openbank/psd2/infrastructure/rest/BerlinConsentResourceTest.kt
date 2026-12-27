@@ -43,7 +43,7 @@ class BerlinConsentResourceTest {
     private fun ctxWithTpp(tppId: String?, tppName: String? = null): ContainerRequestContext {
         val ctx = mockk<ContainerRequestContext>()
         every { ctx.getProperty("tppId") } returns tppId
-        every { ctx.getHeaderString("TPP-Name") } returns tppName
+        every { ctx.getProperty("tppName") } returns tppName
         return ctx
     }
 
@@ -62,7 +62,7 @@ class BerlinConsentResourceTest {
         validUntil = LocalDate.of(2024, 6, 1),
         frequencyPerDay = 4,
         lastActionDate = LocalDate.of(2024, 1, 1),
-        links = ObLinks(self = "/v1/consents/$id", scaRedirect = "https://sca.example/$id"),
+        links = ObLinks(self = "/v1/consents/$id", scaStatus = "/v1/consents/$id/authorisations/a-1"),
     )
 
     @Test
@@ -108,8 +108,7 @@ class BerlinConsentResourceTest {
                     tppName = "tpp-1",
                     request = sampleRequest(),
                     redirectUri = "https://tpp.example/cb",
-                    tppTransactionId = "req-2",
-                    ipAddress = "10.0.0.1",
+                    requestId = "req-2",
                 ),
             )
         } returns sampleConsentResponse("c-1")

@@ -151,11 +151,8 @@ class ApprovalNotificationConsumer @Inject constructor(
                 put("initiatorName", e.initiatorName)
                 put("expiresAt", formatExpiry(e.expiresAt, language))
             }
-            if (template == NotificationTemplate.APPROVAL_REJECTED ||
-                template == NotificationTemplate.PAYMENT_RELEASE_FAILED
-            ) {
-                put("reason", e.reason)
-            }
+            // A signer typed this one. A failed release carries the rail's own text, which stays with the bank.
+            if (template == NotificationTemplate.APPROVAL_REJECTED) put("reason", e.reason)
         }.filterValues { it.isNotBlank() }
         return recipients.map { partyId ->
             NotificationRequest(

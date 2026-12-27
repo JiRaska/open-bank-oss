@@ -70,7 +70,6 @@ Transakce jsou stránkované; pokud existují další výsledky, odpověď nese 
 POST /open-banking/v2/consents
 X-Request-ID: <uuid>            # povinné
 TPP-Redirect-URI: <uri>         # volitelné
-TPP-Name: <name>                # volitelné, výchozí = tppId
 
 { "access": { "accounts": [...], "balances": [...], "transactions": [...] },
   "recurringIndicator": true, "validUntil": "2026-09-01",
@@ -82,9 +81,12 @@ TPP-Name: <name>                # volitelné, výchozí = tppId
 Location: /open-banking/v2/consents/{consentId}
 { "consentId": "...", "consentStatus": "RECEIVED", "access": {...},
   "links": { "self": "...", "status": ".../status",
-             "scaRedirect": ".../authorisations" } }
+             "scaStatus": ".../authorisations/{authorisationId}" } }
 ```
 
+Klientovi se ukazuje název organizace z certifikátu TPP; hlavička `TPP-Name` se ignoruje. `scaStatus` vede na autorizaci, o které klient rozhoduje na svém zařízení.
+
+- TPP smí jednoho klienta požádat o schválení nejvýš třikrát pro jeden souhlas a desetkrát pro všechny souhlasy za 24 hodin (`429 ACCESS_EXCEEDED`). Uvést lze nejvýš 20 účtů a uděluje se jen opakovaný přístup (`recurringIndicator: true`).
 - Požadované `validUntil` je omezeno na **90 dní** od teď.
 - `access` se překládá na interní scopes (`ACCOUNTS_READ`, `BALANCES_READ`, `TRANSACTIONS_READ`, plus ČOBS rozšíření `STANDING_ORDERS_READ`, `DIRECT_DEBITS_READ`).
 - `GET /open-banking/v2/consents/{id}` a `GET .../{id}/status` vracejí souhlas / jeho stav; `DELETE .../{id}` jej ruší (`204 No Content`).

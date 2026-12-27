@@ -288,6 +288,9 @@ class ScaPactFolderProviderVerificationTest {
     @State(Psd2ConsentApprovalPactFixture.INITIATE_STATE)
     fun statePsd2MayAskForApproval() = Unit
 
+    @State(Psd2ConsentApprovalPactFixture.UNKNOWN_STATE)
+    fun stateNoPsd2ConsentApprovalExists() = Unit
+
     @State(Psd2ConsentApprovalPactFixture.COMPLETED_STATE)
     fun statePsuApprovedConsent() = runOnVertxContext {
         val version = challengeRepo.findById(Psd2ConsentApprovalPactFixture.completedId)?.version ?: 0
@@ -299,6 +302,13 @@ class ScaPactFolderProviderVerificationTest {
     fun statePsuHasNotDecided() = runOnVertxContext {
         val version = challengeRepo.findById(Psd2ConsentApprovalPactFixture.pendingId)?.version ?: 0
         challengeRepo.save(Psd2ConsentApprovalPactFixture.pending(version))
+        Unit
+    }
+
+    @State(Psd2ConsentApprovalPactFixture.REFUSED_STATE)
+    fun statePsuRefusedConsent() = runOnVertxContext {
+        val version = challengeRepo.findById(Psd2ConsentApprovalPactFixture.refusedId)?.version ?: 0
+        challengeRepo.save(Psd2ConsentApprovalPactFixture.refused(version))
         Unit
     }
 

@@ -52,6 +52,8 @@ interface RegulatoryTemplate {
   /** Which of the two independent balance verdicts objected (finrep, issue #6011). */
   balanceVerdict?: BalanceVerdict
   hasDataGaps?: boolean
+  /** FINREP: why official cells are missing or incomplete, one finding per cause. */
+  dataGaps?: { code: string; affectedScope: string; reason: string }[]
   /** finrep 1.14.0: the risk-engine snapshot run the figures came from, and its provenance (ADR-0313 D13). */
   sourceRunId?: string
   provenance?: 'synthetic' | 'production'
@@ -87,6 +89,9 @@ const TEMPLATE_PATHS: Record<string, string[]> = {
     '/api/v1/finrep/templates/F01.03',
     '/api/v1/finrep/templates/F02.00',
   ],
+  // Its own report: both templates always carry data gaps, which must not block the export of the
+  // balance sheet and the income statement above.
+  'cnb-finrep-credit-quality': ['/api/v1/finrep/templates/F18.00', '/api/v1/finrep/templates/F19.00'],
   // C_02.00 (Own Funds Requirements) shares the C_01.00 render/export path — same CorepCell shape
   // (rowRef/colRef/label/value/isDataGap/gapReason).
   'cnb-capital': ['/api/v1/corep/templates/C_01.00', '/api/v1/corep/templates/C_02.00'],
@@ -146,6 +151,57 @@ const CELL_LABELS: Record<string, string> = {
   'F02.00:r0630:c0010': 'Zisk po zdanění z pokračujících činností',
   'F02.00:r0670:c0010': 'Zisk / ztráta za období',
   'F02.00:r0690:c0010': 'Zisk / ztráta vlastníků mateřské společnosti',
+  'F18.00:r0070:c0010': 'Úvěry a pohledávky – Hrubá účetní hodnota',
+  'F18.00:r0070:c0020': 'Úvěry a pohledávky – Výkonné',
+  'F18.00:r0070:c0030': 'Úvěry a pohledávky – Výkonné: do 30 dnů po splatnosti',
+  'F18.00:r0070:c0055': 'Úvěry a pohledávky – Výkonné: 31 až 90 dnů po splatnosti',
+  'F18.00:r0070:c0056': 'Úvěry a pohledávky – Výkonné: stupeň 1',
+  'F18.00:r0070:c0057': 'Úvěry a pohledávky – Výkonné: stupeň 2',
+  'F18.00:r0070:c0060': 'Úvěry a pohledávky – Nevýkonné',
+  'F18.00:r0070:c0070': 'Úvěry a pohledávky – Nevýkonné: pravděpodobně nesplatí, do 90 dnů po splatnosti',
+  'F18.00:r0070:c0080': 'Úvěry a pohledávky – Nevýkonné: 91 až 180 dnů po splatnosti',
+  'F18.00:r0070:c0090': 'Úvěry a pohledávky – Nevýkonné: 181 dnů až 1 rok po splatnosti',
+  'F18.00:r0070:c0101': 'Úvěry a pohledávky – Nevýkonné: 1 až 2 roky po splatnosti',
+  'F18.00:r0070:c0102': 'Úvěry a pohledávky – Nevýkonné: 2 až 5 let po splatnosti',
+  'F18.00:r0070:c0106': 'Úvěry a pohledávky – Nevýkonné: 5 až 7 let po splatnosti',
+  'F18.00:r0070:c0107': 'Úvěry a pohledávky – Nevýkonné: více než 7 let po splatnosti',
+  'F18.00:r0070:c0110': 'Úvěry a pohledávky – Nevýkonné: z toho v selhání',
+  'F18.00:r0070:c0121': 'Úvěry a pohledávky – Nevýkonné: z toho stupeň 3',
+  'F18.00:r0070:c0130': 'Úvěry a pohledávky – Kumulované znehodnocení',
+  'F18.00:r0070:c0140': 'Úvěry a pohledávky – Znehodnocení: výkonné',
+  'F18.00:r0070:c0910': 'Úvěry a pohledávky – Znehodnocení: výkonné, 31 až 90 dnů po splatnosti',
+  'F18.00:r0070:c0141': 'Úvěry a pohledávky – Znehodnocení: výkonné, stupeň 1',
+  'F18.00:r0070:c0142': 'Úvěry a pohledávky – Znehodnocení: výkonné, stupeň 2',
+  'F18.00:r0070:c0150': 'Úvěry a pohledávky – Znehodnocení: nevýkonné',
+  'F18.00:r0070:c0160': 'Úvěry a pohledávky – Znehodnocení: nevýkonné, do 90 dnů po splatnosti',
+  'F18.00:r0070:c0170': 'Úvěry a pohledávky – Znehodnocení: nevýkonné, 91 až 180 dnů po splatnosti',
+  'F18.00:r0070:c0180': 'Úvěry a pohledávky – Znehodnocení: nevýkonné, 181 dnů až 1 rok po splatnosti',
+  'F18.00:r0070:c0191': 'Úvěry a pohledávky – Znehodnocení: nevýkonné, 1 až 2 roky po splatnosti',
+  'F18.00:r0070:c0192': 'Úvěry a pohledávky – Znehodnocení: nevýkonné, 2 až 5 let po splatnosti',
+  'F18.00:r0070:c0196': 'Úvěry a pohledávky – Znehodnocení: nevýkonné, 5 až 7 let po splatnosti',
+  'F18.00:r0070:c0197': 'Úvěry a pohledávky – Znehodnocení: nevýkonné, více než 7 let po splatnosti',
+  'F18.00:r0070:c0951': 'Úvěry a pohledávky – Znehodnocení: nevýkonné, stupeň 3',
+  'F18.00:r0070:c0201': 'Úvěry a pohledávky – Přijaté zajištění: výkonné',
+  'F18.00:r0070:c0200': 'Úvěry a pohledávky – Přijaté zajištění: nevýkonné',
+  'F18.00:r0070:c0205': 'Úvěry a pohledávky – Přijaté finanční záruky: výkonné',
+  'F18.00:r0070:c0210': 'Úvěry a pohledávky – Přijaté finanční záruky: nevýkonné',
+  'F19.00:r0070:c0010': 'Úvěry a pohledávky – S úlevou: hrubá účetní hodnota',
+  'F19.00:r0070:c0020': 'Úvěry a pohledávky – S úlevou: výkonné',
+  'F19.00:r0070:c0030': 'Úvěry a pohledávky – S úlevou: výkonné, změna podmínek',
+  'F19.00:r0070:c0050': 'Úvěry a pohledávky – S úlevou: výkonné ve zkušební době, dříve nevýkonné',
+  'F19.00:r0070:c0060': 'Úvěry a pohledávky – S úlevou: nevýkonné',
+  'F19.00:r0070:c0070': 'Úvěry a pohledávky – S úlevou: nevýkonné, změna podmínek',
+  'F19.00:r0070:c0090': 'Úvěry a pohledávky – S úlevou: nevýkonné, z toho v selhání',
+  'F19.00:r0070:c0100': 'Úvěry a pohledávky – S úlevou: nevýkonné, z toho znehodnocené',
+  'F19.00:r0070:c0110': 'Úvěry a pohledávky – S úlevou: nevýkonné už před úlevou',
+  'F19.00:r0070:c0120': 'Úvěry a pohledávky – S úlevou: kumulované znehodnocení',
+  'F19.00:r0070:c0130': 'Úvěry a pohledávky – S úlevou: znehodnocení, výkonné',
+  'F19.00:r0070:c0140': 'Úvěry a pohledávky – S úlevou: znehodnocení, nevýkonné',
+  'F19.00:r0070:c0150': 'Úvěry a pohledávky – S úlevou: znehodnocení, nevýkonné, změna podmínek',
+  'F19.00:r0070:c0170': 'Úvěry a pohledávky – S úlevou: přijaté zajištění',
+  'F19.00:r0070:c0175': 'Úvěry a pohledávky – S úlevou: přijaté zajištění, nevýkonné',
+  'F19.00:r0070:c0180': 'Úvěry a pohledávky – S úlevou: přijaté finanční záruky',
+  'F19.00:r0070:c0185': 'Úvěry a pohledávky – S úlevou: přijaté finanční záruky, nevýkonné',
 }
 
 function cellLabel(template: RegulatoryTemplate, cell: RegulatoryCell): string {
@@ -250,6 +306,10 @@ function buildExportRows(shown: Report, data: PreviewData): ExportRow[] {
         field: `${template.templateId} · ${cellLabel(template, cell)}`,
         value: cellValueText(cell),
       })),
+      ...(template.dataGaps ?? []).map(gap => ({
+        field: `Datová mezera · ${gap.affectedScope}`,
+        value: gap.reason,
+      })),
     ])
     const source = data.sources
       ? `${data.sources.join(', ')} ← ${data.evidence === 'GENERATED' ? 'uzavřené období' : 'běžící období (PRACOVNÍ NÁHLED, měnitelné)'}`
@@ -347,6 +407,18 @@ const REPORT_CATALOG = [
     description: bi('Financial Reporting — rozvaha, výkaz zisku a ztráty, podrozvahové položky', 'Financial Reporting — balance sheet, profit and loss, off-balance-sheet items'),
     sdatCode: 'FINREP',
     fields: [bi('Aktiva celkem', 'Total assets'), bi('Závazky celkem', 'Total liabilities'), bi('Vlastní kapitál', 'Equity'), bi('Čistý úrokový výnos', 'Net interest income'), bi('Provozní náklady', 'Operating expenses')],
+  },
+  {
+    id: 'cnb-finrep-credit-quality',
+    name: bi('CNB — FINREP: kvalita úvěrů (F 18, F 19)', 'CNB — FINREP: credit quality (F 18, F 19)'),
+    authority: bi('CNB', 'CNB'),
+    regulation: bi('CRR čl. 47a a 47b + EBA ITS', 'CRR Art. 47a and 47b + EBA ITS'),
+    frequency: bi('Čtvrtletně', 'Quarterly'),
+    deadline: bi('Podle remitenčních dat EBA (12. 5., 11. 8., 11. 11., 11. 2.)', 'Per EBA remittance dates (12 May, 11 Aug, 11 Nov, 11 Feb)'),
+    deadlineRule: { kind: 'days-after-quarter', days: 42 } as DeadlineRule,
+    description: bi('Výkonné a nevýkonné úvěry podle doby po splatnosti, úvěry s úlevou, znehodnocení a přijaté zajištění', 'Performing and non-performing loans by days past due, forborne loans, impairment and collateral received'),
+    sdatCode: 'FINREP',
+    fields: [bi('Nevýkonné úvěry', 'Non-performing loans'), bi('Doba po splatnosti', 'Days past due'), bi('Úvěry s úlevou', 'Forborne loans'), bi('Kumulované znehodnocení', 'Accumulated impairment'), bi('Přijaté zajištění', 'Collateral received')],
   },
   {
     id: 'cnb-lcr',
