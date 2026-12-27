@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.0](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.36.1...party-service-v0.37.0) (2026-12-27)
+
+
+### Features
+
+* **party:** refuse an unsafe erasure and make a missing service visible ([#20336](https://github.com/JiRaska/open-bank-oss/issues/20336)) ([eef874d](https://github.com/JiRaska/open-bank-oss/commit/eef874dceebdd9bede6a735d712053caee5b3aa0))
+
 ## [0.36.1](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.36.0...party-service-v0.36.1) (2026-12-26)
 
 

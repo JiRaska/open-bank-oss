@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.25.0](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.24.1...customer-edge-v1.25.0) (2026-12-27)
+
+
+### Features
+
+* **customer-edge:** a customer reads only their own SCA challenge ([#20634](https://github.com/JiRaska/open-bank-oss/issues/20634)) ([3a5a906](https://github.com/JiRaska/open-bank-oss/commit/3a5a9062b80a6801f165e99e2655f89a68ccc629)), refs [#15759](https://github.com/JiRaska/open-bank-oss/issues/15759)
+
 ## [1.24.1](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.24.0...customer-edge-v1.24.1) (2026-12-26)
 
 
