@@ -152,3 +152,7 @@ Post-booking monitoring records booked money movement and counts it per party. N
 ## Monitoring currencies (#16748)
 
 Booked movements, amount bands and count features accept only an active ISO 4217 code in canonical upper case (`CurrencyCode.isCanonical`). A definition in a non-currency or a withdrawn code is refused when it is built; a ledger event carrying one takes the rejected path to the DLQ.
+
+## Creator of a held payment (migration V21)
+
+`payment_initiated_by` and `payment_initiator_person_id` on the case name who created the held payment, as the rail reported it. Only the held-payment intake writes them, once. That person can neither propose nor confirm the decision on the hold. NULL when no creator is stored; such a case can be blocked, not cleared.

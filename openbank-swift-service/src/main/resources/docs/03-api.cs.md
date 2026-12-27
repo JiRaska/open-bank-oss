@@ -13,6 +13,9 @@ Base URL (lokální dev): `http://localhost:8122`. JSON in/out (`application/jso
 | `GET` | `/api/v1/swift/status/{status}` | `listSwiftByStatus` | Vypsat zprávy podle stavu životního cyklu |
 | `POST` | `/api/v1/swift/{id}/ack` | `acknowledgeSwiftMessage` | Zaznamenat ACK od přijímající banky → `ACKNOWLEDGED` |
 | `POST` | `/api/v1/swift/{id}/reject` | `rejectSwiftMessage` | Zaznamenat zamítnutí → `REJECTED` |
+| `POST` | `/api/v1/swift/{id}/dispatch-resolutions` | `proposeDispatchResolution` | Zaznamenat odpověď schématu o zadržené MT103 |
+| `GET` | `/api/v1/swift/{id}/dispatch-resolutions` | `listDispatchResolutions` | Vypsat zaznamenané odpovědi |
+| `PATCH` | `/api/v1/swift/{id}/dispatch-resolutions/{resolutionId}` | `decideDispatchResolution` | Schválit nebo zamítnout jako druhá osoba |
 | `GET` | `/api/v1/swift/messages` | (jen v resource) | Vypsat všechny zprávy — **přítomno v `SwiftResource`, ale ne v `openapi.yaml`** (drift kontraktu, viz poznámka) |
 
 > **Drift kontraktu k narovnání:** `SwiftResource.listAll()` vystavuje `GET /api/v1/swift/messages`, který není popsán v `openapi.yaml`. OpenAPI soubor by měl být aktualizován o tento endpoint (nebo endpoint odstraněn), aby kontraktní test zůstal zelený. Označeno jako TBD.
@@ -98,10 +101,20 @@ Idempotence je na **úrovni payloadu**, ne hlavičky: klient dodává `idempoten
 
 ## Acknowledge / Reject
 
-- `POST /api/v1/swift/{id}/ack` — tělo `{ "ackRef": "ACKREF…" }`. Přepne zprávu na `ACKNOWLEDGED` a nastaví `ackReceivedAt`. Chráněno `@Authorize(action = "swift.acknowledge", resource = "#id")` (OPA, ADR-0034).
+- `POST /api/v1/swift/{id}/ack` — tělo `{ "ackRef": "ACKREF…" }`. Přepne zprávu ve stavu `SENT` na `ACKNOWLEDGED` a nastaví `ackReceivedAt`; jiný stav odpoví 409. Do `SENT` se dostane jen MT103, kterou schéma přijalo, takže jiné typy zpráv ani žádnou zprávu při vypnutém odesílání do schématu potvrdit nelze. Chráněno `@Authorize(action = "swift.acknowledge", resource = "#id")` (OPA, ADR-0034).
 - `POST /api/v1/swift/{id}/reject` — tělo `{ "reason": "…" }`. Přepne na `REJECTED` a zaznamená `rejectionReason`.
 
-Oba vracejí aktualizovanou `SwiftMessage`; `404` při neznámém id; `409`, pokud se zpráva od přečtení změnila, mohla už odejít do schématu (`VALIDATED` s vyplněným `schemeDispatchedAt`), nebo se právě znovu zkouší její zaúčtování. Nic se pak nezapíše; zprávu načtěte znovu.
+Oba vracejí aktualizovanou `SwiftMessage`; `404` při neznámém id; `409`, pokud zpráva už má svůj výsledek (rozhodnout lze jen `VALIDATED` a `SENT`), od přečtení se změnila, mohla už odejít do schématu (`VALIDATED` s vyplněným `schemeDispatchedAt`), nebo se právě znovu zkouší její zaúčtování. Nic se pak nezapíše; zprávu načtěte znovu.
+
+### Odpověď schématu — `/api/v1/swift/{id}/dispatch-resolutions`
+
+MT103 ve stavu `VALIDATED` s vyplněným `schemeDispatchedAt` už mohla být odeslána. Po 15 minutách operátor zapíše odpověď schématu přes `POST` (`answer` = `SENT`, `NOT_SENT` nebo `REFUSED`, `evidenceReference`, hlavička `Idempotency-Key`). Rozhodne jiná osoba přes `PATCH …/{resolutionId}` (`approve`, `note`). Kdo odpověď zapsal, dostane 403, stejně jako ten, kdo zprávu vytvořil, a to i pod svým jiným účtem. Osoby se porovnávají podle claimu `person_id` v tokenu: účet bez něj nesmí navrhnout ani rozhodnout, rozhodující potřebuje druhý faktor a nikdo nerozhodne, dokud není známa osoba, která zprávu vytvořila (vždy 409). Stroj je odmítnut.
+
+`SENT` i `NOT_SENT` končí zaúčtováním, proto obě vyžadují `noManualBooking` = `true`. Služba nejdřív prohledá účet příkazce a odpoví 409 `ALREADY_DEBITED`, když odepsání od vytvoření zprávy má stejnou částku nebo platbu jmenuje, a 409 `DEBIT_CHECK_UNAVAILABLE`, když to nelze zjistit. Odpověď `ALREADY_DEBITED` transakce vypíše. Je-li některá z nich jiná platba, rozhodující ji uvede v `unrelatedDebits` (`transactionId` a `reason`, nejvýš 20) a schválí znovu; obojí se uloží s rozhodnutím. Odepsání, které nese id zprávy, nesouvisející být nemůže a uvedení nenalezené transakce odpoví 409. Zaúčtování, které je prokázané, prominuté nebo řešené ručně, odpoví také 409.
+
+- `SENT`: zpráva přejde do `SENT` a opakování zaúčtování ji jednou zaúčtuje.
+- `NOT_SENT`: zpráva projde znovu screeningem i kontrolou účtu a odešle se, nebo se neodeslaná odmítne, když je její datum valuty starší než jeden pracovní den podle kalendáře měny.
+- `REFUSED`: zpráva je `REJECTED`.
 
 ## Dotaz na stav — `GET /api/v1/swift/status/{status}`
 

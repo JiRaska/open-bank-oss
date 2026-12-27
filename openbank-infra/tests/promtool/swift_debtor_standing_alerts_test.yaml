@@ -25,8 +25,8 @@ tests:
               subject_period: continuous
               absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-swift-service/src/main/resources/docs/05-operations.en.md#debtor-standing-before-an-mt103-release-15724"
-              summary: "MT103 releases are waiting for an account answer"
-              description: "swift-service repeatedly got no usable answer from account-service about whether an ordering customer's account may be debited. The messages stay VALIDATED and unsent and are checked again; each is rejected unsent when its retries run out. Check account-service, the policy grant of service-account-openbank-swift and the freshness of the account restriction data."
+              summary: "MT103 releases are waiting for an account answer or the scheme"
+              description: "swift-service repeatedly got no usable answer from account-service about whether an ordering customer's account may be debited, or no connection to the scheme (outcome submission-reopened). The messages stay VALIDATED and unsent and are checked again; each is rejected unsent when its retries run out. Check which outcome rose: for the account, account-service, the policy grant of service-account-openbank-swift and the freshness of the account restriction data; for the scheme, the gateway and the network path to it."
       - eval_time: 20m
         alertname: SwiftDebtorStandingExhausted
         exp_alerts: []
@@ -51,8 +51,31 @@ tests:
               subject_period: continuous
               absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-swift-service/src/main/resources/docs/05-operations.en.md#debtor-standing-before-an-mt103-release-15724"
-              summary: "MT103 releases are waiting for an account answer"
-              description: "swift-service repeatedly got no usable answer from account-service about whether an ordering customer's account may be debited. The messages stay VALIDATED and unsent and are checked again; each is rejected unsent when its retries run out. Check account-service, the policy grant of service-account-openbank-swift and the freshness of the account restriction data."
+              summary: "MT103 releases are waiting for an account answer or the scheme"
+              description: "swift-service repeatedly got no usable answer from account-service about whether an ordering customer's account may be debited, or no connection to the scheme (outcome submission-reopened). The messages stay VALIDATED and unsent and are checked again; each is rejected unsent when its retries run out. Check which outcome rose: for the account, account-service, the policy grant of service-account-openbank-swift and the freshness of the account restriction data; for the scheme, the gateway and the network path to it."
+
+  - interval: 1m
+    name: "one message warns at its second refused scheme connection, before it is rejected"
+    input_series:
+      # Refused connections at 6, 7, 9 and 13 minutes; the message is rejected at 13.
+      - series: 'openbank_swift_debtor_standing_total{outcome="submission-reopened",pod="swift-a"}'
+        values: "0x5 1 2 2 3 3 3 3 4x30"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SwiftDebtorStandingUnavailable
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: SwiftDebtorStandingUnavailable
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: swift
+            exp_annotations:
+              subject_period: continuous
+              absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-swift-service/src/main/resources/docs/05-operations.en.md#debtor-standing-before-an-mt103-release-15724"
+              summary: "MT103 releases are waiting for an account answer or the scheme"
+              description: "swift-service repeatedly got no usable answer from account-service about whether an ordering customer's account may be debited, or no connection to the scheme (outcome submission-reopened). The messages stay VALIDATED and unsent and are checked again; each is rejected unsent when its retries run out. Check which outcome rose: for the account, account-service, the policy grant of service-account-openbank-swift and the freshness of the account restriction data; for the scheme, the gateway and the network path to it."
 
   - interval: 1m
     name: "a single missing answer does not warn"
@@ -101,12 +124,45 @@ tests:
         values: "0x60"
       - series: 'openbank_swift_debtor_standing_total{outcome="exhausted",pod="swift-a"}'
         values: "0x60"
+      - series: 'openbank_swift_debtor_standing_total{outcome="submission-reopened",pod="swift-a"}'
+        values: "0x60"
       - series: 'openbank_swift_debtor_standing_total{outcome="retry-error",pod="swift-a"}'
         values: "0x60"
+      - series: 'openbank_swift_debtor_standing_total{outcome="message-check-failed",pod="swift-a"}'
+        values: "0x60"
     alert_rule_test:
+      - eval_time: 30m
+        alertname: SwiftMessageCheckFailed
+        exp_alerts: []
       - eval_time: 30m
         alertname: SwiftDebtorStandingUnavailable
         exp_alerts: []
       - eval_time: 30m
         alertname: SwiftDebtorStandingExhausted
+        exp_alerts: []
+
+  - interval: 1m
+    name: "the first failed format check is critical at once, and no message is reported as waiting"
+    input_series:
+      - series: 'openbank_swift_debtor_standing_total{outcome="message-check-failed",pod="swift-a"}'
+        values: "0x5 1x50"
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: SwiftMessageCheckFailed
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: swift
+            exp_annotations:
+              subject_period: continuous
+              absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+              for_zero_reason: "each increase is a fault of the service that blocks every MT103 it meets; a for: would only delay the alert"
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-swift-service/src/main/resources/docs/05-operations.en.md#mt103-held-after-a-possible-scheme-send"
+              summary: "An MT103 could not be checked against the scheme format"
+              description: "swift-service failed while it built or validated a pacs.008. This is a fault of the service, not of the message: the message stays VALIDATED and unsent, is tried again every few minutes and is not rejected for it. Look at the error log of swift-service and at the last deployment. A message whose value date becomes too old meanwhile is rejected unsent."
+      - eval_time: 7m
+        alertname: SwiftDebtorStandingUnavailable
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: SwiftMessageCheckFailed
         exp_alerts: []

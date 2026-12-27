@@ -47,6 +47,8 @@ class AmlCaseHoldDecisionTest {
         createdAt = t0,
         updatedAt = t0,
         origin = origin,
+        // Known, and nobody's colleague. Without a creator a hold is never cleared.
+        paymentInitiator = PaymentInitiator("service-account-openbank-edge", null),
     )
 
     @Test
@@ -204,5 +206,68 @@ class AmlCaseHoldDecisionTest {
             assertThat(fresh.confirmHoldDecision(HoldDisposition.BLOCK, "listed", bob, t1).status)
                 .isEqualTo(AmlCaseStatus.BLOCKED)
         }
+    }
+
+    @Test
+    fun `the person who created the payment neither proposes nor confirms the decision on its hold`() {
+        // Known by person id or by account.
+        for (initiator in listOf(PaymentInitiator("alice", "staff-a"), PaymentInitiator("alice", "other"))) {
+            val held = case().copy(paymentInitiator = initiator)
+            assertThatThrownBy { held.proposeHoldDecision(HoldDisposition.CLEAR, "false match", alice, t0) }
+                .isInstanceOf(HoldDecisionFourEyesException::class.java)
+                .hasMessageContaining("created the payment")
+
+            val proposed = held.proposeHoldDecision(HoldDisposition.CLEAR, "false match", bob, t0)
+            assertThatThrownBy { proposed.confirmHoldDecision(HoldDisposition.CLEAR, "false match", alice, t1) }
+                .isInstanceOf(HoldDecisionFourEyesException::class.java)
+                .hasMessageContaining("created the payment")
+            assertThat(proposed.confirmHoldDecision(HoldDisposition.CLEAR, "false match", carol, t1).status)
+                .isEqualTo(AmlCaseStatus.CLEARED)
+        }
+    }
+
+    @Test
+    fun `a second account of the person who created the payment is refused too`() {
+        val held = case().copy(paymentInitiator = PaymentInitiator("alice", "staff-a"))
+        assertThatThrownBy { held.proposeHoldDecision(HoldDisposition.BLOCK, "real match", alice2, t0) }
+            .isInstanceOf(HoldDecisionFourEyesException::class.java)
+            .hasMessageContaining("created the payment")
+    }
+
+    @Test
+    fun `while the creator is not known the hold is blocked, never cleared`() {
+        val unknown = listOf(null, PaymentInitiator("dave", null), PaymentInitiator("unknown", null))
+        for (initiator in unknown) {
+            val held = case().copy(paymentInitiator = initiator)
+            assertThatThrownBy { held.proposeHoldDecision(HoldDisposition.CLEAR, "false match", alice, t0) }
+                .isInstanceOf(HoldDecisionFourEyesException::class.java)
+                .hasMessageContaining("not known")
+            // The confirmation applies the same rule to a clearance that is already proposed.
+            val proposed = case().proposeHoldDecision(HoldDisposition.CLEAR, "false match", alice, t0)
+                .copy(paymentInitiator = initiator)
+            assertThatThrownBy { proposed.confirmHoldDecision(HoldDisposition.CLEAR, "false match", bob, t1) }
+                .isInstanceOf(HoldDecisionFourEyesException::class.java)
+                .hasMessageContaining("not known")
+
+            val blocked = held.proposeHoldDecision(HoldDisposition.BLOCK, "real match", alice, t0)
+                .confirmHoldDecision(HoldDisposition.BLOCK, "real match", bob, t1)
+            assertThat(blocked.status).isEqualTo(AmlCaseStatus.BLOCKED)
+        }
+    }
+
+    @Test
+    fun `an account without a person id takes no part in blocking the payment it created`() {
+        val held = case().copy(paymentInitiator = PaymentInitiator("alice", null))
+        assertThatThrownBy { held.proposeHoldDecision(HoldDisposition.BLOCK, "real match", alice, t0) }
+            .isInstanceOf(HoldDecisionFourEyesException::class.java)
+            .hasMessageContaining("created the payment")
+    }
+
+    @Test
+    fun `a machine that created the payment is known, so two people clear the hold`() {
+        val proposed = case().copy(paymentInitiator = PaymentInitiator("service-account-openbank-edge", null))
+            .proposeHoldDecision(HoldDisposition.CLEAR, "false match", alice, t0)
+        assertThat(proposed.confirmHoldDecision(HoldDisposition.CLEAR, "false match", bob, t1).status)
+            .isEqualTo(AmlCaseStatus.CLEARED)
     }
 }

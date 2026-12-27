@@ -200,6 +200,25 @@ spec:
           patternType: literal
         operations: [Write, Describe]
         host: "*"
+      # #15724: the decision on a compliance case ends a screening hold.
+      - resource:
+          type: topic
+          name: openbank.aml.events
+          patternType: literal
+        operations: [Read, Describe]
+        host: "*"
+      - resource:
+          type: group
+          name: swift-service-screening-decisions
+          patternType: literal
+        operations: [Read]
+        host: "*"
+      - resource:
+          type: topic
+          name: openbank.dlq.swift-service.screening-decisions-in
+          patternType: literal
+        operations: [Write, Describe]
+        host: "*"
       - resource:
           type: topic
           name: openbank.swift.institution-transfers
