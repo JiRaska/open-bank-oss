@@ -33,7 +33,7 @@ sealed interface InitiatorScope {
     /**
      * psd2-service, paying for a PSU who approved this payment at a third party (#15016). Any debtor
      * account, because the PSU's consent and SCA decide that upstream, but only under keys
-     * `psd2-payment:<uuid>`. The key marks the payment as its own, and it may read back no other.
+     * `psd2-payment:<uuid>`. Reads also require the stored identity marker.
      */
     data object ThirdParty : InitiatorScope {
         const val KEY_PREFIX = "psd2-payment:"

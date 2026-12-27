@@ -193,4 +193,6 @@ Rozsah se kontroluje před uplatněním `Idempotency-Key`.
 
 psd2-service (#15016) je `ThirdParty`: platí za PSU z libovolného účtu, protože souhlas a SCA váže
 psd2-service, ale jen pod klíči `psd2-payment:<uuid>`. Nikdo jiný ten prefix použít nesmí. Zpět čte jen
-platby s takovým klíčem, a to v zákaznickém pohledu, který neprozradí zadržení.
+platby, u kterých služba při založení zaznamenala ověřeného klienta. Stejný klíč u staršího
+záznamu přístup nedává. Obě cesty čtení i opakované zadání vyžadují uložený původ platby.
+Zákaznický pohled skryje zadržení platby.

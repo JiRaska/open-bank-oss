@@ -109,6 +109,7 @@ class DomesticPaymentReadBoundaryTest {
     private fun payment(key: String, status: DomesticPaymentStatus = DomesticPaymentStatus.VALIDATED) = DomesticPayment(
         id = UUID.randomUUID(),
         idempotencyKey = key,
+        initiatedByPsd2 = true,
         status = status,
         debtorAccountId = UUID.randomUUID(),
         debtorAccountNumber = "1234567899",

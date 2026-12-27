@@ -14,5 +14,6 @@ import java.util.UUID
  */
 @ApplicationScoped
 class ThirdPartyPaymentLookup(private val payments: DomesticPaymentRepository) {
-    suspend fun paymentOf(initiationId: UUID): UUID? = payments.findByIdempotencyKey("psd2-payment:$initiationId")?.id
+    suspend fun paymentOf(initiationId: UUID): UUID? =
+        payments.findByIdempotencyKey("psd2-payment:$initiationId")?.takeIf { it.initiatedByPsd2 }?.id
 }

@@ -19,6 +19,7 @@ info:
   # owns. No request shape changes.
   # 1.17.0 -> 1.18.0 (#16000 part 3): additive route POST /api/v1/domestic-payments/delegated, a
   # delegated payment bound to its spend reservation, for the verified customer-edge identity only.
+  # 1.20.0 -> 1.21.0 (#15016): add lookup by third-party initiation for the verified PSD2 client.
   version: 1.21.0
   description: >-
     Czech domestic payment lifecycle (CZ-specific rails, SIPO). On create, debtor and creditor names

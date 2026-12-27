@@ -28,7 +28,10 @@ class ThirdPartyPaymentResourceTest {
     @Test
     fun `psd2-service finds the payment made for its initiation`() {
         val made = UUID.randomUUID()
-        val payment = mockk<DomesticPayment> { every { id } returns made }
+        val payment = mockk<DomesticPayment> {
+            every { id } returns made
+            every { initiatedByPsd2 } returns true
+        }
         coEvery { payments.findByIdempotencyKey("psd2-payment:$initiation") } returns payment
 
         assertThat(find()).isEqualTo(ThirdPartyPaymentAnswer("FOUND", made))

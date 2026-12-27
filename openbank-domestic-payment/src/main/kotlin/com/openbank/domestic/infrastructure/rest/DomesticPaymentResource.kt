@@ -220,7 +220,7 @@ class DomesticPaymentResource(
         }
         val payment = paymentUseCase.getPayment(paymentId)
         // Answered as absent, so another customer's payment is not even confirmed to exist.
-        if (thirdParty && !InitiatorScope.ThirdParty.permitsKey(payment.idempotencyKey)) {
+        if (thirdParty && (!payment.initiatedByPsd2 || !InitiatorScope.ThirdParty.permitsKey(payment.idempotencyKey))) {
             throw DomesticPaymentNotFoundException(paymentId)
         }
         return Response.ok(payment.forCaller(identity)).build()

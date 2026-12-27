@@ -63,6 +63,11 @@ class DomesticThirdPartyReadIT {
         val initiation = UUID.randomUUID()
         find(initiation).statusCode(200).body("outcome", equalTo("UNKNOWN")).body("paymentId", nullValue())
 
+        val legacy = UUID.randomUUID()
+        val legacyPayment = stored("psd2-payment:$legacy", "SETTLED", verified = false)
+        read(legacyPayment).statusCode(404)
+        find(legacy).statusCode(200).body("outcome", equalTo("UNKNOWN")).body("paymentId", nullValue())
+
         val made = stored("psd2-payment:$initiation", "RECEIVED")
         find(initiation).statusCode(200).body("outcome", equalTo("FOUND")).body("paymentId", equalTo("$made"))
     }
@@ -102,7 +107,13 @@ class DomesticThirdPartyReadIT {
     private fun find(initiation: UUID): ValidatableResponse =
         RestAssured.given().get("/api/v1/domestic-payments/third-party/$initiation").then()
 
-    private fun stored(key: String, status: String, reason: String = "NULL", detail: String = "NULL"): UUID {
+    private fun stored(
+        key: String,
+        status: String,
+        reason: String = "NULL",
+        detail: String = "NULL",
+        verified: Boolean = true,
+    ): UUID {
         val id = UUID.randomUUID()
         dataSource.connection.use { connection ->
             connection.createStatement().executeUpdate(
@@ -110,10 +121,10 @@ class DomesticThirdPartyReadIT {
                 INSERT INTO domestic_payments (id, payment_id, idempotency_key, status, debtor_account_id,
                     debtor_account_number, debtor_bank_code, debtor_name, creditor_account_number,
                     creditor_bank_code, creditor_name, amount, currency, priority, transfer_scope,
-                    end_to_end_id, reject_reason, reject_detail)
+                    end_to_end_id, reject_reason, reject_detail, initiated_by_psd2)
                 VALUES (nextval('domestic_payments_seq'), '$id', '$key', '$status', '${UUID.randomUUID()}', '1234567899', '0800', 'Alice Example',
                     '9876543211', '0100', 'Brno Utility', 100.00, 'CZK', 'STANDARD', 'EXTERNAL',
-                    'E2E-$id', $reason, $detail)
+                    'E2E-$id', $reason, $detail, $verified)
                 """.trimIndent(),
             )
         }

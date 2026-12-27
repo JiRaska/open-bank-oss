@@ -193,7 +193,9 @@ no account. The scope is checked before the `Idempotency-Key` is claimed.
 
 psd2-service (#15016) is `ThirdParty`: it pays for a PSU from any account, because consent and SCA are
 bound in psd2-service, but only under keys `psd2-payment:<uuid>`. No other caller may use that prefix.
-It reads back only payments with such a key, in the customer view that does not reveal a hold.
+The service records the verified client at creation. A matching key on an older row grants no
+access. Both lookup routes and idempotent retries require that recorded origin. The customer
+view conceals compliance holds.
 
 ## The delegated debit re-asks its authority at create time (ADR-0375 D1)
 

@@ -226,7 +226,9 @@ Outbox v2 acknowledges `domestic_payment_outbox` rows only when a dispatcher own
   - **E**oP: unlike pension it is not tied to one debtor account, so the authority to debit is established by psd2-service and its client credential is protected accordingly. This rail contributes sanctions screening, the fraud gate, and the check that the stated account matches the debtor IBAN.
   - **Obligations of the caller**, met by psd2-service before it calls: the PSU owns the debtor account; the account's standing permits a debit; co-signing and delegation ceilings are honoured, or such accounts refused; the debtor name comes from the party record; the consent and a single-use SCA are bound to amount, currency and payee; consent, challenge and TPP id are in its audit trail; the payment's TPP is checked before every read; `updatedAt` and `aggregateRevision` are not passed on.
   - **S**poofing: keys `psd2-payment:<uuid>` are reserved to it, so no caller can plant a payment in its namespace. The policy now matches scoped initiators by verified client instead of by principal name.
-  - **I**nfo disclosure: it reads only payments under that key namespace, others answer 404. It gets the customer view, so a compliance hold is not disclosed to a third party. `ROLE_API` on the read route admits no other machine.
+  - **I**nfo disclosure: reads and retries require the immutable PSD2 origin recorded on insert as well as a matching key.
+    Historical rows default to false without a backfill. They return 404 by payment id, UNKNOWN by initiation
+    and a conflict on replay. It gets the customer view, so a compliance hold is not disclosed to a third party. `ROLE_API` on the read route admits no other machine.
 
 - **2026-12-18** — **PostgreSQL four-eyes approval store, dormant (#16917, #19204).** Adds the
   `domestic_operator_approvals` table (V26) and a store selected when the image is built with

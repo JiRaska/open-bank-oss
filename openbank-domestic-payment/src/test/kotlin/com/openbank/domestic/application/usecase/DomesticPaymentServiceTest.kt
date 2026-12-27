@@ -178,6 +178,21 @@ class DomesticPaymentServiceTest {
     }
 
     @Test
+    fun `a legacy key alone never authorises a third party replay`(): Unit = runBlocking {
+        val key = "psd2-payment:${UUID.randomUUID()}"
+        val command = createCommand(idempotencyKey = key).copy(initiatorScope = InitiatorScope.ThirdParty)
+        coEvery { accountLookupPort.findAccountIdByIban(any()) } returns AccountIdLookup.Found(command.debtorAccountId)
+        coEvery { paymentRepository.findByIdempotencyKey(key) } returns null
+        val created = service.createPayment(command).payment
+        assertThat(created.initiatedByPsd2).isTrue()
+        coEvery { paymentRepository.findByIdempotencyKey(key) } returns created
+        assertThat(service.createPayment(command).replayed).isTrue()
+        coEvery { paymentRepository.findByIdempotencyKey(key) } returns created.copy(initiatedByPsd2 = false)
+        assertThatThrownBy { runBlocking { service.createPayment(command) } }
+            .isInstanceOf(DomesticPaymentIdempotencyConflictException::class.java)
+    }
+
+    @Test
     fun `a scoped initiator paying from its own account proceeds`(): Unit = runBlocking {
         val base = createCommand(idempotencyKey = "dom-idem-scoped")
         val command = base.copy(

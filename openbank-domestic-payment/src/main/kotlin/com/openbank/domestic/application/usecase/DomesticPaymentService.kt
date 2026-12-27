@@ -430,6 +430,9 @@ class DomesticPaymentService(
     ) {
         // ADR-0400 D7: a legacy row has no fingerprint, so the origin is compared on its own too.
         if (existing.initiationOrigin != command.initiationOrigin) throw DomesticPaymentIdempotencyConflictException()
+        if (existing.initiatedByPsd2 != (command.initiatorScope is InitiatorScope.ThirdParty)) {
+            throw DomesticPaymentIdempotencyConflictException()
+        }
         if (existing.requestFingerprint != requestFingerprint ||
             existing.customerSubmissionScope != command.customerSubmissionScope ||
             existing.originalSubmissionKeyDigest != command.originalSubmissionKeyDigest
@@ -469,6 +472,7 @@ class DomesticPaymentService(
             endToEndId = command.endToEndId ?: generateEndToEndId(command.priority),
             initiatedByPartyId = command.actorId,
             initiator = command.initiator,
+            initiatedByPsd2 = command.initiatorScope is InitiatorScope.ThirdParty,
             requestFingerprint = requestFingerprint,
             customerSubmissionScope = command.customerSubmissionScope,
             originalSubmissionKeyDigest = command.originalSubmissionKeyDigest,
