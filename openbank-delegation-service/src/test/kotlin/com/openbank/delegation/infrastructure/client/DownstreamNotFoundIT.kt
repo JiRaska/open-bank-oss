@@ -8,6 +8,7 @@ import com.openbank.delegation.application.port.out.OwnershipVerdict
 import com.openbank.delegation.domain.model.DelegationResourceType
 import com.openbank.delegation.it.PostgresTestResource
 import com.sun.net.httpserver.HttpServer
+import io.quarkus.rest.client.reactive.QuarkusRestClientBuilder
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
 import io.quarkus.test.junit.QuarkusTest
@@ -16,12 +17,15 @@ import jakarta.ws.rs.NotFoundException
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.catchThrowable
+import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.URI
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * A 404 from the owning service is a definite "no", and every other failure is "could not tell".
@@ -42,6 +46,9 @@ class DownstreamNotFoundIT {
 
     @Inject
     lateinit var sca: ResilientScaChallengeClient
+
+    @ConfigProperty(name = "quarkus.rest-client.sca-service.url")
+    lateinit var serverUrl: String
 
     @Test
     fun `an unknown grantor is denied and a failing party-service is unverifiable`() {
@@ -73,7 +80,38 @@ class DownstreamNotFoundIT {
             .isNotInstanceOf(NotFoundException::class.java)
     }
 
+    /** The breaker opens at five failures in ten calls, and an open breaker refuses every customer's ceremony. */
+    @Test
+    fun `unknown challenges are asked for once each and leave the circuit breaker closed`() {
+        val unknown = (1..LOOKUPS).map { UUID.fromString("00000404-0000-4000-8000-%012d".format(it + 100)) }
+
+        unknown.forEach { id ->
+            assertThat(catchThrowable { runBlocking { sca.getChallenge(id) } })
+                .isInstanceOf(NotFoundException::class.java)
+        }
+
+        assertThat(unknown.map(::requestsFor)).containsOnly(1)
+    }
+
+    @Test
+    fun `an unknown party is ineligible and a failing pid-service is an error`() {
+        // Built by hand: another test in this module replaces the injected pid-service client with a script.
+        val pid = QuarkusRestClientBuilder.newBuilder().baseUri(URI(serverUrl)).build(PidServiceRestClient::class.java)
+        val eligibility = ResilientPartyEligibilityClient(pid)
+
+        val unknown = runBlocking { eligibility.eligibilityOf(UNKNOWN) }
+        assertThat(unknown.partyId).isEqualTo(UNKNOWN)
+        assertThat(unknown.active).isFalse()
+        assertThat(unknown.kycLevel).isEqualTo("NONE")
+
+        assertThat(catchThrowable { runBlocking { eligibility.eligibilityOf(FAILING) } }).isNotNull()
+        assertThat(catchThrowable { runBlocking { eligibility.eligibilityOf(FORBIDDEN) } }).isNotNull()
+    }
+
+    private fun requestsFor(id: UUID): Int = URI("$serverUrl/requests/$id").toURL().readText().toInt()
+
     private companion object {
+        const val LOOKUPS = 12
         val GRANTOR: UUID = UUID.fromString("00000200-0000-4000-8000-000000000001")
         val UNKNOWN: UUID = UUID.fromString("00000404-0000-4000-8000-000000000001")
         val FAILING: UUID = UUID.fromString("00000500-0000-4000-8000-000000000001")
@@ -87,7 +125,14 @@ class StatusByIdServer : QuarkusTestResourceLifecycleManager {
 
     override fun start(): Map<String, String> {
         val http = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
+        val requests = ConcurrentHashMap<String, Int>()
+        http.createContext("/requests/") { exchange ->
+            val body = (requests[exchange.requestURI.path.substringAfterLast('/')] ?: 0).toString().toByteArray()
+            exchange.sendResponseHeaders(OK, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
         http.createContext("/") { exchange ->
+            requests.merge(exchange.requestURI.path.substringAfterLast('/'), 1, Int::plus)
             val status = ID.find(exchange.requestURI.path)?.groupValues?.get(1)?.toInt() ?: NO_ID
             val body = """{"status":$status}""".toByteArray()
             exchange.responseHeaders.add("Content-Type", "application/json")
@@ -106,7 +151,13 @@ class StatusByIdServer : QuarkusTestResourceLifecycleManager {
     private companion object {
         val ID = Regex("/00000(\\d{3})-")
         const val NO_ID = 500
-        val SERVICES =
-            listOf("party-service", "account-service", "card-issuance-service", "document-service", "sca-service")
+        const val OK = 200
+        val SERVICES = listOf(
+            "party-service",
+            "account-service",
+            "card-issuance-service",
+            "document-service",
+            "sca-service",
+        )
     }
 }
