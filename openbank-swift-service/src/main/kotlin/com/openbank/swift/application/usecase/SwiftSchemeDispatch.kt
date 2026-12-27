@@ -75,7 +75,11 @@ class SwiftSchemeDispatch(
         return if (outcome.accepted) {
             repo.acceptForBooking(updated, event)
         } else {
-            repo.saveWithOutbox(updated, event)
+            repo.saveWithOutbox(
+                updated,
+                event,
+                customerRejectionNotice(objectMapper, updated, CustomerRejection.SCHEME),
+            )
         }
     }
 

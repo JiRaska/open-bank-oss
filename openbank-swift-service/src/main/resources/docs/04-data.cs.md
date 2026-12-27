@@ -42,6 +42,7 @@
 | `raw_mt` | `TEXT` | surový text SWIFT MT zprávy, nullable |
 | `ack_received_at` | `TIMESTAMPTZ` | nullable |
 | `rejection_reason` | `TEXT` | nullable |
+| `customer_party_id` | `UUID` | **pseudonymní osobní údaj** — zákazník, který platbu podal, může být NULL, nemění se |
 | `created_at` | `TIMESTAMPTZ` | výchozí `NOW()` |
 | `updated_at` | `TIMESTAMPTZ` | výchozí `NOW()` |
 
@@ -74,6 +75,8 @@ Indexy: `idx_swift_outbox_status_created_at(status, created_at ASC)` (pořadí d
 | `ordering_customer_account`, `beneficiary_account` | čísla IBAN/účtů | confidential; maskovat v logu |
 | `remittance_info` | volný text může obsahovat osobní údaje | confidential |
 | `raw_mt` | celá MT zpráva obsahuje vše výše | confidential at rest |
+| `customer_party_id` | identifikátor strany | uchovává se s platebním záznamem po dobu jeho retence; po výmazu v party-service ukazuje na anonymizovanou stranu |
+| `swift_outbox.payload` u oznámení | identifikátor strany, částka | odeslaný řádek smaže sdílená úloha retence outboxu po 7 dnech (`openbank.outbox.retention.sent-days`); řádek `DEAD` nemaže žádná úloha a zůstává, dokud ho personál znovu nezařadí nebo nesmaže |
 
 `dataClassification: confidential` (dle `governance.yaml`).
 

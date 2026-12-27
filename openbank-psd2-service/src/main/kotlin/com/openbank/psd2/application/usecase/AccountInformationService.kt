@@ -26,6 +26,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.time.Clock
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -109,14 +110,18 @@ class AccountInformationService(
     }
 
     private fun firstWindow(query: GetTransactionsQuery): TransactionWindow {
-        if (query.limit !in 1..MAX_PAGE_SIZE) {
-            throw Psd2RequestFormatException("limit must be between 1 and $MAX_PAGE_SIZE")
-        }
         val from = query.dateFrom
         val to = query.dateTo
-        if (from != null && to != null && to < from) {
-            throw Psd2RequestFormatException("dateTo must not be before dateFrom")
+        val today = LocalDate.now(clock)
+        val allowed = today.minusYears(MAX_YEARS_BACK)..today.plusYears(MAX_YEARS_AHEAD)
+        val error = when {
+            query.limit !in 1..MAX_PAGE_SIZE -> "limit must be between 1 and $MAX_PAGE_SIZE"
+            from != null && to != null && to < from -> "dateTo must not be before dateFrom"
+            listOfNotNull(from, to).any { it !in allowed } ->
+                "dateFrom and dateTo must be between ${allowed.start} and ${allowed.endInclusive}"
+            else -> null
         }
+        if (error != null) throw Psd2RequestFormatException(error)
         return TransactionWindow(from, to, query.bookingStatus, query.limit)
     }
 
@@ -159,6 +164,11 @@ class AccountInformationService(
 
         /** transaction-service caps a search page at this size. */
         const val MAX_PAGE_SIZE = 200
+
+        const val MAX_YEARS_BACK = 10L
+
+        /** Pending entries can carry a future date. */
+        const val MAX_YEARS_AHEAD = 1L
     }
 }
 

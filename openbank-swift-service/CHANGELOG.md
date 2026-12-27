@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.0](https://github.com/JiRaska/open-bank-oss/compare/swift-service-v0.15.0...swift-service-v0.16.0) (2026-12-27)
+
+
+### Features
+
+* **swift:** tell the customer when an MT103 is rejected ([#20630](https://github.com/JiRaska/open-bank-oss/issues/20630)) ([f2f6308](https://github.com/JiRaska/open-bank-oss/commit/f2f6308fcfcb2787d3e132d072fa7c2079b9bc75))
+
 ## [0.15.0](https://github.com/JiRaska/open-bank-oss/compare/swift-service-v0.14.5...swift-service-v0.15.0) (2026-12-26)
 
 

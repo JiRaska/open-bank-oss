@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/JiRaska/open-bank-oss/compare/psd2-service-v0.11.13...psd2-service-v0.12.0) (2026-12-27)
+
+
+### Features
+
+* **psd2:** read accounts, balances and transactions from the real services ([#20332](https://github.com/JiRaska/open-bank-oss/issues/20332)) ([d1fe283](https://github.com/JiRaska/open-bank-oss/commit/d1fe2830347c6af1e1a8a658e2d1e4de3e73de31))
+
 ## [0.11.13](https://github.com/JiRaska/open-bank-oss/compare/psd2-service-v0.11.12...psd2-service-v0.11.13) (2026-12-08)
 
 

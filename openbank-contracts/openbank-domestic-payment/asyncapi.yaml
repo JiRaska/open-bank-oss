@@ -5,7 +5,7 @@ asyncapi: 3.0.0
 
 info:
   title: OpenBank Domestic Payment Service — events
-  version: 1.5.0
+  version: 1.6.0
   description: >-
     Events produced by the Czech domestic-payment lifecycle. A delegated payment carries one
     indivisible delegationId/reservationId pair from creation through every status transition;
@@ -201,6 +201,16 @@ components:
               Absent when account standing could not be read. The case is opened without a party
               and the case service establishes it afterwards.
           customerReference: {type: string, maxLength: 128}
+          initiatedBy:
+            type: string
+            maxLength: 255
+            description: >-
+              Additive. Login account that created the payment, or "unknown" when no creator is stored.
+              It is not the party of initiatedByPartyId.
+          initiatorPersonId:
+            type: [string, 'null']
+            maxLength: 255
+            description: Additive. Person behind that account; null when the token named none.
           reasons:
             type: array
             items: {type: string}

@@ -21,7 +21,8 @@ info:
   # riskClass, payloadRef — all optional) on ApprovalResponse.
   # 1.9 -> 1.10: additive — SwiftMessage.schemeDispatchedAt, set before an MT103 is handed to the
   # scheme. A VALIDATED message with this field set may already have been sent and is not submitted again.
-  version: "1.11.0"
+  # 1.11 -> 1.12 (#15724): additive — POST documents the optional X-Customer-Party-Id header.
+  version: "1.12.0"
   description: |
     SWIFT MT/MX message dispatch, acknowledgement, and status tracking.
     Supports MT103 (customer credit transfer), MT202 (bank transfer), MT900/910/940/950 (confirmations/statements).
@@ -46,6 +47,16 @@ paths:
       description: |
         Submits a new SWIFT message for dispatch. Idempotent — repeated calls with the same
         `idempotencyKey` return the existing message without re-sending.
+      parameters:
+        - name: X-Customer-Party-Id
+          in: header
+          required: false
+          description: >-
+            The customer who ordered the payment, stamped by customer-edge. Used only for the notice
+            after a rejection, only for MT103, and ignored from any other caller.
+          schema:
+            type: string
+            format: uuid
       requestBody:
         required: true
         content:
