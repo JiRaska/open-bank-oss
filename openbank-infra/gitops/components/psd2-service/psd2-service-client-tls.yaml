@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Client identity of psd2-service on the mTLS listeners of account-service and transaction-service.
+# Client identity of psd2-service on the mTLS listeners of account-service, transaction-service and sca-service.
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:

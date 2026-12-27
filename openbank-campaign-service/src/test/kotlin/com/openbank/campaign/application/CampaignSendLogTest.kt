@@ -57,7 +57,7 @@ class CampaignSendLogTest {
                 partyId: UUID,
                 stepOrder: Int,
                 channel: com.openbank.campaign.domain.model.Channel,
-            ) = Unit
+            ) = true
 
             override suspend fun record(send: SendRecord) = Unit
             override suspend fun countRecentForParty(partyId: UUID, sinceEpochSeconds: Long) = 0

@@ -42,6 +42,17 @@ class QwacIdentityTest {
     }
 
     @Test
+    fun `the PSU is shown the certificate's organisation, or nothing`() {
+        assertThat(QwacIdentity.nameOf(certificate("CN=x, OID.2.5.4.97=PSDCZ-CNB-1, O=Synthetic Pay, C=CZ")))
+            .isEqualTo("Synthetic Pay")
+        // The last one holds a right-to-left override, written as its code point.
+        val reversed = "Synthetic${Char(0x202E)}yaP"
+        val tooLong = "n".repeat(141)
+        listOf("CN=Your Bank, C=CZ", "CN=x, O=One, O=Two, C=CZ", "CN=x, O=$tooLong, C=CZ", "CN=x, O=$reversed")
+            .forEach { assertThat(QwacIdentity.nameOf(certificate(it))).describedAs(it).isNull() }
+    }
+
+    @Test
     fun `no TLS or no client certificate names nobody`() {
         val plain = mockk<HttpServerRequest>()
         every { plain.isSSL } returns false

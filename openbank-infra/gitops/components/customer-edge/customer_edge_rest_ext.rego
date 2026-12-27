@@ -44,3 +44,18 @@ prohibited if {
 	startswith(input.action, "customer.protectedAccount.")
 	not "ROLE_CUSTOMER" in input.principal.roles
 }
+
+# A business receivables read needs a direct customer session. The edge and the
+# factoring service independently verify the actor, represented business and facility.
+prohibited if {
+	startswith(input.action, "customer.business.factoring.")
+	not factoring_customer_session
+}
+
+factoring_customer_session if {
+	input.action == "customer.business.factoring.read"
+	mcp_native_app_session
+	input.principal.type == "HUMAN"
+	input.principal.service_account == false
+	"ROLE_CUSTOMER" in input.principal.roles
+}
