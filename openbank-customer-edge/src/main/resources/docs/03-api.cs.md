@@ -307,3 +307,22 @@ Volat smí jen vlastní aplikační relace zákazníka.
 příjemce v account-service. Seznam je stránkovaný objekt (`data` a `pagination`); holé pole i obálka
 `items` se čtou stejně, takže změna obálky na straně služby nemůže tiše proměnit každé vyhledání
 v odpověď „žádný příjemce pro toto číslo“.
+
+## Pohledávky firmy ve faktoringu
+
+Přístup je uzavřený, dokud banka neověří vazbu na dodavatele a neudělí člověku
+jednajícímu za firmu oprávnění `business.factoring.read`. Použijte přímou zákaznickou
+relaci a právě jednu hlavičku `X-Acting-For` s UUID firmy. U obou dotazů edge ověří
+aktuální oprávnění k zastupování. Identitu člověka a firmy předá dál na základě
+ověřené relace a oprávnění.
+
+- `GET /customer/v1/business/factoring/receivables` vrátí až 20 faktur seřazených
+  podle splatnosti a poté podle ID. Začněte od nuly. Dokud je `hasMore` rovno
+  `true`, přičtěte k parametru `offset` pro další stránku 20. Nejvyšší povolená
+  hodnota je 100000.
+- `GET /customer/v1/business/factoring/receivables/{id}/estimate` přijímá ID ze
+  seznamu dané firmy. U neexistující faktury i u faktury mimo ověřený rámec vrátí
+  404. Při `available: false` nezobrazujte žádné částky. Jinak uveďte zálohu,
+  poplatek a podmíněné uvolnění rezervy v CZK jako orientační výpočet.
+
+Odpovědi neukládejte do mezipaměti. Výpočet nic neschvaluje ani nerezervuje peníze.
