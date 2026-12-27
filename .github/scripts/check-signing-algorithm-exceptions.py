@@ -41,6 +41,7 @@ import pathlib
 import re
 import sys
 import tempfile
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location(
@@ -239,7 +240,7 @@ def self_test() -> int:
     CR, CP8 = (rid("code-signer", f"{KP}/{n}.kt") for n in ("R", "P8"))
     CX = rid("code-signer", "openbank-infra/docker/keycloak/extension/src/main/java/p/X.java")
     CODE_IDS = [k for k in gen.FIXTURE_EXPECT if k.startswith("code-signer:")]
-    TODAY = today_utc()
+    TODAY = today_utc()   # read once: every case is built and judged with this date
     SOON = (TODAY + datetime.timedelta(days=60)).isoformat()
 
     def code_rules() -> str:
@@ -264,7 +265,7 @@ def self_test() -> int:
         (tmp / gen.OUT_REL).parent.mkdir(parents=True, exist_ok=True)
         (tmp / gen.OUT_REL).write_text(gen.render(tmp))
 
-    def run(name: str, mutate, expect_substr: str | None, today: datetime.date | None = None) -> None:
+    def run(name: str, mutate, expect_substr: str | None, today: datetime.date | None = TODAY) -> None:
         nonlocal cases
         cases += 1
         with tempfile.TemporaryDirectory() as d:
@@ -379,6 +380,12 @@ def self_test() -> int:
     run("review_date is today (UTC) is fine", edit_rules(f"'{SOON}'", f"'{TODAY.isoformat()}'"), None)
     run("review_date yesterday (UTC)", edit_rules(f"'{SOON}'", f"'{(TODAY - datetime.timedelta(days=1)).isoformat()}'"), "EXPIRED")
     run("same date, clock one day later", lambda t: None, "EXPIRED", today=datetime.date.fromisoformat(SOON) + datetime.timedelta(days=1))
+    # 2026-12-27 00:02Z: a run on main crossed midnight UTC between building the fixture and judging it, so
+    # "today" was already yesterday. The cases must judge with the date the fixture was built with; only the
+    # gate itself reads the clock.
+    with mock.patch.dict(globals(), {"today_utc": lambda: TODAY + datetime.timedelta(days=1)}):
+        run("midnight UTC passes after the fixture is built", edit_rules(f"'{SOON}'", f"'{TODAY.isoformat()}'"), None)
+        run("the gate itself still follows the clock", edit_rules(f"'{SOON}'", f"'{TODAY.isoformat()}'"), "EXPIRED", today=None)
     run("unknown pq_status", edit_rules("pq_status: dual", "pq_status: quantum-safe"), "unknown pq_status")
     run("self-referential counterparty", edit_rules("counterparty: cp,", "counterparty: 'bank (self)',"), "is the bank itself")
     run("counterparty naming the bank's own stack", edit_rules("counterparty: cp,", "counterparty: 'OpenBank Keycloak',"), "is the bank itself")
@@ -441,7 +448,7 @@ def self_test() -> int:
         tmp = pathlib.Path(d)
         gen._fixture(tmp)
         write_baseline(tmp)
-        if not any("floor" in g for g in findings(tmp, min_code=len(CODE_IDS) + 1)[0]):
+        if not any("floor" in g for g in findings(tmp, TODAY, min_code=len(CODE_IDS) + 1)[0]):
             failures.append("a code-signer floor above the derived count must fail")
     # scanner families: unknown or unresolved is never green EC
     cases += 1
