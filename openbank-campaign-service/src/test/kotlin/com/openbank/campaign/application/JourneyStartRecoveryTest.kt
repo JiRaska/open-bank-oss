@@ -37,7 +37,7 @@ class JourneyStartRecoveryTest {
     )
     private val store = InMemoryJourneyStartIntentStore()
     private val campaigns = mockk<CampaignRepository>()
-    private val enrolments = mockk<EnrolmentRepository>()
+    private val enrolments = mockk<EnrolmentRepository> { coEvery { isErased(any()) } returns false }
     private val journeys = mockk<JourneySignaller>(relaxed = true)
     private val consent = mockk<ConsentCheckPort>()
 
@@ -53,12 +53,37 @@ class JourneyStartRecoveryTest {
     fun `crash after intent persists restarts workflow and commits same enrolment identity`(): Unit = runBlocking {
         store.begin(intent)
         coEvery { enrolments.findByCampaignAndParty(intent.campaignId, intent.partyId) } returns null
-        coEvery { enrolments.save(any()) } answers { firstArg() }
+        coEvery { enrolments.enrol(any()) } returns true
 
         assertThat(recovery(CampaignState.ACTIVE).tick()).isTrue()
 
         coVerify(exactly = 1) { journeys.startJourney(intent.campaignId, intent.partyId, JourneyType.LINEAR) }
-        coVerify(exactly = 1) { enrolments.save(match { it.id == intent.enrolmentId }) }
+        coVerify(exactly = 1) { enrolments.enrol(match { it.id == intent.enrolmentId }) }
+        assertThat(store.pending).isEmpty()
+    }
+
+    @Test
+    fun `an erased party is not started and its intent is dropped`(): Unit = runBlocking {
+        store.begin(intent)
+        coEvery { enrolments.findByCampaignAndParty(intent.campaignId, intent.partyId) } returns null
+        coEvery { enrolments.isErased(intent.partyId) } returns true
+
+        assertThat(recovery(CampaignState.ACTIVE).tick()).isTrue()
+
+        coVerify(exactly = 0) { journeys.startJourney(any(), any(), any()) }
+        coVerify(exactly = 1) { journeys.signalConsentRevoked(intent.campaignId, intent.partyId) }
+        assertThat(store.pending).isEmpty()
+    }
+
+    @Test
+    fun `a party erased while its journey starts is told to stop`(): Unit = runBlocking {
+        store.begin(intent)
+        coEvery { enrolments.findByCampaignAndParty(intent.campaignId, intent.partyId) } returns null
+        coEvery { enrolments.enrol(any()) } returns false
+
+        assertThat(recovery(CampaignState.ACTIVE).tick()).isTrue()
+
+        coVerify(exactly = 1) { journeys.signalConsentRevoked(intent.campaignId, intent.partyId) }
         assertThat(store.pending).isEmpty()
     }
 

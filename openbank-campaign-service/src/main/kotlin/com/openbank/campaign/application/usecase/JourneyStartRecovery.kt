@@ -55,6 +55,10 @@ class JourneyStartRecovery(
             intents.complete(intent.campaignId, intent.partyId)
             return
         }
+        if (enrolments.isErased(intent.partyId)) {
+            abandon(intent)
+            return
+        }
         val campaign = campaigns.findById(intent.campaignId)
         if (campaign == null || campaign.state == CampaignState.CLOSED) {
             journeys.signalCampaignClosed(intent.campaignId, intent.partyId)
@@ -63,12 +67,20 @@ class JourneyStartRecovery(
         }
         if (campaign.state != CampaignState.ACTIVE) return
         if (campaign.productKind.isCredit && !consent.hasActiveConsent(intent.partyId, CREDIT_OFFERS_SCOPE)) {
-            journeys.signalConsentRevoked(intent.campaignId, intent.partyId)
-            intents.complete(intent.campaignId, intent.partyId)
+            abandon(intent)
             return
         }
         journeys.startJourney(intent.campaignId, intent.partyId, intent.journeyType)
-        enrolments.save(intent.enrolment())
+        if (enrolments.enrol(intent.enrolment())) {
+            intents.complete(intent.campaignId, intent.partyId)
+        } else {
+            abandon(intent)
+        }
+    }
+
+    /** The journey may already run, so it is told to stop before the intent goes. */
+    private suspend fun abandon(intent: JourneyStartIntent) {
+        journeys.signalConsentRevoked(intent.campaignId, intent.partyId)
         intents.complete(intent.campaignId, intent.partyId)
     }
 }
