@@ -52,6 +52,39 @@ class PartyErasureIT {
         assertThat(probe.erase(UUID.randomUUID())).isEqualTo(mapOf("all" to "NOTHING_HELD:0"))
     }
 
+    @Test
+    fun `a decline review is reported and remains unchanged on replay`() {
+        val party = UUID.randomUUID()
+        val application = application(party, "DECLINED")
+        probe.update(
+            "INSERT INTO loan_decline_review (id, application_id, party_id, requested_at, engine_outcome, " +
+                "engine_decided_at, status) VALUES (?, ?, ?, now(), 'DECLINED', now(), 'REQUESTED')",
+            UUID.randomUUID(),
+            application,
+            party,
+        )
+        val before = reviewRows(party)
+        assertThat(before).hasSize(1)
+
+        val expected = mapOf(
+            "loan_application (no loan)" to "RETAINED_PENDING_DECISION:1",
+            "loan_decline_review" to "RETAINED_PENDING_DECISION:1",
+        )
+        assertThat(probe.erase(party)).isEqualTo(expected)
+        assertThat(probe.erase(party)).isEqualTo(expected)
+        assertThat(reviewRows(party)).isEqualTo(before)
+    }
+
+    private fun reviewRows(party: UUID): List<String> = dataSource.connection.use { connection ->
+        connection.prepareStatement(
+            "SELECT row_to_json(r)::text FROM loan_decline_review r WHERE party_id = ? ORDER BY id",
+        )
+            .use { statement ->
+                statement.setObject(1, party)
+                statement.executeQuery().use { rows -> buildList { while (rows.next()) add(rows.getString(1)) } }
+            }
+    }
+
     private fun held(partyId: UUID): List<Long> = HELD.map { probe.count(it, partyId) }
 
     private fun seed(partyId: UUID) {

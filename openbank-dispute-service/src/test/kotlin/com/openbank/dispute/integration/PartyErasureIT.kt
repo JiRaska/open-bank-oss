@@ -50,9 +50,59 @@ class PartyErasureIT {
         assertThat(probe.erase(UUID.randomUUID())).isEqualTo(mapOf("all" to "NOTHING_HELD:0"))
     }
 
+    @Test
+    fun `evidence and dispute-only complaints are counted without including another account`() {
+        val party = UUID.randomUUID()
+        val otherParty = UUID.randomUUID()
+        val dispute = seed(party)
+        val otherDispute = seed(otherParty)
+        evidence(dispute)
+        evidence(otherDispute)
+        probe.update(
+            "INSERT INTO complaints (reference, category, channel, description, dispute_id, received_date, due_date) " +
+                "VALUES (?, 'FEES', 'APP', 'it', ?, current_date, current_date)",
+            "C-${UUID.randomUUID().toString().take(8)}",
+            dispute,
+        )
+        val before = listOf(evidenceRows(dispute), evidenceRows(otherDispute))
+        assertThat(before[0]).hasSize(1)
+        assertThat(before[1]).hasSize(1)
+
+        val expected = mapOf(
+            "disputes" to "RETAINED_PENDING_DECISION:1",
+            "dispute_evidence" to "RETAINED_PENDING_DECISION:1",
+            "dispute_timeline" to "RETAINED_PENDING_DECISION:1",
+            "complaints" to "RETAINED_PENDING_DECISION:2",
+        )
+        assertThat(probe.erase(party)).isEqualTo(expected)
+        assertThat(probe.erase(party)).isEqualTo(expected)
+        assertThat(listOf(evidenceRows(dispute), evidenceRows(otherDispute))).isEqualTo(before)
+        assertThat(probe.count("complaints WHERE dispute_id = ?", dispute)).isEqualTo(1)
+    }
+
+    private fun evidence(dispute: UUID) {
+        probe.update(
+            "INSERT INTO dispute_evidence (dispute_id, submitted_by, evidence_type, " +
+                "description, sequence, record_hash) " +
+                "VALUES (?, 'it', 'DOCUMENT', 'synthetic evidence', 1, ?)",
+            dispute,
+            "a".repeat(64),
+        )
+    }
+
+    private fun evidenceRows(dispute: UUID): List<String> = dataSource.connection.use { connection ->
+        connection.prepareStatement(
+            "SELECT row_to_json(e)::text FROM dispute_evidence e WHERE dispute_id = ? ORDER BY id",
+        )
+            .use { statement ->
+                statement.setObject(1, dispute)
+                statement.executeQuery().use { rows -> buildList { while (rows.next()) add(rows.getString(1)) } }
+            }
+    }
+
     private fun held(partyId: UUID): List<Long> = HELD.map { probe.count(it, partyId) }
 
-    private fun seed(partyId: UUID) {
+    private fun seed(partyId: UUID): UUID {
         val dispute = UUID.randomUUID()
         val account = UUID.randomUUID()
         probe.update(
@@ -74,6 +124,7 @@ class PartyErasureIT {
             "C-${dispute.toString().take(8)}",
             account,
         )
+        return dispute
     }
 
     private companion object {
