@@ -46,8 +46,8 @@ class InitiatorScopes(
     }
 }
 
-internal fun requireNonThirdParty(identity: SecurityIdentity, scopes: InitiatorScopes) {
-    if (scopes.of(identity) is InitiatorScope.ThirdParty) {
+internal fun requireNonThirdParty(identity: SecurityIdentity) {
+    if (ServiceAccountIdentity.isPrincipal(identity, InitiatorScopes.PSD2_PRINCIPAL)) {
         throw ForbiddenException("Caller may not access this payment operation")
     }
 }

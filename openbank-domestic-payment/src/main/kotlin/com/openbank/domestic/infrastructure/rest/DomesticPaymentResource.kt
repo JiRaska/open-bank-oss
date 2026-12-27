@@ -236,7 +236,7 @@ class DomesticPaymentResource(
         @QueryParam("limit") @DefaultValue("50") limit: Int,
         @QueryParam("offset") @DefaultValue("0") offset: Int,
     ): Response {
-        requireNonThirdParty(identity, initiatorScopes)
+        requireNonThirdParty(identity)
         val payments = paymentUseCase.listPayments(
             ListDomesticPaymentsQuery(
                 status = status?.let(DomesticPaymentStatus::valueOf),
@@ -261,7 +261,7 @@ class DomesticPaymentResource(
     @Authorize(action = "domestic-payment.confirmation.read", resource = "#paymentId")
     @Operation(summary = "Download the payment confirmation document for a SETTLED payment")
     suspend fun getConfirmation(@PathParam("paymentId") paymentId: UUID, @QueryParam("lang") lang: String?): Response {
-        requireNonThirdParty(identity, initiatorScopes)
+        requireNonThirdParty(identity)
         val html = confirmationUseCase.getConfirmation(paymentId, lang)
         return Response.ok(html, MediaType.TEXT_HTML_TYPE).build()
     }
@@ -280,7 +280,7 @@ class DomesticPaymentResource(
         @PathParam("paymentId") paymentId: UUID,
         request: TransitionDomesticPaymentStatusRequest,
     ): Response {
-        requireNonThirdParty(identity, initiatorScopes)
+        requireNonThirdParty(identity)
         // Never a reason to refuse: the approval is already spent, so an id this service cannot
         // record must cost the reconciliation evidence and not the transition itself.
         val consumedApprovalId = fourEyesConsumption.get().consumedApprovalId

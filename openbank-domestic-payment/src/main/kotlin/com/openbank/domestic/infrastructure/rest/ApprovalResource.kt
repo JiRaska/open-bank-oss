@@ -44,9 +44,6 @@ class ApprovalResource(approvalStore: ApprovalStore) {
     @Inject
     lateinit var identity: SecurityIdentity
 
-    @Inject
-    lateinit var initiatorScopes: InitiatorScopes
-
     /**
      * The checker's queue (issue #5679, mirroring sanctions #3472, lending and ledger). Without it
      * a parked decision is invisible: the maker gets a 202 with an approval id and has no way to
@@ -64,7 +61,7 @@ class ApprovalResource(approvalStore: ApprovalStore) {
     @Authorize(action = "domestic-payment.approval.read", resource = "")
     @Operation(summary = "List pending four-eyes approvals, oldest first (ADR-0227 D2)")
     suspend fun listPending(@QueryParam("limit") @DefaultValue("50") limit: Int): Response {
-        requireNonThirdParty(identity, initiatorScopes)
+        requireNonThirdParty(identity)
         return support.listPending(limit)
     }
 
@@ -74,7 +71,10 @@ class ApprovalResource(approvalStore: ApprovalStore) {
     @Authorize(action = "domestic-payment.approval.decide", resource = "#id")
     @Operation(summary = "Approve or reject a pending four-eyes approval")
     suspend fun decide(@PathParam("id") id: String, request: DecideApprovalRequest?): Response {
-        requireNonThirdParty(identity, initiatorScopes)
-        return support.decide(id, request) { identity }
+        // The shared endpoint rejects a missing body before obtaining the checker identity.
+        return support.decide(id, request) {
+            requireNonThirdParty(identity)
+            identity
+        }
     }
 }
