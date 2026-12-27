@@ -45,7 +45,7 @@ Pošlete `Idempotency-Key` (preferováno) nebo `X-Request-ID`. Replay vrátí ca
 
 Request: `{ "partyId": "uuid", "otp": "123456" }` (`otp` povinné pro TOTP).
 - **OTP metody**: správné OTP ⇒ `COMPLETED`; chybné OTP zvýší `attemptCount` a po dosažení `maxAttempts` (3) se výzva stane `FAILED` a volání vrátí `401`.
-- **Decoupled metody (PUSH/BIOMETRIC)**: vrací aktuální výzvu. `COMPLETED` jen pokud zapsané zařízení už poslalo APPROVED rozhodnutí; jinak zůstává `PENDING` (pokus se nespotřebuje) — nikdy ne automaticky (ADR-0021).
+- **Decoupled metody (PUSH/BIOMETRIC)**: vrací aktuální výzvu. `COMPLETED` jen pokud zapsané zařízení už poslalo APPROVED rozhodnutí; po DENIED je ihned `FAILED` (zde `401`, při consume `400` s `VALIDATION_ERROR`); jinak zůstává `PENDING` (pokus se nespotřebuje) — nikdy ne automaticky (ADR-0021).
 
 ## Získání — `GET /api/v1/sca/challenges/{id}`
 
