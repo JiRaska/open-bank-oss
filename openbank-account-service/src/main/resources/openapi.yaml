@@ -1147,6 +1147,7 @@ paths:
         nothing is converted. Authorize action `account.paymentLimit.reserve`.
       operationId: reservePaymentLimit
       parameters:
+        - $ref: '#/components/parameters/PaymentLimitIdempotencyKey'
         - $ref: '#/components/parameters/accountId'
       requestBody:
         required: true
@@ -1213,6 +1214,7 @@ paths:
         `account.paymentLimit.finalize`.
       operationId: confirmPaymentLimit
       parameters:
+        - $ref: '#/components/parameters/PaymentLimitIdempotencyKey'
         - $ref: '#/components/parameters/accountId'
         - name: paymentId
           in: path
@@ -1227,6 +1229,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PaymentLimitReservation'
+        '400':
+          description: The Idempotency-Key is missing or differs from the paymentId
         '403':
           description: The caller is not a payment rail
         '404':
@@ -1250,6 +1254,7 @@ paths:
         `account.paymentLimit.finalize`.
       operationId: releasePaymentLimit
       parameters:
+        - $ref: '#/components/parameters/PaymentLimitIdempotencyKey'
         - $ref: '#/components/parameters/accountId'
         - name: paymentId
           in: path
@@ -1264,6 +1269,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PaymentLimitReservation'
+        '400':
+          description: The Idempotency-Key is missing or differs from the paymentId
         '403':
           description: The caller is not a payment rail
         '404':
@@ -2048,6 +2055,14 @@ components:
       bearerFormat: JWT
 
   parameters:
+    PaymentLimitIdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: The paymentId UUID in canonical form. Reuse it for retries of the same operation.
+      schema:
+        type: string
+        format: uuid
     ProtectedAccountIdempotencyKey:
       name: Idempotency-Key
       in: header

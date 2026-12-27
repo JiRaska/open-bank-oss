@@ -228,6 +228,8 @@ dříve, popisuje runbook `docs/runbooks/protected-account-rollout-rollback.md`.
 
 ## Rezervace platebních limitů
 
+Každý požadavek vyžaduje v hlavičce `Idempotency-Key` kanonické UUID platby. Pokud klíč chybí nebo nesouhlasí s ID platby, služba vrátí 400 ještě před zápisem.
+
 Tyto operace smí volat jen služby domácích plateb, SEPA plateb a okamžitých SEPA plateb.
 
 | Operace | Kdy ji platební služba volá |
