@@ -122,10 +122,11 @@ spec:
             # The failing lookup looked accounted-for for as long as anyone read this file.
             - name: TPP_REGISTRY_SERVICE_URL
               value: http://tpp-registry-service.tpp-registry.svc:8108
-            # Real consent-service client backing the AIS consent/validate gate (issue #1500).
-            # M2M bearer via oidc-client openbank-services (OIDC_CLIENT_SECRET already set above).
+            # Consent lifecycle and the PSU's approval, as psd2's own client (oidc-client `m2m`, #15016).
             - name: CONSENT_SERVICE_URL
               value: http://consent-service.consent.svc:8106
+            - name: SCA_SERVICE_URL
+              value: http://sca-service.sca.svc:8110
             - name: QUARKUS_FLYWAY_MIGRATE_AT_START
               value: "true"
             # An older image can start on a schema that a newer version has extended. Safe only for an

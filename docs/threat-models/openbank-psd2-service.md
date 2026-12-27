@@ -23,7 +23,8 @@ requests, but the irreversible action lives downstream.
 [External TPP] --(eIDAS QWAC mTLS)--> (REST /v1/consents, /v1/accounts, /v1/payments) --> [openbank-psd2-service]
                                                                                                           |
                                             EidasMtlsFilter (QWAC + AISP/PISP role via tpp-registry)      |
-                                                                                                          +--> [consent-service]   (validateConsent)
+                                                                                                          +--> [consent-service]   (create, validate, activate, reject, revoke)
+                                                                                                          +--> [sca-service]       (ask the PSU, spend the approval)
                                                                                                           +--> [transaction-service] (history search, AIS)
                                                                                                           +--> [account-service] (accounts, balances)
 ```
@@ -78,6 +79,15 @@ requests, but the irreversible action lives downstream.
   it shares the same `EidasMtlsFilter` gate. Hard removal is gated on the sunset (tracked in #1118).
 
 ## 6. Change log
+
+- **2026-12-24** — **The consent lifecycle is connected: consent-service stores it, the PSU approves it in sca-service (#15016).** All calls run as `service-account-openbank-psd2`.
+  - **S**poofing: the account owner is looked up in account-service from the IBANs, never taken from the TPP. The name shown to the PSU is the organisation (`O`) of the verified certificate; the `TPP-Name` header is not read, and a name with control or invisible formatting characters is not used.
+  - **E**oP: the PSU approves on their own device (decoupled) a challenge bound to `psd2-consent:<consent id>`. psd2 spends it, and consent-service activates the consent only against a spent challenge signed for that same consent and party. psd2 cannot approve by itself: a compromised pod can ask a PSU, not answer for them. These endpoints manage account-information consents only; a consent for anything else is unknown to them.
+  - **T**ampering: consent-service grants every scope on every listed account, so a request naming different accounts per kind of access is refused rather than granted wider. So is one-off access, because every consent here is recurring.
+  - **I**nfo disclosure: an unknown IBAN, a closed account and accounts of two owners give the same `400`. An IBAN with one owner answers `201`, so an authorised TPP can learn that an account exists, and it can make the bank ask that owner. Berlin Group's decoupled flow has this property. A TPP can have one PSU asked at most three times for one consent and ten times over all consents in 24 hours, counted in PostgreSQL before the PSU is asked and also when the answer is lost, and a request names at most 20 accounts. There is no public route and no request rate limit yet; a rate limit is required before a public route.
+  - Fail closed: an unreachable sca-service or consent-service is `503`. A crash between spending the challenge and activating the consent heals on the next read, because consent-service judges the spent challenge itself.
+  - Residual: the account owner is the party who is asked. A company has no device of its own, so a consent for its accounts stays pending and grants nothing until approval by its representatives exists.
+  - Residual: the decision is carried over when the TPP next reads the consent, not by a push. The challenge lives five minutes; an approval nobody collects in that time grants nothing and the TPP has to ask again.
 
 - **2026-12-26** — **AIS limits (#15016).** The service refuses to start with a TLS listener certificate and no trust store of accepted TPP issuers, or with a listener set through a named or default TLS configuration (`TppTrustStoreGuard`). Transaction dates are limited to ten years back and one year ahead (`400` otherwise). Expired cursors of every consent are deleted when a transaction list continues. transaction-service breaks ties between equal initiation times by id, so offset pages have one fixed order; until its image with this change is live, a page can repeat an entry initiated at the same instant as the last one delivered.
 

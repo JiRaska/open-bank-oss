@@ -276,6 +276,13 @@ class ScaPactProviderVerificationTest {
         Unit
     }
 
+    @State(Psd2ConsentApprovalPactFixture.REFUSED_STATE)
+    fun statePsuRefusedConsent() = runOnVertxContext {
+        val version = challengeRepo.findById(Psd2ConsentApprovalPactFixture.refusedId)?.version ?: 0
+        challengeRepo.save(Psd2ConsentApprovalPactFixture.refused(version))
+        Unit
+    }
+
     @State(StatutoryApprovalPactFixture.STATE)
     fun stateDeviceApprovedStatutoryOperation() = runOnVertxContext {
         val existing = challengeRepo.findById(StatutoryApprovalPactFixture.challengeId)
