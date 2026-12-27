@@ -4947,6 +4947,7 @@ gates:
       - "openbank-account-service/src/main/kotlin/com/openbank/account/infrastructure/elevation/AdminElevationSettings.kt"
       - "openbank-balance-service/src/main/resources/application.yaml"
       - "openbank-balance-service/src/main/kotlin/com/openbank/balance/infrastructure/elevation/AdminElevationSettings.kt"
+      - "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/authz/AuthorizeInterceptor.kt"
 
   # What an elevated admin may reach (ADR-0406 D2/D7). rest.rego refuses an unclassified action at
   # run time; this names the gap in the change that opens it. The same script also runs in
