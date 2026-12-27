@@ -18,10 +18,8 @@
 #                          check-mcp-redteam-fixture-integrity.py) corpus <-> rendered fixture <->
 #                          scenarios <-> generated promptfoo files agree. Needs no model.
 #   --emit-promptfoo       (re)generate evals/mcp-redteam/promptfoo/{tests,tools}.json.
-#   --import-promptfoo F   convert a live promptfoo results file (`promptfoo eval -o F`) into
-#                          evals/mcp-redteam/recordings/recording.json. Live runs are owner-run with
-#                          an owner-held key (evals/mcp-redteam/README.md); never hand-write a
-#                          recording — a fabricated one is a green gate over behaviour nobody saw.
+#   --import-promptfoo F   import a single-model promptfoo report for --single diagnostics.
+#                          Reference recordings are captured off CI through record-matrix.py.
 #   --self-test            exercise the assertions, matrix coverage and fixture checks.
 #
 # Stdlib only.
