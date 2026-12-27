@@ -155,8 +155,6 @@ Services listed in `notCovered` fall outside that count.
 |---|---|
 | `openbank-consent-service` | Keeps the consent and linked accounts for five years after expiry. Retention of IP addresses, user agents and contact suppressions is undecided. |
 | `openbank-campaign-service` | Stops active journeys and deletes queued work that can still enrol the party. Keeps the contact history pending a retention decision. |
-| `openbank-loyalty-service` | Replaces the party identifier in the points ledger and benefit grants. The entries remain. |
-| `openbank-referral-service` | Anonymises the erased person in either role. The other participant keeps their records. |
 
 ## Retention
 

@@ -34,15 +34,21 @@ shared trace contract requires (see `openbank-libs/docs/trace-contract-testing.e
 second Quarkus application shares the test fork, `build.gradle.kts` raises the test task heap to
 2 GiB; the setting affects tests only and changes nothing in the packaged service.
 
-## Erasure of a party (GDPR Art. 17)
+## Party erasure tests (ADR-0118)
 
-On `PARTY_ERASED` the service replaces the party id in invites, rewards and qualifying facts and redacts the
+Party-service still lists this service under `not-handled` and expects no erasure report from it.
+The packaged application has no connection to the party erasure topic. Only the test fixture delivers
+`PARTY_ERASED` in memory to the handler. The integration tests use PostgreSQL to verify the changes,
+rollback and the response. A failed database step rolls back the transaction. If the response fails
+after commit, the same event can be delivered again.
+
+In the test the handler replaces the party id in invites, rewards and qualifying facts and redacts the
 audit actor and referee fields. For the referrer it removes the share link, expires open invites and replaces
 each client-supplied `Idempotency-Key` with a fresh UUID. The original key can no longer find that invite.
 Erasing the referee alone preserves the referrer's key. Replaying the erasure leaves the replacements in place.
 Erasing either party closes an attributed invite as `REJECTED` in the same update. A later `AccountCreated`
 and a manual qualification with that token cannot start a reward. A replay of an already qualified event
-returns the existing reward on the operator route, and its reference still accepts outcomes and reversals.
+returns the existing reward on the operator route. Its reference still accepts outcomes and reversals.
 The party id in `erased_parties` prevents a late write from restoring the erased identity.
 
 Use opaque technical event ids, including on manual qualification. The account event id prevents a duplicate
@@ -53,6 +59,7 @@ in reward rows, audit details and outgoing messages after erasure. The audit ret
 The outbox retention job covers sent messages only. Review pending and dead-letter messages separately before
 any replay.
 
-The answer goes to `openbank.party.erasure-outcomes`; party-service alerts when it is missing. A failed erasure
-changes nothing, is parked in `openbank.dlq.referral.party-events-in` and can be replayed. See
-`docs/runbooks/party-erasure.md`.
+Before connecting the service, the owner must resolve the other party's remaining reward and decide how to
+handle existing event references, messages awaiting delivery, retained outbox rows and dead letters.
+A separate rollout decision covers service reporting, replay of earlier erasures and monitoring.
+See `docs/runbooks/party-erasure.md`.

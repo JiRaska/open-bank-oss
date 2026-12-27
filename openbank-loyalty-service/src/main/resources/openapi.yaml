@@ -7,6 +7,7 @@ info:
     transferable between parties, never priced in any currency and never convertible to money.
   # 1.0.0 -> 1.1.0: additive — GET /api/v1/loyalty/parties/{partyId}/grants, the list the
   # customer edge needs for the app's redeemed-benefits view.
+  # 1.1.0 -> 1.2.0: earn can return 409 for an erased party. Redeem also documents this conflict.
   version: 1.2.0
 paths:
   /api/v1/loyalty/parties/{partyId}/grants:

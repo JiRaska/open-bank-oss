@@ -33,14 +33,19 @@ shared trace contract requires (see `openbank-libs/docs/trace-contract-testing.e
 second Quarkus application shares the test fork, `build.gradle.kts` raises the test task heap to
 2 GiB; the setting affects tests only and changes nothing in the packaged service.
 
-## Erasure of a party (GDPR Art. 17)
+## Party erasure tests (ADR-0118)
 
-On `PARTY_ERASED` the service assigns one random party id to the erased party's ledger entries and a separate
-one to their benefit grants (ADR-0282). The points remain a liability of the bank. Idempotency keys of grants are
-replaced too, because a client may have put anything in them. Outbox rows already sent are removed by the normal
-retention job. The bare party id stays in `erased_parties`: a late event or a request that was already running is
-refused, and nothing is stored under the old id again.
+Party-service still lists this service under `not-handled` and expects no erasure report from it.
+The packaged application has no connection to the party erasure topic. Only the test fixture delivers
+`PARTY_ERASED` in memory to the handler. The integration tests use PostgreSQL to verify the changes,
+rollback and the response. A failed database step rolls back the transaction. If the response fails
+after commit, the same event can be delivered again.
 
-The answer goes to `openbank.party.erasure-outcomes`; party-service alerts when it is missing. A failed erasure
-changes nothing, is parked in `openbank.dlq.loyalty.party-events-in` and can be replayed. See
-`docs/runbooks/party-erasure.md`.
+In this test, the ledger and grants use separate random replacement ids. Ledger totals stay intact
+under ADR-0282. Each grant loses its client-supplied key. An entry in `erased_parties` blocks a concurrent or
+late write under the original id.
+
+Before connecting the service, the owner must decide how to handle loyalty events and outbox rows
+that still carry a party id, including pending and dead-letter messages.
+A separate rollout decision covers service reporting, replay of earlier erasures and monitoring.
+See `docs/runbooks/party-erasure.md`.
