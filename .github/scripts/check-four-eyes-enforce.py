@@ -21,8 +21,11 @@ is still flagged. (`featureflag.flip` is four-eyes only for some flag values and
 @Authorize site today, so it is out of scope.)
 
 CHECK: each subject must have at least one gitops Deployment/Rollout/StatefulSet running its image,
-and EVERY such workload must carry the literal env `AUTHZ_FOUR_EYES_ENFORCE: "true"` — or the
-module is on `rules.yaml: four_eyes_enforcement.allowlist` with a live `expires` date and a
+and EACH container running that image must pin both AUTHZ_FOUR_EYES_ENFORCE and AUTHZ_ENFORCE
+to the literal string "true". An unavailable PDP or a refusal in advisory mode returns before
+AuthorizeInterceptor checks approval. A dated exception can defer four-eyes, but cannot make
+an explicitly enabled four-eyes check depend on advisory authorization. Exceptions belong in
+`rules.yaml: four_eyes_enforcement.allowlist` with a live `expires` date and a
 `reason`. The allowlist fails the gate when an entry
   - has expired (today > expires) — a lapsed exception is a violation, not a silent pass;
   - is for a module that already enforces, or owns no four-eyes action (stale);
@@ -33,8 +36,8 @@ A gitops manifest that mentions `kind:` and fails to parse is a hard failure (it
 `@Authorize` arguments are split at top level (strings opaque); `action` may be named at any position
 or positional-first. Anything but one plain string literal (constant, `$` template, `+`, call, or no
 action argument) is an error naming file:line — fail closed, never a skip.
-The application.yaml default is deliberately NOT consulted: communication-service defaults to true,
-and a code default is exactly what a later edit can flip with no manifest diff to review.
+The gate deliberately ignores application and library defaults: a code edit can change one without
+a manifest diff. A static pair verifies the declared workload, not admission-time or CLI overrides.
 
 Usage: check-four-eyes-enforce.py [--root .] [--today YYYY-MM-DD] [--self-test]
 """
@@ -46,6 +49,7 @@ import pathlib
 import re
 import sys
 import tempfile
+from typing import NamedTuple
 
 import yaml
 
@@ -56,6 +60,7 @@ RULES = pathlib.Path("openbank-libs/governance/rules.yaml")
 COMPONENTS = pathlib.Path("openbank-infra/gitops/components")
 WORKLOAD_KINDS = {"Deployment", "Rollout", "StatefulSet"}
 ENV_NAME = "AUTHZ_FOUR_EYES_ENFORCE"
+PDP_ENV = "AUTHZ_ENFORCE"
 MAX_HORIZON_DAYS = 120
 WARN_DAYS = 14
 AUTHORIZE_OPEN = re.compile(r"@Authorize\(")
@@ -171,12 +176,29 @@ def _image_matches(image: str, module: str) -> bool:
     return re.search(rf"(^|/){re.escape(module)}([:@]|$)", image) is not None
 
 
-def workload_containers(root: pathlib.Path, errors: list[str]) -> list[tuple[pathlib.Path, str, str | None]]:
-    """(manifest, image, literal AUTHZ_FOUR_EYES_ENFORCE or None) for every workload container.
+class Workload(NamedTuple):
+    location: str
+    image: str
+    four_eyes: str
+    authz: str
 
-    Parsed once: the gitops tree is ~1k YAML files and re-reading it per subject cost ~30 s.
-    """
-    out: list[tuple[pathlib.Path, str, str | None]] = []
+
+def flag(container: dict, key: str) -> str:
+    """Only one literal value is a pin. Never print arbitrary environment values in CI."""
+    rows = [e for e in container.get("env") or [] if isinstance(e, dict) and e.get("name") == key]
+    if not rows:
+        return "missing"
+    if len(rows) != 1:
+        return "duplicate"
+    if "valueFrom" in rows[0]:
+        return "indirect"
+    value = rows[0].get("value")
+    return value if value in ("true", "false") else "not a literal flag"
+
+
+def workload_containers(root: pathlib.Path, errors: list[str]) -> list[Workload]:
+    """Parse each file once. A co-located worker or sidecar cannot supply another container's flags."""
+    out: list[Workload] = []
     for path in gatelib.rglob(root / COMPONENTS, "*.yaml"):
         if "kind:" not in gatelib.read_text(path, errors="replace"):
             continue
@@ -188,24 +210,17 @@ def workload_containers(root: pathlib.Path, errors: list[str]) -> list[tuple[pat
             errors.append(f"{path.relative_to(root)}: gitops manifest does not parse as YAML ({type(exc).__name__}) — "
                           f"the gate cannot see the workloads in it")
             continue
-        for doc in docs:
+        for index, doc in enumerate(docs, 1):
             if not isinstance(doc, dict) or doc.get("kind") not in WORKLOAD_KINDS:
                 continue
             pod = (((doc.get("spec") or {}).get("template") or {}).get("spec") or {})
-            for c in pod.get("containers") or []:
-                if not isinstance(c, dict):
+            for position, container in enumerate(pod.get("containers") or [], 1):
+                if not isinstance(container, dict):
                     continue
-                value = None
-                for env in c.get("env") or []:
-                    if isinstance(env, dict) and env.get("name") == ENV_NAME:
-                        value = None if env.get("value") is None else str(env.get("value"))
-                out.append((path, str(c.get("image") or ""), value))
+                location = f"{path.relative_to(root)} (document {index}, container {position})"
+                out.append(Workload(location, str(container.get("image") or ""),
+                                    flag(container, ENV_NAME), flag(container, PDP_ENV)))
     return out
-
-
-def manifest_values(containers, module: str) -> list[tuple[pathlib.Path, str | None]]:
-    """(manifest, literal AUTHZ_FOUR_EYES_ENFORCE or None) for every workload running `module`."""
-    return [(p, v) for p, image, v in containers if _image_matches(image, module)]
 
 
 def run(root: pathlib.Path, today: dt.date) -> tuple[list[str], int, list[str]]:
@@ -221,10 +236,18 @@ def run(root: pathlib.Path, today: dt.date) -> tuple[list[str], int, list[str]]:
 
     for module in sorted(owners):
         actions = ", ".join(sorted(owners[module]))
-        workloads = manifest_values(containers, module)
-        enforcing = bool(workloads) and all((v or "").strip().lower() == "true" for _, v in workloads)
+        workloads = [c for c in containers if _image_matches(c.image, module)]
+        # A waiver permits a delayed rollout, never a four-eyes check declared on in advisory mode.
         entry = allowlist.get(module)
-        if enforcing:
+        missing = [c for c in workloads if c.four_eyes != "true"]
+        for c in workloads:
+            if entry is not None and c.four_eyes not in ("true", "false", "missing"):
+                errors.append(f"{module}: {c.location} has {c.four_eyes} {ENV_NAME}; "
+                              "an exception cannot attest an ambiguous switch")
+            if c.four_eyes == "true" and c.authz != "true":
+                errors.append(f'{module}: {c.location} sets {ENV_NAME}="true" but needs {PDP_ENV}="true" '
+                              f'({c.authz}); the interceptor can return before checking approval')
+        if workloads and not missing:
             if entry is not None:
                 errors.append(f"{module}: STALE allowlist entry — every workload already sets {ENV_NAME}=true; "
                               f"delete the four_eyes_enforcement.allowlist entry")
@@ -233,10 +256,11 @@ def run(root: pathlib.Path, today: dt.date) -> tuple[list[str], int, list[str]]:
             if not workloads:
                 errors.append(f"{module}: owns four-eyes action(s) [{actions}] but no gitops workload runs its image")
             else:
-                bad = ", ".join(f"{p.relative_to(root)}={v!r}" for p, v in workloads if (v or "").lower() != "true")
+                bad = ", ".join(f"{c.location}={c.four_eyes}" for c in missing)
                 errors.append(f"{module}: owns four-eyes action(s) [{actions}] and does not set {ENV_NAME}=\"true\" "
                               f"({bad}) — enforce it, or add a dated four_eyes_enforcement.allowlist entry with the blocker")
             continue
+
         # Allowlisted and not enforcing: the entry itself must be valid and live.
         if not isinstance(entry, dict):
             errors.append(f"{module}: allowlist entry must be a mapping with expires + reason")
@@ -296,7 +320,8 @@ def self_test() -> int:
             (comp / f"{mod}.yaml").write_text(
                 "kind: Deployment\nspec:\n  template:\n    spec:\n      containers:\n"
                 f"        - name: app\n          image: registry.example/{mod}:sandbox-1\n          env:\n"
-                "          - name: OTHER\n            value: x\n" + env)
+                "          - name: OTHER\n            value: x\n"
+                f'          - name: {PDP_ENV}\n            value: "true"\n' + env)
         return root
 
     def check(label: str, root: pathlib.Path, want_substrings: list[str], want_subjects: int = 3) -> None:
@@ -393,12 +418,79 @@ def self_test() -> int:
         check(f"non-plain literal {shape} fails closed", tree("", all_on, extra_src=f"@Authorize(action = {shape})\n"),
               ["cannot classify the non-literal action"])
 
+    # 19. Vary only the authorization flag. The four-eyes pin must never stand on its own.
+    def ledger_manifest(root: pathlib.Path) -> pathlib.Path:
+        return root / COMPONENTS / "c" / "openbank-ledger-service.yaml"
+
+    good = {"name": PDP_ENV, "value": "true"}
+    def advisory_finding(doc: int, container: int) -> str:
+        return f'document {doc}, container {container}) sets {ENV_NAME}="true" but needs {PDP_ENV}'
+
+    for label, replacement in (
+        ("base switch missing", []),
+        ("base switch off", [{"name": PDP_ENV, "value": "false"}]),
+        ("base switch from a reference", [{"name": PDP_ENV, "valueFrom": {"fieldRef": {"fieldPath": "metadata.name"}}}]),
+        ("base switch templated", [{"name": PDP_ENV, "value": "${FLAG:true}"}]),
+        ("duplicate base, last true", [{"name": PDP_ENV, "value": "false"}, good]),
+        ("duplicate base, first true", [good, {"name": PDP_ENV, "value": "false"}]),
+        ("mixed literal and source", [{**good, "valueFrom": {}}]),
+    ):
+        root = tree("", all_on)
+        path = ledger_manifest(root)
+        doc = yaml.safe_load(path.read_text())
+        env = doc["spec"]["template"]["spec"]["containers"][0]["env"]
+        env.remove(good)
+        env.extend(replacement)
+        path.write_text(yaml.safe_dump(doc))
+        check(label, root, [advisory_finding(1, 1)])
+
+    # 20. A main replica and a worker in the same manifest. A valid first match is insufficient.
+    root = tree("", all_on)
+    path = ledger_manifest(root)
+    primary = path.read_text()
+    worker = primary.replace("kind: Deployment", "kind: StatefulSet")
+    path.write_text(primary + "---\n" + worker)
+    check("both workload documents pinned", root, [])
+    worker = worker.replace(f'{PDP_ENV}\n            value: "true"', f'{PDP_ENV}\n            value: "false"')
+    path.write_text(primary + "---\n" + worker)
+    check("later worker advisory", root, [advisory_finding(2, 1)])
+
+    # 21. A sidecar's flag cannot supply the worker's prerequisite, even under a rollout waiver.
+    root = tree(live, {**all_on, "openbank-ledger-service": None})
+    path = ledger_manifest(root)
+    doc = yaml.safe_load(path.read_text())
+    containers = doc["spec"]["template"]["spec"]["containers"]
+    containers.insert(0, {"name": "helper", "image": "registry.example/unrelated", "env": [good]})
+    containers[1]["env"].remove(good)
+    containers[1]["env"].append({"name": ENV_NAME, "value": "true"})
+    # The first workload really is covered by the exception. The second explicitly claims enforcement.
+    path.write_text(path.read_text() + "---\n" + yaml.safe_dump(doc))
+    check("wrong container and live exception", root, [advisory_finding(2, 2)])
+
+    root = tree("", all_on)
+    path = ledger_manifest(root)
+    doc = yaml.safe_load(path.read_text())
+    rows = doc["spec"]["template"]["spec"]["containers"][0]["env"]
+    rows.insert(0, {"name": ENV_NAME, "value": "false"})
+    path.write_text(yaml.safe_dump(doc))
+    check("duplicate four-eyes flag", root, ["openbank-ledger-service: owns"])
+
+    # 22. A waiver can cover a disabled owner, but not an ambiguous env list.
+    root = tree(live, {**all_on, "openbank-ledger-service": "false"})
+    check("explicitly off with waiver", root, [])
+    path = ledger_manifest(root)
+    doc = yaml.safe_load(path.read_text())
+    rows = doc["spec"]["template"]["spec"]["containers"][0]["env"]
+    rows.append({"name": ENV_NAME, "value": "true"})
+    path.write_text(yaml.safe_dump(doc))
+    check("duplicate flag with waiver", root, [f"duplicate {ENV_NAME}"])
+
     if fails:
         for f in fails:
             sys.stderr.write(f"::error::self-test: {f}\n")
         sys.stderr.write(f"self-test FAILED ({len(fails)} case(s))\n")
         return 1
-    print("self-test ok: four-eyes-enforce gate is falsifiable (missing env, false, expired, stale x2, "
+    print("self-test ok: four-eyes-enforce gate is falsifiable (paired env per container, false, expired, stale x2, "
           "far-future, no expiry, no workload, partial workloads, expiry warning window, unparseable manifest, "
           "action not first, constant action, positional action, missing action, action inside string, template/concat/call literals, plus positive controls)")
     return 0

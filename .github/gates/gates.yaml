@@ -8056,7 +8056,7 @@ gates:
   # rule; an exception lives in rules.yaml four_eyes_enforcement.allowlist and FAILS the gate once
   # expired, once stale (service already enforces), or when dated more than 120 days out.
   - id: four-eyes-enforce-deployed
-    rationale: "A service that owns a four-eyes action but leaves AUTHZ_FOUR_EYES_ENFORCE unset executes every flagged money-path call on a single operator while the policy, approval store and inbox all read as a working control (#15748)."
+    rationale: "A four-eyes action needs AUTHZ_ENFORCE and AUTHZ_FOUR_EYES_ENFORCE pinned together in each application container. An advisory refusal or a decision point outage can otherwise let a request proceed before the approval check (#15748)."
     review_after: "2027-02-15"
     budget_seconds: 60   # ~6 s CPU locally (one gitops parse + a src/main walk); I/O-bound on a busy runner
     min_subjects: 20   # 26 modules own a four-eyes @Authorize action today (2026-11-11)

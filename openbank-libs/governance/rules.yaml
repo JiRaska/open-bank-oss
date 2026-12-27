@@ -1900,9 +1900,10 @@ four_eyes:
 #
 # Gate `four-eyes-enforce-deployed` (.github/scripts/check-four-eyes-enforce.py, enforced): every
 # module that declares an @Authorize action the policy flags four-eyes (same scope/verb/action
-# logic as rest.rego, derived from the source, never listed by hand) must set the literal env
-# AUTHZ_FOUR_EYES_ENFORCE: "true" on every gitops workload running its image — OR appear in
-# `allowlist` below. The allowlist is a list of FACTS with a shelf life, so the gate fails on:
+# logic as rest.rego, derived from the source, never listed by hand) must pin both AUTHZ_ENFORCE
+# and AUTHZ_FOUR_EYES_ENFORCE to the string "true" in each container running its image. A dated
+# exception can defer four-eyes. When four-eyes is on, the authorization pin is mandatory even
+# with an exception: an advisory PDP failure can skip the approval check. The gate rejects:
 #   - an entry whose `expires` date has passed (a lapsed exception is a violation, not a pass —
 #     the authz-enforce allowlist once kept accepting a date months after it lapsed);
 #   - an entry for a module that already enforces, or that owns no four-eyes action (stale);
