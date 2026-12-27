@@ -35,6 +35,7 @@ class PartyPayerNameApiIT {
         const val EDGE = "service-account-openbank-edge"
         const val PSD2 = "service-account-openbank-psd2"
         const val MCP = "service-account-openbank-mcp-service"
+        const val SUBJECT = "00000000-0000-4000-8000-000000015016"
         private lateinit var partyId: UUID
     }
 
@@ -49,7 +50,7 @@ class PartyPayerNameApiIT {
             config.getValue("quarkus.datasource.username", String::class.java),
             config.getValue("quarkus.datasource.password", String::class.java),
         ).use { connection ->
-            connection.prepareStatement("UPDATE parties SET $column = ? WHERE id = ?").use {
+            connection.prepareStatement("UPDATE parties SET $column = ? WHERE party_id = ?").use {
                 it.setString(1, value)
                 it.setObject(2, partyId)
                 check(it.executeUpdate() == 1) { "party row not found" }
@@ -61,7 +62,11 @@ class PartyPayerNameApiIT {
     @Order(1)
     @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
     @OidcSecurity(
-        claims = [Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE)],
+        claims = [
+            Claim(key = "sub", value = SUBJECT),
+            Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
     )
     fun `a party exists`() {
         partyId = UUID.fromString(
@@ -76,7 +81,11 @@ class PartyPayerNameApiIT {
     @Order(2)
     @TestSecurity(user = PSD2, roles = ["ROLE_API"])
     @OidcSecurity(
-        claims = [Claim(key = "azp", value = "openbank-psd2"), Claim(key = "preferred_username", value = PSD2)],
+        claims = [
+            Claim(key = "sub", value = SUBJECT),
+            Claim(key = "azp", value = "openbank-psd2"),
+            Claim(key = "preferred_username", value = PSD2),
+        ],
     )
     fun `psd2-service reads the name of an active party and nothing else`() {
         setStatus("ACTIVE")
@@ -89,7 +98,11 @@ class PartyPayerNameApiIT {
     @Order(3)
     @TestSecurity(user = PSD2, roles = ["ROLE_API"])
     @OidcSecurity(
-        claims = [Claim(key = "azp", value = "openbank-psd2"), Claim(key = "preferred_username", value = PSD2)],
+        claims = [
+            Claim(key = "sub", value = SUBJECT),
+            Claim(key = "azp", value = "openbank-psd2"),
+            Claim(key = "preferred_username", value = PSD2),
+        ],
     )
     fun `a suspended party has no payer name`() {
         setStatus("SUSPENDED")
@@ -101,7 +114,11 @@ class PartyPayerNameApiIT {
     @Order(3)
     @TestSecurity(user = PSD2, roles = ["ROLE_API"])
     @OidcSecurity(
-        claims = [Claim(key = "azp", value = "openbank-psd2"), Claim(key = "preferred_username", value = PSD2)],
+        claims = [
+            Claim(key = "sub", value = SUBJECT),
+            Claim(key = "azp", value = "openbank-psd2"),
+            Claim(key = "preferred_username", value = PSD2),
+        ],
     )
     fun `a business has no payer name, because one signature may not be enough`() {
         listOf("COMPANY", "SOLE_TRADER", "TRUST").forEach {
@@ -116,7 +133,11 @@ class PartyPayerNameApiIT {
     @Order(4)
     @TestSecurity(user = MCP, roles = ["ROLE_API"])
     @OidcSecurity(
-        claims = [Claim(key = "azp", value = "openbank-mcp-service"), Claim(key = "preferred_username", value = MCP)],
+        claims = [
+            Claim(key = "sub", value = SUBJECT),
+            Claim(key = "azp", value = "openbank-mcp-service"),
+            Claim(key = "preferred_username", value = MCP),
+        ],
     )
     fun `another service account is refused`() {
         payerName().statusCode(403)
@@ -126,7 +147,11 @@ class PartyPayerNameApiIT {
     @Order(5)
     @TestSecurity(user = PSD2, roles = ["ROLE_API"])
     @OidcSecurity(
-        claims = [Claim(key = "azp", value = "openbank-mcp-service"), Claim(key = "preferred_username", value = PSD2)],
+        claims = [
+            Claim(key = "sub", value = SUBJECT),
+            Claim(key = "azp", value = "openbank-mcp-service"),
+            Claim(key = "preferred_username", value = PSD2),
+        ],
     )
     fun `the name of the caller alone is not enough`() {
         payerName().statusCode(403)
