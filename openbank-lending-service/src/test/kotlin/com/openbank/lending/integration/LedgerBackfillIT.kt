@@ -459,6 +459,8 @@ class LedgerBackfillIT {
         mirroredRefs = originals.keys
         assertThat(count("SELECT count(*) FROM loan WHERE id IN ('$czkLoan', '$eurLoan') AND status = 'UNWOUND'"))
             .isEqualTo(2)
+        assertThat(count("SELECT count(*) FROM loan_ledger_void WHERE loan_id IN ('$czkLoan', '$eurLoan')"))
+            .describedAs("each loan was closed to repayments before its first leg").isEqualTo(2)
         assertThat(
             count(
                 "SELECT count(*) FROM lending_outbox WHERE event_type = 'credit.loan.transition' " +

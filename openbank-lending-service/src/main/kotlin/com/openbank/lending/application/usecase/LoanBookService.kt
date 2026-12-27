@@ -5,6 +5,7 @@ package com.openbank.lending.application.usecase
 
 import com.openbank.lending.application.port.`in`.LoanBookUseCase
 import com.openbank.lending.application.port.out.InstallmentRepository
+import com.openbank.lending.application.port.out.LoanRepaymentRepository
 import com.openbank.lending.application.port.out.LoanRepository
 import com.openbank.lending.application.port.out.ProvisioningRepository
 import com.openbank.lending.domain.model.LoanBook
@@ -16,7 +17,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import java.time.LocalDate
 
 /**
- * The loan book for the risk engine (ADR-0314 D4). READ-ONLY BY CONSTRUCTION: three repository
+ * The loan book for the risk engine (ADR-0314 D4). READ-ONLY BY CONSTRUCTION: four repository
  * reads, no write, no posting, no event. The IFRS 9 stage is the latest provisioning record's, read
  * back, never recomputed here.
  *
@@ -28,20 +29,25 @@ class LoanBookService(
     private val loans: LoanRepository,
     private val installments: InstallmentRepository,
     private val provisioning: ProvisioningRepository,
+    private val repayments: LoanRepaymentRepository,
 ) : LoanBookUseCase {
 
     override fun loanBook(asOf: LocalDate): Uni<LoanBook> =
         loans.findOnBook(LoanBookAssembler.OFF_BOOK, MAX_LOANS + 1).flatMap { book ->
             if (book.size > MAX_LOANS) throw LoanBookTooLargeException(MAX_LOANS)
-            installments.findByLoans(book.map { it.id.value }).flatMap { schedule ->
-                provisioning.findLatestPerLoan().map { latest ->
-                    LoanBookAssembler.assemble(
-                        asOf = asOf,
-                        loans = book,
-                        installments = schedule,
-                        latestStage = latest.associate { it.loanId to it.stage.name },
-                        glCode = LendingGlChart::loansReceivableCode,
-                    )
+            val ids = book.map { it.id.value }
+            installments.findByLoans(ids).flatMap { schedule ->
+                repayments.settledOn(ids, asOf).flatMap { settled ->
+                    provisioning.findLatestPerLoan().map { latest ->
+                        LoanBookAssembler.assemble(
+                            asOf = asOf,
+                            loans = book,
+                            installments = schedule,
+                            latestStage = latest.associate { it.loanId to it.stage.name },
+                            glCode = LendingGlChart::loansReceivableCode,
+                            settled = settled,
+                        )
+                    }
                 }
             }
         }
