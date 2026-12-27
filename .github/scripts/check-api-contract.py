@@ -68,13 +68,85 @@ class SpecLoadError(Exception):
     """oasdiff could not load one of the specs (strict $ref resolution failed)."""
 
 
-def sh(*args: str, check: bool = True) -> str:
+class OasdiffError(Exception):
+    """`oasdiff` itself did not produce an answer, so nothing may be concluded about the specs."""
+
+
+def sh(*args: str) -> str:
     res = subprocess.run(args, capture_output=True, text=True)
-    if res.returncode != 0 and "failed to load" in res.stderr:
-        raise SpecLoadError(res.stderr.strip().splitlines()[-1])
-    if check and res.returncode != 0:
+    if res.returncode != 0:
         raise RuntimeError(f"command failed: {' '.join(args)}\n{res.stderr.strip()}")
     return res.stdout
+
+
+# Exit codes measured on the CI-pinned 1.22.0 (and unchanged in 1.46.0), for `breaking` and `diff`
+# alike, as this script calls them, i.e. WITHOUT --fail-on / --fail-on-diff:
+#     0    the comparison ran, with or without findings. It always prints JSON: `[]` / `{}` when
+#          there is nothing to report, never an empty stdout.
+#     100  bad command line (unknown flag, unsupported --format)
+#     102  a spec could not be loaded ("failed to load base|revision spec from ...")
+# Exit 1 means "findings" only WITH a --fail-on flag, so here every non-zero exit is a failure.
+OASDIFF_EXIT_SPEC_LOAD = 102
+
+
+def run_oasdiff(oasdiff: str, *args: str) -> str:
+    """Run oasdiff and return its stdout; raise unless it exited 0 and printed something."""
+    label = f"`oasdiff {args[0]}`"
+    try:
+        res = subprocess.run([oasdiff, *args], capture_output=True, text=True)
+    except (OSError, UnicodeDecodeError) as exc:
+        raise OasdiffError(f"{label} could not be run ({oasdiff}): {exc}") from exc
+    stderr_lines = res.stderr.strip().splitlines()
+    if res.returncode == OASDIFF_EXIT_SPEC_LOAD and "failed to load" in res.stderr:
+        raise SpecLoadError(stderr_lines[-1])
+    if res.returncode != 0:
+        # The first line carries the cause; a usage error prints the whole help text after it.
+        detail = stderr_lines[0] if stderr_lines else "nothing on stderr"
+        raise OasdiffError(f"{label} failed with exit code {res.returncode}: {detail}")
+    if not res.stdout.strip():
+        raise OasdiffError(f"{label} exited 0 but printed nothing — a working oasdiff always prints a result")
+    return res.stdout
+
+
+def oasdiff_json(expected: type, oasdiff: str, *args: str) -> list | dict:
+    """The parsed `--format json` answer; anything but an `expected` container is a tool failure."""
+    raw = run_oasdiff(oasdiff, *args, "--format", "json")
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise OasdiffError(f"`oasdiff {args[0]}` printed output that is not JSON: {exc}") from exc
+    if not isinstance(parsed, expected):
+        raise OasdiffError(f"`oasdiff {args[0]}` printed a JSON {type(parsed).__name__}, not a {expected.__name__}")
+    return parsed
+
+
+GATES_YAML = Path(__file__).resolve().parents[1] / "gates" / "gates.yaml"
+
+
+def pinned_oasdiff_version(gates_text: str) -> str | None:
+    """The version CI pins, read from the gate manifest so there is no second copy to keep true."""
+    found = set(re.findall(r'(?m)^\s+OASDIFF_VERSION:\s*["\']?([^"\'\s#]+)', gates_text))
+    return found.pop() if len(found) == 1 else None
+
+
+def report_oasdiff_version(oasdiff: str) -> None:
+    """Print the oasdiff version in use, and warn when it is not the one CI pins.
+
+    Severities differ between versions: 1.46.0 downgrades some findings that 1.22.0 reports as
+    errors (a response schema changed to `allOf`), so a local pass on another version is not
+    evidence of a CI pass.
+    """
+    version = run_oasdiff(oasdiff, "--version").strip().splitlines()[0].split()[-1].removeprefix("v")
+    pinned = pinned_oasdiff_version(GATES_YAML.read_text(encoding="utf-8")) if GATES_YAML.is_file() else None
+    print(f"api-contract gate: using oasdiff {version} (CI pins {pinned or 'an unknown version'}).")
+    if pinned is None:
+        print(f"::warning::api-contract gate: cannot read a single OASDIFF_VERSION pin from {GATES_YAML}")
+    elif version != pinned:
+        print(
+            f"::warning::api-contract gate: oasdiff {version} is not the version CI pins ({pinned}). "
+            f"Versions classify differently, so this result can differ from CI. "
+            f"Re-run with oasdiff {pinned} (--oasdiff <path>)."
+        )
 
 
 def parse_semver(raw: str) -> tuple[int, int, int] | None:
@@ -348,19 +420,7 @@ def oasdiff_classify(oasdiff: str, old: Path, new: Path) -> tuple[str, list[str]
     editorial — the files differ only in description/examples/title/summary
     none      — semantically identical
     """
-    breaking_raw = sh(oasdiff, "breaking", str(old), str(new), "--format", "json", check=False)
-    breaking: list[str] = []
-    if breaking_raw.strip():
-        try:
-            # `oasdiff breaking` also emits WARN-level (level 2) entries; only ERR-level
-            # (level 3) changes are truly breaking and require a MAJOR bump. Keep the entry
-            # when its level is error, or when no level field exists (be safe).
-            for c in json.loads(breaking_raw):
-                lvl = str(c.get("level", "")).lower()
-                if lvl in ("", "error", "err", "3"):
-                    breaking.append(c.get("text") or c.get("id", "breaking change"))
-        except json.JSONDecodeError:
-            breaking = ["(unparseable oasdiff breaking output — treating as breaking)"]
+    breaking = [c.get("text") or c.get("id", "breaking change") for c in breaking_entries(oasdiff, old, new)]
     if breaking:
         return "breaking", breaking
 
@@ -371,16 +431,14 @@ def oasdiff_classify(oasdiff: str, old: Path, new: Path) -> tuple[str, list[str]
     # resolve a relative $ref, and moving the document would break loading (which surfaces as
     # SpecLoadError, i.e. a red gate, rather than a wrong answer — but only after it happens).
     with pinned_copy(old) as old_pinned, pinned_copy(new) as new_pinned:
-        material = sh(
-            oasdiff, "diff", str(old_pinned), str(new_pinned),
+        material = oasdiff_json(
+            dict, oasdiff, "diff", str(old_pinned), str(new_pinned),
             "--exclude-elements", "description,examples,title,summary",
-            "--format", "json", check=False,
-        ).strip()
-    if material and material not in ("{}", "null"):
+        )
+    if material:
         return "additive", []
 
-    any_diff = sh(oasdiff, "diff", str(old), str(new), "--format", "json", check=False).strip()
-    if any_diff and any_diff not in ("{}", "null"):
+    if oasdiff_json(dict, oasdiff, "diff", str(old), str(new)):
         return "editorial", []
     return "none", []
 
@@ -398,14 +456,14 @@ _IDEM_HEADER_TEXT = re.compile(r"new required `header` request parameter `([^`]+
 
 
 def breaking_entries(oasdiff: str, old: Path, new: Path) -> list[dict]:
-    """The ERR-level `oasdiff breaking` entries, raw — what [idempotency_hardening] decides on."""
-    raw = sh(oasdiff, "breaking", str(old), str(new), "--format", "json", check=False)
-    if not raw.strip():
-        return []
-    try:
-        entries = json.loads(raw)
-    except json.JSONDecodeError:
-        return [{"id": "unparseable"}]
+    """The ERR-level `oasdiff breaking` entries, raw — what [idempotency_hardening] decides on.
+
+    `oasdiff breaking` also emits WARN-level (level 2) entries; only ERR-level (level 3) changes
+    are truly breaking and require a MAJOR bump. An entry without a level counts (be safe).
+    """
+    entries = oasdiff_json(list, oasdiff, "breaking", str(old), str(new))
+    if not all(isinstance(c, dict) for c in entries):
+        raise OasdiffError("`oasdiff breaking` printed a JSON list whose entries are not objects")
     return [c for c in entries if str(c.get("level", "")).lower() in ("", "error", "err", "3")]
 
 
@@ -602,6 +660,17 @@ def touched_beyond_spec_self_test() -> int:
 
 
 def _self_test() -> int:
+    """Every self-test group, including the ones that need the real oasdiff."""
+    if shutil.which("oasdiff"):
+        try:
+            report_oasdiff_version("oasdiff")
+        except OasdiffError as exc:
+            print(f"SELF-TEST FAIL: {exc}")
+            return 1
+    return _run_self_test_groups()
+
+
+def _run_self_test_groups() -> int:
     """Feed url_majors the cases it MUST reject, and the ones it must still find.
 
     A gate that has only ever passed is unfalsified. This one shipped a false positive for months
@@ -743,6 +812,7 @@ def _self_test() -> int:
     failures += migration_assertion_self_test()
     failures += migration_assertion_body_self_test()
     failures += touched_beyond_spec_self_test()
+    failures += oasdiff_failure_self_test()
 
     if failures:
         print(f"{failures} self-test case(s) failed")
@@ -835,7 +905,7 @@ def classification_self_test() -> int:
             new_p.write_text(new_text, encoding="utf-8")
             try:
                 got, _ = oasdiff_classify(oasdiff, old_p, new_p)
-            except (SpecLoadError, RuntimeError) as exc:
+            except (SpecLoadError, OasdiffError) as exc:
                 print(f"SELF-TEST FAIL: {name}: classifier raised {exc}")
                 failures += 1
                 continue
@@ -1021,6 +1091,140 @@ def migration_assertion_body_self_test() -> int:
     return failures
 
 
+FAKE_OASDIFF = """#!/bin/sh
+case "$1" in
+  --version) {version} ;;
+  breaking) {breaking} ;;
+  diff) {diff} ;;
+esac
+"""
+
+
+def oasdiff_failure_self_test(script: Path | None = None) -> int:
+    """Run the whole gate against fake `oasdiff` binaries that fail: no failure may read as a pass.
+
+    End to end on purpose. The defect was not in one function: a non-zero exit became an empty
+    string, the empty string became "no findings", and the gate printed "semantically unchanged"
+    and exited 0. `script` lets the same cases be pointed at an older copy of this file.
+
+    The two working fakes are the controls: without them a gate that always fails would pass here.
+    """
+    idem = (
+        '[{"id":"new-required-request-parameter","level":3,"operation":"POST",'
+        '"text":"added the new required `header` request parameter `Idempotency-Key`"}]'
+    )
+    pinned = pinned_oasdiff_version(GATES_YAML.read_text(encoding="utf-8"))
+    if pinned is None:
+        print(f"SELF-TEST FAIL: no single OASDIFF_VERSION pin in {GATES_YAML}")
+        return 1
+    ok = {"version": f"echo 'oasdiff version {pinned}'", "breaking": "echo '[]'", "diff": "echo '{}'"}
+    second_fails = (
+        f"if [ -e \"$0.called\" ]; then exit 1; fi; : > \"$0.called\"; cat <<'JSON'\n{idem}\nJSON\n"
+    )
+    # (name, fake commands or raw file content, expected exit, text the output must contain)
+    cases: list[tuple[str, dict[str, str] | str, int, str]] = [
+        ("CONTROL: a working oasdiff with no findings passes", ok, 0, "semantically unchanged"),
+        (
+            "CONTROL: another oasdiff version still classifies, and says it is not the CI one",
+            {**ok, "version": "echo 'oasdiff version 0.0.1'"}, 0, "oasdiff 0.0.1 is not the version CI pins",
+        ),
+        (
+            "every call exits 1 with an empty stdout",
+            {**ok, "breaking": "exit 1", "diff": "exit 1"}, 1, "`oasdiff breaking` failed with exit code 1",
+        ),
+        (
+            "every call exits 0 with an empty stdout (a wrapper that runs nothing)",
+            {**ok, "breaking": "exit 0", "diff": "exit 0"}, 1, "`oasdiff breaking` exited 0 but printed nothing",
+        ),
+        ("only `diff` fails", {**ok, "diff": "echo boom >&2; exit 100"}, 1, "`oasdiff diff` failed with exit code 100: boom"),
+        ("`breaking` prints something that is not JSON", {**ok, "breaking": "echo oops"}, 1, "not JSON"),
+        ("`breaking` prints the wrong JSON shape", {**ok, "breaking": "echo '{}'"}, 1, "not a list"),
+        ("`breaking` prints `null`", {**ok, "breaking": "echo null"}, 1, "not a list"),
+        ("oasdiff is killed by a signal", {**ok, "breaking": "kill -9 $$"}, 1, "exit code -9"),
+        (
+            "the second `breaking` call (the idempotency-hardening decision) fails",
+            {**ok, "breaking": second_fails}, 1, "`oasdiff breaking` failed with exit code 1",
+        ),
+        ("a spec that cannot be loaded is still reported as a spec problem",
+         {**ok, "breaking": "echo 'Error: failed to load base spec' >&2; exit 102"}, 1, "fails strict OpenAPI resolution"),
+        ("`--version` fails", {**ok, "version": "exit 1"}, 1, "`oasdiff --version` failed with exit code 1"),
+        ("the binary cannot be executed at all", "#!/nonexistent/interpreter\n", 1, "could not be run"),
+    ]
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env |= {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "GITHUB_EVENT_NAME": "push"}
+    failures = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp) / "repo"
+        service = repo / "openbank-fixture-service/src/main"
+        spec = service / "resources/openapi.yaml"
+        spec.parent.mkdir(parents=True)
+        (service / "kotlin").mkdir()
+        (service / "kotlin/R.kt").write_text('@Path("/api/v1/things")\nclass R\n', encoding="utf-8")
+        (repo / RULES_YAML).parent.mkdir(parents=True)
+        (repo / RULES_YAML).write_text("money_path_services:\n  - openbank-fixture-service\n", encoding="utf-8")
+
+        def git(*args: str) -> None:
+            subprocess.run(
+                ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+                cwd=repo, env=env, check=True, capture_output=True,
+            )
+
+        git("init", "-q")
+        spec.write_text(BASE_SPEC, encoding="utf-8")
+        git("add", ".")
+        git("commit", "-qm", "base")
+        # A real breaking change with only a MINOR bump: an answer of "unchanged" is plainly wrong.
+        spec.write_text(
+            BASE_SPEC.replace("/api/v1/things", "/api/v1/others").replace("1.2.0", "1.3.0"), encoding="utf-8"
+        )
+        git("commit", "-qam", "head")
+
+        def run(name: str, fake: dict[str, str] | str, want_exit: int, *want: str) -> int:
+            binary = Path(tmp) / "oasdiff"
+            binary.unlink(missing_ok=True)
+            Path(f"{binary}.called").unlink(missing_ok=True)
+            binary.write_text(fake if isinstance(fake, str) else FAKE_OASDIFF.format(**fake), encoding="utf-8")
+            binary.chmod(0o755)
+            res = subprocess.run(
+                [sys.executable, str(script or Path(__file__).resolve()),
+                 "--base", "HEAD~1", *mode, "--oasdiff", str(binary)],
+                cwd=repo, env=env, capture_output=True, text=True,
+            )
+            out = res.stdout + res.stderr
+            missing = [w for w in want if w not in out]
+            if res.returncode != want_exit or missing or "Traceback" in out:
+                last = (out.strip().splitlines() or ["(no output)"])[-1]
+                print(f"SELF-TEST FAIL: {name}: expected exit {want_exit} and {want}, got exit {res.returncode}: {last}")
+                return 1
+            print(f"ok: {name}")
+            return 0
+
+        mode = ["--enforce"]
+        for name, fake, want_exit, want_text in cases:
+            failures += run(name, fake, want_exit, want_text)
+        mode = []
+        failures += run("a tool failure fails in advisory mode too", {**ok, "breaking": "exit 1"}, 1, "::error::")
+
+        # Two changed specs, the tool failing on the second: the verdict on the first must survive.
+        mode = ["--enforce"]
+        other = repo / "openbank-second-service"
+        shutil.copytree(repo / "openbank-fixture-service", other)
+        git("add", ".")
+        git("commit", "-qm", "two services")
+        for path in (spec, other / "src/main/resources/openapi.yaml"):
+            path.write_text(path.read_text(encoding="utf-8") + "# touched\n", encoding="utf-8")
+        git("commit", "-qam", "touch both specs")
+        failures += run(
+            "a failure on one spec names it and keeps the finding on the other",
+            {**ok, "breaking": "case \"$3\" in *second*) exit 1 ;; *) echo '[]' ;; esac",
+             "diff": "echo '{\"paths\":{}}'"},
+            1,
+            "openbank-fixture-service/src/main/resources/openapi.yaml: additive API change requires",
+            "cannot classify openbank-second-service/src/main/resources/openapi.yaml: `oasdiff breaking` failed",
+        )
+    return failures
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", help="git sha of the PR base (not needed with --self-test)")
@@ -1037,12 +1241,16 @@ def main() -> int:
 
     level = "error" if args.enforce else "warning"
     findings: list[str] = []
+    # Specs oasdiff gave no answer for. Kept apart from `findings` because they fail the run in
+    # advisory mode too, and collected (not raised) so the verdicts on the other specs still print.
+    tool_failures: list[str] = []
 
     changed_all = sh("git", "diff", "--name-only", args.base, "HEAD").splitlines()
     changed = [line for line in changed_all if OPENAPI_GLOB.match(line)]
     if not changed:
         print("api-contract gate: no openapi.yaml changed — nothing to classify.")
         return 0
+    report_oasdiff_version(args.oasdiff)
 
     for rel in changed:
         service = OPENAPI_GLOB.match(rel).group(1)
@@ -1079,6 +1287,9 @@ def main() -> int:
                     f"(fix the dangling $ref): {e}"
                 )
                 kind = None
+            except OasdiffError as e:
+                tool_failures.append(f"{rel}: {e}")
+                kind = None
 
             # A breaking DOCUMENT diff is not a breaking CONTRACT change when the PR changed
             # nothing else in the service: the running server is byte-identical, so no client
@@ -1102,7 +1313,11 @@ def main() -> int:
             if kind == "breaking":
                 rules_text = RULES_YAML.read_text(encoding="utf-8") if RULES_YAML.is_file() else ""
                 is_money_path = service in money_path_services(rules_text)
-                entries = breaking_entries(args.oasdiff, old_path, head_path)
+                try:
+                    entries = breaking_entries(args.oasdiff, old_path, head_path)
+                except OasdiffError as e:
+                    tool_failures.append(f"{rel}: {e}")
+                    kind, entries = None, []
                 if idempotency_hardening(entries, is_money_path):
                     if os.environ.get("GITHUB_EVENT_NAME") != "push":
                         # A merge-train carrier's body is bot text; the section lives on its members (ADR-0343).
@@ -1141,7 +1356,7 @@ def main() -> int:
                     )
 
             if kind is None:
-                pass  # unloadable spec already reported; invariant checks below still run
+                pass  # unloadable spec or failed tool already reported; invariant checks below still run
             elif kind == "none":
                 print(f"api-contract gate: {service}: openapi.yaml touched but semantically unchanged.")
             elif old_v is None:
@@ -1212,7 +1427,11 @@ def main() -> int:
 
     for f in findings:
         print(f"::{level}::api-contract gate: {f}")
+    for f in tool_failures:
+        print(f"::error::api-contract gate: cannot classify {f}. This spec was not judged; fix the oasdiff install.")
 
+    if tool_failures:
+        return 1
     if findings and args.enforce:
         return 1
     if findings:
@@ -1223,5 +1442,14 @@ def main() -> int:
     return 0
 
 
+def _entry() -> int:
+    """A failed tool is exit 1 even in advisory mode, like a missing binary: nothing was checked."""
+    try:
+        return main()
+    except OasdiffError as exc:
+        print(f"::error::api-contract gate: cannot classify any spec: {exc}. Nothing was judged; fix the oasdiff install.")
+        return 1
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(_entry())

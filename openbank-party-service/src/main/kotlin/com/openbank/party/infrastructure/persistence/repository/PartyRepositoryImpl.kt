@@ -157,46 +157,48 @@ class PartyRepositoryImpl(
 
     override suspend fun countAll(): Long = Panache.withSession { count() }.awaitSuspending()
 
-    override suspend fun anonymize(id: UUID) {
-        Panache.withTransaction { applyAnonymize(id) }.awaitSuspending()
-    }
+    /** For [PartyErasureRepositoryImpl], whose transaction the outbox row joins (#4007). */
+    internal fun appendInTransaction(event: PartyEvent) = outboxRepository.persistInTransaction(event.toOutboxMessage())
 
-    /** Transactional outbox (issue #4007) — the erasure and PARTY_ERASED share one transaction. */
-    override suspend fun anonymize(id: UUID, event: PartyEvent) {
-        Panache.withTransaction {
-            applyAnonymize(id).flatMap { outboxRepository.persistInTransaction(event.toOutboxMessage()) }
-        }.awaitSuspending()
+    /**
+     * Clears a managed row that the caller holds locked, like [modify]. What stays, and why, is declared per
+     * column in erasure-handling.yaml; PartyErasureIT compares that list with the table.
+     */
+    internal fun anonymize(e: PartyEntity) {
+        e.legalName = "ANONYMIZED"
+        // GDPR Art. 17 erasure: the tombstone email must stay unique (DB unique
+        // constraint) but must NOT be derivable from the data subject. A fresh
+        // random UUID satisfies uniqueness without re-encoding partyId, so the
+        // erased value can't be correlated back to the party (K5).
+        e.email = "erased-${Ids.randomId()}@erased.invalid"
+        e.phone = null
+        e.tradingName = null
+        e.dateOfBirth = null
+        e.nationality = null
+        e.taxId = null
+        e.taxIdCiphertext = null
+        e.taxIdBlindIndex = null
+        e.taxIdIndexKeyVersion = null
+        e.taxIdVerifiedAt = null
+        e.registrationNumber = null
+        e.addressLine1 = null
+        e.addressLine2 = null
+        e.addressCity = null
+        e.addressPostalCode = null
+        e.addressCountryCode = null
+        // Both derive from the person: the phone's directory hash and the birth number's index.
+        e.phoneHash = null
+        e.discoverable = false
+        e.rcBlindIndex = null
+        e.rcIndexKeyVersion = null
+        e.legalForm = null
+        e.registrationCountry = null
+        // keycloakSub stays: it can be the only way to find the sign-in account, which nothing removes yet.
+        e.consentMarketing = false
+        e.consentMarketingUpdatedAt = null
+        e.status = "CLOSED"
+        e.updatedAt = java.time.Instant.now(clock)
     }
-
-    // Locked like modify(): erasure rewrites the whole row, so it must not race a concurrent writer.
-    private fun applyAnonymize(id: UUID): Uni<Void> =
-        find("partyId", id).withLock(LockModeType.PESSIMISTIC_WRITE).firstResult().chain { e ->
-            if (e == null) return@chain io.smallrye.mutiny.Uni.createFrom().voidItem()
-            e.legalName = "ANONYMIZED"
-            // GDPR Art. 17 erasure: the tombstone email must stay unique (DB unique
-            // constraint) but must NOT be derivable from the data subject. A fresh
-            // random UUID satisfies uniqueness without re-encoding partyId, so the
-            // erased value can't be correlated back to the party (K5).
-            e.email = "erased-${Ids.randomId()}@erased.invalid"
-            e.phone = null
-            e.tradingName = null
-            e.dateOfBirth = null
-            e.nationality = null
-            e.taxId = null
-            e.taxIdCiphertext = null
-            e.taxIdBlindIndex = null
-            e.taxIdIndexKeyVersion = null
-            e.taxIdVerifiedAt = null
-            e.registrationNumber = null
-            e.addressLine1 = null
-            e.addressLine2 = null
-            e.addressCity = null
-            e.addressPostalCode = null
-            e.addressCountryCode = null
-            e.status = "CLOSED"
-            e.updatedAt = java.time.Instant.now(clock)
-            io.smallrye.mutiny.Uni.createFrom().voidItem()
-        }
 
     // One transaction, one row lock (PESSIMISTIC_WRITE = `SELECT … FOR UPDATE`): a concurrent
     // modify() of the same party blocks on the lock until this one commits, then reads the
@@ -218,6 +220,23 @@ class PartyRepositoryImpl(
             }
         }
     }.awaitSuspending()
+
+    override suspend fun retire(id: UUID, survivorId: UUID, change: (Party, Party) -> PartyWrite): PartyModification? =
+        Panache.withTransaction {
+            Panache.getSession().flatMap { PartyMergeGroup(it).lock(setOf(id, survivorId)) }.flatMap { rows ->
+                val party = rows.find { it.partyId == id }
+                val survivor = rows.find { it.partyId == survivorId }
+                if (party == null || survivor == null) {
+                    Uni.createFrom().nullItem()
+                } else {
+                    val before = party.toDomain()
+                    val write = change(before, survivor.toDomain())
+                    party.applyFrom(write.party)
+                    outboxRepository.persistInTransaction(write.event.toOutboxMessage())
+                        .replaceWith(PartyModification(before, write.party))
+                }
+            }
+        }.awaitSuspending()
 
     private fun PartyEntity.applyFrom(party: Party) {
         status = party.status.name
@@ -270,9 +289,19 @@ class PartyRepositoryImpl(
     // matches NotificationRepository.markTerminalStatus's pattern (issue #1393). No-op (0 rows
     // affected, no error) if the party row does not exist.
     override suspend fun updateMarketingConsentProjection(partyId: UUID, granted: Boolean, at: Instant) {
-        Panache.withTransaction {
-            update("consentMarketing = ?1, consentMarketingUpdatedAt = ?2 where partyId = ?3", granted, at, partyId)
-        }.awaitSuspending()
+        val change = {
+            update(
+                "consentMarketing = ?1, consentMarketingUpdatedAt = ?2 where partyId = ?3 and status <> ?4",
+                granted,
+                at,
+                partyId,
+                PartyStatus.CLOSED.name,
+            )
+        }
+        // A grant for an erased party is refused, so that the caller revokes it. A revocation has nothing to
+        // clear there any more.
+        val done = if (granted) storeForParty(partyId, write = change) else Panache.withTransaction(change)
+        done.awaitSuspending()
     }
 
     // The outbox payload is the event's own flat envelope verbatim — `party-outbox-out` and the
@@ -382,7 +411,7 @@ class PartyDocumentRepositoryImpl :
             it.verifiedAt = doc.verifiedAt
             it.createdAt = doc.createdAt
         }
-        Panache.withTransaction { persist(e) }.awaitSuspending()
+        storeForParty(doc.partyId) { persist(e) }.awaitSuspending()
         return doc
     }
 
@@ -420,7 +449,7 @@ class PartyDocumentFileRepositoryImpl :
             it.scannedAt = file.scannedAt
             it.scanSignature = file.scanSignature
         }
-        Panache.withTransaction { persist(e) }.awaitSuspending()
+        storeForParty(file.partyId) { persist(e) }.awaitSuspending()
         return file
     }
 
@@ -476,7 +505,7 @@ class PartyPayeeRepositoryImpl :
     // constraint to fail an INSERT and catching that, so a re-save is a normal managed-entity
     // flush (bumps createdAt, keeps payeeId stable) instead of exception-driven control flow.
     override suspend fun save(payee: Payee): Payee {
-        Panache.withTransaction {
+        storeForParty(payee.partyId) {
             find("partyId = ?1 AND iban = ?2", payee.partyId, payee.iban).firstResult().flatMap { existing ->
                 if (existing != null) {
                     existing.name = payee.name

@@ -88,6 +88,8 @@ audit-service also reads `openbank.swift.institution-transfers`, swift-service's
 
 audit-service also subscribes to `openbank.accounts.account.status-changed` and `openbank.accounts.savings-withdrawal.approved` (#9073), both attributed to `account-service` through `TopicProducers`. The subscriptions land before account-service moves those events off `openbank.accounts.account.created`, so no event is missed during the switch; the audit KafkaUser holds Read on both topics.
 
+audit-service also subscribes to `openbank.transactions.dispute-refund.outcome` (#15759): whether the refund of an unauthorised payment was booked, refused or handed to staff. Rows are attributed to `transaction-service` through `TopicProducers`, and the audit KafkaUser holds Read on the topic.
+
 audit-service also subscribes to `openbank.delegation.payment-proposal-events` (ADR-0383 D6, #16590), the lifecycle of payment proposals a customer's MCP client submits through delegation-service. Rows are attributed to `delegation-service` through `TopicProducers`, and the audit KafkaUser holds Read on the topic. The subscription lands before the producer publishes, so the consumer is inert until then; `rules.yaml` records that consumer-first exemption and the producer PR removes it.
 
 audit-service also subscribes to `openbank.delegation.mcp-client-events` (ADR-0384 D2, #16605): MCP_CLIENT connection lifecycle facts and the per-client kill switch. Rows are attributed to `delegation-service` through `TopicProducers`, and the audit KafkaUser holds Read on the topic. The bank's operator who acted is recorded by delegation-service's own audit event; this topic carries the fact.

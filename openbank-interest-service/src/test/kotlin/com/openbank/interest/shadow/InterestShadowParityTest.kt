@@ -55,8 +55,7 @@ import java.util.UUID
  * to surface (ADR-0352 §10), and the failure message prints the first ones exactly.
  *
  * What this is not: recorded inputs exported from a running service, which ADR-0352 §10 also asks for
- * before the SWITCH. That evidence is what the shadow itself accrues in an environment; this test is the
- * pre-condition for running it.
+ * before the SWITCH: [RecordedInterestGoldenTest] holds those.
  */
 class InterestShadowParityTest {
 

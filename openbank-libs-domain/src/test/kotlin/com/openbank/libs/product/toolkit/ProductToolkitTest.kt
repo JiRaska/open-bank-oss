@@ -36,6 +36,31 @@ class ProductToolkitTest {
     }
 
     @Test
+    fun `simulate rejects a fixture decimal outside the bounds`() {
+        listOf("\"1e1000\"", "1e1000", "\"5e-1000\"", "\"${"0".repeat(100)}1\"").forEach {
+            val fixture = portfolio.replace("\"500.00\"", it)
+            assertThatThrownBy { ProductToolkit.simulate(rev, fixture, IrFixtures.StubArithmetic) }
+                .describedAs(it)
+                .isInstanceOf(ProductInputException::class.java)
+                .hasMessageContaining("number out of range")
+        }
+    }
+
+    @Test
+    fun `an echoed value cannot carry an unbounded or non-string value`() {
+        listOf("1e1000", "7", "{}").forEach {
+            assertThatThrownBy {
+                ProductToolkit.simulate(rev, portfolio.replace("\"a1\"", it), IrFixtures.StubArithmetic)
+            }
+                .describedAs(it)
+                .isInstanceOf(ProductInputException::class.java)
+            assertThatThrownBy { ProductToolkit.explainInstruction(rev, "{\"ruleId\":\"x\",\"type\":$it}") }
+                .describedAs(it)
+                .isInstanceOf(ProductInputException::class.java)
+        }
+    }
+
+    @Test
     fun `lint of a valid document carries its hash and ruleId count`() {
         val report = ProductToolkit.lint(IrFixtures.savingsJson)
         assertThat(report["ok"]).isEqualTo(true)
@@ -85,6 +110,21 @@ class ProductToolkitTest {
         assertThatThrownBy { ProductToolkit.simulate(rev, portfolio, broken) }
             .isNotInstanceOf(ProductInputException::class.java)
             .hasMessage("interpreter defect")
+    }
+
+    @Test
+    fun `simulate splits a repayment and refuses a loan fixture that does not state every due component`() {
+        val loan = ProductIrParser.parse(IrFixtures.resource("loan-v2.json"))
+        val due = """"loanDue":{"fees":"0","penalty":"0","interest":"20.00","principal":"80.00"}"""
+        val fixture = postingPortfolio(postingStep("prePosting")).replace("\"balance\"", "$due,\"balance\"")
+        assertThat(ProductToolkit.simulate(loan, fixture, IrFixtures.StubArithmetic).toString())
+            .contains("LOAN_INTEREST_RECEIVABLE", "LOAN_PRINCIPAL_RECEIVABLE")
+        val interest = "\"interest\":\"20.00\","
+        for (wrong in listOf("", "\"intrest\":\"20.00\",", "\"interest\":null,", "$interest\"tax\":\"1\",")) {
+            assertThatThrownBy {
+                ProductToolkit.simulate(loan, fixture.replace(interest, wrong), IrFixtures.StubArithmetic)
+            }.isInstanceOf(ProductInputException::class.java).hasMessageContaining("loanDue needs exactly")
+        }
     }
 
     private fun postingPortfolio(vararg steps: String) = """

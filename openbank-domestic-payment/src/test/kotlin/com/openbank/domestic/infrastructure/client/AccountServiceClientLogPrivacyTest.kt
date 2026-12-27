@@ -87,7 +87,7 @@ class AccountServiceClientLogPrivacyTest {
         every { oidcClient.tokens } returns Uni.createFrom().failure<Tokens>(failure)
         val oidcClientInstance = mockk<Instance<OidcClient>>()
         every { oidcClientInstance.get() } returns oidcClient
-        return AccountServiceClient(oidcClientInstance, "http://localhost:1")
+        return AccountServiceClient(oidcClientInstance, "http://localhost:1", 2_000, 5_000)
     }
 
     private fun captureAccountClientLogs(block: () -> Unit): List<String> {

@@ -7,6 +7,7 @@ import { webcrypto } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SubmissionRegisterPage from '@/app/regulatory/submissions/page'
 import { LanguageProvider } from '@/lib/i18n/LanguageContext'
+import { stepLabel } from '@/components/regulatory/registerLabels'
 import { isApproved,
   loadRegisterPage, sha256Hex, statusesFor, toCsv, EMPTY_FILTER, type RegisterEntry,
 } from '@/components/regulatory/submissionRegister'
@@ -332,5 +333,13 @@ describe('permissions', () => {
     fireEvent.click(screen.getByRole('tab', { name: /Statutární výkazy/ }))
     await screen.findByTestId('register-row-a')
     expect(screen.queryByRole('button', { name: 'Zavřít' })).not.toBeInTheDocument()
+  })
+})
+
+describe('a submission settled by hand', () => {
+  it('is not read as another transport attempt', () => {
+    expect(stepLabel('ATTEMPT_SUBMITTED', 'operator-reconcile · SDAT-7 · checked with CNB').en).toBe('Confirmed by hand: sent')
+    expect(stepLabel('ATTEMPT_FAILED', 'operator-reconcile').en).toBe('Confirmed by hand: not sent')
+    expect(stepLabel('ATTEMPT_SUBMITTED', 'sdat · note about operator-reconcile').en).toBe('Submission attempt: sent')
   })
 })

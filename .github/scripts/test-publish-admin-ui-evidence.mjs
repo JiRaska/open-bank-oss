@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { DATASETS, parseArgs, publishDataset } from './publish-admin-ui-evidence.mjs'
+import { ADMIN_UI_CONTENT_MAX_BYTES } from '../../openbank-admin-ui/src/lib/evidence/contentSnapshotLimits.ts'
 import { TEST_INTELLIGENCE_SNAPSHOT_MAX_BYTES } from '../../openbank-admin-ui/src/lib/evidence/testIntelligenceSnapshot.ts'
 import { workspaceCase, workspaceReport } from '../../openbank-admin-ui/e2e/fixtures/test-intelligence-workspace.ts'
 import { collectAdminUiContent } from '../../openbank-admin-ui/scripts/collect-admin-ui-content.mjs'
@@ -131,7 +132,13 @@ test('content and test provenance remain bounded while small datasets retain two
     }
     assert.equal(tooLargeForOthers.puts.length, 0)
   } finally { tooLargeForOthers.cleanup() }
-  const tooLargeForContent = harness({ padding: 'x'.repeat(8 * 1024 * 1024) })
+  const withinContentLimit = harness({ padding: 'x'.repeat(ADMIN_UI_CONTENT_MAX_BYTES - 1024) })
+  try {
+    // The size is accepted, so the rejection comes from the schema.
+    await assert.rejects(withinContentLimit.publish('content'), /schema validation/)
+    assert.equal(withinContentLimit.puts.length, 0)
+  } finally { withinContentLimit.cleanup() }
+  const tooLargeForContent = harness({ padding: 'x'.repeat(ADMIN_UI_CONTENT_MAX_BYTES) })
   try {
     await assert.rejects(tooLargeForContent.publish('content'), /input exceeds size limit/)
     assert.equal(tooLargeForContent.puts.length, 0)

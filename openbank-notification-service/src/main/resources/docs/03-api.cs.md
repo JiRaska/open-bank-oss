@@ -29,9 +29,21 @@ Historie omezená na party přijímá společně `beforeCreatedAt` a `beforeId` 
 
 Historie omezená na konkrétní profil vrací nepovinné `proposalId` u oznámení `MCP_PAYMENT_DRAFT`, pokud má uložený odkaz na návrh. Stejné pole vrací detail `GET /api/v1/notifications/{id}/self`. Aplikace podle něj otevře detail návrhu a schválení vyžaduje SCA v aplikaci.
 
+Když přijde `X-Customer-Party-Id`, musí `partyId` označovat stejného zákazníka, jinak je odpověď `404`. Volající, který jedná za zákazníky, musí poslat obojí. `/self` potřebuje obojí vždy. Stejné pravidlo platí pro `PATCH /api/v1/notifications/{id}/read` a `PATCH /api/v1/notifications/read-all`; odmítnuté volání nic nezmění. Chybně zapsaná hlavička je `400`.
+
 ### `GET /api/v1/notifications/{id}`
 
 Získá jednu notifikaci podle `notificationId` (uuid). Vrací plný záznam včetně `body`. `404`, pokud nenalezeno.
+
+S hlavičkou `X-Customer-Party-Id` musí záznam patřit danému zákazníkovi, jinak je odpověď `404`. Volající, který jedná za zákazníky, musí hlavičku poslat. Uložený text dvou šablon níže čte jen přihlášený pracovník, který hlavičku neposílá; každý jiný volající čte zákaznický text.
+
+### Text o omezení účtu
+
+`ACCOUNT_FROZEN` má jeden pevný text v češtině a angličtině, stejný pro každé omezení. Uvádí účet a vyzývá zákazníka, aby kontaktoval podporu. Proměnná `reason` se přijímá, ale nevykresluje. Čtení pro zákazníka vrací tento text, personál čte uložený záznam.
+
+### Text o platbě, která neodešla
+
+Čtení `PAYMENT_RELEASE_FAILED` pro zákazníka uvádí platbu a firmu a říká, že peníze z účtu neodešly. Důvod neuvádí; personál čte uložený záznam.
 
 ## Zařízení (registr push tokenů)
 

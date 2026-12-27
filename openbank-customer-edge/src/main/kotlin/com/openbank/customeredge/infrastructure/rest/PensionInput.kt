@@ -127,7 +127,7 @@ internal object PensionInput {
 
     fun schedule(node: JsonNode?): Map<String, Any?> {
         require(node != null && node.isObject) { "schedule is required" }
-        val employer = node.decimalString("employerAmount")?.let { amount(it, "schedule.employerAmount") }
+        val employer = node.optionalDecimal("employerAmount")?.let { amount(it, "schedule.employerAmount") }
         return mapOf(
             "amount" to amount(node.decimalString("amount"), "schedule.amount"),
             "currency" to matching(node, "currency", CURRENCY, "schedule.currency"),
@@ -170,7 +170,7 @@ internal object PensionInput {
             "strategyCode" to
                 node.text("strategyCode")?.also { require(CODE.matches(it)) { "strategyCode is malformed" } },
             "monthlyContribution" to monthly,
-            "employerMonthlyContribution" to node.decimalString("employerMonthlyContribution")
+            "employerMonthlyContribution" to node.optionalDecimal("employerMonthlyContribution")
                 ?.let { amount(it, "employerMonthlyContribution") },
             "horizonYears" to horizon,
         )
@@ -190,7 +190,7 @@ internal object PensionInput {
         }
         mapOf(
             "form" to oneOf(node, "form", PAYOUT_FORMS),
-            "amount" to node.decimalString("amount")?.let { amount(it, "amount") },
+            "amount" to node.optionalDecimal("amount")?.let { amount(it, "amount") },
             "months" to months,
         )
     }

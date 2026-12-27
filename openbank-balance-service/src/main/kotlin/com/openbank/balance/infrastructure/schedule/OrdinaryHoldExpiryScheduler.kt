@@ -50,7 +50,7 @@ class OrdinaryHoldExpiryScheduler(
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
     )
     suspend fun expire() {
-        clusterLock.tryRunExclusively(JOB_NAME) {
+        val ran = clusterLock.tryRunExclusively(JOB_NAME) {
             @Suppress("TooGenericExceptionCaught")
             try {
                 val due = holds.findExpiredOrdinary(
@@ -66,12 +66,13 @@ class OrdinaryHoldExpiryScheduler(
                         log.warnf(missing, "Ordinary hold expiry skipped hold %s", hold.id)
                     }
                 }
-                liveness?.recordSuccess()
             } catch (ex: Exception) {
                 log.errorf(ex, "Ordinary hold expiry failed: %s", ex.message)
                 throw ex
             }
         }
+        // After commit: a rolled-back run is not a success.
+        if (ran != null) liveness?.recordSuccess()
     }
 
     companion object {

@@ -20,6 +20,21 @@ spec:
     retention.ms: 604800000
     cleanup.policy: delete
 ---
+# transaction-service: outcome of a refund dispute-service asked for (#15759)
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: openbank.transactions.dispute-refund.outcome
+  namespace: messaging
+  labels:
+    strimzi.io/cluster: openbank-cluster
+spec:
+  partitions: 1
+  replicas: 1
+  config:
+    retention.ms: 604800000
+    cleanup.policy: delete
+---
 # sepa-payment: outbound events + inbound payment requests
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic

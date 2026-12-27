@@ -5,17 +5,25 @@
 package com.openbank.notification.infrastructure.rest
 
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.CustomerContext
+import com.openbank.libs.authz.CustomerContextResolver
+import com.openbank.libs.authz.CustomerScope
+import com.openbank.libs.authz.ServiceAccountIdentity
+import com.openbank.notification.domain.AccountRestrictionCopy
+import com.openbank.notification.domain.ReleaseFailureCopy
 import com.openbank.notification.domain.model.NotificationTemplate
 import com.openbank.notification.domain.model.OperatorMessageTemplate
 import com.openbank.notification.domain.model.OperatorMessageTemplateSensitivity
 import com.openbank.notification.domain.model.TemplateSensitivity
 import com.openbank.notification.infrastructure.persistence.entity.NotificationEntity
 import com.openbank.notification.infrastructure.persistence.repository.NotificationRepository
+import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
 import jakarta.inject.Inject
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.DefaultValue
 import jakarta.ws.rs.GET
+import jakarta.ws.rs.HeaderParam
 import jakarta.ws.rs.PATCH
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
@@ -40,6 +48,14 @@ class NotificationResource {
 
     @Inject lateinit var repo: NotificationRepository
 
+    @Inject lateinit var customerContext: CustomerContextResolver
+
+    @Inject lateinit var identity: SecurityIdentity
+
+    /**
+     * A caller that acts for a customer (#17843) lists that customer's records only: `partyId` must be
+     * the party the header names. Without either one the answer is 404. Staff may omit both.
+     */
     @GET
     @RolesAllowed("ROLE_VIEWER", "ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_API")
     @Authorize(action = "notification.list", resource = "")
@@ -50,7 +66,9 @@ class NotificationResource {
         @QueryParam("partyId") partyId: UUID?,
         @QueryParam("beforeCreatedAt") beforeCreatedAt: String? = null,
         @QueryParam("beforeId") beforeId: UUID? = null,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID? = null,
     ): Response {
+        customerContext.scope(customerPartyId).requireOwnership(partyId)
         if ((beforeCreatedAt == null) != (beforeId == null) || beforeCreatedAt != null && partyId == null) {
             return Response.status(Response.Status.BAD_REQUEST).build()
         }
@@ -82,14 +100,26 @@ class NotificationResource {
         ).build()
     }
 
+    /**
+     * The verified token decides the reach, never the header's absence (#17843). A caller that acts for
+     * a customer reads that customer's own record only; without the header it reads nothing. The stored
+     * text goes to a signed-in member of staff alone, so every machine reads the customer copy. Each
+     * refusal is the same 404 as an unknown id.
+     */
     @GET
     @Path("/{id}")
     @RolesAllowed("ROLE_VIEWER", "ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_API")
     @Authorize(action = "notification.read", resource = "#id")
     @Operation(summary = "Get notification by ID")
-    suspend fun getNotification(@PathParam("id") id: UUID): Response {
-        val n = repo.findById(id) ?: return Response.status(404).build()
-        return Response.ok(notificationView(n)).build()
+    suspend fun getNotification(
+        @PathParam("id") id: UUID,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID? = null,
+    ): Response {
+        val scope = customerContext.scope(customerPartyId)
+        val n = repo.findById(id)?.takeIf { scope.permits(it.partyId) } ?: return notificationNotFound()
+        val staff = scope == CustomerScope.Unscoped &&
+            ServiceAccountIdentity.isInteractiveHumanToken(identity.principal)
+        return Response.ok(notificationView(n, forCustomer = !staff)).build()
     }
 
     /**
@@ -99,23 +129,46 @@ class NotificationResource {
      * (customer-edge translates the mobile JWT to ROLE_API and injects it) — the repository
      * SELECT is scoped by it, so a caller can never read another party's notification (IDOR guard,
      * same shape as [markRead]). A missing/other-party id is a 404 with no existence oracle.
+     * The parameter is not trusted alone: the customer header must name the same party (#17843).
      */
     @GET
     @Path("/{id}/self")
     @RolesAllowed("ROLE_OPERATOR", "ROLE_API", "ROLE_ADMIN")
     @Authorize(action = "notification.read.self", resource = "#id")
     @Operation(summary = "Get one of the caller's own notifications (party-scoped)")
-    suspend fun getOwnNotification(@PathParam("id") id: UUID, @QueryParam("partyId") partyId: UUID?): Response {
+    suspend fun getOwnNotification(
+        @PathParam("id") id: UUID,
+        @QueryParam("partyId") partyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID? = null,
+    ): Response {
         partyId ?: return Response.status(Response.Status.BAD_REQUEST)
             .entity(mapOf("code" to "BAD_REQUEST", "message" to "partyId query parameter is required")).build()
-        val n = repo.findByIdAndParty(id, partyId)
-            ?: return Response.status(Response.Status.NOT_FOUND)
-                .entity(mapOf("code" to "NOT_FOUND", "message" to "Notification not found")).build()
-        return Response.ok(notificationView(n, includeProposalId = true)).build()
+        val own = customerContext.scope(customerPartyId) == CustomerScope.Customer(partyId)
+        val n = (if (own) repo.findByIdAndParty(id, partyId) else null)
+            ?: return notificationNotFound()
+        return Response.ok(notificationView(n, includeProposalId = true, forCustomer = true)).build()
     }
 
-    private fun notificationView(n: NotificationEntity, includeProposalId: Boolean = false) =
-        notificationSummary(n, includeProposalId) + ("body" to bodyForRead(n.template, n.body))
+    /** One answer for an unknown id and for a record outside the caller's scope. */
+    private fun notificationNotFound(): Response = Response.status(Response.Status.NOT_FOUND)
+        .entity(mapOf("code" to "NOT_FOUND", "message" to "Notification not found")).build()
+
+    private fun notificationView(
+        n: NotificationEntity,
+        includeProposalId: Boolean = false,
+        forCustomer: Boolean,
+    ): Map<String, Any?> {
+        val body = bodyForRead(n.template, n.body)
+        return notificationSummary(n, includeProposalId) +
+            ("body" to if (forCustomer) bodyForCustomer(n.template, body) else body)
+    }
+
+    /** Copy that names no reason to the customer; staff read the stored text. */
+    private fun bodyForCustomer(template: String, body: String): String = when (template) {
+        NotificationTemplate.ACCOUNT_FROZEN.name -> AccountRestrictionCopy.forCustomer(body)
+        NotificationTemplate.PAYMENT_RELEASE_FAILED.name -> ReleaseFailureCopy.forCustomer(body)
+        else -> body
+    }
 
     private fun notificationSummary(n: NotificationEntity, includeProposalId: Boolean): Map<String, Any?> = buildMap {
         put("id", n.notificationId)
@@ -140,32 +193,41 @@ class NotificationResource {
      * authoritative identity — the repository scopes the UPDATE by it, so a caller can never
      * mark another party's notification (IDOR guard, same pattern as DeviceResource.deactivate).
      * Idempotent: re-marking an already-read notification is a 204 no-op.
+     * A customer-acting caller must send the header for the same party, or nothing changes (#17843).
      */
     @PATCH
     @Path("/{id}/read")
     @RolesAllowed("ROLE_OPERATOR", "ROLE_API", "ROLE_ADMIN")
     @Authorize(action = "notification.mark-read", resource = "#id")
     @Operation(summary = "Mark a notification as read")
-    suspend fun markRead(@PathParam("id") id: UUID, @QueryParam("partyId") partyId: UUID?): Response {
+    suspend fun markRead(
+        @PathParam("id") id: UUID,
+        @QueryParam("partyId") partyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID? = null,
+    ): Response {
         partyId ?: return Response.status(Response.Status.BAD_REQUEST)
             .entity(mapOf("code" to "BAD_REQUEST", "message" to "partyId query parameter is required")).build()
-        return if (repo.markRead(id, partyId)) {
+        val permitted = customerContext.scope(customerPartyId).permits(partyId)
+        return if (permitted && repo.markRead(id, partyId)) {
             Response.noContent().build()
         } else {
-            Response.status(Response.Status.NOT_FOUND)
-                .entity(mapOf("code" to "NOT_FOUND", "message" to "Notification not found")).build()
+            notificationNotFound()
         }
     }
 
-    /** Mark ALL of a party's notifications read. Returns the number flipped. */
+    /** Mark ALL of a party's notifications read, by the party rule of [markRead]. Returns the number flipped. */
     @PATCH
     @Path("/read-all")
     @RolesAllowed("ROLE_OPERATOR", "ROLE_API", "ROLE_ADMIN")
     @Authorize(action = "notification.mark-read", resource = "")
     @Operation(summary = "Mark all of a party's notifications as read")
-    suspend fun markAllRead(@QueryParam("partyId") partyId: UUID?): Response {
+    suspend fun markAllRead(
+        @QueryParam("partyId") partyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID? = null,
+    ): Response {
         partyId ?: return Response.status(Response.Status.BAD_REQUEST)
             .entity(mapOf("code" to "BAD_REQUEST", "message" to "partyId query parameter is required")).build()
+        customerContext.scope(customerPartyId).requireOwnership(partyId)
         val flipped = repo.markAllRead(partyId)
         return Response.ok(mapOf("marked" to flipped)).build()
     }

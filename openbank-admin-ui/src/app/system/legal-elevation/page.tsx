@@ -11,6 +11,7 @@ import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { useAuth } from '@/lib/auth/useAuth'
 import { EmptyState, LoadingState, PageHeader } from '@/components/ui'
 import { AdminElevationRequest } from '@/components/legal/AdminElevationRequest'
+import { AdminElevationApprovals } from '@/components/legal/AdminElevationApprovals'
 import { useElevation } from '@/lib/legal/ElevationContext'
 import { elevationConfigSchema, type ElevationConfig, type ElevationRequest } from '@/lib/legal/elevation'
 import { postJson } from '@/lib/legal/ui'
@@ -56,6 +57,12 @@ export default function LegalElevationPage() {
         <p className="card p-4">{t('Převzetí je aktivní nebo čeká na schválení — viz lišta nahoře.', 'An elevation is active or pending — see the banner above.')}</p>
       )}
       {allowed && config && config !== 'unavailable' && config.enabled && !elevation && <AdminElevationRequest config={config} onSubmit={submit} />}
+      {allowed && config && config !== 'unavailable' && config.enabled && config.requireApproval && (
+        <section className="mt-6 grid gap-3" aria-labelledby="elev-approvals-heading">
+          <h2 id="elev-approvals-heading">{t('Ke schválení', 'Awaiting your approval')}</h2>
+          <AdminElevationApprovals />
+        </section>
+      )}
     </div>
   )
 }
