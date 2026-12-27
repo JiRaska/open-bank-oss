@@ -107,7 +107,7 @@ Opakovaný submit se stejným `idempotencyKey` vrátí stávající zprávu. `40
 
 Před předáním MT103 schématu služba zapíše `scheme_dispatched_at`. Zpráva ve stavu `VALIDATED` s tímto sloupcem už mohla být odeslána. Služba ji sama neodešle, neodmítne ani nezaúčtuje a `ack` i `reject` odpovídají 409. Po 15 minutách se spustí `SwiftMessageDispatchHeld`. `GET /api/v1/swift/{id}` vrací `schemeDispatchedAt`.
 
-Pro tento stav zatím není žádná akce v API. Končí jen ruční změnou v databázi a ta vyžaduje **důkaz od schématu a dva lidi**: tiket s id zprávy, písemnou odpovědí nebo výpisem schématu, schvalovatelem a tím, kdo změnu provede.
+Stav končí akcí **dvou lidí s důkazem od schématu**: jeden zapíše odpověď, jiný ji schválí ([03 — API](./03-api.md)). Ruční změna v databázi níže je jen pro případ, že akce není k dispozici. Vždy veď tiket s id zprávy, písemnou odpovědí nebo výpisem schématu a oběma lidmi.
 
 ```sql
 -- swift-service-db, read-only.
@@ -120,7 +120,13 @@ ORDER BY scheme_dispatched_at;
 
 **1. Zeptej se schématu.** Hledej v jeho výpisu podle reference, částky a data, nebo se zeptej jeho obsluhy. „Zatím není ve výpisu“ nic nedokazuje. Že zpráva nedorazila, dokáže jen výpis za celou dobu po `scheme_dispatched_at` nebo písemná odpověď. Nikdy neposílej znovu, abys to zjistil.
 
-**2. Zapiš odpověď.** Pro příkaz (a) musí být `booking_redrive_stopped_at` NULL; je-li vyplněné, použij místo něj transakci uvedenou níže. Spusť právě jeden z těchto dvou příkazů jako vlastník aplikace a čekej `UPDATE 1`. Při `UPDATE 0` přestaň a řádek přečti znovu. (a) platí, když schéma zprávu přijalo; (b), když ji odmítlo nebo prokazatelně nemá.
+**2. Zapiš odpověď.** `POST /api/v1/swift/{id}/dispatch-resolutions` s `SENT`, `NOT_SENT` nebo `REFUSED` a odkazem na důkaz. Oba účty potřebují claim `person_id` a druhý z nich i druhý faktor. Odpoví-li služba, že osoba, která zprávu vytvořila, není známa, použij ruční změnu níže. Druhá osoba důkaz ověří a schválí přes `PATCH …/{resolutionId}`.
+
+- Před schválením `SENT` nebo `NOT_SENT` ověř, že platbu nikdo nezaúčtoval ani neodeslal ručně, hledej v účetní knize ruční zápis a potvrď `noManualBooking: true`. Odepsání z účtu prohledá služba sama. `ALREADY_DEBITED`: neúčtuj ani neposílej znovu a vyřeš to s finančním oddělením. Spustí se i kvůli nesouvisejícímu odepsání stejné částky. Odpověď transakce vypíše: je-li u každé prokázáno, že jde o jinou platbu, druhá osoba schválí znovu a uvede je v `unrelatedDebits` s důvodem. Odepsání, které nese id zprávy, uvést nelze. `DEBIT_CHECK_UNAVAILABLE`: zkontroluj transaction-service a oprávnění `transaction.search` v její politice a zkus to znovu.
+- Po `NOT_SENT` plánovač zprávu do minuty zkontroluje a odešle, nebo ji neodeslanou odmítne, když je datum valuty starší než jeden pracovní den podle kalendáře měny (`openbank.swift.debtor-standing-retry.value-date-past-tolerance-business-days`; u jiných měn než EUR a CZK se vynechávají jen víkendy). Je-li plánovač nebo odesílání do schématu vypnuté, nic ji nepřevezme.
+- 409 kvůli zastavenému zaúčtování znamená, že ho někdo řeší ručně. Postupuj podle [runbooku 0032](https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#swift-outbound-booking).
+
+**2b. Jen bez akce: ruční změna.** Pro příkaz (a) musí být `booking_redrive_stopped_at` NULL; je-li vyplněné, použij místo něj transakci uvedenou níže. Spusť právě jeden z těchto dvou příkazů jako vlastník aplikace a čekej `UPDATE 1`. Při `UPDATE 0` přestaň a řádek přečti znovu. (a) platí, když schéma zprávu přijalo; (b), když ji odmítlo nebo prokazatelně nemá.
 
 **Před (a) ověř, že zákazníkovi ještě nebylo nic strženo.** Najdi `swift-settlement-<messageId>` v transaction-service (dotaz v [runbooku 0032](https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#swift-outbound-booking), krok 1) a na účtu příkazce hledej od `scheme_dispatched_at` dál odepsání s touto částkou, měnou nebo referencí pod jakýmkoli jiným klíčem, včetně ručních zápisů v účetní knize. Oba výsledky zapiš do tiketu. Existuje-li odepsání pod jiným klíčem, nespouštěj (a) a nemaž zarážku: vyřeš to s finančním oddělením. Důvod zarážky nedokazuje, že nikdo nezaúčtoval ručně.
 
@@ -164,9 +170,11 @@ WHERE id = '<messageId>' AND message_type = 'MT103' AND status = 'VALIDATED'
 COMMIT; -- ROLLBACK; unless both returned UPDATE 1
 ```
 
-**Zadrženou zprávu nelze odeslat znovu.** Plánovač nikdy neodešle zprávu starší než 15 minut. Vždy nastav oba sloupce jako v (b): s `debtor_standing_next_at` NULL by zprávu nic nepřevzalo.
+**Ruční změnou nelze zprávu odeslat znovu.** Bez `release_window_started_at`, které nastavuje jen akce, plánovač nikdy neodešle zprávu starší než 15 minut. Vždy nastav oba sloupce jako v (b): s `debtor_standing_next_at` NULL by zprávu nic nepřevzalo.
 
-Selhání, které prokáže, že nic neodešlo, například odmítnuté spojení nebo otevřený circuit breaker, není zadržení. Claim se vymaže a další kontrola se naplánuje jedním zápisem, takže se zpráva zkontroluje a odešle znovu v rámci omezeného opakování níže. Zůstane-li schéma nedostupné, zpráva se odmítne s `TECHNICAL_ERROR`. Každé jiné selhání, například timeout, claim ponechá.
+Selhání, které prokáže, že nic neodešlo, například odmítnuté spojení nebo otevřený circuit breaker, není zadržení. Claim se vymaže a další kontrola se naplánuje jedním zápisem, takže se zpráva zkontroluje a odešle znovu v rámci omezeného opakování níže. Zůstane-li schéma nedostupné, zpráva se odmítne s `TECHNICAL_ERROR`. Každé jiné selhání, například timeout, claim ponechá. Důkaz platí jen tehdy, když klient schématu nesleduje přesměrování; `follow-redirects` pro něj nezapínej.
+
+Zpráva, jejíž obsah neodpovídá formátu schématu, například bez jména příkazce, se odmítne hned s důvodem `MESSAGE_NOT_VALID`. Nic se neodeslalo a stejný obsah by selhal znovu. Když selže samotná kontrola formátu, zpráva se podle ní neposuzuje: zůstává `VALIDATED` a neodeslaná, začíná znovu se všemi pokusy a závadu této služby hlásí `SwiftMessageCheckFailed`.
 
 ## Testy & pokrytí
 
@@ -229,6 +237,31 @@ nepřítomný. Přeshraniční krycí platba nesmí deklarovat úroveň služby 
 používá stejný XML builder. Zpráva bez bloku se nemění; tato úprava kompatibility knihovny
 nemění účetní vypořádání, callbacky ani pravidla opětovného zpracování.
 
+### MT103 zastavená sankčním screeningem
+
+Zadržení se uloží do `swift_screening_cases` spolu s událostí `PAYMENT_HELD` v outboxu. Případ z ní otevře aml-service (kanál `payment-held-in`, zapíná ho `AML_PAYMENT_HELD_CONSUMER_ENABLED` v jejím manifestu) a oznámí ho na `openbank.aml.events`. Dokud to neudělá, swift-service posílá stejnou událost znovu po 5, 15, 35 a 75 minutách a dál každou hodinu. Klíč případu je stejný, takže případ vznikne vždy jen jeden. O takovém případu rozhodují dva analytici compliance, jeden navrhne a jiný potvrdí, a nikdo z nich nesmí být osoba, která zprávu vytvořila. Když token této osoby neuvedl její id, nelze případ uvolnit, jen rozhodnout `BLOCKED`, nebo zprávu odmítne operátor.
+
+**Před prvním rozhodnutím zkontroluj poskytovatele identit:** každý analytik potřebuje claim `person_id`, dva analytici různé hodnoty a ten, kdo zprávu vytvořil, třetí. Ten, kdo potvrzuje, potřebuje navíc druhý faktor, který token uvádí v `amr` (`otp`, `mfa`, `hwk`, `swk`, `sc`, `fido` nebo `webauthn`). U zadrženého odeslání claimy potřebují dva operátoři: kdo rozhoduje, musí být jiná osoba než navrhovatel i tvůrce zprávy a potřebuje druhý faktor. Bez těchto claimů služba odpoví 409, každé zadržení trvá a jediná cesta ven je odmítnutí. Operátor může zadrženou zprávu sám odmítnout, tím se nikdy neodešle, ale nemůže ji potvrdit (ACK).
+
+Odmítnutí screeningem otevírá svůj případ přímo, pro informaci. Když to nejde, zkouší se znovu po 1, 2 a 4 minutách a dál každých 15 minut, dokud není otevřený (`openbank.swift.screening-case-retry.*`).
+
+Rozhodnutí o případu přichází z `openbank.aml.events` a platí jen s klíčem uloženého zadržení a původem `PAYMENT_HOLD_INTAKE`:
+
+| Rozhodnutí | Zadržená zpráva |
+|---|---|
+| `CLEARED` | Do minuty projde znovu screeningem, kontrolou účtu a zabráním. Případ vypisuje všechny položky seznamů, které sanctions-service vrátila pro obě jména, a jeho uvolnění platí pro všechny. Seznam, který je pro případ příliš dlouhý nebo není potvrzený jako úplný, uvolnit nelze. Nový nebo změněný nález uvolnění ruší a zprávu znovu zastaví. S datem valuty starším než jeden pracovní den se neodeslaná odmítne. |
+| `BLOCKED` | `REJECTED`, důvod `SANCTIONS_HIT`. |
+| cokoli jiného | Zůstává zadržená. |
+
+- `SwiftScreeningHoldWaiting`: nejstarší zadržení trvá déle než dvě hodiny. Požádej compliance o rozhodnutí. Je-li rozhodnuto, podívej se na consumer group `swift-service-screening-decisions` a topic `openbank.dlq.swift-service.screening-decisions-in`. Přehrát záznam je bezpečné, platí jen první rozhodnutí.
+- `SwiftScreeningHoldNotClearable`: zadržení, které nikdo nemůže uvolnit; důvod je na prvním řádku případu. `CLEARED` tu nic neuvolní: jména se prověří znovu a z toho, co se najde, vznikne nový případ. Když ani ten nejde uvolnit, zprávu odmítni: compliance rozhodne `BLOCKED`, nebo operátor zavolá `POST /api/v1/swift/{id}/reject`.
+- `SwiftScreeningCaseNotOpened`: zadržení nebo odmítnutí nemá případ déle než 10 minut. U zadržení zkontroluj v tomto pořadí: zapnutý příjem v aml-service, `openbank.dlq.aml.payment-held-in` a `openbank.dlq.swift-service.screening-decisions-in`. Když případ existuje a ztratilo se jen jeho oznámení, přehraj ten záznam, nebo o případu rozhodněte, i to alarm ukončí. U odmítnutí zkontroluj aml-service. Zadržená zpráva, kterou operátor odmítl, se sem už nepočítá, ale o její případ se žádá dál.
+- `SwiftScreeningMetricsAbsent`: stáří se neměří.
+
+Zprávy `VALIDATED` bez uloženého zastavení se nedotkne žádný alarm, plánovač ani rozhodnutí.
+
+**Pořadí nasazení:** topic pro dead letters, oprávnění KafkaUseru a politika transaction-service s `transaction.search` pro `service-account-openbank-swift` musí běžet dřív než tato verze. Stejně tak verze aml-service, která otevírá a oznamuje případy SWIFT. Bez prvních dvou nezačne consumer číst, bez politiky nelze schválit `SENT`. Verze sanctions-service, která posílá `truncated`, se nasazuje až po této verzi a po verzi domestic-payment, která čte `truncated`. Zprávu zadrženou kvůli shodě lze uvolnit, jen když sanctions-service potvrdí její seznam jako úplný. Jinak čeká nebo se odmítne a hlásí ji `SwiftScreeningHoldNotClearable`. Hromadné uvolnění neexistuje: každá zadržená zpráva potřebuje vlastní rozhodnutí dvou lidí, počítej s tím při plánování směn.
+
 ## Vlastní převody banky uvolněné treasury
 
 Událost treasury `treasury.payment.released.v1` (kanál `treasury-payments-in`) se stane jedním
@@ -266,7 +299,7 @@ zatížit.
 minutách, je zpráva `REJECTED` s důvodem `TECHNICAL_ERROR` a zákazník může platbu zadat znovu.
 Stejně, už bez další kontroly, skončí zpráva starší než 15 minut, například když plánovač stál.
 `PAYMENT_NOT_EXECUTED` nikdy neříká, proč účet nelze zatížit. Výsledky počítá metrika `openbank_swift_debtor_standing_total{outcome}`. Alarmy: `SwiftDebtorStandingUnavailable`
-a `SwiftDebtorStandingExhausted`. První se spustí při druhé chybějící odpovědi, asi 3 minuty po první, tedy
+a `SwiftDebtorStandingExhausted`. `submission-reopened` znamená, že schéma nebylo dosaženo, `message-check-failed`, že selhala kontrola formátu. První alarm se spustí při druhé chybějící odpovědi nebo druhém nedosažení schématu, asi 3 minuty po první, tedy
 dřív než dojde k odmítnutí.
 
 **Pořadí nasazení:** politika account-service, která dává `service-account-openbank-swift` akci
@@ -296,10 +329,11 @@ MT103 bez `orderingCustomerAccountId` je odmítnuta se stavem 400.
 ## Oznámení zákazníkovi po odmítnutí (#15724)
 
 Platba podaná přes customer-edge nese id strany zákazníka. Když je odmítnuta kvůli kontrole účtu, kvůli
-tomu, že kontrola nedostala odpověď, nebo schématem, zapíše se odmítnutí i žádost o oznámení v jedné
-transakci. Outbox pošle žádost do `openbank.notification.requests` (šablona `TRANSACTION_FAILED`, jeden
+tomu, že kontrola nedostala odpověď, kvůli obsahu, který formát schématu nedovoluje, nebo schématem,
+zapíše se odmítnutí i žádost o oznámení v jedné transakci. Platí to i pro odmítnutí schématem, které
+u pozdržené zprávy zapsaly dvě osoby. Outbox pošle žádost do `openbank.notification.requests` (šablona `TRANSACTION_FAILED`, jeden
 neutrální text). O tom, která odmítnutí se oznamují, rozhoduje `CustomerRejection`. Odmítnutí ze
-screeningu a rozhodnutí operátora se neoznamují.
+screeningu, případ s rozhodnutím `BLOCKED` ani vlastní odmítnutí operátorem se neoznamují.
 
 - Jedno oznámení na platbu: žádost vytvoří jen zápis, který zprávu odmítl, a notification-service zahodí
   opakovaný `deduplicationKey` (id zprávy).

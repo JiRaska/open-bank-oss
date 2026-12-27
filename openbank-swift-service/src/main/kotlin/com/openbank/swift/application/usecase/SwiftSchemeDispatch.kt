@@ -8,6 +8,9 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.swift.application.port.out.SchemeGatewayPort
 import com.openbank.swift.application.port.out.SchemeGatewayUnavailableException
+import com.openbank.swift.application.port.out.SchemeMessageCheckFailedException
+import com.openbank.swift.application.port.out.SchemeMessageInvalidException
+import com.openbank.swift.application.port.out.SchemeSubmissionOutcome
 import com.openbank.swift.application.port.out.SwiftRepository
 import com.openbank.swift.domain.model.SwiftMessage
 import com.openbank.swift.domain.model.SwiftStatus
@@ -17,7 +20,6 @@ import org.jboss.logging.Logger
 import java.time.Clock
 import java.time.Instant
 import java.time.temporal.ChronoUnit
-import java.util.UUID
 
 /**
  * Claims an MT103 before the scheme call (#19437). A message that may already have been sent
@@ -54,6 +56,24 @@ class SwiftSchemeDispatch(
             schemeGatewayPort.submit(message)
         } catch (ex: CancellationException) {
             throw ex
+        } catch (ex: SchemeMessageInvalidException) {
+            log.errorf(ex, "SWIFT message %s cannot be built for the scheme; rejecting it unsent", message.id)
+            val rejected = message.copy(
+                status = SwiftStatus.REJECTED,
+                rejectionReason = INVALID_MESSAGE_REASON,
+                updatedAt = Instant.now(clock),
+                schemeDispatchedAt = claimedAt,
+            )
+            return repo.saveWithOutbox(
+                rejected,
+                swiftStatusChangedEvent(objectMapper, rejected),
+                customerRejectionNotice(objectMapper, rejected, CustomerRejection.MESSAGE_NOT_VALID),
+            )
+        } catch (ex: SchemeMessageCheckFailedException) {
+            // observed-by: openbank_swift_debtor_standing_total{outcome="message-check-failed"}
+            log.errorf(ex, "SWIFT message %s could not be checked and was not sent; will retry", message.id)
+            standing.restart(message.id)
+            return repo.findById(message.id) ?: message
         } catch (ex: SchemeGatewayUnavailableException) {
             if (!ex.requestLeftThisProcess) standing.reopen(message.id)
             log.warnf(ex, "SWIFT message %s held after scheme submission failure", message.id)
@@ -62,7 +82,15 @@ class SwiftSchemeDispatch(
             log.warnf(ex, "SWIFT message %s held after an unexpected scheme submission error", message.id)
             return repo.findById(message.id) ?: message
         }
-        // The verdict is known. A failed write leaves the claim in place.
+        return applyVerdict(message, claimedAt, outcome)
+    }
+
+    /** The scheme answered. A failed write leaves the claim in place. */
+    private suspend fun applyVerdict(
+        message: SwiftMessage,
+        claimedAt: Instant,
+        outcome: SchemeSubmissionOutcome,
+    ): SwiftMessage {
         val now = Instant.now(clock)
         val updated = message.copy(
             status = if (outcome.accepted) SwiftStatus.SENT else SwiftStatus.REJECTED,
@@ -86,11 +114,13 @@ class SwiftSchemeDispatch(
     /** When the sweep may take over a message whose release started at [now] and did not finish. */
     fun leaseUntil(now: Instant): Instant = standing.leaseUntil(now)
 
-    /** Screening holds [id] for a person, so the standing retry must not pick it up again. */
-    suspend fun cancelStandingRetry(id: UUID) = standing.cancelRetry(id)
-
     private fun rejectionOf(accepted: Boolean, reasonCode: String?): String? =
         if (accepted) null else "scheme reject (pacs.002): ${reasonCode ?: "unspecified"}"
+
+    companion object {
+        /** [SwiftMessage.rejectionReason] of a message whose content the scheme format does not allow. */
+        const val INVALID_MESSAGE_REASON = "MESSAGE_NOT_VALID"
+    }
 }
 
 /** The one `swift.message.status-changed` envelope. The event-contract gate reads the literal here. */

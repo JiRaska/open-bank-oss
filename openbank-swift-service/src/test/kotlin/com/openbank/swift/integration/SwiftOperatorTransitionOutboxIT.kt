@@ -95,6 +95,7 @@ class SwiftOperatorTransitionOutboxIT {
             .describedAs("send with the scheme-submission pilot off must write no outbox row")
             .isEmpty()
 
+        markSent(messageId)
         acknowledge(messageId)
 
         val rows = writersOf(messageId)
@@ -124,16 +125,11 @@ class SwiftOperatorTransitionOutboxIT {
     @TestSecurity(user = ACTOR_ID, roles = ["ROLE_PAYMENTS"])
     fun `reject publishes the status change in the same transaction as the state change`() {
         val messageId = send()
-        acknowledge(messageId)
         reject(messageId)
 
-        val rows = writersOf(messageId)
-        assertThat(rows)
-            .describedAs("both operator transitions of message %s reached swift_outbox", messageId)
-            .hasSize(2)
-
-        val rejected = rows.single { it.payload.contains("\"status\":\"REJECTED\"") }
+        val rejected = writersOf(messageId).single()
         assertThat(rejected.eventType).isEqualTo(STATUS_CHANGED)
+        assertThat(rejected.payload).contains("\"status\":\"REJECTED\"")
         assertThat(rejected.outboxXmin)
             .describedAs(
                 "reject() must write the message row and its outbox row in one transaction " +
@@ -143,19 +139,35 @@ class SwiftOperatorTransitionOutboxIT {
             )
             .isEqualTo(rejected.messageXmin)
 
-        // Known-different control. reject() UPDATEd the message row, so the version now on disk
-        // carries the REJECTING transaction's xmin; the ACKNOWLEDGED outbox row was written by the
-        // earlier acknowledge() transaction and therefore must NOT match it. Were the comparison
-        // above matching everything (or were both reads returning the same constant), this fails.
-        val acknowledged = rows.single { it.payload.contains("\"status\":\"ACKNOWLEDGED\"") }
-        assertThat(acknowledged.outboxXmin)
-            .describedAs(
-                "control: the ACKNOWLEDGED outbox row was written by an earlier transaction than " +
-                    "the current message row version (ack outbox xmin=%s, message xmin=%s)",
-                acknowledged.outboxXmin,
-                acknowledged.messageXmin,
-            )
-            .isNotEqualTo(acknowledged.messageXmin)
+        // Known-different control: a later write to the message row alone moves its xmin away from the
+        // outbox row's. Were the comparison above matching everything, this fails.
+        dataSource.connection.use { c ->
+            c.prepareStatement("UPDATE swift_messages SET updated_at = now() WHERE id = ?").use {
+                it.setObject(1, messageId)
+                assertThat(it.executeUpdate()).isEqualTo(1)
+            }
+        }
+        val later = writersOf(messageId).single()
+        assertThat(later.outboxXmin).isNotEqualTo(later.messageXmin)
+    }
+
+    @Test
+    @TestSecurity(user = ACTOR_ID, roles = ["ROLE_PAYMENTS"])
+    fun `a decided message cannot be decided again`() {
+        val messageId = send()
+        markSent(messageId)
+        acknowledge(messageId)
+        listOf("reject" to """{"reason":"late"}""", "ack" to """{"ackRef":"AGAIN"}""").forEach { (step, body) ->
+            Given {
+                contentType("application/json")
+                body(body)
+            } When {
+                post("/api/v1/swift/$messageId/$step")
+            } Then {
+                statusCode(409)
+            }
+        }
+        assertThat(writersOf(messageId)).hasSize(1)
     }
 
     /**
@@ -235,6 +247,17 @@ class SwiftOperatorTransitionOutboxIT {
             .describedAs("the scheme-submission pilot must stay off, leaving the outbox empty")
             .isEqualTo("VALIDATED")
         return UUID.fromString(body.path("id"))
+    }
+
+    /** What an accepting scheme leaves behind. Only a sent message can be acknowledged. */
+    private fun markSent(messageId: UUID) = dataSource.connection.use { c ->
+        c.prepareStatement(
+            "UPDATE swift_messages SET status = 'SENT', scheme_dispatched_at = now(), booking_first_due_at = now(), " +
+                "booking_clock_covered = TRUE WHERE id = ?",
+        ).use {
+            it.setObject(1, messageId)
+            assertThat(it.executeUpdate()).isEqualTo(1)
+        }
     }
 
     private fun acknowledge(messageId: UUID) {
