@@ -6,6 +6,7 @@ package com.openbank.lending.infrastructure.adapter
 
 import com.openbank.lending.application.port.out.BorrowerAccountLookupPort
 import com.openbank.lending.application.port.out.BorrowerCreditPort
+import com.openbank.lending.application.port.out.BorrowerDebitOutcome
 import com.openbank.lending.application.port.out.CollateralValuationPort
 import com.openbank.lending.application.port.out.CreditAssessment
 import com.openbank.lending.application.port.out.CreditBureauPort
@@ -26,6 +27,7 @@ import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Default
 import org.jboss.logging.Logger
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -177,6 +179,16 @@ class NoOpBorrowerCreditPort : BorrowerCreditPort {
         log.warnf("borrower-credit backend not configured: REFUSING debit %s ref=%s", amount, reference)
         return Uni.createFrom().failure(BorrowerCreditBackendNotConfiguredException("debit", reference))
     }
+
+    // A missing backend is not a refusal by the bank's books: the outcome stays unknown and retryable.
+    override fun debitOn(
+        reference: String,
+        borrowerAccountId: UUID,
+        amount: Money,
+        description: String,
+        valueDate: LocalDate,
+    ): Uni<BorrowerDebitOutcome> = debit(reference, borrowerAccountId, amount, description)
+        .map { error("the no-op backend never debits") }
 }
 
 /**

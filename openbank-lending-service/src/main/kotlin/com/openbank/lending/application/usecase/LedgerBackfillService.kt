@@ -100,7 +100,7 @@ class LedgerBackfillService(
             "cutoverDate ${scope.cutoverDate} is before today ($today): the backfill books into the current " +
                 "open accounting day and never back-dates into closed days — original dates go in valueDate"
         }
-        return book.load(scope).map { book -> LedgerBackfillPlanner.plan(scope.cutoverDate, book, BUSINESS_ZONE) }
+        return book.plan(scope, scope.cutoverDate)
     }
 
     /** Request history, newest first (#10618). Read-only; the four-eyes state lives on each row. */
@@ -172,15 +172,16 @@ class LedgerBackfillService(
         requests.findById(id).flatMap { entity ->
             requireNotNull(entity) { "Backfill request not found: $id" }
             val scope = BackfillScope(entity.cutoverDate, disbursedBefore(entity))
-            book.load(scope).flatMap { book ->
-                val plan = LedgerBackfillPlanner.plan(scope.cutoverDate, book, BUSINESS_ZONE)
+            book.load(scope).flatMap { rows ->
+                book.planOver(rows, scope.cutoverDate).map { plan -> rows to plan }
+            }.flatMap { (rows, plan) ->
                 if (!execute) {
                     Uni.createFrom().item(
                         BackfillExecution(id, executed = false, complete = false, plan = plan, loans = emptyList()),
                     )
                 } else {
                     guardExecution(entity, plan, executor)
-                    runClaimed(entity, plan, book.associate { it.first.id.value.toString() to it.first }, executor)
+                    runClaimed(entity, plan, rows.associate { it.first.id.value.toString() to it.first }, executor)
                 }
             }
         }
