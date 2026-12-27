@@ -323,11 +323,8 @@ class CustomerEdgeResource(
         val firstPage = cursor.isNullOrBlank()
         val query = linkedMapOf("partyId" to customer.partyId.toString())
         if (!firstPage) query["cursor"] = requireNotNull(cursor)
-        val own = upstream.getToService(
-            accountServiceUrl,
-            "/api/v1/accounts",
-            query,
-            customer.partyId.toString(),
+        val own = restrictionView(
+            upstream.getToService(accountServiceUrl, "/api/v1/accounts", query, customer.partyId.toString()),
         )
         // Accounts shared WITH the caller belong in the list — without this a grantee accepts a
         // share, passes SCA, and then has no way to reach what they were given (issue #3615).
@@ -342,6 +339,8 @@ class CustomerEdgeResource(
         if (shared.isEmpty()) return own
         return mergeSharedAccounts(own, shared)
     }
+
+    private fun restrictionView(response: Response): Response = CustomerRestrictionView.of(objectMapper, response)
 
     private fun mergeSharedAccounts(own: Response, shared: List<com.fasterxml.jackson.databind.JsonNode>): Response {
         val body = runCatching { objectMapper.readTree(own.entity?.toString() ?: "") }.getOrNull()
@@ -403,7 +402,7 @@ class CustomerEdgeResource(
         ) {
             return forbidden("Account does not belong to caller")
         }
-        return Response.ok(accountJson).type(MediaType.APPLICATION_JSON).build()
+        return restrictionView(Response.ok(accountJson).type(MediaType.APPLICATION_JSON).build())
     }
 
     /**
@@ -807,10 +806,11 @@ class CustomerEdgeResource(
             resourceId = extractTextField(objectMapper, (response.entity as? String).orEmpty(), "id"),
             details = mapOf("productId" to productId.toString(), "currency" to offer.path("currency").asText()),
         )
+        val shown = restrictionView(response)
         if (reservationId != null) {
-            return reconcileTermDepositIncentive(response, customer, productId, reservationId, idempotencyKey)
+            return reconcileTermDepositIncentive(shown, customer, productId, reservationId, idempotencyKey)
         }
-        return response
+        return shown
     }
 
     private fun reconcileTermDepositIncentive(
@@ -1805,10 +1805,12 @@ class CustomerEdgeResource(
             put("targetMinorUnits", targetMinorUnits)
             node.get("targetDate")?.takeIf { it.isTextual }?.let { put("targetDate", it.asText()) }
         }
-        return upstream.put(
-            "$accountServiceUrl/api/v1/accounts/$accountId/goal",
-            customer.partyId.toString(),
-            objectMapper.writeValueAsString(forwarded),
+        return restrictionView(
+            upstream.put(
+                "$accountServiceUrl/api/v1/accounts/$accountId/goal",
+                customer.partyId.toString(),
+                objectMapper.writeValueAsString(forwarded),
+            ),
         )
     }
 
@@ -1821,9 +1823,11 @@ class CustomerEdgeResource(
         if (!ownsAccount(accountId, customer.partyId)) {
             return forbidden("Account does not belong to caller")
         }
-        return upstream.delete(
-            "$accountServiceUrl/api/v1/accounts/$accountId/goal",
-            customer.partyId.toString(),
+        return restrictionView(
+            upstream.delete(
+                "$accountServiceUrl/api/v1/accounts/$accountId/goal",
+                customer.partyId.toString(),
+            ),
         )
     }
 
@@ -1848,10 +1852,12 @@ class CustomerEdgeResource(
         val forwarded = objectMapper.createObjectNode().apply {
             if (nickname != null) put("nickname", nickname) else putNull("nickname")
         }
-        return upstream.patch(
-            "$accountServiceUrl/api/v1/accounts/$accountId/nickname",
-            customer.partyId.toString(),
-            objectMapper.writeValueAsString(forwarded),
+        return restrictionView(
+            upstream.patch(
+                "$accountServiceUrl/api/v1/accounts/$accountId/nickname",
+                customer.partyId.toString(),
+                objectMapper.writeValueAsString(forwarded),
+            ),
         )
     }
 
@@ -2054,6 +2060,10 @@ class CustomerEdgeResource(
         if (sellAmount.signum() <= 0) {
             return SweepPlan.Rejected(Response.Status.BAD_REQUEST, "bad_amount", "Amount must be positive")
         }
+        val buyDigits = fractionDigitsOf(toCcy)
+        if (buyDigits == null || CurrencyAmount.parse(sellAmount.toPlainString(), sellCcy) == null) {
+            return SweepPlan.Rejected(Response.Status.BAD_REQUEST, "bad_amount", "Amount not valid for the currency")
+        }
         val supported = supportedCurrenciesFor(accountId, partyId)
         if (supported != null && toCcy !in supported) {
             return SweepPlan.Rejected(
@@ -2073,7 +2083,7 @@ class CustomerEdgeResource(
         }
         val rate = fxBidRate(partyId, sellCcy, toCcy)
             ?: return SweepPlan.Rejected(Response.Status.BAD_GATEWAY, "fx_rate_unavailable", "No FX rate quoted")
-        val buy = sellAmount.multiply(rate).setScale(PRIMARY_MINOR_UNIT_SCALE, java.math.RoundingMode.DOWN)
+        val buy = CurrencyAmount.roundDown(sellAmount.multiply(rate), buyDigits)
         if (buy.signum() <= 0) {
             return SweepPlan.Rejected(Response.Status.CONFLICT, "amount_too_small", "Amount too small to exchange")
         }
@@ -2109,6 +2119,8 @@ class CustomerEdgeResource(
                 "The primary currency cannot be converted",
             )
         }
+        val buyDigits = fractionDigitsOf(primary)
+            ?: return SweepPlan.Rejected(Response.Status.BAD_REQUEST, "invalid_currency", "Invalid currency code")
         val sell = pocketBookedBalance(accountId, partyId, sellCcy)
             ?: return SweepPlan.Rejected(
                 Response.Status.BAD_GATEWAY,
@@ -2122,7 +2134,7 @@ class CustomerEdgeResource(
             ?: return SweepPlan.Rejected(Response.Status.BAD_GATEWAY, "fx_rate_unavailable", "No FX rate quoted")
         // Bank buys the customer's pocket currency at the bid; round the buy down to the primary
         // minor unit (the rounding sub-unit and spread stay in the bank's FX-position GL).
-        val buy = sell.multiply(rate).setScale(PRIMARY_MINOR_UNIT_SCALE, java.math.RoundingMode.DOWN)
+        val buy = CurrencyAmount.roundDown(sell.multiply(rate), buyDigits)
         if (buy.signum() <= 0) {
             return SweepPlan.Rejected(Response.Status.CONFLICT, "amount_too_small", "Balance too small to convert")
         }
@@ -2723,7 +2735,7 @@ class CustomerEdgeResource(
                 // Mark it, so the app can say "shared with you" rather than presenting someone
                 // else's account as the customer's own. Silently blending the two would let a
                 // delegate believe they own what they were merely lent.
-                (node as com.fasterxml.jackson.databind.node.ObjectNode).put("sharedWithMe", true)
+                CustomerRestrictionView.project(node as ObjectNode).put("sharedWithMe", true)
             }
             .toList()
         if (mismatched > 0) {
@@ -3257,7 +3269,7 @@ class CustomerEdgeResource(
             if (extractTextField(objectMapper, respBody, "status") == "SETTLED") sessions.markPaid(sessionTokenRaw)
         }
         auditPayment(resp, customer, "payments.domestic", amount, currency, creditorRaw, scaChallengeId, debit)
-        return resp
+        return CustomerPaymentView.of(objectMapper, resp)
     }
 
     /**
@@ -3374,7 +3386,7 @@ class CustomerEdgeResource(
      * "accepted" (RECEIVED/VALIDATED/SENT_TO_CLEARING) so the green success screen only appears once the
      * payment is irrevocably in clearing / credited (SETTLED), never on instruction acceptance alone.
      * Proxies domestic-payment GET /api/v1/domestic-payments/{id}, whose DomesticPaymentResponse carries
-     * `status` (and timestamps).
+     * `status`; the answer passes [CustomerPaymentView].
      *
      * Ownership (IDOR guard): domestic-payment's GET is not party-scoped, so the edge enforces it HERE —
      * the payment's debtorAccountId must belong to the JWT party. A malformed id, an upstream miss, and
@@ -3402,7 +3414,7 @@ class CustomerEdgeResource(
             ?.let { runCatching { UUID.fromString(it) }.getOrNull() }
             ?: return notFound("Payment not found")
         if (!ownsAccount(debtorAccountId, customer.partyId)) return notFound("Payment not found")
-        return resp
+        return CustomerPaymentView.of(objectMapper, resp)
     }
 
     // --- ADR-0385: customer review and selection for a pending connect ---
@@ -4019,7 +4031,7 @@ class CustomerEdgeResource(
             idempotencyKey,
         )
         auditPayment(resp, customer, "payments.sepa", amount, currency, creditorIban, scaChallengeId, payee = payee)
-        return resp
+        return CustomerPaymentView.of(objectMapper, resp)
     }
 
     /**
@@ -4113,7 +4125,7 @@ class CustomerEdgeResource(
             scaChallengeId,
             payee = payee,
         )
-        return resp
+        return CustomerPaymentView.of(objectMapper, resp)
     }
 
     /**
@@ -4129,10 +4141,11 @@ class CustomerEdgeResource(
         val customer = customer()
         val accountId = accountIdOrNull ?: return badRequest("Missing required query parameter 'accountId'")
         if (!ownsAccount(accountId, customer.partyId)) return forbidden("Account does not belong to caller")
-        return upstream.get(
+        val payments = upstream.get(
             "$sepaInstantServiceUrl/api/v1/sepa-instant/debtor/$accountId",
             customer.partyId.toString(),
         )
+        return CustomerPaymentView.of(objectMapper, payments)
     }
 
     /**
@@ -4176,13 +4189,14 @@ class CustomerEdgeResource(
         }
         val reason = extractTextField(objectMapper, body, "reason")?.takeIf { it.isNotBlank() }
             ?: "REQUESTED_BY_CUSTOMER"
-        return upstream.post(
+        val recalled = upstream.post(
             "$sepaInstantServiceUrl/api/v1/sepa-instant/$paymentId/recall",
             customer.partyId.toString(),
             "{\"reason\":\"$reason\"}",
             null,
             emptyMap(),
         )
+        return CustomerPaymentView.of(objectMapper, recalled)
     }
 
     @Suppress("LongParameterList")
@@ -4250,13 +4264,16 @@ class CustomerEdgeResource(
         val receiverBic = extractTextField(objectMapper, body, "bic")
             ?: return badRequest("Missing beneficiary BIC")
         val amount = extractAmountField(objectMapper, body) ?: return badRequest("Missing amount")
-        val currency = extractTextField(objectMapper, body, "currency") ?: "EUR"
+        // Before the hold and SCA: one value is approved, held, sent and audited.
+        val money = CurrencyAmount.parse(amount, extractTextField(objectMapper, body, "currency") ?: "EUR")
+            ?: return badRequest("Unsupported currency, or amount not valid for the currency")
+        val currency = money.currency
+        val key = idempotencyKey?.takeIf { it.isNotBlank() } ?: "swift-$debtor-$beneficiaryIban-$amount"
+        val request = buildSwiftRequest(
+            key, debtor.toString(), debtorIban, debtorName, beneficiaryIban, beneficiaryName,
+            receiverBic, money, extractTextField(objectMapper, body, "reference"),
+        )
         if (customer.actingFor != null) {
-            val held = buildSwiftRequest(
-                idempotencyKey?.takeIf { it.isNotBlank() } ?: "swift-$debtor-$beneficiaryIban-$amount",
-                debtor.toString(), debtorIban, debtorName, beneficiaryIban, beneficiaryName,
-                receiverBic, amount, currency, extractTextField(objectMapper, body, "reference"),
-            )
             holdForApproval(
                 customer,
                 HeldPayment(
@@ -4267,21 +4284,16 @@ class CustomerEdgeResource(
                     beneficiaryName,
                     extractTextField(objectMapper, body, "reference"),
                     debtor.toString(),
-                    held,
+                    request,
                 ),
                 scaChallengeId,
                 "payments.swift",
             )?.let { return it }
         }
         scaGate(scaChallengeId, customer, amount, currency, beneficiaryIban, "payments.swift")?.let { return it }
-        val key = idempotencyKey?.takeIf { it.isNotBlank() } ?: "swift-$debtor-$beneficiaryIban-$amount"
-        val request = buildSwiftRequest(
-            key, debtor.toString(), debtorIban, debtorName, beneficiaryIban, beneficiaryName,
-            receiverBic, amount, currency, extractTextField(objectMapper, body, "reference"),
-        )
         val resp = upstream.post("$swiftServiceUrl/api/v1/swift", customer.partyId.toString(), request, key)
         auditPayment(resp, customer, "payments.swift", amount, currency, beneficiaryIban, scaChallengeId)
-        return resp
+        return CustomerPaymentView.of(objectMapper, resp)
     }
 
     @Suppress("LongParameterList")
@@ -4293,11 +4305,9 @@ class CustomerEdgeResource(
         beneficiaryIban: String,
         beneficiaryName: String,
         receiverBic: String,
-        amount: String,
-        currency: String,
+        money: CurrencyAmount,
         reference: String?,
     ): String {
-        val minor = runCatching { java.math.BigDecimal(amount).movePointRight(2).toLong() }.getOrDefault(0L)
         val out = objectMapper.createObjectNode()
         out.put("idempotencyKey", key)
         out.put("messageType", "MT103")
@@ -4307,8 +4317,8 @@ class CustomerEdgeResource(
         out.put("transactionReference", key.filter { it.isLetterOrDigit() }.take(SWIFT_REF_MAX_LEN))
         // swift-service validates valueDate as YYYYMMDD (BASIC_ISO_DATE), not ISO with dashes.
         out.put("valueDate", LocalDate.now(clock).format(DateTimeFormatter.BASIC_ISO_DATE))
-        out.put("currency", currency)
-        out.put("amountMinorUnits", minor)
+        out.put("currency", money.currency)
+        out.put("amountMinorUnits", money.minorUnits)
         out.put("orderingCustomerAccount", debtorIban)
         out.put("orderingCustomerAccountId", debtorAccountId)
         out.put("orderingCustomerName", debtorName)
@@ -4346,7 +4356,7 @@ class CustomerEdgeResource(
             ?.let { runCatching { UUID.fromString(it) }.getOrNull() }
             ?: return notFound("Payment not found")
         if (!ownsAccount(debtorAccountId, customer.partyId)) return notFound("Payment not found")
-        return resp
+        return CustomerPaymentView.of(objectMapper, resp)
     }
 
     // --- Transfers (between the caller's OWN accounts) ---
@@ -5240,7 +5250,7 @@ class CustomerEdgeResource(
                 "currency" to extractTextField(objectMapper, body, "currencyCode"),
             ),
         )
-        return resp
+        return restrictionView(resp)
     }
 
     // --- FX rates (read-only; authenticated but not party-scoped) ---
@@ -5358,9 +5368,11 @@ class CustomerEdgeResource(
     @Blocking
     fun listCards(): Response {
         val customer = customer()
-        val own = upstream.get(
-            "$cardIssuanceServiceUrl/api/v1/cards/party/${customer.partyId}",
-            customer.partyId.toString(),
+        val own = restrictionView(
+            upstream.get(
+                "$cardIssuanceServiceUrl/api/v1/cards/party/${customer.partyId}",
+                customer.partyId.toString(),
+            ),
         )
         if (own.status != 200) return own
         val ownArray = runCatching { objectMapper.readTree((own.entity as? String).orEmpty()) }.getOrNull()
@@ -5411,12 +5423,14 @@ class CustomerEdgeResource(
     fun blockCard(@PathParam("id") id: UUID): Response {
         val customer = customer()
         if (!ownsCard(id, customer.partyId)) return forbidden("Card does not belong to caller")
-        return upstream.post(
-            "$cardIssuanceServiceUrl/api/v1/cards/$id/block",
-            customer.partyId.toString(),
-            "{\"reason\":\"LOST_OR_STOLEN\"}",
-            null,
-            mapOf("X-Operator-Id" to "customer:${customer.partyId}"),
+        return restrictionView(
+            upstream.post(
+                "$cardIssuanceServiceUrl/api/v1/cards/$id/block",
+                customer.partyId.toString(),
+                "{\"reason\":\"LOST_OR_STOLEN\"}",
+                null,
+                mapOf("X-Operator-Id" to "customer:${customer.partyId}"),
+            ),
         )
     }
 
@@ -5428,12 +5442,14 @@ class CustomerEdgeResource(
         if (!mayControlCard(id, customer.partyId, CAP_CARD_MANAGE_STATUS)) {
             return forbidden("Card does not belong to caller")
         }
-        return upstream.post(
-            "$cardIssuanceServiceUrl/api/v1/cards/$id/$action",
-            customer.partyId.toString(),
-            "",
-            null,
-            mapOf("X-Operator-Id" to "customer:${customer.partyId}"),
+        return restrictionView(
+            upstream.post(
+                "$cardIssuanceServiceUrl/api/v1/cards/$id/$action",
+                customer.partyId.toString(),
+                "",
+                null,
+                mapOf("X-Operator-Id" to "customer:${customer.partyId}"),
+            ),
         )
     }
 
@@ -5458,7 +5474,7 @@ class CustomerEdgeResource(
             mapOf("X-Operator-Id" to "customer:${customer.partyId}"),
         )
         auditCard(resp, customer, "cards.cancel", "CUSTOMER_CARD_CANCELLED", id.toString())
-        return resp
+        return restrictionView(resp)
     }
 
     /**
@@ -5595,7 +5611,7 @@ class CustomerEdgeResource(
             mapOf("X-Operator-Id" to "customer:${customer.partyId}"),
         )
         auditCard(resp, customer, "cards.limits", "CUSTOMER_CARD_LIMITS_UPDATED", id.toString())
-        return resp
+        return restrictionView(resp)
     }
 
     /**
@@ -5630,7 +5646,7 @@ class CustomerEdgeResource(
             mapOf("X-Operator-Id" to "customer:${customer.partyId}"),
         )
         auditCard(resp, customer, "cards.controls", "CUSTOMER_CARD_CONTROLS_UPDATED", id.toString())
-        return resp
+        return restrictionView(resp)
     }
 
     // The card as card-issuance sees it (JSON on 200, null otherwise). One read serves both the
@@ -5714,7 +5730,7 @@ class CustomerEdgeResource(
             .mapNotNull { id -> fetchCard(id, partyId) }
             .mapNotNull { body -> runCatching { objectMapper.readTree(body) }.getOrNull() }
             .filterIsInstance<com.fasterxml.jackson.databind.node.ObjectNode>()
-            .map { node -> node.put("sharedWithMe", true) }
+            .map { node -> CustomerRestrictionView.project(node).put("sharedWithMe", true) }
             .toList()
     }
 
@@ -5866,7 +5882,7 @@ class CustomerEdgeResource(
             key,
         )
         auditCard(resp, customer, "cards.issue", "CUSTOMER_CARD_ISSUED", acct.toString(), cardType)
-        return resp
+        return restrictionView(resp)
     }
 
     /**
@@ -5940,7 +5956,7 @@ class CustomerEdgeResource(
             req.accountId.toString(),
             req.cardType,
         )
-        return resp
+        return restrictionView(resp)
     }
 
     /** What a delegated-card issue asks for, once it has been proved well-formed. */
@@ -6951,10 +6967,6 @@ class CustomerEdgeResource(
 
         // Decimal scale for the FX mid-price projected to the app (rate = (bid+ask)/2).
         private const val FX_RATE_SCALE = 6
-
-        // Minor-unit scale for the buy leg of a pocket conversion (ADR-0107). All currencies the
-        // product allow-list offers (CZK, EUR, USD, GBP, PLN) use 2 fraction digits.
-        private const val PRIMARY_MINOR_UNIT_SCALE = 2
 
         // Extracts the owning party id from an account-service account JSON payload, used for the
         // edge-side ownership check on transaction reads.

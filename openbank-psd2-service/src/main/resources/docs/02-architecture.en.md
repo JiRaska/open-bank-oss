@@ -153,7 +153,8 @@ Every outbound dependency call is wrapped in MicroProfile Fault Tolerance:
 |---|---|---|
 | `TppAuthorizationGuard` → tpp-registry | timeout 2 s, retry 2, circuit breaker | circuit-open ⇒ `503 SERVICE_UNAVAILABLE` to the TPP |
 | `AccountServiceGateway` → account-service | CB + retry + timeout 3 s | no fallback: `503` to the TPP |
-| `ConsentServiceGateway` → consent-service | CB + retry + timeout 2–3 s | no fallback: `503`; `401` only when consent-service itself refuses |
+| `ConsentServiceGateway` → consent-service | CB + timeout 2–5 s, retry for reads only | no fallback: `503`; `401` only when consent-service itself refuses |
+| `ScaServiceGateway` → sca-service | CB + timeout 3 s, no retry | asks the PSU and spends the approval; no fallback: `503` |
 | `TransactionServiceGateway` → transaction-service | CB + retry + timeout 5 s | history search only; no fallback |
 | `Psd2OutboxDispatcher.publishWithResilience` | bulkhead 1, CB, retry, timeout 3 s | protects the Kafka publish path |
 

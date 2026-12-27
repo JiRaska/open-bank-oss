@@ -299,7 +299,9 @@ class ScaService(
             // out-of-band on the enrolled device; we consult the signature-verified decision
             // recorded by recordDecision(). No decision yet => the challenge stays PENDING
             // (no attempt consumed) — "not yet approved", strictly safer than a bypass (audit K2).
-            ScaMethod.PUSH_NOTIFICATION, ScaMethod.BIOMETRIC -> verifyDecoupled(challenge, now)
+            ScaMethod.PUSH_NOTIFICATION, ScaMethod.BIOMETRIC -> verifyDecoupled(challenge, now).also {
+                if (it.status == ScaStatus.FAILED) throw ScaVerificationFailedException(it.id)
+            }
         }
     }
 
@@ -320,6 +322,10 @@ class ScaService(
         }
     }
 
+    /**
+     * Applies the recorded device decision, if there is one. A denial is an outcome, not an error: the
+     * caller gets the FAILED challenge and gives its own endpoint's answer for "not approved".
+     */
     private suspend fun verifyDecoupled(challenge: ScaChallenge, now: OffsetDateTime): ScaChallenge {
         val decision = decisionStore.find(challenge.id) ?: return challenge // PENDING — awaiting device
         // #10281 item 3: the resolved challenge row itself names the decider, so an audit of the
@@ -331,10 +337,7 @@ class ScaService(
         return when (decision.decision) {
             DeviceDecisionType.APPROVED -> repository.save(attributed.complete(now)).also { recordResolution(it) }
 
-            DeviceDecisionType.DENIED -> repository.save(attributed.fail("Denied on device", now)).also {
-                recordResolution(it)
-                if (it.status == ScaStatus.FAILED) throw ScaVerificationFailedException(challenge.id)
-            }
+            DeviceDecisionType.DENIED -> repository.save(attributed.deny(now)).also { recordResolution(it) }
         }
     }
 
@@ -687,7 +690,7 @@ class ScaService(
      * to [REQUEST_LINKED_PURPOSES].
      *
      * One exception: a CONSENT_GRANT may repeat its `reference` as approvalRequestId, because its
-     * signature covers the reference.
+     * signature covers the reference, or for psd2-service the id itself ([requirePsd2InitiateScope]).
      */
     private fun requireSignedRequestLinking(command: InitiateScaCommand) {
         if (command.purpose in REQUEST_LINKED_PURPOSES) return
@@ -759,7 +762,7 @@ class ScaService(
     /**
      * #15016: psd2-service raises only challenges of its own namespace, and nobody else raises one.
      * The operation in the id must match the purpose, and a consent challenge must repeat the id as
-     * `reference`: that is the field a CONSENT_GRANT signature covers.
+     * `reference`, so the two fields can never name different consents, and carry nothing else.
      */
     private fun requirePsd2InitiateScope(command: InitiateScaCommand) {
         val dl = command.dynamicLinkingData
@@ -771,7 +774,9 @@ class ScaService(
             id != null &&
             ReservedNamespace.PSD2.isWellFormed(id) &&
             when (command.purpose) {
-                ScaPurpose.CONSENT_GRANT -> id.startsWith("psd2-consent:") && dl.reference == id && dl.amount == null
+                ScaPurpose.CONSENT_GRANT ->
+                    id.startsWith("psd2-consent:") &&
+                        dl == DynamicLinkingData(null, null, null, null, reference = id, approvalRequestId = id)
                 ScaPurpose.APPROVAL -> id.startsWith("psd2-payment:") && dl.amount != null
                 else -> false
             }

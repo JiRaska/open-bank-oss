@@ -191,7 +191,7 @@ class AisRealUpstreamIT {
     }
 
     @Test
-    fun `a payment and a consent change are refused while they are not connected`() {
+    fun `a payment is refused while no payment rail is connected`() {
         given().contentType("application/json").header("X-TPP-ID", TPP).header("Consent-ID", OWN)
             .header("X-Request-ID", "${UUID.randomUUID()}").header("Idempotency-Key", "${UUID.randomUUID()}")
             .body(
@@ -201,8 +201,6 @@ class AisRealUpstreamIT {
             )
             .post("/v1/payments/domestic-cz").then().statusCode(503)
         read("/v1/payments/domestic-cz/${UUID.randomUUID()}/status", OWN).statusCode(503)
-        given().header("X-TPP-ID", TPP).header("X-Request-ID", "${UUID.randomUUID()}")
-            .delete("/v1/consents/$OWN").then().statusCode(503)
     }
 
     @Test
@@ -266,6 +264,18 @@ class AisRealUpstreamIT {
 
         val expired = ledger.openPage(claimed.copy(expiresAt = claimed.expiresAt?.minusMinutes(16)))
         assertThat(ledger.claimPage(expired, page.owner)).isNull()
+    }
+
+    @Test
+    fun `an expired cursor of another consent is purged when a list continues`(): Unit = runBlocking {
+        val cursor = ledger.openPage(page)
+        val live = ledger.openPage(page)
+        sql("UPDATE ais_transaction_page SET expires_at = now() - INTERVAL '1 second' WHERE cursor = '$cursor'")
+
+        ledger.openPage(page.copy(owner = page.owner.copy(consentId = UUID.randomUUID())))
+
+        assertThat(count("SELECT count(*) FROM ais_transaction_page WHERE cursor = '$cursor'")).isZero()
+        assertThat(count("SELECT count(*) FROM ais_transaction_page WHERE cursor = '$live'")).isEqualTo(1)
     }
 
     @Test

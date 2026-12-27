@@ -115,6 +115,34 @@ describe('Regulatory report preview', () => {
     expect(screen.getByRole('button', { name: 'Export preview as JSON' })).toBeEnabled()
   })
 
+  it('shows F 18 and F 19 with the reason of every data gap and blocks their export', async () => {
+    const fetchMock = vi.fn(async (url: string) => new Response(JSON.stringify(
+      url.includes('/api/v1/finrep/periods')
+        ? { latest: '2026-06-30', periods: ['2026-06-30'] }
+        : url.includes('F18.00')
+          ? {
+              templateId: 'F18.00', period: '2026-06-30', isBalanced: true, hasDataGaps: true,
+              cells: [{ rowRef: 'r0070', colRef: 'c0060', value: 2009.95, currency: 'CZK' }],
+              dataGaps: [{ code: 'LOANS_WITHOUT_ASSESSMENT', affectedScope: 'F18.00/r0070', reason: '3 loan(s) have no assessment' }],
+            }
+          : {
+              templateId: 'F19.00', period: '2026-06-30', isBalanced: true, hasDataGaps: true, cells: [],
+              dataGaps: [{ code: 'EXPOSURE_QUALITY_UNAVAILABLE', affectedScope: 'F19.00', reason: 'The lending read is not enabled' }],
+            },
+    ), { status: 200, headers: { 'content-type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    render(<LanguageProvider><RegulatoryPage /></LanguageProvider>)
+
+    const card = screen.getByText('CNB — FINREP: credit quality (F 18, F 19)').closest('.card')
+    fireEvent.click(within(card as HTMLElement).getByRole('button', { name: 'Preview export' }))
+
+    await waitFor(() => expect(screen.getByText('F18.00 · Úvěry a pohledávky – Nevýkonné')).toBeInTheDocument())
+    expect(screen.getByText('3 loan(s) have no assessment')).toBeInTheDocument()
+    expect(screen.getByText('The lending read is not enabled')).toBeInTheDocument()
+    expect(screen.getByTestId('export-readiness')).toHaveTextContent(/incomplete data/)
+    expect(screen.getByRole('button', { name: 'Export preview as JSON' })).toBeDisabled()
+  })
+
   it('does not present an implemented endpoint as live data when the BFF cannot load it', async () => {
     const fetchMock = vi.fn(async () => new Response('upstream unavailable', { status: 502 }))
     vi.stubGlobal('fetch', fetchMock)

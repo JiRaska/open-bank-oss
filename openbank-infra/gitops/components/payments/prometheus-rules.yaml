@@ -130,6 +130,18 @@ spec:
             absence: "covered-by:PaymentsOutboxGaugeAbsent"
             summary: "swift outbox backlog stuck"
             description: "swift-service outbox has >50 unrelayed rows for >15m — SWIFT confirmations are not being dispatched."
+        # DEAD rows are not in the backlog above, so an empty backlog does not prove delivery.
+        - alert: SwiftOutboxDeadLettered
+          expr: openbank_outbox_dead_lettered{service="swift"} > 0
+          for: 15m
+          labels:
+            severity: warning
+            service: swift
+          annotations:
+            absence: "not-applicable:gauge registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+            summary: "swift outbox row ran out of retries"
+            description: "A committed SWIFT payment change has an event or a customer notice that could not be published. The payment state is correct. Read event_type and last_error of the DEAD rows in swift_outbox; for a customer notice check the Kafka grant on openbank.notification.requests, then requeue the row."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-swift-service/src/main/resources/docs/05-operations.en.md#customer-notice-after-a-rejection-15724"
         # Bank-own transfer rail (contract 9.3): automation STOPPED on a transfer because the
         # scheme's answer about it was ambiguous (untyped 404, a status for another message, still
         # unknown after the single permitted resend, or a contended resend marker). Nothing is

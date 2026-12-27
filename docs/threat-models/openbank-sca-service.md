@@ -64,6 +64,27 @@ is the **authentication assurance gate** for payments and consent — defeating 
 
 ## 6. Change log
 
+- **2026-12-27** — **Own signed form for third-party consents (#15016).** A `CONSENT_GRANT` in the
+  `psd2-` namespace is signed as `<challengeId>|<decision>|CONSENT_GRANT|<approvalRequestId>|`, the
+  request-linked form that `APPROVAL` uses, for an approval and for a denial.
+  - **T**ampering: the signature names the purpose and the consent, so it verifies for nothing else.
+    Initiate refuses any other linking field on such a challenge, so none is stored unsigned.
+  - **D**oS: an app that does not know the form can neither approve nor deny; the request stays listed
+    until it expires. The app release that knows it comes before the first such request.
+  - The content of the consent (accounts, scopes, validity) is not in the signature. It cannot change
+    after the challenge exists. Covered by `ApprovalLinkingPayloadTest` and `McpClientConnectScaTest`.
+- **2026-12-27** — **An explicit denial on the customer's device ends the challenge (#15016).** The first read
+  of a signed DENIED decision makes the challenge FAILED: the first `verify` answers `401` and later ones
+  `429`; consume and a device revocation answer `400` with `VALIDATION_ERROR` every time. **E**oP: no operation can be
+  approved on a challenge its owner refused; the decision itself was already write-once. **R**epudiation: the
+  row names the credential that refused. A wrong one-time code keeps its three attempts.
+
+- **2026-12-27** — **Network path from psd2-service (#15016).** The ingress allow-list admits namespace `psd2` on
+  the service port, because psd2-service now asks a PSU to approve a consent and spends the approval. The path
+  adds no authority: the scoped-consumer rules of 2026-12-24 decide what `service-account-openbank-psd2` may do,
+  and a pod in `psd2` without its token gets nothing. Residual: a compromised psd2 pod
+  holding that token can raise consent challenges to PSUs; it cannot answer them.
+
 - **2026-12-26** — **Operator approvals compare persons (#15724, ADR-0374).** V19 adds the nullable
   `maker_person_id` and `decided_by_person_id` to `sca_operator_approvals`; both come from the verified
   token. **E**oP: a checker who is the maker's person on another account is refused with 403 under the same

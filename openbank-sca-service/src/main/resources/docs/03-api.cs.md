@@ -47,7 +47,7 @@ Pošlete `Idempotency-Key` (preferováno) nebo `X-Request-ID`. Replay vrátí ca
 
 Request: `{ "partyId": "uuid", "otp": "123456" }` (`otp` povinné pro TOTP).
 - **OTP metody**: správné OTP ⇒ `COMPLETED`; chybné OTP zvýší `attemptCount` a po dosažení `maxAttempts` (3) se výzva stane `FAILED` a volání vrátí `401`.
-- **Decoupled metody (PUSH/BIOMETRIC)**: vrací aktuální výzvu. `COMPLETED` jen pokud zapsané zařízení už poslalo APPROVED rozhodnutí; jinak zůstává `PENDING` (pokus se nespotřebuje) — nikdy ne automaticky (ADR-0021).
+- **Decoupled metody (PUSH/BIOMETRIC)**: vrací aktuální výzvu. `COMPLETED` jen pokud zapsané zařízení už poslalo APPROVED rozhodnutí; po DENIED je ihned `FAILED` (zde `401`, při consume `400` s `VALIDATION_ERROR`); jinak zůstává `PENDING` (pokus se nespotřebuje) — nikdy ne automaticky (ADR-0021).
 
 ## Získání — `GET /api/v1/sca/challenges/{id}`
 
@@ -71,6 +71,8 @@ Autentizováno jako zapsané zařízení/party (*jiný* principal než volajíc�
   "signature": "<base64 podpis nad payloadem dynamického provázání>" }
 ```
 Služba ověří podpis vůči veřejnému klíči zařízení nad `id | decision | amount | currency | creditorIban | reference` (RTS čl. 5 dynamické provázání) před jeho záznamem. Rozhodnutí je **write-once** (druhé volání je odmítnuto, aby DENIED nešlo přepsat na APPROVED).
+
+`CONSENT_GRANT`, o který požádala třetí strana (`approvalRequestId` začíná `psd2-`), se při schválení i odmítnutí podepisuje jako `id | decision | CONSENT_GRANT | approvalRequestId | ` s prázdným posledním segmentem. Pevné vektory: `openbank-contracts/openbank-sca-service/approval-linking-vectors.json`.
 
 Výzva `DEVICE_REVOCATION` se podepisuje jako `id | decision | DEVICE_REVOCATION | deviceId`.
 

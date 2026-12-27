@@ -10,14 +10,15 @@ asyncapi: 3.0.0
 
 info:
   title: OpenBank SWIFT Service — payment message events
-  version: 1.0.0
+  version: 1.1.0
   description: |
-    Two event streams, both through swift-service's transactional outbox (a published event
-    always corresponds to a committed state change):
+    Two event streams and one delivery command, all through swift-service's transactional outbox
+    (a published event always corresponds to a committed state change):
 
     - `openbank.payments.swift.event` — lifecycle of customer MT103 messages.
     - `openbank.swift.institution-transfers` — lifecycle of bank-own (financial-institution)
       credit transfers carried as ISO 20022 pacs.009 (contract 9.2).
+    - `openbank.notification.requests` — the notice to a customer whose payment was rejected.
 
     **Consumed, not produced here:** swift-service reads `treasury.payment.released.v1` from
     `openbank.treasury.payments` (contract 9.1, produced by treasury-service; JSON Schema in
@@ -62,7 +63,22 @@ channels:
       InstitutionTransferStatusChanged:
         $ref: '#/components/messages/InstitutionTransferStatusChanged'
 
+  notificationRequests:
+    address: openbank.notification.requests
+    title: Customer notice after a rejection
+    description: |
+      Existing notification-service delivery command (owned by notification-service), sent at most
+      once per message: `deduplicationKey` is the SWIFT message id. The reason is one neutral text.
+    messages:
+      CustomerNoticeRequested:
+        $ref: '#/components/messages/CustomerNoticeRequested'
+
 operations:
+  publishCustomerNotice:
+    action: send
+    channel:
+      $ref: '#/channels/notificationRequests'
+    summary: swift-service asks for a notice about a rejected customer payment.
   publishSwiftMessageEvents:
     action: send
     channel:
@@ -76,6 +92,11 @@ operations:
 
 components:
   messages:
+    CustomerNoticeRequested:
+      name: swift.customer-notice.requested
+      summary: "A customer payment was rejected and the customer is to be told."
+      payload:
+        $ref: '#/components/schemas/CustomerNoticeRequested'
     SwiftMessageStatusChanged:
       name: swift.message.status-changed
       summary: "An MT103 message changed status (scheme verdict, settlement or operator decision)."
@@ -88,6 +109,23 @@ components:
         $ref: '#/components/schemas/InstitutionTransferStatusChanged'
 
   schemas:
+    CustomerNoticeRequested:
+      type: object
+      required: [partyId, channel, template, recipient, variables, correlationId, deduplicationKey]
+      properties:
+        partyId: { type: string, format: uuid }
+        channel: { type: string, const: PUSH }
+        template: { type: string, const: TRANSACTION_FAILED }
+        recipient: { type: string, format: uuid }
+        variables:
+          type: object
+          required: [amount, currency, reason]
+          properties:
+            amount: { type: string }
+            currency: { type: string, pattern: '^[A-Z]{3}$' }
+            reason: { type: string }
+        correlationId: { type: string, format: uuid }
+        deduplicationKey: { type: string, format: uuid }
     SwiftMessageStatusChanged:
       type: object
       required: [sourceService, swiftMessageId, paymentSagaRef, status, messageType, amount, currency, occurredAt]

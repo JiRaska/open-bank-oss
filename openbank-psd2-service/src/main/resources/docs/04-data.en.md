@@ -2,7 +2,7 @@
 
 ## Storage posture
 
-`openbank-psd2-service` owns **no business data**. Accounts and balances are read from `account-service`, transactions from `transaction-service` and consents from `consent-service`, on demand. Its database `openbank_psd2` (PostgreSQL, `dataClassification: confidential`) holds only what it needs to keep the AIS access limit; Redis holds the idempotency store.
+`openbank-psd2-service` owns **no business data**. Accounts and balances are read from `account-service`, transactions from `transaction-service` and consents from `consent-service`, on demand. Its database `openbank_psd2` (PostgreSQL, `dataClassification: confidential`) holds only what it needs to keep the AIS access limit and to find the approval of a consent; Redis holds the idempotency store.
 
 ## Schema
 
@@ -29,19 +29,29 @@ erDiagram
     timestamptz not_after
     timestamptz expires_at "15 minutes"
   }
+  CONSENT_AUTHORISATION {
+    uuid id PK
+    varchar tpp_id
+    varchar party_id
+    uuid consent_id
+    uuid challenge_id
+    timestamptz created_at
+  }
 ```
 
 - `ais_access`: one row per AIS access. At most four rows without the PSU present may fall into any 24 hours for one consent and one resource, and at most 100 with the PSU present. The count and the insert happen in one transaction under an advisory lock, so parallel requests cannot exceed the limit. A read that fails removes its row.
 - `ais_transaction_page`: where a transaction list continues. A cursor works once, and only for the consent, TPP and account it was issued for. Its expiry is set when the list is opened and copied to later pages. `not_after` keeps entries that arrive later out of the list. A continuation is not a new access.
+- `consent_authorisation`: one row each time a third party has a PSU asked, with the `sca-service` challenge that was raised. At most three rows per consent and ten per TPP and PSU may fall into any 24 hours; the row is counted and written in one transaction, before the PSU is asked, and removed only when no approval was requested. A lost answer still counts per TPP and PSU, but not per consent, because the row then names no consent. The decision itself stays in `sca-service`.
 
 ## Migrations
 
-Flyway, immutable forward-only scripts. `V1` to `V4` built a transactional outbox that `V5` removed again (#8510); `V6__ais_access_ledger.sql` creates the two tables above. Rollback is in the script header.
+Flyway, immutable forward-only scripts. `V1` to `V4` built a transactional outbox that `V5` removed again (#8510); `V6__ais_access_ledger.sql` creates the two AIS tables, `V7__ais_transaction_page_expiry_index.sql` an index for the purge of expired cursors in place of the one by consent, and `V8__consent_authorisation.sql` the third table. Rollback is in the script header.
 
 ## Retention
 
 - **Governance retention policy:** 5 years (`retentionPolicy: 5 years`), reflecting the PSD2/AML evidentiary horizon for the events this facade emits.
-- **Access rows:** only the last 24 hours decide anything; older rows are evidence of access. There is no automated purge yet. Expired cursors are deleted when the next one is issued for the same consent.
+- **Requests to the PSU** (`consent_authorisation`): only the last 24 hours decide anything; older rows are evidence of who asked whom and fall under the 5 years above. There is no automated deletion yet.
+- **Access rows:** only the last 24 hours decide anything; older rows are evidence of access and fall under the 5 years above. There is no automated deletion after that period yet. Expired cursors are deleted in small batches whenever a transaction list continues, for all consents.
 
 ## PII handling
 
