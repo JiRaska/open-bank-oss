@@ -12,6 +12,7 @@ import com.openbank.swift.application.usecase.DecideDispatchResolution
 import com.openbank.swift.application.usecase.ProposeDispatchResolution
 import com.openbank.swift.application.usecase.SwiftDispatchResolutionService
 import com.openbank.swift.domain.model.DispatchResolution
+import com.openbank.swift.domain.model.DispatchResolutionStatus
 import com.openbank.swift.domain.model.SchemeAnswer
 import com.openbank.swift.domain.model.SwiftStatus
 import com.openbank.swift.domain.model.UnrelatedDebit
@@ -155,6 +156,20 @@ class SwiftDispatchResolutionIT {
         }
         assertThat(onContext { service.list(id) }.single().unrelatedDebits).isEqualTo(named)
         assertThat(count("$MESSAGE and status = 'SENT'", id)).isEqualTo(1)
+    }
+
+    @ParameterizedTest
+    @EnumSource(SchemeAnswer::class)
+    fun `a declined answer is stored and the message stays held`(answer: SchemeAnswer) {
+        val id = held()
+        val resolution = propose(id, answer)
+        val decline = DecideDispatchResolution(id, resolution.id, false, "not in the report", false, BEN)
+        onContext { service.decide(decline) }
+        val stored = onContext { service.list(id) }.single()
+        assertThat(stored.status).isEqualTo(DispatchResolutionStatus.DECLINED)
+        assertThat(stored.unrelatedDebits).isEmpty()
+        assertThat(count(UNTOUCHED, id)).isEqualTo(1)
+        assertThat(count(EVENT, id)).isZero()
     }
 
     @ParameterizedTest

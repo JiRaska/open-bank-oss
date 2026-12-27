@@ -241,6 +241,7 @@ private const val REFUSED_SQL = "UPDATE swift_messages SET status = 'REJECTED', 
     "rejection_reason = 'scheme reject (pacs.002): unspecified', updated_at = :at, version = version + 1 " +
     "WHERE $OPEN_CLAIM AND $NOT_BOOKED"
 
+/** Cast to text before jsonb: a string bound as jsonb is stored as a JSON string, not as the array it holds. */
 private const val DECIDE_SQL = "UPDATE swift_dispatch_resolutions SET status = :status, decided_by = :by, " +
     "decided_by_person = :byPerson, decided_at = :at, decision_note = :note, " +
-    "unrelated_debits = CAST(:unrelated AS jsonb) WHERE id = :id AND status = 'PROPOSED'"
+    "unrelated_debits = CAST(CAST(:unrelated AS text) AS jsonb) WHERE id = :id AND status = 'PROPOSED'"
