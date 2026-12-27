@@ -36,7 +36,7 @@ class FactoringSyntheticRequestFilter : ClientRequestFilter {
 @Consumes(MediaType.APPLICATION_JSON)
 interface FactoringLedgerClient {
     @POST
-    @Path("/journals")
+    @Path("/journals/factoring")
     fun postJournal(request: FactoringJournalRequest): Uni<FactoringJournalResponse>
 }
 

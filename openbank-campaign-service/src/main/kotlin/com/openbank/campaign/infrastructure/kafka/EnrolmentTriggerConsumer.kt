@@ -152,6 +152,7 @@ class EnrolmentTriggerConsumer(
             // would be the loudest thing in the service and would bury the enrolments.
             TriggeredEnrolment.NOT_IN_SEGMENT,
             TriggeredEnrolment.ALREADY_ENROLLED,
+            TriggeredEnrolment.PARTY_ERASED,
             TriggeredEnrolment.NOT_ACTIVE,
             // ADR-0269 rule 1. A settled answer, not a fault: the party qualified and the bank is
             // not allowed to say so. Logged at the same level as the other ordinary outcomes and

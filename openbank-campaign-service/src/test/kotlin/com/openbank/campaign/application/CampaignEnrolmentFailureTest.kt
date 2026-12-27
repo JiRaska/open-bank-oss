@@ -16,6 +16,8 @@ import com.openbank.campaign.application.port.out.SegmentPage
 import com.openbank.campaign.application.port.out.SegmentRegistry
 import com.openbank.campaign.application.usecase.CampaignService
 import com.openbank.campaign.application.usecase.EnrolmentOutcome
+import com.openbank.campaign.application.usecase.JourneyStartIntent
+import com.openbank.campaign.application.usecase.JourneyStartSource
 import com.openbank.campaign.application.usecase.RecipientAdmissionState
 import com.openbank.campaign.domain.model.Campaign
 import com.openbank.campaign.domain.model.CampaignProductKind
@@ -103,12 +105,15 @@ class CampaignEnrolmentFailureTest {
             saved.filter { it.campaignId == campaignId }
         override suspend fun listByParty(partyId: UUID): List<Enrolment> = saved.filter { it.partyId == partyId }
         override suspend fun countAllByCampaign() = emptyList<CampaignEnrolmentCount>()
-        override suspend fun save(enrolment: Enrolment): Enrolment {
+        override suspend fun update(enrolment: Enrolment) = error("a sweep only enrols")
+        val erased = mutableSetOf<UUID>()
+        override suspend fun isErased(partyId: UUID) = partyId in erased
+        override suspend fun enrol(enrolment: Enrolment): Boolean {
             if (failNextSaveFor == enrolment.partyId) {
                 failNextSaveFor = null
                 error("enrolment write failed after workflow start")
             }
-            return enrolment.also { saved += it }
+            return saved.add(enrolment)
         }
     }
 
@@ -178,6 +183,30 @@ class CampaignEnrolmentFailureTest {
         override fun pause(campaignId: UUID) = error("enrol must not touch the scheduler")
         override fun unpause(campaignId: UUID) = error("enrol must not touch the scheduler")
         override fun delete(campaignId: UUID) = error("enrol must not touch the scheduler")
+    }
+
+    @Test
+    fun `erased parties are passed over whether the erasure came before or after the check`(): Unit = runBlocking {
+        val enrolments = RecordingEnrolments().apply { erased += parties[0] }
+        val intents = InMemoryJourneyStartIntentStore().apply { erased += parties[1] }
+        val journeys = FlakyJourneys(emptySet())
+        intents.begin(
+            JourneyStartIntent(
+                campaignId,
+                parties[0],
+                UUID.randomUUID(),
+                JourneyType.LINEAR,
+                JourneyStartSource.DIRECT,
+                null,
+                Instant.now(),
+            ),
+        )
+
+        service(enrolments, journeys, intentStore = intents).enrolWithinLimit(campaignId, parties.size)
+
+        assertThat(journeys.startCalls).containsExactlyElementsOf(parties.drop(2))
+        assertThat(enrolments.saved.map { it.partyId }).containsExactlyElementsOf(parties.drop(2))
+        assertThat(intents.pending).isEmpty()
     }
 
     @Test

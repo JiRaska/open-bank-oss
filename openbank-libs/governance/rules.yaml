@@ -748,8 +748,6 @@ change_requirements:
     # tracking issue (#NNN); a stale entry (the topic now has a producer, or is no longer consumed)
     # is reported, and fails under --enforce only in the first case.
     consumer_allowlist:
-      - topic: "openbank.party.erasure-outcomes"
-        reason: "#15755 consumer-first: party-service records the answers before the first service sends one. The consent and campaign change adds the producers and MUST remove this entry."
       - topic: "openbank.treasury.payments"
         reason: "ADR-0344 split of #13413: swift-service's TreasuryPaymentReleasedConsumer and audit-service's subscription land first (bank-own transfer rail slice); the treasury-service producer arrives with the market-and-payments slice, which MUST remove this entry in the same PR. Until then the consumer is inert, not faked. TRACKING (2026-10-23, #13698): #13698."
       - topic: "openbank.accounts.account.status-changed"
@@ -5844,6 +5842,11 @@ demo_only_flags:
       config_property: openbank.pension.stub-integrations.enabled
       reason: "Swaps the KYC, signature-verification (SCA), counterparty and fund-administration ports for stubs, so a signature check that never happened passes. %dev and %test only; unset in gitops."
       permitted_environments: [local]
+    - env_var: OPENBANK_PSD2_SANDBOX_TPP_CA_ENABLED
+      service: openbank-psd2-service
+      config_property: openbank.psd2.sandbox-tpp-ca.enabled
+      reason: "Lets psd2-service start with a trust store that holds the CA of synthetic third parties; anywhere but a sandbox that would accept made-up TPPs."
+      permitted_environments: [sandbox]
 
 outgoing_payment_rails_screening:
   # Every service that releases money to a counterparty outside the bank must screen the parties
