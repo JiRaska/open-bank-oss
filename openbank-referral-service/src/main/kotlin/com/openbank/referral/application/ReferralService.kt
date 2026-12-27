@@ -224,7 +224,7 @@ class ReferralService(
         if (invite.status != InviteStatus.ISSUED) {
             throw ReferralConflictException("invite is not attributable", ReferralConflictReason.NOT_ATTRIBUTABLE)
         }
-        val attributed = invites.attribute(invite.id, refereePartyId, now)
+        val attributed = invites.attribute(invite, refereePartyId, now)
         audit.append("INVITE_ATTRIBUTED", attributed.id, actor, "referee=$refereePartyId", now)
         return attributed
     }

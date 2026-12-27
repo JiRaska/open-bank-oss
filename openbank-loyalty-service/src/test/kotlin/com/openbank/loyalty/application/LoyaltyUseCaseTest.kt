@@ -73,12 +73,17 @@ private class FakeLedger : LeafLedgerRepository {
         grants += grant
     }
 
-    override suspend fun appendExpiries(entries2: List<LeafLedgerEntry>, lotIds: List<UUID>) {
+    /** Erased between the read of the lots and the write. */
+    var erased = false
+
+    override suspend fun appendExpiries(entries2: List<LeafLedgerEntry>, lotIds: List<UUID>): Boolean {
+        if (erased) return false
         lotIds.forEach { lotId ->
             val idx = entries.indexOfFirst { it.id == lotId }
             entries[idx] = entries[idx].copy(remaining = Leaves.ZERO)
         }
         entries += entries2
+        return true
     }
 
     override suspend fun partiesWithExpirableLots(at: Instant, limit: Int) = entries
@@ -363,6 +368,30 @@ class ExpireLeavesUseCaseTest {
         assertThat(expiry.leaves).isEqualTo(Leaves.of(75))
         assertThat(expiry.correlationEventId).isEqualTo(lotId)
         assertThat(metrics.expired).isEqualTo(1)
+    }
+
+    @Test
+    fun `a party erased while the sweep ran is not counted as expired`(): Unit = runBlocking {
+        val ledger = FakeLedger().apply {
+            erased = true
+            entries += LeafLedgerEntry(
+                id = UUID.randomUUID(),
+                partyId = UUID.randomUUID(),
+                type = LeafEntryType.EARN,
+                leaves = Leaves.of(75),
+                remaining = Leaves.of(75),
+                earnSource = LeafEarnSource.LoginStreak,
+                ruleVersion = EarnCatalog.RULE_VERSION,
+                correlationEventId = UUID.randomUUID(),
+                occurredAt = now.minusSeconds(3600),
+                expiresAt = now.minusSeconds(60),
+            )
+        }
+        val metrics = RecordingMetrics()
+
+        assertThat(ExpireLeavesUseCase(ledger, metrics, Clock.fixed(now, ZoneOffset.UTC)).sweep()).isZero()
+        assertThat(ledger.entries).hasSize(1)
+        assertThat(metrics.expired).isZero()
     }
 
     /** A sweep with nothing to do returns zero and writes nothing — a fact, not an absence. */

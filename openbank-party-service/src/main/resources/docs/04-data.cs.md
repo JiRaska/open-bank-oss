@@ -155,6 +155,8 @@ Služba může v odpovědi uvést i záznamy, které ponechala. Služby v `notCo
 |---|---|
 | `openbank-consent-service` | Uchovává souhlas a vazby na účty pět let od skončení souhlasu. O době uchování IP adres, údajů o prohlížeči a zákazů kontaktování se zatím nerozhodlo. |
 | `openbank-campaign-service` | Ukončí aktivní kampaně dané osoby a smaže čekající úlohy, které by ji mohly znovu zařadit. Historii kontaktů uchovává do rozhodnutí o době uchování. |
+| `openbank-loyalty-service` | Nahradí identifikátor osoby v evidenci bodů a přidělených výhod. Záznamy zůstanou uložené. |
+| `openbank-referral-service` | Anonymizuje údaje vymazané osoby v obou rolích. Údaje druhého účastníka doporučení zůstanou zachované. |
 
 ## Retence
 

@@ -25,7 +25,12 @@ interface ReferralInviteRepository {
     suspend fun create(invite: ReferralInvite): ReferralInvite
     suspend fun findByToken(tokenHash: String): ReferralInvite?
     suspend fun findByIdempotencyKey(key: String): ReferralInvite?
-    suspend fun attribute(id: UUID, refereePartyId: UUID, at: java.time.Instant): ReferralInvite
+
+    /**
+     * Attributes [invite] if it is still open, and refuses with a conflict when it is not or when one of its two
+     * parties has been erased since it was read.
+     */
+    suspend fun attribute(invite: ReferralInvite, refereePartyId: UUID, at: java.time.Instant): ReferralInvite
 
     /** Every invite [referrerPartyId] issued, any status. */
     suspend fun listByReferrer(referrerPartyId: UUID): List<ReferralInvite>
