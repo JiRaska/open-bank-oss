@@ -67,7 +67,7 @@ triaging an incident that starts on `psd2`.
 - **A third-party payment stays `PDNG`:** its result is unknown. The service looks it up in the payment
   service every 30 s and sends it again only under the same key. If it does not settle, find the payment there
   by the key `psd2-payment:<id>` before any manual step; never create a second one.
-- **An approval is good for one hour.** After that the payment is not sent any more, only looked up. If the payment
+- **An approval is good for one hour, also across midnight:** a payment approved at 23:50 may be sent at 00:40. After that the payment is not sent any more, only looked up. If the payment
   service holds it, its real status is reported. If it holds none and the last attempt is over ten minutes old, the
   payment ends as `RJCT`. If the lookup fails, it stays unknown until the lookup works again.
 - **`Payment service answered 401/403/409` in the log (ERROR), repeating for one payment:** repeating the call does
