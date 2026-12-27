@@ -41,7 +41,7 @@ exception type for every error status, never `NotFoundException` (#19315).
 
 The same holds for two other lookups (#19337). A party unknown to pid-service is ineligible, so an
 offer to it is refused with 422. An SCA challenge unknown to sca-service is asked for once and does
-not count towards the circuit breaker.
+not count as a failure in the circuit breaker.
 
 | resource type | asked of | status |
 |---|---|---|

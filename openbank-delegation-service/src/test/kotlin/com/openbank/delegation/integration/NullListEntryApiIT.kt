@@ -32,7 +32,7 @@ class NullListEntryApiIT {
     }
 
     @Test
-    @TestSecurity(user = "service-account-openbank-edge", roles = ["ROLE_API"])
+    @TestSecurity(user = "service-account-openbank-edge", roles = ["ROLE_OPERATOR"])
     fun `a null payee in a spending mandate is a 400`() {
         val response = request("""{"currency":"CZK","payeePolicy":"LISTED_PAYEES","listedPayeeIbans":[null]}""")
             .put("/api/v1/delegations/mcp/grants/${UUID.randomUUID()}/spending-mandate")

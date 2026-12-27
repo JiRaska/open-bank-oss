@@ -26,7 +26,7 @@ stavy stejný typ výjimky, nikdy `NotFoundException` (#19315).
 
 Totéž platí pro další dvě dohledání (#19337). Klient, kterého pid-service nezná, není způsobilý, takže
 nabídka pro něj skončí odmítnutím 422. Na SCA challenge, kterou sca-service nezná, se služba zeptá jen
-jednou a do circuit breakeru se nepočítá.
+jednou a circuit breaker to nepočítá jako chybu.
 
 | typ zdroje | kdo odpovídá | stav |
 |---|---|---|
