@@ -28,7 +28,7 @@
 
 ### Doména (`com.openbank.sca.domain.model`)
 Čistý Kotlin, bez frameworku. Drží invarianty:
-- `ScaChallenge` — pomocníci stavového automatu `isExpired()`, `canAttempt()`, `complete()`, `fail(reason)`. `fail` přepne na `FAILED` (a zapíše `failedAt`/`failureReason`) až když `attemptCount + 1 >= maxAttempts` (výchozí 3); dřívější selhání zůstávají `PENDING`.
+- `ScaChallenge` — pomocníci stavového automatu `isExpired()`, `canAttempt()`, `complete()`, `fail(reason)`, `deny()`. `deny` (zákazník na zařízení odmítl) znamená `FAILED` ihned. `fail` přepne na `FAILED` (a zapíše `failedAt`/`failureReason`) až když `attemptCount + 1 >= maxAttempts` (výchozí 3); dřívější selhání zůstávají `PENDING`.
 - `EnrolledDevice`, `DeviceApprovalDecision`, `SignatureAlgorithm` (ES256 / ED25519), `DeviceDecisionType` (APPROVED / DENIED).
 - `ScaChallenge.dynamicLinkingPayload(decision)` — přesné bajty, které zařízení musí podepsat (RTS čl. 5 dynamické provázání): `id | decision | amount | currency | creditorIban | reference`. Prázdná pole provázání kolabují na prázdné segmenty, aby výzvy typu login/souhlas měly stabilní formát.
 
