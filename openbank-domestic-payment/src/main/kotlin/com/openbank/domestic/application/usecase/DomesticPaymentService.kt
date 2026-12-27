@@ -429,8 +429,9 @@ class DomesticPaymentService(
         command: CreateDomesticPaymentCommand,
     ) {
         // ADR-0400 D7: a legacy row has no fingerprint, so the origin is compared on its own too.
-        if (existing.initiationOrigin != command.initiationOrigin) throw DomesticPaymentIdempotencyConflictException()
-        if (existing.initiatedByPsd2 != (command.initiatorScope is InitiatorScope.ThirdParty)) {
+        if (existing.initiationOrigin != command.initiationOrigin ||
+            existing.initiatedByPsd2 != (command.initiatorScope is InitiatorScope.ThirdParty)
+        ) {
             throw DomesticPaymentIdempotencyConflictException()
         }
         if (existing.requestFingerprint != requestFingerprint ||
