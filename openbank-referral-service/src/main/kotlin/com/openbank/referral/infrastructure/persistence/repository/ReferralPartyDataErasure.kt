@@ -15,7 +15,11 @@ import java.util.UUID
 @ApplicationScoped
 class ReferralPartyDataErasure : PartyDataErasure {
 
-    override suspend fun erase(partyId: UUID): List<ErasureItem> = STEPS.eraseAndRemember(partyId)
+    // One party may be a referrer on one row and a referee on another. Report both roles in one table total.
+    override suspend fun erase(partyId: UUID): List<ErasureItem> =
+        STEPS.eraseAndRemember(partyId).groupBy { it.dataset }.values.map { items ->
+            items.first().copy(records = items.sumOf { it.records })
+        }
 
     private companion object {
         const val ID = "CAST(CAST(?1 AS uuid) AS text)"
