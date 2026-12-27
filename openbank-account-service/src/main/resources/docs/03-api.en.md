@@ -253,7 +253,9 @@ earlier is in the runbook `docs/runbooks/protected-account-rollout-rollback.md`.
 
 Requests must carry the canonical payment UUID in the `Idempotency-Key` header for every operation. A missing or mismatched key returns 400 before any write.
 
-Only the domestic, SEPA and SEPA instant payment services may call these operations.
+Only the domestic, SEPA and SEPA instant payment services may call these operations. The service
+checks the token subject, authorized client and service-account username even in advisory mode.
+It returns 403 to other callers. Only the service that reserved the amount can confirm or release it.
 
 | Operation | When the payment service calls it |
 |---|---|
@@ -278,7 +280,8 @@ A release restores capacity for the original reservation day. No currency conver
 
 The `openbank.account.payment-limits.defaults` setting takes comma-separated
 `CURRENCY:perPayment:perDay` entries. No amount is built into the service. Missing currency configuration
-returns 503. Invalid entries stop startup. The individual rails remain off until separately enabled.
+returns 503. The daily limit must fit in the reservation column (at most 14 digits before the decimal
+point). Invalid entries stop startup. Each payment service requires separate activation.
 
 These limits are one value per currency for the whole bank, for now. ADR-0374 plans to take them from the
 product catalogue, per product.

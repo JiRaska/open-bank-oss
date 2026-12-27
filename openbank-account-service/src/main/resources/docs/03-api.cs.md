@@ -230,7 +230,10 @@ dříve, popisuje runbook `docs/runbooks/protected-account-rollout-rollback.md`.
 
 Každý požadavek vyžaduje v hlavičce `Idempotency-Key` kanonické UUID platby. Pokud klíč chybí nebo nesouhlasí s ID platby, služba vrátí 400 ještě před zápisem.
 
-Tyto operace smí volat jen služby domácích plateb, SEPA plateb a okamžitých SEPA plateb.
+Tyto operace smí volat jen služby domácích plateb, SEPA plateb a okamžitých SEPA plateb. I v režimu,
+kdy se rozhodnutí autorizační politiky jen zaznamenává, služba ověří subjekt tokenu, identitu klienta
+a uživatelské jméno jeho služebního účtu. Ostatním volajícím vrátí 403. Rezervaci může potvrdit
+nebo uvolnit jen služba, která ji vytvořila.
 
 | Operace | Kdy ji platební služba volá |
 |---|---|
@@ -254,7 +257,8 @@ platby se sčítají přes všechny tři platební služby. Den začíná o půl
 částku do limitu původního dne rezervace. Měny se nepřepočítávají.
 
 Nastavení `openbank.account.payment-limits.defaults` obsahuje položky `MĚNA:naPlatbu:naDen` oddělené
-čárkami. Služba nemá zabudované částky. Měna bez konfigurace vrací 503. Chybná položka zabrání spuštění.
+čárkami. Služba nemá zabudované částky. Měna bez konfigurace vrací 503. Denní limit musí mít nejvýše
+14 číslic před desetinnou čárkou, aby se částka vešla do sloupce rezervace. Chybná položka zabrání spuštění.
 Kontroly v jednotlivých platebních službách zůstávají vypnuté až do samostatné aktivace.
 
 Limity jsou zatím jedna hodnota na měnu pro celou banku. ADR-0374 počítá s tím, že se budou brát

@@ -84,6 +84,16 @@ class PaymentLimitPolicyTest {
         assertThat(ConfiguredPaymentLimitDefaults.parse("")).isEmpty()
     }
 
+    @Test
+    fun `defaults cannot authorize amounts wider than reservation storage`() {
+        val maximum = "99999999999999.99"
+        val parsed = ConfiguredPaymentLimitDefaults.parse("CZK:$maximum:$maximum")
+        assertThat(parsed.getValue(czk).perDay).isEqualTo(money(maximum))
+        assertThatThrownBy { ConfiguredPaymentLimitDefaults.parse("CZK:1:100000000000000") }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessageContaining("storage capacity")
+    }
+
     @ParameterizedTest
     @ValueSource(
         strings = ["CZK:100", "CZK:100:", "CZK:0:10", "CZK:-1:10", "CZK:300:250", "CZK:1:2,CZK:1:3", "CZK:x:2"],

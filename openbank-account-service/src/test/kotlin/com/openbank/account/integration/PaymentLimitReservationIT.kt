@@ -9,6 +9,8 @@ import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
+import io.quarkus.test.security.oidc.Claim
+import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.RestAssured
 import io.restassured.response.Response
 import org.assertj.core.api.Assertions.assertThat
@@ -30,6 +32,13 @@ import java.util.concurrent.TimeUnit
     initArgs = [ResourceArg(name = "db", value = "openbank_accounts_it")],
 )
 @TestSecurity(user = "00000000-0000-0000-0000-0000000000aa", roles = ["ROLE_API", "ROLE_OPERATOR"])
+@OidcSecurity(
+    claims = [
+        Claim(key = "sub", value = "00000000-0000-0000-0000-0000000000aa"),
+        Claim(key = "azp", value = "openbank-domestic-payment"),
+        Claim(key = "preferred_username", value = "service-account-openbank-domestic-payment"),
+    ],
+)
 class PaymentLimitReservationIT {
 
     @Test
@@ -167,6 +176,40 @@ class PaymentLimitReservationIT {
     fun `staff cannot reserve or settle`() {
         assertThat(reserve(UUID.randomUUID(), UUID.randomUUID(), "1.00").statusCode).isEqualTo(403)
         assertThat(settle(UUID.randomUUID(), UUID.randomUUID(), "release").statusCode).isEqualTo(403)
+    }
+
+    @Test
+    @TestSecurity(user = "operator", roles = ["ROLE_API", "ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "00000000-0000-0000-0000-0000000000aa"),
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "preferred_username", value = "operator"),
+        ],
+    )
+    fun `an operator with API access is not a payment rail`() {
+        assertRailDenied()
+    }
+
+    @Test
+    @TestSecurity(user = "service-account-openbank-domestic-payment", roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "00000000-0000-0000-0000-0000000000aa"),
+            Claim(key = "azp", value = "openbank-unrelated"),
+            Claim(key = "preferred_username", value = "service-account-openbank-domestic-payment"),
+        ],
+    )
+    fun `a different client cannot claim the rail username`() {
+        assertRailDenied()
+    }
+
+    private fun assertRailDenied() {
+        val account = UUID.randomUUID()
+        val payment = UUID.randomUUID()
+        assertThat(reserve(account, payment, "1.00").statusCode).isEqualTo(403)
+        assertThat(settle(account, payment, "confirm").statusCode).isEqualTo(403)
+        assertThat(settle(account, payment, "release").statusCode).isEqualTo(403)
     }
 
     private fun openAccount(currency: String = "CZK"): UUID = RestAssured.given()

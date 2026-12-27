@@ -1717,7 +1717,9 @@ network edge, and no change to an answer. Evidence: `AccountStandingAnswerCountT
 Three new write operations let a payment rail reserve, confirm and release a payment's part of the
 account's payment limits. **E:** the policy admits three machine identities (domestic, SEPA, SEPA
 instant), and a veto closes the operator and matrix paths, so neither staff nor another machine can
-release a reservation and give an account a second daily limit. **T:** the sum and the insert happen under
+release a reservation and give an account a second daily limit. The resource also checks the token
+subject, authorized party and service-account username even in advisory mode. It binds the reservation
+to that verified rail, so a client cannot impersonate another rail with a display name. **T:** the sum and the insert happen under
 a write lock on the account row, so parallel payments cannot share headroom; the payment id is the
 primary key, and a reuse with other content is refused. **I:** a refusal names the limit, never an
 amount. **D:** a currency without limits, or a failed call, gives no reservation; the rail must then not

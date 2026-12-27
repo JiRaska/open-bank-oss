@@ -32,6 +32,9 @@ class ConfiguredPaymentLimitDefaults(
     companion object {
         private const val FIELDS = 3
 
+        // V49 stores reservations in NUMERIC(20,6). The daily cap bounds every accepted amount.
+        private const val STORAGE_INTEGER_DIGITS = 14
+
         fun parse(value: String): Map<CurrencyCode, PaymentLimits> {
             if (value.isBlank()) return emptyMap()
             val entries = value.split(",").map { entry ->
@@ -40,8 +43,12 @@ class ConfiguredPaymentLimitDefaults(
                     "openbank.account.payment-limits.defaults: '$entry' is not CURRENCY:perPayment:perDay"
                 }
                 val (currency, perPayment, perDay) = fields
-                CurrencyCode.of(currency) to
-                    PaymentLimits(Money.of(perPayment, currency), Money.of(perDay, currency))
+                val limits = PaymentLimits(Money.of(perPayment, currency), Money.of(perDay, currency))
+                val daily = limits.perDay.amount
+                require(daily.precision() - daily.scale() <= STORAGE_INTEGER_DIGITS) {
+                    "daily payment limit exceeds reservation storage capacity"
+                }
+                CurrencyCode.of(currency) to limits
             }
             require(entries.map { it.first }.toSet().size == entries.size) {
                 "openbank.account.payment-limits.defaults names a currency twice"
