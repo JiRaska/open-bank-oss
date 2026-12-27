@@ -81,6 +81,8 @@ spec:
             # Four-eyes ENFORCED (ADR-0285 D3, #15748). Already the application.yaml default; set
             # here so the deployed state is stated in the manifest the four-eyes-enforce-deployed
             # gate reads, not inferred from a code default a later edit could flip.
+            - name: AUTHZ_ENFORCE
+              value: "true"
             - name: AUTHZ_FOUR_EYES_ENFORCE
               value: "true"
             - name: QUARKUS_OIDC_AUTH_SERVER_URL

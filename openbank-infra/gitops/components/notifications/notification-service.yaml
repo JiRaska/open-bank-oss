@@ -84,6 +84,8 @@ spec:
             # maker's identical retry carries X-Approval-Id (opsMessageApi.compose). Human-only:
             # the sole allow reason (operator-compose-message) excludes every service-account.
             # Gate: four-eyes-enforce-deployed.
+            - name: AUTHZ_ENFORCE
+              value: "true"
             - name: AUTHZ_FOUR_EYES_ENFORCE
               value: "true"
             # JDBC leg: Hibernate ORM + Flyway (blocking) onto the CNPG primary.
