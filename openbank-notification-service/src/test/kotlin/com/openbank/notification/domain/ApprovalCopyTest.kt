@@ -70,6 +70,18 @@ class ApprovalCopyTest {
     }
 
     @Test
+    fun `a failed release never prints a reason, even when one is supplied`() {
+        assertThat(NotificationTemplate.PAYMENT_RELEASE_FAILED.variables).doesNotContain("reason")
+        listOf(NotificationLanguage.CS, NotificationLanguage.EN, null).forEach { language ->
+            val (_, failed) = ApprovalCopy.render(NotificationTemplate.PAYMENT_RELEASE_FAILED, vars, language)
+            assertThat(failed).contains("Example s.r.o.").doesNotContain("Wrong account")
+            // Control: a signer's own reason is still shown.
+            val (_, rejected) = ApprovalCopy.render(NotificationTemplate.APPROVAL_REJECTED, vars, language)
+            assertThat(rejected).contains("Wrong account")
+        }
+    }
+
+    @Test
     fun `null language renders English, as every older template does`() {
         val (subject, _) = ApprovalCopy.render(NotificationTemplate.APPROVAL_EXPIRED, vars, null)
         assertThat(subject).isEqualTo("Request expired")

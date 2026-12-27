@@ -188,6 +188,12 @@ Stav je append-only, verzovaný log žádaného stavu (`dispatch_control_log`); 
 přes `PensionCopy`: předměty jsou konstantní pro šablonu a jazyk, hodnoty jsou HTML-escapované a
 `PENSION_PAYOUT_ACCOUNT_CHANGED` je bezpečnostní oznámení, které nelze ztlumit.
 
+### Schválená platba, která neproběhla
+
+`PAYMENT_RELEASE_FAILED` jmenuje platbu a firmu a říká, že peníze z účtu neodešly. Důvod neuvádí a pole
+`reason` ze zdrojové události se nepoužije. `APPROVAL_REJECTED` důvod dál ukazuje, protože ho napsal
+podepisující.
+
 ### Schválení připojení AI asistenta
 
 `MCP_CONNECT_APPROVAL` je bezpečnostní push s pevným textem o připojení a bez

@@ -3262,7 +3262,7 @@ class CustomerEdgeResource(
             if (extractTextField(objectMapper, respBody, "status") == "SETTLED") sessions.markPaid(sessionTokenRaw)
         }
         auditPayment(resp, customer, "payments.domestic", amount, currency, creditorRaw, scaChallengeId, debit)
-        return resp
+        return CustomerPaymentView.of(objectMapper, resp)
     }
 
     /**
@@ -3379,7 +3379,7 @@ class CustomerEdgeResource(
      * "accepted" (RECEIVED/VALIDATED/SENT_TO_CLEARING) so the green success screen only appears once the
      * payment is irrevocably in clearing / credited (SETTLED), never on instruction acceptance alone.
      * Proxies domestic-payment GET /api/v1/domestic-payments/{id}, whose DomesticPaymentResponse carries
-     * `status` (and timestamps).
+     * `status`; the answer passes [CustomerPaymentView].
      *
      * Ownership (IDOR guard): domestic-payment's GET is not party-scoped, so the edge enforces it HERE —
      * the payment's debtorAccountId must belong to the JWT party. A malformed id, an upstream miss, and
@@ -3407,7 +3407,7 @@ class CustomerEdgeResource(
             ?.let { runCatching { UUID.fromString(it) }.getOrNull() }
             ?: return notFound("Payment not found")
         if (!ownsAccount(debtorAccountId, customer.partyId)) return notFound("Payment not found")
-        return resp
+        return CustomerPaymentView.of(objectMapper, resp)
     }
 
     // --- ADR-0385: customer review and selection for a pending connect ---
@@ -4024,7 +4024,7 @@ class CustomerEdgeResource(
             idempotencyKey,
         )
         auditPayment(resp, customer, "payments.sepa", amount, currency, creditorIban, scaChallengeId, payee = payee)
-        return resp
+        return CustomerPaymentView.of(objectMapper, resp)
     }
 
     /**
@@ -4118,7 +4118,7 @@ class CustomerEdgeResource(
             scaChallengeId,
             payee = payee,
         )
-        return resp
+        return CustomerPaymentView.of(objectMapper, resp)
     }
 
     /**
@@ -4134,10 +4134,11 @@ class CustomerEdgeResource(
         val customer = customer()
         val accountId = accountIdOrNull ?: return badRequest("Missing required query parameter 'accountId'")
         if (!ownsAccount(accountId, customer.partyId)) return forbidden("Account does not belong to caller")
-        return upstream.get(
+        val payments = upstream.get(
             "$sepaInstantServiceUrl/api/v1/sepa-instant/debtor/$accountId",
             customer.partyId.toString(),
         )
+        return CustomerPaymentView.of(objectMapper, payments)
     }
 
     /**
@@ -4181,13 +4182,14 @@ class CustomerEdgeResource(
         }
         val reason = extractTextField(objectMapper, body, "reason")?.takeIf { it.isNotBlank() }
             ?: "REQUESTED_BY_CUSTOMER"
-        return upstream.post(
+        val recalled = upstream.post(
             "$sepaInstantServiceUrl/api/v1/sepa-instant/$paymentId/recall",
             customer.partyId.toString(),
             "{\"reason\":\"$reason\"}",
             null,
             emptyMap(),
         )
+        return CustomerPaymentView.of(objectMapper, recalled)
     }
 
     @Suppress("LongParameterList")
@@ -4284,7 +4286,7 @@ class CustomerEdgeResource(
         scaGate(scaChallengeId, customer, amount, currency, beneficiaryIban, "payments.swift")?.let { return it }
         val resp = upstream.post("$swiftServiceUrl/api/v1/swift", customer.partyId.toString(), request, key)
         auditPayment(resp, customer, "payments.swift", amount, currency, beneficiaryIban, scaChallengeId)
-        return resp
+        return CustomerPaymentView.of(objectMapper, resp)
     }
 
     @Suppress("LongParameterList")
@@ -4347,7 +4349,7 @@ class CustomerEdgeResource(
             ?.let { runCatching { UUID.fromString(it) }.getOrNull() }
             ?: return notFound("Payment not found")
         if (!ownsAccount(debtorAccountId, customer.partyId)) return notFound("Payment not found")
-        return resp
+        return CustomerPaymentView.of(objectMapper, resp)
     }
 
     // --- Transfers (between the caller's OWN accounts) ---
