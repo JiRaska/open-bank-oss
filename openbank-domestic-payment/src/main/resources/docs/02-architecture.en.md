@@ -191,6 +191,14 @@ configured debtor account (`OPENBANK_DOMESTIC_PAYMENT_SCOPED_INITIATORS_PENSION_
 an unset value permits nothing, and any other ROLE_API-only machine is `Undeclared` and may pay from
 no account. The scope is checked before the `Idempotency-Key` is claimed.
 
+psd2-service (#15016) is `ThirdParty`: it pays for a PSU from any account, because consent and SCA are
+bound in psd2-service, but only under keys `psd2-payment:<uuid>`. No other caller may use that prefix.
+The service records the verified client at creation. A matching key on an older row grants no
+access. Both lookup routes and idempotent retries require that recorded origin. The customer
+view conceals compliance holds. Additional staff roles do not extend the verified third-party
+client's scope. It cannot list payments, download confirmations, change status, view the approval
+queue or decide an approval. Customer submissions and releases require the verified customer edge.
+
 ## The delegated debit re-asks its authority at create time (ADR-0375 D1)
 
 `createDelegatedPayment` consults account-service's authority facts before it builds the trusted
