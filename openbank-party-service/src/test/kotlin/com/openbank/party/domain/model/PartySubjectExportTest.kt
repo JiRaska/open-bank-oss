@@ -150,6 +150,22 @@ class PartySubjectExportTest {
     }
 
     @Test
+    fun `nested values under listed card fields cannot disclose internal data`() {
+        val nested = card + mapOf(
+            "status" to mapOf("code" to "BLOCKED", "review" to "internal-marker"),
+            "currency" to listOf("EUR", "internal-marker"),
+            "dailyLimitMinorUnits" to 12345,
+            "onlineEnabled" to true,
+        )
+        val shown = export(clear, nested)["cards"][0]
+        assertThat(shown["status"].isNull).isTrue()
+        assertThat(shown["currency"].isNull).isTrue()
+        assertThat(shown["dailyLimitMinorUnits"].asInt()).isEqualTo(12345)
+        assertThat(shown["onlineEnabled"].asBoolean()).isTrue()
+        assertThat(shown.toString()).doesNotContain("internal-marker")
+    }
+
+    @Test
     fun `a reason the customer gave for blocking a card is shown`() {
         val own = export(clear, card + ("blockedReason" to "LOST_OR_STOLEN"))
         assertThat(own["cards"][0]["blockedReason"].asText()).isEqualTo("LOST_OR_STOLEN")
