@@ -303,6 +303,38 @@ spec:
               {{ $value }} domestic payment(s) are RECEIVED with no re-drive attempt left. Nothing
               automatic will move them. Find out why admission or screening never finished for each,
               then end it through the operator status endpoint (REJECTED or CANCELLED).
+        - alert: DomesticPaymentLimitUnavailable
+          expr: |
+            sum by (rail) (
+              increase(openbank_payment_limit_answers_total{rail="DOMESTIC", outcome="unavailable"}[15m])
+            ) > 1.5
+          for: 1m
+          labels:
+            severity: warning
+            service: domestic-payment
+          annotations:
+            absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+            subject_period: continuous
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payment-limit-reservations.md"
+            summary: "Domestic payments are waiting for limit reservations"
+            description: >-
+              At least two reservation attempts have had no usable answer in 15 minutes. Check account-service, its configured currency limits and the domestic payment identity.
+        - alert: DomesticPaymentLimitSettlementFailed
+          expr: |
+            sum by (rail) (
+              increase(openbank_payment_limit_settlement_failures_total{rail="DOMESTIC"}[15m])
+            ) > 0
+          for: 1m
+          labels:
+            severity: warning
+            service: domestic-payment
+          annotations:
+            absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+            subject_period: continuous
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payment-limit-reservations.md"
+            summary: "A domestic payment limit reservation needs reconciliation"
+            description: >-
+              A confirmation or release failed in the last 15 minutes. Check the stored payment and scheme outcome before reconciling its reservation.
         - alert: DomesticDebtorStandingUnavailable
           # Every payment is checked against its debtor account right before submission. Without an
           # answer it is not sent; it waits and asks again at about 1 and 7 minutes. Every series is

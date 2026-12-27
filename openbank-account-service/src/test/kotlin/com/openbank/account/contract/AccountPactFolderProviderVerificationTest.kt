@@ -377,7 +377,8 @@ class AccountPactFolderProviderVerificationTest {
             connection.prepareStatement(
                 "insert into account_payment_limit_reservations " +
                     "(payment_id, account_id, amount, currency, reserved_by, state, reserved_at) " +
-                    "values ('a1a1a1a1-0000-4000-8000-000000000002', ?, 100, 'CZK', 'pact-verifier', 'RESERVED', now()) " +
+                    "values ('a1a1a1a1-0000-4000-8000-000000000002', ?, 100, 'CZK', " +
+                    "'pact-verifier', 'RESERVED', now()) " +
                     "on conflict (payment_id) do update set state = 'RESERVED', settled_at = null",
             ).use {
                 it.setObject(1, ACCOUNT_ID)
