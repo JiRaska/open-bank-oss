@@ -199,9 +199,9 @@ class PanacheTransactionRepository(private val outboxRepository: TransactionOutb
     suspend fun search(query: TransactionSearchQuery): List<com.openbank.transaction.domain.model.Transaction> {
         val conditions = query.toSearchConditions()
         val where = if (conditions.isEmpty()) {
-            "order by initiatedAt desc"
+            NEWEST_FIRST
         } else {
-            conditions.joinToString(" and ") { it.clause } + " order by initiatedAt desc"
+            conditions.joinToString(" and ") { it.clause } + " $NEWEST_FIRST"
         }
         val params = conditions.flatMap { it.params }
         return Panache.withSession {
@@ -214,7 +214,7 @@ class PanacheTransactionRepository(private val outboxRepository: TransactionOutb
     private companion object {
         const val OF_ACCOUNT = "(sourceAccountId = ?1 or targetAccountId = ?1)"
 
-        /** Total order of the account list: the id decides between equal times. */
+        /** Total order of the account list and the search: the id decides between equal times. */
         const val NEWEST_FIRST = "order by initiatedAt desc, id desc"
 
         /** The rows behind the cursor in [NEWEST_FIRST]; the first condition alone bounds the index scan. */

@@ -36,12 +36,12 @@ erDiagram
 
 ## Migrace
 
-Flyway, neměnné skripty jen dopředu. `V1` až `V4` vytvořily transakční outbox, který `V5` zase odstranila (#8510); `V6__ais_access_ledger.sql` vytváří obě tabulky výše. Rollback je v hlavičce skriptu.
+Flyway, neměnné skripty jen dopředu. `V1` až `V4` vytvořily transakční outbox, který `V5` zase odstranila (#8510); `V6__ais_access_ledger.sql` vytváří obě tabulky výše, `V7__ais_transaction_page_expiry_index.sql` index pro mazání prošlých kurzorů místo indexu podle souhlasu. Rollback je v hlavičce skriptu.
 
 ## Retence
 
 - **Governance retenční politika:** 5 let (`retentionPolicy: 5 years`), odráží PSD2/AML důkazní horizont pro události, které tato fasáda emituje.
-- **Řádky přístupů:** rozhoduje jen posledních 24 hodin; starší řádky jsou doklad o přístupu. Automatické mazání zatím není. Prošlé kurzory se mažou při vydání dalšího pro stejný souhlas.
+- **Řádky přístupů:** rozhoduje jen posledních 24 hodin; starší řádky jsou doklad o přístupu a platí pro ně 5 let uvedených výše. Automatické mazání po této době zatím není. Prošlé kurzory se mažou po malých dávkách, kdykoli seznam transakcí pokračuje, pro všechny souhlasy.
 
 ## Zpracování PII
 
