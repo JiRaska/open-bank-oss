@@ -151,7 +151,12 @@ class ProductToolkitTest {
         val result = ProductToolkit.simulate(revision, fixture, IrFixtures.StubArithmetic).toString()
         assertThat(result).contains("LOAN_INTEREST_RECEIVABLE", "balance.zero")
         val wrongBalance = rule.copy(
-            whenPredicate = Predicate.Comparison(WaiveAttribute.BALANCE, WaiveOperator.EQ, BigDecimal("50"), currency = "EUR"),
+            whenPredicate = Predicate.Comparison(
+                WaiveAttribute.BALANCE,
+                WaiveOperator.EQ,
+                BigDecimal("50"),
+                currency = "EUR",
+            ),
         )
         val wrongRevision = loan.copy(hooks = loan.hooks + (Hook.POST_POSTING to listOf(wrongBalance)))
         assertThat(ProductToolkit.simulate(wrongRevision, fixture, IrFixtures.StubArithmetic).toString())

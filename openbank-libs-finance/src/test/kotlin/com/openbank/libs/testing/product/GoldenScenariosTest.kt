@@ -40,11 +40,17 @@ class GoldenScenariosTest {
         assertThat(results[1].instructions.filterIsInstance<Instruction.Notify>().map { it.templateId })
             .contains("balance.zero")
         val wrongRule = rule.copy(
-            whenPredicate = Predicate.Comparison(WaiveAttribute.BALANCE, WaiveOperator.EQ, BigDecimal.TEN, currency = "EUR"),
+            whenPredicate = Predicate.Comparison(
+                WaiveAttribute.BALANCE,
+                WaiveOperator.EQ,
+                BigDecimal.TEN,
+                currency = "EUR",
+            ),
         )
-        val wrongRevision = scenario.revision.copy(hooks = scenario.revision.hooks + (Hook.POST_POSTING to listOf(wrongRule)))
-        assertThat(runner.run(scenario.copy(revision = wrongRevision, steps = steps))[1].instructions
-            .filterIsInstance<Instruction.Notify>()).isEmpty()
+        val wrongHooks = scenario.revision.hooks + (Hook.POST_POSTING to listOf(wrongRule))
+        val wrongRevision = scenario.revision.copy(hooks = wrongHooks)
+        val wrongResult = runner.run(scenario.copy(revision = wrongRevision, steps = steps))
+        assertThat(wrongResult[1].instructions.filterIsInstance<Instruction.Notify>()).isEmpty()
     }
 
     @TestFactory
