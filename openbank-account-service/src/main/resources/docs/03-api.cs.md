@@ -241,10 +241,21 @@ Tyto operace smí volat jen služby domácích plateb, SEPA plateb a okamžitýc
 Platební služba, která nedostane odpověď, nesmí platbu odeslat. Když je výsledek odeslané platby
 nejasný, rezervace zůstává otevřená.
 
-Výchozí limity banky určuje `openbank.account.payment-limits.defaults` ve tvaru
-`MĚNA:naPlatbu:naDen`, položky oddělují čárky. Žádná částka není zabudovaná. Měna bez položky odpoví 503
-a chybně zapsaná hodnota zabrání startu služby. Všechny účty v dané měně mají stejné limity, včetně
-firemních.
+Nasazení account-service předává částky v korunách a eurech v proměnné
+`OPENBANK_ACCOUNT_PAYMENT_LIMITS_DEFAULTS`. Pro osobní i firemní účty platí stejné částky.
+
+| Měna účtu | Na jednu platbu | Na účet za kalendářní den |
+|---|---:|---:|
+| CZK | 100 000,00 | 200 000,00 |
+| EUR | 4 000,00 | 8 000,00 |
+
+Platba přesně na hranici projde. O haléř nebo cent víc už služba odmítne. Otevřené rezervace a potvrzené
+platby se sčítají přes všechny tři platební služby. Den začíná o půlnoci pražského času. Uvolnění vrátí
+částku do limitu původního dne rezervace. Měny se nepřepočítávají.
+
+Nastavení `openbank.account.payment-limits.defaults` obsahuje položky `MĚNA:naPlatbu:naDen` oddělené
+čárkami. Služba nemá zabudované částky. Měna bez konfigurace vrací 503. Chybná položka zabrání spuštění.
+Kontroly v jednotlivých platebních službách zůstávají vypnuté až do samostatné aktivace.
 
 Limity jsou zatím jedna hodnota na měnu pro celou banku. ADR-0374 počítá s tím, že se budou brát
 z katalogu produktů podle produktu.
