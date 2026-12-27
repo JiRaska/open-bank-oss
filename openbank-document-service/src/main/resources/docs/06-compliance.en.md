@@ -37,6 +37,17 @@
   status, content retained under WORM for the retention period.
 - **Restriction (Art. 18):** a document can be archived to remove it from active use without deletion.
 
+### Party erasure inventory (preparation only)
+
+The PostgreSQL tests use in-memory messages. Production has no erasure subscription or outcome publisher.
+The inventory reads rows without changing documents, stored objects or signing evidence. It counts owner documents
+with and without a completed ceremony separately, once per document. A ceremony counts separately for each subject
+whose UUID matches a signer’s `partyRef` exactly, ignoring letter case. Co-signing does not confer document ownership.
+
+Both document groups and ceremonies await a decision (#15755). Completion alone establishes neither the legal
+purpose nor the start of retention. Before activation, confirm each record class, applicable period, trigger and
+handling of shared evidence and unstructured metadata. A zero count covers only the links above.
+
 ### Retention (Art. 5(1)(e))
 `governance.yaml: retentionPolicy: 10 years`. `retain_until` is captured per document; automated
 retention/erasure enforcement is a tracked follow-up (see the threat model residual risks).

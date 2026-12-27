@@ -258,3 +258,14 @@ package follows the feature rather than the mutated class. Quarkus, Pact, migrat
 suites remain outside PIT and continue to run in the ordinary test gate. Run the local measurement with
 `./gradlew :openbank-pension-service:pitest`; the report is written to
 `openbank-pension-service/build/reports/pitest/`.
+
+## Party erasure inventory (preparation only)
+
+The PostgreSQL tests use in-memory messages. Production has no erasure subscription or outcome publisher.
+The inventory only counts direct party links, participant contracts and their records, payments assigned to those
+contracts, and employer enrolments and contributions. A row linked through both roles counts once. An employer link
+alone does not include an employee's contract. All counts await a retention decision (#15755). Confirm the applicable
+product rules, record class, retention period and start under ADR-0334 before activation.
+
+A zero count covers only those links. Separate review is needed for beneficiaries and claimants in other people's
+contracts, unassigned payments, filing batches, stored API responses and personal data embedded in payloads.
