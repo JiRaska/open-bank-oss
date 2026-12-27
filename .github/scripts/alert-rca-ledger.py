@@ -547,9 +547,20 @@ def self_test() -> None:
     # prevents, and here that is a green run.
     import subprocess, tempfile
     with tempfile.TemporaryDirectory() as tmp:
-        def cli(*extra: str) -> int:
+        # Same main(), own process, but judged at a given instant instead of the clock.
+        at_instant = (
+            "import datetime, importlib.util, sys\n"
+            "spec = importlib.util.spec_from_file_location('ledger_cli', sys.argv[1])\n"
+            "module = importlib.util.module_from_spec(spec)\n"
+            "spec.loader.exec_module(module)\n"
+            "sys.exit(module.main(sys.argv[3:], datetime.datetime.fromisoformat(sys.argv[2])))\n"
+        )
+
+        def cli(*extra: str, at: dt.datetime | None = None) -> int:
+            script = os.path.abspath(__file__)
+            command = [script] if at is None else ["-c", at_instant, script, at.isoformat()]
             return subprocess.run(
-                [sys.executable, os.path.abspath(__file__),
+                [sys.executable, *command,
                  "--ledger", os.path.join(tmp, "l.jsonl"),
                  "--rca-output", os.path.join(tmp, "r.md"), *extra],
                 capture_output=True, text=True,
@@ -568,8 +579,9 @@ def self_test() -> None:
         assert cli("--allow-no-observations") == EXIT_OK
         # MUST ACCEPT: a real observation -> exit 0 with no override needed.
         envelope = os.path.join(tmp, "obs.json")
-        actual_now = dt.datetime.now(dt.timezone.utc)
-        last_day = (actual_now - DAILY_POLL_UTC).date()
+        # One instant for the fixture AND for the review that judges it. Reading the clock in both made the
+        # window miss its last day whenever a run crossed 08:30 UTC, the daily poll, in between.
+        last_day = (now - DAILY_POLL_UTC).date()
         window = []
         for back in range(REVIEW_DAYS):
             day = last_day - dt.timedelta(days=back)
@@ -584,13 +596,19 @@ def self_test() -> None:
         )
         coverage_path = os.path.join(tmp, "coverage.json")
         strict_args = ("--current-review-window", "--coverage-output", coverage_path)
-        assert cli(*strict_args, "--observe", envelope) == EXIT_NO_OBSERVATIONS
-        assert cli(*strict_args, "--observe", *window[:-1], window[0]) == EXIT_NO_OBSERVATIONS
+        assert cli(*strict_args, "--observe", envelope, at=now) == EXIT_NO_OBSERVATIONS
+        assert cli(*strict_args, "--observe", *window[:-1], window[0], at=now) == EXIT_NO_OBSERVATIONS
         with open(coverage_path, encoding="utf-8") as stream:
             observed = json.load(stream)
         assert observed["outcome"] == COVERAGE_INCOMPLETE
         assert observed["observationCount"] == 6 and len(observed["missingDays"]) == 1
-        assert cli(*strict_args, "--observe", *window) == EXIT_OK
+        assert cli(*strict_args, "--observe", *window, at=now) == EXIT_OK
+        # The window moves on exactly when the next daily poll is due, not one second earlier ...
+        next_poll = dt.datetime.combine(last_day + dt.timedelta(days=1), dt.time(), dt.timezone.utc) + DAILY_POLL_UTC
+        assert cli(*strict_args, "--observe", *window, at=next_poll - dt.timedelta(seconds=1)) == EXIT_OK
+        assert cli(*strict_args, "--observe", *window, at=next_poll) == EXIT_NO_OBSERVATIONS
+        # ... and the real command line follows the clock: this past window does not cover the current week.
+        assert cli(*strict_args, "--observe", *window) == EXIT_NO_OBSERVATIONS
 
         # A legacy Actions envelope is usable there, but the S3 reader requires the
         # relay heartbeat before it can use an empty snapshot to resolve alerts.
@@ -599,7 +617,7 @@ def self_test() -> None:
         seed = observe([], [_alert("LedgerLag", "ledger", fmt_time(active_at))], active_at, 86400, "poll")
         write_ledger(ledger_path, seed)
         s3_args = (*strict_args, "--require-watchdog", "--observe", *window)
-        assert cli(*s3_args) == EXIT_NO_OBSERVATIONS
+        assert cli(*s3_args, at=now) == EXIT_NO_OBSERVATIONS
         assert load_ledger(ledger_path) == seed
         for index, path in enumerate(window):
             with open(path, encoding="utf-8") as stream:
@@ -607,14 +625,14 @@ def self_test() -> None:
             payload["alertNoise"] = [{"labels": {"alertname": "Watchdog" if index else "AlertRuleFlapping"}}]
             with open(path, "w", encoding="utf-8") as stream:
                 json.dump(payload, stream)
-        assert cli(*s3_args) == EXIT_NO_OBSERVATIONS
+        assert cli(*s3_args, at=now) == EXIT_NO_OBSERVATIONS
         assert load_ledger(ledger_path) == seed
         with open(window[0], encoding="utf-8") as stream:
             payload = json.load(stream)
         payload["alertNoise"] = [{"labels": {"alertname": "Watchdog"}}]
         with open(window[0], "w", encoding="utf-8") as stream:
             json.dump(payload, stream)
-        assert cli(*s3_args) == EXIT_OK
+        assert cli(*s3_args, at=now) == EXIT_OK
         assert load_ledger(ledger_path)[0]["resolvedAt"] is not None
 
     # --- rendering never launders a refusal into a number -------------------
@@ -635,7 +653,8 @@ def self_test() -> None:
     )
 
 
-def main() -> int:
+def main(argv: list[str] | None = None, now: dt.datetime | None = None) -> int:
+    """`now` is for the self-test only and deliberately has no command-line flag: a review must use the clock."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--ledger", default=DEFAULT_LEDGER)
@@ -658,13 +677,13 @@ def main() -> int:
              "rendering ONLY — never in the scheduled review, where zero observations "
              "means the producer is down and the review measured nothing.",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     if args.self_test:
         self_test()
         return 0
 
-    now = dt.datetime.now(dt.timezone.utc)
+    now = now or dt.datetime.now(dt.timezone.utc)
     records = load_ledger(args.ledger)
     observations = []
     for path in args.observe:
