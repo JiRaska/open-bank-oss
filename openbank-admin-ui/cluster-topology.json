@@ -1,10 +1,10 @@
 {
   "schema": "openbank.cluster-topology/v1",
   "source": "derived (GitOps apps + manifests + a representative Dockerfile + Deployment securityContext) — ADR-0081",
-  "generatedAt": "2026-12-22T15:44:30.000Z",
-  "inputFingerprint": "sha256:87a62396ab9fe8f06ca267ba0ac5f6486b7bd8a0057727a2d79abeaa7077a896",
+  "generatedAt": "2026-12-26T12:30:37.000Z",
+  "inputFingerprint": "sha256:7545e952a6dcd73b3fbead9d35c0ee693fe60b85bdc082eb9332872391bd5c45",
   "counts": {
-    "namespaces": 93,
+    "namespaces": 94,
     "networkPolicies": 189,
     "externalSecrets": 295,
     "clusterPolicies": 0
@@ -885,6 +885,15 @@
       "declared": true
     },
     {
+      "name": "vuln-intel-watcher",
+      "group": "domain",
+      "role": {
+        "cs": "vuln-intel-watcher",
+        "en": "vuln-intel-watcher"
+      },
+      "declared": true
+    },
+    {
       "name": "wealth",
       "group": "domain",
       "role": {
@@ -1192,8 +1201,8 @@
         "en": "Technical separation of workloads and legal entities"
       },
       "reality": {
-        "cs": "93 namespaců",
-        "en": "93 namespaces"
+        "cs": "94 namespaců",
+        "en": "94 namespaces"
       },
       "status": "live"
     },

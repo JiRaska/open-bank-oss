@@ -355,6 +355,35 @@ test_keycloak_mcp_machine_may_initiate_and_consume_only if {
 	}
 }
 
+# --- #15016: psd2-service raises and consumes; everything else is denied ---
+
+psd2 := {"service_account": true, "client_id": "openbank-psd2", "type": "HUMAN", "id": "service-account-openbank-psd2", "roles": ["ROLE_API"]}
+
+rules_with_psd2 := object.union(rules_mock, {"scoped_sca_consumers": array.concat(rules_mock.scoped_sca_consumers, [{
+	"principal": "service-account-openbank-psd2",
+	"actions": ["scaChallenge.initiate", "scaChallenge.consume"],
+	"purposes": ["APPROVAL", "CONSENT_GRANT"],
+	"approval_request_prefix": "psd2-",
+}])})
+
+test_psd2_machine_may_initiate_and_consume_only if {
+	every action in {"scaChallenge.initiate", "scaChallenge.consume"} {
+		"service-sca-scoped-consumer" in rest.allowed_reasons with input as {"principal": psd2, "action": action}
+			with data.rules as rules_with_psd2
+	}
+	every action in {"scaChallenge.read", "scaChallenge.decide", "scaChallenge.verify", "scaChallenge.approval.decide", "device.enroll", "device.list"} {
+		rest.allow == false with input as {"principal": psd2, "action": action, "resource": {"type": "party", "id": "p-1"}}
+			with data.rules as rules_with_psd2
+	}
+}
+
+test_person_named_like_psd2_denied if {
+	every action in {"scaChallenge.initiate", "scaChallenge.consume"} {
+		rest.allow == false with input as {"principal": object.union(psd2, {"service_account": false}), "action": action}
+			with data.rules as rules_with_psd2
+	}
+}
+
 receipt_delegation := {
 	"service_account": true,
 	"client_id": "openbank-delegation",

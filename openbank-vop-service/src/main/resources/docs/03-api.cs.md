@@ -83,3 +83,8 @@ Obě jména projdou `MatchKey.normalize` (NFD, odstranění diakritiky, lowercas
 Prefix akce je `vop`, shodný s názvem modulu `openbank-vop-service`, takže `money_path_scopes` v základním `rest.rego` odvodí `"vop"` a **skutečně matchne**. Srovnejte s `openbank-sepa-instant`, jehož reálný prefix je `sctInstPayment`, zatímco odvozený scope je `sepa-instant` — nesoulad, kvůli kterému se `four_eyes_required` pro tenhle rail tiše nikdy nespustí (issue #395). Pojmenovat to `vop.create` by tuhle třídu chyby vrátilo.
 
 M2M volající se pouštějí přes konvenci Keycloaku `service-account-*` v `preferred_username` — **ne** přes `principal.type == "SERVICE"`, což je nedosažitelný mrtvý kód (`rules.yaml: authz_policy.principal_type_service_unreachable`). Pravidlo je omezené výhradně na `vop.verify`, nikdy na rodinný prefix `vop.`, aby budoucí zapisovací akce nebyla tiše předschválena.
+
+## Kontrakt konzumenta
+
+Použití tohoto endpointu z customer-edge popisuje pact, který se zde přehrává při každém pull requestu
+(`VopPactProviderVerificationTest`; volání bez identity ve `VopNegativeAuthProviderVerificationTest`).

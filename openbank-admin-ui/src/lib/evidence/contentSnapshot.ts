@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Reviewed repository content, published independently from the Admin UI image.
+import { ADMIN_UI_CONTENT_MAX_BYTES } from './contentSnapshotLimits.ts'
 import type { PlatformVersions } from '../platform-versions'
 import { isPlatformDeclarations } from './platformDeclarations.ts'
 import { isRepositoryDocumentation, type RepositoryDocumentation } from './repositoryDocumentation.ts'
@@ -29,7 +30,7 @@ export interface AdminUiContentSnapshot {
   }
 }
 
-export const ADMIN_UI_CONTENT_MAX_BYTES = 8 * 1024 * 1024
+export { ADMIN_UI_CONTENT_MAX_BYTES }
 const SOURCE_SHA = /^[0-9a-f]{40}$/
 const ISO_UTC = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/
 const MAX_FILE_BYTES = 256 * 1024

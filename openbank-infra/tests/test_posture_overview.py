@@ -1,0 +1,268 @@
+"""Offline tests for the daily posture overview projection."""
+
+import base64
+import contextlib
+import hashlib
+import importlib.util
+import io
+import json
+import sys
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+STACK = Path(__file__).resolve().parents[1] / "aws/envs/sandbox-platform"
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(f"stack_{name}", STACK / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    with patch.dict(sys.modules, {"boto3": MagicMock()}):
+        spec.loader.exec_module(module)
+    return module
+
+
+subject = load("posture_overview")
+REVIEW_TIME = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
+MAPPED = "aws.eks.logging"
+WIDE = "cis.kubernetes.core_minimize_privileged_containers"
+
+
+def finding(key, triage="reviewed text"):
+    return {"id": key, "title": key, "severity": "medium", "fact": "reviewed fact", "triage": triage,
+            "firstSeen": "2026-01-01T00:00:00+00:00", "triagedIn": "20260101T000000Z"}
+
+
+def review(*keys, at=REVIEW_TIME):
+    return {"run": at.strftime("%Y%m%dT%H%M%SZ"), "finished": at.isoformat(), "active": len(keys), "unverified": 7,
+            "findings": [], "activeFindings": [finding(key) for key in keys],
+            "cis": [{"title": "CIS"}], "fixes": [{"id": "fix"}]}
+
+
+def summary(*failing):
+    result = {}
+    for provider, check in subject.CHECKS:
+        entry = result.setdefault(provider, {"complete": True, "checks": {}})
+        entry["checks"][check] = {"PASS": 0, "FAIL": 1} if check in failing else {"PASS": 1, "FAIL": 0}
+    return result
+
+
+def digest(reviewed):
+    return hashlib.sha256(json.dumps(reviewed).encode()).hexdigest()
+
+
+def daily(reviewed, *failing, day=1, previous=None):
+    return subject.project(subject.measured(summary(*failing)), REVIEW_TIME + timedelta(days=day), reviewed, digest(reviewed), previous)
+
+
+def active(document):
+    return {item["id"]: item for item in document["activeFindings"]}
+
+
+class Bucket:
+    def __init__(self, *runs):
+        self.runs = {f"reports/{index}/summary.json": run for index, run in enumerate(runs)}
+
+    def get_paginator(self, _):
+        return self
+
+    def paginate(self, **_):
+        raw = {"Key": "reports/0/aws.ocsf.json", "LastModified": REVIEW_TIME + timedelta(days=99)}
+        return [{"Contents": [raw]}, {"Contents": [{"Key": key, "LastModified": at} for key, (at, _) in self.runs.items()]}]
+
+    def get_object(self, Bucket, Key):
+        body = self.runs[Key][1]
+        return {"Body": io.BytesIO(body if isinstance(body, bytes) else json.dumps(body).encode())}
+
+
+def secret(**documents):
+    names = {"reviewed": subject.REVIEWED_KEY, "daily": subject.DAILY_KEY}
+    return {"metadata": {"resourceVersion": "41"}, "data": {
+        names[key]: base64.b64encode(value if isinstance(value, bytes) else json.dumps(value).encode()).decode()
+        for key, value in documents.items()}}
+
+
+def refresh(bucket, stored):
+    with contextlib.redirect_stdout(io.StringIO()):
+        result = subject.refresh(subject.latest_complete(bucket, "bucket"), stored)
+    return result and json.loads(base64.b64decode(result["data"][subject.DAILY_KEY]))
+
+
+class Completeness(unittest.TestCase):
+    def test_reads_exactly_the_checks_the_scan_runs(self):
+        scan = load("prowler")
+        expected = {("aws", check) for check in scan.AWS_CHECKS} | {("kubernetes", check) for check in scan.KUBERNETES_CHECKS}
+        self.assertEqual(expected, set(subject.CHECKS))
+
+    def test_any_gap_makes_the_run_incomplete(self):
+        self.assertIsNotNone(subject.measured(summary()))
+        check = "s3_bucket_default_encryption"
+        gaps = {
+            "provider failed": lambda s: s["aws"].update(complete=False),
+            "provider missing": lambda s: s.pop("kubernetes"),
+            "check missing": lambda s: s["aws"]["checks"].pop(check),
+            "check without a result": lambda s: s["aws"]["checks"].update({check: {"PASS": 0, "FAIL": 0}}),
+            "count missing": lambda s: s["aws"]["checks"].update({check: {"PASS": 1}}),
+            "count is not a number": lambda s: s["aws"]["checks"].update({check: {"PASS": "1", "FAIL": 0}}),
+        }
+        for name, damage in gaps.items():
+            with self.subTest(name):
+                broken = summary()
+                damage(broken)
+                self.assertIsNone(subject.measured(broken))
+        self.assertIsNone(subject.measured([]))
+
+
+class Projection(unittest.TestCase):
+    def test_a_check_outside_the_scan_stays_open_and_is_marked_as_carried(self):
+        document = daily(review(MAPPED, "github.sample"))
+        self.assertEqual({"github.sample"}, set(active(document)))
+        self.assertTrue(active(document)["github.sample"]["carried"])
+        self.assertEqual(1, document["review"]["carried"])
+
+    def test_a_measured_finding_is_not_marked_as_carried(self):
+        item = active(daily(review(MAPPED), "eks_control_plane_logging_all_types_enabled"))[MAPPED]
+        self.assertNotIn("carried", item)
+        self.assertIn("1 of 1", item["fact"])
+
+    def test_a_pass_in_one_namespace_does_not_close_the_cluster_wide_finding(self):
+        self.assertIn(WIDE, active(daily(review(WIDE))))
+
+    def test_triage_follows_only_the_same_key(self):
+        document = daily(review(MAPPED), "eks_control_plane_logging_all_types_enabled", "eks_cluster_not_publicly_accessible")
+        self.assertEqual("reviewed text", active(document)[MAPPED]["triage"])
+        untriaged = active(document)["aws.eks.public_ipv4"]
+        self.assertIsNone(untriaged["triage"])
+        self.assertIsNone(untriaged["triagedIn"])
+        self.assertEqual(["aws.eks.public_ipv4"], [item["id"] for item in document["findings"]])
+
+    def test_a_reopened_finding_is_new_and_loses_the_old_triage(self):
+        check, reviewed = "eks_control_plane_logging_all_types_enabled", review(MAPPED)
+        closed = daily(reviewed)
+        reopened = daily(reviewed, check, day=2, previous=closed)
+        self.assertIsNone(active(reopened)[MAPPED]["triage"])
+        self.assertEqual(reopened["finished"], active(reopened)[MAPPED]["firstSeen"])
+        self.assertEqual(1, len(reopened["findings"]))
+        still_open = daily(reviewed, check, day=3, previous=reopened)
+        self.assertEqual([], still_open["findings"])
+        self.assertEqual(reopened["finished"], active(still_open)[MAPPED]["firstSeen"])
+
+    def test_a_newer_review_supplies_triage_without_resetting_daily_only_findings(self):
+        logging, bucket = "eks_control_plane_logging_all_types_enabled", "s3_bucket_default_encryption"
+        first = daily(review(), logging, bucket)
+        newer = review(MAPPED, at=REVIEW_TIME + timedelta(days=2))
+        document = daily(newer, logging, bucket, day=3, previous=first)
+        self.assertEqual("reviewed text", active(document)[MAPPED]["triage"])
+        self.assertEqual(first["finished"], active(document)["daily.aws.s3.backup_default_encryption"]["firstSeen"])
+        self.assertEqual([], document["findings"])
+
+    def test_triage_added_to_the_review_reaches_measured_findings(self):
+        bucket, key = "s3_bucket_default_encryption", "daily.aws.s3.backup_default_encryption"
+        first = daily(review(), bucket)
+        for at in (REVIEW_TIME, REVIEW_TIME + timedelta(days=2)):  # republished, and newer
+            with self.subTest(at):
+                item = active(daily(review(key, at=at), bucket, day=3, previous=first))[key]
+                self.assertEqual("reviewed text", item["triage"])
+                self.assertEqual(first["finished"], item["firstSeen"])
+        triaged = daily(review(key), bucket, day=2, previous=first)
+        untriaged = {**review(key), "activeFindings": [finding(key, triage=None)]}
+        self.assertEqual("reviewed text", active(daily(untriaged, bucket, day=3, previous=triaged))[key]["triage"])
+
+    def test_orders_critical_before_high_before_the_rest(self):
+        reviewed = review("a", "b", "c")
+        for item, severity in zip(reviewed["activeFindings"], ("medium", "high", "critical")):
+            item["severity"] = severity
+        self.assertEqual(["c", "b", "a"], [item["id"] for item in daily(reviewed)["activeFindings"]])
+
+    def test_sections_the_scan_cannot_derive_keep_the_review_date(self):
+        reviewed = review("github.sample")
+        document = daily(reviewed, day=5)
+        self.assertEqual([reviewed[key] for key in ("cis", "fixes", "unverified")],
+                         [document[key] for key in ("cis", "fixes", "unverified")])
+        self.assertEqual(reviewed["finished"], document["review"]["finished"])
+        self.assertNotEqual(document["finished"], document["review"]["finished"])
+
+    def test_refuses_a_review_whose_list_and_count_disagree(self):
+        with self.assertRaises(ValueError):
+            daily({**review(MAPPED), "active": 2})
+
+
+class Publication(unittest.TestCase):
+    day = staticmethod(lambda number: REVIEW_TIME + timedelta(days=number))
+
+    def test_publishes_beside_the_review_and_guards_against_a_concurrent_write(self):
+        latest = subject.latest_complete(Bucket((self.day(1), summary())), "bucket")
+        result = subject.refresh(latest, secret(reviewed=review(MAPPED)))
+        self.assertEqual([subject.DAILY_KEY], list(result["data"]))
+        self.assertEqual("41", result["metadata"]["resourceVersion"])
+
+    def test_an_incomplete_run_changes_nothing(self):
+        broken = summary()
+        broken["aws"]["complete"] = False
+        for body in (broken, b"not json"):
+            self.assertIsNone(refresh(Bucket((self.day(1), body)), secret(reviewed=review(MAPPED))))
+
+    def test_falls_back_to_the_last_complete_run_with_its_own_date(self):
+        broken = summary()
+        broken["kubernetes"]["complete"] = False
+        document = refresh(Bucket((self.day(1), summary()), (self.day(2), broken)), secret(reviewed=review(MAPPED)))
+        self.assertEqual(self.day(1).isoformat(), document["finished"])
+
+    def test_a_run_that_is_not_newer_never_replaces_the_overview(self):
+        reviewed = review(MAPPED)
+        published = daily(reviewed, day=2)
+        for day in (1, 2):
+            self.assertIsNone(refresh(Bucket((self.day(day), summary())), secret(reviewed=reviewed, daily=published)))
+        self.assertIsNone(refresh(Bucket((self.day(-1), summary())), secret(reviewed=reviewed)))
+
+    def test_projects_the_same_scan_again_for_a_review_published_later(self):
+        check = "eks_control_plane_logging_all_types_enabled"
+        bucket = Bucket((self.day(1), summary(check)))
+        published = refresh(bucket, secret(reviewed=review()))
+        later = review(MAPPED, "github.sample", at=self.day(1) - timedelta(minutes=5))
+        document = refresh(bucket, secret(reviewed=later, daily=published))
+        self.assertIsNotNone(document)
+        self.assertEqual({MAPPED, "github.sample"}, set(active(document)))
+        self.assertEqual(digest(later), document["review"]["sha256"])
+        self.assertIsNone(refresh(bucket, secret(reviewed=later, daily=document)))
+
+    def test_a_run_without_a_recent_complete_scan_is_not_a_success(self):
+        now = datetime.now(timezone.utc)
+        reviewed = review(MAPPED, at=now - timedelta(days=9))
+        broken = summary()
+        broken["aws"]["complete"] = False
+        cases = (((now - timedelta(hours=47), summary()),), 0), (((now - timedelta(hours=49), summary()),), 1), \
+            (((now - timedelta(hours=49), summary()), (now, broken)), 1), ((), 1)
+        for runs, expected in cases:
+            with self.subTest(runs=len(runs), expected=expected):
+                boto3 = MagicMock()
+                boto3.client.return_value = Bucket(*runs)
+                api = MagicMock(return_value=secret(reviewed=reviewed))
+                with patch.dict(sys.modules, {"boto3": boto3}), patch.object(subject, "secret_api", api), \
+                        patch.dict("os.environ", {"REPORT_BUCKET": "bucket"}), contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(expected, subject.main())
+                self.assertEqual(2 if runs else 1, api.call_count)  # an old complete scan is still published
+
+    def test_rebuilds_an_unreadable_daily_overview_but_never_guesses_a_review(self):
+        bucket = Bucket((self.day(1), summary()))
+        self.assertIsNotNone(refresh(bucket, secret(reviewed=review(MAPPED), daily=b"{}")))
+        with self.assertRaises(KeyError):
+            refresh(bucket, secret(daily=daily(review(MAPPED))))
+
+    def test_refuses_an_overview_the_console_would_reject(self):
+        reviewed = review(MAPPED) | {"cis": ["x" * subject.MAX_BYTES]}
+        with self.assertRaises(ValueError):
+            refresh(Bucket((self.day(1), summary())), secret(reviewed=reviewed))
+
+    def test_a_failure_logs_no_identifiers(self):
+        output = io.StringIO()
+        with patch.dict(sys.modules, {"boto3": MagicMock()}), contextlib.redirect_stdout(output), \
+                patch.dict("os.environ", {"REPORT_BUCKET": "bucket"}), \
+                patch.object(subject, "secret_api", side_effect=RuntimeError("arn:aws:iam::sample")):
+            self.assertEqual(1, subject.main())
+        self.assertEqual("Overview not updated: RuntimeError\n", output.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

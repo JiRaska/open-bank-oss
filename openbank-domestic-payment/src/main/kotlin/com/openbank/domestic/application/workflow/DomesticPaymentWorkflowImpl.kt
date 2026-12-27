@@ -102,7 +102,7 @@ class DomesticPaymentWorkflowImpl : DomesticPaymentWorkflow {
         private const val UNLIMITED_ATTEMPTS = 0
         val SETTLEMENT_MAX_INTERVAL: Duration = Duration.ofMinutes(5)
         val SETTLEMENT_SCHEDULE_TO_CLOSE: Duration = Duration.ofDays(7)
-        private const val MAX_ATTEMPTS = 3
+        internal const val MAX_ATTEMPTS = 3
         private const val INITIAL_INTERVAL_SECONDS = 2L
         private const val BACKOFF_COEFFICIENT = 2.0
         private const val SCHEDULE_TO_CLOSE_MINUTES = 10L

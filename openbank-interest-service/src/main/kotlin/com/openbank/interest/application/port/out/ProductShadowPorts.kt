@@ -11,7 +11,10 @@ import com.openbank.libs.productrevision.RevisionIdentity
 import java.math.BigDecimal
 import java.util.UUID
 
-/** A queued shadow input, claimed by one comparator run. [attempts] counts earlier retries. */
+/**
+ * A queued shadow input, claimed by one comparator run. [attempts] counts earlier retries and expired
+ * claims; it differs between any two claims of one row, so it also identifies this claim.
+ */
 data class QueuedShadowInput(val id: UUID, val kind: ShadowSourceKind, val sourceId: UUID, val attempts: Int)
 
 /** What a completed comparison leaves on its queue row: the outcome and, when compared, both amounts. */
@@ -32,13 +35,23 @@ interface ProductShadowQueuePort {
     /** Enqueues up to [limit] committed legacy rows created within the last [lookbackDays]; returns how many. */
     suspend fun intake(lookbackDays: Long, limit: Int): Int
 
-    /** Claims up to [limit] due inputs; a claim not completed within the lease is offered again. */
+    /**
+     * Claims up to [limit] due inputs; a claim not completed within the lease is offered again. An expired
+     * claim counts as an attempt.
+     */
     suspend fun claim(limit: Int): List<QueuedShadowInput>
 
-    suspend fun complete(id: UUID, completion: ShadowCompletion)
+    /**
+     * Renews the lease of [item]'s claim. Like every write below it changes the row only while that claim
+     * still holds it, and returns whether it did.
+     */
+    suspend fun touch(item: QueuedShadowInput): Boolean
+
+    /** Terminal: records the outcome. */
+    suspend fun complete(item: QueuedShadowInput, completion: ShadowCompletion): Boolean
 
     /** Transient failure: offered again after a back-off. */
-    suspend fun retryLater(id: UUID, outcome: String)
+    suspend fun retryLater(item: QueuedShadowInput, outcome: String): Boolean
 }
 
 /** Reads the committed legacy row a queue input points at, with its account's revision pin. */

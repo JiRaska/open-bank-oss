@@ -151,3 +151,6 @@ openbank:
       # `no_data` at the caller rather than blocking the payment.
       enabled: ${VOP_RATE_LIMIT_ENABLED:true}
       requests-per-minute: ${VOP_RATE_LIMIT_RPM:60}
+      # The customer edge calls for every customer with one service account: each customer has the
+      # limit above, and this bounds all of them together.
+      edge-total-per-minute: ${VOP_RATE_LIMIT_EDGE_TOTAL_RPM:3000}

@@ -272,8 +272,10 @@ spec:
         sidecar:
           image:
             repository: kiwigrid/k8s-sidecar
-            tag: 2.14.7
-            digest: sha256:2118cbf17b7d50ee948b66e0f38b3ccb867ea6293fa7142bf654cdf06faddd53
+            # 2.18.1 (2026-12-23): trivy-verified free of CVE-2026-124747 (busybox) and
+            # CVE-2026-119586 (sqlite) that 2.14.7 carries (#20297).
+            tag: 2.18.1
+            digest: sha256:5ad9e6ff618ac86426de929a17837bdd049375601a74566b3fd22f1f9a6214da
           # Watch for ConfigMaps labelled loki_rule=1 and drop them into the ruler's local
           # directory, so a log-based alert is a reviewed file in git like every PrometheusRule.
           rules:

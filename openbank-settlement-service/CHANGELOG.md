@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.15.0](https://github.com/JiRaska/open-bank-oss/compare/settlement-service-v0.14.0...settlement-service-v0.15.0) (2026-12-26)
+
+
+### Features
+
+* **sca:** compare persons in the operator approval store ([#20578](https://github.com/JiRaska/open-bank-oss/issues/20578)) ([9ed6369](https://github.com/JiRaska/open-bank-oss/commit/9ed6369fde3cc7b8662da26790b9d89aa5ebcc12)), refs [#15724](https://github.com/JiRaska/open-bank-oss/issues/15724)
+
+## [0.14.0](https://github.com/JiRaska/open-bank-oss/compare/settlement-service-v0.13.3...settlement-service-v0.14.0) (2026-12-26)
+
+
+### Features
+
+* **settlement:** compare persons in the operator approval store ([#20570](https://github.com/JiRaska/open-bank-oss/issues/20570)) ([81b5512](https://github.com/JiRaska/open-bank-oss/commit/81b5512e060f5938d06f8fd23bd181d33458c5c7)), refs [#15724](https://github.com/JiRaska/open-bank-oss/issues/15724)
+
 ## [0.13.3](https://github.com/JiRaska/open-bank-oss/compare/settlement-service-v0.13.2...settlement-service-v0.13.3) (2026-12-23)
 
 

@@ -41,7 +41,7 @@ class Pacs002Reader {
         doc.documentElement.normalize()
 
         val root = doc.documentElement
-        val txSts = root.firstByLocal("TxInfAndSts") ?: fail("missing TxInfAndSts")
+        val txSts = root.singleTransaction(NS, "TxInfAndSts", ::fail)
         val statusCode = (txSts.firstByLocal("TxSts") ?: fail("missing TxSts")).textContent.trim()
         val status = runCatching { PaymentStatus.valueOf(statusCode) }
             .getOrElse { fail("unknown TxSts: $statusCode") }

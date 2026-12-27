@@ -142,6 +142,8 @@ object ProductToolkit {
         sourceOf: (String) -> String? = { null },
     ): Map<String, Any?> {
         val instruction = PortfolioFixture.instruction(instructionJson)
+        val kind = instruction["type"]
+        if (kind != null && kind !is String) throw ProductInputException("instruction type must be a string")
         val ruleId = instruction["ruleId"] as? String
             ?: return mapOf("ok" to false, "message" to "instruction carries no ruleId")
         val hash = instruction["revisionHash"] as? String
@@ -152,7 +154,7 @@ object ProductToolkit {
                 "message" to "instruction was emitted by revision $hash, not ${rev.revisionHash}",
             )
         }
-        return explainRule(rev, ruleId, sourceOf) + ("instructionKind" to instruction["type"])
+        return explainRule(rev, ruleId, sourceOf) + ("instructionKind" to kind)
     }
 
     /**
@@ -220,7 +222,7 @@ internal object PortfolioFixture {
             ZoneId.of(root["zone"] as? String ?: "UTC"),
             list(root["accounts"]).map { obj(it, "account") }.map { account ->
                 Account(
-                    account["id"],
+                    account["id"]?.let { it as? String ?: throw ProductInputException("account id must be a string") },
                     state(obj(account["state"], "state")),
                     list(account["steps"]).map { obj(it, "step") }.map {
                         Step(Instant.parse(it.getValue("at") as String), event(it))
@@ -259,11 +261,15 @@ internal object PortfolioFixture {
 
     private fun list(v: Any?): List<Any?> = v as? List<Any?> ?: emptyList()
 
-    private fun dec(v: Any?): BigDecimal = when (v) {
-        is BigDecimal -> v
-        is String -> BigDecimal(v)
-        null -> BigDecimal.ZERO
-        else -> throw IllegalArgumentException("not a decimal: $v")
+    private fun dec(v: Any?): BigDecimal {
+        val d = when (v) {
+            is BigDecimal -> v
+            is String -> IrJson.boundedDecimal(v)
+            null -> BigDecimal.ZERO
+            else -> throw IllegalArgumentException("not a decimal: $v")
+        }
+        require(!IrJson.isOutOfRange(d)) { "number out of range" }
+        return d
     }
 
     /** Every component must be stated: an omitted or misspelled one is not "nothing owed". */
@@ -294,7 +300,7 @@ internal object PortfolioFixture {
         },
         parameters = (t["parameters"] as? Map<*, *> ?: emptyMap<String, Any?>())
             .entries.associate { (k, v) -> k as String to dec(v) },
-        loanDue = t["loanDue"]?.let { loanDue(obj(it, "loanDue")) },
+        loanDue = (t["loanDue"] as? Map<*, *>)?.let { loanDue(it) },
     )
 
     private fun event(t: Map<String, Any?>): ProductEvent {
@@ -351,7 +357,7 @@ internal object PortfolioReplay {
         val posting = event.posting
         val rejected = out.any { it is Instruction.Reject }
         if (posting != null && event.hook == Hook.PRE_POSTING && !rejected) {
-            next = ProductStateTransition.applyAccepted(next, posting, out, today)
+            next = ProductStateTransition.applyPosting(next, posting, today)
         }
         return next
     }

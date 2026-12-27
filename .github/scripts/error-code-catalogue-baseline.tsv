@@ -17,6 +17,7 @@ CONFLICT	CONFLICT	false	The request conflicts with the current state
 COURT_NOTICE_UNVERIFIED	CONFLICT	false	Court notice is unverified
 CURRENCY_NOT_ALLOWED	VALIDATION	false	The currency is not allowed by the payment scheme
 CURRENCY_UNSUPPORTED	VALIDATION	false	The currency is not supported
+DOCUMENT_NOT_FULLY_SCANNABLE	RULE_VIOLATION	false	Document could not be fully checked; upload it without encryption or password protection, or as a simpler file
 FORBIDDEN	FORBIDDEN	false	The caller is not allowed to do this
 FOUR_EYES_SAME_IDENTITY	FORBIDDEN	false	Different staff identities are required
 IDEMPOTENCY_KEY_REUSED	CONFLICT	false	The idempotency key was used for a different request

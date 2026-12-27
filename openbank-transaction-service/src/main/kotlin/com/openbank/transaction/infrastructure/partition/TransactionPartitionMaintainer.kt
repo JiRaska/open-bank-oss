@@ -14,6 +14,7 @@ import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.event.Observes
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Clock
@@ -65,19 +66,23 @@ class TransactionPartitionMaintainer(
     // alive for the next tick, and the unrecorded success is what pages.
     @Suppress("TooGenericExceptionCaught")
     suspend fun maintain() {
-        val ran = clusterLock.tryRunExclusively(JOB_NAME) {
-            try {
+        try {
+            val ran = clusterLock.tryRunExclusively(JOB_NAME) {
                 val report = PartitionMaintenance.maintain(LocalDate.now(clock), policy(), executor)
                 logReport(report)
-                liveness?.recordSuccess()
-            } catch (ex: Exception) {
-                // The scheduler must never crash; a failed pass is retried on the next tick and
-                // the missing success is what the liveness alert reads.
-                log.error("transactions partition maintenance failed", ex)
             }
-        }
-        if (ran == null) {
-            log.infof("transactions partition maintenance: another pod already holds this tick's lock — skipping")
+            if (ran == null) {
+                log.infof("transactions partition maintenance: another pod already holds this tick's lock — skipping")
+            } else {
+                // After commit, never inside the block: a rolled-back run is not a success.
+                liveness?.recordSuccess()
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (ex: Exception) {
+            // The scheduler must never crash; a failed pass is retried on the next tick and
+            // the missing success is what the liveness alert reads.
+            log.error("transactions partition maintenance failed", ex)
         }
     }
 

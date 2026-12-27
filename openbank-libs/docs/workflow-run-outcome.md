@@ -29,3 +29,20 @@ must match `^[a-z_]{1,40}$`. It is a metric label, so it has to be a short, clos
 `openbank_workflow_success_recorded{workflow}` remains `0` until the first `succeeded` or
 `nothing_to_do` run and becomes `1` afterwards. A skipped run, lock miss, degraded run, failed run,
 or propagated cancellation/fatal error must not be reported as a successful empty run.
+
+## Jobs under `ClusterLock`
+
+The block of `ClusterLock.tryRunExclusively` runs in the lock's transaction, and transactions it opens
+join that one. An exception that escapes the block rolls the run back. A non-SQL failure caught inside
+the block can let earlier writes commit; after a failed SQL statement the database discards the
+transaction anyway. Writes made outside that transaction, for example directly through the connection
+pool, are not rolled back.
+
+- Catch and log a failure around the call, not inside the block. Rethrow `CancellationException`.
+- Record liveness after the call returns, and only when the result is not `null`: `null` means another
+  pod held the lock. Inside the block nothing is committed yet.
+- The lock does not retry. The next scheduled run recovers a failed one only if the job selects the
+  missed work again.
+
+The detekt rule `SwallowedFailureUnderClusterLockRule` flags a broad catch inside the block that does
+not always throw. Its KDoc lists what it does not see.

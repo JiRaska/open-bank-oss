@@ -51,21 +51,28 @@ class SafeVertxContextTest {
         return dup
     }
 
+    /**
+     * Runs [complete] only after the caller's current event-loop task has returned. A caller that goes
+     * straight on to `await()` in that task has therefore suspended, so there is always a resume to
+     * test. A delay cannot guarantee that, and neither can watching for a registered dependent, because
+     * `await()` registers it before it suspends.
+     */
+    private fun afterCallerSuspends(complete: () -> Unit) {
+        Vertx.currentContext().runOnContext { complete() }
+    }
+
     /** Stands in for an async REST client: completes on ANOTHER Vert.x context's thread. */
     private fun completedOnAnotherContext(): CompletionStage<String> {
         val f = CompletableFuture<String>()
         val other = VertxContext.createNewDuplicatedContext(vertx.orCreateContext)
-        vertx.setTimer(20) { other.runOnContext { f.complete("rest") } }
+        afterCallerSuspends { other.runOnContext { f.complete("rest") } }
         return f
     }
 
     /** Stands in for `HttpClient.sendAsync`: completes on a plain non-Vert.x thread. */
     private fun completedOnPlainThread(): CompletionStage<String> {
         val f = CompletableFuture<String>()
-        Thread({
-            Thread.sleep(20)
-            f.complete("jdk")
-        }, "jdk-http-like").start()
+        afterCallerSuspends { Thread({ f.complete("jdk") }, "jdk-http-like").start() }
         return f
     }
 

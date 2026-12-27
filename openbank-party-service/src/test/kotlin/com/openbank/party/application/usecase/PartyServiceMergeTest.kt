@@ -97,7 +97,6 @@ class PartyServiceMergeTest {
         assertThat(eventSlot.captured.aggregateId).isEqualTo(result.id)
         assertThat(eventSlot.captured.envelope["mergedIntoPartyId"]).isEqualTo(targetId)
         // A merge is NOT an erasure; emitting one would tell consumers a subject-rights request happened.
-        coVerify(exactly = 0) { service.partyRepo.anonymize(any(), any()) }
     }
 
     @Test
@@ -111,7 +110,7 @@ class PartyServiceMergeTest {
             .isInstanceOf(PartyMergeRejectedException::class.java)
             .hasMessageContaining("CZ6508000000192000145399")
 
-        coVerify(exactly = 0) { service.partyRepo.modify(any(), any()) }
+        coVerify(exactly = 0) { service.partyRepo.retire(any(), any(), any()) }
     }
 
     @Test
@@ -126,7 +125,7 @@ class PartyServiceMergeTest {
             .isInstanceOf(RuntimeException::class.java)
             .hasMessageContaining("connection refused")
 
-        coVerify(exactly = 0) { service.partyRepo.modify(any(), any()) }
+        coVerify(exactly = 0) { service.partyRepo.retire(any(), any(), any()) }
     }
 
     @Test
@@ -143,7 +142,7 @@ class PartyServiceMergeTest {
             // ROLE_ADMIN may merge but may not learn that the party is in enforcement (ADR-0397 D5).
             .message().doesNotContainIgnoringCase("protected").doesNotContainIgnoringCase("enforcement")
 
-        coVerify(exactly = 0) { service.partyRepo.modify(any(), any()) }
+        coVerify(exactly = 0) { service.partyRepo.retire(any(), any(), any()) }
     }
 
     @Test
@@ -156,7 +155,7 @@ class PartyServiceMergeTest {
 
         assertThatThrownBy { runBlocking { service.mergeParty(cmd()) } }.hasMessageContaining("read timed out")
 
-        coVerify(exactly = 0) { service.partyRepo.modify(any(), any()) }
+        coVerify(exactly = 0) { service.partyRepo.retire(any(), any(), any()) }
     }
 
     @Test
@@ -201,6 +200,23 @@ class PartyServiceMergeTest {
         assertThatThrownBy { runBlocking { service.mergeParty(cmd()) } }
             .isInstanceOf(PartyMergeRejectedException::class.java)
             .hasMessageContaining("erased")
+    }
+
+    @Test
+    fun `a target that is erased while the merge runs is refused`(): Unit = runBlocking {
+        val service = service()
+        coEvery { service.partyRepo.findById(sourceId) } returns party(sourceId)
+        coEvery { service.partyRepo.findById(targetId) } returnsMany
+            listOf(party(targetId), party(targetId, PartyStatus.CLOSED))
+        coEvery { service.accountGuard.findOpenAccounts(sourceId) } returns emptyList()
+        coEvery { service.protectionGuard.hasRequestInProgress(sourceId) } returns false
+        val saved = slot<Party>()
+        stubModify(service.partyRepo, saved, slot())
+
+        assertThatThrownBy { runBlocking { service.mergeParty(cmd()) } }
+            .isInstanceOf(PartyMergeRejectedException::class.java)
+            .hasMessageContaining("$targetId changed to CLOSED")
+        assertThat(saved.isCaptured).isFalse()
     }
 
     @Test

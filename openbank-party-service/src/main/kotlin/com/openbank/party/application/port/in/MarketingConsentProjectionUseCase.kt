@@ -15,8 +15,12 @@ import java.util.UUID
  */
 interface MarketingConsentProjectionUseCase {
 
-    /** A marketing consent was granted (or re-granted) for [partyId]. Always applies — a fresh grant wins. */
-    suspend fun applyGranted(partyId: UUID, consentId: UUID, occurredAt: Instant)
+    /**
+     * A marketing consent was granted (or re-granted) for [partyId]. A fresh grant always wins, except for an
+     * erased party: then nothing is stored, the consent is revoked in consent-service and the answer is false.
+     * A revocation that fails is thrown, so that the event is delivered again.
+     */
+    suspend fun applyGranted(partyId: UUID, consentId: UUID, occurredAt: Instant): Boolean
 
     /**
      * A marketing consent was revoked or expired. Applies ONLY if [consentId] matches the

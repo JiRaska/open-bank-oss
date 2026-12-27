@@ -291,6 +291,7 @@ NOT_PROBED = [
     ("https://dora.dev/guides/dora-metrics/", "human-facing methodology reference in Grafana dashboards; no application fetches it"),
     ("https://api.github.com", "authenticated API, not a data feed; failure is loud at call time"),
     ("https://api.osv.dev", "OSV base URL; vuln-intel-watcher reads it only through the fetch broker per CVE id (ADR-0408 D4), and an unreadable record is reported UNVERIFIED in-run"),
+    ("https://cveawg.mitre.org", "CVE Program base URL; same reader and same UNVERIFIED reporting as api.osv.dev above, asked only when OSV has no record"),
     ("https://api.deepinfra.com/v1/openai", "authenticated LLM gateway; needs a key"),
     # Card scheme developer sandboxes (ADR-0283 phase 2, #8810). Both refuse an unauthenticated
     # request, so a probe would report a failure that says nothing about the feed being healthy —
@@ -304,7 +305,6 @@ NOT_PROBED = [
     ("https://mcp.open-bank.tech/customer/mcp", "canonical MCP resource identifier validated by Keycloak; issuer does not fetch it"),
     ("https://chatgpt.com/oauth/client.json", "registered MCP OAuth client identifier; admission uses pinned client auth metadata"),
     ("https://chatgpt.com/connector_platform_oauth_redirect", "registered OAuth callback handled by the user agent"),
-    ("https://claude.ai/api/mcp/auth_callback", "registered OAuth callback handled by the user agent"),
     ("https://mcp-client.example/oauth/callback", "disabled reference MCP client callback on reserved example domain"),
     ("https://pid.open-bank.tech", "our own PID issuer, covered by its own probes"),
     # Governance rules.yaml live source (governance-auditor / control-liveness-sentinel): this is

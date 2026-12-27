@@ -6,7 +6,7 @@ party-service drží identitu zákazníka (PII) a životní cyklus KYC/AML, tak�
 
 | Regulace | Vztah k této službě | Implementace |
 |---|---|---|
-| **GDPR** (Nař. (EU) 2016/679) | Drží kanonický PII záznam o každém zákazníkovi | Endpoint Práva na výmaz (`DELETE /parties/{id}` → anonymizace + tombstone), minimalizace dat (rodné číslo jen jako blind index s přesnou shodou, identifikátory nikdy podle prefixu), pole explicitního souhlasu (`gdpr_consent_at/version`), retenční okna |
+| **GDPR** (Nař. (EU) 2016/679) | Drží kanonický PII záznam o každém zákazníkovi | Endpoint Práva na výmaz (`DELETE /parties/{id}` → anonymizace + tombstone), minimalizace dat (daňové ID přechází z čitelné podoby na šifrovanou, viz Minimalizace dat; identifikátory nikdy podle prefixu), pole explicitního souhlasu (`gdpr_consent_at/version`), retenční okna |
 | **AMLD** (4./5./6. AML směrnice) | Zaznamenává výsledky KYC + AML, PEP, rizikové hodnocení; pohání aktivační bránu | `kyc_status`/`aml_status`, dvouklíčová aktivační brána (v kódu, bez ADR), `pep_flag`, `risk_rating`, `next_review_due`, metadata sanctions kontroly; COMMENTy sloupců citují články |
 | **PSD2** (Nař. (EU) 2015/2366) | Identita pod účet/consent toky | party je read-only resolvována `account-service`; žádný přímý TPP přístup |
 | **FATCA / CRS** | Reporting daňové rezidence | sloupce `fatca_status`, `crs_status` na party |
@@ -28,21 +28,28 @@ party-service drží identitu zákazníka (PII) a životní cyklus KYC/AML, tak�
 |---|---|
 | Přístup (čl. 15) | `GET /api/v1/parties/{id}` vrací plný záznam subjektu |
 | Oprava (čl. 16) | `PATCH /api/v1/parties/{id}` (auditováno přes event) |
-| Výmaz (čl. 17) | `DELETE /api/v1/parties/{id}` — anonymizuje PII, zachová nekorelovatelný tombstone e-mail, nastaví `status=CLOSED`, emituje `PARTY_ERASED`. *Fakt* vztahu je zachován pro AML, kde je výmaz přebit |
+| Výmaz (čl. 17) | `DELETE /api/v1/parties/{id}` — odmítne se, dokud je otevřený účet, úvěr, žádost o chráněný účet nebo právní blokace. Smaže přímé identifikátory, údaje KYC a AML ponechá jako `RETAINED_PENDING_DECISION`, zachová nekorelovatelný tombstone e-mail, nastaví `status=CLOSED`, emituje `PARTY_ERASED`. Údaje, které pro vymazanou party přijdou později, se odmítnou s 409. Každá služba hlásí, co smazala nebo ponechala; `GET /api/v1/parties/{id}/erasure` ukazuje odpovědi a služby, které neodpověděly. Služby bez konzumenta jsou v `erasure-handling.yaml` jako `not-handled` (#15755) a odpověď je jmenuje v `notCovered` |
 | Omezení (čl. 18) | `status=SUSPENDED` |
 | Přenositelnost (čl. 20) | strukturované JSON přes `GET /parties/{id}` (export nástroje TBD) |
 | Námitka (čl. 21) | `marketing_consent=false` |
 
 ### Minimalizace dat
 
-- **Rodné číslo se zde nikdy neukládá v čitelné podobě ani není vyhledatelné podle části** — šifrované je v `pid-service`; party-service drží jen jeho blind index (hash s pepperem), přes který vyhledávání dělá přesnou shodu 0/1.
+- **`parties.tax_id` obsahuje identifikátor, který zadal zákazník nebo operátor, a u české fyzické osoby je to rodné číslo.** Co se ukládá, určuje `openbank.party.tax-id.storage-mode` (#16898):
+  - `plaintext` (výchozí): čitelná hodnota, tak jako dosud.
+  - `dual`: čitelná hodnota a šifrovaný text (OpenBao Transit, vázaný na id party) a klíčovaný blind index. Používá se, než backfill zašifruje starší řádky.
+  - `encrypted`: nové řádky mají jen šifrovaný text a index. Starší řádky si čitelnou hodnotu drží, dokud ji neodstraní pozdější migrace.
+- Čitelnou hodnotu vrací jediné čtení, export podle čl. 15. Eventy, obrazovky pro zaměstnance, export podle čl. 20, logy ani analytika ji nenesou.
+- Je-li nastaven pepper pro rodná čísla, party-service ukládá i blind index rodného čísla (`rc_blind_index`) pro deduplikaci. Bez pepperu index ani deduplikace nejsou.
+- `pid-service` drží rodné číslo jen jako blind index. Sloupec `birth_number_encrypted` existuje, ale žádný kód ho neplní.
+- `party_aml_profiles.tax_residencies` drží zahraniční daňová čísla, která zákazník uvede pro CRS/FATCA, **v čitelné podobě**. Tato změna se jich netýká.
 - Vyhledávání podle jména (ADR-0055) indexuje jen právní/obchodní název; odmítá prázdné/`*`/sub-2-znakové termy proti full-table enumeraci a vrací **minimalizovaný** souhrn.
 
 ### Toky dat ven
 
 - → **account-service** (Kafka `openbank.party.events` + read API): `partyId`, status, jméno, e-mail — stejný správce, intra-OpenBank.
 - → **audit-service** (Kafka): plný payload eventu — stejný správce, důkazní stopa.
-- → **pid-service**: vazba dokumentů (downstream), data rodného čísla tam šifrovaná.
+- → **pid-service**: vazba dokumentů (downstream), rodné číslo je tam jen jako blind index.
 
 Data zůstávají v rámci EU/EHP (Česká republika primárně).
 
@@ -105,7 +112,8 @@ Každá mutace emituje doménový event na `openbank.party.events`, konzumovaný
 - ✅ Rate limiting (`openbank.rate-limit`, 150 souběžných)
 - ✅ Bezpečnostní hlavičky (CSP, HSTS, X-Frame-Options, X-Content-Type-Options, Referrer/Permissions-Policy)
 - ✅ Tajemství musí být v prod přepsána (placeholdery `CHANGE_ME_LOCAL_DEV_ONLY` mají fail-fast záměr)
-- ✅ Minimalizace dat: rodné číslo jen jako blind index; identifikátory jen přesnou shodou, fuzzy vyhledávání jen podle jména
+- ⚠️ Daňové ID (může to být rodné číslo) je uložené čitelně, dokud neskončí zavedení šifrování (`docs/runbooks/0038-party-tax-id-encryption.md`)
+- ✅ Identifikátory jen přesnou shodou, fuzzy vyhledávání jen podle jména
 - ✅ Rodné číslo s datem narození po dnešku (Europe/Prague, podle hodin služby) je neplatné: blind index se pro ně nepočítá a vyhledávání nejde cestou blind indexu. Přesná shoda identifikátoru nad uloženým `tax_id` se dál uplatní
 - ✅ Poison-pill-safe Kafka consumer
 - ⚠️ OPA je advisory (zatím nevynucuje) — překlopení je pozdější fáze ADR-0034

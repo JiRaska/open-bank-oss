@@ -23,9 +23,11 @@ Odstranění ani úprava položky v souboru existující revizi nezmění.
 
 Položka může nést `behaviour`, dokument produktového IR (ADR-0352). Kód produktu, měna,
 úroková sazba a počítání dnů se musí shodovat s položkou, jinak služba nenastartuje. Koncept pak lze
-publikovat jen přes `publish-ir` se simulací a podpisem. Soubor vybírá
-`openbank.catalog.deposit-definitions`. `deposits-sandbox.json` obsahuje syntetický
-produkt pro sandbox a ve výchozím nastavení se nenačítá.
+publikovat jen přes `publish-ir` se simulací a podpisem. Poplatky v IR se musí shodovat s cenovými
+položkami s rolí `FEE` v kódu, částce i periodě. Soubor vybírá
+`openbank.catalog.deposit-definitions`. `deposits-sandbox.json` obsahuje dva syntetické
+produkty pro sandbox, jeden s úrokem a jeden s měsíčním poplatkem, a ve výchozím nastavení
+se nenačítá.
 
 Jako ID produktu účtu použijte UUID specifikace. Čtení produktu podle ID ve v1
 zpřístupní pouze účinnou revizi a neumožňuje zápis. Billing načte publikovanou
