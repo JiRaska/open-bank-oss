@@ -130,6 +130,12 @@ class PartyErasureIT {
             partyId,
             UUID.randomUUID(),
         )
+        // A staff search can load this draft before the next test. Every contract needs an elected strategy.
+        probe.update(
+            "INSERT INTO pension_strategy_elections (id, contract_id, strategy_code, effective_from, elected_at) " +
+                "VALUES (-nextval('pension_strategy_elections_id_seq'), ?, 'BALANCED', current_date, now())",
+            contract,
+        )
         probe.update(
             "INSERT INTO pension_death_claims (id, aggregate_id, contract_id, status, body, updated_at) " +
                 "VALUES (-nextval('pension_death_claims_id_seq'), ?, ?, 'NOTIFIED', '{}', now())",
@@ -147,6 +153,7 @@ class PartyErasureIT {
     private companion object {
         val REPORT = mapOf(
             "pension_contracts" to "RETAINED_PENDING_DECISION:1",
+            "pension_strategy_elections" to "RETAINED_PENDING_DECISION:1",
             "pension_external_cap_usage" to "RETAINED_PENDING_DECISION:1",
             "pension_death_claims" to "RETAINED_PENDING_DECISION:1",
         )
