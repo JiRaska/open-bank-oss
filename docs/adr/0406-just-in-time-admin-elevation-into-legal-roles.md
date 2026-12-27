@@ -152,6 +152,10 @@ unless `openbank.deployment-environment` is exactly the string `sandbox`. A miss
 different case, surrounding whitespace or any other value is refused at boot. Elevation against
 production ISDS is refused too.
 
+All three participating services also require `authz.enforce=true` when elevation is enabled.
+The startup check reads the same configuration as the authorization interceptor. This keeps the
+OPA READ and exclusion restrictions active before any elevated role can be used.
+
 The enforced gate `admin-elevation-prod-disabled` is **defence in depth**. It checks presence, not
 value: any file in the repository that mentions the flag or the label must be on the gate's
 explicit allowlist, and the configuration files on it are pinned to their exact text. Only
@@ -239,8 +243,8 @@ replies and court notifications still require `legal:restricted` itself.
 - The production posture of ADR-0397 D5 is unchanged and now gate-protected.
 
 **Negative**
-- READ scope is enforced by OPA, so it depends on `AUTHZ_ENFORCE=true` (true in the deployed
-  legal-process manifest); with enforcement advisory a READ elevation can write.
+- READ scope is enforced by OPA. Services refuse to start with elevation enabled and
+  `AUTHZ_ENFORCE=false`, because advisory authorization would allow a READ elevation to write.
 - One extra indexed query per ADMIN request in legal-process while the flag is on.
 - account-service and balance-service depend on legal-process for this. With the flag on, every
   ADMIN request there costs one extra call, and an elevated one two, each with a short timeout.
