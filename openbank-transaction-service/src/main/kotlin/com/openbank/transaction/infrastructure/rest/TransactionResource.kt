@@ -60,6 +60,9 @@ import java.time.Clock
 import java.time.LocalDate
 import java.util.UUID
 
+/** The most rows one page of the account list or of the search returns; a larger `limit` is capped. */
+private const val MAX_PAGE_SIZE = 200
+
 private const val SYNTHETIC_TRANSFER_RELAY_ENABLED = "openbank.synthetic-transfer.relay-enabled"
 
 /**
@@ -102,7 +105,9 @@ class TransactionResource(
         // #3104 — listing "transactions for an account" with no account is a bad request, not a
         // server fault. Absent, this reached ListTransactionsQuery as null and answered 500.
         requireNotNull(accountId) { "query parameter 'accountId' is required" }
-        val page = transactionUseCase.listTransactions(ListTransactionsQuery(accountId, limit, cursor))
+        require(limit >= 1) { "query parameter 'limit' must be at least 1" }
+        val pageSize = limit.coerceAtMost(MAX_PAGE_SIZE)
+        val page = transactionUseCase.listTransactions(ListTransactionsQuery(accountId, pageSize, cursor))
         // D5 — one catalogue query per page, after the page is fetched. Enrichment is additive and
         // display-only: `description` is passed through untouched, because disputes and SPAYD are
         // built from the raw acquirer descriptor and must not inherit a prettified name.
@@ -156,7 +161,7 @@ class TransactionResource(
                 dateTo = dateTo?.let { LocalDate.parse(it) },
                 amountMin = amountMin,
                 amountMax = amountMax,
-                limit = limit.coerceIn(1, 200),
+                limit = limit.coerceIn(1, MAX_PAGE_SIZE),
                 offset = offset.coerceAtLeast(0),
             ),
         )

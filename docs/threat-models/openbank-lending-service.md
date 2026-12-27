@@ -567,6 +567,28 @@ What that changes, and what it does not:
 | **D**oS / availability | A campaign sweep drives call volume into lending | Reduced, not solved: the check sits at DELIVERY rather than enrolment, so the volume is what is actually being sent today rather than everyone in a segment. Unit cost (one DB read + one analytics call per party) is unchanged and is recorded in #8918. |
 | **T**ampering | A lending outage is read by the caller as permission to market | campaign-service raises rather than answering "not allowed": an outage is retriable infrastructure state, never a customer-policy suppression, so nothing is sent AND nothing is recorded as a distress refusal. |
 
+## 9e-1. Party-service's open-credit read (#15755) — STRIDE supplement
+
+`GET /api/v1/lending/parties/{partyId}/open-credit` is a NEW inbound REST surface. Party-service asks it before a
+GDPR Art. 17 erasure. It is read-only and answers one boolean: whether a loan or an application is unfinished.
+
+| Threat | Scenario | Mitigation |
+|---|---|---|
+| **S**poofing / **E**levation of privilege | Another backend service uses the route, or party-service reaches other lending actions through it | OPA rule `service-party-open-credit-read` names ONE action and ONE client, party-service's own, not the shared one. A veto refuses every other principal, staff included, because broader staff rules would admit them. Tests assert it for each staff role, the edge, the shared client and the risk engine. While `AUTHZ_ENFORCE` is off for a caller, the role check on the resource is what holds. |
+| **I**nformation disclosure | A caller enumerates party ids and learns who has credit | The answer carries no loan id, amount or status. The route is not on the customer edge. |
+| **T**ampering / misleading | An outage or an unknown state is read as "no open credit", and the data of a borrower is erased | The route answers or fails; party-service refuses the erasure on any failure. A written-off loan still counts as open, because the claim still exists. So does a declined application whose review is pending. Reviews, applications and loans are read in the order in which credit moves, so credit that moves during the check is not missed. The answer covers one id: party-service asks for merged ids separately. |
+| **R**epudiation | Nobody can show why an erasure was refused | Party-service returns every blocker to the caller and records the erasure requests it accepts. |
+| **D**oS | The read loads lending | One query per erasure request, which is a rare staff action. |
+
+**Network edge.** The generated ingress policy now admits the `party` namespace on the service ports, because
+party-service's manifest declares `LENDING_SERVICE_URL`. Party-service uses the private-CA mTLS listener (8443),
+which requires a client certificate, and presents its own workload certificate.
+
+| Threat | Scenario | Mitigation |
+|---|---|---|
+| **S**poofing / **E**levation of privilege | Another pod in the `party` namespace opens a connection to lending | The policy admits a namespace and not a single workload, so it only decides who can connect. Every business route still needs a valid bearer token, and the policy rule above grants this read to party-service's client alone. |
+| **D**oS / availability | The rule is missing in the cluster while party-service already asks | The call is dropped and the erasure is refused; nothing is erased. The rollout order therefore puts this policy before party-service. |
+
 ## 9f. The risk engine's loan-book read (ADR-0314 D4) — STRIDE supplement
 
 `GET /api/v1/lending/loan-book?asOf=` is a NEW inbound REST surface on a money-path service,

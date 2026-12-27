@@ -92,6 +92,7 @@ object ProductIrParser {
                 is Int, is Long -> BigDecimal.valueOf((v as Number).toLong())
                 else -> null
             }
+            if (d != null && rejectedOutOfRange(d, "$path/$key")) return null
             if (d == null || d.stripTrailingZeros().scale() > 0) {
                 problem("$path/$key", "expected an integer")
                 return null
@@ -117,6 +118,10 @@ object ProductIrParser {
                 if (required) problem("$path/$key", "required")
                 return null
             }
+            if (v is String && IrJson.isTooLong(v)) {
+                problem("$path/$key", "number out of range")
+                return null
+            }
             val d = when (v) {
                 is BigDecimal -> v
                 is Int, is Long -> BigDecimal.valueOf((v as Number).toLong())
@@ -127,12 +132,16 @@ object ProductIrParser {
                 problem("$path/$key", "expected a decimal (number or decimal string)")
                 return null
             }
+            if (rejectedOutOfRange(d, "$path/$key")) return null
             if (d.stripTrailingZeros().scale() > scale) {
                 problem("$path/$key", "more than $scale decimal places; the canonical scale is $scale")
                 return null
             }
             return d
         }
+
+        private fun rejectedOutOfRange(d: BigDecimal, path: String): Boolean =
+            IrJson.isOutOfRange(d).also { if (it) problem(path, "number out of range") }
 
         inline fun <reified E : Enum<E>> enum(
             o: Map<String, Any?>,

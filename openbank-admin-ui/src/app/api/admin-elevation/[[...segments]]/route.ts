@@ -2,7 +2,8 @@
 
 // BFF for legal-process-service AdminElevationResource (admin just-in-time legal elevation,
 // ADR-0397 D5 exception). Allow-list only, gated by legal:elevate (ADMIN):
-//   GET config   GET current   POST (request)   POST current/end   POST {id}/approve
+//   GET config   GET current   GET pending   POST (request)   POST current/end
+//   POST {id}/approve   POST {id}/reject
 // Same-origin check on POST, no-store, opaque errors. The reason/ticket body is forwarded as-is
 // and never logged. The service is the control: flag, human-admin check, TTL, scope and audit.
 

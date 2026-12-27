@@ -80,6 +80,9 @@ The original consumed SCA challenge replays only the same entity, initiator, ins
 and canonical frozen payload. A changed instruction with the same challenge receives HTTP 409
 before a new request or outbox event can be written.
 
+The initiator's consumed challenge may have the purpose `PAYMENT_INITIATION` or, when customer-edge binds the payee
+verification into the authentication (#15759), `APPROVAL`. Both must be completed, consumed and the initiator's own.
+
 ## Which resource types a new offer may name (ADR-0375 D5 + D6)
 
 `CAPABILITY_MATRIX` still lists `PAYMENT` and `STATEMENT`, and must: historical grants carry them

@@ -100,7 +100,7 @@ object RecordedPortfolio {
         }
         val amount = when (val a = posting["amount"]) {
             is BigDecimal -> a
-            is String -> a.toBigDecimalOrNull()
+            is String -> a.takeUnless(IrJson::isTooLong)?.toBigDecimalOrNull()
             else -> null
         }
         check(amount != null && amount.signum() > 0) { "$at.posting.amount must be a positive decimal" }

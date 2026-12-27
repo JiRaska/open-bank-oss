@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.42.8](https://github.com/JiRaska/open-bank-oss/compare/campaign-service-v0.42.7...campaign-service-v0.42.8) (2026-12-26)
+
+
+### Security
+
+* **libs:** bind approvals to the person and the full request ([#20413](https://github.com/JiRaska/open-bank-oss/issues/20413)) ([8641b08](https://github.com/JiRaska/open-bank-oss/commit/8641b08d78a296722cf81e1d5b033f04622445ce))
+
 ## [0.42.7](https://github.com/JiRaska/open-bank-oss/compare/campaign-service-v0.42.6...campaign-service-v0.42.7) (2026-12-23)
 
 

@@ -30,6 +30,8 @@ data class SendSwiftCommand(
     val remittanceInfo: String?,
     val chargeCode: String = "SHA",
     val priority: SwiftPriority = SwiftPriority.NORMAL,
+    /** Set only from a request made by customer-edge itself. */
+    val customerPartyId: UUID? = null,
 )
 
 interface SwiftUseCase {

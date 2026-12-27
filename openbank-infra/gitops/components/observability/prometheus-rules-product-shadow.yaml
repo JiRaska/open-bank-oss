@@ -6,6 +6,7 @@
 #   openbank_product_shadow_inputs_total{consumer}                     legacy decisions queued
 #   openbank_product_shadow_compared_total{consumer,product,rule_id}   decisions compared with the IR
 #   openbank_product_shadow_diverged_total{consumer,product,rule_id}   of those, the IR decided differently
+#   openbank_product_shadow_last_diverged_timestamp_seconds{consumer,product,rule_id} latest divergence time
 #   openbank_product_shadow_not_comparable_total{consumer,reason}      could not be compared, by reason
 #   openbank_product_shadow_retried_total{consumer,reason}             attempts to be made again (lending, which
 #                                                                      counts not_comparable at the final outcome only)
@@ -91,7 +92,12 @@ spec:
               an amount was). Nothing is broken. It means the evidence ADR-0352 §9 asks for is not accruing, so
               the time since the last divergence must not be read as agreement.
         - alert: ProductShadowDiverged
-          expr: sum by (consumer, product, rule_id) (increase(openbank_product_shadow_diverged_total[1h])) > 0
+          expr: |
+            sum by (consumer, product, rule_id) (increase(openbank_product_shadow_diverged_total[1h])) > 0
+            or
+            max by (consumer, product, rule_id) (
+              max_over_time(openbank_product_shadow_last_diverged_timestamp_seconds[1h])
+            ) > (time() - 3600)
           labels:
             severity: warning
           annotations:

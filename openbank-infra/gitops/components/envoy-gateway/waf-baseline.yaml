@@ -67,5 +67,10 @@ spec:
           - SecAction "id:900000,phase:1,nolog,pass,t:none,setvar:tx.blocking_paranoia_level=1"
           # The APIs use PUT, PATCH and DELETE, which CRS refuses by default.
           - 'SecAction "id:900200,phase:1,nolog,pass,t:none,setvar:''tx.allowed_methods=GET HEAD POST OPTIONS PUT PATCH DELETE''"'
+          # False positives measured on 2026-12-24 (docs/runbooks/edge-waf.md, "Tune out a false positive").
+          # admin-ui: Next.js names a chunk after its route, and "[id]" reads as a shell expression.
+          - 'SecRule REQUEST_FILENAME "@beginsWith /_next/static/" "id:10101,phase:1,t:none,nolog,pass,ctl:ruleRemoveTargetById=932130;REQUEST_FILENAME"'
+          # registry: image layers are uploaded as application/octet-stream, which CRS refuses by default.
+          - 'SecRule REQUEST_FILENAME "@rx ^/v2/[a-z0-9/._-]+/blobs/uploads/[a-zA-Z0-9-]*$" "id:10102,phase:1,t:none,nolog,pass,ctl:ruleRemoveById=920420"'
           - Include @crs-setup.conf
           - Include @owasp_crs/*.conf

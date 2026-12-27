@@ -4,6 +4,7 @@
 
 package com.openbank.libs.contact
 
+import kotlinx.coroutines.CancellationException
 import org.jboss.logging.Logger
 import java.time.Instant
 import java.time.ZoneId
@@ -59,6 +60,8 @@ class ContactPolicyGate(
         if (contactClass == ContactClass.SERVICE_EXEMPT) return ContactGateDecision.ALLOWED
         return try {
             evaluate(partyId, contactClass, consentScope, topic)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (ex: Exception) {
             log.warnf(
                 "contact gate state unavailable for %s/%s — failing closed: %s",

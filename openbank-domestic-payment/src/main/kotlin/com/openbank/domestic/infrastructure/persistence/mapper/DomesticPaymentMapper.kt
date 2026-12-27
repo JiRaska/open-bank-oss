@@ -12,9 +12,14 @@ import com.openbank.domestic.domain.model.DomesticTransferScope
 import com.openbank.domestic.domain.model.HoldDecision
 import com.openbank.domestic.domain.model.InitiationChannel
 import com.openbank.domestic.domain.model.InitiationOrigin
+import com.openbank.domestic.domain.model.PaymentInitiator
 import com.openbank.domestic.domain.model.RecordedFraudScore
 import com.openbank.domestic.infrastructure.persistence.entity.DomesticPaymentEntity
+import com.openbank.libs.domain.error.DomainException
+import com.openbank.libs.domain.error.ErrorCategory
+import com.openbank.libs.domain.error.PlatformErrorCode
 import com.openbank.libs.domain.money.Money
+import java.util.UUID
 
 fun DomesticPayment.toEntity() = DomesticPaymentEntity().also {
     it.paymentId = id
@@ -46,6 +51,8 @@ fun DomesticPayment.toEntity() = DomesticPaymentEntity().also {
     it.createdAt = createdAt
     it.updatedAt = updatedAt
     it.initiatedByPartyId = initiatedByPartyId
+    it.initiatedByAccount = initiator?.account
+    it.initiatorPersonId = initiator?.personId
     it.requestFingerprint = requestFingerprint
     it.customerSubmissionScope = customerSubmissionScope
     it.originalSubmissionKeyDigest = originalSubmissionKeyDigest
@@ -67,7 +74,28 @@ fun DomesticPayment.toEntity() = DomesticPaymentEntity().also {
     it.admissionFraudRuleVersion = admissionFraudScore?.ruleVersion
 }
 
-fun DomesticPaymentEntity.toDomain() = DomesticPayment(
+/**
+ * A stored payment row holds a value this service cannot read, for example a reject reason written
+ * to the database by hand. The data is at fault, not the caller (#20422), so libs-runtime's shared
+ * mapper answers 500 and not the 400 of a plain [IllegalArgumentException]. The caller gets a fixed
+ * text; the payment id and the stored value go to the log only.
+ */
+class UnreadableDomesticPaymentException(paymentId: UUID, cause: IllegalArgumentException) :
+    DomainException(
+        ErrorCategory.INTERNAL,
+        PlatformErrorCode.INTERNAL_ERROR,
+        clientMessage = "A stored payment cannot be read",
+        internalDetail = "Stored domestic payment $paymentId cannot be read: ${cause.message}",
+        cause = cause,
+    )
+
+fun DomesticPaymentEntity.toDomain(): DomesticPayment = try {
+    readDomain()
+} catch (ex: IllegalArgumentException) {
+    throw UnreadableDomesticPaymentException(paymentId, ex)
+}
+
+private fun DomesticPaymentEntity.readDomain() = DomesticPayment(
     id = paymentId,
     idempotencyKey = idempotencyKey,
     status = DomesticPaymentStatus.valueOf(status),
@@ -99,6 +127,7 @@ fun DomesticPaymentEntity.toDomain() = DomesticPayment(
     updatedAt = updatedAt,
     schemeDispatchedAt = schemeDispatchedAt,
     initiatedByPartyId = initiatedByPartyId,
+    initiator = initiatedByAccount?.let { PaymentInitiator(it, initiatorPersonId) },
     requestFingerprint = requestFingerprint,
     customerSubmissionScope = customerSubmissionScope,
     originalSubmissionKeyDigest = originalSubmissionKeyDigest,

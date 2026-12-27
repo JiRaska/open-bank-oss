@@ -1,0 +1,9 @@
+.main { max-width: 1200px; margin: 0 auto; padding: 1.5rem; }
+.scope { display: flex; flex-wrap: wrap; align-items: end; gap: 1rem; margin: 1.5rem 0; }
+.scope label { display: grid; gap: 0.4rem; min-width: 12rem; flex: 1; font-weight: 600; }
+.scope input { width: 100%; padding: 0.6rem; border: 1px solid var(--border); border-radius: 0.4rem; color: var(--text-primary); background: var(--surface); }
+.error { color: var(--danger); }
+.card { border: 1px solid var(--border); border-radius: 0.6rem; padding: 1rem; margin: 1rem 0; }
+.cardHeader, .outcomeHeader { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.75rem; align-items: baseline; }
+.cardHeader p, .outcome p { margin: 0.35rem 0; color: var(--text-secondary); overflow-wrap: anywhere; }
+.outcome { border-top: 1px solid var(--border); padding-top: 0.8rem; margin-top: 0.8rem; }
