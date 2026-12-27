@@ -174,7 +174,7 @@ class PartyErasureIT {
                 body("code", equalTo("CONFLICT"))
                 body("status", equalTo(409))
                 body("retryable", equalTo(false))
-                body("outcome", nullValue<String>())
+                body("outcome", nullValue())
             }
         }
         val untouched = "leaf_ledger_entry WHERE party_id = ? AND remaining_leaves = leaves"
