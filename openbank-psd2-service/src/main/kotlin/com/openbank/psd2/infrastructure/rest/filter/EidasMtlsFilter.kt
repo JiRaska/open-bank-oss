@@ -61,6 +61,7 @@ class EidasMtlsFilter(
 
         // From the verified TLS peer certificate only (#15016), never from a request header.
         val tppId = tppIdentity.tppId()
+        val tppName = tppIdentity.tppName()
 
         if (tppId.isNullOrBlank()) {
             log.warnf("No verified TPP certificate on path: %s", path.sanitizeForLog())
@@ -90,6 +91,7 @@ class EidasMtlsFilter(
                     certificateInvalid()
                 } else {
                     ctx.setProperty("tppId", tppId)
+                    ctx.setProperty("tppName", tppName ?: tppId)
                     null
                 }
             } catch (e: CircuitBreakerOpenException) {

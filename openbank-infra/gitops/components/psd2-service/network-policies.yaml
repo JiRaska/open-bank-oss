@@ -41,6 +41,13 @@ spec:
   ingress:
     - from:
         - podSelector: {}
+      ports:
+        - protocol: TCP
+          port: 8085
+        - protocol: TCP
+          port: 8107
+        - protocol: TCP
+          port: 8181
     - from:
         - namespaceSelector:
             matchLabels:
