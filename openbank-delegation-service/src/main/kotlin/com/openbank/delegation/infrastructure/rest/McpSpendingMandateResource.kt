@@ -4,6 +4,8 @@
 
 package com.openbank.delegation.infrastructure.rest
 
+import com.fasterxml.jackson.annotation.JsonSetter
+import com.fasterxml.jackson.annotation.Nulls
 import com.openbank.delegation.application.usecase.McpSpendingMandateService
 import com.openbank.delegation.application.usecase.McpSpendingMandateSpec
 import com.openbank.delegation.domain.model.MandatePayeePolicy
@@ -80,6 +82,7 @@ class McpSpendingMandateResource(
         val maxPerPeriod: BigDecimal? = null,
         val periodDays: Int? = null,
         val payeePolicy: MandatePayeePolicy?,
+        @param:JsonSetter(contentNulls = Nulls.FAIL)
         val listedPayeeIbans: List<String>? = null,
         val expiresAt: OffsetDateTime? = null,
         val scaChallengeId: UUID? = null,
