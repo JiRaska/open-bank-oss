@@ -16,7 +16,12 @@ import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.time.Clock
+import java.time.Duration
+import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * ADR-0179 consumer adoption: a customer whose party was merged away must be served the SURVIVING
@@ -41,12 +46,20 @@ class PartyMergeAdoptionTest {
 
     private fun livingParty(id: UUID) = """{"id":"$id","status":"ACTIVE","mergedIntoPartyId":null}"""
 
+    /** The resolver reads with its own time limit; the stubs below answer it like the plain read. */
+    private fun upstreamMock(): UpstreamClient = mockk<UpstreamClient>().also { client ->
+        every { client.get(any(), any(), RESOLVER_TIMEOUT_MS) } answers { client.get(firstArg(), secondArg<String>()) }
+    }
+
     private fun ok(body: String): Response = Response.ok(body).build()
+
+    private var now = Instant.parse("2026-01-15T10:00:00Z")
+    private val clock = mockk<Clock> { every { instant() } answers { now } }
 
     private fun resolverOver(upstream: UpstreamClient, enabled: Boolean = true) = PartyMergeResolver(
         upstream,
         ObjectMapper(),
-        Clock.systemUTC(),
+        clock,
         partyBase,
         enabled,
     )
@@ -74,7 +87,7 @@ class PartyMergeAdoptionTest {
     fun `a merged party id is proxied to the surviving party, not the retired one`() {
         val loser = UUID.randomUUID()
         val survivor = UUID.randomUUID()
-        val upstream = mockk<UpstreamClient>()
+        val upstream = upstreamMock()
         every { upstream.get("$partyBase/api/v1/parties/$loser", any()) } returns ok(mergedParty(loser, survivor))
         every { upstream.get("$partyBase/api/v1/parties/$survivor", any()) } returns ok(livingParty(survivor))
 
@@ -91,7 +104,7 @@ class PartyMergeAdoptionTest {
     @Test
     fun `an unmerged party id is passed through untouched`() {
         val party = UUID.randomUUID()
-        val upstream = mockk<UpstreamClient>()
+        val upstream = upstreamMock()
         every { upstream.get("$partyBase/api/v1/parties/$party", any()) } returns ok(livingParty(party))
 
         val response = edgeFor(upstream, party, resolverOver(upstream)).getProfile()
@@ -105,7 +118,7 @@ class PartyMergeAdoptionTest {
     fun `the kill switch restores verbatim claim behaviour`() {
         val loser = UUID.randomUUID()
         val survivor = UUID.randomUUID()
-        val upstream = mockk<UpstreamClient>()
+        val upstream = upstreamMock()
         every { upstream.get("$partyBase/api/v1/parties/$loser", any()) } returns ok(mergedParty(loser, survivor))
 
         edgeFor(upstream, loser, resolverOver(upstream, enabled = false)).getProfile()
@@ -121,7 +134,7 @@ class PartyMergeAdoptionTest {
         val a = UUID.randomUUID()
         val b = UUID.randomUUID()
         val c = UUID.randomUUID()
-        val upstream = mockk<UpstreamClient>()
+        val upstream = upstreamMock()
         every { upstream.get("$partyBase/api/v1/parties/$a", any()) } returns ok(mergedParty(a, b))
         every { upstream.get("$partyBase/api/v1/parties/$b", any()) } returns ok(mergedParty(b, c))
         every { upstream.get("$partyBase/api/v1/parties/$c", any()) } returns ok(livingParty(c))
@@ -133,7 +146,7 @@ class PartyMergeAdoptionTest {
     fun `a cyclic pointer terminates instead of spinning`() {
         val a = UUID.randomUUID()
         val b = UUID.randomUUID()
-        val upstream = mockk<UpstreamClient>()
+        val upstream = upstreamMock()
         every { upstream.get("$partyBase/api/v1/parties/$a", any()) } returns ok(mergedParty(a, b))
         every { upstream.get("$partyBase/api/v1/parties/$b", any()) } returns ok(mergedParty(b, a))
 
@@ -143,7 +156,7 @@ class PartyMergeAdoptionTest {
     @Test
     fun `an unreadable party fails open to the claimed id`() {
         val party = UUID.randomUUID()
-        val upstream = mockk<UpstreamClient>()
+        val upstream = upstreamMock()
         // UpstreamClient turns a transport failure into a 502 rather than throwing.
         every { upstream.get(any(), any()) } returns
             Response.status(502).entity("""{"error":"upstream unavailable"}""").build()
@@ -154,7 +167,7 @@ class PartyMergeAdoptionTest {
     @Test
     fun `a MERGED party with no pointer is not redirected anywhere`() {
         val party = UUID.randomUUID()
-        val upstream = mockk<UpstreamClient>()
+        val upstream = upstreamMock()
         every { upstream.get(any(), any()) } returns ok("""{"id":"$party","status":"MERGED"}""")
 
         assertThat(resolverOver(upstream).resolve(party)).isEqualTo(party)
@@ -164,7 +177,7 @@ class PartyMergeAdoptionTest {
     fun `a resolved merge is cached rather than re-read on every request`() {
         val loser = UUID.randomUUID()
         val survivor = UUID.randomUUID()
-        val upstream = mockk<UpstreamClient>()
+        val upstream = upstreamMock()
         every { upstream.get("$partyBase/api/v1/parties/$loser", any()) } returns ok(mergedParty(loser, survivor))
         every { upstream.get("$partyBase/api/v1/parties/$survivor", any()) } returns ok(livingParty(survivor))
         val resolver = resolverOver(upstream)
@@ -183,7 +196,7 @@ class PartyMergeAdoptionTest {
     fun `verified resolution answers a merged and an unmerged party`() {
         val loser = UUID.randomUUID()
         val survivor = UUID.randomUUID()
-        val upstream = mockk<UpstreamClient>()
+        val upstream = upstreamMock()
         every { upstream.get("$partyBase/api/v1/parties/$loser", any()) } returns ok(mergedParty(loser, survivor))
         every { upstream.get("$partyBase/api/v1/parties/$survivor", any()) } returns ok(livingParty(survivor))
 
@@ -203,11 +216,11 @@ class PartyMergeAdoptionTest {
             ok("""{"id":"$party","status":"MERGED","mergedIntoPartyId":"nope"}"""),
             ok(mergedParty(party, party)),
         ).forEach { answer ->
-            val upstream = mockk<UpstreamClient>()
+            val upstream = upstreamMock()
             every { upstream.get(any(), any()) } returns answer
             assertThat(resolverOver(upstream).resolveVerified(party)).describedAs("${answer.entity}").isNull()
         }
-        val throwing = mockk<UpstreamClient>()
+        val throwing = upstreamMock()
         every { throwing.get(any(), any()) } throws IllegalStateException("down")
         assertThat(resolverOver(throwing).resolveVerified(party)).isNull()
     }
@@ -216,7 +229,7 @@ class PartyMergeAdoptionTest {
     fun `a failure on the second hop is reported, not answered with the first`() {
         val loser = UUID.randomUUID()
         val survivor = UUID.randomUUID()
-        val upstream = mockk<UpstreamClient>()
+        val upstream = upstreamMock()
         every { upstream.get("$partyBase/api/v1/parties/$loser", any()) } returns ok(mergedParty(loser, survivor))
         every { upstream.get("$partyBase/api/v1/parties/$survivor", any()) } returns unavailable
 
@@ -228,7 +241,7 @@ class PartyMergeAdoptionTest {
     fun `a cache entry written by a failed read never serves the verified answer`() {
         val loser = UUID.randomUUID()
         val survivor = UUID.randomUUID()
-        val upstream = mockk<UpstreamClient>()
+        val upstream = upstreamMock()
         val resolver = resolverOver(upstream)
         every { upstream.get(any(), any()) } returns unavailable
 
@@ -250,12 +263,141 @@ class PartyMergeAdoptionTest {
     fun `with the kill switch off a merged party is unknown and an unmerged one is answered`() {
         val loser = UUID.randomUUID()
         val survivor = UUID.randomUUID()
-        val upstream = mockk<UpstreamClient>()
+        val upstream = upstreamMock()
         every { upstream.get("$partyBase/api/v1/parties/$loser", any()) } returns ok(mergedParty(loser, survivor))
         every { upstream.get("$partyBase/api/v1/parties/$survivor", any()) } returns ok(livingParty(survivor))
         val resolver = resolverOver(upstream, enabled = false)
 
         assertThat(resolver.resolveVerified(loser)).isNull()
         assertThat(resolver.resolveVerified(survivor)).isEqualTo(survivor)
+    }
+
+    // ── failed reads, parallel lookups and the time limit (#20396) ───────────
+
+    @Test
+    fun `a failed read is tried again after thirty seconds, whether it answered or threw`() {
+        val failures = listOf<() -> Response>({ unavailable }, { throw IllegalStateException("down") })
+        failures.forEach { failure ->
+            val loser = UUID.randomUUID()
+            val survivor = UUID.randomUUID()
+            val upstream = upstreamMock()
+            every { upstream.get(any(), any()) } answers { failure() }
+            val resolver = resolverOver(upstream)
+            assertThat(resolver.resolve(loser)).isEqualTo(loser)
+
+            every { upstream.get("$partyBase/api/v1/parties/$loser", any()) } returns ok(mergedParty(loser, survivor))
+            every { upstream.get("$partyBase/api/v1/parties/$survivor", any()) } returns ok(livingParty(survivor))
+            now += Duration.ofSeconds(29)
+            assertThat(resolver.resolve(loser)).isEqualTo(loser)
+            now += Duration.ofSeconds(1)
+            assertThat(resolver.resolve(loser)).isEqualTo(survivor)
+        }
+    }
+
+    @Test
+    fun `an unmerged answer is still kept for five minutes`() {
+        val party = UUID.randomUUID()
+        val upstream = upstreamMock()
+        every { upstream.get(any(), any()) } returns ok(livingParty(party))
+        val resolver = resolverOver(upstream)
+
+        resolver.resolve(party)
+        now += Duration.ofSeconds(299)
+        resolver.resolve(party)
+        verify(exactly = 1) { upstream.get(any(), any(), RESOLVER_TIMEOUT_MS) }
+        now += Duration.ofSeconds(1)
+        resolver.resolve(party)
+        verify(exactly = 2) { upstream.get(any(), any(), RESOLVER_TIMEOUT_MS) }
+    }
+
+    @Test
+    fun `a known merge survives failed reads, also at the second hop, and is not called verified`() {
+        val a = UUID.randomUUID()
+        val b = UUID.randomUUID()
+        val c = UUID.randomUUID()
+        val upstream = upstreamMock()
+        every { upstream.get("$partyBase/api/v1/parties/$a", any()) } returns ok(mergedParty(a, b))
+        every { upstream.get("$partyBase/api/v1/parties/$b", any()) } returns ok(mergedParty(b, c))
+        every { upstream.get("$partyBase/api/v1/parties/$c", any()) } returns ok(livingParty(c))
+        val resolver = resolverOver(upstream)
+        assertThat(resolver.resolve(a)).isEqualTo(c)
+
+        every { upstream.get("$partyBase/api/v1/parties/$b", any()) } returns unavailable
+        now += Duration.ofHours(1)
+        assertThat(resolver.resolve(a)).isEqualTo(c)
+        every { upstream.get("$partyBase/api/v1/parties/$a", any()) } returns unavailable
+        repeat(3) {
+            now += Duration.ofSeconds(30)
+            assertThat(resolver.resolve(a)).isEqualTo(c)
+        }
+        assertThat(resolver.resolveVerified(a)).isNull()
+
+        // A read that succeeds decides again.
+        every { upstream.get("$partyBase/api/v1/parties/$a", any()) } returns ok(livingParty(a))
+        now += Duration.ofSeconds(30)
+        assertThat(resolver.resolve(a)).isEqualTo(a)
+    }
+
+    @Test
+    fun `a failed walk that got further replaces the end an earlier failed walk reached`() {
+        val failures = listOf<() -> Response>({ unavailable }, { throw IllegalStateException("down") })
+        failures.forEach { failure ->
+            val a = UUID.randomUUID()
+            val b = UUID.randomUUID()
+            val c = UUID.randomUUID()
+            val upstream = upstreamMock()
+            every { upstream.get("$partyBase/api/v1/parties/$a", any()) } returns ok(mergedParty(a, b))
+            every { upstream.get("$partyBase/api/v1/parties/$b", any()) } answers { failure() }
+            every { upstream.get("$partyBase/api/v1/parties/$c", any()) } answers { failure() }
+            val resolver = resolverOver(upstream)
+            assertThat(resolver.resolve(a)).isEqualTo(b)
+
+            every { upstream.get("$partyBase/api/v1/parties/$b", any()) } returns ok(mergedParty(b, c))
+            now += Duration.ofSeconds(30)
+            assertThat(resolver.resolve(a)).isEqualTo(c)
+            assertThat(resolver.resolveVerified(a)).isNull()
+
+            // Stopping earlier again does not take the further end back.
+            every { upstream.get("$partyBase/api/v1/parties/$b", any()) } answers { failure() }
+            now += Duration.ofSeconds(30)
+            assertThat(resolver.resolve(a)).isEqualTo(c)
+        }
+    }
+
+    @Test
+    fun `parallel lookups of one party share one read`() {
+        val party = UUID.randomUUID()
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val upstream = upstreamMock()
+        every { upstream.get(any(), any()) } answers {
+            started.countDown()
+            release.await(10, TimeUnit.SECONDS)
+            ok(livingParty(party))
+        }
+        val resolver = resolverOver(upstream)
+        val pool = Executors.newFixedThreadPool(4)
+        try {
+            val first = pool.submit<UUID?> { resolver.resolve(party) }
+            assertThat(started.await(10, TimeUnit.SECONDS)).isTrue()
+            val arrived = CountDownLatch(3)
+            val rest = (1..3).map { n ->
+                pool.submit<UUID?> {
+                    arrived.countDown()
+                    if (n == 1) resolver.resolveVerified(party) else resolver.resolve(party)
+                }
+            }
+            assertThat(arrived.await(10, TimeUnit.SECONDS)).isTrue()
+            Thread.sleep(200) // lets the three reach the running walk
+            release.countDown()
+            assertThat((rest + first).map { it.get(10, TimeUnit.SECONDS) }).containsOnly(party)
+        } finally {
+            pool.shutdownNow()
+        }
+        verify(exactly = 1) { upstream.get(any(), any(), RESOLVER_TIMEOUT_MS) }
+    }
+
+    private companion object {
+        const val RESOLVER_TIMEOUT_MS = 2000L
     }
 }

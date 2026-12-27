@@ -7,6 +7,8 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.domestic.application.port.out.CustomerNotificationPort
 import io.smallrye.reactive.messaging.kafka.Record
 import jakarta.enterprise.context.ApplicationScoped
+import kotlinx.coroutines.future.await
+import kotlinx.coroutines.withTimeoutOrNull
 import org.eclipse.microprofile.reactive.messaging.Channel
 import org.eclipse.microprofile.reactive.messaging.Emitter
 import java.math.BigDecimal
@@ -26,13 +28,14 @@ import java.util.UUID
  * back synchronously from an event consumer. The account owner also has to be RESOLVED
  * (`AccountLookupPort.findPartyByAccountId`), which is I/O and cannot live in a pure event mapper.
  *
- * The cost is stated rather than hidden: a failed emit means the customer is not told, while the
- * rejection stands. That asymmetry is the right way round — a notification hiccup must never
- * disturb a payment verdict — but this path is best-effort, and #8432 records that a durable
- * version needs `amount`/`currency`/`ownerPartyId` added to the status-changed event first.
+ * The cost is stated rather than hidden: a failed emit leaves the rejection standing and the customer
+ * not told yet; the notice run repeats it for a limited time.
+ * That asymmetry is the right way round — a notification hiccup must never disturb a payment
+ * verdict — but this path is best-effort, and #8432 records that a durable version needs
+ * `amount`/`currency`/`ownerPartyId` added to the status-changed event first.
  *
  * Envelope shape mirrors notification-service's `NotificationRequest`:
- * `{ partyId, channel, template, recipient, variables }`.
+ * `{ partyId, channel, template, recipient, variables, deduplicationKey }`.
  */
 @ApplicationScoped
 class KafkaCustomerNotificationPublisher(
@@ -40,7 +43,13 @@ class KafkaCustomerNotificationPublisher(
     @Channel("notification-requests-out") private val emitter: Emitter<Record<String, String>>,
 ) : CustomerNotificationPort {
 
-    override suspend fun notifyPaymentFailed(partyId: UUID, amount: BigDecimal, currency: String, reason: String) {
+    override suspend fun notifyPaymentFailed(
+        paymentId: UUID,
+        partyId: UUID,
+        amount: BigDecimal,
+        currency: String,
+        reason: String,
+    ) {
         val request = mapOf(
             "partyId" to partyId.toString(),
             "channel" to "PUSH",
@@ -52,8 +61,19 @@ class KafkaCustomerNotificationPublisher(
                 "currency" to currency,
                 "reason" to reason,
             ),
+            // A send that timed out here may still arrive, and is then repeated by the notice run.
+            "deduplicationKey" to paymentId.toString(),
         )
         // Keyed by party so a customer's notifications keep their order on one partition.
-        emitter.send(Record.of(partyId.toString(), objectMapper.writeValueAsString(request)))
+        val record = Record.of(partyId.toString(), objectMapper.writeValueAsString(request))
+        withTimeoutOrNull(SEND_TIMEOUT_MS) {
+            emitter.send(record).await()
+            true
+        } ?: error("The notice of payment $paymentId was not acknowledged in time")
+    }
+
+    private companion object {
+        /** Shorter than the producer's own two minutes: a payment's rejection must not wait that long for a notice. */
+        const val SEND_TIMEOUT_MS = 10_000L
     }
 }

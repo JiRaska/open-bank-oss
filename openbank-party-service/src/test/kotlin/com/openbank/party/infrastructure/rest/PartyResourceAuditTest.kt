@@ -85,7 +85,7 @@ class PartyResourceAuditTest {
         val res = resource(events)
         coEvery { res.partyUseCase.eraseParty(ErasePartyCommand(partyId)) } returns setOf(partyId)
 
-        res.eraseParty(partyId)
+        res.eraseParty(partyId, null)
 
         assertThat(events).singleElement().satisfies({ e ->
             assertThat(e.operation).isEqualTo("party.erase")

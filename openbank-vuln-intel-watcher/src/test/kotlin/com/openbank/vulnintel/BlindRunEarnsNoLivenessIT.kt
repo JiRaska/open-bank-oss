@@ -8,7 +8,6 @@ import com.openbank.libs.llm.LlmGatewayPort
 import com.openbank.libs.observability.WorkflowLivenessMetrics
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.vulnintel.application.port.DraftTicketPolicyPort
-import com.openbank.vulnintel.application.port.TriageIssuePort
 import com.openbank.vulnintel.infrastructure.schedule.VulnIntelRunner
 import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.test.common.QuarkusTestResource
@@ -27,7 +26,7 @@ import org.junit.jupiter.api.Test
 /**
  * A run that could not SEE the inventory must not record liveness success. Its own profile so the
  * application — and therefore the liveness gauge — is fresh: `success_recorded` must still be 0
- * after a completed run against a Prometheus answering 503, and after one against an empty inventory.
+ * after a completed run without a findings file, and after one against an empty inventory.
  *
  * Falsified by hand: making VulnIntelRunResult.livenessEarned return `skippedReason == null`
  * (dropping the blind clause) turns this test red.
@@ -46,24 +45,22 @@ class BlindRunEarnsNoLivenessIT {
 
     @Test
     @TestSecurity(user = "operator", roles = ["ROLE_OPERATOR"])
-    fun `a run against an unreachable or empty inventory files nothing and records no liveness`() {
-        val issues = RecordingIssues()
+    fun `a run against a missing or empty inventory records nothing and records no liveness`() {
         QuarkusMock.installMockForType(FakeGateway(), LlmGatewayPort::class.java)
-        QuarkusMock.installMockForType(issues, TriageIssuePort::class.java)
         QuarkusMock.installMockForType(FixedPolicy(), DraftTicketPolicyPort::class.java)
         StubUpstreams.fetches.clear()
 
-        StubUpstreams.prometheusUp = false
+        StubUpstreams.unpublish()
         given().post("/api/v1/vuln-intel-watcher/run").then().statusCode(200)
             .body("blindReason", notNullValue()).body("livenessEarned", equalTo(false))
 
-        StubUpstreams.prometheusUp = true
-        StubUpstreams.series.clear()
+        StubUpstreams.publish()
         given().post("/api/v1/vuln-intel-watcher/run").then().statusCode(200)
             .body("blindReason", notNullValue()).body("livenessEarned", equalTo(false))
 
-        assertThat(issues.calls).isEmpty()
         assertThat(StubUpstreams.fetches).isEmpty()
+        given().get("/api/v1/vuln-intel-watcher/findings").then().statusCode(200)
+            .body("lastRun.outcome", equalTo("DEGRADED")).body("lastRun.reason", notNullValue())
         val gauge = registry.find(WorkflowLivenessMetrics.SUCCESS_RECORDED)
             .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, VulnIntelRunner.WORKFLOW).gauge()
         assertThat(gauge).isNotNull

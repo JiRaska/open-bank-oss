@@ -58,6 +58,9 @@ enum class VopRateLimitOutcome {
     /** Over the limit; rejected with 429. Sustained non-zero is enumeration pressure. */
     THROTTLED,
 
+    /** The limit shared by all calls of the customer edge is reached; rejected with 429. */
+    EDGE_TOTAL_THROTTLED,
+
     /** The Valkey window was unreachable, so the request was rejected fail-closed. */
     STORE_UNAVAILABLE,
 }

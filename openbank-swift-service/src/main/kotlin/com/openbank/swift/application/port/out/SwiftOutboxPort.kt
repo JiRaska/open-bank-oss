@@ -19,4 +19,7 @@ interface SwiftOutboxRepository : OutboxRepository {
      * are inherited from [OutboxRepository].
      */
     suspend fun persistInTransaction(message: SwiftOutboxMessage)
+
+    /** Rows that ran out of retries. [countProcessable] leaves them out. */
+    suspend fun countDead(): Long
 }

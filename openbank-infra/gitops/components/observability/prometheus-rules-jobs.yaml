@@ -23,54 +23,65 @@ spec:
   groups:
     - name: openbank.platform.jobs
       rules:
-        # Newest Job per CronJob: join kube_job_created to its owner, take the max
-        # creation time per (namespace, cronjob), keep the Job that equals it.
-        - record: openbank:cronjob_latest_job_created
+        # Newest FINISHED Job per CronJob. A Job that is still running is not evidence either
+        # way: with "newest created", the alert resolved every time the next run started and
+        # fired again when it failed, one notification per run.
+        - record: openbank:cronjob_latest_finished_job_created
           expr: |
             max by (namespace, owner_name) (
               kube_job_created{job="kube-state-metrics"}
               * on (namespace, job_name) group_left (owner_name)
               kube_job_owner{job="kube-state-metrics", owner_kind="CronJob"}
+              and on (namespace, job_name)
+              (
+                kube_job_failed{job="kube-state-metrics", condition="true"} == 1
+                or
+                kube_job_complete{job="kube-state-metrics", condition="true"} == 1
+              )
             )
+        # One alert per CronJob (no job_name label), so consecutive failures are one ongoing alert.
+        # `kube_job_failed{condition="true"}` is the terminal verdict: a Job that failed one pod and
+        # then completed on the retry never gets it.
+        # journey-* CronJobs in observability are NOT covered here: prometheus-rules-journey.yaml
+        # owns them (JourneyRunFailed / JourneyFailing), and both rules notified for one failure.
         - alert: CronJobLatestRunFailed
           expr: |
-            (
-              (kube_job_status_failed{job="kube-state-metrics"} > 0)
+            max by (namespace, owner_name) (
+              (kube_job_failed{job="kube-state-metrics", condition="true"} == 1)
               * on (namespace, job_name) group_left (owner_name)
               kube_job_owner{job="kube-state-metrics", owner_kind="CronJob"}
-            )
-            and on (namespace, job_name)
-            (
+              and on (namespace, job_name)
               (
-                kube_job_created{job="kube-state-metrics"}
-                * on (namespace, job_name) group_left (owner_name)
-                kube_job_owner{job="kube-state-metrics", owner_kind="CronJob"}
+                (
+                  kube_job_created{job="kube-state-metrics"}
+                  * on (namespace, job_name) group_left (owner_name)
+                  kube_job_owner{job="kube-state-metrics", owner_kind="CronJob"}
+                )
+                == on (namespace, owner_name) group_left ()
+                openbank:cronjob_latest_finished_job_created
               )
-              == on (namespace, owner_name) group_left ()
-              openbank:cronjob_latest_job_created
             )
-            # A Job that exhausted retries on one pod and then SUCCEEDED on the next carries
-            # status.failed>=1 AND status.succeeded=1 and is Complete: the CronJob did its work
-            # (measured 2026-12-01: infra-vuln-scanner-29934855, failed=1 succeeded=1, Complete,
-            # lastSuccessfulTime 02:29Z, alert still lit for 8h). "The latest run failed" must
-            # mean the run did not complete.
-            unless on (namespace, job_name)
-            (kube_job_status_succeeded{job="kube-state-metrics"} > 0)
             unless on (namespace, owner_name)
             label_replace(
               kube_cronjob_annotations{job="kube-state-metrics", annotation_openbank_tech_failure_is_finding="true"},
               "owner_name", "$1", "cronjob", "(.*)"
             )
+            unless on (namespace, owner_name)
+            label_replace(
+              kube_cronjob_annotations{job="kube-state-metrics", namespace="observability", cronjob=~"journey-.*"},
+              "owner_name", "$1", "cronjob", "(.*)"
+            )
           for: 10m
+          keep_firing_for: 30m
           labels:
             severity: warning
             team: platform
           annotations:
             summary: "CronJob {{ $labels.namespace }}/{{ $labels.owner_name }}: latest run failed"
             description: >-
-              The most recent Job of this CronJob ({{ $labels.job_name }}) failed and no newer
-              run exists yet. Resolves on the next successful run. Read the pod:
-              kubectl -n {{ $labels.namespace }} logs job/{{ $labels.job_name }} --all-containers
+              The most recent finished Job of this CronJob failed. Resolves after a successful run.
+              kubectl -n {{ $labels.namespace }} get jobs --sort-by=.status.startTime, then
+              kubectl -n {{ $labels.namespace }} logs job/<newest failed> --all-containers
         - alert: JobFailed
           expr: |
             kube_job_status_failed{job="kube-state-metrics"} > 0

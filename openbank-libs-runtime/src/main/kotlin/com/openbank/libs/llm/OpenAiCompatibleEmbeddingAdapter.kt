@@ -77,7 +77,7 @@ class OpenAiCompatibleEmbeddingAdapter(
             metrics.recordCall(
                 model,
                 LlmCallMetricsPort.OUTCOME_SUCCESS,
-                parsed.usage?.promptTokens ?: 0,
+                parsed.usage?.promptTokens ?: LlmCallMetricsPort.TOKENS_UNKNOWN,
                 0,
                 System.nanoTime() - startedAt,
             )
@@ -135,4 +135,4 @@ internal data class EmbeddingDatum(
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
-internal data class EmbeddingUsage(@JsonProperty("prompt_tokens") val promptTokens: Int = 0)
+internal data class EmbeddingUsage(@JsonProperty("prompt_tokens") val promptTokens: Int? = null)

@@ -12,7 +12,7 @@ import kotlin.coroutines.cancellation.CancellationException
 /**
  * Shared outbox **backlog** gauge (ADR-0049 consolidation; ADR-0077 / ADR-0079 metrics).
  *
- * Publishes the per-service outbox backlog (PENDING + FAILED rows) as the
+ * Publishes the per-service outbox backlog ([OutboxRepository.countProcessable]) as the
  * `openbank.outbox.backlog` gauge tagged `service=<name>`. A rising backlog means the
  * service's domain events are stuck on their way to Kafka.
  *
@@ -64,7 +64,7 @@ abstract class AbstractOutboxBacklogGauge {
     /** The `service` tag value for the gauge (the short service name, e.g. `"party"`). */
     protected abstract val service: String
 
-    /** Current outbox backlog (PENDING + FAILED). Implemented by querying the service's repository. */
+    /** Current outbox backlog. Implemented by querying the service's repository. */
     protected abstract suspend fun currentBacklog(): Long
 
     /**

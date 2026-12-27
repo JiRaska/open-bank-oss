@@ -16,8 +16,17 @@ import com.openbank.psd2.domain.model.PaymentProduct
 import com.openbank.psd2.domain.model.PaymentStatus
 import java.time.LocalDate
 
-data class GetAccountsQuery(val consentId: String, val tppId: String)
-data class GetBalancesQuery(val consentId: String, val tppId: String, val accountId: String)
+/**
+ * `psuPresent`: the TPP states that the PSU is asking right now (Berlin Group `PSU-IP-Address`). Such an
+ * access is recorded but does not use up the four a day of RTS (EU) 2018/389 Art. 36(5)(b).
+ */
+data class GetAccountsQuery(val consentId: String, val tppId: String, val psuPresent: Boolean = false)
+data class GetBalancesQuery(
+    val consentId: String,
+    val tppId: String,
+    val accountId: String,
+    val psuPresent: Boolean = false,
+)
 data class GetTransactionsQuery(
     val consentId: String,
     val tppId: String,
@@ -27,6 +36,7 @@ data class GetTransactionsQuery(
     val bookingStatus: BookingStatus,
     val limit: Int = 50,
     val afterCursor: String? = null,
+    val psuPresent: Boolean = false,
 )
 
 data class CreateConsentCommand(
@@ -53,11 +63,18 @@ data class GetPaymentStatusQuery(val paymentId: String, val tppId: String, val p
 
 interface AccountInformationUseCase {
     suspend fun getAccounts(query: GetAccountsQuery): List<ObAccount>
-    suspend fun getBalances(query: GetBalancesQuery): List<ObBalance>
+    suspend fun getBalances(query: GetBalancesQuery): AccountBalances
     suspend fun getTransactions(query: GetTransactionsQuery): TransactionPage
 }
 
-data class TransactionPage(val booked: List<ObTransaction>, val pending: List<ObTransaction>, val nextCursor: String?)
+data class AccountBalances(val iban: String, val balances: List<ObBalance>)
+
+data class TransactionPage(
+    val iban: String,
+    val booked: List<ObTransaction>,
+    val pending: List<ObTransaction>,
+    val nextCursor: String?,
+)
 
 interface ConsentManagementUseCase {
     suspend fun createConsent(command: CreateConsentCommand): ObConsentResponse

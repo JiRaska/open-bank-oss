@@ -95,6 +95,8 @@ class ScaPactFolderProviderVerificationTest {
         val PENSION_PARTY_ID: UUID = UUID.fromString("7e5a0002-0000-4000-8000-000000000335")
         const val PENSION_PAYLOAD_SHA256 = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
         const val PENSION_APPROVAL_REQUEST_ID = "pension-exit:$PENSION_PAYLOAD_SHA256"
+        private const val BOUND_CONSENT = "psd2-consent:77777777-7777-7777-7777-777777777777"
+        private val BOUND_CONSENT_CHALLENGE_ID = UUID.fromString("99999999-9999-9999-9999-9999999915a6")
         private val CHALLENGE_ID = UUID.fromString("99999999-9999-9999-9999-999999999999")
         private val PARTY_ID = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
         private val DELEGATION_CHALLENGE_ID = UUID.fromString("d1e2f3a4-b5c6-4d7e-8f90-1a2b3c4d5e6f")
@@ -170,8 +172,15 @@ class ScaPactFolderProviderVerificationTest {
         if (context?.interaction?.providerStates?.any { it.name == StatutoryApprovalPactFixture.STATE } == true) {
             testIdentityAssociation.setTestIdentity(StatutoryApprovalPactFixture.identity)
         }
+        if (context?.interaction?.providerStates?.any { it.name in Psd2ConsentApprovalPactFixture.STATES } == true) {
+            testIdentityAssociation.setTestIdentity(Psd2ConsentApprovalPactFixture.identity)
+        }
         context?.verifyInteraction()
     }
+
+    /** Nothing to seed: no fixture uses the id the pact asks for. */
+    @State("no SCA challenge exists for the id")
+    fun stateNoChallengeForId() = Unit
 
     @State("a PENDING SCA challenge exists")
     fun statePendingChallengeExists() = runOnVertxContext {
@@ -185,6 +194,33 @@ class ScaPactFolderProviderVerificationTest {
                 status = ScaStatus.PENDING,
                 expiresAt = OffsetDateTime.now().plusMinutes(5),
                 createdAt = OffsetDateTime.now(),
+            ),
+        )
+        Unit
+    }
+
+    /** #15016: consent-service activates a third-party consent only against the id the PSU signed. */
+    @State("a COMPLETED SCA challenge signed for a third-party consent exists")
+    fun stateBoundConsentChallengeExists() = runOnVertxContext {
+        challengeRepo.save(
+            ScaChallenge(
+                id = BOUND_CONSENT_CHALLENGE_ID,
+                version = challengeRepo.findById(BOUND_CONSENT_CHALLENGE_ID)?.version ?: 0,
+                partyId = PARTY_ID,
+                purpose = ScaPurpose.CONSENT_GRANT,
+                method = ScaMethod.PUSH_NOTIFICATION,
+                status = ScaStatus.COMPLETED,
+                expiresAt = OffsetDateTime.now().plusMinutes(5),
+                createdAt = OffsetDateTime.now(),
+                completedAt = OffsetDateTime.now(),
+                dynamicLinkingData = DynamicLinkingData(
+                    amount = null,
+                    currency = null,
+                    creditorIban = null,
+                    creditorName = null,
+                    reference = BOUND_CONSENT,
+                    approvalRequestId = BOUND_CONSENT,
+                ),
             ),
         )
         Unit
@@ -245,6 +281,24 @@ class ScaPactFolderProviderVerificationTest {
                 createdAt = OffsetDateTime.now(),
             ),
         )
+        Unit
+    }
+
+    /** #15016: psd2-service's consent approvals; see [Psd2ConsentApprovalPactFixture]. */
+    @State(Psd2ConsentApprovalPactFixture.INITIATE_STATE)
+    fun statePsd2MayAskForApproval() = Unit
+
+    @State(Psd2ConsentApprovalPactFixture.COMPLETED_STATE)
+    fun statePsuApprovedConsent() = runOnVertxContext {
+        val version = challengeRepo.findById(Psd2ConsentApprovalPactFixture.completedId)?.version ?: 0
+        challengeRepo.save(Psd2ConsentApprovalPactFixture.completed(version))
+        Unit
+    }
+
+    @State(Psd2ConsentApprovalPactFixture.PENDING_STATE)
+    fun statePsuHasNotDecided() = runOnVertxContext {
+        val version = challengeRepo.findById(Psd2ConsentApprovalPactFixture.pendingId)?.version ?: 0
+        challengeRepo.save(Psd2ConsentApprovalPactFixture.pending(version))
         Unit
     }
 

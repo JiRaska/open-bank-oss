@@ -178,7 +178,7 @@ describe('FATCA', () => {
       if (path.endsWith('/lines')) {
         return { status: 200, body: { lines: [{ holder_name: 'John Doe', party_ref: 'p1', account_ref: 'acc1', residency_country: 'US', tin: null, currency: 'USD', period_end_balance: '1200.00', interest_credited: '12.00' }] } }
       }
-      return { status: 200, body: [] }
+      return { status: 200, body: { data: [], pagination: { hasNextPage: false } } }
     })
 
     const report = await generateReport('fatca-report', '2025', client, CONFIG, NOW)
@@ -189,6 +189,24 @@ describe('FATCA', () => {
     expect(cell(report, 'FATCA-01', 'l001', 'balance')).toMatchObject({ value: 1200, currency: 'USD' })
     // A US person with no TIN on file is a reportable gap, not a blank.
     expect(cell(report, 'FATCA-01', 'l001', 'tin').isDataGap).toBe(true)
+  })
+
+  it('reads the latest existing revision from the paged history and assembles nothing', async () => {
+    const row = (id: string, revision: number, period = '2025') => ({ id, revision, period, catalogueId: 'cz-tax-information-exchange',
+      returnCode: 'FATCA', entityId: 'company', status: 'APPROVED', contentHash: id, dueDate: '2026-06-30', datapoints: {} })
+    const client = fakeClient((_m, _s, path, query) => {
+      if (path.endsWith('/lines')) return { status: 200, body: { lines: [] } }
+      expect(query).toMatchObject({ catalogueId: 'cz-tax-information-exchange', returnCode: 'FATCA', entityId: 'company' })
+      return { status: 200, body: { data: [row('old', 1), row('new', 2), row('other-year', 9, '2024')], pagination: { hasNextPage: false } } }
+    })
+
+    const report = await generateReport('fatca-report', '2025', client, CONFIG, NOW)
+
+    expect(cell(report, 'FATCA-00', 'r0020').text).toBe('new')
+    expect(client.calls).toEqual([
+      'GET tax-reporting-service/api/v1/statutory-returns/history',
+      'GET tax-reporting-service/api/v1/statutory-returns/new/lines',
+    ])
   })
 })
 

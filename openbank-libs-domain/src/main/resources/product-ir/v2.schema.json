@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://openbank.example/schemas/product-ir/v2.schema.json",
   "title": "OpenBank Product IR v2",
-  "description": "ADR-0352 product IR v2 (deposit products; v1 plus interest.capitalisationRounding, interest.finalResidue and fees[].floor, issue 14210) under the ADR-0258 trusted profile: additionalProperties false everywhere, closed enums, local $ref only, no scripts. Hard run limits (ADR-0352 section 2) are stated here as maxItems/maximum and repeated in com.openbank.libs.product.ir.IrLimits: maxInstructionsPerEvaluation = 64 (held by the interpreter at runtime), tiers <= 16, fees <= 32, predicate depth <= 8 and operands per and/or <= 8 (the schema's $ref recursion is bounded by the parser), rules per hook <= 32, notify variables <= 16, ruleId <= 64 chars, termMonths <= 600, window days <= 3660. Decimals are authored as JSON numbers or decimal strings; a rate or fraction carries at most 10 decimal places and an amount or threshold at most 4 (their canonical scales). ruleId is an explicit identifier, unique within the revision, never an index.",
+  "description": "ADR-0352 product IR v2 (deposit products; v1 plus interest.capitalisationRounding, interest.finalResidue and fees[].floor, issue 14210; and the loan repayment section, issue 20317) under the ADR-0258 trusted profile: additionalProperties false everywhere, closed enums, local $ref only, no scripts. Hard run limits (ADR-0352 section 2) are stated here as maxItems/maximum and repeated in com.openbank.libs.product.ir.IrLimits: maxInstructionsPerEvaluation = 64 (held by the interpreter at runtime), tiers <= 16, fees <= 32, predicate depth <= 8 and operands per and/or <= 8 (the schema's $ref recursion is bounded by the parser), rules per hook <= 32, notify variables <= 16, ruleId <= 64 chars, termMonths <= 600, window days <= 3660. Decimals are authored as JSON numbers or decimal strings; a rate or fraction carries at most 10 decimal places and an amount or threshold at most 4 (their canonical scales). ruleId is an explicit identifier, unique within the revision, never an index.",
   "type": "object",
   "additionalProperties": false,
   "required": ["irVersion", "productCode", "currency", "hooks"],
@@ -13,6 +13,7 @@
     "interest": { "$ref": "#/$defs/interest" },
     "fees": { "type": "array", "maxItems": 32, "items": { "$ref": "#/$defs/fee" } },
     "termDeposit": { "$ref": "#/$defs/termDeposit" },
+    "repayment": { "$ref": "#/$defs/repayment" },
     "hooks": { "$ref": "#/$defs/hooks" }
   },
   "$defs": {
@@ -188,6 +189,18 @@
         }
       }
     },
+    "repayment": {
+      "description": "IR v2, loans only. ALLOCATE_REPAYMENT on prePosting splits an incoming repayment over what is due, component by component in list order. A component left out is never paid; an amount beyond the listed due components is rejected (REPAYMENT_EXCEEDS_DUE). The parser additionally requires exactly one unconditional ALLOCATE_REPAYMENT rule and no interest, fees or termDeposit section.",
+      "type": "object", "additionalProperties": false,
+      "required": ["ruleId", "allocationOrder"],
+      "properties": {
+        "ruleId": { "$ref": "#/$defs/ruleId" },
+        "allocationOrder": {
+          "type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": true,
+          "items": { "type": "string", "enum": ["FEES", "PENALTY", "INTEREST", "PRINCIPAL"] }
+        }
+      }
+    },
     "termDeposit": {
       "type": "object", "additionalProperties": false,
       "required": ["ruleId", "termMonths", "maturityAction"],
@@ -226,7 +239,7 @@
         {
           "type": "object", "additionalProperties": false,
           "required": ["type"],
-          "properties": { "type": { "type": "string", "enum": ["ACCRUE_INTEREST", "CAPITALISE_INTEREST", "MATURE", "EARLY_WITHDRAWAL_PENALTY"] } }
+          "properties": { "type": { "type": "string", "enum": ["ACCRUE_INTEREST", "CAPITALISE_INTEREST", "MATURE", "EARLY_WITHDRAWAL_PENALTY", "ALLOCATE_REPAYMENT"] } }
         },
         {
           "type": "object", "additionalProperties": false,

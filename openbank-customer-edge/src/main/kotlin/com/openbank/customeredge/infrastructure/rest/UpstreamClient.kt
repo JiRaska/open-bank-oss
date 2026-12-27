@@ -585,15 +585,29 @@ class UpstreamClient {
         body: String,
         idempotencyKey: String?,
         keepRetryAfter: Boolean = false,
+        timeoutMs: Long = requestTimeoutMs,
     ): Response {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.coerceIn(1, requestTimeoutMs))
+        // Only a shortened call makes the token fetch share its budget; every other call keeps its own.
+        val token = if (timeoutMs < requestTimeoutMs) serviceToken(deadline) else serviceToken()
         val request = upstreamRequest()
             .uri(uri)
-            .header("Authorization", "Bearer ${serviceToken()}")
+            .header("Authorization", "Bearer $token")
             .header(PARTY_HEADER, partyId)
             .header("Content-Type", "application/json")
             .header("Accept", "application/json")
             .header("Idempotency-Key", idempotencyKey?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString())
-            .timeout(Duration.ofMillis(requestTimeoutMs))
+            .timeout(
+                Duration.ofMillis(
+                    if (timeoutMs <
+                        requestTimeoutMs
+                    ) {
+                        remainingMillis(deadline)
+                    } else {
+                        requestTimeoutMs
+                    },
+                ),
+            )
             .POST(HttpRequest.BodyPublishers.ofString(body)).build()
         val r = http.send(request, HttpResponse.BodyHandlers.ofString())
         if (!keepRetryAfter) return jsonResponse(r)
@@ -603,6 +617,15 @@ class UpstreamClient {
 
     fun post(url: String, partyId: String, body: String, idempotencyKey: String? = null): Response = try {
         post(validatedUri(url), partyId, body, idempotencyKey)
+    } catch (e: Exception) {
+        Log.error("upstream call to $url failed: ${e::class.qualifiedName}: ${e.message}", e)
+        Response.status(502).entity("""{"error":"upstream unavailable"}""")
+            .type(MediaType.APPLICATION_JSON).build()
+    }
+
+    /** [post] with its own total budget, for a check the customer waits on before they can pay. */
+    fun postWithin(url: String, partyId: String, body: String, timeoutMs: Long): Response = try {
+        post(validatedUri(url), partyId, body, null, timeoutMs = timeoutMs)
     } catch (e: Exception) {
         Log.error("upstream call to $url failed: ${e::class.qualifiedName}: ${e.message}", e)
         Response.status(502).entity("""{"error":"upstream unavailable"}""")

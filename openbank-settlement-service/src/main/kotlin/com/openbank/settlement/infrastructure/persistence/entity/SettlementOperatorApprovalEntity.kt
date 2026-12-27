@@ -32,6 +32,10 @@ class SettlementOperatorApprovalEntity : PanacheEntityBase() {
     @Column(name = "maker_id", nullable = false)
     lateinit var makerId: String
 
+    /** The verified person behind [makerId]; `null` when the token named none. */
+    @Column(name = "maker_person_id")
+    var makerPersonId: String? = null
+
     @Enumerated(EnumType.STRING)
     @Column(name = "maker_actor_kind", nullable = false)
     var makerActorKind: MakerActorKind = MakerActorKind.UNKNOWN
@@ -48,6 +52,10 @@ class SettlementOperatorApprovalEntity : PanacheEntityBase() {
 
     @Column(name = "decided_by")
     var decidedBy: String? = null
+
+    /** The verified person behind [decidedBy]; `null` when the token named none. */
+    @Column(name = "decided_by_person_id")
+    var decidedByPersonId: String? = null
 
     @Column(name = "decided_at")
     var decidedAt: OffsetDateTime? = null
@@ -74,5 +82,6 @@ class SettlementOperatorApprovalEntity : PanacheEntityBase() {
         decidedAt = decidedAt,
         requestFingerprint = requestFingerprint,
         summary = summary,
+        makerPersonId = makerPersonId,
     )
 }

@@ -16,6 +16,7 @@ import org.apache.kafka.clients.admin.TopicDescription
 import org.apache.kafka.clients.consumer.OffsetAndMetadata
 import org.apache.kafka.common.TopicPartition
 import org.eclipse.microprofile.config.Config
+import org.jboss.logging.Logger
 import java.time.Clock
 import java.time.Instant
 import java.util.concurrent.Callable
@@ -27,18 +28,24 @@ class KafkaAccountRestrictionCoverage(
     private val failures: AccountRestrictionFailureStore,
     private val clock: Clock,
 ) : AccountRestrictionCoverage {
+    private val log = Logger.getLogger(KafkaAccountRestrictionCoverage::class.java)
+
     override suspend fun verifiedAt(): Instant? {
         if (hasFailures() != false) return null
         val context = Vertx.currentContext() ?: return null
         val covered = context.executeBlocking(
             Callable {
                 runCatching {
-                    val connection = connectorConfig()
+                    val connection = adminConfig(config)
                     val group = config.getOptionalValue(GROUP_PROPERTY, String::class.java)
                         .orElse(DEFAULT_GROUP)
                     val topic = config.getOptionalValue(TOPIC_PROPERTY, String::class.java)
                         .orElse(DEFAULT_TOPIC)
                     Admin.create(connection).use { admin -> coversAllPartitions(admin, group, topic) }
+                }.onFailure {
+                    // Class name only: Kafka messages can carry broker addresses and key-store paths.
+                    val cause = generateSequence(it) { error -> error.cause }.last()
+                    log.warnf("Restriction coverage could not be read from Kafka (%s)", cause.javaClass.simpleName)
                 }.getOrDefault(false)
             },
             false,
@@ -56,31 +63,37 @@ class KafkaAccountRestrictionCoverage(
         null
     }
 
-    private fun connectorConfig(): Map<String, Any> {
-        val properties = config.propertyNames.asSequence()
-            .filter { it.startsWith(CONNECTOR_PREFIX) }
-            .mapNotNull { name ->
-                config.getOptionalValue(name, String::class.java)
-                    .map { name.removePrefix(CONNECTOR_PREFIX) to it }
-                    .orElse(null)
-            }.toMap().toMutableMap()
-        val bootstrap = config.getOptionalValue(BOOTSTRAP_PROPERTY, String::class.java)
-            .orElseGet {
-                config.getOptionalValue("kafka.bootstrap.servers", String::class.java)
-                    .orElseGet {
-                        config.getValue(
-                            "quarkus.smallrye-reactive-messaging.kafka.bootstrap-servers",
-                            String::class.java,
-                        )
-                    }
-            }
-        properties["bootstrap.servers"] = bootstrap
-        properties.putIfAbsent("request.timeout.ms", "10000")
-        properties.putIfAbsent("default.api.timeout.ms", "10000")
-        return properties
-    }
-
     internal companion object {
+        /**
+         * Kafka Admin settings from the connector block. The YAML config source registers a dotted leaf key
+         * with quotes (`"security.protocol"`), which Kafka does not recognise: it would ignore the key and
+         * speak PLAINTEXT to a TLS listener. The quotes are removed here. The unquoted name is looked
+         * up first, because that is the name an override (properties file or environment) uses.
+         */
+        fun adminConfig(config: Config): Map<String, Any> {
+            val properties = mutableMapOf<String, Any>()
+            config.propertyNames.filter { it.startsWith(CONNECTOR_PREFIX) }.forEach { name ->
+                val key = name.removePrefix(CONNECTOR_PREFIX).removeSurrounding("\"")
+                config.getOptionalValue("$CONNECTOR_PREFIX$key", String::class.java)
+                    .or { config.getOptionalValue(name, String::class.java) }
+                    .ifPresent { properties[key] = it }
+            }
+            val bootstrap = config.getOptionalValue(BOOTSTRAP_PROPERTY, String::class.java)
+                .orElseGet {
+                    config.getOptionalValue("kafka.bootstrap.servers", String::class.java)
+                        .orElseGet {
+                            config.getValue(
+                                "quarkus.smallrye-reactive-messaging.kafka.bootstrap-servers",
+                                String::class.java,
+                            )
+                        }
+                }
+            properties["bootstrap.servers"] = bootstrap
+            properties.putIfAbsent("request.timeout.ms", "10000")
+            properties.putIfAbsent("default.api.timeout.ms", "10000")
+            return properties
+        }
+
         fun coversAllPartitions(admin: Admin, group: String, topic: String): Boolean {
             val descriptions: Map<String, TopicDescription> = admin.describeTopics(listOf(topic))
                 .allTopicNames().toCompletionStage().toCompletableFuture().join()

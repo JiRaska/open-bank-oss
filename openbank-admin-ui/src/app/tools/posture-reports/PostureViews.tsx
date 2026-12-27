@@ -37,6 +37,30 @@ function StaleNotice({ snapshot }: { snapshot: PostureSnapshot | null }) {
   </p>
 }
 
+/** Says which part of the page the daily scan did not measure, and how old that part is. */
+function ReviewNotice({ snapshot }: { snapshot: PostureSnapshot | null }) {
+  const { t, language } = useLanguage()
+  if (!snapshot?.review) return null
+  const { finished, carried, measuredChecks } = snapshot.review
+  return <p role="status" className={`card ${styles.panel}`}>
+    {snapshot.reviewStale && <><StatusBadge status="STALE" tone="warning" label={t('Zastaralá revize', 'Review out of date')} />{' '}</>}
+    {t(`Denní běh měří jen vybrané kontroly (${measuredChecks}). Ostatní údaje, včetně převzatých nálezů (${carried}), jsou z poslední úplné revize:`,
+      `The daily run measures only selected checks (${measuredChecks}). Everything else, including carried-over findings (${carried}), comes from the last full review:`)} <When at={finished} language={language} />
+  </p>
+}
+
+function ReviewDate({ snapshot }: { snapshot: PostureSnapshot }) {
+  const { t, language } = useLanguage()
+  if (!snapshot.review) return null
+  return <p className={styles.note}>{t('Stav z úplné revize:', 'As of the full review:')} <When at={snapshot.review.finished} language={language} /></p>
+}
+
+function CarriedBadge({ item }: { item: Finding }) {
+  const { t } = useLanguage()
+  if (!item.carried) return null
+  return <StatusBadge status="CARRIED" tone="neutral" label={t('Převzato z revize', 'From the review')} />
+}
+
 function SeverityBadge({ severity }: { severity: string }) {
   const { t } = useLanguage()
   const label = severity === 'high' ? t('Vysoká', 'High') : severity === 'medium' ? t('Střední', 'Medium') : severity
@@ -55,11 +79,14 @@ export function PostureOverview({ snapshot }: { snapshot: PostureSnapshot | null
     {!snapshot ? <EmptyState title={t('Přehled posledního běhu se nepodařilo načíst.', 'The latest run overview could not be loaded.')}
       description={t('Úplná matice je dostupná samostatně.', 'The full matrix is available separately.')} /> : <>
       <StaleNotice snapshot={snapshot} />
+      <ReviewNotice snapshot={snapshot} />
       <section className={styles.stats} aria-label={t('Poslední běh', 'Latest run')}>
         <StatCard label={t('Poslední běh', 'Latest run')} hint={snapshot.run} className={styles.timestamp} value={<When at={snapshot.finished} language={language} />} />
         <StatCard label={t('Nové a znovu otevřené', 'New and reopened')} value={snapshot.findings.length} />
-        <StatCard label={t('Aktivní zjištění', 'Active findings')} value={snapshot.active} tone={snapshot.active ? 'warning' : 'success'} />
-        <StatCard label={t('Neověřené kontroly', 'Unverified checks')} value={snapshot.unverified} />
+        <StatCard label={t('Aktivní zjištění', 'Active findings')} value={snapshot.active} tone={snapshot.active ? 'warning' : 'success'}
+          hint={snapshot.review && t(`Převzato z revize: ${snapshot.review.carried}`, `From the review: ${snapshot.review.carried}`)} />
+        <StatCard label={t('Neověřené kontroly', 'Unverified checks')} value={snapshot.unverified}
+          hint={snapshot.review && t('Z poslední úplné revize', 'From the last full review')} />
       </section>
 
       <section className={`card ${styles.panel}`}>
@@ -69,12 +96,14 @@ export function PostureOverview({ snapshot }: { snapshot: PostureSnapshot | null
           : <ul className={styles.entries}>{snapshot.findings.map(item => <li key={item.id}>
             <strong><Link href={`${BASE}/findings/${encodeURIComponent(item.id)}`}>{item.title}</Link></strong> <SeverityBadge severity={item.severity} />
             <p>{item.fact}</p>
-            {item.triage && <p className={styles.note}>{t('Triáž agenta', 'Agent triage')} · {item.triage}</p>}
+            <p className={styles.note}>{item.triage
+              ? <>{t('Triáž agenta', 'Agent triage')} · {item.triage}</> : t('Zatím bez triáže', 'Not triaged yet')}</p>
           </li>)}</ul>}
       </section>
 
       <section className={`card ${styles.panel}`}>
         <h2>{t('Mezery v CIS', 'CIS gaps')}</h2>
+        <ReviewDate snapshot={snapshot} />
         <p className={styles.note}>{t('Důkaz znamená alespoň jednu naměřenou kontrolu. U částečného výsledku zbývá další kontrola nebo cíl.', 'Evidence means at least one measured check. A partial result still has a check or target left.')}</p>
         <div className={styles.scroll}>
           <table className="data-table"><thead><tr>
@@ -97,6 +126,7 @@ export function PostureOverview({ snapshot }: { snapshot: PostureSnapshot | null
 
       <section className={`card ${styles.panel}`}>
         <h2>{t('Nejlevnější opravy podle rizika', 'Cheapest fixes by risk')}</h2>
+        <ReviewDate snapshot={snapshot} />
         <p className={styles.note}>{t('Doporučené kroky nad zjištěními z běhu. Náklad je odhad práce nebo provozního dopadu.', 'Recommended steps for the findings of this run. Cost is an estimate of work or operational impact.')}</p>
         {snapshot.fixes.length === 0 && <p>{t('Pro tento běh nejsou v přehledu otevřené položky s oceněným postupem.', 'This run has no open items with an estimated fix.')}</p>}
         <ol className={styles.entries}>{snapshot.fixes.map(fix => <li key={fix.id}>
@@ -114,11 +144,12 @@ export function PostureFindings({ snapshot }: { snapshot: PostureSnapshot | null
     <PageHeader title={t('Aktivní nálezy', 'Active findings')} className={styles.header}
       breadcrumb={<Link className="breadcrumb" href={BASE}>{t('Zpět na přehled', 'Back to overview')}</Link>} subtitle={snapshot && <code>{snapshot.run}</code>} />
     <StaleNotice snapshot={snapshot} />
+    <ReviewNotice snapshot={snapshot} />
     <section className={`card ${styles.panel}`}>
       {!snapshot?.activeFindings ? <p role="status">{t('Detail aktivních nálezů se nepodařilo načíst.', 'The active findings could not be loaded.')}</p>
         : snapshot.activeFindings.length === 0 ? <p>{t('V aktuálním běhu nejsou žádné aktivní nálezy.', 'The current run has no active findings.')}</p>
           : <ul className={styles.entries}>{snapshot.activeFindings.map(item => <li key={item.id}>
-            <Link href={`${BASE}/findings/${encodeURIComponent(item.id)}`}>{item.title}</Link>
+            <Link href={`${BASE}/findings/${encodeURIComponent(item.id)}`}>{item.title}</Link> <CarriedBadge item={item} />
             <p>{item.fact}</p>
           </li>)}</ul>}
     </section>
@@ -136,7 +167,7 @@ export function PostureFinding({ detail }: { detail: { item: Finding; run: strin
   return <div className={styles.page}>
     <PageHeader title={item.title} className={styles.header} breadcrumb={back} subtitle={<code>{item.id}</code>} actions={<SeverityBadge severity={item.severity} />} />
     <section className={`card ${styles.panel}`}>
-      <h2>{t('Důkaz z posledního běhu', 'Evidence from the latest run')}</h2><p>{item.fact}</p><code>{run}</code>
+      <h2>{item.carried ? t('Důkaz z poslední úplné revize', 'Evidence from the last full review') : t('Důkaz z posledního běhu', 'Evidence from the latest run')}</h2><p>{item.fact}</p><code>{run}</code>
       {item.firstSeen && <p>{t('Otevřeno', 'Opened')} <When at={item.firstSeen} language={language} /></p>}
     </section>
     <section className={`card ${styles.panel}`}>

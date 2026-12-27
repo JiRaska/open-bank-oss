@@ -204,12 +204,25 @@ object BehaviouralDiffInput {
         val t = obj(v, path, STATE_KEYS)
         text(t["currency"], "$path.currency")
         if (t["balance"] == null) throw ProductInputException("$path.balance is required")
-        (t["events"] as? List<*>)?.forEachIndexed { i, e -> obj(e, "$path.events[$i]", setOf("kind", "at", "amount")) }
-        (t["balanceSamples"] as? List<*>)?.forEachIndexed { i, e ->
-            obj(e, "$path.balanceSamples[$i]", setOf("on", "balance"))
+        (t["events"] as? List<*>)?.forEachIndexed { i, e ->
+            val event = obj(e, "$path.events[$i]", setOf("kind", "at", "amount"))
+            boundedMember(event["amount"], "$path.events[$i].amount")
         }
+        (t["balanceSamples"] as? List<*>)?.forEachIndexed { i, e ->
+            val sample = obj(e, "$path.balanceSamples[$i]", setOf("on", "balance"))
+            boundedMember(sample["balance"], "$path.balanceSamples[$i].balance")
+        }
+        STATE_DECIMALS.forEach { key -> boundedMember(t[key], "$path.$key") }
+        (t["parameters"] as? Map<*, *>)?.forEach { (k, value) -> boundedMember(value, "$path.parameters.$k") }
         return t
     }
+
+    // Ahead of the fixture reader's looser bound, so the refusal names the member. Absent stays absent.
+    private fun boundedMember(v: Any?, path: String) {
+        if (v != null) decimal(v, path)
+    }
+
+    private val STATE_DECIMALS = listOf("balance", "accruedInterest", "monthlyTurnover", "aggregatePocketBalance")
 
     private val STATE_KEYS = setOf(
         "currency", "balance", "accruedInterest", "openedOn", "segment", "monthlyTurnover",
@@ -239,7 +252,7 @@ private fun decimal(v: Any?, path: String, nonNegative: Boolean = false): BigDec
     val d = field(path) {
         when (v) {
             is BigDecimal -> v
-            is String -> BigDecimal(v)
+            is String -> BigDecimal(shortEnough(v, path))
             is Number -> BigDecimal(v.toString())
             else -> throw ProductInputException("$path must be a decimal string")
         }
@@ -248,6 +261,9 @@ private fun decimal(v: Any?, path: String, nonNegative: Boolean = false): BigDec
     if (nonNegative && d.signum() < 0) throw ProductInputException("$path must not be negative")
     return d
 }
+
+private fun shortEnough(text: String, path: String): String =
+    text.takeUnless(IrJson::isTooLong) ?: throw ProductInputException("$path: number out of range")
 
 /** Rejects a decimal outside monetary bounds before any arithmetic sees it (`1e999999999` is legal JSON). */
 private fun monetary(d: BigDecimal, path: String) {

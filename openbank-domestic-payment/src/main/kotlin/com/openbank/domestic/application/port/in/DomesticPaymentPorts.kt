@@ -13,6 +13,7 @@ import com.openbank.domestic.domain.model.DomesticRejectReason
 import com.openbank.domestic.domain.model.DomesticTransferScope
 import com.openbank.domestic.domain.model.InitiationOrigin
 import com.openbank.domestic.domain.model.InitiatorScope
+import com.openbank.domestic.domain.model.PaymentInitiator
 import com.openbank.libs.domain.money.Money
 import java.time.Instant
 import java.util.UUID
@@ -54,6 +55,8 @@ data class CreateDomesticPaymentCommand(
     val originalSubmissionKeyDigest: String? = null,
     /** ADR-0400 D7: agent-origin reference, asserted only by the verified customer-edge workload. */
     val initiationOrigin: InitiationOrigin? = null,
+    /** Who creates the payment, from the verified token. */
+    val initiator: PaymentInitiator? = null,
 ) {
     init {
         require((delegationId == null) == (reservationId == null)) {
