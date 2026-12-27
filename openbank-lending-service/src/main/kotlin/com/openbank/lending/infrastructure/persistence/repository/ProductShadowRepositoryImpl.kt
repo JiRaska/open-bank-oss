@@ -35,7 +35,7 @@ import java.time.Instant
 import java.util.UUID
 
 /**
- * The shadow queue over `lending_product_shadow_input` (V40). [enqueue] joins the transaction it is called
+ * The shadow queue over `lending_product_shadow_input` (V44). [enqueue] joins the transaction it is called
  * in; [claim] takes due rows with `SKIP LOCKED`, so two pods never compare one decision twice, and offers a
  * claim older than the lease again, counted as an attempt. Every later write is fenced by the claim token.
  */
@@ -286,7 +286,7 @@ private fun ProductShadowInputEntity.eraseAmounts() {
     paidPrincipal = null
 }
 
-/** Lending's immutable IR copies (`lending_product_revision_ir`, V40). Insert-if-absent, never updated. */
+/** Lending's immutable IR copies (`lending_product_revision_ir`, V44). Insert-if-absent, never updated. */
 @ApplicationScoped
 class RevisionIrCopyRepositoryImpl(private val sf: Mutiny.SessionFactory, private val clock: Clock) :
     RevisionIrCopyPort {

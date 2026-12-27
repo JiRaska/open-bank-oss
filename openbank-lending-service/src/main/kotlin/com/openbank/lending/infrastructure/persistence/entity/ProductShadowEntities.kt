@@ -18,7 +18,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 
-/** ADR-0352 phase 3 (V40): one repayment decision queued for the product-IR shadow. */
+/** ADR-0352 phase 3 (V44): one repayment decision queued for the product-IR shadow. */
 @Entity
 @Table(name = "lending_product_shadow_input")
 class ProductShadowInputEntity : PanacheEntityBase() {
@@ -123,7 +123,7 @@ class ProductShadowInputEntity : PanacheEntityBase() {
     var completedAt: Instant? = null
 }
 
-/** ADR-0352 §6 (V40): lending's immutable copy of a verified product IR and its signatures. */
+/** ADR-0352 §6 (V44): lending's immutable copy of a verified product IR and its signatures. */
 @Entity
 @Table(name = "lending_product_revision_ir")
 class ProductRevisionIrEntity : PanacheEntityBase() {

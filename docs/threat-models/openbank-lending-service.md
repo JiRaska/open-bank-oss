@@ -1349,4 +1349,4 @@ Residual: a caller that repeats refused amounts under new keys adds one small ro
 needs a credit role, and the rows' amounts expire. A shadow that is switched off processes nothing, which
 `ProductShadowStalled` reports; one that cannot verify compares nothing, which `ProductShadowComparedNothing`
 reports. Neither collects evidence. Rollback: `LENDING_PRODUCT_SHADOW_ENABLED=false`, or
-the previous version, which ignores V40.
+the previous version, which ignores V44.

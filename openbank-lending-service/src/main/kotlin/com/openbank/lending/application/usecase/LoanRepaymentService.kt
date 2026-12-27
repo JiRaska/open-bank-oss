@@ -211,7 +211,7 @@ class LoanRepaymentService(
      * debited or posted is not taken or booked again. One case is not covered: that version could book the
      * interest of a not yet accrued installment directly as income under the `:interest` reference. The
      * accrual here recognizes it a second time, and the ledger answers the reused reference with the old
-     * journal. Such calls must be finished before this version runs (V39).
+     * journal. Such calls must be finished before this version runs (V43).
      *
      * Once part of it is settled the amount differs, and so must the references. The debit also gets a new
      * one after a refusal: transaction-service answers the old one with the refusal.

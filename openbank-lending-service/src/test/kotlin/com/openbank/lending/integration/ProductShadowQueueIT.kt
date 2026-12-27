@@ -35,7 +35,7 @@ import java.util.concurrent.CompletableFuture
 import javax.sql.DataSource
 
 /**
- * The shadow queue against the real schema (V40): claims are fenced, finished rows are deleted in bounded
+ * The shadow queue against the real schema (V44): claims are fenced, finished rows are deleted in bounded
  * steps, and one refusal is one row. `%test` leaves the comparator's schedule off, so only this test claims.
  */
 @QuarkusTest

@@ -166,7 +166,7 @@ class AllowanceDeliveryRetentionIT {
                 "DROP TABLE loan_decline_review; " +
                 "DROP TABLE lending_close_required_job; " +
                 "DELETE FROM flyway_schema_history " +
-                "WHERE version IN ('31', '32', '33', '34', '35', '36', '37', '38', '39', '40', '42'); " +
+                "WHERE version IN ('31', '32', '33', '34', '35', '36', '37', '38', '42', '43', '44'); " +
                 "DROP TRIGGER record_lending_allowance_delivery ON lending_outbox; " +
                 "DROP FUNCTION record_lending_allowance_delivery(); " +
                 "DROP INDEX idx_lending_allowance_outbox_date_status; " +
@@ -199,7 +199,7 @@ class AllowanceDeliveryRetentionIT {
         assertThat(postingState()).isEqualTo(AllowancePostings(0, 1, 0, covered = false))
     }
 
-    /** Takes away what V40 added, before [dropRepaymentAllocation]: a shadow input points at a repayment. */
+    /** Takes away what V44 added, before [dropRepaymentAllocation]: a shadow input points at a repayment. */
     private fun dropProductIrShadow(): String = "DROP TABLE lending_product_shadow_input; " +
         "DROP TABLE lending_product_revision_ir; " +
         "DROP FUNCTION forbid_lending_revision_ir_mutation(); " +
@@ -217,7 +217,7 @@ class AllowanceDeliveryRetentionIT {
         "DROP COLUMN catalog_ir_version, " +
         "DROP COLUMN catalog_ir_hash; "
 
-    /** Takes away what V39 added, so that the V29 schema can be rebuilt. */
+    /** Takes away what V43 added, so that the V29 schema can be rebuilt. */
     private fun dropRepaymentAllocation(): String = "DROP TABLE loan_ledger_void; " +
         "DROP TABLE loan_repayment_allocation; " +
         "DROP FUNCTION refuse_loan_repayment_allocation_rewrite(); " +
