@@ -41,6 +41,8 @@ import yaml
 from gatelib import subjects
 
 RULES = "openbank-libs/governance/rules.yaml"
+INTERCEPTOR = "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/authz/AuthorizeInterceptor.kt"
+INTERCEPTOR_PIN = '    @ConfigProperty(name = "authz.enforce", defaultValue = "true")\n    var enforce: Boolean = true\n'
 ENV = "OPENBANK_AUTHZ_ADMIN_ELEVATION_ENABLED"
 PROP = "openbank.authz.admin-elevation.enabled"
 LABEL_ENV = "OPENBANK_DEPLOYMENT_ENVIRONMENT"
@@ -68,6 +70,7 @@ MANIFEST_PINS = (
     f"            - {{name: {LABEL_ENV}, value: sandbox}}\n",
 )
 KOTLIN_PINS = (
+    '    @ConfigProperty(name = "authz.enforce", defaultValue = "true")\n    authzEnforced: Boolean,\n',
     f'    @ConfigProperty(name = "{PROP}", defaultValue = "false")\n    val enabled: Boolean,\n',
     f'    @ConfigProperty(name = "{LABEL}")\n    deploymentEnvironment: Optional<String>,\n',
 )
@@ -87,6 +90,7 @@ ALLOW: dict[str, tuple[str, tuple[str, ...]]] = {
         "\n  admin-elevation:\n    relay:\n      enabled: ${LEGAL_ADMIN_ELEVATION_RELAY_ENABLED:true}\n",
     )),
     KOTLIN: ("reads both settings; the runtime control", (
+        '    @ConfigProperty(name = "authz.enforce", defaultValue = "true")\n    authzEnforced: Boolean,\n',
         f'    @ConfigProperty(name = "{PROP}", defaultValue = "false")\n    val enabled: Boolean,\n',
         '    @ConfigProperty(name = "openbank.authz.admin-elevation.require-approval", defaultValue = "true")\n',
         '    @ConfigProperty(name = "openbank.authz.admin-elevation.ttl", defaultValue = "PT60M")\n',
@@ -119,8 +123,7 @@ ALLOW: dict[str, tuple[str, tuple[str, ...]]] = {
         ("starts the packaged service with each label", ()),
     f"{SERVICE}/kotlin/com/openbank/legalprocess/elevation/AdminElevationAugmentor.kt":
         ("name of an identity attribute", ()),
-    "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/authz/AuthorizeInterceptor.kt":
-        ("name of an identity attribute", ()),
+    INTERCEPTOR: ("name of an identity attribute", ()),
     ".github/scripts/check-admin-elevation-prod-disabled.py": ("this gate and its fixtures", ()),
     ".github/scripts/check-admin-elevation-actions.py": ("finds the services that configure elevation; sets nothing", ()),
     "docs/adr/0406-just-in-time-admin-elevation-into-legal-roles.md": ("the decision record", ()),
@@ -138,7 +141,9 @@ RUNTIME_CLASSES = {
     BALANCE_KOTLIN: "@Startup\n@ApplicationScoped\nclass AdminElevationSettings(\n",
 }
 RUNTIME = (
-    "    init {\n"
+    '        check(!enabled || authzEnforced) {\n'
+    '            "admin elevation requires authz.enforce=true (ADR-0406)"\n'
+    '        }\n',
     '        check(!enabled || deploymentEnvironment.orElse("") == SANDBOX) {\n',
     '        const val SANDBOX = "sandbox"\n',
 )
@@ -213,6 +218,11 @@ def check(root: Path, allow=None, symlinks=None) -> tuple[list[str], int]:
         findings += [f"{rel}: runtime control changed, expected exactly once: {text.strip()!r}"
                      for text in (declaration, *RUNTIME) if code.count(text) != 1]
 
+    interceptor = (root / INTERCEPTOR).read_text(errors="replace") if (root / INTERCEPTOR).is_file() else ""
+    interceptor = re.sub(r"/\*.*?\*/|//[^\n]*", "", interceptor, flags=re.S)
+    if interceptor.count(INTERCEPTOR_PIN) != 1:
+        findings.append(f"{INTERCEPTOR}: authorization enforcement default changed")
+
     rules = yaml.safe_load((root / RULES).read_text())
     declared = (rules.get("admin_elevation") or {}).get("sandbox_manifests") or []
     enabling = [rel for rel, (_, pins) in allow.items() if any(f'{ENV}, value: "true"' in p for p in pins)]
@@ -228,7 +238,9 @@ class Link(str):
 def self_test() -> int:
     repo = Path(__file__).resolve().parents[2]
     pinned = {rel: entry for rel, entry in ALLOW.items() if entry[1]}
+    pinned[INTERCEPTOR] = ALLOW[INTERCEPTOR]
     clean = {rel: (repo / rel).read_text() for rel in pinned}
+    clean[INTERCEPTOR] = (repo / INTERCEPTOR).read_text()
     clean[RULES] = yaml.safe_dump({"admin_elevation": {"sandbox_manifests": [MANIFEST, ACCOUNT_MANIFEST, BALANCE_MANIFEST]}})
     app = f"{SERVICE}/resources/application.yaml"
     account_app, balance_app = f"{ACCOUNT}/main/resources/application.yaml", f"{BALANCE}/main/resources/application.yaml"
@@ -298,6 +310,13 @@ def self_test() -> int:
         "balance stops reading the label": flip(BALANCE_KOTLIN, KOTLIN_PINS[1], ""),
         "rules.yaml omits a slice 2 manifest": {
             RULES: f"admin_elevation: {{sandbox_manifests: [{MANIFEST}, {ACCOUNT_MANIFEST}]}}\n"},
+        "runtime: legal enforcement guard removed": flip(KOTLIN, 'check(!enabled || authzEnforced)', 'check(true)'),
+        "runtime: account enforcement guard removed": flip(ACCOUNT_KOTLIN, 'check(!enabled || authzEnforced)', 'check(true)'),
+        "runtime: balance enforcement guard weakened": flip(BALANCE_KOTLIN, 'check(!enabled || authzEnforced)', 'check(enabled || authzEnforced)'),
+        "runtime: enforcement property removed": flip(ACCOUNT_KOTLIN, '    @ConfigProperty(name = "authz.enforce", defaultValue = "true")\n', ''),
+        "runtime: interceptor enforcement default changed": flip(
+            "openbank-libs-runtime/src/main/kotlin/com/openbank/libs/authz/AuthorizeInterceptor.kt",
+            '@ConfigProperty(name = "authz.enforce", defaultValue = "true")', '@ConfigProperty(name = "authz.enforce", defaultValue = "false")'),
         "runtime: account @Startup removed": flip(ACCOUNT_KOTLIN, "@Startup\n", ""),
         "runtime: balance refusal removed": flip(BALANCE_KOTLIN, 'deploymentEnvironment.orElse("") == SANDBOX', "true"),
         "runtime: balance SANDBOX constant changed": flip(BALANCE_KOTLIN, 'SANDBOX = "sandbox"', 'SANDBOX = "prod"'),
