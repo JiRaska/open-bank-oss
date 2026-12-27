@@ -18,9 +18,7 @@ servers:
     description: mTLS Kafka, with this service's own KafkaUser.
 x-openbank-not-published:
   OPENED: Row type of the in-database dispute timeline; it is never written to the outbox.
-  STATUS_CHANGED: Row type of the in-database dispute timeline; it is never written to the outbox.
   EVIDENCE_ADDED: Row type of the in-database dispute timeline; it is never written to the outbox.
-  RESOLVED: Row type of the in-database dispute timeline; it is never written to the outbox.
 channels:
   disputeEvents:
     address: openbank.dispute.events
@@ -34,6 +32,8 @@ channels:
         $ref: '#/components/messages/DisputeResolved'
       DisputeRemediationRequested:
         $ref: '#/components/messages/DisputeRemediationRequested'
+      DisputeRefundPaidManually:
+        $ref: '#/components/messages/DisputeRefundPaidManually'
       ComplaintReceived:
         $ref: '#/components/messages/ComplaintReceived'
       ComplaintInterimReply:
@@ -82,6 +82,7 @@ operations:
       - $ref: '#/channels/disputeEvents/messages/DisputeOpened'
       - $ref: '#/channels/disputeEvents/messages/DisputeResolved'
       - $ref: '#/channels/disputeEvents/messages/DisputeRemediationRequested'
+      - $ref: '#/channels/disputeEvents/messages/DisputeRefundPaidManually'
       - $ref: '#/channels/disputeEvents/messages/ComplaintReceived'
       - $ref: '#/channels/disputeEvents/messages/ComplaintInterimReply'
       - $ref: '#/channels/disputeEvents/messages/ComplaintResolved'
@@ -162,6 +163,7 @@ components:
           - accountId
           - transactionId
           - partyId
+          - disputeType
           - outcome
           - amount
           - currency
@@ -174,9 +176,58 @@ components:
           accountId: { type: string, format: uuid }
           transactionId: { type: string, format: uuid }
           partyId: { type: string, format: uuid }
+          disputeType: { type: string }
           outcome: { type: string }
           amount: { type: number }
           currency: { type: string }
+          occurredAt: { type: string, format: date-time }
+          sourceService: { type: string, const: dispute-service }
+        # The producer appends this whole fragment only for the refund flow.
+        dependencies:
+          refundAttempt:
+            type: object
+            required: [refundRevision, refundDueDate, decidedBy, approvedBy]
+            properties:
+              refundAttempt: { type: integer, description: Present for a refund of an unauthorised payment. }
+              refundRevision: { type: integer }
+              refundDueDate: { type: string, format: date }
+              decidedBy: { type: [string, "null"] }
+              approvedBy: { type: [string, "null"] }
+    DisputeRefundPaidManually:
+      name: dispute.refund_paid_manually
+      contentType: application/json
+      description: >-
+        A second person confirmed that the refund was paid outside the automated booking flow.
+      payload:
+        type: object
+        required:
+          - eventType
+          - disputeId
+          - reference
+          - partyId
+          - accountId
+          - transactionId
+          - amount
+          - currency
+          - refundRevision
+          - manualReference
+          - recordedBy
+          - confirmedBy
+          - occurredAt
+          - sourceService
+        properties:
+          eventType: { type: string, const: dispute.refund_paid_manually }
+          disputeId: { type: string, format: uuid }
+          reference: { type: string }
+          partyId: { type: string, format: uuid }
+          accountId: { type: string, format: uuid }
+          transactionId: { type: string, format: uuid }
+          amount: { type: number }
+          currency: { type: string }
+          refundRevision: { type: integer }
+          manualReference: { type: [string, "null"] }
+          recordedBy: { type: [string, "null"] }
+          confirmedBy: { type: [string, "null"] }
           occurredAt: { type: string, format: date-time }
           sourceService: { type: string, const: dispute-service }
     ComplaintReceived:
