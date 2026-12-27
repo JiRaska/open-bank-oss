@@ -36,7 +36,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: finops-agent
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-finops-agent:sandbox-d1fe2830@sha256:8ad1019d6e77701997b63ada5942e25d26185d33a20ba0b6f836c9d6d4757bb1
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-finops-agent:sandbox-1dfb107d@sha256:2556258de59d600911f7d8c48bf9448c9e107d49ddc860a9877287bd29c545f4
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
