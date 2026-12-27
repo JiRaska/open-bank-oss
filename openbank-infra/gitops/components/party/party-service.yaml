@@ -37,7 +37,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: party-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-party-service:sandbox-3f14885a@sha256:0d1c9e4f2dd15c890736c85f34505075439ed58620d40dacc65ed0eec16393ef
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-party-service:sandbox-eef874dc@sha256:c6a6c517cc5f508df59576a8fba9d6e55e8035cbc9edff0f7b7625eb8a2f2a8d
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
