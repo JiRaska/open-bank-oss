@@ -93,6 +93,14 @@ Email is unique. A 409 means that email already exists — look it up with `GET 
 ### Flyway checksum mismatch at start
 Caused by a rewritten applied migration. Set `QUARKUS_FLYWAY_REPAIR_AT_START=true` in the gitops env, let it settle, then remove. Never edit an applied migration — fix forward (cf. V5→V6).
 
+### Tax ID backfill stops before its first write
+
+A run checks that a probe opens for the original party and fails authentication for another party.
+If the key is missing or the service returns an ambiguous HTTP 400, the run stops before writing rows.
+Check service availability, key configuration and access before retrying. Do not mark the rows as
+verified by hand. During a run, five consecutive service failures stop the batch without refreshing
+the success heartbeat. Use runbook 0038 to check the remaining rows before changing storage mode.
+
 ## Deploy / release
 
 - Per-service path-scoped CI (only builds when `openbank-party-service/**` changes).
