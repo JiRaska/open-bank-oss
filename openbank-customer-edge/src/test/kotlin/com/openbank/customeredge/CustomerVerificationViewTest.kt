@@ -182,7 +182,10 @@ class CustomerVerificationViewTest {
         assertThat(shown.path("status").asText()).isEqualTo("ACTIVE")
         assertThat(shown.path("address").path("city").asText()).isEqualTo("Prague")
         assertThat(shown.toString()).doesNotContain("internal-marker")
-        val structured = CustomerVerificationView.profile(mapper, Response.ok(mapOf("status" to "internal-marker")).build())
+        val structured = CustomerVerificationView.profile(
+            mapper,
+            Response.ok(mapOf("status" to "internal-marker")).build(),
+        )
         assertThat(structured.entity).isEqualTo("{}")
     }
 
