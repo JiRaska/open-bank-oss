@@ -299,7 +299,8 @@ class UpstreamClient {
     fun getWithHeaders(url: String, partyId: String, extraHeaders: Map<String, String>): Response = try {
         sendGet(url, partyId, requestTimeoutMs, extraHeaders)
     } catch (e: Exception) {
-        Log.error("upstream call to $url failed: ${e::class.qualifiedName}: ${e.message}", e)
+        // A path may contain an opaque invoice id, and transport exceptions can echo the URI.
+        Log.error("upstream GET with headers failed: ${e::class.qualifiedName}")
         Response.status(502).entity("""{"error":"upstream unavailable"}""").type(MediaType.APPLICATION_JSON).build()
     }
 

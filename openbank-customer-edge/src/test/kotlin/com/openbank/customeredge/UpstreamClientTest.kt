@@ -15,8 +15,39 @@ import java.nio.charset.StandardCharsets
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.logging.Handler
+import java.util.logging.LogRecord
+import java.util.logging.Logger
 
 class UpstreamClientTest {
+
+    @Test
+    fun `a failed GET with extra headers logs neither the invoice path nor the exception carrying it`() {
+        val records = CopyOnWriteArrayList<LogRecord>()
+        val handler = object : Handler() {
+            override fun publish(record: LogRecord) {
+                records += record
+            }
+            override fun flush() = Unit
+            override fun close() = Unit
+        }
+        val logger = Logger.getLogger(UpstreamClient::class.java.name)
+        logger.addHandler(handler)
+        try {
+            // An invalid URI fails locally and includes the raw path in its exception message.
+            val result = UpstreamClient().getWithHeaders(
+                "http://localhost/receivables/invoice-opaque/invalid path",
+                "party-1",
+                emptyMap(),
+            )
+            assertThat(result.status).isEqualTo(502)
+            val failure = records.single { it.message.startsWith("upstream GET with headers failed") }
+            assertThat(failure.message).doesNotContain("invoice-opaque", "http://")
+            assertThat(failure.thrown).isNull()
+        } finally {
+            logger.removeHandler(handler)
+        }
+    }
 
     @Test
     fun `an upstream failure log line keeps the route and drops every resource id`() {
