@@ -44,6 +44,10 @@ This service stores only the pseudonymous `party_id` plus loan economics and the
 - → **Kafka `openbank.lending.events`** (audit / analytics): event payload with `loanId`, `partyId`, amounts — same controller.
 - No data leaves the EU/EEA region.
 
+### Party erasure preparation
+
+The retention assessment is implemented for testing only. No production erasure consumer or outcome transport is enabled. Loans and their applications are retained for seven years after closure or write-off. Applications without a loan and decline reviews await a retention decision.
+
 ### Retention (Art. 5(1)(e))
 
 | Loan status | Retention |

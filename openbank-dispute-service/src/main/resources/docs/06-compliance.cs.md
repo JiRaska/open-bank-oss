@@ -2,6 +2,10 @@
 
 > Tato služba **není** na money path (`rules.yaml: money_path_services`) — zaznamenává workflow reklamací a vydává události, peníze nepřesouvá. Přesto je to služba **compliance domény** (`governance.yaml: dataDomain=compliance`) držící důvěrné záznamy, které tvoří regulatorní sadu důkazů.
 
+### Příprava výmazu údajů strany
+
+Posouzení uchování je připraveno pro testy. Produkční konzument ani odesílání výsledků nejsou zapnuty. Spory, důkazy, časová osa a související stížnosti čekají na rozhodnutí o době uchování kvůli rozdílným lhůtám. Důkazy propojené hashem musí zůstat zachovány.
+
 ## Regulatorní rámec
 
 | Regulace | Vztah k této službě | Implementace |

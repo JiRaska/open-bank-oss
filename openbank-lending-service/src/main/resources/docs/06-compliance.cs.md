@@ -2,6 +2,10 @@
 
 Toto je **money-path služba** (`rules.yaml: money_path_services`): každá změna vyžaduje 2 schválení + threat model (`docs/threat-models/openbank-lending-service.md`, ADR-0030).
 
+### Příprava výmazu údajů strany
+
+Posouzení uchování je připraveno pro testy. Produkční konzument ani odesílání výsledků nejsou zapnuty. Úvěry a související žádosti se uchovávají sedm let po uzavření nebo odepsání. Žádosti bez úvěru a přezkumy zamítnutí čekají na rozhodnutí o době uchování.
+
 ## Regulatorní rámec
 
 | Regulace | Vztah ke službě | Implementace |

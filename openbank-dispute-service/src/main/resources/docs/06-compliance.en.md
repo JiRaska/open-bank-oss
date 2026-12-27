@@ -2,6 +2,10 @@
 
 > This service is **not** on the money path (`rules.yaml: money_path_services`) — it records the dispute workflow and emits events, it does not move funds. It is nonetheless a **compliance-domain** service (`governance.yaml: dataDomain=compliance`) holding confidential records that feed the regulatory evidence set.
 
+### Party erasure preparation
+
+The retention assessment is implemented for testing only. No production erasure consumer or outcome transport is enabled. Disputes, evidence, timelines and linked complaints await a retention decision because the documented periods differ. Hash-chained evidence must remain intact.
+
 ## Regulatory framework
 
 | Regulation | Relation to this service | Implementation |
