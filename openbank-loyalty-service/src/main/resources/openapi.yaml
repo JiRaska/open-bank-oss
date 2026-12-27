@@ -113,7 +113,13 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/EarnResult"}
         "400": {description: Unknown earn source}
-        "409": {description: The party has been erased; nothing was written}
+        "409":
+          description: The party has been erased. The service did not award any leaves.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PartyErasedConflict"}
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/PartyErasedConflict"}
   /api/v1/loyalty/parties/{partyId}/redeem:
     post:
       summary: Burn Lístky for a catalogue benefit
@@ -148,7 +154,9 @@ paths:
           description: INSUFFICIENT_LEAVES, or the party has been erased while the request ran — nothing was burned
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/InsufficientLeaves"}
+              schema: {$ref: "#/components/schemas/RedeemConflict"}
+            application/problem+json:
+              schema: {$ref: "#/components/schemas/PartyErasedConflict"}
 components:
   schemas:
     LeafSummary:
@@ -260,6 +268,36 @@ components:
         reservedAt: {type: string, format: date-time}
         grantedAt: {type: string, format: date-time, nullable: true}
         expiresAt: {type: string, format: date-time, nullable: true}
+    RedeemConflict:
+      description: >-
+        Read outcome=INSUFFICIENT_LEAVES with requiredLeaves and availableLeaves for a shortfall.
+        If erasure won the race, the body is PartyErasedConflict with code=CONFLICT and no outcome.
+      type: object
+      allOf:
+        - {$ref: "#/components/schemas/InsufficientLeaves"}
+        - {$ref: "#/components/schemas/ErasureProblemFields"}
+    PartyErasedConflict:
+      description: >-
+        The party was erased before the write. To request this error as application/problem+json,
+        include both application/problem+json and application/json in Accept.
+      type: object
+      allOf:
+        - {$ref: "#/components/schemas/ErasureProblemFields"}
+      required: [type, title, status, detail, instance, code, correlationId, retryable]
+    ErasureProblemFields:
+      type: object
+      properties:
+        type: {type: string, format: uri}
+        title: {type: string}
+        status: {type: integer, enum: [409]}
+        detail: {type: string}
+        instance: {type: string, format: uri}
+        code: {type: string, enum: [CONFLICT]}
+        correlationId: {type: string}
+        retryable: {type: boolean, enum: [false]}
+        traceId: {type: string}
+        message: {type: string}
+        timestamp: {type: string, format: date-time}
     InsufficientLeaves:
       type: object
       properties:

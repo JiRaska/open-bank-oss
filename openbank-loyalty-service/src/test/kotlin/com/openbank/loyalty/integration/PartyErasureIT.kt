@@ -16,12 +16,20 @@ import com.openbank.loyalty.infrastructure.messaging.ReferralQualifiedConsumer
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.security.TestSecurity
+import io.restassured.module.kotlin.extensions.Given
+import io.restassured.module.kotlin.extensions.Then
+import io.restassured.module.kotlin.extensions.When
 import io.smallrye.reactive.messaging.memory.InMemoryConnector
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.eclipse.microprofile.reactive.messaging.spi.Connector
+import org.hamcrest.Matchers.equalTo
+import org.hamcrest.Matchers.nullValue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -120,6 +128,58 @@ class PartyErasureIT {
         runOnSafeVertxContext { referrals.consume(event) }
 
         assertThat(probe.count("leaf_ledger_entry WHERE party_id = ?", party)).isZero()
+    }
+
+    @Test
+    @TestSecurity(user = "operator", roles = ["ROLE_OPERATOR"])
+    fun `earning after erasure returns a conflict over HTTP without a new lot`() {
+        val party = UUID.randomUUID()
+        probe.erase(party)
+
+        Given {
+            contentType("application/json")
+            body("""{"earnSourceId":"LOGIN_STREAK","correlationEventId":"${UUID.randomUUID()}"}""")
+        } When {
+            post("/api/v1/loyalty/parties/$party/earn")
+        } Then {
+            statusCode(409)
+            contentType("application/json")
+            body("code", equalTo("CONFLICT"))
+            body("status", equalTo(409))
+            body("retryable", equalTo(false))
+        }
+        assertThat(probe.count("leaf_ledger_entry WHERE party_id = ?", party)).isZero()
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["application/json", "application/problem+json"])
+    @TestSecurity(user = "operator", roles = ["ROLE_OPERATOR"])
+    fun `erasure racing a redemption returns a conflict without debiting the lots`(mediaType: String) {
+        val party = UUID.randomUUID()
+        runOnSafeVertxContext { earn.earn(party, LeafEarnSource.EmergencyBufferReached, UUID.randomUUID()) }
+        runOnSafeVertxContext { earn.earn(party, LeafEarnSource.SavingsRateSustained, UUID.randomUUID()) }
+
+        // Hold the marker uncommitted until the request has seen enough leaves and reached the write.
+        probe.writeDuringErasure(party) {
+            Given {
+                contentType("application/json")
+                if (mediaType != "application/json") accept("$mediaType, application/json")
+                header("Idempotency-Key", UUID.randomUUID().toString())
+                body("""{"benefitId":"MONTHLY_MAINTENANCE_FEE_WAIVER"}""")
+            } When {
+                post("/api/v1/loyalty/parties/$party/redeem")
+            } Then {
+                statusCode(409)
+                contentType(mediaType)
+                body("code", equalTo("CONFLICT"))
+                body("status", equalTo(409))
+                body("retryable", equalTo(false))
+                body("outcome", nullValue<String>())
+            }
+        }
+        val untouched = "leaf_ledger_entry WHERE party_id = ? AND remaining_leaves = leaves"
+        assertThat(probe.count(untouched, party)).isEqualTo(2L)
+        assertThat(probe.count("benefit_grant WHERE party_id = ?", party)).isZero()
     }
 
     private fun held(partyId: UUID): List<Long> = HELD.map { probe.count(it, partyId) }
