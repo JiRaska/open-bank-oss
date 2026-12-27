@@ -39,7 +39,9 @@ current image.
 | `changed_meanwhile` | The row changed after it was read, for example by an erasure | none |
 | `mismatch` | A ciphertext does not open, or it or the index does not match the plaintext | Stop. Find out which pepper or key wrote it before going on |
 
-The run refuses to start when the key does not tie a ciphertext to its party (`backfill refused` in the log). Only a refused decryption counts as proof; when the key service cannot be asked, the run ends with that error.
+The run refuses to start when the key does not tie a ciphertext to its party (`backfill refused` in the log). Only an explicit authentication failure
+on the second party counts after the original party has opened the probe. A missing key, timeout,
+unexpected HTTP 400 or unreadable response stops the run before the first write.
 
 Each run goes on behind the last row of the previous one and starts over after the last row. After five failed rows in a row the run stops with `backfill run stopped`. A run that ended with an error does not refresh the heartbeat of `party-tax-id-backfill`.
 

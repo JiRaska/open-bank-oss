@@ -9,9 +9,9 @@ what the caller may conclude:
 | Any other `FieldProtectionException` | The operation did not happen: timeout, denied token, unreachable service, malformed answer. | Retry later. It says nothing about the value. |
 
 `DecryptionRejectedException` is a `FieldProtectionException`, so code that only needs to fail closed can catch
-the parent. `OpenBaoTransitFieldProtector` throws it for a `decrypt` that OpenBao answers with HTTP 400.
-OpenBao also answers 400 when the key does not exist, so check the key first (`verifyKey`, or open a value that
-must open) before drawing a conclusion about a row.
+the parent. For a Transit decrypt, only HTTP 400 with a single recognized authentication failure in
+`errors` qualifies. An unknown key, an unrecognized error or a malformed response stops the probe.
+Verify that the original party can open the probe before checking the other party.
 
 ## Logins during an outage
 

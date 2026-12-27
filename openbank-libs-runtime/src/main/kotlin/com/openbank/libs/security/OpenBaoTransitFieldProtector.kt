@@ -4,6 +4,7 @@
 
 package com.openbank.libs.security
 
+import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import java.io.IOException
@@ -32,7 +33,7 @@ import java.util.Base64
  * - Transport: https only, bounded response body, path prefix preserved — see [OpenBaoTransport].
  * - A 403 invalidates the token at the [OpenBaoTokenSource] and retries ONCE with a fresh token;
  *   a second 403 fails closed. No other retry.
- * - A decrypt that OpenBao answers with 400 throws [DecryptionRejectedException]: the value was refused.
+ * - Only an explicit Transit authentication failure on decrypt throws [DecryptionRejectedException].
  * - Every other non-200, timeout, I/O error or malformed response throws [FieldProtectionException].
  *   Nothing is logged here, and exception messages carry only the key name and HTTP status —
  *   never plaintext, ciphertext, token or response body.
@@ -117,8 +118,7 @@ class OpenBaoTransitFieldProtector(
         }
         if (response.statusCode() != HTTP_OK) {
             val message = "Transit $operation for key '$keyName' failed: HTTP ${response.statusCode()}"
-            // Transit answers 400 when it cannot authenticate the ciphertext with this key and associated data.
-            throw if (operation == DECRYPT && response.statusCode() == HTTP_BAD_REQUEST) {
+            throw if (operation == DECRYPT && objectMapper.isAuthenticationFailure(response)) {
                 DecryptionRejectedException(message)
             } else {
                 FieldProtectionException(message)
@@ -157,7 +157,6 @@ class OpenBaoTransitFieldProtector(
 
     companion object {
         private const val HTTP_OK = 200
-        private const val HTTP_BAD_REQUEST = 400
         private const val HTTP_FORBIDDEN = 403
         private const val DECRYPT = "decrypt"
         private val PATH_SEGMENT = Regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
@@ -174,4 +173,22 @@ private fun validCiphertext(data: JsonNode, keyName: String): String {
         ?: throw FieldProtectionException("Transit response for key '$keyName' carried no ciphertext")
     TransitCiphertext.parse(ct)
     return ct
+}
+
+private const val HTTP_BAD_REQUEST = 400
+private const val AUTHENTICATION_FAILURE = "cipher: message authentication failed"
+
+// A missing key or an upstream proxy can also return 400. An ambiguous refusal must stop the
+// backfill probe. Do not retain response text or a parser exception in the reported error.
+private fun ObjectMapper.isAuthenticationFailure(response: HttpResponse<String>): Boolean {
+    if (response.statusCode() != HTTP_BAD_REQUEST) return false
+    val errors = try {
+        reader()
+            .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
+            .readTree(response.body())?.get("errors")
+    } catch (_: IOException) {
+        null
+    }
+    return errors != null && errors.isArray && errors.size() == 1 && errors[0].textValue() == AUTHENTICATION_FAILURE
 }

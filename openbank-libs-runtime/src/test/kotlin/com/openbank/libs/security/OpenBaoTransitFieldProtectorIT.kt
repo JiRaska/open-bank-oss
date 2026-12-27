@@ -87,7 +87,7 @@ class OpenBaoTransitFieldProtectorIT {
         val ct = protector().encrypt(SECRET, aad)
         assertThat(protector().decrypt(ct, aad)).isEqualTo(SECRET)
         assertThatThrownBy { protector().decrypt(ct, "card:2".toByteArray()) }
-            .isInstanceOf(FieldProtectionException::class.java).hasMessageContaining("HTTP 400")
+            .isExactlyInstanceOf(DecryptionRejectedException::class.java).hasMessageContaining("HTTP 400")
         assertThatThrownBy { protector().decrypt(ct) }
             .isInstanceOf(FieldProtectionException::class.java).hasMessageContaining("HTTP 400")
     }

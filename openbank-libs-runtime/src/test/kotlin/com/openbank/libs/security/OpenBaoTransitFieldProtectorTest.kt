@@ -39,6 +39,8 @@ class OpenBaoTransitFieldProtectorTest {
 
         @Volatile var forcedStatus: Int? = null
 
+        @Volatile var forcedBody: String = """{"errors":["forced"]}"""
+
         @Volatile var delayMillis: Long = 0
 
         @Volatile var oversizedBytes: Int = 0
@@ -63,7 +65,7 @@ class OpenBaoTransitFieldProtectorTest {
             val body = ex.requestBody.readAllBytes().decodeToString()
             synchronized(requests) { requests += ex.requestURI.path to body }
             if (delayMillis > 0) Thread.sleep(delayMillis)
-            forcedStatus?.let { return reply(ex, it, """{"errors":["forced"]}""") }
+            forcedStatus?.let { return reply(ex, it, forcedBody) }
             if (oversizedBytes > 0) return reply(ex, 200, "{\"data\":{\"x\":\"" + "a".repeat(oversizedBytes) + "\"}}")
             if (ex.requestHeaders.getFirst("X-Vault-Token") !=
                 TOKEN
@@ -148,6 +150,26 @@ class OpenBaoTransitFieldProtectorTest {
         }
         stub.forcedStatus = 400
         assertThatThrownBy { protector().encrypt(SECRET) }.isExactlyInstanceOf(FieldProtectionException::class.java)
+    }
+
+    @Test fun `missing keys and ambiguous 400 responses never count as rejected values`() {
+        val ct = protector().encrypt(SECRET)
+        assertThatThrownBy { protector("missing").decrypt(ct) }
+            .isExactlyInstanceOf(FieldProtectionException::class.java)
+        stub.forcedStatus = 400
+        listOf(
+            "upstream unavailable",
+            """{"errors":["unknown"]}""",
+            """{"errors":["cipher: message authentication failed","unknown"]}""",
+            """{"errors":["cipher: message authentication failed"]} trailing""",
+            """{"errors":["unknown"],"errors":["cipher: message authentication failed"]}""",
+        ).forEach { response ->
+            stub.forcedBody = response
+            assertThatThrownBy { protector().decrypt(ct) }
+                .isExactlyInstanceOf(FieldProtectionException::class.java)
+                .hasMessage("Transit decrypt for key 'pan' failed: HTTP 400")
+                .hasNoCause()
+        }
     }
 
     @Test fun `key version survives rotation and rewrap moves the value to the latest version`() {
