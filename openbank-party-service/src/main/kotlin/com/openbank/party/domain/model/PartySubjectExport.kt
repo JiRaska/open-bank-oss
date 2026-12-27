@@ -69,9 +69,10 @@ data class PartySubjectExport(
             else -> null
         }
 
-        private fun subjectCard(card: Map<String, Any?>): Map<String, Any?> = CARD_FIELDS.associateWith { card[it].asCardScalar() } +
-            ("blockedReason" to (card["blockedReason"] as? String)?.takeIf { it in SHOWN_BLOCKED_REASONS }) +
-            ("closedReason" to (card["closedReason"] as? String)?.takeIf { it in SHOWN_CLOSED_REASONS })
+        private fun subjectCard(card: Map<String, Any?>): Map<String, Any?> =
+            CARD_FIELDS.associateWith { card[it].asCardScalar() } +
+                ("blockedReason" to (card["blockedReason"] as? String)?.takeIf { it in SHOWN_BLOCKED_REASONS }) +
+                ("closedReason" to (card["closedReason"] as? String)?.takeIf { it in SHOWN_CLOSED_REASONS })
     }
 }
 
