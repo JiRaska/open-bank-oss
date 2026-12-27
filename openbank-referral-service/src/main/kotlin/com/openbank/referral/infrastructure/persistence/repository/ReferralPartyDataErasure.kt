@@ -27,8 +27,10 @@ class ReferralPartyDataErasure : PartyDataErasure {
         val STEPS = PartyErasureSteps(
             ErasureStep.anonymise(
                 "referral_invite",
+                // The referrer's key is client text. Each invite needs its own replacement under the unique index.
                 // Nobody is left to earn from it, so an open invite ends.
                 "referrer_party_id = gen_random_uuid(), referral_link = NULL, " +
+                    "idempotency_key = CAST(gen_random_uuid() AS text), " +
                     "status = CASE status WHEN 'ISSUED' THEN 'EXPIRED' ELSE status END",
                 "referrer_party_id = ?1",
             ),

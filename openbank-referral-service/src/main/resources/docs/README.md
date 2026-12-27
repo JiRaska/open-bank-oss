@@ -36,12 +36,19 @@ second Quarkus application shares the test fork, `build.gradle.kts` raises the t
 
 ## Erasure of a party (GDPR Art. 17)
 
-On `PARTY_ERASED` the erased person is replaced by a random id in invites, rewards, qualifying facts and audit
-events, and the share link of their invites is removed. The other person of the referral keeps their own rows,
-also when a reward is still open. The event id of a qualifying fact stays, so a repeated account event is still
-recognised. Outbox rows already sent are removed by the normal retention job. Open invites of the erased person
-end. The bare party id stays in `erased_parties`: a late event or a request that was already running is refused, and
-an audit entry written later says `erased` instead of the id.
+On `PARTY_ERASED` the service replaces the party id in invites, rewards and qualifying facts and redacts the
+audit actor and referee fields. For the referrer it removes the share link, expires open invites and replaces
+each client-supplied `Idempotency-Key` with a fresh UUID. The original key can no longer find that invite.
+Erasing the referee alone preserves the referrer's key. Replaying the erasure leaves the replacements in place.
+The party id in `erased_parties` prevents a late write from restoring the erased identity.
+
+Use opaque technical event ids, including on manual qualification. The account event id prevents a duplicate
+fact. The qualification event id prevents duplicate rewards (ADR-0310 D1.6). The reward reference
+includes it and identifies the reward for later outcome and reversal notifications. Monetary settlement remains
+a proposal (D2). The operator API accepts free text as an event id. Personal data entered there could remain
+in reward rows, audit details and outgoing messages after erasure. The audit retention policy is 13 months.
+The outbox retention job covers sent messages only. Review pending and dead-letter messages separately before
+any replay.
 
 The answer goes to `openbank.party.erasure-outcomes`; party-service alerts when it is missing. A failed erasure
 changes nothing, is parked in `openbank.dlq.referral.party-events-in` and can be replayed. See

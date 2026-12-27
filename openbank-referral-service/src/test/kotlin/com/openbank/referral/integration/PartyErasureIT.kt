@@ -8,6 +8,7 @@ import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.libs.testing.gdpr.PartyErasureProbe
 import com.openbank.libs.vertx.runOnSafeVertxContext
+import com.openbank.referral.application.ReferralService
 import com.openbank.referral.application.port.out.ReferralAuditRepository
 import com.openbank.referral.application.port.out.ReferralInviteRepository
 import com.openbank.referral.application.port.out.ReferralQualifyingFactRepository
@@ -147,6 +148,39 @@ class PartyErasureIT {
     }
 
     @Test
+    fun `each invite loses its client key exactly once when the referrer is erased`() {
+        val referrer = UUID.randomUUID()
+        val friend = UUID.randomUUID()
+        val campaign = program()
+        val open = invite(campaign, referrer)
+        val shared = invite(campaign, referrer)
+        runOnSafeVertxContext {
+            invites.create(open)
+            invites.create(shared)
+            invites.attribute(shared, friend, Instant.now())
+        }
+
+        fun storedKeys(): List<String> = runOnSafeVertxContext {
+            listOf(open, shared).map { invite ->
+                checkNotNull(invites.findByToken(ReferralService.hash(invite.token))).idempotencyKey
+            }
+        }
+
+        probe.erase(friend)
+        assertThat(storedKeys()).containsExactly(open.idempotencyKey, shared.idempotencyKey)
+
+        assertThat(probe.erase(referrer)).isEqualTo(mapOf("referral_invite" to "ANONYMISED:2"))
+        val replacements = storedKeys()
+        assertThat(replacements).doesNotHaveDuplicates()
+        replacements.forEach { key -> assertThat(UUID.fromString(key).toString()).isEqualTo(key) }
+        assertThat(runOnSafeVertxContext { invites.findByIdempotencyKey(open.idempotencyKey) }).isNull()
+        assertThat(runOnSafeVertxContext { invites.findByIdempotencyKey(shared.idempotencyKey) }).isNull()
+
+        assertThat(probe.erase(referrer)).isEqualTo(mapOf("all" to "NOTHING_HELD:0"))
+        assertThat(storedKeys()).isEqualTo(replacements)
+    }
+
+    @Test
     fun `an open invite of an erased party ends`() {
         val erased = UUID.randomUUID()
         val open = invite(program(), erased)
@@ -192,6 +226,7 @@ class PartyErasureIT {
         )
 
         assertThat(probe.count("referral_invite WHERE referrer_party_id = ?", referrer)).isZero()
+        assertThat(probe.count("referral_invite WHERE idempotency_key = ?", open.idempotencyKey)).isZero()
         assertThat(probe.count("referral_invite WHERE status = 'ATTRIBUTED' AND referee_party_id = ?", friend)).isOne()
     }
 
@@ -251,7 +286,7 @@ class PartyErasureIT {
             refereePartyId = null,
             status = InviteStatus.ISSUED,
             expiresAt = Instant.now().plusSeconds(3600),
-            idempotencyKey = "key-$id",
+            idempotencyKey = "key-$referrer-$id",
             attributedAt = null,
             referralLink = null,
         )
@@ -302,7 +337,7 @@ class PartyErasureIT {
             "hash-$invite",
             referrer,
             referee,
-            "key-$invite",
+            "key-$referrer-$invite",
         )
         probe.update(
             "INSERT INTO referral_reward (id, invite_id, program_id, referrer_party_id, referee_party_id, " +
@@ -341,6 +376,7 @@ class PartyErasureIT {
         )
         val HELD = listOf(
             "referral_invite WHERE ? IN (referrer_party_id, referee_party_id)",
+            "referral_invite WHERE idempotency_key LIKE 'key-' || CAST(? AS text) || '-%'",
             "referral_reward WHERE ? IN (referrer_party_id, referee_party_id)",
             "referral_qualifying_fact WHERE party_id = ?",
             "referral_audit_event WHERE CAST(? AS text) IN (actor, substr(details, 9))",

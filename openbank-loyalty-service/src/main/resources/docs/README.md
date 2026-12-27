@@ -35,8 +35,8 @@ second Quarkus application shares the test fork, `build.gradle.kts` raises the t
 
 ## Erasure of a party (GDPR Art. 17)
 
-On `PARTY_ERASED` the ledger entries and benefit grants of the party move to one new random id (ADR-0282). The
-points stay in the bank's liability and nobody can link them to the person. Idempotency keys of grants are
+On `PARTY_ERASED` the service assigns one random party id to the erased party's ledger entries and a separate
+one to their benefit grants (ADR-0282). The points remain a liability of the bank. Idempotency keys of grants are
 replaced too, because a client may have put anything in them. Outbox rows already sent are removed by the normal
 retention job. The bare party id stays in `erased_parties`: a late event or a request that was already running is
 refused, and nothing is stored under the old id again.
