@@ -141,9 +141,10 @@ RUNTIME_CLASSES = {
     BALANCE_KOTLIN: "@Startup\n@ApplicationScoped\nclass AdminElevationSettings(\n",
 }
 RUNTIME = (
+    '    init {\n'
     '        check(!enabled || authzEnforced) {\n'
     '            "admin elevation requires authz.enforce=true (ADR-0406)"\n'
-    '        }\n',
+    '        }\n'
     '        check(!enabled || deploymentEnvironment.orElse("") == SANDBOX) {\n',
     '        const val SANDBOX = "sandbox"\n',
 )
@@ -307,9 +308,11 @@ def self_test() -> int:
         "balance label changed": flip(BALANCE_MANIFEST, "value: sandbox}", "value: production}"),
         "account code default changed to true": flip(
             ACCOUNT_KOTLIN, 'enabled", defaultValue = "false"', 'enabled", defaultValue = "true"'),
-        "balance stops reading the label": flip(BALANCE_KOTLIN, KOTLIN_PINS[1], ""),
+        "balance stops reading the label": flip(BALANCE_KOTLIN, KOTLIN_PINS[-1], ""),
         "rules.yaml omits a slice 2 manifest": {
             RULES: f"admin_elevation: {{sandbox_manifests: [{MANIFEST}, {ACCOUNT_MANIFEST}]}}\n"},
+        "runtime: checks moved to an uncalled method": flip(
+            ACCOUNT_KOTLIN, "    init {\n", "    private fun neverCalled() {\n"),
         "runtime: legal enforcement guard removed": flip(KOTLIN, 'check(!enabled || authzEnforced)', 'check(true)'),
         "runtime: account enforcement guard removed": flip(ACCOUNT_KOTLIN, 'check(!enabled || authzEnforced)', 'check(true)'),
         "runtime: balance enforcement guard weakened": flip(BALANCE_KOTLIN, 'check(!enabled || authzEnforced)', 'check(enabled || authzEnforced)'),
