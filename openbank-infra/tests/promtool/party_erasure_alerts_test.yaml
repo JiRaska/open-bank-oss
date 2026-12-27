@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: Apache-2.0
+rule_files:
+  - prometheus-rules-party-erasure.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "one service does not answer -> only that service fires"
+    input_series:
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="party-erasure-monitor"}'
+        values: "1x60"
+      - series: 'openbank_party_erasure_missing{service="openbank-consent-service"}'
+        values: "0x10 2x50"
+      - series: 'openbank_party_erasure_missing{service="openbank-party-service"}'
+        values: "0x60"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: PartyErasureUnanswered
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: PartyErasureUnanswered
+        exp_alerts:
+          - exp_labels: {service: openbank-consent-service, severity: warning, team: platform}
+            exp_annotations:
+              absence: "covered-by:PartyErasureMetricsAbsent"
+              summary: "openbank-consent-service has not answered a GDPR erasure"
+              description: "openbank-consent-service has not reported on 2 erased parties within the time allowed. Their personal data may still be in that service."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/party-erasure.md"
+      - eval_time: 60m
+        alertname: PartyErasureMetricsAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "the monitor is registered but reports nothing -> absence fires"
+    input_series:
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="party-erasure-monitor"}'
+        values: "1x60"
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: PartyErasureMetricsAbsent
+        exp_alerts:
+          - exp_labels: {severity: warning, team: platform}
+            exp_annotations:
+              summary: "GDPR erasure metrics are missing: PartyErasureUnanswered is blind"
+              description: "party-service runs the erasure monitor but reports no openbank_party_erasure_missing series."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/party-erasure.md"
+  - interval: 1m
+    name: "party-service not deployed, or an older image -> silent"
+    input_series:
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="ledger-eod"}'
+        values: "1x60"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: PartyErasureMetricsAbsent
+        exp_alerts: []
