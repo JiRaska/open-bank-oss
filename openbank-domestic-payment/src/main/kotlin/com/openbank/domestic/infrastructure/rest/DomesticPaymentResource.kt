@@ -196,6 +196,12 @@ class DomesticPaymentResource(
         return Response.ok(result).header("Cache-Control", "no-store").build()
     }
 
+    private fun requireNonThirdParty() {
+        if (initiatorScopes.of(identity) is InitiatorScope.ThirdParty) {
+            throw ForbiddenException("Caller may not access this payment operation")
+        }
+    }
+
     private fun requireCustomerEdge() {
         if (!ServiceAccountIdentity.isPrincipal(identity, CUSTOMER_EDGE)) {
             throw ForbiddenException("Customer submission scope is restricted to customer-edge")
@@ -236,9 +242,7 @@ class DomesticPaymentResource(
         @QueryParam("limit") @DefaultValue("50") limit: Int,
         @QueryParam("offset") @DefaultValue("0") offset: Int,
     ): Response {
-        if (initiatorScopes.of(identity) is InitiatorScope.ThirdParty) {
-            throw ForbiddenException("Caller may not list payments")
-        }
+        requireNonThirdParty()
         val payments = paymentUseCase.listPayments(
             ListDomesticPaymentsQuery(
                 status = status?.let(DomesticPaymentStatus::valueOf),
@@ -263,6 +267,7 @@ class DomesticPaymentResource(
     @Authorize(action = "domestic-payment.confirmation.read", resource = "#paymentId")
     @Operation(summary = "Download the payment confirmation document for a SETTLED payment")
     suspend fun getConfirmation(@PathParam("paymentId") paymentId: UUID, @QueryParam("lang") lang: String?): Response {
+        requireNonThirdParty()
         val html = confirmationUseCase.getConfirmation(paymentId, lang)
         return Response.ok(html, MediaType.TEXT_HTML_TYPE).build()
     }
@@ -281,6 +286,7 @@ class DomesticPaymentResource(
         @PathParam("paymentId") paymentId: UUID,
         request: TransitionDomesticPaymentStatusRequest,
     ): Response {
+        requireNonThirdParty()
         // Never a reason to refuse: the approval is already spent, so an id this service cannot
         // record must cost the reconciliation evidence and not the transition itself.
         val consumedApprovalId = fourEyesConsumption.get().consumedApprovalId

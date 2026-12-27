@@ -108,10 +108,42 @@ class DomesticThirdPartyReadIT {
             Claim(key = "preferred_username", value = PSD2),
         ],
     )
-    fun `psd2-service cannot list payments even with an operator role`() {
-        stored(ownKey(), "SETTLED")
-        stored("customer-${UUID.randomUUID()}", "SETTLED")
+    fun `psd2-service cannot use staff or customer operations even with an operator role`() {
+        val payment = stored("customer-${UUID.randomUUID()}", "SETTLED")
+        val pending = stored("customer-${UUID.randomUUID()}", "RECEIVED")
         RestAssured.given().get("/api/v1/domestic-payments").then().statusCode(403)
+        RestAssured.given().get("/api/v1/domestic-payments/$payment/confirmation").then().statusCode(403)
+        RestAssured.given().contentType("application/json").body(mapOf("targetStatus" to "CANCELLED"))
+            .patch("/api/v1/domestic-payments/$pending/status").then().statusCode(403)
+        RestAssured.given().contentType("application/json")
+            .header("Idempotency-Key", "test-${UUID.randomUUID()}")
+            .header("X-OpenBank-Original-Submission-Key-Digest", "a".repeat(64))
+            .body(
+                mapOf(
+                    "debtorAccountId" to UUID.randomUUID().toString(),
+                    "debtorAccountNumber" to "1234567899",
+                    "debtorBankCode" to "0800",
+                    "debtorName" to "Example",
+                    "creditorAccountNumber" to "9876543211",
+                    "creditorBankCode" to "0100",
+                    "creditorName" to "Example",
+                    "amount" to 100,
+                    "currency" to "CZK",
+                    "priority" to "STANDARD",
+                ),
+            ).post("/api/v1/domestic-payments/approval-releases").then().statusCode(403)
+        RestAssured.given().contentType("application/json")
+            .header("Idempotency-Key", "test-${UUID.randomUUID()}")
+            .body(mapOf("debtorAccountId" to UUID.randomUUID().toString(), "customerSubmissionScope" to "a".repeat(64)))
+            .post("/api/v1/domestic-payments/submissions/lookup").then().statusCode(403)
+        dataSource.connection.use { connection ->
+            connection.prepareStatement("SELECT status FROM domestic_payments WHERE payment_id = ?").use { statement ->
+                statement.setObject(1, pending)
+                statement.executeQuery().use { result ->
+                    check(result.next() && result.getString(1) == "RECEIVED")
+                }
+            }
+        }
     }
 
     private fun ownKey() = "psd2-payment:${UUID.randomUUID()}"
