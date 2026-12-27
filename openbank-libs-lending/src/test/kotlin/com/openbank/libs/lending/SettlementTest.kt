@@ -42,6 +42,16 @@ class SettlementTest {
     }
 
     @Test
+    fun `compensation follows the principal repaid early and the legal cap`() {
+        val rate = BigDecimal("0.02")
+        val cap = BigDecimal("0.01")
+
+        assertThat(Settlement.earlyRepaymentCompensation(eur("10000.00"), rate, cap)).isEqualTo(eur("100.00"))
+        assertThat(Settlement.earlyRepaymentCompensation(eur("9200.00"), rate, cap)).isEqualTo(eur("92.00"))
+        assertThat(Settlement.earlyRepaymentCompensation(eur("9200.00"), rate, null)).isEqualTo(eur("0.00"))
+    }
+
+    @Test
     fun `quote before any repayment starts from the full principal`() {
         val quote = Settlement.quote(
             schedule = schedule,

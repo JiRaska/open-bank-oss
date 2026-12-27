@@ -157,6 +157,9 @@ quarkus:
   lending:
     close:
       report-cron: "0 0 0 1 1 ? 2099"
+    # LoanRepaymentRecoveryIT switches it back on from its own profile.
+    repayment:
+      recovery-interval: "off"
 
 openbank:
   # Four-eyes ApprovalStore (ADR-0155): BUILD-time switch for libs-runtime's
@@ -274,6 +277,10 @@ lending:
   # window is measured from the engine evaluation time, not from the request.
   decline-review:
     window-days: ${LENDING_DECLINE_REVIEW_WINDOW_DAYS:30}
+  # How often repayments left PENDING are finished in the background. Each is tried at most every five
+  # minutes, the first time five minutes after it was requested.
+  repayment:
+    recovery-interval: ${LENDING_REPAYMENT_RECOVERY_INTERVAL:60s}
   origination:
     # Sandbox straight-through (ADR-0211 D5, ADR-0116 pattern): a submitted application is driven to
     # READY_TO_DISBURSE by the 'sandbox-auto-approval' actor so sandbox e2e runs without an operator.
