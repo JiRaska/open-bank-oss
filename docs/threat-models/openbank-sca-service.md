@@ -64,6 +64,15 @@ is the **authentication assurance gate** for payments and consent — defeating 
 
 ## 6. Change log
 
+- **2026-12-27** — **Own signed form for third-party consents (#15016).** A `CONSENT_GRANT` in the
+  `psd2-` namespace is signed as `<challengeId>|<decision>|CONSENT_GRANT|<approvalRequestId>|`, the
+  request-linked form that `APPROVAL` uses, for an approval and for a denial.
+  - **T**ampering: the signature names the purpose and the consent, so it verifies for nothing else.
+    Initiate refuses any other linking field on such a challenge, so none is stored unsigned.
+  - **D**oS: an app that does not know the form can neither approve nor deny; the request stays listed
+    until it expires. The app release that knows it comes before the first such request.
+  - The content of the consent (accounts, scopes, validity) is not in the signature. It cannot change
+    after the challenge exists. Covered by `ApprovalLinkingPayloadTest` and `McpClientConnectScaTest`.
 - **2026-12-27** — **An explicit denial on the customer's device ends the challenge (#15016).** The first read
   of a signed DENIED decision makes the challenge FAILED: the first `verify` answers `401` and later ones
   `429`; consume and a device revocation answer `400` with `VALIDATION_ERROR` every time. **E**oP: no operation can be
