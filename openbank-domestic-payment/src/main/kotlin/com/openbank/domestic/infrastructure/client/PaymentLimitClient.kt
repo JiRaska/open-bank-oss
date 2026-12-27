@@ -13,6 +13,7 @@ import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.Consumes
+import jakarta.ws.rs.HeaderParam
 import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
@@ -40,6 +41,7 @@ interface PaymentLimitRestClient {
     @POST
     fun reserve(
         @PathParam("accountId") accountId: UUID,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String,
         request: PaymentLimitReservationRequestDto,
     ): Uni<PaymentLimitReservationDto>
 
@@ -47,6 +49,7 @@ interface PaymentLimitRestClient {
     @Path("/{paymentId}/confirm")
     fun confirm(
         @PathParam("accountId") accountId: UUID,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String,
         @PathParam("paymentId") paymentId: UUID,
     ): Uni<PaymentLimitReservationDto>
 
@@ -54,6 +57,7 @@ interface PaymentLimitRestClient {
     @Path("/{paymentId}/release")
     fun release(
         @PathParam("accountId") accountId: UUID,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String,
         @PathParam("paymentId") paymentId: UUID,
     ): Uni<PaymentLimitReservationDto>
 }
@@ -78,7 +82,8 @@ class PaymentLimitClient(@RestClient private val client: PaymentLimitRestClient)
     @Suppress("TooGenericExceptionCaught")
     override suspend fun reserve(payment: DomesticPayment): PaymentLimitAnswer = try {
         val request = PaymentLimitReservationRequestDto(payment.id, payment.amount.amount, payment.currency)
-        val held = client.reserve(payment.debtorAccountId, request).awaitSuspending()
+        val held = client.reserve(payment.debtorAccountId, payment.id.toString(), request)
+            .awaitSuspending()
         if (held.paymentId == payment.id && held.state in HOLDS_THE_AMOUNT) {
             PaymentLimitAnswer.RESERVED
         } else {
@@ -101,10 +106,10 @@ class PaymentLimitClient(@RestClient private val client: PaymentLimitRestClient)
     }
 
     override suspend fun confirm(payment: DomesticPayment): PaymentLimitSettlement =
-        settle { client.confirm(payment.debtorAccountId, payment.id) }
+        settle { client.confirm(payment.debtorAccountId, payment.id.toString(), payment.id) }
 
     override suspend fun release(payment: DomesticPayment): PaymentLimitSettlement =
-        settle { client.release(payment.debtorAccountId, payment.id) }
+        settle { client.release(payment.debtorAccountId, payment.id.toString(), payment.id) }
 
     @Suppress("TooGenericExceptionCaught")
     private suspend fun settle(call: () -> Uni<PaymentLimitReservationDto>): PaymentLimitSettlement = try {

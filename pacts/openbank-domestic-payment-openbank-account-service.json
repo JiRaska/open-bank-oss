@@ -11,6 +11,9 @@
         }
       ],
       "request": {
+        "headers": {
+          "Idempotency-Key": "a1a1a1a1-0000-4000-8000-000000000002"
+        },
         "method": "POST",
         "path": "/api/v1/accounts/11111111-2222-4333-8444-555555555555/payment-limit-reservations/a1a1a1a1-0000-4000-8000-000000000002/confirm"
       },
@@ -32,6 +35,9 @@
         }
       ],
       "request": {
+        "headers": {
+          "Idempotency-Key": "a1a1a1a1-0000-4000-8000-000000000002"
+        },
         "method": "POST",
         "path": "/api/v1/accounts/11111111-2222-4333-8444-555555555555/payment-limit-reservations/a1a1a1a1-0000-4000-8000-000000000002/release"
       },
@@ -194,6 +200,9 @@
         }
       ],
       "request": {
+        "headers": {
+          "Idempotency-Key": "a1a1a1a1-0000-4000-8000-000000000003"
+        },
         "method": "POST",
         "path": "/api/v1/accounts/11111111-2222-4333-8444-555555555555/payment-limit-reservations/a1a1a1a1-0000-4000-8000-000000000003/release"
       },
@@ -221,7 +230,8 @@
           "paymentId": "a1a1a1a1-0000-4000-8000-000000000001"
         },
         "headers": {
-          "Content-Type": "application/json"
+          "Content-Type": "application/json",
+          "Idempotency-Key": "a1a1a1a1-0000-4000-8000-000000000001"
         },
         "method": "POST",
         "path": "/api/v1/accounts/11111111-2222-4333-8444-555555555555/payment-limit-reservations"
@@ -250,7 +260,8 @@
           "paymentId": "a1a1a1a1-0000-4000-8000-000000000001"
         },
         "headers": {
-          "Content-Type": "application/json"
+          "Content-Type": "application/json",
+          "Idempotency-Key": "a1a1a1a1-0000-4000-8000-000000000001"
         },
         "method": "POST",
         "path": "/api/v1/accounts/11111111-2222-4333-8444-555555555555/payment-limit-reservations"

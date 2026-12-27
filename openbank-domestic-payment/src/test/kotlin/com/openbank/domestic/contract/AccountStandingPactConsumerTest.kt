@@ -172,7 +172,7 @@ class AccountStandingPactConsumerTest {
         .uponReceiving("POST a reservation of a domestic payment's part of the account's limits")
         .path(RESERVATIONS_PATH)
         .method("POST")
-        .headers(mapOf("Content-Type" to "application/json"))
+        .headers(mapOf("Content-Type" to "application/json", "Idempotency-Key" to NEW_PAYMENT_ID))
         .body(reservationRequest("100.00"))
         .willRespondWith()
         .status(201)
@@ -186,7 +186,7 @@ class AccountStandingPactConsumerTest {
         .uponReceiving("POST a reservation of a domestic payment over the per-payment limit")
         .path(RESERVATIONS_PATH)
         .method("POST")
-        .headers(mapOf("Content-Type" to "application/json"))
+        .headers(mapOf("Content-Type" to "application/json", "Idempotency-Key" to NEW_PAYMENT_ID))
         .body(reservationRequest("999999999.00"))
         .willRespondWith()
         .status(422)
@@ -208,6 +208,7 @@ class AccountStandingPactConsumerTest {
         .uponReceiving("POST a release for a domestic payment that reserved nothing")
         .path("$RESERVATIONS_PATH/$UNRESERVED_PAYMENT_ID/release")
         .method("POST")
+        .headers(mapOf("Idempotency-Key" to UNRESERVED_PAYMENT_ID))
         .willRespondWith()
         .status(404)
         .headers(mapOf("Content-Type" to "application/json"))
@@ -219,6 +220,7 @@ class AccountStandingPactConsumerTest {
         .uponReceiving("POST a $verb of a domestic payment's limit reservation")
         .path("$RESERVATIONS_PATH/$RESERVED_PAYMENT_ID/$verb")
         .method("POST")
+        .headers(mapOf("Idempotency-Key" to RESERVED_PAYMENT_ID))
         .willRespondWith()
         .status(200)
         .headers(mapOf("Content-Type" to "application/json"))
@@ -242,17 +244,18 @@ class AccountStandingPactConsumerTest {
      */
     private fun limitClient(mockServer: MockServer) = PaymentLimitClient(
         object : PaymentLimitRestClient {
-            override fun reserve(accountId: UUID, request: PaymentLimitReservationRequestDto) =
-                post(limitPathOnClient("reserve", accountId), request)
+            override fun reserve(accountId: UUID, idempotencyKey: String, request: PaymentLimitReservationRequestDto) =
+                post(limitPathOnClient("reserve", accountId), idempotencyKey, request)
 
-            override fun confirm(accountId: UUID, paymentId: UUID) =
-                post(limitPathOnClient("confirm", accountId, paymentId))
+            override fun confirm(accountId: UUID, idempotencyKey: String, paymentId: UUID) =
+                post(limitPathOnClient("confirm", accountId, paymentId), idempotencyKey)
 
-            override fun release(accountId: UUID, paymentId: UUID) =
-                post(limitPathOnClient("release", accountId, paymentId))
+            override fun release(accountId: UUID, idempotencyKey: String, paymentId: UUID) =
+                post(limitPathOnClient("release", accountId, paymentId), idempotencyKey)
 
-            private fun post(path: String, body: Any? = null): Uni<PaymentLimitReservationDto> {
+            private fun post(path: String, key: String, body: Any? = null): Uni<PaymentLimitReservationDto> {
                 val request = given().baseUri(mockServer.getUrl()).accept("application/json")
+                    .header("Idempotency-Key", key)
                 if (body != null) request.contentType("application/json").body(mapper.writeValueAsString(body))
                 val answer = request.post(path)
                 val text = answer.body.asString()
