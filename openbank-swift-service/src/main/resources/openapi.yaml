@@ -22,7 +22,9 @@ info:
   # 1.9 -> 1.10: additive — SwiftMessage.schemeDispatchedAt, set before an MT103 is handed to the
   # scheme. A VALIDATED message with this field set may already have been sent and is not submitted again.
   # 1.11 -> 1.12 (#15724): additive — POST documents the optional X-Customer-Party-Id header.
-  version: "1.12.0"
+  # 1.12 -> 1.13 (#15724): additive, the three dispatch-resolutions operations. They record what the scheme
+  # answered about an MT103 that may have been sent; a second person decides.
+  version: "1.13.0"
   description: |
     SWIFT MT/MX message dispatch, acknowledgement, and status tracking.
     Supports MT103 (customer credit transfer), MT202 (bank transfer), MT900/910/940/950 (confirmations/statements).
@@ -179,7 +181,7 @@ paths:
       tags: [swift]
       operationId: acknowledgeSwiftMessage
       summary: Mark message as acknowledged
-      description: Records receipt of ACK from the receiving bank. Transitions status to ACKNOWLEDGED.
+      description: Records receipt of ACK from the receiving bank. Transitions status from SENT to ACKNOWLEDGED.
       parameters:
         - name: id
           in: path
@@ -212,8 +214,9 @@ paths:
           $ref: '#/components/responses/NotFound'
         "409":
           description: >-
-            Nothing was written. The message changed since it was read, may already have been sent to the
-            scheme, or is being re-driven for settlement. Read it again.
+            Nothing was written. The message already has its result (only SENT can be
+            acknowledged), changed since it was read, may already have been sent to the scheme, or is being
+            re-driven for settlement. Read it again.
           content:
             application/json:
               schema:
@@ -257,8 +260,137 @@ paths:
           $ref: '#/components/responses/NotFound'
         "409":
           description: >-
-            Nothing was written. The message changed since it was read, may already have been sent to the
-            scheme, or is being re-driven for settlement. Read it again.
+            Nothing was written. The message already has its result (only VALIDATED and SENT can be
+            decided), changed since it was read, may already have been sent to the scheme, or is being
+            re-driven for settlement. Read it again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+
+  /api/v1/swift/{id}/dispatch-resolutions:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The SWIFT message
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [swift]
+      operationId: proposeDispatchResolution
+      summary: Record what the scheme answered about a message that may have been sent
+      description: >-
+        Allowed for an MT103 that is VALIDATED with `schemeDispatchedAt` set for at least 15 minutes.
+        Nothing changes on the message until a different person approves.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: The same key with the same content returns the stored resolution
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProposeDispatchResolutionRequest'
+      responses:
+        "201":
+          description: Resolution waiting for a decision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DispatchResolution'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          description: >-
+            Nothing was written. The message is not waiting for an answer of the scheme, was submitted too
+            recently, already has a resolution waiting, the key was used for another one, or the caller is not a
+            person or has no person id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+    get:
+      tags: [swift]
+      operationId: listDispatchResolutions
+      summary: List the resolutions of a message, oldest first
+      responses:
+        "200":
+          description: The resolutions, decided ones included
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DispatchResolution'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/swift/{id}/dispatch-resolutions/{resolutionId}:
+    patch:
+      tags: [swift]
+      operationId: decideDispatchResolution
+      summary: Approve or decline a resolution as a second person
+      description: >-
+        Approving SENT moves the message to SENT and it is then booked once. Approving NOT_SENT sends it through
+        every check again, or rejects it when its value date is too old. Approving REFUSED rejects it.
+        Declining changes nothing on the message.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The SWIFT message
+          schema:
+            type: string
+            format: uuid
+        - name: resolutionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecideDispatchResolutionRequest'
+      responses:
+        "200":
+          description: The decided resolution
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DispatchResolution'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "403":
+          description: Not permitted, or the caller, under any account, proposed this resolution or created the message
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          description: >-
+            Nothing was written. The resolution is already decided, the message changed since, or its booking was
+            stopped, proven or waived. The same when the caller has no person id or no second factor, or when the
+            person who created the message is not known. For SENT and NOT_SENT also with the code ALREADY_DEBITED when the ordering account has a debit that looks
+            like this payment, and DEBIT_CHECK_UNAVAILABLE when that could not be established.
           content:
             application/json:
               schema:
@@ -338,6 +470,101 @@ paths:
 
 components:
   schemas:
+    SchemeAnswer:
+      type: string
+      enum: [SENT, NOT_SENT, REFUSED]
+      description: >-
+        SENT - the scheme accepted the message. NOT_SENT - the scheme provably never received it.
+        REFUSED - the scheme refused it.
+
+    ProposeDispatchResolutionRequest:
+      type: object
+      required: [answer, evidenceReference]
+      properties:
+        answer:
+          $ref: '#/components/schemas/SchemeAnswer'
+        evidenceReference:
+          type: string
+          minLength: 3
+          maxLength: 500
+          description: Where the scheme's answer is filed. No personal data.
+          example: "Ticket 4711, settlement report of 2026-12-24"
+
+    DecideDispatchResolutionRequest:
+      type: object
+      required: [approve, note]
+      properties:
+        approve:
+          type: boolean
+        note:
+          type: string
+          minLength: 3
+          maxLength: 500
+          description: What was checked, or why it is declined. No personal data.
+        noManualBooking:
+          type: boolean
+          description: Must be true to approve SENT or NOT_SENT. It was checked that nobody booked or sent this payment by hand.
+        unrelatedDebits:
+          type: array
+          maxItems: 20
+          description: >-
+            Only when approving SENT or NOT_SENT after ALREADY_DEBITED. The debits named there that are other
+            payments. A debit that carries the id of the message is refused.
+          items:
+            $ref: '#/components/schemas/UnrelatedDebit'
+
+    UnrelatedDebit:
+      type: object
+      required: [transactionId, reason]
+      properties:
+        transactionId:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 500
+          description: How it was established that this is another payment. No personal data.
+
+    DispatchResolution:
+      type: object
+      required: [id, messageId, answer, evidenceReference, schemeDispatchedAt, status, proposedBy, proposedAt, unrelatedDebits]
+      properties:
+        id:
+          type: string
+          format: uuid
+        messageId:
+          type: string
+          format: uuid
+        answer:
+          $ref: '#/components/schemas/SchemeAnswer'
+        evidenceReference:
+          type: string
+        schemeDispatchedAt:
+          type: string
+          format: date-time
+          description: The submission this answer is about
+        status:
+          type: string
+          enum: [PROPOSED, APPROVED, DECLINED]
+        proposedBy:
+          type: string
+        proposedAt:
+          type: string
+          format: date-time
+        decidedBy:
+          type: [string, "null"]
+        decidedAt:
+          type: [string, "null"]
+          format: date-time
+        decisionNote:
+          type: [string, "null"]
+        unrelatedDebits:
+          type: array
+          description: Debits that looked like this payment and that the decider found to be other ones
+          items:
+            $ref: '#/components/schemas/UnrelatedDebit'
+
     SendSwiftCommand:
       type: object
       required: [idempotencyKey, messageType, senderBic, receiverBic, transactionReference, valueDate, currency, amountMinorUnits, beneficiaryAccount, beneficiaryName]
@@ -513,7 +740,8 @@ components:
             Why the message is REJECTED. `PAYMENT_NOT_EXECUTED` means it was not sent and nothing
             was booked; no further detail is given. `TECHNICAL_ERROR` means the same, because a
             check could not be completed or the scheme not be reached in time; the payment may be
-            submitted again.
+            submitted again. `MESSAGE_NOT_VALID` means it was not sent because its content does not
+            fit the scheme's message format; submitting the same content again gives the same result.
         schemeDispatchedAt:
           type: string
           format: date-time

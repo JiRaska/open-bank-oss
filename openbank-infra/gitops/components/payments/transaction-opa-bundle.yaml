@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: transaction-service
     app.kubernetes.io/part-of: payments
   annotations:
-    openbank.tech/policy-checksum: "649370208e629a98"
+    openbank.tech/policy-checksum: "22b96fa75c453775"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1286,6 +1286,14 @@ data:
     allowed_reasons contains "service-psd2-transaction-search" if {
     	input.principal.type == "HUMAN"
     	machine_named("service-account-openbank-psd2")
+    	input.action == "transaction.search"
+    }
+
+    # swift-service AccountDebitAdapter GET /transactions/search?accountId= (#15724): before a held MT103 is
+    # booked as sent, the service looks for a debit already made by hand.
+    allowed_reasons contains "service-swift-transaction-search" if {
+    	input.principal.type == "HUMAN"
+    	machine_named("service-account-openbank-swift")
     	input.action == "transaction.search"
     }
 
@@ -3127,6 +3135,13 @@ data:
         actions: [domestic-payment.create]
         # Pays only FROM this account (pension payout account), CZK only (domestic scheme rule).
         debtor_account_config: openbank.domestic-payment.scoped-initiators.pension.debtor-account-id
+        adr: ADR-0335
+      - principal: service-account-openbank-psd2
+        service: openbank-domestic-payment
+        actions: [domestic-payment.create, domestic-payment.read]
+        # #15016: any debtor account (psd2-service binds the PSU's consent and SCA), but only under this
+        # key namespace, which no other caller may use; reads are confined to payments carrying it.
+        idempotency_key_prefix: "psd2-payment:"
         adr: ADR-0335
       - principal: service-account-openbank-pension
         service: openbank-sdd-service

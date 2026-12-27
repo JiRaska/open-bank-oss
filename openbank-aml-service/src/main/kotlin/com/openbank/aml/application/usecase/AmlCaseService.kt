@@ -12,6 +12,7 @@ import com.openbank.aml.application.port.`in`.ListAmlCasesQuery
 import com.openbank.aml.application.port.`in`.UpdateAmlDecisionCommand
 import com.openbank.aml.application.port.out.AmlCaseRepository
 import com.openbank.aml.domain.event.AmlCaseStatusChangedEvent
+import com.openbank.aml.domain.event.holdIntakeOrigin
 import com.openbank.aml.domain.event.toCreatedEvent
 import com.openbank.aml.domain.model.AmlCase
 import com.openbank.aml.domain.model.AmlCaseStatus
@@ -79,6 +80,7 @@ class AmlCaseService(
             requestHash = command.requestHash,
             origin = command.origin,
             movementService = command.movementService,
+            paymentInitiator = command.paymentInitiator,
             partyId = command.partyId,
             accountId = command.accountId,
             transactionId = command.transactionId,
@@ -196,7 +198,7 @@ class AmlCaseService(
         eventId = UUID.randomUUID(),
         aggregateId = amlCase.id,
         eventType = EVENT_CASE_CREATED,
-        payload = objectMapper.writeValueAsString(amlCase.toCreatedEvent(now)),
+        payload = amlCase.toCreatedEvent(now).let { objectMapper.payloadWithOrigin(it, it.origin) },
     )
 
     companion object {
@@ -214,8 +216,11 @@ class AmlCaseService(
  * other case serialises byte-identically to the event before the field existed, and a consumer that
  * requires `origin` fails closed against any aml-service that predates it.
  */
-internal fun ObjectMapper.statusChangedPayload(event: AmlCaseStatusChangedEvent): String {
-    if (event.origin != null) return writeValueAsString(event)
+internal fun ObjectMapper.statusChangedPayload(event: AmlCaseStatusChangedEvent): String =
+    payloadWithOrigin(event, event.origin)
+
+private fun ObjectMapper.payloadWithOrigin(event: Any, origin: String?): String {
+    if (origin != null) return writeValueAsString(event)
     val tree = valueToTree<ObjectNode>(event)
     tree.remove("origin")
     return writeValueAsString(tree)
@@ -239,7 +244,7 @@ internal fun ObjectMapper.statusChangedEvent(previous: AmlCase, current: AmlCase
             transactionId = current.transactionId,
             alertCode = current.alertCode,
             idempotencyKey = current.idempotencyKey,
-            origin = current.origin?.takeIf { it == CaseOrigin.PAYMENT_HOLD_INTAKE }?.name,
+            origin = current.holdIntakeOrigin,
         ),
     ),
 )

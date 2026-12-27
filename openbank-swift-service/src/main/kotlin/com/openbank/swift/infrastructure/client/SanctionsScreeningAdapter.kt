@@ -7,6 +7,7 @@ package com.openbank.swift.infrastructure.client
 import com.openbank.libs.fincrime.ScreeningMatchStatus
 import com.openbank.libs.fincrime.ScreeningResult
 import com.openbank.libs.fincrime.ScreeningRole
+import com.openbank.swift.application.port.out.ListMatch
 import com.openbank.swift.application.port.out.SanctionsScreeningPort
 import com.openbank.swift.application.port.out.ScreenedName
 import com.openbank.swift.application.port.out.ScreeningUnavailableException
@@ -24,7 +25,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * retried and circuit-broken like the other inter-service adapters; once they are exhausted (or the
  * breaker is open) the raw failure is mapped to [ScreeningUnavailableException] so the use-case holds
  * the payment rather than releasing it un-screened. A sanctions *hit* is a normal 2xx response, not a
- * failure, and flows through as a [ScreenedName].
+ * failure, and flows through as a [ScreenedName] with every entry it matched.
  */
 @ApplicationScoped
 class SanctionsScreeningAdapter(@RestClient private val client: SanctionsServiceClient) : SanctionsScreeningPort {
@@ -56,6 +57,7 @@ class SanctionsScreeningAdapter(@RestClient private val client: SanctionsService
                 score = response.overallScore ?: 0.0,
                 matchedEntity = response.matches.firstOrNull()?.matchedName,
             ),
+            matches = response.matches.map { ListMatch(it.listType, it.matchedId, it.matchedName, it.matchScore) },
             truncated = response.truncated,
         )
     }

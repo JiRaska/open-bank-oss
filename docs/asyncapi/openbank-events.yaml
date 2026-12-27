@@ -453,10 +453,12 @@ channels:
   swift-events:
     address: openbank.payments.swift.event
     description: |
-      SWIFT message status transitions. Outbox-relayed; the discriminator is the **`ce-type`**
-      header, which is always the single value `swift.message.status-changed`. There is no body
-      type field — the interesting state is the `status` key. Payload is a hand-built map, not a
-      serialised type.
+      SWIFT message status transitions and sanctions holds. Outbox-relayed; the discriminator is the
+      **`ce-type`** header: `swift.message.status-changed` or `swift.payment.held`. The first has no
+      body type field — the interesting state is the `status` key. The second is the rail-neutral
+      `PAYMENT_HELD` request for a compliance case (ADR-0374), described in
+      `openbank-contracts/openbank-swift-service/asyncapi.yaml`. Payloads are hand-built maps, not
+      serialised types.
     messages:
       SwiftMessageEvent:
         $ref: '#/components/messages/SwiftMessageEvent'
@@ -1017,7 +1019,7 @@ components:
       name: SwiftMessageEvent
       title: SWIFT Message Event
       description: >-
-        `ce-type` is always `swift.message.status-changed`. Hand-built map; the state lives in
+        `ce-type` is `swift.message.status-changed`. Hand-built map; the state lives in
         `status`, and there is no body type field.
       contentType: application/json
       payload:
@@ -2349,7 +2351,7 @@ components:
           type: string
           enum: [PENDING, VALIDATED, SENT, ACKNOWLEDGED, REJECTED, FAILED]
           description: >-
-            The only state on the wire. `ce-type` is always `swift.message.status-changed`, so the
+            The only state on the wire. `ce-type` is `swift.message.status-changed` for each, so the
             transition must be inferred from this field, not from the event type.
         messageType:
           type: string
