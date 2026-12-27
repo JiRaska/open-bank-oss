@@ -68,7 +68,7 @@ object Psd2ConsentApprovalPactFixture {
         dynamicLinkingData = DynamicLinkingData(
             amount = "250.00",
             currency = "CZK",
-            creditorIban = "CZ1801000000000123456789",
+            creditorIban = "CZ4501000000000123456788",
             creditorName = "Synthetic Payee",
             reference = null,
             approvalRequestId = "psd2-payment:c5016001-0000-4000-8000-000000000001",

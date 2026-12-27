@@ -46,7 +46,7 @@ object Psd2PaymentPactFixture {
 
     private const val ORDER = """{"debtorAccountId":"7a1c0000-0000-4000-8000-000000016003",
         "debtorAccountNumber":"1234567899","debtorBankCode":"0800","debtorName":"Synthetic Payer",
-        "creditorAccountNumber":"123456789","creditorBankCode":"0100","creditorName":"Synthetic Payee",
+        "creditorAccountNumber":"123456788","creditorBankCode":"0100","creditorName":"Synthetic Payee",
         "amount":250.00,"currency":"CZK","priority":"STANDARD","endToEndId":"c5016001000040008000000000000003"}"""
 
     private object Psd2Token : JsonWebToken {
