@@ -4,7 +4,10 @@
 
 package com.openbank.domestic.integration
 
+import com.openbank.libs.approval.ApprovalStatus
+import com.openbank.libs.approval.ApprovalStore
 import com.openbank.libs.testing.containers.PostgresRedisTestResource
+import com.openbank.libs.vertx.runOnSafeVertxContext
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
@@ -31,6 +34,9 @@ import javax.sql.DataSource
 class DomesticThirdPartyReadIT {
     @Inject
     lateinit var dataSource: DataSource
+
+    @Inject
+    lateinit var approvalStore: ApprovalStore
 
     @Test
     @TestSecurity(user = PSD2, roles = ["ROLE_API"])
@@ -144,6 +150,26 @@ class DomesticThirdPartyReadIT {
                 }
             }
         }
+    }
+
+    @Test
+    @TestSecurity(user = PSD2, roles = ["ROLE_API", "ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUBJECT),
+            Claim(key = "azp", value = "openbank-psd2"),
+            Claim(key = "preferred_username", value = PSD2),
+        ],
+    )
+    fun `psd2-service cannot see or decide approvals with an operator role`() {
+        val approval = runOnSafeVertxContext {
+            approvalStore.create("domestic-payment.transitionStatus", UUID.randomUUID().toString(), "test-maker")
+        }
+        RestAssured.given().get("/api/v1/domestic-payments/approvals").then().statusCode(403)
+        RestAssured.given().contentType("application/json").body(mapOf("approve" to true))
+            .patch("/api/v1/domestic-payments/approvals/${approval.id}").then().statusCode(403)
+        val unchanged = runOnSafeVertxContext { approvalStore.find(approval.id) }
+        check(unchanged?.status == ApprovalStatus.PENDING && unchanged.decidedBy == null)
     }
 
     private fun ownKey() = "psd2-payment:${UUID.randomUUID()}"

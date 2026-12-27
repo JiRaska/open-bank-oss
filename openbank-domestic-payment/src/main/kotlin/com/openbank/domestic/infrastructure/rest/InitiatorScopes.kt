@@ -8,6 +8,7 @@ import com.openbank.domestic.domain.model.InitiatorScope
 import com.openbank.libs.authz.ServiceAccountIdentity
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.enterprise.context.ApplicationScoped
+import jakarta.ws.rs.ForbiddenException
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.util.Optional
 import java.util.UUID
@@ -42,5 +43,12 @@ class InitiatorScopes(
         const val PENSION_DEBTOR_ACCOUNT_KEY = "openbank.domestic-payment.scoped-initiators.pension.debtor-account-id"
         val DECLARED: Map<String, String> = mapOf(PENSION_PRINCIPAL to PENSION_DEBTOR_ACCOUNT_KEY)
         private val STAFF_ROLES = listOf("ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_PAYMENTS")
+    }
+}
+
+
+internal fun requireNonThirdParty(identity: SecurityIdentity, scopes: InitiatorScopes) {
+    if (scopes.of(identity) is InitiatorScope.ThirdParty) {
+        throw ForbiddenException("Caller may not access this payment operation")
     }
 }
