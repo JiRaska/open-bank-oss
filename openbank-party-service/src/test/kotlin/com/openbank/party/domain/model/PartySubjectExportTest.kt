@@ -92,6 +92,7 @@ class PartySubjectExportTest {
         assertThat(paths(portable(clear))).isEqualTo(paths(portable(held)))
         assertThat(portable(held).toString()).doesNotContain("-marker", "amlStatus", "pepFlag", "kycStatus")
         assertThat(portable(clear)["party"]["legalName"].asText()).isEqualTo("Jana Example")
+        assertThat(portable(clear.copy(taxId = "synthetic-id"))["party"].path("taxId").asText("")).isEmpty()
     }
 
     @Test

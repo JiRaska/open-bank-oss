@@ -55,7 +55,8 @@ data class PartyPortabilityExport(
     fun toResponse(): Map<String, Any?> = mapOf(
         "gdprArticle" to "20",
         "scope" to "Art. 6(1)(a) consent + Art. 6(1)(b) contract data only (ADR-0204 D1)",
-        "party" to party.subjectView(),
+        // The tax id belongs only to the access response, even if a caller supplies a populated model.
+        "party" to party.copy(taxId = null).subjectView(),
         "documents" to documents.map { it.subjectView() },
         "missingSections" to missingSections,
         "limitNotice" to limitNotice,

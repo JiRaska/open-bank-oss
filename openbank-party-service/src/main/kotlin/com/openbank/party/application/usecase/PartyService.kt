@@ -464,9 +464,12 @@ class PartyService : PartyUseCase {
         return documentRepo.findByPartyId(partyId)
     }
 
+    // Only Article 15 reads the protected identifier. Fail the read if it cannot be opened.
+    private suspend fun partyForAccess(id: UUID): Party =
+        partyRepo.findById(id)?.copy(taxId = partyRepo.revealTaxId(id)) ?: throw PartyNotFoundException(id)
+
     override suspend fun exportPartyData(id: UUID): PartyGdprExport {
-        // A value that cannot be opened fails the export: an access response without it would look complete.
-        val party = partyRepo.findById(id)?.copy(taxId = partyRepo.revealTaxId(id)) ?: throw PartyNotFoundException(id)
+        val party = partyForAccess(id)
         val documents = documentRepo.findByPartyId(id)
         val kyc = gdprAggregation.fetchKycData(id)
         val cardData = gdprAggregation.fetchCardData(id)
@@ -476,7 +479,7 @@ class PartyService : PartyUseCase {
     // No kyc-service call: nothing of the case is part of the subject's view, so there is nothing
     // to filter out of it.
     override suspend fun exportSubjectData(id: UUID): PartySubjectExport {
-        val party = partyRepo.findById(id) ?: throw PartyNotFoundException(id)
+        val party = partyForAccess(id)
         return PartySubjectExport(
             party = party,
             documents = documentRepo.findByPartyId(id),

@@ -4,7 +4,10 @@
 
 package com.openbank.party.application.usecase
 
+import com.openbank.party.domain.model.KycStatus
 import com.openbank.party.domain.model.Party
+import com.openbank.party.domain.model.PartyStatus
+import com.openbank.party.domain.model.PartyType
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -19,9 +22,18 @@ class PartyServiceSubjectExportTest {
     @Test
     fun `the subject's export never asks for the KYC case`(): Unit = runBlocking {
         val id = UUID.randomUUID()
-        val party = mockk<Party>()
+        val now = Clock.systemUTC().instant()
+        val party = Party(
+            id = id, partyType = PartyType.INDIVIDUAL, status = PartyStatus.ACTIVE,
+            legalName = "Test subject", tradingName = null, dateOfBirth = null, nationality = null,
+            taxId = null, registrationNumber = null, email = "test@example.test", phone = null, address = null,
+            kycStatus = KycStatus.APPROVED, createdAt = now, updatedAt = now,
+        )
         val service = PartyService().apply {
-            partyRepo = mockk { coEvery { findById(id) } returns party }
+            partyRepo = mockk {
+                coEvery { findById(id) } returns party
+                coEvery { revealTaxId(id) } returns "synthetic-id"
+            }
             documentRepo = mockk { coEvery { findByPartyId(id) } returns emptyList() }
             amlProfileRepo = mockk { coEvery { findCurrent(id) } returns null }
             gdprAggregation = mockk { coEvery { fetchCardData(id) } returns listOf(mapOf("id" to "card-1")) }
@@ -30,7 +42,7 @@ class PartyServiceSubjectExportTest {
 
         val export = service.exportSubjectData(id)
 
-        assertThat(export.party).isSameAs(party)
+        assertThat(export.party).isEqualTo(party.copy(taxId = "synthetic-id"))
         assertThat(export.cards).hasSize(1)
         coVerify(exactly = 0) { service.gdprAggregation.fetchKycData(any()) }
     }
