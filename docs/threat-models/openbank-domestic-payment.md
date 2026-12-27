@@ -1478,3 +1478,18 @@ two cannot decide differently about one state of the account.
 
 Tests: `DebtorStandingBeforeSubmissionTest` (including the real workflow), `AccountStandingMappingTest`, and
 `PaymentAdmissionJourneyIT` on committed rows. Rollback: the previous image.
+
+## 2026-12-27 — A held payment names its creator (#15724, ADR-0374)
+
+- **Spoofing:** the payment stores the login account that created it and the person behind it. Both come from the
+  verified token; no request field or header names them. An ambiguous person claim counts as none.
+- **Tampering:** both values are written once, with the payment, and no update changes them.
+- **Elevation of privilege:** `PAYMENT_HELD` carries both, so that the case service can keep the creator out of the
+  decision on the hold. A payment without a stored creator is reported as `unknown`.
+- **Information disclosure:** the event gains an account name and a person id. The topic, its readers and their grants
+  stay the same. audit-service keeps the whole event for the retention period of its log. The payment API does not
+  return the two values.
+- No new caller, endpoint or privilege.
+
+Tests: `PaymentInitiatorsTest`, `DomesticPaymentMapperTest`, `PaymentHeldEventEvidenceTest`, and
+`PaymentHoldAmlJourneyIT` on the stored event. Rollback: the previous image; the two nullable columns can stay.

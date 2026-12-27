@@ -444,3 +444,17 @@ New outbound edge: swift-service reads one account at account-service over mTLS 
 - **Evidence:** `SwiftDebtorStandingRetryIT`, `AccountStandingAdapterTest`, `AccountStandingPactConsumerTest`.
 
 Bank-own transfers (pacs.009) debit no customer account and do not use this check.
+
+## 2026-12-24 — Customer notice after a rejection (#15724)
+
+New producer edge: swift-service writes notification requests to `openbank.notification.requests`. No new
+inbound edge, secret or role.
+
+- **Spoofing:** `X-Customer-Party-Id` is used only when the verified token belongs to customer-edge's own service account. From any other caller it is ignored, so nobody else can choose who is notified.
+- **Tampering:** the party id is written once with the message and never updated.
+- **Repudiation:** the rejection, its event and the notice request commit in one transaction. A rejection that did not apply writes none of them.
+- **Information disclosure:** the notice carries the amount, the currency and one neutral text. The party id is not in API answers, status events, logs or metric labels.
+- **Rollout:** a notice row is written only with `openbank.swift.customer-notice.enabled`, which is off by default. It is turned on after the rollout is complete, and turned off and drained before a rollback (05-operations).
+- **Denial of service:** the rejection does not wait for Kafka. A notice that cannot be published is retried and then reported by `SwiftOutboxDeadLettered`.
+- **Residual risk:** screening rejections and operator decisions send no notice, as on the domestic rail.
+- **Evidence:** `CustomerRejectionNoticeTest`, `SwiftCustomerNoticeIT`, `SwiftCustomerNoticeOffIT`.

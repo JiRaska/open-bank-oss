@@ -246,6 +246,45 @@ test_party_service_may_read_nothing_else_here if {
 	}
 }
 
+finrep_service := {"service_account": true, "client_id": "openbank-finrep", "type": "HUMAN", "id": "service-account-openbank-finrep", "roles": ["ROLE_API"]}
+
+test_finrep_may_read_exposure_quality if {
+	"service-finrep-exposure-quality-read" in rest.allowed_reasons
+		with input as {"principal": finrep_service, "action": "lending.exposureQuality.read"}
+		with data.rules as rules_mock
+	rest.allow with input as {"principal": finrep_service, "action": "lending.exposureQuality.read"}
+		with data.rules as rules_mock
+}
+
+test_finrep_may_read_nothing_else_here if {
+	every action in {"lending.book.read", "lending.arrears.read", "lending.openCredit.read", "lending.list", "lending.disburse"} {
+		not rest.allow with input as {"principal": finrep_service, "action": action}
+			with data.rules as rules_mock
+	}
+}
+
+test_other_machines_may_not_read_exposure_quality if {
+	every principal in [risk_engine, other_api_client, party_service, edge] {
+		not rest.allow with input as {"principal": principal, "action": "lending.exposureQuality.read"}
+			with data.rules as rules_mock
+	}
+}
+
+test_shared_client_with_staff_roles_may_not_read_exposure_quality if {
+	every role in {"ROLE_OPERATOR", "ROLE_COMPLIANCE", "ROLE_CREDIT_RISK", "ROLE_ADMIN"} {
+		not rest.allow with input as {
+			"principal": object.union(risk_engine, {"roles": ["ROLE_API", role]}),
+			"action": "lending.exposureQuality.read",
+		}
+			with data.rules as rules_mock
+	}
+}
+
+test_credit_risk_may_read_exposure_quality if {
+	rest.allow with input as {"principal": credit_risk, "action": "lending.exposureQuality.read"}
+		with data.rules as rules_mock
+}
+
 test_credit_risk_may_read_loan_book if {
 	rest.allow with input as {"principal": credit_risk, "action": "lending.book.read"}
 		with data.rules as rules_mock

@@ -12,6 +12,7 @@ import com.openbank.domestic.domain.model.DomesticTransferScope
 import com.openbank.domestic.domain.model.HoldDecision
 import com.openbank.domestic.domain.model.InitiationChannel
 import com.openbank.domestic.domain.model.InitiationOrigin
+import com.openbank.domestic.domain.model.PaymentInitiator
 import com.openbank.domestic.domain.model.RecordedFraudScore
 import com.openbank.domestic.infrastructure.persistence.entity.DomesticPaymentEntity
 import com.openbank.libs.domain.error.DomainException
@@ -50,6 +51,8 @@ fun DomesticPayment.toEntity() = DomesticPaymentEntity().also {
     it.createdAt = createdAt
     it.updatedAt = updatedAt
     it.initiatedByPartyId = initiatedByPartyId
+    it.initiatedByAccount = initiator?.account
+    it.initiatorPersonId = initiator?.personId
     it.requestFingerprint = requestFingerprint
     it.customerSubmissionScope = customerSubmissionScope
     it.originalSubmissionKeyDigest = originalSubmissionKeyDigest
@@ -124,6 +127,7 @@ private fun DomesticPaymentEntity.readDomain() = DomesticPayment(
     updatedAt = updatedAt,
     schemeDispatchedAt = schemeDispatchedAt,
     initiatedByPartyId = initiatedByPartyId,
+    initiator = initiatedByAccount?.let { PaymentInitiator(it, initiatorPersonId) },
     requestFingerprint = requestFingerprint,
     customerSubmissionScope = customerSubmissionScope,
     originalSubmissionKeyDigest = originalSubmissionKeyDigest,

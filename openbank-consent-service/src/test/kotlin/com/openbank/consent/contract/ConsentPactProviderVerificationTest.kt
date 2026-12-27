@@ -16,6 +16,7 @@ import com.openbank.consent.it.ConsentPostgresRedisTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
 import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.security.TestIdentityAssociation
 import io.quarkus.test.security.TestSecurity
 import io.smallrye.reactive.messaging.memory.InMemoryConnector
 import jakarta.inject.Inject
@@ -93,6 +94,9 @@ class ConsentPactProviderVerificationTest {
     @Inject
     lateinit var dataSource: DataSource
 
+    @Inject
+    lateinit var testIdentityAssociation: TestIdentityAssociation
+
     @BeforeEach
     fun configureTarget(context: PactVerificationContext?) {
         if (context == null) return
@@ -103,9 +107,22 @@ class ConsentPactProviderVerificationTest {
     @TestTemplate
     @ExtendWith(PactVerificationInvocationContextProvider::class)
     fun verifyPacts(context: PactVerificationContext?) {
+        if (context?.interaction?.providerStates?.any { it.name in ThirdPartyConsentPactFixture.STATES } == true) {
+            testIdentityAssociation.setTestIdentity(ThirdPartyConsentPactFixture.identity)
+        }
         // context is null on the @IgnoreNoPactsToVerify dummy invocation — skip gracefully.
         context?.verifyInteraction()
     }
+
+    /** #15016: psd2-service's consent writes; see [ThirdPartyConsentPactFixture]. */
+    @State(ThirdPartyConsentPactFixture.CREATE_STATE)
+    fun psd2MayRecordConsent() = Unit
+
+    @State(ThirdPartyConsentPactFixture.PENDING_STATE)
+    fun pendingThirdPartyConsentExists() = ThirdPartyConsentPactFixture.seedPending(dataSource)
+
+    @State(ThirdPartyConsentPactFixture.ACTIVE_STATE)
+    fun activeThirdPartyConsentExists() = ThirdPartyConsentPactFixture.seedActive(dataSource)
 
     /**
      * State for mcp-service's `ConsentValidatePactConsumerTest` (ADR-0195): the live-validate call

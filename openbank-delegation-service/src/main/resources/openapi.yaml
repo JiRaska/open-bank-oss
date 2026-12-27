@@ -36,7 +36,8 @@ info:
   # 1.58.0 -> 1.59.0: PUT and DELETE approval-groups/{id} document the 403 they answer (#19315).
   # 1.59.0 -> 1.59.1: CustomerPartyId documents that a customer-acting caller without the header is refused (#17843).
   # 1.59.1 -> 1.60.0: reservation writes document the 403 a customer-acting caller without the header receives.
-  version: 1.60.0
+  # 1.60.0 -> 1.61.0: POST and PUT approval-groups document the 422 for an ineligible member (#19337).
+  version: 1.61.0
 servers:
   - url: http://localhost:8126
 tags:
@@ -482,6 +483,7 @@ paths:
         '201': { description: Approval group created }
         '400': { description: Invalid roster or SCA }
         '403': { description: Caller is not the group owner }
+        '422': { description: 'A member is unknown, inactive or not identified' }
   /api/v1/delegations/approval-groups/{id}:
     parameters:
       - name: id
@@ -513,6 +515,7 @@ paths:
         '400': { description: Invalid roster or SCA }
         '403': { description: No verified authority to act for the group owner }
         '409': { description: expectedRevision is stale }
+        '422': { description: 'A member is unknown, inactive or not identified' }
     delete:
       tags: [Approval groups]
       summary: Deactivate the group for future operation snapshots

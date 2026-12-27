@@ -206,6 +206,14 @@ spec:
           patternType: literal
         operations: [Write, Describe]
         host: "*"
+      # The notice to a customer whose SWIFT payment was rejected (#15724). Without it the rejection
+      # still commits; the notice waits in the outbox and ends DEAD (SwiftOutboxDeadLettered).
+      - resource:
+          type: topic
+          name: openbank.notification.requests
+          patternType: literal
+        operations: [Write, Describe]
+        host: "*"
 ---
 # ── transaction-service ─────────────────────────────────────────────────────
 apiVersion: kafka.strimzi.io/v1

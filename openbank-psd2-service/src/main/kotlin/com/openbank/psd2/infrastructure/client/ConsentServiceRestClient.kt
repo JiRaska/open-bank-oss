@@ -8,6 +8,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import com.openbank.psd2.application.port.out.ConsentServiceClient
 import com.openbank.psd2.application.port.out.ConsentSnapshot
+import com.openbank.psd2.application.port.out.UpstreamUnavailableException
 import io.quarkus.oidc.client.reactive.filter.OidcClientRequestReactiveFilter
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
@@ -18,23 +19,22 @@ import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
+import jakarta.ws.rs.WebApplicationException
 import jakarta.ws.rs.core.MediaType
+import jakarta.ws.rs.core.Response
+import org.eclipse.microprofile.faulttolerance.CircuitBreaker
+import org.eclipse.microprofile.faulttolerance.Retry
+import org.eclipse.microprofile.faulttolerance.Timeout
 import org.eclipse.microprofile.rest.client.annotation.RegisterProvider
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient
 import org.eclipse.microprofile.rest.client.inject.RestClient
 import java.time.LocalDate
+import java.time.OffsetDateTime
 
 /**
- * Typed client for consent-service's real REST surface (`/api/v1/consents`), replacing the
- * always-`ACTIVE`/always-`true` [StubConsentServiceClient] for the load-bearing AIS read/validate
- * gate (issue #1500). Every endpoint is `@RolesAllowed(ROLE_API, ROLE_OPERATOR, ROLE_ADMIN)`
- * plus an OPA `@Authorize` action on consent-service, so calls carry an M2M bearer via
- * [OidcClientRequestReactiveFilter] (oidc-client `openbank-services` → ROLE_OPERATOR), the same
- * pattern account-service's `TransactionServiceRestClient` uses.
- *
- * Partial DTOs: Quarkus' rest-client Jackson has `FAIL_ON_UNKNOWN_PROPERTIES=false`, so we bind only
- * the fields the facade needs; `@JsonIgnoreProperties(ignoreUnknown = true)` makes that explicit and
- * robust against a consent-service response-schema addition.
+ * Typed client for consent-service's REST surface (`/api/v1/consents`). Calls carry an M2M bearer via
+ * [OidcClientRequestReactiveFilter] (oidc-client `openbank-services`); consent-service grants that
+ * principal the read and the validation by identity.
  */
 @RegisterRestClient(configKey = "consent-service")
 @RegisterProvider(SyntheticTaintClientFilter::class)
@@ -54,7 +54,16 @@ interface ConsentServiceRestClient {
 }
 
 @JsonIgnoreProperties(ignoreUnknown = true)
-data class ConsentRestResponse(val id: String, val partyId: String, val status: String)
+data class ConsentRestResponse(
+    val id: String,
+    val partyId: String,
+    val granteeId: String,
+    val granteeType: String,
+    val status: String,
+    val scopes: Set<String>,
+    val accountIbans: List<String>?,
+    val validTo: OffsetDateTime,
+)
 
 /**
  * Wire contract of consent-service's `POST /{id}/validate` body (`ValidateConsentRequest`):
@@ -66,34 +75,58 @@ data class ValidateConsentRestRequest(val granteeId: String, val requiredScope: 
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class ConsentValidationRestResponse(val valid: Boolean, val reason: String?, val code: String?)
 
-/**
- * Real [ConsentServiceClient] adapter. The AIS read/validate path — `getConsent`, `getConsentStatus`,
- * `validateConsent` — calls consent-service for real; the [ResilientConsentServiceClient] wrapper
- * layers fault-tolerance + fail-closed fallbacks (deny / `UNKNOWN`) over these.
- *
- * `createConsent`/`revokeConsent` still delegate to [StubConsentServiceClient]: the XS2A
- * consent-creation flow (consent-service's `POST /consents` returns a `PENDING_SCA` consent needing
- * SCA activation, and `DELETE /consents/{id}` is keyed on `partyId`, which the psd2 port does not
- * carry) is a distinct, larger behavior change scoped as a documented follow-up to #1500. Closing
- * the always-`true` validation gate — the actual security hole — does not depend on it.
- */
-@ApplicationScoped
-class RestConsentServiceClient(
-    @RestClient private val rest: ConsentServiceRestClient,
-    private val consentCreateRevokeFallback: StubConsentServiceClient,
-) : ConsentServiceClient {
+private const val READ_TIMEOUT_MS = 3000L
+private const val VALIDATE_TIMEOUT_MS = 2000L
 
-    override suspend fun getConsent(consentId: String): ConsentSnapshot {
-        val r = rest.getById(consentId).awaitSuspending()
-        return ConsentSnapshot(consentId = r.id, partyId = r.partyId, status = r.status)
+/** The guarded calls: both are questions, so a retry repeats nothing. No fallback answers. */
+@ApplicationScoped
+class ConsentServiceGateway(@RestClient private val rest: ConsentServiceRestClient) {
+
+    /** `null` for consent-service's own 404; decided here so that an unknown id never opens the circuit. */
+    @CircuitBreaker(requestVolumeThreshold = 10, failureRatio = 0.5, delay = 5000, successThreshold = 2)
+    @Retry(maxRetries = 2, delay = 200, jitter = 100)
+    @Timeout(READ_TIMEOUT_MS)
+    suspend fun find(consentId: String): ConsentRestResponse? = try {
+        rest.getById(consentId).awaitSuspending()
+    } catch (e: WebApplicationException) {
+        if (e.response.status != Response.Status.NOT_FOUND.statusCode) throw e
+        null
     }
 
-    override suspend fun getConsentStatus(consentId: String): String = getConsent(consentId).status
+    @CircuitBreaker(requestVolumeThreshold = 10, failureRatio = 0.5, delay = 5000, successThreshold = 2)
+    @Retry(maxRetries = 2, delay = 200, jitter = 100)
+    @Timeout(VALIDATE_TIMEOUT_MS)
+    suspend fun validate(consentId: String, request: ValidateConsentRestRequest): ConsentValidationRestResponse =
+        rest.validate(consentId, request).awaitSuspending()
+}
+
+/**
+ * [ConsentServiceClient] on consent-service. Creating and revoking a consent are not connected yet
+ * (#15016) and refuse: a consent id that consent-service does not know would be a false receipt.
+ */
+@ApplicationScoped
+class RestConsentServiceClient(private val gateway: ConsentServiceGateway) : ConsentServiceClient {
+
+    override suspend fun getConsent(consentId: String): ConsentSnapshot? = authoritative(UPSTREAM) {
+        gateway.find(consentId)?.let {
+            ConsentSnapshot(
+                consentId = it.id,
+                partyId = it.partyId,
+                granteeId = it.granteeId,
+                granteeType = it.granteeType,
+                status = it.status,
+                scopes = it.scopes,
+                accountIbans = it.accountIbans.orEmpty(),
+                validTo = it.validTo,
+            )
+        }
+    }
 
     override suspend fun validateConsent(consentId: String, granteeId: String, scope: String, iban: String?): Boolean =
-        rest.validate(consentId, ValidateConsentRestRequest(granteeId, scope, iban)).awaitSuspending().valid
+        authoritative(UPSTREAM) {
+            gateway.validate(consentId, ValidateConsentRestRequest(granteeId, scope, iban)).valid
+        }
 
-    @Suppress("LongParameterList")
     override suspend fun createConsent(
         partyId: String,
         granteeId: String,
@@ -104,10 +137,12 @@ class RestConsentServiceClient(
         redirectUri: String?,
         tppTransactionId: String?,
         ipAddress: String?,
-    ): String = consentCreateRevokeFallback.createConsent(
-        partyId, granteeId, granteeName, scopes, accountIbans, validUntil, redirectUri, tppTransactionId, ipAddress,
-    )
+    ): String = throw UpstreamUnavailableException("consent creation")
 
-    override suspend fun revokeConsent(consentId: String, granteeId: String) =
-        consentCreateRevokeFallback.revokeConsent(consentId, granteeId)
+    override suspend fun revokeConsent(consentId: String, granteeId: String): Unit =
+        throw UpstreamUnavailableException("consent revocation")
+
+    private companion object {
+        const val UPSTREAM = "consent-service"
+    }
 }

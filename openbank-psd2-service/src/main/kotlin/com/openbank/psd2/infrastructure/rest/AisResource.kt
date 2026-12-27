@@ -10,7 +10,6 @@ import com.openbank.psd2.application.port.`in`.GetAccountsQuery
 import com.openbank.psd2.application.port.`in`.GetBalancesQuery
 import com.openbank.psd2.application.port.`in`.GetTransactionsQuery
 import com.openbank.psd2.application.usecase.Psd2RequestFormatException
-import com.openbank.psd2.domain.model.BookingStatus
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.HeaderParam
@@ -22,7 +21,6 @@ import jakarta.ws.rs.container.ContainerRequestContext
 import jakarta.ws.rs.core.Context
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
-import java.time.LocalDate
 
 @Path("/open-banking/v2")
 @Produces(MediaType.APPLICATION_JSON)
@@ -52,7 +50,9 @@ class AisResource(private val ais: AccountInformationUseCase) {
         if (consentId.isNullOrBlank()) throw Psd2RequestFormatException(CONSENT_ID_REQUIRED)
         val tppId = ctx.getProperty("tppId") as? String ?: return missingTpp()
         val balances = ais.getBalances(GetBalancesQuery(consentId, tppId, accountId))
-        return Response.ok(mapOf("account" to mapOf("iban" to accountId), "balances" to balances)).build()
+        return Response.ok(
+            mapOf("account" to mapOf("iban" to balances.iban), "balances" to balances.balances),
+        ).build()
     }
 
     @GET
@@ -76,15 +76,15 @@ class AisResource(private val ais: AccountInformationUseCase) {
                 consentId = consentId,
                 tppId = tppId,
                 accountId = accountId,
-                dateFrom = dateFrom?.let { LocalDate.parse(it) },
-                dateTo = dateTo?.let { LocalDate.parse(it) },
-                bookingStatus = bookingStatus?.let { BookingStatus.valueOf(it.uppercase()) } ?: BookingStatus.BOOKED,
+                dateFrom = AisRequestParams.date("dateFrom", dateFrom),
+                dateTo = AisRequestParams.date("dateTo", dateTo),
+                bookingStatus = AisRequestParams.bookingStatus(bookingStatus),
                 limit = limit ?: 50,
                 afterCursor = afterCursor,
             ),
         )
         val body = mutableMapOf<String, Any>(
-            "account" to mapOf("iban" to accountId),
+            "account" to mapOf("iban" to page.iban),
             "transactions" to mapOf(
                 "booked" to page.booked,
                 "pending" to page.pending,
