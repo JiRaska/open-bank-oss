@@ -301,6 +301,28 @@ class UpstreamClientTest {
     }
 
     @Test
+    fun `structured GET preserves the customer and factoring audit headers and query`() {
+        withServer { client, baseUrl, requests ->
+            val response = client.getToServiceWithHeaders(
+                baseUrl,
+                "/api/v1/factoring/customer/receivables",
+                mapOf("offset" to "20"),
+                "party-9",
+                mapOf("X-Factoring-Actor-Id" to "actor-7"),
+            )
+            assertThat(response.status).isEqualTo(200)
+            val request = requests.single()
+            assertThat(request.method).isEqualTo("GET")
+            assertThat(request.path).isEqualTo("/api/v1/factoring/customer/receivables")
+            assertThat(request.rawQuery).isEqualTo("offset=20")
+            assertThat(request.headers["x-customer-party-id"]).isEqualTo("party-9")
+            assertThat(request.headers["x-factoring-actor-id"]).isEqualTo("actor-7")
+            assertThat(request.headers["authorization"]).isEqualTo("Bearer test-token")
+            assertThat(request.headers["accept"]).isEqualTo("application/json")
+        }
+    }
+
+    @Test
     fun `getToService preserves opaque cursor bytes and isolates query delimiters from authority`() {
         val cursors = listOf(
             "a b+c/%2F%25",

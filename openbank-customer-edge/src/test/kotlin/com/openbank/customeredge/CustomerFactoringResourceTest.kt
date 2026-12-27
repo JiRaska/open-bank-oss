@@ -61,12 +61,12 @@ class CustomerFactoringResourceTest {
     @Test
     fun `even an authorized customer cannot combine two profile headers`() {
         allow()
-        every { client.getWithHeaders(any(), any(), any()) } returns
+        every { client.getToServiceWithHeaders(any(), any(), any(), any(), any()) } returns
             Response.ok("""{"items":[],"hasMore":false}""").build()
         assertThat(resource.receivables(party, emptyList()).status).isEqualTo(200)
         assertThatThrownBy { resource.receivables(party + party, emptyList()) }
             .isInstanceOf(ForbiddenException::class.java)
-        verify(exactly = 1) { client.getWithHeaders(any(), any(), any()) }
+        verify(exactly = 1) { client.getToServiceWithHeaders(any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -78,7 +78,7 @@ class CustomerFactoringResourceTest {
         every { token.getClaim<Any?>("azp") } returns "other-client"
         assertThatThrownBy { resource.receivables(party, emptyList()) }.isInstanceOf(ForbiddenException::class.java)
         verify(exactly = 0) { grants.get() }
-        verify(exactly = 0) { client.getWithHeaders(any(), any(), any()) }
+        verify(exactly = 0) { client.getToServiceWithHeaders(any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -95,7 +95,7 @@ class CustomerFactoringResourceTest {
         repeat(3) {
             assertThatThrownBy { resource.receivables(party, emptyList()) }.isInstanceOf(ForbiddenException::class.java)
         }
-        verify(exactly = 0) { client.getWithHeaders(any(), any(), any()) }
+        verify(exactly = 0) { client.getToServiceWithHeaders(any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -108,7 +108,7 @@ class CustomerFactoringResourceTest {
         for (invalid in listOf(listOf("0", "0"), listOf("-1"), listOf("100001"), listOf("abc"))) {
             assertThatThrownBy { resource.receivables(party, invalid) }.isInstanceOf(BadRequestException::class.java)
         }
-        verify(exactly = 0) { client.getWithHeaders(any(), any(), any()) }
+        verify(exactly = 0) { client.getToServiceWithHeaders(any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -118,7 +118,7 @@ class CustomerFactoringResourceTest {
             """{"id":"invoice-$it","invoiceNumber":"INV-$it","dueDate":"2027-01-31",
                 "originalValue":"1000.20","fundedAmount":"0.00","status":"VERIFIED","currency":"CZK"}"""
         }.joinToString(",")
-        every { client.getWithHeaders(any(), any(), any()) } answers {
+        every { client.getToServiceWithHeaders(any(), any(), any(), any(), any()) } answers {
             Response.ok("""{"items":[$rows],"hasMore":true}""").build()
         }
         fun more(offset: Int): Boolean {
@@ -138,7 +138,7 @@ class CustomerFactoringResourceTest {
         allow()
         every { profiles.profilesOf(actor) } returns emptyList()
         assertThatThrownBy { resource.receivables(party, emptyList()) }.isInstanceOf(ForbiddenException::class.java)
-        verify(exactly = 0) { client.getWithHeaders(any(), any(), any()) }
+        verify(exactly = 0) { client.getToServiceWithHeaders(any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -146,8 +146,10 @@ class CustomerFactoringResourceTest {
         allow()
         val invoice = "invoice-1"
         every {
-            client.getWithHeaders(
-                "http://factoring$path/$invoice/estimate",
+            client.getToServiceWithHeaders(
+                "http://factoring",
+                "$path/$invoice/estimate",
+                emptyMap(),
                 business.toString(),
                 mapOf("X-Factoring-Actor-Id" to actor.toString()),
             )
@@ -169,13 +171,13 @@ class CustomerFactoringResourceTest {
         )
         every { profiles.profilesOf(actor) } returns emptyList()
         assertThatThrownBy { resource.estimate(party, invoice) }.isInstanceOf(ForbiddenException::class.java)
-        verify(exactly = 1) { client.getWithHeaders(any(), any(), any()) }
+        verify(exactly = 1) { client.getToServiceWithHeaders(any(), any(), any(), any(), any()) }
     }
 
     @Test
     fun `unavailable price absent invoice and malformed estimate are distinct safe results`() {
         allow()
-        every { client.getWithHeaders(any(), any(), any()) } returnsMany listOf(
+        every { client.getToServiceWithHeaders(any(), any(), any(), any(), any()) } returnsMany listOf(
             Response.ok("""{"available":false,"currency":"CZK","staffNote":"private"}""").build(),
             Response.status(404).entity("staff diagnostics").build(),
             Response.ok("""{"available":false,"currency":"CZK","fee":"12.34"}""").build(),
@@ -201,7 +203,8 @@ class CustomerFactoringResourceTest {
             valid.replace("\"8800.00\"", "8800.00"),
             valid.replace("\"advance\"", "\"headroom\""),
         )
-        every { client.getWithHeaders(any(), any(), any()) } returnsMany invalid.map { Response.ok(it).build() }
+        every { client.getToServiceWithHeaders(any(), any(), any(), any(), any()) } returnsMany
+            invalid.map { Response.ok(it).build() }
         repeat(invalid.size) {
             val result = resource.estimate(party, "invoice-1")
             assertThat(result.status).isEqualTo(502)
@@ -216,7 +219,7 @@ class CustomerFactoringResourceTest {
         allow()
         assertThatThrownBy { resource.estimate(party, "../seller?offset=0") }
             .isInstanceOf(NotFoundException::class.java)
-        verify(exactly = 0) { client.getWithHeaders(any(), any(), any()) }
+        verify(exactly = 0) { client.getToServiceWithHeaders(any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -225,8 +228,10 @@ class CustomerFactoringResourceTest {
         val row = """{"id":"invoice-1","invoiceNumber":"INV-1","dueDate":"2027-01-31","originalValue":"100000.00",
             "fundedAmount":"0.00","status":"VERIFIED","currency":"CZK","approvedBy":"staff","debtorIco":"12345678"}"""
         every {
-            client.getWithHeaders(
-                "http://factoring$path?offset=20",
+            client.getToServiceWithHeaders(
+                "http://factoring",
+                path,
+                mapOf("offset" to "20"),
                 business.toString(),
                 mapOf("X-Factoring-Actor-Id" to actor.toString()),
             )
@@ -234,7 +239,7 @@ class CustomerFactoringResourceTest {
         val result = resource.receivables(party, listOf("20"))
         every { profiles.profilesOf(actor) } returns emptyList()
         assertThatThrownBy { resource.receivables(party, emptyList()) }.isInstanceOf(ForbiddenException::class.java)
-        verify(exactly = 1) { client.getWithHeaders(any(), any(), any()) }
+        verify(exactly = 1) { client.getToServiceWithHeaders(any(), any(), any(), any(), any()) }
         assertThat(result.getHeaderString("Cache-Control")).contains("no-store")
         val response = mapper.valueToTree<com.fasterxml.jackson.databind.JsonNode>(result.entity)
         val yaml = requireNotNull(javaClass.getResource("/openapi.yaml")).readText()
@@ -254,7 +259,7 @@ class CustomerFactoringResourceTest {
     @Test
     fun `malformed or failed upstream response cannot become an empty page or leak diagnostics`() {
         allow()
-        every { client.getWithHeaders(any(), any(), any()) } returnsMany listOf(
+        every { client.getToServiceWithHeaders(any(), any(), any(), any(), any()) } returnsMany listOf(
             Response.ok("""{"items":[{"id":"x"}],"hasMore":false}""").build(),
             Response.ok(
                 """{"items":[{"id":"invoice-1","invoiceNumber":"INV-1","dueDate":"2027-01-31",

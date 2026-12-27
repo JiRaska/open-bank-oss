@@ -49,7 +49,7 @@ class CustomerFactoringResource(
         @QueryParam("offset") offsets: List<String>?,
     ): Response {
         val offset = offsetOf(offsets)
-        return project(read(actingFor, "?offset=$offset"), offset)
+        return project(read(actingFor, "", mapOf("offset" to offset.toString())), offset)
     }
 
     @GET
@@ -61,7 +61,7 @@ class CustomerFactoringResource(
         return project(read(actingFor, "/$id/estimate"), null)
     }
 
-    private fun read(actingFor: List<String>?, suffix: String): Response {
+    private fun read(actingFor: List<String>?, suffix: String, query: Map<String, String> = emptyMap()): Response {
         val business = uuid(actingFor?.singleOrNull()) ?: throw ForbiddenException()
         val actor = verifiedActor(business)
         if (!entitlement.isResolvable || !entitlement.get().permitsRead(actor, business)) {
@@ -69,8 +69,10 @@ class CustomerFactoringResource(
         }
         verifyMandate(actor, business)
         val base = serviceUrl.orElseThrow { ForbiddenException() }
-        return upstream.getWithHeaders(
-            "$base/api/v1/factoring/customer/receivables$suffix",
+        return upstream.getToServiceWithHeaders(
+            base,
+            "/api/v1/factoring/customer/receivables$suffix",
+            query,
             business.toString(),
             mapOf("X-Factoring-Actor-Id" to actor.toString()),
         )
