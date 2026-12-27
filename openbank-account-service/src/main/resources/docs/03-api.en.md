@@ -264,10 +264,21 @@ Only the domestic, SEPA and SEPA instant payment services may call these operati
 A payment service that gets no answer must not submit the payment. If the outcome of a submitted
 payment is unknown, the reservation stays open.
 
-The bank's default limits come from `openbank.account.payment-limits.defaults`, written as
-`CURRENCY:perPayment:perDay` and separated by commas. There is no built-in amount. A currency without an
-entry answers 503, and a malformed value stops the service from starting. All accounts in a currency
-have the same limits, business accounts included.
+The account-service deployment supplies `OPENBANK_ACCOUNT_PAYMENT_LIMITS_DEFAULTS` in major currency
+units. The same amounts apply to personal and business accounts.
+
+| Account currency | Per payment | Per account per calendar day |
+|---|---:|---:|
+| CZK | 100,000.00 | 200,000.00 |
+| EUR | 4,000.00 | 8,000.00 |
+
+An amount equal to the ceiling fits. One haléř or cent over it is refused. Open reservations and
+confirmed payments count together across all three rails. The day starts at midnight in Prague.
+A release restores capacity for the original reservation day. No currency conversion applies.
+
+The `openbank.account.payment-limits.defaults` setting takes comma-separated
+`CURRENCY:perPayment:perDay` entries. No amount is built into the service. Missing currency configuration
+returns 503. Invalid entries stop startup. The individual rails remain off until separately enabled.
 
 These limits are one value per currency for the whole bank, for now. ADR-0374 plans to take them from the
 product catalogue, per product.

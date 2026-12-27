@@ -60,6 +60,10 @@ spec:
             - name: management
               containerPort: 8085
           env:
+            # Major units by account currency: per payment, then per Prague calendar day.
+            # Personal and business accounts share the policy. Each rail has a separate, disabled switch.
+            - name: OPENBANK_ACCOUNT_PAYMENT_LIMITS_DEFAULTS
+              value: "CZK:100000.00:200000.00,EUR:4000.00:8000.00"
             # Parallel private-CA TLS listener for new east-west clients (first: aml-service's
             # party-resolution sweep). HTTP/8100 stays for existing callers until their own
             # reviewed migrations; same shape as party-service's 8443 listener.
