@@ -323,11 +323,8 @@ class CustomerEdgeResource(
         val firstPage = cursor.isNullOrBlank()
         val query = linkedMapOf("partyId" to customer.partyId.toString())
         if (!firstPage) query["cursor"] = requireNotNull(cursor)
-        val own = upstream.getToService(
-            accountServiceUrl,
-            "/api/v1/accounts",
-            query,
-            customer.partyId.toString(),
+        val own = restrictionView(
+            upstream.getToService(accountServiceUrl, "/api/v1/accounts", query, customer.partyId.toString()),
         )
         // Accounts shared WITH the caller belong in the list — without this a grantee accepts a
         // share, passes SCA, and then has no way to reach what they were given (issue #3615).
@@ -342,6 +339,8 @@ class CustomerEdgeResource(
         if (shared.isEmpty()) return own
         return mergeSharedAccounts(own, shared)
     }
+
+    private fun restrictionView(response: Response): Response = CustomerRestrictionView.of(objectMapper, response)
 
     private fun mergeSharedAccounts(own: Response, shared: List<com.fasterxml.jackson.databind.JsonNode>): Response {
         val body = runCatching { objectMapper.readTree(own.entity?.toString() ?: "") }.getOrNull()
@@ -403,7 +402,7 @@ class CustomerEdgeResource(
         ) {
             return forbidden("Account does not belong to caller")
         }
-        return Response.ok(accountJson).type(MediaType.APPLICATION_JSON).build()
+        return restrictionView(Response.ok(accountJson).type(MediaType.APPLICATION_JSON).build())
     }
 
     /**
@@ -807,10 +806,11 @@ class CustomerEdgeResource(
             resourceId = extractTextField(objectMapper, (response.entity as? String).orEmpty(), "id"),
             details = mapOf("productId" to productId.toString(), "currency" to offer.path("currency").asText()),
         )
+        val shown = restrictionView(response)
         if (reservationId != null) {
-            return reconcileTermDepositIncentive(response, customer, productId, reservationId, idempotencyKey)
+            return reconcileTermDepositIncentive(shown, customer, productId, reservationId, idempotencyKey)
         }
-        return response
+        return shown
     }
 
     private fun reconcileTermDepositIncentive(
@@ -1805,10 +1805,12 @@ class CustomerEdgeResource(
             put("targetMinorUnits", targetMinorUnits)
             node.get("targetDate")?.takeIf { it.isTextual }?.let { put("targetDate", it.asText()) }
         }
-        return upstream.put(
-            "$accountServiceUrl/api/v1/accounts/$accountId/goal",
-            customer.partyId.toString(),
-            objectMapper.writeValueAsString(forwarded),
+        return restrictionView(
+            upstream.put(
+                "$accountServiceUrl/api/v1/accounts/$accountId/goal",
+                customer.partyId.toString(),
+                objectMapper.writeValueAsString(forwarded),
+            ),
         )
     }
 
@@ -1821,9 +1823,11 @@ class CustomerEdgeResource(
         if (!ownsAccount(accountId, customer.partyId)) {
             return forbidden("Account does not belong to caller")
         }
-        return upstream.delete(
-            "$accountServiceUrl/api/v1/accounts/$accountId/goal",
-            customer.partyId.toString(),
+        return restrictionView(
+            upstream.delete(
+                "$accountServiceUrl/api/v1/accounts/$accountId/goal",
+                customer.partyId.toString(),
+            ),
         )
     }
 
@@ -1848,10 +1852,12 @@ class CustomerEdgeResource(
         val forwarded = objectMapper.createObjectNode().apply {
             if (nickname != null) put("nickname", nickname) else putNull("nickname")
         }
-        return upstream.patch(
-            "$accountServiceUrl/api/v1/accounts/$accountId/nickname",
-            customer.partyId.toString(),
-            objectMapper.writeValueAsString(forwarded),
+        return restrictionView(
+            upstream.patch(
+                "$accountServiceUrl/api/v1/accounts/$accountId/nickname",
+                customer.partyId.toString(),
+                objectMapper.writeValueAsString(forwarded),
+            ),
         )
     }
 
@@ -2729,7 +2735,7 @@ class CustomerEdgeResource(
                 // Mark it, so the app can say "shared with you" rather than presenting someone
                 // else's account as the customer's own. Silently blending the two would let a
                 // delegate believe they own what they were merely lent.
-                (node as com.fasterxml.jackson.databind.node.ObjectNode).put("sharedWithMe", true)
+                CustomerRestrictionView.project(node as ObjectNode).put("sharedWithMe", true)
             }
             .toList()
         if (mismatched > 0) {
@@ -5243,7 +5249,7 @@ class CustomerEdgeResource(
                 "currency" to extractTextField(objectMapper, body, "currencyCode"),
             ),
         )
-        return resp
+        return restrictionView(resp)
     }
 
     // --- FX rates (read-only; authenticated but not party-scoped) ---
@@ -5361,9 +5367,11 @@ class CustomerEdgeResource(
     @Blocking
     fun listCards(): Response {
         val customer = customer()
-        val own = upstream.get(
-            "$cardIssuanceServiceUrl/api/v1/cards/party/${customer.partyId}",
-            customer.partyId.toString(),
+        val own = restrictionView(
+            upstream.get(
+                "$cardIssuanceServiceUrl/api/v1/cards/party/${customer.partyId}",
+                customer.partyId.toString(),
+            ),
         )
         if (own.status != 200) return own
         val ownArray = runCatching { objectMapper.readTree((own.entity as? String).orEmpty()) }.getOrNull()
@@ -5414,12 +5422,14 @@ class CustomerEdgeResource(
     fun blockCard(@PathParam("id") id: UUID): Response {
         val customer = customer()
         if (!ownsCard(id, customer.partyId)) return forbidden("Card does not belong to caller")
-        return upstream.post(
-            "$cardIssuanceServiceUrl/api/v1/cards/$id/block",
-            customer.partyId.toString(),
-            "{\"reason\":\"LOST_OR_STOLEN\"}",
-            null,
-            mapOf("X-Operator-Id" to "customer:${customer.partyId}"),
+        return restrictionView(
+            upstream.post(
+                "$cardIssuanceServiceUrl/api/v1/cards/$id/block",
+                customer.partyId.toString(),
+                "{\"reason\":\"LOST_OR_STOLEN\"}",
+                null,
+                mapOf("X-Operator-Id" to "customer:${customer.partyId}"),
+            ),
         )
     }
 
@@ -5431,12 +5441,14 @@ class CustomerEdgeResource(
         if (!mayControlCard(id, customer.partyId, CAP_CARD_MANAGE_STATUS)) {
             return forbidden("Card does not belong to caller")
         }
-        return upstream.post(
-            "$cardIssuanceServiceUrl/api/v1/cards/$id/$action",
-            customer.partyId.toString(),
-            "",
-            null,
-            mapOf("X-Operator-Id" to "customer:${customer.partyId}"),
+        return restrictionView(
+            upstream.post(
+                "$cardIssuanceServiceUrl/api/v1/cards/$id/$action",
+                customer.partyId.toString(),
+                "",
+                null,
+                mapOf("X-Operator-Id" to "customer:${customer.partyId}"),
+            ),
         )
     }
 
@@ -5461,7 +5473,7 @@ class CustomerEdgeResource(
             mapOf("X-Operator-Id" to "customer:${customer.partyId}"),
         )
         auditCard(resp, customer, "cards.cancel", "CUSTOMER_CARD_CANCELLED", id.toString())
-        return resp
+        return restrictionView(resp)
     }
 
     /**
@@ -5598,7 +5610,7 @@ class CustomerEdgeResource(
             mapOf("X-Operator-Id" to "customer:${customer.partyId}"),
         )
         auditCard(resp, customer, "cards.limits", "CUSTOMER_CARD_LIMITS_UPDATED", id.toString())
-        return resp
+        return restrictionView(resp)
     }
 
     /**
@@ -5633,7 +5645,7 @@ class CustomerEdgeResource(
             mapOf("X-Operator-Id" to "customer:${customer.partyId}"),
         )
         auditCard(resp, customer, "cards.controls", "CUSTOMER_CARD_CONTROLS_UPDATED", id.toString())
-        return resp
+        return restrictionView(resp)
     }
 
     // The card as card-issuance sees it (JSON on 200, null otherwise). One read serves both the
@@ -5717,7 +5729,7 @@ class CustomerEdgeResource(
             .mapNotNull { id -> fetchCard(id, partyId) }
             .mapNotNull { body -> runCatching { objectMapper.readTree(body) }.getOrNull() }
             .filterIsInstance<com.fasterxml.jackson.databind.node.ObjectNode>()
-            .map { node -> node.put("sharedWithMe", true) }
+            .map { node -> CustomerRestrictionView.project(node).put("sharedWithMe", true) }
             .toList()
     }
 
@@ -5869,7 +5881,7 @@ class CustomerEdgeResource(
             key,
         )
         auditCard(resp, customer, "cards.issue", "CUSTOMER_CARD_ISSUED", acct.toString(), cardType)
-        return resp
+        return restrictionView(resp)
     }
 
     /**
@@ -5943,7 +5955,7 @@ class CustomerEdgeResource(
             req.accountId.toString(),
             req.cardType,
         )
-        return resp
+        return restrictionView(resp)
     }
 
     /** What a delegated-card issue asks for, once it has been proved well-formed. */
