@@ -22,6 +22,10 @@ Kontrakt **je** formalizován v `openapi.yaml`. URL prefix je `/customer/v1` (po
 
 Lazy autentizace (`quarkus.http.auth.proactive=false`) drží veřejnou cestu skutečně anonymní, zatímco všechny ostatní cesty stále 401 bez platného zákaznického tokenu.
 
+## Důvody odmítnutí
+
+Odpověď o platbě ukazuje důvod odmítnutí jen tehdy, když s ním zákazník může něco udělat: `INSUFFICIENT_FUNDS`, `INVALID_ACCOUNT_NUMBER`, `INVALID_BANK_CODE`, `BENEFICIARY_ACCOUNT_CLOSED`, `INVALID_IBAN`, `INVALID_BIC`, `AMOUNT_LIMIT_EXCEEDED` nebo `TECHNICAL_ERROR`. Každý jiný důvod, i ten, který platební služba přidá později, se čte jako `DECLINED`. Podrobnosti a provozní pole platební služby (`submittedAt`, `updatedAt`, `aggregateRevision` a podobná) se vynechávají. Platí to pro všechny platební služby včetně tuzemských plateb. Odmítnutý požadavek (4xx) si ponechává podrobnosti validace jednotlivých polí; chybový text, který jmenuje neuvedený důvod nebo kontrolu, zní `The request was not accepted`.
+
 ## Idempotence
 
 Edge idempotenční klíče **neukládá**. U cest, jejichž upstream klíč vyžaduje, se hlavička `Idempotency-Key` od volajícího přeposílá:
@@ -157,6 +161,10 @@ s aktuální revizí; zastaralá revize vrací 409. Úspěšné odpovědi obsahu
 vypočtený počet položek, součet v nejmenších jednotkách, revizi a časová razítka podle
 `openapi.yaml`.
 
+## Důvody omezení
+
+Účet, karta nebo sdílený přístup ukazují důvod jen tehdy, když jde o vlastní krok zákazníka nebo o běžný stav životního cyklu. `standing.reason` je `ACCOUNT_PENDING_ACTIVATION`, `ACCOUNT_DORMANT`, `ACCOUNT_CLOSED` nebo `ACCOUNT_FROZEN`. `blockedReason` je `LOST_OR_STOLEN`, `CUSTOMER_REQUEST` nebo null. `closedReason` je `SINGLE_USE_CONSUMED`, `VALIDITY_EXPIRED`, `LOST_OR_STOLEN`, `CUSTOMER_CANCEL`, `Revoked by grantor`, `Withdrawn by the customer in the app` nebo null. Když důvod chybí, klient zákazníka vyzve, aby kontaktoval banku.
+
 ## Chybový model
 
 Edge vrací malé JSON chybové obálky tvaru `{"error":"…"}`, které sám generuje, jinak **propouští status a tělo upstreamu beze změny**.
@@ -172,7 +180,7 @@ Edge vrací malé JSON chybové obálky tvaru `{"error":"…"}`, které sám gen
 | 502 | selhání transportu upstreamu (`{"error":"upstream unavailable"}`) nebo party-service nevrátil id při onboardingu |
 | *passthrough* | jakýkoli jiný status/tělo vrácené doslova z upstream služby |
 
-Na cestách pro platby, převody a úvěry smí být částka číslo JSON nebo desetinný řetězec, nejvýše 30 znaků, 15 celých a 14 desetinných míst. Cokoli jiného je `400`, ještě před zápisem do dalších služeb a před SCA.
+Na cestách pro platby, převody a úvěry smí být částka číslo JSON nebo desetinný řetězec, nejvýše 30 znaků, 15 celých a 14 desetinných míst. Cokoli jiného je `400`, ještě před zápisem do dalších služeb a před SCA. Platba SWIFT a směna mezi kapsami používají počet desetinných míst dané měny (EUR 2, JPY 0, KWD 3): neznámá měna nebo nenulová číslice navíc je také `400`.
 
 ## Události
 
