@@ -183,6 +183,10 @@ class DomesticPaymentServiceTest {
         val command = createCommand(idempotencyKey = key).copy(initiatorScope = InitiatorScope.ThirdParty)
         coEvery { accountLookupPort.findAccountIdByIban(any()) } returns AccountIdLookup.Found(command.debtorAccountId)
         coEvery { paymentRepository.findByIdempotencyKey(key) } returns null
+        // Model the database winner of a concurrent insert, then exercise the fast replay path.
+        coEvery { paymentRepository.save(any(), any()) } answers {
+            firstArg<DomesticPayment>().copy(id = UUID.randomUUID())
+        }
         val created = service.createPayment(command).payment
         assertThat(created.initiatedByPsd2).isTrue()
         coEvery { paymentRepository.findByIdempotencyKey(key) } returns created
