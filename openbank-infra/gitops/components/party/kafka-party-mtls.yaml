@@ -11,6 +11,7 @@
 #   Read  + Describe: openbank.aml.events      (AML case-lifecycle gate, ADR-0267 §2)
 #   Read  + Describe: openbank.consent.events  (marketing-consent projection, ADR-0205 D4)
 #   Read  + Describe: openbank.kyb.events      (revoke an ended kyb case's mandates, #16015)
+#   Read  + Describe: openbank.party.erasure-outcomes (what each service did on PARTY_ERASED, #15755)
 #   Read:             group openbank-party-service
 #
 # Cert projection: Strimzi User Operator mints the keystore Secret in `messaging`;
@@ -70,6 +71,18 @@ spec:
           name: openbank.kyb.events
           patternType: literal
         operations: [Read, Describe]
+        host: "*"
+      - resource:
+          type: topic
+          name: openbank.party.erasure-outcomes
+          patternType: literal
+        operations: [Read, Describe]
+        host: "*"
+      - resource:
+          type: topic
+          name: openbank.dlq.party.erasure-outcomes-in
+          patternType: literal
+        operations: [Write, Describe]
         host: "*"
       - resource:
           type: group

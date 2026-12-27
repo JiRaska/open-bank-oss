@@ -30,4 +30,16 @@ internal fun stubModify(repo: PartyRepository, updated: CapturingSlot<Party>, ev
             PartyModification(current, write.party)
         }
     }
+    coEvery { repo.retire(any(), any(), any()) } coAnswers {
+        val current = repo.findById(firstArg<UUID>())
+        val survivor = repo.findById(secondArg<UUID>())
+        if (current == null || survivor == null) {
+            null
+        } else {
+            val write = thirdArg<(Party, Party) -> PartyWrite>()(current, survivor)
+            updated.captured = write.party
+            event.captured = write.event
+            PartyModification(current, write.party)
+        }
+    }
 }

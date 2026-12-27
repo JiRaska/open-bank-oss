@@ -97,7 +97,7 @@ OTP store and idempotency fail. Challenges cannot be created/verified reliably; 
 Set `QUARKUS_FLYWAY_REPAIR_AT_START=true` in the gitops env, let the pod start, then remove it. Never edit an applied migration.
 
 ### Older image on a newer schema
-After an image rollback the database can hold a migration the older image does not know. `QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS=true` in the gitops env lets that image start and keeps the newer row in `flyway_schema_history`. Without it, `QUARKUS_FLYWAY_REPAIR_AT_START=true` marks that row as deleted and the next newer image runs the migration again. The setting does not make the older code fit the newer schema: check that for every migration before rolling back. `OlderImageFlywayHistoryIT` covers the history behaviour.
+After an image rollback the database can hold a migration the older image does not know. `QUARKUS_FLYWAY_IGNORE_FUTURE_MIGRATIONS=true` in the gitops env lets that image start and keeps the newer row in `flyway_schema_history`. Without it the start fails with a validation error; if `QUARKUS_FLYWAY_REPAIR_AT_START=true` is set as well, repair instead marks that row as deleted and the next newer image runs the migration again. The setting covers only migrations newer than all of the image's own: a changed checksum or a missing older migration still stops the start. The setting does not make the older code fit the newer schema: check that for every migration before rolling back. `OlderImageFlywayHistoryIT` covers the history behaviour.
 
 
 ## Integration tests and the fail-closed service-account flag
