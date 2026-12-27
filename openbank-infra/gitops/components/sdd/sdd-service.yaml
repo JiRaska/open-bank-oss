@@ -33,7 +33,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-sdd-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "245cfe1508d04a55"
+        openbank.tech/policy-checksum: "cb534684b88ffe31"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -45,7 +45,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: sdd-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sdd-service:sandbox-ce7150b5@sha256:bd6176c83cdc23dd36654d6922b0bc44b6d6cb4776824ee5b703654109f7424b
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sdd-service:sandbox-eef874dc@sha256:7380a7ad8b1e2dd23623ed846115b1645311237dab54ecfd67b6330300df47b3
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -244,7 +244,7 @@ spec:
         # Reached over loopback only (OpaSidecarPolicyDecisionPoint defaults to
         # http://localhost:8181) — 8181 needs no cross-namespace ingress.
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.23.3
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/openpolicyagent/opa:1.23.3@sha256:012b67c82077e3cefb3e461a619d76f02edc1ecac8bb6c5eb1488946ecf92b74
           imagePullPolicy: IfNotPresent
           args:
             - run

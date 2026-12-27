@@ -7,9 +7,18 @@ package com.openbank.dispute.infrastructure.rest
 import com.openbank.dispute.application.port.`in`.*
 import com.openbank.dispute.domain.model.*
 import com.openbank.libs.authz.Authorize
+import io.quarkus.security.identity.SecurityIdentity
 import io.smallrye.mutiny.Uni
 import jakarta.annotation.security.RolesAllowed
-import jakarta.ws.rs.*
+import jakarta.inject.Inject
+import jakarta.ws.rs.Consumes
+import jakarta.ws.rs.GET
+import jakarta.ws.rs.POST
+import jakarta.ws.rs.PUT
+import jakarta.ws.rs.Path
+import jakarta.ws.rs.PathParam
+import jakarta.ws.rs.Produces
+import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.openapi.annotations.Operation
@@ -29,11 +38,14 @@ class DisputeResource(
     private val updateUseCase: UpdateDisputeUseCase,
     private val getUseCase: GetDisputeUseCase,
 ) {
+    @Inject
+    lateinit var identity: SecurityIdentity
+
     @POST
     @Operation(summary = "Open a new dispute")
     @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_API")
     fun open(request: OpenDisputeRequest): Uni<Response> =
-        openUseCase.open(request).map { Response.status(201).entity(it).build() }
+        openUseCase.open(request).map { Response.status(201).entity(CustomerDispute.of(it)).build() }
 
     @GET
     @Authorize(action = "dispute.list")
@@ -65,8 +77,9 @@ class DisputeResource(
     @Path("/account/{accountId}")
     @Authorize(action = "dispute.list", resource = "#accountId")
     @RolesAllowed("ROLE_VIEWER", "ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_API", "ROLE_AUDITOR")
-    @Operation(summary = "List disputes for an account")
-    fun listByAccount(@PathParam("accountId") accountId: UUID): Uni<List<Dispute>> = getUseCase.listByAccount(accountId)
+    @Operation(summary = "List disputes for an account, as its customer may see them")
+    fun listByAccount(@PathParam("accountId") accountId: UUID): Uni<List<CustomerDispute>> =
+        getUseCase.listByAccount(accountId).map { it.map(CustomerDispute::of) }
 
     @PUT
     @Path("/{id}")
@@ -74,7 +87,7 @@ class DisputeResource(
     @Authorize(action = "dispute.update", resource = "#id")
     @Operation(summary = "Update dispute status/resolution")
     fun update(@PathParam("id") id: UUID, request: UpdateDisputeRequest): Uni<Response> =
-        updateUseCase.update(id, request).map { Response.ok(it).build() }
+        answer(updateUseCase.update(id, request))
 
     @POST
     @Path("/{id}/evidence")
@@ -86,16 +99,16 @@ class DisputeResource(
     @POST
     @Path("/{id}/withdraw")
     @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_API")
-    @Operation(summary = "Withdraw a dispute")
-    fun withdraw(@PathParam("id") id: UUID, @QueryParam("actor") actor: String?): Uni<Response> =
-        updateUseCase.withdraw(id, requiredActor(actor)).map { Response.ok(it).build() }
+    @Authorize(action = "dispute.withdraw", resource = "#id")
+    @Operation(summary = "Withdraw a dispute nobody has decided yet")
+    fun withdraw(@PathParam("id") id: UUID): Uni<Response> = answer(updateUseCase.withdraw(id, identity.principal.name))
 
     @POST
     @Path("/{id}/escalate")
     @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_API")
+    @Authorize(action = "dispute.escalate", resource = "#id")
     @Operation(summary = "Escalate a dispute")
-    fun escalate(@PathParam("id") id: UUID, @QueryParam("actor") actor: String?): Uni<Response> =
-        updateUseCase.escalate(id, requiredActor(actor)).map { Response.ok(it).build() }
+    fun escalate(@PathParam("id") id: UUID): Uni<Response> = answer(updateUseCase.escalate(id, identity.principal.name))
 
     @POST
     @Path("/{id}/resolve")
@@ -104,17 +117,11 @@ class DisputeResource(
     @Operation(
         summary = "Record a dispute's remediation outcome",
         description = "Evidence-backed resolution (UPHELD/REJECTED/PARTIAL, ADR-0117). An " +
-            "UPHELD or PARTIAL outcome emits a dispute.remediation_requested event for a future " +
-            "downstream consumer; this service does not itself move money.",
+            "UPHELD or PARTIAL outcome emits a dispute.remediation_requested event; for an " +
+            "unauthorised payment only after a second person approves the refund.",
     )
     fun resolve(@PathParam("id") id: UUID, request: ResolveDisputeRequest): Uni<Response> =
-        updateUseCase.resolve(id, request).map { Response.ok(it).build() }
-            .onFailure(IllegalArgumentException::class.java).recoverWithItem { e ->
-                Response.status(UNPROCESSABLE_ENTITY).entity(mapOf("error" to e.message)).build()
-            }
-            .onFailure(IllegalStateException::class.java).recoverWithItem { e ->
-                Response.status(Response.Status.CONFLICT).entity(mapOf("error" to e.message)).build()
-            }
+        answer(updateUseCase.resolve(id, request, identity.principal.name))
 
     @GET
     @Path("/{id}/timeline")
@@ -137,30 +144,4 @@ class DisputeResource(
     @Operation(summary = "Walk and verify a dispute's evidence hash chain (ADR-0117/ADR-0133 pattern)")
     fun verifyEvidenceChain(@PathParam("id") id: UUID): Uni<EvidenceChainVerification> =
         getUseCase.verifyEvidenceChain(id)
-
-    /**
-     * `actor` is who withdrew or escalated the dispute — it is written to the timeline as
-     * attribution, so it is genuinely required and has no sensible default.
-     *
-     * The parameter MUST be declared nullable for this guard to be reachable: JAX-RS injects `null`
-     * for an absent query parameter, and on a non-`suspend` handler a non-nullable Kotlin type
-     * compiles to an `Intrinsics.checkNotNullParameter` at offset 0 — the NPE lands before the first
-     * statement of the body and the generic mapper answers 500 (issue #3104/#3624). Written against
-     * the old signature, `requireNotNull` would have compiled to nothing.
-     *
-     * The throw is synchronous (the argument is evaluated before the `Uni` is built), so it escapes
-     * the handler rather than the reactive pipeline, and libs-runtime's
-     * `IllegalArgumentExceptionMapper` renders 400 + `ApiError`. Note this is deliberately NOT
-     * routed through `resolve`'s `onFailure(IllegalArgumentException)` → 422: a missing parameter is
-     * a malformed request, not a business-rule violation.
-     */
-    private fun requiredActor(actor: String?): String {
-        requireNotNull(actor) { "query parameter 'actor' is required" }
-        return actor
-    }
-
-    companion object {
-        /** RFC 4918 status code; not present in JAX-RS' [Response.Status] enum. */
-        private const val UNPROCESSABLE_ENTITY = 422
-    }
 }

@@ -182,8 +182,11 @@ nothing showed it: an event without a consumer raises no error.
    expects and alerts on a missing one. The ten consumers that existed before this amendment do not report yet.
 3. **Precondition.** An erasure is refused while the party has an open account, open credit, an unfinished
    protected-account request or a legal hold, and when any of these cannot be established.
+   `GET /api/v1/parties/{id}/erasure` also names every module that does not answer.
 4. **No invented periods.** Where no retention period is decided, the service keeps the data and answers
-   `RETAINED_PENDING_DECISION`.
+   `RETAINED_PENDING_DECISION`. This includes the party row: section 2 calls it "UUID + tombstone email only", but
+   it keeps the KYC, AML, risk, sanctions, PEP, FATCA and CRS facts and the proof of the GDPR consent. The registry
+   lists what happens to each of its columns.
 
 Section 4 stands for audit, ledger and transaction: they do not subscribe.
 

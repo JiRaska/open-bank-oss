@@ -32,7 +32,7 @@ import java.time.Duration
  *     @Timeout(5000)
  *     suspend fun dispatch(): Unit = dispatchScheduledBatch()
  *
- *     @Bulkhead(1)
+ *     @Bulkhead(OutboxDispatch.SEND_CONCURRENCY)
  *     @CircuitBreaker(requestVolumeThreshold = 5)
  *     @Retry(maxRetries = 3)
  *     @Timeout(5000)
@@ -40,6 +40,18 @@ import java.time.Duration
  *         outboxEventPublisher.publish(entry)
  * }
  * ```
+ *
+ * ### Bulkhead size (ADR-0327 D6)
+ * With an [OutboxRepositoryV2] the loop has up to [OutboxDispatch.SEND_CONCURRENCY] publishes in
+ * flight, so the per-publish bulkhead must admit that many. A smaller one rejects the overflow, and
+ * the loop reads a rejection as an unavailable transport and abandons the batch. `@Bulkhead(1)`
+ * belongs on the scheduled method, or on a dispatcher whose [dispatchBatchSize] is 1.
+ *
+ * **Above one concurrent publish, `publish` must not use Panache.** The publishes of one batch share
+ * the tick's Vert.x context, and Panache keeps its session and transaction on that context. They would
+ * share one session, so one publish can close it under another or roll back another's writes. A
+ * publisher that reads or writes the database needs `dispatchBatchSize = 1` with `@Bulkhead(1)`; the
+ * drain loop still empties the backlog, one row per claim.
  *
  * ### CDI proxying constraint (ADR-0013)
  * The `@Scheduled`, `@Bulkhead`, `@CircuitBreaker`, `@Retry`, and `@Timeout` annotations

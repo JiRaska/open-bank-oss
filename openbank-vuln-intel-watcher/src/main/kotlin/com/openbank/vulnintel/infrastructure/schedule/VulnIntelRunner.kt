@@ -29,7 +29,7 @@ import java.time.Duration
  * exists from boot.
  *
  * Liveness (ADR-0237) is recorded ONLY for a run that saw a non-empty inventory and, when it had
- * candidates, read at least one advisory. A BLIND run (Prometheus down, trivy-operator absent,
+ * candidates, read at least one advisory. A BLIND run (findings file missing or stale,
  * broker refusing everything) is counted `outcome="blind"` and earns nothing: a blind watcher must
  * not be indistinguishable from a quiet one.
  */
@@ -66,10 +66,10 @@ class VulnIntelRunner {
         val r = service.run()
         record(r)
         log.infof(
-            "vuln-intel run (%s): series=%d candidates=%d fetched=%d unverified=%d relevant=%d filed=%d " +
-                "commented=%d deferred=%d tokens=%d skipped=%s blind=%s",
+            "vuln-intel run (%s): series=%d candidates=%d fetched=%d unverified=%d relevant=%d " +
+                "recorded=%d deferred=%d tokens=%d skipped=%s blind=%s",
             trigger, r.inventorySeries, r.candidates, r.advisoriesFetched, r.advisoriesUnverified, r.relevant,
-            r.issuesFiled, r.issuesCommented, r.deferred, r.tokensUsed, r.skippedReason ?: "-", r.blindReason ?: "-",
+            r.notesRecorded, r.deferred, r.tokensUsed, r.skippedReason ?: "-", r.blindReason ?: "-",
         )
         r
     }
@@ -93,9 +93,7 @@ class VulnIntelRunner {
         registry.counter("openbank_vuln_intel_advisories_total", "outcome", "unverified")
             .increment(r.advisoriesUnverified.toDouble())
         registry.counter("openbank_vuln_intel_relevant_total").increment(r.relevant.toDouble())
-        registry.counter("openbank_vuln_intel_issues_total", "action", "filed").increment(r.issuesFiled.toDouble())
-        registry.counter("openbank_vuln_intel_issues_total", "action", "commented")
-            .increment(r.issuesCommented.toDouble())
+        registry.counter("openbank_vuln_intel_notes_total").increment(r.notesRecorded.toDouble())
         registry.counter("openbank_vuln_intel_findings_deferred_total").increment(r.deferred.toDouble())
         registry.counter("openbank_vuln_intel_llm_tokens_total").increment(r.tokensUsed.toDouble())
         // Skipped runs observed nothing and record nothing. A blind run is DEGRADED (never healthy);

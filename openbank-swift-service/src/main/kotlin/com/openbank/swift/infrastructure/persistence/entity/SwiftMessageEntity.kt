@@ -88,6 +88,10 @@ class SwiftMessageEntity {
     @field:Column(name = "scheme_dispatched_at")
     var schemeDispatchedAt: Instant? = null
 
+    /** Written once, on insert. */
+    @field:Column(name = "customer_party_id", updatable = false)
+    var customerPartyId: UUID? = null
+
     @field:Column(name = "booking_first_due_at")
     var bookingFirstDueAt: Instant? = null
 

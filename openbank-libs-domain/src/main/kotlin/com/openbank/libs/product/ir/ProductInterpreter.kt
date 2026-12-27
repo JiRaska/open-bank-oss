@@ -146,8 +146,11 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
             }
         }
 
-        private fun post(ruleId: String, narrative: String, vararg lines: PostingLine) {
-            emit(Instruction.Post(ruleId, revision.revisionHash, revision.irVersion, lines.toList(), narrative))
+        private fun post(ruleId: String, narrative: String, vararg lines: PostingLine) =
+            post(ruleId, narrative, lines.toList())
+
+        private fun post(ruleId: String, narrative: String, lines: List<PostingLine>) {
+            emit(Instruction.Post(ruleId, revision.revisionHash, revision.irVersion, lines, narrative))
         }
 
         private fun line(cls: AccountingClass, dir: PostingDirection, amount: BigDecimal) =
@@ -178,6 +181,7 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
                 )
                 Action.Mature -> mature(rule.ruleId)
                 Action.EarlyWithdrawalPenalty -> earlyWithdrawal(rule.ruleId)
+                Action.AllocateRepayment -> allocateRepayment(rule.ruleId)
             }
         }
 
@@ -349,6 +353,40 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
             }
         }
 
+        private fun reject(ruleId: String, reasonCode: String) {
+            emit(Instruction.Reject(ruleId, revision.revisionHash, revision.irVersion, reasonCode))
+            rejected = true
+        }
+
+        /**
+         * IR v2 (#20317): one balanced `Post` that settles the due components in the revision's order.
+         * Only an incoming posting is a repayment. An amount beyond what is due is rejected, never parked
+         * on a component it does not belong to.
+         */
+        private fun allocateRepayment(ruleId: String) {
+            val terms = revision.repayment ?: return
+            val posting = event.posting?.takeIf { it.direction == PostingDirection.CREDIT } ?: return
+            // Without balances the split is unknowable; returning nothing would accept an unallocated repayment.
+            val due = state.loanDue ?: throw ProductEvaluationException("rule $ruleId needs the loan's due balances")
+            if (posting.amount.signum() <= 0) {
+                throw ProductEvaluationException("rule $ruleId: a repayment must be positive, got ${posting.amount}")
+            }
+            var left = posting.amount
+            val lines = ArrayList<PostingLine>()
+            for (component in terms.allocationOrder) {
+                val settled = left.min(due.of(component))
+                if (settled.signum() <= 0) continue
+                lines += line(component.accountingClass, PostingDirection.CREDIT, settled)
+                left -= settled
+            }
+            if (left.signum() > 0) {
+                reject(ruleId, REPAYMENT_EXCEEDS_DUE)
+                return
+            }
+            lines.add(0, line(AccountingClass.SETTLEMENT, PostingDirection.DEBIT, posting.amount))
+            post(ruleId, "loan repayment", lines)
+        }
+
         private fun earlyWithdrawal(ruleId: String) {
             val term = revision.termDeposit ?: return
             val penalty = term.earlyWithdrawal ?: return
@@ -367,8 +405,7 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
                     // anything posted earlier in this evaluation; v1 keeps its snapshot expression.
                     val left = if (v2) runBalance - amount else state.balance - posting.amount - amount
                     if (left.signum() < 0) {
-                        emit(Instruction.Reject(ruleId, revision.revisionHash, revision.irVersion, INSUFFICIENT_FUNDS))
-                        rejected = true
+                        reject(ruleId, INSUFFICIENT_FUNDS)
                         return
                     }
                     if (amount.signum() > 0) {
@@ -406,6 +443,9 @@ class ProductInterpreter(private val arithmetic: ProductArithmetic) {
 
         /** `Notify` template an IR v2 bounded fee emits for the part its floor kept back (#14210). */
         const val FEE_UNCOLLECTED_TEMPLATE = "product.fee.uncollected"
+
+        /** `Reject` reason of a repayment larger than the due components its allocation order lists. */
+        const val REPAYMENT_EXCEEDS_DUE = "REPAYMENT_EXCEEDS_DUE"
         private const val INSUFFICIENT_FUNDS = "INSUFFICIENT_FUNDS"
     }
 }

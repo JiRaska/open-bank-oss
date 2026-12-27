@@ -26,7 +26,7 @@ describe('vulns:detail', () => {
     expect(summary.counts.critical).toBe(3)
     expect(summary).not.toHaveProperty('zones')
     expect((await (await import('@/app/api/security/vulns/findings/route')).GET()).status).toBe(403)
-    for (const path of ['/security/vulnerabilities', '/api/security/vulns/findings']) expect(pathAllowedByRoles(path, [role])).toBe(false)
+    for (const path of ['/security/vulnerabilities', '/api/security/vulns/findings', '/api/security/vulns/notes']) expect(pathAllowedByRoles(path, [role])).toBe(false)
   })
 
   it('the badge links to the detail only for a role that may open it', () => {

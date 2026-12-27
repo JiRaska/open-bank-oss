@@ -252,11 +252,7 @@ class SepaPaymentWorkflowHistoryRecorder {
         val fraud = mockk<FraudScoringPort>()
         coEvery { fraud.score(any()) } returns FraudScoreOutcome(FraudVerdict.ALLOW, 0, "synthetic", emptyList())
         val gateway = mockk<SchemeGatewayPort>()
-        val submitCalls = AtomicInteger()
         coEvery { gateway.submit(any()) } answers {
-            // Not SchemeGatewayUnavailableException (which the activity absorbs): this one escapes the
-            // activity, so Temporal retries submitToScheme under the workflow's RetryOptions.
-            if (submitCalls.incrementAndGet() <= s.submitLoadFailures) error("synthetic transient gateway failure")
             if (s.gatewayUnavailable) throw SchemeGatewayUnavailableException(IllegalStateException("synthetic outage"))
             SchemeSubmissionOutcome(s.schemeAccepted, s.schemeReason)
         }
@@ -269,15 +265,21 @@ class SepaPaymentWorkflowHistoryRecorder {
             }
         }
         val bookingWrites = object : SepaBookingWrites {
-            override suspend fun acceptForBooking(payment: SepaPayment, outbox: SepaPaymentOutboxMessage) =
-                repository.update(payment, outbox)
+            override suspend fun acceptForBooking(
+                payment: SepaPayment,
+                outbox: SepaPaymentOutboxMessage,
+                dueAt: Instant,
+            ) = repository.update(payment, outbox)
         }
+        // Fails before the claim is written, so nothing was sent and Temporal's retry submits for the first
+        // time. An escaped gateway failure would instead find the claim and hold the payment (#19423).
+        val dispatch = InMemorySchemeDispatch(repository).also { it.claimFailures = s.submitLoadFailures }
         val bookingQuery = object : SepaBookingQuery {
             override suspend fun bookingAgeSnapshot() = SepaBookingAgeSnapshot(null, 0)
             override suspend fun pendingBookingDueAt(paymentId: UUID): Instant? = null
         }
         return RecordingActivities(
-            repository, bookingWrites, bookingQuery, screening, aml, fraud, gateway, settlement,
+            repository, bookingWrites, bookingQuery, screening, aml, fraud, gateway, dispatch, settlement,
             Clock.systemUTC(), mockk<DomainMetrics>(relaxed = true), s.schemeEnabled,
         )
     }
@@ -293,13 +295,14 @@ private class RecordingActivities(
     amlCasePort: AmlCasePort,
     fraudScoringPort: FraudScoringPort,
     schemeGatewayPort: SchemeGatewayPort,
+    schemeDispatch: InMemorySchemeDispatch,
     settlementPort: SettlementPort,
     clock: Clock,
     metrics: DomainMetrics,
     schemeSubmissionEnabled: Boolean,
 ) : SepaPaymentActivitiesImpl(
     paymentRepository, bookingWrites, bookingQuery, screeningPort, amlCasePort, fraudScoringPort,
-    schemeGatewayPort, settlementPort, clock, metrics, schemeSubmissionEnabled,
+    schemeGatewayPort, schemeDispatch, settlementPort, clock, metrics, schemeSubmissionEnabled,
 ) {
     override fun <T> runOnVertxContext(block: suspend () -> T): T = runBlocking { block() }
 }
