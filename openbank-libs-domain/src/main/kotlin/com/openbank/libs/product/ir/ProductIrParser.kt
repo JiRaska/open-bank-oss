@@ -185,8 +185,8 @@ object ProductIrParser {
         // --- sections -------------------------------------------------------------------------
 
         fun revision(root: Map<String, Any?>): ProductRevisionIr {
-            known(root, "", "irVersion", "productCode", "currency", "interest", "fees", "termDeposit", "hooks")
             val irVersion = int(root, "", "irVersion", 1, Int.MAX_VALUE) ?: 0
+            known(root, "", *(if (irVersion == IrVersion.V2) ROOT_KEYS + ROOT_KEYS_V2 else ROOT_KEYS))
             if (irVersion != 0 &&
                 irVersion !in IrVersion.SUPPORTED
             ) {
@@ -205,9 +205,11 @@ object ProductIrParser {
                 fee(obj(f, "/fees/$i"), "/fees/$i")
             }
             val term = root["termDeposit"]?.let { termDeposit(obj(it, "/termDeposit")) }
+            val repayment = root["repayment"]?.takeIf { this.irVersion >= IrVersion.V2 }
+                ?.let { repayment(obj(it, "/repayment")) }
             val hooks = hooks(obj(root["hooks"] ?: emptyMap<String, Any?>(), "/hooks"))
             val rev =
-                ProductRevisionIr(irVersion, productCode, currency, interest, fees, term, hooks, revisionHash = "")
+                ProductRevisionIr(irVersion, productCode, currency, interest, fees, term, hooks, "", repayment)
             crossChecks(rev)
             return rev
         }
@@ -304,6 +306,9 @@ object ProductIrParser {
             if (amount.signum() < 0) problem("$p/amount", "must not be negative")
             val cadence = enum<Cadence>(o, p, "cadence") ?: Cadence.MONTHLY
             val cls = enum<AccountingClass>(o, p, "accountingClass") ?: AccountingClass.FEE_INCOME
+            if (cls !in AccountingClass.FEE_CLASSES) {
+                problem("$p/accountingClass", "must be one of ${AccountingClass.FEE_CLASSES}")
+            }
             val waiver = o["waiver"]?.let { predicate(it, "$p/waiver", 1) }
             val floor = decimal(o, p, "floor", IrLimits.AMOUNT_SCALE, required = false)
             if (floor != null && floor.signum() < 0) problem("$p/floor", "must not be negative")
@@ -349,6 +354,25 @@ object ProductIrParser {
                 EarlyWithdrawalPenalty(eid, kind ?: PenaltyKind.RATE, rate, fraction)
             }
             return TermDepositTerms(id, months, action, early)
+        }
+
+        fun repayment(o: Map<String, Any?>): RepaymentTerms {
+            val p = "/repayment"
+            known(o, p, "ruleId", "allocationOrder")
+            val id = ruleId(o, p)
+            val names = RepaymentComponent.entries.map { it.name }
+            val raw = list(o, p, "allocationOrder", names.size, required = true)
+            if (o["allocationOrder"] is List<*> &&
+                raw.isEmpty()
+            ) {
+                problem("$p/allocationOrder", "at least one component")
+            }
+            val order = raw.mapIndexedNotNull { i, v ->
+                RepaymentComponent.entries.firstOrNull { it.name == v }
+                    ?: null.also { problem("$p/allocationOrder/$i", "must be one of $names") }
+            }
+            if (order.toSet().size != order.size) problem("$p/allocationOrder", "a component may appear once only")
+            return RepaymentTerms(id, order)
         }
 
         fun hooks(o: Map<String, Any?>): Map<Hook, List<HookRule>> {
@@ -465,6 +489,12 @@ object ProductIrParser {
                     }
                     Action.EarlyWithdrawalPenalty
                 }
+                "ALLOCATE_REPAYMENT" -> {
+                    known(o, p, "type")
+                    if (irVersion < IrVersion.V2) problem("$p/type", "ALLOCATE_REPAYMENT needs irVersion 2")
+                    if (hook != Hook.PRE_POSTING) problem("$p/type", "ALLOCATE_REPAYMENT is allowed on prePosting only")
+                    Action.AllocateRepayment
+                }
                 else -> {
                     problem("$p/type", "unknown action type '$type'")
                     Action.AccrueInterest
@@ -580,6 +610,7 @@ object ProductIrParser {
                 it
             }.eachCount().filter { it.value > 1 }.keys.forEach { problem("/", "duplicate ruleId '$it'") }
 
+            problems += repaymentProblems(rev)
             val feeIds = rev.fees.map { it.ruleId }.toSet()
             val produced = HashSet<String>()
             val consumed = HashSet<String>()
@@ -617,6 +648,8 @@ object ProductIrParser {
                         ) {
                             problem("$p/action", "needs a termDeposit section")
                         }
+                        // Held by repaymentProblems, which also counts the rules.
+                        Action.AllocateRepayment -> Unit
                         is Action.Reprice -> if (rev.interest == null) problem("$p/action", "needs an interest section")
                         is Action.Reject, is Action.Notify -> Unit
                     }
@@ -629,22 +662,6 @@ object ProductIrParser {
             (produced - consumed).forEach { problem("/hooks", "Schedule tag '$it' is consumed by no scheduled rule") }
             if (hasCycle(sameCycleEdges)) problem("/hooks", "same-cycle (ON_EVENT) Schedule edges form a cycle")
         }
-
-        private fun hasCycle(edges: List<Pair<Hook, Hook>>): Boolean {
-            val adj = edges.groupBy({ it.first }, { it.second })
-            val state = HashMap<Hook, Int>() // 1 visiting, 2 done
-            fun dfs(h: Hook): Boolean {
-                when (state[h]) {
-                    1 -> return true
-                    2 -> return false
-                }
-                state[h] = 1
-                if (adj[h].orEmpty().any { dfs(it) }) return true
-                state[h] = 2
-                return false
-            }
-            return adj.keys.any { dfs(it) }
-        }
     }
 
     /** IR key of each hook, in canonical order (`onOpen` … `onClose`). */
@@ -656,6 +673,9 @@ object ProductIrParser {
         "onParameterChange" to Hook.ON_PARAMETER_CHANGE,
         "onClose" to Hook.ON_CLOSE,
     )
+    private val ROOT_KEYS =
+        arrayOf("irVersion", "productCode", "currency", "interest", "fees", "termDeposit", "hooks")
+    private val ROOT_KEYS_V2 = arrayOf("repayment")
     private val INTEREST_KEYS = arrayOf(
         "ruleId", "rateType", "rate", "tiers", "dayCount", "accrualCadence",
         "capitalisationCadence", "accrualRounding", "postingRounding", "bonus",
@@ -666,4 +686,47 @@ object ProductIrParser {
     private val TAG = Regex("^[A-Z][A-Z0-9_]{0,31}$")
     private val REASON = Regex("^[A-Z][A-Z0-9_]{0,63}$")
     private val VAR_NAME = Regex("^[a-z][A-Za-z0-9]{0,31}$")
+}
+
+/**
+ * A repayment is allocated exactly once and unconditionally: a second rule would settle the same
+ * money twice, and a `when` that is false would accept a repayment nobody allocated. The deposit
+ * sections post to deposit accounts, so a loan revision may not carry them.
+ */
+private fun repaymentProblems(rev: ProductRevisionIr): List<Problem> = buildList {
+    val rules = rev.hooks.values.flatten().filter { it.action == Action.AllocateRepayment }
+    if (rev.repayment == null) {
+        if (rules.isNotEmpty()) add(Problem("/hooks/prePosting", "ALLOCATE_REPAYMENT needs a repayment section"))
+        return@buildList
+    }
+    if (rules.size != 1) {
+        add(Problem("/hooks/prePosting", "a repayment section needs exactly one ALLOCATE_REPAYMENT"))
+    }
+    if (rules.any { it.whenPredicate != null }) {
+        add(
+            Problem(
+                "/hooks/prePosting",
+                "ALLOCATE_REPAYMENT may not have a when: a skipped one loses the repayment",
+            ),
+        )
+    }
+    if (rev.interest != null || rev.termDeposit != null || rev.fees.isNotEmpty()) {
+        add(Problem("/repayment", "may not be combined with interest, fees or termDeposit: those are deposit terms"))
+    }
+}
+
+private fun hasCycle(edges: List<Pair<Hook, Hook>>): Boolean {
+    val adj = edges.groupBy({ it.first }, { it.second })
+    val state = HashMap<Hook, Int>() // 1 visiting, 2 done
+    fun dfs(h: Hook): Boolean {
+        when (state[h]) {
+            1 -> return true
+            2 -> return false
+        }
+        state[h] = 1
+        if (adj[h].orEmpty().any { dfs(it) }) return true
+        state[h] = 2
+        return false
+    }
+    return adj.keys.any { dfs(it) }
 }

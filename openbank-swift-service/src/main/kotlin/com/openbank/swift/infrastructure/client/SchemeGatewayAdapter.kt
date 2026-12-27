@@ -18,6 +18,8 @@ import com.openbank.swift.application.port.out.InstitutionTransferVerdict
 import com.openbank.swift.application.port.out.NonConformingMessageException
 import com.openbank.swift.application.port.out.SchemeGatewayPort
 import com.openbank.swift.application.port.out.SchemeGatewayUnavailableException
+import com.openbank.swift.application.port.out.SchemeMessageCheckFailedException
+import com.openbank.swift.application.port.out.SchemeMessageInvalidException
 import com.openbank.swift.application.port.out.SchemeStatus
 import com.openbank.swift.application.port.out.SchemeSubmissionOutcome
 import com.openbank.swift.domain.institution.InstitutionTransfer
@@ -57,25 +59,32 @@ class SchemeGatewayAdapter(@RestClient private val client: ClearingSimulatorClie
     private val statusReader = Pacs002Reader()
     private val log = Logger.getLogger(SchemeGatewayAdapter::class.java)
 
+    /**
+     * A message with a legitimately-nullable debtor field (orderingCustomerAccount/Name, see [instruction])
+     * builds a pacs.008 the XSD rejects. The content is fixed, so this can never succeed on a retry. Only the
+     * validator's own answer means that; an exception says nothing about the message and is tried again.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    private fun buildPacs008(message: SwiftMessage): String {
+        val (xml, answer) = try {
+            builder.build(instruction(message)).let { it to validator.validate(it) }
+        } catch (ex: Exception) {
+            throw SchemeMessageCheckFailedException(message.id, ex)
+        }
+        if (answer is Iso20022ValidationResult.Invalid) {
+            val reason = NonConformingMessageException("pacs.008 with ${answer.errors.size} schema errors")
+            throw SchemeMessageInvalidException(message.id, reason)
+        }
+        return xml
+    }
+
     @Suppress("TooGenericExceptionCaught")
     override suspend fun submit(message: SwiftMessage): SchemeSubmissionOutcome {
-        var submissionAttempted = false
-        lateinit var pacs008: String
-
-        // The build and validity check must be inside this try/catch, not before it: a SwiftMessage
-        // with a legitimately-nullable debtor field (orderingCustomerAccount/Name — see instruction())
-        // builds a pacs.008 the XSD rejects (empty IBAN/name), and the class's own fail-closed
-        // contract promises that surfaces as SchemeGatewayUnavailableException, not a raw crash.
-        // A failure before submitWithResilience proves nothing was sent.
+        val pacs008 = buildPacs008(message)
         val pacs002 = try {
-            pacs008 = builder.build(instruction(message))
-            check(validator.validate(pacs008) is Iso20022ValidationResult.Valid) {
-                "rail built a non-conforming pacs.008 for SWIFT message ${message.id}"
-            }
-            submissionAttempted = true
             self.submitWithResilience(pacs008)
         } catch (ex: Exception) {
-            val left = submissionAttempted && !isPreTransmission(ex)
+            val left = !isPreTransmission(ex)
             log.warnf(
                 ex,
                 "Scheme gateway unavailable for SWIFT message %s; holding (requestLeftThisProcess=%s)",
@@ -199,19 +208,6 @@ class SchemeGatewayAdapter(@RestClient private val client: ClearingSimulatorClie
     open suspend fun submitWithResilience(pacs008Xml: String): String =
         client.submitCreditTransfer(pacs008Xml).awaitSuspending()
 
-    private fun isPreTransmission(ex: Throwable): Boolean {
-        var cause: Throwable? = ex
-        val seen = mutableSetOf<Throwable>()
-        while (cause != null && seen.add(cause)) {
-            when (cause) {
-                is java.net.ConnectException, is java.net.UnknownHostException -> return true
-                is org.eclipse.microprofile.faulttolerance.exceptions.CircuitBreakerOpenException -> return true
-                else -> cause = cause.cause
-            }
-        }
-        return false
-    }
-
     /**
      * Maps SWIFT MT103 fields to a [CreditTransferInstruction]. The MT103 value date is parsed
      * from the `YYYYMMDD` format used by SWIFT; the amount is the message's kernel `Money`.
@@ -259,4 +255,21 @@ class SchemeGatewayAdapter(@RestClient private val client: ClearingSimulatorClie
         const val UNKNOWN_UETR = "UNKNOWN_UETR"
         val mapper = com.fasterxml.jackson.databind.ObjectMapper()
     }
+}
+
+/**
+ * Holds only while the client follows no redirect: after one, a refused connection to the second
+ * address would say nothing about the first. `follow-redirects` is therefore off in application.yaml.
+ */
+private fun isPreTransmission(ex: Throwable): Boolean {
+    var cause: Throwable? = ex
+    val seen = mutableSetOf<Throwable>()
+    while (cause != null && seen.add(cause)) {
+        when (cause) {
+            is java.net.ConnectException, is java.net.UnknownHostException -> return true
+            is org.eclipse.microprofile.faulttolerance.exceptions.CircuitBreakerOpenException -> return true
+            else -> cause = cause.cause
+        }
+    }
+    return false
 }

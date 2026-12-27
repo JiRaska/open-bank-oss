@@ -30,7 +30,7 @@ spec:
   template:
     metadata:
       annotations:
-        openbank.tech/policy-checksum: "c0a4bf8db6214d1c"
+        openbank.tech/policy-checksum: "30094003c8dc334d"
       labels:
         app.kubernetes.io/name: finrep-service
         app.kubernetes.io/part-of: finrep
@@ -85,6 +85,14 @@ spec:
               value: https://risk-engine.risk.svc:8443
             - name: OPENBANK_FINREP_RISK_ENGINE_ENABLED
               value: "true"
+            # #9888: F 18.00 and F 19.00 read the loan book's recorded credit quality over lending's
+            # private-CA mTLS listener with the same client certificate and the same own identity
+            # (granted lending.exposureQuality.read in lending_rest_ext.rego). Needs a lending image that
+            # serves the route; until then the read is off and both templates render as a data gap.
+            - name: LENDING_SERVICE_URL
+              value: https://lending-service.lending.svc:8443
+            - name: OPENBANK_FINREP_LENDING_ENABLED
+              value: "false"
             # NOT optional: a missing keycloak/finrep entry is a loud CreateContainerConfigError,
             # never a silently empty credential. Provision the client and keycloak/finrep BEFORE
             # this syncs (runbook 0009).

@@ -42,7 +42,7 @@ spec:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-transaction-opa-bundle.sh via the trailing marker comment
         # (do not hand-edit, do not drop the marker).
-        openbank.tech/policy-checksum: "649370208e629a98" # transaction-opa-bundle
+        openbank.tech/policy-checksum: "22b96fa75c453775" # transaction-opa-bundle
     spec:
       securityContext:
         runAsNonRoot: true
@@ -53,7 +53,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: transaction-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service:sandbox-eef874dc@sha256:ce059663b4dee010a85a939a9509d3cb2df597de5a990c1bedfb82b13aabacff
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-transaction-service:sandbox-cec41985@sha256:2be1b0c96a3f91dc47bc9ccd35e697761867fe269292c63231dd66be41557733
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -458,7 +458,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-sepa-payment-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "bcd32886f2dce9ed"
+        openbank.tech/policy-checksum: "96ddeae04b600249"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -866,7 +866,7 @@ spec:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-domestic-payment-opa-bundle.sh via the trailing marker
         # comment (do not hand-edit, do not drop the marker).
-        openbank.tech/policy-checksum: "c1d539838825dbfa" # domestic-payment-opa-bundle
+        openbank.tech/policy-checksum: "2cda5d6a94814bd6" # domestic-payment-opa-bundle
     spec:
       securityContext:
         runAsNonRoot: true
@@ -1299,7 +1299,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-sepa-instant-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "70cf81dbf7390251"
+        openbank.tech/policy-checksum: "6ac4482e92597b8f"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -1643,7 +1643,7 @@ spec:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-clearing-opa-bundle.sh via the trailing marker comment
         # (do not hand-edit, do not drop the marker).
-        openbank.tech/policy-checksum: "400041f24f46fcb7" # clearing-opa-bundle
+        openbank.tech/policy-checksum: "6834c4d34267d3bf" # clearing-opa-bundle
     spec:
       securityContext:
         runAsNonRoot: true
@@ -1977,7 +1977,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes (ADR-0034). Value is stamped by
         # gen-standing-order-opa-bundle.sh — do not hand-edit.
-        openbank.tech/policy-checksum: "8b831e95884a4cf5" # standing-order-opa-bundle
+        openbank.tech/policy-checksum: "dc5adca4be65fb03" # standing-order-opa-bundle
     spec:
       securityContext:
         runAsNonRoot: true
@@ -2299,7 +2299,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-card-issuance-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "5220892301155835"
+        openbank.tech/policy-checksum: "c2e1715e085151ef"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -2615,7 +2615,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-card-processing-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "42db3a16764b41ec"
+        openbank.tech/policy-checksum: "89c64262a2149fe5"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -2888,7 +2888,7 @@ spec:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-settlement-opa-bundle.sh via the trailing marker comment
         # (do not hand-edit, do not drop the marker).
-        openbank.tech/policy-checksum: "afb7d5220184644f" # settlement-opa-bundle
+        openbank.tech/policy-checksum: "46f62e762bcc6125" # settlement-opa-bundle
     spec:
       securityContext:
         runAsNonRoot: true
@@ -3373,7 +3373,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-swift-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "00a02c292f86dd7a"
+        openbank.tech/policy-checksum: "7330c323004b2b0a"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -3729,7 +3729,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-vop-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "9067d90f22dd77cf"
+        openbank.tech/policy-checksum: "9c1d5b4ccc4b54eb"
     spec:
       securityContext:
         runAsNonRoot: true

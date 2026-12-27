@@ -182,5 +182,6 @@ data class ObLinks(
     val scaOAuth: String? = null,
     val scaRedirect: String? = null,
     val startAuthorisation: String? = null,
+    val scaStatus: String? = null,
     val account: String? = null,
 )
