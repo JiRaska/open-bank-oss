@@ -4,16 +4,48 @@
 
 package com.openbank.libs.testing.product
 
+import com.openbank.libs.product.WaiveAttribute
+import com.openbank.libs.product.WaiveOperator
+import com.openbank.libs.product.ir.Action
+import com.openbank.libs.product.ir.Hook
+import com.openbank.libs.product.ir.HookRule
+import com.openbank.libs.product.ir.Instruction
+import com.openbank.libs.product.ir.Predicate
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
+import java.math.BigDecimal
 
 /** Every committed golden scenario passes against the one interpreter with the production arithmetic. */
 class GoldenScenariosTest {
 
     private val runner = GoldenScenarioRunner()
+
+    @Test
+    fun `a rule after repayment sees the unchanged deposit balance`() {
+        val scenario = GoldenScenarios.load("v2-loan-repayment-allocation.json")
+        val rule = HookRule(
+            "post.balance",
+            null,
+            Predicate.Comparison(WaiveAttribute.BALANCE, WaiveOperator.EQ, BigDecimal.ZERO, currency = "EUR"),
+            Action.Notify("balance.zero", emptyMap()),
+        )
+        val revision = scenario.revision.copy(hooks = scenario.revision.hooks + (Hook.POST_POSTING to listOf(rule)))
+        val first = scenario.steps.first()
+        val steps = listOf(first, first.copy(event = first.event.copy(hook = Hook.POST_POSTING)))
+        val results = runner.run(scenario.copy(revision = revision, steps = steps))
+        assertThat(results[0].instructions.filterIsInstance<Instruction.Post>()).isNotEmpty
+        assertThat(results[1].instructions.filterIsInstance<Instruction.Notify>().map { it.templateId })
+            .contains("balance.zero")
+        val wrongRule = rule.copy(
+            whenPredicate = Predicate.Comparison(WaiveAttribute.BALANCE, WaiveOperator.EQ, BigDecimal.TEN, currency = "EUR"),
+        )
+        val wrongRevision = scenario.revision.copy(hooks = scenario.revision.hooks + (Hook.POST_POSTING to listOf(wrongRule)))
+        assertThat(runner.run(scenario.copy(revision = wrongRevision, steps = steps))[1].instructions
+            .filterIsInstance<Instruction.Notify>()).isEmpty()
+    }
 
     @TestFactory
     fun `golden scenarios`() = GoldenScenarios.names().map { name ->
