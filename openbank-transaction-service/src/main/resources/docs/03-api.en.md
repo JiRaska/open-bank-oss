@@ -78,6 +78,8 @@ Cursor pagination uses `libs.api.pagination.CursorEncoder`; the service fetches 
 
 Optional filters: `accountId`, `iban`, `bban`, `referenceNumber`, `endToEndId`, `counterparty`, `status` (`PENDING|COMPLETED|REVERSED|FAILED`), `type` (`CREDIT|DEBIT|REVERSAL|FEE`), `dateFrom`, `dateTo` (ISO date), `amountMin`, `amountMax`, `channel`, `limit` (default 50, **coerced to 1..200**), `offset` (default 0, coerced ≥ 0).
 
+Results are ordered by `initiatedAt` descending, then `id` descending, so transactions with the same time keep their place between two `offset` pages.
+
 Response `200` — `TransactionSearchResult`:
 
 ```json

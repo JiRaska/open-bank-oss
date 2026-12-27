@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: PSD2 Open Banking API
-  version: 2.10.0
+  version: 2.11.0
   description: |
     PSD2-compliant open banking — Account Information Service (AIS) and
     Payment Initiation Service (PIS) for Third Party Providers.
@@ -150,8 +150,8 @@ paths:
             value is a 400. Without it the access counts towards the limit of four per resource in 24
             hours; with it, towards a separate ceiling of 100.
           schema: { type: string, maxLength: 45 }
-        - { name: dateFrom, in: query, required: false, schema: { type: string, format: date } }
-        - { name: dateTo, in: query, required: false, schema: { type: string, format: date } }
+        - { name: dateFrom, in: query, required: false, description: From ten years back to one year ahead, schema: { type: string, format: date } }
+        - { name: dateTo, in: query, required: false, description: From ten years back to one year ahead, schema: { type: string, format: date } }
         - { name: bookingStatus, in: query, required: false, schema: { type: string, enum: [booked, pending, both] } }
         - { name: limit, in: query, required: false, schema: { type: integer } }
         - { name: afterCursor, in: query, required: false, schema: { type: string } }
@@ -279,11 +279,13 @@ paths:
             type: string
         - name: dateFrom
           in: query
+          description: From ten years back to one year ahead
           schema:
             type: string
             format: date
         - name: dateTo
           in: query
+          description: From ten years back to one year ahead
           schema:
             type: string
             format: date

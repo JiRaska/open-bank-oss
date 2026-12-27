@@ -299,7 +299,9 @@ class ScaService(
             // out-of-band on the enrolled device; we consult the signature-verified decision
             // recorded by recordDecision(). No decision yet => the challenge stays PENDING
             // (no attempt consumed) — "not yet approved", strictly safer than a bypass (audit K2).
-            ScaMethod.PUSH_NOTIFICATION, ScaMethod.BIOMETRIC -> verifyDecoupled(challenge, now)
+            ScaMethod.PUSH_NOTIFICATION, ScaMethod.BIOMETRIC -> verifyDecoupled(challenge, now).also {
+                if (it.status == ScaStatus.FAILED) throw ScaVerificationFailedException(it.id)
+            }
         }
     }
 
@@ -320,6 +322,10 @@ class ScaService(
         }
     }
 
+    /**
+     * Applies the recorded device decision, if there is one. A denial is an outcome, not an error: the
+     * caller gets the FAILED challenge and gives its own endpoint's answer for "not approved".
+     */
     private suspend fun verifyDecoupled(challenge: ScaChallenge, now: OffsetDateTime): ScaChallenge {
         val decision = decisionStore.find(challenge.id) ?: return challenge // PENDING — awaiting device
         // #10281 item 3: the resolved challenge row itself names the decider, so an audit of the
@@ -331,10 +337,7 @@ class ScaService(
         return when (decision.decision) {
             DeviceDecisionType.APPROVED -> repository.save(attributed.complete(now)).also { recordResolution(it) }
 
-            DeviceDecisionType.DENIED -> repository.save(attributed.fail("Denied on device", now)).also {
-                recordResolution(it)
-                if (it.status == ScaStatus.FAILED) throw ScaVerificationFailedException(challenge.id)
-            }
+            DeviceDecisionType.DENIED -> repository.save(attributed.deny(now)).also { recordResolution(it) }
         }
     }
 

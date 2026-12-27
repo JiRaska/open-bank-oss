@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.1](https://github.com/JiRaska/open-bank-oss/compare/psd2-service-v0.12.0...psd2-service-v0.12.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **psd2:** limit the date range and require a TPP trust store ([#20663](https://github.com/JiRaska/open-bank-oss/issues/20663)) ([f2cba9a](https://github.com/JiRaska/open-bank-oss/commit/f2cba9a9aa913f6cf196f278003a381688335d09))
+
 ## [0.12.0](https://github.com/JiRaska/open-bank-oss/compare/psd2-service-v0.11.13...psd2-service-v0.12.0) (2026-12-27)
 
 

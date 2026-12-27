@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+package com.openbank.sca.contract
+
+import com.openbank.sca.domain.model.DynamicLinkingData
+import com.openbank.sca.domain.model.ScaChallenge
+import com.openbank.sca.domain.model.ScaMethod
+import com.openbank.sca.domain.model.ScaPurpose
+import com.openbank.sca.domain.model.ScaStatus
+import io.mockk.every
+import io.mockk.mockk
+import io.quarkus.security.runtime.QuarkusSecurityIdentity
+import org.eclipse.microprofile.jwt.JsonWebToken
+import java.time.OffsetDateTime
+import java.util.UUID
+
+/**
+ * States and caller for psd2-service's `ConsentApprovalPactConsumerTest` (#15016). Only psd2's own principal
+ * may raise or spend a `psd2-consent:` challenge, so the replay has to be that principal.
+ */
+object Psd2ConsentApprovalPactFixture {
+    const val INITIATE_STATE = "psd2-service may ask the PSU to approve a consent"
+    const val COMPLETED_STATE = "a consent approval the PSU has given to psd2-service exists"
+    const val PENDING_STATE = "a consent approval the PSU has not decided yet exists"
+    val STATES = setOf(INITIATE_STATE, COMPLETED_STATE, PENDING_STATE)
+
+    /** Must equal the ids in openbank-psd2-service's ConsentApprovalPactConsumerTest. */
+    val completedId: UUID = UUID.fromString("b5016001-0000-4000-8000-000000000001")
+    val pendingId: UUID = UUID.fromString("b5016001-0000-4000-8000-000000000002")
+    private val partyId = UUID.fromString("b5016002-0000-4000-8000-000000000001")
+    private const val APPROVAL = "psd2-consent:a5016001-0000-4000-8000-000000000001"
+
+    val identity: QuarkusSecurityIdentity
+        get() {
+            val jwt = mockk<JsonWebToken>(relaxed = true)
+            every { jwt.name } returns "service-account-openbank-psd2"
+            every { jwt.subject } returns "synthetic-psd2-subject"
+            every { jwt.getClaim<String>("azp") } returns "openbank-psd2"
+            every { jwt.getClaim<String>("preferred_username") } returns "service-account-openbank-psd2"
+            return QuarkusSecurityIdentity.builder().setPrincipal(jwt).addRole("ROLE_API").build()
+        }
+
+    fun completed(version: Int) = challenge(completedId, ScaStatus.COMPLETED, version)
+
+    fun pending(version: Int) = challenge(pendingId, ScaStatus.PENDING, version)
+
+    private fun challenge(id: UUID, status: ScaStatus, version: Int): ScaChallenge {
+        val now = OffsetDateTime.now()
+        return ScaChallenge(
+            id = id,
+            version = version,
+            partyId = partyId,
+            purpose = ScaPurpose.CONSENT_GRANT,
+            method = ScaMethod.PUSH_NOTIFICATION,
+            status = status,
+            expiresAt = now.plusMinutes(5),
+            completedAt = now.takeIf { status == ScaStatus.COMPLETED },
+            createdAt = now,
+            dynamicLinkingData = DynamicLinkingData(
+                amount = null,
+                currency = null,
+                creditorIban = null,
+                creditorName = null,
+                reference = APPROVAL,
+                approvalRequestId = APPROVAL,
+            ),
+        )
+    }
+}
