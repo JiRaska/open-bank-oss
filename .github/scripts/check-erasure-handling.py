@@ -20,7 +20,9 @@ WHAT IT CHECKS
       no-party-data  `reason` is given, and no migration mentions a party id.
       not-handled    `reason` is given, the module is in KNOWN_GAPS, and it does not consume the event.
     Services with `reports: true` must equal openbank.party.erasure.expected-services in party-service,
-    or a service could stop answering without anyone noticing, or be reported missing for ever.
+    or a service could stop answering without anyone noticing, or be reported missing for ever. The
+    modules that act without answering, are retained or are not handled must equal its other lists, which
+    tell the reader of an erasure what the answers do not cover. Comments in Kotlin do not count as code.
 
 WHAT IT DOES NOT CHECK
     That a consumer erases the right columns. The service's own real-database test does that.
@@ -43,6 +45,12 @@ REGISTRY = "openbank-libs/governance/erasure-handling.yaml"
 PUBLISHER = "openbank-party-service"
 OUTCOMES = "openbank.party.erasure-outcomes"
 PARTY_COLUMN = re.compile(r"\b(?:\w+_)?party_(?:id|ref)\b", re.IGNORECASE)
+LISTS = {
+    "expected-services": lambda e: bool(e.get("reports")),
+    "act-without-answering": lambda e: e.get("handling") == "consumes" and not e.get("reports"),
+    "kept-by-decision": lambda e: e.get("handling") == "retained",
+    "not-handled": lambda e: e.get("handling") == "not-handled",
+}
 _NAME = r"(?:\w+\.)?\"?(\w+)\"?"
 TABLE_STATEMENT = re.compile(
     rf"\b(?:create\s+table\s+(?:if\s+not\s+exists\s+)?|alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?){_NAME}([^;]*)",
@@ -100,8 +108,20 @@ def text(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
 
 
-def kotlin(module: Path) -> list[Path]:
-    return sorted((module / "src/main").rglob("*.kt"))
+TOKEN = re.compile(r'"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|/\*[\s\S]*?\*/|//[^\n]*')
+
+
+def code(path: Path) -> str:
+    """The Kotlin source without comments. A string stays, also one that contains `//`."""
+    source = text(path)
+    if "@Incoming" not in source and "PARTY_ERASED" not in source and "PartyErasureHandler" not in source and "PartyDataErasure" not in source:
+        return ""
+    return TOKEN.sub(lambda m: m.group() if m.group().startswith('"') else " ", source)
+
+
+def kotlin(module: Path) -> dict[str, str]:
+    """Class file name to its code, for the files that can matter here."""
+    return {f.stem: c for f in sorted((module / "src/main").rglob("*.kt")) if (c := code(f))}
 
 
 def migrations(module: Path) -> str:
@@ -113,7 +133,7 @@ def has_party_column(module: Path) -> bool:
     return PARTY_COLUMN.search(migrations(module)) is not None
 
 
-def tables_outside_erasure(module: Path) -> list[str]:
+def tables_outside_erasure(module: Path, sources: dict[str, str]) -> list[str]:
     """Tables with a party id that no string in a PartyDataErasure of the module names."""
     sql = migrations(module)
     found = {
@@ -122,7 +142,7 @@ def tables_outside_erasure(module: Path) -> list[str]:
         if PARTY_COLUMN.search(match.group(2))
     }
     dropped = {name.lower() for name in DROPPED_TABLE.findall(sql)}
-    erasures = [text(f) for f in kotlin(module) if re.search(r":\s*PartyDataErasure\b", text(f))]
+    erasures = [source for source in sources.values() if re.search(r":\s*PartyDataErasure\b", source)]
     named = " ".join(literal for source in erasures for literal in re.findall(r'"([^"\n]*)"', source))
     return sorted(t for t in found - dropped - {MARKER_TABLE} if not re.search(rf"\b{re.escape(t)}\b", named))
 
@@ -139,28 +159,35 @@ def in_scope(repo: Path) -> dict[str, bool]:
     return found
 
 
-def consumes(module: Path) -> bool:
-    handles = any(re.search(r"PARTY_ERASED|PartyErasureHandler\(", text(f)) and "@Incoming" in text(f) for f in kotlin(module))
+def consumes(module: Path, sources: dict[str, str]) -> bool:
+    handles = any(re.search(r"PARTY_ERASED|PartyErasureHandler\(", c) and "@Incoming" in c for c in sources.values())
     reads = re.search(r"^\s*topic:\s*[\"']?openbank\.party\.events[\"']?\s*$", text(module / "src/main/resources/application.yaml"), re.M)
     return handles and reads is not None
 
 
-def expected_services(repo: Path) -> set[str]:
-    source = text(repo / PUBLISHER / "src/main/resources/application.yaml")
-    match = re.search(r"^\s*expected-services:\s*(.+)$", source, re.M)
-    return {s.strip() for s in match.group(1).strip("\"' ").split(",") if s.strip()} if match else set()
+def shown(repo: Path) -> dict[str, set[str]]:
+    """The lists under openbank.party.erasure, each a YAML list or a comma-separated string."""
+    node = gatelib.load_yaml(repo / PUBLISHER / "src/main/resources/application.yaml") or {}
+    for key in ("openbank", "party", "erasure"):
+        node = node.get(key) or {}
+    lists = {}
+    for key in LISTS:
+        value = node.get(key) or []
+        lists[key] = {s.strip() for s in (value.split(",") if isinstance(value, str) else value) if s.strip()}
+    return lists
 
 
 def check_entry(module: Path, entry: dict, column: bool, gaps: set[str]) -> list[str]:
     handling, name, errors = entry.get("handling"), module.name, []
-    consuming = consumes(module)
+    sources = kotlin(module)
+    consuming = consumes(module, sources)
     if handling not in HANDLINGS:
         return [f"{name}: unknown handling {handling!r}"]
     if handling == "publishes" and name != PUBLISHER:
         errors.append(f"{name}: only {PUBLISHER} publishes PARTY_ERASED")
     if handling == "consumes":
         consumer = entry.get("consumer")
-        if not any(f.stem == consumer and "@Incoming" in text(f) for f in kotlin(module)):
+        if "@Incoming" not in sources.get(consumer, ""):
             errors.append(f"{name}: consumer {consumer!r} is not a class with @Incoming in src/main")
         if not consuming:
             errors.append(f"{name}: declared as consuming, but it does not handle PARTY_ERASED from openbank.party.events")
@@ -169,7 +196,7 @@ def check_entry(module: Path, entry: dict, column: bool, gaps: set[str]) -> list
         if entry.get("reports"):
             errors += [
                 f"{name}: table {table} has a party id, but no PartyDataErasure of the module names it"
-                for table in tables_outside_erasure(module)
+                for table in tables_outside_erasure(module, sources)
             ]
     if handling in {"retained", "no-party-data", "not-handled"} and consuming:
         errors.append(f"{name}: declared {handling}, but it consumes PARTY_ERASED")
@@ -198,13 +225,13 @@ def check(repo: Path, gaps: set[str]) -> tuple[int, list[str]]:
             errors += check_entry(repo / name, entry or {}, scope.get(name, False), gaps)
         else:
             errors.append(f"{name}: declared, but it is not a module in scope; remove the entry")
-    reporting = {name for name, entry in entries.items() if (entry or {}).get("reports")}
-    expected = expected_services(repo)
-    if reporting != expected:
-        errors.append(
-            f"services with reports: true differ from expected-services in {PUBLISHER}: "
-            f"only in the registry {sorted(reporting - expected)}, only in party-service {sorted(expected - reporting)}"
-        )
+    for key, listed in shown(repo).items():
+        declared = {name for name, entry in entries.items() if LISTS[key](entry or {})}
+        if declared != listed:
+            errors.append(
+                f"the registry differs from {key} in {PUBLISHER}: "
+                f"only in the registry {sorted(declared - listed)}, only in party-service {sorted(listed - declared)}"
+            )
     return len(scope), errors
 
 
@@ -217,7 +244,10 @@ def self_test() -> int:
             repo = Path(tmp)
             files = {
                 f"{PUBLISHER}/governance.yaml": "dataClassification: restricted\n",
-                f"{PUBLISHER}/src/main/resources/application.yaml": f"expected-services: {PUBLISHER},openbank-a\n",
+                f"{PUBLISHER}/src/main/resources/application.yaml": (
+                    f"openbank:\n  party:\n    erasure:\n      expected-services: {PUBLISHER},openbank-a\n"
+                    "      kept-by-decision: [openbank-kept]\n      not-handled: [openbank-gap]\n"
+                ),
                 "openbank-a/governance.yaml": "dataClassification: confidential\n",
                 "openbank-a/src/main/kotlin/AConsumer.kt": incoming,
                 "openbank-a/src/main/resources/application.yaml": channel + f"topic: {OUTCOMES}\n",
@@ -258,6 +288,11 @@ def self_test() -> int:
         ("a party column added to a table the erasure does not name", {"openbank-a/src/main/resources/db/migration/V2.sql": ("", "ALTER TABLE plain ADD COLUMN party_id uuid;")}, "table plain has a party id"),
         ("an erasure that names the table only in a comment", {"openbank-a/src/main/kotlin/AErasure.kt": ('val t = "kept"', "/* kept */")}, "table kept has a party id"),
         ("a consumer whose channel is gone", {"openbank-a/src/main/resources/application.yaml": (channel, "")}, "does not handle PARTY_ERASED"),
+        ("a consumer whose @Incoming is commented out", {"openbank-a/src/main/kotlin/AConsumer.kt": ("@Incoming", "// @Incoming")}, "'AConsumer' is not a class with @Incoming"),
+        ("a consumer inside a block comment", {"openbank-a/src/main/kotlin/AConsumer.kt": (incoming, f"/* {incoming} */")}, "does not handle PARTY_ERASED"),
+        ("an address in a string is not a comment", {"openbank-a/src/main/kotlin/AConsumer.kt": ("@Incoming", 'val u = "http://a"; @Incoming')}, None),
+        ("a gap that party-service does not name", {f"{PUBLISHER}/src/main/resources/application.yaml": ("not-handled: [openbank-gap]", "not-handled: []")}, "differs from not-handled in openbank-party-service: only in the registry ['openbank-gap']"),
+        ("a silent consumer that party-service does not name", {REGISTRY: ("AConsumer, reports: true", "AConsumer, reports: false")}, "differs from act-without-answering"),
         ("a consumer class that was renamed", {REGISTRY: ("consumer: AConsumer", "consumer: Gone")}, "'Gone' is not a class"),
         ("a reporter without an outcome channel", {"openbank-a/src/main/resources/application.yaml": (OUTCOMES, "x")}, "no channel to"),
         ("a reporter party-service does not expect", {f"{PUBLISHER}/src/main/resources/application.yaml": (",openbank-a", "")}, "only in the registry ['openbank-a']"),

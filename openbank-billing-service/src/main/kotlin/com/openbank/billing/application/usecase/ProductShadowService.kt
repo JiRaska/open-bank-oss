@@ -44,14 +44,18 @@ class ProductShadowService(
     suspend fun runOnce(limit: Int): Int {
         val batch = queue.claim(limit)
         for (item in batch) {
-            when (val outcome = processGuarded(item)) {
-                is Outcome.Done -> queue.complete(item.id, outcome.label, outcome.compared)
-                is Outcome.Retry -> if (item.attempts + 1 >= maxAttempts) {
-                    queue.complete(item.id, "${outcome.label}_EXHAUSTED", compared = false)
-                } else {
-                    queue.retryLater(item.id, outcome.label)
+            val outcome = if (item.attempts >= maxAttempts) {
+                // Reclaimed after an expired lease too often: it keeps losing its worker. Terminal.
+                Outcome.Done(CLAIM_EXHAUSTED)
+            } else {
+                when (renew(item)) {
+                    // Another claim holds the row now: process nothing, write nothing, emit nothing.
+                    false -> continue
+                    true -> processGuarded(item)
+                    null -> Outcome.Retry(TRANSIENT_FAILURE)
                 }
             }
+            settle(item, outcome)
         }
         return batch.size
     }
@@ -59,22 +63,86 @@ class ProductShadowService(
     private sealed interface Outcome {
         val label: String
 
+        /** The item's metrics, run only once its row is written. */
+        val emit: List<() -> Unit>
+
         /** [compared] is true when the IR re-decided the input, so its frozen facts are no longer needed. */
-        data class Done(override val label: String, val compared: Boolean = false) : Outcome
-        data class Retry(override val label: String) : Outcome
+        data class Done(
+            override val label: String,
+            val compared: Boolean = false,
+            override val emit: List<() -> Unit> = emptyList(),
+        ) : Outcome
+        data class Retry(override val label: String, override val emit: List<() -> Unit> = emptyList()) : Outcome
     }
 
     /**
-     * One item's failure is that item's outcome, never the batch's: an unexpected exception (an NPE or a
-     * DateTimeException from the interpreter, an unmappable row) completes the item as
-     * IR_EVALUATION_FAILED instead of escaping, which would leave it to be re-claimed ahead of every other
-     * row on each run. Cancellation and JVM errors still propagate.
+     * Renews the lease before an item is processed: true = still ours, false = another claim took the row
+     * over, null = the renewal itself failed (logged; the item is retried).
+     */
+    private suspend fun renew(item: QueuedShadowInput): Boolean? = runCatching { queue.touch(item) }
+        .fold(
+            onSuccess = { held ->
+                if (!held) count(LOST_LEASE)
+                held
+            },
+            onFailure = { e ->
+                if (e is CancellationException || e is Error) throw e
+                log.warnf("product shadow: lease renewal of %s failed (%s)", item.id, e.javaClass.simpleName)
+                null
+            },
+        )
+
+    /**
+     * Writes the row and only then emits the item's metrics. A write another claim has overtaken emits
+     * nothing and counts [LOST_LEASE]. A failed write is logged and counted, not thrown: the row stays
+     * CLAIMED and its next claim, after the lease, counts the attempt.
+     */
+    private suspend fun settle(item: QueuedShadowInput, outcome: Outcome) {
+        runCatching {
+            when (outcome) {
+                is Outcome.Done -> complete(item, outcome)
+                is Outcome.Retry -> if (item.attempts + 1 >= maxAttempts) {
+                    complete(item, Outcome.Done("${outcome.label}$EXHAUSTED_SUFFIX"))
+                } else {
+                    queue.retryLater(item, outcome.label)
+                }
+            }
+        }.onSuccess { written ->
+            if (written) outcome.emit.forEach { it() } else count(LOST_LEASE)
+        }.onFailure { e ->
+            if (e is CancellationException || e is Error) throw e
+            log.warnf("product shadow: queue row %s not written (%s)", item.id, e.javaClass.simpleName)
+            count(PERSIST_FAILED)
+        }
+    }
+
+    private suspend fun complete(item: QueuedShadowInput, done: Outcome.Done): Boolean {
+        val written = queue.complete(item, done.label, done.compared)
+        if (written) {
+            meters?.let {
+                Counter.builder(COMPLETED).tag(TAG_CONSUMER, CONSUMER).tag("outcome", done.label)
+                    .register(it).increment()
+            }
+        }
+        return written
+    }
+
+    /**
+     * One item's failure is that item's outcome, never the batch's. Only [ProductEvaluationException] is a
+     * verdict on the IR and final. Anything else (a database failover, a pool timeout) says nothing about the
+     * IR: the item is retried and the attempt counted, so an outage cannot destroy switch evidence.
+     * Cancellation and JVM errors still propagate.
      */
     private suspend fun processGuarded(item: QueuedShadowInput): Outcome = runCatching { process(item) }
         .getOrElse { e ->
             if (e is CancellationException || e is Error) throw e
-            log.warnf("product shadow: input %s not evaluable (%s)", item.id, e.javaClass.simpleName)
-            notComparable(ShadowNotComparable.IR_EVALUATION_FAILED)
+            if (e is ProductEvaluationException) {
+                log.warnf("product shadow: input %s not evaluable: %s", item.id, e.message)
+                notComparable(ShadowNotComparable.IR_EVALUATION_FAILED)
+            } else {
+                log.warnf("product shadow: input %s failed (%s); retried", item.id, e.javaClass.simpleName)
+                Outcome.Retry(TRANSIENT_FAILURE)
+            }
         }
 
     private suspend fun process(item: QueuedShadowInput): Outcome {
@@ -99,26 +167,28 @@ class ProductShadowService(
         // The facts are shared by every fee: a partial comparison must preserve what unresolved
         // fees still need. An empty result did not re-decide any fee either.
         val fullyCompared = results.isNotEmpty() && results.all { it is FeeShadowResult.Compared }
-        return Outcome.Done(record(revision.productCode, results), compared = fullyCompared)
+        val emit = ArrayList<() -> Unit>()
+        val label = record(revision.productCode, results, emit)
+        return Outcome.Done(label, fullyCompared, emit)
     }
 
-    /** Counts every result and returns the input's overall outcome. */
-    private fun record(productCode: String, results: List<FeeShadowResult>): String {
+    /** Adds every result's counter to [emit] and returns the input's overall outcome. */
+    private fun record(productCode: String, results: List<FeeShadowResult>, emit: MutableList<() -> Unit>): String {
         var diverged = false
         var unmapped = false
         var unknownInput = false
         for (r in results) {
             when (r) {
                 is FeeShadowResult.Compared -> {
-                    recorder.compared(productCode, r.ruleId, r.diverged)
+                    emit += { recorder.compared(productCode, r.ruleId, r.diverged) }
                     diverged = diverged || r.diverged
                 }
                 is FeeShadowResult.UnknownInput -> {
-                    recorder.notComparable(ShadowNotComparable.INPUT_UNKNOWN)
+                    emit += { recorder.notComparable(ShadowNotComparable.INPUT_UNKNOWN) }
                     unknownInput = true
                 }
                 is FeeShadowResult.Unmapped -> {
-                    recorder.notComparable(ShadowNotComparable.RULE_UNMAPPED)
+                    emit += { recorder.notComparable(ShadowNotComparable.RULE_UNMAPPED) }
                     unmapped = true
                 }
             }
@@ -129,11 +199,7 @@ class ProductShadowService(
             unknownInput -> "INPUT_UNKNOWN"
             results.isEmpty() -> {
                 // Neither side has a fee: nothing was compared, which must not read as agreement.
-                meters?.let {
-                    Counter.builder(NOTHING_TO_COMPARE)
-                        .description("Shadow inputs with no fee on either side, so nothing compared (ADR-0352)")
-                        .register(it).increment()
-                }
+                emit += ::countNothingToCompare
                 NO_FEES
             }
             else -> "AGREED"
@@ -141,13 +207,43 @@ class ProductShadowService(
     }
 
     private fun notComparable(reason: ShadowNotComparable, retry: Boolean = false): Outcome {
-        recorder.notComparable(reason)
-        return if (retry) Outcome.Retry(reason.name) else Outcome.Done(reason.name)
+        val emit = listOf { recorder.notComparable(reason) }
+        return if (retry) Outcome.Retry(reason.name, emit) else Outcome.Done(reason.name, emit = emit)
+    }
+
+    private fun countNothingToCompare() {
+        meters?.let {
+            Counter.builder(NOTHING_TO_COMPARE)
+                .description("Shadow inputs with no fee on either side, so nothing compared (ADR-0352)")
+                .register(it).increment()
+        }
+    }
+
+    private fun count(name: String) {
+        meters?.let { Counter.builder(name).tag(TAG_CONSUMER, CONSUMER).register(it).increment() }
     }
 
     companion object {
         const val DEFAULT_MAX_ATTEMPTS = 12
         const val NO_FEES = "NO_FEES"
         const val NOTHING_TO_COMPARE = "openbank_billing_product_shadow_nothing_to_compare_total"
+
+        /** A failure that says nothing about the IR; stored on the row, retried up to the attempt cap. */
+        const val TRANSIENT_FAILURE = "TRANSIENT_FAILURE"
+
+        /** Every attempt was used up by claims whose worker never wrote the row. */
+        const val CLAIM_EXHAUSTED = "CLAIM_EXHAUSTED"
+        const val EXHAUSTED_SUFFIX = "_EXHAUSTED"
+
+        /** One increment per terminal queue row, by outcome. */
+        const val COMPLETED = "openbank_product_shadow_completed_total"
+
+        /** A queue row that could not be written; the lease offers it again. */
+        const val PERSIST_FAILED = "openbank_product_shadow_persist_failed_total"
+
+        /** An item whose claim another worker took over: this one wrote nothing. */
+        const val LOST_LEASE = "openbank_product_shadow_lost_lease_total"
+        private const val TAG_CONSUMER = "consumer"
+        private const val CONSUMER = "billing"
     }
 }

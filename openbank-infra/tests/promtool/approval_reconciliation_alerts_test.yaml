@@ -1,0 +1,149 @@
+# SPDX-License-Identifier: Apache-2.0
+# Behavioural tests for the #19318 approval-claim reconciliation alerts (Task 2:
+# the finding alert plus its absence / stopped-run companions).
+#
+# Two rule files: the payments-local finding alert (prometheus-rules-approvals.yaml) and the
+# fleet staleness rule (prometheus-rules-workflow-liveness.yaml) that covers the workflow
+# registered by ApprovalClaimReconciliation. interval: 1m everywhere — an input interval wider
+# than the 5m staleness window would make the fleet rule's `for: 15m` unreachable (openbank-infra
+# CLAUDE.md promtool traps).
+#
+# Cold-pod (KQ-22) re-derivation asserted here, not just commented:
+#  - DomesticApprovalClaimsUnreconciled: the findings gauge is registered at bean construction
+#    and initialised to 0, so a never-run and a clean pod both read 0 and stay silent (case 2);
+#    on the default Redis image the series does not exist at all (absence case) — silent, because
+#    the reconciliation bean is compiled out of that variant.
+#  - WorkflowLivenessStale: openbank_workflow_last_success_age_seconds is seeded at registration
+#    with now(), so the age climbs from 0 at pod start (DomainMetrics.registerWorkflowLiveness).
+#    The stopped-run case asserts SILENT at 25m and FIRING at 40m: an EPOCH-seeded age would
+#    already be firing at 25m, so that assertion is what discriminates boot-seed from the #2239
+#    decade-age defect. A healthy 5m cadence never crosses 2x300s (clean case, sawtooth).
+# The fleet rule's annotations are not pinned here (its ALERTS labels are, via promql_expr_test);
+# they are the fleet's contract, not this PR's.
+rule_files:
+  - payments-openbank-domestic-payment-approval-reconciliation-alerts.yaml
+  - prometheus-rules-workflow-liveness.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # ---------------------------------------------------------------- (a) finding fires
+  - interval: 1m
+    name: "one unreconciled claim present for two schedule intervals fires DomesticApprovalClaimsUnreconciled"
+    input_series:
+      - series: 'openbank_domestic_approval_unreconciled_claims{namespace="payments",service="domestic-payment",pod="dom-a"}'
+        values: "1x30"
+      # The run is demonstrably happening (age resets every 5m), so the finding comes from the
+      # query, not from a stopped job — and the other two alerts must stay quiet alongside.
+      - series: 'openbank_workflow_last_success_age_seconds{namespace="payments",workflow="domestic-approval-reconciliation"}'
+        values: '0+60x4 0+60x4 0+60x4 0+60x4 0+60x4 0+60x4'
+      - series: 'openbank_workflow_expected_interval_seconds{namespace="payments",workflow="domestic-approval-reconciliation"}'
+        values: '300x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: DomesticApprovalClaimsUnreconciled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: domestic-payment
+              namespace: payments
+            exp_annotations:
+              absence: "covered-by:DomesticApprovalReconciliationGaugeAbsent"
+              summary: "domestic-payment has 1 consumed approval claim(s) with no status change behind them"
+              description: "The scheduled reconciliation found 1 EXECUTED four-eyes claim(s) older than the query's 5-minute recency window with no status-change outbox row naming them: the approval was spent without an effect and nothing retries it. Find each payment, compare next_status_change_at with summary, and have the maker resubmit under a NEW approval. Never re-execute the spent one. Coverage ends with outbox retention - see the runbook."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#domestic-approval-claims-unreconciled"
+      - eval_time: 15m
+        alertname: DomesticApprovalReconciliationGaugeAbsent
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: WorkflowLivenessStale
+        exp_alerts: []
+
+  # ---------------------------------------------------------------- (b) clean run is silent
+  - interval: 1m
+    name: "gauge 0 with a healthy 5m cadence fires nothing (clean run, not a vacuous zero)"
+    input_series:
+      - series: 'openbank_domestic_approval_unreconciled_claims{namespace="payments",service="domestic-payment",pod="dom-a"}'
+        values: "0x30"
+      - series: 'openbank_workflow_last_success_age_seconds{namespace="payments",workflow="domestic-approval-reconciliation"}'
+        values: '0+60x4 0+60x4 0+60x4 0+60x4 0+60x4 0+60x4'
+      - series: 'openbank_workflow_expected_interval_seconds{namespace="payments",workflow="domestic-approval-reconciliation"}'
+        values: '300x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: DomesticApprovalClaimsUnreconciled
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: DomesticApprovalReconciliationGaugeAbsent
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: WorkflowLivenessStale
+        exp_alerts: []
+
+  # ---------------------------------------------------------------- (c) missing / stopped run
+  - interval: 1m
+    name: "a never-succeeding domestic-approval-reconciliation crosses 2x interval and fires WorkflowLivenessStale"
+    input_series:
+      # Boot-seeded age: 0 at pod start, +60s per minute, no reset (recordSuccess never ran).
+      - series: 'openbank_workflow_last_success_age_seconds{namespace="payments",workflow="domestic-approval-reconciliation"}'
+        values: '0+60x60'
+      - series: 'openbank_workflow_expected_interval_seconds{namespace="payments",workflow="domestic-approval-reconciliation"}'
+        values: '300x60'
+    alert_rule_test:
+      # 25m: condition true only since 11m (age 660 > 600), pending, not yet past for: 15m.
+      # An EPOCH-seeded age would be FIRING here — this assertion is the KQ-22 discriminator.
+      - eval_time: 25m
+        alertname: WorkflowLivenessStale
+        exp_alerts: []
+      # The stopped run must NOT page on the finding alert — no findings series exists at all.
+      # (Its 40m FIRING is asserted through the ALERTS pin below: an alert_rule_test with
+      # omitted exp_annotations demands EMPTY ones, which would re-pin the fleet rule's text —
+      # the ledger_pension_co_workflow_liveness_test precedent declines that coupling.)
+      - eval_time: 40m
+        alertname: DomesticApprovalClaimsUnreconciled
+        exp_alerts: []
+    # Pinned on the ALERTS series too, so the case names the firing workflow labels exactly
+    # (ledger_pension_co_workflow_liveness_test shape).
+    promql_expr_test:
+      - expr: ALERTS{alertname="WorkflowLivenessStale", alertstate="firing"}
+        eval_time: 40m
+        exp_samples:
+          - labels: 'ALERTS{alertname="WorkflowLivenessStale", alertstate="firing", namespace="payments", severity="warning", team="platform", workflow="domestic-approval-reconciliation"}'
+            value: 1
+
+  # ---------------------------------------------------------------- absence coverage
+  - interval: 1m
+    name: "default Redis image (neither gauge nor liveness registered) leaves both payments alerts silent"
+    input_series:
+      # The pod is scraped; the postgres-variant reconciliation bean simply is not in this image.
+      - series: 'up{namespace="payments",service="domestic-payment",pod="dom-a"}'
+        values: "1x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: DomesticApprovalClaimsUnreconciled
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: DomesticApprovalReconciliationGaugeAbsent
+        exp_alerts: []
+
+  - interval: 1m
+    name: "liveness registered but findings gauge missing fires the absence companion after 15m"
+    input_series:
+      - series: 'openbank_workflow_last_success_age_seconds{namespace="payments",workflow="domestic-approval-reconciliation"}'
+        values: '0+60x4 0+60x4 0+60x4 0+60x4'
+      - series: 'openbank_workflow_expected_interval_seconds{namespace="payments",workflow="domestic-approval-reconciliation"}'
+        values: '300x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: DomesticApprovalReconciliationGaugeAbsent
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: DomesticApprovalReconciliationGaugeAbsent
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: domestic-payment
+            exp_annotations:
+              summary: "domestic-payment reports approval-reconciliation liveness but not the findings gauge: claim alerts are blind"
+              description: "The reconciliation workflow is registered (openbank_workflow_last_success_age_seconds{workflow=\"domestic-approval-reconciliation\"} exists) but openbank_domestic_approval_unreconciled_claims is missing (renamed, or the gauge dropped while liveness stayed), so DomesticApprovalClaimsUnreconciled cannot fire. Compare the gauge name in ApprovalClaimReconciliation with the alert expression."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#domestic-approval-claims-unreconciled"

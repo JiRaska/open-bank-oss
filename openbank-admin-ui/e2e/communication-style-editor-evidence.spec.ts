@@ -127,15 +127,15 @@ test('the checker publish flow names every server decision: pause, stale base, p
   await expect(page.getByRole('button', { name: 'Retry with approval id' })).not.toBeVisible()
 })
 
-test('a failed editor-state load is a named unavailability with recovery, and the edge gate denies without the permission', async ({ page, context, baseURL }) => {
-  // Edge gate first: ROLE_VIEWER carries no communication:style:propose, so the request is
+test('the edge gate denies the editor without the permission', async ({ page, context, baseURL }) => {
+  // ROLE_VIEWER carries no communication:style:propose, so the request is
   // refused before any editor UI renders.
   await signInWithRoles(context, baseURL!, ['ROLE_VIEWER'])
   await page.goto('/communication/edit/branch-assistant')
   await expect(page).toHaveURL(/\/auth\/forbidden/)
+})
 
-  // Then the editor role with a failing backend.
-  await context.clearCookies()
+test('a failed editor-state load is a named unavailability with recovery', async ({ page, context, baseURL }) => {
   await signInWithRoles(context, baseURL!, ['ROLE_COMMS_EDITOR'])
   let stateMode: 'error' | 'ok' = 'error'
   await page.route(EDITOR_STATE, route => {

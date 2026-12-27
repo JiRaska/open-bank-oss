@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.4](https://github.com/JiRaska/open-bank-oss/compare/flaky-test-hunter-v0.16.3...flaky-test-hunter-v0.16.4) (2026-12-26)
+
+
+### Bug Fixes
+
+* **libs:** keep the outbox backlog visible while the broker is down ([#20411](https://github.com/JiRaska/open-bank-oss/issues/20411)) ([8f2e3db](https://github.com/JiRaska/open-bank-oss/commit/8f2e3db17a3876369f13aa31326467602c4e7baa))
+
 ## [0.16.3](https://github.com/JiRaska/open-bank-oss/compare/flaky-test-hunter-v0.16.2...flaky-test-hunter-v0.16.3) (2026-12-19)
 
 

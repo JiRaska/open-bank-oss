@@ -8,11 +8,10 @@
 # The watcher reads the web ONLY through the fetch broker. NetworkPolicies are additive, so the
 # watcher pod may reach exactly what the policy below lists and nothing else: DNS and the
 # in-cluster callees its Deployment declares (its own Postgres, Keycloak, the fetch broker,
-# LiteLLM, Prometheus, Tempo). The OPA sidecar is localhost, which a NetworkPolicy does not police.
+# LiteLLM, Tempo). The OPA sidecar is localhost, which a NetworkPolicy does not police.
 #
-# There is deliberately NO internet rule. The agent ships disabled, so nothing needs the GitHub API
-# (draft.ticket) and it is unreachable; that egress is added together with the Argo CD Application and its entry in
-# check-public-web-fetch.py DECLARED_EXTERNAL_EGRESS, which requires both (ADR-0387 D7).
+# There is deliberately NO internet rule: advisories come through the broker and the triage notes
+# stay in the watcher's own database.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -78,17 +77,6 @@ spec:
       ports:
         - protocol: TCP
           port: 4000
-    # Prometheus: the read-only trivy_vulnerability_id inventory query (ADR-0408 D1).
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: observability
-          podSelector:
-            matchLabels:
-              app.kubernetes.io/name: prometheus
-      ports:
-        - protocol: TCP
-          port: 9090
     # Tempo OTLP (QUARKUS_OTEL_EXPORTER_OTLP_ENDPOINT).
     - to:
         - namespaceSelector:

@@ -27,7 +27,7 @@ import jakarta.ws.rs.core.Response
 class CampaignTriggerResource {
 
     @GET
-    @Authorize(action = "campaign.read", resource = "#id")
+    @Authorize(action = "campaign.read")
     suspend fun triggers(): Response = Response.ok(
         TriggerCatalog.ALL.map { (key, trigger) ->
             mapOf("trigger" to key, "humanForm" to trigger.humanForm)

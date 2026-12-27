@@ -73,7 +73,7 @@ class ShadowRevisionCaptureTest {
     }
 
     @Test
-    fun `pinned fixed savings assessment requires an exact schedule trigger for shadow parity`(): Unit = runBlocking {
+    fun `pinned fixed savings assessment reaches shadow parity through its monthly fee schedule`(): Unit = runBlocking {
         val revision = ReferenceProducts.savingsFixed.compile()
         val response = mapper.readTree(
             body(
@@ -98,9 +98,13 @@ class ShadowRevisionCaptureTest {
             assertThat(assessment.assessedFees.single().chargedAmount).isEqualByComparingTo(charge)
             val input = requireNotNull(assessment.shadowInput)
             assertThat(input.expectedRevision?.revisionHash).isEqualTo(revision.revisionHash)
-            assertThat(comparator.compare(revision, input)).containsExactly(FeeShadowResult.UnknownInput("MAINT"))
-            val comparison = comparator.compare(revision, input.copy(scheduledTrigger = "FEE_MAINT"))
-                .single() as FeeShadowResult.Compared
+            // Without a cadence nothing says which schedule fired.
+            assertThat(comparator.compare(revision, input.copy(scheduledCadence = null)))
+                .containsExactly(FeeShadowResult.UnknownInput("MAINT"))
+            // The product also capitalises monthly; only the fee schedule is a candidate (#20316).
+            val comparison = comparator.compare(revision, input).single() as FeeShadowResult.Compared
+            assertThat(comparator.compare(revision, input.copy(scheduledTrigger = "FEE_MAINT")))
+                .containsExactly(comparison)
             assertThat(comparison.diverged).isFalse()
             assertThat(comparison.irCharged).isEqualByComparingTo(charge)
         }

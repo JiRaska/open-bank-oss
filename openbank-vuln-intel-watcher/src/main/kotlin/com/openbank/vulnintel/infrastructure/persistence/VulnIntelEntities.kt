@@ -29,9 +29,6 @@ class VulnFindingEntity {
     @Column(name = "disposition", nullable = false)
     lateinit var disposition: String
 
-    @Column(name = "issue_url")
-    var issueUrl: String? = null
-
     @Column(name = "advisory_url", nullable = false)
     lateinit var advisoryUrl: String
 
@@ -43,6 +40,13 @@ class VulnFindingEntity {
 
     @Column(name = "affected_images", nullable = false, columnDefinition = "TEXT")
     lateinit var affectedImages: String
+
+    /** Written by the model from untrusted advisory text; readers must show it as such. */
+    @Column(name = "note_summary", columnDefinition = "TEXT")
+    var noteSummary: String? = null
+
+    @Column(name = "note_mitigation", columnDefinition = "TEXT")
+    var noteMitigation: String? = null
 
     @Column(name = "model_id")
     var modelId: String? = null
@@ -69,9 +73,19 @@ class VulnRunEntity {
 
     @Column(name = "started_at", nullable = false)
     lateinit var startedAt: Instant
+
+    /** Null until the run ends: a crashed run stays visibly unfinished. */
+    @Column(name = "finished_at")
+    var finishedAt: Instant? = null
+
+    @Column(name = "outcome")
+    var outcome: String? = null
+
+    @Column(name = "reason")
+    var reason: String? = null
 }
 
-/** One row per CVE examined per run — the lookup-rotation record and the audit of what was NOT filed. */
+/** One row per CVE examined per run — the lookup-rotation record and the audit of what was NOT recorded. */
 @Entity
 @Table(name = "vuln_examinations")
 class VulnExaminationEntity {

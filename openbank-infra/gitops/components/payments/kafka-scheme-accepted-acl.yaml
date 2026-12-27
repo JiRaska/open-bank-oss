@@ -206,6 +206,14 @@ spec:
           patternType: literal
         operations: [Write, Describe]
         host: "*"
+      # The notice to a customer whose SWIFT payment was rejected (#15724). Without it the rejection
+      # still commits; the notice waits in the outbox and ends DEAD (SwiftOutboxDeadLettered).
+      - resource:
+          type: topic
+          name: openbank.notification.requests
+          patternType: literal
+        operations: [Write, Describe]
+        host: "*"
 ---
 # ── transaction-service ─────────────────────────────────────────────────────
 apiVersion: kafka.strimzi.io/v1
@@ -237,6 +245,19 @@ spec:
         operations: [Read]
         host: "*"
       - resource: { type: topic, name: openbank.dlq.transaction-service.account-booking-in, patternType: literal }
+        operations: [Write, Describe]
+        host: "*"
+      # Refunds of unauthorised payments (#15759): requests in, outcomes out.
+      - resource: { type: topic, name: openbank.dispute.events, patternType: literal }
+        operations: [Read, Describe]
+        host: "*"
+      - resource: { type: group, name: transaction-dispute-refund, patternType: literal }
+        operations: [Read]
+        host: "*"
+      - resource: { type: topic, name: openbank.dlq.transaction-service.dispute-refund-requests-in, patternType: literal }
+        operations: [Write, Describe]
+        host: "*"
+      - resource: { type: topic, name: openbank.transactions.dispute-refund.outcome, patternType: literal }
         operations: [Write, Describe]
         host: "*"
 ---

@@ -29,15 +29,15 @@ dependencies {
     // a domain-event payload, so this service's producer tests assert against the real contract
     // rather than a per-service restatement of it (#3914).
     testImplementation(project(":openbank-libs-testing"))
-    // DisputeMissingParamStatusIT (#3624): the missing-parameter defect lives in JAX-RS parameter
-    // injection, so it is only observable over real HTTP — a unit test calling the handler supplies
-    // the very argument the framework does not.
+    // Tests over real HTTP sign in with @TestSecurity; the refund's two people are the signed-in ones.
     testImplementation(libs.quarkus.test.security)
 
     // #1201: isolated PostgreSQL per test JVM via Testcontainers (dispute-service had no IT infra yet).
     testImplementation(libs.testcontainers)
     testImplementation(libs.testcontainers.junit)
     testImplementation(libs.testcontainers.postgresql)
+    // RefundOutcomeKafkaIT consumes from a real broker.
+    testImplementation(libs.testcontainers.redpanda)
     // Provider-side pact verification for the agent's read tools over this service's API.
     testImplementation(libs.pact.provider)
 }

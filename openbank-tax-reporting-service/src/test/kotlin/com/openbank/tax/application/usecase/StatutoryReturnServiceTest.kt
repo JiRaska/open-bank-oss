@@ -11,6 +11,7 @@ import com.openbank.tax.application.port.out.ReturnAssemblyData
 import com.openbank.tax.application.port.out.ReturnCatalogueSource
 import com.openbank.tax.application.port.out.ReturnDataPort
 import com.openbank.tax.application.port.out.ReturnDataUnavailableException
+import com.openbank.tax.application.port.out.StatutoryReturnHistoryRepository
 import com.openbank.tax.application.port.out.StatutoryReturnMetricsPort
 import com.openbank.tax.application.port.out.StatutoryReturnRepository
 import com.openbank.tax.domain.model.TaxConflictException
@@ -20,6 +21,8 @@ import com.openbank.tax.domain.returns.Periodicity
 import com.openbank.tax.domain.returns.ReportingPeriod
 import com.openbank.tax.domain.returns.ReturnCatalogue
 import com.openbank.tax.domain.returns.ReturnDefinition
+import com.openbank.tax.domain.returns.ReturnHistoryCursor
+import com.openbank.tax.domain.returns.ReturnHistoryFilter
 import com.openbank.tax.domain.returns.ReturnScope
 import com.openbank.tax.domain.returns.ReturnStatus
 import com.openbank.tax.domain.returns.StatutoryReturn
@@ -66,7 +69,9 @@ class StatutoryReturnServiceTest {
     // 25 Aug 2026: July has ended and its monthly deadline (20 Aug) has passed; Q2's (30 Jul) too.
     private val clock = Clock.fixed(Instant.parse("2026-08-25T09:00:00Z"), ZoneOffset.UTC)
 
-    private class InMemoryRepo : StatutoryReturnRepository {
+    private class InMemoryRepo :
+        StatutoryReturnRepository,
+        StatutoryReturnHistoryRepository {
         val rows = linkedMapOf<UUID, StatutoryReturn>()
         override suspend fun insert(statutoryReturn: StatutoryReturn) = statutoryReturn.also { rows[it.id] = it }
         override suspend fun findReturn(id: UUID) = rows[id]
@@ -82,7 +87,15 @@ class StatutoryReturnServiceTest {
                 it.period == period
         }
             .maxByOrNull { it.revision }
-        override suspend fun listReturns() = rows.values.toList()
+        override suspend fun history(filter: ReturnHistoryFilter, after: ReturnHistoryCursor?, limit: Int) =
+            error("the deadline check reads headers only")
+        override suspend fun allHeaders() = rows.values.toList()
+        override suspend fun revisions(
+            catalogueId: String,
+            returnCode: String,
+            entityId: String,
+            period: ReportingPeriod,
+        ) = error("the deadline check reads headers only")
         override suspend fun save(statutoryReturn: StatutoryReturn, expectedVersion: Long): StatutoryReturn {
             check(rows.getValue(statutoryReturn.id).version == expectedVersion) { "stale" }
             rows[statutoryReturn.id] = statutoryReturn
@@ -116,6 +129,20 @@ class StatutoryReturnServiceTest {
         entities = ReportingEntities("company", fundIds, start),
         accountingClock = AccountingClock.bank(clock),
         clock = clock,
+    )
+
+    private fun deadlines(
+        start: LocalDate? = LocalDate.of(2026, 8, 1),
+        fundIds: List<String> = listOf("fund-a", "fund-b"),
+        booksOpened: Map<String, Map<String, LocalDate>> = emptyMap(),
+        source: ReturnCatalogue = catalogue,
+    ) = StatutoryDeadlineService(
+        catalogues = object : ReturnCatalogueSource {
+            override fun catalogues() = listOf(source)
+        },
+        history = repo,
+        entities = ReportingEntities("company", fundIds, start, booksOpened = booksOpened),
+        accountingClock = AccountingClock.bank(clock),
     )
 
     @Test
@@ -173,7 +200,7 @@ class StatutoryReturnServiceTest {
 
     @Test
     fun `breaches count never-assembled returns from the reporting start`(): Unit = runBlocking {
-        val breaches = service(start = LocalDate.of(2026, 6, 30)).breaches()
+        val breaches = deadlines(start = LocalDate.of(2026, 6, 30)).breaches()
         // M-FUND: June (due 20 Jul) and July (due 20 Aug) x 2 funds; Q-CO: Q2 (due 30 Jul) x company.
         assertThat(
             breaches.map {
@@ -202,9 +229,11 @@ class StatutoryReturnServiceTest {
             deadlineBasis = DeadlineBasis.WORKING_DAYS,
             onDemand = true,
         )
+        val source = ReturnCatalogue("ev", 1, "XX", false, listOf(onDemand))
+        val check = deadlines(start = LocalDate.of(2026, 6, 30), fundIds = emptyList(), source = source)
         val svc = StatutoryReturnService(
             catalogues = object : ReturnCatalogueSource {
-                override fun catalogues() = listOf(ReturnCatalogue("ev", 1, "XX", false, listOf(onDemand)))
+                override fun catalogues() = listOf(source)
             },
             data = data,
             repository = repo,
@@ -212,10 +241,10 @@ class StatutoryReturnServiceTest {
             accountingClock = AccountingClock.bank(clock),
             clock = clock,
         )
-        assertThat(svc.breaches()).isEmpty()
+        assertThat(check.breaches()).isEmpty()
         // A stored revision of a named day still breaches once its working-day deadline passes.
         svc.assemble("ev", "D-EVENT", "company", "2026-08-14", "maker")
-        assertThat(svc.breaches().map { "${it.period}/${it.dueDate}/${it.kind}" })
+        assertThat(check.breaches().map { "${it.period}/${it.dueDate}/${it.kind}" })
             .containsExactly("2026-08-14/2026-08-19/NOT_SUBMITTED")
     }
 
@@ -259,9 +288,11 @@ class StatutoryReturnServiceTest {
             onDemand = true,
             filingObligation = false,
         )
+        val source = ReturnCatalogue("ev", 1, "XX", false, listOf(dryRun))
+        val check = deadlines(start = LocalDate.of(2026, 6, 30), fundIds = emptyList(), source = source)
         val svc = StatutoryReturnService(
             catalogues = object : ReturnCatalogueSource {
-                override fun catalogues() = listOf(ReturnCatalogue("ev", 1, "XX", false, listOf(dryRun)))
+                override fun catalogues() = listOf(source)
             },
             data = data,
             repository = repo,
@@ -270,16 +301,16 @@ class StatutoryReturnServiceTest {
             clock = clock,
         )
         svc.assemble("ev", "D-TEST", "company", "2026-08-14", "maker")
-        assertThat(svc.breaches()).isEmpty()
+        assertThat(check.breaches()).isEmpty()
     }
 
     @Test
     fun `an assembled but unsubmitted return past its deadline is a breach until submitted`(): Unit = runBlocking {
         val svc = service()
         val ret = svc.assemble("test-cat", "M-FUND", "fund-a", "2026-07", "maker")
-        assertThat(svc.breaches().map { it.kind }).containsExactly(BreachKind.NOT_SUBMITTED)
+        assertThat(deadlines().breaches().map { it.kind }).containsExactly(BreachKind.NOT_SUBMITTED)
         svc.submit(svc.approve(ret.id, "checker").id, "REF", "checker")
-        assertThat(svc.breaches()).isEmpty()
+        assertThat(deadlines().breaches()).isEmpty()
     }
 
     @Test
@@ -288,20 +319,70 @@ class StatutoryReturnServiceTest {
         val original = svc.assemble("test-cat", "M-FUND", "fund-a", "2026-07", "maker")
         svc.submit(svc.approve(original.id, "checker").id, "REF-1", "checker")
         val correction = svc.assemble("test-cat", "M-FUND", "fund-a", "2026-07", "maker")
-        assertThat(svc.breaches().map { "${it.period}/${it.kind}" })
+        assertThat(deadlines().breaches().map { "${it.period}/${it.kind}" })
             .containsExactly("2026-07/NOT_SUBMITTED")
         svc.submit(svc.approve(correction.id, "checker").id, "REF-2", "checker")
-        assertThat(svc.breaches()).isEmpty()
+        assertThat(deadlines().breaches()).isEmpty()
     }
 
     @Test
     fun `missing reporting start or fund roster refuses deadline status instead of zero`(): Unit = runBlocking {
-        assertThatThrownBy { runBlocking { service(start = null).breaches() } }
+        assertThatThrownBy { runBlocking { deadlines(start = null).breaches() } }
             .isInstanceOf(ReturnDataUnavailableException::class.java)
             .hasMessageContaining("reporting start")
-        assertThatThrownBy { runBlocking { service(fundIds = emptyList()).breaches() } }
+        assertThatThrownBy { runBlocking { deadlines(fundIds = emptyList()).breaches() } }
             .isInstanceOf(ReturnDataUnavailableException::class.java)
             .hasMessageContaining("fund roster")
+    }
+
+    @Test
+    fun `an undeclared fund roster still reports company breaches and names the fund return`(): Unit = runBlocking {
+        val status = deadlines(start = LocalDate.of(2026, 6, 30), fundIds = emptyList()).deadlineStatus()
+        assertThat(status.breaches.map { "${it.returnCode}/${it.period}/${it.kind}" })
+            .containsExactly("Q-CO/2026-Q2/NOT_ASSEMBLED")
+        assertThat(status.unchecked)
+            .containsExactly(UncheckedReturn("test-cat", "M-FUND", UncheckedReason.FUND_ROSTER_NOT_DECLARED))
+    }
+
+    @Test
+    fun `without a reporting start a stored overdue return is still reported and nothing is called checked`(): Unit =
+        runBlocking {
+            val svc = service(start = null)
+            svc.assemble("test-cat", "M-FUND", "fund-a", "2026-07", "maker")
+            val status = deadlines(start = null).deadlineStatus()
+            assertThat(status.breaches.map { it.kind }).containsExactly(BreachKind.NOT_SUBMITTED)
+            assertThat(status.unchecked.map { it.returnCode to it.reason }).containsExactly(
+                "M-FUND" to UncheckedReason.REPORTING_START_NOT_DECLARED,
+                "Q-CO" to UncheckedReason.REPORTING_START_NOT_DECLARED,
+            )
+        }
+
+    @Test
+    fun `a declared configuration leaves nothing unchecked and agrees with the breach list`(): Unit = runBlocking {
+        val check = deadlines(start = LocalDate.of(2026, 6, 30))
+        val status = check.deadlineStatus()
+        assertThat(status.unchecked).isEmpty()
+        assertThat(status.breaches).hasSize(5).isEqualTo(check.breaches())
+    }
+
+    @Test
+    fun `a return from the company books is owed from the day they open, the others from the reporting start`(): Unit =
+        runBlocking {
+            val opened = mapOf("test-cat" to mapOf("Q-CO" to LocalDate.of(2026, 7, 1)))
+            val status = deadlines(start = LocalDate.of(2026, 6, 30), booksOpened = opened).deadlineStatus()
+            assertThat(status.breaches.map { it.returnCode }.distinct()).containsExactly("M-FUND")
+            assertThat(status.breaches.map { it.period }.distinct()).containsExactlyInAnyOrder("2026-07", "2026-06")
+            assertThat(status.unchecked).isEmpty()
+        }
+
+    @Test
+    fun `a working-day feed with no start is not live, so it is neither overdue nor unchecked`() {
+        val feed =
+            ReturnCatalogue("feed", 1, "XX", false, listOf(quarterly.copy(periodicity = Periodicity.WORKING_DAY)))
+        val entities = ReportingEntities("company", emptyList(), null)
+        assertThat(entities.uncheckedReason(feed, ReturnScope.COMPANY)).isNull()
+        assertThat(entities.uncheckedReason(catalogue, ReturnScope.COMPANY))
+            .isEqualTo(UncheckedReason.REPORTING_START_NOT_DECLARED)
     }
 
     @Test
@@ -317,11 +398,10 @@ class StatutoryReturnServiceTest {
             every { registerWorkflowLiveness(any(), any()) } returns liveness
         }
         StatutoryReturnDeadlineScheduler(
-            service(start = LocalDate.of(2026, 6, 30)),
+            deadlines(start = LocalDate.of(2026, 6, 30)),
             metrics,
             domainMetrics,
             SimpleMeterRegistry(),
-            ReportingEntities("company", listOf("fund-a", "fund-b"), LocalDate.of(2026, 6, 30)),
         ).also { it.registerLiveness() }
             .refresh()
         assertThat(published).isEqualTo(5)
@@ -341,11 +421,10 @@ class StatutoryReturnServiceTest {
         }
         val registry = SimpleMeterRegistry()
         val scheduler = StatutoryReturnDeadlineScheduler(
-            service(start = null),
+            deadlines(start = null),
             metrics,
             domainMetrics,
             registry,
-            ReportingEntities("company", listOf("fund-a", "fund-b"), null),
         ).also { it.registerLiveness() }
 
         scheduler.refresh()

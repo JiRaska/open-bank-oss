@@ -23,13 +23,23 @@ import java.util.UUID
 data class ListEnvelope<T>(val data: List<T>)
 
 data class MoneyBody(val amount: BigDecimal?, val currency: String?) {
-    fun toDomain(field: String): SigningAmount = SigningAmount(
+    fun toDomain(field: String): SigningAmount = SigningAmount.requested(
         requireNotNull(amount) { "$field.amount is required" },
         requireNotNull(currency?.uppercase()) { "$field.currency is required" },
     )
 
     companion object {
+        /** The longest text of an amount within the bounds, with room for a sign and leading zeros. */
+        private const val MAX_AMOUNT_TEXT = 40
+
         fun from(a: SigningAmount?): MoneyBody? = a?.let { MoneyBody(it.amount, it.currency) }
+
+        /** The money of a free-form payload, where the amount is a number or a text. */
+        fun ofPayload(amount: Any?, currency: String?): MoneyBody {
+            val text = amount?.toString()
+            require(text == null || text.length <= MAX_AMOUNT_TEXT) { "payload.amount is out of range" }
+            return MoneyBody(text?.toBigDecimalOrNull(), currency)
+        }
     }
 }
 

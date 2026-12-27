@@ -187,6 +187,21 @@ Application on 2026-09-30 (`config.webhooks: null`).
 `Synced` and is invisible to every `argocd_app_info` rule; the `argocd-sync-verifier` CronJob
 carries it via `KubeJobFailed`. See `openbank-infra/CLAUDE.md`.
 
+### 2.5 `ArgoCDRootAppMissing`
+
+Find out first whether `root` is gone or only its metric:
+
+```bash
+kubectl -n argocd get application root
+kubectl -n argocd get applications --no-headers | wc -l
+kubectl -n argocd get pods -l app.kubernetes.io/name=argocd-application-controller
+```
+
+- **`root` exists:** the controller is down or not scraped. Fix that; leave `root` alone.
+- **`root` is gone:** do not recreate it yet. `root-app.yaml` has automated sync on, so a new
+  `root` starts syncing every application, including any that were paused on purpose. Agree
+  with the owner first, then run `openbank-infra/scripts/bootstrap-argocd-root.sh <kube-context>`.
+
 ---
 
 ## 3. `TempoTraceIngestionStalled` / `TempoMetricsAbsent`

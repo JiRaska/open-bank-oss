@@ -107,6 +107,20 @@ bears the loss where it failed to warn — needs a claims process and a dispute 
 flags it as absent (`grep reimburs` = 0 hits); this ADR does not close it, and VoP alone must not
 be read as discharging it.
 
+## Delivery notes
+
+- **2026-12-24, #15759: the check inside the customer's SEPA and SEPA Instant flows.** `openbank-customer-edge`
+  calls vop-service itself before the payment is authorised, on every call, and binds the outcome with the
+  payee, account and amount into the challenge the customer's device signs. The client can confirm a result,
+  never state one.
+  - *Unavailable* follows section 3: a timeout, an error, a 429 or an unreadable answer is shown as
+    "unavailable", needs the payer's explicit confirmation, and is recorded. It never refuses the payment for
+    good and never reads as a match.
+  - *Not verifiable* (section 4: no scheme link, no such account, no name) is a separate message with the same
+    confirmation, so a foreign IBAN is never presented as checked.
+  - It ships behind `openbank.edge.payee-verification.enforce`, off by default. Not covered: domestic CZK,
+    SWIFT and standing orders.
+
 ## Alternatives considered
 
 - **Embed VoP in `openbank-sepa-instant`.** Fewest moving parts. Rejected: four rails

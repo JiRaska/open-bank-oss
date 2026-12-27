@@ -22,6 +22,11 @@ interface TransactionRepository {
 
     suspend fun findByIdempotencyKey(key: String): Transaction?
 
+    /**
+     * Transactions of one account, newest first and by id for equal times, starting behind [afterId].
+     *
+     * @throws IllegalArgumentException when [afterId] is not a transaction of [accountId]
+     */
     suspend fun findByAccountId(accountId: UUID, limit: Int, afterId: UUID?): List<Transaction>
 
     /** Persist a new transaction together with its domain-event outbox message, atomically. */

@@ -73,6 +73,12 @@ quarkus:
   quarkus:
     oidc:
       enabled: false
+  # Most tests have no broker; RefundOutcomeKafkaIT turns the channel on.
+  mp:
+    messaging:
+      incoming:
+        refund-outcome-in:
+          enabled: false
 openbank:
   # Opt in to the libs-runtime OPA sidecar PolicyDecisionPoint producer (replaces the
   # per-service AuthzProducer; same opa.url / opa.path / opa.timeout-ms keys and defaults).
@@ -101,6 +107,26 @@ mp:
         ssl.truststore.location: ${KAFKA_SSL_TRUSTSTORE_LOCATION:}
         ssl.truststore.type: ${KAFKA_SSL_TRUSTSTORE_TYPE:PKCS12}
         ssl.truststore.password: ${KAFKA_SSL_TRUSTSTORE_PASSWORD:}
+    incoming:
+      # What transaction-service did with a requested refund (#15759). Always on: it moves no money.
+      refund-outcome-in:
+        enabled: ${REFUND_OUTCOME_KAFKA_ENABLED:true}
+        connector: smallrye-kafka
+        topic: openbank.transactions.dispute-refund.outcome
+        group:
+          id: dispute-refund-outcome
+        auto:
+          offset:
+            reset: earliest
+        key:
+          deserializer: org.apache.kafka.common.serialization.StringDeserializer
+        value:
+          deserializer: org.apache.kafka.common.serialization.StringDeserializer
+        failure-strategy: dead-letter-queue
+        dead-letter-queue:
+          topic: openbank.dlq.dispute-service.refund-outcome-in
+          value:
+            serializer: org.apache.kafka.common.serialization.StringSerializer
     outgoing:
       dispute-outbox-out:
         connector: smallrye-kafka

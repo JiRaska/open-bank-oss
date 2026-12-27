@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: Apache-2.0
+# SwiftOutboxDeadLettered (#15724): a DEAD row leaves the backlog, so OutboxBacklogStuck cannot see it.
+# It must also fire when the row is already there at the first scrape after a restart.
+rule_files:
+  - payments-openbank-swift-alerts.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "no dead rows -> silent"
+    input_series:
+      - series: 'openbank_outbox_dead_lettered{service="swift", pod="swift-service-a"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: SwiftOutboxDeadLettered
+        exp_alerts: []
+  - interval: 1m
+    name: "another service's dead row -> silent"
+    input_series:
+      - series: 'openbank_outbox_dead_lettered{service="sepa-instant", pod="sepa-instant-a"}'
+        values: "1x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: SwiftOutboxDeadLettered
+        exp_alerts: []
+  - interval: 1m
+    name: "one dead row from the first scrape on, empty backlog -> fires after 15m"
+    input_series:
+      - series: 'openbank_outbox_dead_lettered{service="swift", pod="swift-service-a"}'
+        values: "1x40"
+      - series: 'openbank_outbox_backlog{service="swift", pod="swift-service-a"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: SwiftOutboxDeadLettered
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: SwiftOutboxDeadLettered
+        exp_alerts:
+          - exp_labels: {service: swift, severity: warning, pod: swift-service-a}
+            exp_annotations:
+              absence: "not-applicable:gauge registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+              summary: "swift outbox row ran out of retries"
+              description: "A committed SWIFT payment change has an event or a customer notice that could not be published. The payment state is correct. Read event_type and last_error of the DEAD rows in swift_outbox; for a customer notice check the Kafka grant on openbank.notification.requests, then requeue the row."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-swift-service/src/main/resources/docs/05-operations.en.md#customer-notice-after-a-rejection-15724"

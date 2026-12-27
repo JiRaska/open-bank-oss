@@ -30,9 +30,6 @@ labels:
     color: "b60205"
     description: "Tracking issue: armed PRs exist, the train runs, yet nothing merged for 60+ min (stall watch)."
   # --- VEX / vulnerability triage (ADR-0030 D1, vex-triage.yml) -------------------------
-  - name: vuln-intel
-    color: "b60205"
-    description: "Filed by vuln-intel-watcher (ADR-0408 D4); its dedup list. Only that agent applies it."
   - name: vex-triage
     color: "b60205"
     description: "CVE awaiting a human VEX verdict; the issue's age is the vuln_management SLA clock."
