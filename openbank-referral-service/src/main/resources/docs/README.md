@@ -40,6 +40,9 @@ On `PARTY_ERASED` the service replaces the party id in invites, rewards and qual
 audit actor and referee fields. For the referrer it removes the share link, expires open invites and replaces
 each client-supplied `Idempotency-Key` with a fresh UUID. The original key can no longer find that invite.
 Erasing the referee alone preserves the referrer's key. Replaying the erasure leaves the replacements in place.
+Erasing either party closes an attributed invite as `REJECTED` in the same update. A later `AccountCreated`
+and a manual qualification with that token cannot start a reward. A replay of an already qualified event
+returns the existing reward on the operator route, and its reference still accepts outcomes and reversals.
 The party id in `erased_parties` prevents a late write from restoring the erased identity.
 
 Use opaque technical event ids, including on manual qualification. The account event id prevents a duplicate

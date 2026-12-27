@@ -214,7 +214,7 @@ class PartyErasureIT {
     }
 
     @Test
-    fun `an erasure that waits for an attribution removes the referrer and keeps the referee`() {
+    fun `an erasure waiting for attribution closes the invite and keeps the referee`() {
         val referrer = UUID.randomUUID()
         val friend = UUID.randomUUID()
         val open = invite(program(), referrer)
@@ -227,7 +227,7 @@ class PartyErasureIT {
 
         assertThat(probe.count("referral_invite WHERE referrer_party_id = ?", referrer)).isZero()
         assertThat(probe.count("referral_invite WHERE idempotency_key = ?", open.idempotencyKey)).isZero()
-        assertThat(probe.count("referral_invite WHERE status = 'ATTRIBUTED' AND referee_party_id = ?", friend)).isOne()
+        assertThat(probe.count("referral_invite WHERE status = 'REJECTED' AND referee_party_id = ?", friend)).isOne()
     }
 
     @Test

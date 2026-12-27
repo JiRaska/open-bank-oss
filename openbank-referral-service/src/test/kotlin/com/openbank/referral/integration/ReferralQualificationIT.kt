@@ -4,6 +4,8 @@
 package com.openbank.referral.integration
 
 import com.openbank.libs.testing.containers.PostgresTestResource
+import com.openbank.libs.testing.gdpr.PartyErasureProbe
+import com.openbank.referral.application.ReferralService
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
@@ -47,6 +49,7 @@ class ReferralQualificationIT {
     @Inject
     lateinit var connector: InMemoryConnector
 
+    private val probe by lazy { PartyErasureProbe(connector, dataSource) }
     private val programs = mutableListOf<UUID>()
 
     /** Published programmes are a shared catalogue other ITs count; retire ours afterwards. */
@@ -157,6 +160,90 @@ class ReferralQualificationIT {
         assertThat(count("select count(*) from referral_qualifying_fact where event_id = ?", second)).isZero()
         assertThat(rewardsForReferee(referee)).isZero()
     }
+
+    @Test
+    fun `erasing the referrer before AccountCreated leaves the referee free to earn on a valid invite`() {
+        val program = publishedProgram()
+        val referrer = UUID.randomUUID()
+        val referee = UUID.randomUUID()
+        val token = issueInvite(program, referrer)
+        val valid = issueInvite(program, UUID.randomUUID())
+        attribute(token, referee)
+        probe.erase(referrer)
+
+        assertClosed(token, referee)
+        assertThat(rewardsForReferee(referee)).isZero()
+        attribute(valid, referee)
+        assertThat(rewardsForReferee(referee)).isOne()
+        assertThat(qualificationMessages(valid)).isEqualTo(2)
+        assertThat(qualificationMessages(token)).isZero()
+    }
+
+    @Test
+    fun `erasing the referee before AccountCreated prevents qualification even with the original token`() {
+        val token = issueInvite(publishedProgram(), UUID.randomUUID())
+        val referee = UUID.randomUUID()
+        attribute(token, referee)
+        probe.erase(referee)
+
+        assertClosed(token, referee)
+        assertThat(count("select count(*) from referral_qualifying_fact where party_id = ?", referee)).isZero()
+    }
+
+    @Test
+    fun `erasing both parties preserves the exact reward replay but rejects a new event`() {
+        val referrer = UUID.randomUUID()
+        val referee = UUID.randomUUID()
+        val token = issueInvite(publishedProgram(), referrer)
+        attribute(token, referee)
+        val event = UUID.randomUUID().toString()
+        val original = qualify(token, event) Then { statusCode(202) } Extract { path<String>("rewardReference") }
+
+        probe.erase(referrer)
+        probe.erase(referee)
+
+        val replay = qualify(token, event) Then { statusCode(202) } Extract { path<String>("rewardReference") }
+        assertThat(replay).isEqualTo(original)
+        qualify(token, UUID.randomUUID().toString()) Then { statusCode(409) }
+        assertThat(count("select count(*) from referral_reward where reward_reference = ?", original)).isOne()
+        assertThat(qualificationMessages(token)).isEqualTo(2)
+    }
+
+    private fun assertClosed(token: String, referee: UUID) {
+        val event = UUID.randomUUID().toString()
+        val opened = Instant.now()
+        accountCreated(event, referee, opened)
+        accountCreated(event, referee, opened)
+        // The channel is ordered. Wait for a later successful delivery before checking for absence.
+        val sentinel = UUID.randomUUID().toString()
+        accountCreated(sentinel, UUID.randomUUID(), Instant.now())
+        awaitCount("select count(*) from referral_qualifying_fact where event_id = ?", sentinel, expected = 1)
+
+        qualify(token, UUID.randomUUID().toString()) Then { statusCode(409) }
+        val closed = "select count(*) from referral_invite where token_hash = ? and status = 'REJECTED'"
+        assertThat(count(closed, ReferralService.hash(token))).isOne()
+        assertThat(
+            count(
+                "select count(*) from referral_reward where invite_id in " +
+                    "(select id from referral_invite where token_hash = ?)",
+                ReferralService.hash(token),
+            ),
+        ).isZero()
+        assertThat(qualificationMessages(token)).isZero()
+    }
+
+    private fun qualify(token: String, event: String) = Given {
+        contentType("application/json")
+        header("Idempotency-Key", "qualify-${UUID.randomUUID()}")
+        body("""{"eventName":"account.opened","eventId":"$event"}""")
+    } When { post("/api/v1/referrals/invites/$token/qualify") }
+
+    private fun qualificationMessages(token: String): Long = count(
+        "select count(*) from referral_outbox o join referral_invite i " +
+            "on o.payload like '%' || cast(i.id as text) || '%' " +
+            "where i.token_hash = ? and o.event_type in ('Qualified', 'RewardRequested')",
+        ReferralService.hash(token),
+    )
 
     private fun publishedProgram(): UUID {
         val id = UUID.randomUUID()

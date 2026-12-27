@@ -24,17 +24,23 @@ class ReferralPartyDataErasure : PartyDataErasure {
     private companion object {
         const val ID = "CAST(CAST(?1 AS uuid) AS text)"
 
+        // A surrogate is not a beneficiary. Close qualification in the very update that removes either identity.
+        const val CLOSE_INVITE =
+            "status = CASE status WHEN 'ISSUED' THEN 'EXPIRED' WHEN 'ATTRIBUTED' THEN 'REJECTED' ELSE status END"
+
         val STEPS = PartyErasureSteps(
             ErasureStep.anonymise(
                 "referral_invite",
                 // The referrer's key is client text. Each invite needs its own replacement under the unique index.
-                // Nobody is left to earn from it, so an open invite ends.
                 "referrer_party_id = gen_random_uuid(), referral_link = NULL, " +
-                    "idempotency_key = CAST(gen_random_uuid() AS text), " +
-                    "status = CASE status WHEN 'ISSUED' THEN 'EXPIRED' ELSE status END",
+                    "idempotency_key = CAST(gen_random_uuid() AS text), $CLOSE_INVITE",
                 "referrer_party_id = ?1",
             ),
-            ErasureStep.anonymise("referral_invite", "referee_party_id = gen_random_uuid()", "referee_party_id = ?1"),
+            ErasureStep.anonymise(
+                "referral_invite",
+                "referee_party_id = gen_random_uuid(), $CLOSE_INVITE",
+                "referee_party_id = ?1",
+            ),
             ErasureStep.anonymise("referral_reward", "referrer_party_id = gen_random_uuid()", "referrer_party_id = ?1"),
             ErasureStep.anonymise("referral_reward", "referee_party_id = gen_random_uuid()", "referee_party_id = ?1"),
             // event_id stays: it makes a repeated account event a duplicate instead of a new fact.
