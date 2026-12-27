@@ -3380,7 +3380,7 @@ spec:
         - name: swift-service
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-swift-service:sandbox-1769865e@sha256:90fa0273385a8f65233abcba2a6949c0e55eb00d582ba2dce9a265f5871e6018
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-swift-service:sandbox-3f14885a@sha256:76a3de8707831f8d78c15b170d4741b91b3a85dd57f72b899df4176eaf77f47a
 
           imagePullPolicy: IfNotPresent
           ports:
