@@ -1,0 +1,48 @@
+{
+  "consumer": {
+    "name": "openbank-sepa-payment"
+  },
+  "interactions": [
+    {
+      "description": "POST a SEPA payment limit reservation in EUR on a CZK account",
+      "providerStates": [
+        {
+          "name": "an account owned by a known party exists"
+        }
+      ],
+      "request": {
+        "body": {
+          "amount": 12.34,
+          "currency": "EUR",
+          "paymentId": "b2b2b2b2-0000-4000-8000-000000000001"
+        },
+        "headers": {
+          "Content-Type": "application/json",
+          "Idempotency-Key": "b2b2b2b2-0000-4000-8000-000000000001"
+        },
+        "method": "POST",
+        "path": "/api/v1/accounts/11111111-2222-4333-8444-555555555555/payment-limit-reservations"
+      },
+      "response": {
+        "body": {
+          "code": "PAYMENT_LIMIT_CURRENCY"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "status": 422
+      }
+    }
+  ],
+  "metadata": {
+    "pact-jvm": {
+      "version": "4.7.7"
+    },
+    "pactSpecification": {
+      "version": "3.0.0"
+    }
+  },
+  "provider": {
+    "name": "openbank-account-service"
+  }
+}
