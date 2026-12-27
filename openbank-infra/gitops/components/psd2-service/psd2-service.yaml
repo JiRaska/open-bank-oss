@@ -43,7 +43,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: psd2-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-psd2-service:sandbox-cec41985@sha256:de60a9684510fec2d7e19107f160423a481fc83e03898221c02087b2d5c7aa10
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-psd2-service:sandbox-78af59df@sha256:8b98e913f33103872d9fdfd450671580cb6658394759abe822c64e459daf4985
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8107}

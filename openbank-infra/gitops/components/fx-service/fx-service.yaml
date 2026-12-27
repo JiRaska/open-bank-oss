@@ -33,7 +33,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: fx-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-fx-service:sandbox-eef874dc@sha256:725cd16533831f95e311376a87ff0b07e6e462d1c12742840cfad162835c843b
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-fx-service:sandbox-78af59df@sha256:4cea39da7aa417794147f1d2cee68a0047ab9fe6d979e9ff33d552f9001fb697
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8119}

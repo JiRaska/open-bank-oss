@@ -50,7 +50,7 @@ spec:
           # First build lands via auto-deploy on the merge that adds openbank-risk-engine to
           # ALL_SERVICES; the auto-deploy gitops PR rewrites this pin to the built sha. Until then
           # the tag is the declared placeholder (fleet-attestation-placeholders.txt).
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-risk-engine:sandbox-eef874dc@sha256:0ac1786094214db540b9f2ca3c603dd034bb02dfaa927eb415a91d3e02bbaac7
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-risk-engine:sandbox-78af59df@sha256:1c3de57f020883d628ccf3d1edd38fe244168d1f7c5166cb1864e2c83e1806b8
           imagePullPolicy: IfNotPresent
           ports:
             # HTTP 8159 and management 8085 — both read off the service's own application.yaml

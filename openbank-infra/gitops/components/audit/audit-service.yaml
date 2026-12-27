@@ -48,7 +48,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: audit-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-audit-service:sandbox-3f14885a@sha256:53e2e44945343ecbd17ef92283eecc107392f2cff5e444995c668390b91927e7
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-audit-service:sandbox-78af59df@sha256:0423cf1cf0579029cd18f5b185debce09588f711f4fc000366cbbff5fdcc7e76
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
