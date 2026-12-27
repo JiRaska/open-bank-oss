@@ -257,7 +257,7 @@ class SctInstPaymentService(
             rejectScheme(result.payment, "PAYMENT_LIMIT", "rejected before dispatch: payment limit")
         is SchemeDispatchResult.Expired ->
             rejectScheme(result.payment, "TIMEOUT", "rejected before dispatch: limit answer arrived too late")
-            .call { _ -> paymentLimits.settle(result.payment, PaymentLimitSettlement.RELEASE) }
+                .call { _ -> paymentLimits.settle(result.payment, PaymentLimitSettlement.RELEASE) }
         is SchemeDispatchResult.Existing -> Uni.createFrom().item(result.payment)
         is SchemeDispatchResult.Held ->
             openCaseQuietly(
