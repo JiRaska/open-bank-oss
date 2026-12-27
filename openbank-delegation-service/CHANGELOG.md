@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.45.1](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.45.0...delegation-service-v0.45.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **delegation:** treat an unknown party or SCA challenge as an answer ([#20651](https://github.com/JiRaska/open-bank-oss/issues/20651)) ([82a3285](https://github.com/JiRaska/open-bank-oss/commit/82a3285341bb71ac8d85bfda9bc40375a1916b6e))
+
 ## [0.45.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.44.2...delegation-service-v0.45.0) (2026-12-26)
 
 

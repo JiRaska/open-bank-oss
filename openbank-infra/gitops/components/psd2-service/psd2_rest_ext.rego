@@ -21,8 +21,8 @@
 # The PSD2 surface has ONE real caller class, and it is NOT a Keycloak identity.
 #
 # 1. THIRD-PARTY PROVIDERS (TPPs) — AISP/PISP — the only caller of all 21 @Authorize
-#    endpoints. A TPP authenticates with an eIDAS QWAC (mutual TLS), surfaced to the app as
-#    `SSL-CLIENT-S-DN` (or `X-TPP-ID` in the sandbox). It carries NO OIDC bearer token.
+#    endpoints. A TPP authenticates with an eIDAS QWAC (mutual TLS), verified by
+#    the app's own TLS listener; no request header names a TPP. It carries NO OIDC bearer token.
 #    AuthorizeInterceptor.principalType() reads SecurityContext.userPrincipal, which is null
 #    for a bearer-less request, so every TPP call arrives at OPA as
 #        {"type": "ANONYMOUS", "id": "anonymous", "roles": []}

@@ -44,7 +44,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: finrep-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-finrep-service:sandbox-1dfb107d@sha256:711e89ef7fb80263d642406c346d80f0cc972c9d6ba27014d228b18537a6f3e0
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-finrep-service:sandbox-eef874dc@sha256:5a5d272b11ce9d615cc434ac93347aff8736600792adcfba4e6e419ee5b4b537
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -85,6 +85,14 @@ spec:
               value: https://risk-engine.risk.svc:8443
             - name: OPENBANK_FINREP_RISK_ENGINE_ENABLED
               value: "true"
+            # #9888: F 18.00 and F 19.00 read the loan book's recorded credit quality over lending's
+            # private-CA mTLS listener with the same client certificate and the same own identity
+            # (granted lending.exposureQuality.read in lending_rest_ext.rego). Needs a lending image that
+            # serves the route; until then the read is off and both templates render as a data gap.
+            - name: LENDING_SERVICE_URL
+              value: https://lending-service.lending.svc:8443
+            - name: OPENBANK_FINREP_LENDING_ENABLED
+              value: "false"
             # NOT optional: a missing keycloak/finrep entry is a loud CreateContainerConfigError,
             # never a silently empty credential. Provision the client and keycloak/finrep BEFORE
             # this syncs (runbook 0009).

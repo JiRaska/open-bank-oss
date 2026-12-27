@@ -76,6 +76,7 @@ Flyway, immutable forward-only scripts (`migrate-at-start: true`):
 | `V3__create_domestic_payment_outbox.sql` | `domestic_payment_outbox` table + indexes (status+created_at, aggregate_id) |
 | `V4__transfer_scope_and_technical_account_code.sql` | `transfer_scope` (NOT NULL default `INTERNAL_CLIENT`) + `technical_account_code` |
 | `V5__hibernate_sequences.sql` | `domestic_payments_seq`, `domestic_payment_outbox_seq` (`INCREMENT BY 50`). **Rollback:** `DROP SEQUENCE domestic_payments_seq, domestic_payment_outbox_seq;` |
+| `V27__domestic_payment_initiator.sql` | `initiated_by_account`, `initiator_person_id`: the account that created the payment and the person behind it, from the verified token; published in `PAYMENT_HELD` as `initiatedBy` and `initiatorPersonId`. Nullable, not backfilled. **Rollback:** the columns can stay, or drop both after the code |
 
 > Never rewrite an applied migration (checksum mismatch → startup fail); use `QUARKUS_FLYWAY_REPAIR_AT_START=true` only as a transient remedy.
 

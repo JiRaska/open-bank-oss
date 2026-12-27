@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.0](https://github.com/JiRaska/open-bank-oss/compare/tpp-registry-service-v0.12.1...tpp-registry-service-v0.13.0) (2026-12-27)
+
+
+### Features
+
+* **psd2:** read accounts, balances and transactions from the real services ([#20332](https://github.com/JiRaska/open-bank-oss/issues/20332)) ([d1fe283](https://github.com/JiRaska/open-bank-oss/commit/d1fe2830347c6af1e1a8a658e2d1e4de3e73de31))
+
 ## [0.12.1](https://github.com/JiRaska/open-bank-oss/compare/tpp-registry-service-v0.12.0...tpp-registry-service-v0.12.1) (2026-12-08)
 
 

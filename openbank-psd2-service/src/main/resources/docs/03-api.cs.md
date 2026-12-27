@@ -16,7 +16,7 @@ PSD2 endpointy **nejsou** hlídány Keycloakem. Identitu a roli TPP vynucuje `Ei
 
 | Krok | Mechanismus |
 |---|---|
-| Identita TPP | subject DN eIDAS QWAC klientského certifikátu předaný jako `SSL-CLIENT-S-DN` (terminovaný na bráně), **nebo** hlavička `X-TPP-ID` |
+| Identita TPP | PSD2 `organizationIdentifier` (OID 2.5.4.97, `PSDCZ-CNB-…`) z klientského certifikátu eIDAS QWAC ověřeného při TLS handshaku; žádná hlavička se nečte |
 | Kontrola role | `tpp-registry-service` `GET /api/v1/tpp-registry/check?tppId&role`; role = `PISP` pro `/payments`, jinak `AISP` |
 | Přístup ke zdroji | `consent-service` `validateConsent(consentId, tppId, scope, iban)` u každého AIS čtení a PIS iniciace |
 
@@ -24,9 +24,9 @@ Výsledky z filtru:
 
 | HTTP | `tppMessages.code` | Kdy |
 |---|---|---|
-| 401 | `CERTIFICATE_MISSING` | žádný QWAC ani `X-TPP-ID` |
+| 401 | `CERTIFICATE_MISSING` | žádný ověřený klientský certifikát s identifikátorem PSD2 |
 | 401 | `CERTIFICATE_INVALID` | TPP neautorizován pro požadovanou roli |
-| 503 | `SERVICE_UNAVAILABLE` | tpp-registry nedostupný / circuit open |
+| 503 | `SERVICE_UNAVAILABLE` | některá služba (tpp-registry, consent, account, transaction) nedala jednoznačnou odpověď |
 
 Sandbox cesty filtr zcela přeskakují.
 
@@ -44,7 +44,7 @@ Při zásahu cache se původní status kód a tělo přehrají s hlavičkou odpo
 ```http
 GET /open-banking/v2/accounts
 Consent-ID: <consentId>
-# Identita TPP přes QWAC (SSL-CLIENT-S-DN) nebo hlavičku X-TPP-ID
+# Identita TPP: klientský certifikát QWAC daného TLS spojení
 ```
 
 ```http
@@ -59,6 +59,8 @@ GET /open-banking/v2/accounts/{accountId}/transactions
   &limit=50&afterCursor=<cursor>
 Consent-ID: <consentId>
 ```
+
+`PSU-IP-Address` musí být doslovná adresa IPv4 nebo IPv6, cokoli jiného je `400`. Kurzor platí jednou a celý seznam je nutné přečíst do 15 minut od první stránky; položky, které mezitím přibudou, do něj nepatří.
 
 Transakce jsou stránkované; pokud existují další výsledky, odpověď nese `_links.next.href = "?afterCursor=…"`. Booking status má výchozí hodnotu `BOOKED` a `limit` výchozí `50`. Každé AIS volání nejprve ověří souhlas pro odpovídající scope (`ACCOUNTS_READ` / `BALANCES_READ` / `TRANSACTIONS_READ`); selhání ⇒ `ConsentUnauthorizedException` → `401 CONSENT_INVALID`.
 
@@ -146,6 +148,8 @@ Chyby používají Open Banking / Berlin-Group obálku `tppMessages` (nikoli gen
 | 401 | `CERTIFICATE_MISSING` | žádná identita TPP (filtr) |
 | 401 | `CERTIFICATE_INVALID` | `TppNotAuthorizedException` / role odmítnuta |
 | 401 | `CONSENT_INVALID` | `ConsentUnauthorizedException` |
+| 401 | `CONSENT_EXPIRED` | `ConsentExpiredException` |
+| 429 | `ACCESS_EXCEEDED` | víc než čtyři AIS čtení jednoho zdroje za 24 hodin bez `PSU-IP-Address`, nebo víc než 100 s ní |
 | 404 | `CONSENT_UNKNOWN` | `ConsentNotFoundException` |
 | 404 | — | neznámý platební produkt při dotazu na stav |
 | 503 | `SERVICE_UNAVAILABLE` | tpp-registry circuit open / nedostupný |

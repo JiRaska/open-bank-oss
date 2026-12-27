@@ -961,7 +961,7 @@ gates:
     mode: enforced
     rationale: "A deploy PR for an older source sha opened after a newer one merged rewrites main's newer pins to older ones with no conflict and every job green (#14579: 22 of 34 pins backward against live main); nothing before this compared a deploy PR's pins with the pins main holds now."
     review_after: "2027-05-03"
-    budget_seconds: 60   # self-test builds one small git repo (~3 s); the gate itself is one diff + one fetch
+    budget_seconds: 60   # self-test builds small git repos and clones (20-40 s on a loaded Mac); the gate itself is one diff + one fetch
     min_subjects: 50   # 75 sandbox image pins under openbank-infra/gitops on 2026-11-03
     needs_base: optional
     selftest_inputs: [".github/scripts/check-deploy-pin-monotonic.py", ".github/scripts/merge_train_carrier.py"]
@@ -9261,6 +9261,22 @@ gates:
     selftest_expect: pass
     run: |
       python3 .github/scripts/selftest_input_trace.py --check
+
+  # PARTY_ERASED had no subscriber in ten services that hold party data, and an unconsumed event
+  # raises no error: the erasure answered 204 and the data stayed (#15755).
+  - id: erasure-handling-declared
+    name: "every service with personal data declares what it does on PARTY_ERASED (#15755, enforced)"
+    group: gitops
+    mode: enforced
+    rationale: "A service that does not subscribe to an erasure event is invisible: nothing fails and the party looks erased. The scope is derived from governance.yaml and the migrations; undeclared, untrue and newly unhandled entries fail, and the lists party-service waits for and shows must equal the registry."
+    review_after: "2027-06-24"
+    budget_seconds: 90   # 24 s measured on 2026-12-24 on a busy machine
+    min_subjects: 50   # 58 modules on 2026-12-24
+    selftest: python3 .github/scripts/check-erasure-handling.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-erasure-handling.py"]
+    run: |
+      python3 .github/scripts/check-erasure-handling.py
 
   # A rethrow only helps if the connector PARKS the record. SmallRye's default failure-strategy is
   # `fail`, which STOPS the channel — and before #5745 only 4 of the fleet's 44 incoming channels

@@ -5,7 +5,6 @@
 package com.openbank.swift.infrastructure.persistence.repository
 
 import com.openbank.libs.domain.error.ResourceConflictException
-import com.openbank.swift.application.port.out.SwiftOutboxMessage
 import com.openbank.swift.domain.model.SwiftMessage
 import com.openbank.swift.domain.model.SwiftStatus
 import com.openbank.swift.infrastructure.persistence.entity.SwiftMessageEntity
@@ -13,6 +12,7 @@ import com.openbank.swift.infrastructure.persistence.mapper.applyUpdate
 import com.openbank.swift.infrastructure.persistence.mapper.toDomain
 import io.quarkus.hibernate.reactive.panache.Panache
 import io.quarkus.hibernate.reactive.panache.kotlin.PanacheRepository
+import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.persistence.LockModeType
 
@@ -23,8 +23,7 @@ import jakarta.persistence.LockModeType
 internal suspend fun PanacheRepository<SwiftMessageEntity>.writeOperatorDecision(
     message: SwiftMessage,
     from: SwiftStatus,
-    outbox: SwiftOutboxMessage,
-    outboxRepository: SwiftOutboxRepositoryImpl,
+    writeOutbox: () -> Uni<Void>,
 ): SwiftMessage = Panache.withTransaction {
     find("id", message.id).withLock(LockModeType.PESSIMISTIC_WRITE).firstResult().flatMap { entity ->
         if (entity == null) throw ResourceConflictException("SWIFT message is missing")
@@ -36,6 +35,6 @@ internal suspend fun PanacheRepository<SwiftMessageEntity>.writeOperatorDecision
         }
         if (isUntrackedBookingWrite(entity, message)) entity.bookingClockCovered = false
         entity.applyUpdate(message)
-        outboxRepository.persistWithinCurrentTransaction(outbox).replaceWith(entity)
+        writeOutbox().replaceWith(entity)
     }
 }.awaitSuspending().toDomain()

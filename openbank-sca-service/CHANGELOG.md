@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.26.2](https://github.com/JiRaska/open-bank-oss/compare/sca-service-v0.26.1...sca-service-v0.26.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* **sca:** end a challenge when the customer denies it ([#20667](https://github.com/JiRaska/open-bank-oss/issues/20667)) ([b1ecf41](https://github.com/JiRaska/open-bank-oss/commit/b1ecf414ac5afa518e02353f5309cc2015e31812))
+
+## [0.26.1](https://github.com/JiRaska/open-bank-oss/compare/sca-service-v0.26.0...sca-service-v0.26.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **sca:** compare the creditor like every other linking field ([#20636](https://github.com/JiRaska/open-bank-oss/issues/20636)) ([f230177](https://github.com/JiRaska/open-bank-oss/commit/f2301774d5147ee31ef3a5b84eb8ad2e28e26db5)), refs [#15759](https://github.com/JiRaska/open-bank-oss/issues/15759)
+
 ## [0.26.0](https://github.com/JiRaska/open-bank-oss/compare/sca-service-v0.25.0...sca-service-v0.26.0) (2026-12-26)
 
 

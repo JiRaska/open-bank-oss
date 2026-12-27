@@ -186,3 +186,8 @@ interface RunProvisioningCycleUseCase {
 interface LoanBookUseCase {
     fun loanBook(asOf: LocalDate): Uni<com.openbank.lending.domain.model.LoanBook>
 }
+
+/** READ-ONLY: the recorded credit quality of the book on a date, for supervisory reporting (#9888). */
+interface ExposureQualityUseCase {
+    fun exposureQuality(asOf: LocalDate): Uni<com.openbank.lending.domain.model.ExposureQualityReport>
+}

@@ -64,6 +64,19 @@ class TransactionListPagingIT {
 
     @Test
     @TestSecurity(user = OPERATOR, roles = ["ROLE_OPERATOR"])
+    fun `the search orders equal times by id, so its pages neither skip nor repeat one`() {
+        val sameTime = List(9) { insert(noon) }
+
+        val found = (0 until 9 step 2).flatMap { offset ->
+            RestAssured.given().queryParam("accountId", account).queryParam("limit", 2).queryParam("offset", offset)
+                .get("/api/v1/transactions/search").then().statusCode(OK).ids()
+        }
+
+        assertThat(found).containsExactlyElementsOf(sameTime.sortedByDescending { it.toString() })
+    }
+
+    @Test
+    @TestSecurity(user = OPERATOR, roles = ["ROLE_OPERATOR"])
     fun `a transaction booked between two requests does not move the next page`() {
         val before = (0L until 4L).map { insert(noon.minusMinutes(it)) }
         val first = page(limit = 2, cursor = null).statusCode(OK)

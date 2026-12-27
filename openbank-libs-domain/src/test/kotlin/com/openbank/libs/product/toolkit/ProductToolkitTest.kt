@@ -112,6 +112,21 @@ class ProductToolkitTest {
             .hasMessage("interpreter defect")
     }
 
+    @Test
+    fun `simulate splits a repayment and refuses a loan fixture that does not state every due component`() {
+        val loan = ProductIrParser.parse(IrFixtures.resource("loan-v2.json"))
+        val due = """"loanDue":{"fees":"0","penalty":"0","interest":"20.00","principal":"80.00"}"""
+        val fixture = postingPortfolio(postingStep("prePosting")).replace("\"balance\"", "$due,\"balance\"")
+        assertThat(ProductToolkit.simulate(loan, fixture, IrFixtures.StubArithmetic).toString())
+            .contains("LOAN_INTEREST_RECEIVABLE", "LOAN_PRINCIPAL_RECEIVABLE")
+        val interest = "\"interest\":\"20.00\","
+        for (wrong in listOf("", "\"intrest\":\"20.00\",", "\"interest\":null,", "$interest\"tax\":\"1\",")) {
+            assertThatThrownBy {
+                ProductToolkit.simulate(loan, fixture.replace(interest, wrong), IrFixtures.StubArithmetic)
+            }.isInstanceOf(ProductInputException::class.java).hasMessageContaining("loanDue needs exactly")
+        }
+    }
+
     private fun postingPortfolio(vararg steps: String) = """
         {"zone":"UTC","accounts":[{"id":"a1",
           "state":{"currency":"EUR","balance":"500.00","openedOn":"2026-01-01"},

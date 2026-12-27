@@ -52,6 +52,8 @@ data class SwiftMessage(
      * been sent, so it must not be submitted again (#19437).
      */
     val schemeDispatchedAt: Instant? = null,
+    /** The customer who submitted the payment through customer-edge. Null for any other submitter. */
+    val customerPartyId: UUID? = null,
 ) {
     /** ISO 4217 code of [amount], upper case — the `currency` column and wire field. */
     val currency: String get() = amount.currency.code
