@@ -147,7 +147,12 @@ interface LoanRepository {
 interface InstallmentRepository {
     fun saveAll(installments: List<LoanInstallment>): Uni<List<LoanInstallment>>
     fun findByLoan(loanId: LoanId): Uni<List<LoanInstallment>>
-    fun markPaid(installmentId: UUID, paidAt: java.time.OffsetDateTime): Uni<Int>
+
+    /**
+     * Writes the settled amounts, and with them the paid flag, of [settled]. Only called under the loan
+     * lock with a row computed from the stored one. Changes nothing (0) on a row that is already paid.
+     */
+    fun recordSettlement(settled: LoanInstallment): Uni<Int>
 
     /**
      * Installments of ACTIVE loans whose interest is earned but not yet recognized: due on/before
@@ -161,8 +166,15 @@ interface InstallmentRepository {
     /**
      * Remove every unpaid installment of [loanId] — the tail a reschedule replaces (issue #667/#668).
      * Already-paid rows are never touched: history is never rewritten. Returns the number deleted.
+     * A partly settled row must first be closed with [closeAtSettled], or its history goes with it.
      */
     fun deleteUnpaid(loanId: LoanId): Uni<Int>
+
+    /**
+     * Reduces every partly settled installment of [loanId] to what was settled on it and marks it paid at
+     * [at]. What it still owed moves into the new schedule. Returns the number closed.
+     */
+    fun closeAtSettled(loanId: LoanId, at: java.time.OffsetDateTime): Uni<Int>
 
     /** Every installment of [loanIds] (paid or not), ordered by loan then number. Read-only (ADR-0314 D4). */
     fun findByLoans(loanIds: Collection<UUID>): Uni<List<LoanInstallment>>

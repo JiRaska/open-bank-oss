@@ -4,6 +4,7 @@
 
 package com.openbank.lending.infrastructure.servicing
 
+import com.openbank.lending.application.port.out.AccountingDayClosedException
 import com.openbank.lending.application.port.out.CloseJobRunPort
 import com.openbank.libs.close.AccountingDayClosed
 import com.openbank.libs.close.CloseJobRun
@@ -67,8 +68,9 @@ object LendingCloseJobs {
      * the fault-tolerance guard rethrows the last attempt's exception unchanged.
      */
     fun isClosedDayRejection(failure: Throwable): Boolean = generateSequence(failure) { it.cause }
-        .filterIsInstance<WebApplicationException>()
         .any { e ->
+            if (e is AccountingDayClosedException) return@any true
+            if (e !is WebApplicationException) return@any false
             val status = e.response?.status ?: return@any false
             status == HTTP_CONFLICT &&
                 (
