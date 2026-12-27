@@ -50,13 +50,13 @@ class BerlinXs2aMappersTest {
 
         @Suppress("UNCHECKED_CAST")
         val links = body["_links"] as Map<String, Any>
-        assertThat(links).containsKeys("self", "status", "scaStatus", "scaRedirect")
+        assertThat(links).containsOnlyKeys("self", "status", "scaStatus")
         @Suppress("UNCHECKED_CAST")
         val self = links["self"] as Map<String, String>
         assertThat(self["href"]).isEqualTo("/v1/consents/c-123")
         @Suppress("UNCHECKED_CAST")
-        val sca = links["scaRedirect"] as Map<String, String>
-        assertThat(sca["href"]).isEqualTo("https://sca.example/redirect")
+        val sca = links["scaStatus"] as Map<String, String>
+        assertThat(sca["href"]).isEqualTo("/v1/consents/c-123/authorisations/a-1")
     }
 
     @Test
@@ -158,6 +158,6 @@ class BerlinXs2aMappersTest {
         validUntil = LocalDate.parse("2026-09-15"),
         frequencyPerDay = 4,
         lastActionDate = null,
-        links = ObLinks(self = "/v1/consents/c-123", scaRedirect = "https://sca.example/redirect"),
+        links = ObLinks(self = "/v1/consents/c-123", scaStatus = "/v1/consents/c-123/authorisations/a-1"),
     )
 }
