@@ -18,17 +18,26 @@ interface SwiftRepository : SwiftBookingWrites {
      */
     suspend fun save(msg: SwiftMessage, standingCheckAt: Instant? = null): SwiftMessage
 
-    /** Atomically persist [msg] and write [outbox] in the same transaction (transactional-outbox pattern). */
-    suspend fun saveWithOutbox(msg: SwiftMessage, outbox: SwiftOutboxMessage): SwiftMessage
+    /** Atomically persist [msg] and write [outbox] and [notice] in the same transaction (transactional-outbox pattern). */
+    suspend fun saveWithOutbox(
+        msg: SwiftMessage,
+        outbox: SwiftOutboxMessage,
+        notice: SwiftOutboxMessage? = null,
+    ): SwiftMessage
 
     /**
-     * Stores an operator's decision [msg] and [outbox] in one transaction, only while the stored message
+     * Stores an operator's decision [msg], [outbox] and [notice] in one transaction, only while the stored message
      * still has the status [from] the operator saw. A VALIDATED message claimed for the scheme may
      * already have been sent, so it is refused too.
      *
      * @throws com.openbank.libs.domain.error.ResourceConflictException when nothing was written
      */
-    suspend fun decideByOperator(msg: SwiftMessage, from: SwiftStatus, outbox: SwiftOutboxMessage): SwiftMessage
+    suspend fun decideByOperator(
+        msg: SwiftMessage,
+        from: SwiftStatus,
+        outbox: SwiftOutboxMessage,
+        notice: SwiftOutboxMessage? = null,
+    ): SwiftMessage
 
     suspend fun findById(id: UUID): SwiftMessage?
 
@@ -45,8 +54,12 @@ interface SwiftRepository : SwiftBookingWrites {
     suspend fun claimSchemeDispatch(id: UUID, dispatchedAt: Instant): Boolean
 
     /**
-     * Stores the REJECTED [msg] and [outbox] in one transaction, only while the stored message is
+     * Stores the REJECTED [msg], [outbox] and [notice] in one transaction, only while the stored message is
      * VALIDATED and unclaimed. Otherwise nothing is written. Returns the message as stored.
      */
-    suspend fun rejectUndispatched(msg: SwiftMessage, outbox: SwiftOutboxMessage): SwiftMessage
+    suspend fun rejectUndispatched(
+        msg: SwiftMessage,
+        outbox: SwiftOutboxMessage,
+        notice: SwiftOutboxMessage? = null,
+    ): SwiftMessage
 }

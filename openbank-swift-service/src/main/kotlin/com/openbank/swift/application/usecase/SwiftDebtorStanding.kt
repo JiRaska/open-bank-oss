@@ -51,7 +51,12 @@ class SwiftDebtorStanding(
                 null
             }
 
-            DebtorStanding.REFUSED -> reject(message, REJECTION_REASON, DebtorStandingOutcome.REFUSED)
+            DebtorStanding.REFUSED -> reject(
+                message,
+                REJECTION_REASON,
+                DebtorStandingOutcome.REFUSED,
+                CustomerRejection.ACCOUNT_STANDING,
+            )
 
             DebtorStanding.UNAVAILABLE -> defer(message)
         }
@@ -59,7 +64,7 @@ class SwiftDebtorStanding(
 
     /** Ends the retries: no answer was obtained, so [message] is rejected without being sent. */
     suspend fun exhaust(message: SwiftMessage): SwiftMessage =
-        reject(message, NO_ANSWER_REASON, DebtorStandingOutcome.EXHAUSTED)
+        reject(message, NO_ANSWER_REASON, DebtorStandingOutcome.EXHAUSTED, CustomerRejection.NO_STANDING_ANSWER)
 
     /** Takes the message off the retry schedule because something else now holds it. */
     suspend fun cancelRetry(id: UUID) = retry.cancel(id)
@@ -77,13 +82,22 @@ class SwiftDebtorStanding(
         return repo.findById(message.id) ?: message
     }
 
-    private suspend fun reject(message: SwiftMessage, reason: String, outcome: DebtorStandingOutcome): SwiftMessage {
+    private suspend fun reject(
+        message: SwiftMessage,
+        reason: String,
+        outcome: DebtorStandingOutcome,
+        cause: CustomerRejection,
+    ): SwiftMessage {
         val rejected = message.copy(
             status = SwiftStatus.REJECTED,
             rejectionReason = reason,
             updatedAt = Instant.now(clock),
         )
-        val stored = repo.rejectUndispatched(rejected, swiftStatusChangedEvent(objectMapper, rejected))
+        val stored = repo.rejectUndispatched(
+            rejected,
+            swiftStatusChangedEvent(objectMapper, rejected),
+            customerRejectionNotice(objectMapper, rejected, cause),
+        )
         if (stored.status == SwiftStatus.REJECTED) {
             metrics.record(outcome)
             log.warnf("SWIFT message %s rejected unsent (debtor standing: %s)", message.id, outcome.label)

@@ -45,14 +45,18 @@ class SwiftRepositoryImpl(
         msg: SwiftMessage,
         from: SwiftStatus,
         outbox: SwiftOutboxMessage,
-    ): SwiftMessage = writeOperatorDecision(msg, from, outbox, outboxRepoImpl)
+        notice: SwiftOutboxMessage?,
+    ): SwiftMessage = writeOperatorDecision(msg, from) { outboxRepoImpl.persistRows(outbox, notice) }
 
-    override suspend fun saveWithOutbox(msg: SwiftMessage, outbox: SwiftOutboxMessage): SwiftMessage =
-        Panache.withTransaction {
-            Panache.getSession()
-                .flatMap { session -> mergeOrInsert(session, msg) }
-                .flatMap { entity -> outboxRepoImpl.persistWithinCurrentTransaction(outbox).replaceWith(entity) }
-        }.awaitSuspending().toDomain()
+    override suspend fun saveWithOutbox(
+        msg: SwiftMessage,
+        outbox: SwiftOutboxMessage,
+        notice: SwiftOutboxMessage?,
+    ): SwiftMessage = Panache.withTransaction {
+        Panache.getSession()
+            .flatMap { session -> mergeOrInsert(session, msg) }
+            .flatMap { entity -> outboxRepoImpl.persistRows(outbox, notice).replaceWith(entity) }
+    }.awaitSuspending().toDomain()
     override suspend fun findById(id: UUID) =
         Panache.withSession { find("id", id).firstResult() }.awaitSuspending()?.toDomain()
     override suspend fun findByIdempotencyKey(key: String) =
@@ -74,24 +78,27 @@ class SwiftRepositoryImpl(
         }
     }.awaitSuspending() == 1
 
-    override suspend fun rejectUndispatched(msg: SwiftMessage, outbox: SwiftOutboxMessage): SwiftMessage =
-        Panache.withTransaction {
-            Panache.getSession().chain { session ->
-                session.createNativeMutationQuery(REJECT_SQL)
-                    .setParameter("reason", msg.rejectionReason)
-                    .setParameter("updatedAt", msg.updatedAt)
-                    .setParameter("id", msg.id)
-                    .executeUpdate()
-                    .chain { updated ->
-                        if (updated == 1) {
-                            outboxRepoImpl.persistWithinCurrentTransaction(outbox).replaceWith(updated)
-                        } else {
-                            Uni.createFrom().item(updated)
-                        }
+    override suspend fun rejectUndispatched(
+        msg: SwiftMessage,
+        outbox: SwiftOutboxMessage,
+        notice: SwiftOutboxMessage?,
+    ): SwiftMessage = Panache.withTransaction {
+        Panache.getSession().chain { session ->
+            session.createNativeMutationQuery(REJECT_SQL)
+                .setParameter("reason", msg.rejectionReason)
+                .setParameter("updatedAt", msg.updatedAt)
+                .setParameter("id", msg.id)
+                .executeUpdate()
+                .chain { updated ->
+                    if (updated == 1) {
+                        outboxRepoImpl.persistRows(outbox, notice).replaceWith(updated)
+                    } else {
+                        Uni.createFrom().item(updated)
                     }
-                    .chain { _ -> session.find(SwiftMessageEntity::class.java, msg.id) }
-            }
-        }.awaitSuspending()?.toDomain() ?: error("SWIFT message not found: ${msg.id}")
+                }
+                .chain { _ -> session.find(SwiftMessageEntity::class.java, msg.id) }
+        }
+    }.awaitSuspending()?.toDomain() ?: error("SWIFT message not found: ${msg.id}")
 
     private companion object {
         const val UNSENT = "id = :id AND scheme_dispatched_at IS NULL AND status = 'VALIDATED'"

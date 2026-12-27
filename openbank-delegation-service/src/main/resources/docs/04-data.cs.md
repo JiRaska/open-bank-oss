@@ -24,6 +24,10 @@ Odpověď 404 od vlastnící služby je jasná odpověď, ne nepovedené dohled�
 odmítnuté spojení je `UNVERIFIABLE`. Rozhoduje HTTP stav: REST klient vyhazuje pro všechny chybové
 stavy stejný typ výjimky, nikdy `NotFoundException` (#19315).
 
+Totéž platí pro další dvě dohledání (#19337). Klient, kterého pid-service nezná, není způsobilý, takže
+nabídka pro něj skončí odmítnutím 422. Na SCA challenge, kterou sca-service nezná, se služba zeptá jen
+jednou a circuit breaker to nepočítá jako chybu.
+
 | typ zdroje | kdo odpovídá | stav |
 |---|---|---|
 | `ACCOUNT`, `SAVINGS_GOAL` | account-service (spořicí cíl je klíčovaný vlastnícím účtem, ADR-0153) | vyřešeno |

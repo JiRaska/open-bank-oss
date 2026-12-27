@@ -36,12 +36,12 @@ erDiagram
 
 ## Migrations
 
-Flyway, immutable forward-only scripts. `V1` to `V4` built a transactional outbox that `V5` removed again (#8510); `V6__ais_access_ledger.sql` creates the two tables above. Rollback is in the script header.
+Flyway, immutable forward-only scripts. `V1` to `V4` built a transactional outbox that `V5` removed again (#8510); `V6__ais_access_ledger.sql` creates the two tables above, `V7__ais_transaction_page_expiry_index.sql` an index for the purge of expired cursors in place of the one by consent. Rollback is in the script header.
 
 ## Retention
 
 - **Governance retention policy:** 5 years (`retentionPolicy: 5 years`), reflecting the PSD2/AML evidentiary horizon for the events this facade emits.
-- **Access rows:** only the last 24 hours decide anything; older rows are evidence of access. There is no automated purge yet. Expired cursors are deleted when the next one is issued for the same consent.
+- **Access rows:** only the last 24 hours decide anything; older rows are evidence of access and fall under the 5 years above. There is no automated deletion after that period yet. Expired cursors are deleted in small batches whenever a transaction list continues, for all consents.
 
 ## PII handling
 

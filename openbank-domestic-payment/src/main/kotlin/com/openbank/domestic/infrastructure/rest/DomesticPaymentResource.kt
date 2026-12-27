@@ -149,6 +149,7 @@ class DomesticPaymentResource(
                 customerSubmissionScope = customerScope,
                 originalSubmissionKeyDigest = originalDigest,
                 initiationOrigin = origin,
+                initiator = identity.initiator(),
             ),
         )
         val responseBody = result.payment.forCaller(identity)

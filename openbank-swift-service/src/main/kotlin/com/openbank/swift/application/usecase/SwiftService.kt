@@ -87,6 +87,7 @@ class SwiftService(
             remittanceInfo = cmd.remittanceInfo, chargeCode = cmd.chargeCode, priority = cmd.priority,
             status = SwiftStatus.PENDING, rawMt = null, ackReceivedAt = null, rejectionReason = null,
             createdAt = now, updatedAt = now,
+            customerPartyId = cmd.customerPartyId.takeIf { cmd.messageType == SwiftMessageType.MT103 },
         )
         val errors = msg.validate()
         require(errors.isEmpty()) { "SWIFT validation failed: ${errors.joinToString("; ")}" }
@@ -110,11 +111,13 @@ class SwiftService(
         if (!message.isReleased(schemeSubmissionEnabled) || message.status != SwiftStatus.VALIDATED) return message
         when (screening.screen(message)) {
             SwiftScreeningVerdict.RELEASE -> Unit
+
             SwiftScreeningVerdict.HOLD -> {
                 log.warnf("SWIFT message %s held in VALIDATED by sanctions screening", message.id)
                 schemeDispatch.cancelStandingRetry(message.id)
                 return message
             }
+
             SwiftScreeningVerdict.REJECT -> {
                 val rejected = message.copy(
                     status = SwiftStatus.REJECTED,
@@ -122,7 +125,11 @@ class SwiftService(
                     updatedAt = Instant.now(clock),
                 )
                 // Conditional: a retry that lost the race to a dispatched message must not reject it.
-                return repo.rejectUndispatched(rejected, statusChangedEvent(rejected))
+                return repo.rejectUndispatched(
+                    rejected,
+                    statusChangedEvent(rejected),
+                    customerRejectionNotice(objectMapper, rejected, CustomerRejection.SCREENING),
+                )
             }
         }
         val persisted = schemeDispatch.dispatch(message)
@@ -216,7 +223,8 @@ class SwiftService(
             updatedAt = Instant.now(clock),
         )
         redrive.stopForOperator(msg, "operator-reject", Instant.now(clock))
-        return repo.decideByOperator(rejected, msg.status, statusChangedEvent(rejected))
+        val notice = customerRejectionNotice(objectMapper, rejected, CustomerRejection.OPERATOR)
+        return repo.decideByOperator(rejected, msg.status, statusChangedEvent(rejected), notice)
     }
 }
 
