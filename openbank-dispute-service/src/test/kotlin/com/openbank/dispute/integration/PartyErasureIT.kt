@@ -86,8 +86,10 @@ class PartyErasureIT {
         val other = UUID.randomUUID()
         listOf(seed(party), seed(other)).forEach { dispute ->
             probe.update(
-                "INSERT INTO complaints (reference, category, channel, description, transaction_id, received_date, due_date) " +
-                    "SELECT ?, 'FEES', 'APP', 'it', transaction_id, current_date, current_date FROM disputes WHERE id = ?",
+                "INSERT INTO complaints (reference, category, channel, description, " +
+                    "transaction_id, received_date, due_date) " +
+                    "SELECT ?, 'FEES', 'APP', 'it', transaction_id, current_date, current_date " +
+                    "FROM disputes WHERE id = ?",
                 "C-${UUID.randomUUID().toString().take(8)}",
                 dispute,
             )
