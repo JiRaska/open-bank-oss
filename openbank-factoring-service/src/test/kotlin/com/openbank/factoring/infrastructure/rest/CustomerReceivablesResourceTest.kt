@@ -6,6 +6,7 @@ import com.openbank.factoring.infrastructure.persistence.CustomerFactoringEstima
 import com.openbank.factoring.infrastructure.persistence.CustomerReceivable
 import com.openbank.factoring.infrastructure.persistence.CustomerReceivablesQuery
 import com.openbank.factoring.infrastructure.persistence.ReceivableEntity
+import com.openbank.libs.authz.CustomerContextResolver
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -43,7 +44,8 @@ class CustomerReceivablesResourceTest {
             every { getClaim<Any?>("preferred_username") } returns username
         }
         val identity = QuarkusSecurityIdentity.builder().setPrincipal(token).build()
-        return CustomerReceivablesResource(identity, authority, query)
+        val customers = CustomerContextResolver(identity, "openbank-edge", true)
+        return CustomerReceivablesResource(identity, customers, authority, query)
     }
 
     @Test
@@ -56,6 +58,7 @@ class CustomerReceivablesResourceTest {
         assertThrows<ForbiddenException> { resource("other-client").list(parties, actors, emptyList()) }
         assertThrows<ForbiddenException> { resource(username = "staff").list(parties, actors, emptyList()) }
         assertThrows<ForbiddenException> { resource().list(parties, parties, emptyList()) }
+        assertThrows<ForbiddenException> { resource().list(null, actors, emptyList()) }
         assertThrows<ForbiddenException> { resource().list(parties + parties, actors, emptyList()) }
         assertThrows<ForbiddenException> { resource().list(parties, emptyList(), emptyList()) }
         verify(exactly = 0) { query.page(any(), any(), any()) }
@@ -93,6 +96,8 @@ class CustomerReceivablesResourceTest {
             }
         }
         assertThrows<ForbiddenException> { resource("other-client").estimate(parties, actors, "invoice-1") }
+        assertThrows<ForbiddenException> { resource().estimate(null, actors, "invoice-1") }
+        assertThrows<ForbiddenException> { resource().estimate(parties + parties, actors, "invoice-1") }
         assertThrows<ForbiddenException> { resource().estimate(parties, actors + actors, "invoice-1") }
         assertThrows<ForbiddenException> { resource().estimate(parties, parties, "invoice-1") }
         assertThrows<ForbiddenException> {

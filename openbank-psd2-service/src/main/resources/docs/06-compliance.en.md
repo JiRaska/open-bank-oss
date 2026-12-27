@@ -6,9 +6,9 @@
 
 | Regulation | Relation to this service | Implementation |
 |---|---|---|
-| **PSD2** (Dir. (EU) 2015/2366) + RTS on SCA/CSC | This **is** the PSD2 surface — AIS, PIS, consent lifecycle for TPPs | `/open-banking/v2` AIS/PIS/consents; eIDAS QWAC / `X-TPP-ID` TPP auth; AISP/PISP role check via tpp-registry; consent-gated reads/initiations |
+| **PSD2** (Dir. (EU) 2015/2366) + RTS on SCA/CSC | This **is** the PSD2 surface — AIS, PIS, consent lifecycle for TPPs | `/open-banking/v2` AIS/PIS/consents; eIDAS QWAC TPP auth; AISP/PISP role check via tpp-registry; consent-gated reads/initiations |
 | **ČOBS** (Czech Open Banking Standard) | Local Open Banking flavour | `DOMESTIC_CZ` + `SIPO` products; variable/specific/constant symbols; standing-orders / direct-debits consent extensions; TPP webhook events |
-| **eIDAS** (Reg. (EU) 910/2014) | TPP identification via QWAC certificates | `EidasMtlsFilter` reads `SSL-CLIENT-S-DN` (gateway-terminated mTLS) |
+| **eIDAS** (Reg. (EU) 910/2014) | TPP identification via QWAC certificates | `EidasMtlsFilter` takes the identity from the client certificate the TLS listener verified |
 | **GDPR** | IBANs and PSU data transit the channel | PII masked in logs (`****<last4>` for IBANs); no PII stored at rest; rights served by owning services |
 | **AMLD** | Payment initiation feeds AML/sanctions screening downstream | screening runs in the executor/clearing path, not here; events emitted for audit |
 | **DORA** (Reg. (EU) 2022/2554) | Operational resilience of a critical access channel | circuit breakers / retries / fallbacks, health probes, metrics, audit events, SLO, runbooks |
@@ -18,7 +18,7 @@
 
 ### TPP authorization (Art. 30, RTS Art. 34)
 
-TPP identity comes from an eIDAS QWAC certificate (subject DN via `SSL-CLIENT-S-DN`) or `X-TPP-ID`; the role (`AISP` for AIS/consents, `PISP` for payments) is verified against `tpp-registry-service` before any business logic runs. No identity ⇒ `401 CERTIFICATE_MISSING`; not authorized ⇒ `401 CERTIFICATE_INVALID` (including a registry HTTP 403 whose body is a well-formed `authorized:false` denial for the same TPP, which is a business denial and not an outage); registry down, timing out, circuit-open, or answering anything else (401, 404, malformed 403) ⇒ `503` (fail closed).
+TPP identity comes from an eIDAS QWAC certificate (`organizationIdentifier`) verified by this service's TLS listener, never from a header; the role (`AISP` for AIS/consents, `PISP` for payments) is verified against `tpp-registry-service` before any business logic runs. No identity ⇒ `401 CERTIFICATE_MISSING`; not authorized ⇒ `401 CERTIFICATE_INVALID` (including a registry HTTP 403 whose body is a well-formed `authorized:false` denial for the same TPP, which is a business denial and not an outage); registry down, timing out, circuit-open, or answering anything else (401, 404, malformed 403) ⇒ `503` (fail closed).
 
 ### Consent (Art. 64–67)
 
@@ -76,7 +76,7 @@ No data leaves the EU/EEA region. The external boundary is the TPP, reached only
 
 ## Security controls
 
-- ✅ TPP authN: eIDAS QWAC (`SSL-CLIENT-S-DN`) or `X-TPP-ID`, role-checked via tpp-registry (`EidasMtlsFilter`).
+- ✅ TPP authN: eIDAS QWAC (verified client certificate), role-checked via tpp-registry (`EidasMtlsFilter`).
 - ✅ AuthZ per resource: consent validation on every AIS read / PIS initiation; **fail closed** on consent-service outage.
 - ✅ Idempotency: required on PIS and consent creation, Redis-backed, replay-safe.
 - ✅ Resilience: MicroProfile Fault Tolerance (timeout / retry / circuit breaker / bulkhead / fallback) on every outbound call.
@@ -84,5 +84,5 @@ No data leaves the EU/EEA region. The external boundary is the TPP, reached only
 - ✅ PII minimisation: IBANs masked in logs; no PII at rest.
 - ✅ Audit: notifications emitted via the outbox → Kafka for the audit pipeline.
 - ✅ TLS: mTLS in-cluster; QWAC terminated at the gateway.
-- ⚠️ **Stub downstream clients:** the current account/consent/transaction clients are stubs (`StubClients.kt`); real REST clients are a pending follow-up before production TPP traffic.
+- ⚠️ **Payment initiation and consent changes are not connected (#15016):** they answer `503` until they reach the real services. The bank does not yet enforce the RTS Art. 10 limits on transaction history (90 days without a new SCA).
 - ⚠️ **OpenAPI ↔ code drift:** header names and the server port differ between `openapi.yaml` and the resources (see [03 — API](./03-api.md)); reconcile before publishing the contract to TPPs.

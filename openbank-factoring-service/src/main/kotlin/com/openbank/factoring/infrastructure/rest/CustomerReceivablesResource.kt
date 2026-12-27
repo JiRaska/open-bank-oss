@@ -3,6 +3,8 @@ package com.openbank.factoring.infrastructure.rest
 
 import com.openbank.factoring.infrastructure.persistence.CustomerReceivablesQuery
 import com.openbank.factoring.infrastructure.security.FactoringAuthorize
+import com.openbank.libs.authz.CustomerContext
+import com.openbank.libs.authz.CustomerContextResolver
 import com.openbank.libs.authz.ServiceAccountIdentity
 import io.quarkus.security.Authenticated
 import io.quarkus.security.identity.SecurityIdentity
@@ -38,17 +40,19 @@ data class VerifiedSellerFacility(val facilityId: String, val sellerId: String) 
 @Produces(MediaType.APPLICATION_JSON)
 class CustomerReceivablesResource(
     private val identity: SecurityIdentity,
+    private val customers: CustomerContextResolver,
     private val authority: Instance<FactoringReadMandate>,
     private val query: CustomerReceivablesQuery,
 ) {
     @GET
     @FactoringAuthorize("factoring.customerReceivables")
     fun list(
-        @HeaderParam("X-Customer-Party-Id") parties: List<String>?,
+        @HeaderParam(CustomerContext.HEADER) parties: List<String>?,
         @HeaderParam("X-Factoring-Actor-Id") actors: List<String>?,
         @QueryParam("offset") offsets: List<String>?,
     ): Response {
-        val facility = verifiedScope(parties, actors)
+        val business = customers.scope(uuid(parties.orEmpty())).requireCustomer()
+        val facility = verifiedScope(business, actors)
         val offset = offsetOf(offsets)
         return Response.ok(query.page(facility.facilityId, facility.sellerId, offset))
             .header("Cache-Control", "private, no-store")
@@ -59,22 +63,22 @@ class CustomerReceivablesResource(
     @Path("/{id}/estimate")
     @FactoringAuthorize("factoring.customerReceivables")
     fun estimate(
-        @HeaderParam("X-Customer-Party-Id") parties: List<String>?,
+        @HeaderParam(CustomerContext.HEADER) parties: List<String>?,
         @HeaderParam("X-Factoring-Actor-Id") actors: List<String>?,
         @PathParam("id") id: String,
     ): Response {
-        val facility = verifiedScope(parties, actors)
+        val business = customers.scope(uuid(parties.orEmpty())).requireCustomer()
+        val facility = verifiedScope(business, actors)
         val estimate = query.estimate(facility.facilityId, facility.sellerId, id)
         val response = if (estimate == null) Response.status(Response.Status.NOT_FOUND) else Response.ok(estimate)
         return response.header("Cache-Control", "private, no-store").build()
     }
 
-    private fun verifiedScope(parties: List<String>?, actors: List<String>?): VerifiedSellerFacility {
+    private fun verifiedScope(business: UUID, actors: List<String>?): VerifiedSellerFacility {
         if (!ServiceAccountIdentity.isClient(identity, setOf("openbank-edge")) || !authority.isResolvable) {
             throw ForbiddenException()
         }
         val actor = uuid(actors.orEmpty())
-        val business = uuid(parties.orEmpty())
         return verifiedFacility(actor, business)
     }
 

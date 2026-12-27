@@ -102,7 +102,7 @@ Trust boundaries:
 |----|--------|-----------|---------------|
 | D-1 | Flood of requests to `/onboarding/start` (unauthenticated) | nginx rate-limit 20 req/s/IP (burst × 3). `/onboarding/start` creates a party per request — M2M token acquisition adds latency but not a bottleneck. | Medium — IP rate-limit alone insufficient against distributed attack |
 | D-2 | Slow-loris / large body attack | Quarkus HTTP body size limit (default 10 KB). nginx `client_max_body_size`. | Low |
-| D-3 | SCA challenge enumeration (guessing challenge UUIDs) | Challenge IDs are cryptographically random UUIDs (128-bit entropy). 403 on mismatch (sca-service checks device-party binding). | Low |
+| D-3 | SCA challenge enumeration (guessing challenge UUIDs) | Challenge IDs are cryptographically random UUIDs (128-bit entropy). A customer reads only their own challenge: customer-edge compares its `partyId` with the authenticated person and answers every other id with the same `404`. A decision is accepted only from a device enrolled to the challenge's person (sca-service). Tests: `OwnScaChallengeTest`. | Low |
 
 ### 3.6 Elevation of Privilege
 

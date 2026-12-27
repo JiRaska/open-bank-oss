@@ -1,0 +1,14 @@
+# The database Apicurio Registry 3.x stores its schemas in. The cluster bootstrap creates only
+# `registrydb`, which belongs to 2.x, so this one is declared for the operator to create.
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: apicurio-db-registrydb-v3
+  namespace: messaging
+spec:
+  cluster:
+    name: apicurio-db
+  name: registrydb_v3
+  owner: apicurio
+  ensure: present
+  databaseReclaimPolicy: retain

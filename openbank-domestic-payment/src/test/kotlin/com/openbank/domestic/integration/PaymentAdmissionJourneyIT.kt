@@ -221,6 +221,9 @@ class PaymentAdmissionJourneyIT {
     lateinit var rail: DomesticPaymentActivitiesImpl
 
     @Inject
+    lateinit var admission: PaymentAdmissionActivitiesImpl
+
+    @Inject
     @ConfigProperty(name = "kafka.bootstrap.servers")
     lateinit var bootstrapServers: String
 
@@ -1169,6 +1172,18 @@ class PaymentAdmissionJourneyIT {
             .contains(AdmissionStep.STANDING to UnavailableCause.BUDGET_EXCEEDED)
         assertThat(status(payment)).isEqualTo("RECEIVED")
         assertThat(outbox(payment)).isEmpty()
+    }
+
+    @Test
+    fun `the held event of a payment without a stored creator names it as unknown`() {
+        val payment = paymentWithoutRun("RECEIVED")
+        update("UPDATE domestic_payments SET creditor_name = 'REVIEW Holdings' WHERE payment_id = ?", payment)
+
+        onWorkerThread { admission.admit(payment, false) }
+
+        val event = heldEvents(payment).single().payload
+        assertThat(event.path("initiatedBy").asText()).isEqualTo("unknown")
+        assertThat(event.path("initiatorPersonId").isNull).isTrue()
     }
 
     @Test
