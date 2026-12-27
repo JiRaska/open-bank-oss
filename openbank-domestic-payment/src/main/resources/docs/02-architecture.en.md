@@ -195,7 +195,9 @@ psd2-service (#15016) is `ThirdParty`: it pays for a PSU from any account, becau
 bound in psd2-service, but only under keys `psd2-payment:<uuid>`. No other caller may use that prefix.
 The service records the verified client at creation. A matching key on an older row grants no
 access. Both lookup routes and idempotent retries require that recorded origin. The customer
-view conceals compliance holds.
+view conceals compliance holds. Additional staff roles do not extend the verified third-party
+client's scope. It cannot list payments, download confirmations, change status, view the approval
+queue or decide an approval. Customer submissions and releases require the verified customer edge.
 
 ## The delegated debit re-asks its authority at create time (ADR-0375 D1)
 
