@@ -107,11 +107,11 @@ class DomesticThirdPartyReadIT {
         dataSource.connection.use { connection ->
             connection.createStatement().executeUpdate(
                 """
-                INSERT INTO domestic_payments (payment_id, idempotency_key, status, debtor_account_id,
+                INSERT INTO domestic_payments (id, payment_id, idempotency_key, status, debtor_account_id,
                     debtor_account_number, debtor_bank_code, debtor_name, creditor_account_number,
                     creditor_bank_code, creditor_name, amount, currency, priority, transfer_scope,
                     end_to_end_id, reject_reason, reject_detail)
-                VALUES ('$id', '$key', '$status', '${UUID.randomUUID()}', '1234567899', '0800', 'Alice Example',
+                VALUES (nextval('domestic_payments_seq'), '$id', '$key', '$status', '${UUID.randomUUID()}', '1234567899', '0800', 'Alice Example',
                     '9876543211', '0100', 'Brno Utility', 100.00, 'CZK', 'STANDARD', 'EXTERNAL',
                     'E2E-$id', $reason, $detail)
                 """.trimIndent(),
