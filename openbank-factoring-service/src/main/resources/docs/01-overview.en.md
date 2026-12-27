@@ -16,6 +16,20 @@ The receivable changes only when its ledger journal exists. A refused journal bl
 
 Staff with `factoring:view` can open the admin workbench at `/factoring`. The service answers read requests for the portfolio overview, facilities, debtor limits, receivables, receipts, aging and dilution. A receivable page lists its events and accounting operations. These reads do not post journals or move money.
 
+## Customer reads
+
+The customer edge supplies the verified business in `X-Customer-Party-Id` and the person
+acting for it in `X-Factoring-Actor-Id`. The service checks the edge identity and resolves
+that pair to a seller and facility through an independent read mandate. Access stays
+closed until the bank provides this binding and enables the policy for the edge.
+
+`GET /api/v1/factoring/customer/receivables` matches both the invoice and its facility
+to the seller before sorting or paging. `GET /api/v1/factoring/customer/receivables/{id}/estimate`
+checks the same scope and uses the facility's current terms and remaining seller
+capacity. Only submitted, verified or approved invoices awaiting funding qualify for
+an illustration. The estimate leaves the shared debtor limit untouched. The seller
+receives the reserve only after the debtor pays in full.
+
 ## Not included
 
 Payments, bank statements, sanctions and company checks, and reading invoices with AI. The AI endpoint always abstains.
