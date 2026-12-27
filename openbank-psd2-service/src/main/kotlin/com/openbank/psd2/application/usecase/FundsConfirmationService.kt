@@ -33,7 +33,7 @@ class FundsConfirmationService(
     @Suppress("ThrowsCount") // each refusal is a different answer to the TPP
     override suspend fun fundsAvailable(query: ConfirmFundsQuery): Boolean {
         switch.requireOn()
-        if (query.amount.amount.signum() <= 0) throw Psd2RequestFormatException("The amount must be positive")
+        val amount = PaymentInstructions.amount(query.amount)
         val consent = consents.requireOwnConsent(query.consentId, query.tppId, clock)
         val account = accounts.findByIban(query.iban)
             ?.takeIf { it.open && it.partyId == consent.partyId && it.iban in consent.accountIbans }
@@ -45,11 +45,11 @@ class FundsConfirmationService(
             throw Psd2RequestFormatException("The amount must be in the currency of the account")
         }
 
-        // Recorded before the balance is read, and kept even if that fails.
-        val check = FundsCheck(UUID.fromString(consent.consentId), consent.granteeId, query.amount.amount)
-        val question = checks.ask(check) ?: throw AccessExceededException()
-        val covered = covers(account, query.amount.amount)
-        if (!checks.answer(question, check, covered)) throw AccessExceededException()
+        // Counted before the balance is read, and kept even if that fails.
+        val check = FundsCheck(UUID.fromString(consent.consentId), consent.granteeId, amount)
+        if (!checks.ask(check)) throw AccessExceededException()
+        val covered = covers(account, amount)
+        if (!checks.answer(check, covered)) throw AccessExceededException()
         return covered
     }
 

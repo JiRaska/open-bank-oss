@@ -220,6 +220,8 @@ quarkus:
     psd2:
       payment-sweep:
         every: "off"
+      funds-confirmation:
+        purge-every: "off"
     outbox:
       dispatch-enabled: false
   mp:
@@ -254,6 +256,8 @@ openbank:
       # Per consent in 24 hours (FundsCheckLimits): questions, and "no" to an ever smaller amount.
       max-questions: ${OPENBANK_PSD2_FUNDS_MAX_QUESTIONS:30}
       max-narrowing-refusals: ${OPENBANK_PSD2_FUNDS_MAX_NARROWING_REFUSALS:3}
+      # How often the counts and refused amounts of ended 24-hour windows are deleted.
+      purge-every: 1h
     # How often approved third-party payments are sent on without the TPP asking for their status.
     payment-sweep:
       every: 30s

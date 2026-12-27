@@ -33,6 +33,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.net.InetSocketAddress
+import java.time.Duration
+import java.time.Instant
 import java.util.Locale
 import java.util.UUID
 import javax.sql.DataSource
@@ -53,8 +55,11 @@ class ConsentLifecycleIT {
 
     /** Confirmation of funds is off by default; payment initiation stays at its default, off. */
     class Profile : QuarkusTestProfile {
-        override fun getConfigOverrides(): Map<String, String> =
-            mapOf("authz.enforce" to "false", "openbank.psd2.funds-confirmation.enabled" to "true")
+        override fun getConfigOverrides(): Map<String, String> = mapOf(
+            "authz.enforce" to "false",
+            "openbank.psd2.funds-confirmation.enabled" to "true",
+            "openbank.psd2.funds-confirmation.purge-every" to "1s",
+        )
     }
 
     @Inject
@@ -73,7 +78,7 @@ class ConsentLifecycleIT {
     fun fresh() {
         STATE.clear()
         execute("DELETE FROM consent_authorisation")
-        execute("DELETE FROM funds_check")
+        execute("DELETE FROM funds_check_window")
     }
 
     @Test
@@ -223,7 +228,7 @@ class ConsentLifecycleIT {
             .map { confirm(id, it).then().statusCode(429).extract().asString() }
         assertThat(answers.toSet()).hasSize(1)
 
-        execute("UPDATE funds_check SET asked_at = asked_at - INTERVAL '25 hours'")
+        execute("UPDATE funds_check_window SET window_start = window_start - INTERVAL '25 hours'")
         confirm(id, "1.00").then().statusCode(200)
     }
 
@@ -246,7 +251,7 @@ class ConsentLifecycleIT {
         val tooMany = confirm(asked, "1.00").then().statusCode(429)
             .body("tppMessages[0].code", equalTo("ACCESS_EXCEEDED")).extract().asString()
 
-        execute("DELETE FROM funds_check")
+        execute("DELETE FROM funds_check_window")
         listOf("400.00", "300.00", "200.00").forEach { confirm(asked, it).then().statusCode(200) }
         assertThat(confirm(asked, "1.00").then().statusCode(429).extract().asString()).isEqualTo(tooMany)
     }
@@ -255,23 +260,40 @@ class ConsentLifecycleIT {
     fun `simultaneous questions share both limits`(): Unit = runBlocking {
         val check = FundsCheck(UUID.randomUUID(), TPP, BigDecimal.ONE)
         val asked = (1..60).map { async(Dispatchers.IO) { checks.ask(check) } }.awaitAll()
-        assertThat(asked.filterNotNull()).hasSize(30)
-        assertThat(checks.ask(check.copy(consentId = UUID.randomUUID()))).isNotNull()
+        assertThat(asked.count { it }).isEqualTo(30)
+        assertThat(checks.ask(check.copy(consentId = UUID.randomUUID()))).isTrue()
 
         // Ten questions pass before any is answered; each "no" is smaller than the one before.
         val other = check.copy(consentId = UUID.randomUUID())
-        val open = (10 downTo 1).map { other.copy(amount = BigDecimal(it)) }.map { it to checks.ask(it)!! }
-        val given = open.map { (question, id) -> checks.answer(id, question, covered = false) }
+        val open = (10 downTo 1).map { other.copy(amount = BigDecimal(it)) }
+        assertThat(open.all { checks.ask(it) }).isTrue()
+        val given = open.map { checks.answer(it, covered = false) }
         assertThat(given).isEqualTo(List(3) { true } + List(7) { false })
-        assertThat(checks.answer(open.last().second, open.last().first, covered = true)).isFalse()
+        assertThat(checks.answer(open.last(), covered = true)).isFalse()
 
         // The same, answered at once: never more than three of them count as smaller than all before.
         val third = check.copy(consentId = UUID.randomUUID())
-        val pending = (10 downTo 1).map { third.copy(amount = BigDecimal(it)) }.map { it to checks.ask(it)!! }
-        pending.map { (question, id) ->
-            async(Dispatchers.IO) { checks.answer(id, question, covered = false) }
-        }.awaitAll()
-        assertThat(narrowing(third.consentId)).isBetween(1, 3)
+        val pending = (10 downTo 1).map { third.copy(amount = BigDecimal(it)) }.onEach { checks.ask(it) }
+        pending.map { async(Dispatchers.IO) { checks.answer(it, covered = false) } }.awaitAll()
+        assertThat(number("SELECT narrowing_refusals FROM funds_check_window WHERE consent_id = '${third.consentId}'"))
+            .isBetween(1, 3)
+    }
+
+    @Test
+    fun `an amount is gone after its window, and the access stays on record`() {
+        val id = fundsConsent()
+        confirm(id, "300.00").then().statusCode(200).body("fundsAvailable", equalTo(false))
+        val window = "SELECT count(*) FROM funds_check_window WHERE consent_id = '$id'"
+        assertThat(number(window)).isEqualTo(1)
+
+        // The scheduled job deletes it, not a further question.
+        execute("UPDATE funds_check_window SET window_start = window_start - INTERVAL '25 hours'")
+        val deadline = Instant.now() + Duration.ofSeconds(30)
+        while (number(window) != 0 && Instant.now() < deadline) Thread.sleep(200)
+
+        assertThat(number(window)).isZero()
+        val accesses = "SELECT count(*) FROM ais_access WHERE consent_id = '$id' AND resource = 'funds'"
+        assertThat(number(accesses)).isEqualTo(1)
     }
 
     private fun fundsConsent(): String {
@@ -286,10 +308,9 @@ class ConsentLifecycleIT {
     private fun limitReached(limit: String): Double =
         registry.get("openbank.psd2.funds.confirmation.limit.reached").tag("limit", limit).counter().count()
 
-    private fun narrowing(consentId: UUID): Int = dataSource.connection.use { connection ->
-        connection.prepareStatement("SELECT count(*) FROM funds_check WHERE consent_id = ? AND narrowing").use {
-            it.setObject(1, consentId)
-            it.executeQuery().use { rows ->
+    private fun number(sql: String): Int = dataSource.connection.use { connection ->
+        connection.createStatement().use { statement ->
+            statement.executeQuery(sql).use { rows ->
                 rows.next()
                 rows.getInt(1)
             }

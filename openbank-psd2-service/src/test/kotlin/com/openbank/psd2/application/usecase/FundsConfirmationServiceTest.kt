@@ -58,8 +58,8 @@ class FundsConfirmationServiceTest {
         coEvery { accounts.findByIban(IBAN) } returns account
         coEvery { accounts.getBalances(account.id) } returns
             listOf(balance("interimBooked", "900.00"), balance("interimAvailable", "100.00"))
-        coEvery { checks.ask(any()) } returns UUID.randomUUID()
-        coEvery { checks.answer(any(), any(), any()) } returns true
+        coEvery { checks.ask(any()) } returns true
+        coEvery { checks.answer(any(), any()) } returns true
     }
 
     @Test
@@ -89,7 +89,7 @@ class FundsConfirmationServiceTest {
         coEvery { accounts.findByIban(IBAN) } returns account.copy(debitable = false)
 
         assertThat(ask("1.00")).isFalse()
-        coVerify(exactly = 1) { checks.answer(any(), any(), false) }
+        coVerify(exactly = 1) { checks.answer(any(), false) }
         coVerify(exactly = 0) { accounts.getBalances(any()) }
     }
 
@@ -120,7 +120,7 @@ class FundsConfirmationServiceTest {
 
     @Test
     fun `past a limit the balance is not read`() {
-        coEvery { checks.ask(any()) } returns null
+        coEvery { checks.ask(any()) } returns false
 
         assertThatThrownBy { ask("1.00") }.isInstanceOf(AccessExceededException::class.java)
         coVerify(exactly = 0) { accounts.getBalances(any()) }
@@ -128,7 +128,7 @@ class FundsConfirmationServiceTest {
 
     @Test
     fun `a limit reached meanwhile withholds yes and no alike`() {
-        coEvery { checks.answer(any(), any(), any()) } returns false
+        coEvery { checks.answer(any(), any()) } returns false
 
         listOf("1.00", "100.01").forEach {
             assertThatThrownBy { ask(it) }.isInstanceOf(AccessExceededException::class.java)
@@ -145,9 +145,13 @@ class FundsConfirmationServiceTest {
     }
 
     @Test
-    fun `another currency and an amount of zero are refused`() {
+    fun `another currency and an amount that is no money are refused`() {
         assertThatThrownBy { ask("1.00", currency = "EUR") }.isInstanceOf(Psd2RequestFormatException::class.java)
-        assertThatThrownBy { ask("0") }.isInstanceOf(Psd2RequestFormatException::class.java)
+        listOf("0", "-1.00", "1.001", "1E+200000", "1E-200000", "1000000000000000").forEach { amount ->
+            assertThatThrownBy { ask(amount) }.describedAs(amount).isInstanceOf(Psd2RequestFormatException::class.java)
+        }
+        coVerify(exactly = 0) { checks.ask(any()) }
+        listOf("1.10", "1.1000").forEach { assertThat(ask(it)).describedAs(it).isTrue() }
     }
 
     private fun assertRefused(tpp: String = TPP, iban: String = IBAN) {

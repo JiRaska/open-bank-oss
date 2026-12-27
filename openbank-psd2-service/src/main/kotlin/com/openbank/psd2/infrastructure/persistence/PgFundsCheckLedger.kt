@@ -18,7 +18,6 @@ import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
 import org.jboss.logging.Logger
 import java.math.BigDecimal
-import java.util.UUID
 
 /**
  * [FundsCheckLedger] on PostgreSQL. The window is measured on the DATABASE clock, as for AIS. `@Startup`, so
@@ -32,48 +31,66 @@ class PgFundsCheckLedger(private val pool: PgPool, private val limits: FundsChec
     private val questionsReached = reached(registry, "questions")
     private val refusalsReached = reached(registry, "refusals")
 
-    override suspend fun ask(check: FundsCheck): UUID? {
-        val id = Ids.newId()
+    override suspend fun ask(check: FundsCheck): Boolean {
         val step = locked(check) { connection, window ->
             if (window.questions >= limits.questions || window.narrowing >= limits.narrowingRefusals) {
                 done(Step(allowed = false))
             } else {
-                connection.preparedQuery(ASK).execute(Tuple.of(id, check.consentId, check.tppId, check.amount))
-                    .map { Step(allowed = true, last = window.questions + 1 == limits.questions) }
+                val asked = window.copy(questions = window.questions + 1)
+                write(connection, check, asked)
+                    .chain { _ ->
+                        connection.preparedQuery(ACCESS).execute(Tuple.of(Ids.newId(), check.consentId, check.tppId))
+                    }
+                    .map { Step(allowed = true, last = asked.questions == limits.questions) }
             }
         }
         if (step.last) report(questionsReached, "questions", check)
-        return id.takeIf { step.allowed }
+        return step.allowed
     }
 
-    override suspend fun answer(question: UUID, check: FundsCheck, covered: Boolean): Boolean {
+    override suspend fun answer(check: FundsCheck, covered: Boolean): Boolean {
         val step = locked(check) { connection, window ->
             if (window.narrowing >= limits.narrowingRefusals) {
                 // A "yes" is withheld too: answering only one of the two would tell them apart.
                 done(Step(allowed = false))
+            } else if (covered || (window.lowestRefused != null && check.amount >= window.lowestRefused)) {
+                done(Step(allowed = true))
             } else {
-                val narrowing = !covered && (window.lowestRefused == null || check.amount < window.lowestRefused)
-                connection.preparedQuery(ANSWER).execute(Tuple.of(question, covered, narrowing))
-                    .map { Step(allowed = true, last = narrowing && window.narrowing + 1 == limits.narrowingRefusals) }
+                val refused = window.copy(narrowing = window.narrowing + 1, lowestRefused = check.amount)
+                write(connection, check, refused)
+                    .map { Step(allowed = true, last = refused.narrowing == limits.narrowingRefusals) }
             }
         }
         if (step.last) report(refusalsReached, "refusals", check)
         return step.allowed
     }
 
-    /** Runs [work] with the last 24 hours of this consent, one request at a time. */
+    /** Deletes the windows that are over, for all consents. */
+    suspend fun purge(): Int = pool.query(PURGE).execute().awaitSuspending().rowCount()
+
+    /** Runs [work] with the current window of this consent, one request at a time. */
     private suspend fun locked(check: FundsCheck, work: (SqlConnection, Window) -> Uni<Step>): Step =
         pool.withTransaction { connection ->
-            // Two statements, so the window holds every row written before the lock was granted.
+            // Two statements, so the window is read after the lock was granted.
             connection.preparedQuery(LOCK).execute(Tuple.of("funds|${check.consentId}"))
                 .chain { _ -> connection.preparedQuery(WINDOW).execute(Tuple.of(check.consentId)) }
                 .map { rows ->
-                    rows.first().let {
-                        Window(it.getInteger("questions"), it.getInteger("narrowing"), it.getBigDecimal("lowest"))
-                    }
+                    rows.firstOrNull()?.let {
+                        Window(
+                            isNew = false,
+                            questions = it.getInteger("questions"),
+                            narrowing = it.getInteger("narrowing_refusals"),
+                            lowestRefused = it.getBigDecimal("lowest_refused"),
+                        )
+                    } ?: Window()
                 }
                 .chain { window -> work(connection, window) }
         }.awaitSuspending()
+
+    private fun write(connection: SqlConnection, check: FundsCheck, window: Window) =
+        connection.preparedQuery(WRITE).execute(
+            Tuple.of(check.consentId, window.questions, window.narrowing, window.lowestRefused, window.isNew),
+        )
 
     private fun done(step: Step): Uni<Step> = Uni.createFrom().item(step)
 
@@ -86,7 +103,12 @@ class PgFundsCheckLedger(private val pool: PgPool, private val limits: FundsChec
     private fun reached(registry: MeterRegistry, limit: String): Counter =
         Counter.builder("openbank.psd2.funds.confirmation.limit.reached").tag("limit", limit).register(registry)
 
-    private data class Window(val questions: Int, val narrowing: Int, val lowestRefused: BigDecimal?)
+    private data class Window(
+        val isNew: Boolean = true,
+        val questions: Int = 0,
+        val narrowing: Int = 0,
+        val lowestRefused: BigDecimal? = null,
+    )
 
     private data class Step(val allowed: Boolean, val last: Boolean = false)
 
@@ -96,18 +118,28 @@ class PgFundsCheckLedger(private val pool: PgPool, private val limits: FundsChec
         const val LOCK = "SELECT 1 FROM pg_advisory_xact_lock(hashtextextended($1, 0))"
 
         const val WINDOW = """
-            SELECT count(*)::integer AS questions,
-                   (count(*) FILTER (WHERE narrowing))::integer AS narrowing,
-                   min(amount) FILTER (WHERE NOT covered) AS lowest
-            FROM funds_check
-            WHERE consent_id = $1 AND asked_at > clock_timestamp() - INTERVAL '24 hours'
+            SELECT questions, narrowing_refusals, lowest_refused FROM funds_check_window
+            WHERE consent_id = $1 AND window_start > clock_timestamp() - INTERVAL '24 hours'
         """
 
-        const val ASK = """
-            INSERT INTO funds_check (id, consent_id, tpp_id, amount, asked_at)
-            VALUES ($1, $2, $3, $4, clock_timestamp())
+        // $5: the window before is over or there was none, so this one starts now.
+        const val WRITE = """
+            INSERT INTO funds_check_window AS w
+                (consent_id, window_start, questions, narrowing_refusals, lowest_refused)
+            VALUES ($1, clock_timestamp(), $2, $3, $4)
+            ON CONFLICT (consent_id) DO UPDATE SET
+                window_start = CASE WHEN $5::boolean THEN EXCLUDED.window_start ELSE w.window_start END,
+                questions = EXCLUDED.questions,
+                narrowing_refusals = EXCLUDED.narrowing_refusals,
+                lowest_refused = EXCLUDED.lowest_refused
         """
 
-        const val ANSWER = "UPDATE funds_check SET covered = $2, narrowing = $3 WHERE id = $1"
+        const val ACCESS = """
+            INSERT INTO ais_access (id, consent_id, tpp_id, resource, psu_present, accessed_at)
+            VALUES ($1, $2, $3, 'funds', FALSE, clock_timestamp())
+        """
+
+        const val PURGE =
+            "DELETE FROM funds_check_window WHERE window_start <= clock_timestamp() - INTERVAL '24 hours'"
     }
 }

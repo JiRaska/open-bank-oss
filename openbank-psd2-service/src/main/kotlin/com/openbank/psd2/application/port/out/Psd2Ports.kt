@@ -114,19 +114,19 @@ data class AisAccess(val consentId: UUID, val tppId: String, val resource: Strin
 data class FundsCheck(val consentId: UUID, val tppId: String, val amount: BigDecimal)
 
 /**
- * Durable record of the questions about funds, and their limits per consent in 24 hours: a number of
- * questions, and a number of times "no" is said to a smaller amount than before. Both are counted and
- * recorded in one atomic step.
+ * The limits on questions about funds, per consent in 24 hours from its first question: a number of questions,
+ * and a number of times "no" is said to a smaller amount than before. Each check and its count are one atomic
+ * step. The amounts and answers are not kept; who asked and when is recorded like any other access.
  */
 interface FundsCheckLedger {
-    /** Records the question before the balance is read. `null`: a limit is reached, do not read it. */
-    suspend fun ask(check: FundsCheck): UUID?
+    /** Counts the question before the balance is read. `false`: a limit is reached, do not read it. */
+    suspend fun ask(check: FundsCheck): Boolean
 
     /**
-     * Records the answer before it is given. `false`: a limit was reached meanwhile, so give neither
+     * Counts the answer before it is given. `false`: a limit was reached meanwhile, so give neither
      * "yes" nor "no".
      */
-    suspend fun answer(question: UUID, check: FundsCheck, covered: Boolean): Boolean
+    suspend fun answer(check: FundsCheck, covered: Boolean): Boolean
 }
 
 /** What a transaction-list cursor is bound to: it opens for exactly this consent, TPP and account. */
