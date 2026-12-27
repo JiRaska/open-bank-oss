@@ -29,8 +29,10 @@ import javax.sql.DataSource
 
 /** Flag ON with second-person approval (the default when the flag is on). */
 class ElevationApprovalProfile : QuarkusTestProfile {
+    override fun getEnabledAlternatives(): Set<Class<*>> = setOf(LegalElevationTestPdp::class.java)
     override fun getConfigOverrides() = mapOf(
         "openbank.authz.admin-elevation.enabled" to "true",
+        "authz.enforce" to "true",
         "openbank.deployment-environment" to "sandbox",
     )
 }
