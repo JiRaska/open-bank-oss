@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: Apache-2.0
+# Approval-claim reconciliation alerts (#19318).
+#
+# ApprovalClaimReconciliation (postgres approval-store variant only; the default Redis image
+# compiles the bean out) runs the read-only query
+# openbank-domestic-payment/src/main/resources/db/reconciliation/approval-claims-without-status-change.sql
+# on a schedule (cron default every 5m) and sets openbank_domestic_approval_unreconciled_claims
+# to the row count each tick. Each row is a consumed four-eyes claim with no status change behind
+# it — a crash between the two transactions, or a handler refusal, spent the approval without an
+# effect. Nothing retries it: only an operator (maker resubmits under a NEW approval) closes it,
+# so the alert is the whole detective control and this file is what makes it page.
+#
+# Loaded by the payments ArgoCD Application (apps/payments.yaml tracks the whole
+# components/payments directory) and unwrapped per-CR into the promtool runner by the
+# `prometheus-rules*.yaml` glob in openbank-infra/tests/promtool/run.sh — the same wiring as the
+# #13623 unsettled rules. Behavioural tests: openbank-infra/tests/promtool/
+# approval_reconciliation_alerts_test.yaml.
+#
+# Value at t=0 on a cold pod (KQ-22), re-derived rather than asserted in prose:
+#  - findings gauge: registered in the bean's init and initialised to AtomicInteger(0), so the
+#    first scrape reads 0 — `> 0` is false and the rule is silent from boot until a tick finds
+#    a row. `for: 10m` on top is noise control, not boot protection.
+#  - when the bean is not in the build (Redis default) or enabled=false, NOTHING registers: the
+#    series is absent, the comparison matches nothing, silent — the honest reading for a
+#    variant where this check does not run. Gauge loss in the postgres variant is watched by
+#    the companion below; a registered-but-stopped run is watched by the fleet
+#    WorkflowLivenessStale (expected interval 5m, boot-seeded age — see the liveness file).
+#  - severity is warning, never critical (ADR-0237 point 3, review focus): a lost claim is an
+#    integrity finding to work that day, not a live outage page.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: openbank-domestic-payment-approval-reconciliation-alerts
+  namespace: payments
+  labels:
+    app.kubernetes.io/part-of: openbank
+    app.kubernetes.io/name: domestic-payment
+spec:
+  groups:
+    - name: openbank.domestic-payment.approval-reconciliation
+      rules:
+        - alert: DomesticApprovalClaimsUnreconciled
+          # max by (namespace, service): every replica runs its own tick over the same table,
+          # one finding must page once (the OutboxSentRetentionCapReached shape). for: 10m is
+          # two schedule intervals — a real row persists across ticks until the operator acts,
+          # so the window only outlives a rollout, during which old and new pods both publish.
+          expr: |
+            max by (namespace, service) (openbank_domestic_approval_unreconciled_claims) > 0
+          for: 10m
+          labels:
+            severity: warning
+            service: domestic-payment
+          annotations:
+            absence: "covered-by:DomesticApprovalReconciliationGaugeAbsent"
+            summary: "domestic-payment has {{ $value }} consumed approval claim(s) with no status change behind them"
+            description: "The scheduled reconciliation found {{ $value }} EXECUTED four-eyes claim(s) older than the query's 5-minute recency window with no status-change outbox row naming them: the approval was spent without an effect and nothing retries it. Find each payment, compare next_status_change_at with summary, and have the maker resubmit under a NEW approval. Never re-execute the spent one. Coverage ends with outbox retention - see the runbook."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#domestic-approval-claims-unreconciled"
+        # Absence companion, the #18145 pattern used by the unsettled rules: the finding alert
+        # compares a gauge, so a gauge that stops existing leaves it silently blind. Gated on the
+        # workflow's own liveness series — both are registered together in the bean's init, so
+        # liveness-present + gauge-absent is a rename/drift, while the Redis default image
+        # (neither series) stays quiet by design.
+        - alert: DomesticApprovalReconciliationGaugeAbsent
+          expr: |
+            (absent(openbank_domestic_approval_unreconciled_claims) and on() (count(openbank_workflow_last_success_age_seconds{workflow="domestic-approval-reconciliation"}) > 0))
+          for: 15m
+          labels:
+            severity: warning
+            service: domestic-payment
+          annotations:
+            summary: "domestic-payment reports approval-reconciliation liveness but not the findings gauge: claim alerts are blind"
+            description: "The reconciliation workflow is registered (openbank_workflow_last_success_age_seconds{workflow=\"domestic-approval-reconciliation\"} exists) but openbank_domestic_approval_unreconciled_claims is missing (renamed, or the gauge dropped while liveness stayed), so DomesticApprovalClaimsUnreconciled cannot fire. Compare the gauge name in ApprovalClaimReconciliation with the alert expression."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#domestic-approval-claims-unreconciled"

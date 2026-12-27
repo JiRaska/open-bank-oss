@@ -107,20 +107,13 @@ abstract class AbstractPanacheOutboxRepository<E : PanacheOutboxEntity> : Outbox
 
     override suspend fun countProcessable(): Long = inTransaction { s ->
         s.createNativeQuery(OutboxSql.countProcessable(shape), java.lang.Long::class.java)
-            .setParameter("pending", OutboxStatus.PENDING.name)
-            .setParameter("failed", OutboxStatus.FAILED.name)
+            .bindInFlight()
             .singleResult
     }.map { it.toLong() }.awaitSuspending()
 
     override suspend fun oldestProcessableAge(now: Instant): Duration? = inTransaction { s ->
         s.createNativeQuery(OutboxSql.oldestProcessable(shape), Instant::class.java)
-            .let { q ->
-                q.setParameter("pending", OutboxStatus.PENDING.name)
-                    .setParameter("failed", OutboxStatus.FAILED.name)
-                    .setParameter("dispatching", OutboxStatus.DISPATCHING.name)
-                    .setParameter("stale", now.minus(DEFAULT_STALE_AFTER))
-                    .setParameter("now", now)
-            }
+            .bindInFlight()
             .singleResultOrNull
     }.map { oldest -> oldest?.let { Duration.between(it, now).coerceAtLeast(Duration.ZERO) } }.awaitSuspending()
 
@@ -140,10 +133,10 @@ abstract class AbstractPanacheOutboxRepository<E : PanacheOutboxEntity> : Outbox
     /**
      * D4: lock the row, read its attempt count, decide FAILED-with-schedule or DEAD in Kotlin
      * ([OutboxFailurePolicy] + [OutboxBackoff], one source of truth for both), write it back.
-     * Returns the status actually persisted, as the port requires (#5128 finding 3).
+     * Returns the status actually persisted, or null when the row is already SENT, DEAD or gone.
      */
-    override suspend fun markFailed(eventId: UUID, error: String, failedAt: Instant): OutboxStatus =
-        recordFailure(eventId, error, failedAt, claimToken = null) ?: OutboxStatus.FAILED
+    override suspend fun markFailed(eventId: UUID, error: String, failedAt: Instant): OutboxStatus? =
+        recordFailure(eventId, error, failedAt, claimToken = null)
 
     protected suspend fun recordFailure(
         eventId: UUID,
@@ -157,6 +150,7 @@ abstract class AbstractPanacheOutboxRepository<E : PanacheOutboxEntity> : Outbox
             OutboxClaimFenceSql.lockForFailure(shape)
         }
         s.createNativeQuery(lockSql, java.lang.Integer::class.java)
+            .let { if (claimToken == null) it.bindInFlight() else it }
             .bindFailureOwner(eventId, claimToken)
             .singleResultOrNull
             .chain { current: java.lang.Integer? ->
@@ -220,7 +214,7 @@ abstract class AbstractPanacheOutboxRepository<E : PanacheOutboxEntity> : Outbox
     companion object {
         private val log: Logger = Logger.getLogger(AbstractPanacheOutboxRepository::class.java)
 
-        /** The port's `claimProcessable` default, reused by the peek/age reads for "is this DISPATCHING row stale". */
+        /** The port's `claimProcessable` default, reused by the peek read for "is this DISPATCHING row stale". */
         val DEFAULT_STALE_AFTER: Duration = Duration.ofMinutes(2)
 
         private const val LOG_ERROR_LEN = 200
@@ -299,11 +293,14 @@ private fun <T> inTransaction(block: (Mutiny.Session) -> Uni<T>): Uni<T> =
 
 /** Binds the parameters of [OutboxSql.eligible]: the three in-flight statuses, `:stale` and `:now`. */
 private fun <E> Mutiny.SelectionQuery<E>.bindEligibility(now: Instant, stale: Instant): Mutiny.SelectionQuery<E> =
+    bindInFlight()
+        .setParameter("stale", stale)
+        .setParameter("now", now)
+
+private fun <E> Mutiny.SelectionQuery<E>.bindInFlight(): Mutiny.SelectionQuery<E> =
     setParameter("pending", OutboxStatus.PENDING.name)
         .setParameter("failed", OutboxStatus.FAILED.name)
         .setParameter("dispatching", OutboxStatus.DISPATCHING.name)
-        .setParameter("stale", stale)
-        .setParameter("now", now)
 
 private fun <Q : Mutiny.AbstractQuery> Q.bindFailureOwner(eventId: UUID, claimToken: UUID?): Q = apply {
     setParameter("eventId", eventId)

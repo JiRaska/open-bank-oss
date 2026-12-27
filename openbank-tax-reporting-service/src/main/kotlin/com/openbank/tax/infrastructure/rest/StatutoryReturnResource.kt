@@ -9,7 +9,6 @@ import com.openbank.libs.security.Roles
 import com.openbank.tax.application.port.out.ReturnDataPort
 import com.openbank.tax.application.port.out.ReturnDataUnavailableException
 import com.openbank.tax.application.port.out.ReturnWireRendererPort
-import com.openbank.tax.application.usecase.ReturnBreach
 import com.openbank.tax.application.usecase.StatutoryReturnHistoryService
 import com.openbank.tax.application.usecase.StatutoryReturnNotFoundException
 import com.openbank.tax.application.usecase.StatutoryReturnService
@@ -83,15 +82,6 @@ class StatutoryReturnResource(
     @Authorize(action = "tax.statutory-return.inspect")
     @Operation(summary = "The jurisdiction return catalogues this deployment reports under")
     fun catalogues(): Response = Response.ok(service.catalogues().map { it.toResponse() }).build()
-
-    @GET
-    @Path("/breaches")
-    @RolesAllowed(Roles.API, Roles.AUDITOR, Roles.VIEWER, Roles.OPERATOR, Roles.ADMIN)
-    @Authorize(action = "tax.statutory-return.inspect")
-    @Operation(
-        summary = "Returns past their statutory deadline without a submitted revision, including never-assembled ones",
-    )
-    suspend fun breaches(): Response = Response.ok(service.breaches().map { it.toResponse() }).build()
 
     @GET
     @Path("/capability")
@@ -250,15 +240,6 @@ data class ReturnCatalogueResponse(
     val returns: List<ReturnDefinitionResponse>,
 )
 
-data class ReturnBreachResponse(
-    val catalogueId: String,
-    val returnCode: String,
-    val entityId: String,
-    val period: String,
-    val dueDate: String,
-    val kind: String,
-)
-
 internal fun StatutoryReturn.toResponse() = StatutoryReturnResponse(
     id = id,
     catalogueId = catalogueId,
@@ -305,9 +286,6 @@ private fun ReturnCatalogue.toResponse() = ReturnCatalogueResponse(
         )
     },
 )
-
-private fun ReturnBreach.toResponse() =
-    ReturnBreachResponse(catalogueId, returnCode, entityId, period, dueDate.toString(), kind.name)
 
 @Provider
 class StatutoryReturnNotFoundExceptionMapper : ExceptionMapper<StatutoryReturnNotFoundException> {

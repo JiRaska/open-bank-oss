@@ -92,6 +92,43 @@ class DisputeEntity : PanacheEntityBase() {
     @Column(name = "remediation_amount", precision = 20, scale = 4)
     var remediationAmount: BigDecimal? = null
 
+    @Column(name = "refund_status")
+    var refundStatus: String? = null
+
+    @Column(name = "refund_due_date")
+    var refundDueDate: LocalDate? = null
+
+    @Column(name = "refund_decided_by")
+    var refundDecidedBy: String? = null
+
+    @Column(name = "refund_approved_by")
+    var refundApprovedBy: String? = null
+
+    @Column(name = "refund_transaction_id", columnDefinition = "uuid")
+    var refundTransactionId: UUID? = null
+
+    @Column(name = "refund_reason")
+    var refundReason: String? = null
+
+    @Column(name = "refund_attempt", nullable = false)
+    var refundAttempt: Int = 0
+
+    @Column(name = "refund_manual_reference")
+    var refundManualReference: String? = null
+
+    @Column(name = "refund_manual_recorded_by")
+    var refundManualRecordedBy: String? = null
+
+    @Column(name = "refund_manual_confirmed_by")
+    var refundManualConfirmedBy: String? = null
+
+    @Column(name = "refund_revision", nullable = false)
+    var refundRevision: Int = 0
+
+    /** JSON array of names, null when empty. */
+    @Column(name = "refund_changed_by", columnDefinition = "TEXT")
+    var refundChangedBy: String? = null
+
     @Column(name = "created_at")
     var createdAt: OffsetDateTime = OffsetDateTime.MIN
 

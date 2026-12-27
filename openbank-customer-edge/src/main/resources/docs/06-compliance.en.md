@@ -96,11 +96,10 @@ sequenceDiagram
 
 ## Known gaps / follow-ups
 
-- ⚠️ **`getChallenge` not ownership-checked at the edge** — opaque challenge id, response carries no sensitive data beyond status/method/expires; tracked in the threat model.
 - ⚠️ **OPA sidecar** — ownership for account/balance reads currently relies on upstream scoping by `X-Customer-Party-Id` plus the edge guard; full OPA enforcement is an ADR-0034 fleet-sweep follow-up (ADR-0065 §3).
 - ⚠️ **Onboarding abuse hardening** — proof-of-work / email-verification gate on the anonymous `POST /onboarding/start` is an ADR-0069 Phase 2 follow-up; per-IP ingress rate limiting is the current first line of defence.
 - ⚠️ **Keycloak user self-creation** — Phase 1 creates the KC user via an operator/seed step; auto-creation from `POST /onboarding/start` is ADR-0069 Phase 2.
 
 ## Threat model
 
-The edge is **not** money-path, so the 2-approval + mandatory threat-model gate (`rules.yaml`) does not bind it. Given its position as the internet-facing trust boundary, a threat model under `docs/threat-models/` is nonetheless recommended; the source already references one for the `getChallenge` and OPA follow-ups.
+The edge is **not** money-path, so the 2-approval + mandatory threat-model gate (`rules.yaml`) does not bind it. Given its position as the internet-facing trust boundary, a threat model under `docs/threat-models/` is nonetheless recommended; the source already references one for the OPA follow-up.

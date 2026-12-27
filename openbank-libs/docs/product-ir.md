@@ -15,7 +15,13 @@ the pinned-revision loader (below) and the `openbank-products` content module.
 - `IrJson` is the strict JSON reader beneath the parser. A `\u` escape must be
   followed by exactly four hex digits (`[0-9a-fA-F]`); a signed (`\u+041`,
   `\u-001`) or non-hex (`\u00G1`) escape is rejected with `invalid \u escape`
-  rather than decoded.
+  rather than decoded. A number may be at most 64 characters long, with at most 18
+  integer digits and a scale of at most 32; the parser holds decimal strings and
+  `fromTree` input to the same magnitude bound. Portfolio fixtures follow it too,
+  and an account `id` or instruction `type`, when present, must be a string.
+- The published schemas are immutable per `irVersion` (ADR-0352 §1), so they do
+  not state the number bounds: the parser, for v1 and v2, accepts fewer documents
+  than its schema does. No committed IR document is affected.
 - `ProductIrCanonical` writes the canonical form: `CanonicalJson` key order, no
   whitespace, fixed-scale decimal strings, null members dropped.
   `revisionHash` is the SHA-256 of those bytes.
@@ -127,12 +133,20 @@ what the legacy code decided.
 | `openbank_product_shadow_inputs_total` | inputs queued, counted after the authoritative transaction commits |
 | `openbank_product_shadow_compared_total` | inputs where the IR result was compared with the authoritative one |
 | `openbank_product_shadow_diverged_total` | comparisons that disagreed |
+| `openbank_product_shadow_last_diverged_timestamp_seconds{consumer,product,rule_id}` | Unix timestamp of the most recent disagreement reported by this process for the given consumer, product and rule. The first disagreement creates the series and subsequent agreements leave it alone. |
 | `openbank_product_shadow_not_comparable_total{reason}` | inputs that could not be compared. The `reason` is one value of the closed `ShadowNotComparable` set: no IR, revision unavailable, verification disabled, verification failed, verifier unavailable, rule unmapped, required input unknown, IR evaluation failed, or IR fact unsupported (the revision reads a fact the consumer has no read port for, so its `ir` decision mode would refuse it). A consumer calls `ProductShadowRecorder.registerEagerly(...)` for any reason an alert reads, so that reason's series exists at 0 before its first occurrence |
 
 Inputs arriving while `compared` stays flat is the "shadow compared nothing" state. An
 all-not-comparable shadow reads as quiet, not as broken, so it gets its own alert
 (`ProductShadowComparedNothing`), alongside `ProductShadowStalled` and
 `ProductShadowDiverged`. billing-service is the first consumer.
+
+`ProductShadowDiverged` alerts on a counter increase or a recorded disagreement in
+the last hour. The timestamp detects the first disagreement even when the first
+Prometheus scrape already sees a nonzero counter. A sampled disagreement stays
+visible for the remainder of that hour after the reporting process restarts.
+When the timestamp series is absent, use comparison volume and the
+not-comparable reasons to establish whether the shadow has meaningful evidence.
 
 ## Authoring surfaces and the toolkit (phase 5a)
 
@@ -333,7 +347,7 @@ them and does not assert zero:
 
 ## IR v2 (#14210)
 
-`irVersion: 2` is v1 plus three opt-in constructs, with its own immutable schema
+`irVersion: 2` is v1 plus opt-in constructs, with its own immutable schema
 `product-ir/v2.schema.json`. `IrVersion.SUPPORTED` is `{1, 2}`: the at-most-two
 the `product-ir-version-lifecycle` gate allows. v1 is unchanged. A v1 document
 that names a v2 key is rejected as an unknown key. The v1 canonical form writes
@@ -347,6 +361,26 @@ revision yet.
 | `interest.capitalisationRounding` | `HALF_UP` \| `DOWN` (`HALF_UP`) | `HALF_UP` rounds the accrued interest under `postingRounding`, as v1 does. `DOWN` posts only whole accrued minor units, so posted <= accrued and the carried remainder is never negative |
 | `interest.finalResidue` | `CARRY` \| `WRITE_OFF` (`CARRY`) | Applies only to the final capitalisation: `MATURE` with `CAPITALISE` or `PAY_OUT` (a `ROLL_OVER` is not final), or `CAPITALISE_INTEREST` on `onClose`. `WRITE_OFF` posts the residue `r = accrued - posted` as `ACCRUED_INTEREST_PAYABLE` against `INTEREST_EXPENSE`: debit the liability when `r > 0`, credit it when `r < 0`. Accrued interest ends at exactly 0, also when nothing could be posted. A pay-out pays the posted interest, never the residue |
 | `fees[].floor` | amount >= 0 (absent) | `CHARGE_FEE` posts `min(amount, max(balance - floor, 0))`. A non-zero uncollected part is emitted as `Notify` with template `product.fee.uncollected` and variables `feeCode`, `charged`, `uncollected` (scale-free decimal strings), so it is never dropped silently. Absent: the fee posts in full, as v1 |
+
+**Loan repayments (#20317).** Added to v2 before any v2 revision was published, so no signed
+document changed meaning. A v2 document without the section keeps its canonical bytes and hash.
+`repayment.allocationOrder` lists `FEES`, `PENALTY`, `INTEREST` and `PRINCIPAL` (1 to 4, each
+once): the ADR-0264 vocabulary. `ALLOCATE_REPAYMENT` on `prePosting` walks that order over
+`ProductState.loanDue` and emits one balanced `Post`: debit `SETTLEMENT`, credit the matching
+`LOAN_*_RECEIVABLE` per settled component.
+
+- `loanDue` holds only what is already due, before the repayment. Early settlement is a separate flow.
+- Money beyond the listed due components is a `Reject` with `REPAYMENT_EXCEEDS_DUE`. This includes a
+  debt on a component the order leaves out.
+- Missing `loanDue` fails the evaluation. It never lets a repayment through unallocated. All four
+  components must be stated; a fixture that omits or misspells one is refused.
+- Amounts must be at the currency's minor-unit scale. The interpreter posts them as given.
+- An outgoing posting is not a repayment and produces nothing.
+- The parser requires exactly one `ALLOCATE_REPAYMENT` rule without a `when`, and no `interest`,
+  `fees` or `termDeposit` section, because those post to deposit accounts.
+- Amortisation, restructuring and loan interest are not in the IR yet, and no consumer uses this section.
+- A loan revision cannot be published yet: the publish simulation's synthetic portfolio has no loan
+  accounts, so its evaluation fails and publishing is refused.
 
 **Running state within one evaluation (v2 only).** A v2 evaluation keeps a running
 deposit balance and a running accrued interest. Each emitted `Post` updates them, so
@@ -366,8 +400,8 @@ projected balance, `state.balance` plus the signed posting, which is the same va
 the `PROJECTED_BALANCE` predicate reads.
 A forfeited-interest-fraction penalty forfeits a share of the running accrued
 interest, so an accrual earlier in the same hook is included. `ACCRUE_INTEREST` is
-legal on every hook, `prePosting` included; the parser restricts only `REJECT` and
-`EARLY_WITHDRAWAL_PENALTY` to `prePosting`. Under v2 an accrual uses the snapshot
+legal on every hook, `prePosting` included; the parser restricts only `REJECT`,
+`EARLY_WITHDRAWAL_PENALTY` and `ALLOCATE_REPAYMENT` to `prePosting`. Under v2 an accrual uses the snapshot
 balance plus what the evaluation itself has already posted to the deposit. It never
 includes the pending customer posting of a `prePosting`, which may still be
 rejected. So on `prePosting` it accrues on the balance before the posting, as v1
@@ -442,7 +476,7 @@ Its golden fixtures are indexed by `product-golden/index.txt`.
 |---|---|---|
 | `product-ir-determinism` | enforced | a scenario missing from the index, an unsupported `irVersion`, a disabled determinism test, a supported version pair with no equivalence row or no test asserting it |
 | `product-ir-run-limits` | enforced | a committed IR or scenario over the maxima of its own version's schema |
-| `product-ir-authoring-parity` | advisory until 2026-12-31 | a committed `ir/<name>.json` with no DSL product, canonical DSL output that differs from the committed file, or the CLI and MCP surfaces compiling one fixture to different bytes (Studio form surface pending) |
+| `product-ir-authoring-parity` | enforced | a committed `ir/<name>.json` with no DSL product, canonical DSL output that differs from the committed file, or a missing, disabled or weakened parity test for the CLI, MCP or Studio JSON editor surface (a Studio form would be a new surface; none exists) |
 | `product-ir-purity` | enforced | an I/O, clock, logging or metrics import under the package, or the detekt rule not active |
 
 ## Known v1 language limitation: accrual is not guaranteed monotone

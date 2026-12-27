@@ -15,7 +15,10 @@ internal class PartyMergeGroup(private val session: Mutiny.Session) {
     fun of(partyId: UUID): Uni<Set<UUID>> =
         session.createNativeQuery(GROUP, UUID::class.java).setParameter(1, partyId).resultList.map { it.toSet() }
 
-    /** Lowest id first, for everyone who locks more than one party, so that two of them cannot block each other. */
+    /**
+     * In the order Postgres gives the ids, as [storeForParty] does, so that two who lock more than one party
+     * cannot block each other.
+     */
     fun lock(ids: Set<UUID>): Uni<List<PartyEntity>> =
         session.createQuery("from PartyEntity where partyId in ?1 order by partyId", PartyEntity::class.java)
             .setParameter(1, ids.toList()).setLockMode(LockModeType.PESSIMISTIC_WRITE).resultList

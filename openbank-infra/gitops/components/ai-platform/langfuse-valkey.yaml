@@ -66,7 +66,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: valkey
-          image: docker.io/valkey/valkey:9.1.5-alpine@sha256:032c1b5d24d87497ad29fb4aeaad05205cf04a3659fa2971fb7a0c33644e6fee
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/valkey/valkey:9.1.5-alpine@sha256:c2047d12bffb8c00e1aafbb2b64322250bc3ca09a3da7e0cb740d678969e94bc
           # The metrics password never reaches argv or this container's environment (both end up in the
           # OCI runtime spec, i.e. `crictl inspect`): it is mounted as a FILE from the Secret (secret volumes
           # are tmpfs; mode 0440, group = fsGroup 1000), and a POSIX-sh wrapper renders the config into a
@@ -138,7 +138,7 @@ spec:
               memory: 192Mi
         # Same exporter sidecar as copilot-redis (multi-arch, non-alpine tag).
         - name: exporter
-          image: docker.io/oliver006/redis_exporter:v1.92.1@sha256:7fbc93d30f0f91eed1b2fe6968a956259cc5d260a984dd9071f1d1e9c2692ecd
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/docker-hub/oliver006/redis_exporter:v1.100.0@sha256:726d1dfe7f19aba7118541081a4991e367f6e6fda012756ab3cea3a3a9852ea9
           # Logs in as the least-privilege `metrics` ACL user. Its password stays an env var (residual):
           # --redis.password-file only feeds the multi-target /scrape map (measured on #16791: a plain file
           # is rejected as non-JSON, a JSON map leaves the main target NOAUTH), and the URI form would put

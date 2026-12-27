@@ -113,6 +113,9 @@ Zmrazení zadané přes `POST .../freeze` událost klienta nikdy nezruší a zmr
 zmrazený kvůli klientovi, přebírá zmrazení operátor. `reason` je v obou případech
 `ACCOUNT_FROZEN`. Při zmrazení kvůli stavu klienta se zákazníkovi neposílá žádné oznámení.
 
+**Oznámení zákazníkovi.** Zmrazení přes `POST .../freeze` vyžádá oznámení `ACCOUNT_FROZEN` pouze
+s číslem účtu. Zaznamenaný důvod zůstává v události `AccountStatusChanged` pro personál a audit.
+
 ### Authorizations
 
 ```http

@@ -5,8 +5,6 @@
 package com.openbank.party.infrastructure.persistence.repository
 
 import com.fasterxml.jackson.databind.ObjectMapper
-import com.openbank.libs.gdpr.ErasureAction
-import com.openbank.libs.gdpr.ErasureItem
 import com.openbank.libs.gdpr.ErasureReport
 import com.openbank.party.application.port.out.PartyErasureRepository
 import com.openbank.party.domain.model.ErasureHoldReason
@@ -15,8 +13,10 @@ import com.openbank.party.domain.model.PartyErasureGroupChangedException
 import com.openbank.party.domain.model.PartyErasureHold
 import com.openbank.party.domain.model.PartyErasureHoldConflictException
 import com.openbank.party.domain.model.PartyErasureStatus
+import com.openbank.party.domain.model.PartyErasureSurvivorNotConfirmedException
 import com.openbank.party.domain.model.PartyEvent
 import com.openbank.party.domain.model.PartyStatus
+import com.openbank.party.domain.model.RejectedErasureReportException
 import com.openbank.party.infrastructure.persistence.entity.PartyEntity
 import com.openbank.party.infrastructure.persistence.entity.PartyErasureHoldEntity
 import io.quarkus.hibernate.reactive.panache.Panache
@@ -35,7 +35,12 @@ class PartyErasureRepositoryImpl(private val parties: PartyRepositoryImpl, priva
     override suspend fun mergeGroup(partyId: UUID): Set<UUID> =
         Panache.withSession { Panache.getSession().flatMap { PartyMergeGroup(it).of(partyId) } }.awaitSuspending()
 
-    override suspend fun erase(events: List<PartyEvent>, expectedServices: Set<String>): Boolean = tx { session ->
+    override suspend fun erase(
+        events: List<PartyEvent>,
+        expectedServices: Set<String>,
+        requested: UUID,
+        survivorId: UUID?,
+    ): Boolean = tx { session ->
         val group = PartyMergeGroup(session)
         val ids = events.map { it.aggregateId }.toSet()
         group.lock(ids).chain { locked ->
@@ -46,6 +51,7 @@ class PartyErasureRepositoryImpl(private val parties: PartyRepositoryImpl, priva
                 group.of(ids.first()).chain { now ->
                     if (now != ids || locked.size != ids.size) throw PartyErasureGroupChangedException()
                     val byId = locked.associateBy { it.partyId }
+                    refuseUnconfirmedSurvivor(byId, requested, survivorId)
                     events.fold(Uni.createFrom().item(true)) { done, event ->
                         done.chain { _ ->
                             eraseOne(session, byId.getValue(event.aggregateId), event, expectedServices)
@@ -60,13 +66,15 @@ class PartyErasureRepositoryImpl(private val parties: PartyRepositoryImpl, priva
         PartyErasureRows(session, party.partyId).let { rows ->
             val records = PartyErasureRecords(session, objectMapper)
             rows.refuseWhenHeld()
-                .chain { _ -> rows.erase() }
-                .chain { items ->
+                .chain { _ ->
                     parties.anonymize(party)
+                    rows.erase()
+                }
+                .chain { items ->
                     val at = event.occurredAt
                     records.saveRequest(party.partyId, at, expected)
                         .chain { _ ->
-                            records.saveReport(ErasureReport(SELF, party.partyId, at, at, ANONYMISED + items))
+                            records.saveReport(ErasureReport(SELF, party.partyId, at, at, items))
                         }
                 }
                 .chain { _ -> parties.appendInTransaction(event) }
@@ -86,7 +94,15 @@ class PartyErasureRepositoryImpl(private val parties: PartyRepositoryImpl, priva
     }.awaitSuspending()
 
     override suspend fun record(report: ErasureReport) {
-        tx { session -> PartyErasureRecords(session, objectMapper).saveReport(report).replaceWith(true) }
+        tx { session ->
+            val records = PartyErasureRecords(session, objectMapper)
+            records.isAnswerable(report).chain { answerable ->
+                if (!answerable) {
+                    throw RejectedErasureReportException("party ${report.partyId} was not erased at ${report.erasedAt}")
+                }
+                records.saveReport(report)
+            }.replaceWith(true)
+        }
     }
 
     override suspend fun missingSince(before: Instant): Map<String, Long> = countPerService(
@@ -99,7 +115,9 @@ class PartyErasureRepositoryImpl(private val parties: PartyRepositoryImpl, priva
     )
 
     override suspend fun pendingDecisions(): Map<String, Long> = countPerService(
-        "SELECT service, count(*) FROM party_erasure_outcomes WHERE pending_decision GROUP BY service",
+        "SELECT service, count(*) FROM (SELECT DISTINCT ON (party_id, service) service, pending_decision " +
+            "FROM party_erasure_outcomes ORDER BY party_id, service, erased_at DESC) latest " +
+            "WHERE pending_decision GROUP BY service",
     )
 
     override suspend fun placeHold(hold: PartyErasureHold): Boolean = tx { session ->
@@ -172,4 +190,10 @@ private fun PartyErasureHoldEntity.toDomain() = PartyErasureHold(
 
 private const val SELF = "openbank-party-service"
 
-private val ANONYMISED = listOf(ErasureItem("parties", ErasureAction.ANONYMISED, 1))
+private fun refuseUnconfirmedSurvivor(group: Map<UUID, PartyEntity>, requested: UUID, stated: UUID?) {
+    val survivor = group.values.singleOrNull { it.mergedInto == null } ?: return
+    val survivorInUse = survivor.status != PartyStatus.CLOSED.name
+    val erasedBefore = group.getValue(requested).status == PartyStatus.CLOSED.name
+    val confirmed = if (stated == null) !(erasedBefore && survivorInUse) else stated == survivor.partyId
+    if (!confirmed) throw PartyErasureSurvivorNotConfirmedException(survivor.partyId)
+}

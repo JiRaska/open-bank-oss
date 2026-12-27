@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.3](https://github.com/JiRaska/open-bank-oss/compare/sepa-payment-v0.20.2...sepa-payment-v0.20.3) (2026-12-26)
+
+
+### Bug Fixes
+
+* **sepa-payment:** never submit a credit transfer to the scheme twice ([#19435](https://github.com/JiRaska/open-bank-oss/issues/19435)) ([f2afa82](https://github.com/JiRaska/open-bank-oss/commit/f2afa82cbf7fc3f6bfe07087a875abd0541f4b8a))
+
 ## [0.20.2](https://github.com/JiRaska/open-bank-oss/compare/sepa-payment-v0.20.1...sepa-payment-v0.20.2) (2026-12-08)
 
 

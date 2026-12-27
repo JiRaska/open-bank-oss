@@ -179,3 +179,45 @@ authorization lane retains its own verdict. The local 2026-10-23 report detected
 presented as an assertion kill. The older 192/292 report is not an identical-source baseline.
 The new scoped idempotency transition, post-suspension failure and non-null outbox getter tests
 preserve actual behavior; remaining/equivalent mutations still need review under #11479.
+
+## Library versions and the Quarkus BOM
+
+`openbank-libs-runtime`, `openbank-libs-temporal` and `openbank-libs-testing` write most framework
+versions as literals, because importing the Quarkus BOM would constrain their consumers. A literal
+does not move with a platform bump. The `openbank.quarkus-bom-alignment` convention plugin adds
+`verifyBomAlignment`, which `check` runs:
+
+```bash
+./gradlew :openbank-libs-runtime:verifyBomAlignment
+```
+
+It reads the dependencies and constraints declared on `api`, `implementation`, `compileOnly`,
+`compileOnlyApi`, `runtimeOnly`, `testImplementation`, `testCompileOnly` and `testRuntimeOnly`. It fails
+when:
+
+- a declared version differs from the fleet `force()` pin in `openbank.dependency-vulnerability-pins`,
+  or, without a pin, from the version the BOM manages, including a version taken from the version catalog;
+- a fleet pin is below the BOM's version, unless the plugin's `fleetPinsBelowBom` names it together
+  with that BOM version, so the entry stops applying when the BOM moves;
+- there is no declaration it can compare;
+- an exception no longer matches anything.
+
+Limits: dependencies on other configurations are not read. A version set only through `prefer` or
+another rich constraint without a required version is not seen. Coordinates that neither the BOM
+manages nor a pin covers are not checked, nor is an `org.jetbrains.kotlin` declaration at the catalog's
+`kotlin` version (it follows the compiler; one at another version is reported against the catalog's). Versions are ordered by their leading dot-separated numbers;
+qualifiers are ignored.
+
+Fix a failure by changing the literal; never downgrade to satisfy it. A new version also needs its
+entries in `gradle/verification-metadata.xml`. When a declaration has to differ, add an exception
+with the reason to that module's build file:
+
+```kotlin
+import com.openbank.buildlogic.BomAlignmentExtension
+
+configure<BomAlignmentExtension> {
+    exceptions.put("group:artifact:version", "why this version differs")
+}
+```
+
+Remove an exception once the version is aligned.

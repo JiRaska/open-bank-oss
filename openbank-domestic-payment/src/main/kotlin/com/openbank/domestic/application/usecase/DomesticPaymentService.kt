@@ -465,6 +465,7 @@ class DomesticPaymentService(
             statementLabel = command.statementLabel,
             endToEndId = command.endToEndId ?: generateEndToEndId(command.priority),
             initiatedByPartyId = command.actorId,
+            initiator = command.initiator,
             requestFingerprint = requestFingerprint,
             customerSubmissionScope = command.customerSubmissionScope,
             originalSubmissionKeyDigest = command.originalSubmissionKeyDigest,

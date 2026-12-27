@@ -30,7 +30,7 @@
 #     (a deliberate hardening), so a plain pod gets "Unable to locate
 #     credentials" / registry 401s with no IRSA. That is why the attestation
 #     check lives in CI, which already holds a GitHub-OIDC role with ECR read —
-#     no new IAM, and it runs daily on a schedule.
+#     no new IAM, and it runs every weekday on a schedule.
 #   - "Redundant" (FALSE — this reasoning caused an outage): the claim was that
 #     Kyverno's verify-openbank-image-sbom-attestation is Enforce, so every
 #     RUNNING pod already passed attestation verification by definition.
@@ -377,12 +377,13 @@ metadata:
     app.kubernetes.io/name: sbom-drift-scanner
     app.kubernetes.io/part-of: admin-ui
   annotations:
-    # Budget for CronJobSuccessStale (prometheus-rules-jobs.yaml): two missed runs of '10 3 * * *' plus slack.
-    openbank.tech/max-success-age-seconds: "180000"
+    # Budget for CronJobSuccessStale (prometheus-rules-jobs.yaml): the Friday to Monday gap plus one missed run.
+    openbank.tech/max-success-age-seconds: "352800"
 spec:
-  # 03:10 UTC daily — after infra-vuln-scanner's 02:15 slot, before peak traffic.
-  schedule: "10 3 * * *"
-  timeZone: "UTC"
+  # Weekdays only, 70 minutes after finops-scale-up. Outside working hours that job's counterpart
+  # keeps most scanned services at zero replicas, and the scan would report each as no-pod-found.
+  schedule: "10 8 * * 1-5"
+  timeZone: "Europe/Prague"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3
   # failedJobsHistoryLimit: 1 — keep the LATEST failure for triage, not an archive.
@@ -423,7 +424,7 @@ spec:
           # whole compare and the main container just publishes it.
           initContainers:
             - name: discover-and-compare
-              image: docker.io/alpine/k8s:1.34.13
+              image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sandbox-alpine-k8s@sha256:fdf6952adb25a88cfd62d5d62858fae2eb4ca9706bd2fffa8c76e395193f4f17
               command: ["/bin/sh", "-ec"]
               securityContext:
                 allowPrivilegeEscalation: false
@@ -611,7 +612,7 @@ spec:
 
           containers:
             - name: publish
-              image: docker.io/alpine/k8s:1.34.13
+              image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sandbox-alpine-k8s@sha256:fdf6952adb25a88cfd62d5d62858fae2eb4ca9706bd2fffa8c76e395193f4f17
               command: ["/bin/sh", "-ec"]
               securityContext:
                 allowPrivilegeEscalation: false

@@ -29,9 +29,21 @@ Party-scoped history accepts `beforeCreatedAt` and `beforeId` together for stabl
 
 Party-scoped history includes an optional `proposalId` for `MCP_PAYMENT_DRAFT` when the proposal reference is available. The party-scoped `GET /api/v1/notifications/{id}/self` returns the same field. The app uses it to open the authenticated proposal detail. Approval remains bound to the draft and requires SCA in the app.
 
+When `X-Customer-Party-Id` is sent, `partyId` must name the same customer, otherwise the answer is `404`. A caller that acts for customers must send both. `/self` always needs both. The same rule holds for `PATCH /api/v1/notifications/{id}/read` and `PATCH /api/v1/notifications/read-all`; a refused call changes nothing. A malformed header is `400`.
+
 ### `GET /api/v1/notifications/{id}`
 
 Get a single notification by `notificationId` (uuid). Returns the full record including `body`. `404` if not found.
+
+With `X-Customer-Party-Id` the record must belong to that customer, otherwise the answer is `404`. A caller that acts for customers must send the header. Only a signed-in member of staff who sends no header reads the stored text of the two templates below; every other caller reads the customer text.
+
+### Account restriction text
+
+`ACCOUNT_FROZEN` has one fixed text in Czech and English, the same for every restriction. It names the account and asks the customer to contact support. The `reason` variable is accepted and not rendered. A read for a customer returns this text; staff read the stored record.
+
+### Text for a payment that was not sent
+
+A read of `PAYMENT_RELEASE_FAILED` for a customer names the payment and the business and says that no money left the account. It names no reason; staff read the stored record.
 
 ## Devices (push token registry)
 

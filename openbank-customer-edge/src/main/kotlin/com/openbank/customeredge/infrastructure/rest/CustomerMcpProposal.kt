@@ -77,7 +77,7 @@ internal data class CustomerMcpProposal(
                 id, partyId, operationType, debtorAccountId, creditorIban, creditorName, amount, currency, reference,
             )
         }
-        val canonicalAmount = BigDecimal(amount).setScale(2, RoundingMode.UNNECESSARY).toPlainString()
+        val canonicalAmount = moneyOf(amount).setScale(2, RoundingMode.UNNECESSARY).toPlainString()
         val form = buildString {
             append("openbank.payment-proposal.v2\n")
             append("proposalId=").append(id).append('\n')
@@ -128,7 +128,7 @@ internal data class CustomerMcpProposal(
             currency: String,
             reference: String?,
         ): String {
-            val canonicalAmount = BigDecimal(amount).setScale(2, RoundingMode.UNNECESSARY).toPlainString()
+            val canonicalAmount = moneyOf(amount).setScale(2, RoundingMode.UNNECESSARY).toPlainString()
             val form = buildString {
                 append(DOMAIN).append('\n')
                 append("proposalId=").append(id).append('\n')
@@ -176,3 +176,6 @@ internal data class CustomerMcpProposal(
         }.getOrNull()
     }
 }
+
+private fun moneyOf(amount: String): BigDecimal =
+    requireNotNull(DecimalBounds.MONEY.parse(amount)) { "amount is not a decimal within bounds" }

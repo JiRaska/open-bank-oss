@@ -20,6 +20,7 @@ import com.openbank.consent.infrastructure.rest.dto.ConsentValidationResponse
 import com.openbank.consent.infrastructure.rest.dto.CreateConsentRequest
 import com.openbank.consent.infrastructure.rest.dto.RevokeConsentRequest
 import com.openbank.consent.infrastructure.rest.dto.ValidateConsentRequest
+import com.openbank.consent.infrastructure.security.ThirdPartyConsentScope
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.idempotency.IdempotencyKeyReusedException
 import com.openbank.libs.idempotency.IdempotencyRequestInProgressException
@@ -62,6 +63,7 @@ class ConsentResource(
     private val activateConsent: ActivateConsentUseCase,
     private val idempotencyStore: IdempotencyStore,
     private val objectMapper: ObjectMapper,
+    private val thirdPartyScope: ThirdPartyConsentScope,
 ) {
 
     @Operation(summary = "Create a new consent (PENDING_SCA); idempotent via tppTransactionId / X-Request-ID")
@@ -80,6 +82,7 @@ class ConsentResource(
         @Context uriInfo: UriInfo,
     ): Response {
         requireNotNull(request) { "request body is required" }
+        thirdPartyScope.requireGrantable(request.granteeType, request.scopes)
         val idempotencyKey = request.tppTransactionId?.takeIf { it.isNotBlank() }
             ?: xRequestId?.takeIf { it.isNotBlank() }
 
@@ -139,7 +142,10 @@ class ConsentResource(
     @GET
     @Path("/{id}")
     @Authorize(action = "consent.read", resource = "#id")
-    suspend fun getById(@PathParam("id") id: UUID): ConsentResponse = ConsentResponse.from(getConsent.getConsent(id))
+    suspend fun getById(@PathParam("id") id: UUID): ConsentResponse {
+        thirdPartyScope.requireVisible(id)
+        return ConsentResponse.from(getConsent.getConsent(id))
+    }
 
     @Operation(summary = "List all consents for a party")
     @GET
@@ -181,6 +187,10 @@ class ConsentResource(
         // #3104 — same defect one argument position over: absent, partyId reached
         // RevokeConsentCommand as null and answered 500 instead of 400.
         requireNotNull(partyId) { "query parameter 'partyId' is required" }
+        thirdPartyScope.requireVisible(id)
+        // Without it the grantee cross-check below would be skipped for the one caller that acts for
+        // many third parties.
+        require(granteeId != null || !thirdPartyScope.applies()) { "query parameter 'granteeId' is required" }
         val consent = revokeConsent.revokeConsent(RevokeConsentCommand(id, partyId, request.reason, granteeId))
         return ConsentResponse.from(consent)
     }
@@ -192,7 +202,10 @@ class ConsentResource(
     suspend fun activate(@PathParam("id") id: UUID, @QueryParam("scaSessionId") scaSessionId: UUID?): ConsentResponse {
         // #3104 — nullable + guard, because a guard in a non-nullable parameter's body is dead code.
         requireNotNull(scaSessionId) { "query parameter 'scaSessionId' is required" }
-        return ConsentResponse.from(activateConsent.activateConsent(id, scaSessionId))
+        thirdPartyScope.requireVisible(id)
+        return ConsentResponse.from(
+            activateConsent.activateConsent(id, scaSessionId, requireBoundChallenge = thirdPartyScope.applies()),
+        )
     }
 
     @Operation(summary = "Reject a PENDING_SCA consent (e.g. customer cancelled SCA); transitions to REJECTED")
@@ -202,6 +215,7 @@ class ConsentResource(
     suspend fun reject(@PathParam("id") id: UUID, @QueryParam("reason") reason: String?): ConsentResponse {
         // #3104 — a rejection with no reason is a bad request, not a broken server.
         requireNotNull(reason) { "query parameter 'reason' is required" }
+        thirdPartyScope.requireVisible(id)
         return ConsentResponse.from(activateConsent.rejectConsent(id, reason))
     }
 
@@ -212,7 +226,13 @@ class ConsentResource(
     suspend fun validate(@PathParam("id") id: UUID, request: ValidateConsentRequest?): ConsentValidationResponse {
         requireNotNull(request) { "request body is required" }
         val result = validateConsent.validateConsent(
-            ValidateConsentCommand(id, request.granteeId, request.requiredScope, request.accountIban),
+            ValidateConsentCommand(
+                id,
+                request.granteeId,
+                request.requiredScope,
+                request.accountIban,
+                thirdPartyScope.visibleGranteeType(),
+            ),
         )
         return ConsentValidationResponse.from(result)
     }
@@ -246,6 +266,7 @@ class ConsentResource(
         // `runCatching` swallows the NPE from valueOf(null) and the requireNotNull below fires.
         // Nullable + an explicit guard so the message names the missing parameter rather than
         // reporting `unknown scope: null`, and so the declared type stops promising non-null.
+        thirdPartyScope.requireOtherCaller()
         requireNotNull(scope) { "query parameter 'scope' is required" }
         val required = runCatching { ConsentScope.valueOf(scope) }.getOrNull()
         requireNotNull(required) { "unknown scope: $scope" }
