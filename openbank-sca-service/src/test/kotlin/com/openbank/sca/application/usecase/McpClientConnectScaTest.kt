@@ -371,6 +371,29 @@ class McpClientConnectScaTest {
         assertThat(pushed).isEmpty()
     }
 
+    @Test
+    fun `a psd2 consent carries nothing the device would not sign`() {
+        val consent = psd2("consent", ScaPurpose.CONSENT_GRANT)
+        val link = requireNotNull(consent.dynamicLinkingData)
+        val unsigned = listOf(
+            link.copy(currency = "CZK"),
+            link.copy(creditorIban = "CZ00"),
+            link.copy(creditorName = "Somebody"),
+            link.copy(documentSha256 = "d".repeat(64)),
+            link.copy(ceremonyId = "ceremony"),
+            link.copy(cardId = "card"),
+            link.copy(cardAction = "ISSUE"),
+            link.copy(payloadSha256 = "d".repeat(64)),
+            link.copy(deviceId = UUID.randomUUID()),
+        )
+        val accepted = unsigned.filter {
+            runCatching { runBlocking { service.initiate(consent.copy(dynamicLinkingData = it)) } }.isSuccess
+        }
+        assertThat(accepted).isEmpty()
+        assertThat(challenges).isEmpty()
+        assertThat(pushed).isEmpty()
+    }
+
     private fun command(dl: DynamicLinkingData?) = InitiateScaCommand(
         partyId = partyId,
         purpose = ScaPurpose.MCP_CLIENT_CONNECT,
