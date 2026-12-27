@@ -2892,7 +2892,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: settlement-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-settlement-service:sandbox-0a1ba959@sha256:870bbb137ca5db415c4783ad5b8be9b19ea8632823f0c1e33d25b1b9036da0cd
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-settlement-service:sandbox-cd924b3b@sha256:e3abf2cf6dcdf12b525f69afd7b5b0dd10f1b31f8dea631f238a9ffea3d3ced9
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
