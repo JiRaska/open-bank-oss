@@ -762,7 +762,7 @@ class ScaService(
     /**
      * #15016: psd2-service raises only challenges of its own namespace, and nobody else raises one.
      * The operation in the id must match the purpose, and a consent challenge must repeat the id as
-     * `reference`: that is the field a CONSENT_GRANT signature covers.
+     * `reference`, so the two fields can never name different consents.
      */
     private fun requirePsd2InitiateScope(command: InitiateScaCommand) {
         val dl = command.dynamicLinkingData
