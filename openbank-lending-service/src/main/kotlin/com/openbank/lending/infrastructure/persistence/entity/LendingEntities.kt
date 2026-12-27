@@ -164,7 +164,7 @@ class LoanApplicationEntity : PanacheEntityBase() {
     @Column(name = "catalog_schema_version")
     var catalogSchemaVersion: Int? = null
 
-    /** V39: the pinned revision's repayment allocation order, comma separated. */
+    /** V43: the pinned revision's repayment allocation order, comma separated. */
     @Column(name = "catalog_allocation_order", length = 64)
     var catalogAllocationOrder: String? = null
 
@@ -270,7 +270,7 @@ class LoanEntity : PanacheEntityBase() {
     @Column(name = "version")
     var version: Long = 0
 
-    /** V39: comma separated; null = no order pinned. */
+    /** V43: comma separated; null = no order pinned. */
     @Column(name = "allocation_order", length = 64)
     var allocationOrder: String? = null
 
