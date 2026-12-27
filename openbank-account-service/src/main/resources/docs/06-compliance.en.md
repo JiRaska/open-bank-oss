@@ -145,4 +145,6 @@ deployment is labelled as the sandbox. ADR-0406 D5 describes the switch and the 
 - **Scope.** A READ elevation opens reads, such as protection status and the list of client documents
   (ids, kinds and times, no content). Changes, such as handing a document over, need WRITE. Erasing a
   client document is never available under an elevation; compliance or counsel does it in their own role.
+- **Restricted scope.** It opens nothing more here. legal-process does not tell this service that an
+  elevation is restricted, and a use here still raises the critical alert.
 - **Four eyes.** Unchanged. The person who made a request cannot approve it, elevated or not.

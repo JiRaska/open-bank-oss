@@ -146,4 +146,6 @@ není označené jako sandbox. Přepínač i označení popisuje ADR-0406 D5.
 - **Rozsah.** Povýšení READ otevírá čtení, například stav ochrany a seznam klientských dokumentů
   (id, druh a časy, bez obsahu). Změny, například předání dokumentu, vyžadují WRITE. Výmaz klientského
   dokumentu s povýšením nejde nikdy, provádí ho compliance nebo právník ve své vlastní roli.
+- **Omezený rozsah (restricted).** Zde neotevírá nic navíc. legal-process této službě nesděluje, že je
+  povýšení omezené, a použití zde přesto vyvolá kritický alert.
 - **Čtyři oči.** Beze změny. Kdo požadavek založil, ten ho nemůže schválit, ani s povýšením.

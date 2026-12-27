@@ -2587,3 +2587,143 @@ test_elevation_excluded_beats_the_other_lists if {
 test_elevation_machine_is_denied if {
 	not elev_allowed(elev_input(elev_machine, "legal.case.inspect", "WRITE", elev_now + 600, ["ROLE_LEGAL_OFFICER"]))
 }
+
+# ---------------------------------------------------------------------------------------
+# ADR-0406 D7 restricted (tipping-off) scope. The control (flag + approval + within TTL) must ALLOW,
+# and removing any one guard must DENY, so each test below is the negative case of one guard.
+# ---------------------------------------------------------------------------------------
+elev_restricted_rules := object.union(elev_rules, {"restricted": {
+	"ttl_minutes": 30,
+	"read_actions": ["legal.court-notification.unmatched.read"],
+}})
+
+elev_human_restricted := {"service_account": false, "id": "admin-person", "type": "HUMAN", "roles": ["ROLE_ADMIN", "ROLE_LEGAL_SUPERVISOR", "legal:restricted"]}
+
+elev_machine_restricted := {"service_account": true, "id": "service-account-openbank-services", "type": "HUMAN", "roles": ["ROLE_ADMIN", "ROLE_LEGAL_SUPERVISOR", "legal:restricted"]}
+
+elev_restricted_input(p, access, granted_at, approved, restricted) := json.patch(
+	elev_input(p, "legal.court-notification.unmatched.read", access, granted_at + 1800, ["ROLE_LEGAL_SUPERVISOR"]),
+	[
+		{"op": "add", "path": "/attributes/admin_elevation_restricted", "value": restricted},
+		{"op": "add", "path": "/attributes/admin_elevation_approved", "value": approved},
+		{"op": "add", "path": "/attributes/admin_elevation_granted_at", "value": granted_at},
+	],
+)
+
+elev_restricted_allowed(inp) if {
+	decision := rest.allow with input as inp
+		with data.rules as rules_real
+		with data.rules.admin_elevation as elev_restricted_rules
+		with rest.allowed_reasons as {"synthetic-legal-grant"}
+	decision.allow == true
+}
+
+test_restricted_control_flag_and_approval_is_allowed if {
+	elev_restricted_allowed(elev_restricted_input(elev_human_restricted, "READ", elev_now - 60, true, true))
+	elev_restricted_allowed(elev_restricted_input(elev_human_restricted, "WRITE", elev_now - 60, true, true))
+}
+
+test_restricted_without_flag_is_denied if {
+	# legal roles + WRITE + approval, but no explicit restricted flag: still excluded.
+	not elev_restricted_allowed(elev_restricted_input(elev_human, "WRITE", elev_now - 60, true, false))
+	inp := json.remove(elev_restricted_input(elev_human, "WRITE", elev_now - 60, true, true), ["attributes/admin_elevation_restricted"])
+	not elev_restricted_allowed(inp)
+}
+
+test_restricted_role_without_flag_denies_everything if {
+	# legal:restricted on the principal without a live restricted scope vetoes even an ordinary read.
+	not elev_restricted_allowed(elev_input(elev_human_restricted, "legal.case.inspect", "WRITE", elev_now + 600, ["ROLE_LEGAL_SUPERVISOR"]))
+}
+
+test_restricted_without_approval_is_denied if {
+	not elev_restricted_allowed(elev_restricted_input(elev_human_restricted, "READ", elev_now - 60, false, true))
+	inp := json.remove(elev_restricted_input(elev_human_restricted, "READ", elev_now - 60, true, true), ["attributes/admin_elevation_approved"])
+	not elev_restricted_allowed(inp)
+}
+
+test_restricted_unapproved_flag_vetoes_ordinary_actions_too if {
+	inp := json.patch(
+		elev_input(elev_human, "legal.case.inspect", "WRITE", elev_now + 600, ["ROLE_LEGAL_OFFICER"]),
+		[{"op": "add", "path": "/attributes/admin_elevation_restricted", "value": true}],
+	)
+	not elev_restricted_allowed(inp)
+}
+
+test_restricted_after_30_minutes_is_denied if {
+	# granted 31 min ago; even a stale expires_at in the future cannot extend it.
+	inp := json.patch(
+		elev_restricted_input(elev_human_restricted, "READ", elev_now - 1860, true, true),
+		[{"op": "replace", "path": "/attributes/admin_elevation_expires_at", "value": elev_now + 600}],
+	)
+	not elev_restricted_allowed(inp)
+}
+
+test_restricted_expiry_beyond_30_minutes_is_denied if {
+	inp := json.patch(
+		elev_restricted_input(elev_human_restricted, "READ", elev_now - 60, true, true),
+		[{"op": "replace", "path": "/attributes/admin_elevation_expires_at", "value": elev_now + 3600}],
+	)
+	not elev_restricted_allowed(inp)
+}
+
+test_restricted_ttl_data_above_ceiling_is_denied if {
+	inp := elev_restricted_input(elev_human_restricted, "READ", elev_now - 60, true, true)
+	elev_allowed_under(inp, elev_restricted_rules)
+	not elev_allowed_under(inp, object.union(elev_restricted_rules, {"restricted": object.union(elev_restricted_rules.restricted, {"ttl_minutes": 120})}))
+}
+
+test_restricted_without_granted_at_is_denied if {
+	inp := json.remove(elev_restricted_input(elev_human_restricted, "READ", elev_now - 60, true, true), ["attributes/admin_elevation_granted_at"])
+	not elev_restricted_allowed(inp)
+}
+
+test_restricted_machine_is_denied if {
+	not elev_restricted_allowed(elev_restricted_input(elev_machine_restricted, "READ", elev_now - 60, true, true))
+}
+
+test_restricted_missing_config_is_denied if {
+	not elev_allowed_under(elev_restricted_input(elev_human_restricted, "READ", elev_now - 60, true, true), elev_rules)
+}
+
+# The scope re-opens excluded READS only. An excluded erasure stays refused whatever the list says, and
+# naming it there voids the list, so even the legitimate read closes.
+test_restricted_never_reopens_an_excluded_erasure if {
+	read_action := "legal.court-notification.unmatched.read"
+	every erasure in ["account.protected.client-document-erase", "legal.made-up.erase", "account.made-up.shred", "account.protected.madeUpErase"] {
+		excluded := array.concat(elev_rules.excluded_actions, [erasure])
+		listed := object.union(elev_rules, {
+			"excluded_actions": excluded,
+			"restricted": {"ttl_minutes": 30, "read_actions": [read_action, erasure]},
+		})
+		unlisted := object.union(listed, {"restricted": {"ttl_minutes": 30, "read_actions": [read_action]}})
+		every access in ["READ", "WRITE"] {
+			read := elev_restricted_input(elev_human_restricted, access, elev_now - 60, true, true)
+			erase := object.union(read, {"action": erasure})
+			elev_allowed_under(read, unlisted)
+			not elev_allowed_under(erase, unlisted)
+			not elev_allowed_under(erase, listed)
+			not elev_allowed_under(read, listed)
+		}
+	}
+}
+
+test_restricted_malformed_list_is_void if {
+	read_action := "legal.court-notification.unmatched.read"
+	inp := elev_restricted_input(elev_human_restricted, "READ", elev_now - 60, true, true)
+	every entries in [[], [read_action, "Legal.other.read"], [read_action, ".read"], {"0": read_action}, read_action] {
+		not elev_allowed_under(inp, object.union(elev_rules, {"restricted": {"ttl_minutes": 30, "read_actions": entries}}))
+	}
+}
+
+# A list entry opens nothing by itself: the action must also be excluded, and no other key is read.
+test_restricted_list_reopens_only_excluded_reads if {
+	inp := object.union(
+		elev_restricted_input(elev_human_restricted, "WRITE", elev_now - 60, true, true),
+		{"action": "legal.secret.read"},
+	)
+	stray := object.union(elev_rules, {"restricted": {"ttl_minutes": 30, "read_actions": ["legal.secret.read"]}})
+	not elev_allowed_under(inp, stray)
+	elev_allowed_under(inp, object.union(stray, {"excluded_actions": array.concat(elev_rules.excluded_actions, ["legal.secret.read"])}))
+	other_key := object.union(elev_rules, {"restricted": {"ttl_minutes": 30, "actions": ["legal.court-notification.unmatched.read"]}})
+	not elev_allowed_under(elev_restricted_input(elev_human_restricted, "READ", elev_now - 60, true, true), other_key)
+}

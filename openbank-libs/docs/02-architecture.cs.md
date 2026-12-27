@@ -52,6 +52,12 @@ Sdílené knihovny a služby používají Quarkus **3.40.1.1 LTS** ze stejného 
 
 `RedisApprovalStoreProducer` (`ApprovalStore` pro čtyři oči, zapíná `openbank.approval.store: redis`) a `OpaPolicyDecisionPointProducer` (PDP pro OPA sidecar, zapíná `openbank.authz.opa-pdp-producer.enabled: true`) jsou podmíněné `@IfBuildProperty` a bez vlastnosti vypnuté. Ani jeden není `@DefaultBean`: služba, která je zapne a zároveň si ponechá vlastního producenta, neprojde `quarkusBuild` kvůli nejednoznačné závislosti. Na přítomnosti beanu záleží, protože `AuthorizeInterceptor` zapíná čtyři oči, jakmile `ApprovalStore` existuje.
 
+## Dočasné povýšení do právních rolí (ADR-0406)
+
+Augmentor identity v Legal Process připojí povýšení uložené v databázi k bezpečnostní identitě na straně serveru. `AuthorizeInterceptor` předá do OPA id povýšení, konec platnosti, role a režim přístupu. Sdílená politika tyto atributy ověří a přístup s povýšením omezí na nastavené role a akce. Povýšení READ omezuje jen to, co samo přidává: akce s názvem `.read`, `.list` nebo `.search`, kterou tatáž osoba smí i bez povýšených rolí, zůstává povolená. Account a Balance vlastní záznam nemají; každé povýšení si ověřují u Legal Process a nechávají tam zapsat každé použití.
+
+U omezeného rozsahu (restricted, ADR-0406 D7) `AuthorizeInterceptor` předá navíc, zda je povýšení omezené, zda ho schválila druhá osoba a kdy bylo uděleno. Všechny tři údaje pocházejí z uloženého záznamu. Sdílená politika odmítne každou aplikační akci s povýšením, pokud příznaku restricted nebo `legal:restricted` u identity toto schválení chybí, nebo pokud povýšení trvá déle než 30 minut od udělení. Znovu otevírá jen vyloučená čtení uvedená v `rules.yaml: admin_elevation.restricted.read_actions`. Account a Balance příznak restricted nikdy nedostanou.
+
 ## Volitelný backend úložiště objektů
 
 `PostgresBlobStore` a `ObjectStoreBlobRepository` používají Hibernate Reactive Panache. `openbank-libs-runtime` deklaruje rozšíření Panache pro Kotlin jako `compileOnly`, takže služba s jiným backendem úložiště objektů Panache nepřebírá do runtime classpath. Adaptér i jeho CDI repository se zapnou pouze tehdy, když je build-time vlastnost `openbank.objectstore.backend=postgres` výslovně nastavena (`@IfBuildProperty`, `enableIfMissing=false`). Služba zvolící S3 nemá Postgres repository bean ve svém CDI kontejneru a může běžet bez tříd Panache. ORM může sdílenou entitu přesto indexovat; startup warm-up ji přeskočí, pokud Postgres adaptér není aktivní.

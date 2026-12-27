@@ -30,7 +30,10 @@ constructor(
     @JsonProperty("path") val path: String?,
 )
 
-/** What a calling service needs to elevate one request; never the reason or the ticket. */
+/**
+ * What a calling service needs to elevate one request; never the reason or the ticket, and never the
+ * restricted scope: tipping-off data stays closed outside this service (ADR-0406 D7).
+ */
 internal data class LiveElevation(
     val id: UUID,
     val subject: String,
@@ -88,6 +91,8 @@ internal class AdminElevationVerificationResource(
         val admitted = store.recordRemoteUse(id, sub, service, method, path)
             ?: return noStore(Response.status(Response.Status.CONFLICT))
         metrics.admitted(admitted.access)
+        // A use in account or balance under a restricted scope raises the same critical alert.
+        if (admitted.restrictedGranted()) metrics.restrictedAdmitted()
         return noStore(Response.ok(LiveElevation.of(admitted)))
     }
 

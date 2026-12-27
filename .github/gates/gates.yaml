@@ -4925,7 +4925,7 @@ gates:
     rationale: "An ADMIN able to take over legal roles in production would bypass ADR-0397 D5 for every customer; the runtime refusal to boot is the control, and this gate makes any change to the flag or label visible in review."
     review_after: "2027-06-30"
     verified: >-
-      The repository and 76 self-test cases passed on 2026-12-27. Every bypass found in review is a
+      The repository and 80 self-test cases passed on 2026-12-27. Every bypass found in review is a
       must-flag case. Removing the allowlist check, the pins, the outside-the-pin check, the
       symlink check, the env patch check, the escape and NUL handling, the stale-entry check, the
       infra pin requirement, the runtime control check or the sandbox manifest cross-check turns the
@@ -4958,7 +4958,7 @@ gates:
     mode: enforced
     rationale: "A new action granted to a legal role would otherwise be within reach of every WRITE elevation without anyone having decided that it should be."
     review_after: "2027-06-30"
-    verified: "2026-12-18: 116 endpoints in three services read and classified. The self-test changes a copy of the real sources: an unclassified action is red in five shapes, an endpoint without @Authorize in eleven, an exception whose access changed in fourteen, and so are an unreadable action or role, a removed, double, stale or invalid entry, and a list that contradicts the HTTP method."
+    verified: "2026-12-27: 116 endpoints in three services read and classified with OPA, 90 self-test cases passed. The self-test changes a copy of the real sources: an unclassified action is red in five shapes, an endpoint without @Authorize in eleven, an exception whose access changed in fourteen, and so are an unreadable action or role, a removed, double, stale or invalid entry, and a list that contradicts the HTTP method. The list of the restricted scope is red when an entry is not excluded, is not a read by name, appears twice, is not a string, or is served by DELETE or OPTIONS."
     budget_seconds: 90                   # the self-test re-reads three services per case
     min_subjects: 100                    # endpoints read, 116 at introduction
     run: |

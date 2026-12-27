@@ -72,7 +72,10 @@ class AdminElevationStoreTest {
         val (inTime, lateApproval, lateRejection) = listOf("in-time", "late-approval", "late-rejection").map {
             store.request("$it-$tag", request, requireApproval = true, ttl = Duration.ofMinutes(5))
         }
-        fun inbox() = store.pending().map { it.id }.filter { it in setOf(inTime.id, lateApproval.id, lateRejection.id) }
+        fun inbox() = store.pending(ordinaryApproval = true).map { it.id }.filter {
+            it in
+                setOf(inTime.id, lateApproval.id, lateRejection.id)
+        }
 
         store.clock = fixed(requested.plus(PENDING_TTL).minusMillis(1))
         assertEquals(3, inbox().size)
@@ -83,7 +86,7 @@ class AdminElevationStoreTest {
         assertThrows(ElevationConflictException::class.java) {
             store.approve(lateApproval.id, "checker", Duration.ofMinutes(5))
         }
-        assertThrows(ElevationConflictException::class.java) { store.reject(lateRejection.id, "checker") }
+        assertThrows(ElevationConflictException::class.java) { store.reject(lateRejection.id, "checker", true) }
         listOf(lateApproval, lateRejection).forEach {
             assertNull(store.live(it.subject))
             assertEquals(1L, expiredByTheSystem(it.id), "the refusal also closed it, and that committed")
@@ -268,6 +271,9 @@ class AdminElevationStoreTest {
             setAuditTriggerEnabled(false, legacyDb)
             deleteNewestAuditRow(legacyDb)
             applyMigration(legacyDb, "V13__admin_elevation_chain_head.sql")
+            // The current reader expects V16's and V17's columns; adding them leaves legacy hashes unchanged.
+            applyMigration(legacyDb, "V16__admin_elevation_requester_and_reject.sql")
+            applyMigration(legacyDb, "V17__admin_elevation_restricted_scope.sql")
 
             assertNotNull(PostgresAdminElevationStore(legacyDb.dataSource) { null }.verifyChain())
         }

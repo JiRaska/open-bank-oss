@@ -3,6 +3,7 @@
 
 package com.openbank.legalprocess.elevation
 
+import com.openbank.legalprocess.reply.LEGAL_RESTRICTED
 import com.openbank.libs.authz.ServiceAccountIdentity
 import io.quarkus.security.identity.AuthenticationRequestContext
 import io.quarkus.security.identity.SecurityIdentity
@@ -40,8 +41,11 @@ internal class AdminElevationAugmentor(
         internal fun elevate(identity: SecurityIdentity, live: AdminElevation?): SecurityIdentity {
             if (live == null || live.subject != elevationSubject(identity)) return identity
             val roles = live.roles.filter { it in ELEVATABLE_ROLES }
+            // ADR-0406 D7: legal:restricted is added ONLY for an approved restricted record. It is
+            // never in ELEVATABLE_ROLES and never implied by WRITE or by the legal roles above.
+            val granted = if (live.restrictedGranted()) roles + LEGAL_RESTRICTED else roles
             return QuarkusSecurityIdentity.builder(identity)
-                .addRoles(roles.toSet())
+                .addRoles(granted.toSet())
                 .addAttribute(
                     ELEVATION_ATTRIBUTE,
                     mapOf(
@@ -49,6 +53,9 @@ internal class AdminElevationAugmentor(
                         "expires_at" to live.expiresAt!!.epochSecond,
                         "roles" to roles,
                         "access" to live.access.name,
+                        "restricted" to live.restricted,
+                        "approved" to (live.approvedBy != null && live.approvedBy != live.subject),
+                        "granted_at" to live.grantedAt?.epochSecond,
                     ),
                 )
                 .addAttribute(ELEVATION_RECORD_ATTRIBUTE, live)
@@ -57,5 +64,5 @@ internal class AdminElevationAugmentor(
     }
 }
 
-/** The full record, for the audit filter only (never sent to OPA). */
+/** The full record, for the audit and the restricted-receipt rule only (never sent to OPA). */
 internal const val ELEVATION_RECORD_ATTRIBUTE = "openbank.admin-elevation.record"

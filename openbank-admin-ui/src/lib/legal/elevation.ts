@@ -28,6 +28,8 @@ export const elevationSchema = z.object({
   grantedAt: z.string().nullable().optional(),
   // Null while PENDING_APPROVAL: the TTL starts at grant (ADR-0406 D2).
   expiresAt: z.string().nullable(),
+  // ADR-0406 D7: the explicit tipping-off scope. Absent from an older service means not restricted.
+  restricted: z.boolean().optional().default(false),
 })
 export type Elevation = z.infer<typeof elevationSchema>
 
@@ -43,6 +45,8 @@ export const pendingElevationSchema = z.object({
   ticketRef: z.string(),
   requestedAt: z.string(),
   requestedByCaller: z.boolean(),
+  // Required: an approver must never see a row whose tipping-off scope is unknown (ADR-0406 D7).
+  restricted: z.boolean(),
 })
 export type PendingElevation = z.infer<typeof pendingElevationSchema>
 
@@ -59,10 +63,15 @@ export const elevationConfigSchema = z.object({
   requireApproval: z.boolean(),
   ttlMinutes: z.number(),
   elevatableRoles: z.array(z.string()),
+  restrictedTtlMinutes: z.number().optional(),
 })
 export type ElevationConfig = z.infer<typeof elevationConfigSchema>
 
-export type ElevationRequest = { reason: string; ticketRef: string; roles: string[]; access: 'READ' | 'WRITE' }
+export type ElevationRequest = {
+  reason: string; ticketRef: string; roles: string[]; access: 'READ' | 'WRITE'
+  /** ADR-0406 D7: explicit opt-in only; always needs a second person's approval, 30 min max. */
+  restricted?: boolean
+}
 export type ElevationRequestError = 'reason' | 'ticket' | 'roles' | 'access'
 
 /** Client-side mirror of the service's 400 rules; the service validates again. */
@@ -116,6 +125,6 @@ export function resolveElevationPath(method: string, s: string[]): { path: strin
   if (method !== 'POST') return null
   if (s.length === 0) return { path: base, body: true }
   if (s.length === 2 && s[0] === 'current' && s[1] === 'end') return { path: `${base}/current/end`, body: false }
-  if (s.length === 2 && UUID.test(s[0]) && (s[1] === 'approve' || s[1] === 'reject')) return { path: `${base}/${s[0]}/${s[1]}`, body: false }
+  if (s.length === 2 && UUID.test(s[0]) && (s[1] === 'approve' || s[1] === 'reject')) return { path: `${base}/${s[0]}/${s[1]}`, body: s[1] === 'approve' }
   return null
 }

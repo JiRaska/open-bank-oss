@@ -4,7 +4,8 @@
 
 // Request form for an admin just-in-time legal elevation. Reason and ticket are mandatory; the
 // admin names the legal roles and READ or WRITE. TTL is fixed by the service. Tipping-off / AML
-// restricted visibility (legal:restricted) is never offered: it is excluded from elevation.
+// restricted visibility is a SEPARATE explicit checkbox (ADR-0406 D7), off by default, never
+// implied by WRITE or by a role; it always needs a second admin's approval and lasts at most 30 min.
 
 import { useState, type FormEvent } from 'react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
@@ -28,6 +29,7 @@ export function AdminElevationRequest({
   const [ticketRef, setTicketRef] = useState('')
   const [roles, setRoles] = useState<string[]>([])
   const [access, setAccess] = useState<'READ' | 'WRITE'>('READ')
+  const [restricted, setRestricted] = useState(false)
   const [errors, setErrors] = useState<ElevationRequestError[]>([])
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -35,7 +37,7 @@ export function AdminElevationRequest({
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    const request = { reason: reason.trim(), ticketRef: ticketRef.trim(), roles, access }
+    const request: ElevationRequest = { reason: reason.trim(), ticketRef: ticketRef.trim(), roles, access, restricted }
     const found = validateElevationRequest(request)
     setErrors(found)
     if (found.length) return
@@ -77,6 +79,18 @@ export function AdminElevationRequest({
         <label className="flex gap-2 items-center"><input type="radio" name="elev-access" checked={access === 'READ'} onChange={() => setAccess('READ')} />{t('Jen čtení', 'Read only')}</label>
         <label className="flex gap-2 items-center"><input type="radio" name="elev-access" checked={access === 'WRITE'} onChange={() => setAccess('WRITE')} />{t('Čtení i zápis', 'Read and write')}</label>
       </fieldset>
+      <label className="flex gap-2 items-center">
+        <input type="checkbox" data-testid="elev-restricted" checked={restricted} onChange={e => setRestricted(e.target.checked)} />
+        {t('Omezený přístup (tipping-off, trestní a AML případy)', 'Restricted access (tipping-off, criminal and AML cases)')}
+      </label>
+      {restricted && (
+        <p role="note" data-testid="elev-restricted-note">
+          {t(
+            `Otevře všechny omezené případy, ne jeden. Vždy vyžaduje schválení druhým administrátorem, platí nejvýše ${config.restrictedTtlMinutes ?? 30} minut a každé použití spouští kritické upozornění. Důvod a tiket vidí všichni administrátoři: neuvádějte případ, osobu ani úřad.`,
+            `Opens every restricted matter, not one case. Always requires a second admin's approval, lasts at most ${config.restrictedTtlMinutes ?? 30} minutes, and every use raises a critical alert. Every admin can see the reason and ticket: do not name a case, person or authority.`,
+          )}
+        </p>
+      )}
       <button className="btn btn-primary" type="submit" disabled={busy}>{t('Převzít právní oprávnění', 'Take over legal rights')}</button>
       {message && <p role="status">{message}</p>}
     </form>

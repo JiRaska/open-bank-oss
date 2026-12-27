@@ -475,12 +475,24 @@ admin_elevation:
     - account.protected.redesignationDecide
     - balance.legal.release.request
     - balance.legal.release.approve
-  # Refused even under an elevation: tipping-off and AML surfaces. OPEN QUESTION for the owner
-  # (ADR-0406 "Open questions"): keep excluded, or admit under a separate, stricter elevation.
+  # Refused under an ordinary elevation, READ or WRITE: tipping-off and AML surfaces, and actions that
+  # destroy data or evidence. Only `restricted.read_actions` below may re-open an entry (ADR-0406 D7,
+  # owner decision 2026-12-18).
   excluded_actions:
     - legal.court-notification.unmatched.read
     # Irreversible, and one person is enough: compliance or counsel acts under their own role.
     - account.protected.client-document-erase
+  # The restricted (tipping-off) scope: an explicit `restricted: true` on the request, never implied
+  # by WRITE or by a legal role; always second-person approved, sandbox included; at most 30 minutes
+  # (rest.rego also hard-caps 30).
+  restricted:
+    ttl_minutes: 30
+    # The excluded_actions a live, approved restricted scope re-opens. READS ONLY, whatever the access
+    # of the elevation: the name must end in `.read` (else rest.rego ignores the whole list) and only
+    # GET or HEAD may serve it (gate admin-elevation-actions). So the scope can never re-open an excluded
+    # action that changes or erases something. There is deliberately no list for writes.
+    read_actions:
+      - legal.court-notification.unmatched.read
 
 step_up:
   gate: step-up-actions

@@ -50,6 +50,9 @@ class AdminElevationVerificationHttpTest {
     lateinit var dataSource: DataSource
 
     @Inject
+    internal lateinit var settings: AdminElevationSettings
+
+    @Inject
     lateinit var registry: MeterRegistry
 
     @TestHTTPResource("/api/v1/internal/admin-elevations")
@@ -216,6 +219,43 @@ class AdminElevationVerificationHttpTest {
         assertEquals(before + 1, headSeq(), "the failed append burned no number; audit-service rejects a gap")
         assertHeadMatchesLog()
     }
+
+    @Test
+    @TestSecurity(user = "service-account-openbank-account", roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-account"),
+            Claim(key = "preferred_username", value = "service-account-openbank-account"),
+            Claim(key = "client_id", value = "openbank-account"),
+            Claim(key = "sub", value = "service-account-openbank-account"),
+        ],
+    )
+    fun `a remote use under a restricted scope counts for the critical alert, and tells the caller nothing of it`() {
+        val before = restrictedUses()
+        assertEquals(200, use(grant(TARGET_SUB), TARGET_SUB).statusCode())
+        assertEquals(before, restrictedUses(), "an ordinary use does not page")
+        store.end(TARGET_SUB)
+
+        val request = ElevationRequest.validate(
+            "Repair a protected account for issue triage",
+            "#18908",
+            listOf("ROLE_LEGAL_APPROVER"),
+            "WRITE",
+            restricted = true,
+        )
+        val id = store.request(TARGET_SUB, request, requireApproval = true, ttl = Duration.ofMinutes(30)).id
+        assertEquals(409, use(id, TARGET_SUB).statusCode(), "pending: no use")
+        store.approve(id, OTHER_SUB, settings, acknowledgedRestricted = true)
+        assertEquals(200, use(id, TARGET_SUB).statusCode())
+        assertEquals(before + 1, restrictedUses())
+
+        val shown = json.readTree(live(TARGET_SUB).body())
+        assertEquals(setOf("id", "subject", "roles", "access", "expiresAt"), shown.fieldNames().asSequence().toSet())
+        assertEquals(listOf("ROLE_LEGAL_APPROVER"), shown["roles"].map { it.asText() }, "no restricted clearance")
+    }
+
+    private fun restrictedUses(): Double =
+        registry.get("openbank.legal.admin.elevation.restricted.requests").counter().count()
 
     private fun admitted(access: String): Double =
         registry.get("openbank.legal.admin.elevation.requests").tag("access", access).counter().count()

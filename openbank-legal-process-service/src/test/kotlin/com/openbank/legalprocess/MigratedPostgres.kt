@@ -56,6 +56,7 @@ class MigratedPostgres(migrations: List<String> = MIGRATIONS) : AutoCloseable {
             "V13__admin_elevation_chain_head.sql",
             "V14__admin_elevation_external_anchor_outbox.sql",
             "V16__admin_elevation_requester_and_reject.sql",
+            "V17__admin_elevation_restricted_scope.sql",
         )
     }
 }
