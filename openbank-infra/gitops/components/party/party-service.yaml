@@ -30,6 +30,7 @@ spec:
       # #16898: party-service's own identity, so the OpenBao role for the tax-id key is bound to this
       # workload and not to every pod running as `default` in the namespace.
       serviceAccountName: party-service
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 100
@@ -264,6 +265,10 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            # OpenBaoKubernetesLogin reads the rotating token here. Keep it out of the sidecars.
+            - name: party-tax-id-login
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
             - name: internal-tls
               mountPath: /mnt/internal-tls
               readOnly: true
@@ -404,6 +409,13 @@ spec:
               cpu: 100m
               memory: 64Mi
       volumes:
+        - name: party-tax-id-login
+          projected:
+            sources:
+              - serviceAccountToken:
+                  # Use the API server's default audience, as required by the existing TokenReview flow.
+                  path: token
+                  expirationSeconds: 600
         - name: tmp
           emptyDir: {}
         - name: internal-tls
@@ -461,6 +473,7 @@ metadata:
   namespace: party
   labels:
     app.kubernetes.io/name: party-service
+automountServiceAccountToken: false
 ---
 apiVersion: v1
 kind: Service

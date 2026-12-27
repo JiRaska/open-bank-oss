@@ -233,37 +233,36 @@ access to it (`party-tax-id.tf`). The rollout of the encryption itself is a sepa
 The workload cannot create, rotate, rewrap, export or delete the key. The index pepper is not in this stack,
 because its value would land in state.
 
-**Order.** The role trusts the ServiceAccount `party-service`, which the gitops change creates. Merge that first and
-wait for the rollout; the apply does not depend on it, but the must-allow check below does.
+**Order.** The party application auto-syncs from main. The service account change starts a canary.
+Wait for promotion and retirement of the previous revision. Check the stable pod uses `party/party-service`,
+storage is still `plaintext`, and the backfill is off. Only the application container should mount the
+read-only projection at `/var/run/secrets/kubernetes.io/serviceaccount`. Its `token` file rotates in place.
+The projection uses the API server's default audience for the existing Kubernetes auth configuration.
+Confirm the expected audience before bootstrap. Stop if the identity, audience or mounts differ.
 
 **First apply is bootstrap-class.** The change widens `openbao-config-admin.hcl` with these named paths, and the
 admin token cannot widen itself. Apply it with the privileged identity, as in *Bootstrap*. Enable the `transit` mount
 first if it does not exist (see *Product IR signing*). The plan must show one key, one policy, one role and the
 changed admin policy, and nothing destroyed.
 
-**Verify by effect** (privileged identity). Every line has to answer as noted; a missing "deny" is a failure:
+**Verify the workload after bootstrap.** The plaintext service makes no login attempt. Have an operator
+use an approved in-workload check with synthetic data before changing modes. If the check is unavailable,
+keep the rollout on hold. Keep credentials inside the workload and record only pass or fail for each check.
 
-```sh
-T="$(bao token create -policy=party-tax-id -ttl=2m -field=token)"
-bao token capabilities "$T" transit/encrypt/party-tax-id          # update
-bao token capabilities "$T" transit/decrypt/party-tax-id          # update
-bao token capabilities "$T" transit/keys/party-tax-id             # deny
-bao token capabilities "$T" transit/keys/party-tax-id/rotate      # deny
-bao token capabilities "$T" transit/rewrap/party-tax-id           # deny
-bao token capabilities "$T" transit/export/encryption-key/party-tax-id   # deny
-bao token capabilities "$T" transit/decrypt/product-ir-publish    # deny
+- Check the key type and the export, backup and deletion settings against the table above.
+- Check the application's Kubernetes login with its mounted identity and the `party-tax-id` role.
+  Confirm the returned policy and a lease of at most ten minutes. The namespace's default identity
+  must receive an explicit authorization denial for that role.
+- Check the effective permissions of the workload session. Expect `update` only for
+  `transit/encrypt/party-tax-id` and `transit/decrypt/party-tax-id`. Expect denial on the key,
+  key configuration, rotation, rewrap, export and decryption under a different key.
+- Confirm a round trip with the original party's associated data and an explicit authentication
+  failure with another party's associated data. An unavailable service, a missing key, a denied
+  request or an unrecognized response leaves the check inconclusive. Repeat the positive control
+  after the refusal and after the projected token rotates.
 
-AAD="$(printf 'party:a:tax_id' | base64)"; OTHER="$(printf 'party:b:tax_id' | base64)"
-C="$(BAO_TOKEN="$T" bao write -field=ciphertext transit/encrypt/party-tax-id plaintext="$(printf probe | base64)" associated_data="$AAD")"
-BAO_TOKEN="$T" bao write -field=plaintext transit/decrypt/party-tax-id ciphertext="$C" associated_data="$AAD"     # cHJvYmU=
-BAO_TOKEN="$T" bao write -field=plaintext transit/decrypt/party-tax-id ciphertext="$C" associated_data="$OTHER"   # must fail
-
-J="$(kubectl -n party create token party-service --duration=10m)"
-bao write -field=token_policies auth/kubernetes/login role=party-tax-id jwt="$J"      # contains party-tax-id
-J="$(kubectl -n party create token default --duration=10m)"
-bao write auth/kubernetes/login role=party-tax-id jwt="$J"                            # must fail
-unset T C J
-```
+Keep the storage mode and backfill unchanged until these checks pass. Follow runbook 0038 for the
+separate rollout decision.
 
 **Removing it.** Revert the policy and the role only while no environment has run in `dual` or `encrypted`. Never
 remove the key: every sealed tax id depends on it.
