@@ -83,9 +83,8 @@ info:
   # answers (409, and payeeVerification/scaLinking on 403) on the SEPA routes and proposal approval.
   # 1.112.0 -> 1.113.0: additive — the 403 code SERVICE_NOT_AVAILABLE on any route.
   # 1.113.0 -> 1.114.0: additive — public GET /app/version-policy.
-  # 1.114.0 -> 1.115.0: additive — the access log lists neutral categories; the Art. 15 export
+  # 1.116.0 -> 1.117.0: additive — the access log lists neutral categories; the Art. 15 export
   # describes the customer's own data; GET /kyc and /profile carry the overall state and nextStep.
-  # 1.116.0 -> 1.117.0: retain the customer data projections alongside factoring routes.
   version: 1.117.0
   description: >-
     Customer-facing edge proxy (ADR-0065). Single internet-facing entry point for the
