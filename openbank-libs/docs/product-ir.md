@@ -379,8 +379,9 @@ once): the ADR-0264 vocabulary. `ALLOCATE_REPAYMENT` on `prePosting` walks that 
 - The parser requires exactly one `ALLOCATE_REPAYMENT` rule without a `when`, and no `interest`,
   `fees` or `termDeposit` section, because those post to deposit accounts.
 - Amortisation, restructuring and loan interest are not in the IR yet, and no consumer uses this section.
-- A loan revision cannot be published yet: the publish simulation's synthetic portfolio has no loan
-  accounts, so its evaluation fails and publishing is refused.
+- The publish simulation replays loans when the candidate or the baseline allocates repayments. Its
+  materiality figure counts deposit balances only, so it stays 0 between two loan revisions; read the
+  number of changed accounts instead.
 
 **Running state within one evaluation (v2 only).** A v2 evaluation keeps a running
 deposit balance and a running accrued interest. Each emitted `Post` updates them, so
