@@ -208,18 +208,28 @@ def verify_posting(config, kind, aggregate_id, journal_id, record_id, lines, sid
     assert len(matches) == 1 and matches[0]["id"] == expected_id, f"{kind} projection reference is not unique"
 
 
-def verify_remote_accounting(config, funding, allocation, release):
+def verify_funding(config, funding, face, advance, fee, release):
     receivable_gl = config["OPENBANK_FACTORING_LEDGER_RECEIVABLE"]
     fee_gl = config["OPENBANK_FACTORING_LEDGER_FEE_INCOME"]
     deposit_gl = config["OPENBANK_FACTORING_LEDGER_DEPOSIT_CONTROL"]
     seller = config["OPENBANK_FACTORING_LEDGER_SELLER_ACCOUNT"]
+    lines = [
+        (receivable_gl, "DEBIT", face, None),
+        (deposit_gl, "CREDIT", advance, seller),
+        (fee_gl, "CREDIT", fee, None),
+        (config["OPENBANK_FACTORING_LEDGER_RESERVE_PAYABLE"], "CREDIT", release, None),
+    ]
+    # The posting factory omits zero fee and zero reserve legs.
+    verify_posting(config, "funding", funding["id"], funding["fundingJournalId"], funding["fundingRecordOnlyId"],
+                   [line for line in lines if line[2] > 0], "CREDIT", advance, seller)
+
+
+def verify_remote_accounting(config, funding, allocation, release):
+    receivable_gl = config["OPENBANK_FACTORING_LEDGER_RECEIVABLE"]
+    deposit_gl = config["OPENBANK_FACTORING_LEDGER_DEPOSIT_CONTROL"]
+    seller = config["OPENBANK_FACTORING_LEDGER_SELLER_ACCOUNT"]
     debtor = config["OPENBANK_FACTORING_LEDGER_DEBTOR_ACCOUNT"]
-    verify_posting(config, "funding", funding["id"], funding["fundingJournalId"], funding["fundingRecordOnlyId"], [
-        (receivable_gl, "DEBIT", Decimal("100000"), None),
-        (deposit_gl, "CREDIT", Decimal("80000"), seller),
-        (fee_gl, "CREDIT", Decimal("1000"), None),
-        (config["OPENBANK_FACTORING_LEDGER_RESERVE_PAYABLE"], "CREDIT", Decimal("19000"), None),
-    ], "CREDIT", "80000", seller)
+    verify_funding(config, funding, Decimal("100000"), Decimal("80000"), Decimal("1000"), Decimal("19000"))
     assert allocation["amount"] == "100000.00"
     verify_posting(config, "collection", allocation["id"], allocation["journalId"], allocation["recordOnlyId"], [
         (deposit_gl, "DEBIT", Decimal("100000"), debtor),
