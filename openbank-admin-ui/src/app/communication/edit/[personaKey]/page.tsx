@@ -17,8 +17,11 @@
 // (CommunicationStyleService.publish) — this page does not attempt to replicate that check, only
 // to surface whatever the server decides.
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
+import { useSession } from 'next-auth/react'
+import { STYLE_OPERATOR_HEADER, operatorFingerprint, styleOperator } from '@/lib/auth/communicationOperator'
+import { hasPermission } from '@/lib/auth/roles'
 import Link from 'next/link'
 import { ArrowLeft, ListChecks, Save, Send, Trash2, UploadCloud } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
@@ -53,10 +56,26 @@ interface GoldenSetEntry {
 const PROXY_BASE = '/api/svc/communication-service/api/v1/personas'
 const STYLE_WRITE_BASE = '/api/svc/communication-service/api/v2/personas'
 
+const DRAFT_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
+
+function draftStorageKey(actor: string, personaKey: string) {
+  return `communication-draft:v2:${actor}:${personaKey}`
+}
+
 export default function CommunicationStyleEditorPage() {
-  const { t } = useLanguage()
+  const { data: session, status } = useSession()
   const params = useParams<{ personaKey: string }>()
   const personaKey = params?.personaKey ?? ''
+  const maker = status === 'authenticated' && session?.user && !session.user.error &&
+    hasPermission(session.user.roles ?? [], 'communication:style:propose')
+  const scope = maker && personaKey ? styleOperator(session.user.accessToken) : null
+
+  // Reset form, pending approvals and recovery together before rendering a different operator.
+  return <ScopedEditor key={JSON.stringify([personaKey, session?.user?.id, scope])} personaKey={personaKey} scope={scope} />
+}
+
+function ScopedEditor({ personaKey, scope }: { personaKey: string; scope: string | null }) {
+  const { t } = useLanguage()
 
   const [tone, setTone] = useState('')
   const [formality, setFormality] = useState('')
@@ -112,17 +131,27 @@ export default function CommunicationStyleEditorPage() {
   const [draftId, setDraftId] = useState('')
   const [recoveryDraftId, setRecoveryDraftId] = useState('')
 
-  // Store only the reference, never draft copy or a trusted workflow status.
+  const live = useRef(false)
+  const [actor, setActor] = useState<string | null | undefined>(undefined)
+  const storageKey = actor ? draftStorageKey(actor, personaKey) : null
+
   useEffect(() => {
+    live.current = true
     let cancelled = false
-    void Promise.resolve().then(() => {
+    // Legacy references have no owner. Never recover them, even on a trusted session.
+    try { sessionStorage.removeItem(`communication-draft:${personaKey}`) } catch { /* Storage may be disabled. */ }
+    const fingerprint = scope ? operatorFingerprint(scope) : Promise.resolve(null)
+    void fingerprint.then(current => {
       if (cancelled) return
-      try { setRecoveryDraftId(sessionStorage.getItem(`communication-draft:${personaKey}`) ?? '') }
-      catch { setRecoveryDraftId('') }
-      setDraft(null)
+      setActor(current)
+      if (!current) return
+      try {
+        const id = sessionStorage.getItem(draftStorageKey(current, personaKey))
+        if (id && DRAFT_ID.test(id)) setRecoveryDraftId(id)
+      } catch { /* Manual recovery remains available for an identified operator. */ }
     })
-    return () => { cancelled = true }
-  }, [personaKey])
+    return () => { cancelled = true; live.current = false }
+  }, [scope, personaKey])
 
   // Checker's initiate-publish state — deliberately separate from the maker's `draft` above:
   // an approver deciding to publish typically was not the one who just drafted it in this
@@ -131,14 +160,13 @@ export default function CommunicationStyleEditorPage() {
   const [publishResult, setPublishResult] = useState<{ ok: boolean; text: string } | null>(null)
   const [pendingApprovalId, setPendingApprovalId] = useState<string | null>(null)
 
-  useEffect(() => { setUnavailable(null) }, [personaKey])
-
   const saveDraft = useCallback(async () => {
+    if (!actor) return
     setSaving(true); setError(null); setLintViolations(null)
     try {
       const res = await fetch(`${STYLE_WRITE_BASE}/${encodeURIComponent(personaKey)}/style-versions`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', [STYLE_OPERATOR_HEADER]: actor },
         body: JSON.stringify({
           tone,
           formality,
@@ -167,31 +195,44 @@ export default function CommunicationStyleEditorPage() {
         return
       }
       const created: StyleVersionDraft = await res.json()
+      if (!live.current) return
       setDraft(created)
-      try { sessionStorage.setItem(`communication-draft:${personaKey}`, created.id) } catch { /* Storage may be disabled. */ }
+      if (storageKey && created.status === 'DRAFT' && typeof created.id === 'string' && DRAFT_ID.test(created.id)) {
+        try { sessionStorage.setItem(storageKey, created.id) } catch { /* Storage may be disabled. */ }
+      }
     } catch {
       setUnavailable({ kind: 'unreachable' })
     } finally { setSaving(false) }
-  }, [personaKey, tone, formality, formOfAddress, signature, maxLength, preferredTerms, forbiddenTerms, uiMessages, basePublishedVersion, t])
+  }, [personaKey, tone, formality, formOfAddress, signature, maxLength, preferredTerms, forbiddenTerms, uiMessages, basePublishedVersion, storageKey, actor, t])
 
   const submitForReview = useCallback(async () => {
     const id = (draft?.id || recoveryDraftId).trim()
-    if (!id) return
+    if (!actor || !id || (!draft && !DRAFT_ID.test(id))) return
     setSubmitting(true); setError(null)
     try {
       const res = await fetch(`${STYLE_WRITE_BASE}/style-versions/${encodeURIComponent(id)}/submit`, {
         method: 'POST',
+        headers: { [STYLE_OPERATOR_HEADER]: actor },
       })
       if (!res.ok) {
         setUnavailable({ kind: await classifyBffFailure(res) })
         return
       }
       const updated: StyleVersionDraft = await res.json()
-      setDraft(updated)
+      if (updated.id?.toLowerCase() !== id.toLowerCase() || updated.status !== 'IN_REVIEW') {
+        if (live.current) setUnavailable({ kind: 'unreachable' })
+        return
+      }
+      if (live.current) setDraft(updated)
+      if (storageKey) {
+        try {
+          if (sessionStorage.getItem(storageKey) === id) sessionStorage.removeItem(storageKey)
+        } catch { /* Storage may be disabled. */ }
+      }
     } catch {
       setUnavailable({ kind: 'unreachable' })
     } finally { setSubmitting(false) }
-  }, [draft, recoveryDraftId])
+  }, [draft, recoveryDraftId, storageKey, actor])
 
   const initiatePublish = useCallback(async (approvalId?: string) => {
     const id = (draftId || draft?.id || '').trim()
@@ -305,11 +346,12 @@ export default function CommunicationStyleEditorPage() {
     }
   }, [loadGoldenSet, t])
 
+  if (actor === undefined) return null
   if (unavailable) {
     return (
       <div className="page">
         <PageHeader title={t('Editor stylu', 'Style editor')} />
-        {(draft?.id || recoveryDraftId) && <p>{t('ID uloženého konceptu:', 'Saved draft ID:')} <span className="mono">{draft?.id || recoveryDraftId}</span></p>}
+        {unavailable.kind !== 'unauthorized' && (draft?.id || recoveryDraftId) && <p>{t('ID uloženého konceptu:', 'Saved draft ID:')} <span className="mono">{draft?.id || recoveryDraftId}</span></p>}
         {unavailable.kind === 'unauthorized' && (
           <Link className="btn btn-primary" href={`/auth/login?callbackUrl=${encodeURIComponent(`/communication/edit/${encodeURIComponent(personaKey)}`)}`}>
             {t('Znovu se přihlásit', 'Sign in again')}
@@ -393,21 +435,21 @@ export default function CommunicationStyleEditorPage() {
 
             <div style={{ display: 'flex', gap: '8px' }}>
               {!draft && !recoveryDraftId && (
-                <button type="button" className="btn btn-primary" onClick={saveDraft} disabled={saving || !publishedLoaded || basePublishedVersion === null || !tone || !formality || !formOfAddress}>
+                <button type="button" className="btn btn-primary" onClick={saveDraft} disabled={!actor || saving || !publishedLoaded || basePublishedVersion === null || !tone || !formality || !formOfAddress}>
                   <Save size={14} /> {saving ? t('Ukládám…', 'Saving…') : t('Uložit koncept', 'Save draft')}
                 </button>
               )}
-              {((draft && draft.status === 'DRAFT') || (!draft && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(recoveryDraftId.trim()))) && (
+              {((draft && draft.status === 'DRAFT') || (!draft && actor && DRAFT_ID.test(recoveryDraftId.trim()))) && (
                 <button type="button" className="btn btn-primary" onClick={submitForReview} disabled={submitting}>
                   <Send size={14} /> {submitting ? t('Odesílám…', 'Submitting…') : t('Odeslat ke schválení', 'Submit for review')}
                 </button>
               )}
             </div>
 
-            {!draft && (
+            {!draft && actor && (
               <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px', color: 'var(--text-muted)' }}>
                 {t('ID již uloženého konceptu', 'Existing saved draft ID')}
-                <input className="input" value={recoveryDraftId} onChange={e => { setRecoveryDraftId(e.target.value); try { sessionStorage.setItem(`communication-draft:${personaKey}`, e.target.value) } catch { /* Storage may be disabled. */ } }} disabled={submitting} />
+                <input className="input" value={recoveryDraftId} onChange={e => setRecoveryDraftId(e.target.value)} disabled={submitting} />
                 <span>{t('Po obnovení přihlášení můžete odeslat uložený koncept podle ID. Odeslání použije jeho uložený obsah, nikoli hodnoty formuláře výše.', 'After signing in again, submit an existing draft by ID. Submission uses its saved content, not the form values above.')}</span>
               </label>
             )}

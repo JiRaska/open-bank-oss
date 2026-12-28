@@ -35,7 +35,7 @@ const SESSION_COOKIE_NAME = 'authjs.session-token'
  * a cookie set here, and the next page load runs as the old roles. Leaving the page first only
  * narrows that window. To act as somebody else, write a second test: it gets its own context.
  */
-export async function signInWithRoles(context: BrowserContext, baseURL: string, roles: string[]): Promise<void> {
+export async function signInWithRoles(context: BrowserContext, baseURL: string, roles: string[], accessToken = 'e2e-fake-access-token'): Promise<void> {
   const loaded = context.pages().map(page => page.url()).find(url => url !== 'about:blank')
   if (loaded) {
     throw new Error(`signInWithRoles() needs a context that has not loaded a page yet, but ${loaded} is open. Use a separate test (or browser context) per role.`)
@@ -48,7 +48,7 @@ export async function signInWithRoles(context: BrowserContext, baseURL: string, 
       name: 'E2E Operator',
       email: 'e2e-operator@openbank.test',
       roles,
-      accessToken: 'e2e-fake-access-token',
+      accessToken,
       accessTokenExpires: Date.now() + 60 * 60 * 1000,
     },
   })

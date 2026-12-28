@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { inCluster, resolveInClusterService } from '@/lib/discovery'
 import { auth } from '@/auth'
+import { STYLE_OPERATOR_HEADER, operatorFingerprint, styleOperator } from '@/lib/auth/communicationOperator'
 import { getProxyAllowlist } from '@/lib/services/fleet'
 import { detectUpstreamStepUp, STEP_UP_ERROR, type StepUpRequiredBody } from '@/lib/auth/stepUp'
 import { DEFAULT_STEP_UP_MAX_AGE_SECONDS } from '@/lib/auth/authContext'
@@ -121,6 +122,18 @@ async function proxy(
   // upstream bearer, so backend RBAC sees the real caller. We never overwrite an
   // explicit Authorization already on the request (service-to-service / tests).
   const session = await auth()
+  // The tab can still show A after another tab has switched the cookie to B. Bind the
+  // two editor mutations to the rendered operator, before any relay. Never forward the hint.
+  if (service === 'communication-service' && req.method === 'POST' && (
+    /^\/api\/v2\/personas\/[^/]+\/style-versions$/.test(upstreamPath) ||
+    /^\/api\/v2\/personas\/style-versions\/[^/]+\/submit$/.test(upstreamPath)
+  )) {
+    const expected = req.headers.get(STYLE_OPERATOR_HEADER)
+    const actual = !session?.user?.error && styleOperator(session?.user?.accessToken)
+    if (!expected || !actual || req.headers.has('authorization') || expected !== await operatorFingerprint(actual)) {
+      return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
+    }
+  }
   if (!headers.has('authorization') && session?.user?.error !== 'RefreshAccessTokenError') {
     const accessToken = session?.user?.accessToken
     if (accessToken) headers.set('authorization', `Bearer ${accessToken}`)

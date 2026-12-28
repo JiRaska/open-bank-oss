@@ -1,11 +1,29 @@
 // SPDX-License-Identifier: Apache-2.0
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { webcrypto } from 'node:crypto'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import Page from '@/app/communication/edit/[personaKey]/page'
 
-beforeEach(() => sessionStorage.clear())
+const operator = vi.hoisted(() => ({ token: '', error: '', role: 'ROLE_COMMS_EDITOR', persona: 'customer-copilot' }))
+const savedId = '00000000-0000-7000-8000-000000000001'
+function signIn(sub: string, iss = 'https://issuer.example/realms/one') {
+  operator.token = 'header.' + btoa(JSON.stringify({ iss, sub })) + '.test'
+}
 
-vi.mock('next/navigation', () => ({ useParams: () => ({ personaKey: 'customer-copilot' }) }))
+beforeEach(() => {
+  sessionStorage.clear()
+  operator.role = 'ROLE_COMMS_EDITOR'
+  operator.error = ''
+  operator.persona = 'customer-copilot'
+  signIn('maker-a')
+  vi.stubGlobal('crypto', webcrypto)
+})
+
+vi.mock('next-auth/react', () => ({
+  useSession: () => ({ status: 'authenticated', data: { user: { accessToken: operator.token, error: operator.error, roles: [operator.role] } } }),
+}))
+
+vi.mock('next/navigation', () => ({ useParams: () => ({ personaKey: operator.persona }) }))
 vi.mock('@/lib/i18n/LanguageContext', () => ({ useLanguage: () => ({ t: (cs: string) => cs }) }))
 vi.mock('@/components/auth/AuthGuard', () => ({
   AuthGuard: ({ children }: { children: React.ReactNode }) => children,
@@ -54,7 +72,7 @@ it.each([
     return Response.json([])
   }))
   render(<Page />)
-  fireEvent.change(screen.getByLabelText('Tón'), { target: { value: 'warm' } })
+  fireEvent.change(await screen.findByLabelText('Tón'), { target: { value: 'warm' } })
   fireEvent.change(screen.getByLabelText('Formálnost'), { target: { value: 'formal' } })
   fireEvent.change(screen.getByLabelText('Oslovení'), { target: { value: 'vykání' } })
   const save = await screen.findByRole('button', { name: 'Uložit koncept' })
@@ -77,7 +95,7 @@ it('keeps the last publication generation after explicit retirement', async () =
     return Response.json([])
   }))
   render(<Page />)
-  fireEvent.change(screen.getByLabelText('Tón'), { target: { value: 'warm' } })
+  fireEvent.change(await screen.findByLabelText('Tón'), { target: { value: 'warm' } })
   fireEvent.change(screen.getByLabelText('Formálnost'), { target: { value: 'formal' } })
   fireEvent.change(screen.getByLabelText('Oslovení'), { target: { value: 'vykání' } })
   const save = await screen.findByRole('button', { name: 'Uložit koncept' })
@@ -118,25 +136,167 @@ it('does not claim IN_REVIEW after session expiry and offers sign-in', async () 
 })
 
 
-it('recovers only the saved draft reference after a reload', async () => {
-  const id = '00000000-0000-7000-8000-000000000001'
-  sessionStorage.setItem('communication-draft:customer-copilot', id)
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/editor-state')
-    ? Response.json({ basePublishedVersion: 0, published: null }) : Response.json([])))
+
+function mockStyleSave(save: () => Promise<Response> = async () => Response.json({ id: savedId, version: 1, status: 'DRAFT' })) {
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/editor-state')) return Response.json({ basePublishedVersion: 0, published: null })
+    if (url.endsWith('/style-versions') && init?.method === 'POST') return save()
+    return Response.json([])
+  }))
+}
+
+async function startSaving() {
+  await waitFor(() => expect(screen.getByLabelText('Tón')).toBeEnabled())
+  for (const label of ['Tón', 'Formálnost', 'Oslovení']) fireEvent.change(screen.getByLabelText(label), { target: { value: 'formal' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Uložit koncept' }))
+}
+
+it('never adopts a legacy persona-only reference', async () => {
+  sessionStorage.setItem('communication-draft:customer-copilot', savedId)
+  mockStyleSave()
   render(<Page />)
-  expect(await screen.findByDisplayValue(id)).toBeInTheDocument()
+  await waitFor(() => expect(screen.getByLabelText('Tón')).toBeEnabled())
+  expect(screen.queryByDisplayValue(savedId)).not.toBeInTheDocument()
+  expect(sessionStorage.getItem('communication-draft:customer-copilot')).toBeNull()
+})
+
+it('recovers only the saved draft reference after a reload', async () => {
+  mockStyleSave()
+  const first = render(<Page />)
+  await startSaving()
+  await screen.findByRole('button', { name: 'Odeslat ke schválení' })
+  first.unmount()
+  render(<Page />)
+  expect(await screen.findByDisplayValue(savedId)).toBeInTheDocument()
   expect(screen.queryByText('IN_REVIEW')).not.toBeInTheDocument()
   expect(screen.queryByLabelText('Tón')).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Odeslat ke schválení' })).toBeEnabled()
 })
 
+it.each([
+  ['another operator', 'maker-b', 'https://issuer.example/realms/one'],
+  ['the same subject in another realm', 'maker-a', 'https://issuer.example/realms/two'],
+  ['a missing issuer', 'maker-a', ''],
+  ['a missing subject', '', 'https://issuer.example/realms/one'],
+])('does not offer the previous maker’s draft to %s', async (_case, subject, issuer) => {
+  mockStyleSave()
+  const first = render(<Page />)
+  await startSaving()
+  await screen.findByRole('button', { name: 'Odeslat ke schválení' })
+  first.unmount()
+  signIn(subject, issuer)
+  render(<Page />)
+  await waitFor(() => expect(screen.getByLabelText('Tón')).toBeEnabled())
+  expect(screen.queryByDisplayValue(savedId)).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Odeslat ke schválení' })).not.toBeInTheDocument()
+})
+
+it.each(['an expired session', 'a checker'])('withholds the saved ID for %s even with the same account', async reason => {
+  mockStyleSave()
+  const tab = render(<Page />)
+  await startSaving()
+  await screen.findByRole('button', { name: 'Odeslat ke schválení' })
+  if (reason === 'an expired session') operator.error = 'RefreshAccessTokenError'
+  else operator.role = 'ROLE_COMMS_APPROVER'
+  tab.rerender(<Page />)
+  expect(screen.queryByText(savedId)).not.toBeInTheDocument()
+  expect(screen.queryByDisplayValue(savedId)).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Odeslat ke schválení' })).not.toBeInTheDocument()
+})
+
+it('isolates the same operator across personas and never stores typed references or token claims', async () => {
+  mockStyleSave()
+  const tab = render(<Page />)
+  await startSaving()
+  await screen.findByRole('button', { name: 'Odeslat ke schválení' })
+  expect(sessionStorage.length).toBe(1)
+  const key = sessionStorage.key(0)!
+  expect(key).not.toContain('maker-a')
+  expect(key).not.toContain('issuer.example')
+  expect(key).not.toContain(operator.token)
+  expect(sessionStorage.getItem(key)).toBe(savedId)
+  operator.persona = 'other-persona'
+  tab.rerender(<Page />)
+  await waitFor(() => expect(screen.getByLabelText('Tón')).toBeEnabled())
+  expect(screen.queryByText(savedId)).not.toBeInTheDocument()
+  expect(screen.queryByDisplayValue(savedId)).not.toBeInTheDocument()
+  fireEvent.change(screen.getByLabelText('ID již uloženého konceptu', { exact: false }), { target: { value: 'manual-only' } })
+  expect(sessionStorage.length).toBe(1)
+  expect(sessionStorage.getItem(key)).toBe(savedId)
+})
+
+it('does not save or submit without a reliable operator identity', async () => {
+  operator.token = 'opaque'
+  mockStyleSave()
+  render(<Page />)
+  await waitFor(() => expect(screen.getByLabelText('Tón')).toBeEnabled())
+  expect(screen.getByRole('button', { name: 'Uložit koncept' })).toBeDisabled()
+  expect(screen.queryByRole('button', { name: 'Odeslat ke schválení' })).not.toBeInTheDocument()
+  expect(sessionStorage.length).toBe(0)
+})
+
+it('drops in-memory references immediately on a principal switch, without a remount by the caller', async () => {
+  mockStyleSave()
+  const tab = render(<Page />)
+  await startSaving()
+  await screen.findByRole('button', { name: 'Odeslat ke schválení' })
+  signIn('maker-b')
+  tab.rerender(<Page />)
+  expect(screen.queryByText(savedId)).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Odeslat ke schválení' })).not.toBeInTheDocument()
+  await waitFor(() => expect(screen.getByLabelText('Tón')).toBeEnabled())
+})
+
+it('ignores a late response from a previous operator during a save', async () => {
+  let complete!: (response: Response) => void
+  const saving = new Promise<Response>(resolve => { complete = resolve })
+  mockStyleSave(() => saving)
+  const tab = render(<Page />)
+  await startSaving()
+  signIn('maker-b')
+  tab.rerender(<Page />)
+  await act(async () => { complete(Response.json({ id: savedId, version: 1, status: 'DRAFT' })) })
+  expect(screen.queryByText(savedId)).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Odeslat ke schválení' })).not.toBeInTheDocument()
+  expect(sessionStorage.length).toBe(0)
+})
+
+it('never gives the next operator a late submit result or removes their draft', async () => {
+  let complete!: (response: Response) => void
+  const ack = new Promise<Response>(resolve => { complete = resolve })
+  const otherId = '00000000-0000-7000-8000-000000000002'
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/editor-state')) return Response.json({ basePublishedVersion: 0, published: null })
+    if (url.endsWith('/submit')) return ack
+    if (url.endsWith('/style-versions') && init?.method === 'POST') {
+      return Response.json({ id: operator.token === firstToken ? savedId : otherId, version: 1, status: 'DRAFT' })
+    }
+    return Response.json([])
+  }))
+  const firstToken = operator.token
+  const tab = render(<Page />)
+  await startSaving()
+  fireEvent.click(await screen.findByRole('button', { name: 'Odeslat ke schválení' }))
+  signIn('maker-b')
+  tab.rerender(<Page />)
+  await startSaving()
+  await screen.findByRole('button', { name: 'Odeslat ke schválení' })
+  await act(async () => { complete(Response.json({ id: savedId, version: 1, status: 'IN_REVIEW' })) })
+  expect(screen.queryByText('IN_REVIEW')).not.toBeInTheDocument()
+  expect(screen.getByText(otherId)).toBeInTheDocument()
+  tab.unmount()
+  render(<Page />)
+  expect(await screen.findByDisplayValue(otherId)).toBeInTheDocument()
+})
 
 it('retains the same saved ID across expiry and reauthentication', async () => {
   const id = '00000000-0000-7000-8000-000000000001'
   let expired = true
   const submitted: string[] = []
+  const hints: (string | null)[] = []
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     if (url.endsWith('/editor-state')) return Response.json({ basePublishedVersion: 0, published: null })
+    if (init?.method === 'POST') hints.push(new Headers(init.headers).get('x-communication-operator'))
     if (url.endsWith('/style-versions') && init?.method === 'POST') return Response.json({ id, version: 1, status: 'DRAFT' }, { status: 201 })
     if (url.endsWith('/submit')) {
       submitted.push(url)
@@ -152,10 +312,16 @@ it('retains the same saved ID across expiry and reauthentication', async () => {
   await screen.findByRole('link', { name: 'Znovu se přihlásit' })
   first.unmount()
   expired = false
+  // A reissued token for the same subject and issuer may be different.
+  operator.token += '-new-session'
   render(<Page />)
   await screen.findByDisplayValue(id)
   fireEvent.click(screen.getByRole('button', { name: 'Odeslat ke schválení' }))
   expect(await screen.findByText('IN_REVIEW')).toBeInTheDocument()
+  expect(hints).toHaveLength(3)
+  expect(hints[0]).toMatch(/^[a-f0-9]{64}$/)
+  expect(new Set(hints).size).toBe(1)
   expect(submitted).toHaveLength(2)
   expect(submitted[0]).toBe(submitted[1])
+  expect(sessionStorage.length).toBe(0)
 })

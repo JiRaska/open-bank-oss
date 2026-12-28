@@ -44,7 +44,9 @@ const publishedState = {
 }
 
 test('the maker drafts, saves and submits for review — publish controls stay out of reach', async ({ page, context, baseURL }) => {
-  await signInWithRoles(context, baseURL!, ['ROLE_COMMS_EDITOR'])
+  // This page requires a stable simulated issuer/subject even when the API is mocked.
+  const claims = Buffer.from(JSON.stringify({ iss: 'https://issuer.example/realms/e2e', sub: 'e2e-maker' })).toString('base64url')
+  await signInWithRoles(context, baseURL!, ['ROLE_COMMS_EDITOR'], `header.${claims}.fixture`)
   await page.route(EDITOR_STATE, route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(noPublishedState) }))
   await page.route(STYLE_VERSIONS, route => route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ id: 'sv-100', version: 1, status: 'DRAFT' }) }))
   await page.route(SUBMIT_REVIEW, route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 'sv-100', version: 1, status: 'IN_REVIEW' }) }))
