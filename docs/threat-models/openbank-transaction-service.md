@@ -890,6 +890,15 @@ The public API host is now served only through the shared Envoy Gateway HTTPRout
 
 Residual risk: the per-client connection cap that NGINX applied (`limit-connections`) has no Envoy Gateway equivalent, so only the per-client request rate limit remains at the edge. Rollback is a revert of the change, which restores the Ingress and the policy peer; it does not by itself restore DNS.
 
+## Company verification and the factoring projection (#20757)
+
+The additional destination in the factoring egress policy is KYB over TCP 8443. The transaction
+peer and its port stay the same. A company lookup or a buyer limit approval must never produce a
+customer transaction. A binding to a supplier facility or buyer registration is evidence for display
+only. A record-only request still needs the authorised producer and a matching posted journal.
+If the company view is empty or unavailable, investigate KYB. Replaying a record-only request
+cannot restore that evidence and risks confusing an accounting retry with a staff inquiry.
+
 ## 2026-12-18 — Admit the factoring namespace on the network path
 
 The `transaction-service` ingress policy admits the `factoring` namespace on both application ports: the

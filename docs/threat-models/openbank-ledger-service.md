@@ -1267,6 +1267,15 @@ keeps `openbank-factoring-service` off `rules.yaml: money_path_services`.
 Residual risk: the policy admits every pod in that namespace, not only `factoring-service`, and 8101 stays open to it, as
 for the other callers. Rollback is a revert.
 
+### Isolate company verification from journal authority (#20757)
+
+The factoring pod can now reach KYB on TCP 8443 in addition to the ledger. A compromised caller
+could try to pass a verified registration or a credit decision off as posting authority. Neither
+is an input to the ledger's client grant. The KYB lookup and the two-person limit decision create
+no journal. Keep the synthetic marker, factoring caller check and account bindings on the posting
+path. When reviewing the egress change, compare the ledger peer and port with the earlier policy.
+If the company lookup fails, withhold the projection. Do not retry a journal to repair a read.
+
 ## 2026-12-18 — Factoring and transaction identities (sandbox)
 
 **What changed.** `ledger_rest_ext.rego` gains `service-factoring-ledger-write` (`ledger.create` and

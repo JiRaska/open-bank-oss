@@ -222,6 +222,17 @@ consumer and provider replay expect 204 only for the current revision, 404 for a
 and 403 for the shared workload on the same resource. The JOINT signing flow requires successful
 authority evidence before proceeding.
 
+### Separate company identity from representation authority (#20757)
+
+Factoring now joins Delegation in the KYB ingress allow-list on TCP 8443. Sharing a listener
+does not make the two callers interchangeable. A valid company registration identifies the
+entity, but cannot prove who may sign for it. Delegation must still inspect the specific
+statutory evidence revision with its own client. KYB reserves `kyb.factoring-identity.read`
+for the verified factoring workload. Neither the Delegation credential nor a staff role
+authorises that read. When rotating the bundle, verify both directions of this separation.
+If the representation check fails, keep signing blocked. Never use a registration match
+as a substitute for the authority check.
+
 ## Out of scope (tracked as follow-ups)
 
 - D7b sealed-document exporter: redaction/watermark rendering, institutional PAdES seal, OTP
