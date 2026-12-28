@@ -342,7 +342,7 @@ class GraphTest(unittest.TestCase):
         jobs = yaml.safe_load(graph.caller_block(modules))
         for key, job in jobs.items():
             if key.startswith('coverage_plan_'):
-                self.assertEqual(job['permissions'], {})
+                self.assertEqual(job['permissions'], {'actions': 'read'})
             elif key.startswith('codecov_'):
                 self.assertEqual(job['permissions'], {'contents': 'read', 'actions': 'read'})
             elif key.startswith(('publish_', 'contract_')):

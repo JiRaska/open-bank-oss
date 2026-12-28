@@ -39,12 +39,18 @@ jobs:
           name: quality-evidence-${{ inputs.service }}-a${{ github.run_attempt }}
           path: ${{ runner.temp }}/quality
       - name: Select the Kover report
+        id: report
         env:
           SERVICE: ${{ inputs.service }}
         run: |
-          test -s "$RUNNER_TEMP/quality/reports/kover/report.xml"
+          if ! test -s "$RUNNER_TEMP/quality/reports/kover/report.xml"; then
+            echo "::notice::This build produced test results without a validated coverage report."
+            exit 0
+          fi
           install -D -m 0644 "$RUNNER_TEMP/quality/reports/kover/report.xml" "$SERVICE/build/reports/kover/report.xml"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
       - name: Upload coverage to Codecov
+        if: steps.report.outputs.ready == 'true'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5
         with:
           files: ${{ inputs.service }}/build/reports/kover/report.xml

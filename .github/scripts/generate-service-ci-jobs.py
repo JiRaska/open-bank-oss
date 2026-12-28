@@ -231,20 +231,27 @@ def caller_block(modules, lanes=tuple(LANES)):
             '    needs: [' + ', '.join(builds) + ']',
             "    if: ${{ !cancelled() && contains(needs.*.result, 'success') }}",
             '    runs-on: ubuntu-latest',
-            '    permissions: {}',
+            '    permissions:',
+            '      actions: read',
             '    outputs:',
             '      services: ${{ steps.select.outputs.services }}',
             '    steps:',
             '      - id: select',
             '        env:',
+            '          GH_TOKEN: ${{ github.token }}',
         ]
         rows += ['          RESULT_' + module.replace('-', '_') + ': ' + expression(f'needs.{build}.result')
                  for module, build in zip(modules, builds, strict=True)]
         rows += [
             '        run: |',
-            "          services=$(jq -cn 'env | to_entries | map(",
-            '            select(.key | startswith("RESULT_")) | select(.value == "success") |',
-            '''            .key | ltrimstr("RESULT_") | gsub("_"; "-"))')''',
+            '          set -euo pipefail',
+            '          # A successful umbrella build can have no test artifacts. Match only this attempt.',
+            '          services=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" |',
+            '''            jq -cs '[.[].artifacts[] | select(.expired == false) | .name] as $names |''',
+            '              env | to_entries | map(',
+            '                select(.key | startswith("RESULT_")) | select(.value == "success") |',
+            '                .key | ltrimstr("RESULT_") | gsub("_"; "-") |',
+            '''                select(. as $s | $names | index("quality-evidence-" + $s + "-a" + env.GITHUB_RUN_ATTEMPT)))')''',
             '          echo "services=$services" >> "$GITHUB_OUTPUT"',
             '',
             f'  codecov_{lane}:',
@@ -477,12 +484,13 @@ def self_test():
         assert all(jobs[key]['uses'] == './' + CALLEES[branch] for key in builds)
         plan = jobs['coverage_plan_' + branch]
         assert plan['needs'] == builds
-        assert plan['steps'][0]['env'] == {
+        assert plan['permissions'] == {'actions': 'read'}
+        assert plan['steps'][0]['env'] == {'GH_TOKEN': expression('github.token'), **{
             'RESULT_' + module.replace('-', '_'): expression(f'needs.{key}.result')
-            for module, key in zip(real, builds, strict=True)}
+            for module, key in zip(real, builds, strict=True)}}
         upload = jobs['codecov_' + branch]
         assert upload['needs'] == ['coverage_plan_' + branch] and 'secrets' not in upload
-        assert '!cancelled()' in upload['if'] and '.result == \'success\'' in upload['if']
+        assert '!cancelled()' in upload['if'] and ".result == 'success'" in upload['if']
         assert upload['with']['service'] == expression('matrix.service')
     build = yaml.safe_load(pr_callee_source(ROOT))['jobs']['build']
     assert build['steps'][0]['with']['egress-policy'] == 'block'
