@@ -232,6 +232,169 @@ class SandboxEvidenceTest(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "reserve_release expected exactly one journal"):
             self.verify()
 
+    def advance_case(self):
+        journal, transaction = self.postings[0]
+        state = {"receivableId": RECEIVABLE, "facilityId": str(uuid.UUID(int=17)), "sellerId": "fixture",
+                 "invoiceNumber": "SYN-001", "currency": "CZK", "originalValue": "1000.00", "fundedAmount": "800.00",
+                 "fee": "20.00", "reserveRelease": "180.00"}
+        invoice = {**self.funding, "facilityId": state["facilityId"], "sellerId": "fixture", "invoiceNumber": "SYN-001",
+                   "status": "FUNDED", "originalValue": "1000.00", "fundedAmount": "800.00", "creditedAmount": "0.00",
+                   "collectedAmount": "0.00", "recourseAmount": "0.00", "outstandingValue": "1000.00"}
+        events = [{"type": "RECEIVABLE_FUNDED", "aggregateId": RECEIVABLE,
+                   "details": f"journal={journal['id']},recordOnly={transaction['id']}"}]
+        for line, amount in zip(journal["lines"], ("1000.00", "800.00", "20.00", "180.00")):
+            line["amount"] = line["baseAmount"] = amount
+        transaction["amount"] = "800.00"
+        return state, invoice, events
+
+    def read_advance(self, state, invoice, events, after=None):
+        output = io.StringIO()
+        with patch.dict(os.environ, {**CONFIG, "FACTORING_VERIFY_ONLY": "funding"}, clear=True), \
+                patch.object(e2e, "STATE") as report, \
+                patch.object(e2e, "remote_get", side_effect=self.remote) as remote, \
+                patch.object(e2e, "expect", side_effect=[invoice, events, after or invoice]) as bank, \
+                contextlib.redirect_stdout(output):
+            report.read_text.return_value = json.dumps(state)
+            e2e.main()
+            report.write_text.assert_not_called()
+        self.assertEqual([call.args[0] for call in bank.call_args_list], ["GET", "GET", "GET"])
+        self.assertEqual(remote.call_count, 3)
+        return json.loads(output.getvalue())
+
+    def test_synthetic_customer_advance_reconciles_before_collection(self):
+        proof = self.read_advance(*self.advance_case())
+        self.assertEqual(proof["coverage"], "funding-three-service-api-read-only")
+        self.assertIn("customer-signature", proof["unverified"])
+        self.assertNotIn(self.funding["fundingJournalId"], json.dumps(proof))
+
+    def test_fee_free_advance_does_not_require_a_zero_journal_line(self):
+        state, invoice, events = self.advance_case()
+        state.update(fee="0.00", reserveRelease="200.00")
+        lines = self.postings[0][0]["lines"]
+        del lines[2]
+        lines[-1]["amount"] = lines[-1]["baseAmount"] = "200.00"
+        self.assertEqual(self.read_advance(state, invoice, events)["mode"], "verify-funding")
+
+    def test_advance_must_match_reviewed_invoice_terms_and_customer(self):
+        for key, changed in (("facilityId", str(uuid.UUID(int=51))), ("sellerId", "other"),
+                             ("invoiceNumber", "other"), ("currency", "EUR"), ("fundedAmount", "799.99"),
+                             ("originalValue", "1000.01"), ("fee", "21.00"), ("reserveRelease", "200.00")):
+            with self.subTest(field=key):
+                state, invoice, events = self.advance_case()
+                state[key] = changed
+                with self.assertRaises(AssertionError):
+                    self.read_advance(state, invoice, events)
+
+    def test_advance_checks_the_approved_split_even_when_it_balances(self):
+        state, invoice, events = self.advance_case()
+        state.update(fee="19.00", reserveRelease="181.00")
+        with self.assertRaisesRegex(AssertionError, "funding journal lines differ"):
+            self.read_advance(state, invoice, events)
+
+    def test_advance_rejects_pending_duplicate_or_changed_funding(self):
+        state, invoice, events = self.advance_case()
+        pending = {**invoice, "status": "FUNDING_PENDING"}
+        for case in ((pending, events, None), (invoice, events * 2, None),
+                     (invoice, [], None), (invoice, events, pending)):
+            with self.subTest(status=case[0]["status"], count=len(case[1])), self.assertRaises(AssertionError):
+                self.read_advance(state, *case)
+
+    def settlement(self):
+        receipt_id = str(uuid.UUID(int=42))
+        state = {"run": "123456789a", "receivableId": RECEIVABLE, "receiptId": receipt_id, "allocationId": ALLOCATION}
+        invoice = {**self.funding, "status": "SETTLED", "invoiceNumber": "SBX-123456789a", "originalValue": "100000.00",
+                   "outstandingValue": "0.00", "fundedAmount": "80000.00", "collectedAmount": "100000.00"}
+        receipt = {"id": receipt_id, "externalId": "SBX-PAY-123456789a", "amount": "120000.00",
+                   "allocatedAmount": "100000.00", "unallocated": "20000.00"}
+        events = [{"type": kind, "aggregateId": RECEIVABLE} for kind in (
+            "RECEIVABLE_SUBMITTED", "RECEIVABLE_VERIFY", "RECEIVABLE_APPROVE", "FUNDING_REQUESTED",
+            "RECEIVABLE_FUNDED", "COLLECTION_REQUESTED", "CASH_ALLOCATED", "RESERVE_RELEASE_REQUESTED",
+            "RESERVE_RELEASED")]
+        events[5]["details"] = f"receipt={receipt_id},amount=100000.00 CZK"
+        for index, kind, (journal, transaction) in zip((4, 6, 8), ("funding", "collection", "reserve"), self.postings):
+            state[kind + "JournalId"] = journal["id"]
+            state[kind + "RecordOnlyId"] = transaction["id"]
+            events[index]["details"] = f"journal={journal['id']},recordOnly={transaction['id']}"
+        return state, invoice, receipt, events
+
+    def reconcile(self, state, invoice, receipt, events):
+        env = {**CONFIG, "FACTORING_VERIFY_ONLY": "accounting"}
+        output = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            saved = Path(directory) / "settlement.json"
+            original = json.dumps(state)
+            saved.write_text(original)
+            with patch.dict(os.environ, env, clear=True), patch.object(e2e, "STATE", saved), \
+                    patch.object(e2e, "remote_get", side_effect=self.remote) as remote, \
+                    patch.object(e2e, "expect", side_effect=[invoice, receipt, events]) as factoring, \
+                    contextlib.redirect_stdout(output):
+                e2e.main()
+            self.assertEqual(original, saved.read_text())
+        self.assertEqual([call.args[:2] for call in factoring.call_args_list], [
+            ("GET", f"/receivables/{RECEIVABLE}"), ("GET", f"/receipts/{receipt['id']}"),
+            ("GET", f"/receivables/{RECEIVABLE}/events")])
+        self.assertEqual(remote.call_count, 9)
+        return json.loads(output.getvalue())
+
+    def test_reconcile_reads_three_services_without_replaying_commands(self):
+        fixture = self.settlement()
+        first = self.reconcile(*fixture)
+        self.assertEqual(first["coverage"], "settlement-three-service-api-read-only")
+        self.assertEqual(first["status"], "VERIFIED_EXISTING")
+        self.assertEqual(first, self.reconcile(*fixture))
+
+    def test_reconcile_rejects_unrelated_or_duplicate_evidence(self):
+        for field in ("receipt", "invoice", "aggregate", "journal", "collection", "reserve", "extra", "allocation"):
+            with self.subTest(field=field):
+                state, invoice, receipt, events = self.settlement()
+                wrong = str(uuid.UUID(int=999))
+                if field == "receipt":
+                    receipt["externalId"] = "other"
+                elif field == "invoice":
+                    invoice["invoiceNumber"] = "other"
+                elif field == "aggregate":
+                    events[4]["aggregateId"] = wrong
+                elif field == "journal":
+                    state["fundingJournalId"] = invoice["fundingJournalId"] = wrong
+                elif field == "collection":
+                    events[5]["details"] = f"receipt={wrong},amount=100000.00 CZK"
+                elif field == "reserve":
+                    events[-1]["details"] += ",journal=" + state["reserveJournalId"]
+                elif field == "extra":
+                    events.append(events[-1])
+                else:
+                    state["allocationId"] = wrong
+                with self.assertRaises(AssertionError):
+                    self.reconcile(state, invoice, receipt, events)
+
+    def test_reconcile_rejects_missing_or_malformed_ids_before_network(self):
+        for invalid in (None, "bad/path", str(uuid.UUID(int=0))):
+            state, *fixture = self.settlement()
+            if invalid is None:
+                del state["allocationId"]
+            else:
+                state["receivableId"] = invalid
+            with self.subTest(value=invalid), patch.object(e2e, "OPENER") as client:
+                with self.assertRaises(ValueError):
+                    self.reconcile(state, *fixture)
+                client.open.assert_not_called()
+
+    def test_reconcile_detects_a_missing_journal_after_settlement(self):
+        self.journals[self.postings[1][1]["id"]] = []
+        with self.assertRaisesRegex(AssertionError, "collection expected exactly one journal"):
+            self.reconcile(*self.settlement())
+
+    def test_read_only_and_invalid_modes_cannot_write_with_an_inherited_write_flag(self):
+        for mode in ("accounting", "funding", "acounting", "true", ""):
+            with self.subTest(mode=mode), patch.dict(os.environ, {**CONFIG, "FACTORING_VERIFY_ONLY": mode}, clear=True):
+                with patch.object(e2e.OPENER, "open") as network:
+                    with self.assertRaises(ValueError):
+                        e2e.call("POST", "/receipts")
+                    if mode not in ("accounting", "funding"):
+                        with self.assertRaisesRegex(ValueError, "FACTORING_VERIFY_ONLY"):
+                            e2e.main()
+                    network.assert_not_called()
+
     def test_verify_only_is_neither_a_full_pass_nor_a_write(self):
         evidence = {"receivableId": RECEIVABLE, "receiptId": "receipt", "fundingJournalId": "journal",
                     "fundingRecordOnlyId": "record", "status": "PASS", "mode": "synthetic-e2e"}
