@@ -981,7 +981,7 @@ def service_ci_evidence_source(root: Path, workflow: str) -> str:
                 or 'git checkout --detach --quiet "$resolved_ref"' not in historical_lines):
             return ''
         paths = {
-            '.github/actions/service-ci-coverage-evidence/action.yml': '233dec2b2172bc9b63a01ef2653a7e7ae2bd896131e1321af2fc022769b3bad4',
+            '.github/actions/service-ci-coverage-evidence/action.yml': '62bb4adf55fb8bb36206600cf9e588632446c767c7d4ed23a2471a1aa8afcb83',
             '.github/scripts/service-ci-steps/diagnostic-actions.sh': '860f5df9ff1cc9f7a3d829e437d0dfb903189d4a9cb5984c8d834444e2048a79',
         }
         for relative, expected_hash in paths.items():
