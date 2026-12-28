@@ -96,7 +96,8 @@ flowchart LR
   (legal-orders operating model (PR #17943) D5) a restricted reply does not exist: 404, absent from lists and counts.
   The same holds for drafting a reply to a restricted receipt. Who may see a
   restricted receipt in the inbox is the rule in ADR-0406 D7; an admin elevation never does, except
-  one requested as restricted and approved by a second administrator (30 minutes, every use audited).
+  a read approved by a second administrator for the only case linked to that receipt. The approval
+  lasts at most 30 minutes and each use is audited.
 - **Recipient.** The ISDS box id of the verified sender of the inbound message. Unverified
   inbound ⇒ no recipient; only a supervisor may name a box, with a reason, audited.
 - **Four eyes.** The approver approves the exact content digest they reviewed; the maker, a
@@ -158,7 +159,8 @@ flowchart LR
   `legal:restricted`; metrics carry counts only. An `UNMATCHED` duty has no court notice and so no
   mailbox; it reveals that the debtor holds a protected account, so it appears only in
   `GET /api/v1/legal-court-notifications/unmatched`, to a supervisor or counsel holding
-  `legal:restricted`, never in the per-court list.
+  `legal:restricted`, never in the per-court list. A single-case elevation cannot read either list
+  because the trigger cannot establish the case that owns the obligation.
 
 ## What is trusted
 
@@ -189,7 +191,7 @@ acceptance is an open legal question and is not decided in code.
 | Draft and withdraw a reply | `ROLE_LEGAL_OFFICER`, `_SUPERVISOR` (supervisor alone may override the recipient) |
 | Read court-notification obligations | `ROLE_LEGAL_OFFICER`, `_APPROVER`, `_COUNSEL`, `_SUPERVISOR` |
 | Draft a court notice | `ROLE_LEGAL_OFFICER`, `_SUPERVISOR` (never a recipient override) |
-| Read unmatched (no known court) duties | `ROLE_LEGAL_SUPERVISOR`, `_COUNSEL`, plus `legal:restricted` |
+| Read unmatched (no known court) duties | `ROLE_LEGAL_SUPERVISOR`, `_COUNSEL`, plus `legal:restricted`. Unavailable during a case elevation. |
 | Triage a receipt | `ROLE_LEGAL_INTAKE`, `_COUNSEL` |
 | Approve a reply | `ROLE_LEGAL_APPROVER`, never the reply's maker, never a service account |
 | Attest a court notice to a debtor | `ROLE_LEGAL_INTAKE`, human staff only, with `expectedRevision` |
@@ -230,15 +232,37 @@ A request that nobody decides within 60 minutes expires: it leaves the list, and
 rejecting it returns 409. The sandbox grants ordinary requests without approval, so they
 never appear in its list. Restricted requests always wait there for a second administrator.
 
-The restricted scope (ADR-0406 D7) opens cases, replies, inbox receipts and unmatched court
-notifications that an ordinary elevation never shows. The request must carry `restricted: true`, and
-the second administrator must repeat it when approving; a missing or different value returns 409.
-The approval is needed in every environment and lasts at most 30 minutes. It covers every restricted
-matter in this service, not one case. Each use is logged without content and raises a critical alert.
+### Restricted reads for one case (ADR-0406 D7)
 
-account-service and balance-service verify and record elevations here through
-`GET /api/v1/internal/admin-elevations/live` and `POST /api/v1/internal/admin-elevations/{elevationId}/uses`,
-which accept only those two service accounts. While this service is unavailable, no elevation works there.
+Ordinary elevations keep their existing permissions. Omit `caseId` when `restricted` is false.
+For restricted reads, include `restricted: true` and one `caseId` (UUID) in the request. A missing case
+or a case on an ordinary request returns 400. A different administrator must confirm both values
+as displayed in the pending request, even in the sandbox. Approval with a missing or different
+acknowledgement returns 409. An older restricted request without a case cannot be approved.
+A different case needs a new request.
+The grant lasts at most 30 minutes. The form, inbox and banner show the case UUID.
+Keep identifying details out of the reason and ticket.
+
+A case grant permits reads only, even when the request specifies WRITE. Legal Process checks the case and all
+relevant links to receipts, replies, attachments and restriction effects. Shared or unlinked evidence
+is hidden. A court trigger alone cannot establish one case for a notification. Court notifications and
+unmatched obligations therefore stay hidden. Mailbox run history is outside the scope too.
+Lists apply the same checks before paging and counting.
+After action authorisation a detail or download outside the case returns 404. Staff acting without
+elevation keep their existing permissions.
+
+Each admitted restricted request increments the counter for the critical alert. The audit hash chain binds
+`scope_case_id` to the approved case even for a list. A separate `case_id` describes only a case
+in the request path. It can be empty even on a permitted read.
+
+account-service and balance-service verify and record **ordinary** elevations here through
+`GET /api/v1/internal/admin-elevations/live` and `POST /api/v1/internal/admin-elevations/{elevationId}/uses`.
+Only those service accounts can call them. A case grant gives no remote elevation. The lookup
+returns 404 and the use is refused with 409. An outage prevents elevation in both services.
+
+Before upgrading, end active grants and resolve all pending requests. Keep elevation disabled
+until all readers enforce the single-case rule. Older replicas can treat the grant as global.
+V18 does not assign a case to historical grants. Preserve the original evidence on rollback.
 
 The expiry starts at grant. Application requests under an elevation require a live grant for the
 authenticated caller and an audit entry before the resource handler runs. A revoked or expired

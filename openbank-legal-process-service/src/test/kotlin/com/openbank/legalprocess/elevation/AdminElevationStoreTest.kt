@@ -274,6 +274,7 @@ class AdminElevationStoreTest {
             // The current reader expects V16's and V17's columns; adding them leaves legacy hashes unchanged.
             applyMigration(legacyDb, "V16__admin_elevation_requester_and_reject.sql")
             applyMigration(legacyDb, "V17__admin_elevation_restricted_scope.sql")
+            applyMigration(legacyDb, "V18__admin_elevation_single_case.sql")
 
             assertNotNull(PostgresAdminElevationStore(legacyDb.dataSource) { null }.verifyChain())
         }

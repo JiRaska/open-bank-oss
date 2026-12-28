@@ -835,59 +835,47 @@ test_swift_account_read_needs_the_exact_machine_identity if {
 	}
 }
 
-# --- ADR-0406 D7: the restricted scope changes nothing here, and never reaches the erasure -------
-# account-service never forwards the restricted flag or legal:restricted. These tests send both, with
-# the second person's approval, to show that the policy gives nothing for them either.
+# ADR-0406 D7: the verification endpoint refuses remote case grants. Even if a caller
+# forwards an approved, correctly formed grant, it cannot authorize a different service.
 restricted_attrs(role, access) := object.union(elev_attrs(role, access, elev_now + 600), {
 	"admin_elevation_restricted": true,
+	"admin_elevation_restricted_case_id": "11111111-2222-4333-8444-555555555555",
 	"admin_elevation_approved": true,
 	"admin_elevation_granted_at": elev_now - 60,
 })
 
 restricted_admin(role) := {"service_account": false, "type": "HUMAN", "id": "u-admin", "roles": ["ROLE_ADMIN", role, "legal:restricted"]}
 
-# The same table as for an ordinary elevation: no action opens that was closed, and none closes.
-test_client_document_restricted_elevation_gives_nothing_more if {
+test_case_grant_denies_even_ordinary_account_reads if {
 	every action, want in client_document_decisions {
 		every access in ["READ", "WRITE"] {
 			attrs := restricted_attrs(want.role, access)
 			rest.admin_elevation_restricted_live with input as elev_input(restricted_admin(want.role), action, attrs)
-			got := {true | client_document_allowed(restricted_admin(want.role), action, attrs)}
-			got == {true | want[access]}
+			not client_document_allowed(restricted_admin(want.role), action, attrs)
 		}
 	}
 }
 
-# Guard 1 under the restricted scope: the shared veto refuses an excluded action that is not a read,
-# also when the restricted list names it. The probe is again the action the account rule does not name. It
-# stays a WRITE action, so only the exclusion can refuse it.
-test_restricted_scope_keeps_an_excluded_change_closed_without_the_account_rule if {
+# A configuration mistake cannot move an account write into one case.
+test_case_grant_cannot_be_extended_to_account_write if {
 	config := data.rules.admin_elevation
-	excluded := object.union(config, {"excluded_actions": array.concat(config.excluded_actions, [erase_control])})
-	listed := object.union(excluded, {"restricted": {
-		"ttl_minutes": config.restricted.ttl_minutes,
-		"read_actions": array.concat(config.restricted.read_actions, [erase_control]),
-	}})
-	attempt := elev_input(restricted_admin("ROLE_LEGAL_OFFICER"), erase_control, restricted_attrs("ROLE_LEGAL_OFFICER", "WRITE"))
-	rest.allow.allow with input as attempt
-	every opened in [excluded, listed] {
-		not rest.allow.allow with input as attempt
-			with data.rules.admin_elevation as opened
-	}
+	attrs := restricted_attrs("ROLE_LEGAL_OFFICER", "WRITE")
+	attempt := elev_input(restricted_admin("ROLE_LEGAL_OFFICER"), erase_control, attrs)
+	rest.allow.allow with input as elev_input(elevated_admin("ROLE_LEGAL_OFFICER"), erase_control, elev_attrs("ROLE_LEGAL_OFFICER", "WRITE", elev_now + 600))
+	not rest.allow.allow with input as attempt
+	not rest.allow.allow with input as attempt
+		with data.rules.admin_elevation.excluded_actions as array.concat(config.excluded_actions, [erase_control])
 }
 
-# Guard 2 under the restricted scope: off the exclusion list, only the account rule is left.
-test_restricted_scope_erase_denied_by_the_account_rule_alone if {
+test_case_grant_cannot_erase_or_inspect_documents_even_if_reclassified if {
 	config := data.rules.admin_elevation
 	opened := object.union(config, {
 		"excluded_actions": [action | some action in config.excluded_actions; action != erase],
 		"write_actions": array.concat(config.write_actions, [erase]),
 	})
 	attrs := restricted_attrs("ROLE_LEGAL_COUNSEL", "WRITE")
-	not rest.allow.allow with input as elev_input(restricted_admin("ROLE_LEGAL_COUNSEL"), erase, attrs)
-		with data.rules.admin_elevation as opened
-
-	# control: the same person reaches the neighbouring action
-	rest.allow.allow with input as elev_input(restricted_admin("ROLE_LEGAL_COUNSEL"), "account.protected.client-document-inventory", attrs)
-		with data.rules.admin_elevation as opened
+	every action in [erase, "account.protected.client-document-inventory"] {
+		not rest.allow.allow with input as elev_input(restricted_admin("ROLE_LEGAL_COUNSEL"), action, attrs)
+			with data.rules.admin_elevation as opened
+	}
 }

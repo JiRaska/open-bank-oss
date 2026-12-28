@@ -8,6 +8,7 @@ import com.fasterxml.jackson.annotation.JsonAnySetter
 import com.fasterxml.jackson.annotation.JsonCreator
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.openbank.legalprocess.elevation.restrictedCaseId
 import com.openbank.legalprocess.elevation.restrictedClearance
 import com.openbank.legalprocess.review.InboxOperator
 import com.openbank.legalprocess.review.LEGAL_APPROVER
@@ -100,8 +101,9 @@ internal class ReplyHttp(
     private val identity: SecurityIdentity,
     @ConfigProperty(name = "legal.inbox.mailboxes") private val mailboxKeys: Optional<List<String>>,
 ) {
-    fun actor(required: Set<String>): ReplyActor {
-        if (required.none(identity::hasRole)) throw ForbiddenException()
+    fun actor(required: Set<String>, write: Boolean = false): ReplyActor {
+        val scope = restrictedCaseId(identity)
+        if (required.none(identity::hasRole) || (write && scope != null)) throw ForbiddenException()
         val mailboxes = mailboxKeys.orElse(emptyList()).asSequence()
             .map { it.trim() }
             .filter { MAILBOX.matches(it) }
@@ -110,7 +112,7 @@ internal class ReplyHttp(
         val subject = identity.principal.name
         if (mailboxes.isEmpty() || subject.isBlank() || subject.length > MAX_SUBJECT_LENGTH) throw ForbiddenException()
         return ReplyActor(
-            InboxOperator(subject, mailboxes),
+            InboxOperator(subject, mailboxes, restrictedCaseId = scope),
             supervisor = identity.hasRole(LEGAL_SUPERVISOR),
             restrictedClearance = restrictedClearance(identity),
             triagerSub = triagerSub(identity),

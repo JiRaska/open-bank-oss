@@ -230,9 +230,11 @@ class AdminElevationVerificationHttpTest {
             Claim(key = "sub", value = "service-account-openbank-account"),
         ],
     )
-    fun `a remote use under a restricted scope counts for the critical alert, and tells the caller nothing of it`() {
+    fun `case scoped elevations cannot be used remotely even after approval`() {
         val before = restrictedUses()
-        assertEquals(200, use(grant(TARGET_SUB), TARGET_SUB).statusCode())
+        val ordinary = grant(TARGET_SUB)
+        assertEquals(200, live(TARGET_SUB).statusCode(), "ordinary elevation is still available")
+        assertEquals(200, use(ordinary, TARGET_SUB).statusCode())
         assertEquals(before, restrictedUses(), "an ordinary use does not page")
         store.end(TARGET_SUB)
 
@@ -242,16 +244,15 @@ class AdminElevationVerificationHttpTest {
             listOf("ROLE_LEGAL_APPROVER"),
             "WRITE",
             restricted = true,
+            caseId = UUID.fromString("11111111-2222-4333-8444-555555555555"),
         )
         val id = store.request(TARGET_SUB, request, requireApproval = true, ttl = Duration.ofMinutes(30)).id
         assertEquals(409, use(id, TARGET_SUB).statusCode(), "pending: no use")
-        store.approve(id, OTHER_SUB, settings, acknowledgedRestricted = true)
-        assertEquals(200, use(id, TARGET_SUB).statusCode())
-        assertEquals(before + 1, restrictedUses())
-
-        val shown = json.readTree(live(TARGET_SUB).body())
-        assertEquals(setOf("id", "subject", "roles", "access", "expiresAt"), shown.fieldNames().asSequence().toSet())
-        assertEquals(listOf("ROLE_LEGAL_APPROVER"), shown["roles"].map { it.asText() }, "no restricted clearance")
+        store.approve(id, OTHER_SUB, settings, acknowledgedRestricted = true, acknowledgedCaseId = request.caseId)
+        assertEquals(404, live(TARGET_SUB).statusCode(), "no case scope may be exported")
+        assertEquals(409, use(id, TARGET_SUB).statusCode(), "a direct use cannot bypass the lookup")
+        assertEquals(0L, uses(id, "%"), "a refused use is not chained")
+        assertEquals(before, restrictedUses(), "a refused use does not count as admitted")
     }
 
     private fun restrictedUses(): Double =

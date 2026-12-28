@@ -111,6 +111,17 @@ class LegalRestrictionEffectIT {
     }
 
     @Test
+    fun `a scoped effect read cannot enumerate another ordinary case even with clearance`() {
+        val (caseId, instrumentId, _) = newCase()
+        val other = newCase().first
+        val hold = effects.propose(MAKER_ACTOR, accountHold(caseId, instrumentId))
+        val scoped = LegalCaseActor("scoped-reader", restrictedClearance = true, restrictedCaseId = caseId)
+        assertEquals(hold.restrictionId, effects.list(scoped, caseId).single().restrictionId)
+        assertThrows(RestrictionEffectMissing::class.java) { effects.list(scoped, other) }
+        assertTrue(effects.list(MAKER_ACTOR, other).isEmpty())
+    }
+
+    @Test
     @TestSecurity(user = CHECKER, roles = [LEGAL_APPROVER])
     @OidcSecurity(
         claims = [

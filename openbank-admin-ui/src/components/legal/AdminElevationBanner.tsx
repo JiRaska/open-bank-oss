@@ -44,10 +44,12 @@ export function AdminElevationBannerView({
           data-testid="admin-elevation-restricted"
           style={{ padding: '1px 8px', border: '1px solid var(--danger-border)', background: 'var(--danger-bg)', color: 'var(--danger-text)', borderRadius: 4, textTransform: 'uppercase' }}
         >
-          {t('Omezený přístup', 'Restricted')}
+          {t('Omezený přístup', 'Restricted')} · {elevation.caseId
+            ? <>{t('Spis', 'Case')} <code>{elevation.caseId}</code></>
+            : t('Chybí ID spisu', 'Case ID missing')}
         </strong>
       )}
-      <span>{roles} · {elevation.access} · {elevation.ticketRef}</span>
+      <span>{roles} · {elevation.restricted ? t('Jen čtení', 'Read only') : elevation.access} · {elevation.ticketRef}</span>
       {!pending && (
         <span data-testid="admin-elevation-countdown" style={{ fontFamily: 'monospace' }}>
           {t('vyprší za', 'expires in')} {formatCountdown(remainingMs(elevation, now))}

@@ -28,12 +28,15 @@ import java.util.UUID
  * 30-minute ceiling, machine exclusion, and an audit row that carries the case id and nothing else.
  */
 class AdminElevationRestrictedScopeTest {
+    private val restrictedCase = UUID.fromString("11111111-2222-4333-8444-555555555555")
+
     private fun request(restricted: Boolean, access: String = "READ") = ElevationRequest.validate(
         "Review a restricted seizure for issue triage",
         "OB-77",
         listOf("ROLE_LEGAL_SUPERVISOR"),
         access,
         restricted,
+        restrictedCase.takeIf { restricted },
     )
 
     private fun store() = PostgresAdminElevationStore(db.dataSource) { null }
@@ -65,6 +68,8 @@ class AdminElevationRestrictedScopeTest {
         )
         assertFalse(counsel.restricted)
         assertTrue(request(restricted = true).restricted)
+        assertEquals(ElevationAccess.READ, request(restricted = true, access = "WRITE").access)
+        assertEquals(ElevationAccess.WRITE, request(restricted = false, access = "WRITE").access)
     }
 
     // --- second-person approval in every environment -------------------------------------------
@@ -96,7 +101,9 @@ class AdminElevationRestrictedScopeTest {
         assertEquals(ElevationStatus.PENDING_APPROVAL, pending.status)
         assertTrue(pending.restricted)
         assertNull(store.live(maker))
-        assertThrows(ElevationConflictException::class.java) { store.approve(pending.id, maker, settings(false), true) }
+        assertThrows(ElevationConflictException::class.java) {
+            store.approve(pending.id, maker, settings(false), true, restrictedCase)
+        }
         store.end(maker)
     }
 
@@ -105,7 +112,7 @@ class AdminElevationRestrictedScopeTest {
         val store = store()
         val maker = "maker-${UUID.randomUUID()}"
         val pending = store.request(maker, request(true), requireApproval = true, ttl = Duration.ofMinutes(30))
-        val active = store.approve(pending.id, "checker", settings(requireApproval = false), true)
+        val active = store.approve(pending.id, "checker", settings(requireApproval = false), true, restrictedCase)
         assertEquals("checker", active.approvedBy)
         assertTrue(active.restrictedGranted())
         store.end(maker)
@@ -156,6 +163,7 @@ class AdminElevationRestrictedScopeTest {
             "checker",
             settings(requireApproval = true, ttl = Duration.ofMinutes(60)),
             acknowledgedRestricted = true,
+            acknowledgedCaseId = restrictedCase,
         )
         assertEquals(Duration.ofMinutes(30), Duration.between(active.grantedAt, active.expiresAt))
         val original = store.clock
@@ -165,6 +173,83 @@ class AdminElevationRestrictedScopeTest {
         } finally {
             store.clock = original
             store.end(maker)
+        }
+    }
+
+    @Test
+    fun `a different case cannot approve the pending request`() {
+        val store = store()
+        val maker = "maker-${UUID.randomUUID()}"
+        val pending = store.request(maker, request(true), requireApproval = true, ttl = Duration.ofMinutes(30))
+        assertThrows(ElevationConflictException::class.java) {
+            store.approve(pending.id, "checker", settings(true), true, UUID.randomUUID())
+        }
+        assertEquals(ElevationStatus.PENDING_APPROVAL, store.current(maker)?.status)
+        assertNull(store.live(maker))
+        val approved = store.approve(pending.id, "checker", settings(true), true, restrictedCase)
+        assertEquals(restrictedCase, approved.restrictedCaseId)
+        assertTrue(approved.restrictedGranted())
+        store.end(maker)
+    }
+
+    @Test
+    fun `legacy global active and pending requests cannot grant or be approved after migration`() {
+        MigratedPostgres(MigratedPostgres.MIGRATIONS.dropLast(1)).use { legacy ->
+            val activeId = UUID.randomUUID()
+            val pendingId = UUID.randomUUID()
+            seedAndMigrateLegacy(legacy, activeId, pendingId)
+            val store = PostgresAdminElevationStore(legacy.dataSource) { anchor(legacy) }
+            assertNull(store.live("legacy-active"))
+            assertNull(store.recordRemoteUse(activeId, "legacy-active", "account-service", "GET", "/test"))
+            assertThrows(ElevationConflictException::class.java) {
+                store.approve(pendingId, "checker", settings(true), true, restrictedCase)
+            }
+            assertEquals(ElevationStatus.PENDING_APPROVAL, store.current("legacy-pending")?.status)
+            assertNull(store.live("legacy-pending"))
+            store.end("legacy-pending")
+            assertNull(store.verifyChain())
+        }
+    }
+
+    private data class Legacy(
+        val id: UUID,
+        val subject: String,
+        val status: String,
+        val approver: String?,
+        val active: Boolean,
+    )
+
+    private fun seedAndMigrateLegacy(legacy: MigratedPostgres, activeId: UUID, pendingId: UUID) {
+        legacy.dataSource.connection.use { db ->
+            seedLegacyRows(db, activeId, pendingId)
+            val migration = checkNotNull(javaClass.getResource("/db/migration/V18__admin_elevation_single_case.sql"))
+            db.createStatement().use { it.execute(migration.readText()) }
+        }
+    }
+
+    private fun seedLegacyRows(db: java.sql.Connection, activeId: UUID, pendingId: UUID) {
+        db.prepareStatement(
+            """
+            INSERT INTO legal_admin_elevation
+              (elevation_id, subject, roles, access, reason, ticket_ref, status, approved_by,
+               granted_at, expires_at, restricted)
+            VALUES (?, ?, ARRAY['ROLE_LEGAL_OFFICER'], 'READ', 'Review a restricted legal case',
+                    'OB-77', ?, ?, ?, ?, TRUE)
+            """.trimIndent(),
+        ).use { insert ->
+            for (row in listOf(
+                Legacy(activeId, "legacy-active", "ACTIVE", "checker", true),
+                Legacy(pendingId, "legacy-pending", "PENDING_APPROVAL", null, false),
+            )) {
+                insert.setObject(1, row.id)
+                insert.setString(2, row.subject)
+                insert.setString(3, row.status)
+                insert.setString(4, row.approver)
+                insert.setTimestamp(5, if (row.active) java.sql.Timestamp.from(Instant.now()) else null)
+                val expiry = if (row.active) java.sql.Timestamp.from(Instant.now().plusSeconds(600)) else null
+                insert.setTimestamp(6, expiry)
+                insert.executeUpdate()
+            }
         }
     }
 
@@ -209,6 +294,7 @@ class AdminElevationRestrictedScopeTest {
         UUID.randomUUID(), "admin-sub", listOf("ROLE_LEGAL_SUPERVISOR"), ElevationAccess.READ,
         "Review a restricted seizure now", "OB-1", ElevationStatus.ACTIVE, Instant.now(), approvedBy,
         Instant.now(), Instant.now().plus(Duration.ofMinutes(30)), restricted,
+        restrictedCaseId = restrictedCase.takeIf { restricted },
     )
 
     private val admin = QuarkusSecurityIdentity.builder()
@@ -240,10 +326,9 @@ class AdminElevationRestrictedScopeTest {
 
     @Test
     fun `policy is told when a restricted record lacks approval`() {
-        val attrs = AdminElevationAugmentor.elevate(admin, elevation(true, null))
-            .getAttribute<Map<String, Any?>>(ELEVATION_ATTRIBUTE)
-        assertEquals(true, attrs["restricted"])
-        assertEquals(false, attrs["approved"])
+        val identity = AdminElevationAugmentor.elevate(admin, elevation(true, null))
+        assertEquals(admin, identity)
+        assertFalse(identity.hasRole(LEGAL_RESTRICTED))
     }
 
     @Test
@@ -262,9 +347,9 @@ class AdminElevationRestrictedScopeTest {
         val store = PostgresAdminElevationStore(db.dataSource) { anchor() }
         val maker = "maker-${UUID.randomUUID()}"
         val pending = store.request(maker, request(true), requireApproval = true, ttl = Duration.ofMinutes(30))
-        store.approve(pending.id, "checker", settings(true), true)
+        store.approve(pending.id, "checker", settings(true), true, restrictedCase)
         val live = store.live(maker)!!
-        val caseId = UUID.randomUUID()
+        val caseId = restrictedCase
         assertTrue(store.recordUse(live, maker, "GET", "/api/v1/legal-cases/$caseId", caseId))
         assertEquals(caseId, caseOf(pending.id))
         store.end(maker)
@@ -312,15 +397,40 @@ class AdminElevationRestrictedScopeTest {
         MigratedPostgres().use { isolated ->
             val store = PostgresAdminElevationStore(isolated.dataSource) { anchor(isolated) }
             val pending = store.request("maker", request(true), requireApproval = true, ttl = Duration.ofMinutes(30))
-            store.approve(pending.id, "checker", settings(true), true)
+            store.approve(pending.id, "checker", settings(true), true, restrictedCase)
             val live = store.live("maker")!!
-            assertTrue(store.recordUse(live, "maker", "GET", "/api/v1/legal-cases/x", UUID.randomUUID()))
+            assertTrue(store.recordUse(live, "maker", "GET", "/api/v1/legal-cases/$restrictedCase", restrictedCase))
             assertNull(store.verifyChain(), "control: the untouched chain verifies")
             isolated.dataSource.connection.use { c ->
                 c.createStatement().use {
                     it.execute("ALTER TABLE legal_admin_elevation_log DISABLE TRIGGER USER")
                     it.execute(
                         "UPDATE legal_admin_elevation_log SET case_id = gen_random_uuid() WHERE event = 'REQUEST'",
+                    )
+                }
+            }
+            assertNotNull(store.verifyChain())
+        }
+    }
+
+    @Test
+    fun `an indirect read commits the approved scope separately from the requested path`() {
+        MigratedPostgres().use { isolated ->
+            val store = PostgresAdminElevationStore(isolated.dataSource) { anchor(isolated) }
+            val pending = store.request("maker", request(true), requireApproval = true, ttl = Duration.ofMinutes(30))
+            store.approve(pending.id, "checker", settings(true), true, restrictedCase)
+            val live = checkNotNull(store.live("maker"))
+            assertTrue(store.recordUse(live, "maker", "GET", "/api/v1/legal-inbox"))
+            assertNull(store.verifyChain())
+            isolated.dataSource.connection.use { c ->
+                c.createStatement().use { st ->
+                    st.execute("ALTER TABLE legal_admin_elevation_log DISABLE TRIGGER USER")
+                    assertEquals(
+                        1,
+                        st.executeUpdate(
+                            "UPDATE legal_admin_elevation_log SET scope_case_id = gen_random_uuid() " +
+                                "WHERE event = 'REQUEST' AND scope_case_id = '$restrictedCase' AND case_id IS NULL",
+                        ),
                     )
                 }
             }

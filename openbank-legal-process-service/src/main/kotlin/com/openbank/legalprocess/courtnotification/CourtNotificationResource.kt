@@ -83,7 +83,7 @@ internal class CourtNotificationResource(private val store: PostgresCourtNotific
     @Consumes(MediaType.APPLICATION_JSON)
     @Authorize(action = "legal.court-notification.draft", resource = "#notificationId")
     fun draft(@PathParam("notificationId") notificationId: UUID, request: CreateReplyRequest?): Response = http.handle {
-        val actor = http.actor(REPLY_DRAFT)
+        val actor = http.actor(REPLY_DRAFT, write = true)
         val body = request ?: throw BadRequestException()
         if (body.recipientOverride != null || body.dueDate != null) throw BadRequestException()
         Response.status(Response.Status.CREATED).entity(store.draft(notificationId, actor, body.toInput()))

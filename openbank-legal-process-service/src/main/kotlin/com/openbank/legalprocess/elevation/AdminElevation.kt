@@ -3,6 +3,7 @@
 
 package com.openbank.legalprocess.elevation
 
+import com.fasterxml.jackson.annotation.JsonProperty
 import com.openbank.legalprocess.review.LEGAL_APPROVER
 import com.openbank.legalprocess.review.LEGAL_COUNSEL
 import com.openbank.legalprocess.review.LEGAL_INTAKE
@@ -52,14 +53,30 @@ internal data class AdminElevation(
     val restricted: Boolean = false,
     /** `preferred_username` at request time, for display only. Every check compares [subject]. */
     val username: String? = null,
+    /** The single case approved for restricted access. Legacy null scopes grant nothing. */
+    @get:JsonProperty("caseId")
+    val restrictedCaseId: UUID? = null,
 ) {
-    fun liveAt(now: Instant): Boolean = status == ElevationStatus.ACTIVE && expiresAt != null && now.isBefore(expiresAt)
+    fun liveAt(now: Instant): Boolean {
+        if (status != ElevationStatus.ACTIVE || expiresAt == null) return false
+        if (!now.isBefore(expiresAt)) return false
+        return !restricted || restrictedGranted()
+    }
+
+    /** The checker must acknowledge precisely the scope stored by the requester. */
+    fun acknowledgesScope(acknowledgedRestricted: Boolean, acknowledgedCaseId: UUID?): Boolean {
+        if (restricted != acknowledgedRestricted || restrictedCaseId != acknowledgedCaseId) return false
+        return restricted == (restrictedCaseId != null)
+    }
 
     /**
      * The restricted scope is usable only when a DIFFERENT person approved it. Checked here as well as
      * in the table and in rest.rego, so a row written by any other path still grants nothing restricted.
      */
-    fun restrictedGranted(): Boolean = restricted && approvedBy != null && approvedBy != subject
+    fun restrictedGranted(): Boolean {
+        if (!restricted || restrictedCaseId == null) return false
+        return approvedBy != null && approvedBy != subject
+    }
 
     /** A request nobody decided within [PENDING_TTL] can no longer be approved or rejected. */
     fun decidableAt(now: Instant): Boolean =
@@ -78,6 +95,7 @@ internal data class ElevationRequest(
     val roles: List<String>,
     val access: ElevationAccess,
     val restricted: Boolean = false,
+    val caseId: UUID? = null,
 ) {
     companion object {
         fun validate(
@@ -86,6 +104,7 @@ internal data class ElevationRequest(
             roles: List<String>?,
             access: String?,
             restricted: Boolean? = null,
+            caseId: UUID? = null,
         ): ElevationRequest {
             val r = reason?.trim()
             require(!r.isNullOrEmpty()) { "reason is required" }
@@ -101,7 +120,9 @@ internal data class ElevationRequest(
             val a = requireNotNull(access?.let { v -> ElevationAccess.entries.firstOrNull { it.name == v } }) {
                 "access must be READ or WRITE"
             }
-            return ElevationRequest(r, t, rs, a, restricted == true)
+            require((restricted == true) == (caseId != null)) { "restricted access requires exactly one caseId" }
+            val effectiveAccess = if (restricted == true) ElevationAccess.READ else a
+            return ElevationRequest(r, t, rs, effectiveAccess, restricted == true, caseId)
         }
     }
 }

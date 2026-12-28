@@ -10,7 +10,7 @@ metadata:
     app.kubernetes.io/name: context-service
     app.kubernetes.io/part-of: context
   annotations:
-    openbank.tech/policy-checksum: "d39ba8a40874f99b"
+    openbank.tech/policy-checksum: "f62e7ca8c3e37b83"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -203,6 +203,7 @@ data:
     machine_named(name) if {
         input.principal.id == name
         machine_grant_ok
+
         # A present PEP marker is current ABI: bind the fixed name to the client id that the
         # interceptor derived from azp + preferred_username. A renamed machine remains classified as
         # a machine, but cannot borrow another client's named grant.
@@ -212,6 +213,7 @@ data:
 
     machine_named(name) if {
         input.principal.id == name
+
         # Phase-1 PEPs do not send these fields; keep their historical name-based grant only while
         # the marker is absent. A present marker with missing client_id must deny.
         object.get(input.principal, "service_account", null) == null
@@ -1053,6 +1055,10 @@ data:
         admin_elevation_live
         attrs := input.attributes
         attrs.admin_elevation_restricted == true
+
+        # The record is server-side. Row-level authorization and case membership stay in legal-process.
+        is_string(attrs.admin_elevation_restricted_case_id)
+        regex.match("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", attrs.admin_elevation_restricted_case_id)
         attrs.admin_elevation_approved == true
         is_number(attrs.admin_elevation_granted_at)
 
@@ -1081,6 +1087,28 @@ data:
         admin_elevation_restricted_requested
         not admin_elevation_restricted_live
     }
+
+    # A case-bound grant cannot be used to change the evidence that determines its own scope or
+    # inspect a mailbox-wide import. Lifecycle actions (including end) stay available.
+    prohibited if {
+        admin_elevated
+        input.attributes.admin_elevation_restricted == true
+        not input.action in admin_elevation_lifecycle_actions
+        not case_bound_read
+    }
+
+    prohibited if {
+        admin_elevated
+        input.attributes.admin_elevation_restricted == true
+        input.action in {"legal.inbox.runs.inspect", "legal.court-notification.unmatched.read"}
+    }
+
+    case_bound_read if {
+        startswith(input.action, "legal.")
+        input.action in data.rules.admin_elevation.read_actions
+    }
+
+    case_bound_read if admin_elevation_restricted_open
 
     # Nobody has decided whether an elevation may reach this action. check-admin-elevation-actions.py
     # fails the build for the same gap; this is the refusal if it is ever deployed.

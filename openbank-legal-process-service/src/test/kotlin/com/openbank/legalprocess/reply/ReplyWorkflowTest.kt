@@ -15,7 +15,10 @@ import com.openbank.legalprocess.isds.IsdsImport
 import com.openbank.legalprocess.isds.IsdsOutbound
 import com.openbank.legalprocess.isds.IsdsSignatureVerifier
 import com.openbank.legalprocess.isds.IsdsSoapDownloads
+import com.openbank.legalprocess.review.EvidenceFile
 import com.openbank.legalprocess.review.InboxOperator
+import com.openbank.legalprocess.review.PostgresInboxReview
+import com.openbank.legalprocess.review.ReceiptMissing
 import com.openbank.legalprocess.worm.EvidenceBackend
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -261,6 +264,37 @@ class ReplyWorkflowTest {
             "INTERNAL",
             text("SELECT last_failure_kind FROM legal_reply_outbox WHERE reply_id = ?", reply.replyId),
         )
+    }
+
+    @Test
+    fun `case reads exclude a receipt shared with a historical revision before paging and downloads`() {
+        val cases = ReceiptCaseFixture(db.dataSource, MAILBOXES)
+        val inbox = PostgresInboxReview(db.dataSource, verifier)
+        val reply = draft(restricted = true, cleared = true)
+        val first = cases.create(reply.receiptId)
+        val reader = InboxOperator("case-reader", MAILBOXES, restrictedCaseId = first.caseId)
+        val scoped = ReplyActor(reader, supervisor = false, restrictedClearance = false)
+        assertEquals(listOf(reply.receiptId), inbox.list(reader, 0).map { it.receiptId })
+        assertEquals(reply.replyId, store.detail(reply.replyId, scoped).replyId)
+        assertTrue(inbox.original(reply.receiptId, reader, EvidenceFile.MESSAGE).isNotEmpty())
+        assertTrue(store.attachment(reply.replyId, reply.attachments.single().position, scoped).second.isNotEmpty())
+
+        val replacement = receipt()
+        cases.replaceEvidence(first, replacement)
+        assertEquals(reply.replyId, store.forReceipt(reply.receiptId, scoped).single().replyId)
+        // The current reference now names only the second case. The first timeline still contains it.
+        val second = cases.create(reply.receiptId)
+        val other = InboxOperator("other-reader", MAILBOXES, restrictedCaseId = second.caseId)
+        assertEquals(listOf(replacement), inbox.list(reader, 0).map { it.receiptId })
+        for (operator in listOf(reader, other)) {
+            val actor = ReplyActor(operator, supervisor = false, restrictedClearance = false)
+            assertThrows<ReceiptMissing> { inbox.original(reply.receiptId, operator, EvidenceFile.MESSAGE) }
+            assertThrows<ReplyMissing> { store.detail(reply.replyId, actor) }
+            assertThrows<ReplyMissing> { store.attachment(reply.replyId, reply.attachments.single().position, actor) }
+            assertTrue(store.forReceipt(reply.receiptId, actor).isEmpty())
+            assertTrue(store.openQueue(actor, 0).isEmpty())
+        }
+        assertEquals(reply.replyId, store.detail(reply.replyId, actor("native-reader", cleared = true)).replyId)
     }
 
     @Test

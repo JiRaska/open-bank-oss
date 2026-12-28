@@ -36,7 +36,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-pension-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "7bff96e967015105"
+        openbank.tech/policy-checksum: "5a317ff4e9f9eea3"
       labels:
         app.kubernetes.io/name: pension-service
         app.kubernetes.io/part-of: pension

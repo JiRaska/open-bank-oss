@@ -1686,7 +1686,8 @@ test_pension_catalog_human_reviewer_can_read_workspace_without_publish if {
 		},
 		"action": "catalog.read",
 		"resource": {"type": "catalog"},
-	} with data.openbank.bundle as bundle
+	}
+		with data.openbank.bundle as bundle
 	decision.allow == true
 	decision.reason == "pension-catalog-human-reviewer-read"
 	not rest.allow with input as {
@@ -1725,7 +1726,8 @@ test_pension_catalog_named_m2m_can_read_mappings_and_approval_evidence if {
 		"principal": principal,
 		"action": "catalog.read",
 		"resource": {"type": "catalog"},
-	} with data.openbank.bundle as bundle
+	}
+		with data.openbank.bundle as bundle
 	listing.allow == true
 	listing.reason == "pension-catalog-m2m-read"
 	approval := rest.allow with input as {
@@ -1737,7 +1739,8 @@ test_pension_catalog_named_m2m_can_read_mappings_and_approval_evidence if {
 			"preferred_username": "service-account-openbank-pension",
 			"subject": "verified-service-subject",
 		},
-	} with data.openbank.bundle as bundle
+	}
+		with data.openbank.bundle as bundle
 	approval.allow == true
 	approval.reason == "pension-catalog-m2m-read-approval"
 }
@@ -1971,68 +1974,71 @@ test_operator_read_any_still_admits_service_account_pending_edge_inventory if {
 
 # Template editing follows the verified person marker, never a username heuristic.
 test_managed_template_verified_people_keep_all_editorial_actions if {
-    every id in {"operator-opaque", "service-account-person"} {
-        every action in {"commstemplate.create", "commstemplate.read", "commstemplate.preview"} {
-            rest.allowed_reasons["operator-manage-notification-template"] with input as {
-                "principal": {"id": id, "type": "HUMAN", "roles": ["ROLE_OPERATOR"], "service_account": false},
-                "action": action,
-            }
-        }
-    }
+	every id in {"operator-opaque", "service-account-person"} {
+		every action in {"commstemplate.create", "commstemplate.read", "commstemplate.preview"} {
+			rest.allowed_reasons["operator-manage-notification-template"] with input as {
+				"principal": {"id": id, "type": "HUMAN", "roles": ["ROLE_OPERATOR"], "service_account": false},
+				"action": action,
+			}
+		}
+	}
 }
 
 test_managed_template_verified_machines_have_no_editorial_grant if {
-    every client in {"openbank-edge", "other-client"} {
-        every id in {"opaque-machine-id", "service-account-openbank-edge"} {
-            every action in {"commstemplate.create", "commstemplate.read", "commstemplate.preview", "commstemplate.publish"} {
-                not rest.allowed_reasons["operator-manage-notification-template"] with input as {
-                    "principal": {"id": id, "type": "HUMAN", "roles": ["ROLE_OPERATOR", "ROLE_ADMIN"], "service_account": true, "client_id": client},
-                    "action": action,
-                }
-            }
-        }
-    }
+	every client in {"openbank-edge", "other-client"} {
+		every id in {"opaque-machine-id", "service-account-openbank-edge"} {
+			every action in {"commstemplate.create", "commstemplate.read", "commstemplate.preview", "commstemplate.publish"} {
+				not rest.allowed_reasons["operator-manage-notification-template"] with input as {
+					"principal": {"id": id, "type": "HUMAN", "roles": ["ROLE_OPERATOR", "ROLE_ADMIN"], "service_account": true, "client_id": client},
+					"action": action,
+				}
+			}
+		}
+	}
 }
 
 test_managed_template_missing_or_invalid_person_marker_fails_closed if {
-    every principal in {
-        {"id": "operator-opaque", "type": "HUMAN", "roles": ["ROLE_OPERATOR"]},
-        {"id": "operator-opaque", "type": "HUMAN", "roles": ["ROLE_OPERATOR"], "service_account": null},
-        {"id": "operator-opaque", "type": "HUMAN", "roles": ["ROLE_OPERATOR"], "service_account": "false"},
-    } {
-        every action in {"commstemplate.create", "commstemplate.read", "commstemplate.preview", "commstemplate.publish"} {
-            not rest.allowed_reasons["operator-manage-notification-template"] with input as {"principal": principal, "action": action}
-        }
-    }
+	every principal in {
+		{"id": "operator-opaque", "type": "HUMAN", "roles": ["ROLE_OPERATOR"]},
+		{"id": "operator-opaque", "type": "HUMAN", "roles": ["ROLE_OPERATOR"], "service_account": null},
+		{"id": "operator-opaque", "type": "HUMAN", "roles": ["ROLE_OPERATOR"], "service_account": "false"},
+	} {
+		every action in {"commstemplate.create", "commstemplate.read", "commstemplate.preview", "commstemplate.publish"} {
+			not rest.allowed_reasons["operator-manage-notification-template"] with input as {"principal": principal, "action": action}
+		}
+	}
 }
 
 # Full decisions also cover generic read grants, not just the editorial named grant.
 # The actual generated rules projection is checked separately by the integration matrix.
 test_managed_template_full_decisions_require_verified_staff if {
-    editorial_rules := {"authz": {"operator_read_any_excluded_actions": ["tax.filing.read", "commstemplate.read"]}}
-    every role in {"ROLE_OPERATOR", "ROLE_ADMIN"} {
-        every id in {"opaque-id", "service-account-named"} {
-            every action in {"commstemplate.create", "commstemplate.read", "commstemplate.preview"} {
-                decision := rest.allow with input as {
-                    "principal": {"id": id, "type": "HUMAN", "roles": [role], "service_account": false},
-                    "action": action,
-                } with data.rules as editorial_rules
-                decision.allow == true
-                not rest.allow with input as {
-                    "principal": {"id": id, "type": "HUMAN", "roles": [role], "service_account": true, "client_id": "other-client"},
-                    "action": action,
-                } with data.rules as editorial_rules
-            }
-        }
-    }
-    every role in {"ROLE_VIEWER", "ROLE_COMPLIANCE"} {
-        every action in {"commstemplate.create", "commstemplate.read", "commstemplate.preview", "commstemplate.publish"} {
-            not rest.allow with input as {
-                "principal": {"id": "staff-without-editorial-role", "type": "HUMAN", "roles": [role], "service_account": false},
-                "action": action,
-            } with data.rules as editorial_rules
-        }
-    }
+	editorial_rules := {"authz": {"operator_read_any_excluded_actions": ["tax.filing.read", "commstemplate.read"]}}
+	every role in {"ROLE_OPERATOR", "ROLE_ADMIN"} {
+		every id in {"opaque-id", "service-account-named"} {
+			every action in {"commstemplate.create", "commstemplate.read", "commstemplate.preview"} {
+				decision := rest.allow with input as {
+					"principal": {"id": id, "type": "HUMAN", "roles": [role], "service_account": false},
+					"action": action,
+				}
+					with data.rules as editorial_rules
+				decision.allow == true
+				not rest.allow with input as {
+					"principal": {"id": id, "type": "HUMAN", "roles": [role], "service_account": true, "client_id": "other-client"},
+					"action": action,
+				}
+					with data.rules as editorial_rules
+			}
+		}
+	}
+	every role in {"ROLE_VIEWER", "ROLE_COMPLIANCE"} {
+		every action in {"commstemplate.create", "commstemplate.read", "commstemplate.preview", "commstemplate.publish"} {
+			not rest.allow with input as {
+				"principal": {"id": "staff-without-editorial-role", "type": "HUMAN", "roles": [role], "service_account": false},
+				"action": action,
+			}
+				with data.rules as editorial_rules
+		}
+	}
 }
 
 # #13429: generic, pack-declared revision approval.
@@ -2592,19 +2598,23 @@ test_elevation_machine_is_denied if {
 # ADR-0406 D7 restricted (tipping-off) scope. The control (flag + approval + within TTL) must ALLOW,
 # and removing any one guard must DENY, so each test below is the negative case of one guard.
 # ---------------------------------------------------------------------------------------
-elev_restricted_rules := object.union(elev_rules, {"restricted": {
-	"ttl_minutes": 30,
-	"read_actions": ["legal.court-notification.unmatched.read"],
-}})
+elev_restricted_rules := object.union(elev_rules, {
+	"excluded_actions": array.concat(elev_rules.excluded_actions, ["legal.synthetic-case.read"]),
+	"restricted": {
+		"ttl_minutes": 30,
+		"read_actions": ["legal.synthetic-case.read"],
+	},
+})
 
 elev_human_restricted := {"service_account": false, "id": "admin-person", "type": "HUMAN", "roles": ["ROLE_ADMIN", "ROLE_LEGAL_SUPERVISOR", "legal:restricted"]}
 
 elev_machine_restricted := {"service_account": true, "id": "service-account-openbank-services", "type": "HUMAN", "roles": ["ROLE_ADMIN", "ROLE_LEGAL_SUPERVISOR", "legal:restricted"]}
 
 elev_restricted_input(p, access, granted_at, approved, restricted) := json.patch(
-	elev_input(p, "legal.court-notification.unmatched.read", access, granted_at + 1800, ["ROLE_LEGAL_SUPERVISOR"]),
+	elev_input(p, "legal.synthetic-case.read", access, granted_at + 1800, ["ROLE_LEGAL_SUPERVISOR"]),
 	[
 		{"op": "add", "path": "/attributes/admin_elevation_restricted", "value": restricted},
+		{"op": "add", "path": "/attributes/admin_elevation_restricted_case_id", "value": "11111111-2222-4333-8444-555555555555"},
 		{"op": "add", "path": "/attributes/admin_elevation_approved", "value": approved},
 		{"op": "add", "path": "/attributes/admin_elevation_granted_at", "value": granted_at},
 	],
@@ -2621,6 +2631,22 @@ elev_restricted_allowed(inp) if {
 test_restricted_control_flag_and_approval_is_allowed if {
 	elev_restricted_allowed(elev_restricted_input(elev_human_restricted, "READ", elev_now - 60, true, true))
 	elev_restricted_allowed(elev_restricted_input(elev_human_restricted, "WRITE", elev_now - 60, true, true))
+}
+
+test_case_scope_denies_writes_and_cross_service_use if {
+	scoped := elev_restricted_input(elev_human_restricted, "WRITE", elev_now - 60, true, true)
+	elev_restricted_allowed(object.union(scoped, {"action": "legal.case.inspect"}))
+	every action in ["legal.case.create", "legal.inbox.runs.inspect", "legal.court-notification.unmatched.read", "account.protected.read"] {
+		not elev_restricted_allowed(object.union(scoped, {"action": action}))
+	}
+}
+
+test_restricted_requires_exactly_one_case if {
+	inp := elev_restricted_input(elev_human_restricted, "READ", elev_now - 60, true, true)
+	not elev_restricted_allowed(json.remove(inp, ["attributes/admin_elevation_restricted_case_id"]))
+	every bad in [null, "", "*", "not-a-case", ["11111111-2222-4333-8444-555555555555"]] {
+		not elev_restricted_allowed(json.patch(inp, [{"op": "replace", "path": "/attributes/admin_elevation_restricted_case_id", "value": bad}]))
+	}
 }
 
 test_restricted_without_flag_is_denied if {
@@ -2688,9 +2714,9 @@ test_restricted_missing_config_is_denied if {
 # The scope re-opens excluded READS only. An excluded erasure stays refused whatever the list says, and
 # naming it there voids the list, so even the legitimate read closes.
 test_restricted_never_reopens_an_excluded_erasure if {
-	read_action := "legal.court-notification.unmatched.read"
+	read_action := "legal.synthetic-case.read"
 	every erasure in ["account.protected.client-document-erase", "legal.made-up.erase", "account.made-up.shred", "account.protected.madeUpErase"] {
-		excluded := array.concat(elev_rules.excluded_actions, [erasure])
+		excluded := array.concat(elev_restricted_rules.excluded_actions, [erasure])
 		listed := object.union(elev_rules, {
 			"excluded_actions": excluded,
 			"restricted": {"ttl_minutes": 30, "read_actions": [read_action, erasure]},
@@ -2708,7 +2734,7 @@ test_restricted_never_reopens_an_excluded_erasure if {
 }
 
 test_restricted_malformed_list_is_void if {
-	read_action := "legal.court-notification.unmatched.read"
+	read_action := "legal.synthetic-case.read"
 	inp := elev_restricted_input(elev_human_restricted, "READ", elev_now - 60, true, true)
 	every entries in [[], [read_action, "Legal.other.read"], [read_action, ".read"], {"0": read_action}, read_action] {
 		not elev_allowed_under(inp, object.union(elev_rules, {"restricted": {"ttl_minutes": 30, "read_actions": entries}}))
@@ -2724,6 +2750,6 @@ test_restricted_list_reopens_only_excluded_reads if {
 	stray := object.union(elev_rules, {"restricted": {"ttl_minutes": 30, "read_actions": ["legal.secret.read"]}})
 	not elev_allowed_under(inp, stray)
 	elev_allowed_under(inp, object.union(stray, {"excluded_actions": array.concat(elev_rules.excluded_actions, ["legal.secret.read"])}))
-	other_key := object.union(elev_rules, {"restricted": {"ttl_minutes": 30, "actions": ["legal.court-notification.unmatched.read"]}})
+	other_key := object.union(elev_rules, {"restricted": {"ttl_minutes": 30, "actions": ["legal.synthetic-case.read"]}})
 	not elev_allowed_under(elev_restricted_input(elev_human_restricted, "READ", elev_now - 60, true, true), other_key)
 }

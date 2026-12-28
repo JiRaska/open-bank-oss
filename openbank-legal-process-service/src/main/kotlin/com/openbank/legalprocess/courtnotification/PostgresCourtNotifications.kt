@@ -153,6 +153,7 @@ internal class PostgresCourtNotifications(
             today(),
             policy.redraftAfterDays,
             mailboxes(db, actor),
+            actor.restrictedCaseId,
             actor.restrictedClearance,
             offset,
             PAGE_SIZE + 1,
@@ -169,7 +170,7 @@ internal class PostgresCourtNotifications(
      * see none.
      */
     fun unmatched(actor: ReplyActor, offset: Int): List<CourtNotificationView> = transaction { db ->
-        val rows = if (!actor.restrictedClearance) {
+        val rows = if (actor.restrictedCaseId != null || !actor.restrictedClearance) {
             emptyList()
         } else {
             db.query(
@@ -204,6 +205,7 @@ internal class PostgresCourtNotifications(
                 "WHERE n.notification_id = ? AND $VISIBLE FOR UPDATE OF n",
             notificationId,
             mailboxes(db, actor),
+            actor.restrictedCaseId,
             actor.restrictedClearance,
         ) { if (!next()) throw ReplyMissing() }
         // Read the latest reply in a new statement after acquiring the obligation lock.
@@ -324,6 +326,7 @@ internal class PostgresCourtNotifications(
         policy.redraftAfterDays,
         notificationId,
         mailboxes(db, actor),
+        actor.restrictedCaseId,
         actor.restrictedClearance,
     ) { if (next()) view() else throw ReplyMissing() }
 
@@ -410,11 +413,11 @@ internal class PostgresCourtNotifications(
 
         /**
          * Per-court obligations only (an UNMATCHED placeholder never falls through: it has no
-         * mailbox to scope it, see [unmatched]), mailbox scope, then tipping-off: without
-         * clearance (bound boolean) an obligation whose court notice is triaged restricted does
-         * not exist.
+         * mailbox to scope it, see [unmatched]). A receipt identifies the court notice, but cannot
+         * establish that the account trigger belongs to a case. Exclude every single-case grant.
          */
         private const val VISIBLE = "n.receipt_id IS NOT NULL AND i.source_namespace = ANY(?) AND " +
+            "?::uuid IS NULL AND " +
             "(? OR NOT EXISTS (SELECT 1 FROM legal_receipt_classification c " +
             "WHERE c.receipt_id = n.receipt_id AND c.restricted))"
 

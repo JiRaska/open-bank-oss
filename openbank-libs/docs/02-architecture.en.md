@@ -54,11 +54,24 @@ Shared libraries and services use Quarkus **3.40.1.1 LTS** from the same catalog
 
 ## Temporary legal-role elevation (ADR-0406)
 
-The Legal Process identity augmentor attaches the database-backed elevation to the server-side security identity. `AuthorizeInterceptor` forwards the elevation ID, expiry, roles, and access mode to OPA. The shared policy validates those attributes and restricts elevated access to the configured roles and actions. Its lifecycle exceptions cover the declared management actions so an administrator can end an elevation even when its configuration is invalid. READ access limits only what the elevation adds: an action named `.read`, `.list` or `.search` that the same person may perform without the elevated roles stays allowed. Account and Balance hold no record of their own; they ask Legal Process to verify each elevation and to record each use.
+The Legal Process identity augmentor attaches the database-backed elevation to the server-side security identity. `AuthorizeInterceptor` forwards the elevation ID, expiry, roles, and access mode to OPA. The shared policy validates those attributes and restricts elevated access to the configured roles and actions. Its lifecycle exceptions cover the declared management actions so an administrator can end an elevation even when its configuration is invalid. READ access limits only what the elevation adds: an action named `.read`, `.list` or `.search` that the same person may perform without the elevated roles stays allowed. Account and Balance hold no record of their own; they ask Legal Process to verify each ordinary elevation and to record each use.
 
 The Legal Process admission filter independently revalidates the database record and records the request before dispatch. It orders admission and revocation under the same row lock. See [ADR-0406](../../docs/adr/0406-just-in-time-admin-elevation-into-legal-roles.md) for the service boundary and audit behavior.
 
-For the restricted scope (ADR-0406 D7) `AuthorizeInterceptor` also forwards whether the elevation is restricted, whether a second person approved it, and when it was granted. All three come from the stored record. The shared policy refuses every elevated application action when the restricted flag, or `legal:restricted` on the principal, lacks that approval, or when the elevation lasts longer than 30 minutes from the grant. It re-opens only the excluded reads named in `rules.yaml: admin_elevation.restricted.read_actions`. Account and Balance never receive the restricted flag. The scope grants no extra access in either service. Using a restricted elevation there still triggers the critical alert.
+For a restricted elevation (ADR-0406 D7), `AuthorizeInterceptor` forwards the restricted flag,
+the second administrator's approval, grant time and `admin_elevation_restricted_case_id` from
+the trusted record. The requester provides one UUID as `caseId`. The approver must confirm
+`restricted: true` and that exact UUID. Policy checks the binding, approval and 30-minute cap.
+Legal Process then restricts reads to the approved case. The service must prove that a related
+row or attachment belongs to that case alone, before pagination, counting or download. A shared
+or unlinked receipt never qualifies. Court notifications and unmatched obligations stay hidden.
+A court trigger alone cannot establish the link. Ordinary role rules are unchanged.
+
+The audit chain records `scope_case_id` even for a list. The separate `case_id` comes only from
+the URL. Account and Balance receive neither the scope nor the roles of a case grant.
+Both internal routes, `live` and `uses`, refuse it. End existing grants and resolve pending requests
+before upgrading. Keep elevation disabled until every reader enforces the binding. An older
+replica may still interpret it as global. A legacy restricted grant without a case grants nothing.
 
 ## Optional object-store backend
 

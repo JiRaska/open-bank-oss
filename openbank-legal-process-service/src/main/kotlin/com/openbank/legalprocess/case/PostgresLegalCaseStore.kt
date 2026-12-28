@@ -74,8 +74,11 @@ internal class PostgresLegalCaseStore(private val dataSource: DataSource, privat
         require(offset >= 0) { "Negative offset" }
         return transaction { db ->
             val rows = db.query(
-                "$CASE_SELECT WHERE (? OR NOT $EFFECTIVE_CASE_RESTRICTED) " +
+                "$CASE_SELECT WHERE (CASE WHEN ?::uuid IS NOT NULL THEN c.case_id = ? " +
+                    "ELSE ? OR NOT $EFFECTIVE_CASE_RESTRICTED END) " +
                     "ORDER BY created_at DESC, case_id DESC LIMIT 51 OFFSET ?",
+                actor.restrictedCaseId,
+                actor.restrictedCaseId,
                 actor.restrictedClearance,
                 offset,
             ) { buildList { while (next()) add(caseState()) } }
@@ -185,11 +188,12 @@ internal class PostgresLegalCaseStore(private val dataSource: DataSource, privat
     }
 
     private fun findCase(db: Connection, caseId: UUID, actor: LegalCaseActor, lock: Boolean = false): CaseState {
+        if (actor.restrictedCaseId != null && caseId != actor.restrictedCaseId) throw LegalCaseMissing()
         val suffix = if (lock) " FOR UPDATE" else ""
         return db.query(
             "$CASE_SELECT WHERE case_id = ? AND (? OR NOT $EFFECTIVE_CASE_RESTRICTED)$suffix",
             caseId,
-            actor.restrictedClearance,
+            actor.restrictedClearance || actor.restrictedCaseId == caseId,
         ) {
             if (!next()) throw LegalCaseMissing()
             caseState()

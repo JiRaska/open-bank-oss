@@ -7,6 +7,12 @@ import com.openbank.legalprocess.LegalDeliveryOutcome
 import com.openbank.legalprocess.LegalInboxDatabase
 import com.openbank.legalprocess.PostgresLegalDeliveryInbox
 import com.openbank.legalprocess.TestPki
+import com.openbank.legalprocess.case.CreateLegalCase
+import com.openbank.legalprocess.case.LegalCaseActor
+import com.openbank.legalprocess.case.LegalCaseStore
+import com.openbank.legalprocess.case.LegalInstrumentKind
+import com.openbank.legalprocess.case.LegalInstrumentSnapshot
+import com.openbank.legalprocess.case.caseReceiptEvidenceReference
 import com.openbank.legalprocess.isds.IsdsImport
 import com.openbank.legalprocess.isds.IsdsSignatureVerifier
 import com.openbank.legalprocess.isds.IsdsSoapDownloads
@@ -32,6 +38,7 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Clock
 import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -53,6 +60,9 @@ private const val INBOX_ADMIN_SUB = "inbox-admin-sub"
 class AdminElevationRestrictedInboxHttpTest {
     @Inject
     internal lateinit var store: PostgresAdminElevationStore
+
+    @Inject
+    internal lateinit var cases: LegalCaseStore
 
     @Inject
     internal lateinit var settings: AdminElevationSettings
@@ -83,11 +93,17 @@ class AdminElevationRestrictedInboxHttpTest {
     )
     fun `an approved restricted elevation sees the restricted receipt, and each read is audited`() {
         val (restricted, open) = receipts("919951", "919952")
-        val elevation = elevate(ElevationAccess.WRITE, restricted = true)
+        val case = linkReceipt(restricted)
+        val other = import("919961")
+        classify(other, true, "CRIMINAL_PROCEEDINGS")
+        linkReceipt(other)
+        val elevation = elevate(ElevationAccess.WRITE, restricted = true, caseId = case)
 
         assertTrue(listed(restricted))
-        assertTrue(listed(open))
-        assertEquals(listOf(200, 200, 200, 200, 409, 200), statuses(restricted))
+        assertFalse(listed(open))
+        assertFalse(listed(other))
+        assertEquals(List(3) { 404 }, statuses(other).take(3))
+        assertEquals(listOf(200, 200, 200, 403, 403, 403), statuses(restricted))
         assertEquals(200, send("?offset=0&note=private").statusCode())
         assertEquals(1L, auditedPath(elevation, "%/legal-inbox?offset=0"), "the page offset, and no other query value")
         assertEquals(6L, auditedRequests(elevation, restricted), "one row for every request on the receipt")
@@ -104,7 +120,12 @@ class AdminElevationRestrictedInboxHttpTest {
     )
     fun `an unapproved restricted elevation sees nothing`() {
         val (restricted, _) = receipts("919953", "919954")
-        store.request(INBOX_ADMIN_SUB, request(ElevationAccess.WRITE, true), true, settings.ttlFor(true))
+        store.request(
+            INBOX_ADMIN_SUB,
+            request(ElevationAccess.WRITE, true, linkReceipt(restricted)),
+            true,
+            settings.ttlFor(true),
+        )
 
         assertEquals(403, send("").statusCode())
         assertEquals(List(OPERATIONS) { 403 }, statuses(restricted))
@@ -121,7 +142,7 @@ class AdminElevationRestrictedInboxHttpTest {
     )
     fun `an expired restricted elevation sees nothing`() {
         val (restricted, _) = receipts("919955", "919956")
-        elevate(ElevationAccess.WRITE, restricted = true)
+        elevate(ElevationAccess.WRITE, restricted = true, caseId = linkReceipt(restricted))
         assertEquals(200, send("/$restricted").statusCode(), "control: visible before expiry")
         store.clock = Clock.offset(Clock.systemUTC(), Duration.ofMinutes(31))
 
@@ -165,18 +186,24 @@ class AdminElevationRestrictedInboxHttpTest {
         assertEquals(List(OPERATIONS) { 404 }, statuses(restricted))
     }
 
-    private fun request(access: ElevationAccess, restricted: Boolean) = ElevationRequest.validate(
+    private fun request(access: ElevationAccess, restricted: Boolean, caseId: UUID?) = ElevationRequest.validate(
         "Repair a stuck legal receipt for issue triage",
         "#18800",
         listOf(LEGAL_INTAKE, LEGAL_SUPERVISOR),
         access.name,
         restricted,
+        caseId,
     )
 
-    private fun elevate(access: ElevationAccess, restricted: Boolean): UUID {
+    private fun elevate(access: ElevationAccess, restricted: Boolean, caseId: UUID? = null): UUID {
         val approval = settings.approvalRequired(restricted)
-        val created = store.request(INBOX_ADMIN_SUB, request(access, restricted), approval, settings.ttlFor(restricted))
-        if (approval) store.approve(created.id, "second-admin-sub", settings, true)
+        val created = store.request(
+            INBOX_ADMIN_SUB,
+            request(access, restricted, caseId),
+            approval,
+            settings.ttlFor(restricted),
+        )
+        if (approval) store.approve(created.id, "second-admin-sub", settings, restricted, caseId)
         return created.id
     }
 
@@ -230,6 +257,18 @@ class AdminElevationRestrictedInboxHttpTest {
         val verifier = IsdsSignatureVerifier(listOf(pki.ca))
         val outcome = IsdsImport("synthetic-inbox", downloads, inbox, verifier).importMessage(id)
         return (outcome as LegalDeliveryOutcome.Received).receiptId
+    }
+
+    private fun linkReceipt(id: UUID): UUID {
+        val time = Instant.parse("2026-12-03T10:00:00Z")
+        val evidence = LegalInstrumentSnapshot(
+            LegalInstrumentKind.ENFORCEMENT, "CZ", UUID.randomUUID(), time, time, null, time, time,
+            "EX-1", caseReceiptEvidenceReference(id), "", "cz-2026.1", mapOf("scope" to "test"),
+        )
+        return cases.create(
+            LegalCaseActor("test-officer", true, listOf("isds:synthetic-inbox")),
+            CreateLegalCase("CASE-$id", true, evidence),
+        ).caseId
     }
 
     private fun classify(id: UUID, restricted: Boolean, basis: String) = dataSource.connection.use { db ->

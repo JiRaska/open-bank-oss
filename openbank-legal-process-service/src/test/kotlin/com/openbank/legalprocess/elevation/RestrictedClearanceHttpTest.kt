@@ -13,7 +13,6 @@ import com.openbank.legalprocess.isds.IsdsSignatureVerifier
 import com.openbank.legalprocess.isds.IsdsSoapDownloads
 import com.openbank.legalprocess.reply.LEGAL_RESTRICTED
 import com.openbank.legalprocess.reply.ReplyRulesTest
-import com.openbank.legalprocess.reply.ReplySettings
 import com.openbank.libs.authz.PolicyDecisionPoint
 import com.openbank.libs.domain.identifiers.Ids
 import io.quarkus.test.common.QuarkusTestResource
@@ -36,10 +35,7 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
-import java.security.MessageDigest
-import java.time.LocalDate
 import java.util.Base64
-import java.util.HexFormat
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -65,9 +61,6 @@ class RestrictedClearanceHttpTest {
     internal lateinit var settings: AdminElevationSettings
 
     @Inject
-    internal lateinit var replySettings: ReplySettings
-
-    @Inject
     lateinit var dataSource: DataSource
 
     @Inject
@@ -91,7 +84,7 @@ class RestrictedClearanceHttpTest {
     @Test
     @TestSecurity(
         user = "direct-holder",
-        roles = [ROLE_ADMIN, LEGAL_RESTRICTED],
+        roles = [ROLE_ADMIN, LEGAL_RESTRICTED, "ROLE_LEGAL_SUPERVISOR", "ROLE_LEGAL_OFFICER"],
         augmentors = [AdminElevationAugmentor::class],
     )
     @OidcSecurity(
@@ -103,9 +96,8 @@ class RestrictedClearanceHttpTest {
     fun `an ordinary elevation switches a directly held clearance off on every path`() {
         assertEquals("true", enforced)
         assertTrue(decisionPoint is LegalElevationTestPdp, "The test policy must permit every legal read")
-        elevate(restricted = true)
         val receipt = restrictedReceipt()
-        val case = restrictedCase()
+        val case = restrictedCase(receipt)
         val reply = restrictedReply(receipt)
         val notification = courtNotification(receipt)
         val paths = listOf(
@@ -113,16 +105,17 @@ class RestrictedClearanceHttpTest {
             "/legal-cases/$case",
             "/legal-cases/$case/restrictions",
             "/legal-replies/$reply",
-            "/legal-court-notifications/$notification",
         )
         val lists = mapOf(
             "/legal-cases" to case,
             "/legal-replies" to reply,
-            "/legal-court-notifications" to notification.toString(),
             "/legal-inbox" to receipt.toString(),
         )
+        elevate(restricted = true, caseId = UUID.fromString(case))
         assertAnswers(200, paths, "control, approved restricted")
         assertListVisibility(lists, visible = true)
+        assertAnswers(404, listOf("/legal-court-notifications/$notification"), "notice has no proven case")
+        assertListVisibility(mapOf("/legal-court-notifications" to notification.toString()), visible = false)
         store.end(HOLDER_SUB)
 
         elevate(restricted = false)
@@ -144,17 +137,18 @@ class RestrictedClearanceHttpTest {
         paths.map { path -> Executable { assertEquals(status, get(path).statusCode(), "$whose: $path") } },
     )
 
-    private fun elevate(restricted: Boolean) {
+    private fun elevate(restricted: Boolean, caseId: UUID? = null) {
         val request = ElevationRequest.validate(
             "Repair a stuck legal case for issue triage",
             "#18800",
             ELEVATABLE_ROLES.toList(),
             "WRITE",
             restricted,
+            caseId,
         )
         val approval = settings.approvalRequired(restricted)
         val created = store.request(HOLDER_SUB, request, approval, settings.ttlFor(restricted))
-        if (approval) store.approve(created.id, "second-admin-sub", settings, restricted)
+        if (approval) store.approve(created.id, "second-admin-sub", settings, restricted, caseId)
     }
 
     private fun restrictedReceipt(): UUID {
@@ -210,15 +204,12 @@ class RestrictedClearanceHttpTest {
         }
     }
 
-    private fun restrictedCase(): String {
-        val evidence = byteArrayOf(1, 2, 3)
-        replySettings.evidence.put(EVIDENCE, evidence, LocalDate.now().plusYears(1))
-        val digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(evidence))
+    private fun restrictedCase(receipt: UUID): String {
         val body = """{"reference":"CLEARANCE-1","restricted":true,"instrument":{
             "kind":"ENFORCEMENT","jurisdiction":"CZ","subjectPartyId":"${Ids.randomId()}",
             "issuedAt":"2026-12-01T08:00:00Z","servedAt":"2026-12-02T09:00:00Z","publishedAt":null,
             "triggerAt":"2026-12-02T09:00:00Z","knownAt":"2026-12-03T10:00:00Z","authorityReference":"EX-1",
-            "evidenceReference":"$EVIDENCE","evidenceDigest":"$digest","packRevision":"cz-2026.1",
+            "evidenceReceiptId":"$receipt","packRevision":"cz-2026.1",
             "reviewData":{"authorityReference":"EX-1","requestedScope":"ACCOUNT_BALANCE"}}}"""
         return created(post("/legal-cases", body), "caseId")
     }
@@ -247,6 +238,5 @@ class RestrictedClearanceHttpTest {
 
     private companion object {
         const val MESSAGE = "920001"
-        const val EVIDENCE = "evidence/clearance.zfo"
     }
 }

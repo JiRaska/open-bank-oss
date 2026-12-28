@@ -2,7 +2,7 @@
 date: 2026-12-13
 decision-status: proposed
 delivery-status: partial
-followup: "#18908 — move the sandbox-only elevation settings to an overlay before a second environment uses these manifests; confirm restricted receipt visibility and whether approval covers all matters or a single case (D7)"
+followup: "#18908 — move the sandbox-only elevation settings to an overlay before a second environment uses these manifests; confirm the ordinary restricted receipt visibility rule (D7)"
 authors: [jiri.raska]
 supersedes: []
 superseded-by: []
@@ -94,7 +94,7 @@ attributes are missing or invalid. It also checks the human admin identity, expi
 excluded actions and read-only access. The elevation lifecycle endpoints retain their ordinary
 authorization, so an administrator can end an elevation even when its policy data is unavailable.
 
-**Other services (slice 2).** account-service (protected-account requests) and balance-service
+**Other services (slice 2, ordinary elevations only).** account-service (protected-account requests) and balance-service
 (release of an unbooked legal debit) hold no copy of the record. Per ADMIN request each asks
 legal-process `GET /api/v1/internal/admin-elevations/live` with its own machine identity, and adds
 the roles only if the returned subject equals the token's `sub`. Before the handler runs it asks
@@ -192,39 +192,46 @@ The caller's own requests show no buttons, and the service refuses a self-decisi
 
 `legal:restricted` (criminal seizures, AML-restricted cases, FIU and other tipping-off bases) and
 `rules.yaml: admin_elevation.excluded_actions` stay closed to an ordinary elevation, READ or WRITE.
-The list holds two actions today:
+Two examples of exclusions:
 
-- `legal.court-notification.unmatched.read`, a tipping-off surface.
+- `legal.court-notification.unmatched.read`. An unmatched obligation has no case to approve.
 - `account.protected.client-document-erase`. Erasure cannot be undone and one person is enough for
   it, so it stays with compliance and counsel in their own role. The account-service policy refuses
   it under an elevation as well, so either guard alone is sufficient. The restricted scope never
   re-opens it.
 
-The other client-document actions are ordinary elevated work: protection status and the list of
-client documents (ids, kinds and times, no content) are READ, handing a document over is WRITE.
+Under an ordinary elevation, protection status and the list of client documents (ids, kinds and
+times, no content) are READ. Handing a document over is WRITE.
 
-The tipping-off surfaces open only under a separate, stricter **restricted scope** (owner decision
-2026-12-18, Open question 1):
+The owner allowed restricted reads on 2026-12-18 and limited each approval to **one case** on
+2026-12-28. This replaces the provisional service-wide grant.
 
-- **Explicit.** `restricted: true` on the request. It is never implied by `WRITE` or by any legal
-  role, and an elevation that names `legal:restricted` as a role is still a 400.
+- **Explicit.** A restricted request carries `restricted: true` and exactly one `caseId` (UUID).
+  An ordinary request omits `caseId`. Neither WRITE nor a role implies this scope. Naming
+  `legal:restricted` as a role still returns 400.
 - **Second person, every environment.** A restricted request is always `PENDING_APPROVAL` until a
   *different* ADMIN approves it, sandbox included. This is per scope and independent of
   `require-approval` (which still governs the ordinary scope). The store refuses a self-granted
   restricted row; the table refuses an active one without a different approver; the augmentor adds
   `legal:restricted` only for an approved one; `rest.rego` vetoes every elevated application action
-  while the restricted flag (or `legal:restricted` on the principal) lacks a forwarded approval.
-- **An informed second person.** The approver inbox shows the pending request (restricted, roles,
-  access, reason, ticket, scope) in every environment. Approval must repeat `{"restricted": true}`; a
-  missing or different value is a 409 and grants nothing. The second admin can also reject it. The
-  60-minute pending limit and the `REJECTED` event of slice 2 apply to restricted requests unchanged.
-- **Global scope: a working default awaiting the owner's decision.** One approval opens **every**
-  restricted matter of legal-process (cases, replies, inbox receipts, unmatched notifications) for
-  its lifetime, not one named case. The approval screen says so. Binding it to a named case is the
-  stricter alternative (Open question 3).
-- **legal-process only.** account-service and balance-service never learn of the scope: their answer
-  carries no restricted flag or clearance. A use there under a restricted elevation still counts for
-  the critical alert.
+  if the restricted flag (or `legal:restricted` on the principal) lacks a forwarded approval or UUID.
+- **Confirm the case.** The approver sees the UUID in the pending request and must repeat
+  `{"restricted": true, "caseId": "<same UUID>"}`. A missing or different acknowledgement
+  returns 409 and grants nothing. Approval cannot redirect a request to another case. The second
+  admin can reject it. The 60-minute pending limit and the `REJECTED` event of D2 still apply.
+- **Read only within that case.** Legal Process checks the approved UUID against the case stored
+  for the resource. A receipt, reply, attachment or restriction effect must belong to that case
+  alone. Check every instrument revision linking the evidence. Neither a shared nor an unlinked
+  receipt qualifies. A court receipt identifies the notice but cannot tie the account trigger to
+  one case. Court notifications and unmatched obligations therefore stay hidden. Apply the case
+  filter before ordering, paging and counting, and before returning any bytes. An out-of-scope
+  record is absent from results. Admitted detail lookups return 404 outside the scope.
+  Even WRITE adds no write access to the case. Ordinary staff rules are unchanged.
+- **Legal Process only.** A grant for a case cannot be used in account-service or balance-service.
+  The internal `live` lookup returns 404 for that grant. The `uses` call rejects it with 409,
+  including when a worker previously observed a grant. Neither service receives the case UUID,
+  the restricted clearance or a reduced copy of the grant. Ordinary verification and use are
+  unchanged. With elevation disabled both routes return 404.
 - **30 minutes.** `openbank.authz.admin-elevation.restricted-ttl` (default and cap 30 minutes, never
   longer than the ordinary TTL), enforced by the service, a table CHECK, and `rest.rego`, which
   hard-caps `rules.yaml: admin_elevation.restricted.ttl_minutes` at 30 and bounds the forwarded
@@ -233,22 +240,31 @@ The tipping-off surfaces open only under a separate, stricter **restricted scope
 - **Critical, content-free alert.** Each admitted restricted request increments an unlabelled
   counter; `LegalAdminElevationRestrictedInUse` pages as `critical` with a static summary that
   names no case, subject or person (`critical-alert-egress`).
-- **Case id where the URL names a case; never content.** A restricted `REQUEST` log row carries the
-  `caseId` path parameter, inside the hash chain. It is **empty** for lists, inbox receipts, replies
-  and court notifications, whose URLs name no case. There the row has the path, with the receipt,
-  reply or notification id if any, and for a list its numeric `offset`. Which rows a list returned is
-  not recorded. No other query value, body or response is.
-- **One clearance rule.** `restrictedClearance` decides for the inbox, cases, replies, court
-  notifications and restriction effects. Under an elevation it reads only the stored record, so even a
-  directly held `legal:restricted` gives nothing during an ordinary elevation.
-- **UI.** The admin-ui banner marks a restricted elevation "Restricted"; the request form offers it
-  only as a separate, unticked checkbox that states the approval and TTL.
+- **Two identifiers in the hash chain.** `scope_case_id` records the approved UUID on restricted
+  use, including lists and indirect paths. `case_id` records only the case named in the URL. It
+  stays null on a list or a receipt, reply or notification URL without a case. On a refused
+  attempt the URL may name a different case. Never infer the approved scope from the URL.
+  Record the path and numeric list offset, never the result rows, body or other query values.
+- **UI.** The request form has a separate, unticked checkbox and a required UUID when selected.
+  The approver confirms that UUID. The pending and active banners display the approved scope.
 
-`admin_elevation.restricted.read_actions` lists the excluded actions the scope re-opens. It re-opens
-**reads only**, under READ and WRITE alike, so it can never reach an excluded action that erases or
-changes something. `rest.rego` ignores the whole list if an entry is not named `.read`, and the gate
-`admin-elevation-actions` fails if an entry is not excluded, or if
-anything but GET or HEAD serves it.
+OPA checks the stored scope and its expiry at the action boundary. Even when an action passes
+that check, Legal Process verifies ownership of the requested data before returning it.
+An action in `admin_elevation.restricted.read_actions` never authorises every row.
+Only excluded reads can be reopened. `rest.rego` ignores the list if any entry is not a read.
+The gate `admin-elevation-actions` requires each listed action to be excluded and served only
+by GET or HEAD. The unmatched queue has no single case and stays closed under this scope.
+A restricted grant permits only legal reads and the separate elevation lifecycle operations.
+Inbox run history covers whole mailboxes and remains closed. The ordinary exception for the
+administrator's own permissions never expands this case grant.
+
+**Upgrade and rollback.** End every active grant and cancel or reject all pending requests
+before upgrading. Keep elevation disabled across all services until every replica, policy
+reader and console understands the binding. An older replica can still treat a scoped grant
+as global. V18 leaves the new fields null for old rows. An unbound restricted record grants
+nothing and cannot be approved. Never infer a case from the ticket or rewrite the old audit chain.
+Before a rollback, end grants, disable elevation and keep it off through the rollback.
+Retain the evidence. See the [rollout checklist](../runbooks/legal-process-alerts.md#single-case-upgrade-and-rollback).
 
 **Restricted receipt visibility: a working default, not an owner decision.** This is the one place
 that states the rule; `restrictedAccess` in `LegalInboxResource.kt` implements it, and changing it
@@ -260,13 +276,11 @@ means changing those two. In the legal inbox a receipt triaged as restricted is 
 3. the person who triaged it as restricted: the same token `sub`, while holding
    `ROLE_LEGAL_INTAKE` directly. Receipts triaged before the `sub` was recorded do not qualify.
 
-No role-based rule applies through an admin elevation: rules 1 to 3 are not read under one, and a
-triage made under one records no triager. The **one exception** is the restricted scope above: under an
-elevation the server-side record alone decides, and it admits the admin only when it is marked
-restricted and was approved by a different ADMIN. Any other elevation, READ or WRITE, into any role
-sees no restricted receipt. Each admitted inbox request is logged with the receipt id in its path;
-these URLs carry no case id, so that column stays empty. For everyone else the receipt does not exist: 404, and absent from the list, its pages and their counts. Cases,
-replies and court notifications still require `legal:restricted` itself.
+An elevation suspends rules 1 to 3, including directly held clearance. Triage under one
+records no triager. Only the server-side record of a restricted request approved by another ADMIN
+for the receipt's sole case permits a restricted read. An ordinary elevation, READ or WRITE,
+sees no restricted receipt. The inbox path records the receipt id when present. Its `case_id`
+is empty and the approved `scope_case_id` remains in the chain, including on list requests.
 
 ## Open questions
 
@@ -279,8 +293,9 @@ replies and court notifications still require `legal:restricted` itself.
 2. ~~Should the log also be forwarded into audit-service's ADR-0133 chain?~~ Resolved by D4:
    every post-V14 commitment is chained and watermarked there; legacy chains without an exact
    independent watermark deliberately fail verification rather than being silently blessed.
-3. **How wide is one restricted approval (owner decision)?** Working default: every restricted matter
-   in legal-process, at most 30 minutes. The alternative binds each approval to one named case.
+3. ~~**How wide is one restricted approval?**~~ Resolved by the owner on 2026-12-28:
+   one named case under D7. Shared or unlinked evidence, court notifications and
+   unmatched obligations remain outside this approval.
 
 ## Alternatives considered
 
@@ -306,15 +321,15 @@ replies and court notifications still require `legal:restricted` itself.
 - READ scope is enforced by OPA. Services refuse to start with elevation enabled and
   `AUTHZ_ENFORCE=false`, because advisory authorization would allow a READ elevation to write.
 - One extra indexed query per ADMIN request in legal-process while the flag is on.
-- Every administrator can read the reason and ticket of a pending restricted request. The form and the
-  API description ask for text that names no case, person or authority; nothing enforces it.
+- Every administrator can read the case UUID, reason and ticket of a pending restricted request. The
+  form and the API description ask for text that names no case, person or authority. Nothing enforces it.
 - "A different admin" means a different token `sub`. One person with two administrator accounts can
   request and approve alone; only account governance prevents that.
-- The restricted scope (D7) lets one administrator, with a second one's approval, see tipping-off
-  cases for up to 30 minutes. That residual risk is accepted by the owner and is bounded by the
+- The restricted scope (D7) lets one administrator, with a second one's approval, read one approved
+  tipping-off case for up to 30 minutes. That residual risk is accepted by the owner and is bounded by the
   approval, the TTL, the critical alert and the per-request audit, not eliminated.
 - account-service and balance-service depend on legal-process for this. With the flag on, every
-  ADMIN request there costs one extra call, and an elevated one two, each with a short timeout.
+  ADMIN request there costs one extra call, and one under an ordinary grant costs two, each with a short timeout.
   While legal-process is down nobody can elevate there, and a request already verified as elevated
   gets 503. An elevated admin's ordinary requests take the same path; ending the elevation restores
   them.
@@ -328,7 +343,7 @@ replies and court notifications still require `legal:restricted` itself.
 - `opa test openbank-libs/governance/policies openbank-infra/opa/policies openbank-infra/gitops/components/legal-process/legal_process_rest_ext*.rego`
   passes, including `test_expired_elevation_is_denied`, `test_machine_can_never_request_elevation`
   and the D7 `test_restricted_*` cases (denied without the flag, without approval, after 30 minutes,
-  to machines; allowed with flag and approval).
+  to machines and without a case UUID). Legal Process must also prove the link to that case.
 - `git grep -l AdminElevationAugmentor -- 'openbank-*/src/main'` lists legal-process, account-service
   and balance-service.
 - `ls pacts/openbank-{account,balance}-service-openbank-legal-process-service.json` finds both, and

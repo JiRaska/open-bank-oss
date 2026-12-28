@@ -287,6 +287,11 @@ class AdminElevationHttpTest {
             """{"reason":"Repair a stuck legal case for issue triage","ticketRef":"#1","roles":["legal:restricted"],"access":"READ"}""",
             """{"reason":"Repair a stuck legal case for issue triage","ticketRef":"#1","roles":["ROLE_ADMIN"],"access":"READ"}""",
             """{"reason":"Repair a stuck legal case for issue triage","ticketRef":"#1","roles":["ROLE_LEGAL_OFFICER"],"access":"ALL"}""",
+            VALID_BODY.replace("}", ""","restricted":true}"""),
+            VALID_BODY.replace("}", ""","restricted":true,"caseId":null}"""),
+            VALID_BODY.replace("}", ""","restricted":true,"caseId":"invalid-case"}"""),
+            VALID_BODY.replace("}", ""","restricted":false,"caseId":"${UUID.randomUUID()}"}"""),
+            VALID_BODY.replace("}", ""","caseId":"${UUID.randomUUID()}"}"""),
             "",
         ).forEach { body -> assertEquals(400, post("/admin-elevations", body).statusCode(), body) }
         assertEquals(0L, scalar("SELECT count(*) FROM legal_admin_elevation WHERE status <> 'ENDED'"))
@@ -361,7 +366,8 @@ class AdminElevationHttpTest {
         assertEquals(30, config["restrictedTtlMinutes"].asInt())
         assertEquals(true, config["restrictedRequiresApproval"].asBoolean())
 
-        val created = post("/admin-elevations", VALID_BODY.replace("}", ""","restricted":true}"""))
+        val caseId = UUID.fromString("11111111-2222-4333-8444-555555555555")
+        val created = post("/admin-elevations", VALID_BODY.replace("}", ""","restricted":true,"caseId":"$caseId"}"""))
         assertEquals(201, created.statusCode(), created.body())
         val record = json.readTree(created.body())
         assertEquals(
@@ -370,13 +376,14 @@ class AdminElevationHttpTest {
             "require-approval=false does not apply to restricted",
         )
         assertEquals(true, record["restricted"].asBoolean())
+        assertEquals(caseId.toString(), record["caseId"].asText())
         val id = UUID.fromString(record["id"].asText())
         assertEquals(403, get("/legal-cases").statusCode(), "pending restricted grants nothing")
-        val own = post("/admin-elevations/$id/approve", """{"restricted":true}""")
+        val own = post("/admin-elevations/$id/approve", """{"restricted":true,"caseId":"$caseId"}""")
         assertEquals(409, own.statusCode(), "maker is never checker")
         assertEquals(403, get("/legal-cases").statusCode(), "still pending")
 
-        val active = store.approve(id, "second-admin-sub", settings, true)
+        val active = store.approve(id, "second-admin-sub", settings, true, caseId)
         assertEquals(Duration.ofMinutes(30), Duration.between(active.grantedAt, active.expiresAt))
         assertEquals(200, get("/legal-cases").statusCode())
         assertNull(verifyChainAgainstCommittedOutbox())
@@ -395,8 +402,8 @@ class AdminElevationHttpTest {
         ],
     )
     fun `a restricted read is audited with the case id`() {
+        val caseId = UUID.fromString("11111111-2222-4333-8444-555555555555")
         val id = grantRestricted()
-        val caseId = UUID.randomUUID()
         get("/legal-cases/$caseId")
         assertEquals(
             1L,
@@ -414,8 +421,8 @@ class AdminElevationHttpTest {
         ],
     )
     fun `a restricted request refused by RolesAllowed is audited with the case id`() {
+        val caseId = UUID.fromString("11111111-2222-4333-8444-555555555555")
         val id = grantRestricted()
-        val caseId = UUID.randomUUID()
         // Confirmation needs approver or supervisor; this elevation holds officer only.
         val path = "/legal-cases/$caseId/restrictions/${UUID.randomUUID()}/confirmation"
         assertEquals(403, post(path, "{}").statusCode())
@@ -459,9 +466,10 @@ class AdminElevationHttpTest {
             listOf("ROLE_LEGAL_OFFICER"),
             "READ",
             restricted = true,
+            caseId = UUID.fromString("11111111-2222-4333-8444-555555555555"),
         )
         val pending = store.request("admin-sub", request, requireApproval = true, ttl = Duration.ofMinutes(30))
-        return store.approve(pending.id, "second-admin-sub", settings, true).id
+        return store.approve(pending.id, "second-admin-sub", settings, true, request.caseId).id
     }
 
     @Test

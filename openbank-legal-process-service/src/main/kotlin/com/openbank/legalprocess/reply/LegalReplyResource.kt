@@ -58,7 +58,7 @@ internal class LegalReplyResource(private val store: PostgresReplyStore, private
     @Consumes(MediaType.APPLICATION_JSON)
     @Authorize(action = "legal.reply.approve", resource = "#replyId")
     fun approve(@PathParam("replyId") replyId: UUID, request: ApprovalRequest?): Response = http.handle {
-        val actor = http.actor(REPLY_APPROVE)
+        val actor = http.actor(REPLY_APPROVE, write = true)
         val version = request?.expectedVersion?.takeIf { it >= 0 } ?: throw BadRequestException()
         val digest = request.contentSha256?.takeIf { SHA256.matches(it) } ?: throw BadRequestException()
         Response.ok(store.approve(replyId, actor, version, digest))
@@ -70,7 +70,7 @@ internal class LegalReplyResource(private val store: PostgresReplyStore, private
     @Authorize(action = "legal.reply.withdraw", resource = "#replyId")
     fun withdraw(@PathParam("replyId") replyId: UUID, request: WithdrawalRequest?): Response = http.handle {
         val version = request?.expectedVersion?.takeIf { it >= 0 } ?: throw BadRequestException()
-        Response.ok(store.withdraw(replyId, http.actor(REPLY_DRAFT), version))
+        Response.ok(store.withdraw(replyId, http.actor(REPLY_DRAFT, write = true), version))
     }
 
     @POST
@@ -78,7 +78,7 @@ internal class LegalReplyResource(private val store: PostgresReplyStore, private
     @Consumes(MediaType.APPLICATION_JSON)
     @Authorize(action = "legal.reply.requeue", resource = "#replyId")
     fun requeue(@PathParam("replyId") replyId: UUID, request: RequeueRequest?): Response = http.handle {
-        val actor = http.actor(REPLY_REQUEUE)
+        val actor = http.actor(REPLY_REQUEUE, write = true)
         val version = request?.expectedVersion?.takeIf { it >= 0 } ?: throw BadRequestException()
         val reason = request.reason ?: throw BadRequestException()
         Response.ok(store.requeue(replyId, actor, version, reason))

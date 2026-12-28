@@ -900,14 +900,15 @@ restricted_attrs(access, granted_at, approved, flag) := {
 	"admin_elevation_access": access,
 	"admin_elevation_roles": ["ROLE_LEGAL_SUPERVISOR"],
 	"admin_elevation_restricted": flag,
+	"admin_elevation_restricted_case_id": "11111111-2222-4333-8444-555555555555",
 	"admin_elevation_approved": approved,
 	"admin_elevation_granted_at": granted_at,
 }
 
 restricted_admin := elevated(["ROLE_LEGAL_SUPERVISOR", "legal:restricted"], "READ", 0)
 
-test_restricted_scope_with_flag_and_approval_reads_unmatched if {
-	allow with input as elev_req(restricted_admin, "legal.court-notification.unmatched.read", restricted_attrs("READ", elev_now - 60, true, true))
+test_case_bound_scope_cannot_read_unmatched_notifications if {
+	not allow with input as elev_req(restricted_admin, "legal.court-notification.unmatched.read", restricted_attrs("READ", elev_now - 60, true, true))
 		with data.rules.admin_elevation as elev_restricted_rules
 }
 

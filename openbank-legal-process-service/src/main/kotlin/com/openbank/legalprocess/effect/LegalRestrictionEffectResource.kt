@@ -8,6 +8,7 @@ import com.fasterxml.jackson.annotation.JsonCreator
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.openbank.legalprocess.case.LegalCaseActor
+import com.openbank.legalprocess.elevation.restrictedCaseId
 import com.openbank.legalprocess.elevation.restrictedClearance
 import com.openbank.legalprocess.review.LEGAL_APPROVER
 import com.openbank.legalprocess.review.LEGAL_COUNSEL
@@ -153,12 +154,15 @@ internal class LegalRestrictionEffectResource(
     }
 
     private fun actor(write: Set<String>? = null): LegalCaseActor {
-        if (write != null && (write.none(identity::hasRole) || !ServiceAccountIdentity.isHumanStaff(identity))) {
+        val scope = restrictedCaseId(identity)
+        val mayWrite =
+            scope == null && write?.any(identity::hasRole) == true && ServiceAccountIdentity.isHumanStaff(identity)
+        if (write != null && !mayWrite) {
             throw ForbiddenException()
         }
         val subject = identity.principal.name
         if (subject.isBlank() || subject.length > MAX_SUBJECT) throw ForbiddenException()
-        return LegalCaseActor(subject, restrictedClearance(identity))
+        return LegalCaseActor(subject, restrictedClearance(identity), restrictedCaseId = scope)
     }
 
     private fun handle(block: () -> Response.ResponseBuilder): Response {

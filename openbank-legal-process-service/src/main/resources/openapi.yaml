@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Legal Inbox
-  version: 1.13.0
+  version: 1.14.0
 security:
   - operatorToken: []
 paths:
@@ -790,11 +790,11 @@ paths:
       operationId: approveAdminElevation
       summary: A second, different ADMIN approves a pending elevation
       description: >-
-        The approver acknowledges whether the request is restricted (ADR-0406 D7). Approving a
-        restricted request opens every restricted matter, not one case.
+        The approver repeats the restricted flag and, for a restricted request, exactly the
+        caseId displayed in the pending request (ADR-0406 D7). A mismatch grants nothing.
       requestBody:
         required: false
-        description: Required with restricted true to approve a restricted request; without a body the approver acknowledges an ordinary one.
+        description: Repeat restricted=true and the requested caseId for restricted approval. An absent body acknowledges ordinary access only.
         content:
           application/json:
             schema: {$ref: '#/components/schemas/AdminElevationApproval'}
@@ -862,7 +862,7 @@ paths:
         "400": {description: "Missing subject"}
         "401": {description: "Authentication required"}
         "403": {description: "Not one of the identity-pinned verifying services"}
-        "404": {description: "No live elevation, or elevation is off here"}
+        "404": {description: "No live elevation, a grant limited to a legal case, or elevation is off here"}
   /api/v1/internal/admin-elevations/{elevationId}/uses:
     parameters:
       - name: elevationId
@@ -887,7 +887,7 @@ paths:
         "401": {description: "Authentication required"}
         "403": {description: "Not one of the identity-pinned verifying services"}
         "404": {description: "Elevation is off here"}
-        "409": {description: "Unknown id, another admin's id, ended or expired"}
+        "409": {description: "Unknown id, another admin's id, grant limited to a legal case, ended or expired"}
 components:
   securitySchemes:
     operatorToken:
@@ -935,6 +935,14 @@ components:
       type: object
       additionalProperties: false
       required: [reason, ticketRef, roles, access]
+      if:
+        required: [restricted]
+        properties: {restricted: {const: true}}
+      then:
+        required: [caseId]
+        properties: {caseId: {type: string, format: uuid}}
+      else:
+        properties: {caseId: {type: "null"}}
       properties:
         reason:
           type: string
@@ -956,7 +964,11 @@ components:
           description: >-
             ADR-0406 D7: request the restricted (tipping-off) scope. Never implied by WRITE or by a
             legal role. Always needs a second admin's approval, in every environment, and is
-            granted for at most 30 minutes.
+            granted for at most 30 minutes. Restricted access is read-only even with WRITE.
+        caseId:
+          type: [string, "null"]
+          format: uuid
+          description: Required for restricted access to one case. Omit for ordinary access.
     AdminElevation:
       type: object
       required: [id, subject, roles, access, reason, ticketRef, status, requestedAt, restricted]
@@ -976,11 +988,13 @@ components:
         grantedAt: {type: [string, "null"], format: date-time}
         expiresAt: {type: [string, "null"], format: date-time}
         restricted: {type: boolean}
+        caseId: {type: [string, "null"], format: uuid, description: "Approved case for restricted access"}
     AdminElevationApproval:
       type: object
       required: [restricted]
       properties:
         restricted: {type: boolean, description: "Must equal the restricted flag of the pending request"}
+        caseId: {type: [string, "null"], format: uuid, description: "Must match the pending case for restricted approval; mismatch returns 409"}
     PendingAdminElevation:
       type: object
       required: [id, subject, roles, access, reason, ticketRef, requestedAt, requestedByCaller, restricted]
@@ -996,7 +1010,8 @@ components:
         ticketRef: {type: string}
         requestedAt: {type: string, format: date-time}
         requestedByCaller: {type: boolean}
-        restricted: {type: boolean, description: "Opens every tipping-off restricted matter; the approval must acknowledge it"}
+        restricted: {type: boolean, description: "The approver must acknowledge this flag and the exact case"}
+        caseId: {type: [string, "null"], format: uuid, description: "Restricted case to acknowledge. A legacy unbound request cannot be approved."}
     LiveAdminElevation:
       type: object
       required: [id, subject, roles, access, expiresAt]

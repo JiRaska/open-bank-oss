@@ -40,6 +40,7 @@ internal class AdminElevationAugmentor(
 
         internal fun elevate(identity: SecurityIdentity, live: AdminElevation?): SecurityIdentity {
             if (live == null || live.subject != elevationSubject(identity)) return identity
+            if (live.restricted && !live.restrictedGranted()) return identity
             val roles = live.roles.filter { it in ELEVATABLE_ROLES }
             // ADR-0406 D7: legal:restricted is added ONLY for an approved restricted record. It is
             // never in ELEVATABLE_ROLES and never implied by WRITE or by the legal roles above.
@@ -53,7 +54,8 @@ internal class AdminElevationAugmentor(
                         "expires_at" to live.expiresAt!!.epochSecond,
                         "roles" to roles,
                         "access" to live.access.name,
-                        "restricted" to live.restricted,
+                        "restricted" to live.restrictedGranted(),
+                        "restricted_case_id" to live.restrictedCaseId?.takeIf { live.restrictedGranted() }?.toString(),
                         "approved" to (live.approvedBy != null && live.approvedBy != live.subject),
                         "granted_at" to live.grantedAt?.epochSecond,
                     ),

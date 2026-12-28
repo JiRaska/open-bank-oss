@@ -30,6 +30,7 @@ export const elevationSchema = z.object({
   expiresAt: z.string().nullable(),
   // ADR-0406 D7: the explicit tipping-off scope. Absent from an older service means not restricted.
   restricted: z.boolean().optional().default(false),
+  caseId: z.uuid().nullish(),
 })
 export type Elevation = z.infer<typeof elevationSchema>
 
@@ -47,6 +48,8 @@ export const pendingElevationSchema = z.object({
   requestedByCaller: z.boolean(),
   // Required: an approver must never see a row whose tipping-off scope is unknown (ADR-0406 D7).
   restricted: z.boolean(),
+  // Keep old rows visible for rejection, even if they have no case to approve.
+  caseId: z.uuid().nullish(),
 })
 export type PendingElevation = z.infer<typeof pendingElevationSchema>
 
@@ -56,6 +59,11 @@ export type PendingElevation = z.infer<typeof pendingElevationSchema>
  */
 export function canDecideElevation(pending: PendingElevation): boolean {
   return !pending.requestedByCaller
+}
+
+/** Match the scope on the stored request, including ordinary rows from before case binding. */
+export function validElevationScope(scope: { restricted?: boolean; caseId?: string | null }): boolean {
+  return scope.restricted ? z.uuid().safeParse(scope.caseId).success : scope.caseId == null
 }
 
 export const elevationConfigSchema = z.object({
@@ -71,8 +79,9 @@ export type ElevationRequest = {
   reason: string; ticketRef: string; roles: string[]; access: 'READ' | 'WRITE'
   /** ADR-0406 D7: explicit opt-in only; always needs a second person's approval, 30 min max. */
   restricted?: boolean
+  caseId?: string
 }
-export type ElevationRequestError = 'reason' | 'ticket' | 'roles' | 'access'
+export type ElevationRequestError = 'reason' | 'ticket' | 'roles' | 'access' | 'caseId'
 
 /** Client-side mirror of the service's 400 rules; the service validates again. */
 export function validateElevationRequest(r: ElevationRequest): ElevationRequestError[] {
@@ -80,13 +89,15 @@ export function validateElevationRequest(r: ElevationRequest): ElevationRequestE
   if (r.reason.trim().length < MIN_REASON) errors.push('reason')
   if (!TICKET_REF.test(r.ticketRef.trim())) errors.push('ticket')
   if (r.roles.length === 0 || r.roles.some(role => !(ELEVATABLE_ROLES as readonly string[]).includes(role))) errors.push('roles')
-  if (r.access !== 'READ' && r.access !== 'WRITE') errors.push('access')
+  if (r.access !== 'READ' && (r.restricted || r.access !== 'WRITE')) errors.push('access')
+  if (!validElevationScope(r)) errors.push('caseId')
   return errors
 }
 
 /** True only for an ACTIVE elevation whose expiry is still in the future. */
 export function isLive(elevation: Elevation | null | undefined, now: number = Date.now()): elevation is Elevation {
   if (!elevation || elevation.status !== 'ACTIVE' || !elevation.expiresAt) return false
+  if (!validElevationScope(elevation)) return false
   const expires = Date.parse(elevation.expiresAt)
   return Number.isFinite(expires) && expires > now
 }

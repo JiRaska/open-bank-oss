@@ -188,6 +188,7 @@ machine_grant_ok if {
 machine_named(name) if {
 	input.principal.id == name
 	machine_grant_ok
+
 	# A present PEP marker is current ABI: bind the fixed name to the client id that the
 	# interceptor derived from azp + preferred_username. A renamed machine remains classified as
 	# a machine, but cannot borrow another client's named grant.
@@ -197,6 +198,7 @@ machine_named(name) if {
 
 machine_named(name) if {
 	input.principal.id == name
+
 	# Phase-1 PEPs do not send these fields; keep their historical name-based grant only while
 	# the marker is absent. A present marker with missing client_id must deny.
 	object.get(input.principal, "service_account", null) == null
@@ -232,7 +234,7 @@ allowed_reasons contains "operator-on-own-tenant" if {
 # gets a rule naming its `service-account-<client>` id in the target service's rest_ext.
 allowed_reasons contains "compliance-read-any" if {
 	input.principal.type == "HUMAN"
-    not startswith(input.principal.id, "service-account-")
+	not startswith(input.principal.id, "service-account-")
 	"ROLE_COMPLIANCE" in input.principal.roles
 	endswith(input.action, ".read")
 
@@ -342,19 +344,19 @@ operator_read_any_excluded(action) if {
 
 # Marketing may prepare drafts, but publication is independently checked by the game store revision.
 allowed_reasons contains "marketing-game-catalog-draft" if {
-    input.principal.type == "HUMAN"
-    some role in {"ROLE_ADMIN", "ROLE_MARKETING"}
-    role in input.principal.roles
-    not principal_is_machine
-    input.action in {"engagement.gameCatalog.read", "engagement.gameCatalog.writeDraft"}
+	input.principal.type == "HUMAN"
+	some role in {"ROLE_ADMIN", "ROLE_MARKETING"}
+	role in input.principal.roles
+	not principal_is_machine
+	input.action in {"engagement.gameCatalog.read", "engagement.gameCatalog.writeDraft"}
 }
 
 # Chapter configuration is an administrator edit, never a machine or customer operation.
 allowed_reasons contains "operator-game-catalog-write" if {
-    input.principal.type == "HUMAN"
-    "ROLE_ADMIN" in input.principal.roles
-    not principal_is_machine
-    input.action == "engagement.gameCatalog.write"
+	input.principal.type == "HUMAN"
+	"ROLE_ADMIN" in input.principal.roles
+	not principal_is_machine
+	input.action == "engagement.gameCatalog.write"
 }
 
 # ADR-0224 D2: staff agent-session lifecycle (issue/read/revoke). Operator/admin only — sessions
@@ -417,15 +419,15 @@ allowed_reasons contains "operator-decide-message-approval" if {
 # identity must never be able to change copy shown to a customer. Publishing is NOT here:
 # the checker is a distinct job function (ADR-0285 D6), see commstemplate-publish below.
 allowed_reasons contains "operator-manage-notification-template" if {
-    input.principal.type == "HUMAN"
-    some role in {"ROLE_OPERATOR", "ROLE_ADMIN"}
-    role in input.principal.roles
-    not principal_is_machine
-    input.action in {
-        "commstemplate.create",
-        "commstemplate.read",
-        "commstemplate.preview",
-    }
+	input.principal.type == "HUMAN"
+	some role in {"ROLE_OPERATOR", "ROLE_ADMIN"}
+	role in input.principal.roles
+	not principal_is_machine
+	input.action in {
+		"commstemplate.create",
+		"commstemplate.read",
+		"commstemplate.preview",
+	}
 }
 
 # ADR-0333 D6 checker side, same role family as commstyle-publish (ADR-0285 D6): publishing
@@ -435,22 +437,22 @@ allowed_reasons contains "operator-manage-notification-template" if {
 # (ManagedTemplateResource.publish and the `created_by <> actor` predicate in the UPDATE);
 # this rule only decides WHO may attempt the call.
 allowed_reasons contains "commstemplate-publish" if {
-    input.principal.type == "HUMAN"
-    some role in {"ROLE_COMMS_APPROVER", "ROLE_ADMIN"}
-    role in input.principal.roles
-    not principal_is_machine
-    input.action == "commstemplate.publish"
+	input.principal.type == "HUMAN"
+	some role in {"ROLE_COMMS_APPROVER", "ROLE_ADMIN"}
+	role in input.principal.roles
+	not principal_is_machine
+	input.action == "commstemplate.publish"
 }
 
 # The approver must be able to see the draft it publishes; a lone ROLE_COMMS_APPROVER has no
 # ROLE_OPERATOR, so the maker rule above would not admit it (same reason as
 # commstyle-read-publish-approval).
 allowed_reasons contains "commstemplate-approver-read" if {
-    input.principal.type == "HUMAN"
-    some role in {"ROLE_COMMS_APPROVER", "ROLE_ADMIN"}
-    role in input.principal.roles
-    not principal_is_machine
-    input.action in {"commstemplate.read", "commstemplate.preview"}
+	input.principal.type == "HUMAN"
+	some role in {"ROLE_COMMS_APPROVER", "ROLE_ADMIN"}
+	role in input.principal.roles
+	not principal_is_machine
+	input.action in {"commstemplate.read", "commstemplate.preview"}
 }
 
 # ADR-0285 D3/D6: publishing a style/playbook version. Own role family (`ROLE_COMMS_APPROVER`),
@@ -581,16 +583,16 @@ allowed_reasons contains "account-catalog-m2m-read" if {
 }
 
 allowed_reasons contains "pension-catalog-m2m-read-approval" if {
-    input.principal.type == "HUMAN"
-    input.principal.id == "service-account-openbank-pension"
-    "ROLE_API" in input.principal.roles
-    "CATALOG_SCOPE_READ" in input.principal.roles
-    input.action in {"catalog.pensionApproval.read", "catalog.revisionApproval.read"}
-    input.resource.id
-    input.attributes.azp == "openbank-pension"
-    input.attributes.preferred_username == "service-account-openbank-pension"
-    is_string(input.attributes.subject)
-    input.attributes.subject != ""
+	input.principal.type == "HUMAN"
+	input.principal.id == "service-account-openbank-pension"
+	"ROLE_API" in input.principal.roles
+	"CATALOG_SCOPE_READ" in input.principal.roles
+	input.action in {"catalog.pensionApproval.read", "catalog.revisionApproval.read"}
+	input.resource.id
+	input.attributes.azp == "openbank-pension"
+	input.attributes.preferred_username == "service-account-openbank-pension"
+	is_string(input.attributes.subject)
+	input.attributes.subject != ""
 }
 
 # Authenticated customers may perform any `customer.*` action (initiate payments, enroll
@@ -1038,6 +1040,10 @@ admin_elevation_restricted_live if {
 	admin_elevation_live
 	attrs := input.attributes
 	attrs.admin_elevation_restricted == true
+
+	# The record is server-side. Row-level authorization and case membership stay in legal-process.
+	is_string(attrs.admin_elevation_restricted_case_id)
+	regex.match("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", attrs.admin_elevation_restricted_case_id)
 	attrs.admin_elevation_approved == true
 	is_number(attrs.admin_elevation_granted_at)
 
@@ -1066,6 +1072,28 @@ prohibited if {
 	admin_elevation_restricted_requested
 	not admin_elevation_restricted_live
 }
+
+# A case-bound grant cannot be used to change the evidence that determines its own scope or
+# inspect a mailbox-wide import. Lifecycle actions (including end) stay available.
+prohibited if {
+	admin_elevated
+	input.attributes.admin_elevation_restricted == true
+	not input.action in admin_elevation_lifecycle_actions
+	not case_bound_read
+}
+
+prohibited if {
+	admin_elevated
+	input.attributes.admin_elevation_restricted == true
+	input.action in {"legal.inbox.runs.inspect", "legal.court-notification.unmatched.read"}
+}
+
+case_bound_read if {
+	startswith(input.action, "legal.")
+	input.action in data.rules.admin_elevation.read_actions
+}
+
+case_bound_read if admin_elevation_restricted_open
 
 # Nobody has decided whether an elevation may reach this action. check-admin-elevation-actions.py
 # fails the build for the same gap; this is the refusal if it is ever deployed.

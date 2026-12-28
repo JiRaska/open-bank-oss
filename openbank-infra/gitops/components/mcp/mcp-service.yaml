@@ -47,7 +47,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-mcp-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "759c796f33e7d02c"
+        openbank.tech/policy-checksum: "4d97a1e63740a15d"
     spec:
       serviceAccountName: mcp-service
       automountServiceAccountToken: false

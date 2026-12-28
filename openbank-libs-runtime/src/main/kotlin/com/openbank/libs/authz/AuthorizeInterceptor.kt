@@ -596,6 +596,15 @@ internal fun adminElevationAttributes(identity: SecurityIdentity?): Map<String, 
     val attribute = runCatching { identity?.getAttribute<Any?>(ADMIN_ELEVATION_IDENTITY_ATTRIBUTE) }.getOrNull()
         ?: return emptyMap()
     val raw = attribute as? Map<*, *> ?: return mapOf("admin_elevation_id" to null)
+    val caseValue = raw["restricted_case_id"]
+    val caseId = (caseValue as? String)?.takeIf { value ->
+        runCatching { java.util.UUID.fromString(value).toString() == value }.getOrDefault(false)
+    }
+    // A restricted grant without a case, or a case on an ordinary grant, is malformed.
+    val invalidCase = caseValue != null && caseId == null
+    if (invalidCase || (raw["restricted"] == true) != (caseId != null)) {
+        return mapOf("admin_elevation_id" to null)
+    }
     return buildMap {
         put("admin_elevation_id", raw["id"] as? String)
         (raw["expires_at"] as? Long)?.let { put("admin_elevation_expires_at", it) }
@@ -606,6 +615,7 @@ internal fun adminElevationAttributes(identity: SecurityIdentity?): Map<String, 
         // service read from its own row. Absent or malformed ⇒ not restricted (the policy then keeps
         // every tipping-off action vetoed), never "restricted by default".
         (raw["restricted"] as? Boolean)?.let { put("admin_elevation_restricted", it) }
+        caseId?.let { put("admin_elevation_restricted_case_id", it) }
         (raw["approved"] as? Boolean)?.let { put("admin_elevation_approved", it) }
         (raw["granted_at"] as? Long)?.let { put("admin_elevation_granted_at", it) }
     }

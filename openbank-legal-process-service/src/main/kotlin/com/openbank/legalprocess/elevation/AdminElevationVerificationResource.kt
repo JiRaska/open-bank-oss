@@ -47,7 +47,7 @@ internal data class LiveElevation(
 }
 
 /**
- * ADR-0406 slice 2: account-service and balance-service verify an admin's elevation against THIS
+ * ADR-0406 slice 2: account-service and balance-service verify an admin's ordinary elevation against THIS
  * record, never against anything the client sent. Two machine calls, each identity-pinned here and
  * in `legal_process_rest_ext.rego` (machine_named) to exactly the services that host elevated
  * legal actions:
@@ -55,6 +55,7 @@ internal data class LiveElevation(
  *  - `POST /{id}/uses` admits and chains one request made under it (the same linearised
  *    check-and-audit as an in-process use), or answers 409 when the id is unknown, belongs to
  *    another admin, has ended or has expired.
+ * Neither route exports a case-bound grant: a remote service cannot enforce the case filter.
  * Flag off here ⇒ 404 for both, so no other service can elevate either.
  */
 @Path("/api/v1/internal/admin-elevations")
@@ -73,7 +74,7 @@ internal class AdminElevationVerificationResource(
         caller()
         val sub = requireSubject(subject)
         if (!settings.enabled) return noStore(Response.status(Response.Status.NOT_FOUND))
-        val live = store.live(sub) ?: return noStore(Response.status(Response.Status.NOT_FOUND))
+        val live = store.liveForRemote(sub) ?: return noStore(Response.status(Response.Status.NOT_FOUND))
         return noStore(Response.ok(LiveElevation.of(live)))
     }
 
@@ -91,8 +92,6 @@ internal class AdminElevationVerificationResource(
         val admitted = store.recordRemoteUse(id, sub, service, method, path)
             ?: return noStore(Response.status(Response.Status.CONFLICT))
         metrics.admitted(admitted.access)
-        // A use in account or balance under a restricted scope raises the same critical alert.
-        if (admitted.restrictedGranted()) metrics.restrictedAdmitted()
         return noStore(Response.ok(LiveElevation.of(admitted)))
     }
 

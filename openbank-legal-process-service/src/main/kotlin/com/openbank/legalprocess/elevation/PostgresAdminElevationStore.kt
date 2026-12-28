@@ -44,6 +44,7 @@ internal class PostgresAdminElevationStore(
     ): AdminElevation = transaction { db ->
         // ADR-0406 D7: a restricted scope is never self-granted, whatever the caller passed.
         check(!request.restricted || requireApproval) { "a restricted elevation always requires approval" }
+        check(request.restricted == (request.caseId != null)) { "restricted access requires exactly one caseId" }
         if (open(db, subject) != null) throw ElevationConflictException("an elevation is already open")
         val now = Instant.now(clock)
         val id = Ids.newId()
@@ -52,8 +53,8 @@ internal class PostgresAdminElevationStore(
             """
                 INSERT INTO legal_admin_elevation
                   (elevation_id, subject, roles, access, reason, ticket_ref, status, requested_at, granted_at, expires_at,
-                   restricted, requester_username)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   restricted, requester_username, restricted_case_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """.trimIndent(),
         ).use {
             it.setObject(1, id)
@@ -71,6 +72,7 @@ internal class PostgresAdminElevationStore(
             it.setTimestamp(10, granted?.plus(ttl)?.let(Timestamp::from))
             it.setBoolean(11, request.restricted)
             it.setString(12, username)
+            it.setObject(13, request.caseId)
             it.executeUpdate()
         }
         val created = byId(db, id)!!
@@ -81,7 +83,7 @@ internal class PostgresAdminElevationStore(
 
     /** Approval with a fixed [ttl] and no restricted acknowledgement, so a restricted row is refused. */
     fun approve(id: UUID, approver: String, ttl: Duration): AdminElevation =
-        approve(id, approver, acknowledgedRestricted = false) { ttl }
+        approve(id, approver, acknowledgedRestricted = false, acknowledgedCaseId = null) { ttl }
 
     /**
      * The HTTP path. A restricted row is approvable in every environment (ADR-0406 D7), an ordinary
@@ -92,7 +94,8 @@ internal class PostgresAdminElevationStore(
         approver: String,
         settings: AdminElevationSettings,
         acknowledgedRestricted: Boolean,
-    ): AdminElevation = approve(id, approver, acknowledgedRestricted) { restricted ->
+        acknowledgedCaseId: UUID? = null,
+    ): AdminElevation = approve(id, approver, acknowledgedRestricted, acknowledgedCaseId) { restricted ->
         settings.ttlFor(restricted).takeIf { settings.approvalRequired(restricted) }
     }
 
@@ -105,10 +108,11 @@ internal class PostgresAdminElevationStore(
         id: UUID,
         approver: String,
         acknowledgedRestricted: Boolean,
+        acknowledgedCaseId: UUID?,
         ttlFor: (Boolean) -> Duration?,
     ): AdminElevation = decide(id, approver, { ttlFor(it) != null }) { db, pending, now ->
-        if (pending.restricted != acknowledgedRestricted) {
-            throw ElevationConflictException("the approval must acknowledge whether the request is restricted")
+        if (!pending.acknowledgesScope(acknowledgedRestricted, acknowledgedCaseId)) {
+            throw ElevationConflictException("the approval must acknowledge the requested restricted case scope")
         }
         val grantTtl = checkNotNull(ttlFor(pending.restricted))
         db.prepareStatement(
@@ -196,9 +200,14 @@ internal class PostgresAdminElevationStore(
         path: String,
     ): AdminElevation? {
         val elevation = dataSource.connection.use { db -> byId(db, id) } ?: return null
-        if (elevation.subject != callerSubject) return null
+        if (elevation.subject != callerSubject || !elevation.remoteEligible()) return null
         return if (recordUse(elevation, callerSubject, method, "$service:$path")) elevation else null
     }
+
+    /** Remote services cannot enforce a case scope. Never export such a grant. */
+    fun liveForRemote(subject: String): AdminElevation? = live(subject)?.takeIf { it.remoteEligible() }
+
+    private fun AdminElevation.remoteEligible(): Boolean = !restricted && restrictedCaseId == null
 
     /** The subject's open (pending or active) elevation; one past its expiry is closed first. */
     fun current(subject: String): AdminElevation? = transaction { db -> open(db, subject) }
@@ -211,7 +220,8 @@ internal class PostgresAdminElevationStore(
     /** The live elevation for [subject], or null. Read-only: the augmentor calls this per request. */
     fun live(subject: String): AdminElevation? = dataSource.connection.use { db ->
         db.prepareStatement(
-            "SELECT * FROM legal_admin_elevation WHERE subject = ? AND status = 'ACTIVE' AND expires_at > ?",
+            "SELECT * FROM legal_admin_elevation WHERE subject = ? AND status = 'ACTIVE' AND expires_at > ? " +
+                "AND (NOT restricted OR restricted_case_id IS NOT NULL)",
         ).use {
             it.setString(1, subject)
             it.setTimestamp(2, Timestamp.from(Instant.now(clock)))
@@ -310,7 +320,8 @@ internal class PostgresAdminElevationStore(
                         rs.getString("reason"), rs.getString("ticket_ref"),
                         rs.getTimestamp("expires_at")?.toInstant()?.toString().orEmpty(),
                         rs.getTimestamp("recorded_at").toInstant().toString(),
-                    ) + restrictedFields(rs.getBoolean("restricted"), rs.getObject("case_id", UUID::class.java)),
+                    ) + restrictedFields(rs.getBoolean("restricted"), rs.getObject("case_id", UUID::class.java)) +
+                        scopeFields(rs.getObject("scope_case_id", UUID::class.java)),
                 )
                 if (rs.getString("prev_hash") != prev ||
                     rs.getString("record_hash") != expected
@@ -395,13 +406,13 @@ internal class PostgresAdminElevationStore(
                 ),
                 e.access.name,
                 e.reason, e.ticketRef, expires?.toString().orEmpty(), recordedAt.toString(),
-            ) + restrictedFields(e.restricted, auditedCase),
+            ) + restrictedFields(e.restricted, auditedCase) + scopeFields(e.restrictedCaseId),
         )
         db.prepareStatement(
             """
             INSERT INTO legal_admin_elevation_log
-              (seq, elevation_id, event, actor_subject, http_method, path, roles, access, reason, ticket_ref, expires_at, recorded_at, prev_hash, record_hash, restricted, case_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              (seq, elevation_id, event, actor_subject, http_method, path, roles, access, reason, ticket_ref, expires_at, recorded_at, prev_hash, record_hash, restricted, case_id, scope_case_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """.trimIndent(),
         ).use {
             it.setLong(1, seq)
@@ -420,6 +431,7 @@ internal class PostgresAdminElevationStore(
             it.setString(14, recordHash)
             it.setBoolean(15, e.restricted)
             it.setObject(16, auditedCase)
+            it.setObject(17, e.restrictedCaseId)
             check(it.executeUpdate() == 1) { "admin elevation audit row was not written" }
         }
         db.prepareStatement(
@@ -504,6 +516,7 @@ internal class PostgresAdminElevationStore(
         expiresAt = rs.getTimestamp("expires_at")?.toInstant(),
         restricted = rs.getBoolean("restricted"),
         username = rs.getString("requester_username"),
+        restrictedCaseId = rs.getObject("restricted_case_id", UUID::class.java),
     )
 
     @Suppress("TooGenericExceptionCaught")
@@ -532,6 +545,10 @@ internal class PostgresAdminElevationStore(
          */
         fun restrictedFields(restricted: Boolean, caseId: UUID?): List<String> =
             if (restricted) listOf("restricted", caseId?.toString().orEmpty()) else emptyList()
+
+        // Legacy rows without a case retain their original hash.
+        fun scopeFields(caseId: UUID?): List<String> =
+            if (caseId == null) emptyList() else listOf("restricted-scope", caseId.toString())
 
         fun hash(prev: String, fields: List<String>): String {
             val digest = MessageDigest.getInstance("SHA-256")

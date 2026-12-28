@@ -4,6 +4,7 @@
 package com.openbank.legalprocess.review
 
 import com.openbank.legalprocess.IntakeRoute
+import com.openbank.legalprocess.case.uniqueReceiptCaseSql
 import com.openbank.legalprocess.isds.IsdsSignatureVerifier
 import jakarta.enterprise.context.ApplicationScoped
 import java.nio.ByteBuffer
@@ -53,7 +54,16 @@ internal data class InboxOperator(
     val subject: String,
     val mailboxes: List<String>,
     val restricted: RestrictedAccess = RestrictedAccess.NONE,
+    val restrictedCaseId: UUID? = null,
 )
+
+/**
+ * Bind the approved case, the ordinary visibility parameters, then the same case again.
+ * A scoped read replaces the ordinary rule even on unclassified evidence, never the mailbox filter.
+ * A missing or ambiguous link yields SQL NULL and therefore no visible row.
+ */
+internal fun receiptVisibilitySql(receiptId: String, ordinary: String, scoped: String = "TRUE"): String =
+    "CASE WHEN ?::uuid IS NULL THEN ($ordinary) ELSE ${uniqueReceiptCaseSql(receiptId)} = ? AND ($scoped) END"
 
 /**
  * Which receipts triaged as tipping-off restricted the operator may see: [all], or those triaged by
@@ -302,9 +312,11 @@ internal class PostgresInboxReview(private val dataSource: DataSource, private v
     @Suppress("MagicNumber") // JDBC parameter positions.
     private fun PreparedStatement.bindVisibility(db: Connection, operator: InboxOperator): Int {
         setArray(1, db.createArrayOf("text", operator.mailboxes.toTypedArray()))
-        setBoolean(2, operator.restricted.all)
-        setString(3, operator.restricted.triagerSub)
-        return 4
+        setObject(2, operator.restrictedCaseId)
+        setBoolean(3, operator.restricted.all)
+        setString(4, operator.restricted.triagerSub)
+        setObject(5, operator.restrictedCaseId)
+        return 6
     }
 
     private fun evidence(db: Connection, id: UUID, file: EvidenceFile): ByteArray = db.prepareStatement(
@@ -359,7 +371,17 @@ internal class PostgresInboxReview(private val dataSource: DataSource, private v
 
     private companion object {
         const val PAGE = 50
-        const val SELECT = """
+        const val INBOX_VISIBILITY = """
+            ?
+            OR NOT EXISTS (
+                SELECT 1 FROM legal_receipt_classification c WHERE c.receipt_id = i.receipt_id AND c.restricted
+            )
+            OR EXISTS (
+                SELECT 1 FROM legal_receipt_classification c
+                WHERE c.receipt_id = i.receipt_id AND c.restricted AND c.triager_sub = ?
+            )
+        """
+        val SELECT = """
             SELECT i.receipt_id, i.delivery_id, i.recorded_at, COALESCE(r.revision, 0) AS revision,
                    r.team, r.extraction_status, r.subject, r.sender_reference, r.attachment_count,
                    sc.status AS signature_status, sc.reason AS signature_reason,
@@ -373,16 +395,7 @@ internal class PostgresInboxReview(private val dataSource: DataSource, private v
                 WHERE c.evidence_id = i.evidence_id AND c.artifact = 'MESSAGE' ORDER BY c.id DESC LIMIT 1
             ) sc ON true
             WHERE i.route_country = 'CZ' AND i.source_namespace = ANY(?)
-              AND (
-                ?
-                OR NOT EXISTS (
-                    SELECT 1 FROM legal_receipt_classification c WHERE c.receipt_id = i.receipt_id AND c.restricted
-                )
-                OR EXISTS (
-                    SELECT 1 FROM legal_receipt_classification c
-                    WHERE c.receipt_id = i.receipt_id AND c.restricted AND c.triager_sub = ?
-                )
-              )
+              AND ${receiptVisibilitySql("i.receipt_id", INBOX_VISIBILITY)}
         """
         const val COURT_NOTICE_CANDIDATES = """
             SELECT i.receipt_id, i.content_sha256, r.revision AS review_revision,

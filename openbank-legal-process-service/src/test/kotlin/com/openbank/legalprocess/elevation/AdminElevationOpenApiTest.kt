@@ -44,10 +44,14 @@ class AdminElevationOpenApiTest {
     }
 
     @Test
-    fun `restricted is a required field wherever an elevation is shown or approved`() {
+    fun `the scope names one UUID everywhere and restricted must be acknowledged`() {
+        val request = spec.path("components").path("schemas").path("AdminElevationRequest")
+        assertEquals("uuid", request.path("properties").path("caseId").path("format").asText())
         for (name in listOf("AdminElevation", "PendingAdminElevation", "AdminElevationApproval")) {
             val required = spec.path("components").path("schemas").path(name).path("required").map { it.asText() }
             assertTrue("restricted" in required, name)
+            val properties = spec.path("components").path("schemas").path(name).path("properties")
+            assertEquals("uuid", properties.path("caseId").path("format").asText(), name)
         }
     }
 

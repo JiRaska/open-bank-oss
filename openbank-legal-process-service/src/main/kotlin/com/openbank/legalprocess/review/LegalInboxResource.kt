@@ -7,6 +7,7 @@ import com.fasterxml.jackson.annotation.JsonCreator
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.openbank.legalprocess.elevation.elevated
 import com.openbank.legalprocess.elevation.elevationSubject
+import com.openbank.legalprocess.elevation.restrictedCaseId
 import com.openbank.legalprocess.elevation.restrictedClearance
 import com.openbank.legalprocess.isds.PostgresIsdsPoll
 import com.openbank.libs.authz.Authorize
@@ -76,6 +77,8 @@ internal class LegalInboxResource(
     @Authorize(action = "legal.inbox.runs.inspect")
     fun isdsRuns(): Response {
         val operator = operator()
+        // Poll summaries cover whole mailboxes and cannot be attributed to one case.
+        if (operator.restrictedCaseId != null) throw ForbiddenException()
         val mailboxes = operator.mailboxes.map { it.removePrefix("isds:") }
         val runs = review.auditedRead(operator, "ISDS_RUNS") { db -> poll.recent(db, mailboxes) }
         return privateResponse(Response.ok(runs))
@@ -93,11 +96,12 @@ internal class LegalInboxResource(
     @Path("/{id}")
     @Authorize(action = "legal.inbox.receipt.inspect", resource = "#id")
     fun detail(@PathParam("id") id: UUID): Response = handle {
+        val operator = operator()
         val detail = review.detail(
             id,
-            operator(),
+            operator,
             INBOX_EVIDENCE.any(identity::hasRole),
-            INBOX_ASSIGN.any(identity::hasRole),
+            operator.restrictedCaseId == null && INBOX_ASSIGN.any(identity::hasRole),
         )
         Response.ok(detail)
     }
@@ -121,7 +125,7 @@ internal class LegalInboxResource(
     @Path("/{id}/extract")
     @Authorize(action = "legal.inbox.extract", resource = "#id")
     fun extract(@PathParam("id") id: UUID): Response = handle {
-        review.extract(id, operator(INBOX_EVIDENCE))
+        review.extract(id, operator(INBOX_EVIDENCE, write = true))
         Response.ok(mapOf("status" to "ok"))
     }
 
@@ -130,7 +134,7 @@ internal class LegalInboxResource(
     @Consumes(MediaType.APPLICATION_JSON)
     @Authorize(action = "legal.inbox.assign", resource = "#id")
     fun assign(@PathParam("id") id: UUID, request: AssignmentRequest?): Response = handle {
-        val operator = operator(INBOX_ASSIGN)
+        val operator = operator(INBOX_ASSIGN, write = true)
         val team = request?.team ?: throw BadRequestException()
         val revision = request.expectedRevision?.takeIf { it >= 0 } ?: throw BadRequestException()
         review.assign(id, operator, team, revision)
@@ -145,16 +149,17 @@ internal class LegalInboxResource(
         if (!ServiceAccountIdentity.isHumanStaff(identity)) throw ForbiddenException()
         val debtor = request?.debtorPartyId ?: throw BadRequestException()
         val revision = request.expectedRevision?.takeIf { it >= 0 } ?: throw BadRequestException()
-        review.attestCourtNotice(id, operator(setOf(LEGAL_INTAKE)), debtor, revision)
+        review.attestCourtNotice(id, operator(setOf(LEGAL_INTAKE), write = true), debtor, revision)
         Response.ok(mapOf("status" to "ok"))
     }
 
-    private fun operator(required: Set<String> = INBOX_READ): InboxOperator {
-        if (required.none(identity::hasRole)) throw ForbiddenException()
+    private fun operator(required: Set<String> = INBOX_READ, write: Boolean = false): InboxOperator {
+        val scope = restrictedCaseId(identity)
+        if (required.none(identity::hasRole) || (write && scope != null)) throw ForbiddenException()
         val mailboxes = inboxMailboxNamespaces(mailboxKeys.orElse(emptyList()))
         val subject = identity.principal.name
         if (mailboxes.isEmpty() || subject.isBlank() || subject.length > MAX_SUBJECT_LENGTH) throw ForbiddenException()
-        return InboxOperator(subject, mailboxes, restrictedAccess(identity))
+        return InboxOperator(subject, mailboxes, restrictedAccess(identity), scope)
     }
 
     private fun handle(block: () -> Response.ResponseBuilder): Response {
@@ -182,10 +187,8 @@ internal class LegalInboxResource(
 }
 
 /**
- * THE rule for who sees a restricted receipt in the inbox (ADR-0406 D7, a working default the owner
- * may change; change it here and there). An elevation only ever adds role names to an ADMIN, so under
- * one no role is read at all: [restrictedClearance] decides from the stored record. The triager exception needs the same token `sub` and
- * an intake role held directly now.
+ * Ordinary inbox visibility (ADR-0406 D7). The triager exception needs the same token `sub` and
+ * a directly held intake role. SQL replaces this rule with the unique case link during a scoped read.
  */
 internal fun restrictedAccess(identity: SecurityIdentity): RestrictedAccess = when {
     restrictedClearance(identity) -> RestrictedAccess.ALL

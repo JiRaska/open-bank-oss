@@ -191,11 +191,13 @@ exists at all. Fix the cause and replay the record (the consumer is idempotent o
 At least one request was admitted under an ADR-0406 elevation in the last five minutes, in Legal
 Process itself or in account-service or balance-service, which ask Legal Process to admit and record
 each one. A later authorization check can still deny the request. This activity is expected only
-during debugging or repair in the sandbox, where the elevation flag is enabled.
+during debugging or repair in the sandbox when the elevation flag is enabled.
 
 1. Find the recent request in `legal_admin_elevation_log` by time and READ/WRITE access, then
    follow its elevation ID to `legal_admin_elevation`. The elevation may already have ended. A path
-   starting `account-service:` or `balance-service:` was made there; no prefix means Legal Process.
+   starting `account-service:` or `balance-service:` indicates an ordinary elevation in that service.
+   For an older record, establish the deployment version before interpreting that prefix. A new
+   restricted use with either prefix needs investigation through the restricted legal channel.
 2. Confirm the ticket matches the reason and actor. If it does not, escalate as possible misuse.
    If the elevation is still open, have the elevated administrator end it through
    `POST /api/v1/admin-elevations/current/end`.
@@ -203,18 +205,44 @@ during debugging or repair in the sandbox, where the elevation flag is enabled.
 
 ## LegalAdminElevationRestrictedInUse
 
-Critical. Legal Process admitted at least one request under an ADR-0406 D7 restricted
-(tipping-off) elevation: a second person approved it, and it lasts at most 30 minutes. The alert
-deliberately names no case, subject or person, because a page that did would itself be tipping-off.
-Do not add those details to an incident, a chat message or a ticket title.
+Critical. Legal Process admitted a request under a restricted grant (ADR-0406 D7).
+A different administrator must approve one case for at most 30 minutes. Admission happens before
+the handler checks access to the data. A page alone does not establish that a document was read.
 
-1. Read `legal_admin_elevation_log` for recent `REQUEST` rows with `restricted = true`. Each row
-   carries the touched `case_id` (where the request had one) and never content.
-2. Confirm that the requester and approver are different people and that the ticket justifies
-   restricted access. If it does not, treat it as suspected misuse and escalate through the
-   restricted legal channel only.
-3. If the elevation is still open and no longer needed, have the administrator end it through
-   `POST /api/v1/admin-elevations/current/end`. Preserve the append-only, hash-chained log.
+1. In the approved restricted channel, locate recent `REQUEST` entries with `restricted = true`
+   in `legal_admin_elevation_log`. Follow the elevation ID to the request and its approval.
+   Compare the hash-chained `scope_case_id` on those records with `restricted_case_id` on the grant.
+   They must identify the same case even on list requests. A null scope on a pre-V18 record means
+   unknown. Do not assign a case retrospectively.
+2. Check `case_id` separately. It comes from the URL and can be empty on a list, a receipt or a
+   reply. A different case in the URL may be a refused attempt. Establish the outcome before
+   reporting disclosure. A list offset does not tell you which rows were returned.
+3. Confirm that two different people requested and approved access, the ticket justifies that case,
+   and each read is within its lifetime. Verify that linked evidence belongs only to that case.
+   Shared evidence, unlinked receipts, court notifications and unmatched obligations must
+   stay hidden. A court trigger does not prove a link to the approved case. A case grant cannot
+   authorise writes or remote operations in Account or Balance.
+4. Escalate a missing or conflicting scope on a new restricted use, an unexpected successful read,
+   or an unjustified grant as suspected misuse through the restricted legal channel. Preserve the
+   log, chain head and external anchors. Keep identifiers and content out of alerts, incident text,
+   chat and ticket titles. Have the holder end an open grant using
+   `POST /api/v1/admin-elevations/current/end`.
+
+### Single-case upgrade and rollback
+
+1. Before deployment, stop new requests and approvals through the authorised change process.
+   While the old version can still end grants, end every active grant and cancel or reject pending
+   requests. Verify no live or pending grant remains. Disable elevation on all participating services
+   and drain old workers before the first case-bound request. Keep the production gate closed.
+2. Apply V18 through the approved migration path. Keep historical scope values null and the old
+   hash chain intact. A legacy restricted row without a scope must not be used or approved.
+3. Keep elevation disabled until **all** service replicas, policy readers and admin consoles understand
+   the binding. One older replica can still grant global access. Check that the ordinary remote
+   contract still works and the restricted one is refused in an isolated test environment.
+   Verify both the list and direct-read denial cases, chain integrity and the external watermark.
+   Re-enabling requires a separate owner decision.
+4. Before rollback, drain grants and pending requests again and disable elevation. Retain the V18
+   columns and the original evidence. Never roll back to an enabled reader that ignores the scope.
 
 ## LegalAdminElevationAnchorVerificationFailed
 

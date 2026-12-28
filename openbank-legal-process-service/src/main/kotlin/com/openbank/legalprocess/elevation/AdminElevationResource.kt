@@ -30,12 +30,16 @@ constructor(
     @JsonProperty("roles") val roles: List<String>?,
     @JsonProperty("access") val access: String?,
     @JsonProperty("restricted") val restricted: Boolean? = null,
+    @JsonProperty("caseId") val caseId: UUID? = null,
 )
 
-/** What the approver confirms having read: whether the request is restricted (ADR-0406 D7). */
+/** What the approver confirms having read: the restricted flag and the exact case (ADR-0406 D7). */
 internal data class ElevationApprovalBody
 @JsonCreator
-constructor(@JsonProperty("restricted") val restricted: Boolean?)
+constructor(
+    @JsonProperty("restricted") val restricted: Boolean?,
+    @JsonProperty("caseId") val caseId: UUID? = null,
+)
 
 internal data class ElevationConfig(
     val enabled: Boolean,
@@ -59,8 +63,9 @@ internal data class PendingElevation(
     val ticketRef: String,
     val requestedAt: java.time.Instant,
     val requestedByCaller: Boolean,
-    /** Tipping-off access to every restricted matter, not to one case (ADR-0406 D7). */
+    /** Tipping-off access only to the case named below (ADR-0406 D7). */
     val restricted: Boolean,
+    val caseId: UUID?,
 ) {
     companion object {
         fun of(e: AdminElevation, caller: String) = PendingElevation(
@@ -74,6 +79,7 @@ internal data class PendingElevation(
             e.requestedAt,
             e.subject == caller,
             e.restricted,
+            e.restrictedCaseId,
         )
     }
 }
@@ -124,7 +130,14 @@ internal class AdminElevationResource(
     fun request(body: ElevationRequestBody?): Response {
         val subject = admin()
         val request = try {
-            ElevationRequest.validate(body?.reason, body?.ticketRef, body?.roles, body?.access, body?.restricted)
+            ElevationRequest.validate(
+                body?.reason,
+                body?.ticketRef,
+                body?.roles,
+                body?.access,
+                body?.restricted,
+                body?.caseId,
+            )
         } catch (e: IllegalArgumentException) {
             throw BadRequestException(e.message, e)
         }
@@ -159,7 +172,7 @@ internal class AdminElevationResource(
         val approver = admin()
         return conflictAware {
             try {
-                Response.ok(store.approve(id, approver, settings, body?.restricted == true))
+                Response.ok(store.approve(id, approver, settings, body?.restricted == true, body?.caseId))
             } catch (e: NoSuchElementException) {
                 throw NotFoundException(e)
             }

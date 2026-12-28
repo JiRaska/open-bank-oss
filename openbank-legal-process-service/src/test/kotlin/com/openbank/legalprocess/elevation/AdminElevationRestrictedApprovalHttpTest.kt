@@ -30,7 +30,8 @@ import javax.sql.DataSource
 
 private const val CHECKER_SUB = "restricted-checker-sub"
 private const val MAKER_SUB = "restricted-maker-sub"
-private const val RESTRICTED = """{"restricted":true}"""
+private const val CASE_ID = "11111111-2222-4333-8444-555555555555"
+private const val RESTRICTED = """{"restricted":true,"caseId":"$CASE_ID"}"""
 private const val ORDINARY = """{"restricted":false}"""
 
 /**
@@ -87,6 +88,7 @@ class AdminElevationRestrictedApprovalHttpTest {
         assertEquals("#18800", row["ticketRef"].asText())
         assertEquals(listOf("ROLE_LEGAL_OFFICER"), row["roles"].map { it.asText() })
         assertEquals(false, row["requestedByCaller"].asBoolean())
+        assertEquals(CASE_ID, row["caseId"].asText())
         assertEquals("Review a restricted seizure for issue triage", row["reason"].asText())
     }
 
@@ -108,7 +110,11 @@ class AdminElevationRestrictedApprovalHttpTest {
             Claim(key = "preferred_username", value = "restricted-checker"),
         ],
     )
-    fun `approval acknowledging an ordinary request is a 409 and grants nothing`() = refused(ORDINARY)
+    fun `approval must repeat the exact single case as well as the restricted flag`() = refused(
+        ORDINARY,
+        """{"restricted":true}""",
+        """{"restricted":true,"caseId":"${UUID.randomUUID()}"}""",
+    )
 
     @Test
     @TestSecurity(user = "restricted-checker", roles = [ROLE_ADMIN])
@@ -244,6 +250,7 @@ class AdminElevationRestrictedApprovalHttpTest {
             listOf("ROLE_LEGAL_OFFICER"),
             "READ",
             restricted,
+            UUID.fromString(CASE_ID).takeIf { restricted },
         )
         return store.request(subject, request, requireApproval = true, ttl = Duration.ofMinutes(30)).id
     }

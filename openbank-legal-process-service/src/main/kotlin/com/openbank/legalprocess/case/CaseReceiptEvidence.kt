@@ -18,6 +18,14 @@ internal fun caseReceiptEvidenceReference(receiptId: UUID): String = "isds-recei
 internal fun caseEvidenceReceiptId(reference: String): UUID? =
     RECEIPT_KEY.matchEntire(reference)?.groupValues?.get(2)?.let(UUID::fromString)
 
+/** All historical revisions must link the receipt to exactly one case. The argument is an internal SQL column. */
+internal fun uniqueReceiptCaseSql(receiptId: String): String = """
+    (SELECT min(link.case_id::text)::uuid FROM legal_instrument_revision link
+     WHERE link.evidence_reference ~ '$RECEIPT_REFERENCE'
+       AND split_part(link.evidence_reference, '/', 2) = ($receiptId)::text
+     HAVING count(DISTINCT link.case_id) = 1)
+""".trimIndent()
+
 internal class RestrictedReceiptRequiresRestrictedCase : RuntimeException()
 
 /**
