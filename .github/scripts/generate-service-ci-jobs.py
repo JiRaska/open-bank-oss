@@ -228,6 +228,19 @@ def caller_block(modules, lanes=tuple(LANES)):
             else:
                 rows += ['    secrets:',
                          '      PACT_BROKER_PASSWORD: ' + expression("(github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && secrets.PACT_BROKER_PASSWORD || ''"), '']
+        # Keep publication outside the build verdict and its credential/network boundary.
+        for module in modules:
+            if module not in BLOCK_SERVICES:
+                continue
+            source = job_id(module, lane)
+            rows += [
+                f'  codecov_{source}:',
+                f'    needs: [{source}]',
+                '    if: ' + expression(f"!cancelled() && needs.{source}.result == 'success'"),
+                '    permissions:', '      contents: read', '      actions: read',
+                '    uses: ./.github/workflows/_service-ci-codecov.yml',
+                '    with:', f'      service: {module}', '',
+            ]
         if lane == 'other':
             for module in modules:
                 source = job_id(module, lane)
@@ -372,6 +385,9 @@ def pr_callee_source(root, *, block=False):
         for step in build['steps']:
             if step.get('name') == 'Remote build cache':
                 step['env']['U'] = "${{ (runner.environment != 'github-hosted' || vars.GRADLE_CACHE_HOST) && vars.GRADLE_CACHE_URL || '' }}"
+        evidence = next(step for step in build['steps']
+                        if step.get('uses') == './.github/actions/service-ci-coverage-evidence')
+        evidence['with'] = {'defer-codecov': 'true'}
         build['steps'].insert(0, {
             'name': 'Block unlisted Gradle traffic',
             'if': "runner.environment == 'github-hosted'",
@@ -478,6 +494,12 @@ def self_test():
         builds = [job for job in yaml.safe_load(lane)['jobs'].values()
                   if job.get('uses') == './' + BLOCK_CALLEE]
         assert {job['with']['service'] for job in builds} == BLOCK_SERVICES
+        uploads = [job for job in yaml.safe_load(lane)['jobs'].values()
+                   if job.get('uses') == './.github/workflows/_service-ci-codecov.yml']
+        assert {job['with']['service'] for job in uploads} == BLOCK_SERVICES
+        for job in uploads:
+            assert job['needs'] == [job_id(job['with']['service'], 'pr' if lane == pr else 'other')]
+            assert 'secrets' not in job
     protected = yaml.safe_load(pr_callee_source(ROOT, block=True))['jobs']['build']
     first = protected['steps'].pop(0)
     assert first['with']['egress-policy'] == 'block'
@@ -485,6 +507,9 @@ def self_test():
     cache = next(step for step in protected['steps'] if step.get('name') == 'Remote build cache')
     assert 'vars.GRADLE_CACHE_HOST' in cache['env']['U']
     cache['env']['U'] = '${{ vars.GRADLE_CACHE_URL }}'
+    evidence = next(step for step in protected['steps']
+                    if step.get('uses') == './.github/actions/service-ci-coverage-evidence')
+    assert evidence.pop('with') == {'defer-codecov': 'true'}
     assert protected == standard_build
     hold = yaml.safe_load(pr)['jobs']['changes']['steps'][0]
     assert hold['name'] == 'Hold service builds while this PR is a draft', hold['name']

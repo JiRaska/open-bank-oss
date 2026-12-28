@@ -325,7 +325,7 @@ class GraphTest(unittest.TestCase):
         self.assertNotEqual(old_graph, regenerated)
         self.assertEqual(graph.generated(regenerated, modules), regenerated)
         callers = yaml.safe_load(graph.caller_block(modules))
-        self.assertEqual(len(callers), 4 * len(modules))
+        self.assertEqual(len(callers), 4 * len(modules) + len(graph.LANES) * len(set(modules) & graph.BLOCK_SERVICES))
         for lane in graph.LANES:
             self.assertIn(graph.job_id('openbank-products', lane), callers)
         self.assertEqual(results.verify(['openbank-libs'],
@@ -341,7 +341,9 @@ class GraphTest(unittest.TestCase):
         modules = graph.inventory(graph.ROOT)
         jobs = yaml.safe_load(graph.caller_block(modules))
         for key, job in jobs.items():
-            if key.startswith(('publish_', 'contract_')):
+            if key.startswith('codecov_'):
+                self.assertEqual(job['permissions'], {'contents': 'read', 'actions': 'read'})
+            elif key.startswith(('publish_', 'contract_')):
                 self.assertEqual(job['permissions'], {'contents': 'read', 'id-token': 'write'})
             else:
                 self.assertEqual(job['permissions'], {'contents': 'read', 'actions': 'read', 'id-token': 'write'})
@@ -467,7 +469,8 @@ class GraphTest(unittest.TestCase):
         import yaml
         modules = graph.inventory(graph.ROOT)
         jobs = yaml.safe_load(graph.caller_block(modules))
-        self.assertEqual(len(jobs), 4 * len(modules))
+        protected = set(modules) & graph.BLOCK_SERVICES
+        self.assertEqual(len(jobs), 4 * len(modules) + len(graph.LANES) * len(protected))
         for module in modules:
             build = graph.job_id(module, 'other')
             evidence = jobs['publish_' + build]
@@ -1193,7 +1196,7 @@ sys.exit(int(os.environ['RESULT']))
             'if-no-files-found': 'error', 'retention-days': 30,
         })
         self.assertEqual(codecov['name'], 'Upload coverage to Codecov')
-        self.assertEqual(codecov['if'], "always() && job.status == 'success' && env.SERVICE_CI_REPORT_OUTCOME == 'success'")
+        self.assertEqual(codecov['if'], "always() && job.status == 'success' && env.SERVICE_CI_REPORT_OUTCOME == 'success' && inputs.defer-codecov != 'true'")
         self.assertTrue(codecov['continue-on-error'])
         self.assertEqual(codecov['uses'], 'codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5')
         self.assertEqual(codecov['with'], {

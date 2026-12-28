@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 name: Retain coverage and Test Intelligence evidence
 description: Retain separate raw diagnostics and bounded, validated coverage/run evidence.
+inputs:
+  defer-codecov:
+    description: Publish coverage from the quality artifact on a separate runner.
+    default: 'false'
 runs:
   using: composite
   steps:
@@ -47,7 +51,7 @@ runs:
         retention-days: 30
 
     - name: Upload coverage to Codecov
-      if: always() && job.status == 'success' && env.SERVICE_CI_REPORT_OUTCOME == 'success'
+      if: always() && job.status == 'success' && env.SERVICE_CI_REPORT_OUTCOME == 'success' && inputs.defer-codecov != 'true'
       continue-on-error: true
       uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
       with:

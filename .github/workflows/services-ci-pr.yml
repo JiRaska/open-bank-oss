@@ -1698,6 +1698,46 @@ jobs:
       service: openbank-wealth-service
     secrets:
       PACT_BROKER_PASSWORD: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && secrets.PACT_BROKER_PASSWORD || '' }}
+
+  codecov_build_pr_openbank_fx_service:
+    needs: [build_pr_openbank_fx_service]
+    if: ${{ !cancelled() && needs.build_pr_openbank_fx_service.result == 'success' }}
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/_service-ci-codecov.yml
+    with:
+      service: openbank-fx-service
+
+  codecov_build_pr_openbank_ledger_service:
+    needs: [build_pr_openbank_ledger_service]
+    if: ${{ !cancelled() && needs.build_pr_openbank_ledger_service.result == 'success' }}
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/_service-ci-codecov.yml
+    with:
+      service: openbank-ledger-service
+
+  codecov_build_pr_openbank_notification_service:
+    needs: [build_pr_openbank_notification_service]
+    if: ${{ !cancelled() && needs.build_pr_openbank_notification_service.result == 'success' }}
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/_service-ci-codecov.yml
+    with:
+      service: openbank-notification-service
+
+  codecov_build_pr_openbank_product_catalog:
+    needs: [build_pr_openbank_product_catalog]
+    if: ${{ !cancelled() && needs.build_pr_openbank_product_catalog.result == 'success' }}
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/_service-ci-codecov.yml
+    with:
+      service: openbank-product-catalog
   # END GENERATED SERVICE CI CALLERS
 
   # Single required status check that aggregates the matrix, so branch protection
