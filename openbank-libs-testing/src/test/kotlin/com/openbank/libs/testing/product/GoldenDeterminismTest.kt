@@ -5,11 +5,14 @@
 package com.openbank.libs.testing.product
 
 import com.openbank.libs.finance.deposit.FinanceProductArithmetic
+import com.openbank.libs.product.ir.EventKind
 import com.openbank.libs.product.ir.Hook
 import com.openbank.libs.product.ir.Instruction
 import com.openbank.libs.product.ir.InstructionCanonical
 import com.openbank.libs.product.ir.IrJson
 import com.openbank.libs.product.ir.IrVersion
+import com.openbank.libs.product.ir.Posting
+import com.openbank.libs.product.ir.PostingDirection
 import com.openbank.libs.product.ir.ProductClock
 import com.openbank.libs.product.ir.ProductEvent
 import com.openbank.libs.product.ir.ProductInterpreter
@@ -120,5 +123,43 @@ class GoldenDeterminismTest {
         // v1: 10 000.00 x 3.65 % / 365 = 1.00; v2: (10 000.00 + 100.00 capitalised) x 3.65 % / 365 = 1.01.
         assertThat(accrual(v1)).isEqualByComparingTo("1.00")
         assertThat(accrual(v2)).isEqualByComparingTo("1.01")
+    }
+
+    /**
+     * Listed difference `later-term` of row (1, 2): v1 measures an early withdrawal from the opening date,
+     * so it knows the first term only; v2 measures it against [ProductState.maturesOn] (#20379).
+     */
+    @Test
+    fun `an early withdrawal after a roll-over differs between v1 and v2`() {
+        val json = """
+            { "irVersion": 1, "productCode": "ROLL", "currency": "EUR",
+              "termDeposit": { "ruleId": "term.main", "termMonths": 12, "maturityAction": "ROLL_OVER",
+                "earlyWithdrawal": { "ruleId": "term.early", "kind": "RATE", "rate": "0.0100" } },
+              "hooks": {
+                "onOpen": [{ "ruleId": "open.maturity", "action": { "type": "SCHEDULE", "hook": "scheduled",
+                  "tag": "MATURITY", "cadence": "AT_MATURITY" } }],
+                "prePosting": [{ "ruleId": "posting.early", "action": { "type": "EARLY_WITHDRAWAL_PENALTY" } }],
+                "scheduled": [{ "ruleId": "run.mature", "trigger": "MATURITY", "action": { "type": "MATURE" } }]
+              } }
+        """.trimIndent()
+        val v1 = ProductIrParser.parse(json)
+        val v2 = ProductIrParser.parse(json.replace("\"irVersion\": 1", "\"irVersion\": 2"))
+        val secondTerm = ProductState(
+            currency = "EUR",
+            balance = BigDecimal("10000.00"),
+            accruedInterest = BigDecimal.ZERO,
+            openedOn = LocalDate.of(2025, 1, 1),
+            maturesOn = LocalDate.of(2027, 1, 1),
+        )
+        val clock = ProductClock(Instant.parse("2026-02-01T10:00:00Z"), ZoneOffset.UTC)
+        val withdrawal = ProductEvent(
+            Hook.PRE_POSTING,
+            posting = Posting(EventKind.WITHDRAWAL, PostingDirection.DEBIT, BigDecimal("1000.00")),
+        )
+        val interpreter = ProductInterpreter(FinanceProductArithmetic)
+        fun penalties(rev: ProductRevisionIr) =
+            interpreter.evaluate(rev, secondTerm, withdrawal, clock).filterIsInstance<Instruction.Post>()
+        assertThat(penalties(v1)).isEmpty()
+        assertThat(penalties(v2)).hasSize(1)
     }
 }

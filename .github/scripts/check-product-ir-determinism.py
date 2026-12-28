@@ -76,6 +76,7 @@ EQUIVALENCE: dict[tuple[int, int], dict] = {
         "goldens": "re-tagged as the newer irVersion",
         "differences": {
             "running-state": "capitalise then accrue on one hook differs between v1 and v2",
+            "later-term": "an early withdrawal after a roll-over differs between v1 and v2",
         },
     },
 }
@@ -334,6 +335,10 @@ def self_test() -> int:
             if not good:
                 print(buf.getvalue())
 
+    # Every fixture demonstrates every difference the live table lists, so adding a row entry needs no edit here.
+    phrases = list(EQUIVALENCE[(1, 2)]["differences"].values())
+    diff_tests = "".join(f"    @Test\n    fun `{p}`() = 1\n" for p in phrases)
+
     a, b = "a.json", "b.json"
     case("a scenario file missing from the index is red", 1, "b.json: scenario file not listed", {a: _scenario(a), b: _scenario(b)}, [a])
     case("an index entry with no file is red", 1, "lists 'ghost.json', which does not exist", {a: _scenario(a)}, [a, "ghost.json"])
@@ -345,28 +350,32 @@ def self_test() -> int:
     case("two supported versions without an equivalence row is red", 1, "have no row in this script's equivalence table", {a: _scenario(a)}, [a], supported="V1, 3")
     case("an equivalence row whose test is gone is red", 1, "is asserted by nothing", {a: _scenario(a)}, [a], supported="V1, V2")
     case("an equivalence row with its test is green", 0, "cross-irVersion equivalence: 1 -> 2 is listed-differences", {a: _scenario(a)}, [a], supported="V1, V2",
-         test_text="class GoldenDeterminismTest { fun x() = GoldenScenarios.names()\n    @TestFactory\n    fun `every golden re-tagged as the newer irVersion is identical`() = 1\n    @Test\n    fun `capitalise then accrue on one hook differs between v1 and v2`() = 1 }\n")
+         test_text="class GoldenDeterminismTest { fun x() = GoldenScenarios.names()\n    @TestFactory\n    fun `every golden re-tagged as the newer irVersion is identical`() = 1\n" + diff_tests + "}\n")
     case("an equivalence row whose phrase is only in a comment is red", 1, "is asserted by nothing", {a: _scenario(a)}, [a], supported="V1, V2",
          test_text="class GoldenDeterminismTest { fun x() = GoldenScenarios.names() }\n// @TestFactory fun `every golden re-tagged as the newer irVersion`\n")
     case("an equivalence row whose phrase is only in a string literal is red", 1, "is asserted by nothing", {a: _scenario(a)}, [a], supported="V1, V2",
          test_text='class GoldenDeterminismTest { fun x() = GoldenScenarios.names()\n    val s = "@TestFactory fun `every golden re-tagged as the newer irVersion`"\n    val r = """\n@TestFactory\nfun `every golden re-tagged as the newer irVersion`() = 1\n"""\n}\n')
     case("a real @TestFactory with // inside a string on the same line is green", 0, "cross-irVersion equivalence: 1 -> 2 is listed-differences", {a: _scenario(a)}, [a], supported="V1, V2",
-         test_text='class GoldenDeterminismTest { fun x() = GoldenScenarios.names()\n    val u = "http://x"; @TestFactory fun `every golden re-tagged as the newer irVersion`() = listOf(u, "a//b").size\n    @Test fun `capitalise then accrue on one hook differs between v1 and v2`() = 1 }\n')
+         test_text='class GoldenDeterminismTest { fun x() = GoldenScenarios.names()\n    val u = "http://x"; @TestFactory fun `every golden re-tagged as the newer irVersion`() = listOf(u, "a//b").size\n' + diff_tests + "}\n")
     case("an equivalence row whose phrase names a plain @Test is red", 1, "is asserted by nothing", {a: _scenario(a)}, [a], supported="V1, V2",
          test_text="class GoldenDeterminismTest { fun x() = GoldenScenarios.names()\n    @Test\n    fun `every golden re-tagged as the newer irVersion`() = 1 }\n")
     case("a failed JUnit case is red", 1, "a.json did not pass", {a: _scenario(a)}, [a], junit_cases={a: False})
     case("a scenario absent from the JUnit report is red", 1, "no passed test case for scenario b.json", {a: _scenario(a), b: _scenario(b)}, [a, b], junit_cases={a: True})
     case("green static run says the cross-version half is a no-op", 0, "cross-irVersion equivalence: NO-OP", {a: _scenario(a), b: _scenario(b)}, [a, b])
     case("green static run reports SUBJECTS=2", 0, "SUBJECTS=2", {a: _scenario(a), b: _scenario(b)}, [a, b])
-    diff_test = ("class GoldenDeterminismTest { fun x() = GoldenScenarios.names()\n    @TestFactory\n    fun `every golden re-tagged as the newer irVersion is identical`() = 1\n"
-                 "    @Test\n    fun `capitalise then accrue on one hook differs between v1 and v2`() = 1 }\n")
-    diff_name = "capitalise then accrue on one hook differs between v1 and v2()"
-    case("a listed difference whose JUnit case FAILED is red", 1, "no passed test case for listed difference", {a: _scenario(a)}, [a], supported="V1, V2",
-         test_text=diff_test, junit_cases={a: True, diff_name: False})
-    case("a listed difference absent from the JUnit report is red", 1, "no passed test case for listed difference", {a: _scenario(a)}, [a], supported="V1, V2",
-         test_text=diff_test, junit_cases={a: True})
-    case("a listed difference whose JUnit case passed is green", 0, "JUnit verdict green", {a: _scenario(a)}, [a], supported="V1, V2",
-         test_text=diff_test, junit_cases={a: True, diff_name: True})
+    diff_test = ("class GoldenDeterminismTest { fun x() = GoldenScenarios.names()\n    @TestFactory\n"
+                 "    fun `every golden re-tagged as the newer irVersion is identical`() = 1\n" + diff_tests + "}\n")
+    passed = {a: True, **{f"{p}()": True for p in phrases}}
+    for p in phrases:
+        missing = f"no passed test case for listed difference '{p}'"
+        case(f"a listed difference whose JUnit case FAILED is red ({p})", 1, missing, {a: _scenario(a)}, [a], supported="V1, V2",
+             test_text=diff_test, junit_cases={**passed, f"{p}()": False})
+        case(f"a listed difference absent from the JUnit report is red ({p})", 1, missing, {a: _scenario(a)}, [a], supported="V1, V2",
+             test_text=diff_test, junit_cases={k: v for k, v in passed.items() if k != f"{p}()"})
+        case(f"a listed difference with no @Test in the source is red ({p})", 1, "is demonstrated by nothing", {a: _scenario(a)}, [a], supported="V1, V2",
+             test_text=diff_test.replace(f"`{p}`", "`something else`"))
+    case("listed differences whose JUnit cases passed are green", 0, "JUnit verdict green", {a: _scenario(a)}, [a], supported="V1, V2",
+         test_text=diff_test, junit_cases=passed)
     case("green JUnit run is green", 0, "JUnit verdict green", {a: _scenario(a)}, [a], junit_cases={a: True, "one supported irVersion makes the cross-version half a no-op()": True})
 
     # Equivalence-row kinds: a row whose kind cannot be true, or whose difference is demonstrated by nothing, is red.
