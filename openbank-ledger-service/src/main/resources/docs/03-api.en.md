@@ -169,3 +169,4 @@ two independent reviews. The v1 response preserves the historical status
 CUTOFF and adds `adjusted=true` to identify a terminal day. The original break
 remains visible and tiedOutAt stays empty. The day refuses later transitions.
 The outbox publishes the actual ADJUSTED target. See the [sandbox procedure](../../../../sandbox/adjusted-close/README.md).
+Use the dedicated `POST /api/v1/ledger/accounting-days/{businessDate}/adjusted-close` with the operator role and `ledger.approve`.

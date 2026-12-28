@@ -1338,7 +1338,7 @@ synthetic bank-only postings, complete historical coverage, one dedicated
 two-leg correction per source, matching watermarks and a clean subsequent
 control. Two separate database logins from accounting and risk review the same
 snapshot. A later source report, journal or tie-out invalidates the reviewed
-snapshot before commit. The operator uses the existing authenticated transition
+snapshot before commit. The dedicated adjusted-close operation requires the same operator role and ledger.approve policy as the authenticated transition
 and emits the ordinary day event. ADJUSTED is terminal and confers no ordinary
 close attestation. The verifier has no payment or posting operation.
 Database administrators and identity provisioning remain trusted. Deploy the

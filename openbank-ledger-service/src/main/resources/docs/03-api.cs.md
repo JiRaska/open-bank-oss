@@ -155,3 +155,4 @@ převést den z CUTOFF do koncového stavu ADJUSTED. Odpověď v1 zachová histo
 stav CUTOFF a označí vypořádaný den příznakem `adjusted=true`. Původní rozdíl
 zůstává viditelný a tiedOutAt zůstává prázdné. Další přechod už služba odmítne.
 Událost obsahuje skutečný cílový stav ADJUSTED. [Postup pro testovací prostředí](../../../../sandbox/adjusted-close/README.md)
+Operátor s oprávněním `ledger.approve` použije `POST /api/v1/ledger/accounting-days/{businessDate}/adjusted-close`.

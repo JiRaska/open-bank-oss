@@ -117,13 +117,24 @@ class AccountingDayResource(private val accountingDayUseCase: AccountingDayUseCa
             "monotonic, never backwards",
     )
     suspend fun transition(@PathParam("businessDate") businessDate: String, @PathParam("to") to: String): Response {
-        val known = AccountingDayStatus.entries.joinToString(", ") { it.name }
-        val target = runCatching { AccountingDayStatus.valueOf(to.uppercase()) }.getOrElse {
+        val target = runCatching { HistoricalDayStatus.valueOf(to.uppercase()) }.getOrElse {
             throw WebApplicationException(
-                "Unknown accounting-day status '$to'; expected one of $known",
+                "Unknown accounting-day status '$to'; expected a v1 transition target",
                 Response.Status.BAD_REQUEST,
             )
         }
+        return move(businessDate, AccountingDayStatus.valueOf(target.name))
+    }
+
+    @POST
+    @Path("/{businessDate}/adjusted-close")
+    @RolesAllowed(Roles.OPERATOR)
+    @Authorize(action = "ledger.approve", resource = "#businessDate")
+    @Operation(summary = "Resolve a synthetic cutoff against approved forward corrections")
+    suspend fun adjustedClose(@PathParam("businessDate") businessDate: String): Response =
+        move(businessDate, AccountingDayStatus.ADJUSTED)
+
+    private suspend fun move(businessDate: String, target: AccountingDayStatus): Response {
         val record = accountingDayUseCase.transition(
             TransitionAccountingDayCommand(
                 businessDate = parseDate(businessDate, "businessDate"),
@@ -158,12 +169,19 @@ class AccountingDayResource(private val accountingDayUseCase: AccountingDayUseCa
 }
 
 /** v1 reports historical status separately from a terminal forward adjudication. */
-private val AccountingDayStatus.historicalStatus: String
-    get() = if (this == AccountingDayStatus.ADJUSTED) AccountingDayStatus.CUTOFF.name else name
+enum class HistoricalDayStatus { OPEN, CUTOFF, TIED_OUT, LOCKED }
+
+private val AccountingDayStatus.historicalStatus: HistoricalDayStatus
+    get() = when (this) {
+        AccountingDayStatus.OPEN -> HistoricalDayStatus.OPEN
+        AccountingDayStatus.CUTOFF, AccountingDayStatus.ADJUSTED -> HistoricalDayStatus.CUTOFF
+        AccountingDayStatus.TIED_OUT -> HistoricalDayStatus.TIED_OUT
+        AccountingDayStatus.LOCKED -> HistoricalDayStatus.LOCKED
+    }
 
 data class CurrentAccountingDayResponse(
     val businessDate: String,
-    val status: String?,
+    val status: HistoricalDayStatus?,
     val opened: Boolean,
     val adjusted: Boolean = false,
 )
@@ -171,7 +189,7 @@ data class CurrentAccountingDayResponse(
 data class AccountingDayResponse(
     val id: UUID,
     val businessDate: String,
-    val status: String,
+    val status: HistoricalDayStatus,
     val acceptsPostings: Boolean,
     val openedAt: String,
     val openedBy: String,

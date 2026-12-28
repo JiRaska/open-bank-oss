@@ -51,8 +51,10 @@ non-login group roles before installation.
    the authenticated operator. Use UTC for audit exports.
 4. Only with the sandbox installer present, enable
    `openbank.ledger.sandbox-adjusted-close=true` and set
-   `openbank.ledger.day-lock.mode=enforce`. Use the existing operator transition
-   with target `ADJUSTED`. The versioned day update, evidence and outbox share one
+   `openbank.ledger.day-lock.mode=enforce`. Use the operator-only
+   `POST /api/v1/ledger/accounting-days/{businessDate}/adjusted-close`.
+   Confirm `status=CUTOFF` and `adjusted=true` on v1.
+   The versioned day update, evidence and outbox share one
    transaction. Check the resulting day, event, raw verdict and immutable approval
    receipts before proceeding. A failed gate leaves the day at CUTOFF.
 5. Turn off the feature and revoke the three role memberships. Preserve evidence

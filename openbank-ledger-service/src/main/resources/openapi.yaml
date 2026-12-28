@@ -1392,6 +1392,35 @@ paths:
         '422':
           description: The business date is in the future
 
+  /api/v1/ledger/accounting-days/{businessDate}/adjusted-close:
+    post:
+      tags: [AccountingDay]
+      summary: Resolve a synthetic cutoff against approved forward corrections
+      description: >
+        Operator with ledger.approve only. Enabled in isolated synthetic sandboxes after
+        independent accounting and risk review. The event records ADJUSTED and the historical
+        status stays CUTOFF with adjusted=true. The decision is terminal. A replay returns 409.
+      operationId: adjustedClose
+      parameters:
+        - $ref: '#/components/parameters/BusinessDatePath'
+      responses:
+        '200':
+          description: Closed with reviewed forward evidence
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountingDayResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Disabled, invalid state, stale evidence, incomplete participants or missing approvals.
+
   /api/v1/ledger/accounting-days/{businessDate}/transitions/{to}:
     post:
       tags: [AccountingDay]
@@ -1401,9 +1430,6 @@ paths:
         repeating the current stage, or moving backwards is 409 — there is deliberately no reopen,
         because a day that must be corrected after cutoff is corrected forward (a reversal books
         into the current open day with a link to the original entry), never rewritten in place.
-        In an explicitly enabled synthetic sandbox, CUTOFF can also enter terminal ADJUSTED
-        after independent approval of forward corrections. Historical breaks remain visible.
-        Responses retain the original CUTOFF status and signal terminal resolution with adjusted=true.
         Each transition is published on the outbox as AccountingDayTransitioned; consumers react to
         that rather than polling this service per posting. Replay semantics: ADR-0294.
       operationId: transitionAccountingDay
@@ -1415,7 +1441,7 @@ paths:
           description: The target status; must be a permitted successor of the current state.
           schema:
             type: string
-            enum: [CUTOFF, TIED_OUT, LOCKED, ADJUSTED]
+            enum: [CUTOFF, TIED_OUT, LOCKED]
       responses:
         '200':
           description: Accounting day advanced
