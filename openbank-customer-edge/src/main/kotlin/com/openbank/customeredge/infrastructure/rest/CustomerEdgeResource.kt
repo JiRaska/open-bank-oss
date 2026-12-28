@@ -3199,6 +3199,7 @@ class CustomerEdgeResource(
                     extractTextField(objectMapper, body, "reference"),
                     debtor.toString(),
                     enriched,
+                    creditorFromPaymentSession = nearbySession != null,
                 ),
                 scaChallengeId,
                 domesticApprovalSubmission(scope, key),
