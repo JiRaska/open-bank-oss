@@ -133,7 +133,7 @@ class LendingGlOutcomeTest {
     private val receipts = InMemoryLoanRepayments().also { service.repayments = it }
     private val repaymentService = LoanRepaymentService(
         loans, installments, receipts, mockk(), ledger, borrowerAccounts, borrowerCredit, events, provisioning, clock,
-        RepaymentShadowCapture(InMemoryShadowQueue(), clock, SimpleMeterRegistry()),
+        RepaymentShadowCapture(InMemoryShadowQueue(), SimpleMeterRegistry()),
     )
 
     private val partyId = UUID.fromString("11111111-1111-1111-1111-111111111111")

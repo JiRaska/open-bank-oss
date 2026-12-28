@@ -103,10 +103,11 @@ class LoanRepaymentService(
                     repayments.refuseWhileInProgress(loanId)
                         .flatMap { installments.findByLoan(loanId) }
                         .flatMap { schedule ->
+                            val today = AccountingClock.bank(clock).today()
                             val intent = try {
-                                split(loan, schedule, amount, idempotencyKey, requestedBy)
+                                split(loan, schedule, amount, idempotencyKey, requestedBy, today)
                             } catch (e: LoanRepaymentRefusedException) {
-                                refused = shadow.refusal(loan, schedule, amount, idempotencyKey)
+                                refused = shadow.refusal(loan, schedule, amount, idempotencyKey, today)
                                 throw e
                             }
                             repayments.create(intent).call { saved -> shadow.committed(loan, saved, schedule) }
@@ -176,9 +177,9 @@ class LoanRepaymentService(
         amount: Money,
         idempotencyKey: String,
         requestedBy: String,
+        today: LocalDate,
     ): LoanRepayment {
         val id = Ids.newId()
-        val today = AccountingClock.bank(clock).today()
         val order = loan.allocationOrder ?: RepaymentAllocation.DEFAULT_ORDER
         val allocated = try {
             RepaymentAllocation.allocate(amount, RepaymentAllocation.dueOn(today, schedule), order)

@@ -53,7 +53,7 @@ class RepaymentShadowTest {
     private val queue = InMemoryShadowQueue()
     private val copies = InMemoryRevisionCopies()
     private val catalog = FakeRevisionCatalog()
-    private val capture = RepaymentShadowCapture(queue, clock, meters)
+    private val capture = RepaymentShadowCapture(queue, meters)
 
     private fun money(v: String, currency: String = "EUR") = Money.of(v, currency)
 
@@ -105,7 +105,7 @@ class RepaymentShadowTest {
         )
 
     private fun refuse(loan: Loan, amount: String, key: String = "k") = capture.refused(
-        capture.refusal(loan, schedule(loan), money(amount), key),
+        capture.refusal(loan, schedule(loan), money(amount), key, today),
     ).await().indefinitely()
 
     private fun service(verifier: IrSignatureVerifierPort? = ShadowFixtures.signer, maxAttempts: Int = 12) =
@@ -360,7 +360,7 @@ class RepaymentShadowTest {
         queue.stuck = Uni.createFrom().emitter<Boolean> { }.onCancellation().invoke { cancelled = true }
         val loan = loan(null)
 
-        capture.refused(capture.refusal(loan, schedule(loan), money("500.00"), "k"))
+        capture.refused(capture.refusal(loan, schedule(loan), money("500.00"), "k", today))
             .await().atMost(Duration.ofSeconds(20))
 
         assertThat(cancelled).describedAs("a cancelled insert abandons its session").isFalse()
@@ -370,6 +370,6 @@ class RepaymentShadowTest {
     fun `an amount within what is due is not captured as a refusal`() {
         val loan = loan(null)
 
-        assertThat(capture.refusal(loan, schedule(loan), money("206.00"), "k")).isNull()
+        assertThat(capture.refusal(loan, schedule(loan), money("206.00"), "k", today)).isNull()
     }
 }

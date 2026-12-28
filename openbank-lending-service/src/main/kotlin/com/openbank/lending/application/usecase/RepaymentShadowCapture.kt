@@ -16,7 +16,6 @@ import com.openbank.lending.domain.model.RepaymentExceedsDueException
 import com.openbank.lending.domain.model.RepaymentShadowInput
 import com.openbank.lending.domain.model.RepaymentSource
 import com.openbank.lending.domain.model.exactMinorUnits
-import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.productrevision.shadow.ProductShadowRecorder
@@ -26,8 +25,8 @@ import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
 import org.jboss.logging.Logger
 import java.math.BigDecimal
-import java.time.Clock
 import java.time.Duration
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -37,11 +36,7 @@ import java.util.UUID
  * input that cannot even be built is counted as `input_unknown` and the repayment goes on without it.
  */
 @ApplicationScoped
-class RepaymentShadowCapture(
-    private val queue: RepaymentShadowQueuePort,
-    private val clock: Clock,
-    meters: MeterRegistry,
-) {
+class RepaymentShadowCapture(private val queue: RepaymentShadowQueuePort, meters: MeterRegistry) {
     private val recorder = ProductShadowRecorder(meters, SHADOW_CONSUMER)
     private val log = Logger.getLogger(RepaymentShadowCapture::class.java)
 
@@ -78,8 +73,8 @@ class RepaymentShadowCapture(
         schedule: List<LoanInstallment>,
         amount: Money,
         idempotencyKey: String,
+        today: LocalDate,
     ): RepaymentShadowInput? = build(loan) {
-        val today = AccountingClock.bank(clock).today()
         val due = RepaymentAllocation.dueOn(today, schedule)
         try {
             RepaymentAllocation.allocate(amount, due, loan.allocationOrder ?: RepaymentAllocation.DEFAULT_ORDER)

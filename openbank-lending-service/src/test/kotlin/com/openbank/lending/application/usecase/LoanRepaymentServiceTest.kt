@@ -52,7 +52,8 @@ import java.util.UUID
 /** The repayment steps, their references and their recovery, over in-memory state. */
 class LoanRepaymentServiceTest {
     private class MovableClock(var now: Instant) : Clock() {
-        override fun instant(): Instant = now
+        var afterRead: Instant? = null
+        override fun instant(): Instant = now.also { afterRead?.let { next -> now = next } }
         override fun getZone(): ZoneId = ZoneOffset.UTC
         override fun withZone(zone: ZoneId): Clock = fixed(now, zone)
     }
@@ -108,7 +109,7 @@ class LoanRepaymentServiceTest {
     private val service =
         LoanRepaymentService(
             loans, installments, receipts, accrual, ledger, accounts, credit, events, provisioning, clock,
-            RepaymentShadowCapture(shadow, clock, SimpleMeterRegistry()),
+            RepaymentShadowCapture(shadow, SimpleMeterRegistry()),
         )
 
     private fun row(number: Int, opening: String, accrued: Boolean = false) = LoanInstallment(
@@ -272,6 +273,19 @@ class LoanRepaymentServiceTest {
                 it.due.principal.toPlainString()
             },
         ).containsExactly("200.00", "156.00", "156.00")
+    }
+
+    @Test
+    fun `a refusal just before midnight keeps the due amounts of the decision day`() {
+        // The third installment becomes due at midnight in Prague.
+        clock.now = Instant.parse("2026-03-31T21:59:59Z")
+        clock.afterRead = Instant.parse("2026-03-31T22:00:00Z")
+
+        assertThat(refusalOf { repay("206.01") }).isEqualTo(LoanRepaymentRefusedException.EXCEEDS_DUE)
+
+        val input = shadow.captured.single()
+        assertThat(input.businessDate).isEqualTo(LocalDate.parse("2026-03-31"))
+        assertThat(input.due.principal).isEqualByComparingTo("200.00")
     }
 
     @Test
