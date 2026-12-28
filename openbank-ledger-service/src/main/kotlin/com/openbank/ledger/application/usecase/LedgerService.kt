@@ -177,7 +177,8 @@ class LedgerService(
         val glAccounts = loadAndValidateGlAccounts(command.lines)
         // The old generic client also submits reserved keys. Check both paths before allocating
         // a number or reserving a new intent. Exact replays already returned the stored journal.
-        if (command.factoringPosting || FactoringPostingIntent.isReserved(command.idempotencyKey) ||
+        if (
+            command.factoringPosting || FactoringPostingIntent.isReserved(command.idempotencyKey) ||
             command.origin?.authenticatedSubmitter == FactoringPostingIntent.PRINCIPAL
         ) {
             command.lines.forEach { line ->
