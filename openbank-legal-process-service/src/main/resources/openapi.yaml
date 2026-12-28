@@ -738,7 +738,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/AdminElevation'}
-        "400": {description: "Missing or malformed reason, ticket, roles or access"}
+        "400": {description: "Invalid reason, ticket, roles, access or case scope"}
         "401": {description: "Authentication required"}
         "403": {description: "Flag off, not a human ADMIN, or a machine principal"}
         "409": {description: "An elevation is already open"}
@@ -935,14 +935,10 @@ components:
       type: object
       additionalProperties: false
       required: [reason, ticketRef, roles, access]
-      if:
-        required: [restricted]
-        properties: {restricted: {const: true}}
-      then:
-        required: [caseId]
-        properties: {caseId: {type: string, format: uuid}}
-      else:
-        properties: {caseId: {type: "null"}}
+      description: >-
+        For restricted access supply restricted=true and the UUID of one case as caseId.
+        For ordinary requests omit caseId. A missing, malformed or contradictory scope returns 400.
+        A restricted request always yields READ access, even if the caller asks for WRITE.
       properties:
         reason:
           type: string
