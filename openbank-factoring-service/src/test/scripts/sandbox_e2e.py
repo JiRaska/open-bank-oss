@@ -119,6 +119,7 @@ def remote_get(base, path, token_name="MACHINE_TOKEN"):
 def remote_configuration():
     names = ("LEDGER_URL", "TRANSACTION_URL", "MACHINE_TOKEN", "OPENBANK_FACTORING_LEDGER_RECEIVABLE",
              "OPENBANK_FACTORING_LEDGER_FEE_INCOME", "OPENBANK_FACTORING_LEDGER_DEPOSIT_CONTROL",
+             "OPENBANK_FACTORING_LEDGER_RESERVE_PAYABLE",
              "OPENBANK_FACTORING_LEDGER_SELLER_ACCOUNT", "OPENBANK_FACTORING_LEDGER_DEBTOR_ACCOUNT")
     missing = [name for name in names if not os.environ.get(name, "").strip()]
     if missing:
@@ -131,6 +132,8 @@ def remote_configuration():
         config[name] = str(value)
     if config["OPENBANK_FACTORING_LEDGER_SELLER_ACCOUNT"] == config["OPENBANK_FACTORING_LEDGER_DEBTOR_ACCOUNT"]:
         raise ValueError("The seller and debtor fixture accounts must differ")
+    if len({config[name] for name in names[3:7]}) != 4:
+        raise ValueError("Factoring GL accounts must be distinct")
     return config
 
 
@@ -215,7 +218,7 @@ def verify_remote_accounting(config, funding, allocation, release):
         (receivable_gl, "DEBIT", Decimal("100000"), None),
         (deposit_gl, "CREDIT", Decimal("80000"), seller),
         (fee_gl, "CREDIT", Decimal("1000"), None),
-        (deposit_gl, "CREDIT", Decimal("19000"), None),
+        (config["OPENBANK_FACTORING_LEDGER_RESERVE_PAYABLE"], "CREDIT", Decimal("19000"), None),
     ], "CREDIT", "80000", seller)
     assert allocation["amount"] == "100000.00"
     verify_posting(config, "collection", allocation["id"], allocation["journalId"], allocation["recordOnlyId"], [
@@ -223,7 +226,7 @@ def verify_remote_accounting(config, funding, allocation, release):
         (receivable_gl, "CREDIT", Decimal("100000"), None),
     ], "DEBIT", "100000", debtor)
     verify_posting(config, "reserve_release", funding["id"], release["journal"], release["recordOnly"], [
-        (deposit_gl, "DEBIT", Decimal("19000"), None),
+        (config["OPENBANK_FACTORING_LEDGER_RESERVE_PAYABLE"], "DEBIT", Decimal("19000"), None),
         (deposit_gl, "CREDIT", Decimal("19000"), seller),
     ], "CREDIT", "19000", seller)
 

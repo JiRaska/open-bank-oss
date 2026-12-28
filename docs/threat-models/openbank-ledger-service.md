@@ -1329,3 +1329,19 @@ its rego test covers that. Reads are unchanged.
 synthetic and the attributed posting route.
 
 **Rollback.** Revert the code and the setting together. Posted journals stay.
+
+## Factoring reserve and control-account reconciliation (#20341)
+
+A balanced factoring journal can still break deposit tie-out if an advance names the
+customer but a second credit on the same deposit control omits the customer dimension.
+The ledger validates every line against the loaded GL classification for factoring commands,
+reserved keys and the authenticated factoring origin. A missing customer dimension on
+a control leg fails before entry numbering and creation of a new posting intent. The
+existing check for a dimension on a non-control GL remains in force. A retained reserve
+belongs on a separate approved liability until release, outside booked customer deltas.
+
+The check applies to new factoring entries. Existing immutable journals retain their
+replay rules. Other posting producers need separate compatibility review before a global
+mandatory dimension can be introduced. Historical breaks need independent reconciliation
+and approval of any compensating entries. Never edit posted journals or reopen locked days
+to make the tie-out pass.

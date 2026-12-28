@@ -14,6 +14,7 @@ import com.openbank.ledger.application.port.`in`.JournalLineRequest
 import com.openbank.ledger.application.port.`in`.ListJournalsQuery
 import com.openbank.ledger.application.port.`in`.PostJournalCommand
 import com.openbank.ledger.application.port.`in`.ReverseJournalCommand
+import com.openbank.ledger.application.port.out.FactoringPostingIntent
 import com.openbank.ledger.application.port.out.GlAccountRepository
 import com.openbank.ledger.application.port.out.JournalRepository
 import com.openbank.ledger.application.port.out.YearCloseRepository
@@ -375,6 +376,41 @@ class LedgerServiceTest {
 
             assertThatThrownBy { runBlocking { service.postJournal(postCommand("1000.00", "EUR")) } }
                 .isInstanceOf(GlAccountValidationException::class.java)
+        }
+
+        @Test
+        fun `factoring cannot park reserve on a dimensionless deposit leg before intent reservation`() {
+            mockGlAccounts()
+            val key = "factoring:funding:${UUID.randomUUID()}"
+            val base = postCommand().copy(
+                idempotencyKey = key,
+                transactionId = UUID.nameUUIDFromBytes(key.toByteArray()),
+                synthetic = true,
+                factoringPosting = true,
+            )
+            val command = base.copy(origin = FactoringPostingIntent.origin(base.transactionId))
+            val credit = command.lines.last()
+            val split = command.copy(
+                lines = listOf(
+                    command.lines.first(),
+                    credit.copy(
+                        amount = BigDecimal("800.00"),
+                        baseAmount = BigDecimal("800.00"),
+                        subAccountId = UUID.randomUUID(),
+                    ),
+                    credit.copy(amount = BigDecimal("200.00"), baseAmount = BigDecimal("200.00")),
+                ),
+            )
+
+            listOf(split, split.copy(factoringPosting = false), split.copy(factoringPosting = false, origin = null))
+                .forEach { invalid ->
+                    assertThatThrownBy {
+                        runBlocking { service.postJournal(invalid) }
+                    }.isInstanceOf(GlAccountValidationException::class.java)
+                        .hasMessageContaining("customer sub-account")
+                }
+            coVerify(exactly = 0) { journalRepository.nextEntryNumber() }
+            coVerify(exactly = 0) { journalRepository.save(any(), any(), any()) }
         }
 
         @Test

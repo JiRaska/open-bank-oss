@@ -29,6 +29,7 @@ class FactoringAccountingSafetyTest {
         receivable = UUID.randomUUID(),
         feeIncome = UUID.randomUUID(),
         depositControl = UUID.randomUUID(),
+        reservePayable = UUID.randomUUID(),
         sellerAccount = UUID.randomUUID(),
         debtorAccount = UUID.randomUUID(),
         systemActor = UUID.randomUUID(),
@@ -300,6 +301,7 @@ class FactoringAccountingSafetyTest {
         val facility = requireNotNull(store.facility(receivable.facilityId))
         val journal = FactoringJournalFactory.journal(operation, receivable, facility, config)
         journal.lines.forEach { line ->
+            assertEquals(line.glAccountId == config.depositControl, line.subAccountId != null)
             val signed = if (line.side == "CREDIT") line.amount else line.amount.negate()
             balances.merge(accountName(line), signed, BigDecimal::add)
         }
@@ -311,7 +313,8 @@ class FactoringAccountingSafetyTest {
         line.glAccountId == config.feeIncome -> "fee"
         line.subAccountId == config.sellerAccount -> "seller"
         line.subAccountId == config.debtorAccount -> "debtor"
-        else -> "reserve"
+        line.glAccountId == config.reservePayable -> "reserve"
+        else -> error("Unclassified journal leg")
     }
 
     private fun assertLedger(seller: String, debtor: String, fee: String) {

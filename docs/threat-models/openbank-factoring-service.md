@@ -75,3 +75,20 @@ Tokens are checked for audience `openbank-factoring-service`. `application.yaml`
 ## Residual risks / non-production limits
 
 Temporal workflow changes require replay/versioning review. Signals are not atomically committed with domain rows; retries and the dispatcher provide eventual delivery instead. No real invoice verification, payout, bank-statement ingestion, sanctions/KYB integration, persistent AI proposal store, legal/accounting approval, multi-currency support or calibrated credit policy. Ledger receivable account 1200 is a sandbox proxy, not an approved factoring chart of accounts. Closed accounting dates require an explicit operator retry after the business calendar is corrected; this PoC never silently changes the accounting date. Receivables settled before this version never had their reserve released and get no backfill; their synthetic reserve stays in deposit control. A refused operation blocks its receivable until an operator resolves it; there is no cancel. Failed allocations conservatively retain their cash reservation. Sandbox CNPG is a single instance and has no claimed backup until IAM and an actual S3 object are verified. The manifests are in Git, but Argo CD does not apply them yet.
+
+## Reserve payable and seller balances (#20341)
+
+A retained reserve is a liability to the seller that has not yet been released. Crediting a
+customer deposit-control account without its customer dimension prevents reconciliation.
+Adding the seller dimension to the reserve would overstate the seller's spendable balance.
+Funding therefore credits the seller only for the advance. The held amount is credited to
+a separate CZK liability GL. A credit note, recourse and reserve release debit that GL.
+Only the actual customer delta carries a customer account and is passed to record-only.
+
+Before enabling dispatch, Accounting must approve a posting, non-deposit CZK liability
+and bind its id as `OPENBANK_FACTORING_LEDGER_RESERVE_PAYABLE`. The client rejects a missing
+or aliased GL when building a request. The chart and posting permissions remain bank-owned.
+Prior to changing this binding, reconcile pending, posted and failed operations against the
+original instruction and posting intent. Do not retry an uncertain post with new line facts.
+Keep dispatch paused under operator control during the approved migration window. A rollback
+must preserve the bank's original journal identities and control-account reconciliation.

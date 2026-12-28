@@ -175,6 +175,19 @@ class LedgerService(
 
     private suspend fun prepareJournal(command: PostJournalCommand, allocateNumber: Boolean): JournalEntry {
         val glAccounts = loadAndValidateGlAccounts(command.lines)
+        // The old generic client also submits reserved keys. Check both paths before allocating
+        // a number or reserving a new intent. Exact replays already returned the stored journal.
+        if (command.factoringPosting || FactoringPostingIntent.isReserved(command.idempotencyKey) ||
+            command.origin?.authenticatedSubmitter == FactoringPostingIntent.PRINCIPAL
+        ) {
+            command.lines.forEach { line ->
+                if (glAccounts.getValue(line.glAccountId).isDepositControl && line.subAccountId == null) {
+                    throw GlAccountValidationException(
+                        "A factoring deposit-control leg requires a customer sub-account",
+                    )
+                }
+            }
+        }
 
         val entryNumber = if (allocateNumber) journalRepository.nextEntryNumber() else null
         val journalId = UUID.randomUUID()

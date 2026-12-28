@@ -18,6 +18,7 @@ class FactoringJournalFactoryTest {
         receivable = UUID.randomUUID(),
         feeIncome = UUID.randomUUID(),
         depositControl = UUID.randomUUID(),
+        reservePayable = UUID.randomUUID(),
         sellerAccount = UUID.randomUUID(),
         debtorAccount = UUID.randomUUID(),
         systemActor = UUID.randomUUID(),
@@ -52,8 +53,19 @@ class FactoringJournalFactoryTest {
         assertEquals("OTHER", request.origin.kind)
         assertEquals(Money.czk("100000").amount, request.lines.filter { it.side == "DEBIT" }.sumOf { it.amount })
         assertEquals(Money.czk("100000").amount, request.lines.filter { it.side == "CREDIT" }.sumOf { it.amount })
+        val reserve = request.lines.single { it.glAccountId == config.reservePayable }
+        assertEquals("CREDIT", reserve.side)
+        assertEquals(Money.czk("19000").amount, reserve.amount)
+        assertEquals(null, reserve.subAccountId)
         assertEquals(config.sellerAccount, request.lines.single { it.subAccountId != null }.subAccountId)
         assertEquals(Money.czk("80000").amount, request.lines.single { it.subAccountId != null }.amount)
+    }
+
+    @Test
+    fun `reserve must be configured separately from any customer deposit or income account`() {
+        listOf(config.depositControl, config.receivable, config.feeIncome, UUID(0, 0)).forEach { invalid ->
+            org.junit.jupiter.api.assertThrows<IllegalArgumentException> { config.copy(reservePayable = invalid) }
+        }
     }
 
     @Test

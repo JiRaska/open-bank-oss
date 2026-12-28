@@ -226,6 +226,8 @@ class FactoringAccountingConfiguration @Inject constructor(
     @ConfigProperty(name = "openbank.factoring.ledger.fee-income", defaultValue = ZERO_UUID) val feeIncome: String,
     @ConfigProperty(name = "openbank.factoring.ledger.deposit-control", defaultValue = ZERO_UUID) val depositControl:
     String,
+    @ConfigProperty(name = "openbank.factoring.ledger.reserve-payable", defaultValue = ZERO_UUID) val reservePayable:
+    String,
     @ConfigProperty(name = "openbank.factoring.ledger.seller-account", defaultValue = ZERO_UUID) val sellerAccount:
     String,
     @ConfigProperty(name = "openbank.factoring.ledger.debtor-account", defaultValue = ZERO_UUID) val debtorAccount:
@@ -237,6 +239,7 @@ class FactoringAccountingConfiguration @Inject constructor(
         UUID.fromString(receivable),
         UUID.fromString(feeIncome),
         UUID.fromString(depositControl),
+        UUID.fromString(reservePayable),
         UUID.fromString(sellerAccount),
         UUID.fromString(debtorAccount),
         UUID.fromString(systemActor),
