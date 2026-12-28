@@ -93,6 +93,21 @@ retain the decision trail and revision counters, and keep the original direct wr
 Reconcile outstanding proposals against the last effective revision before restoring writes.
 If the issuer check is unavailable during rollback, disable the company projection. Retain the evidence links for audit.
 
+## Assignment review boundary (V12)
+
+A decision covers one retained document, facility, ceremony and ordered signer list. An independent
+staff policy must authorize each operation. The proposing person, their other accounts and the
+signers cannot serve as checker. Revalidate representation and the exact evidence revision before
+returning a decision. A changed party link or a withdrawal ends eligibility. The register records
+a decision for delegation only. Funding and client submission require separate controls.
+
+The JDBC integration test uses synthetic staff, case and representation data, a test-only OPA
+extension and a disposable PostgreSQL database. There is no request handler or deployed assignment
+rule in this change. Before enabling a writer, independently verify authenticated staff and case
+sources, live representation, directory freshness, database privileges, retention and audit access.
+Apply V10 first and reconcile the reserved migration sequence before deploying V12. To roll back,
+stop the writer and retain the review history and withdrawals. Never infer a grant from a missing row.
+
 ## STRIDE
 
 | Category | Threat | Control |

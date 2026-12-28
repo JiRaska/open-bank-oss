@@ -62,7 +62,7 @@ BEGIN
             RETURN NEW;
         END IF;
         IF OLD.status <> 'PROPOSED' OR NEW.status = 'PROPOSED' OR NEW.revoked_at IS NOT NULL
-            OR NEW.decided_at > clock_timestamp() THEN
+            OR NEW.decided_at > clock_timestamp() OR clock_timestamp() >= NEW.expires_at THEN
             RAISE EXCEPTION 'Closed assignment review' USING ERRCODE = '23514';
         END IF;
         IF NEW.status = 'REJECTED' THEN RETURN NEW; END IF;

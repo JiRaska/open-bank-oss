@@ -1,0 +1,242 @@
+// SPDX-License-Identifier: Apache-2.0
+package com.openbank.factoring.infrastructure.persistence
+
+import com.openbank.factoring.application.AssignmentIssuer
+import com.openbank.factoring.application.AssignmentRepresentation
+import com.openbank.factoring.application.LiveAssignmentCase
+import com.openbank.factoring.domain.model.AssignmentCase
+import com.openbank.factoring.domain.model.AssignmentDecision
+import com.openbank.factoring.domain.model.AssignmentEvidence
+import com.openbank.factoring.domain.model.AssignmentVote
+import com.openbank.factoring.infrastructure.rest.FactoringPostgresResource
+import com.openbank.libs.governance.MakerCheckerViolation
+import com.openbank.libs.governance.ProposalState
+import com.openbank.libs.governance.StaffIdentity
+import io.quarkus.test.common.QuarkusTestResource
+import io.quarkus.test.junit.QuarkusTest
+import jakarta.inject.Inject
+import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.AfterAll
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.TestInstance
+import java.sql.SQLException
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
+import java.util.UUID
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import javax.sql.DataSource
+
+@QuarkusTest
+@QuarkusTestResource(FactoringPostgresResource::class)
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class JdbcAssignmentRegisterIT {
+    @Inject
+    lateinit var dataSource: DataSource
+
+    private val maker = StaffIdentity("operator", UUID.randomUUID().toString(), true)
+    private val checker = StaffIdentity("risk", UUID.randomUUID().toString(), true)
+    private val alias = maker.copy(account = "other-desk")
+    private lateinit var policy: OpaAssignmentDeskPolicy
+    private lateinit var register: JdbcAssignmentRegister
+    private lateinit var bank: AssignmentIssuer
+    private lateinit var scope: AssignmentCase
+    private lateinit var evidence: AssignmentEvidence
+    private lateinit var id: UUID
+    private lateinit var now: Instant
+
+    @BeforeAll
+    fun openPolicy() {
+        policy = OpaAssignmentDeskPolicy(
+            mapOf(maker to "ROLE_OPERATOR", checker to "ROLE_CREDIT_RISK", alias to "ROLE_CREDIT_RISK"),
+        )
+    }
+
+    @AfterAll
+    fun closePolicy() {
+        if (::policy.isInitialized) policy.close()
+    }
+
+    @BeforeEach
+    fun arrange() {
+        id = UUID.randomUUID()
+        now = Instant.now().minusSeconds(10).truncatedTo(ChronoUnit.MICROS)
+        scope = AssignmentCase(
+            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+            1L, "a".repeat(64), UUID.randomUUID().toString().replace("-", "").repeat(2), now.plusSeconds(600),
+        )
+        evidence = AssignmentEvidence(
+            scope,
+            listOf(UUID.randomUUID(), UUID.randomUUID()),
+            UUID.randomUUID(),
+            scope.expiresAt,
+        )
+        register = JdbcAssignmentRegister(dataSource)
+        bank = AssignmentIssuer(
+            LiveAssignmentCase { ceremony -> evidence.takeIf { it.scope.ceremony == ceremony } },
+            AssignmentRepresentation { true },
+            register,
+            Clock.fixed(now, ZoneOffset.UTC),
+            policy,
+        )
+        execute(
+            "INSERT INTO factoring_facilities (id, seller_id, credit_limit, advance_rate, fee_rate, created_at) " +
+                "VALUES (?, ?, 1000, 0.8, 0.01, CURRENT_TIMESTAMP)",
+            scope.facility.toString(),
+            scope.business.toString(),
+        )
+        execute(
+            "INSERT INTO factoring_party_links " +
+                "(party_id, facility_id, evidence_id, evidence_version, verified_at, valid_until) " +
+                "VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP - INTERVAL '1 hour', CURRENT_TIMESTAMP + INTERVAL '1 hour')",
+            scope.business,
+            scope.facility.toString(),
+            scope.partyEvidence,
+            scope.evidenceVersion,
+        )
+    }
+
+    @Test
+    fun `only distinct authorized officers can issue the retained case and revocation ends it`(): Unit = runBlocking {
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { bank.propose(id, scope.ceremony, checker) }
+        }
+        assertNull(register.pending(id))
+        bank.propose(id, scope.ceremony, maker)
+        assertTrue(evidence.sameAs(checkNotNull(register.pending(id)).review.action))
+        assertNull(bank.forDelegation(scope))
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { bank.decide(id, AssignmentVote.ACCEPT, maker) }
+        }
+        assertThrows(MakerCheckerViolation::class.java) {
+            runBlocking { bank.decide(id, AssignmentVote.ACCEPT, alias) }
+        }
+        assertEquals(ProposalState.PROPOSED, register.pending(id)?.review?.state)
+        bank.decide(id, AssignmentVote.ACCEPT, checker)
+        val issued = checkNotNull(bank.forDelegation(scope))
+        assertEquals(id, issued.decisionId)
+        assertTrue(evidence.sameAs(issued.evidence))
+        assertNull(bank.forDelegation(scope.copy(document = UUID.randomUUID())))
+        execute("UPDATE factoring_assignment_reviews SET revoked_at = clock_timestamp() WHERE id = ?", id)
+        assertNull(bank.forDelegation(scope))
+    }
+
+    @Test
+    fun `changed party evidence prevents approval while allowing a final refusal`(): Unit = runBlocking {
+        bank.propose(id, scope.ceremony, maker)
+        advanceVersion()
+        val conflict = assertThrows(SQLException::class.java) {
+            runBlocking { bank.decide(id, AssignmentVote.ACCEPT, checker) }
+        }
+        assertEquals("23514", conflict.sqlState)
+        assertEquals(ProposalState.PROPOSED, register.pending(id)?.review?.state)
+        bank.decide(id, AssignmentVote.DECLINE, checker)
+        assertNull(register.pending(id))
+        assertNull(bank.forDelegation(scope))
+    }
+
+    @Test
+    fun `replacement of the attestation withdraws an executed decision`(): Unit = runBlocking {
+        bank.propose(id, scope.ceremony, maker)
+        bank.decide(id, AssignmentVote.ACCEPT, checker)
+        checkNotNull(bank.forDelegation(scope))
+        advanceVersion()
+        assertNull(bank.forDelegation(scope))
+    }
+
+    @Test
+    fun `two concurrent votes on the same pending row have one winner`() {
+        val prior = runBlocking { bank.propose(id, scope.ceremony, maker) }
+        assertFalse(register.insertIfCurrent(prior))
+        val barrier = CyclicBarrier(2)
+        val workers = Executors.newFixedThreadPool(2)
+        try {
+            val attempts = AssignmentVote.entries.map { vote ->
+                workers.submit<Boolean> {
+                    val resolution = prior.decide(vote, checker, now, evidence)
+                    barrier.await(10, TimeUnit.SECONDS)
+                    register.finishOnce(prior, resolution)
+                }
+            }
+            assertEquals(1, attempts.count { it.get(30, TimeUnit.SECONDS) })
+            assertNull(register.pending(id))
+        } finally {
+            workers.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `the database refuses stale evidence even when the application clock is behind`() {
+        val past = now.minusSeconds(5)
+        val old = AssignmentEvidence(scope, evidence.signers, evidence.delegationRevision, past)
+        val proposal = AssignmentDecision.propose(id, old, maker, now.minusSeconds(6))
+        assertThrows(SQLException::class.java) { register.insertIfCurrent(proposal) }
+        assertNull(register.pending(id))
+    }
+
+    @Test
+    fun `a pending case cannot be closed after its deadline by a delayed vote`() {
+        val deadline = dataSource.connection.use { db ->
+            db.createStatement().use { stmt ->
+                stmt.executeQuery("SELECT clock_timestamp() + INTERVAL '3 seconds'").use { rows ->
+                    check(rows.next())
+                    rows.getTimestamp(1).toInstant()
+                }
+            }
+        }
+        val short = AssignmentEvidence(scope, evidence.signers, evidence.delegationRevision, deadline)
+        val proposal = AssignmentDecision.propose(id, short, maker, now)
+        assertTrue(register.insertIfCurrent(proposal))
+        val decline = proposal.decide(AssignmentVote.DECLINE, checker, now, null)
+        dataSource.connection.use { db ->
+            val wait = "SELECT pg_sleep(GREATEST(0, EXTRACT(EPOCH FROM (? - clock_timestamp()))))"
+            db.prepareStatement(wait).use { stmt ->
+                stmt.setTimestamp(1, java.sql.Timestamp.from(deadline))
+                stmt.execute()
+            }
+        }
+        val error = assertThrows(SQLException::class.java) { register.finishOnce(proposal, decline) }
+        assertEquals("23514", error.sqlState)
+        assertEquals(ProposalState.PROPOSED, register.pending(id)?.review?.state)
+    }
+
+    @Test
+    fun `evidence with submicrosecond precision is refused before it can consume a case id`() {
+        val precise = AssignmentEvidence(
+            scope,
+            evidence.signers,
+            evidence.delegationRevision,
+            scope.expiresAt.minusNanos(1),
+        )
+        val proposal = AssignmentDecision.propose(id, precise, maker, now)
+        assertFalse(register.insertIfCurrent(proposal))
+        assertNull(register.pending(id))
+    }
+
+    private fun advanceVersion() {
+        execute(
+            "UPDATE factoring_party_links SET evidence_version = evidence_version + 1 WHERE party_id = ?",
+            scope.business,
+        )
+    }
+
+    private fun execute(sql: String, vararg parameters: Any) {
+        dataSource.connection.use { connection ->
+            connection.prepareStatement(sql).use { statement ->
+                parameters.forEachIndexed { index, value -> statement.setObject(index + 1, value) }
+                assertEquals(1, statement.executeUpdate())
+            }
+        }
+    }
+}

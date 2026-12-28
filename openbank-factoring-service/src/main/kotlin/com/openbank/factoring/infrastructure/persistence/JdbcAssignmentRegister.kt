@@ -10,6 +10,7 @@ import com.openbank.libs.governance.ProposalState
 import java.sql.PreparedStatement
 import java.sql.ResultSet
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -31,6 +32,12 @@ internal class JdbcAssignmentRegister(private val source: DataSource) : Assignme
         require(proposal.state == ProposalState.PROPOSED)
         val evidence = proposal.action
         val scope = evidence.scope
+        // A rounded deadline would no longer match the exact authority snapshot on the next read.
+        if (scope.expiresAt != scope.expiresAt.truncatedTo(ChronoUnit.MICROS) ||
+            evidence.validUntil != evidence.validUntil.truncatedTo(ChronoUnit.MICROS)
+        ) {
+            return false
+        }
         return source.connection.use { db ->
             val roster = db.createArrayOf("uuid", evidence.signers.toTypedArray())
             try {
