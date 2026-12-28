@@ -128,6 +128,41 @@ separately. Delegation-service accepts the actor header only from the authentica
 account and checks the actor's current sole mandate and human-owned SCA. The edge depends on that
 current Party mandate evidence for company acceptance.
 
+### Business factoring receivables (read only)
+
+The estimate uses the same direct-session and current-mandate checks as the list.
+An invoice ID is a single opaque route segment. The edge accepts only a complete,
+positive-advance CZK calculation or an unavailable response without amounts.
+It drops additional fields such as internal limits, risk decisions and journal IDs.
+A foreign or absent invoice gives the same empty 404. The mobile app must label
+this read as illustrative, with no promise of eligibility or approval.
+
+The customer app calls `GET /customer/v1/business/factoring/receivables` with a
+customer token, one `X-Acting-For` business profile and a page offset. The edge
+checks the direct first-party session, verifies the human's surviving party and
+requires a different active company or sole trader from a fresh mandate list.
+A profile switch, an old positive cache entry or a displayed capability grants no
+product rights. The `customer.business.factoring.read` OPA restriction rejects
+delegated, foreign-client, non-customer and machine sessions. A separate
+actor-and-business factoring entitlement is mandatory even after OPA allows a
+session. No product entitlement provider is installed, so this route refuses reads.
+
+The edge builds the two downstream identity headers from the verified context.
+It forwards neither caller-provided identity headers nor a seller, buyer, facility
+or debtor filter. The service must independently authorize the mandate and
+facility. The edge returns only invoice ID and number, due date, original and
+funded amounts, currency and an explicitly listed customer status. Invalid pages,
+unrecognized statuses and upstream diagnostics cannot be returned as customer data.
+The cache directive prevents storing a successful page across profile changes.
+
+Before enabling the read, verify both product authorities, the edge service token's
+audience and the internal policy against real fixtures. A stale mandate or a wrong
+facility binding can disclose a seller's invoices. Check profile revocation, crossed
+ownership, staff tokens and a forged service identity before rollout.
+Evidence: `CustomerFactoringResourceTest`, `CustomerFactoringRoutingIT` and
+`customer_edge_rest_ext_test.rego`. See the [factoring threat model](openbank-factoring-service.md)
+for the database boundary.
+
 ## 4. Open Risks (pre-GA gate)
 
 | Risk | Severity | Owner | Target |
@@ -570,6 +605,17 @@ customer is in enforcement, so responses are only ever about the authenticated d
 filing of a §304c request is out of scope: account-service intake is staff-only and human-only by
 design (court notice, maker-checker), and the edge has no customer step-up write into it yet.
 
+## Restrictions on accounts, cards and shared access
+
+- **Disclosure.** Account, card and delegation answers pass one view before they leave the edge. A reason is
+  shown only when it is listed: the customer's own action or a plain lifecycle state. Any other value,
+  including one added upstream later, gets the same fixed answer. The status and what the account or card
+  allows are unchanged, and a body that cannot be read is not forwarded.
+- **Staff and audit.** They read the owning service, which keeps the original values.
+- **Free text.** Only the two fixed texts recorded for a revocation are listed; other free text is left out.
+  A grant answer does not say who recorded a revocation text.
+- **Evidence:** `CustomerRestrictionViewTest`.
+
 ## Customer-requested review of an automated lending decline
 
 - **Identity.** The edge admits the authenticated customer role and takes the applicant from the token.
@@ -588,6 +634,20 @@ design (court notice, maker-checker), and the edge has no customer step-up write
   customer role, not scopes, and the customers realm issues no lending write scope.
 - **Condition for the app.** The app must not offer this review until a customer can attach a statement
   that the reviewer sees (#19273). Until then the review rests on the data the engine already had.
+
+## Payment answers shown to the customer
+
+- **Disclosure.** Domestic, SEPA, SEPA Instant and SWIFT answers pass one view before they leave the edge. A
+  reject reason is shown only when it is listed as one the customer can act on; every other value, including
+  one a rail adds later, reads `DECLINED`. Details and processing fields, among them the submission and update
+  times and the revision, are left out, and a body that is not a JSON object or array is not forwarded.
+- **Refused requests.** A 4xx keeps its field-level validation details. An error text that names an unlisted
+  reason or a control is replaced as a whole.
+- **Company approvals.** A signer sees that a payment was not carried out, not the rail's error text: in the
+  approval list, its detail, the answer to the last signature, and the notification, which names no reason.
+- **Staff and audit.** They read the rail and the approval record, which keep the original values.
+- **Evidence:** `CustomerPaymentViewTest`; for the notification `ApprovalNotificationConsumerTest` and
+  `ApprovalCopyTest` in notification-service.
 
 ## Payee verification bound into SEPA authentication (#15759, ADR-0171)
 
@@ -629,3 +689,16 @@ Behind `openbank.edge.payee-verification.enforce`, off by default.
 - **Not a security control.** The app compares and decides. A modified app, or one that cannot reach the
   route, continues. The edge does not refuse unsupported versions, so a vulnerable old version must not
   be considered shut out by raising the minimum.
+
+## Held company payment to a payment-session payee
+
+- **Tampering.** The payer sees and signs a masked account. The edge resolves the account
+  from the session it created, freezes the full account and marks the request
+  `creditorFromPaymentSession`. The client cannot set the mark. Co-signers see the full account.
+- **Information disclosure.** sca-service states what a challenge signed (`linking`: amount, currency,
+  creditor account, request id, payload hash), and the edge passes it on to the challenge's person on three
+  routes. `POST /sca/challenges` puts the authenticated person into the challenge.
+  `GET /sca/challenges/{id}` answers only the owner. For `POST /sca/challenges/{id}/decision` the control
+  is in sca-service: the device must belong to the challenge's person and its signature must verify; the
+  edge does not compare the caller. For a payment-session payee `linking` holds the mask that was
+  signed, not the full account. This edge goes live before sca-service returns `linking`.

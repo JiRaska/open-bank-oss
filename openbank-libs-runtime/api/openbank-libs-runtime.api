@@ -664,6 +664,17 @@ public final class com/openbank/libs/authz/PolicyDeniedException : jakarta/ws/rs
 	public final fun getReason ()Ljava/lang/String;
 }
 
+public final class com/openbank/libs/authz/RemoteAdminElevation {
+	public static final field INSTANCE Lcom/openbank/libs/authz/RemoteAdminElevation;
+	public static final field ROLE_ADMIN Ljava/lang/String;
+	public static final field VERIFIED_ATTRIBUTE Ljava/lang/String;
+	public final fun elevate (Lio/quarkus/security/identity/SecurityIdentity;Lcom/openbank/libs/authz/VerifiedAdminElevation;Ljava/time/Instant;)Lio/quarkus/security/identity/SecurityIdentity;
+	public final fun eligible (ZLio/quarkus/security/identity/SecurityIdentity;)Z
+	public final fun getELEVATABLE_ROLES ()Ljava/util/Set;
+	public final fun subject (Lio/quarkus/security/identity/SecurityIdentity;)Ljava/lang/String;
+	public final fun verified (Lio/quarkus/security/identity/SecurityIdentity;)Lcom/openbank/libs/authz/VerifiedAdminElevation;
+}
+
 public final class com/openbank/libs/authz/ServiceAccountIdentity {
 	public static final field INSTANCE Lcom/openbank/libs/authz/ServiceAccountIdentity;
 	public static final field PRINCIPAL_PREFIX Ljava/lang/String;
@@ -677,6 +688,25 @@ public final class com/openbank/libs/authz/ServiceAccountIdentity {
 	public final fun verifiedClientId (Lio/quarkus/security/identity/SecurityIdentity;)Ljava/lang/String;
 	public final fun verifiedClientId (Ljava/security/Principal;)Ljava/lang/String;
 	public final fun verifiedPrincipalName (Lio/quarkus/security/identity/SecurityIdentity;)Ljava/lang/String;
+}
+
+public final class com/openbank/libs/authz/VerifiedAdminElevation {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/time/Instant;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/util/List;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun component5 ()Ljava/time/Instant;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/time/Instant;)Lcom/openbank/libs/authz/VerifiedAdminElevation;
+	public static synthetic fun copy$default (Lcom/openbank/libs/authz/VerifiedAdminElevation;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Ljava/time/Instant;ILjava/lang/Object;)Lcom/openbank/libs/authz/VerifiedAdminElevation;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAccess ()Ljava/lang/String;
+	public final fun getExpiresAt ()Ljava/time/Instant;
+	public final fun getId ()Ljava/lang/String;
+	public final fun getRoles ()Ljava/util/List;
+	public final fun getSubject ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/openbank/libs/close/AccountingDayClosed {

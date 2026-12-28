@@ -53,7 +53,18 @@ interface EnrolmentRepository {
     /** Enrolment counts for every campaign in one query (issue #3296). */
     suspend fun countAllByCampaign(): List<CampaignEnrolmentCount>
     suspend fun listByParty(partyId: UUID): List<Enrolment>
-    suspend fun save(enrolment: Enrolment): Enrolment
+
+    /** Stores a new enrolment. False, and nothing is stored, when the party has been erased. */
+    suspend fun enrol(enrolment: Enrolment): Boolean
+
+    /**
+     * Stores the progress or the end of an ACTIVE enrolment. False, and nothing changes, when the stored one
+     * is no longer ACTIVE: a step that read it earlier must not undo a termination.
+     */
+    suspend fun update(enrolment: Enrolment): Boolean
+
+    /** For skipping a party early; [enrol] is what refuses one that is erased at the same moment. */
+    suspend fun isErased(partyId: UUID): Boolean
 }
 
 /** One independently measured cohort of a campaign holdout experiment. */
@@ -174,9 +185,20 @@ data class CampaignInteractionAttribution(
 
 @Suppress("TooManyFunctions") // One aggregate port; see PanacheSendLogRepository's matching rationale.
 interface SendLogRepository {
-    /** Reserve a campaign-owned send id before publishing so an early shared-topic outcome is identifiable. */
-    suspend fun reserveHandoff(sendId: UUID, campaignId: UUID, partyId: UUID, stepOrder: Int, channel: Channel)
+    /**
+     * Reserve a campaign-owned send id before publishing so an early shared-topic outcome is identifiable.
+     * A banner has no such outcome and stores nothing, but it has to ask as well.
+     * False means that the party is erased: nothing was reserved and nothing may be sent or placed.
+     */
+    suspend fun reserveHandoff(
+        sendId: UUID,
+        campaignId: UUID,
+        partyId: UUID,
+        stepOrder: Int,
+        channel: Channel,
+    ): Boolean
 
+    /** A new row for an erased party is written only when the send was reserved before the erasure. */
     suspend fun record(send: SendRecord)
 
     /** A completed logical delivery step must not hand off again when Temporal retries its activity. */

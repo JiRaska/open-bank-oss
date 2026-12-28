@@ -1,0 +1,101 @@
+# SPDX-License-Identifier: Apache-2.0
+# SwiftScreeningHoldWaiting, SwiftScreeningHoldNotClearable, SwiftScreeningCaseNotOpened and their absence companion (#15724).
+rule_files:
+  - payments-openbank-swift-unsettled-alerts.yaml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    name: "nothing held is silent, also when VALIDATED messages without a recorded hold exist"
+    input_series:
+      - series: 'openbank_swift_screening_oldest_age_seconds{state="held", pod="a"}'
+        values: '0x300'
+      - series: 'openbank_swift_screening_oldest_age_seconds{state="not-clearable", pod="a"}'
+        values: '0x300'
+      - series: 'openbank_swift_screening_oldest_age_seconds{state="case-pending", pod="a"}'
+        values: '0x300'
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="swift-screening-age", pod="a"}'
+        values: '10x300'
+    alert_rule_test:
+      - {eval_time: 290m, alertname: SwiftScreeningHoldWaiting, exp_alerts: []}
+      - {eval_time: 290m, alertname: SwiftScreeningHoldNotClearable, exp_alerts: []}
+      - {eval_time: 290m, alertname: SwiftScreeningCaseNotOpened, exp_alerts: []}
+      - {eval_time: 290m, alertname: SwiftScreeningMetricsAbsent, exp_alerts: []}
+  - interval: 1m
+    name: "an undecided hold warns after two hours, once for two pods"
+    input_series:
+      - series: 'openbank_swift_screening_oldest_age_seconds{state="held", pod="a"}'
+        values: '0+60x300'
+      - series: 'openbank_swift_screening_oldest_age_seconds{state="held", pod="b"}'
+        values: '0+60x300'
+    alert_rule_test:
+      - {eval_time: 120m, alertname: SwiftScreeningHoldWaiting, exp_alerts: []}
+      - eval_time: 150m
+        alertname: SwiftScreeningHoldWaiting
+        exp_alerts:
+          - exp_labels: {severity: warning, service: swift-service, state: held}
+            exp_annotations:
+              absence: "covered-by:SwiftScreeningMetricsAbsent"
+              subject_period: 30s
+              summary: "An MT103 held by sanctions screening waits for a decision"
+              description: "The oldest hold is 2h 26m 0s old. The message stays VALIDATED and unsent. Two compliance analysts must decide its case: CLEARED sends it through every check again, BLOCKED rejects it. If there is no case, SwiftScreeningCaseNotOpened reports that. If it cannot be decided, check the person_id and amr claims, section 'Before the first decision' of the runbook. If the case is decided, check the consumer of the decisions and its dead letter topic."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-swift-service/src/main/resources/docs/05-operations.en.md#mt103-stopped-by-sanctions-screening"
+  - interval: 1m
+    name: "a hold that cannot be cleared warns within minutes"
+    input_series:
+      - series: 'openbank_swift_screening_oldest_age_seconds{state="not-clearable", pod="a"}'
+        values: '0x10 0+60x60'
+    alert_rule_test:
+      - {eval_time: 14m, alertname: SwiftScreeningHoldNotClearable, exp_alerts: []}
+      - eval_time: 41m
+        alertname: SwiftScreeningHoldNotClearable
+        exp_alerts:
+          - exp_labels: {severity: warning, service: swift-service, state: not-clearable}
+            exp_annotations:
+              absence: "covered-by:SwiftScreeningMetricsAbsent"
+              subject_period: 30s
+              summary: "An MT103 is held by a sanctions match that nobody can clear"
+              description: "The list entries of one name are not confirmed as complete, or cannot be shown completely, so nobody can clear the case. The message has waited 26m 0s, stays VALIDATED and is unsent. A decision CLEARED only has the names screened again and opens a new case if the answer is the same. Otherwise compliance blocks it, or an operator rejects it."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-swift-service/src/main/resources/docs/05-operations.en.md#mt103-stopped-by-sanctions-screening"
+  - interval: 1m
+    name: "a case that stays unopened warns, one that opened at a retry does not"
+    input_series:
+      - series: 'openbank_swift_screening_oldest_age_seconds{state="case-pending", pod="a"}'
+        values: '0+60x5 0x20 0+60x40'
+    alert_rule_test:
+      - {eval_time: 20m, alertname: SwiftScreeningCaseNotOpened, exp_alerts: []}
+      - eval_time: 56m
+        alertname: SwiftScreeningCaseNotOpened
+        exp_alerts:
+          - exp_labels: {severity: warning, service: swift-service, state: case-pending}
+            exp_annotations:
+              absence: "covered-by:SwiftScreeningMetricsAbsent"
+              subject_period: 30s
+              summary: "The compliance case of an MT103 stopped by screening is not open"
+              description: "No case has been reported for 25m 0s. swift-service keeps trying, but compliance may not know about the stop. A held message waits unsent, a rejected one is final. For a held message check the held-payment intake of aml-service (AML_PAYMENT_HELD_CONSUMER_ENABLED), its dead letter topic, and the consumer of openbank.aml.events here. For a rejected one check aml-service and the network path to it."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-swift-service/src/main/resources/docs/05-operations.en.md#mt103-stopped-by-sanctions-screening"
+  - interval: 1m
+    name: "one lost gauge is reported while the sweep is alive"
+    input_series:
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="swift-screening-age", pod="a"}'
+        values: '10x60'
+      - series: 'openbank_swift_screening_oldest_age_seconds{state="held", pod="a"}'
+        values: '0x60'
+      - series: 'openbank_swift_screening_oldest_age_seconds{state="not-clearable", pod="a"}'
+        values: '0x60'
+    alert_rule_test:
+      - {eval_time: 10m, alertname: SwiftScreeningMetricsAbsent, exp_alerts: []}
+      - eval_time: 20m
+        alertname: SwiftScreeningMetricsAbsent
+        exp_alerts:
+          - exp_labels: {severity: warning, service: swift-service, state: case-pending}
+            exp_annotations:
+              summary: "The age of screening holds on MT103 is not measured"
+              description: "swift-service reports the liveness of the screening age sweep but not all of its age gauges, so the alerts on held messages and missing cases cannot fire. Compare the metric name and labels of the gauge bean with the alerts."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-swift-service/src/main/resources/docs/05-operations.en.md#mt103-stopped-by-sanctions-screening"
+  - interval: 1m
+    name: "nothing is reported without the liveness series of the sweep"
+    input_series:
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="swift-booking-age", pod="a"}'
+        values: '10x60'
+    alert_rule_test:
+      - {eval_time: 50m, alertname: SwiftScreeningMetricsAbsent, exp_alerts: []}

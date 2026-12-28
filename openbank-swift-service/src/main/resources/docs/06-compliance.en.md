@@ -73,6 +73,10 @@ sequenceDiagram
   Swift->>AML: event (screens) via Kafka
   Swift-->>GW: dispatch (SENT)
   GW->>Swift: POST /{id}/ack  → ACKNOWLEDGED
+  alt held by screening
+    Swift->>AML: PAYMENT_HELD (Kafka), opens the case
+    AML-->>Swift: decided by two analysts, CLEARED (every check again) / BLOCKED (REJECTED)
+  end
   alt rejected
     GW->>Swift: POST /{id}/reject {reason} → REJECTED
   end
@@ -91,6 +95,7 @@ Residual risks: message-level authenticity (signing) is the dominant control; MT
 
 - OPA sidecar PDP produced by `AuthzProducer` (`OpaSidecarPolicyDecisionPoint`).
 - `@Authorize(action = "swift.acknowledge", resource = "#id")` guards the ack action.
+- `swift.dispatch-resolution.propose` / `.decide` are granted to `ROLE_OPERATOR` and `ROLE_ADMIN` and never to a machine. Four eyes is enforced in the service and by a table constraint, and the service also refuses the creator of the message as the decider, both also while the policy is advisory.
 - **Advisory by default** (`authz.enforce=false` / `AUTHZ_ENFORCE`); flip to enforce when policy is settled.
 - Keycloak OIDC (client `openbank-services`) authenticates callers.
 
