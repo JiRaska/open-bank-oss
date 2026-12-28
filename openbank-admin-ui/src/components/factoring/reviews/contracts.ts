@@ -12,7 +12,7 @@ export const reviewSchema = z.object({
   id: z.uuid(),
   debtorIco: z.string().regex(/^\d{8}$/),
   proposedLimit: limit,
-  used: limit,
+  used: z.literal('0.00').or(limit),
   baselineLimit: limit.nullable(),
   baselineVersion: z.number().int().nonnegative(),
   proposedAt: instant,

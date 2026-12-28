@@ -104,6 +104,59 @@ describe('buyer limit reviews', () => {
     expect(posts).toHaveLength(0)
   })
 
+  it('recognises a 202 proposal without a prior limit or exposure', async () => {
+    permissions.add('factoring:operate')
+    pending = []
+    const first = { ...proposal, debtorIco: '00123457', used: '0.00', baselineLimit: null, baselineVersion: 0, canDecide: false }
+    answers = [Response.json(first, { status: 202 })]
+    show()
+    click(/^Propose limit$/)
+    input(/Buyer ICO/, first.debtorIco)
+    input(/Proposed limit/, first.proposedLimit)
+    confirm()
+    pending = [first]
+    click(/^Submit proposal$/)
+    await screen.findByText(/The proposal awaits a second/)
+    await screen.findByText('Awaiting another reviewer')
+    expect(posts).toHaveLength(1)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('keeps both reviews visible and accepts a decision with no exposure', async () => {
+    permissions.add('factoring:approve')
+    const unused = { ...proposal, id: '00000000-0000-4000-8000-000000000002', debtorIco: '00123457', used: '0.00' }
+    pending = [proposal, unused]
+    answers = [Response.json({ ...unused, status: 'APPROVED', canDecide: false })]
+    show()
+    const review = await screen.findByRole('button', { name: /Review proposal for ICO 00123457/ })
+    expect(screen.getAllByRole('button', { name: /Review proposal for ICO/ })).toHaveLength(2)
+    fireEvent.click(review)
+    fireEvent.click(screen.getByRole('radio', { name: /Approve and/ }))
+    input(/Decision reason/, 'No current exposure')
+    confirm()
+    pending = [proposal]
+    click(/^Approve limit$/)
+    await screen.findByText('The proposal was approved.')
+    expect(posts.map(post => post.path)).toEqual([`debtor-limit-reviews/${unused.id}/decision`])
+  })
+
+  it.each(['-0.01', '00.00', '0.0', '0.000', null])('refuses malformed exposure %s even alongside a valid proposal', async used => {
+    permissions.add('factoring:approve')
+    pending = [proposal, { ...proposal, id: '00000000-0000-4000-8000-000000000002', used }]
+    show()
+    await screen.findByRole('button', { name: 'Try again' })
+    expect(screen.queryByRole('button', { name: /Review proposal/ })).toBeNull()
+    expect(posts).toHaveLength(0)
+  })
+
+  it.each(['proposedLimit', 'baselineLimit'])('still rejects a zero %s', async field => {
+    permissions.add('factoring:approve')
+    pending = [{ ...proposal, [field]: '0.00' }]
+    show()
+    await screen.findByRole('button', { name: 'Try again' })
+    expect(screen.queryByRole('button', { name: /Review proposal/ })).toBeNull()
+  })
+
   it('requires both approval permission and server eligibility even for a dual-role user', async () => {
     permissions.add('factoring:operate')
     permissions.add('factoring:approve')
