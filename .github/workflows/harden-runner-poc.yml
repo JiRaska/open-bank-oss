@@ -1,13 +1,38 @@
-name: Harden Runner egress block
+name: Harden Runner Gradle comparison
 on:
   push:
     branches: [ci/harden-runner-poc-2729a7c]
 permissions:
   contents: read
 jobs:
-  gradle:
+  baseline:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [ledger-service, notification-service, product-catalog]
+        trial: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: '25'
+          distribution: temurin
+      - name: Gradle build
+        env:
+          pact_do_not_track: 'true'
+        run: time ./gradlew :openbank-${{ matrix.service }}:build --no-daemon --console=plain
+  block:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [ledger-service, notification-service, product-catalog]
+        trial: [1, 2, 3]
     steps:
       - name: Harden runner
         uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
@@ -33,35 +58,7 @@ jobs:
       - name: Gradle build
         env:
           pact_do_not_track: 'true'
-        run: time ./gradlew :openbank-fx-service:build --no-daemon --console=plain
-      - name: Confirm off-list traffic is blocked
-        run: |
-          if curl -sS --max-time 8 -o /dev/null https://example.com/; then
-            echo "::error::Off-list connection succeeded"
-            exit 1
-          fi
-  npm:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Harden runner
-        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
-        with:
-          egress-policy: block
-          allowed-endpoints: >-
-            registry.npmjs.org:443
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '26'
-          package-manager-cache: false
-      - name: npm ci
-        env:
-          SCARF_ANALYTICS: 'false'
-        working-directory: openbank-admin-ui
-        run: time npm ci
+        run: time ./gradlew :openbank-${{ matrix.service }}:build --no-daemon --console=plain
       - name: Confirm off-list traffic is blocked
         run: |
           if curl -sS --max-time 8 -o /dev/null https://example.com/; then
