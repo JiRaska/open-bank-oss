@@ -1,4 +1,4 @@
-name: Harden Runner PoC
+name: Harden Runner build audit
 on:
   push:
     branches: [ci/harden-runner-poc-2729a7c]
@@ -7,53 +7,63 @@ permissions:
 jobs:
   baseline:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        workload: [gradle, npm]
+        trial: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Validate Gradle wrappers
-        uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-      - name: Test outbound policy
-        run: |
-          curl -fsS --max-time 10 -o /dev/null https://api.github.com/zen
-          curl -fsS --max-time 10 -o /dev/null https://example.com/
-          echo "example.com reachable"
-  wrapper:
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: matrix.workload == 'gradle'
+        with:
+          java-version: '25'
+          distribution: temurin
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.workload == 'npm'
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Gradle build
+        if: matrix.workload == 'gradle'
+        run: time ./gradlew :openbank-fx-service:build --no-daemon --console=plain
+      - name: npm ci
+        if: matrix.workload == 'npm'
+        working-directory: openbank-admin-ui
+        run: time npm ci
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        policy: [audit, block]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+        workload: [gradle, npm]
+        trial: [1, 2, 3]
     steps:
       - name: Harden runner
         uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
-          egress-policy: ${{ matrix.policy }}
-          allowed-endpoints: >-
-            github.com:443
-            api.github.com:443
-            codeload.github.com:443
-            objects.githubusercontent.com:443
-            raw.githubusercontent.com:443
-            services.gradle.org:443
-            downloads.gradle.org:443
+          egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Validate Gradle wrappers
-        uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-      - name: Test outbound policy
-        if: always()
-        env:
-          POLICY: ${{ matrix.policy }}
-        run: |
-          curl -fsS --max-time 10 -o /dev/null https://api.github.com/zen
-          if curl -fsS --max-time 10 -o /dev/null https://example.com/; then
-            echo "example.com reachable"
-            test "$POLICY" != block
-          else
-            echo "example.com unreachable"
-            test "$POLICY" = block
-          fi
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: matrix.workload == 'gradle'
+        with:
+          java-version: '25'
+          distribution: temurin
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.workload == 'npm'
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Gradle build
+        if: matrix.workload == 'gradle'
+        run: time ./gradlew :openbank-fx-service:build --no-daemon --console=plain
+      - name: npm ci
+        if: matrix.workload == 'npm'
+        working-directory: openbank-admin-ui
+        run: time npm ci
