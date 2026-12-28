@@ -92,7 +92,7 @@ data "aws_iam_policy_document" "prowler" {
       "s3:GetBucketLocation", "s3:GetBucketPublicAccessBlock", "s3:GetBucketPolicy",
       "s3:GetEncryptionConfiguration", "s3:GetBucketAcl", "s3:GetBucketOwnershipControls",
     ]
-    resources = [aws_s3_bucket.db_backups.arn]
+    resources = [aws_s3_bucket.db_backups.arn, aws_s3_bucket.prowler_reports.arn]
   }
   statement {
     actions   = ["s3:PutObject"]
@@ -166,12 +166,44 @@ resource "kubectl_manifest" "prowler_binding" {
   depends_on = [kubectl_manifest.prowler_account, kubectl_manifest.prowler_role]
 }
 
+locals {
+  prowler_platform_namespaces = setsubtract(
+    toset(jsondecode(file("${path.module}/posture-namespaces.json"))),
+    toset(["ledger"]),
+  )
+}
+
+resource "kubectl_manifest" "prowler_platform_role" {
+  for_each = local.prowler_platform_namespaces
+  yaml_body = yamlencode({
+    apiVersion = "rbac.authorization.k8s.io/v1"
+    kind       = "Role"
+    metadata   = { name = local.prowler_name, namespace = each.key }
+    rules      = [{ apiGroups = [""], resources = ["pods"], verbs = ["get", "list"] }]
+  })
+}
+
+resource "kubectl_manifest" "prowler_platform_binding" {
+  for_each = local.prowler_platform_namespaces
+  yaml_body = yamlencode({
+    apiVersion = "rbac.authorization.k8s.io/v1"
+    kind       = "RoleBinding"
+    metadata   = { name = local.prowler_name, namespace = each.key }
+    roleRef    = { apiGroup = "rbac.authorization.k8s.io", kind = "Role", name = local.prowler_name }
+    subjects   = [{ kind = "ServiceAccount", name = local.prowler_name, namespace = local.prowler_namespace }]
+  })
+  depends_on = [kubectl_manifest.prowler_account, kubectl_manifest.prowler_platform_role]
+}
+
 resource "kubectl_manifest" "prowler_script" {
   yaml_body = yamlencode({
     apiVersion = "v1"
     kind       = "ConfigMap"
     metadata   = { name = local.prowler_name, namespace = local.prowler_namespace }
-    data       = { "prowler.py" = file("${path.module}/prowler.py") }
+    data = {
+      "prowler.py"              = file("${path.module}/prowler.py")
+      "posture-namespaces.json" = file("${path.module}/posture-namespaces.json")
+    }
   })
   depends_on = [kubectl_manifest.prowler_namespace]
 }
@@ -191,7 +223,7 @@ resource "kubectl_manifest" "prowler_cron" {
       jobTemplate = {
         spec = {
           backoffLimit          = 1
-          activeDeadlineSeconds = 600
+          activeDeadlineSeconds = 1800
           template = {
             metadata = { labels = { "app.kubernetes.io/name" = local.prowler_name } }
             spec = {
@@ -208,6 +240,7 @@ resource "kubectl_manifest" "prowler_cron" {
                   { name = "AWS_EC2_METADATA_DISABLED", value = "true" },
                   { name = "AWS_REGION", value = local.region },
                   { name = "REPORT_BUCKET", value = aws_s3_bucket.prowler_reports.id },
+                  { name = "REPORT_BUCKET_ARN", value = aws_s3_bucket.prowler_reports.arn },
                   { name = "CLUSTER_ARN", value = data.aws_eks_cluster.prowler.arn },
                   { name = "BACKUP_BUCKET_ARN", value = aws_s3_bucket.db_backups.arn },
                 ]
@@ -222,6 +255,7 @@ resource "kubectl_manifest" "prowler_cron" {
     }
   })
   depends_on = [
+    kubectl_manifest.prowler_platform_binding,
     aws_eks_pod_identity_association.prowler, aws_iam_role_policy.prowler, aws_s3_bucket_public_access_block.prowler_reports,
     aws_s3_bucket_server_side_encryption_configuration.prowler_reports, aws_s3_bucket_policy.prowler_reports,
     kubectl_manifest.prowler_binding, kubectl_manifest.prowler_script, kubectl_manifest.prowler_ingress_deny,

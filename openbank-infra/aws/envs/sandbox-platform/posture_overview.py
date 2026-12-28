@@ -27,17 +27,40 @@ SEVERITY_ORDER = {"critical": 0, "high": 1}
 # close it. A check with a narrower target than the reviewed one needs its own "daily." id: a pass
 # in one namespace must not close a cluster-wide finding.
 CHECKS = {
-    ("aws", "eks_cluster_not_publicly_accessible"):
-        ("aws.eks.public_ipv4", "high", "EKS public endpoint permits all IPv4"),
-    ("aws", "eks_control_plane_logging_all_types_enabled"):
+    ("aws-eks-cluster", "eks_cluster_not_publicly_accessible"):
+        ("daily.aws.eks.public_endpoint", "high", "EKS public endpoint enabled"),
+    ("aws-eks-cluster", "eks_control_plane_logging_all_types_enabled"):
         ("aws.eks.logging", "medium", "EKS control-plane log coverage"),
-    ("aws", "s3_bucket_level_public_access_block"):
+    ("aws-backup-bucket", "s3_bucket_level_public_access_block"):
         ("daily.aws.s3.backup_public_access_block", "high", "Backup bucket public access block"),
-    ("aws", "s3_bucket_default_encryption"):
+    ("aws-backup-bucket", "s3_bucket_default_encryption"):
         ("daily.aws.s3.backup_default_encryption", "medium", "Backup bucket default encryption"),
+    ("aws-evidence-bucket", "s3_bucket_level_public_access_block"):
+        ("daily.aws.s3.evidence_public_access_block", "high", "Evidence bucket public access block"),
+    ("aws-evidence-bucket", "s3_bucket_default_encryption"):
+        ("daily.aws.s3.evidence_default_encryption", "medium", "Evidence bucket default encryption"),
     ("kubernetes", "core_minimize_privileged_containers"):
         ("daily.kubernetes.ledger_privileged_containers", "high", "Privileged containers in the ledger namespace"),
 }
+
+# Display scopes are intentionally coarse. Resource identifiers stay in private scan evidence.
+SCOPES = {
+    "daily.aws.eks.public_endpoint": "eks-cluster",
+    "aws.eks.logging": "eks-cluster",
+    "daily.aws.s3.backup_public_access_block": "backup-bucket",
+    "daily.aws.s3.backup_default_encryption": "backup-bucket",
+    "daily.aws.s3.evidence_public_access_block": "evidence-bucket",
+    "daily.aws.s3.evidence_default_encryption": "evidence-bucket",
+    "daily.kubernetes.ledger_privileged_containers": "ledger-pods",
+}
+
+for namespace in json.loads(Path(__file__).with_name("posture-namespaces.json").read_text()):
+    if namespace != "ledger":
+        finding_id = f"daily.kubernetes.{namespace}_privileged_containers"
+        CHECKS[(f"kubernetes-{namespace}", "core_minimize_privileged_containers")] = (
+            finding_id, "high", f"Privileged containers in the {namespace} namespace",
+        )
+        SCOPES[finding_id] = f"namespace:{namespace}"
 
 
 def measured(summary):
@@ -109,6 +132,10 @@ def project(results, finished, reviewed, digest, previous=None):
         "active": len(active), "findings": new, "activeFindings": active,
         # The scan cannot derive these. The console shows them with the date of the review.
         "unverified": reviewed["unverified"], "cis": reviewed["cis"], "fixes": reviewed["fixes"],
+        "coverage": [
+            {"check": check, "scope": SCOPES[CHECKS[provider, check][0]], "passed": passed, "failed": failed}
+            for (provider, check), (passed, failed) in results.items()
+        ],
         "review": {"run": reviewed["run"], "finished": reviewed["finished"], "sha256": digest,
                    "carried": len(carried), "measuredChecks": len(results)},
     }

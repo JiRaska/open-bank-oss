@@ -20,6 +20,24 @@ apart from one that failed silently, and the scan fails closed. The namespace ha
 default-deny ingress NetworkPolicy and enforces the restricted Pod Security level. Prowler findings and scanner errors are evidence even when the Job succeeds
 or fails respectively. GitHub artifacts and job summaries carry no scan results.
 
+## Scan scope and rollout verification
+
+The AWS profile runs against the sandbox EKS cluster, database backup bucket and evidence bucket.
+Each target gets a separate check result. The Kubernetes profile checks pod privileges in the
+namespaces declared in `posture-namespaces.json`. This includes the namespaces hosting Keycloak,
+OpenBao, Kafka, Temporal, Argo CD, Kyverno and observability. The scanner can read pods in those
+namespaces. The checks measure pod configuration and the AWS controls shown in the report.
+
+After the platform apply, confirm that every configured namespace exists and that the scanner
+service account can list pods in each. Start one scan job from the deployed CronJob and wait for
+completion before starting the overview job. Open Private reports and verify the scan date, all
+eight namespace scopes and the AWS results for both S3 buckets and EKS. The first new overview
+requires a complete scan with the new target keys. The previous report remains available until
+that scan is published.
+
+For rollout rollback, revert the scan and projector together so both use the same summary keys.
+The reviewed overview and its compliance matrix remain available through both versions.
+
 ## Daily overview in the admin console
 
 The console page `/tools/posture-reports` reads one Secret with two documents. It shows the daily one

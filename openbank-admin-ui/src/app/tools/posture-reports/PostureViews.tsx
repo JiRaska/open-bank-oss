@@ -75,6 +75,8 @@ export function PostureOverview({ snapshot }: { snapshot: PostureSnapshot | null
       actions={<nav className={styles.actions} aria-label={t('Detail reportů', 'Report details')}>
         <Link className="btn btn-secondary btn-sm" href={`${BASE}/findings`}>{t('Všechny aktivní nálezy', 'All active findings')}</Link>
         <Link className="btn btn-secondary btn-sm" href={`${BASE}/matrix`}>{t('Úplná compliance matice', 'Full compliance matrix')}</Link>
+        <Link className="btn btn-secondary btn-sm" href="/security/vulnerabilities">{t('Zranitelnosti běžících workloadů', 'Runtime workload vulnerabilities')}</Link>
+        <Link className="btn btn-secondary btn-sm" href="/docs/control-tower">{t('Regulatorní kontroly a důkazy', 'Regulatory controls and evidence')}</Link>
       </nav>} />
     {!snapshot ? <EmptyState title={t('Přehled posledního běhu se nepodařilo načíst.', 'The latest run overview could not be loaded.')}
       description={t('Úplná matice je dostupná samostatně.', 'The full matrix is available separately.')} /> : <>
@@ -88,6 +90,31 @@ export function PostureOverview({ snapshot }: { snapshot: PostureSnapshot | null
         <StatCard label={t('Neověřené kontroly', 'Unverified checks')} value={snapshot.unverified}
           hint={snapshot.review && t('Z poslední úplné revize', 'From the last full review')} />
       </section>
+
+      {snapshot.coverage && <section className={`card ${styles.panel}`}>
+        <h2>{t('Pokrytí denního skenu', 'Daily scan coverage')}</h2>
+        <p>{t('Počty vycházejí z výsledků posledního běhu. U každé kontroly je uveden její rozsah.',
+          'Counts come from the latest run. Each row lists the scope of its check.')}</p>
+        <div className={styles.scroll}>
+          <table className="data-table">
+            <thead><tr>
+              <th scope="col">{t('Kontrola Prowleru', 'Prowler check')}</th>
+              <th scope="col">{t('Rozsah', 'Scope')}</th>
+              <th scope="col">{t('Vyhovělo', 'Passed')}</th>
+              <th scope="col">{t('Nevyhovělo', 'Failed')}</th>
+            </tr></thead>
+            <tbody>{snapshot.coverage.map(row => <tr key={`${row.scope}/${row.check}`}>
+              <th scope="row">{row.check}</th>
+              <td>{row.scope === 'eks-cluster' ? t('Sandboxový EKS cluster', 'Sandbox EKS cluster')
+                : row.scope === 'backup-bucket' ? t('S3 bucket pro zálohy', 'S3 backup bucket')
+                : row.scope === 'evidence-bucket' ? t('S3 bucket pro důkazy', 'S3 evidence bucket')
+                : t(`Pody v namespace ${row.scope === 'ledger-pods' ? 'ledger' : row.scope.slice(10)}`,
+                  `Pods in the ${row.scope === 'ledger-pods' ? 'ledger' : row.scope.slice(10)} namespace`)}</td>
+              <td>{row.passed}</td><td>{row.failed}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>
+      </section>}
 
       <section className={`card ${styles.panel}`}>
         <h2>{t('Nové nálezy', 'New findings')}</h2>

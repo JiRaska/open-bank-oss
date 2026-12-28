@@ -105,7 +105,10 @@ resource "kubectl_manifest" "posture_overview_script" {
     apiVersion = "v1"
     kind       = "ConfigMap"
     metadata   = { name = local.posture_overview_name, namespace = local.prowler_namespace }
-    data       = { "posture_overview.py" = file("${path.module}/posture_overview.py") }
+    data = {
+      "posture_overview.py"     = file("${path.module}/posture_overview.py")
+      "posture-namespaces.json" = file("${path.module}/posture-namespaces.json")
+    }
   })
   depends_on = [kubectl_manifest.prowler_namespace]
 }

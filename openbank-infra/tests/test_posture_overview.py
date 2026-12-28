@@ -44,7 +44,7 @@ def summary(*failing):
     result = {}
     for provider, check in subject.CHECKS:
         entry = result.setdefault(provider, {"complete": True, "checks": {}})
-        entry["checks"][check] = {"PASS": 0, "FAIL": 1} if check in failing else {"PASS": 1, "FAIL": 0}
+        entry["checks"][check] = {"PASS": 0, "FAIL": 1} if check in failing and provider != "aws-evidence-bucket" else {"PASS": 1, "FAIL": 0}
     return result
 
 
@@ -92,19 +92,26 @@ def refresh(bucket, stored):
 class Completeness(unittest.TestCase):
     def test_reads_exactly_the_checks_the_scan_runs(self):
         scan = load("prowler")
-        expected = {("aws", check) for check in scan.AWS_CHECKS} | {("kubernetes", check) for check in scan.KUBERNETES_CHECKS}
+        expected = {(target, check) for target, _, checks, _ in scan.scan_targets("region", "backup", "evidence", "eks") for check in checks}
         self.assertEqual(expected, set(subject.CHECKS))
+
+    def test_same_check_on_two_buckets_preserves_independent_outcomes(self):
+        check = "s3_bucket_default_encryption"
+        results = subject.measured(summary(check))
+        self.assertEqual((0, 1), results["aws-backup-bucket", check])
+        self.assertEqual((1, 0), results["aws-evidence-bucket", check])
 
     def test_any_gap_makes_the_run_incomplete(self):
         self.assertIsNotNone(subject.measured(summary()))
         check = "s3_bucket_default_encryption"
         gaps = {
-            "provider failed": lambda s: s["aws"].update(complete=False),
+            "provider failed": lambda s: s["aws-backup-bucket"].update(complete=False),
             "provider missing": lambda s: s.pop("kubernetes"),
-            "check missing": lambda s: s["aws"]["checks"].pop(check),
-            "check without a result": lambda s: s["aws"]["checks"].update({check: {"PASS": 0, "FAIL": 0}}),
-            "count missing": lambda s: s["aws"]["checks"].update({check: {"PASS": 1}}),
-            "count is not a number": lambda s: s["aws"]["checks"].update({check: {"PASS": "1", "FAIL": 0}}),
+            "platform namespace missing": lambda s: s.pop("kubernetes-iam"),
+            "check missing": lambda s: s["aws-backup-bucket"]["checks"].pop(check),
+            "check without a result": lambda s: s["aws-backup-bucket"]["checks"].update({check: {"PASS": 0, "FAIL": 0}}),
+            "count missing": lambda s: s["aws-backup-bucket"]["checks"].update({check: {"PASS": 1}}),
+            "count is not a number": lambda s: s["aws-backup-bucket"]["checks"].update({check: {"PASS": "1", "FAIL": 0}}),
         }
         for name, damage in gaps.items():
             with self.subTest(name):
@@ -129,13 +136,28 @@ class Projection(unittest.TestCase):
     def test_a_pass_in_one_namespace_does_not_close_the_cluster_wide_finding(self):
         self.assertIn(WIDE, active(daily(review(WIDE))))
 
+    def test_public_endpoint_check_does_not_close_the_reviewed_ipv4_finding(self):
+        item = active(daily(review("aws.eks.public_ipv4")))["aws.eks.public_ipv4"]
+        self.assertTrue(item["carried"])
+
+    def test_coverage_includes_passing_checks_and_their_bounded_scope(self):
+        document = daily(review(), "s3_bucket_default_encryption")
+        self.assertEqual(len(subject.CHECKS), len(document["coverage"]))
+        rows = {(row["check"], row["scope"]): row for row in document["coverage"]}
+        self.assertEqual(
+            {"check": "s3_bucket_default_encryption", "scope": "backup-bucket", "passed": 0, "failed": 1},
+            rows["s3_bucket_default_encryption", "backup-bucket"],
+        )
+        self.assertEqual(1, rows["core_minimize_privileged_containers", "ledger-pods"]["passed"])
+        self.assertEqual("ledger-pods", rows["core_minimize_privileged_containers", "ledger-pods"]["scope"])
+
     def test_triage_follows_only_the_same_key(self):
         document = daily(review(MAPPED), "eks_control_plane_logging_all_types_enabled", "eks_cluster_not_publicly_accessible")
         self.assertEqual("reviewed text", active(document)[MAPPED]["triage"])
-        untriaged = active(document)["aws.eks.public_ipv4"]
+        untriaged = active(document)["daily.aws.eks.public_endpoint"]
         self.assertIsNone(untriaged["triage"])
         self.assertIsNone(untriaged["triagedIn"])
-        self.assertEqual(["aws.eks.public_ipv4"], [item["id"] for item in document["findings"]])
+        self.assertEqual(["daily.aws.eks.public_endpoint"], [item["id"] for item in document["findings"]])
 
     def test_a_reopened_finding_is_new_and_loses_the_old_triage(self):
         check, reviewed = "eks_control_plane_logging_all_types_enabled", review(MAPPED)
@@ -199,7 +221,7 @@ class Publication(unittest.TestCase):
 
     def test_an_incomplete_run_changes_nothing(self):
         broken = summary()
-        broken["aws"]["complete"] = False
+        broken["aws-backup-bucket"]["complete"] = False
         for body in (broken, b"not json"):
             self.assertIsNone(refresh(Bucket((self.day(1), body)), secret(reviewed=review(MAPPED))))
 
@@ -231,7 +253,7 @@ class Publication(unittest.TestCase):
         now = datetime.now(timezone.utc)
         reviewed = review(MAPPED, at=now - timedelta(days=9))
         broken = summary()
-        broken["aws"]["complete"] = False
+        broken["aws-backup-bucket"]["complete"] = False
         cases = (((now - timedelta(hours=47), summary()),), 0), (((now - timedelta(hours=49), summary()),), 1), \
             (((now - timedelta(hours=49), summary()), (now, broken)), 1), ((), 1)
         for runs, expected in cases:
