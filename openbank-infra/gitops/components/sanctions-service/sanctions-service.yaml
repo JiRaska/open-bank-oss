@@ -61,7 +61,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: sanctions-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sanctions-service:sandbox-eef874dc@sha256:bb02527be519704feb9baf3593c75dc95015f0df2b40067746b3d3de4f9b9170
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sanctions-service:sandbox-7d9ac178@sha256:671135fc549bad4b7d59042370aa8faf579bfc5c7e65c2f094a8f0be46081d24
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

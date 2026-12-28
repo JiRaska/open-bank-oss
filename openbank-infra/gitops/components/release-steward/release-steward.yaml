@@ -38,7 +38,7 @@ spec:
         - name: release-steward
           # Pending first CI build (ADR-0165 initial PR) — build-push-service.sh publishes the
           # real sandbox-<sha> tag on merge; ArgoCD will not sync a healthy pod until then.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-release-steward:sandbox-eef874dc@sha256:b68bf999245a3c85a46b0ca81deb26d940641da1e2dfcff6e9fef9336f5352bd
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-release-steward:sandbox-7d9ac178@sha256:ebfc1687902da4de971b9962c30db62346e2bf671623d36a223bff8576e41022
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

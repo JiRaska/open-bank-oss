@@ -59,7 +59,7 @@ spec:
       containers:
         - name: vuln-intel-watcher
           # auto-deploy re-pins this line to sandbox-<sha>@sha256.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-vuln-intel-watcher:sandbox-eef874dc@sha256:2d05ec1af72044c2fed8acc0523a51bc43f24ae29d7e69c97d1007708f367acc
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-vuln-intel-watcher:sandbox-7d9ac178@sha256:a8c7f731e179ed7f4e0dd692a819897f8d90b1d361ea5c835c3074e12eaa5a45
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
