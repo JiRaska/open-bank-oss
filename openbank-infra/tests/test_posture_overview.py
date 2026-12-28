@@ -140,7 +140,7 @@ class PlatformAndCisEvidence(unittest.TestCase):
             "openbao": {},
             "ledger-db": {"status": {"lastSuccessfulBackup": (now - timedelta(hours=31)).isoformat()}},
         }
-        evidence = platform.observe(lambda path: resources[path.rsplit("/", 1)[-1]], now)
+        evidence = platform.observe(lambda path: resources.get(path.rsplit("/", 1)[-1]), now)
         self.assertEqual(evidence["observedAt"], now.isoformat())
         self.assertEqual({row["check"]: row["status"] for row in evidence["checks"]}, {
             "keycloak.https_config": "pass",
@@ -148,8 +148,66 @@ class PlatformAndCisEvidence(unittest.TestCase):
             "kafka.acl_default_deny": "pass",
             "openbao.chart_tls": "unknown",
             "cnpg.ledger_backup_freshness": "fail",
+            "keycloak.live_role_drift": "unknown",
+            "kafka.ui_acl_policy": "unknown",
+            "cnpg.ledger_restore_drill": "unknown",
+            "openbao.audit_device_inventory": "unknown",
         })
         self.assertNotIn("/tls/", json.dumps(evidence))
+
+    def test_live_keycloak_role_drift_requires_two_fresh_realm_comparisons(self):
+        now = datetime(2026, 12, 28, tzinfo=timezone.utc)
+        realms = ("openbank", "openbank-customers")
+        report = {"scannedAt": now.isoformat(),
+                  "realms": {realm: {"status": "checked", "inSync": True} for realm in realms},
+                  "userRoleParity": {"realms": {realm: dict.fromkeys((
+                      "overGranted", "underGranted", "privilegedServiceAccountDrift",
+                      "undeclaredServiceAccountGrants", "uncheckedPrincipals",
+                  ), []) | {"status": "checked"} for realm in realms}}}
+        def document():
+            return {"data": {"keycloak-realm-drift.json": json.dumps(report)}}
+        self.assertIs(platform.keycloak_roles(document(), now), True)
+        report["userRoleParity"]["realms"]["openbank"]["overGranted"] = ["unexpected"]
+        self.assertIs(platform.keycloak_roles(document(), now), False)
+        self.assertIsNone(platform.keycloak_roles(document(), now + timedelta(days=3)))
+
+    def test_kafka_ui_acl_requires_a_reconciled_user_and_rejects_writes(self):
+        rule = {"resource": {"type": "topic", "name": "openbank.", "patternType": "prefix"},
+                "operations": ["Read"]}
+        document = {"metadata": {"generation": 2}, "status": {"observedGeneration": 1,
+                    "conditions": [{"type": "Ready", "status": "True"}]},
+                    "spec": {"authorization": {"acls": [rule]}}}
+        self.assertIsNone(platform.kafka_ui_acl(document, None))
+        document["status"]["observedGeneration"] = 2
+        self.assertIs(platform.kafka_ui_acl(document, None), True)
+        rule["operations"].append("Write")
+        self.assertIs(platform.kafka_ui_acl(document, None), False)
+
+    def test_restore_receipt_requires_verified_balance_cleanup_rto_and_freshness(self):
+        now = datetime(2026, 12, 28, tzinfo=timezone.utc)
+        receipt = {"schema_version": 1, "workflow_path": ".github/workflows/dr-restore-verify.yml",
+                   "recorded_at": now.isoformat(), "result": "verified-ledger-restore",
+                   "restore_verified": True, "namespace_deleted": True, "rto_target_met": True,
+                   "restore_check_seconds": 600, "rto_target_seconds": 1800,
+                   "checks": ["restored_database_ready", "ledger_ready", "trial_balance_verified", "namespace_deleted"]}
+        def document():
+            return {"data": {"receipt.json": json.dumps(receipt)}}
+        self.assertIs(platform.cnpg_restore(document(), now), True)
+        self.assertIsNone(platform.cnpg_restore(document(), now + timedelta(days=101)))
+        receipt["checks"].remove("trial_balance_verified")
+        self.assertIs(platform.cnpg_restore(document(), now), False)
+
+    def test_audit_inventory_status_handles_envelopes_and_rejects_malformed_results(self):
+        audit = load("posture_openbao_audit")
+        with patch.object(audit, "ACCOUNT") as account:
+            account.__truediv__.return_value.read_text.return_value = "jwt"
+            for payload, expected in (({"data": {}}, "fail"), ({"file/": {"type": "file"}}, "pass")):
+                call = MagicMock(side_effect=[{"auth": {"client_token": "short-lived"}}, payload])
+                self.assertEqual(expected, audit.evaluate(call))
+                self.assertEqual("https://openbao-active.vault.svc:8200/v1/sys/audit", call.call_args.args[0])
+            invalid = MagicMock(side_effect=[{"auth": {"client_token": "short-lived"}}, {"data": []}])
+            with self.assertRaises(ValueError):
+                audit.evaluate(invalid)
 
     def test_permission_failure_stays_unknown(self):
         def forbidden(_path):
@@ -163,6 +221,8 @@ class PlatformAndCisEvidence(unittest.TestCase):
         negative = daily(review_document, "s3_bucket_level_public_access_block")["cisEvidence"][0]
         self.assertEqual("fail", negative["status"])
         self.assertEqual("unknown", subject.cis_evidence(subject.CIS_MAPPINGS, {})[0]["status"])
+        kube = daily(review_document)["cisEvidence"][1]
+        self.assertEqual(("5.2.2", "partial", 8), (kube["control"], kube["status"], kube["measured"]))
 
 
 class Projection(unittest.TestCase):

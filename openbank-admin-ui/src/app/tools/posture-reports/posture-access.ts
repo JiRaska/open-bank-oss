@@ -36,7 +36,7 @@ const overview = z.object({
   platformEvidence: z.object({
     observedAt: z.string().datetime({ offset: true }),
     checks: z.array(z.object({
-      check: z.string(), evidence: z.enum(['configuration', 'operator-status']),
+      check: z.string(), evidence: z.enum(['configuration', 'operator-status', 'reconciliation', 'restore-drill', 'runtime-audit']),
       status: z.enum(['pass', 'fail', 'unknown']),
     })),
   }).optional(),

@@ -4,9 +4,57 @@
     "control": "3.1.4",
     "fullScope": false,
     "targets": [
-      {"check":"s3_bucket_level_public_access_block","scope":"backup-bucket"},
-      {"check":"s3_bucket_level_public_access_block","scope":"evidence-bucket"},
-      {"check":"s3_account_level_public_access_blocks","scope":"aws-account"}
+      {
+        "check": "s3_bucket_level_public_access_block",
+        "scope": "backup-bucket"
+      },
+      {
+        "check": "s3_bucket_level_public_access_block",
+        "scope": "evidence-bucket"
+      },
+      {
+        "check": "s3_account_level_public_access_blocks",
+        "scope": "aws-account"
+      }
+    ]
+  },
+  {
+    "benchmark": "CIS Kubernetes v1.12.0",
+    "control": "5.2.2",
+    "fullScope": false,
+    "targets": [
+      {
+        "check": "core_minimize_privileged_containers",
+        "scope": "ledger-pods"
+      },
+      {
+        "check": "core_minimize_privileged_containers",
+        "scope": "namespace:iam"
+      },
+      {
+        "check": "core_minimize_privileged_containers",
+        "scope": "namespace:messaging"
+      },
+      {
+        "check": "core_minimize_privileged_containers",
+        "scope": "namespace:temporal"
+      },
+      {
+        "check": "core_minimize_privileged_containers",
+        "scope": "namespace:vault"
+      },
+      {
+        "check": "core_minimize_privileged_containers",
+        "scope": "namespace:argocd"
+      },
+      {
+        "check": "core_minimize_privileged_containers",
+        "scope": "namespace:kyverno"
+      },
+      {
+        "check": "core_minimize_privileged_containers",
+        "scope": "namespace:observability"
+      }
     ]
   }
 ]

@@ -94,6 +94,30 @@ The shipped AWS 7.0.0 control 3.1.4 mapping is deliberately partial. Its Prowler
 The daily profile measures the two explicit buckets. The account-level check and fleet-wide bucket
 coverage still need evidence. The 7.0.0 result never changes the reviewed 7.1.0 totals.
 
+## Additional runtime evidence
+
+- Keycloak uses the existing live realm drift result. Both realms must have fresh role and
+  assignment evidence. Its original scope excludes human client roles and group membership.
+- Kafka checks the reconciled Kafka UI user against the documented read-only ACL policy. This
+  evidence applies to one Strimzi resource and does not enumerate ACLs directly on brokers.
+- OpenBao checks for enabled audit devices using the dedicated `posture-audit-reader` Kubernetes
+  role. Deploy the reviewed `sandbox-openbao` policy and auth role before expecting a result.
+  The token expires after 60 seconds and can only read the audit inventory path. The collector
+  publishes only status and observation time. An enabled device does not prove delivery or retention.
+- The Ledger restore evidence comes from the existing scheduled or owner-dispatched restore drill,
+  after verification, cleanup and artifact upload. Only the DR runner may patch the named
+  evidence ConfigMap. An absent or older-than-100-day receipt is unknown.
+
+After the platform and OpenBao applies, verify the audit collector's CronJob in `vault`. Check
+Private reports for the new platform evidence after a complete Prowler run and projection.
+Dispatch a reviewed DR drill on main if a new receipt is needed. Confirm that the restore
+performed the trial balance check and removed its temporary namespace before accepting the result.
+
+The daily Kubernetes v1.12.0 evidence for 5.2.2 remains partial. The daily scan observes running
+pods in selected namespaces. It does not exercise admission or measure the rest of the cluster.
+The requirement and audit scope are described in the
+[Prowler benchmark registry](https://registry.prowler.com/compliances/kubernetes/cis_1.12.0_kubernetes).
+
 ## EKS endpoint rollout
 
 The Platform OpenTofu preview and apply jobs use GitHub-hosted runners and connect

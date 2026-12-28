@@ -102,7 +102,7 @@ resource "kubectl_manifest" "posture_overview_binding" {
 
 locals {
   posture_platform_targets = {
-    for target in jsondecode(file("${path.module}/posture-platform-targets.json")) : target.id => target
+    for target in jsondecode(file("${path.module}/posture-platform-targets.json")) : target.namespace => target...
   }
 }
 
@@ -111,14 +111,15 @@ resource "kubectl_manifest" "posture_platform_read_role" {
   yaml_body = yamlencode({
     apiVersion = "rbac.authorization.k8s.io/v1"
     kind       = "Role"
-    metadata   = { name = local.posture_overview_name, namespace = each.value.namespace }
-    rules = [{
-      apiGroups     = [each.value.group]
-      resources     = [each.value.resource]
-      resourceNames = [each.value.name]
+    metadata   = { name = local.posture_overview_name, namespace = each.key }
+    rules = [for target in each.value : {
+      apiGroups     = [target.group]
+      resources     = [target.resource]
+      resourceNames = [target.name]
       verbs         = ["get"]
     }]
   })
+  depends_on = [kubectl_manifest.prowler_namespace]
 }
 
 resource "kubectl_manifest" "posture_platform_read_binding" {
@@ -126,7 +127,7 @@ resource "kubectl_manifest" "posture_platform_read_binding" {
   yaml_body = yamlencode({
     apiVersion = "rbac.authorization.k8s.io/v1"
     kind       = "RoleBinding"
-    metadata   = { name = local.posture_overview_name, namespace = each.value.namespace }
+    metadata   = { name = local.posture_overview_name, namespace = each.key }
     roleRef    = { apiGroup = "rbac.authorization.k8s.io", kind = "Role", name = local.posture_overview_name }
     subjects   = [{ kind = "ServiceAccount", name = local.posture_overview_name, namespace = local.prowler_namespace }]
   })
@@ -204,4 +205,44 @@ resource "kubectl_manifest" "posture_overview_cron" {
     kubectl_manifest.posture_platform_read_binding,
     kubectl_manifest.posture_overview_binding, kubectl_manifest.posture_overview_script, kubectl_manifest.prowler_ingress_deny,
   ]
+}
+
+moved {
+  from = kubectl_manifest.posture_platform_read_role["keycloak"]
+  to   = kubectl_manifest.posture_platform_read_role["iam"]
+}
+
+moved {
+  from = kubectl_manifest.posture_platform_read_role["kafka"]
+  to   = kubectl_manifest.posture_platform_read_role["messaging"]
+}
+
+moved {
+  from = kubectl_manifest.posture_platform_read_role["openbao"]
+  to   = kubectl_manifest.posture_platform_read_role["argocd"]
+}
+
+moved {
+  from = kubectl_manifest.posture_platform_read_role["cnpg"]
+  to   = kubectl_manifest.posture_platform_read_role["ledger"]
+}
+
+moved {
+  from = kubectl_manifest.posture_platform_read_binding["keycloak"]
+  to   = kubectl_manifest.posture_platform_read_binding["iam"]
+}
+
+moved {
+  from = kubectl_manifest.posture_platform_read_binding["kafka"]
+  to   = kubectl_manifest.posture_platform_read_binding["messaging"]
+}
+
+moved {
+  from = kubectl_manifest.posture_platform_read_binding["openbao"]
+  to   = kubectl_manifest.posture_platform_read_binding["argocd"]
+}
+
+moved {
+  from = kubectl_manifest.posture_platform_read_binding["cnpg"]
+  to   = kubectl_manifest.posture_platform_read_binding["ledger"]
 }

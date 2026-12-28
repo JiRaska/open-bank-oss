@@ -46,12 +46,92 @@ def cnpg_backup(document, now):
     return now - finished <= MAX_BACKUP_AGE
 
 
+def fresh_timestamp(value, now, max_age):
+    recorded = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return recorded.tzinfo is not None and timedelta(0) <= now - recorded <= max_age
+
+
+def keycloak_roles(document, now):
+    report = json.loads(document["data"]["keycloak-realm-drift.json"])
+    if not fresh_timestamp(report["scannedAt"], now, timedelta(hours=48)):
+        return None
+    assignments = report["userRoleParity"]
+    drift = False
+    incomplete = False
+    for realm in ("openbank", "openbank-customers"):
+        roles = report["realms"][realm]
+        grants = assignments["realms"][realm]
+        if roles["status"] != "checked" or grants["status"] != "checked":
+            return None
+        drift |= roles["inSync"] is False or any(grants[field] for field in (
+            "overGranted", "underGranted", "privilegedServiceAccountDrift", "undeclaredServiceAccountGrants",
+        ))
+        if type(roles["inSync"]) is not bool:
+            return None
+        incomplete |= bool(grants["uncheckedPrincipals"])
+    return False if drift else None if incomplete else True
+
+
+def kafka_ui_acl(document, _now):
+    status = document.get("status", {})
+    generation = document["metadata"]["generation"]
+    if status.get("observedGeneration") != generation or not any(
+        item.get("type") == "Ready" and item.get("status") == "True"
+        for item in status.get("conditions", [])
+    ):
+        return None
+    rules = document["spec"]["authorization"]["acls"]
+    if not rules:
+        return None
+    for rule in rules:
+        resource = rule["resource"]
+        for operation in rule["operations"]:
+            if operation in ("Describe", "DescribeConfigs"):
+                continue
+            if operation == "Read" and resource.get("patternType") == "prefix" and (
+                (resource["type"] == "topic" and resource.get("name") == "openbank.")
+                or (resource["type"] == "group" and resource.get("name") == "kafka-ui-")
+            ):
+                continue
+            return False
+    return True
+
+
+def cnpg_restore(document, now):
+    receipt = json.loads(document["data"]["receipt.json"])
+    if not fresh_timestamp(receipt["recorded_at"], now, timedelta(days=100)):
+        return None
+    expected = {"restored_database_ready", "ledger_ready", "trial_balance_verified", "namespace_deleted"}
+    elapsed, target = receipt["restore_check_seconds"], receipt["rto_target_seconds"]
+    return (
+        receipt["schema_version"] == 1
+        and receipt["workflow_path"] == ".github/workflows/dr-restore-verify.yml"
+        and receipt["result"] == "verified-ledger-restore"
+        and receipt["restore_verified"] is True
+        and receipt["namespace_deleted"] is True
+        and receipt["rto_target_met"] is True
+        and type(elapsed) is int and type(target) is int and 0 <= elapsed <= target
+        and expected <= set(receipt["checks"])
+    )
+
+
+def openbao_audit(document, now):
+    evidence = json.loads(document["data"]["audit.json"])
+    if not fresh_timestamp(evidence["observedAt"], now, timedelta(hours=48)):
+        return None
+    return {"pass": True, "fail": False}.get(evidence["status"])
+
+
 CHECKS = {
     "keycloak": [("keycloak.https_config", "configuration", keycloak_tls)],
     "kafka": [("kafka.mtls_listeners", "configuration", kafka_mtls),
               ("kafka.acl_default_deny", "configuration", kafka_acl)],
     "openbao": [("openbao.chart_tls", "configuration", openbao_tls)],
     "cnpg": [("cnpg.ledger_backup_freshness", "operator-status", cnpg_backup)],
+    "keycloak_roles": [("keycloak.live_role_drift", "reconciliation", keycloak_roles)],
+    "kafka_acl": [("kafka.ui_acl_policy", "reconciliation", kafka_ui_acl)],
+    "openbao_audit": [("openbao.audit_device_inventory", "runtime-audit", openbao_audit)],
+    "cnpg_restore": [("cnpg.ledger_restore_drill", "restore-drill", cnpg_restore)],
 }
 
 

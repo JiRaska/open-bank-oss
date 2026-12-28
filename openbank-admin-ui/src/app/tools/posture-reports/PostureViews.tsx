@@ -81,6 +81,13 @@ function EvidenceStatus({ status }: { status: 'pass' | 'fail' | 'partial' | 'unk
 function PlatformEvidence({ evidence }: { evidence: PostureSnapshot['platformEvidence'] }) {
   const { t, language } = useLanguage()
   if (!evidence) return null
+  const sources = {
+    configuration: t('Konfigurace', 'Configuration'),
+    'operator-status': t('Stav operátoru', 'Operator status'),
+    reconciliation: t('Porovnání živého stavu', 'Live reconciliation'),
+    'runtime-audit': t('Auditní API', 'Audit API'),
+    'restore-drill': t('Test obnovy', 'Restore drill'),
+  }
   return <section className={`card ${styles.panel}`}>
     <h2>{t('Kontroly platformních technologií', 'Platform checks')}</h2>
     <p>{t('Čtení z Kubernetes API', 'Read from the Kubernetes API')} · <When at={evidence.observedAt} language={language} /></p>
@@ -88,7 +95,7 @@ function PlatformEvidence({ evidence }: { evidence: PostureSnapshot['platformEvi
       <thead><tr><th scope="col">{t('Kontrola', 'Check')}</th><th scope="col">{t('Zdroj', 'Source')}</th><th scope="col">{t('Stav', 'Status')}</th></tr></thead>
       <tbody>{evidence.checks.map(row => <tr key={row.check}>
         <th scope="row">{row.check}</th>
-        <td>{row.evidence === 'configuration' ? t('Konfigurace', 'Configuration') : t('Stav operátoru', 'Operator status')}</td>
+        <td>{sources[row.evidence]}</td>
         <td><EvidenceStatus status={row.status} /></td>
       </tr>)}</tbody>
     </table>
