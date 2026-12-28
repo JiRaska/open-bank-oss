@@ -20,7 +20,7 @@ export function Limits() {
   const canPropose = auth.hasPermission('factoring:operate')
   const canApprove = auth.hasPermission('factoring:approve')
   // An operator change must discard the previous officer's queue, command keys and confirmation.
-  if (!auth.user?.id || !auth.isAuthenticated) return null
+  if (!auth.user?.id || auth.user.error || !auth.isAuthenticated) return null
   return <OfficerLimits key={JSON.stringify([auth.user.id, canPropose, canApprove])} canPropose={canPropose} canApprove={canApprove} />
 }
 

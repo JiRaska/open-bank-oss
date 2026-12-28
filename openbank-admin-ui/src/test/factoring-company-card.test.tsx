@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import PartyDetailPage from '@/app/parties/[id]/page'
 import { CompanyFactoringCard } from '@/components/factoring/company/CompanyFactoringCard'
 import { LanguageProvider } from '@/lib/i18n/LanguageContext'
 
-const session = vi.hoisted(() => ({ id: '00000000-0000-4000-8000-000000000001', roles: ['ROLE_VIEWER'] }))
+const session = vi.hoisted(() => ({ id: '00000000-0000-4000-8000-000000000001', roles: ['ROLE_VIEWER'], operatorId: 'desk-one', error: undefined as string | undefined }))
 vi.mock('next/navigation', () => ({
   useParams: () => ({ id: session.id }),
   useRouter: () => ({ back: vi.fn() }),
 }))
 vi.mock('next-auth/react', () => ({
-  useSession: () => ({ data: { user: { roles: session.roles } }, status: 'authenticated' }),
+  useSession: () => ({ data: { user: { roles: session.roles, id: session.operatorId, error: session.error } }, status: 'authenticated' }),
   signIn: vi.fn(),
 }))
 
@@ -23,6 +23,12 @@ const company = { partyId: session.id, facility, debtor }
 const endpoint = `/api/factoring/companies/${session.id}`
 
 function renderDetail(partyType: string, role = 'ROLE_VIEWER') {
+  return mountDetail(partyType, role).fetcher
+}
+
+function mountDetail(partyType: string, role = 'ROLE_VIEWER') {
+  session.operatorId = 'desk-one'
+  session.error = undefined
   session.roles = [role]
   const fetcher = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input)
@@ -37,8 +43,8 @@ function renderDetail(partyType: string, role = 'ROLE_VIEWER') {
     return Response.json({}, { status: 404 })
   })
   vi.stubGlobal('fetch', fetcher)
-  render(<LanguageProvider initialLanguage="en"><PartyDetailPage /></LanguageProvider>)
-  return fetcher
+  const { rerender } = render(<LanguageProvider initialLanguage="en"><PartyDetailPage /></LanguageProvider>)
+  return { fetcher, rerender }
 }
 
 function renderCard(response: Response, language: 'cs' | 'en' = 'en') {
@@ -59,6 +65,28 @@ describe('company factoring limits', () => {
     expect(panel.getByRole('img', { name: /Supplier: 25%/ })).toBeVisible()
     expect(panel.getByRole('img', { name: /Buyer: 5%/ })).toBeVisible()
     expect(fetcher.mock.calls.map(([url]) => String(url)).filter(url => url.includes('/factoring'))).toEqual([endpoint])
+  })
+
+  it('discards the previous officer’s company view when the session changes', async () => {
+    const { fetcher, rerender } = mountDetail('COMPANY')
+    const first = await screen.findByRole('region', { name: 'Factoring' })
+    await within(first).findByRole('link', { name: 'Sales invoices' })
+    session.operatorId = 'desk-two'
+    fetcher.mockImplementation(() => new Promise<Response>(() => {}))
+    rerender(<LanguageProvider initialLanguage="en"><PartyDetailPage /></LanguageProvider>)
+    expect(first).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Sales invoices' })).toBeNull()
+    await waitFor(() => expect(fetcher.mock.calls.filter(([url]) => String(url) === endpoint)).toHaveLength(2))
+  })
+
+  it('hides company exposure while the officer session has an error', async () => {
+    const { fetcher, rerender } = mountDetail('COMPANY')
+    const panel = await screen.findByRole('region', { name: 'Factoring' })
+    await within(panel).findByRole('link', { name: 'Sales invoices' })
+    session.error = 'RefreshAccessTokenError'
+    rerender(<LanguageProvider initialLanguage="en"><PartyDetailPage /></LanguageProvider>)
+    expect(panel).not.toBeInTheDocument()
+    expect(fetcher.mock.calls.filter(([url]) => String(url) === endpoint)).toHaveLength(1)
   })
 
   it('blocks risk-only accounts at the party guard before loading company data', () => {
