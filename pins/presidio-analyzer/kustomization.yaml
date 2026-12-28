@@ -5,5 +5,5 @@ resources:
 - manifests/deployment.yaml
 images:
 - name: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-presidio-analyzer
-  newTag: 2.2.362-cec41985c16b-r52093764172-1-n948
-  digest: sha256:8f7b510c6a1a44d2926d37ee399b0de906ba2260173f60539f8ac766586b5331
+  newTag: 2.2.362-1240d2999b49-r52285974081-1-n953
+  digest: sha256:2400f334dedfd1fbeb04cd4e00320f8efa991d33c3915e5632f272b8dbb0b3b1
