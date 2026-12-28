@@ -33,7 +33,9 @@ internal fun decodeGrant(
     ceremony: UUID,
 ): RetainedAssignmentAuthority? {
     val row = mapper.readTree(payload)
-    if (row.path("business").textValue() != business.toString() || row.path("ceremony").textValue() != ceremony.toString()) {
+    if (row.path("business").textValue() != business.toString() ||
+        row.path("ceremony").textValue() != ceremony.toString()
+    ) {
         return null
     }
     val rule = mapper.treeToValue(row.required("policy"), StatutoryDelegationRule::class.java)

@@ -29,9 +29,13 @@ class JointAssignmentAuthorityTest {
     private var currentRule: StatutoryDelegationRule? = rule
     private var grant: RetainedAssignmentAuthority? = retain()
     private val live = object : StatutoryDelegationRuleReader {
-        override suspend fun current(principalPartyId: UUID) = currentRule?.takeIf { it.principalPartyId == principalPartyId }
+        override suspend fun current(principalPartyId: UUID) = currentRule?.takeIf {
+            it.principalPartyId ==
+                principalPartyId
+        }
     }
-    private val bank = JointAssignmentAuthority(LiveReceivablesGrant { _, _ -> grant }, live, Clock.fixed(now, ZoneOffset.UTC))
+    private val bank =
+        JointAssignmentAuthority(LiveReceivablesGrant { _, _ -> grant }, live, Clock.fixed(now, ZoneOffset.UTC))
 
     private fun retain(
         people: List<UUID> = listOf(first, second),
@@ -112,7 +116,16 @@ class JointAssignmentAuthorityTest {
             policy: StatutoryDelegationRule = rule,
             people: List<UUID> = original.signers,
             prefix: List<UUID> = emptyList(),
-        ) = RetainedAssignmentAuthority(firm, ceremony, digest, original.revision, policy, people, prefix, original.validUntil)
+        ) = RetainedAssignmentAuthority(
+            firm,
+            ceremony,
+            digest,
+            original.revision,
+            policy,
+            people,
+            prefix,
+            original.validUntil,
+        )
 
         val updates = listOf(
             changed(digest = "f".repeat(64)),
@@ -136,7 +149,14 @@ class JointAssignmentAuthorityTest {
         val source = LiveReceivablesGrant { _, _ ->
             reads++
             RetainedAssignmentAuthority(
-                firm, ceremony, operation, original.revision, rule.copy(), original.signers, emptyList(), original.validUntil,
+                firm,
+                ceremony,
+                operation,
+                original.revision,
+                rule.copy(),
+                original.signers,
+                emptyList(),
+                original.validUntil,
             )
         }
         val fresh = JointAssignmentAuthority(source, live, Clock.fixed(now, ZoneOffset.UTC))
@@ -149,7 +169,14 @@ class JointAssignmentAuthorityTest {
         val offices = rule.officeSlotsByRepresentative.mapValues { it.value.toMutableSet() }
         val mutableRule = rule.copy(officeSlotsByRepresentative = offices)
         grant = RetainedAssignmentAuthority(
-            firm, ceremony, operation, UUID.randomUUID(), mutableRule, listOf(first, second), emptyList(), now.plusSeconds(45),
+            firm,
+            ceremony,
+            operation,
+            UUID.randomUUID(),
+            mutableRule,
+            listOf(first, second),
+            emptyList(),
+            now.plusSeconds(45),
         )
         offices.getValue(first).add(1)
         currentRule = mutableRule
@@ -161,7 +188,14 @@ class JointAssignmentAuthorityTest {
         for (incomplete in listOf(rule.copy(caseId = UUID(0, 0)), rule.copy(attestationId = UUID(0, 0)))) {
             currentRule = incomplete
             grant = RetainedAssignmentAuthority(
-                firm, ceremony, operation, UUID.randomUUID(), incomplete, listOf(first, second), emptyList(), now.plusSeconds(45),
+                firm,
+                ceremony,
+                operation,
+                UUID.randomUUID(),
+                incomplete,
+                listOf(first, second),
+                emptyList(),
+                now.plusSeconds(45),
             )
             assertNull(bank.current(first, firm, ceremony, operation))
         }

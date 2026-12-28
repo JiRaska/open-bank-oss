@@ -26,8 +26,12 @@ class BankReceivablesGrantTest {
     private val revision = UUID.randomUUID()
     private val clock = Clock.fixed(Instant.parse("2026-12-01T10:00:00Z"), ZoneOffset.UTC)
     private val rule = StatutoryDelegationRule(
-        business, UUID.randomUUID(), UUID.randomUUID(), InputDigest.sha256(mapOf("case" to "fixture")),
-        listOf(first, second).associateWith { UUID.randomUUID() }, clock.instant().plusSeconds(120),
+        business,
+        UUID.randomUUID(),
+        UUID.randomUUID(),
+        InputDigest.sha256(mapOf("case" to "fixture")),
+        listOf(first, second).associateWith { UUID.randomUUID() },
+        clock.instant().plusSeconds(120),
     )
     private val reader = object : StatutoryDelegationRuleReader {
         override suspend fun current(principalPartyId: UUID) = rule.takeIf { principalPartyId == business }
@@ -97,7 +101,13 @@ class BankReceivablesGrantTest {
                 if (++reads == 2) row = payload(step = different)
                 decodeGrant(mapper, row, firm, id)
             }
-            assertNull(JointAssignmentAuthority(changing, reader, clock).forSigning(first, business, ceremony, binding, reservation))
+            assertNull(
+                JointAssignmentAuthority(
+                    changing,
+                    reader,
+                    clock,
+                ).forSigning(first, business, ceremony, binding, reservation),
+            )
         }
     }
 
@@ -105,6 +115,8 @@ class BankReceivablesGrantTest {
     fun `an unrelated company ceremony or policy never materializes a mandate`() {
         assertNull(decodeGrant(mapper, payload(), UUID.randomUUID(), ceremony))
         assertNull(decodeGrant(mapper, payload(), business, UUID.randomUUID()))
-        assertNull(decodeGrant(mapper, payload(policy = rule.copy(principalPartyId = UUID.randomUUID())), business, ceremony))
+        assertNull(
+            decodeGrant(mapper, payload(policy = rule.copy(principalPartyId = UUID.randomUUID())), business, ceremony),
+        )
     }
 }

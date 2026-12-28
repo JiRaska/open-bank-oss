@@ -23,8 +23,12 @@ class AssignmentMandateMigrationIT {
     private val first = UUID.randomUUID()
     private val second = UUID.randomUUID()
     private val rule = StatutoryDelegationRule(
-        business, UUID.randomUUID(), UUID.randomUUID(), InputDigest.sha256(mapOf("case" to "fixture")),
-        listOf(first, second).associateWith { UUID.randomUUID() }, Instant.now().plusSeconds(120),
+        business,
+        UUID.randomUUID(),
+        UUID.randomUUID(),
+        InputDigest.sha256(mapOf("case" to "fixture")),
+        listOf(first, second).associateWith { UUID.randomUUID() },
+        Instant.now().plusSeconds(120),
     )
 
     @Test
@@ -41,7 +45,9 @@ class AssignmentMandateMigrationIT {
                 assertEquals(listOf(first, second), result.signers)
                 assertEquals(revision, result.revision)
                 assertEquals("a".repeat(64), result.operationBinding)
-                db.prepareStatement("UPDATE assignment_mandates SET revoked_at=clock_timestamp() WHERE ceremony_id=?").use {
+                db.prepareStatement(
+                    "UPDATE assignment_mandates SET revoked_at=clock_timestamp() WHERE ceremony_id=?",
+                ).use {
                     it.setObject(1, ceremony)
                     assertEquals(1, it.executeUpdate())
                 }
@@ -100,7 +106,9 @@ class AssignmentMandateMigrationIT {
 internal fun Connection.installAssignmentSchema() {
     createStatement().use { stmt ->
         for (file in listOf("V68__assignment_mandates.sql", "V69__assignment_mandate_deadline.sql")) {
-            stmt.execute(requireNotNull(AssignmentMandateMigrationIT::class.java.getResource("/db/migration/$file")).readText())
+            stmt.execute(
+                requireNotNull(AssignmentMandateMigrationIT::class.java.getResource("/db/migration/$file")).readText(),
+            )
         }
     }
 }

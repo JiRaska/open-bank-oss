@@ -36,16 +36,21 @@ class AssignmentMandateExpiryIT {
             pg.start()
             DriverManager.getConnection(pg.jdbcUrl, pg.username, pg.password).use { locker ->
                 DriverManager.getConnection(pg.jdbcUrl, pg.username, pg.password).use { writer ->
-                    prepareFixture(locker, write)
-                    val sql = if (write == Write.RESERVATION) RESERVE else APPEND
-                    val refusal = waitAcrossExpiry(locker, writer, sql)
-                    assertEquals("23514", refusal?.sqlState, "Expired $write must fail the evidence check")
-                    assertEquals(if (write == Write.RESERVATION) 0 else 1, locker.scalar("SELECT count(*) FROM assignment_signature_steps"))
-                    assertEquals(0, locker.scalar("SELECT count(*) FROM assignment_signature_receipts"))
-                    assertEquals(0, locker.scalar("SELECT approved_count FROM assignment_mandates"))
+                    verifyRefusal(locker, writer, write)
                 }
             }
         }
+    }
+
+    private fun verifyRefusal(locker: Connection, writer: Connection, write: Write) {
+        prepareFixture(locker, write)
+        val sql = if (write == Write.RESERVATION) RESERVE else APPEND
+        val refusal = waitAcrossExpiry(locker, writer, sql)
+        assertEquals("23514", refusal?.sqlState, "Expired $write must fail the evidence check")
+        val priorSteps = if (write == Write.RESERVATION) 0 else 1
+        assertEquals(priorSteps, locker.scalar("SELECT count(*) FROM assignment_signature_steps"))
+        assertEquals(0, locker.scalar("SELECT count(*) FROM assignment_signature_receipts"))
+        assertEquals(0, locker.scalar("SELECT approved_count FROM assignment_mandates"))
     }
 
     private fun prepareFixture(db: Connection, write: Write) {
@@ -71,16 +76,22 @@ class AssignmentMandateExpiryIT {
         }
         try {
             val blocked = "SELECT CAST(pg_backend_pid() = ANY(pg_blocking_pids($writerId)) AS int)"
+            val active = "SELECT CAST(clock_timestamp() < valid_until AS int) FROM assignment_mandates"
             while (locker.scalar(blocked) == 0) {
-                check(!attempt.isDone && locker.scalar("SELECT CAST(clock_timestamp() < valid_until AS int) FROM assignment_mandates") == 1) {
+                check(!attempt.isDone && locker.scalar(active) == 1) {
                     "Expected the writer to queue on the mandate before expiry"
                 }
             }
-            assertEquals(1, locker.scalar("SELECT CAST(clock_timestamp() < valid_until AS int) FROM assignment_mandates"))
+            assertEquals(1, locker.scalar(active))
             locker.createStatement().use {
-                it.execute("SELECT pg_sleep(extract(epoch FROM valid_until - clock_timestamp())) FROM assignment_mandates")
+                it.execute(
+                    "SELECT pg_sleep(extract(epoch FROM valid_until - clock_timestamp())) FROM assignment_mandates",
+                )
             }
-            assertEquals(1, locker.scalar("SELECT CAST(clock_timestamp() >= valid_until AS int) FROM assignment_mandates"))
+            assertEquals(
+                1,
+                locker.scalar("SELECT CAST(clock_timestamp() >= valid_until AS int) FROM assignment_mandates"),
+            )
         } finally {
             locker.rollback()
         }

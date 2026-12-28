@@ -38,9 +38,14 @@ internal class RetainedAssignmentAuthority(
     val approvedPrefix = approvedPrefix.toList()
 
     fun sameDecision(other: RetainedAssignmentAuthority): Boolean = business == other.business &&
-        ceremony == other.ceremony && operationBinding == other.operationBinding && revision == other.revision &&
-        rule == other.rule && signers == other.signers && approvedPrefix == other.approvedPrefix &&
-        validUntil == other.validUntil && step == other.step
+        ceremony == other.ceremony &&
+        operationBinding == other.operationBinding &&
+        revision == other.revision &&
+        rule == other.rule &&
+        signers == other.signers &&
+        approvedPrefix == other.approvedPrefix &&
+        validUntil == other.validUntil &&
+        step == other.step
 
     override fun toString() = "assignment-authority"
 }
@@ -65,8 +70,10 @@ internal class JointAssignmentAuthority(
     ): RetainedAssignmentAuthority? {
         val retained = current(actor, company, ceremony, binding) ?: return null
         return retained.takeIf {
-            it.step == expected && DIGEST.matches(expected.originalSha256) &&
-                DIGEST.matches(expected.agreementBinding) && expected.agreementBinding != binding &&
+            it.step == expected &&
+                DIGEST.matches(expected.originalSha256) &&
+                DIGEST.matches(expected.agreementBinding) &&
+                expected.agreementBinding != binding &&
                 expected.challenge != expected.document &&
                 setOf(expected.challenge, expected.document).none { id ->
                     id in setOf(UUID(0, 0), actor, company, ceremony, retained.revision)
@@ -89,11 +96,18 @@ internal class JointAssignmentAuthority(
 
     private fun RetainedAssignmentAuthority.matches(actor: UUID, company: UUID, id: UUID, binding: String): Boolean {
         val unique = signers.toSet()
-        return business == company && rule.principalPartyId == company && id == ceremony &&
-            operationBinding == binding && DIGEST.matches(binding) &&
-            signers.size == unique.size && signers.size <= MAX_SIGNERS && UUID(0, 0) !in unique &&
-            UUID(0, 0) !in rule.mandatesByRepresentative.values && UUID(0, 0) !in setOf(company, id, revision, rule.caseId, rule.attestationId) &&
-            approvedPrefix == signers.take(approvedPrefix.size) && signers.getOrNull(approvedPrefix.size) == actor
+        return business == company &&
+            rule.principalPartyId == company &&
+            id == ceremony &&
+            operationBinding == binding &&
+            DIGEST.matches(binding) &&
+            signers.size == unique.size &&
+            signers.size <= MAX_SIGNERS &&
+            UUID(0, 0) !in unique &&
+            UUID(0, 0) !in rule.mandatesByRepresentative.values &&
+            UUID(0, 0) !in setOf(company, id, revision, rule.caseId, rule.attestationId) &&
+            approvedPrefix == signers.take(approvedPrefix.size) &&
+            signers.getOrNull(approvedPrefix.size) == actor
     }
 
     private companion object {
