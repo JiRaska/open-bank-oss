@@ -94,7 +94,12 @@ def scan(root: pathlib.Path) -> tuple[int, list[str]]:
             push = (job.get("env") or {}).get(PUSH_VAR)
             if push is not None and str(push).strip().lower() != "false" and not main_push_guarded(str(push)):
                 findings.append(f"PUSH-SCOPE {where}: {PUSH_VAR}={push!r} is not gated on main-only events")
-            if str(job.get("uses", "")).endswith("_service-ci-pr.yml") and job.get("secrets") == "inherit":
+            callee = str(job.get("uses", ""))
+            triggers = doc.get("on", doc.get(True, {})) or {}
+            pr_build = callee.endswith("_service-ci-pr.yml") or (
+                callee.endswith("_service-ci-block.yml") and "pull_request" in triggers
+            )
+            if pr_build and job.get("secrets") == "inherit":
                 findings.append(f"PR-INHERIT {where}: pull_request-lane caller uses `secrets: inherit`")
             if isinstance(job.get("secrets"), dict) and WRITE_SECRET in job["secrets"]:
                 findings.append(f"PASSED-WRITE-SECRET {where}: passes {WRITE_SECRET} to a reusable workflow")
