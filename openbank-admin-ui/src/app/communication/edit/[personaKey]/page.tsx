@@ -110,6 +110,19 @@ export default function CommunicationStyleEditorPage() {
   const [lintViolations, setLintViolations] = useState<string[] | null>(null)
   const [draft, setDraft] = useState<StyleVersionDraft | null>(null)
   const [draftId, setDraftId] = useState('')
+  const [recoveryDraftId, setRecoveryDraftId] = useState('')
+
+  // Store only the reference, never draft copy or a trusted workflow status.
+  useEffect(() => {
+    let cancelled = false
+    void Promise.resolve().then(() => {
+      if (cancelled) return
+      try { setRecoveryDraftId(sessionStorage.getItem(`communication-draft:${personaKey}`) ?? '') }
+      catch { setRecoveryDraftId('') }
+      setDraft(null)
+    })
+    return () => { cancelled = true }
+  }, [personaKey])
 
   // Checker's initiate-publish state — deliberately separate from the maker's `draft` above:
   // an approver deciding to publish typically was not the one who just drafted it in this
@@ -155,16 +168,18 @@ export default function CommunicationStyleEditorPage() {
       }
       const created: StyleVersionDraft = await res.json()
       setDraft(created)
+      try { sessionStorage.setItem(`communication-draft:${personaKey}`, created.id) } catch { /* Storage may be disabled. */ }
     } catch {
       setUnavailable({ kind: 'unreachable' })
     } finally { setSaving(false) }
   }, [personaKey, tone, formality, formOfAddress, signature, maxLength, preferredTerms, forbiddenTerms, uiMessages, basePublishedVersion, t])
 
   const submitForReview = useCallback(async () => {
-    if (!draft) return
+    const id = (draft?.id || recoveryDraftId).trim()
+    if (!id) return
     setSubmitting(true); setError(null)
     try {
-      const res = await fetch(`${STYLE_WRITE_BASE}/style-versions/${encodeURIComponent(draft.id)}/submit`, {
+      const res = await fetch(`${STYLE_WRITE_BASE}/style-versions/${encodeURIComponent(id)}/submit`, {
         method: 'POST',
       })
       if (!res.ok) {
@@ -176,7 +191,7 @@ export default function CommunicationStyleEditorPage() {
     } catch {
       setUnavailable({ kind: 'unreachable' })
     } finally { setSubmitting(false) }
-  }, [draft, t])
+  }, [draft, recoveryDraftId])
 
   const initiatePublish = useCallback(async (approvalId?: string) => {
     const id = (draftId || draft?.id || '').trim()
@@ -294,6 +309,12 @@ export default function CommunicationStyleEditorPage() {
     return (
       <div className="page">
         <PageHeader title={t('Editor stylu', 'Style editor')} />
+        {(draft?.id || recoveryDraftId) && <p>{t('ID uloženého konceptu:', 'Saved draft ID:')} <span className="mono">{draft?.id || recoveryDraftId}</span></p>}
+        {unavailable.kind === 'unauthorized' && (
+          <Link className="btn btn-primary" href={`/auth/login?callbackUrl=${encodeURIComponent(`/communication/edit/${encodeURIComponent(personaKey)}`)}`}>
+            {t('Znovu se přihlásit', 'Sign in again')}
+          </Link>
+        )}
         <DataUnavailable kind={unavailable.kind} service="Communication" feature={t('editor stylu', 'style editor')}>
           <button type="button" className="btn btn-secondary" onClick={() => { setUnavailable(null); if (!publishedLoaded) setLoadAttempt(v => v + 1) }}>
             {t('Zkusit znovu', 'Try again')}
@@ -323,6 +344,7 @@ export default function CommunicationStyleEditorPage() {
               {t('Návrh (maker)', 'Draft (maker)')}
             </h2>
 
+            {!recoveryDraftId && <>
             <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px', color: 'var(--text-muted)' }}>
               {t('Tón', 'Tone')}
               <input className="input" value={tone} onChange={e => setTone(e.target.value)}
@@ -357,6 +379,8 @@ export default function CommunicationStyleEditorPage() {
               <UiMessageEditor value={uiMessages} onChange={setUiMessages} disabled={!!draft || loadingPublished} />
             )}
 
+            </>}
+
             {lintViolations && lintViolations.length > 0 && (
               <div className="badge badge-danger" style={{ display: 'block', whiteSpace: 'pre-wrap' }}>
                 {t('Text neprošel kontrolou stylu:', 'Text rejected by the style lint:')}
@@ -368,24 +392,32 @@ export default function CommunicationStyleEditorPage() {
             {error && <div className="badge badge-danger" style={{ display: 'block' }}>{error}</div>}
 
             <div style={{ display: 'flex', gap: '8px' }}>
-              {!draft && (
+              {!draft && !recoveryDraftId && (
                 <button type="button" className="btn btn-primary" onClick={saveDraft} disabled={saving || !publishedLoaded || basePublishedVersion === null || !tone || !formality || !formOfAddress}>
                   <Save size={14} /> {saving ? t('Ukládám…', 'Saving…') : t('Uložit koncept', 'Save draft')}
                 </button>
               )}
-              {draft && draft.status === 'DRAFT' && (
+              {((draft && draft.status === 'DRAFT') || (!draft && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(recoveryDraftId.trim()))) && (
                 <button type="button" className="btn btn-primary" onClick={submitForReview} disabled={submitting}>
                   <Send size={14} /> {submitting ? t('Odesílám…', 'Submitting…') : t('Odeslat ke schválení', 'Submit for review')}
                 </button>
               )}
             </div>
 
+            {!draft && (
+              <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px', color: 'var(--text-muted)' }}>
+                {t('ID již uloženého konceptu', 'Existing saved draft ID')}
+                <input className="input" value={recoveryDraftId} onChange={e => { setRecoveryDraftId(e.target.value); try { sessionStorage.setItem(`communication-draft:${personaKey}`, e.target.value) } catch { /* Storage may be disabled. */ } }} disabled={submitting} />
+                <span>{t('Po obnovení přihlášení můžete odeslat uložený koncept podle ID. Odeslání použije jeho uložený obsah, nikoli hodnoty formuláře výše.', 'After signing in again, submit an existing draft by ID. Submission uses its saved content, not the form values above.')}</span>
+              </label>
+            )}
+
+            {recoveryDraftId && <p>{t('Obsah konceptu zde není načten. Odesílá se již uložená verze podle ID; její obsah a personu musí ověřit schvalovatel.', 'Draft content is not loaded here. Submission uses the saved version by ID; the approver must verify its content and persona.')}</p>}
+
             {draft && (
               <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-secondary)' }}>
                 {t('Verze', 'Version')} {draft.version} — <strong>{draft.status}</strong>
-                {draft.status === 'IN_REVIEW' && (
-                  <> — {t('ID konceptu pro schvalovatele:', 'draft id for an approver:')} <span className="mono">{draft.id}</span></>
-                )}
+                {' — '}{t('ID konceptu pro schvalovatele:', 'draft id for an approver:')} <span className="mono">{draft.id}</span>
               </p>
             )}
           </div>

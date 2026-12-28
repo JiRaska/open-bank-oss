@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import Page from '@/app/communication/edit/[personaKey]/page'
+
+beforeEach(() => sessionStorage.clear())
 
 vi.mock('next/navigation', () => ({ useParams: () => ({ personaKey: 'customer-copilot' }) }))
 vi.mock('@/lib/i18n/LanguageContext', () => ({ useLanguage: () => ({ t: (cs: string) => cs }) }))
@@ -82,4 +84,78 @@ it('keeps the last publication generation after explicit retirement', async () =
   await waitFor(() => expect(save).toBeEnabled())
   fireEvent.click(save)
   await waitFor(() => expect(saved?.basePublishedVersion).toBe(7))
+})
+
+it('submits an existing saved draft after sign-in without saving or publishing', async () => {
+  const id = '00000000-0000-7000-8000-000000000001'
+  const mutations: string[] = []
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/editor-state')) return Response.json({ basePublishedVersion: 0, published: null })
+    if (init?.method === 'POST') {
+      mutations.push(url)
+      return Response.json({ id, version: 1, status: 'IN_REVIEW' })
+    }
+    return Response.json([])
+  }))
+  render(<Page />)
+  fireEvent.change(await screen.findByLabelText('ID již uloženého konceptu', { exact: false }), { target: { value: id } })
+  fireEvent.click(screen.getByRole('button', { name: 'Odeslat ke schválení' }))
+  expect(await screen.findByText('IN_REVIEW')).toBeInTheDocument()
+  expect(mutations).toEqual([`/api/svc/communication-service/api/v2/personas/style-versions/${id}/submit`])
+})
+
+it('does not claim IN_REVIEW after session expiry and offers sign-in', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/editor-state')) return Response.json({ basePublishedVersion: 0, published: null })
+    if (url.endsWith('/submit')) return Response.json({ error: 'unauthorized' }, { status: 401 })
+    return Response.json([])
+  }))
+  render(<Page />)
+  fireEvent.change(await screen.findByLabelText('ID již uloženého konceptu', { exact: false }), { target: { value: '00000000-0000-7000-8000-000000000001' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Odeslat ke schválení' }))
+  expect(await screen.findByRole('link', { name: 'Znovu se přihlásit' })).toHaveAttribute('href', '/auth/login?callbackUrl=%2Fcommunication%2Fedit%2Fcustomer-copilot')
+  expect(screen.queryByText('IN_REVIEW')).not.toBeInTheDocument()
+})
+
+
+it('recovers only the saved draft reference after a reload', async () => {
+  const id = '00000000-0000-7000-8000-000000000001'
+  sessionStorage.setItem('communication-draft:customer-copilot', id)
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/editor-state')
+    ? Response.json({ basePublishedVersion: 0, published: null }) : Response.json([])))
+  render(<Page />)
+  expect(await screen.findByDisplayValue(id)).toBeInTheDocument()
+  expect(screen.queryByText('IN_REVIEW')).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Tón')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Odeslat ke schválení' })).toBeEnabled()
+})
+
+
+it('retains the same saved ID across expiry and reauthentication', async () => {
+  const id = '00000000-0000-7000-8000-000000000001'
+  let expired = true
+  const submitted: string[] = []
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/editor-state')) return Response.json({ basePublishedVersion: 0, published: null })
+    if (url.endsWith('/style-versions') && init?.method === 'POST') return Response.json({ id, version: 1, status: 'DRAFT' }, { status: 201 })
+    if (url.endsWith('/submit')) {
+      submitted.push(url)
+      return expired ? Response.json({ error: 'unauthorized' }, { status: 401 }) : Response.json({ id, version: 1, status: 'IN_REVIEW' })
+    }
+    return Response.json([])
+  }))
+  const first = render(<Page />)
+  await waitFor(() => expect(screen.getByLabelText('Tón')).toBeEnabled())
+  for (const label of ['Tón', 'Formálnost', 'Oslovení']) fireEvent.change(screen.getByLabelText(label), { target: { value: 'formal' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Uložit koncept' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Odeslat ke schválení' }))
+  await screen.findByRole('link', { name: 'Znovu se přihlásit' })
+  first.unmount()
+  expired = false
+  render(<Page />)
+  await screen.findByDisplayValue(id)
+  fireEvent.click(screen.getByRole('button', { name: 'Odeslat ke schválení' }))
+  expect(await screen.findByText('IN_REVIEW')).toBeInTheDocument()
+  expect(submitted).toHaveLength(2)
+  expect(submitted[0]).toBe(submitted[1])
 })
