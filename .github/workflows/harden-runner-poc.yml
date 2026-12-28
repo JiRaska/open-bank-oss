@@ -5,16 +5,29 @@ on:
 permissions:
   contents: read
 jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate Gradle wrappers
+        uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - name: Test outbound policy
+        run: |
+          curl -fsS --max-time 10 -o /dev/null https://api.github.com/zen
+          curl -fsS --max-time 10 -o /dev/null https://example.com/
+          echo "example.com reachable"
   wrapper:
     strategy:
       fail-fast: false
       matrix:
-        policy: [baseline, audit, block]
+        policy: [audit, block]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Harden runner
-        if: matrix.policy != 'baseline'
         uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: ${{ matrix.policy }}
