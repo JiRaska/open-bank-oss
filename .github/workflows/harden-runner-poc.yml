@@ -1,17 +1,52 @@
-name: Harden Runner Gradle comparison
+name: Harden Runner Ledger comparison
 on:
   push:
     branches: [ci/harden-runner-poc-2729a7c]
 permissions:
   contents: read
 jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        trial: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: '25'
+          distribution: temurin
+      - name: Gradle build
+        env:
+          pact_do_not_track: 'true'
+        run: |
+          echo "cpu=$(nproc) model=$(lscpu | awk -F: '/Model name/ {print $2; exit}')"
+          (
+            while sleep 60; do
+              echo "heartbeat $(date -u +%T) freeMiB=$(free -m | awk '/Mem:/ {print $7}') diskFreeMiB=$(df -Pm . | awk 'NR==2 {print $4}')"
+              ps -C java -o pid,etimes,time,rss,stat || true
+              if [[ -r /sys/fs/cgroup/memory.events ]]; then
+                grep '^oom' /sys/fs/cgroup/memory.events || true
+              fi
+            done
+          ) &
+          monitor=$!
+          trap 'kill "$monitor" 2>/dev/null || true' EXIT
+          set -o pipefail
+          time ./gradlew :openbank-ledger-service:build --no-daemon --console=plain 2>&1 |
+            awk '/^> Task / {print "task-start", systime(), $3; fflush()} {print}'
   block:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
-        service: [ledger-service, notification-service, product-catalog]
         trial: [1, 2, 3]
     steps:
       - name: Harden runner
@@ -42,7 +77,22 @@ jobs:
       - name: Gradle build
         env:
           pact_do_not_track: 'true'
-        run: time ./gradlew :openbank-${{ matrix.service }}:build --no-daemon --console=plain
+        run: |
+          echo "cpu=$(nproc) model=$(lscpu | awk -F: '/Model name/ {print $2; exit}')"
+          (
+            while sleep 60; do
+              echo "heartbeat $(date -u +%T) freeMiB=$(free -m | awk '/Mem:/ {print $7}') diskFreeMiB=$(df -Pm . | awk 'NR==2 {print $4}')"
+              ps -C java -o pid,etimes,time,rss,stat || true
+              if [[ -r /sys/fs/cgroup/memory.events ]]; then
+                grep '^oom' /sys/fs/cgroup/memory.events || true
+              fi
+            done
+          ) &
+          monitor=$!
+          trap 'kill "$monitor" 2>/dev/null || true' EXIT
+          set -o pipefail
+          time ./gradlew :openbank-ledger-service:build --no-daemon --console=plain 2>&1 |
+            awk '/^> Task / {print "task-start", systime(), $3; fflush()} {print}'
       - name: Confirm off-list traffic is blocked
         run: |
           if curl -sS --max-time 8 -o /dev/null https://example.com/; then
