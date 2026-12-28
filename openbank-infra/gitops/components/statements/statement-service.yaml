@@ -55,7 +55,7 @@ spec:
           # Kyverno's verify-openbank-image-sbom-attestation policy blocked every pod
           # (Deployment stuck at 0/1) → the EoM close / Closings screen read "not
           # responding". sandbox-a407c3ae is the #706 main build with a valid attestation.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-statement-service:sandbox-eef874dc@sha256:f51ce9ea0afb17edde3a9346b09c4d0067f4df93928452b66ca44574a2d9dc17
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-statement-service:sandbox-4131b716@sha256:ee2318803c4cc6fa6a8cceaa137bb0b0611b03171aea7e756dc70c49910aa91f
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

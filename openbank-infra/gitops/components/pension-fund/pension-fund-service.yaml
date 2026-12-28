@@ -48,7 +48,7 @@ spec:
         - name: pension-fund-service
           # Placeholder pin (fleet-attestation-placeholders.txt): no image is built until the merge
           # that adds openbank-pension-fund-service to ALL_SERVICES; auto-deploy rewrites it.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-pension-fund-service:sandbox-eef874dc@sha256:89a6827ec80e8b3c2ccc3a1c23c66b14a97cd55246a55ed39eaeffe544742760
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-pension-fund-service:sandbox-4131b716@sha256:0123236cd58e745f1b712f41598fe1f9482224933300dfc17f1e448f6073e61a
           imagePullPolicy: IfNotPresent
           ports:
             # HTTP 8162 and management 8090 — both read off the service's own application.yaml

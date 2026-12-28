@@ -49,7 +49,7 @@ spec:
         - name: wealth-service
           # First build lands via auto-deploy on the merge that adds openbank-wealth-service to
           # ALL_SERVICES; the auto-deploy gitops PR rewrites this pin to the built sha.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-wealth-service:sandbox-eef874dc@sha256:8c705b0c7eec33933011eb5fdde5b541042c307a9ac3b507afd4d838143c2d4a
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-wealth-service:sandbox-4131b716@sha256:5dfaca6323a9f00f54bd80c7ad8bd180dabea3c15730c5db49d8a491244ecb5c
           imagePullPolicy: IfNotPresent
           ports:
             # HTTP 8154 and management 8090 — both read off the service's own application.yaml

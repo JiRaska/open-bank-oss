@@ -38,7 +38,7 @@ spec:
         - name: authz-policy-auditor
           # Pending first CI build (ADR-0167 initial PR) — build-push-service.sh publishes the
           # real sandbox-<sha> tag on merge; ArgoCD will not sync a healthy pod until then.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-authz-policy-auditor:sandbox-eef874dc@sha256:351e124ace999a1ac17e0dab9b80cadd2981b97bcb057646e28a817c433fcf7f
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-authz-policy-auditor:sandbox-4131b716@sha256:da3dbfc96ff7676861a459f7f821a1e2da8919eadc30bec38d8553dc146f4341
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
