@@ -113,9 +113,12 @@ class ArchiveFreshnessTest(unittest.TestCase):
         self.assertEqual(job.get('needs'), ['pact-scope', 'gradle-pacts'])
         # This is a static policy assertion, not a simulation of GitHub's cancellation evaluator.
         self.assertEqual(job.get('if'), '${{ !cancelled() }}')
-        steps = job.get('steps', [])
-        self.assertEqual(steps[0].get('name'), 'Require the selected JVM Pact scope to succeed')
-        self.assertEqual(steps[0].get('env', {}).get('FULL_RESULT'), '${{ needs.gradle-pacts.result }}')
+        # Only the network policy may run before the scope guard.
+        policy, guard = job['steps'][:2]
+        self.assertTrue(policy.get('uses', '').startswith('step-security/harden-runner@'))
+        self.assertEqual(policy['with']['egress-policy'], 'block')
+        self.assertEqual(guard.get('name'), 'Require the selected JVM Pact scope to succeed')
+        self.assertEqual(guard.get('env', {}).get('FULL_RESULT'), '${{ needs.gradle-pacts.result }}')
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             tmp = root / 'runner'
