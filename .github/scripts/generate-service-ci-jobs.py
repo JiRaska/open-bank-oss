@@ -249,6 +249,8 @@ def caller_block(modules, lanes=tuple(LANES)):
             '',
             f'  codecov_{lane}:',
             f'    needs: [{plan}]',
+            # An implicit success() propagates skipped lane predecessors to the upload.
+            '    if: ' + expression(f"!cancelled() && needs.{plan}.result == 'success' && needs.{plan}.outputs.services != '[]'"),
             '    strategy:',
             '      fail-fast: false',
             '      max-parallel: 8',
@@ -480,6 +482,7 @@ def self_test():
             for module, key in zip(real, builds, strict=True)}
         upload = jobs['codecov_' + branch]
         assert upload['needs'] == ['coverage_plan_' + branch] and 'secrets' not in upload
+        assert '!cancelled()' in upload['if'] and '.result == \'success\'' in upload['if']
         assert upload['with']['service'] == expression('matrix.service')
     build = yaml.safe_load(pr_callee_source(ROOT))['jobs']['build']
     assert build['steps'][0]['with']['egress-policy'] == 'block'
@@ -555,6 +558,7 @@ GRADLE_JOBS = {
 }
 PYPI = 'pypi.org:443 files.pythonhosted.org:443'
 TOOL_ENDPOINTS = {
+    'onnx-serving-smoke': 'snapshot.debian.org:443 gcr.io:443',
     'api-fuzz-authenticated': PYPI,
     'identifier-differential': PYPI,
     'mcp-conformance': PYPI + ' registry.npmjs.org:443',

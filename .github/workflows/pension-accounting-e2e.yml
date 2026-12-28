@@ -46,9 +46,9 @@ jobs:
           disable-telemetry: 'true'
           allowed-endpoints: services.gradle.org:443 release-assets.githubusercontent.com:443 maven-central.storage-download.googleapis.com:443
             repo.maven.apache.org:443 plugins.gradle.org:443 plugins-artifacts.gradle.org:443 auth.docker.io:443 registry-1.docker.io:443
-            production.cloudfront.docker.com:443 pkg-containers.githubusercontent.com:443 quay.io:443 cdn01.quay.io:443
-            cdn02.quay.io:443 mirror.gcr.io:443 public.ecr.aws:443 ${{ vars.GRADLE_CACHE_HOST && format('{0}:443', vars.GRADLE_CACHE_HOST)
-            || '' }} openpolicyagent.org:443
+            production.cloudfront.docker.com:443 docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443 pkg-containers.githubusercontent.com:443
+            quay.io:443 cdn01.quay.io:443 cdn02.quay.io:443 mirror.gcr.io:443 public.ecr.aws:443 ${{ vars.GRADLE_CACHE_HOST
+            && format('{0}:443', vars.GRADLE_CACHE_HOST) || '' }} openpolicyagent.org:443
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
