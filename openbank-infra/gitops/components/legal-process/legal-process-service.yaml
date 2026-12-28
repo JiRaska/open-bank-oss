@@ -15,7 +15,7 @@ spec:
   template:
     metadata:
       annotations:
-        openbank.tech/policy-checksum: "17256cef20402c73"
+        openbank.tech/policy-checksum: "d57d10fa1162485f"
       labels: {app.kubernetes.io/name: legal-process-service, app.kubernetes.io/part-of: legal-process}
     spec:
       securityContext:

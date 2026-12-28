@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: finrep-service
     app.kubernetes.io/part-of: finrep
   annotations:
-    openbank.tech/policy-checksum: "a8a91687fa013e2d"
+    openbank.tech/policy-checksum: "9c4d2dd48ce1d22f"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2548,7 +2548,9 @@ data:
       # (rest.rego also hard-caps 30).
       restricted:
         ttl_minutes: 30
-        # The excluded_actions a live, approved restricted scope re-opens. READS ONLY, whatever the access
+        # Upper bound, not a row authorization. D7 additionally requires a proven case relationship.
+        # An unmatched notification has none; rest.rego vetoes it even when this list names it.
+        # Only reads from excluded_actions can ever qualify, whatever the access
         # of the elevation: the name must end in `.read` (else rest.rego ignores the whole list) and only
         # GET or HEAD may serve it (gate admin-elevation-actions). So the scope can never re-open an excluded
         # action that changes or erases something. There is deliberately no list for writes.
