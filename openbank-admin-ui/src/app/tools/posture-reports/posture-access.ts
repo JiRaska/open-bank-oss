@@ -33,6 +33,17 @@ const overview = z.object({
     check: z.string().min(1), scope: z.string().regex(/^(eks-cluster|backup-bucket|evidence-bucket|ledger-pods|namespace:[a-z0-9-]+)$/),
     passed: count, failed: count,
   })).optional(),
+  platformEvidence: z.object({
+    observedAt: z.string().datetime({ offset: true }),
+    checks: z.array(z.object({
+      check: z.string(), evidence: z.enum(['configuration', 'operator-status']),
+      status: z.enum(['pass', 'fail', 'unknown']),
+    })),
+  }).optional(),
+  cisEvidence: z.array(z.object({
+    benchmark: z.string(), control: z.string(), status: z.enum(['pass', 'fail', 'partial', 'unknown']),
+    measured: count, expected: count,
+  })).optional(),
   // Only in a daily document: the full review that everything the daily scan does not measure comes from.
   review: z.object({
     run: z.string(), finished: z.string().datetime({ offset: true }), sha256: z.string(), carried: count, measuredChecks: count,

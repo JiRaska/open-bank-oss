@@ -1,0 +1,12 @@
+[
+  {
+    "benchmark": "CIS AWS Foundations v7.0.0",
+    "control": "3.1.4",
+    "fullScope": false,
+    "targets": [
+      {"check":"s3_bucket_level_public_access_block","scope":"backup-bucket"},
+      {"check":"s3_bucket_level_public_access_block","scope":"evidence-bucket"},
+      {"check":"s3_account_level_public_access_blocks","scope":"aws-account"}
+    ]
+  }
+]

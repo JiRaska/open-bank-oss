@@ -20,6 +20,7 @@ DAILY_KEY = "overview-daily.json"
 MAX_BYTES = 175_000  # the console refuses more than 240 000 base64 characters
 DAILY_ONLY = "daily."
 MAX_SCAN_AGE = timedelta(hours=48)  # the console calls the overview out of date after the same time
+CIS_MAPPINGS = json.loads(Path(__file__).with_name("posture-cis-mappings.json").read_text())
 SEVERITY_ORDER = {"critical": 0, "high": 1}
 
 # (provider, Prowler check): (finding id, severity, title). An id without the "daily." prefix is
@@ -94,6 +95,34 @@ def by_id(document):
     return findings
 
 
+def cis_evidence(mapping, results):
+    """Project reviewed mappings. A clean measured subset is partial until all required scopes pass."""
+    measurements = {
+        (check, SCOPES[CHECKS[target, check][0]]): (passed, failed)
+        for (target, check), (passed, failed) in results.items()
+    }
+    rows = []
+    seen = set()
+    for entry in mapping:
+        identity = entry["benchmark"], entry["control"]
+        targets = {(item["check"], item["scope"]) for item in entry["targets"]}
+        if identity in seen or not targets:
+            raise ValueError("invalid CIS mapping")
+        seen.add(identity)
+        checks = [measurements[target] for target in targets if target in measurements]
+        if any(failed for _, failed in checks):
+            status = "fail"
+        elif not checks:
+            status = "unknown"
+        elif len(checks) != len(targets) or entry["fullScope"] is not True:
+            status = "partial"
+        else:
+            status = "pass"
+        rows.append({"benchmark": identity[0], "control": identity[1], "status": status,
+                     "measured": len(checks), "expected": len(targets)})
+    return rows
+
+
 def project(results, finished, reviewed, digest, previous=None):
     """Build the daily document. `digest` identifies the review, `previous` is the last daily document."""
     baseline = by_id(reviewed)
@@ -136,6 +165,7 @@ def project(results, finished, reviewed, digest, previous=None):
             {"check": check, "scope": SCOPES[CHECKS[provider, check][0]], "passed": passed, "failed": failed}
             for (provider, check), (passed, failed) in results.items()
         ],
+        "cisEvidence": cis_evidence(reviewed.get("cisMappings", CIS_MAPPINGS), results),
         "review": {"run": reviewed["run"], "finished": reviewed["finished"], "sha256": digest,
                    "carried": len(carried), "measuredChecks": len(results)},
     }
@@ -175,7 +205,7 @@ def usable_previous(data):
         return None
 
 
-def refresh(latest, secret):
+def refresh(latest, secret, observe_platform=None):
     """Return the merge patch for the overview Secret, or None when there is nothing newer."""
     data = secret["data"]
     reviewed = decode(data, REVIEWED_KEY)
@@ -185,7 +215,10 @@ def refresh(latest, secret):
     projected = previous is not None and previous["review"]["sha256"] == digest
     if latest is None or latest[1] <= instant(previous if projected else reviewed):
         return None
-    body = json.dumps(project(*latest, reviewed, digest, previous), ensure_ascii=False).encode()
+    document = project(*latest, reviewed, digest, previous)
+    if observe_platform is not None:
+        document["platformEvidence"] = observe_platform()
+    body = json.dumps(document, ensure_ascii=False).encode()
     if len(body) > MAX_BYTES:
         raise ValueError("overview is too large")
     return {
@@ -195,10 +228,10 @@ def refresh(latest, secret):
     }
 
 
-def secret_api(method="GET", patch=None):
+def kubernetes_api(path, method="GET", patch=None):
     account = Path("/var/run/secrets/kubernetes.io/serviceaccount")
     request = urllib.request.Request(
-        "https://kubernetes.default.svc" + os.environ["OVERVIEW_PATH"], method=method,
+        "https://kubernetes.default.svc" + path, method=method,
         data=None if patch is None else json.dumps(patch).encode(),
         headers={"Authorization": "Bearer " + (account / "token").read_text().strip(),
                  "Content-Type": "application/merge-patch+json"},
@@ -208,11 +241,21 @@ def secret_api(method="GET", patch=None):
         return json.load(response)
 
 
+def secret_api(method="GET", patch=None):
+    return kubernetes_api(os.environ["OVERVIEW_PATH"], method, patch)
+
+
+def platform_evidence():
+    from posture_platform import observe
+
+    return observe(kubernetes_api)
+
+
 def main():
     try:
         import boto3
         latest = latest_complete(boto3.client("s3"), os.environ["REPORT_BUCKET"])
-        patch = refresh(latest, secret_api())
+        patch = refresh(latest, secret_api(), platform_evidence)
         if patch is not None:
             secret_api("PATCH", patch)
     except Exception as error:  # AWS and Kubernetes messages name accounts and resources

@@ -66,6 +66,34 @@ The full matrix also comes from the review and carries its own date.
 The Secret, its namespace and the console's read access to it are not managed by the platform stack.
 Keep them when retiring the pilot scanner in that namespace, or move all three together.
 
+## Platform checks and daily CIS evidence
+
+The projector reads four named Kubernetes objects with resource-scoped GET permission. It publishes
+status and time without copying object contents into the report.
+
+| Source | Measured evidence |
+|---|---|
+| Keycloak Deployment | HTTPS certificate and key file settings in the pod template |
+| Strimzi Kafka resource | mTLS configured on every listener and explicit default-deny simple ACL authorization |
+| OpenBao Argo CD Application | TLS required in the Helm values carried by the Application |
+| Ledger CNPG Cluster | Operator reports a completed base backup in the past 30 hours |
+
+A read failure or missing operator backup timestamp is unknown. Configuration checks do not prove
+a running TLS handshake or validate individual role assignments, KafkaUser ACLs, OpenBao audit
+devices or successful restore. The CNPG check covers only Ledger.
+
+The matrix page shows daily CIS evidence alongside the full reviewed snapshot and download. The
+projector starts with the versioned mappings in `posture-cis-mappings.json`. A full review can
+provide an explicit `cisMappings` array for its benchmark editions. Each mapping names the
+benchmark, control, required scanner checks and target scopes. It may declare `fullScope: true`
+only after review confirms these requirements cover the complete control. Any measured failure
+renders as failed. A clean subset renders as partial. No measured target renders as unknown.
+
+The shipped AWS 7.0.0 control 3.1.4 mapping is deliberately partial. Its Prowler reference is
+[the CIS AWS 7.0 mapping](https://github.com/prowler-cloud/prowler/blob/master/prowler/compliance/aws/cis_7.0_aws.json).
+The daily profile measures the two explicit buckets. The account-level check and fleet-wide bucket
+coverage still need evidence. The 7.0.0 result never changes the reviewed 7.1.0 totals.
+
 ## EKS endpoint rollout
 
 The Platform OpenTofu preview and apply jobs use GitHub-hosted runners and connect

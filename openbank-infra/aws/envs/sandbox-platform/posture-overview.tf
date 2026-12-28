@@ -100,14 +100,50 @@ resource "kubectl_manifest" "posture_overview_binding" {
   depends_on = [kubectl_manifest.posture_overview_account, kubectl_manifest.posture_overview_role]
 }
 
+locals {
+  posture_platform_targets = {
+    for target in jsondecode(file("${path.module}/posture-platform-targets.json")) : target.id => target
+  }
+}
+
+resource "kubectl_manifest" "posture_platform_read_role" {
+  for_each = local.posture_platform_targets
+  yaml_body = yamlencode({
+    apiVersion = "rbac.authorization.k8s.io/v1"
+    kind       = "Role"
+    metadata   = { name = local.posture_overview_name, namespace = each.value.namespace }
+    rules = [{
+      apiGroups     = [each.value.group]
+      resources     = [each.value.resource]
+      resourceNames = [each.value.name]
+      verbs         = ["get"]
+    }]
+  })
+}
+
+resource "kubectl_manifest" "posture_platform_read_binding" {
+  for_each = local.posture_platform_targets
+  yaml_body = yamlencode({
+    apiVersion = "rbac.authorization.k8s.io/v1"
+    kind       = "RoleBinding"
+    metadata   = { name = local.posture_overview_name, namespace = each.value.namespace }
+    roleRef    = { apiGroup = "rbac.authorization.k8s.io", kind = "Role", name = local.posture_overview_name }
+    subjects   = [{ kind = "ServiceAccount", name = local.posture_overview_name, namespace = local.prowler_namespace }]
+  })
+  depends_on = [kubectl_manifest.posture_overview_account, kubectl_manifest.posture_platform_read_role]
+}
+
 resource "kubectl_manifest" "posture_overview_script" {
   yaml_body = yamlencode({
     apiVersion = "v1"
     kind       = "ConfigMap"
     metadata   = { name = local.posture_overview_name, namespace = local.prowler_namespace }
     data = {
-      "posture_overview.py"     = file("${path.module}/posture_overview.py")
-      "posture-namespaces.json" = file("${path.module}/posture-namespaces.json")
+      "posture-cis-mappings.json"     = file("${path.module}/posture-cis-mappings.json")
+      "posture_platform.py"           = file("${path.module}/posture_platform.py")
+      "posture-platform-targets.json" = file("${path.module}/posture-platform-targets.json")
+      "posture_overview.py"           = file("${path.module}/posture_overview.py")
+      "posture-namespaces.json"       = file("${path.module}/posture-namespaces.json")
     }
   })
   depends_on = [kubectl_manifest.prowler_namespace]
@@ -165,6 +201,7 @@ resource "kubectl_manifest" "posture_overview_cron" {
   })
   depends_on = [
     aws_eks_pod_identity_association.posture_overview, aws_iam_role_policy.posture_overview, aws_s3_bucket_policy.prowler_reports,
+    kubectl_manifest.posture_platform_read_binding,
     kubectl_manifest.posture_overview_binding, kubectl_manifest.posture_overview_script, kubectl_manifest.prowler_ingress_deny,
   ]
 }

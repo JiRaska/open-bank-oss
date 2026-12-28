@@ -67,6 +67,34 @@ function SeverityBadge({ severity }: { severity: string }) {
   return <StatusBadge status={severity} tone={severity === 'high' ? 'danger' : 'warning'} label={label} />
 }
 
+function EvidenceStatus({ status }: { status: 'pass' | 'fail' | 'partial' | 'unknown' }) {
+  const { t } = useLanguage()
+  const labels = {
+    pass: t('Vyhovělo', 'Passed'),
+    fail: t('Nevyhovělo', 'Failed'),
+    partial: t('Částečný důkaz', 'Partial evidence'),
+    unknown: t('Bez důkazu', 'No evidence'),
+  }
+  return <StatusBadge status={status} tone={status === 'pass' ? 'success' : 'warning'} label={labels[status]} />
+}
+
+function PlatformEvidence({ evidence }: { evidence: PostureSnapshot['platformEvidence'] }) {
+  const { t, language } = useLanguage()
+  if (!evidence) return null
+  return <section className={`card ${styles.panel}`}>
+    <h2>{t('Kontroly platformních technologií', 'Platform checks')}</h2>
+    <p>{t('Čtení z Kubernetes API', 'Read from the Kubernetes API')} · <When at={evidence.observedAt} language={language} /></p>
+    <table className="data-table">
+      <thead><tr><th scope="col">{t('Kontrola', 'Check')}</th><th scope="col">{t('Zdroj', 'Source')}</th><th scope="col">{t('Stav', 'Status')}</th></tr></thead>
+      <tbody>{evidence.checks.map(row => <tr key={row.check}>
+        <th scope="row">{row.check}</th>
+        <td>{row.evidence === 'configuration' ? t('Konfigurace', 'Configuration') : t('Stav operátoru', 'Operator status')}</td>
+        <td><EvidenceStatus status={row.status} /></td>
+      </tr>)}</tbody>
+    </table>
+  </section>
+}
+
 export function PostureOverview({ snapshot }: { snapshot: PostureSnapshot | null }) {
   const { t, language } = useLanguage()
   return <div className={styles.page}>
@@ -91,6 +119,7 @@ export function PostureOverview({ snapshot }: { snapshot: PostureSnapshot | null
           hint={snapshot.review && t('Z poslední úplné revize', 'From the last full review')} />
       </section>
 
+      <PlatformEvidence evidence={snapshot.platformEvidence} />
       {snapshot.coverage && <section className={`card ${styles.panel}`}>
         <h2>{t('Pokrytí denního skenu', 'Daily scan coverage')}</h2>
         <p>{t('Počty vycházejí z výsledků posledního běhu. U každé kontroly je uveden její rozsah.',
@@ -206,13 +235,28 @@ export function PostureFinding({ detail }: { detail: { item: Finding; run: strin
   </div>
 }
 
-export function PostureMatrix({ matrix, reportSite }: { matrix: string | null; reportSite: string | null }) {
-  const { t } = useLanguage()
+export function PostureMatrix({ matrix, reportSite, snapshot }: { matrix: string | null; reportSite: string | null; snapshot?: PostureSnapshot | null }) {
+  const { t, language } = useLanguage()
   const reportOrigin = reportSite && URL.canParse(reportSite) ? new URL(reportSite).origin : null
   return <div className={styles.page}>
     <PageHeader title={t('Úplná compliance matice', 'Full compliance matrix')} className={styles.header}
       breadcrumb={<Link className="breadcrumb" href={BASE}>{t('Zpět na přehled', 'Back to overview')}</Link>}
       actions={matrix && <a className="btn btn-secondary btn-sm" href={`${BASE}/matrix/download`}>{t('Stáhnout úplné CIS důkazy (JSON.gz)', 'Download full CIS evidence (JSON.gz)')}</a>} />
+    <section className={`card ${styles.panel}`}>
+      <h2>{t('CIS důkazy z denního běhu', 'CIS evidence from the daily run')}</h2>
+      {snapshot?.cisEvidence?.length ? <>
+        <StaleNotice snapshot={snapshot} />
+        <p><When at={snapshot.finished} language={language} /></p>
+        <table className="data-table">
+          <thead><tr><th scope="col">CIS</th><th scope="col">{t('Požadavek', 'Control')}</th><th scope="col">{t('Cíle s důkazem', 'Targets with evidence')}</th><th scope="col">{t('Stav', 'Status')}</th></tr></thead>
+          <tbody>{snapshot.cisEvidence.map(row => <tr key={JSON.stringify([row.benchmark, row.control])}>
+            <td>{row.benchmark}</td><th scope="row">{row.control}</th><td>{row.measured} / {row.expected}</td>
+            <td><EvidenceStatus status={row.status} /></td>
+          </tr>)}</tbody>
+        </table>
+      </> : <p>{t('Pro tento běh nejsou dostupná schválená mapování na CIS.', 'No approved CIS mappings are available for this run.')}</p>}
+      <p>{t('Úplná revize a soubor ke stažení jsou samostatný snapshot.', 'The full review and download are a separate snapshot.')}</p>
+    </section>
     {matrix ? <article className={`card ${styles.panel} ${styles.matrix}`}>
       <Markdown skipHtml remarkPlugins={[remarkGfm]} components={{
         h1: ({ children }) => <h2>{children}</h2>,

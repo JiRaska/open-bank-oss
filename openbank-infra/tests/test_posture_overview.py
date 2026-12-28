@@ -24,6 +24,7 @@ def load(name):
 
 
 subject = load("posture_overview")
+platform = load("posture_platform")
 REVIEW_TIME = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
 MAPPED = "aws.eks.logging"
 WIDE = "cis.kubernetes.core_minimize_privileged_containers"
@@ -119,6 +120,49 @@ class Completeness(unittest.TestCase):
                 damage(broken)
                 self.assertIsNone(subject.measured(broken))
         self.assertIsNone(subject.measured([]))
+
+
+class PlatformAndCisEvidence(unittest.TestCase):
+    def test_platform_checks_distinguish_config_status_and_missing_evidence(self):
+        now = datetime(2026, 12, 28, tzinfo=timezone.utc)
+        resources = {
+            "keycloak": {"spec": {"template": {"spec": {"containers": [{
+                "name": "keycloak", "env": [
+                    {"name": "KC_HTTPS_CERTIFICATE_FILE", "value": "/tls/cert"},
+                    {"name": "KC_HTTPS_CERTIFICATE_KEY_FILE", "value": "/tls/key"},
+                ],
+            }]}}}},
+            "openbank-cluster": {"spec": {"kafka": {
+                "listeners": [{"tls": True, "authentication": {"type": "scram-sha-512"}}],
+                "authorization": {"type": "simple"},
+                "config": {"allow.everyone.if.no.acl.found": "false"},
+            }}},
+            "openbao": {},
+            "ledger-db": {"status": {"lastSuccessfulBackup": (now - timedelta(hours=31)).isoformat()}},
+        }
+        evidence = platform.observe(lambda path: resources[path.rsplit("/", 1)[-1]], now)
+        self.assertEqual(evidence["observedAt"], now.isoformat())
+        self.assertEqual({row["check"]: row["status"] for row in evidence["checks"]}, {
+            "keycloak.https_config": "pass",
+            "kafka.mtls_listeners": "fail",
+            "kafka.acl_default_deny": "pass",
+            "openbao.chart_tls": "unknown",
+            "cnpg.ledger_backup_freshness": "fail",
+        })
+        self.assertNotIn("/tls/", json.dumps(evidence))
+
+    def test_permission_failure_stays_unknown(self):
+        def forbidden(_path):
+            raise OSError("permission denied")
+        self.assertTrue(all(row["status"] == "unknown" for row in platform.observe(forbidden)["checks"]))
+
+    def test_cis_projection_keeps_a_clean_subset_partial_and_surfaces_failures(self):
+        review_document = review()
+        positive = daily(review_document)["cisEvidence"][0]
+        self.assertEqual(("partial", 2, 3), (positive["status"], positive["measured"], positive["expected"]))
+        negative = daily(review_document, "s3_bucket_level_public_access_block")["cisEvidence"][0]
+        self.assertEqual("fail", negative["status"])
+        self.assertEqual("unknown", subject.cis_evidence(subject.CIS_MAPPINGS, {})[0]["status"])
 
 
 class Projection(unittest.TestCase):
@@ -262,6 +306,7 @@ class Publication(unittest.TestCase):
                 boto3.client.return_value = Bucket(*runs)
                 api = MagicMock(return_value=secret(reviewed=reviewed))
                 with patch.dict(sys.modules, {"boto3": boto3}), patch.object(subject, "secret_api", api), \
+                        patch.object(subject, "platform_evidence", return_value={"checks": []}), \
                         patch.dict("os.environ", {"REPORT_BUCKET": "bucket"}), contextlib.redirect_stdout(io.StringIO()):
                     self.assertEqual(expected, subject.main())
                 self.assertEqual(2 if runs else 1, api.call_count)  # an old complete scan is still published
