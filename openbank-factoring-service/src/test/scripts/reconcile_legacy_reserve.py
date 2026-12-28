@@ -20,12 +20,13 @@ SELECT e.* FROM population p LEFT JOIN evidence e ON e.idempotency_key = p.idemp
 """
 
 
-# Include even a funded invoice missing its funding operation, and operations missing their invoice.
+# Only a known pre-funding state with no funding evidence can be outside the invoice population.
 FUNDING = with_population("""
 SELECT idempotency_key FROM factoring_accounting_operations WHERE kind = 'FUNDING'
 UNION
 SELECT 'factoring:funding:' || id FROM factoring_receivables
 WHERE funded_amount > 0 OR funding_journal_id IS NOT NULL OR funding_record_only_id IS NOT NULL
+   OR status IS NULL OR status NOT IN ('SUBMITTED', 'VERIFIED', 'APPROVED')
 """, """
 SELECT a.journal_id, a.transaction_id, a.entry_date, a.idempotency_key, a.amount,
        round(r.original_value * f.fee_rate, 2),

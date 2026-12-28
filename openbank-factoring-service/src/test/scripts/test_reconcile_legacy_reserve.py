@@ -71,6 +71,13 @@ class HistoricalReserveTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 audit.match([altered], [self.left], [])
 
+    def test_zero_fee_or_zero_reserve_is_outside_the_four_line_shape_even_when_the_split_balances(self):
+        for fee, reserve in (("0", "20"), ("20", "0")):
+            source, journal = pair("zero", "2026-01-01")
+            source[5:7] = journal[5:7] = [fee, reserve]
+            with self.assertRaises(ValueError):
+                audit.match([source], [journal], [])
+
     def test_separate_daily_variances_cannot_cancel_on_the_last_day(self):
         drift = [["2026-01-01", "CUTOFF", "18"], ["2026-01-02", "CUTOFF", "20"], self.days[-1]]
         with self.assertRaises(ValueError):
@@ -157,6 +164,24 @@ class SourcePopulationTest(unittest.TestCase):
         # Either source alone must expose the missing proof, even after the other side is omitted.
         self.assertEqual(len(self.rows(audit.FUNDING)), 2)
         self.assertEqual(len(self.rows(audit.JOURNALS)), 2)
+
+    def test_funding_lifecycle_alone_requires_evidence_even_when_the_remaining_invoice_ties_out(self):
+        self.db.executescript("""
+            DELETE FROM factoring_accounting_operations WHERE receivable_id = 'b';
+            DELETE FROM ledger_idempotency WHERE journal_id = 'b';
+            DELETE FROM journal_lines WHERE journal_id = 'b';
+            DELETE FROM journal_entries WHERE id = 'b';
+            UPDATE factoring_receivables SET funded_amount = 0, funding_record_only_id = NULL,
+                funding_journal_id = NULL WHERE id = 'b';
+        """)
+        for state in ("SUBMITTED", "VERIFIED", "APPROVED"):
+            self.db.execute("UPDATE factoring_receivables SET status = ? WHERE id = 'b'", (state,))
+            self.assertEqual([item.reserve for item in self.items()], [Decimal(19)])
+        for state in ("FUNDING_PENDING", "FUNDED", "SETTLED", "RECOURSE_PENDING", "RECOURSED"):
+            with self.subTest(state=state):
+                self.db.execute("UPDATE factoring_receivables SET status = ? WHERE id = 'b'", (state,))
+                with self.assertRaisesRegex(ValueError, "Incomplete funding evidence"):
+                    self.items()
 
     def test_sources_missing_on_one_side_or_filtered_by_both_do_not_disappear(self):
         for fault in (

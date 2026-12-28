@@ -22,10 +22,14 @@ invoice from an outstanding one.
 3. Use the complete legacy snapshots. The preflight starts from all funding operations and
    funded receivables in Factoring and all funding and collection keys in Ledger. A source
    excluded by the checks stops the run, even if the other database excludes it too.
+   The invoice status alone requires evidence from funding onward, including settlement
+   and recourse. Pending funding and pending recourse stop the run for separate review.
    Compare the counts with the independent case inventory and check exposure by state.
    Match every funding journal to its recorded operation by journal, transaction, posting
    date and idempotency key.
-   The advance, fee and retained amount must add up to face value. A settled invoice needs
+   The advance, fee and retained amount must add up to face value. The legacy four-line
+   check requires all three amounts to be positive. A zero fee or zero retained amount
+   needs a separate review, even when the remaining legs balance. A settled invoice needs
    its recorded allocation and both matching collection legs. A credit note, recourse,
    reversal, partial receipt, disputed amount or prior release needs a separate review.
    A nonzero exit means stop. A successful preflight explains a break. It grants no posting authority.
