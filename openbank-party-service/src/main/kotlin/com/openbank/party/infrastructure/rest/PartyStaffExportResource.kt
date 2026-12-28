@@ -11,6 +11,7 @@ import com.openbank.libs.approval.MakerActorKind
 import com.openbank.libs.approval.PendingApproval
 import com.openbank.libs.approval.web.ApprovalEndpointSupport
 import com.openbank.libs.approval.web.toApprovalResponse
+import com.openbank.libs.audit.AuditChain
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.security.StaffIdentities
@@ -32,8 +33,6 @@ import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.jwt.JsonWebToken
 import org.eclipse.microprofile.openapi.annotations.Operation
 import org.eclipse.microprofile.openapi.annotations.tags.Tag
-import java.security.MessageDigest
-import java.util.HexFormat
 import java.util.UUID
 
 /** Why the complete record is needed. A closed list: free text could carry data about the person. */
@@ -152,9 +151,7 @@ class PartyStaffExportResource {
 
         // Joining is unambiguous: a UUID, an enum name and a matched reference never contain "|".
         private fun binding(id: UUID, purpose: PartyFullExportPurpose, caseReference: String) = ApprovalRequestBinding(
-            fingerprint = HexFormat.of().formatHex(
-                MessageDigest.getInstance("SHA-256").digest("$ACTION|$id|$purpose|$caseReference".toByteArray()),
-            ),
+            fingerprint = AuditChain.sha256Hex("$ACTION|$id|$purpose|$caseReference"),
             summary = "Complete record of party $id. Purpose: $purpose. Case: $caseReference. " +
                 "Refuse if the record is the requester's own or a close person's.",
         )

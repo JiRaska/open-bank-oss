@@ -38,7 +38,7 @@ import java.util.UUID
 
 class PartyStaffExportResourceTest {
 
-    private val partyId = UUID.randomUUID()
+    private val partyId = UUID.fromString("00000000-0000-0000-0000-000000000001")
     private val at = Instant.parse("2026-12-01T10:00:00Z")
     private val party = Party(
         id = partyId,
@@ -141,6 +141,14 @@ class PartyStaffExportResourceTest {
         assertThat(binding.captured.summary).contains(partyId.toString(), "DATA_SUBJECT_REQUEST", "DSR-1234")
         coVerify(exactly = 0) { resource.partyUseCase.exportPartyData(any()) }
         assertNothingLeft()
+    }
+
+    @Test
+    fun `the approval binding stays compatible with previously stored fingerprints`(): Unit = runBlocking {
+        resource().exportFullRecord(partyId, request, null)
+        assertThat(binding.captured.fingerprint).isEqualTo(
+            "b6852ba113ced96a61ed1f90363d04c2448378cee8c5918bfd5a2208e2692793",
+        )
     }
 
     @Test
