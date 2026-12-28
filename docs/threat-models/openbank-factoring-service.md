@@ -17,7 +17,7 @@ Synthetic factoring facilities, debtor limits, receivables, cash allocations and
 - Invoice identity ignores case and treats every separator alike, with a database uniqueness constraint: `INV-1`, `inv 1` and `INV/1` are one invoice. It does not catch a separator added or left out between digits: `2024 001` and `2024001` are two invoices, because joining digits would also make `1/23` equal to `12/3`. The person who verifies the invoice has to notice that case.
 - Audit events name the authenticated person who acted, never the seller.
 - The read overviews (portfolio totals, receivables, accounting operations, facilities, debtor limits, receipts) show the whole book to OPERATOR, CREDIT_RISK, ADMIN and VIEWER, pages of at most 100 rows. They change nothing. Search text is bound as a parameter and its wildcards are escaped.
-- The admin UI console sends the signed-in person's own token, so verifier and approver stay two real people. Hiding a button is a convenience; the role policy and the verifier check in the service decide. Creating facilities and limits is not offered there, because the service has no second approver for them.
+- The admin UI console sends the signed-in person's own token, so verifier and approver stay two real people. Hiding a button is a convenience; the role policy and the verifier check in the service decide. Operators can propose buyer limits for independent review. Supplier facility creation remains outside this console.
 - Only a human `ROLE_OPERATOR` or `ROLE_ADMIN` may retry a deterministic `FAILED` operation. The idempotent command preserves operation, transaction, journal and idempotency identities, writes `ACCOUNTING_RETRY_REQUESTED` with the actor and emits no direct accounting HTTP call. PENDING/POSTED/RECORDED retry attempts conflict; replaying RECORDED funding/allocation emits no new Temporal signal.
 - Dedicated `openbank-factoring` client credentials are held only in a Kubernetes Secret. The caller may create/read ledger journals and record CREDIT/DEBIT projections, never reverse journals. Synthetic classification requires a verified allowlisted service-account identity, not an untrusted header alone.
 - The AI intake endpoint returns an offline abstention. It neither reads documents nor changes domain state; a future model output is untrusted input requiring provenance, malware scanning and human acceptance.
@@ -59,6 +59,40 @@ machine audience and an explicit internal policy decision remain activation
 dependencies. Tests: `CustomerReceivablesResourceTest` and `CustomerReceivablesQueryIT`.
 The [edge threat model](openbank-customer-edge.md) covers the customer's session.
 
+## Buyer limit decisions and company exposure
+
+`POST /debtor-limits` records a pending proposal and returns HTTP 202. The prior direct-write API is retired.
+Use separate bearer sessions for the operator and credit officer. Each needs a verified subject and
+a single `person_id`. The checker also needs a second factor recognised by the shared staff identity
+reader. A missing identity or second factor blocks the action. Both account and natural person must
+differ, even for an administrator. The 24-hour proposal stores the exact target and the approved
+baseline version. Approval rechecks expiry, baseline and the shared exposure under the same debtor
+lock as funding. An old amount restored after a second change still has a newer version. The review
+record retains the reason and identities. The queue returns up to 100 open proposals. Creation of
+supplier facilities is a separate command with its existing authority.
+
+The company view uses the staff member's existing directory and factoring permissions. For each
+read, factoring checks the requested party UUID against the trusted issuer service's active
+customer master and current KYB attestation. A merger, revocation or expiry invalidates the
+relationship. The buyer lookup uses only the attested `CZ_ICO`. The supplier lookup requires its
+own attested facility ID bound to the exact KYB case and revision. A newer revision
+requires onboarding to re-attest the facility before it reappears. A seller label, partial registration number, client assertion or local
+mapping alone cannot establish either relationship.
+
+The issuer supplies evidence only. Staff roles and the existing factoring policy still control
+access. The integration grants no new portfolio, decision or write permissions to staff, the
+console or the issuer. A denied caller receives 403. A valid response with no verified link
+returns 200 with both relationships null. A single verified link exposes only its own side.
+Missing data means unknown exposure. Malformed issuer data or an unreachable issuer returns 503
+without exposure. Never fall back to stale links. Buyer usage spans the whole portfolio, so staff
+restricted to one supplier need a scoped aggregate before receiving factoring access.
+
+Apply V9 before V10 (V4–V8 are reserved for customer intake, signing and booking) and deploy the issuer claim mapping, OPA bundle and new service together with
+the console. Drain old writers before accepting proposals. On rollback disable limit commands,
+retain the decision trail and revision counters, and keep the original direct writer offline.
+Reconcile outstanding proposals against the last effective revision before restoring writes.
+If the issuer check is unavailable during rollback, disable the company projection. Retain the evidence links for audit.
+
 ## STRIDE
 
 | Category | Threat | Control |
@@ -74,4 +108,4 @@ Tokens are checked for audience `openbank-factoring-service`. `application.yaml`
 
 ## Residual risks / non-production limits
 
-Temporal workflow changes require replay/versioning review. Signals are not atomically committed with domain rows; retries and the dispatcher provide eventual delivery instead. No real invoice verification, payout, bank-statement ingestion, sanctions/KYB integration, persistent AI proposal store, legal/accounting approval, multi-currency support or calibrated credit policy. Ledger receivable account 1200 is a sandbox proxy, not an approved factoring chart of accounts. Closed accounting dates require an explicit operator retry after the business calendar is corrected; this PoC never silently changes the accounting date. Receivables settled before this version never had their reserve released and get no backfill; their synthetic reserve stays in deposit control. A refused operation blocks its receivable until an operator resolves it; there is no cancel. Failed allocations conservatively retain their cash reservation. Sandbox CNPG is a single instance and has no claimed backup until IAM and an actual S3 object are verified. The manifests are in Git, but Argo CD does not apply them yet.
+Temporal workflow changes require replay/versioning review. Signals are not atomically committed with domain rows; retries and the dispatcher provide eventual delivery instead. No real invoice verification, payout, bank-statement ingestion, sanctions screening, persistent AI proposal store, legal/accounting approval, multi-currency support or calibrated credit policy. Ledger receivable account 1200 is a sandbox proxy, not an approved factoring chart of accounts. Closed accounting dates require an explicit operator retry after the business calendar is corrected; this PoC never silently changes the accounting date. Receivables settled before this version never had their reserve released and get no backfill; their synthetic reserve stays in deposit control. A refused operation blocks its receivable until an operator resolves it; there is no cancel. Failed allocations conservatively retain their cash reservation. Sandbox CNPG is a single instance and has no claimed backup until IAM and an actual S3 object are verified. The manifests are in Git, but Argo CD does not apply them yet.

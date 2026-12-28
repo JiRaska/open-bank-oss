@@ -4,8 +4,8 @@ package openbank.rest
 import rego.v1
 
 factoring_reads := {"factoring.receivable", "factoring.receivableEvents", "factoring.receiptRead", "factoring.availability", "factoring.aging", "factoring.dilution", "factoring.overview", "factoring.receivableList", "factoring.accountingList", "factoring.facilityList", "factoring.debtorLimitList", "factoring.receiptList"}
-factoring_maker_writes := {"factoring.createFacility", "factoring.setDebtorLimit", "factoring.submit", "factoring.verify", "factoring.fund", "factoring.creditNote", "factoring.recourse", "factoring.receiveCash", "factoring.allocate", "factoring.propose"}
-factoring_checker_writes := {"factoring.approve"}
+factoring_maker_writes := {"factoring.createFacility", "factoring.proposeDebtorLimit", "factoring.submit", "factoring.verify", "factoring.fund", "factoring.creditNote", "factoring.recourse", "factoring.receiveCash", "factoring.allocate", "factoring.propose"}
+factoring_checker_writes := {"factoring.approve", "factoring.decideDebtorLimit"}
 factoring_recovery_writes := {"factoring.retryAccounting"}
 
 allowed_reasons contains "factoring-staff-read" if {
@@ -38,4 +38,20 @@ allowed_reasons contains "factoring-checker" if {
 	some role in {"ROLE_CREDIT_RISK", "ROLE_ADMIN"}
 	role in input.principal.roles
 	input.action in factoring_checker_writes
+}
+
+allowed_reasons contains "factoring-limit-review" if {
+    input.principal.type == "HUMAN"
+    not principal_is_machine
+    some role in {"ROLE_OPERATOR", "ROLE_CREDIT_RISK", "ROLE_ADMIN"}
+    role in input.principal.roles
+    input.action in {"factoring.listDebtorLimitReviews", "factoring.getDebtorLimitReview"}
+}
+
+allowed_reasons contains "factoring-company" if {
+    input.principal.type == "HUMAN"
+    not principal_is_machine
+    some role in {"ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_VIEWER"}
+    role in input.principal.roles
+    input.action == "factoring.company"
 }

@@ -252,6 +252,28 @@ def verify_existing():
                       "coverage": "factoring-read-only"}))
 
 
+def require_distinct_staff(maker, checker):
+    if not maker or not checker or maker == checker:
+        raise ValueError("Distinct maker and checker tokens are required")
+
+
+def establish_limit(expect_response, maker, checker, run, ico):
+    """Do not submit an invoice until another staff member has approved its exact limit."""
+    require_distinct_staff(maker, checker)
+    pending = expect_response("POST", "/debtor-limits", 202, token=maker,
+                              body={"debtorIco": ico, "creditLimit": "150000.00"}, key=f"{run}-limit")
+    if (pending["status"], pending["debtorIco"], pending["proposedLimit"], pending["canDecide"]) != (
+            "PENDING", ico, "150000.00", False):
+        raise AssertionError("Unexpected debtor limit proposal")
+    review_id = str(uuid.UUID(pending["id"]))
+    approved = expect_response("POST", f"/debtor-limit-reviews/{review_id}/decision", 200, token=checker,
+                               body={"decision": "APPROVE", "reason": "Synthetic invoice exposure verified"},
+                               key=f"{run}-limit-approve")
+    if (approved["id"], approved["status"], approved["debtorIco"], approved["proposedLimit"]) != (
+            review_id, "APPROVED", ico, "150000.00"):
+        raise AssertionError("Expected approval of the submitted debtor limit")
+
+
 def main():
     if not __debug__:
         raise RuntimeError("Run this evidence script with Python assertions enabled")
@@ -259,6 +281,7 @@ def main():
     if os.environ.get("FACTORING_VERIFY_ONLY") == "1":
         verify_existing()
         return
+    require_distinct_staff(MAKER, CHECKER)
     config = write_configuration()
     preflight_remote_accounting(config)
     expect("GET", "/reports/aging", 401, token=None)
@@ -271,7 +294,7 @@ def main():
         "sellerId": f"other-{RUN}", "creditLimit": "1", "advanceRate": "0.8", "feeRate": "0.01"
     }, key=f"{RUN}-facility")
     ico = str(int(RUN[:8], 16) % 100000000).zfill(8)
-    expect("POST", "/debtor-limits", 200, body={"debtorIco": ico, "creditLimit": "150000"}, key=f"{RUN}-limit")
+    establish_limit(expect, MAKER, CHECKER, RUN, ico)
     invoice = expect("POST", "/receivables", 200, body={
         "facilityId": facility["id"], "debtorIco": ico, "invoiceNumber": f"SBX-{RUN}",
         "amount": "100000", "dueDate": str(date.today() + timedelta(days=30))

@@ -27,6 +27,7 @@ class DebtorLimitEntity(
     @Id @Column(name = "debtor_ico") var debtorIco: String = "",
     @Column(name = "credit_limit", nullable = false) var creditLimit: BigDecimal = BigDecimal.ZERO,
     @Column(name = "updated_at", nullable = false) var updatedAt: Instant = Instant.now(),
+    @Column(nullable = false) var version: Long = 1,
 )
 
 @Entity

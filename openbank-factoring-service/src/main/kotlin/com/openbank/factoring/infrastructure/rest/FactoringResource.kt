@@ -56,13 +56,6 @@ class FactoringResource @Inject constructor(
 
     @POST
     @FactoringAuthorize
-    @Path("/debtor-limits")
-    fun setDebtorLimit(request: DebtorLimitRequest, @HeaderParam("Idempotency-Key") key: String?) =
-        service.setDebtorLimit(request.debtorIco, money(request.creditLimit), requiredKey(key), actor())
-            .let { DebtorLimitResponse(it.debtorIco, it.creditLimit.amount.toPlainString()) }
-
-    @POST
-    @FactoringAuthorize
     @Path("/receivables")
     fun submit(request: ReceivableRequest, @HeaderParam("Idempotency-Key") key: String?): ReceivableResponse =
         service.submitReceivable(
@@ -238,7 +231,6 @@ data class AccountingOperationResponse(
     val failure: String?,
 )
 data class AgingResponse(val bucket: String, val count: Int, val outstanding: String)
-data class DebtorLimitResponse(val debtorIco: String, val creditLimit: String)
 data class AvailabilityResponse(
     val facilityHeadroom: String,
     val debtorHeadroom: String,

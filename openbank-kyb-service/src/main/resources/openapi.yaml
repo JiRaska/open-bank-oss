@@ -26,7 +26,8 @@ info:
   # field `Monitoring.exitProposal`. A confirmed sanctions match publishes no event.
   # 1.11.0 -> 1.11.1: customerPartyId documents that a customer-acting caller without the header is refused (#17843).
   # 1.11.1 -> 1.11.2: a customer read documents that a missing case and a foreign case share one 404.
-  version: 1.11.2
+  # 1.11.2 -> 1.12.0: verified party evidence for the factoring service.
+  version: 1.12.0
   description: |
     Legal-entity verification and business onboarding (ADR-0284). Business identifiers are
     verified against public registers (ARES for CZ, GLEIF for LEI, manual attestation elsewhere);
@@ -956,6 +957,44 @@ paths:
           headers:
             Cache-Control:
               schema: {type: string, enum: [no-store]}
+  /api/v1/kyb/factoring-identities/{partyId}:
+    get:
+      tags: [KYB]
+      operationId: readFactoringIdentity
+      summary: Resolve the current verified Czech business registration for factoring
+      description: |
+        Only service-account-openbank-factoring with ROLE_API can read this evidence.
+        The party must be the entity of a unique active KYB case. Its verified registration
+        must still match party-service. Recheck before relying on a previously seen revision.
+      parameters:
+        - {name: partyId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: The current verified binding and KYB case revision
+          headers:
+            Cache-Control: {schema: {type: string, enum: [no-store]}}
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [partyId, evidenceId, debtorIco, verifiedAt, version]
+                properties:
+                  partyId: {type: string, format: uuid}
+                  evidenceId: {type: string, format: uuid, description: KYB case identifier}
+                  debtorIco: {type: string, pattern: '^[0-9]{8}$'}
+                  verifiedAt: {type: string, format: date-time, description: Last update of this case revision}
+                  version: {type: integer, format: int64, minimum: 0}
+        '401': {description: Authentication required}
+        '403': {description: Only the verified factoring service identity may read this projection}
+        '404':
+          description: No unique current verified Czech registration for this party
+          headers:
+            Cache-Control: {schema: {type: string, enum: [no-store]}}
+        '503':
+          description: Identity evidence could not be checked
+          headers:
+            Cache-Control: {schema: {type: string, enum: [no-store]}}
 components:
   securitySchemes:
     bearerAuth:

@@ -5,6 +5,7 @@ import com.openbank.factoring.application.FactoringOverview
 import com.openbank.factoring.application.FactoringOverviewService
 import com.openbank.factoring.application.port.out.Page
 import com.openbank.factoring.application.port.out.PageRequest
+import com.openbank.factoring.application.port.out.VerifiedCompanyDirectory
 import com.openbank.factoring.domain.model.Money
 import com.openbank.factoring.domain.model.ReceivableStatus
 import com.openbank.factoring.infrastructure.security.FactoringAuthorize
@@ -17,15 +18,20 @@ import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
 import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.MediaType
+import jakarta.ws.rs.core.Response
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
+import java.util.UUID
 
 /** Read-only lists for the operator console. Every command stays in [FactoringResource]. */
 @RolesAllowed("ROLE_OPERATOR", "ROLE_CREDIT_RISK", "ROLE_ADMIN", "ROLE_VIEWER")
 @Path("/api/v1/factoring")
 @Produces(MediaType.APPLICATION_JSON)
-class FactoringOverviewResource @Inject constructor(private val service: FactoringOverviewService) {
+class FactoringOverviewResource @Inject constructor(
+    private val service: FactoringOverviewService,
+    private val companies: VerifiedCompanyDirectory,
+) {
     @GET
     @FactoringAuthorize
     @Path("/overview")
@@ -35,6 +41,8 @@ class FactoringOverviewResource @Inject constructor(private val service: Factori
     @FactoringAuthorize("factoring.receivableList")
     @Path("/receivables")
     fun receivables(
+        @QueryParam("facilityId") facilityId: String?,
+        @QueryParam("debtorIco") debtorIco: String?,
         @QueryParam("status") status: String?,
         @QueryParam("accountingFailed") @DefaultValue("false") accountingFailed: Boolean,
         @QueryParam("overdue") @DefaultValue("false") overdue: Boolean,
@@ -47,6 +55,8 @@ class FactoringOverviewResource @Inject constructor(private val service: Factori
         overdue,
         search,
         PageRequest(offset, limit),
+        facilityId,
+        debtorIco,
     ).toResponse { row ->
         ReceivableRowResponse(row.receivable.toResponse(), row.accounting?.toResponse())
     }
@@ -56,6 +66,27 @@ class FactoringOverviewResource @Inject constructor(private val service: Factori
     @Path("/receivables/{id}/accounting-operations")
     fun accounting(@PathParam("id") id: String): List<AccountingOperationResponse> =
         service.accountingOf(id).map { it.toResponse() }
+
+    @GET
+    @Path("/companies/{partyId}")
+    @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_VIEWER")
+    @FactoringAuthorize("factoring.company")
+    fun company(@PathParam("partyId") partyId: UUID): Response {
+        // Perform the authority call outside the DB transaction. A 404 withdraws both relationships.
+        val identity = companies.resolve(partyId)
+        if (identity == null) return privateView(CompanyFactoringResponse(partyId.toString(), null, null))
+        check(identity.partyId == partyId)
+        val company = service.company(identity)
+        val result = CompanyFactoringResponse(
+            partyId.toString(),
+            company.facility?.let { CompanyFacility(it.facility.id, it.facility.creditLimit.text(), it.used.text()) },
+            company.debtor?.let { DebtorUsageResponse(it.limit.debtorIco, it.limit.creditLimit.text(), it.used.text()) },
+        )
+        return privateView(result)
+    }
+
+    private fun privateView(result: CompanyFactoringResponse) =
+        Response.ok(result).header("Cache-Control", "private, no-store").build()
 
     @GET
     @FactoringAuthorize("factoring.facilityList")
@@ -140,6 +171,11 @@ data class FacilityUsageResponse(
     val advanceRate: BigDecimal,
     val feeRate: BigDecimal,
 )
+data class CompanyFacility(val id: String, val creditLimit: String, val used: String)
+
+@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS)
+data class CompanyFactoringResponse(val partyId: String, val facility: CompanyFacility?, val debtor: DebtorUsageResponse?)
+
 data class DebtorUsageResponse(val debtorIco: String, val creditLimit: String, val used: String)
 data class ReceiptUsageResponse(
     val id: String,

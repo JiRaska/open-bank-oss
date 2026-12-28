@@ -40,6 +40,11 @@ quarkus:
       grant:
         type: client
   rest-client:
+    kyb-service:
+      url: ${KYB_SERVICE_URL:http://localhost:8157}
+      connect-timeout: 2000
+      read-timeout: 2000
+      follow-redirects: false
     ledger-service:
       url: ${LEDGER_SERVICE_URL:http://localhost:8101}
       connect-timeout: 2000
@@ -106,6 +111,9 @@ quarkus:
             certs: /mnt/accounting-tls/ca.crt
         protocols: TLSv1.3
     rest-client:
+      kyb-service:
+        url: ${KYB_SERVICE_URL:https://localhost:8443}
+        tls-configuration-name: accounting-authority
       ledger-service:
         tls-configuration-name: accounting-authority
       transaction-service:

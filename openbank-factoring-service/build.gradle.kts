@@ -32,6 +32,7 @@ dependencies {
     implementation(libs.jackson.datatype.jsr310)
 
     testImplementation(libs.quarkus.test.security)
+    testImplementation(libs.quarkus.test.security.oidc)
     testImplementation("io.quarkus:quarkus-junit5-mockito")
     testImplementation(project(":openbank-libs-testing"))
     testImplementation(libs.mockk)

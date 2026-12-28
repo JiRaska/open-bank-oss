@@ -131,7 +131,7 @@ data class Facility(val id: String, val sellerId: String, val creditLimit: Money
     }
 }
 
-data class DebtorLimit(val debtorIco: String, val creditLimit: Money) {
+data class DebtorLimit(val debtorIco: String, val creditLimit: Money, val version: Long = 1) {
     init {
         require(debtorIco.matches(Regex("[0-9]{8}"))) { "Debtor ICO must contain eight digits" }
         require(creditLimit > Money.ZERO) { "Debtor limit must be positive" }

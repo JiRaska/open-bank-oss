@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { Limits } from '@/components/factoring/Limits'
+import { LanguageProvider } from '@/lib/i18n/LanguageContext'
+
+const permissions = new Set<string>()
+vi.mock('@/lib/auth/useAuth', () => ({
+  useAuth: () => ({ hasPermission: (name: string) => permissions.has(name) }),
+}))
+
+const buyer = { debtorIco: '00123456', creditLimit: '900.00', used: '500.00' }
+const proposal = {
+  id: '00000000-0000-4000-8000-000000000001', debtorIco: buyer.debtorIco,
+  used: buyer.used, proposedLimit: '1200.50', baselineLimit: buyer.creditLimit, baselineVersion: 1,
+  proposedAt: '2026-12-01T10:00:00Z', expiresAt: '2099-12-02T10:00:00Z', status: 'PENDING', canDecide: true,
+}
+const queueRoute = '/debtor-limit-reviews'
+let pending: unknown[]
+let answers: Response[]
+let posts: Array<{ path: string; key: string; body: unknown }>
+let reads: string[]
+
+beforeEach(() => {
+  permissions.clear()
+  pending = [proposal]
+  answers = []
+  posts = []
+  reads = []
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    const path = new URL(url, 'https://example.test').pathname.split('/factoring/')[1]
+    if (init?.method === 'POST') {
+      posts.push({ path, key: new Headers(init.headers).get('idempotency-key')!, body: JSON.parse(String(init.body)) })
+      return answers.shift() ?? new Response('', { status: 503 })
+    }
+    reads.push(path)
+    if (path === queueRoute.slice(1)) return Response.json(pending)
+    return Response.json({ items: path === 'debtor-limits' ? [buyer] : [], hasMore: false })
+  }))
+})
+afterEach(() => vi.unstubAllGlobals())
+
+function show(language: 'en' | 'cs' = 'en') {
+  render(<LanguageProvider initialLanguage={language}><Limits /></LanguageProvider>)
+}
+
+function input(name: RegExp, value: string) {
+  fireEvent.change(screen.getByRole('textbox', { name }), { target: { value } })
+}
+
+const click = (name: RegExp) => fireEvent.click(screen.getByRole('button', { name }))
+const confirm = () => fireEvent.click(screen.getByRole('checkbox'))
+
+describe('buyer limit reviews', () => {
+  it('keeps the existing limits readable without querying the queue for a viewer', async () => {
+    show()
+    await screen.findByText(buyer.debtorIco)
+    expect(reads).not.toContain('debtor-limit-reviews')
+    expect(screen.queryByRole('button', { name: /propose|review/i })).toBeNull()
+  })
+
+  it('binds a Czech proposal to its buyer and reuses the exact intention after a lost response', async () => {
+    permissions.add('factoring:operate')
+    pending = []
+    answers = [new Response('', { status: 503 }), Response.json({ ...proposal, canDecide: false }, { status: 202 })]
+    show('cs')
+    fireEvent.click(await screen.findByRole('button', { name: /Navrhnout změnu.*00123456/ }))
+    input(/Navržený limit/, '499,99')
+    expect(screen.getByRole('button', { name: 'Odeslat návrh' })).toBeDisabled()
+    input(/Navržený limit/, '1 200,50')
+    confirm()
+    click(/^Odeslat návrh$/)
+    await screen.findByRole('alert')
+    expect(screen.getByRole('textbox', { name: /Navržený limit/ })).toBeDisabled()
+    pending = [{ ...proposal, canDecide: true }]
+    click(/Zopakovat stejný požadavek/)
+    await screen.findByText(/Návrh čeká na schválení/)
+    expect(posts).toHaveLength(2)
+    expect(posts[0].key).toBeTruthy()
+    expect(posts[0]).toEqual({ path: 'debtor-limits', key: posts[1].key, body: { debtorIco: '00123456', creditLimit: '1200.50' } })
+    await screen.findByText(/Čeká na další osobu/)
+    expect(screen.queryByRole('button', { name: /Posoudit/ })).toBeNull()
+  })
+
+  it('validates a new ICO and resets confirmation whenever the intent changes', async () => {
+    permissions.add('factoring:operate')
+    pending = []
+    show()
+    click(/^Propose limit$/)
+    input(/Buyer ICO/, '1234567x')
+    input(/Proposed limit/, '1000.001')
+    const submit = screen.getByRole('button', { name: 'Submit proposal' })
+    expect(submit).toBeDisabled()
+    input(/Buyer ICO/, '00123456')
+    expect(submit).toBeDisabled()
+    input(/Proposed limit/, '1200.50')
+    confirm()
+    expect(submit).toBeEnabled()
+    input(/Proposed limit/, '1200.51')
+    expect(submit).toBeDisabled()
+    expect(posts).toHaveLength(0)
+  })
+
+  it('requires both approval permission and server eligibility even for a dual-role user', async () => {
+    permissions.add('factoring:operate')
+    permissions.add('factoring:approve')
+    pending = [{ ...proposal, canDecide: false }]
+    show()
+    await screen.findByText('Awaiting another reviewer')
+    expect(screen.queryByRole('button', { name: /Review proposal/ })).toBeNull()
+  })
+
+  it('shows current exposure to the checker and blocks approval below it while allowing rejection', async () => {
+    permissions.add('factoring:approve')
+    pending = [{ ...proposal, used: '1500.00' }]
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: /Review proposal for ICO/ }))
+    const dialog = within(screen.getByRole('dialog'))
+    expect(dialog.getByText(/below current usage/)).toBeVisible()
+    expect(dialog.getByRole('radio', { name: /Approve and/ })).toBeDisabled()
+    expect(dialog.getByRole('radio', { name: /Reject and/ })).toBeEnabled()
+    expect(posts).toHaveLength(0)
+  })
+
+  it.each(['APPROVE', 'REJECT'])('requires reason and explicit confirmation for %s and refreshes both lists', async decision => {
+    permissions.add('factoring:approve')
+    answers = [Response.json({ ...proposal, canDecide: false, status: decision === 'APPROVE' ? 'APPROVED' : 'REJECTED' })]
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: /Review proposal for ICO/ }))
+    expect(screen.queryByRole('button', { name: /Propose/ })).toBeNull()
+    const dialog = within(screen.getByRole('dialog'))
+    fireEvent.click(dialog.getByRole('radio', { name: decision === 'APPROVE' ? /Approve and/ : /Reject and/ }))
+    input(/Decision reason/, '   ')
+    const submit = dialog.getByRole('button', { name: decision === 'APPROVE' ? 'Approve limit' : 'Reject proposal' })
+    expect(submit).toBeDisabled()
+    input(/Decision reason/, '  Exposure checked  ')
+    expect(submit).toBeDisabled()
+    confirm()
+    pending = []
+    fireEvent.click(submit)
+    await screen.findByText(/The proposal was (approved|rejected)/)
+    await screen.findByText('No proposals awaiting a decision')
+    expect(posts).toHaveLength(1)
+    expect(posts[0].path).toBe(`debtor-limit-reviews/${proposal.id}/decision`)
+    expect(posts[0].body).toEqual({ decision, reason: 'Exposure checked' })
+    await waitFor(() => expect(reads.filter(path => path === 'debtor-limits')).toHaveLength(2))
+  })
+
+  it('blocks an expired decision locally and refreshes the pending list', async () => {
+    permissions.add('factoring:approve')
+    pending = [{ ...proposal, proposedAt: '2021-01-01T10:00:00Z', expiresAt: '2021-01-02T10:00:00Z' }]
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: /Review proposal for ICO/ }))
+    fireEvent.click(screen.getByRole('radio', { name: /Reject and/ }))
+    input(/Decision reason/, 'Terms have changed')
+    confirm()
+    pending = []
+    click(/^Reject proposal$/)
+    await screen.findByText(/decision window expired/)
+    await screen.findByText('No proposals awaiting a decision')
+    expect(posts).toHaveLength(0)
+  })
+
+  it('explains missing strong authentication without disclosing service details', async () => {
+    permissions.add('factoring:approve')
+    answers = [Response.json({ message: 'raw forbidden detail' }, { status: 403 })]
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: /Review proposal for ICO/ }))
+    fireEvent.click(screen.getByRole('radio', { name: /Approve and/ }))
+    input(/Decision reason/, 'Coverage checked')
+    confirm()
+    click(/^Approve limit$/)
+    await screen.findByText(/multi-factor authentication/)
+    expect(document.body).not.toHaveTextContent('raw forbidden detail')
+    expect(posts).toHaveLength(1)
+  })
+
+  it('drops stale decisions, reloads the queue, and never prints untrusted errors', async () => {
+    permissions.add('factoring:approve')
+    answers = [Response.json({ message: 'raw conflict detail' }, { status: 409 })]
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: /Review proposal for ICO/ }))
+    fireEvent.click(screen.getByRole('radio', { name: /Approve and/ }))
+    input(/Decision reason/, 'Coverage checked')
+    confirm()
+    pending = []
+    click(/^Approve limit$/)
+    await screen.findByRole('alert')
+    await screen.findByText('No proposals awaiting a decision')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.body).not.toHaveTextContent('raw conflict detail')
+    expect(posts).toHaveLength(1)
+  })
+})

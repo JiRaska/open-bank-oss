@@ -4,21 +4,34 @@
 
 'use client'
 
+import { useState } from 'react'
+import { useAuth } from '@/lib/auth/useAuth'
 import { EmptyState, LoadingState, LoadMoreControl } from '@/components/ui'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { debtorPageSchema, facilityPageSchema } from './contracts'
 import { FactoringUnavailable, UsageBar, useFactoringFormat } from './shared'
 import { usePagedList } from './usePagedList'
+import { LimitReviews } from './reviews/LimitReviews'
+import type { Buyer } from './reviews/contracts'
 import css from './factoring.module.css'
 
-/** Read only: a limit decides how much the bank risks, and the service has no second approver for it yet. */
 export function Limits() {
   const { t } = useLanguage()
+  const auth = useAuth()
+  const canPropose = auth.hasPermission('factoring:operate')
+  const canApprove = auth.hasPermission('factoring:approve')
+  const [buyer, setBuyer] = useState<Buyer | null>(null)
   const { money, percent } = useFactoringFormat()
   const suppliers = usePagedList('/facilities', {}, facilityPageSchema)
   const buyers = usePagedList('/debtor-limits', {}, debtorPageSchema)
   return (
     <div className={css.stack}>
+      {(canPropose || canApprove) && (
+        <LimitReviews
+          canPropose={canPropose} canApprove={canApprove} buyer={buyer}
+          clearBuyer={() => setBuyer(null)} refreshBuyers={() => void buyers.reload()}
+        />
+      )}
       <section className="card" aria-labelledby="factoring-suppliers">
         <div className={css.heading}>
           <h2 id="factoring-suppliers" className={css.section}>{t('Dodavatelé', 'Suppliers')}</h2>
@@ -75,6 +88,7 @@ export function Limits() {
                     <th scope="col" style={{ textAlign: 'right' }}>{t('Limit', 'Limit')}</th>
                     <th scope="col" style={{ textAlign: 'right' }}>{t('Čerpáno', 'Used')}</th>
                     <th scope="col">{t('Využití', 'Usage')}</th>
+                    {canPropose && <th scope="col">{t('Změna limitu', 'Limit change')}</th>}
                   </tr></thead>
                   <tbody>
                     {buyers.items.map(item => (
@@ -83,6 +97,14 @@ export function Limits() {
                         <td className={css.number}>{money(item.creditLimit)}</td>
                         <td className={css.number}>{money(item.used)}</td>
                         <td><UsageBar used={item.used} limit={item.creditLimit} label={t(`Využití limitu ${item.debtorIco}`, `Limit usage of ${item.debtorIco}`)} /></td>
+                        {canPropose && (
+                          <td>
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setBuyer(item)}
+                              aria-label={t(`Navrhnout změnu limitu pro IČO ${item.debtorIco}`, `Propose a limit change for ICO ${item.debtorIco}`)}>
+                              {t('Navrhnout změnu', 'Propose change')}
+                            </button>
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>

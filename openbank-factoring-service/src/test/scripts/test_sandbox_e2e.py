@@ -16,6 +16,10 @@ from unittest.mock import patch
 with patch.dict(os.environ, {"MAKER_TOKEN": "local.maker.token", "CHECKER_TOKEN": "local.checker.token"}):
     import sandbox_e2e as e2e
 
+with patch.dict(os.environ, {"MAKER_TOKEN": "local.maker.token", "CHECKER_TOKEN": "local.checker.token",
+                             "MACHINE_TOKEN": "local.machine.token"}):
+    import sandbox_failure_recovery as recovery
+
 
 CONFIG = {
     "FACTORING_ALLOW_WRITES": "1",
@@ -61,6 +65,55 @@ def scenario():
     reserve = fixture("reserve_release", RECEIVABLE, [(deposit, "DEBIT", "19000.00", None),
         (deposit, "CREDIT", "19000.00", seller)], "CREDIT", "19000.00", seller)
     return funding, collection, reserve
+
+
+class LimitReviewTest(unittest.TestCase):
+    def setUp(self):
+        self.review = {"id": str(uuid.UUID(int=42)), "debtorIco": "00123456", "proposedLimit": "150000.00",
+                       "status": "PENDING", "canDecide": False}
+        self.approved = {**self.review, "status": "APPROVED"}
+
+    def test_limit_must_be_proposed_and_independently_approved_in_both_scenarios(self):
+        for script in (e2e, recovery):
+            with self.subTest(script=script.__name__), patch.object(script, "call") as call:
+                call.side_effect = [(202, self.review), (200, self.approved)]
+                script.establish_limit(script.expect, script.MAKER, script.CHECKER, "run", "00123456")
+                self.assertEqual(call.call_count, 2)
+                self.assertEqual(call.call_args_list[0].args, (
+                    "POST", "/debtor-limits", script.MAKER,
+                    {"debtorIco": "00123456", "creditLimit": "150000.00"}, "run-limit",
+                ))
+                self.assertEqual(call.call_args_list[1].args, (
+                    "POST", f"/debtor-limit-reviews/{self.review['id']}/decision", script.CHECKER,
+                    {"decision": "APPROVE", "reason": "Synthetic invoice exposure verified"}, "run-limit-approve",
+                ))
+
+    def test_never_decide_after_a_legacy_write_or_wrong_proposal(self):
+        for answer in ((200, self.review), (202, self.approved), (202, {**self.review, "debtorIco": "99999999"}),
+                       (202, {**self.review, "canDecide": True}), (202, {**self.review, "proposedLimit": "1.00"})):
+            with self.subTest(answer=answer), patch.object(e2e, "call", return_value=answer) as call:
+                with self.assertRaises(AssertionError):
+                    e2e.establish_limit(e2e.expect, e2e.MAKER, e2e.CHECKER, "run", "00123456")
+                call.assert_called_once()
+
+    def test_expired_or_mismatched_review_does_not_authorize_an_invoice(self):
+        for changes in ({"status": "EXPIRED"}, {"status": "REJECTED"}, {"id": str(uuid.UUID(int=43))}):
+            with self.subTest(changes=changes), patch.object(recovery, "call") as call:
+                call.side_effect = [(202, self.review), (200, {**self.approved, **changes})]
+                with self.assertRaisesRegex(AssertionError, "Expected approval"):
+                    recovery.establish_limit(recovery.expect, recovery.MAKER, recovery.CHECKER, "run", "00123456")
+
+    def test_identical_credentials_stop_settlement_before_any_write(self):
+        with patch.object(e2e, "CHECKER", e2e.MAKER), patch.object(e2e, "write_configuration") as writes:
+            with patch.dict(os.environ, CONFIG, clear=True), self.assertRaisesRegex(ValueError, "Distinct"):
+                e2e.main()
+            writes.assert_not_called()
+
+    def test_identical_credentials_stop_recovery_before_any_cluster_call(self):
+        with patch.object(recovery, "CHECKER", recovery.MAKER), patch.object(recovery, "ledger_policy") as policy:
+            with self.assertRaisesRegex(ValueError, "Distinct"):
+                recovery.main()
+            policy.assert_not_called()
 
 
 class SandboxEvidenceTest(unittest.TestCase):

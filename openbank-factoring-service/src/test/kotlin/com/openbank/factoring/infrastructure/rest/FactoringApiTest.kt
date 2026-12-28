@@ -2,7 +2,9 @@
 package com.openbank.factoring.infrastructure.rest
 
 import com.openbank.factoring.application.FactoringConflictException
+import com.openbank.factoring.application.DebtorLimitReviewService
 import com.openbank.factoring.application.FactoringService
+import com.openbank.factoring.application.approveFixtureLimit
 import com.openbank.factoring.application.completeFixtureAccounting
 import com.openbank.factoring.domain.model.AccountingKind
 import com.openbank.factoring.domain.model.AccountingStatus
@@ -37,6 +39,9 @@ class FactoringApiTest {
     lateinit var service: FactoringService
 
     @Inject
+    lateinit var reviews: DebtorLimitReviewService
+
+    @Inject
     lateinit var accountingState: FactoringAccountingState
 
     @jakarta.inject.Inject
@@ -63,7 +68,7 @@ class FactoringApiTest {
             "f-$seed",
             "alice",
         )
-        service.setDebtorLimit(ico, Money.czk("100000"), "l-$seed", "alice")
+        reviews.approveFixtureLimit(ico, Money.czk("100000"), "l-$seed", "alice")
         invoice =
             service.submitReceivable(
                 facility.id,

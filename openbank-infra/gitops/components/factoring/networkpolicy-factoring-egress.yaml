@@ -25,6 +25,15 @@ spec:
     - to:
         - namespaceSelector:
             matchLabels:
+              kubernetes.io/metadata.name: kyb
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: kyb-service
+      ports:
+        - {protocol: TCP, port: 8443}
+    - to:
+        - namespaceSelector:
+            matchLabels:
               kubernetes.io/metadata.name: ledger
           podSelector:
             matchLabels:

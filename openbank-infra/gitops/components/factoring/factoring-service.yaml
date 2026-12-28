@@ -22,7 +22,7 @@ spec:
   template:
     metadata:
       annotations:
-        openbank.tech/policy-checksum: "a9094611ab654d0b"
+        openbank.tech/policy-checksum: "97120ab36449e775"
       labels:
         app.kubernetes.io/name: factoring-service
         app.kubernetes.io/part-of: factoring
@@ -76,6 +76,8 @@ spec:
               value: openbank-factoring-receivable
             # Private-CA mTLS listeners; client certificate factoring-internal-tls, %prod TLS bucket
             # accounting-authority.
+            - name: KYB_SERVICE_URL
+              value: https://kyb-service.kyb.svc:8443
             - name: LEDGER_SERVICE_URL
               value: https://ledger-service.ledger.svc:8443
             - name: TRANSACTION_SERVICE_URL

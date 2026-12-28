@@ -3,6 +3,7 @@ package com.openbank.factoring.infrastructure.persistence
 
 import com.openbank.factoring.application.port.out.AccountingWatch
 import com.openbank.factoring.application.port.out.CountedAmount
+import com.openbank.factoring.application.port.out.CompanyUsage
 import com.openbank.factoring.application.port.out.DebtorUsage
 import com.openbank.factoring.application.port.out.FacilityUsage
 import com.openbank.factoring.application.port.out.FactoringOverviewStore
@@ -11,6 +12,7 @@ import com.openbank.factoring.application.port.out.PageRequest
 import com.openbank.factoring.application.port.out.ReceiptUsage
 import com.openbank.factoring.application.port.out.ReceivableFilter
 import com.openbank.factoring.application.port.out.StageTotal
+import com.openbank.factoring.application.port.out.VerifiedCompany
 import com.openbank.factoring.domain.model.AccountingOperation
 import com.openbank.factoring.domain.model.Money
 import com.openbank.factoring.domain.model.Receivable
@@ -20,6 +22,7 @@ import jakarta.inject.Inject
 import jakarta.persistence.EntityManager
 import jakarta.persistence.TypedQuery
 import java.math.BigDecimal
+import java.time.Clock
 import java.time.LocalDate
 
 /** The same exposure the service compares with the limits before funding. */
@@ -35,8 +38,11 @@ private const val RESERVED = "(SELECT COALESCE(SUM(a.amount), 0) FROM Allocation
  */
 @ApplicationScoped
 @Suppress("TooManyFunctions") // One read query per FactoringOverviewStore method plus small mapping helpers.
-class JpaFactoringOverviewStore @Inject constructor(private val em: EntityManager, private val store: FactoringStore) :
-    FactoringOverviewStore {
+class JpaFactoringOverviewStore @Inject constructor(
+    private val em: EntityManager,
+    private val store: FactoringStore,
+    private val clock: Clock,
+) : FactoringOverviewStore {
     override fun stages(): List<StageTotal> = rows(
         "SELECT r.status, COUNT(r), SUM(r.originalValue), SUM(r.outstandingValue), SUM(r.fundedAmount) " +
             "FROM ReceivableEntity r GROUP BY r.status",
@@ -67,6 +73,14 @@ class JpaFactoringOverviewStore @Inject constructor(private val em: EntityManage
     override fun receivables(filter: ReceivableFilter, page: PageRequest): List<Receivable> {
         val conditions = mutableListOf("1 = 1")
         val parameters = mutableMapOf<String, Any>()
+        filter.facilityId?.let {
+            conditions += "r.facilityId = :facility"
+            parameters["facility"] = it
+        }
+        filter.debtorIco?.let {
+            conditions += "r.debtorIco = :debtor"
+            parameters["debtor"] = it
+        }
         filter.status?.let {
             conditions += "r.status = :status"
             parameters["status"] = it.name
@@ -108,6 +122,35 @@ class JpaFactoringOverviewStore @Inject constructor(private val em: EntityManage
         "SELECT a FROM AccountingOperationEntity a WHERE a.receivableId = :receivable ORDER BY a.createdAt, a.id",
         AccountingOperationEntity::class.java,
     ).setParameter("receivable", receivableId).resultList.mapNotNull { store.accounting(it.id) }
+
+    override fun debtorUsage(identifiers: List<String>): Map<String, Money> = used("debtorIco", identifiers.distinct())
+
+    override fun company(verified: VerifiedCompany): CompanyUsage {
+        val asOf = clock.instant()
+        if (verified.verifiedAt.isAfter(asOf)) return CompanyUsage(null, null)
+        val linked = em.createQuery(
+            "SELECT p FROM FactoringPartyLinkEntity p WHERE p.partyId = :party OR p.debtorIco = :ico",
+            FactoringPartyLinkEntity::class.java,
+        ).setParameter("party", verified.partyId).setParameter("ico", verified.debtorIco).setMaxResults(2).resultList
+        // Never follow a conflicting or reassigned identifier into a different firm's portfolio.
+        val link = linked.singleOrNull()
+        if (linked.isNotEmpty() &&
+            (link == null || link.partyId != verified.partyId || link.evidenceId != verified.evidenceId ||
+                (link.debtorIco != null && link.debtorIco != verified.debtorIco))
+        ) {
+            return CompanyUsage(null, null)
+        }
+        val seller = link?.takeIf {
+            it.evidenceVersion == verified.version && !verified.verifiedAt.isAfter(it.verifiedAt) && it.isCurrent(asOf)
+        }?.facilityId?.let { id ->
+            val facility = requireNotNull(store.facility(id))
+            FacilityUsage(facility, used("facilityId", listOf(id))[id] ?: Money.ZERO)
+        }
+        val buyer = store.debtorLimit(verified.debtorIco)?.let { limit ->
+            DebtorUsage(limit, used("debtorIco", listOf(verified.debtorIco))[verified.debtorIco] ?: Money.ZERO)
+        }
+        return CompanyUsage(seller, buyer)
+    }
 
     override fun facilities(page: PageRequest): List<FacilityUsage> {
         val found = em.createQuery(

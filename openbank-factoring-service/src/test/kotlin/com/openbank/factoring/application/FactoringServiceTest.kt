@@ -7,6 +7,8 @@ import com.openbank.factoring.domain.model.AccountingKind
 import com.openbank.factoring.domain.model.AccountingOperation
 import com.openbank.factoring.domain.model.AccountingStatus
 import com.openbank.factoring.domain.model.DebtorLimit
+import com.openbank.factoring.domain.model.DebtorLimitReview
+import com.openbank.factoring.domain.model.DebtorLimitReviewStatus
 import com.openbank.factoring.domain.model.Facility
 import com.openbank.factoring.domain.model.FactoringEvent
 import com.openbank.factoring.domain.model.Money
@@ -20,6 +22,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import java.math.BigDecimal
 import java.time.Clock
+import java.time.Instant
 import java.time.LocalDate
 
 class FactoringServiceTest {
@@ -47,7 +50,7 @@ class FactoringServiceTest {
                 "alice",
             ),
         )
-        service.setDebtorLimit("12345678", Money.czk("90000"), "limit-key", "alice")
+        store.seedLimit("12345678", Money.czk("90000"))
         val invoice = service.submitReceivable(
             facility.id,
             "12345678",
@@ -94,7 +97,7 @@ class FactoringServiceTest {
             service.createFacility("seller-1", Money.czk("200000"), BigDecimal("0.8"), BigDecimal.ZERO, "f1", "alice")
         val second =
             service.createFacility("seller-2", Money.czk("200000"), BigDecimal("0.8"), BigDecimal.ZERO, "f2", "alice")
-        service.setDebtorLimit("12345678", Money.czk("90000"), "l1", "alice")
+        store.seedLimit("12345678", Money.czk("90000"))
         fundInvoice(first.id, "INV-1", "100000", "one")
         val other = service.submitReceivable(
             second.id,
@@ -126,7 +129,7 @@ class FactoringServiceTest {
     fun `keeps partial cash unallocated and supports credit note and recourse`() {
         val facility =
             service.createFacility("seller-1", Money.czk("100000"), BigDecimal("0.8"), BigDecimal.ZERO, "f", "alice")
-        service.setDebtorLimit("12345678", Money.czk("100000"), "l", "alice")
+        store.seedLimit("12345678", Money.czk("100000"))
         val invoice = fundInvoice(facility.id, "INV-1", "100000", "one")
         val receipt = service.receiveCash("bank-payment-1", Money.czk("30000"), "carol", "r")
         val allocation = service.allocateReceipt(receipt.id, invoice.id, "carol", "a")
@@ -170,6 +173,7 @@ class FactoringServiceTest {
 
 class InMemoryFactoringStore : FactoringStore {
     val events = mutableListOf<FactoringEvent>()
+    private val reviews = mutableMapOf<String, DebtorLimitReview>()
     private val facilities = mutableMapOf<String, Facility>()
     private val limits = mutableMapOf<String, DebtorLimit>()
     private val receivables = mutableMapOf<String, Receivable>()
@@ -184,9 +188,20 @@ class InMemoryFactoringStore : FactoringStore {
         facilities[facility.id] = facility
     }
     override fun debtorLimit(ico: String) = limits[ico]
-    override fun saveDebtorLimit(limit: DebtorLimit) {
-        limits[limit.debtorIco] = limit
+    fun seedLimit(ico: String, amount: Money) {
+        limits[ico] = DebtorLimit(ico, amount)
     }
+    override fun lockDebtorLimit(ico: String) = debtorLimit(ico)
+    override fun saveLimitReview(review: DebtorLimitReview) {
+        reviews[review.id] = review
+        if (review.status == DebtorLimitReviewStatus.APPROVED) {
+            limits[review.debtorIco] = DebtorLimit(review.debtorIco, review.proposedLimit, review.baselineVersion + 1)
+        }
+    }
+    override fun limitReview(id: String) = reviews[id]
+    override fun lockLimitReview(id: String) = reviews[id]
+    override fun pendingLimitReviews(now: Instant, limit: Int) =
+        reviews.values.filter { it.proposal.isOpen(now) }.sortedBy { it.proposedAt }.take(limit)
     override fun receivable(id: String) = receivables[id]
     override fun receivableByInvoice(sellerId: String, debtorIco: String, invoiceNumber: String) =
         receivables.values.find {
@@ -198,6 +213,7 @@ class InMemoryFactoringStore : FactoringStore {
     override fun saveReceivable(receivable: Receivable) {
         receivables[receivable.id] = receivable
     }
+    override fun activeOfDebtor(ico: String) = activeReceivables().filter { it.debtorIco == ico }
     override fun activeReceivables() = receivables.values.filter {
         it.status == ReceivableStatus.FUNDING_PENDING ||
             it.status == ReceivableStatus.FUNDED ||

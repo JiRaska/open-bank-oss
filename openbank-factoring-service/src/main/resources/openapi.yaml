@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: OpenBank Factoring PoC API
-  version: 0.6.0
+  version: 1.0.0
   description: |-
     Recourse factoring proof of concept. Monetary values are decimal CZK strings.
-    Local PoC authentication is disabled; deployed endpoints require a Keycloak bearer token,
+    Deployed endpoints require a Keycloak bearer token,
     a staff role on operator routes or the verified serving edge on customer reads, and an OPA allow decision.
     Funding and collections create durable accounting operations;
     FUNDED is reached only after a POSTED ledger journal and Transaction record-only projection.
@@ -110,18 +110,84 @@ paths:
         '200': {description: One page of rows, content: {application/json: {schema: {$ref: '#/components/schemas/DebtorLimitPage'}}}}
         '400': {$ref: '#/components/responses/Validation'}
     post:
-      operationId: setGlobalDebtorLimit
-      parameters: [$ref: '#/components/parameters/IdempotencyKey']
+      operationId: proposeDebtorLimit
+      description: Propose a global buyer limit for independent review. The effective limit changes only on approval.
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/DebtorLimitRequest'}}}}
       responses:
-        '200': {$ref: '#/components/responses/DebtorLimit'}
+        '202': {description: Pending proposal on first submission. A replay returns the same review in its current state, content: {application/json: {schema: {$ref: '#/components/schemas/DebtorLimitReview'}}}}
         '400': {$ref: '#/components/responses/Validation'}
+        '403': {$ref: '#/components/responses/Forbidden'}
         '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/factoring/debtor-limit-reviews:
+    get:
+      operationId: listDebtorLimitReviews
+      description: Operator and approver queue of up to 100 pending proposals, oldest first.
+      responses:
+        '200':
+          description: Pending reviews with caller-specific decision eligibility
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 100
+                items: {$ref: '#/components/schemas/DebtorLimitReview'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/v1/factoring/debtor-limit-reviews/{id}:
+    get:
+      operationId: getDebtorLimitReview
+      description: Current review state including expired proposals and completed decisions.
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200': {$ref: '#/components/responses/DebtorLimitReview'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/factoring/debtor-limit-reviews/{id}/decision:
+    post:
+      operationId: decideDebtorLimit
+      description: >-
+        Requires an independent approver authenticated with MFA. Approval checks that the original
+        limit version still matches and the proposed limit covers current exposure. Rejection leaves
+        the effective limit untouched. Retry an uncertain result with the same body and key.
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/DebtorLimitDecision'}}}}
+      responses:
+        '200': {$ref: '#/components/responses/DebtorLimitReview'}
+        '400': {$ref: '#/components/responses/Validation'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {description: Expired or resolved proposal, same person, stale baseline, insufficient limit or key conflict, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/factoring/companies/{partyId}:
+    get:
+      operationId: getCompanyFactoring
+      description: >-
+        Requires staff authorization. Every read checks the requested party against the active
+        customer master and a current KYB attestation from the trusted issuer. A merger or revocation
+        invalidates the link. The buyer matches only the attested CZ_ICO. The supplier matches only
+        the separately attested facility ID. Seller names cannot establish a relationship.
+      parameters:
+        - {name: partyId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: >-
+            Each missing verified relationship returns a null field. With no verified link,
+            the response contains the requested partyId with both facility and debtor null.
+            A null field means unknown exposure.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CompanyFactoring'}
+        '400': {$ref: '#/components/responses/Validation'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {description: Issuer unreachable or malformed verification response. No exposure is returned.}
   /api/v1/factoring/receivables:
     get:
       operationId: listReceivables
-      description: Open receivables first, then by due date.
+      description: >-
+        Open receivables first, then by due date. Select either an exact facilityId or an exact debtorIco.
+        Sending both filters, a noncanonical facility UUID or an invalid ICO returns 400.
       parameters:
+        - {name: facilityId, in: query, description: Exact lower-case supplier facility UUID, schema: {type: string, format: uuid}}
+        - {name: debtorIco, in: query, description: Exact buyer ICO including leading zeros, schema: {$ref: '#/components/schemas/Ico'}}
         - {name: status, in: query, schema: {$ref: '#/components/schemas/ReceivableStatus'}}
         - {name: accountingFailed, in: query, description: Only receivables stopped by a failed accounting operation, schema: {type: boolean, default: false}}
         - {name: overdue, in: query, description: Only funded receivables past their due date, schema: {type: boolean, default: false}}
@@ -361,6 +427,58 @@ components:
       type: object
       required: [debtorIco, creditLimit]
       properties: {debtorIco: {$ref: '#/components/schemas/Ico'}, creditLimit: {$ref: '#/components/schemas/Money'}}
+    DebtorLimitDecision:
+      type: object
+      required: [decision, reason]
+      properties:
+        decision: {type: string, enum: [APPROVE, REJECT]}
+        reason:
+          type: string
+          description: A non-blank reason without control characters for either decision.
+          minLength: 1
+          maxLength: 500
+          pattern: '\S'
+    DebtorLimitReview:
+      type: object
+      required: [id, debtorIco, proposedLimit, baselineLimit, baselineVersion, used, proposedAt, expiresAt, status, canDecide]
+      properties:
+        id: {type: string, format: uuid}
+        debtorIco: {$ref: '#/components/schemas/Ico'}
+        proposedLimit: {$ref: '#/components/schemas/Money'}
+        baselineLimit:
+          description: Effective limit when proposed, null for a first limit.
+          oneOf:
+            - {$ref: '#/components/schemas/Money'}
+            - {type: 'null'}
+        baselineVersion: {type: integer, format: int64, minimum: 0, description: Zero for a first limit}
+        used: {$ref: '#/components/schemas/Money', description: Current exposure across all suppliers at read time. Approval rechecks under the funding lock.}
+        proposedAt: {type: string, format: date-time}
+        expiresAt: {type: string, format: date-time}
+        status: {type: string, enum: [PENDING, APPROVED, REJECTED, EXPIRED]}
+        canDecide: {type: boolean, description: Whether this caller may decide the pending proposal}
+    CompanyFactoring:
+      type: object
+      required: [partyId, facility, debtor]
+      properties:
+        partyId: {type: string, format: uuid}
+        facility:
+          oneOf:
+            - type: object
+              required: [id, creditLimit, used]
+              properties:
+                id: {type: string, format: uuid}
+                creditLimit: {$ref: '#/components/schemas/Money'}
+                used: {$ref: '#/components/schemas/Money'}
+            - {type: 'null'}
+        debtor:
+          oneOf:
+            - type: object
+              required: [debtorIco, creditLimit, used]
+              properties:
+                debtorIco: {$ref: '#/components/schemas/Ico'}
+                creditLimit: {$ref: '#/components/schemas/Money'}
+                used: {$ref: '#/components/schemas/Money'}
+            - {type: 'null'}
     ReceivableRequest:
       type: object
       required: [facilityId, debtorIco, invoiceNumber, amount, dueDate]
@@ -549,7 +667,8 @@ components:
       properties: {code: {type: string}, message: {type: string}}
   responses:
     Facility: {description: Facility, content: {application/json: {schema: {$ref: '#/components/schemas/Facility'}}}}
-    DebtorLimit: {description: Global debtor limit, content: {application/json: {schema: {$ref: '#/components/schemas/DebtorLimit'}}}}
+    DebtorLimitReview: {description: Current buyer limit review, content: {application/json: {schema: {$ref: '#/components/schemas/DebtorLimitReview'}}}}
+    Forbidden: {description: Missing staff identity or authorization, or insufficient authentication for a decision}
     Receivable: {description: Receivable, content: {application/json: {schema: {$ref: '#/components/schemas/Receivable'}}}}
     Receipt: {description: Receipt, content: {application/json: {schema: {$ref: '#/components/schemas/Receipt'}}}}
     Allocation: {description: Cash allocation, content: {application/json: {schema: {$ref: '#/components/schemas/Allocation'}}}}

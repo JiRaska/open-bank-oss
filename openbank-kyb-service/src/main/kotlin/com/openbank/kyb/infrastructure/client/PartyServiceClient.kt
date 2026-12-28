@@ -6,6 +6,7 @@ package com.openbank.kyb.infrastructure.client
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.openbank.kyb.application.port.out.EntityPartyRequest
+import com.openbank.kyb.application.port.out.FactoringPartyCheck
 import com.openbank.kyb.application.port.out.MandateRequest
 import com.openbank.kyb.application.port.out.PartyGateway
 import com.openbank.kyb.application.port.out.PepProfile
@@ -74,6 +75,11 @@ data class PartyRecord(
     val pepCategory: String? = null,
     val fatcaStatus: String? = null,
     val crsStatus: String? = null,
+    val id: UUID? = null,
+    val partyType: String? = null,
+    val registrationNumber: String? = null,
+    val registrationCountry: String? = null,
+    val mergedIntoPartyId: UUID? = null,
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
@@ -128,6 +134,7 @@ interface PartyServiceRestClient {
 @ApplicationScoped
 class PartyServiceGateway :
     PartyGateway,
+    FactoringPartyCheck,
     StatutoryRepresentationPublisher {
 
     @Inject @RestClient
@@ -225,6 +232,20 @@ class PartyServiceGateway :
             throw e
         }
         return PepProfile(pep = party.pepFlag, category = party.pepCategory)
+    }
+
+    @Timeout(PARTY_TIMEOUT_MS)
+    override suspend fun matchesActiveEntity(partyId: UUID, ico: String, soleTrader: Boolean): Boolean {
+        val party = try {
+            client.getParty(partyId)
+        } catch (e: WebApplicationException) {
+            if (e.response?.status == HTTP_NOT_FOUND) return false
+            throw e
+        }
+        val expectedType = if (soleTrader) "SOLE_TRADER" else "COMPANY"
+        return party.id == partyId && party.status == "ACTIVE" && party.mergedIntoPartyId == null &&
+            party.kycStatus == KYC_APPROVED && party.partyType == expectedType &&
+            party.registrationCountry == "CZ" && party.registrationNumber == ico
     }
 
     @Timeout(PARTY_TIMEOUT_MS)

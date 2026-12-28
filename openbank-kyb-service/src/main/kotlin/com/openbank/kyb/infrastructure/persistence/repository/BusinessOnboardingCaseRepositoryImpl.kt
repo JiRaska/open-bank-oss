@@ -6,6 +6,7 @@ package com.openbank.kyb.infrastructure.persistence.repository
 
 import com.openbank.kyb.application.port.out.BusinessOnboardingCaseRepository
 import com.openbank.kyb.application.port.out.ConcurrentCaseUpdateException
+import com.openbank.kyb.application.port.out.FactoringCases
 import com.openbank.kyb.application.port.out.KybOutboxRepository
 import com.openbank.kyb.application.port.out.MonitoringRegistrationStore
 import com.openbank.kyb.application.port.out.RegistryExtractCache
@@ -41,6 +42,7 @@ class BusinessOnboardingCaseRepositoryImpl(
     private val monitoring: MonitoringRegistrationStore,
     private val clock: Clock,
 ) : BusinessOnboardingCaseRepository,
+    FactoringCases,
     PanacheRepository<BusinessOnboardingCaseEntity> {
 
     /** Row + outbox entry in ONE transaction — the event is evidence of the state, so they commit together or not at all. */
@@ -136,6 +138,22 @@ class BusinessOnboardingCaseRepositoryImpl(
     override suspend fun findByEntityPartyId(entityPartyId: UUID): BusinessOnboardingCase? = Panache.withSession {
         find("entityPartyId = ?1 order by createdAt desc", entityPartyId).firstResult()
     }.awaitSuspending()?.hydrated()
+
+    override suspend fun uniqueEntityCase(partyId: UUID): BusinessOnboardingCase? {
+        val candidate = Panache.withSession {
+            find("entityPartyId", partyId).page(0, 2).list()
+        }.awaitSuspending().singleOrNull() ?: return null
+        if (candidate.monitoringSyncedVersion != candidate.version) return null
+        // A second entity with the same registration would share another customer's limit.
+        val matches = Panache.withSession {
+            count(
+                "identifierScheme = ?1 and identifierValue = ?2 and entityPartyId is not null",
+                candidate.identifierScheme,
+                candidate.identifierValue,
+            )
+        }.awaitSuspending()
+        return if (matches == 1L) candidate.hydrated() else null
+    }
 
     override suspend fun findInvolving(partyId: UUID): List<BusinessOnboardingCase> = Panache.withSession {
         find("initiatorPartyId = ?1 or signerPartyIds like ?2 order by createdAt desc", partyId, "%|$partyId|%").list()

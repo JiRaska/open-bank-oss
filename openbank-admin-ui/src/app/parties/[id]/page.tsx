@@ -14,6 +14,7 @@ import { useAuth } from '@/lib/auth/useAuth'
 import { hasPermission } from '@/lib/auth/roles'
 import { AuthGuard } from '@/components/auth/AuthGuard'
 import { svcUrl, classifyBffFailure } from '@/lib/services/bff'
+import { CompanyFactoringCard } from '@/components/factoring/company/CompanyFactoringCard'
 import { EntityChip } from '@/components/entities/EntityChip'
 import { DataUnavailable, type UnavailableKind } from '@/components/feedback/DataUnavailable'
 import { PageHeader, ShortId, StatusBadge } from '@/components/ui'
@@ -329,6 +330,10 @@ function PartyDetailPage() {
 
           {/* Related entities (ADR-0231 D3) — the party → accounts walk is chips, not UUID copying. */}
           <RelatedAccounts key={party.id} partyId={party.id} />
+          {maskedParty?.id === id && (maskedParty.partyType === 'COMPANY' || maskedParty.partyType === 'SOLE_TRADER') &&
+            hasPermission(roles, 'parties:view-detail') && hasPermission(roles, 'factoring:view') && (
+              <CompanyFactoringCard key={`factoring-${maskedParty.id}`} partyId={maskedParty.id} />
+            )}
         </div>
       )}
 

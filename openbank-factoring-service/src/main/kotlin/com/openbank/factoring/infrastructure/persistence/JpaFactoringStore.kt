@@ -9,6 +9,8 @@ import com.openbank.factoring.domain.model.AccountingOperation
 import com.openbank.factoring.domain.model.AccountingStatus
 import com.openbank.factoring.domain.model.Allocation
 import com.openbank.factoring.domain.model.DebtorLimit
+import com.openbank.factoring.domain.model.DebtorLimitReview
+import com.openbank.factoring.domain.model.DebtorLimitReviewStatus
 import com.openbank.factoring.domain.model.Facility
 import com.openbank.factoring.domain.model.FactoringEvent
 import com.openbank.factoring.domain.model.FundingTerms
@@ -22,6 +24,7 @@ import jakarta.inject.Inject
 import jakarta.persistence.EntityManager
 import jakarta.persistence.LockModeType
 import java.math.BigDecimal
+import java.time.Instant
 
 @Suppress("TooManyFunctions") // Implements the single cohesive FactoringStore contract.
 @ApplicationScoped
@@ -33,9 +36,38 @@ class JpaFactoringStore @Inject constructor(private val em: EntityManager) : Fac
     ).setParameter("seller", sellerId).resultList.firstOrNull()?.toDomain()
     override fun saveFacility(facility: Facility) = em.persist(facility.toEntity())
     override fun debtorLimit(ico: String) = em.find(DebtorLimitEntity::class.java, ico)?.toDomain()
-    override fun saveDebtorLimit(limit: DebtorLimit) {
-        em.merge(limit.toEntity())
+    override fun lockDebtorLimit(ico: String): DebtorLimit? {
+        capacityLock("debtor:$ico")
+        return em.find(DebtorLimitEntity::class.java, ico)?.also { em.refresh(it) }?.toDomain()
     }
+
+    override fun saveLimitReview(review: DebtorLimitReview) {
+        if (review.status == DebtorLimitReviewStatus.PENDING) {
+            em.persist(review.toEntity())
+            return
+        }
+        em.merge(review.toEntity())
+        if (review.status == DebtorLimitReviewStatus.APPROVED) {
+            em.merge(
+                DebtorLimitEntity(
+                    review.debtorIco,
+                    review.proposedLimit.amount,
+                    requireNotNull(review.decidedAt),
+                    review.baselineVersion + 1,
+                ),
+            )
+        }
+    }
+
+    override fun limitReview(id: String) = em.find(DebtorLimitReviewEntity::class.java, id)?.toReview()
+    override fun lockLimitReview(id: String) = em.find(DebtorLimitReviewEntity::class.java, id)
+        ?.also { em.refresh(it, LockModeType.PESSIMISTIC_WRITE) }?.toReview()
+    override fun pendingLimitReviews(now: Instant, limit: Int) = em.createQuery(
+        "SELECT r FROM DebtorLimitReviewEntity r WHERE r.status = 'PENDING' AND r.expiresAt > :now " +
+            "ORDER BY r.proposedAt, r.id",
+        DebtorLimitReviewEntity::class.java,
+    ).setParameter("now", now).setMaxResults(limit).resultList.map { it.toReview() }
+
     override fun receivable(id: String) = em.find(ReceivableEntity::class.java, id)?.toDomain()
     override fun receivableByInvoice(sellerId: String, debtorIco: String, invoiceNumber: String) = em.createQuery(
         "SELECT r FROM ReceivableEntity r WHERE r.sellerId = :seller AND r.debtorIco = :ico AND r.invoiceKey = :invoice",
@@ -49,10 +81,19 @@ class JpaFactoringStore @Inject constructor(private val em: EntityManager) : Fac
         val createdAt = em.find(ReceivableEntity::class.java, receivable.id)?.createdAt
         em.merge(receivable.toEntity(createdAt))
     }
-    override fun activeReceivables() = em.createQuery(
-        "SELECT r FROM ReceivableEntity r WHERE r.status IN ('FUNDING_PENDING', 'FUNDED', 'RECOURSE_PENDING')",
-        ReceivableEntity::class.java,
-    ).resultList.map { it.toDomain() }
+    override fun activeReceivables() = active(null)
+    override fun activeOfDebtor(ico: String) = active(ico)
+
+    private fun active(ico: String?): List<Receivable> {
+        val scope = if (ico == null) "" else " AND r.debtorIco = :ico"
+        val query = em.createQuery(
+            "SELECT r FROM ReceivableEntity r WHERE r.status IN ('FUNDING_PENDING', 'FUNDED', 'RECOURSE_PENDING')" + scope,
+            ReceivableEntity::class.java,
+        )
+        if (ico != null) query.setParameter("ico", ico)
+        return query.resultList.map { it.toDomain() }
+    }
+
     override fun allReceivables() =
         em.createQuery("SELECT r FROM ReceivableEntity r", ReceivableEntity::class.java).resultList.map {
             it.toDomain()
@@ -145,17 +186,18 @@ class JpaFactoringStore @Inject constructor(private val em: EntityManager) : Fac
 
     override fun lockBorrowingBase(facilityId: String, debtorIco: String) {
         // One deterministic lock order serializes concurrent funding against the same capacity.
-        listOf("facility:$facilityId", "debtor:$debtorIco").sorted().forEach {
-            em.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext(?1))").setParameter(1, it).singleResult
-        }
+        listOf("facility:$facilityId", "debtor:$debtorIco").sorted().forEach(::capacityLock)
+    }
+
+    private fun capacityLock(resource: String) {
+        em.createNativeQuery("SELECT pg_advisory_xact_lock(hashtext(?1))").setParameter(1, resource).singleResult
     }
 
     private fun money(value: BigDecimal) = Money(value.toPlainString(), "CZK")
     private fun FacilityEntity.toDomain() =
         Facility(id, sellerId, money(creditLimit), FundingTerms(advanceRate, feeRate))
     private fun Facility.toEntity() = FacilityEntity(id, sellerId, creditLimit.amount, terms.advanceRate, terms.feeRate)
-    private fun DebtorLimitEntity.toDomain() = DebtorLimit(debtorIco, money(creditLimit))
-    private fun DebtorLimit.toEntity() = DebtorLimitEntity(debtorIco, creditLimit.amount)
+    private fun DebtorLimitEntity.toDomain() = DebtorLimit(debtorIco, money(creditLimit), version)
     private fun ReceiptEntity.toDomain() = Receipt(id, externalId, money(amount), money(allocatedAmount), version)
     private fun Receipt.toEntity(receivedAt: java.time.Instant?) = ReceiptEntity(
         id,

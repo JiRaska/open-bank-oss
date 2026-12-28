@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.factoring.infrastructure.rest
 
+import com.openbank.factoring.application.DebtorLimitReviewService
 import com.openbank.factoring.application.FactoringService
+import com.openbank.factoring.application.approveFixtureLimit
 import com.openbank.factoring.application.completeFixtureAccounting
+import com.openbank.factoring.application.port.out.VerifiedCompany
+import com.openbank.factoring.application.port.out.VerifiedCompanyDirectory
 import com.openbank.factoring.domain.model.Facility
 import com.openbank.factoring.domain.model.Money
 import com.openbank.factoring.domain.model.Receivable
 import com.openbank.factoring.infrastructure.client.FactoringAccountingState
+import io.quarkus.test.InjectMock
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
@@ -14,8 +19,10 @@ import io.restassured.RestAssured
 import io.restassured.RestAssured.given
 import io.restassured.path.json.JsonPath
 import jakarta.inject.Inject
+import javax.sql.DataSource
 import org.hamcrest.CoreMatchers.equalTo
 import org.hamcrest.CoreMatchers.hasItem
+import org.hamcrest.CoreMatchers.hasItems
 import org.hamcrest.CoreMatchers.notNullValue
 import org.hamcrest.CoreMatchers.nullValue
 import org.hamcrest.Matchers.hasKey
@@ -24,6 +31,8 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
+import org.mockito.Mockito
+import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 import kotlin.math.absoluteValue
@@ -37,9 +46,18 @@ class FactoringOverviewApiTest {
     lateinit var service: FactoringService
 
     @Inject
+    lateinit var reviews: DebtorLimitReviewService
+
+    @Inject
     lateinit var accountingState: FactoringAccountingState
 
+    @Inject
+    lateinit var dataSource: DataSource
+
     private lateinit var facility: Facility
+    @InjectMock
+    lateinit var companies: VerifiedCompanyDirectory
+
     private lateinit var seed: String
     private lateinit var ico: String
 
@@ -56,7 +74,7 @@ class FactoringOverviewApiTest {
             "f-$seed",
             "alice",
         )
-        service.setDebtorLimit(ico, Money.czk("400000"), "l-$seed", "alice")
+        reviews.approveFixtureLimit(ico, Money.czk("400000"), "l-$seed", "alice")
     }
 
     @Test
@@ -161,8 +179,96 @@ class FactoringOverviewApiTest {
     }
 
     @Test
+    fun `a verified company spans only its exact facility and debtor relationships`() {
+        val party = UUID.randomUUID()
+        val attested = VerifiedCompany(party, UUID.randomUUID(), ico, Instant.now(), 1)
+        Mockito.`when`(companies.resolve(party)).thenReturn(attested)
+        val funded = funded("360", LocalDate.parse("2027-01-31"))
+        val other = service.createFacility(
+            party.toString(),
+            Money.czk("500000"),
+            BigDecimal("0.8"),
+            BigDecimal("0.01"),
+            "other-$seed",
+            "alice",
+        )
+        val second = service.submitReceivable(
+            other.id,
+            ico,
+            "second-$seed",
+            Money.czk("250"),
+            LocalDate.parse("2027-01-31"),
+            "other-invoice-$seed",
+            "alice",
+        )
+        // Even a seller label equal to the party UUID provides no attestation.
+        val before = given().get("/companies/$party").then().statusCode(200).extract().jsonPath()
+        assertEquals(party.toString(), before.getString("partyId"))
+        // KYB alone proves the buyer. A facility needs separate, still-live bank evidence.
+        assertEquals(ico, before.getString("debtor.debtorIco"))
+        assertTrue(before.getMap<String, Any?>("$").let { it.containsKey("facility") && it["facility"] == null })
+        dataSource.connection.use { connection ->
+            connection.prepareStatement(
+                "INSERT INTO factoring_party_links (party_id, facility_id, debtor_ico, evidence_id, evidence_version, verified_at, valid_until) " +
+                    "VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + INTERVAL '1 hour')",
+            ).use { statement ->
+                statement.setObject(1, party)
+                statement.setString(2, facility.id)
+                statement.setString(3, ico)
+                statement.setObject(4, attested.evidenceId)
+                statement.setLong(5, attested.version)
+                assertEquals(1, statement.executeUpdate())
+            }
+        }
+        given().get("/companies/$party").then().statusCode(200)
+            .body("partyId", equalTo(party.toString()))
+            .body("facility.id", equalTo(facility.id))
+            .body("facility.used", equalTo("800.00"))
+            .body("debtor.debtorIco", equalTo(ico))
+            .body("debtor.used", equalTo("800.00"))
+        Mockito.`when`(companies.resolve(party)).thenReturn(attested.copy(verifiedAt = Instant.now().plusSeconds(3600)))
+        val future = given().get("/companies/$party").then().statusCode(200).extract().jsonPath()
+        assertTrue(future.getString("facility") == null && future.getString("debtor") == null)
+        Mockito.`when`(companies.resolve(party)).thenReturn(attested.copy(version = attested.version + 1))
+        val revised = given().get("/companies/$party").then().statusCode(200).extract().jsonPath()
+        assertTrue(revised.getString("facility") == null)
+        assertEquals(ico, revised.getString("debtor.debtorIco"))
+        Mockito.`when`(companies.resolve(party)).thenReturn(attested)
+        dataSource.connection.use { connection ->
+            connection.prepareStatement(
+                "UPDATE factoring_party_links SET verified_at = CURRENT_TIMESTAMP - INTERVAL '2 hours', " +
+                    "valid_until = CURRENT_TIMESTAMP - INTERVAL '1 hour' WHERE party_id = ?",
+            ).use { statement ->
+                statement.setObject(1, party)
+                assertEquals(1, statement.executeUpdate())
+            }
+        }
+        val expired = given().get("/companies/$party").then().statusCode(200).extract().jsonPath()
+        assertTrue(expired.getString("facility") == null)
+        assertEquals(ico, expired.getString("debtor.debtorIco"))
+        Mockito.`when`(companies.resolve(party)).thenReturn(attested.copy(evidenceId = UUID.randomUUID()))
+        val changed = given().get("/companies/$party").then().statusCode(200).extract().jsonPath()
+        assertTrue(changed.getMap<String, Any?>("$").let { it["facility"] == null && it["debtor"] == null })
+        Mockito.`when`(companies.resolve(party)).thenReturn(null)
+        val revoked = given().get("/companies/$party").then().statusCode(200).extract().jsonPath()
+        assertTrue(revoked.getMap<String, Any?>("$").values.count { it != null } == 1)
+        given().queryParam("facilityId", facility.id).get("/receivables").then().statusCode(200)
+            .body("items.receivable.id", equalTo(listOf(funded.id)))
+        given().queryParam("debtorIco", ico).get("/receivables").then().statusCode(200)
+            .body("items.receivable.id", hasItems(funded.id, second.id))
+        given().queryParam("debtorIco", ico).queryParam("facilityId", facility.id).get("/receivables").then().statusCode(400)
+    }
+
+    @Test
+    @TestSecurity(user = "risk", roles = ["ROLE_CREDIT_RISK"])
+    fun `credit risk cannot read the party projection using invoice authority alone`() {
+        given().get("/companies/$seed").then().statusCode(403)
+        Mockito.verifyNoInteractions(companies)
+    }
+
+    @Test
     fun `invalid filters are refused as bad input`() {
-        listOf("status=NOPE", "limit=0", "limit=101", "offset=-1", "search=${"x".repeat(65)}").forEach {
+        listOf("status=NOPE", "facilityId=invalid", "debtorIco=123", "limit=0", "limit=101", "offset=-1", "search=${"x".repeat(65)}").forEach {
             given().get("/receivables?$it").then().statusCode(400)
         }
     }
