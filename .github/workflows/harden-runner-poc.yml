@@ -1,47 +1,13 @@
-name: Harden Runner build audit
+name: Harden Runner npm opt-out check
 on:
   push:
     branches: [ci/harden-runner-poc-2729a7c]
 permissions:
   contents: read
 jobs:
-  baseline:
+  npm-opt-out:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        workload: [gradle, npm]
-        trial: [1, 2, 3]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        if: matrix.workload == 'gradle'
-        with:
-          java-version: '25'
-          distribution: temurin
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: matrix.workload == 'npm'
-        with:
-          node-version: '26'
-          package-manager-cache: false
-      - name: Gradle build
-        if: matrix.workload == 'gradle'
-        run: time ./gradlew :openbank-fx-service:build --no-daemon --console=plain
-      - name: npm ci
-        if: matrix.workload == 'npm'
-        working-directory: openbank-admin-ui
-        run: time npm ci
-  audit:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        workload: [gradle, npm]
-        trial: [1, 2, 3]
+    timeout-minutes: 5
     steps:
       - name: Harden runner
         uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
@@ -50,20 +16,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        if: matrix.workload == 'gradle'
-        with:
-          java-version: '25'
-          distribution: temurin
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: matrix.workload == 'npm'
         with:
           node-version: '26'
           package-manager-cache: false
-      - name: Gradle build
-        if: matrix.workload == 'gradle'
-        run: time ./gradlew :openbank-fx-service:build --no-daemon --console=plain
       - name: npm ci
-        if: matrix.workload == 'npm'
+        env:
+          SCARF_ANALYTICS: 'false'
         working-directory: openbank-admin-ui
         run: time npm ci
