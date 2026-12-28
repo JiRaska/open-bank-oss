@@ -11,6 +11,12 @@ FACTORING_ALLOW_REMOTE_SANDBOX=1 for writes and HTTPS for all requests, includin
 The preflight checks service identity and read access only.
 
 The settlement scenario requires both accounting APIs and checks all three postings.
+FACTORING_VERIFY_ONLY=1 reads only factoring. FACTORING_VERIFY_ONLY=accounting rechecks all
+three services using the saved allocationId and the original synthetic fixture configuration.
+FACTORING_VERIFY_ONLY=funding checks the initial advance against a bank review file before collection.
+Use an independently approved OPENBANK_FACTORING_LEDGER_RESERVE_PAYABLE separate from customer deposits.
+See #20341. A balanced customer control leg without a customer must fail verification.
+All verification modes reject writes. A legacy state file without allocationId supports factoring-only verification.
 The ordinary transaction read API does not expose record-only producer or journal provenance. Those
 columns and duplicates under unrelated identities still require isolated database reconciliation.
 Credit notes, recourse and fault recovery are outside this settlement scenario.
@@ -20,6 +26,7 @@ import hashlib
 import ipaddress
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -50,7 +57,7 @@ def factoring_base():
 
 
 def require_write_opt_in():
-    if os.environ.get("FACTORING_VERIFY_ONLY") == "1" or os.environ.get("FACTORING_ALLOW_WRITES") != "1":
+    if os.environ.get("FACTORING_VERIFY_ONLY", "0") != "0" or os.environ.get("FACTORING_ALLOW_WRITES") != "1":
         raise ValueError("Set FACTORING_ALLOW_WRITES=1 only after independently verifying isolated synthetic fixtures")
 
 
@@ -252,6 +259,107 @@ def concurrent_funding(receivable):
     return f"{RUN}-fund-{winners[0]}"
 
 
+def settlement_events(events):
+    event_types = [event["type"] for event in events]
+    assert event_types == [
+        "RECEIVABLE_SUBMITTED", "RECEIVABLE_VERIFY", "RECEIVABLE_APPROVE", "FUNDING_REQUESTED", "RECEIVABLE_FUNDED", "COLLECTION_REQUESTED", "CASH_ALLOCATED",
+        "RESERVE_RELEASE_REQUESTED", "RESERVE_RELEASED"
+    ], event_types
+    return dict(item.split("=", 1) for item in events[-1]["details"].split(","))
+
+
+def read_configuration():
+    if not os.environ.get("FACTORING_URL", "").strip():
+        raise ValueError("Set FACTORING_URL explicitly for accounting verification")
+    config = remote_configuration()
+    validate_url("FACTORING_URL", factoring_base(), "/api/v1/factoring")
+    for name in ("LEDGER_URL", "TRANSACTION_URL"):
+        validate_url(name, config[name], "")
+    return config
+
+
+def require_ids(evidence, keys):
+    for key in keys:
+        value = evidence.get(key)
+        parsed = uuid.UUID(value) if isinstance(value, str) else None
+        if not parsed or str(parsed) != value or parsed.int == 0:
+            raise ValueError(f"Expected a canonical nonzero {key} in the settlement file")
+    assert len({evidence[k] for k in keys}) == len(keys), "Reused settlement identity"
+
+
+def verify_advance(evidence):
+    """Match the bank review's receivable and approved terms before collection starts."""
+    config = read_configuration()
+    require_ids(evidence, ("receivableId", "facilityId"))
+    invoice_id = evidence["receivableId"]
+    amounts = []
+    for field in ("originalValue", "fundedAmount", "fee", "reserveRelease"):
+        value = evidence[field]
+        if not isinstance(value, str) or not re.fullmatch(r"[1-9][0-9]{0,16}\.\d{2}|0\.\d{2}", value, re.ASCII):
+            raise ValueError(f"Expected CZK with two decimal places for {field}")
+        amounts.append(Decimal(value))
+    face, advance, fee, release = amounts
+    assert face > 0 and advance > 0 and advance + fee + release == face
+    assert evidence["currency"] == "CZK"
+    assert all(isinstance(evidence[key], str) and evidence[key].strip() for key in ("sellerId", "invoiceNumber"))
+    invoice = expect("GET", f"/receivables/{invoice_id}", 200)
+    assert invoice["id"] == invoice_id and invoice["status"] == "FUNDED"
+    for key in ("facilityId", "sellerId", "invoiceNumber", "originalValue", "fundedAmount"):
+        assert invoice[key] == evidence[key], f"Funding differs from reviewed {key}"
+    assert invoice["creditedAmount"] == invoice["collectedAmount"] == invoice["recourseAmount"] == "0.00"
+    assert invoice["outstandingValue"] == invoice["originalValue"]
+    require_ids(invoice, ("fundingJournalId", "fundingRecordOnlyId"))
+    events = expect("GET", f"/receivables/{invoice_id}/events", 200)
+    funded = [event for event in events if event["type"] == "RECEIVABLE_FUNDED"]
+    assert len(funded) == 1 and funded[0]["aggregateId"] == invoice_id
+    assert funded[0]["details"] == f"journal={invoice['fundingJournalId']},recordOnly={invoice['fundingRecordOnlyId']}"
+    verify_funding(config, invoice, face, advance, fee, release)
+    assert expect("GET", f"/receivables/{invoice_id}", 200) == invoice, "Funding changed during verification"
+    print(json.dumps({"status": "VERIFIED_EXISTING", "mode": "verify-funding",
+                      "coverage": "funding-three-service-api-read-only",
+                      "unverified": ["transaction-storage-provenance", "customer-signature", "command-replay",
+                                     "collection", "reserve-release"]}))
+
+
+def verify_settlement(evidence):
+    """Reconcile a completed fixture without issuing any commands, including idempotent retries."""
+    config = read_configuration()
+    # Older result files lack the allocation key. It cannot be derived from a receipt or a journal.
+    keys = ("receivableId", "receiptId", "allocationId", "fundingJournalId", "collectionJournalId",
+            "reserveJournalId", "fundingRecordOnlyId", "collectionRecordOnlyId", "reserveRecordOnlyId")
+    require_ids(evidence, keys)
+    run = evidence["run"]
+    assert isinstance(run, str) and len(run) == 10 and all(c in "0123456789abcdef" for c in run)
+
+    invoice_id, receipt_id = evidence["receivableId"], evidence["receiptId"]
+    invoice = expect("GET", f"/receivables/{invoice_id}", 200)
+    receipt = expect("GET", f"/receipts/{receipt_id}", 200)
+    assert invoice["id"] == invoice_id and invoice["invoiceNumber"] == f"SBX-{run}"
+    assert invoice["status"] == "SETTLED" and invoice["fundedAmount"] == "80000.00"
+    assert invoice["originalValue"] == invoice["collectedAmount"] == "100000.00"
+    assert invoice["outstandingValue"] == "0.00"
+    assert receipt["id"] == receipt_id and receipt["externalId"] == f"SBX-PAY-{run}"
+    assert receipt["amount"] == "120000.00" and receipt["allocatedAmount"] == "100000.00"
+    assert receipt["unallocated"] == "20000.00"
+
+    events = expect("GET", f"/receivables/{invoice_id}/events", 200)
+    assert all(event["aggregateId"] == invoice_id for event in events)
+    release = settlement_events(events)
+    assert events[5]["details"] == f"receipt={receipt_id},amount=100000.00 CZK"
+    for index, kind in ((4, "funding"), (6, "collection"), (8, "reserve")):
+        journal, record = evidence[kind + "JournalId"], evidence[kind + "RecordOnlyId"]
+        assert events[index]["details"] == f"journal={journal},recordOnly={record}", f"{kind} event mismatch"
+    assert invoice["fundingJournalId"] == evidence["fundingJournalId"]
+    assert invoice["fundingRecordOnlyId"] == evidence["fundingRecordOnlyId"]
+    allocation = {"id": evidence["allocationId"], "amount": receipt["allocatedAmount"],
+                  "journalId": evidence["collectionJournalId"], "recordOnlyId": evidence["collectionRecordOnlyId"]}
+    verify_remote_accounting(config, invoice, allocation, release)
+    print(json.dumps({"status": "VERIFIED_EXISTING", "mode": "verify-accounting",
+                      "coverage": "settlement-three-service-api-read-only",
+                      "unverified": ["transaction-storage-provenance", "duplicates-under-unrelated-identities",
+                                     "new-command-execution", "customer-signature"]}))
+
+
 def verify_existing():
     evidence = json.loads(STATE.read_text())
     receivable = expect("GET", f"/receivables/{evidence['receivableId']}", 200)
@@ -269,9 +377,18 @@ def main():
     if not __debug__:
         raise RuntimeError("Run this evidence script with Python assertions enabled")
     assert all(MAKER.split(".")) and all(CHECKER.split(".")), "User tokens must be non-empty JWTs"
-    if os.environ.get("FACTORING_VERIFY_ONLY") == "1":
+    mode = os.environ.get("FACTORING_VERIFY_ONLY", "0")
+    if mode == "funding":
+        verify_advance(json.loads(STATE.read_text()))
+        return
+    if mode == "accounting":
+        verify_settlement(json.loads(STATE.read_text()))
+        return
+    if mode == "1":
         verify_existing()
         return
+    if mode != "0":
+        raise ValueError("Invalid FACTORING_VERIFY_ONLY mode")
     config = write_configuration()
     preflight_remote_accounting(config)
     expect("GET", "/reports/aging", 401, token=None)
@@ -315,12 +432,7 @@ def main():
     assert remaining["unallocated"] == "20000.00" and remaining["allocatedAmount"] == "100000.00"
     events = wait_for(f"/receivables/{invoice['id']}/events",
                       lambda items: items[-1]["type"] == "RESERVE_RELEASED", "reserve release accounting")
-    event_types = [event["type"] for event in events]
-    assert event_types == [
-        "RECEIVABLE_SUBMITTED", "RECEIVABLE_VERIFY", "RECEIVABLE_APPROVE", "FUNDING_REQUESTED", "RECEIVABLE_FUNDED", "COLLECTION_REQUESTED", "CASH_ALLOCATED",
-        "RESERVE_RELEASE_REQUESTED", "RESERVE_RELEASED"
-    ], event_types
-    release = dict(item.split("=", 1) for item in events[-1]["details"].split(","))
+    release = settlement_events(events)
     verify_remote_accounting(config, funded, allocation_replay, release)
     # Re-read after the final idempotent replay, including the reserve-release journal/projection.
     replay_after_settlement = expect("POST", f"/receivables/{invoice['id']}/funding", 200, key=winning_funding_key)
@@ -351,6 +463,7 @@ def main():
                 "fundingJournalId": funded["fundingJournalId"], "fundingRecordOnlyId": funded["fundingRecordOnlyId"],
                 "collectionJournalId": allocation_replay["journalId"], "collectionRecordOnlyId": allocation_replay["recordOnlyId"],
                 "reserveJournalId": release["journal"], "reserveRecordOnlyId": release["recordOnly"]}
+    evidence["allocationId"] = allocation_replay["id"]
     STATE.write_text(json.dumps(evidence))
     print(json.dumps({"status": "PASS", "mode": "synthetic-settlement",
                       "coverage": "settlement-three-service-api-canonical-identities",

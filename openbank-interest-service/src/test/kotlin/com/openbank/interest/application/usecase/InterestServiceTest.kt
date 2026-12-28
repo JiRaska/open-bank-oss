@@ -598,6 +598,35 @@ class InterestServiceTest {
     }
 
     @Test
+    fun `one missing balance holds the day while a real zero is skipped and the next account accrues`() {
+        val date = LocalDate.of(2026, 1, 20)
+        val missing = UUID.randomUUID()
+        val zero = UUID.randomUUID()
+        val funded = UUID.randomUUID()
+        val accounts = listOf(missing, zero, funded).map { AccountSnapshot(it, "SAVINGS_PRODUCT", "SAVINGS", "CZK") }
+        every { accountDirectoryPort.listActiveAccounts(null, any()) } returns
+            Uni.createFrom().item(AccountPage(accounts, null))
+        every { accountDirectoryPort.bookedBalance(missing) } returns Uni.createFrom().nullItem()
+        every { accountDirectoryPort.bookedBalance(zero) } returns
+            Uni.createFrom().item(BalanceSnapshot(BigDecimal.ZERO, "CZK"))
+        every { accountDirectoryPort.bookedBalance(funded) } returns
+            Uni.createFrom().item(BalanceSnapshot(BigDecimal("1000.00"), "CZK"))
+        every { configRepo.findEffectiveRate(funded, any(), date, any()) } returns
+            Uni.createFrom().item(sampleConfig(annualRate = BigDecimal("0.365")))
+        stubNoExistingAccrual()
+        every { accrualRepo.save(any()) } answers { Uni.createFrom().item(firstArg<InterestAccrual>()) }
+
+        val outcome = service.accrueAllWithOutcome(date).await().indefinitely()
+
+        assertThat(outcome.accrued).isEqualTo(1)
+        assertThat(outcome.unavailable).isEqualTo(1)
+        assertThat(outcome.failed).isZero()
+        assertThat(outcome.complete).isFalse()
+        verify(exactly = 1) { accrualRepo.save(match { it.accountId == funded }) }
+        verify(exactly = 0) { accrualRepo.save(match { it.accountId == missing || it.accountId == zero }) }
+    }
+
+    @Test
     fun `accrueAllWithOutcome counts a thrown accrual as failed but a zero balance and a missing rate as no-ops`() {
         val date = LocalDate.of(2026, 1, 20)
         val zero = UUID.fromString("00000000-0000-0000-0000-0000000000c1")
