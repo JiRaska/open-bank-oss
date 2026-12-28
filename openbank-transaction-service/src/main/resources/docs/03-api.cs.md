@@ -50,6 +50,8 @@ Odpověď `200` — `TransactionSearchResult`:
 
 Neparsovatelné hodnoty `status`/`type` jsou ignorovány (považovány za žádný filtr), nikoli odmítnuty.
 
+Výsledky jsou řazené od nejnovějšího podle času iniciace a pak podle id, takže řádky se stejným časem drží při stránkování přes `offset` jedno místo.
+
 ## Načtení — `GET /api/v1/transactions/{transactionId}`
 
 Odpověď `200` — `TransactionResponse`; `404` (`ApiError`) když nenalezeno (mapováno z `TransactionNotFoundException`).

@@ -319,7 +319,7 @@ openbank:
       # Every service that answers PARTY_ERASED on openbank.party.erasure-outcomes. A service is added in
       # the PR that makes it answer; the gate erasure-handling-declared compares this list with
       # openbank-libs/governance/erasure-handling.yaml.
-      expected-services: openbank-party-service
+      expected-services: "openbank-campaign-service,openbank-consent-service,openbank-party-service"
       # GET /api/v1/parties/{id}/erasure names these modules, because its answers say nothing about them. The
       # same gate compares each list with the registry.
       act-without-answering:
@@ -342,10 +342,8 @@ openbank:
         - openbank-analytics-sink
         - openbank-ap2-service
         - openbank-balance-service
-        - openbank-campaign-service
         - openbank-card-processing-service
         - openbank-clearing-service
-        - openbank-consent-service
         - openbank-context-service
         - openbank-customer-edge
         - openbank-dispute-service

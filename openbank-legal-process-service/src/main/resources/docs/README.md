@@ -229,9 +229,9 @@ A request that nobody decides within 60 minutes expires: it leaves the list, and
 rejecting it returns 409. The sandbox grants ordinary requests without approval, so they
 never appear in its list.
 
-`GET /api/v1/internal/admin-elevations/live` and `POST /api/v1/internal/admin-elevations/{elevationId}/uses`
-let account-service and balance-service verify and record elevations here, and accept only those two
-service accounts. No service calls them yet.
+account-service and balance-service verify and record elevations here through
+`GET /api/v1/internal/admin-elevations/live` and `POST /api/v1/internal/admin-elevations/{elevationId}/uses`,
+which accept only those two service accounts. While this service is unavailable, no elevation works there.
 
 The expiry starts at grant. Application requests under an elevation require a live grant for the
 authenticated caller and an audit entry before the resource handler runs. A revoked or expired

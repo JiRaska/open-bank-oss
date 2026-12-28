@@ -7,6 +7,7 @@ package com.openbank.aml.domain.event
 import com.openbank.aml.domain.model.AmlCase
 import com.openbank.aml.domain.model.AmlCaseStatus
 import com.openbank.aml.domain.model.AmlRiskLevel
+import com.openbank.aml.domain.model.CaseOrigin
 import com.openbank.aml.domain.model.ScreeningType
 import java.time.Instant
 import java.util.UUID
@@ -28,6 +29,8 @@ data class AmlCaseCreatedEvent(
     val alertCode: String,
     val matchedEntity: String?,
     val occurredAt: Instant,
+    /** As on [AmlCaseStatusChangedEvent]: only for a case the held-payment intake opened, else off the wire. */
+    val origin: String? = null,
 )
 
 data class AmlCaseStatusChangedEvent(
@@ -52,6 +55,10 @@ data class AmlCaseStatusChangedEvent(
     val origin: String? = null,
 )
 
+/** What a payment rail may rely on: null unless the held-payment intake opened this case. */
+internal val AmlCase.holdIntakeOrigin: String?
+    get() = origin?.takeIf { it == CaseOrigin.PAYMENT_HOLD_INTAKE }?.name
+
 fun AmlCase.toCreatedEvent(now: Instant) = AmlCaseCreatedEvent(
     caseId = id,
     idempotencyKey = idempotencyKey,
@@ -65,4 +72,5 @@ fun AmlCase.toCreatedEvent(now: Instant) = AmlCaseCreatedEvent(
     alertCode = alertCode,
     matchedEntity = matchedEntity,
     occurredAt = now,
+    origin = holdIntakeOrigin,
 )

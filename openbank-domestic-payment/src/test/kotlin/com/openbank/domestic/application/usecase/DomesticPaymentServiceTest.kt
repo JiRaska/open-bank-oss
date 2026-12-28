@@ -157,6 +157,46 @@ class DomesticPaymentServiceTest {
     }
 
     @Test
+    fun `a third-party payment needs its own key and a debtor IBAN that is the stated account`() {
+        val base = createCommand()
+        val key = "psd2-payment:${UUID.randomUUID()}"
+        coEvery { accountLookupPort.findAccountIdByIban(any()) } returns AccountIdLookup.Found(base.debtorAccountId)
+        listOf(
+            base.copy(initiatorScope = InitiatorScope.ThirdParty),
+            base.copy(initiatorScope = InitiatorScope.General, idempotencyKey = key),
+            base.copy(
+                initiatorScope = InitiatorScope.ThirdParty,
+                idempotencyKey = key,
+                debtorAccountId = UUID.randomUUID(),
+            ),
+        ).forEach { command ->
+            assertThatThrownBy { runBlocking { service.createPayment(command) } }
+                .isInstanceOf(InitiatorScopeViolationException::class.java)
+        }
+        coVerify(exactly = 0) { paymentRepository.findByIdempotencyKey(any()) }
+        coVerify(exactly = 0) { paymentRepository.save(any(), any()) }
+    }
+
+    @Test
+    fun `a legacy key alone never authorises a third party replay`(): Unit = runBlocking {
+        val key = "psd2-payment:${UUID.randomUUID()}"
+        val command = createCommand(idempotencyKey = key).copy(initiatorScope = InitiatorScope.ThirdParty)
+        coEvery { accountLookupPort.findAccountIdByIban(any()) } returns AccountIdLookup.Found(command.debtorAccountId)
+        coEvery { paymentRepository.findByIdempotencyKey(key) } returns null
+        // Model the database winner of a concurrent insert, then exercise the fast replay path.
+        coEvery { paymentRepository.save(any(), any()) } answers {
+            firstArg<DomesticPayment>().copy(id = UUID.randomUUID())
+        }
+        val created = service.createPayment(command).payment
+        assertThat(created.initiatedByPsd2).isTrue()
+        coEvery { paymentRepository.findByIdempotencyKey(key) } returns created
+        assertThat(service.createPayment(command).replayed).isTrue()
+        coEvery { paymentRepository.findByIdempotencyKey(key) } returns created.copy(initiatedByPsd2 = false)
+        assertThatThrownBy { runBlocking { service.createPayment(command) } }
+            .isInstanceOf(DomesticPaymentIdempotencyConflictException::class.java)
+    }
+
+    @Test
     fun `a scoped initiator paying from its own account proceeds`(): Unit = runBlocking {
         val base = createCommand(idempotencyKey = "dom-idem-scoped")
         val command = base.copy(

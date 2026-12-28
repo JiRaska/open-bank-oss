@@ -68,6 +68,7 @@ class TriggeredEnrolmentService(
     suspend fun enrol(campaignId: UUID, partyId: UUID): TriggeredEnrolment {
         val campaign = campaigns.findById(campaignId) ?: return TriggeredEnrolment.CAMPAIGN_GONE
         if (campaign.state != CampaignState.ACTIVE) return TriggeredEnrolment.NOT_ACTIVE
+        if (enrolments.isErased(partyId)) return erased(campaignId, partyId)
         // Cheap and decisive: a party already enrolled is the common case on a redelivered Kafka
         // record, and re-enrolling would start a second journey and a second set of sends.
         if (enrolments.findByCampaignAndParty(campaignId, partyId) != null) {
@@ -97,16 +98,25 @@ class TriggeredEnrolmentService(
                 null,
                 Instant.now(),
             ),
-        )
+        ) ?: return erased(campaignId, partyId)
         journeys.startJourney(campaignId, partyId, intent.journeyType)
-        enrolments.save(intent.enrolment())
+        val stored = enrolments.enrol(intent.enrolment())
+        // Erased since the check above: the journey has started and nothing else would end it.
+        if (!stored) journeys.signalConsentRevoked(campaignId, partyId)
         startIntents.complete(campaignId, partyId)
-        // Only ENROLLED is counted. The other five outcomes are the overwhelming majority of this
+        if (!stored) return TriggeredEnrolment.PARTY_ERASED
+        // Only ENROLLED is counted. The other outcomes are the overwhelming majority of this
         // path — a product event arrives for every party in the bank — and counting them would bury
         // the one series that says a trigger actually started a journey.
         metrics.enrolmentRecorded(EnrolmentAttempt.STARTED)
         log.infof("Triggered enrolment: campaign=%s party=%s trigger=%s", campaignId, partyId, campaign.trigger)
         return TriggeredEnrolment.ENROLLED
+    }
+
+    /** An intent left from before the erasure would keep the party id and be retried. */
+    private suspend fun erased(campaignId: UUID, partyId: UUID): TriggeredEnrolment {
+        startIntents.complete(campaignId, partyId)
+        return TriggeredEnrolment.PARTY_ERASED
     }
 }
 
@@ -127,6 +137,9 @@ enum class TriggeredEnrolment {
      */
     NO_CREDIT_CONSENT,
     ALREADY_ENROLLED,
+
+    /** The party was erased; an event published before that arrived late. */
+    PARTY_ERASED,
     NOT_IN_SEGMENT,
     NOT_ACTIVE,
     SEGMENT_GONE,
