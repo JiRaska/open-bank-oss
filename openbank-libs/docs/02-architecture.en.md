@@ -58,7 +58,7 @@ The Legal Process identity augmentor attaches the database-backed elevation to t
 
 The Legal Process admission filter independently revalidates the database record and records the request before dispatch. It orders admission and revocation under the same row lock. See [ADR-0406](../../docs/adr/0406-just-in-time-admin-elevation-into-legal-roles.md) for the service boundary and audit behavior.
 
-For the restricted scope (ADR-0406 D7) `AuthorizeInterceptor` also forwards whether the elevation is restricted, whether a second person approved it, and when it was granted. All three come from the stored record. The shared policy refuses every elevated application action when the restricted flag, or `legal:restricted` on the principal, lacks that approval, or when the elevation lasts longer than 30 minutes from the grant. It re-opens only the excluded reads named in `rules.yaml: admin_elevation.restricted.read_actions`. Account and Balance never receive the restricted flag.
+For the restricted scope (ADR-0406 D7) `AuthorizeInterceptor` also forwards whether the elevation is restricted, whether a second person approved it, and when it was granted. All three come from the stored record. The shared policy refuses every elevated application action when the restricted flag, or `legal:restricted` on the principal, lacks that approval, or when the elevation lasts longer than 30 minutes from the grant. It re-opens only the excluded reads named in `rules.yaml: admin_elevation.restricted.read_actions`. Account and Balance never receive the restricted flag. The scope grants no extra access in either service. Using a restricted elevation there still triggers the critical alert.
 
 ## Optional object-store backend
 

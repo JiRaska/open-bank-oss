@@ -83,6 +83,4 @@ pokud toto nasazení není označené jako sandbox. Přepínač i označení pop
 - **Odmítnutí podle role.** Požadavek odmítnutý přes `@RolesAllowed` se zapíše až po odmítnutí. Když se
   zápis nepovede, zaloguje se, protože nic nebylo vydáno.
 - **Rozsah.** Žádost o uvolnění i její schválení vyžadují povýšení WRITE. READ neotevírá ani jedno.
-- **Omezený rozsah (restricted).** Zde neotevírá nic navíc. legal-process této službě nesděluje, že je
-  povýšení omezené, a použití zde přesto vyvolá kritický alert.
 - **Čtyři oči.** Beze změny. Kdo požadavek založil, ten ho nemůže schválit, ani s povýšením.
