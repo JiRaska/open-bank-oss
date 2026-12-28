@@ -39,3 +39,7 @@ allowed_reasons contains "factoring-checker" if {
 	role in input.principal.roles
 	input.action in factoring_checker_writes
 }
+
+# Temporary sandbox hold (#20341). Veto every grant path, including inherited admin roles.
+# Keep collection, accounting recovery and existing workflows available.
+prohibited if input.action == "factoring.fund"
