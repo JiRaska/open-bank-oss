@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 """Offline regression cases for the historical funding preflight."""
+import sqlite3
 import unittest
 from decimal import Decimal
 from unittest.mock import patch
@@ -84,6 +85,95 @@ class HistoricalReserveTest(unittest.TestCase):
             statement = run.call_args.kwargs["input"]
             self.assertTrue(statement.startswith("BEGIN READ ONLY;"))
             self.assertTrue(statement.endswith("ROLLBACK;\n"))
+
+
+class SourcePopulationTest(unittest.TestCase):
+    """Run the actual selection queries offline, before the Python matcher sees their rows."""
+
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+        # All operands are non-null here, so min over SQLite booleans is PostgreSQL bool_and.
+        self.db.executescript("""
+            CREATE TABLE factoring_facilities(id, advance_rate, fee_rate);
+            CREATE TABLE factoring_receivables(id, facility_id, original_value, funded_amount,
+                funding_record_only_id, funding_journal_id, status, outstanding_value, collected_amount,
+                credited_amount, recourse_amount);
+            CREATE TABLE factoring_accounting_operations(id, kind, aggregate_id, receivable_id, amount,
+                entry_date, transaction_id, idempotency_key, status, journal_id, record_only_id);
+            CREATE TABLE factoring_allocations(id, receivable_id, amount, journal_id, record_only_id);
+            CREATE TABLE journal_entries(id, transaction_id, entry_date, synthetic, status, reversal_of);
+            CREATE TABLE ledger_idempotency(journal_id, journal_entry_date, idempotency_key);
+            CREATE TABLE gl_accounts(id, code);
+            CREATE TABLE journal_lines(journal_id, gl_account_id, amount, base_amount, base_currency,
+                currency_code, side, sub_account_id);
+            INSERT INTO factoring_facilities VALUES ('terms', 0.8, 0.01);
+            INSERT INTO gl_accounts VALUES ('control','2100'), ('asset','1200'), ('fee','4003');
+        """)
+        for key in ("a", "b"):
+            self.db.execute("""
+                INSERT INTO factoring_receivables VALUES (?, 'terms', 100, 80, ?, ?, 'FUNDED', 100, 0, 0, 0)
+            """, (key, "tx-" + key, key))
+            self.db.execute("""
+                INSERT INTO factoring_accounting_operations VALUES
+                (?, 'FUNDING', ?, ?, 80, '2026-01-01', ?, ?, 'RECORDED', ?, ?)
+            """, (key, key, key, "tx-" + key, "factoring:funding:" + key, key, "tx-" + key))
+            self.db.execute("INSERT INTO journal_entries VALUES (?, ?, '2026-01-01', 1, 'POSTED', NULL)",
+                            (key, "tx-" + key))
+            self.db.execute("INSERT INTO ledger_idempotency VALUES (?, '2026-01-01', ?)",
+                            (key, "factoring:funding:" + key))
+            self.db.executemany("INSERT INTO journal_lines VALUES (?, ?, ?, ?, 'CZK', 'CZK', ?, ?)", [
+                (key, "control", 80, 80, "C", "seller"), (key, "fee", 1, 1, "C", None),
+                (key, "asset", 100, 100, "D", None), (key, "control", 19, 19, "C", None),
+            ])
+
+    def rows(self, query):
+        return [["" if value is None else str(value) for value in row]
+                for row in self.db.execute(query.replace("bool_and(", "min("))]
+
+    def items(self):
+        return audit.match(self.rows(audit.FUNDING), self.rows(audit.JOURNALS), self.rows(audit.COLLECTIONS))
+
+    def test_pending_release_and_reversal_cannot_hide_the_same_invoice(self):
+        self.assertEqual(len(self.items()), 2)
+        self.db.executescript("""
+            INSERT INTO factoring_accounting_operations VALUES
+                ('release', 'RESERVE_RELEASE', 'b', 'b', 19, '2026-01-01', 'tx-release',
+                 'factoring:reserve_release:b', 'PENDING', NULL, NULL);
+            UPDATE journal_entries SET status = 'REVERSED' WHERE id = 'b';
+            INSERT INTO journal_entries VALUES ('rev', 'tx-rev', '2026-01-01', 1, 'POSTED', 'b');
+            INSERT INTO journal_lines
+                SELECT 'rev', gl_account_id, amount, base_amount, base_currency, currency_code,
+                       CASE side WHEN 'C' THEN 'D' ELSE 'C' END, sub_account_id
+                FROM journal_lines WHERE journal_id = 'b';
+        """)
+        # The surviving invoice explains the entire residual. BOTH original queries dropped b.
+        self.assertEqual(self.db.execute("""
+            SELECT sum(CASE side WHEN 'C' THEN base_amount ELSE -base_amount END)
+            FROM journal_lines WHERE gl_account_id = 'control' AND sub_account_id IS NULL
+        """).fetchone()[0], 19)
+        with self.assertRaises(ValueError):
+            self.items()
+        # Either source alone must expose the missing proof, even after the other side is omitted.
+        self.assertEqual(len(self.rows(audit.FUNDING)), 2)
+        self.assertEqual(len(self.rows(audit.JOURNALS)), 2)
+
+    def test_sources_missing_on_one_side_or_filtered_by_both_do_not_disappear(self):
+        for fault in (
+            "DELETE FROM factoring_accounting_operations WHERE receivable_id = 'b'; "
+            "DELETE FROM ledger_idempotency WHERE journal_id = 'b'",
+            "DELETE FROM factoring_receivables WHERE id = 'b'; DELETE FROM ledger_idempotency WHERE journal_id = 'b'",
+            "INSERT INTO ledger_idempotency VALUES ('missing', '2026-01-01', 'factoring:funding:missing')",
+            "INSERT INTO ledger_idempotency VALUES ('missing', '2026-01-01', 'factoring:collection:missing')",
+        ):
+            with self.subTest(fault=fault):
+                self.db.execute("SAVEPOINT scenario")
+                for statement in fault.split(";"):
+                    self.db.execute(statement)
+                with self.assertRaises(ValueError):
+                    self.items()
+                self.db.execute("ROLLBACK TO scenario")
+                self.db.execute("RELEASE scenario")
 
 
 if __name__ == "__main__":

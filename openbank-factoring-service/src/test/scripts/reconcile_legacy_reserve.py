@@ -11,12 +11,26 @@ from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import NamedTuple
 
-# Factoring and Ledger have separate databases. Keep the matching keys in memory.
-FUNDING = """
+
+def with_population(population, evidence):
+    """Keep missing evidence visible even when both snapshots exclude the same operation."""
+    return f"""
+WITH population AS ({population}), evidence AS ({evidence})
+SELECT e.* FROM population p LEFT JOIN evidence e ON e.idempotency_key = p.idempotency_key
+"""
+
+
+# Include even a funded invoice missing its funding operation, and operations missing their invoice.
+FUNDING = with_population("""
+SELECT idempotency_key FROM factoring_accounting_operations WHERE kind = 'FUNDING'
+UNION
+SELECT 'factoring:funding:' || id FROM factoring_receivables
+WHERE funded_amount > 0 OR funding_journal_id IS NOT NULL OR funding_record_only_id IS NOT NULL
+""", """
 SELECT a.journal_id, a.transaction_id, a.entry_date, a.idempotency_key, a.amount,
        round(r.original_value * f.fee_rate, 2),
        r.original_value - a.amount - round(r.original_value * f.fee_rate, 2),
-       r.original_value, r.status, c.journal_id, c.transaction_id, c.entry_date, c.idempotency_key
+       r.original_value, r.status, c.journal_id, c.transaction_id, c.entry_date, c.idempotency_key AS collection_key
 FROM factoring_accounting_operations a
 JOIN factoring_receivables r ON r.id = a.receivable_id
 JOIN factoring_facilities f ON f.id = r.facility_id
@@ -37,10 +51,12 @@ WHERE a.kind = 'FUNDING' AND a.status = 'RECORDED'
         AND EXISTS (SELECT 1 FROM factoring_allocations b
                     WHERE b.id = c.aggregate_id AND b.receivable_id = c.receivable_id
                       AND c.amount = b.amount AND c.journal_id = b.journal_id AND c.record_only_id = b.record_only_id)))
-"""
+""")
 
 # Only the original four-line shape qualifies. A reversal or a new leg needs separate review.
-JOURNALS = """
+JOURNALS = with_population("""
+SELECT idempotency_key FROM ledger_idempotency WHERE idempotency_key LIKE 'factoring:funding:%'
+""", """
 SELECT j.id, j.transaction_id, j.entry_date, i.idempotency_key,
        sum(l.base_amount) FILTER (WHERE g.code = '2100' AND l.sub_account_id IS NOT NULL AND l.side = 'C'),
        sum(l.base_amount) FILTER (WHERE g.code = '4003' AND l.sub_account_id IS NULL AND l.side = 'C'),
@@ -54,9 +70,11 @@ WHERE j.synthetic AND j.status = 'POSTED' AND i.idempotency_key LIKE 'factoring:
   AND j.reversal_of IS NULL AND NOT EXISTS (SELECT 1 FROM journal_entries v WHERE v.reversal_of = j.id)
 GROUP BY j.id, j.transaction_id, j.entry_date, i.idempotency_key
 HAVING count(*) = 4 AND bool_and(l.amount = l.base_amount AND l.base_currency = 'CZK' AND l.currency_code = 'CZK')
-"""
+""")
 
-COLLECTIONS = """
+COLLECTIONS = with_population("""
+SELECT idempotency_key FROM ledger_idempotency WHERE idempotency_key LIKE 'factoring:collection:%'
+""", """
 SELECT j.id, j.transaction_id, j.entry_date, i.idempotency_key,
        sum(l.base_amount) FILTER (WHERE g.code = '2100' AND l.sub_account_id IS NOT NULL AND l.side = 'D'),
        sum(l.base_amount) FILTER (WHERE g.code = '1200' AND l.sub_account_id IS NULL AND l.side = 'C')
@@ -68,7 +86,7 @@ WHERE j.synthetic AND j.status = 'POSTED' AND i.idempotency_key LIKE 'factoring:
   AND j.reversal_of IS NULL AND NOT EXISTS (SELECT 1 FROM journal_entries v WHERE v.reversal_of = j.id)
 GROUP BY j.id, j.transaction_id, j.entry_date, i.idempotency_key
 HAVING count(*) = 2 AND bool_and(l.amount = l.base_amount AND l.base_currency = 'CZK' AND l.currency_code = 'CZK')
-"""
+""")
 
 # Reproduce the actual cumulative control using ALL booked rows, even outside the synthetic cohort.
 # Customer-dimensioned lines cancel in GL minus subledger. REVERSED originals still count.
@@ -100,14 +118,14 @@ def match(funding, journals, collections):
     settled = {}
     for source in funding:
         journal, transaction, day, key, advance, fee, retained, face, status, *receipt = source
+        if status not in ("FUNDED", "SETTLED") or not all((journal, transaction, key)):
+            raise ValueError("Incomplete funding evidence")
         if status == "SETTLED":
             if len(receipt) != 4 or not all(receipt) or receipt[0] in settled or receipt[2] < day:
                 raise ValueError("Missing or duplicate collection evidence")
             settled[receipt[0]] = (*receipt[1:], Decimal(face), Decimal(face))
         elif receipt != [""] * 4:
             raise ValueError("Unexpected collection on an outstanding invoice")
-        if status not in ("FUNDED", "SETTLED") or not all((journal, transaction, key)):
-            raise ValueError("Incomplete funding evidence")
         if journal in expected or transaction in transactions or key in keys:
             raise ValueError("Duplicate funding identity")
         transactions.add(transaction)

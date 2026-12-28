@@ -19,8 +19,12 @@ invoice from an outstanding one.
    python3 openbank-factoring-service/src/test/scripts/reconcile_legacy_reserve.py --through "$LAST_CUTOFF"
    ```
 
-3. Check both the number of sources and the exposure by state. Every funding journal must
-   match its recorded operation by journal, transaction, posting date and idempotency key.
+3. Use the complete legacy snapshots. The preflight starts from all funding operations and
+   funded receivables in Factoring and all funding and collection keys in Ledger. A source
+   excluded by the checks stops the run, even if the other database excludes it too.
+   Compare the counts with the independent case inventory and check exposure by state.
+   Match every funding journal to its recorded operation by journal, transaction, posting
+   date and idempotency key.
    The advance, fee and retained amount must add up to face value. A settled invoice needs
    its recorded allocation and both matching collection legs. A credit note, recourse,
    reversal, partial receipt, disputed amount or prior release needs a separate review.
