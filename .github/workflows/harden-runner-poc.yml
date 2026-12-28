@@ -1,18 +1,28 @@
-name: Harden Runner build audit
+name: Harden Runner egress block
 on:
   push:
     branches: [ci/harden-runner-poc-2729a7c]
 permissions:
   contents: read
 jobs:
-  audit:
+  gradle:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - name: Harden runner
         uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
-          egress-policy: audit
+          egress-policy: block
+          allowed-endpoints: >-
+            services.gradle.org:443
+            release-assets.githubusercontent.com:443
+            maven-central.storage-download.googleapis.com:443
+            repo.maven.apache.org:443
+            plugins.gradle.org:443
+            plugins-artifacts.gradle.org:443
+            auth.docker.io:443
+            registry-1.docker.io:443
+            production.cloudfront.docker.com:443
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -24,3 +34,37 @@ jobs:
         env:
           pact_do_not_track: 'true'
         run: time ./gradlew :openbank-fx-service:build --no-daemon --console=plain
+      - name: Confirm off-list traffic is blocked
+        run: |
+          if curl -sS --max-time 8 -o /dev/null https://example.com/; then
+            echo "::error::Off-list connection succeeded"
+            exit 1
+          fi
+  npm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: block
+          allowed-endpoints: >-
+            registry.npmjs.org:443
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: npm ci
+        env:
+          SCARF_ANALYTICS: 'false'
+        working-directory: openbank-admin-ui
+        run: time npm ci
+      - name: Confirm off-list traffic is blocked
+        run: |
+          if curl -sS --max-time 8 -o /dev/null https://example.com/; then
+            echo "::error::Off-list connection succeeded"
+            exit 1
+          fi
