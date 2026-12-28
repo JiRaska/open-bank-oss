@@ -871,7 +871,7 @@ jobs:
       contents: read
       actions: read
       id-token: write
-    uses: ./.github/workflows/_service-ci-block.yml
+    uses: ./.github/workflows/_service-ci-build.yml
     with:
       service: openbank-fx-service
     secrets: inherit
@@ -949,7 +949,7 @@ jobs:
       contents: read
       actions: read
       id-token: write
-    uses: ./.github/workflows/_service-ci-block.yml
+    uses: ./.github/workflows/_service-ci-build.yml
     with:
       service: openbank-ledger-service
     secrets: inherit
@@ -1209,7 +1209,7 @@ jobs:
       contents: read
       actions: read
       id-token: write
-    uses: ./.github/workflows/_service-ci-block.yml
+    uses: ./.github/workflows/_service-ci-build.yml
     with:
       service: openbank-notification-service
     secrets: inherit
@@ -1300,7 +1300,7 @@ jobs:
       contents: read
       actions: read
       id-token: write
-    uses: ./.github/workflows/_service-ci-block.yml
+    uses: ./.github/workflows/_service-ci-build.yml
     with:
       service: openbank-product-catalog
     secrets: inherit
@@ -1617,45 +1617,131 @@ jobs:
       service: openbank-wealth-service
     secrets: inherit
 
-  codecov_build_other_openbank_fx_service:
-    needs: [build_other_openbank_fx_service]
-    if: ${{ !cancelled() && needs.build_other_openbank_fx_service.result == 'success' }}
-    permissions:
-      contents: read
-      actions: read
-    uses: ./.github/workflows/_service-ci-codecov.yml
-    with:
-      service: openbank-fx-service
+  coverage_plan_other:
+    needs: [build_other_openbank_account_service, build_other_openbank_agent_service, build_other_openbank_aml_service, build_other_openbank_anacredit_service, build_other_openbank_analytics_sink, build_other_openbank_ap2_service, build_other_openbank_audit_service, build_other_openbank_authz_policy_auditor, build_other_openbank_balance_service, build_other_openbank_billing_service, build_other_openbank_campaign_service, build_other_openbank_card_issuance_service, build_other_openbank_card_processing_service, build_other_openbank_case_coordinator_agent, build_other_openbank_clearing_service, build_other_openbank_clearing_simulator, build_other_openbank_client_account, build_other_openbank_client_product_catalog, build_other_openbank_client_transaction, build_other_openbank_communication_service, build_other_openbank_consent_service, build_other_openbank_context_service, build_other_openbank_control_liveness_sentinel, build_other_openbank_copilot_service, build_other_openbank_customer_edge, build_other_openbank_delegation_service, build_other_openbank_devops_agent, build_other_openbank_dispute_service, build_other_openbank_docs_truth_agent, build_other_openbank_document_service, build_other_openbank_domestic_payment, build_other_openbank_engagement_service, build_other_openbank_factoring_service, build_other_openbank_fetch_broker, build_other_openbank_finops_agent, build_other_openbank_finrep_service, build_other_openbank_flaky_test_hunter, build_other_openbank_fraud_service, build_other_openbank_fx_service, build_other_openbank_governance_auditor, build_other_openbank_incentive_service, build_other_openbank_interest_service, build_other_openbank_kyb_service, build_other_openbank_kyc_service, build_other_openbank_ledger_service, build_other_openbank_legal_process_service, build_other_openbank_lending_service, build_other_openbank_libs, build_other_openbank_libs_benchmarks, build_other_openbank_libs_detekt_rules, build_other_openbank_libs_domain, build_other_openbank_libs_finance, build_other_openbank_libs_fincrime, build_other_openbank_libs_iso20022, build_other_openbank_libs_legal, build_other_openbank_libs_lending, build_other_openbank_libs_market, build_other_openbank_libs_restriction, build_other_openbank_libs_runtime, build_other_openbank_libs_temporal, build_other_openbank_libs_testing, build_other_openbank_loyalty_service, build_other_openbank_markets, build_other_openbank_mcp_service, build_other_openbank_notification_service, build_other_openbank_onboarding_service, build_other_openbank_operational_resilience_service, build_other_openbank_party_service, build_other_openbank_pension_fund_service, build_other_openbank_pension_service, build_other_openbank_pid_service, build_other_openbank_product_catalog, build_other_openbank_products, build_other_openbank_psd2_service, build_other_openbank_referral_service, build_other_openbank_regulatory_obligations_watcher, build_other_openbank_release_steward, build_other_openbank_risk_engine, build_other_openbank_sanctions_service, build_other_openbank_sca_service, build_other_openbank_sdd_service, build_other_openbank_security_scanner, build_other_openbank_sepa_instant, build_other_openbank_sepa_payment, build_other_openbank_settlement_service, build_other_openbank_simulation, build_other_openbank_standing_order_service, build_other_openbank_statement_service, build_other_openbank_swift_service, build_other_openbank_tax_reporting_service, build_other_openbank_tpp_registry_service, build_other_openbank_transaction_service, build_other_openbank_treasury_service, build_other_openbank_vop_service, build_other_openbank_vuln_intel_watcher, build_other_openbank_wealth_service]
+    if: ${{ !cancelled() && contains(needs.*.result, 'success') }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      services: ${{ steps.select.outputs.services }}
+    steps:
+      - id: select
+        env:
+          RESULT_openbank_account_service: ${{ needs.build_other_openbank_account_service.result }}
+          RESULT_openbank_agent_service: ${{ needs.build_other_openbank_agent_service.result }}
+          RESULT_openbank_aml_service: ${{ needs.build_other_openbank_aml_service.result }}
+          RESULT_openbank_anacredit_service: ${{ needs.build_other_openbank_anacredit_service.result }}
+          RESULT_openbank_analytics_sink: ${{ needs.build_other_openbank_analytics_sink.result }}
+          RESULT_openbank_ap2_service: ${{ needs.build_other_openbank_ap2_service.result }}
+          RESULT_openbank_audit_service: ${{ needs.build_other_openbank_audit_service.result }}
+          RESULT_openbank_authz_policy_auditor: ${{ needs.build_other_openbank_authz_policy_auditor.result }}
+          RESULT_openbank_balance_service: ${{ needs.build_other_openbank_balance_service.result }}
+          RESULT_openbank_billing_service: ${{ needs.build_other_openbank_billing_service.result }}
+          RESULT_openbank_campaign_service: ${{ needs.build_other_openbank_campaign_service.result }}
+          RESULT_openbank_card_issuance_service: ${{ needs.build_other_openbank_card_issuance_service.result }}
+          RESULT_openbank_card_processing_service: ${{ needs.build_other_openbank_card_processing_service.result }}
+          RESULT_openbank_case_coordinator_agent: ${{ needs.build_other_openbank_case_coordinator_agent.result }}
+          RESULT_openbank_clearing_service: ${{ needs.build_other_openbank_clearing_service.result }}
+          RESULT_openbank_clearing_simulator: ${{ needs.build_other_openbank_clearing_simulator.result }}
+          RESULT_openbank_client_account: ${{ needs.build_other_openbank_client_account.result }}
+          RESULT_openbank_client_product_catalog: ${{ needs.build_other_openbank_client_product_catalog.result }}
+          RESULT_openbank_client_transaction: ${{ needs.build_other_openbank_client_transaction.result }}
+          RESULT_openbank_communication_service: ${{ needs.build_other_openbank_communication_service.result }}
+          RESULT_openbank_consent_service: ${{ needs.build_other_openbank_consent_service.result }}
+          RESULT_openbank_context_service: ${{ needs.build_other_openbank_context_service.result }}
+          RESULT_openbank_control_liveness_sentinel: ${{ needs.build_other_openbank_control_liveness_sentinel.result }}
+          RESULT_openbank_copilot_service: ${{ needs.build_other_openbank_copilot_service.result }}
+          RESULT_openbank_customer_edge: ${{ needs.build_other_openbank_customer_edge.result }}
+          RESULT_openbank_delegation_service: ${{ needs.build_other_openbank_delegation_service.result }}
+          RESULT_openbank_devops_agent: ${{ needs.build_other_openbank_devops_agent.result }}
+          RESULT_openbank_dispute_service: ${{ needs.build_other_openbank_dispute_service.result }}
+          RESULT_openbank_docs_truth_agent: ${{ needs.build_other_openbank_docs_truth_agent.result }}
+          RESULT_openbank_document_service: ${{ needs.build_other_openbank_document_service.result }}
+          RESULT_openbank_domestic_payment: ${{ needs.build_other_openbank_domestic_payment.result }}
+          RESULT_openbank_engagement_service: ${{ needs.build_other_openbank_engagement_service.result }}
+          RESULT_openbank_factoring_service: ${{ needs.build_other_openbank_factoring_service.result }}
+          RESULT_openbank_fetch_broker: ${{ needs.build_other_openbank_fetch_broker.result }}
+          RESULT_openbank_finops_agent: ${{ needs.build_other_openbank_finops_agent.result }}
+          RESULT_openbank_finrep_service: ${{ needs.build_other_openbank_finrep_service.result }}
+          RESULT_openbank_flaky_test_hunter: ${{ needs.build_other_openbank_flaky_test_hunter.result }}
+          RESULT_openbank_fraud_service: ${{ needs.build_other_openbank_fraud_service.result }}
+          RESULT_openbank_fx_service: ${{ needs.build_other_openbank_fx_service.result }}
+          RESULT_openbank_governance_auditor: ${{ needs.build_other_openbank_governance_auditor.result }}
+          RESULT_openbank_incentive_service: ${{ needs.build_other_openbank_incentive_service.result }}
+          RESULT_openbank_interest_service: ${{ needs.build_other_openbank_interest_service.result }}
+          RESULT_openbank_kyb_service: ${{ needs.build_other_openbank_kyb_service.result }}
+          RESULT_openbank_kyc_service: ${{ needs.build_other_openbank_kyc_service.result }}
+          RESULT_openbank_ledger_service: ${{ needs.build_other_openbank_ledger_service.result }}
+          RESULT_openbank_legal_process_service: ${{ needs.build_other_openbank_legal_process_service.result }}
+          RESULT_openbank_lending_service: ${{ needs.build_other_openbank_lending_service.result }}
+          RESULT_openbank_libs: ${{ needs.build_other_openbank_libs.result }}
+          RESULT_openbank_libs_benchmarks: ${{ needs.build_other_openbank_libs_benchmarks.result }}
+          RESULT_openbank_libs_detekt_rules: ${{ needs.build_other_openbank_libs_detekt_rules.result }}
+          RESULT_openbank_libs_domain: ${{ needs.build_other_openbank_libs_domain.result }}
+          RESULT_openbank_libs_finance: ${{ needs.build_other_openbank_libs_finance.result }}
+          RESULT_openbank_libs_fincrime: ${{ needs.build_other_openbank_libs_fincrime.result }}
+          RESULT_openbank_libs_iso20022: ${{ needs.build_other_openbank_libs_iso20022.result }}
+          RESULT_openbank_libs_legal: ${{ needs.build_other_openbank_libs_legal.result }}
+          RESULT_openbank_libs_lending: ${{ needs.build_other_openbank_libs_lending.result }}
+          RESULT_openbank_libs_market: ${{ needs.build_other_openbank_libs_market.result }}
+          RESULT_openbank_libs_restriction: ${{ needs.build_other_openbank_libs_restriction.result }}
+          RESULT_openbank_libs_runtime: ${{ needs.build_other_openbank_libs_runtime.result }}
+          RESULT_openbank_libs_temporal: ${{ needs.build_other_openbank_libs_temporal.result }}
+          RESULT_openbank_libs_testing: ${{ needs.build_other_openbank_libs_testing.result }}
+          RESULT_openbank_loyalty_service: ${{ needs.build_other_openbank_loyalty_service.result }}
+          RESULT_openbank_markets: ${{ needs.build_other_openbank_markets.result }}
+          RESULT_openbank_mcp_service: ${{ needs.build_other_openbank_mcp_service.result }}
+          RESULT_openbank_notification_service: ${{ needs.build_other_openbank_notification_service.result }}
+          RESULT_openbank_onboarding_service: ${{ needs.build_other_openbank_onboarding_service.result }}
+          RESULT_openbank_operational_resilience_service: ${{ needs.build_other_openbank_operational_resilience_service.result }}
+          RESULT_openbank_party_service: ${{ needs.build_other_openbank_party_service.result }}
+          RESULT_openbank_pension_fund_service: ${{ needs.build_other_openbank_pension_fund_service.result }}
+          RESULT_openbank_pension_service: ${{ needs.build_other_openbank_pension_service.result }}
+          RESULT_openbank_pid_service: ${{ needs.build_other_openbank_pid_service.result }}
+          RESULT_openbank_product_catalog: ${{ needs.build_other_openbank_product_catalog.result }}
+          RESULT_openbank_products: ${{ needs.build_other_openbank_products.result }}
+          RESULT_openbank_psd2_service: ${{ needs.build_other_openbank_psd2_service.result }}
+          RESULT_openbank_referral_service: ${{ needs.build_other_openbank_referral_service.result }}
+          RESULT_openbank_regulatory_obligations_watcher: ${{ needs.build_other_openbank_regulatory_obligations_watcher.result }}
+          RESULT_openbank_release_steward: ${{ needs.build_other_openbank_release_steward.result }}
+          RESULT_openbank_risk_engine: ${{ needs.build_other_openbank_risk_engine.result }}
+          RESULT_openbank_sanctions_service: ${{ needs.build_other_openbank_sanctions_service.result }}
+          RESULT_openbank_sca_service: ${{ needs.build_other_openbank_sca_service.result }}
+          RESULT_openbank_sdd_service: ${{ needs.build_other_openbank_sdd_service.result }}
+          RESULT_openbank_security_scanner: ${{ needs.build_other_openbank_security_scanner.result }}
+          RESULT_openbank_sepa_instant: ${{ needs.build_other_openbank_sepa_instant.result }}
+          RESULT_openbank_sepa_payment: ${{ needs.build_other_openbank_sepa_payment.result }}
+          RESULT_openbank_settlement_service: ${{ needs.build_other_openbank_settlement_service.result }}
+          RESULT_openbank_simulation: ${{ needs.build_other_openbank_simulation.result }}
+          RESULT_openbank_standing_order_service: ${{ needs.build_other_openbank_standing_order_service.result }}
+          RESULT_openbank_statement_service: ${{ needs.build_other_openbank_statement_service.result }}
+          RESULT_openbank_swift_service: ${{ needs.build_other_openbank_swift_service.result }}
+          RESULT_openbank_tax_reporting_service: ${{ needs.build_other_openbank_tax_reporting_service.result }}
+          RESULT_openbank_tpp_registry_service: ${{ needs.build_other_openbank_tpp_registry_service.result }}
+          RESULT_openbank_transaction_service: ${{ needs.build_other_openbank_transaction_service.result }}
+          RESULT_openbank_treasury_service: ${{ needs.build_other_openbank_treasury_service.result }}
+          RESULT_openbank_vop_service: ${{ needs.build_other_openbank_vop_service.result }}
+          RESULT_openbank_vuln_intel_watcher: ${{ needs.build_other_openbank_vuln_intel_watcher.result }}
+          RESULT_openbank_wealth_service: ${{ needs.build_other_openbank_wealth_service.result }}
+        run: |
+          services=$(jq -cn 'env | to_entries | map(
+            select(.key | startswith("RESULT_")) | select(.value == "success") |
+            .key | ltrimstr("RESULT_") | gsub("_"; "-"))')
+          echo "services=$services" >> "$GITHUB_OUTPUT"
 
-  codecov_build_other_openbank_ledger_service:
-    needs: [build_other_openbank_ledger_service]
-    if: ${{ !cancelled() && needs.build_other_openbank_ledger_service.result == 'success' }}
+  codecov_other:
+    needs: [coverage_plan_other]
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        service: ${{ fromJSON(needs.coverage_plan_other.outputs.services) }}
     permissions:
       contents: read
       actions: read
     uses: ./.github/workflows/_service-ci-codecov.yml
     with:
-      service: openbank-ledger-service
-
-  codecov_build_other_openbank_notification_service:
-    needs: [build_other_openbank_notification_service]
-    if: ${{ !cancelled() && needs.build_other_openbank_notification_service.result == 'success' }}
-    permissions:
-      contents: read
-      actions: read
-    uses: ./.github/workflows/_service-ci-codecov.yml
-    with:
-      service: openbank-notification-service
-
-  codecov_build_other_openbank_product_catalog:
-    needs: [build_other_openbank_product_catalog]
-    if: ${{ !cancelled() && needs.build_other_openbank_product_catalog.result == 'success' }}
-    permissions:
-      contents: read
-      actions: read
-    uses: ./.github/workflows/_service-ci-codecov.yml
-    with:
-      service: openbank-product-catalog
+      service: ${{ matrix.service }}
 
   contract_build_other_openbank_account_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-account-service') && 'build (openbank-account-service)' || 'Not selected (contract, openbank-account-service)' }}
@@ -3894,6 +3980,17 @@ jobs:
       matrix:
         shard: ${{ fromJSON(needs.changes.outputs.verification-shards-json) }}
     steps:
+      - name: Block unlisted Gradle traffic
+        if: runner.environment == 'github-hosted'
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c
+        with:
+          egress-policy: block
+          disable-telemetry: 'true'
+          allowed-endpoints: services.gradle.org:443 release-assets.githubusercontent.com:443 maven-central.storage-download.googleapis.com:443
+            repo.maven.apache.org:443 plugins.gradle.org:443 plugins-artifacts.gradle.org:443 auth.docker.io:443 registry-1.docker.io:443
+            production.cloudfront.docker.com:443 pkg-containers.githubusercontent.com:443 quay.io:443 cdn01.quay.io:443
+            cdn02.quay.io:443 mirror.gcr.io:443 public.ecr.aws:443 ${{ vars.GRADLE_CACHE_HOST && format('{0}:443', vars.GRADLE_CACHE_HOST)
+            || '' }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0

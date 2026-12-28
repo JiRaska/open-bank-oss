@@ -40,12 +40,6 @@ STARTABLE_JOBS = 363
 LANES = {'pr': 16, 'other': 8}
 CANONICAL_CALLEE = Path('.github/workflows/_service-ci-push-lane.yml')
 CALLEES = {'pr': '.github/workflows/_service-ci-pr.yml', 'other': '.github/workflows/_service-ci-build.yml'}
-BLOCK_CALLEE = '.github/workflows/_service-ci-block.yml'
-# Harden-Runner has a pre hook even on skipped steps. Keep it out of other modules entirely.
-BLOCK_SERVICES = {'openbank-fx-service', 'openbank-ledger-service',
-                  'openbank-notification-service', 'openbank-product-catalog'}
-
-
 EVIDENCE_CALLEE = '.github/workflows/_service-ci.yml'
 
 
@@ -206,13 +200,12 @@ def caller_block(modules, lanes=tuple(LANES)):
             condition = ("!cancelled() && needs.changes.result == 'success' && "
                          "needs.changes.outputs.any == 'true' && "
                          "(needs.publication-ready.result == 'success' || needs.publication-ready.result == 'skipped') && " + selected)
-            callee = BLOCK_CALLEE if module in BLOCK_SERVICES else CALLEES[lane]
             rows += [f'  {job_id(module, lane)}:',
                      '    name: ' + expression(selected + f" && 'build ({module})' || 'Not selected ({lane}, {module})'"),
                      '    needs: [' + ', '.join(dependencies) + ']',
                      '    if: ' + expression(condition),
                      '    permissions:', '      contents: read', '      actions: read', '      id-token: write',
-                     f'    uses: ./{callee}',
+                     f'    uses: ./{CALLEES[lane]}',
                      '    with:', f'      service: {module}']
             # `secrets: inherit` on the non-PR lane ONLY. In a called reusable workflow an
             # ENVIRONMENT secret (GRADLE_CACHE_WRITE_PASSWORD of `gradle-cache-writer`, ADR-0363)
@@ -228,19 +221,43 @@ def caller_block(modules, lanes=tuple(LANES)):
             else:
                 rows += ['    secrets:',
                          '      PACT_BROKER_PASSWORD: ' + expression("(github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && secrets.PACT_BROKER_PASSWORD || ''"), '']
-        # Keep publication outside the build verdict and its credential/network boundary.
-        for module in modules:
-            if module not in BLOCK_SERVICES:
-                continue
-            source = job_id(module, lane)
-            rows += [
-                f'  codecov_{source}:',
-                f'    needs: [{source}]',
-                '    if: ' + expression(f"!cancelled() && needs.{source}.result == 'success'"),
-                '    permissions:', '      contents: read', '      actions: read',
-                '    uses: ./.github/workflows/_service-ci-codecov.yml',
-                '    with:', f'      service: {module}', '',
-            ]
+        # One dynamic matrix per lane. Static upload callers for every service would
+        # exceed the workflow startup ceiling. Only consume platform verdicts, never
+        # serialize the build outputs or inherit the cache writer environment.
+        builds = [job_id(module, lane) for module in modules]
+        plan = f'coverage_plan_{lane}'
+        rows += [
+            f'  {plan}:',
+            '    needs: [' + ', '.join(builds) + ']',
+            "    if: ${{ !cancelled() && contains(needs.*.result, 'success') }}",
+            '    runs-on: ubuntu-latest',
+            '    permissions: {}',
+            '    outputs:',
+            '      services: ${{ steps.select.outputs.services }}',
+            '    steps:',
+            '      - id: select',
+            '        env:',
+        ]
+        rows += ['          RESULT_' + module.replace('-', '_') + ': ' + expression(f'needs.{build}.result')
+                 for module, build in zip(modules, builds, strict=True)]
+        rows += [
+            '        run: |',
+            "          services=$(jq -cn 'env | to_entries | map(",
+            '            select(.key | startswith("RESULT_")) | select(.value == "success") |',
+            '''            .key | ltrimstr("RESULT_") | gsub("_"; "-"))')''',
+            '          echo "services=$services" >> "$GITHUB_OUTPUT"',
+            '',
+            f'  codecov_{lane}:',
+            f'    needs: [{plan}]',
+            '    strategy:',
+            '      fail-fast: false',
+            '      max-parallel: 8',
+            '      matrix:',
+            '        service: ' + expression(f'fromJSON(needs.{plan}.outputs.services)'),
+            '    permissions:', '      contents: read', '      actions: read',
+            '    uses: ./.github/workflows/_service-ci-codecov.yml',
+            '    with:', '      service: ${{ matrix.service }}', '',
+        ]
         if lane == 'other':
             for module in modules:
                 source = job_id(module, lane)
@@ -347,7 +364,7 @@ def run_job_count(text, root):
         if uses.startswith('./'):
             if uses not in callee_jobs:
                 # Count the pending projection even in a fresh checkout before writing it.
-                source = pr_callee_source(root, block=True) if uses == './' + BLOCK_CALLEE else (root / uses[2:]).read_text()
+                source = (root / uses[2:]).read_text()
                 callee_jobs[uses] = len(yaml.load(source, Loader=loader)['jobs'])
             total += callee_jobs[uses]
         else:
@@ -365,7 +382,7 @@ def check_startable(texts, root):
 
 
 
-def pr_callee_source(root, *, block=False):
+def pr_callee_source(root):
     import copy
 
     import yaml
@@ -378,44 +395,6 @@ def pr_callee_source(root, *, block=False):
            if key not in {'name', 'on', True, 'jobs'}},
         'jobs': {'build': copy.deepcopy(full['jobs']['build'])},
     }
-    if block:
-        projection['name'] = '_service-ci-block'
-        build = projection['jobs']['build']
-        # Skip remote cache access until the matching host has been explicitly approved.
-        for step in build['steps']:
-            if step.get('name') == 'Remote build cache':
-                step['env']['U'] = "${{ (runner.environment != 'github-hosted' || vars.GRADLE_CACHE_HOST) && vars.GRADLE_CACHE_URL || '' }}"
-        evidence = next(step for step in build['steps']
-                        if step.get('uses') == './.github/actions/service-ci-coverage-evidence')
-        evidence['with'] = {'defer-codecov': 'true'}
-        build['steps'].insert(0, {
-            'name': 'Block unlisted Gradle traffic',
-            'if': "runner.environment == 'github-hosted'",
-            'uses': 'step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c',
-            'with': {
-                'egress-policy': 'block',
-                'disable-telemetry': 'true',
-                'allowed-endpoints': ' '.join([
-                    'services.gradle.org:443',
-                    'release-assets.githubusercontent.com:443',
-                    'maven-central.storage-download.googleapis.com:443',
-                    'repo.maven.apache.org:443',
-                    'plugins.gradle.org:443',
-                    'plugins-artifacts.gradle.org:443',
-                    'auth.docker.io:443',
-                    'registry-1.docker.io:443',
-                    'production.cloudfront.docker.com:443',
-                    'pkg-containers.githubusercontent.com:443',
-                    'quay.io:443',
-                    'cdn01.quay.io:443',
-                    'cdn02.quay.io:443',
-                    # Hosted CI also prewarms pinned Testcontainers images.
-                    'mirror.gcr.io:443', 'public.ecr.aws:443',
-                    # Use the repository-specific cache host, never its credentials or URL path.
-                    "${{ vars.GRADLE_CACHE_HOST && format('{0}:443', vars.GRADLE_CACHE_HOST) || '' }}",
-                ]),
-            },
-        })
     # The omitted jobs are never applicable to pull_request: their exact source
     # predicates stay guarded by validate_callee. No executed verification is dropped.
     return ('# Generated by generate-service-ci-jobs.py from the canonical _service-ci.yml build job.\n'
@@ -490,27 +469,25 @@ def self_test():
     import yaml
     # Draft hold: first step of `changes`, opt-in, train carriers exempt, and it must FAIL the job.
     assert PR_TRIGGER + '\n' in pr
-    for lane in (pr, other):
-        builds = [job for job in yaml.safe_load(lane)['jobs'].values()
-                  if job.get('uses') == './' + BLOCK_CALLEE]
-        assert {job['with']['service'] for job in builds} == BLOCK_SERVICES
-        uploads = [job for job in yaml.safe_load(lane)['jobs'].values()
-                   if job.get('uses') == './.github/workflows/_service-ci-codecov.yml']
-        assert {job['with']['service'] for job in uploads} == BLOCK_SERVICES
-        for job in uploads:
-            assert job['needs'] == [job_id(job['with']['service'], 'pr' if lane == pr else 'other')]
-            assert 'secrets' not in job
-    protected = yaml.safe_load(pr_callee_source(ROOT, block=True))['jobs']['build']
-    first = protected['steps'].pop(0)
-    assert first['with']['egress-policy'] == 'block'
-    standard_build = yaml.safe_load(pr_callee_source(ROOT))['jobs']['build']
-    cache = next(step for step in protected['steps'] if step.get('name') == 'Remote build cache')
+    for branch, lane in [('pr', pr), ('other', other)]:
+        jobs = yaml.safe_load(lane)['jobs']
+        builds = [job_id(module, branch) for module in real]
+        assert all(jobs[key]['uses'] == './' + CALLEES[branch] for key in builds)
+        plan = jobs['coverage_plan_' + branch]
+        assert plan['needs'] == builds
+        assert plan['steps'][0]['env'] == {
+            'RESULT_' + module.replace('-', '_'): expression(f'needs.{key}.result')
+            for module, key in zip(real, builds, strict=True)}
+        upload = jobs['codecov_' + branch]
+        assert upload['needs'] == ['coverage_plan_' + branch] and 'secrets' not in upload
+        assert upload['with']['service'] == expression('matrix.service')
+    build = yaml.safe_load(pr_callee_source(ROOT))['jobs']['build']
+    assert build['steps'][0]['with']['egress-policy'] == 'block'
+    cache = next(step for step in build['steps'] if step.get('name') == 'Remote build cache')
     assert 'vars.GRADLE_CACHE_HOST' in cache['env']['U']
-    cache['env']['U'] = '${{ vars.GRADLE_CACHE_URL }}'
-    evidence = next(step for step in protected['steps']
+    evidence = next(step for step in build['steps']
                     if step.get('uses') == './.github/actions/service-ci-coverage-evidence')
-    assert evidence.pop('with') == {'defer-codecov': 'true'}
-    assert protected == standard_build
+    assert evidence['with'] == {'defer-codecov': 'true'}
     hold = yaml.safe_load(pr)['jobs']['changes']['steps'][0]
     assert hold['name'] == 'Hold service builds while this PR is a draft', hold['name']
     for part in ("github.event.pull_request.draft", "vars.SERVICE_CI_DRAFT_BUILDS == 'off'",
@@ -550,13 +527,93 @@ def self_test():
     return 0
 
 
+# Harden-Runner must run before checkout. A local composite would start too late.
+# Project the canonical build step into standalone jobs, including the metadata
+# job in the PR projection. Tool-specific hosts never enter the Gradle baseline.
+GRADLE_JOBS = {
+    'api-fuzz-authenticated': ['fuzz-authenticated'],
+    'dependabot-verification-metadata': ['regenerate'],
+    'dependency-submission': ['submit'],
+    'evals-copilot-proposal': ['copilot-proposal-pack'],
+    'evals-fraud-review': ['fraud-review-pack'],
+    'fleet-lint': ['fleet-lint'],
+    'identifier-differential': ['differential'],
+    'libs-bench': ['jmh'],
+    'libs-quality': ['compatibility'],
+    'mcp-conformance': ['conformance'],
+    'onnx-serving-smoke': ['smoke'],
+    'pact-drift-check': ['gradle-pacts'],
+    'pension-accounting-e2e': ['e2e'],
+    'perf-gate': ['perf', 'security-abuse'],
+    'pitest': ['pitest', 'pitest-authz', 'pitest-libs'],
+    'reproducible-build': ['rebuild-compare'],
+    'security': ['codeql', 'sbom-per-service'],
+    'services-ci': ['verification-metadata'],
+    'swift-boot-it-probe': ['probe'],
+    'transaction-worker-compatibility': ['pact-handoff'],
+    'verification-metadata-drift': ['sweep'],
+}
+PYPI = 'pypi.org:443 files.pythonhosted.org:443'
+TOOL_ENDPOINTS = {
+    'api-fuzz-authenticated': PYPI,
+    'identifier-differential': PYPI,
+    'mcp-conformance': PYPI + ' registry.npmjs.org:443',
+    'pension-accounting-e2e': 'openpolicyagent.org:443',
+    'perf-gate': 'ghcr.io:443',
+}
+
+
+def gradle_step(policy, workflow):
+    import copy
+
+    step = copy.deepcopy(policy)
+    extra = TOOL_ENDPOINTS.get(workflow, '')
+    if extra:
+        step['with']['allowed-endpoints'] += ' ' + extra
+    return step
+
+
+def gradle_policies(root, check):
+    import textwrap
+
+    import yaml
+
+    policy = yaml.safe_load((root / CANONICAL_CALLEE).read_text())['jobs']['build']['steps'][0]
+    if (not policy.get('uses', '').startswith('step-security/harden-runner@')
+            or policy.get('if') != "runner.environment == 'github-hosted'"
+            or policy['with']['egress-policy'] != 'block'
+            or 'vars.GRADLE_CACHE_HOST' not in policy['with']['allowed-endpoints']):
+        raise ValueError('canonical hosted Gradle block policy missing')
+    for workflow, targets in GRADLE_JOBS.items():
+        path = root / WORKFLOW.parent / (workflow + '.yml')
+        source = path.read_text()
+        jobs = yaml.safe_load(source)['jobs']
+        for key in targets:
+            steps = jobs[key]['steps']
+            if steps[0].get('name') != policy['name']:
+                raise ValueError(f'{path}:{key}: Gradle policy must be first')
+            expected = gradle_step(policy, workflow)
+            if steps[0] == expected:
+                continue
+            if check:
+                raise ValueError(f'{path}:{key}: regenerate Gradle policy')
+            start = source.index('    steps:\n', source.index('\n  ' + key + ':\n')) + len('    steps:\n')
+            end = source.index('\n      - ', start) + 1
+            snippet = textwrap.indent(yaml.safe_dump([expected], sort_keys=False, width=110), '      ')
+            source = source[:start] + snippet + source[end:]
+        if not check and source != path.read_text():
+            path.write_text(source)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true')
     parser.add_argument('--self-test', action='store_true')
     args = parser.parse_args()
     if args.self_test:
+        gradle_policies(ROOT, True)
         return self_test()
+    gradle_policies(ROOT, args.check)
     modules = inventory(ROOT)
     validate_callee(ROOT, check_projection=args.check)
     path = ROOT / WORKFLOW
@@ -566,17 +623,14 @@ def main():
     lane_path = ROOT / WORKFLOWS['pr']
     expected_pr = pr_callee_source(ROOT)
     pr_path = ROOT / CALLEES['pr']
-    block_path = ROOT / BLOCK_CALLEE
-    expected_block = pr_callee_source(ROOT, block=True)
     print(f'SUBJECTS={len(modules)}')
-    if max(len(expected.encode()), len(expected_lane.encode()), len(expected_pr.encode()), len(expected_block.encode())) > 500_000:
+    if max(len(expected.encode()), len(expected_lane.encode()), len(expected_pr.encode())) > 500_000:
         raise ValueError('generated workflow exceeds conservative 500KB file bound')
     check_startable({str(WORKFLOWS['other']): expected, str(WORKFLOWS['pr']): expected_lane}, ROOT)
     if args.check:
         current_lane = lane_path.read_text() if lane_path.exists() else ''
-        current_block = block_path.read_text() if block_path.exists() else ''
         if (expected != source or pr_path.read_text() != expected_pr
-                or current_lane != expected_lane or current_block != expected_block):
+                or current_lane != expected_lane):
             print('Services CI caller graph drift; run python3 .github/scripts/generate-service-ci-jobs.py')
             return 1
     else:
@@ -584,7 +638,6 @@ def main():
         lane_path.write_text(expected_lane)
         pr_path.write_text(expected_pr)
         (ROOT / CALLEES['other']).write_text(expected_pr)
-        block_path.write_text(expected_block)
     return 0
 
 
