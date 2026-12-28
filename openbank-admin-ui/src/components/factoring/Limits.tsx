@@ -16,10 +16,16 @@ import type { Buyer } from './reviews/contracts'
 import css from './factoring.module.css'
 
 export function Limits() {
-  const { t } = useLanguage()
   const auth = useAuth()
   const canPropose = auth.hasPermission('factoring:operate')
   const canApprove = auth.hasPermission('factoring:approve')
+  // An operator change must discard the previous officer's queue, command keys and confirmation.
+  if (!auth.user?.id || !auth.isAuthenticated) return null
+  return <OfficerLimits key={JSON.stringify([auth.user.id, canPropose, canApprove])} canPropose={canPropose} canApprove={canApprove} />
+}
+
+function OfficerLimits({ canPropose, canApprove }: { canPropose: boolean; canApprove: boolean }) {
+  const { t } = useLanguage()
   const [buyer, setBuyer] = useState<Buyer | null>(null)
   const { money, percent } = useFactoringFormat()
   const suppliers = usePagedList('/facilities', {}, facilityPageSchema)
@@ -28,7 +34,7 @@ export function Limits() {
     <div className={css.stack}>
       {(canPropose || canApprove) && (
         <LimitReviews
-          canPropose={canPropose} canApprove={canApprove} buyer={buyer}
+          canPropose={canPropose} canApprove={canApprove} buyer={buyer} disclosed={buyers.unavailable ? [] : buyers.items ?? []}
           clearBuyer={() => setBuyer(null)} refreshBuyers={() => void buyers.reload()}
         />
       )}

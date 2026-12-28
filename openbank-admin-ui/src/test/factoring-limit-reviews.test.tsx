@@ -9,7 +9,7 @@ import { LanguageProvider } from '@/lib/i18n/LanguageContext'
 
 const permissions = new Set<string>()
 vi.mock('@/lib/auth/useAuth', () => ({
-  useAuth: () => ({ hasPermission: (name: string) => permissions.has(name) }),
+  useAuth: () => ({ user: { id: officer }, isAuthenticated: !!officer, hasPermission: (name: string) => permissions.has(name) }),
 }))
 
 const buyer = { debtorIco: '00123456', creditLimit: '900.00', used: '500.00' }
@@ -19,12 +19,16 @@ const proposal = {
   proposedAt: '2026-12-01T10:00:00Z', expiresAt: '2099-12-02T10:00:00Z', status: 'PENDING', canDecide: true,
 }
 const queueRoute = '/debtor-limit-reviews'
+let officer: string
+let buyerPage: Promise<Response> | null
 let pending: unknown[]
 let answers: Response[]
 let posts: Array<{ path: string; key: string; body: unknown }>
 let reads: string[]
 
 beforeEach(() => {
+  officer = 'maker'
+  buyerPage = null
   permissions.clear()
   pending = [proposal]
   answers = []
@@ -38,6 +42,7 @@ beforeEach(() => {
     }
     reads.push(path)
     if (path === queueRoute.slice(1)) return Response.json(pending)
+    if (path === 'debtor-limits' && buyerPage) return buyerPage
     return Response.json({ items: path === 'debtor-limits' ? [buyer] : [], hasMore: false })
   }))
 })
@@ -155,6 +160,75 @@ describe('buyer limit reviews', () => {
     show()
     await screen.findByRole('button', { name: 'Try again' })
     expect(screen.queryByRole('button', { name: /Review proposal/ })).toBeNull()
+  })
+
+  it('keeps the confirmed request retryable when the buyer list arrives after submission', async () => {
+    permissions.add('factoring:operate')
+    pending = []
+    let finish!: (response: Response) => void
+    buyerPage = new Promise(resolve => { finish = resolve })
+    answers = [new Response('', { status: 503 }), Response.json({ ...proposal, canDecide: false }, { status: 202 })]
+    show()
+    click(/^Propose limit$/)
+    input(/Buyer ICO/, buyer.debtorIco)
+    input(/Proposed limit/, '1200.50')
+    confirm()
+    click(/^Submit proposal$/)
+    await screen.findByRole('alert')
+    finish(Response.json({ items: [buyer], hasMore: false }))
+    await screen.findByText(buyer.debtorIco)
+    expect(screen.getByRole('checkbox')).toBeChecked()
+    click(/Retry the same request/)
+    await screen.findByText(/The proposal awaits/)
+    expect(posts).toHaveLength(2)
+    expect(posts[0].key).toBeTruthy()
+    expect(posts[1]).toEqual(posts[0])
+  })
+
+  it('clears the approval and the queue when another checker opens the same session view', async () => {
+    permissions.add('factoring:approve')
+    const view = () => <LanguageProvider initialLanguage="en"><Limits /></LanguageProvider>
+    const { rerender } = render(view())
+    fireEvent.click(await screen.findByRole('button', { name: /Review proposal for ICO/ }))
+    fireEvent.click(screen.getByRole('radio', { name: /Approve and/ }))
+    input(/Decision reason/, 'Coverage checked')
+    confirm()
+    expect(screen.getByRole('button', { name: 'Approve limit' })).toBeEnabled()
+    officer = 'second-officer'
+    pending = []
+    rerender(view())
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await screen.findByText('No proposals awaiting a decision')
+    expect(posts).toHaveLength(0)
+    expect(reads.filter(path => path === 'debtor-limit-reviews')).toHaveLength(2)
+  })
+
+  it('recognises a typed buyer on the loaded page and keeps unknown exposure explicit', async () => {
+    permissions.add('factoring:operate')
+    pending = []
+    show()
+    await screen.findByText(buyer.debtorIco)
+    click(/^Propose limit$/)
+    input(/Buyer ICO/, buyer.debtorIco)
+    const sheet = within(screen.getByRole('dialog'))
+    expect(sheet.getByText('Original limit')).toBeInTheDocument()
+    expect(sheet.getByText('Used')).toBeInTheDocument()
+    const submit = sheet.getByRole('button', { name: 'Submit proposal' })
+    for (const blocked of ['499.99', '900.00']) {
+      input(/Proposed limit/, blocked)
+      expect(sheet.queryByRole('checkbox')).toBeNull()
+      expect(submit).toBeDisabled()
+    }
+    input(/Proposed limit/, '1200.00')
+    confirm()
+    expect(submit).toBeEnabled()
+    input(/Buyer ICO/, '00987654')
+    expect(sheet.queryByText('Original limit')).toBeNull()
+    expect(sheet.getByText(/outside the loaded list/)).toBeInTheDocument()
+    expect(sheet.queryByText(/Not yet set/)).toBeNull()
+    expect(sheet.getByRole('checkbox')).not.toBeChecked()
+    expect(submit).toBeDisabled()
+    expect(posts).toHaveLength(0)
   })
 
   it('requires both approval permission and server eligibility even for a dual-role user', async () => {

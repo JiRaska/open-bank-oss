@@ -18,11 +18,12 @@ type Props = {
   canPropose: boolean
   canApprove: boolean
   buyer: Buyer | null
+  disclosed: readonly Buyer[]
   clearBuyer: () => void
   refreshBuyers: () => void
 }
 
-export function LimitReviews({ canPropose, canApprove, buyer, clearBuyer, refreshBuyers }: Props) {
+export function LimitReviews({ canPropose, canApprove, buyer, disclosed, clearBuyer, refreshBuyers }: Props) {
   const { t } = useLanguage()
   const send = useCommand()
   const [revision, setRevision] = useState(0)
@@ -55,7 +56,7 @@ export function LimitReviews({ canPropose, canApprove, buyer, clearBuyer, refres
       <NoticeCard notice={notice} />
       <PendingQueue key={revision} canApprove={canApprove} onRetry={refresh} onDecide={review => setEditor({ kind: 'decision', review })} />
       {target && (target.kind === 'proposal' ? canPropose : canApprove) && (
-        <ReviewDrawer editor={target} send={send} onClose={close} onResult={result => {
+        <ReviewDrawer editor={target} disclosed={disclosed} send={send} onClose={close} onResult={result => {
           close()
           setNotice(result)
           refresh()

@@ -51,6 +51,12 @@ describe('the company factoring read boundary', () => {
     },
   )
 
+  it.each(['ROLE_KYC', 'ROLE_RISK', 'ROLE_COMPLIANCE'])('keeps company exposure private for credit risk plus %s', async role => {
+    auth.mockResolvedValue({ user: { ...viewer, roles: ['ROLE_CREDIT_RISK', role] } })
+    expect((await read()).status).toBe(403)
+    expect(upstream).not.toHaveBeenCalled()
+  })
+
   it.each(['ROLE_KYC', 'ROLE_CREDIT_RISK'])('denies %s without both permissions', async role => {
     auth.mockResolvedValue({ user: { ...viewer, roles: [role] } })
     expect((await read()).status).toBe(403)

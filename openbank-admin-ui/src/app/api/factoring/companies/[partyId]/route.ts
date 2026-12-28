@@ -21,7 +21,7 @@ export async function GET(_request: NextRequest, { params }: Context) {
   const session = await auth()
   if (!session?.user || session.user.error || !session.user.accessToken) return failure(401)
   const roles = session.user.roles ?? []
-  if (!hasPermission(roles, 'parties:view-detail') || !hasPermission(roles, 'factoring:view')) return failure(403)
+  if (!hasPermission(roles, 'parties:view-detail') || !hasPermission(roles, 'factoring:company')) return failure(403)
   const { partyId } = await params
   if (!uuid.test(partyId)) return failure(400)
   try {

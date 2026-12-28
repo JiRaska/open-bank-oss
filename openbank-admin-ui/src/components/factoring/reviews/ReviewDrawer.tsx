@@ -11,16 +11,17 @@ import type { useCommand } from '../api'
 import { amountCents, parseAmount, refusalText } from '../model'
 import { DrawerBody, type Notice, useFactoringFormat } from '../shared'
 import css from '../factoring.module.css'
-import { reviewSchema, validReason, type Editor } from './contracts'
+import { reviewSchema, validReason, type Editor, type Buyer } from './contracts'
 
 type Props = {
   editor: Editor
+  disclosed: readonly Buyer[]
   send: ReturnType<typeof useCommand>
   onClose: () => void
   onResult: (notice: Notice) => void
 }
 
-export function ReviewDrawer({ editor, send, onClose, onResult }: Props) {
+export function ReviewDrawer({ editor, disclosed, send, onClose, onResult }: Props) {
   const { t } = useLanguage()
   const { money, moment } = useFactoringFormat()
   const review = editor.kind === 'decision' ? editor.review : null
@@ -29,18 +30,25 @@ export function ReviewDrawer({ editor, send, onClose, onResult }: Props) {
   const [amount, setAmount] = useState('')
   const [reason, setReason] = useState('')
   const [decision, setDecision] = useState<'APPROVE' | 'REJECT' | null>(null)
-  const [confirmed, setConfirmed] = useState(false)
+  const [confirmation, setConfirmation] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [uncertain, setUncertain] = useState(false)
   const title = review ? t('Posoudit návrh limitu', 'Review limit proposal') : t('Návrh limitu odběratele', 'Buyer limit proposal')
-  const baseline = review ? review.baselineLimit : buyer?.creditLimit
+  // The list is paged. Absence from the loaded rows cannot prove there is no existing agreement.
+  // A late list response may change the editable draft, but must never change a retry.
+  const [submittedBuyer, setSubmittedBuyer] = useState<Buyer>()
+  const frozen = busy || uncertain
+  const current = frozen ? submittedBuyer : buyer ?? disclosed.find(row => row.debtorIco === ico)
+  const baseline = review ? review.baselineLimit : current?.creditLimit
   const limit = review ? review.proposedLimit : parseAmount(amount)
   const icoOk = /^\d{8}$/.test(ico)
-  const used = review?.used ?? buyer?.used
+  const used = review?.used ?? current?.used
   const belowUsed = used && limit && amountCents(limit) < amountCents(used)
   const valid = review ? review.canDecide && decision !== null && (decision === 'REJECT' || !belowUsed) && validReason(reason)
     : icoOk && !!limit && limit !== baseline && !belowUsed
-  const frozen = busy || uncertain
+  const basis = JSON.stringify([ico, baseline, used, limit, decision, review?.id, review?.baselineVersion])
+  const confirmed = confirmation === basis
+  const clearConfirmation = () => setConfirmation(null)
   const close = () => {
     if (busy) return
     if (uncertain) onResult({ tone: 'danger', text: t('Výsledek je nejistý. Před dalším krokem ověřte stav návrhu.', 'The outcome is uncertain. Check the proposal before proceeding.') })
@@ -54,6 +62,7 @@ export function ReviewDrawer({ editor, send, onClose, onResult }: Props) {
       onResult({ tone: 'danger', text: t('Čas pro rozhodnutí vypršel. Obnovili jsme návrhy.', 'The decision window expired. The proposals have been refreshed.') })
       return
     }
+    if (!uncertain) setSubmittedBuyer(current)
     setBusy(true)
     // Keep an ambiguous retry on the exact proposal, terms and key the officer confirmed.
     const expected = reviewSchema.refine(row => row.debtorIco === ico && row.proposedLimit === limit &&
@@ -107,9 +116,22 @@ export function ReviewDrawer({ editor, send, onClose, onResult }: Props) {
             </dl>
           ) : (
             <label className={css.field}>{t('IČO odběratele', 'Buyer ICO')}
-              <input className="input" inputMode="numeric" value={ico} disabled={frozen} aria-invalid={!!ico && !icoOk} onChange={event => { setIco(event.target.value); setConfirmed(false) }} />
+              <input className="input" inputMode="numeric" value={ico} disabled={frozen} aria-invalid={!!ico && !icoOk} onChange={event => { setIco(event.target.value); clearConfirmation() }} />
               {!icoOk && <span className={css.help}>{t('Zadejte osm číslic včetně počátečních nul.', 'Enter eight digits including leading zeros.')}</span>}
             </label>
+          )}
+          {!buyer && !review && icoOk && (
+            current ? (
+              <dl className={css.facts}>
+                <div className={css.fact}><dt>{t('Původní limit', 'Original limit')}</dt><dd>{money(current.creditLimit)}</dd></div>
+                <div className={css.fact}><dt>{t('Čerpáno', 'Used')}</dt><dd>{money(current.used)}</dd></div>
+              </dl>
+            ) : (
+              <p className={css.help}>
+                {t('IČO není v načtené části seznamu. Ověřte limit a čerpání před odesláním.',
+                  'This ICO is outside the loaded list. Check the existing limit and usage before submitting.')}
+              </p>
+            )
           )}
           {review && belowUsed && (
             <p role="alert" className={css.fieldError}>
@@ -121,18 +143,18 @@ export function ReviewDrawer({ editor, send, onClose, onResult }: Props) {
             <>
               <fieldset className={css.stack} disabled={frozen}>
                 <legend>{t('Rozhodnutí', 'Decision')}</legend>
-                <label><input type="radio" name="decision" disabled={!!belowUsed} checked={decision === 'APPROVE'} onChange={() => { setDecision('APPROVE'); setConfirmed(false) }} /> {t('Schválit a nastavit limit', 'Approve and apply the limit')}</label>
-                <label><input type="radio" name="decision" checked={decision === 'REJECT'} onChange={() => { setDecision('REJECT'); setConfirmed(false) }} /> {t('Zamítnout a ponechat původní stav', 'Reject and keep the original limit')}</label>
+                <label><input type="radio" name="decision" disabled={!!belowUsed} checked={decision === 'APPROVE'} onChange={() => { setDecision('APPROVE'); clearConfirmation() }} /> {t('Schválit a nastavit limit', 'Approve and apply the limit')}</label>
+                <label><input type="radio" name="decision" checked={decision === 'REJECT'} onChange={() => { setDecision('REJECT'); clearConfirmation() }} /> {t('Zamítnout a ponechat původní stav', 'Reject and keep the original limit')}</label>
               </fieldset>
               <label className={css.field}>{t('Důvod rozhodnutí', 'Decision reason')}
-                <input className="input" maxLength={500} value={reason} disabled={frozen} onChange={event => { setReason(event.target.value); setConfirmed(false) }} />
+                <input className="input" maxLength={500} value={reason} disabled={frozen} onChange={event => { setReason(event.target.value); clearConfirmation() }} />
                 {!validReason(reason) && <span className={css.help}>{t('Uveďte důvod v rozsahu 1 až 500 znaků.', 'Give a reason in 1 to 500 characters.')}</span>}
               </label>
             </>
           ) : (
             <>
               <label className={css.field}>{t('Navržený limit v Kč', 'Proposed limit in CZK')}
-                <input className="input" inputMode="decimal" value={amount} disabled={frozen} onChange={event => { setAmount(event.target.value); setConfirmed(false) }} />
+                <input className="input" inputMode="decimal" value={amount} disabled={frozen} onChange={event => { setAmount(event.target.value); clearConfirmation() }} />
                 {!limit && <span className={css.help}>{t('Zadejte kladnou částku s nejvýše dvěma desetinnými místy.', 'Enter a positive amount with up to two decimal places.')}</span>}
                 {limit === baseline && <span className={css.fieldError}>{t('Tento limit už platí.', 'This limit is already in effect.')}</span>}
                 {belowUsed && <span className={css.fieldError}>{t('Limit musí pokrýt čerpanou částku.', 'The limit must cover the amount used.')}</span>}
@@ -142,7 +164,7 @@ export function ReviewDrawer({ editor, send, onClose, onResult }: Props) {
           )}
           {valid && limit && (
             <label>
-              <input type="checkbox" checked={confirmed} disabled={frozen} onChange={event => setConfirmed(event.target.checked)} />{' '}
+              <input type="checkbox" checked={confirmed} disabled={frozen} onChange={event => setConfirmation(event.target.checked ? basis : null)} />{' '}
               {decision === 'REJECT'
                 ? t(`Potvrzuji zamítnutí návrhu ${money(limit)} pro IČO ${ico}.`, `I confirm rejecting the proposed ${money(limit)} for ICO ${ico}.`)
                 : decision === 'APPROVE'

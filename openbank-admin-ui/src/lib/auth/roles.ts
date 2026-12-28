@@ -112,6 +112,8 @@ export const PERMISSIONS = {
   "factoring:view":             [ROLES.ADMIN, ROLES.OPERATOR, ROLES.CREDIT_RISK, ROLES.VIEWER],
   "factoring:operate":          [ROLES.ADMIN, ROLES.OPERATOR],
   "factoring:approve":          [ROLES.ADMIN, ROLES.CREDIT_RISK],
+  // Company 360 separately requires directory access. Do not combine independent grants into a broader role.
+  "factoring:company":          [ROLES.ADMIN, ROLES.OPERATOR, ROLES.VIEWER],
   "lending:decline-review:manage": [ROLES.ADMIN, ROLES.CREDIT_RISK],
   // Balance sheet & risk (#10618). Reads mirror RiskResource/CurveSetResource's class-level
   // @RolesAllowed minus OPERATOR/API — the section belongs to the two departments and ADMIN. The

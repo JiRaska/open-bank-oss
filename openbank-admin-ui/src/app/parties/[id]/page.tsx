@@ -331,7 +331,7 @@ function PartyDetailPage() {
           {/* Related entities (ADR-0231 D3) — the party → accounts walk is chips, not UUID copying. */}
           <RelatedAccounts key={party.id} partyId={party.id} />
           {maskedParty?.id === id && (maskedParty.partyType === 'COMPANY' || maskedParty.partyType === 'SOLE_TRADER') &&
-            hasPermission(roles, 'parties:view-detail') && hasPermission(roles, 'factoring:view') && (
+            hasPermission(roles, 'parties:view-detail') && hasPermission(roles, 'factoring:company') && (
               <CompanyFactoringCard key={`factoring-${maskedParty.id}`} partyId={maskedParty.id} />
             )}
         </div>
