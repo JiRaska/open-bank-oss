@@ -12,24 +12,32 @@ import com.openbank.lending.application.port.out.LedgerPostingPort
 import com.openbank.lending.application.port.out.LendingOutboxMessage
 import com.openbank.lending.application.port.out.LoanApplicationRepository
 import com.openbank.lending.application.port.out.LoanEventEmitter
+import com.openbank.lending.application.port.out.LoanRepaymentRepository
 import com.openbank.lending.application.port.out.LoanRepository
 import com.openbank.lending.application.port.out.PostingKind
 import com.openbank.lending.domain.model.ForbearanceAssessment
 import com.openbank.lending.domain.model.Loan
+import com.openbank.lending.domain.model.LoanInstallment
 import com.openbank.lending.domain.model.LoanStatus
 import com.openbank.lending.domain.model.LoanTerminationPolicy
+import com.openbank.lending.domain.model.SettledAmounts
 import com.openbank.lending.infrastructure.compliance.CompliancePackGuard
 import com.openbank.lending.infrastructure.persistence.entity.SettlementQuoteEntity
 import com.openbank.lending.infrastructure.persistence.repository.SettlementQuoteRepository
 import com.openbank.libs.domain.identifiers.LoanId
+import com.openbank.libs.domain.money.CurrencyCode
+import com.openbank.libs.domain.money.Money
 import com.openbank.libs.lending.Amortization
 import com.openbank.libs.lending.Delinquency
 import com.openbank.libs.lending.Settlement
 import com.openbank.libs.lending.SettlementQuote
 import com.openbank.libs.lending.compliance.TerminationGround
+import com.openbank.libs.product.ir.RepaymentComponent
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
+import jakarta.inject.Inject
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.Clock
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -58,10 +66,13 @@ class TerminationService(
     private val provisioning: com.openbank.lending.application.port.out.ProvisioningRepository,
 ) : TerminateLoanUseCase {
 
+    @Inject
+    lateinit var repayments: LoanRepaymentRepository
+
     override fun requestSettlementQuote(loanId: LoanId, actor: String): Uni<SettlementQuote> =
         withLoanQuote(loanId) { loan ->
             LoanTerminationPolicy.requireAllowed(loan.status, LoanStatus.EARLY_REPAYMENT_REQUESTED)
-            installments.findByLoan(loan.id).flatMap { rows ->
+            repayments.refuseWhileInProgress(loan.id).flatMap { installments.findByLoan(loan.id) }.flatMap { rows ->
                 val paidThrough = rows.filter { it.paid }.maxOfOrNull { it.number } ?: 0
                 val schedule = Amortization.schedule(
                     principal = loan.principal,
@@ -72,12 +83,28 @@ class TerminationService(
                 )
                 packFor(loan).flatMap { pack ->
                     val cap = pack?.pack?.earlyRepaymentCompensationCap
-                    val quote = Settlement.quote(
+                    fun quoteWith(credit: Money?) = Settlement.quote(
                         schedule = schedule,
                         paidThroughInstallment = paidThrough,
                         asOf = LocalDate.now(clock),
                         contractualCompensationRate = cap ?: BigDecimal.ZERO,
                         legalCompensationCap = cap,
+                        unappliedCredit = credit,
+                    )
+                    // The schedule math counts whole installments; what was paid on the next ones is credit.
+                    // Paid interest is credit against interest only: it never reduced the principal owed.
+                    val settled = partlySettled(loan, rows, paidThrough)
+                    val interestCredit = minOf(settled.interest, quoteWith(null).accruedInterest)
+                    val scheduled = quoteWith(settled.principal + interestCredit)
+                    // Principal already repaid on the next installments is not repaid early: no fee on it.
+                    val charged = Settlement.earlyRepaymentCompensation(
+                        principal = scheduled.outstandingPrincipal - settled.principal,
+                        contractualCompensationRate = cap ?: BigDecimal.ZERO,
+                        legalCompensationCap = cap,
+                    )
+                    val quote = scheduled.copy(
+                        compensation = charged,
+                        total = scheduled.total - scheduled.compensation + charged,
                     )
                     val entity = SettlementQuoteEntity().apply {
                         id = com.openbank.libs.domain.identifiers.Ids.newId()
@@ -88,6 +115,7 @@ class TerminationService(
                         accruedInterest = quote.accruedInterest.amount
                         compensation = quote.compensation.amount
                         unappliedCredit = quote.unappliedCredit.amount
+                        unappliedCreditInterest = interestCredit.amount
                         total = quote.total.amount
                         currency = quote.total.currency.code
                         createdAt = OffsetDateTime.now(clock)
@@ -113,21 +141,28 @@ class TerminationService(
 
     override fun settle(loanId: LoanId, actor: String): Uni<Loan> = withLoan(loanId) { loan ->
         LoanTerminationPolicy.requireAllowed(loan.status, LoanStatus.SETTLED)
-        latestQuote(loan.id).flatMap { quote ->
+        repayments.refuseWhileInProgress(loan.id).flatMap { latestQuote(loan.id) }.flatMap { quote ->
             requireNotNull(quote) { "No settlement quote for loan ${loan.id.value}" }
             require(quote.settledAt == null) { "Quote ${quote.id} is already settled" }
             require(!LocalDate.now(clock).isAfter(quote.validUntil)) {
                 "Settlement quote ${quote.id} expired on ${quote.validUntil} — request a new one (ADR-0215 D2)"
             }
             val currency = quote.currency
-            val compensation = com.openbank.libs.domain.money.Money.of(quote.compensation, currency)
+            val quotedCompensation = com.openbank.libs.domain.money.Money.of(quote.compensation, currency)
             val total = com.openbank.libs.domain.money.Money.of(quote.total, currency)
-            val principalPart = total - compensation
             markQuoteSettled(quote).flatMap {
-                ledger.post(
-                    posting(loan, principalPart, PostingKind.SETTLEMENT, "settle-${quote.id}-principal"),
-                )
-            }.flatMap {
+                // Repayments made on the quoted loan already posted their part of it.
+                repayments.settledAfter(loan.id, quote.createdAt)
+            }.flatMap { repaid ->
+                val principalPart = total - quotedCompensation - alreadyPosted(quote, repaid)
+                if (principalPart.isPositive()) {
+                    ledger.post(
+                        posting(loan, principalPart, PostingKind.SETTLEMENT, "settle-${quote.id}-principal"),
+                    )
+                } else {
+                    Uni.createFrom().item(Unit)
+                }.map { compensationAfter(quote, repaid) }
+            }.flatMap { compensation ->
                 if (compensation.isPositive()) {
                     ledger.post(
                         posting(
@@ -163,7 +198,7 @@ class TerminationService(
             require(!LocalDate.now(clock).isAfter(deadline)) {
                 "cooling-off window of $coolingOff days closed on $deadline (ADR-0215 D4)"
             }
-            installments.findByLoan(loan.id).flatMap { rows ->
+            repayments.refuseWhileInProgress(loan.id).flatMap { installments.findByLoan(loan.id) }.flatMap { rows ->
                 val paidThrough = rows.filter { it.paid }.maxOfOrNull { it.number } ?: 0
                 val schedule = Amortization.schedule(
                     principal = loan.principal,
@@ -172,17 +207,23 @@ class TerminationService(
                     periodsPerYear = loan.periodsPerYear,
                     firstDueDate = loan.firstDueDate,
                 )
-                val outstanding = if (paidThrough == 0) {
+                val scheduled = if (paidThrough == 0) {
                     schedule.installments.first().openingBalance
                 } else {
                     schedule.balanceAfter(paidThrough)
                 }
-                val dayInterest = Settlement.withdrawalInterest(
-                    outstanding,
+                val zero = com.openbank.libs.domain.money.Money.zero(loan.principal.currency.code)
+                val open = rows.filter { !it.paid && it.number > paidThrough }
+                val outstanding = open.fold(scheduled) { owed, row -> owed - row.settledPrincipal }
+                val drawnInterest = Settlement.withdrawalInterest(
+                    scheduled,
                     loan.nominalAnnualRate,
                     loan.disbursedAt.toLocalDate(),
                     LocalDate.now(clock),
                 )
+                // Income these installments already accrued is not recognized a second time.
+                val accrued = open.filter { it.interestAccrued }.fold(zero) { sum, row -> sum + row.interest }
+                val dayInterest = if (drawnInterest > accrued) drawnInterest - accrued else zero
                 transitionLoan(loan, LoanStatus.WITHDRAWN, actor, "statutory withdrawal within cooling-off")
                     .flatMap { withdrawn ->
                         unwindJournal(withdrawn, outstanding, dayInterest).flatMap {
@@ -312,17 +353,50 @@ class TerminationService(
 
     private fun withLoanQuote(loanId: LoanId, block: (Loan) -> Uni<SettlementQuote>): Uni<SettlementQuote> =
         loans.withLocked(loanId) { loan ->
-            loan?.let(block) ?: Uni.createFrom().failure(IllegalArgumentException("Loan not found: $loanId"))
+            loan?.let { repayments.refuseWhileVoiding(it.id).flatMap { _ -> block(loan) } }
+                ?: Uni.createFrom().failure(IllegalArgumentException("Loan not found: $loanId"))
         }
 
     private fun withLoan(loanId: LoanId, block: (Loan) -> Uni<Loan>): Uni<Loan> = loans.withLocked(loanId) { loan ->
-        loan?.let(block) ?: Uni.createFrom().failure(IllegalArgumentException("Loan not found: $loanId"))
+        loan?.let { repayments.refuseWhileVoiding(it.id).flatMap { _ -> block(loan) } }
+            ?: Uni.createFrom().failure(IllegalArgumentException("Loan not found: $loanId"))
     }
 
     private fun packFor(loan: Loan) = applications.findById(loan.applicationId).map { application ->
         application?.let {
             complianceGuard.resolveOriginationPack(it.jurisdiction, it.productType)
         }
+    }
+
+    private fun partlySettled(loan: Loan, rows: List<LoanInstallment>, paidThrough: Int): SettledAmounts {
+        val zero = Money.zero(loan.principal.currency.code)
+        return rows.filter { !it.paid && it.number > paidThrough }.fold(SettledAmounts(zero, zero)) { credit, row ->
+            SettledAmounts(credit.principal + row.settledPrincipal, credit.interest + row.settledInterest)
+        }
+    }
+
+    /**
+     * What repayments made after [quote] took off its amounts. Interest counts only up to the interest the
+     * quote still asks for: any more was owed besides the quote and must not reduce the principal posted.
+     * The quoted day interest that is still unpaid is posted to Loans Receivable together with the principal.
+     */
+    private fun alreadyPosted(quote: SettlementQuoteEntity, repaid: Map<RepaymentComponent, BigDecimal>): Money {
+        val quotedInterest = quote.accruedInterest - quote.unappliedCreditInterest
+        val interest = minOf(repaid[RepaymentComponent.INTEREST] ?: BigDecimal.ZERO, quotedInterest)
+        return Money.of((repaid[RepaymentComponent.PRINCIPAL] ?: BigDecimal.ZERO) + interest, quote.currency)
+    }
+
+    /**
+     * The quoted compensation, lowered in proportion when principal was repaid after [quote]: that part is no
+     * longer repaid early, so charging for it would exceed the legal cap. Never more than was quoted.
+     */
+    private fun compensationAfter(quote: SettlementQuoteEntity, repaid: Map<RepaymentComponent, BigDecimal>): Money {
+        val since = repaid[RepaymentComponent.PRINCIPAL] ?: BigDecimal.ZERO
+        val charged = quote.outstandingPrincipal - (quote.unappliedCredit - quote.unappliedCreditInterest)
+        if (since.signum() == 0 || charged.signum() <= 0) return Money.of(quote.compensation, quote.currency)
+        val left = (charged - since).max(BigDecimal.ZERO)
+        val scale = CurrencyCode.of(quote.currency).defaultFractionDigits // not the column's scale
+        return Money.of((quote.compensation * left).divide(charged, scale, RoundingMode.DOWN), quote.currency)
     }
 
     private fun daysPastDue(loanId: LoanId): Int {

@@ -66,7 +66,8 @@ data class LoanDue(
  * On `POST_POSTING`, [balance] is the balance AFTER that posting has been applied. `ProductReplay`, the
  * golden runner and the toolkit's portfolio replay all apply the posting between the two hooks. IR v2's
  * running balance relies on this: a consumer that passed a pre-posting balance to `POST_POSTING` would
- * let a v2 fee floor ignore the posting.
+ * let a v2 fee floor ignore the posting. The exception is a loan repayment: `ALLOCATE_REPAYMENT` settles
+ * [loanDue] with it, so it never becomes part of [balance], although `PROJECTED_BALANCE` still adds it.
  */
 data class ProductState(
     val currency: String,

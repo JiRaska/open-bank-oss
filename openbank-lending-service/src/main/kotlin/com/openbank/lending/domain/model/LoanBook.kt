@@ -62,7 +62,8 @@ class LoanBookTooLargeException(limit: Int) :
  *  - a loan is on the book if it was disbursed on or before [asOf] (UTC date) and its CURRENT
  *    status is not an off-book one ([OFF_BOOK]); lending keeps no status history, so a loan
  *    written off after [asOf] is missing from a past as-of book;
- *  - an installment is remaining if it is unpaid, or was paid AFTER [asOf] (UTC date of `paidAt`);
+ *  - an installment is remaining if it is unpaid, or was paid AFTER [asOf] (UTC date of `paidAt`), and
+ *    then only by the part repayments completed up to [asOf] had not settled;
  *  - a reschedule deletes the unpaid tail (`deleteUnpaid`), so a past as-of across a reschedule
  *    shows the NEW schedule.
  * The risk engine ties every loan out against the ledger at the same as-of; where these limits
@@ -85,6 +86,8 @@ object LoanBookAssembler {
         installments: List<LoanInstallment>,
         latestStage: Map<LoanId, String>,
         glCode: (String) -> String?,
+        /** Per installment, what repayments completed on or before [asOf] settled; absent = nothing. */
+        settled: Map<UUID, SettledAmounts> = emptyMap(),
     ): LoanBook {
         val byLoan = installments.groupBy { it.loanId }
         val entries = loans
@@ -94,7 +97,7 @@ object LoanBookAssembler {
                 val schedule = byLoan[loan.id].orEmpty().sortedBy { it.number }
                 val remaining = schedule
                     .filter { !it.paid || it.paidAt?.let { at -> utcDate(at).isAfter(asOf) } == true }
-                    .map { RemainingInstallment(it.number, it.dueDate, it.principal.amount, it.interest.amount) }
+                    .mapNotNull { remainingOf(it, settled[it.id]) }
                 val currency = loan.principal.currency.code
                 val zero = BigDecimal.ZERO.setScale(loan.principal.currency.defaultFractionDigits)
                 LoanBookEntry(
@@ -116,6 +119,14 @@ object LoanBookAssembler {
                 )
             }
         return LoanBook(asOf, entries)
+    }
+
+    /** Null when nothing remains: a row a reschedule closed at the amount already settled on it. */
+    private fun remainingOf(row: LoanInstallment, settled: SettledAmounts?): RemainingInstallment? {
+        val principal = row.principal.amount - (settled?.principal?.amount ?: BigDecimal.ZERO)
+        val interest = row.interest.amount - (settled?.interest?.amount ?: BigDecimal.ZERO)
+        if (settled != null && principal.signum() <= 0 && interest.signum() <= 0) return null
+        return RemainingInstallment(row.number, row.dueDate, principal, interest)
     }
 
     private fun utcDate(at: OffsetDateTime): LocalDate = at.withOffsetSameInstant(ZoneOffset.UTC).toLocalDate()

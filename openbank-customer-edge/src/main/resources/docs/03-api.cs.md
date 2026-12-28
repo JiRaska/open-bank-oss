@@ -310,6 +310,10 @@ příjemce v account-service. Seznam je stránkovaný objekt (`data` a `paginati
 `items` se čtou stejně, takže změna obálky na straně služby nemůže tiše proměnit každé vyhledání
 v odpověď „žádný příjemce pro toto číslo“.
 
+### Firemní platba příjemci poblízku nebo kontaktu
+
+Zákazník vidí a podepisuje maskovaný účet. customer-edge zjistí účet z platební relace, uloží celé číslo do požadavku na schválení a sdělí to službě delegation-service (`creditorFromPaymentSession`).
+
 ## Pohledávky firmy ve faktoringu
 
 Přístup je uzavřený, dokud banka neověří vazbu na dodavatele a neudělí člověku

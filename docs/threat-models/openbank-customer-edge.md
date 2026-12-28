@@ -706,3 +706,16 @@ Behind `openbank.edge.payee-verification.enforce`, off by default.
   account id.
 - **Availability.** `/kyc` needs party-service, and kyc-service unless the party status already decides
   the answer. If a needed record cannot be read, the answer is 503 and never "not started".
+
+## Held company payment to a payment-session payee
+
+- **Tampering.** The payer sees and signs a masked account. The edge resolves the account
+  from the session it created, freezes the full account and marks the request
+  `creditorFromPaymentSession`. The client cannot set the mark. Co-signers see the full account.
+- **Information disclosure.** sca-service states what a challenge signed (`linking`: amount, currency,
+  creditor account, request id, payload hash), and the edge passes it on to the challenge's person on three
+  routes. `POST /sca/challenges` puts the authenticated person into the challenge.
+  `GET /sca/challenges/{id}` answers only the owner. For `POST /sca/challenges/{id}/decision` the control
+  is in sca-service: the device must belong to the challenge's person and its signature must verify; the
+  edge does not compare the caller. For a payment-session payee `linking` holds the mask that was
+  signed, not the full account. This edge goes live before sca-service returns `linking`.

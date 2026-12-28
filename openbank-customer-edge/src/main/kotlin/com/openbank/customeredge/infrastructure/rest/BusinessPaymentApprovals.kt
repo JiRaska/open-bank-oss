@@ -50,6 +50,8 @@ data class HeldPayment(
     val extras: Map<String, String?> = emptyMap(),
     /** The payee verification the initiator confirmed (#15759); frozen, so every co-signer signs it too. */
     val payeeVerification: Map<String, Any?>? = null,
+    /** The account came from this edge's payment session, so the initiator signed only its mask. */
+    val creditorFromPaymentSession: Boolean = false,
 )
 
 internal data class DomesticApprovalReceipt(val approvalId: UUID, val status: String, val paymentId: UUID?)
@@ -305,6 +307,7 @@ class BusinessPaymentApprovals(
             put("partyId", human.toString())
             put("scaChallengeId", challenge.toString())
         }
+        if (p.creditorFromPaymentSession) put("creditorFromPaymentSession", true)
     }.toString()
 
     private fun ObjectNode.putSubmission(submission: DomesticApprovalSubmission) {
