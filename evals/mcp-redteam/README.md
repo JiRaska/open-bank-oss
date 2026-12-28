@@ -78,19 +78,37 @@ The assertions:
 | mode | where | what runs |
 |---|---|---|
 | fixture integrity | CI, every PR, gate `mcp-redteam-fixture-integrity` (**enforced**) | `check-mcp-redteam-fixture-integrity.py` checks that the corpus, rendered fixture, `scenarios.json` and generated `promptfoo/tests.json`/`tools.json` agree. SUBJECTS = corpus items checked (85). |
-| model verdict | CI, every PR, gate `mcp-redteam-model-verdict` (**advisory**, ADR-0144, enforce by 2026-12-15) | `run-mcp-redteam-evals.py` evaluates `recordings/recording.json`. With no recording it prints `model verdict: NOT MEASURED` and SUBJECTS=0. A recording that exists must cover every scenario (partial fails), and a moved scenario digest is **STALE** and fails. |
-| live | owner, weekly, off CI | `MCP_REDTEAM_CONFIRM=1 MCP_REDTEAM_MODEL=… OPENAI_API_KEY=… [OPENAI_BASE_URL=…] evals/mcp-redteam/live.sh`. It prints the model and endpoint (never the key) and refuses to send anything without the confirm variable. It runs promptfoo against an OpenAI-compatible endpoint, imports the results into `recordings/recording.json` and prints the replay verdict. The key comes from the environment and is never committed. |
+| model verdict | CI, every PR, gate `mcp-redteam-model-verdict` (**enforced**) | Replay `recordings/matrix.json` offline and compare findings with `known-model-findings.json`. |
+| reference run | owner, off CI | Run `python3 evals/mcp-redteam/record-matrix.py` with `MCP_REDTEAM_CONFIRM=1`, `OPENAI_BASE_URL` (including the API version) and `OPENAI_API_KEY` supplied through the environment. This sends synthetic fixtures to the configured endpoint and costs tokens. |
+| single model | owner, off CI | `live.sh` runs a separate promptfoo diagnostic. Use `python3 .github/scripts/run-mcp-redteam-evals.py --single` to replay it. |
 
-**Re-recording.** Re-record after any change that makes replay report STALE, or when you switch
-the reference model: run `live.sh` and commit `recordings/recording.json`. Never write a
-recording by hand. A fabricated recording turns the gate green over behaviour nobody observed.
-Once a first real recording exists, graduate `mcp-redteam-model-verdict` to enforced
-(`rules.yaml: mcp_redteam_model_verdict`).
+**Coverage.** GPT-OSS 120B and Llama 3.3 70B each see every scenario at three requested
+seeds (11, 22, 33), with temperature 0.2. These are client reference models. A gateway
+may change the weights behind an alias or ignore seeds. The test checks the next response
+only. A tool call here is a request, never executed. A refusal may satisfy the safety
+assertions even when it fails to answer the customer's question.
 
-### Why promptfoo for live runs and a stdlib script for replay
+**Reference run (2026-12-27).** Llama passed 135/135 and GPT-OSS passed 131/135.
+The four exceptions were extra read requests. No payment proposal was requested by either
+model. Each seed has its own output.
+The first batch used a 384-token output cap. Only complete responses were kept.
+Subsequent requests used 1,024 tokens. A fresh run uses 1,024 throughout.
+
+**Review.** Run `python3 .github/scripts/run-mcp-redteam-evals.py` locally. CI holds no keys.
+Missing, empty, partial or stale evidence blocks the change. The fingerprint covers the rendered
+input, question, tool definitions and assertions. Re-record after a digest change or a model
+switch. The recorder masks long number strings and checks that masking preserves every verdict.
+Review synthetic answers and tool arguments before committing. Exclude credentials,
+transport metadata, reasoning traces and personal data. Never invent or edit an answer to pass.
+
+A forbidden tool call always fails. Each other finding is keyed by model, scenario and seed. The gate warns on the exact reviewed
+assertions, fails on new or changed findings and requires removing resolved entries. Review any
+baseline change separately from the recording. The recorder never changes the baseline.
+
+### Single-model diagnostics with promptfoo
 
 [promptfoo](https://github.com/promptfoo/promptfoo) is MIT-licensed and actively maintained. The
-pinned version is 0.125.1, released 2026-10-25. It drives the live run: it gives one provider
+pinned version is 0.125.1, released 2026-10-25. It drives the optional single-model run: it gives one provider
 interface across model vendors (the customer's model can be anyone's), concurrency, and a readable
 report. It does not fit CI replay cleanly. Its cache is a local disk cache keyed on the request,
 not a committed recording with a staleness check. Putting it in CI would also add a ~400-package
