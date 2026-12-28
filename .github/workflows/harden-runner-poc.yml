@@ -5,26 +5,6 @@ on:
 permissions:
   contents: read
 jobs:
-  baseline:
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      matrix:
-        service: [ledger-service, notification-service, product-catalog]
-        trial: [1, 2, 3]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          java-version: '25'
-          distribution: temurin
-      - name: Gradle build
-        env:
-          pact_do_not_track: 'true'
-        run: time ./gradlew :openbank-${{ matrix.service }}:build --no-daemon --console=plain
   block:
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -48,6 +28,10 @@ jobs:
             auth.docker.io:443
             registry-1.docker.io:443
             production.cloudfront.docker.com:443
+            pkg-containers.githubusercontent.com:443
+            quay.io:443
+            cdn01.quay.io:443
+            cdn02.quay.io:443
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
