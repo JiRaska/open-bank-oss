@@ -40,6 +40,12 @@ STARTABLE_JOBS = 363
 LANES = {'pr': 16, 'other': 8}
 CANONICAL_CALLEE = Path('.github/workflows/_service-ci-push-lane.yml')
 CALLEES = {'pr': '.github/workflows/_service-ci-pr.yml', 'other': '.github/workflows/_service-ci-build.yml'}
+BLOCK_CALLEE = '.github/workflows/_service-ci-block.yml'
+# Harden-Runner has a pre hook even on skipped steps. Keep it out of other modules entirely.
+BLOCK_SERVICES = {'openbank-fx-service', 'openbank-ledger-service',
+                  'openbank-notification-service', 'openbank-product-catalog'}
+
+
 EVIDENCE_CALLEE = '.github/workflows/_service-ci.yml'
 
 
@@ -200,12 +206,13 @@ def caller_block(modules, lanes=tuple(LANES)):
             condition = ("!cancelled() && needs.changes.result == 'success' && "
                          "needs.changes.outputs.any == 'true' && "
                          "(needs.publication-ready.result == 'success' || needs.publication-ready.result == 'skipped') && " + selected)
+            callee = BLOCK_CALLEE if module in BLOCK_SERVICES else CALLEES[lane]
             rows += [f'  {job_id(module, lane)}:',
                      '    name: ' + expression(selected + f" && 'build ({module})' || 'Not selected ({lane}, {module})'"),
                      '    needs: [' + ', '.join(dependencies) + ']',
                      '    if: ' + expression(condition),
                      '    permissions:', '      contents: read', '      actions: read', '      id-token: write',
-                     f'    uses: ./{CALLEES[lane]}',
+                     f'    uses: ./{callee}',
                      '    with:', f'      service: {module}']
             # `secrets: inherit` on the non-PR lane ONLY. In a called reusable workflow an
             # ENVIRONMENT secret (GRADLE_CACHE_WRITE_PASSWORD of `gradle-cache-writer`, ADR-0363)
@@ -318,7 +325,7 @@ def run_job_count(text, root):
     """Jobs one run expands to at startup: each top-level job, or every job of the reusable it calls."""
     import yaml
     loader = getattr(yaml, 'CSafeLoader', yaml.SafeLoader)
-    # Parse each called reusable workflow ONCE: ~180 callers share two callees, and re-parsing per
+    # Parse each called reusable workflow ONCE: ~180 callers share a few callees, and re-parsing per
     # caller put the gate at 71.9s on a CI runner (#18205 follow-up).
     callee_jobs = {}
     total = 0
@@ -326,7 +333,9 @@ def run_job_count(text, root):
         uses = job.get('uses', '')
         if uses.startswith('./'):
             if uses not in callee_jobs:
-                callee_jobs[uses] = len(yaml.load((root / uses[2:]).read_text(), Loader=loader)['jobs'])
+                # Count the pending projection even in a fresh checkout before writing it.
+                source = pr_callee_source(root, block=True) if uses == './' + BLOCK_CALLEE else (root / uses[2:]).read_text()
+                callee_jobs[uses] = len(yaml.load(source, Loader=loader)['jobs'])
             total += callee_jobs[uses]
         else:
             total += 1
@@ -343,7 +352,7 @@ def check_startable(texts, root):
 
 
 
-def pr_callee_source(root):
+def pr_callee_source(root, *, block=False):
     import copy
 
     import yaml
@@ -356,6 +365,41 @@ def pr_callee_source(root):
            if key not in {'name', 'on', True, 'jobs'}},
         'jobs': {'build': copy.deepcopy(full['jobs']['build'])},
     }
+    if block:
+        projection['name'] = '_service-ci-block'
+        build = projection['jobs']['build']
+        # Skip remote cache access until the matching host has been explicitly approved.
+        for step in build['steps']:
+            if step.get('name') == 'Remote build cache':
+                step['env']['U'] = "${{ (runner.environment != 'github-hosted' || vars.GRADLE_CACHE_HOST) && vars.GRADLE_CACHE_URL || '' }}"
+        build['steps'].insert(0, {
+            'name': 'Block unlisted Gradle traffic',
+            'if': "runner.environment == 'github-hosted'",
+            'uses': 'step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c',
+            'with': {
+                'egress-policy': 'block',
+                'disable-telemetry': 'true',
+                'allowed-endpoints': ' '.join([
+                    'services.gradle.org:443',
+                    'release-assets.githubusercontent.com:443',
+                    'maven-central.storage-download.googleapis.com:443',
+                    'repo.maven.apache.org:443',
+                    'plugins.gradle.org:443',
+                    'plugins-artifacts.gradle.org:443',
+                    'auth.docker.io:443',
+                    'registry-1.docker.io:443',
+                    'production.cloudfront.docker.com:443',
+                    'pkg-containers.githubusercontent.com:443',
+                    'quay.io:443',
+                    'cdn01.quay.io:443',
+                    'cdn02.quay.io:443',
+                    # Hosted CI also prewarms pinned Testcontainers images.
+                    'mirror.gcr.io:443', 'public.ecr.aws:443',
+                    # Use the repository-specific cache host, never its credentials or URL path.
+                    "${{ vars.GRADLE_CACHE_HOST && format('{0}:443', vars.GRADLE_CACHE_HOST) || '' }}",
+                ]),
+            },
+        })
     # The omitted jobs are never applicable to pull_request: their exact source
     # predicates stay guarded by validate_callee. No executed verification is dropped.
     return ('# Generated by generate-service-ci-jobs.py from the canonical _service-ci.yml build job.\n'
@@ -430,6 +474,18 @@ def self_test():
     import yaml
     # Draft hold: first step of `changes`, opt-in, train carriers exempt, and it must FAIL the job.
     assert PR_TRIGGER + '\n' in pr
+    for lane in (pr, other):
+        builds = [job for job in yaml.safe_load(lane)['jobs'].values()
+                  if job.get('uses') == './' + BLOCK_CALLEE]
+        assert {job['with']['service'] for job in builds} == BLOCK_SERVICES
+    protected = yaml.safe_load(pr_callee_source(ROOT, block=True))['jobs']['build']
+    first = protected['steps'].pop(0)
+    assert first['with']['egress-policy'] == 'block'
+    standard_build = yaml.safe_load(pr_callee_source(ROOT))['jobs']['build']
+    cache = next(step for step in protected['steps'] if step.get('name') == 'Remote build cache')
+    assert 'vars.GRADLE_CACHE_HOST' in cache['env']['U']
+    cache['env']['U'] = '${{ vars.GRADLE_CACHE_URL }}'
+    assert protected == standard_build
     hold = yaml.safe_load(pr)['jobs']['changes']['steps'][0]
     assert hold['name'] == 'Hold service builds while this PR is a draft', hold['name']
     for part in ("github.event.pull_request.draft", "vars.SERVICE_CI_DRAFT_BUILDS == 'off'",
@@ -485,19 +541,25 @@ def main():
     lane_path = ROOT / WORKFLOWS['pr']
     expected_pr = pr_callee_source(ROOT)
     pr_path = ROOT / CALLEES['pr']
+    block_path = ROOT / BLOCK_CALLEE
+    expected_block = pr_callee_source(ROOT, block=True)
     print(f'SUBJECTS={len(modules)}')
-    if max(len(expected.encode()), len(expected_lane.encode()), len(expected_pr.encode())) > 500_000:
+    if max(len(expected.encode()), len(expected_lane.encode()), len(expected_pr.encode()), len(expected_block.encode())) > 500_000:
         raise ValueError('generated workflow exceeds conservative 500KB file bound')
     check_startable({str(WORKFLOWS['other']): expected, str(WORKFLOWS['pr']): expected_lane}, ROOT)
     if args.check:
         current_lane = lane_path.read_text() if lane_path.exists() else ''
-        if expected != source or pr_path.read_text() != expected_pr or current_lane != expected_lane:
+        current_block = block_path.read_text() if block_path.exists() else ''
+        if (expected != source or pr_path.read_text() != expected_pr
+                or current_lane != expected_lane or current_block != expected_block):
             print('Services CI caller graph drift; run python3 .github/scripts/generate-service-ci-jobs.py')
             return 1
     else:
         path.write_text(expected)
         lane_path.write_text(expected_lane)
         pr_path.write_text(expected_pr)
+        (ROOT / CALLEES['other']).write_text(expected_pr)
+        block_path.write_text(expected_block)
     return 0
 
 
