@@ -147,3 +147,11 @@ Pole `code` je aditivní, `error` se nemění. Odmítnutí je pro stejné datum 
 `POST /api/v1/journals/billing-fees/{journalId}/reversal` stornuje potvrzený poplatek s
 původními účty a částkou. V hlavičce `Idempotency-Key` je existující klíč billing služby.
 Úspěšné přesné opakování vrací stejný žurnál.
+
+## Uzávěrka po doložené opravě
+
+V odděleném testovacím prostředí může operátor po dvou nezávislých schváleních
+převést den z CUTOFF do koncového stavu ADJUSTED. Odpověď v1 zachová historický
+stav CUTOFF a označí vypořádaný den příznakem `adjusted=true`. Původní rozdíl
+zůstává viditelný a tiedOutAt zůstává prázdné. Další přechod už služba odmítne.
+Událost obsahuje skutečný cílový stav ADJUSTED. [Postup pro testovací prostředí](../../../../sandbox/adjusted-close/README.md)

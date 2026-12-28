@@ -68,7 +68,8 @@ class AccountingDayResource(private val accountingDayUseCase: AccountingDayUseCa
         return Response.ok(
             CurrentAccountingDayResponse(
                 businessDate = businessDate.toString(),
-                status = record?.status?.name,
+                status = record?.status?.historicalStatus,
+                adjusted = record?.status == AccountingDayStatus.ADJUSTED,
                 opened = record != null,
             ),
         ).build()
@@ -156,7 +157,16 @@ class AccountingDayResource(private val accountingDayUseCase: AccountingDayUseCa
     }
 }
 
-data class CurrentAccountingDayResponse(val businessDate: String, val status: String?, val opened: Boolean)
+/** v1 reports historical status separately from a terminal forward adjudication. */
+private val AccountingDayStatus.historicalStatus: String
+    get() = if (this == AccountingDayStatus.ADJUSTED) AccountingDayStatus.CUTOFF.name else name
+
+data class CurrentAccountingDayResponse(
+    val businessDate: String,
+    val status: String?,
+    val opened: Boolean,
+    val adjusted: Boolean = false,
+)
 
 data class AccountingDayResponse(
     val id: UUID,
@@ -170,12 +180,14 @@ data class AccountingDayResponse(
     val lockedAt: String?,
     val lastTransitionBy: String?,
     val version: Long,
+    val adjusted: Boolean = false,
 )
 
-private fun AccountingDayRecord.toResponse() = AccountingDayResponse(
+internal fun AccountingDayRecord.toResponse() = AccountingDayResponse(
     id = id,
     businessDate = businessDate.toString(),
-    status = status.name,
+    status = status.historicalStatus,
+    adjusted = status == AccountingDayStatus.ADJUSTED,
     acceptsPostings = acceptsPostings,
     openedAt = openedAt.toString(),
     openedBy = openedBy,

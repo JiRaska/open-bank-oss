@@ -161,3 +161,11 @@ The POST takes no `Idempotency-Key`: it is carry-relative. A re-run over an unch
 currency. `POST /api/v1/journals/billing-fees/{journalId}/reversal` reverses the confirmed fee
 using its original accounts and amount. Each request carries the existing billing key in
 `Idempotency-Key`. A successful exact replay returns the same journal.
+
+## Synthetic forward close
+
+In a dedicated sandbox an operator can request ADJUSTED from CUTOFF after
+two independent reviews. The v1 response preserves the historical status
+CUTOFF and adds `adjusted=true` to identify a terminal day. The original break
+remains visible and tiedOutAt stays empty. The day refuses later transitions.
+The outbox publishes the actual ADJUSTED target. See the [sandbox procedure](../../../../sandbox/adjusted-close/README.md).

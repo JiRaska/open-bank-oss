@@ -86,8 +86,11 @@ class AccountingDayService(
             ?: throw AccountingDayNotFoundException("Accounting day ${command.businessDate} has not been opened")
 
         if (command.to == AccountingDayStatus.ADJUSTED) {
-            checkConflict(sandboxAdjustedClose && postingLockMode == AccountingDayLock.MODE_ENFORCE &&
-                closeParticipantsConfig.participants().isNotEmpty()) {
+            checkConflict(
+                sandboxAdjustedClose &&
+                    postingLockMode == AccountingDayLock.MODE_ENFORCE &&
+                    closeParticipantsConfig.participants().isNotEmpty(),
+            ) {
                 "Adjusted close requires the isolated sandbox and declared participants"
             }
         }

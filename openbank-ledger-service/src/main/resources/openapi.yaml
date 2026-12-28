@@ -141,7 +141,7 @@ paths:
                   required: [businessDate, status]
                   properties:
                     businessDate: {type: string, format: date}
-                    status: {type: string, enum: [OPEN, CUTOFF, TIED_OUT, LOCKED, ADJUSTED]}
+                    status: {type: string, enum: [OPEN, CUTOFF, TIED_OUT, LOCKED]}
         '400': {description: Missing or invalid date range}
         '401': {description: Unauthenticated}
         '403': {description: Missing dedicated book-inspection grant}
@@ -1403,6 +1403,7 @@ paths:
         into the current open day with a link to the original entry), never rewritten in place.
         In an explicitly enabled synthetic sandbox, CUTOFF can also enter terminal ADJUSTED
         after independent approval of forward corrections. Historical breaks remain visible.
+        Responses retain the original CUTOFF status and signal terminal resolution with adjusted=true.
         Each transition is published on the outbox as AccountingDayTransitioned; consumers react to
         that rather than polling this service per posting. Replay semantics: ADR-0294.
       operationId: transitionAccountingDay
@@ -2678,8 +2679,11 @@ components:
         status:
           type: string
           nullable: true
-          enum: [OPEN, CUTOFF, TIED_OUT, LOCKED, ADJUSTED]
+          enum: [OPEN, CUTOFF, TIED_OUT, LOCKED]
           description: Null when the day has not been opened.
+        adjusted:
+          type: boolean
+          description: Terminal forward resolution of a historical CUTOFF in the synthetic sandbox.
         opened:
           type: boolean
 
@@ -2696,7 +2700,10 @@ components:
           format: date
         status:
           type: string
-          enum: [OPEN, CUTOFF, TIED_OUT, LOCKED, ADJUSTED]
+          enum: [OPEN, CUTOFF, TIED_OUT, LOCKED]
+        adjusted:
+          type: boolean
+          description: True for terminal ADJUSTED. The historical status stays CUTOFF and tiedOutAt stays null.
         acceptsPostings:
           type: boolean
           description: True only for OPEN — the day lock's input.
