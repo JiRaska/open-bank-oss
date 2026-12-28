@@ -179,6 +179,9 @@ describe('factoring access', () => {
     const matrix = ['ROLE_ADMIN', 'ROLE_OPERATOR', 'ROLE_CREDIT_RISK', 'ROLE_VIEWER', 'ROLE_AUDITOR'].map(role =>
       (['factoring:view', 'factoring:operate', 'factoring:approve'] as const).map(permission => hasPermission([role], permission)))
     expect(matrix).toEqual([[true, true, true], [true, true, false], [true, false, true], [true, false, false], [false, false, false]])
+    const company = ['ROLE_ADMIN', 'ROLE_OPERATOR', 'ROLE_CREDIT_RISK', 'ROLE_VIEWER', 'ROLE_AUDITOR']
+      .map(role => hasPermission([role], 'factoring:company'))
+    expect(company).toEqual([true, true, false, true, false])
     expect(pathAllowedByRoles('/factoring/invoices/1', ['ROLE_AUDITOR'])).toBe(false)
     expect(pathAllowedByRoles('/factoring/invoices/1', ['ROLE_CREDIT_RISK'])).toBe(true)
   })
