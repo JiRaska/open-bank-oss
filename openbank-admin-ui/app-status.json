@@ -11,7 +11,7 @@
   "asOf": "2026-08-19",
   "appRepo": "customer-app",
   "derived": {
-    "version": "0.57.0",
+    "version": "0.58.0",
     "useFakeData": false,
     "edgeBaseUrl": "https://customer.open-bank.tech",
     "keycloakIssuer": "https://kc.open-bank.tech/realms/openbank-customers",
