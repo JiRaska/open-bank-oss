@@ -1,5 +1,14 @@
 # Changelog
 
+## [6.14.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.13.0...admin-ui-v6.14.0) (2026-12-28)
+
+
+### Features
+
+* **finrep:** derive F 18.00 and F 19.00 from recorded credit quality ([#20649](https://github.com/JiRaska/open-bank-oss/issues/20649)) ([80fe6c5](https://github.com/JiRaska/open-bank-oss/commit/80fe6c5bcf212d5ec66d6b53078efe0b22fd4e73))
+* **lending:** repay an amount by the loan's pinned allocation order ([#20365](https://github.com/JiRaska/open-bank-oss/issues/20365)) ([4131b71](https://github.com/JiRaska/open-bank-oss/commit/4131b71602a2c3ee4cb703d10c8a7764e7e32f25))
+* **psd2:** serve XS2A over TLS with a trust store of TPP issuers ([#20339](https://github.com/JiRaska/open-bank-oss/issues/20339)) ([8d7ca7d](https://github.com/JiRaska/open-bank-oss/commit/8d7ca7d85e4e394abcc34e593ea2099b60b75078))
+
 ## [6.13.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.12.0...admin-ui-v6.13.0) (2026-12-26)
 
 

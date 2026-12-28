@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.14.0](https://github.com/JiRaska/open-bank-oss/compare/domestic-payment-v1.13.0...domestic-payment-v1.14.0) (2026-12-28)
+
+
+### Features
+
+* **domestic-payment:** let psd2-service initiate and read its own payments ([#20348](https://github.com/JiRaska/open-bank-oss/issues/20348)) ([2cfe53c](https://github.com/JiRaska/open-bank-oss/commit/2cfe53cc02e71a125f4e3fc2e2f48a641c18ea49))
+
 ## [1.13.0](https://github.com/JiRaska/open-bank-oss/compare/domestic-payment-v1.12.0...domestic-payment-v1.13.0) (2026-12-27)
 
 
