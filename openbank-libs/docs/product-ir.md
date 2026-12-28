@@ -362,6 +362,12 @@ revision yet.
 | `interest.finalResidue` | `CARRY` \| `WRITE_OFF` (`CARRY`) | Applies only to the final capitalisation: `MATURE` with `CAPITALISE` or `PAY_OUT` (a `ROLL_OVER` is not final), or `CAPITALISE_INTEREST` on `onClose`. `WRITE_OFF` posts the residue `r = accrued - posted` as `ACCRUED_INTEREST_PAYABLE` against `INTEREST_EXPENSE`: debit the liability when `r > 0`, credit it when `r < 0`. Accrued interest ends at exactly 0, also when nothing could be posted. A pay-out pays the posted interest, never the residue |
 | `fees[].floor` | amount >= 0 (absent) | `CHARGE_FEE` posts `min(amount, max(balance - floor, 0))`. A non-zero uncollected part is emitted as `Notify` with template `product.fee.uncollected` and variables `feeCode`, `charged`, `uncollected` (scale-free decimal strings), so it is never dropped silently. Absent: the fee posts in full, as v1 |
 
+**Later terms of a rolled-over deposit (#20379).** `ProductState.maturesOn` is the end of the current
+term. `ProductStateTransition` sets it from the `AT_MATURITY` schedule a roll-over emits, and v2 measures
+an early withdrawal against it. Null means the first term. A consumer that builds the state itself must
+supply it for a deposit that has rolled over. v1 ignores it: its semantics are frozen, so a v1 revision
+applies the penalty in the first term only.
+
 **Loan repayments (#20317).** Added to v2 before any v2 revision was published, so no signed
 document changed meaning. A v2 document without the section keeps its canonical bytes and hash.
 `repayment.allocationOrder` lists `FEES`, `PENALTY`, `INTEREST` and `PRINCIPAL` (1 to 4, each
@@ -430,10 +436,14 @@ balance:
   check on the same hook;
 - an accrual followed by a capitalisation or forfeiture on the same hook.
 
-This difference is intentional: v1's snapshot reads are the defect this version
-fixes. The (1, 2) row of the determinism gate's equivalence table therefore has kind
+It also differs for a deposit that has rolled over: v1 applies the early-withdrawal
+penalty in the first term only, v2 in every term. That difference is listed as
+`later-term`, with its own test in `GoldenDeterminismTest`.
+
+These differences are intentional: v1's snapshot reads and its first-term-only
+maturity are the defects this version fixes. The (1, 2) row of the determinism gate's equivalence table therefore has kind
 `listed-differences`, not `identical`. Every v1 golden re-tagged as v2 is still
-byte-identical, because none of them does this. The difference is listed as
+byte-identical, because none of them does either. The first difference is listed as
 `running-state`, and `GoldenDeterminismTest` demonstrates it with a v1 revision
 that capitalises then accrues on one hook: it accrues 1.00 under v1 and 1.01 under
 v2. A row of kind `identical` may list no differences, and a `listed-differences`
