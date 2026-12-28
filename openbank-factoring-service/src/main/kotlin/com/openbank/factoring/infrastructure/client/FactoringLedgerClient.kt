@@ -97,9 +97,13 @@ data class FactoringLedgerConfig(
 ) {
     init {
         val accounts = setOf(receivable, feeIncome, depositControl, reservePayable)
-        require(accounts.size == 4 && UUID(0, 0) !in accounts) {
+        require(accounts.size == REQUIRED_GL_ACCOUNT_COUNT && UUID(0, 0) !in accounts) {
             "Factoring requires separate receivable, fee, deposit-control and reserve-payable GL accounts"
         }
+    }
+
+    private companion object {
+        const val REQUIRED_GL_ACCOUNT_COUNT = 4
     }
 }
 
