@@ -212,6 +212,8 @@ jobs:
         SERVICE: ${{ inputs.service }}
         SERVICE_CI_JOB_STATUS: ${{ job.status }}
         SERVICE_CI_REPORT_OUTCOME: ${{ steps.coverage_report.outcome }}
+      with:
+        defer-codecov: 'true'
     - name: Collect consumer pacts for hand-off to the contract job
       env:
         SERVICE: ${{ inputs.service }}

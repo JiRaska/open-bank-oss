@@ -1617,6 +1617,46 @@ jobs:
       service: openbank-wealth-service
     secrets: inherit
 
+  codecov_build_other_openbank_fx_service:
+    needs: [build_other_openbank_fx_service]
+    if: ${{ !cancelled() && needs.build_other_openbank_fx_service.result == 'success' }}
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/_service-ci-codecov.yml
+    with:
+      service: openbank-fx-service
+
+  codecov_build_other_openbank_ledger_service:
+    needs: [build_other_openbank_ledger_service]
+    if: ${{ !cancelled() && needs.build_other_openbank_ledger_service.result == 'success' }}
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/_service-ci-codecov.yml
+    with:
+      service: openbank-ledger-service
+
+  codecov_build_other_openbank_notification_service:
+    needs: [build_other_openbank_notification_service]
+    if: ${{ !cancelled() && needs.build_other_openbank_notification_service.result == 'success' }}
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/_service-ci-codecov.yml
+    with:
+      service: openbank-notification-service
+
+  codecov_build_other_openbank_product_catalog:
+    needs: [build_other_openbank_product_catalog]
+    if: ${{ !cancelled() && needs.build_other_openbank_product_catalog.result == 'success' }}
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/_service-ci-codecov.yml
+    with:
+      service: openbank-product-catalog
+
   contract_build_other_openbank_account_service:
     name: ${{ contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-account-service') && 'build (openbank-account-service)' || 'Not selected (contract, openbank-account-service)' }}
     needs: [build_other_openbank_account_service, changes]

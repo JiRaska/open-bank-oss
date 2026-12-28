@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: Apache-2.0
+# Keep Codecov's signed storage upload out of the Gradle job and its cache environment.
+name: Service CI coverage upload
+on:
+  workflow_call:
+    inputs:
+      service:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  codecov:
+    name: Codecov (${{ inputs.service }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    # Coverage publication is advisory. Surface uploader errors without gating service builds.
+    continue-on-error: true
+    steps:
+      - name: Restrict coverage upload traffic
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c
+        with:
+          egress-policy: block
+          disable-telemetry: 'true'
+          allowed-endpoints: >-
+            keybase.io:443
+            cli.codecov.io:443
+            ingest.codecov.io:443
+            storage.googleapis.com:443
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Fetch this build's quality evidence
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: quality-evidence-${{ inputs.service }}-a${{ github.run_attempt }}
+          path: ${{ runner.temp }}/quality
+      - name: Select the Kover report
+        env:
+          SERVICE: ${{ inputs.service }}
+        run: |
+          test -s "$RUNNER_TEMP/quality/reports/kover/report.xml"
+          install -D -m 0644 "$RUNNER_TEMP/quality/reports/kover/report.xml" "$SERVICE/build/reports/kover/report.xml"
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5
+        with:
+          files: ${{ inputs.service }}/build/reports/kover/report.xml
+          flags: ${{ inputs.service }}
+          disable_search: true
+          disable_telem: true
+          fail_ci_if_error: true
