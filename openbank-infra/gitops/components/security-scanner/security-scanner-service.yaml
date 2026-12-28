@@ -43,7 +43,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: security-scanner-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-security-scanner:sandbox-eef874dc@sha256:d556b213596780d82b4d36410804f08a44eabe935d37abb3a0190353c2e6f719
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-security-scanner:sandbox-1240d299@sha256:5a737a911393385a41c0d7b4601cbc20e99feb52e921fc4bcfa1b1b6537cb535
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
