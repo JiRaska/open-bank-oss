@@ -67,6 +67,44 @@ function SeverityBadge({ severity }: { severity: string }) {
   return <StatusBadge status={severity} tone={severity === 'high' ? 'danger' : 'warning'} label={label} />
 }
 
+function EvidenceStatus({ status }: { status: 'pass' | 'fail' | 'partial' | 'unknown' }) {
+  const { t } = useLanguage()
+  const labels = {
+    pass: t('Vyhovělo', 'Passed'),
+    fail: t('Nevyhovělo', 'Failed'),
+    partial: t('Částečný důkaz', 'Partial evidence'),
+    unknown: t('Bez důkazu', 'No evidence'),
+  }
+  return <StatusBadge status={status} tone={status === 'pass' ? 'success' : 'warning'} label={labels[status]} />
+}
+
+function PlatformEvidence({ evidence }: { evidence: PostureSnapshot['platformEvidence'] }) {
+  const { t, language } = useLanguage()
+  if (!evidence) return null
+  const sources = {
+    configuration: t('Konfigurace', 'Configuration'),
+    'operator-status': t('Stav operátoru', 'Operator status'),
+    reconciliation: t('Porovnání živého stavu', 'Live reconciliation'),
+    'runtime-audit': t('Auditní API', 'Audit API'),
+    'restore-drill': t('Test obnovy', 'Restore drill'),
+  }
+  return <section className={`card ${styles.panel}`}>
+    <h2>{t('Kontroly platformních technologií', 'Platform checks')}</h2>
+    <p>{t('Čtení z Kubernetes API', 'Read from the Kubernetes API')} · <When at={evidence.observedAt} language={language} /></p>
+    <table className="data-table">
+      <thead><tr><th scope="col">{t('Kontrola', 'Check')}</th><th scope="col">{t('Zdroj', 'Source')}</th><th scope="col">{t('Stav', 'Status')}</th></tr></thead>
+      <tbody>{evidence.checks.map(row => <tr key={row.check}>
+        <th scope="row">{row.check}</th>
+        <td>{sources[row.evidence]}</td>
+        <td><EvidenceStatus status={row.status} /> {row.counts && t(
+          `${row.counts.passed} vyhovělo · ${row.counts.failed} nevyhovělo · ${row.counts.unknown} bez důkazu`,
+          `${row.counts.passed} passed · ${row.counts.failed} failed · ${row.counts.unknown} without evidence`,
+        )}</td>
+      </tr>)}</tbody>
+    </table>
+  </section>
+}
+
 export function PostureOverview({ snapshot }: { snapshot: PostureSnapshot | null }) {
   const { t, language } = useLanguage()
   return <div className={styles.page}>
@@ -75,6 +113,8 @@ export function PostureOverview({ snapshot }: { snapshot: PostureSnapshot | null
       actions={<nav className={styles.actions} aria-label={t('Detail reportů', 'Report details')}>
         <Link className="btn btn-secondary btn-sm" href={`${BASE}/findings`}>{t('Všechny aktivní nálezy', 'All active findings')}</Link>
         <Link className="btn btn-secondary btn-sm" href={`${BASE}/matrix`}>{t('Úplná compliance matice', 'Full compliance matrix')}</Link>
+        <Link className="btn btn-secondary btn-sm" href="/security/vulnerabilities">{t('Zranitelnosti běžících workloadů', 'Runtime workload vulnerabilities')}</Link>
+        <Link className="btn btn-secondary btn-sm" href="/docs/control-tower">{t('Regulatorní kontroly a důkazy', 'Regulatory controls and evidence')}</Link>
       </nav>} />
     {!snapshot ? <EmptyState title={t('Přehled posledního běhu se nepodařilo načíst.', 'The latest run overview could not be loaded.')}
       description={t('Úplná matice je dostupná samostatně.', 'The full matrix is available separately.')} /> : <>
@@ -88,6 +128,32 @@ export function PostureOverview({ snapshot }: { snapshot: PostureSnapshot | null
         <StatCard label={t('Neověřené kontroly', 'Unverified checks')} value={snapshot.unverified}
           hint={snapshot.review && t('Z poslední úplné revize', 'From the last full review')} />
       </section>
+
+      <PlatformEvidence evidence={snapshot.platformEvidence} />
+      {snapshot.coverage && <section className={`card ${styles.panel}`}>
+        <h2>{t('Pokrytí denního skenu', 'Daily scan coverage')}</h2>
+        <p>{t('Počty vycházejí z výsledků posledního běhu. U každé kontroly je uveden její rozsah.',
+          'Counts come from the latest run. Each row lists the scope of its check.')}</p>
+        <div className={styles.scroll}>
+          <table className="data-table">
+            <thead><tr>
+              <th scope="col">{t('Kontrola Prowleru', 'Prowler check')}</th>
+              <th scope="col">{t('Rozsah', 'Scope')}</th>
+              <th scope="col">{t('Vyhovělo', 'Passed')}</th>
+              <th scope="col">{t('Nevyhovělo', 'Failed')}</th>
+            </tr></thead>
+            <tbody>{snapshot.coverage.map(row => <tr key={`${row.scope}/${row.check}`}>
+              <th scope="row">{row.check}</th>
+              <td>{row.scope === 'eks-cluster' ? t('Sandboxový EKS cluster', 'Sandbox EKS cluster')
+                : row.scope === 'backup-bucket' ? t('S3 bucket pro zálohy', 'S3 backup bucket')
+                : row.scope === 'evidence-bucket' ? t('S3 bucket pro důkazy', 'S3 evidence bucket')
+                : t(`Pody v namespace ${row.scope === 'ledger-pods' ? 'ledger' : row.scope.slice(10)}`,
+                  `Pods in the ${row.scope === 'ledger-pods' ? 'ledger' : row.scope.slice(10)} namespace`)}</td>
+              <td>{row.passed}</td><td>{row.failed}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>
+      </section>}
 
       <section className={`card ${styles.panel}`}>
         <h2>{t('Nové nálezy', 'New findings')}</h2>
@@ -179,13 +245,29 @@ export function PostureFinding({ detail }: { detail: { item: Finding; run: strin
   </div>
 }
 
-export function PostureMatrix({ matrix, reportSite }: { matrix: string | null; reportSite: string | null }) {
-  const { t } = useLanguage()
+export function PostureMatrix({ matrix, reportSite, snapshot }: { matrix: string | null; reportSite: string | null; snapshot?: PostureSnapshot | null }) {
+  const { t, language } = useLanguage()
   const reportOrigin = reportSite && URL.canParse(reportSite) ? new URL(reportSite).origin : null
   return <div className={styles.page}>
     <PageHeader title={t('Úplná compliance matice', 'Full compliance matrix')} className={styles.header}
       breadcrumb={<Link className="breadcrumb" href={BASE}>{t('Zpět na přehled', 'Back to overview')}</Link>}
       actions={matrix && <a className="btn btn-secondary btn-sm" href={`${BASE}/matrix/download`}>{t('Stáhnout úplné CIS důkazy (JSON.gz)', 'Download full CIS evidence (JSON.gz)')}</a>} />
+    <section className={`card ${styles.panel}`}>
+      <h2>{t('CIS důkazy z denního běhu', 'CIS evidence from the daily run')}</h2>
+      {snapshot?.missingCisCatalogs?.length ? <p role="status">{t('Edice nedostupné v obrazu scanneru', 'Editions unavailable in the scanner image')} · {snapshot.missingCisCatalogs.join(', ')}</p> : null}
+      {snapshot?.cisEvidence?.length ? <>
+        <StaleNotice snapshot={snapshot} />
+        <p><When at={snapshot.finished} language={language} /></p>
+        <table className="data-table">
+          <thead><tr><th scope="col">CIS</th><th scope="col">{t('Požadavek', 'Control')}</th><th scope="col">{t('Rozsah důkazů', 'Evidence coverage')}</th><th scope="col">{t('Stav', 'Status')}</th></tr></thead>
+          <tbody>{snapshot.cisEvidence.map(row => <tr key={JSON.stringify([row.benchmark, row.control])}>
+            <td>{row.benchmark}</td><th scope="row">{row.control}</th><td>{row.expected ? `${row.measured} / ${row.expected} ${row.unit === 'checks' ? t('kontrol', 'checks') : t('cílů', 'targets')}` : t('Bez automatického mapování', 'No automated mapping')}</td>
+            <td><EvidenceStatus status={row.status} /></td>
+          </tr>)}</tbody>
+        </table>
+      </> : <p>{t('Pro tento běh nejsou dostupná schválená mapování na CIS.', 'No approved CIS mappings are available for this run.')}</p>}
+      <p>{t('Úplná revize a soubor ke stažení jsou samostatný snapshot.', 'The full review and download are a separate snapshot.')}</p>
+    </section>
     {matrix ? <article className={`card ${styles.panel} ${styles.matrix}`}>
       <Markdown skipHtml remarkPlugins={[remarkGfm]} components={{
         h1: ({ children }) => <h2>{children}</h2>,

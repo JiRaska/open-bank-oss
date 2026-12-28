@@ -24,6 +24,10 @@ on:
         description: "Fiscal year to assert the trial balance for (defaults to current)"
         required: false
 
+concurrency:
+  group: ledger-dr-restore-evidence
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
@@ -224,3 +228,17 @@ jobs:
           path: ${{ runner.temp }}/dr-restore-receipt.json
           if-no-files-found: error
           retention-days: 90
+
+      - name: Publish verified restore evidence to the sandbox report
+        shell: bash
+        run: |
+          set -euo pipefail
+          receipt="$RUNNER_TEMP/dr-restore-receipt.json"
+          # Transfer the verified check outcome and its provenance, without image digests.
+          patch=$(jq -c '{data: {"receipt.json": ({
+            schema_version, workflow_path, run_id, run_attempt, recorded_at, result,
+            restore_verified, restore_check_seconds, rto_target_seconds, rto_target_met,
+            checks, namespace_deleted
+          } | tojson)}}' "$receipt")
+          kubectl --namespace sandbox-posture patch configmap ledger-restore-evidence \
+            --type=merge --patch "$patch" --output=name
