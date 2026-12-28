@@ -103,6 +103,39 @@ class LimitReviewTest(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, "Expected approval"):
                     recovery.establish_limit(recovery.expect, recovery.MAKER, recovery.CHECKER, "run", "00123456")
 
+    def test_invalid_mode_is_rejected_before_authorizing_a_write(self):
+        for mode in ("", "acounting", "false", "0 "):
+            with self.subTest(mode=mode), patch.dict(os.environ, {"FACTORING_VERIFY_ONLY": mode}, clear=True):
+                with patch.object(e2e, "require_distinct_staff") as staff, patch.object(e2e, "write_configuration") as writes:
+                    with self.assertRaisesRegex(ValueError, "Invalid FACTORING_VERIFY_ONLY"):
+                        e2e.main()
+                    staff.assert_not_called()
+                    writes.assert_not_called()
+
+    def test_accepted_write_mode_checks_staff_then_accounting_before_any_product_call(self):
+        for mode in ({}, {"FACTORING_VERIFY_ONLY": "0"}):
+            with self.subTest(mode=mode), patch.dict(os.environ, mode, clear=True), contextlib.ExitStack() as stack:
+                events = []
+                staff = stack.enter_context(
+                    patch.object(e2e, "require_distinct_staff", side_effect=lambda *args: events.append("staff"))
+                )
+
+                def configuration():
+                    events.append("configuration")
+                    return {}
+
+                stack.enter_context(patch.object(e2e, "write_configuration", side_effect=configuration))
+                preflight = stack.enter_context(
+                    patch.object(e2e, "preflight_remote_accounting", side_effect=ValueError("not ready"))
+                )
+                remote = stack.enter_context(patch.object(e2e, "expect"))
+                with self.assertRaisesRegex(ValueError, "not ready"):
+                    e2e.main()
+                staff.assert_called_once_with(e2e.MAKER, e2e.CHECKER)
+                self.assertEqual(events, ["staff", "configuration"])
+                preflight.assert_called_once_with({})
+                remote.assert_not_called()
+
     def test_identical_credentials_stop_settlement_before_any_write(self):
         with patch.object(e2e, "CHECKER", e2e.MAKER), patch.object(e2e, "write_configuration") as writes:
             with patch.dict(os.environ, CONFIG, clear=True), self.assertRaisesRegex(ValueError, "Distinct"):
