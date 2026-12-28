@@ -9,7 +9,7 @@ import { Drawer } from '@/components/ui'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import type { useCommand } from '../api'
 import { amountCents, parseAmount, refusalText } from '../model'
-import { DrawerBody, NoticeCard, type Notice, useFactoringFormat } from '../shared'
+import { DrawerBody, type Notice, useFactoringFormat } from '../shared'
 import css from '../factoring.module.css'
 import { reviewSchema, validReason, type Editor } from './contracts'
 
