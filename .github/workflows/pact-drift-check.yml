@@ -86,6 +86,10 @@ concurrency:
   group: pact-drift-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  SCARF_ANALYTICS: 'false'
+  pact_do_not_track: 'true'
+
 jobs:
   pact-scope:
     name: Classify Pact regeneration scope
@@ -271,6 +275,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - name: Block unlisted npm traffic
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: block
+          disable-telemetry: 'true'
+          allowed-endpoints: registry.npmjs.org:443
       - name: Require the selected JVM Pact scope to succeed
         env:
           SCOPE_MODE: ${{ needs.pact-scope.outputs.mode }}

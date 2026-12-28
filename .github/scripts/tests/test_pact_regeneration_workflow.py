@@ -18,7 +18,8 @@ class WorkflowScopeTests(unittest.TestCase):
         cls.steps = yaml.safe_load(WORKFLOW.read_text())["jobs"]["drift-check"]["steps"]
 
     def test_scope_verdict_requires_successful_classification_and_expected_shards(self):
-        script = self.steps[0]["run"]
+        script = next(step["run"] for step in self.steps if step.get("name") ==
+                      "Require the selected JVM Pact scope to succeed")
         for scope, shard, decision, expected in [
             ("full", "success", "success", True),
             ("ui-only", "success", "success", True),

@@ -24,7 +24,11 @@ import sys
 from pathlib import Path
 
 WORKFLOW = Path(".github/workflows/_service-ci-push-lane.yml")
-WORKFLOWS = (WORKFLOW, Path(".github/workflows/_service-ci-pr.yml"))
+WORKFLOWS = (
+    WORKFLOW,
+    Path(".github/workflows/_service-ci-pr.yml"),
+    Path(".github/workflows/_service-ci-block.yml"),
+)
 BUILD_BLOCK = re.compile(
     r"^  build:\n(?P<body>.*?)(?=^  [A-Za-z][A-Za-z0-9_-]*:|\Z)",
     re.MULTILINE | re.DOTALL,

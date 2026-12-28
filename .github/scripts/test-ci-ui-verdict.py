@@ -59,6 +59,29 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(set(re.findall(r"--shard=\$\{\{ matrix.shard \}\}/(\d+)", job)), {str(len(shards))})
         self.assertNotIn("continue-on-error: true\n        id: browser_e2e", job)
 
+    def test_ui_install_is_blocked_before_lifecycle_scripts_and_required_by_consumers(self):
+        import yaml
+
+        ci = yaml.safe_load(self.workflow)
+        pact = yaml.safe_load((WORKFLOW.parent / "pact-drift-check.yml").read_text())
+        for workflow in (ci, pact):
+            self.assertEqual(workflow["env"]["SCARF_ANALYTICS"], "false")
+            self.assertEqual(workflow["env"]["pact_do_not_track"], "true")
+            for name, job in workflow["jobs"].items():
+                steps = job.get("steps", [])
+                if any(re.search(r"\bnpm ci\b", step.get("run", "")) for step in steps):
+                    with self.subTest(job=name):
+                        self.assertIn("step-security/harden-runner@", steps[0]["uses"])
+                        self.assertEqual(steps[0]["with"]["egress-policy"], "block")
+                        self.assertEqual(steps[0]["with"]["allowed-endpoints"], "registry.npmjs.org:443")
+
+        install = ci["jobs"]["ui-dependencies"]["steps"]
+        self.assertTrue(any("npm ci" in step.get("run", "") for step in install))
+        for name in ("ui-build", "ui-e2e", "ui-coverage"):
+            consumer = ci["jobs"][name]
+            self.assertIn("ui-dependencies", consumer["needs"])
+            self.assertTrue(any("tar -xf" in step.get("run", "") for step in consumer["steps"]))
+
     def test_unit_tests_run_once_in_the_coverage_job(self):
         build = self.workflow.split("\n  ui-build:\n", 1)[1].split("\n  ui-e2e:", 1)[0]
         coverage = self.workflow.split("\n  ui-coverage:\n", 1)[1].split("\n  ui-evidence:", 1)[0]
