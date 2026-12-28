@@ -154,6 +154,8 @@ Klíče existujících transakcí ve stavu `FAILED`, `REVERSED`, `PENDING` nebo 
 
 `CardIssuanceAdapter` selhává uzavřeně. Volání rozhodnutí, které nelze dokončit, je zaznamenané zamítnutí s `ISSUER_UNAVAILABLE`. Vyhledání karty, které nelze dokončit — card-issuance odmítla spojení, nebo je token issuer `card-issuer` nedostupný — odpovídá **503** `ISSUER_UNAVAILABLE` a nic nezaznamená, protože řádek autorizace potřebuje účet, který by vyhledání pojmenovalo. Než začnete zkoumat limity, ověřte health card-issuance a odchozího OIDC klienta. Porovnejte tag `reason` na `openbank.card.processing.authorizations`.
 
+Pokud protistrana zavře spojení před přijetím hlaviček odpovědi, ověřte, ve kterém kroku k tomu došlo. Pokud selhalo načtení karty, po obnově služby zopakujte původní požadavek se stejným idempotentním klíčem. Při rozhodování znamená **201** se stavem `DECLINED` uložené zamítnutí s nulovou blokací. Opakování se stejným klíčem vrátí původní rozhodnutí. Z přerušeného spojení nelze určit, zda protistrana požadavek přijala.
+
 ### Holdy se neuvolňují
 
 Zkontrolujte liveness gauge `card-processing-hold-expiry` a logy na `card hold expiry sweep failed`. Spočítejte splatné holdy:

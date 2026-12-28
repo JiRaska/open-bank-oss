@@ -154,6 +154,8 @@ Keys already held by a `FAILED`, `REVERSED`, `PENDING` or `PROCESSING` transacti
 
 `CardIssuanceAdapter` fails closed. A decision call that cannot complete is a recorded decline with `ISSUER_UNAVAILABLE`. A card lookup that cannot complete — card-issuance refused the connection, or the `card-issuer` token issuer is unreachable — answers **503** `ISSUER_UNAVAILABLE` and records nothing, because the authorisation row needs the account the lookup would have named. Check card-issuance health and the outbound OIDC client before looking at limits. Compare the `reason` tag on `openbank.card.processing.authorizations`.
 
+If the peer closes the connection before response headers arrive, identify which call was interrupted. After a lookup failure, retry the original request with the same idempotency key once the issuer recovers. At the decision step, **201** with `DECLINED` records a decline with no hold. Replaying the same key returns the recorded decision. A disconnect alone cannot establish whether the peer received the request.
+
 ### Holds are not being released
 
 Check the `card-processing-hold-expiry` liveness gauge and logs for `card hold expiry sweep failed`. Count due holds:
