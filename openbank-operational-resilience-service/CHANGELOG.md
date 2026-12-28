@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/JiRaska/open-bank-oss/compare/operational-resilience-service-v0.4.0...operational-resilience-service-v0.5.0) (2026-12-28)
+
+
+### Features
+
+* **operational-resilience:** model third-party registry revisions ([#20116](https://github.com/JiRaska/open-bank-oss/issues/20116)) ([1a1b332](https://github.com/JiRaska/open-bank-oss/commit/1a1b332790bacdf2a89bd3a82781b408d2d87def))
+
 ## [0.4.0](https://github.com/JiRaska/open-bank-oss/compare/operational-resilience-service-v0.3.0...operational-resilience-service-v0.4.0) (2026-12-27)
 
 

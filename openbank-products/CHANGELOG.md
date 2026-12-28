@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0](https://github.com/JiRaska/open-bank-oss/compare/products-v0.8.0...products-v0.9.0) (2026-12-28)
+
+
+### Features
+
+* **libs:** let product IR v2 decide how a repayment is allocated ([#20352](https://github.com/JiRaska/open-bank-oss/issues/20352)) ([151ccaa](https://github.com/JiRaska/open-bank-oss/commit/151ccaa2f8fd23dfd3bcd1da910651397a5b0586))
+
 ## [0.8.0](https://github.com/JiRaska/open-bank-oss/compare/products-v0.7.0...products-v0.8.0) (2026-12-13)
 
 
