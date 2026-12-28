@@ -9,9 +9,12 @@ import com.openbank.lending.application.port.`in`.ApplyForLoanUseCase
 import com.openbank.lending.application.port.`in`.CollateralUseCase
 import com.openbank.lending.application.port.`in`.DisburseLoanUseCase
 import com.openbank.lending.application.port.`in`.ProvisioningUseCase
+import com.openbank.lending.application.port.`in`.RepayLoanUseCase
 import com.openbank.lending.application.port.`in`.RescheduleLoanUseCase
 import com.openbank.lending.application.port.`in`.ServicingUseCase
 import com.openbank.lending.application.port.`in`.WriteOffLoanUseCase
+import com.openbank.lending.application.usecase.LoanRepaymentIncompleteException
+import com.openbank.lending.application.usecase.LoanRepaymentRefusedException
 import com.openbank.lending.application.usecase.OriginationRefusedException
 import com.openbank.lending.domain.model.ApplicationStateSummary
 import com.openbank.lending.domain.model.CollateralDecisionRequest
@@ -68,6 +71,7 @@ class LendingResource(
     private val apply: ApplyForLoanUseCase,
     private val disburse: DisburseLoanUseCase,
     private val servicing: ServicingUseCase,
+    private val repayments: RepayLoanUseCase,
     private val writeOff: WriteOffLoanUseCase,
     private val reschedule: RescheduleLoanUseCase,
     private val collateral: CollateralUseCase,
@@ -562,9 +566,12 @@ class LendingResource(
     @Operation(summary = "Record a repayment against an installment")
     @Authorize(action = "lending.repay", resource = "#id")
     fun repay(@PathParam("id") id: UUID, @PathParam("installmentId") installmentId: UUID): Uni<Response> =
-        servicing.recordRepayment(LoanId(id), installmentId)
+        repayments.repayInstallment(LoanId(id), installmentId, actor())
             .map { Response.ok(it).build() }
-            .onFailure().recoverWithItem { e -> Response.status(409).entity(mapOf("error" to e.message)).build() }
+            .onFailure(LoanRepaymentIncompleteException::class.java).recoverWithItem { _ -> repaymentIncomplete() }
+            // Only these two carry a text written for the caller.
+            .onFailure { it is LoanRepaymentRefusedException || it is IllegalArgumentException }
+            .recoverWithItem { e -> Response.status(409).entity(mapOf("error" to e.message)).build() }
 
     @POST
     @Path("/loans/{id}/writeoff")

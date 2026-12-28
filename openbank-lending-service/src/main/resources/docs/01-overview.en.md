@@ -46,7 +46,8 @@
 | Submit a loan application (maker) | `POST /api/v1/lending/applications` | — |
 | Approve / reject (checker ≠ maker) | `POST /api/v1/lending/applications/{id}/decision` | — |
 | Disburse an approved loan (disburser ≠ checker) | `POST /api/v1/lending/applications/{id}/disburse` | event `loan.disbursed`, posting `DISBURSEMENT` |
-| Record a repayment | `POST /api/v1/lending/loans/{id}/installments/{instId}/repay` | postings `PRINCIPAL_REPAYMENT` + `INTEREST`/`INTEREST_SETTLEMENT` |
+| Record a repayment | `POST /api/v1/lending/loans/{id}/installments/{instId}/repay` | postings `PRINCIPAL_REPAYMENT` + `INTEREST_SETTLEMENT`, after `INTEREST_ACCRUAL` if the interest was not accrued yet |
+| Repay an amount of what is due | `POST /api/v1/lending/loans/{id}/repayments` | the same postings, split by the loan's pinned allocation order |
 | Accrue due interest (scheduled) | — (servicing loop) | event `loan.interest_accrued`, posting `INTEREST_ACCRUAL` |
 | Write off an uncollectible loan | `POST /api/v1/lending/loans/{id}/writeoff` | event `loan.written_off`, posting `WRITE_OFF` |
 | Register collateral | `POST /api/v1/lending/loans/{id}/collateral` | — |
