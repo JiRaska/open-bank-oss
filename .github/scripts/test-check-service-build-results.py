@@ -482,7 +482,8 @@ class GraphTest(unittest.TestCase):
                 job = jobs[graph.job_id(module, branch)]
                 self.assertIn('!cancelled()', job['if'])
                 self.assertEqual(job['with']['service'], module)
-                self.assertEqual(job['uses'], './' + graph.CALLEES[branch])
+                expected_callee = graph.BLOCK_CALLEE if module in graph.BLOCK_SERVICES else graph.CALLEES[branch]
+                self.assertEqual(job['uses'], './' + expected_callee)
                 self.assertEqual(job['needs'][:2], ['changes', 'publication-ready'])
                 self.assertLessEqual(len(job['needs']), 4)
                 if branch == 'other':
