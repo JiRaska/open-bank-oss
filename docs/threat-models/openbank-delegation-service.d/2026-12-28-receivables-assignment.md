@@ -14,6 +14,10 @@
     advances the cursor. A concurrent revocation and an append serialize on the same row. The next
     permission requires an approved prefix and a new reservation. The final signature closes this
     projection. Separate review submission, checker approval and posting are still required.
+  - **Expiry during contention.** A timely signature can reach a blocked writer before the
+    deadline and still wait past it. Recheck the deadline with the database clock after acquiring
+    the mandate lock on both reservation and receipt. Rejecting a late write rolls back its evidence
+    and cursor update together. This protects admission, not external signing or commit time.
   - **Least privilege and audit.** Keep migration ownership separate from the bank product issuer,
     reservation writer, verified receipt consumer and read-only service. Restrict revocation to its
     own column. Deny direct progress changes, deletion and truncation. Retain the issuer decision,

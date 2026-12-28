@@ -355,3 +355,12 @@ no mandate and are refused with `MANDATE_REQUIRED` until the customer sets one i
 `PUT /api/v1/delegations/mcp/grants/{grantId}/validity` moves one grant's `valid_to` earlier (never
 later, never into the past). The V54 trigger clamps the mandate in the same transaction, and
 `McpGrantValidityShortened` is published.
+
+## Assignment mandates and evidence deadlines (V68–V69)
+
+The draft stores a bank mandate, ordered signer reservations and verified receipt references.
+It seeds no mandate and enables no writer. If a writer waits for the mandate lock past the
+exclusive deadline, PostgreSQL refuses the insert (SQLSTATE `23514`), even for a timely signature.
+The receipt and approval cursor roll back together. The check concerns acceptance of evidence,
+not the time the transaction commits. Keep previous evidence intact and reconcile the signed
+document before any new ceremony. A failed import does not cancel a signature at its source.

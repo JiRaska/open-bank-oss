@@ -32,9 +32,7 @@ class AssignmentMandateMigrationIT {
         PostgreSQLContainer("postgres:18.6-alpine").use { pg ->
             pg.start()
             DriverManager.getConnection(pg.jdbcUrl, pg.username, pg.password).use { db ->
-                val migration = requireNotNull(javaClass.getResource("/db/migration/V68__assignment_mandates.sql"))
-                val ddl = migration.readText()
-                db.createStatement().use { it.execute(ddl) }
+                db.installAssignmentSchema()
                 retain(db)
                 assertNull(read(db))
                 reserve(db)
@@ -97,4 +95,12 @@ class AssignmentMandateMigrationIT {
                 result
             }
         }
+}
+
+internal fun Connection.installAssignmentSchema() {
+    createStatement().use { stmt ->
+        for (file in listOf("V68__assignment_mandates.sql", "V69__assignment_mandate_deadline.sql")) {
+            stmt.execute(requireNotNull(AssignmentMandateMigrationIT::class.java.getResource("/db/migration/$file")).readText())
+        }
+    }
 }
