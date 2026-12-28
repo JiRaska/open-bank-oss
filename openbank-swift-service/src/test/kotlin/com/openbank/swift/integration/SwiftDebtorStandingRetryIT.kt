@@ -8,6 +8,7 @@ import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.swift.application.port.out.DebtorStanding
 import com.openbank.swift.application.port.out.SchemeGatewayPort
 import com.openbank.swift.application.port.out.SchemeGatewayUnavailableException
+import com.openbank.swift.application.port.out.SchemeMessageCheckFailedException
 import com.openbank.swift.application.port.out.SchemeSubmissionOutcome
 import com.openbank.swift.application.port.out.SettlementOutcome
 import com.openbank.swift.application.port.out.SettlementPort
@@ -36,6 +37,9 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -248,6 +252,19 @@ class SwiftDebtorStandingRetryIT {
     }
 
     @Test
+    fun `a message that cannot be checked outlives the retries and is sent once the fault is gone`() {
+        val account = accountAnswering { DebtorStanding.ALLOWED }
+        schemeFailures[account] = { throw SchemeMessageCheckFailedException(account, IllegalStateException("fault")) }
+        val id = UUID.fromString(send(account)["id"] as String)
+        Thread.sleep(SETTLE_MS)
+        assertThat(count("$ROW and status = 'VALIDATED' and scheme_dispatched_at is null", id)).isEqualTo(1)
+        assertThat(stranded(id)).isZero()
+
+        schemeFailures.remove(account)
+        await(id, "COMPLETED")
+    }
+
+    @Test
     fun `a scheme failure that may have sent the message keeps the claim and is not retried`() {
         val account = accountAnswering { DebtorStanding.ALLOWED }
         schemeFailures[account] = { refuse(leftThisProcess = true) }
@@ -399,10 +416,12 @@ class SwiftDebtorStandingRetryIT {
         given().contentType("application/json").body(payload(UUID.randomUUID(), account)).post("/api/v1/swift")
             .then().statusCode(201).extract().jsonPath().getMap("")
 
+    private fun today(): String = LocalDate.now(ZoneOffset.UTC).format(DateTimeFormatter.BASIC_ISO_DATE)
+
     private fun payload(key: UUID, account: UUID?) = """
         {"idempotencyKey":"$key","messageType":"MT103","senderBic":"OPBKCZPP",
         "receiverBic":"DEUTDEFF","transactionReference":"DS-${key.toString().take(10)}",
-        "valueDate":"20261022","currency":"EUR","amountMinorUnits":125000,
+        "valueDate":"${today()}","currency":"EUR","amountMinorUnits":125000,
         "orderingCustomerAccount":"DE89370400440532013000",
         "orderingCustomerAccountId":${account?.let { "\"$it\"" }},
         "orderingCustomerName":"Alice","beneficiaryAccount":"GB33BUKB20201555555555",

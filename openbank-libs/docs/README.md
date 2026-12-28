@@ -28,6 +28,13 @@ Tato složka se kopíruje do image Admin UI jako snímek. Běžící služby pub
 
 U konkrétní služby ukazují běžící `/q/openbank/docs` a `/api/v1/info` skutečně nasazený build. Index knihoven v Admin UI uvádí commit image, ze kterého se tento snímek převzal. Pro aktuální balíčky a závislosti jsou autoritativní zdrojové kódy a build soubory modulů.
 
+## Kompenzace za předčasné splacení
+
+`Settlement.quote` počítá kompenzaci ze zůstatku po poslední celé zaplacené splátce.
+`Settlement.earlyRepaymentCompensation` použije stejnou sazbu, zákonný strop i zaokrouhlení na jistinu,
+kterou určí volající. Použijte ji, když je část další splátky už uhrazená: účtovat se smí jen za jistinu
+splacenou opravdu předčasně. Bez zákonného stropu je výsledek nula, stejně jako v `quote`.
+
 ## Související dokumenty
 
 - [ADR 0013 — shared outbox in libs](../../docs/adr/0013-shared-outbox-in-openbank-libs.md)

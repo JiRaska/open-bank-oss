@@ -4,6 +4,7 @@
 package com.openbank.lending.infrastructure.client
 
 import com.openbank.lending.application.port.out.BorrowerCreditPort
+import com.openbank.lending.application.port.out.BorrowerDebitOutcome
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import io.quarkus.arc.properties.IfBuildProperty
@@ -16,6 +17,7 @@ import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.Produces
+import jakarta.ws.rs.WebApplicationException
 import jakarta.ws.rs.core.MediaType
 import org.eclipse.microprofile.faulttolerance.Retry
 import org.eclipse.microprofile.faulttolerance.Timeout
@@ -113,6 +115,44 @@ class BorrowerCreditClient(
             description = description,
         ).map { }
 
+    // transaction-service answers a known key with the transaction it stored, whatever its status and
+    // with 201: a debit that failed for lack of funds is told from a booked one only by that status.
+    //
+    // Only 400 and 404 mean "nothing stored". It checks the key first and answers a stored one with 201;
+    // 400 is malformed or invalid input and 404 an unknown account, both raised before it saves. All
+    // else stays unknown: 409 says the key IS stored, 422 covers every illegal state and can be raised
+    // after the save, and 401, 403, 408 and 429 come before the key is looked at.
+    //
+    // The timeout is NOT above the payment workflow's worst case, because there is no usable one: the service
+    // answers when the workflow ends, a refused hold (missing cover) is retried for more than six seconds
+    // first, and one activity may take ten minutes. The call then fails here, the repayment stays PENDING,
+    // and the next request under the same reference gets the stored outcome.
+    //
+    // No @Retry: a rejection of the second request would hide that the first one may have landed.
+    @Timeout(CALL_TIMEOUT_MS)
+    override fun debitOn(
+        reference: String,
+        borrowerAccountId: UUID,
+        amount: Money,
+        description: String,
+        valueDate: LocalDate,
+    ): Uni<BorrowerDebitOutcome> = post(
+        reference,
+        type = "DEBIT",
+        targetAccountId = null,
+        sourceAccountId = borrowerAccountId,
+        amount = amount,
+        description = description,
+        valueDate = valueDate,
+    ).map { acknowledgement ->
+        when (acknowledgement.status) {
+            COMPLETED_TRANSACTION_STATUS -> BorrowerDebitOutcome.CONFIRMED
+            FAILED_TRANSACTION_STATUS -> BorrowerDebitOutcome.REFUSED
+            else -> error("Borrower debit is not confirmed")
+        }
+    }.onFailure { it is WebApplicationException && it.response?.status in NOTHING_STORED }
+        .recoverWithItem(BorrowerDebitOutcome.REJECTED)
+
     private fun post(
         reference: String,
         type: String,
@@ -136,6 +176,8 @@ class BorrowerCreditClient(
 
     private companion object {
         const val COMPLETED_TRANSACTION_STATUS = "COMPLETED"
+        const val FAILED_TRANSACTION_STATUS = "FAILED"
+        val NOTHING_STORED = setOf(400, 404)
         const val MAX_RETRIES = 3
         const val RETRY_DELAY_MS = 500L
         const val RETRY_JITTER_MS = 100L

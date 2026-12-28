@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.13.0](https://github.com/JiRaska/open-bank-oss/compare/psd2-service-v0.12.1...psd2-service-v0.13.0) (2026-12-28)
+
+
+### Features
+
+* **psd2:** run the consent lifecycle on consent-service and sca-service ([#20359](https://github.com/JiRaska/open-bank-oss/issues/20359)) ([b9f70b8](https://github.com/JiRaska/open-bank-oss/commit/b9f70b8539868c3b08078e9c0264de98f056ab36))
+* **psd2:** serve XS2A over TLS with a trust store of TPP issuers ([#20339](https://github.com/JiRaska/open-bank-oss/issues/20339)) ([8d7ca7d](https://github.com/JiRaska/open-bank-oss/commit/8d7ca7d85e4e394abcc34e593ea2099b60b75078))
+
 ## [0.12.1](https://github.com/JiRaska/open-bank-oss/compare/psd2-service-v0.12.0...psd2-service-v0.12.1) (2026-12-27)
 
 

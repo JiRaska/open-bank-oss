@@ -38,6 +38,8 @@ A challenge carries only the linking fields its purpose signs, otherwise the ans
 
 When an operation names a creditor, the challenge must have signed the same creditor. A challenge that signed no linking data is spent only on an operation that states none; only `reference` may be stated in addition.
 
+`linking` in the challenge body states what the device signed: `amount`, `currency`, `creditorIban`, `approvalRequestId` and `payloadSha256`. It is `null` when the challenge links nothing.
+
 ### Idempotency
 Send `Idempotency-Key` (preferred) or `X-Request-ID`. A replay returns the cached `201` body with header `X-Idempotency-Replayed: true`. The REST cache key is `sca:initiate:{partyId}:{key}` (Redis, 300 s). Independently, the use case derives an idempotency key from the full command (party + purpose + method + dynamic-linking fields + redirectUrl) and returns the same challenge for identical re-initiations.
 
@@ -69,6 +71,8 @@ Authenticated as the enrolled device/party (a *different* principal from the ver
   "signature": "<base64 signature over the dynamic-linking payload>" }
 ```
 The service verifies the signature against the device public key over `id | decision | amount | currency | creditorIban | reference` (RTS Art. 5 dynamic linking) before recording it. A decision is **write-once** (a second call is rejected so a DENIED cannot be overwritten with APPROVED).
+
+A `CONSENT_GRANT` that a third party asked for (`approvalRequestId` starts with `psd2-`) is signed, approved or denied, as `id | decision | CONSENT_GRANT | approvalRequestId | ` with an empty last segment. Fixed vectors: `openbank-contracts/openbank-sca-service/approval-linking-vectors.json`.
 
 A `DEVICE_REVOCATION` challenge is signed as `id | decision | DEVICE_REVOCATION | deviceId`.
 

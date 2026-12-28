@@ -71,7 +71,7 @@ class Psd2BerlinWriteFilterThreadIT {
             post(
                 "/v1/consents",
                 """{"access":{"accounts":[{"iban":"CZ6508000000192000145399"}]},""" +
-                    """"recurringIndicator":false,"validUntil":"2099-12-31","frequencyPerDay":4}""",
+                    """"recurringIndicator":true,"validUntil":"2099-12-31","frequencyPerDay":4}""",
             ),
         )
     }

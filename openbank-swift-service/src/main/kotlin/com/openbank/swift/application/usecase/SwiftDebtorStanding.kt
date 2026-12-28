@@ -5,6 +5,7 @@
 package com.openbank.swift.application.usecase
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.libs.domain.calendar.BusinessCalendar
 import com.openbank.swift.application.port.out.AccountStandingPort
 import com.openbank.swift.application.port.out.DebtorStanding
 import com.openbank.swift.application.port.out.DebtorStandingOutcome
@@ -20,6 +21,9 @@ import org.jboss.logging.Logger
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.UUID
 
 /**
@@ -66,11 +70,21 @@ class SwiftDebtorStanding(
     suspend fun exhaust(message: SwiftMessage): SwiftMessage =
         reject(message, NO_ANSWER_REASON, DebtorStandingOutcome.EXHAUSTED, CustomerRejection.NO_STANDING_ANSWER)
 
-    /** Takes the message off the retry schedule because something else now holds it. */
-    suspend fun cancelRetry(id: UUID) = retry.cancel(id)
-
     /** The submission provably never left: the claim goes and the next check is scheduled in one write. */
-    suspend fun reopen(id: UUID) = retry.reopen(id, Instant.now(clock), policy.toBackoff())
+    suspend fun reopen(id: UUID) {
+        retry.reopen(id, Instant.now(clock), policy.toBackoff())
+        metrics.record(DebtorStandingOutcome.REOPENED)
+    }
+
+    /**
+     * A fault of this service kept [id] from being submitted. The claim goes and the message starts over with
+     * all its retries, so such a fault rejects nobody. Only a value date that is too old still ends it.
+     */
+    suspend fun restart(id: UUID) {
+        val now = Instant.now(clock)
+        retry.restart(id, now, now.plus(policy.longestDelay))
+        metrics.record(DebtorStandingOutcome.MESSAGE_CHECK_FAILED)
+    }
 
     fun leaseUntil(now: Instant): Instant = policy.leaseUntil(now)
 
@@ -135,13 +149,34 @@ class DebtorStandingRetryPolicy(
     private val deadline: Duration,
     @ConfigProperty(name = "openbank.swift.debtor-standing-retry.lease", defaultValue = "PT5M")
     private val lease: Duration,
+    /** How many business days old the value date of a message may be when it goes on after a hold. */
+    @ConfigProperty(
+        name = "openbank.swift.debtor-standing-retry.value-date-past-tolerance-business-days",
+        defaultValue = "1",
+    )
+    private val valueDateTolerance: Int,
 ) {
     /** Until then a check that is running keeps the message to itself. */
     fun leaseUntil(now: Instant): Instant = now.plus(lease)
 
+    val longestDelay: Duration get() = max
+
     fun toBackoff() = RedriveBackoff(base, max, maxRetries)
 
-    /** No further check is allowed: the attempts are used up, or the sweep was stopped for too long. */
-    fun isOver(attempt: Int, createdAt: Instant, now: Instant): Boolean =
-        attempt > maxRetries || now.isAfter(createdAt.plus(deadline))
+    /**
+     * No further check is allowed: the attempts are used up, the sweep was stopped for too long, or the
+     * message waited for a person until its value date was too old. The deadline runs from the moment the
+     * message was created or a person let it go on.
+     */
+    fun isOver(attempt: Int, message: SwiftMessage, now: Instant): Boolean {
+        val resumedAt = message.releaseWindowStartedAt
+        if (attempt > maxRetries || now.isAfter((resumedAt ?: message.createdAt).plus(deadline))) return true
+        if (resumedAt == null) return false
+        // The calendar of the payment currency. Currencies without one of their own only skip weekends.
+        val calendar = BusinessCalendar.forCurrency(message.currency)
+        var oldest = LocalDate.ofInstant(now, ZoneOffset.UTC)
+        repeat(valueDateTolerance) { oldest = calendar.previousBusinessDay(oldest) }
+        val valueDate = runCatching { LocalDate.parse(message.valueDate, DateTimeFormatter.BASIC_ISO_DATE) }
+        return valueDate.getOrNull()?.isBefore(oldest) ?: true
+    }
 }

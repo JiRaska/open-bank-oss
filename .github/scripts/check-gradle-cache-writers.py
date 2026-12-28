@@ -162,6 +162,9 @@ DECLARED: dict[str, tuple[str, str]] = {
         "way — declared for the same reason `build` is: so a change to `cache-disabled` "
         "here shows up.",
     ),
+    "_service-ci-block.yml::build": (
+        "read-only", "The egress-restricted projection retains the same read-only Actions cache.",
+    ),
     "_service-ci-build.yml::build": (
         "read-only", "Exact build projection checks the same read-only Gradle cache inputs.",
     ),

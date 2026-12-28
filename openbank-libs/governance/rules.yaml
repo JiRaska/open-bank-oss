@@ -748,8 +748,6 @@ change_requirements:
     # tracking issue (#NNN); a stale entry (the topic now has a producer, or is no longer consumed)
     # is reported, and fails under --enforce only in the first case.
     consumer_allowlist:
-      - topic: "openbank.party.erasure-outcomes"
-        reason: "#15755 consumer-first: party-service records the answers before the first service sends one. The consent and campaign change adds the producers and MUST remove this entry."
       - topic: "openbank.treasury.payments"
         reason: "ADR-0344 split of #13413: swift-service's TreasuryPaymentReleasedConsumer and audit-service's subscription land first (bank-own transfer rail slice); the treasury-service producer arrives with the market-and-payments slice, which MUST remove this entry in the same PR. Until then the consumer is inert, not faked. TRACKING (2026-10-23, #13698): #13698."
       - topic: "openbank.accounts.account.status-changed"
@@ -1954,6 +1952,8 @@ admin_elevation:
   # Every gitops manifest allowed to set the flag true. Anything else enabling it fails the gate.
   sandbox_manifests:
     - openbank-infra/gitops/components/legal-process/legal-process-service.yaml
+    - openbank-infra/gitops/components/accounts/account-service.yaml
+    - openbank-infra/gitops/components/balances/balance-service.yaml
   # The only roles an elevation may carry; anything else on the record (legal:restricted above all)
   # makes every elevated request a deny. Mirrors ELEVATABLE_ROLES in legal-process.
   elevatable_roles:
@@ -1983,8 +1983,8 @@ admin_elevation:
     - account.protected.partyStatus
     - account.protected.client-document-inventory   # ids, kinds and times; no content
   # Only a WRITE elevation reaches these. An action granted to an elevatable role must be in exactly
-  # one of the three lists: the policy refuses an unlisted one. Two-person rules in the services
-  # still apply.
+  # one of the three lists: the policy refuses an unlisted one, and check-admin-elevation-actions.py
+  # (gate admin-elevation-actions) fails the build. Two-person rules in the services still apply.
   write_actions:
     - legal.inbox.extract
     - legal.inbox.assign
@@ -4462,6 +4462,13 @@ scoped_payment_initiators:
     # Pays only FROM this account (pension payout account), CZK only (domestic scheme rule).
     debtor_account_config: openbank.domestic-payment.scoped-initiators.pension.debtor-account-id
     adr: ADR-0335
+  - principal: service-account-openbank-psd2
+    service: openbank-domestic-payment
+    actions: [domestic-payment.create, domestic-payment.read]
+    # #15016: any debtor account (psd2-service binds the PSU's consent and SCA), but only under this
+    # key namespace, which no other caller may use; reads are confined to payments carrying it.
+    idempotency_key_prefix: "psd2-payment:"
+    adr: ADR-0335
   - principal: service-account-openbank-pension
     service: openbank-sdd-service
     actions: [sdd.create, sdd.delete]
@@ -5008,6 +5015,8 @@ security_sensitive_paths:
     auth_crypto_payment:
       - "src/main/kotlin/**/ApprovalResource.kt"
       - "src/main/kotlin/**/approval/**"
+      - "src/main/kotlin/**/*FourEyes*.kt"
+      - "src/main/kotlin/**/*DispatchResolution*.kt"
       - "src/main/kotlin/**/security/**"
       - "src/main/kotlin/**/filter/**"
       - "src/main/kotlin/**/authz/**"
@@ -5230,6 +5239,7 @@ security_sensitive_paths:
     cardholder: []
   openbank-account-service:
     auth_crypto_payment:
+      - "src/main/kotlin/**/elevation/**"   # ADR-0406 slice 2: admin elevation verified against legal-process
       - "src/main/kotlin/**/ApprovalResource.kt"
       - "src/main/kotlin/**/approval/**"
       - "src/main/kotlin/**/security/**"
@@ -5273,6 +5283,7 @@ security_sensitive_paths:
     auth_crypto_payment:
       - "src/main/kotlin/com/openbank/balance/infrastructure/client/LedgerBranchBooksClient.kt"
       - "src/main/kotlin/com/openbank/balance/infrastructure/client/LedgerRestrictionPermitClient.kt"
+      - "src/main/kotlin/**/elevation/**"   # ADR-0406 slice 2: admin elevation verified against legal-process
       - "src/main/kotlin/**/ApprovalResource.kt"
       - "src/main/kotlin/**/approval/**"
       - "src/main/kotlin/**/security/**"
@@ -5833,6 +5844,11 @@ demo_only_flags:
       config_property: openbank.pension.stub-integrations.enabled
       reason: "Swaps the KYC, signature-verification (SCA), counterparty and fund-administration ports for stubs, so a signature check that never happened passes. %dev and %test only; unset in gitops."
       permitted_environments: [local]
+    - env_var: OPENBANK_PSD2_SANDBOX_TPP_CA_ENABLED
+      service: openbank-psd2-service
+      config_property: openbank.psd2.sandbox-tpp-ca.enabled
+      reason: "Lets psd2-service start with a trust store that holds the CA of synthetic third parties; anywhere but a sandbox that would accept made-up TPPs."
+      permitted_environments: [sandbox]
 
 outgoing_payment_rails_screening:
   # Every service that releases money to a counterparty outside the bank must screen the parties

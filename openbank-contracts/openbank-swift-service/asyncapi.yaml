@@ -25,6 +25,10 @@ info:
     `schema/treasury-payment-released.schema.json`). Only treasury holds Write on that topic. A
     release the rail refuses is dead-lettered to `openbank.dlq.swift-service.treasury-payments-in`
     and, when its paymentId is readable, answered with one REJECTED status event.
+
+    It also reads the decisions on its own compliance cases from `openbank.aml.events` (produced by
+    aml-service). It uses `idempotencyKey`, `origin` and `newStatus` only, takes any event of a case as proof that the case exists, and skips every case of another rail
+    and every case that the held-payment intake did not open.
   license:
     name: Apache-2.0
     url: https://www.apache.org/licenses/LICENSE-2.0
@@ -43,10 +47,12 @@ channels:
     title: SWIFT MT103 message lifecycle
     description: |
       `openbank-infra/gitops/components/payments/kafka-topic.yaml`, retention 7 days. Read by
-      audit-service. **Partitioning key: `aggregateId`** = the SWIFT message id.
+      audit-service, and by aml-service for `PAYMENT_HELD`. **Partitioning key: `aggregateId`** = the SWIFT message id.
     messages:
       SwiftMessageStatusChanged:
         $ref: '#/components/messages/SwiftMessageStatusChanged'
+      PAYMENT_HELD:
+        $ref: '#/components/messages/PAYMENT_HELD'
   institutionTransfers:
     address: openbank.swift.institution-transfers
     title: Bank-own transfer status
@@ -83,7 +89,7 @@ operations:
     action: send
     channel:
       $ref: '#/channels/swiftMessageEvents'
-    summary: swift-service publishes MT103 message status changes.
+    summary: swift-service publishes MT103 message status changes and holds.
   publishInstitutionTransferStatus:
     action: send
     channel:
@@ -102,6 +108,16 @@ components:
       summary: "An MT103 message changed status (scheme verdict, settlement or operator decision)."
       payload:
         $ref: '#/components/schemas/SwiftMessageStatusChanged'
+    PAYMENT_HELD:
+      name: swift.payment.held
+      title: MT103 held by sanctions screening and waiting for a case decision
+      summary: >-
+        ADR-0374. Written in the transaction that stores the hold. aml-service opens the one case of this hold
+        from it, idempotent on caseKey, and the decision of that case releases or rejects the message. Carries
+        no party name: the evidence holds list entries, statuses and scores. May be delivered more than once, and is
+        sent again with a new event id, the same caseKey and the same body until the case is reported.
+      payload:
+        $ref: '#/components/schemas/PaymentHeld'
     InstitutionTransferStatusChanged:
       name: swift.institution-transfer.status.v1
       summary: "A bank-own pacs.009 transfer reached ACCEPTED, SENT, SETTLED or REJECTED."
@@ -137,6 +153,34 @@ components:
         messageType: { type: string, enum: [MT103, MT202, MT900, MT910, MT940, MT950, MT199] }
         amount: { type: number }
         currency: { type: string, pattern: '^[A-Z]{3}$' }
+        occurredAt: { type: string, format: date-time }
+    PaymentHeld:
+      type: object
+      required: [eventType, sourceService, paymentId, rail, caseKey, review, debtorAccountId, customerReference, reasons, steps, heldAt, occurredAt]
+      properties:
+        eventType: { type: string, const: PAYMENT_HELD }
+        sourceService: { type: string, const: swift-service }
+        paymentId: { type: string, format: uuid, description: "The SWIFT message id." }
+        rail: { type: string, const: SWIFT }
+        caseKey: { type: string, description: "`payment-hold:swift:<paymentId>`, with `:<review>` appended from the second review on." }
+        review: { type: integer, minimum: 1, description: "Which hold of this message it is." }
+        debtorAccountId: { type: string, format: uuid }
+        customerReference: { type: string, maxLength: 128 }
+        initiatedBy: { type: string, description: "Staff account that created the message, which may not take part in the decision; `unknown` when it was not recorded, and then the case can be blocked but not cleared." }
+        initiatorPersonId: { type: [string, 'null'], description: "Person behind that account; null when the token names none." }
+        reasons: { type: array, items: { type: string } }
+        steps:
+          type: array
+          items:
+            type: object
+            required: [step, outcome, decision, reason, evidence]
+            properties:
+              step: { type: string, const: SANCTIONS }
+              outcome: { type: string, const: DECIDED }
+              decision: { type: string, const: HOLD }
+              reason: { type: string }
+              evidence: { type: object, additionalProperties: { type: string }, description: "One entry `finding_<n>` per list entry found." }
+        heldAt: { type: string, format: date-time }
         occurredAt: { type: string, format: date-time }
     InstitutionTransferStatusChanged:
       description: Same shape as `schema/institution-transfer-status.schema.json`.

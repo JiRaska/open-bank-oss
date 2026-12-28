@@ -38,6 +38,8 @@ Výzva nese jen ta pole provázání, která její účel podepisuje, jinak je o
 
 Pokud operace uvádí příjemce, musí výzva podepisovat stejného příjemce. Výzvu, která nepodepisuje žádná data provázání, lze použít jen pro operaci, která žádná neuvádí; navíc smí uvést jen `reference`.
 
+`linking` v těle výzvy uvádí, co zařízení podepsalo: `amount`, `currency`, `creditorIban`, `approvalRequestId` a `payloadSha256`. Pokud výzva nic neváže, je `null`.
+
 ### Idempotence
 Pošlete `Idempotency-Key` (preferováno) nebo `X-Request-ID`. Replay vrátí cachované tělo `201` s hlavičkou `X-Idempotency-Replayed: true`. REST cache klíč je `sca:initiate:{partyId}:{key}` (Redis, 300 s). Nezávisle use case odvodí idempotenční klíč z celého příkazu (party + účel + metoda + pole dynamického provázání + redirectUrl) a vrací stejnou výzvu pro identické re-inicializace.
 
@@ -69,6 +71,8 @@ Autentizováno jako zapsané zařízení/party (*jiný* principal než volajíc�
   "signature": "<base64 podpis nad payloadem dynamického provázání>" }
 ```
 Služba ověří podpis vůči veřejnému klíči zařízení nad `id | decision | amount | currency | creditorIban | reference` (RTS čl. 5 dynamické provázání) před jeho záznamem. Rozhodnutí je **write-once** (druhé volání je odmítnuto, aby DENIED nešlo přepsat na APPROVED).
+
+`CONSENT_GRANT`, o který požádala třetí strana (`approvalRequestId` začíná `psd2-`), se při schválení i odmítnutí podepisuje jako `id | decision | CONSENT_GRANT | approvalRequestId | ` s prázdným posledním segmentem. Pevné vektory: `openbank-contracts/openbank-sca-service/approval-linking-vectors.json`.
 
 Výzva `DEVICE_REVOCATION` se podepisuje jako `id | decision | DEVICE_REVOCATION | deviceId`.
 

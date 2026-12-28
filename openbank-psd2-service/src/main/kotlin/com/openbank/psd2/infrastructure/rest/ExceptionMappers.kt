@@ -6,8 +6,11 @@ package com.openbank.psd2.infrastructure.rest
 
 import com.openbank.psd2.application.port.out.UpstreamUnavailableException
 import com.openbank.psd2.application.usecase.AccessExceededException
+import com.openbank.psd2.application.usecase.ApprovalRequestsExceededException
+import com.openbank.psd2.application.usecase.AuthorisationNotFoundException
 import com.openbank.psd2.application.usecase.ConsentExpiredException
 import com.openbank.psd2.application.usecase.ConsentNotFoundException
+import com.openbank.psd2.application.usecase.ConsentNotPendingException
 import com.openbank.psd2.application.usecase.ConsentUnauthorizedException
 import com.openbank.psd2.application.usecase.InvalidPaymentProductException
 import com.openbank.psd2.application.usecase.Psd2RequestFormatException
@@ -27,6 +30,18 @@ class ConsentNotFoundMapper : ExceptionMapper<ConsentNotFoundException> {
 }
 
 @Provider
+class AuthorisationNotFoundMapper : ExceptionMapper<AuthorisationNotFoundException> {
+    override fun toResponse(e: AuthorisationNotFoundException): Response = Response.status(Response.Status.NOT_FOUND)
+        .entity(tppMsg("ERROR", "RESOURCE_UNKNOWN", e.message ?: "Unknown")).build()
+}
+
+@Provider
+class ConsentNotPendingMapper : ExceptionMapper<ConsentNotPendingException> {
+    override fun toResponse(e: ConsentNotPendingException): Response = Response.status(Response.Status.CONFLICT)
+        .entity(tppMsg("ERROR", "STATUS_INVALID", e.message ?: "Conflict")).build()
+}
+
+@Provider
 class ConsentUnauthorizedMapper : ExceptionMapper<ConsentUnauthorizedException> {
     override fun toResponse(e: ConsentUnauthorizedException): Response =
         Response.status(401).entity(tppMsg("ERROR", "CONSENT_INVALID", e.message ?: "Unauthorized")).build()
@@ -42,6 +57,13 @@ class ConsentExpiredMapper : ExceptionMapper<ConsentExpiredException> {
 class AccessExceededMapper : ExceptionMapper<AccessExceededException> {
     override fun toResponse(e: AccessExceededException): Response = Response.status(Response.Status.TOO_MANY_REQUESTS)
         .entity(tppMsg("ERROR", "ACCESS_EXCEEDED", e.message ?: "Access exceeded")).build()
+}
+
+@Provider
+class ApprovalRequestsExceededMapper : ExceptionMapper<ApprovalRequestsExceededException> {
+    override fun toResponse(e: ApprovalRequestsExceededException): Response =
+        Response.status(Response.Status.TOO_MANY_REQUESTS)
+            .entity(tppMsg("ERROR", "ACCESS_EXCEEDED", e.message ?: "Too many requests")).build()
 }
 
 /** Fail closed and say so: the TPP may retry, and must not read an outage as an answer about the PSU. */
