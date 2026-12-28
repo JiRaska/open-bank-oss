@@ -18,6 +18,7 @@ import jakarta.annotation.security.RolesAllowed
 import jakarta.inject.Inject
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.GET
+import jakarta.ws.rs.HeaderParam
 import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
@@ -131,8 +132,19 @@ class AccountingDayResource(private val accountingDayUseCase: AccountingDayUseCa
     @RolesAllowed(Roles.OPERATOR)
     @Authorize(action = "ledger.approve", resource = "#businessDate")
     @Operation(summary = "Resolve a synthetic cutoff against approved forward corrections")
-    suspend fun adjustedClose(@PathParam("businessDate") businessDate: String): Response =
-        move(businessDate, AccountingDayStatus.ADJUSTED)
+    suspend fun adjustedClose(
+        @PathParam("businessDate") businessDate: String,
+        @HeaderParam("Idempotency-Key") key: String?,
+    ): Response {
+        val date = parseDate(businessDate, "businessDate")
+        if (key != "adjusted-close:$date") {
+            throw WebApplicationException(
+                "Expected Idempotency-Key adjusted-close:<ISO date>",
+                Response.Status.BAD_REQUEST,
+            )
+        }
+        return move(businessDate, AccountingDayStatus.ADJUSTED)
+    }
 
     private suspend fun move(businessDate: String, target: AccountingDayStatus): Response {
         val record = accountingDayUseCase.transition(

@@ -36,7 +36,12 @@ class AdjustedAccountingDayContractTest {
 
         assertThatThrownBy { runBlocking { resource.transition(date.toString(), "ADJUSTED") } }
             .isInstanceOf(WebApplicationException::class.java)
-        val response = resource.adjustedClose(date.toString())
+        assertThatThrownBy { runBlocking { resource.adjustedClose(date.toString(), null) } }
+            .isInstanceOf(WebApplicationException::class.java)
+        val wrongDayKey = "adjusted-close:${date.plusDays(1)}"
+        assertThatThrownBy { runBlocking { resource.adjustedClose(date.toString(), wrongDayKey) } }
+            .isInstanceOf(WebApplicationException::class.java)
+        val response = resource.adjustedClose(date.toString(), "adjusted-close:$date")
         assertThat(response.status).isEqualTo(200)
         assertThat((response.entity as AccountingDayResponse).adjusted).isTrue()
     }

@@ -93,6 +93,9 @@ class AccountingDayService(
             ) {
                 "Adjusted close requires the isolated sandbox and declared participants"
             }
+            // The adjusted-close key is the operation plus the business date. A committed
+            // decision is terminal and therefore its own immutable retry response.
+            if (current.status == AccountingDayStatus.ADJUSTED) return current
         }
         // transitionTo enforces monotonic single-step progression and throws a 409 conflict
         // naming the only legal next state, so an operator driving the wrong day is told so

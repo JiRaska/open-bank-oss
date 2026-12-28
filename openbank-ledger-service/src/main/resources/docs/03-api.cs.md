@@ -156,3 +156,4 @@ stav CUTOFF a označí vypořádaný den příznakem `adjusted=true`. Původní 
 zůstává viditelný a tiedOutAt zůstává prázdné. Další přechod už služba odmítne.
 Událost obsahuje skutečný cílový stav ADJUSTED. [Postup pro testovací prostředí](../../../../sandbox/adjusted-close/README.md)
 Operátor s oprávněním `ledger.approve` použije `POST /api/v1/ledger/accounting-days/{businessDate}/adjusted-close`.
+Pošli `Idempotency-Key: adjusted-close:<datum ISO>`. Opakované volání vrátí uložený výsledek.

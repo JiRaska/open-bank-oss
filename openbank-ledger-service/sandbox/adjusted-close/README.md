@@ -53,6 +53,8 @@ non-login group roles before installation.
    `openbank.ledger.sandbox-adjusted-close=true` and set
    `openbank.ledger.day-lock.mode=enforce`. Use the operator-only
    `POST /api/v1/ledger/accounting-days/{businessDate}/adjusted-close`.
+   Supply `Idempotency-Key: adjusted-close:<ISO date>`. A repeated submission
+   returns the committed result. Retry an optimistic conflict with the same key.
    Confirm `status=CUTOFF` and `adjusted=true` on v1.
    The versioned day update, evidence and outbox share one
    transaction. Check the resulting day, event, raw verdict and immutable approval

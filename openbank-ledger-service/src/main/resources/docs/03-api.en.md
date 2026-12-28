@@ -170,3 +170,4 @@ CUTOFF and adds `adjusted=true` to identify a terminal day. The original break
 remains visible and tiedOutAt stays empty. The day refuses later transitions.
 The outbox publishes the actual ADJUSTED target. See the [sandbox procedure](../../../../sandbox/adjusted-close/README.md).
 Use the dedicated `POST /api/v1/ledger/accounting-days/{businessDate}/adjusted-close` with the operator role and `ledger.approve`.
+Send `Idempotency-Key: adjusted-close:<ISO date>`. A replay returns the recorded resolution.

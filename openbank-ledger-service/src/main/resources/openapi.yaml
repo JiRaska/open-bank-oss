@@ -1399,10 +1399,17 @@ paths:
       description: >
         Operator with ledger.approve only. Enabled in isolated synthetic sandboxes after
         independent accounting and risk review. The event records ADJUSTED and the historical
-        status stays CUTOFF with adjusted=true. The decision is terminal. A replay returns 409.
+        status stays CUTOFF with adjusted=true. The decision is terminal. A replay returns the same committed decision. A concurrent version conflict can be retried.
       operationId: adjustedClose
       parameters:
         - $ref: '#/components/parameters/BusinessDatePath'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: The literal adjusted-close followed by a colon and the ISO business date.
+          schema:
+            type: string
+            pattern: '^adjusted-close:[0-9]{4}-[0-9]{2}-[0-9]{2}$'
       responses:
         '200':
           description: Closed with reviewed forward evidence
