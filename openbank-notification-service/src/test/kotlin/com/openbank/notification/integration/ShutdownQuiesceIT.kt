@@ -136,7 +136,12 @@ class ShutdownQuiesceDisabledIT {
         quiescer.onShutdown(ShutdownEvent())
         assertThat(scheduler.isRunning).isTrue()
         val before = ShutdownQuiesceProbeJob.runs.get()
-        Thread.sleep(1_000)
+        // A busy runner can miss five nominal ticks. Require an actual new execution after shutdown.
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (ShutdownQuiesceProbeJob.runs.get() == before && System.nanoTime() < deadline) {
+            Thread.sleep(20)
+        }
+        assertThat(scheduler.isRunning).isTrue()
         assertThat(ShutdownQuiesceProbeJob.runs.get()).isGreaterThan(before)
     }
 }
