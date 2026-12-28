@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.42.3](https://github.com/JiRaska/open-bank-oss/compare/notification-service-v0.42.2...notification-service-v0.42.3) (2026-12-28)
+
+
+### Bug Fixes
+
+* **customer-edge:** return customer-safe reject reasons on every rail ([#20403](https://github.com/JiRaska/open-bank-oss/issues/20403)) ([24a41fc](https://github.com/JiRaska/open-bank-oss/commit/24a41fc83218101774609e960678f2fc9a34a887))
+
 ## [0.42.2](https://github.com/JiRaska/open-bank-oss/compare/notification-service-v0.42.1...notification-service-v0.42.2) (2026-12-26)
 
 
