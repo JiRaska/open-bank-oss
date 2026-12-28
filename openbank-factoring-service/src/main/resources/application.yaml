@@ -113,6 +113,8 @@ quarkus:
     rest-client:
       kyb-service:
         url: ${KYB_SERVICE_URL:https://localhost:8443}
+        connect-timeout: 2000
+        read-timeout: 2000
         tls-configuration-name: accounting-authority
       ledger-service:
         tls-configuration-name: accounting-authority
