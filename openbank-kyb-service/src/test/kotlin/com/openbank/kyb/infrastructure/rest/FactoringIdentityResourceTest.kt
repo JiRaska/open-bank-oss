@@ -24,25 +24,27 @@ class FactoringIdentityResourceTest {
     private val client = "openbank-factoring"
 
     @Test
-    fun `rejects a human, a different client and contradictory machine claims before reading anything`(): Unit = runBlocking {
-        for (resource in listOf(
-            endpoint(client, "synthetic-operator"),
-            endpoint("openbank-edge", "service-account-openbank-edge"),
-            endpoint("openbank-edge", "service-account-openbank-factoring"),
-            endpoint(client, "service-account-openbank-other"),
-        )) {
-            val result = resource.read(party)
-            assertThat(result.status).isEqualTo(Response.Status.FORBIDDEN.statusCode)
-            assertThat(result.hasEntity()).isFalse()
-            assertThat(result.getHeaderString(HttpHeaders.CACHE_CONTROL)).isEqualTo("no-store")
+    fun `rejects a human, a different client and contradictory machine claims before reading anything`(): Unit =
+        runBlocking {
+            for (resource in listOf(
+                endpoint(client, "synthetic-operator"),
+                endpoint("openbank-edge", "service-account-openbank-edge"),
+                endpoint("openbank-edge", "service-account-openbank-factoring"),
+                endpoint(client, "service-account-openbank-other"),
+            )) {
+                val result = resource.read(party)
+                assertThat(result.status).isEqualTo(Response.Status.FORBIDDEN.statusCode)
+                assertThat(result.hasEntity()).isFalse()
+                assertThat(result.getHeaderString(HttpHeaders.CACHE_CONTROL)).isEqualTo("no-store")
+            }
+            coVerify(exactly = 0) { service.current(any()) }
         }
-        coVerify(exactly = 0) { service.current(any()) }
-    }
 
     @Test
     fun `the named caller can read a revision but cannot mistake an outage for absent evidence`(): Unit = runBlocking {
         val resource = endpoint(client, "service-account-openbank-factoring")
-        val evidence = FactoringIdentity(party, UUID.randomUUID(), "00000001", Instant.parse("2026-01-01T00:00:00Z"), 1L)
+        val evidence =
+            FactoringIdentity(party, UUID.randomUUID(), "00000001", Instant.parse("2026-01-01T00:00:00Z"), 1L)
         coEvery { service.current(party) } returns evidence
         val verified = resource.read(party)
         assertThat(verified.status).isEqualTo(Response.Status.OK.statusCode)
@@ -64,7 +66,8 @@ class FactoringIdentityResourceTest {
 
     private fun endpoint(clientId: String, username: String): FactoringIdentityResource {
         val jwt = object : JsonWebToken {
-            private val claims = mapOf("sub" to "synthetic-subject", "preferred_username" to username, "azp" to clientId)
+            private val claims =
+                mapOf("sub" to "synthetic-subject", "preferred_username" to username, "azp" to clientId)
             override fun getName(): String = username
             override fun getClaimNames(): Set<String> = claims.keys
 

@@ -243,9 +243,13 @@ class PartyServiceGateway :
             throw e
         }
         val expectedType = if (soleTrader) "SOLE_TRADER" else "COMPANY"
-        return party.id == partyId && party.status == "ACTIVE" && party.mergedIntoPartyId == null &&
-            party.kycStatus == KYC_APPROVED && party.partyType == expectedType &&
-            party.registrationCountry == "CZ" && party.registrationNumber == ico
+        return party.id == partyId &&
+            party.status == "ACTIVE" &&
+            party.mergedIntoPartyId == null &&
+            party.kycStatus == KYC_APPROVED &&
+            party.partyType == expectedType &&
+            party.registrationCountry == "CZ" &&
+            party.registrationNumber == ico
     }
 
     @Timeout(PARTY_TIMEOUT_MS)

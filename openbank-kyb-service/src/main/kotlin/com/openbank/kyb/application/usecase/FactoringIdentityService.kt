@@ -26,10 +26,7 @@ data class FactoringIdentity(
 )
 
 @ApplicationScoped
-class FactoringIdentityService(
-    private val cases: FactoringCases,
-    private val parties: FactoringPartyCheck,
-) {
+class FactoringIdentityService(private val cases: FactoringCases, private val parties: FactoringPartyCheck) {
     suspend fun current(partyId: UUID): FactoringIdentity? {
         val candidate = cases.uniqueEntityCase(partyId) ?: return null
         val record = candidate.extract ?: return null
@@ -44,25 +41,29 @@ class FactoringIdentityService(
     }
 
     private fun BusinessOnboardingCase.evidenceFor(partyId: UUID): FactoringIdentity? {
-        if (entityPartyId != partyId || status != CaseStatus.ACTIVE || !entityPartyActive ||
-            monitoring.blocksActivation || monitoring.exitCompleted != null
-        ) {
-            return null
-        }
+        if (!isEligibleForFactoring(partyId)) return null
         val record = extract ?: return null
-        if (record.verification != ExtractVerification.VERIFIED || record.status != EntityStatus.ACTIVE ||
-            record.identifier != identifier || record.source == RegistryExtract.SANDBOX_DEMO_SOURCE ||
-            record.registeredAddress?.countryCode?.let { it != "CZ" } == true
-        ) {
-            return null
-        }
+        if (!hasVerifiedExtract(record)) return null
         // Persistence restores historical identifiers without a checksum. A new attestation must
         // satisfy today's validator, including the scheme and the leading zeroes of the exact IČO.
-        if (identifier.scheme != IdentifierScheme.CZ_ICO || identifier.country != "CZ" ||
-            LegalEntityIdentifier.parse(IdentifierScheme.CZ_ICO, identifier.value).getOrNull() != identifier
-        ) {
-            return null
-        }
+        if (!hasCurrentIdentifier()) return null
         return FactoringIdentity(partyId, id, identifier.value, updatedAt, version)
     }
+
+    private fun BusinessOnboardingCase.isEligibleForFactoring(partyId: UUID): Boolean = entityPartyId == partyId &&
+        status == CaseStatus.ACTIVE &&
+        entityPartyActive &&
+        !monitoring.blocksActivation &&
+        monitoring.exitCompleted == null
+
+    private fun BusinessOnboardingCase.hasVerifiedExtract(record: RegistryExtract): Boolean =
+        record.verification == ExtractVerification.VERIFIED &&
+            record.status == EntityStatus.ACTIVE &&
+            record.identifier == identifier &&
+            record.source != RegistryExtract.SANDBOX_DEMO_SOURCE &&
+            record.registeredAddress?.countryCode?.let { it != "CZ" } != true
+
+    private fun BusinessOnboardingCase.hasCurrentIdentifier(): Boolean = identifier.scheme == IdentifierScheme.CZ_ICO &&
+        identifier.country == "CZ" &&
+        LegalEntityIdentifier.parse(IdentifierScheme.CZ_ICO, identifier.value).getOrNull() == identifier
 }

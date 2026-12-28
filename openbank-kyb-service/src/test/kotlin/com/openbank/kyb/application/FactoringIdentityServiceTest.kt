@@ -59,40 +59,43 @@ class FactoringIdentityServiceTest {
             FactoringCases { active },
             FactoringPartyCheck { id, ico, sole -> id == party && ico == identifier.value && !sole },
         )
-        assertThat(service.current(party)).isEqualTo(FactoringIdentity(party, active.id, identifier.value, now, active.version))
+        assertThat(
+            service.current(party),
+        ).isEqualTo(FactoringIdentity(party, active.id, identifier.value, now, active.version))
         assertThat(service.current(active.initiatorPartyId)).isNull()
     }
 
     @Test
-    fun `no case or ambiguous entity, registry mismatch or monitoring hold cannot reach the directory`(): Unit = runBlocking {
-        val finding = MonitoringFinding(
-            UUID.randomUUID(), "test", "SANCTIONS", "sample", "ref", "1", 1.0, "OPEN", "test", now,
-        )
-        val invalid = LegalEntityIdentifier.restore(IdentifierScheme.CZ_ICO, "00000002")
-        val foreign = LegalEntityIdentifier.restore(IdentifierScheme.SK_ICO, identifier.value)
-        val candidates = listOf(
-            null,
-            active.copy(entityPartyId = null),
-            active.copy(entityPartyId = active.initiatorPartyId),
-            active.copy(status = CaseStatus.SIGNED),
-            active.copy(entityPartyActive = false),
-            active.copy(extract = null),
-            active.copy(extract = record.copy(verification = ExtractVerification.UNVERIFIED)),
-            active.copy(extract = record.copy(status = EntityStatus.DISSOLVED)),
-            active.copy(extract = record.copy(source = RegistryExtract.SANDBOX_DEMO_SOURCE)),
-            active.copy(extract = record.copy(identifier = foreign)),
-            active.copy(identifier = foreign, extract = record.copy(identifier = foreign)),
-            active.copy(identifier = invalid, extract = record.copy(identifier = invalid)),
-            active.copy(monitoring = CaseMonitoring(findings = listOf(finding))),
-        )
-        for (candidate in candidates) {
-            val service = FactoringIdentityService(
-                FactoringCases { candidate },
-                FactoringPartyCheck { _, _, _ -> error("directory must not be consulted") },
+    fun `no case or ambiguous entity, registry mismatch or monitoring hold cannot reach the directory`(): Unit =
+        runBlocking {
+            val finding = MonitoringFinding(
+                UUID.randomUUID(), "test", "SANCTIONS", "sample", "ref", "1", 1.0, "OPEN", "test", now,
             )
-            assertThat(service.current(party)).isNull()
+            val invalid = LegalEntityIdentifier.restore(IdentifierScheme.CZ_ICO, "00000002")
+            val foreign = LegalEntityIdentifier.restore(IdentifierScheme.SK_ICO, identifier.value)
+            val candidates = listOf(
+                null,
+                active.copy(entityPartyId = null),
+                active.copy(entityPartyId = active.initiatorPartyId),
+                active.copy(status = CaseStatus.SIGNED),
+                active.copy(entityPartyActive = false),
+                active.copy(extract = null),
+                active.copy(extract = record.copy(verification = ExtractVerification.UNVERIFIED)),
+                active.copy(extract = record.copy(status = EntityStatus.DISSOLVED)),
+                active.copy(extract = record.copy(source = RegistryExtract.SANDBOX_DEMO_SOURCE)),
+                active.copy(extract = record.copy(identifier = foreign)),
+                active.copy(identifier = foreign, extract = record.copy(identifier = foreign)),
+                active.copy(identifier = invalid, extract = record.copy(identifier = invalid)),
+                active.copy(monitoring = CaseMonitoring(findings = listOf(finding))),
+            )
+            for (candidate in candidates) {
+                val service = FactoringIdentityService(
+                    FactoringCases { candidate },
+                    FactoringPartyCheck { _, _, _ -> error("directory must not be consulted") },
+                )
+                assertThat(service.current(party)).isNull()
+            }
         }
-    }
 
     @Test
     fun `rechecks the case revision after calling party-service`(): Unit = runBlocking {
