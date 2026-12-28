@@ -5,5 +5,5 @@ resources:
 - manifests/deployments.yaml
 images:
 - name: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-pyrra
-  newTag: v0.10.2-cec41985c16b-r52093764172-1-n948
-  digest: sha256:3b5b14502b3945bfaefd19ca22b4391cf9c39653ba3b106320fc67d35ac3568b
+  newTag: v0.10.2-1240d2999b49-r52285974081-1-n953
+  digest: sha256:b893b314434ed89fa26888926bfd81175c6e62505c46b4bd710ef491b01e2004
