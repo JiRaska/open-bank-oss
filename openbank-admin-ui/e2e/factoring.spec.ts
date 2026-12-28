@@ -70,6 +70,7 @@ async function mockService(page: Page, start: Partial<typeof base> = {}, operati
       return json({ hasMore: false, items: [{ id: 'receipt-1', externalId: 'VS 20260042', amount: '30000.00', allocatedAmount: '0.00', reservedAmount: '0.00', availableAmount: '30000.00', receivedAt: '2026-12-17T09:30:00Z' }] })
     }
     if (path === '/facilities') return json({ hasMore: false, items: [{ id: 'facility-1', sellerId: 'Pekárna U Mlýna', creditLimit: '500000.00', used: '430000.00', advanceRate: 0.8, feeRate: 0.01 }] })
+    if (path === '/debtor-limit-reviews') return json([])
     if (path === '/debtor-limits') return json({ hasMore: false, items: [{ debtorIco: '12345678', creditLimit: '400000.00', used: '80000.00' }] })
     if (path.endsWith('/availability') && !state.limitsKnown) return json({ message: 'Debtor exposure exceeds its limit' }, 400)
     if (path.endsWith('/availability')) return json({ facilityHeadroom: '420000.00', debtorHeadroom: '320000.00', eligibleAdvance: '80000.00', availableAdvance: '80000.00' })
@@ -121,6 +122,7 @@ test('the overview says what needs a person and each step filters the list', asy
   await shot(page, 'payments')
   await main.getByRole('tab', { name: /Limity|Limits/ }).click()
   await expect(main.getByRole('img', { name: /86/ })).toBeVisible()
+  await expect(main.getByText(/Žádné návrhy nečekají na rozhodnutí|No proposals awaiting a decision/)).toBeVisible()
   await shot(page, 'limits')
   await expectAccessible(page)
 })
