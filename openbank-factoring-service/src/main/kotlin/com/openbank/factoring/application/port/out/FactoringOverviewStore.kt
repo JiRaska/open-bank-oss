@@ -11,10 +11,14 @@ import com.openbank.factoring.domain.model.ReceivableStatus
 import java.time.Instant
 import java.time.LocalDate
 
-/** Read-only lists for the operator console. Nothing here changes state. */
-interface FactoringOverviewStore {
+/** Exposure reads use either the debtor identifier or an independently verified company. */
+interface CompanyExposureQueries {
     fun debtorUsage(identifiers: List<String>): Map<String, Money>
     fun company(verified: VerifiedCompany): CompanyUsage
+}
+
+/** Read-only lists for the operator console. Nothing here changes state. */
+interface FactoringOverviewStore : CompanyExposureQueries {
     fun stages(): List<StageTotal>
     fun accountingToWatch(): AccountingWatch
     fun overdue(today: LocalDate): CountedAmount

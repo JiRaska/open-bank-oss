@@ -134,10 +134,7 @@ class JpaFactoringOverviewStore @Inject constructor(
         ).setParameter("party", verified.partyId).setParameter("ico", verified.debtorIco).setMaxResults(2).resultList
         // Never follow a conflicting or reassigned identifier into a different firm's portfolio.
         val link = linked.singleOrNull()
-        if (linked.isNotEmpty() &&
-            (link == null || link.partyId != verified.partyId || link.evidenceId != verified.evidenceId ||
-                (link.debtorIco != null && link.debtorIco != verified.debtorIco))
-        ) {
+        if (linked.size > 1 || (link != null && !link.matchesEvidence(verified))) {
             return CompanyUsage(null, null)
         }
         val seller = link?.takeIf {
@@ -151,6 +148,10 @@ class JpaFactoringOverviewStore @Inject constructor(
         }
         return CompanyUsage(seller, buyer)
     }
+
+    private fun FactoringPartyLinkEntity.matchesEvidence(company: VerifiedCompany): Boolean =
+        partyId == company.partyId && evidenceId == company.evidenceId &&
+            (debtorIco == null || debtorIco == company.debtorIco)
 
     override fun facilities(page: PageRequest): List<FacilityUsage> {
         val found = em.createQuery(

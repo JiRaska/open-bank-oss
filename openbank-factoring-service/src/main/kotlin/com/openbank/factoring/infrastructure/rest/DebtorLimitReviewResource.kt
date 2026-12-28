@@ -80,11 +80,11 @@ class DebtorLimitReviewResource @Inject constructor(
     }
 
     private fun staff(): StaffIdentity {
-        val jwt = identity.principal as? JsonWebToken ?: throw ForbiddenException()
-        val subject = jwt.subject?.takeIf { it.isNotBlank() && it == it.trim() } ?: throw ForbiddenException()
-        return StaffIdentities.from(jwt).copy(account = subject).also {
-            if (it.person == null) throw ForbiddenException()
-        }
+        val jwt = identity.principal as? JsonWebToken
+        val subject = jwt?.subject?.takeIf { it.isNotBlank() && it == it.trim() } ?: throw ForbiddenException()
+        val actor = StaffIdentities.from(jwt).copy(account = subject)
+        if (actor.person == null) throw ForbiddenException()
+        return actor
     }
 
     private fun DebtorLimitReview.response(

@@ -87,7 +87,8 @@ class JpaFactoringStore @Inject constructor(private val em: EntityManager) : Fac
     private fun active(ico: String?): List<Receivable> {
         val scope = if (ico == null) "" else " AND r.debtorIco = :ico"
         val query = em.createQuery(
-            "SELECT r FROM ReceivableEntity r WHERE r.status IN ('FUNDING_PENDING', 'FUNDED', 'RECOURSE_PENDING')" + scope,
+            "SELECT r FROM ReceivableEntity r WHERE r.status IN ('FUNDING_PENDING', 'FUNDED', 'RECOURSE_PENDING')" +
+                scope,
             ReceivableEntity::class.java,
         )
         if (ico != null) query.setParameter("ico", ico)

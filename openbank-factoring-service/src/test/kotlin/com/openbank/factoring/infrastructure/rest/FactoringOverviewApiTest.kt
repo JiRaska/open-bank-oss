@@ -207,19 +207,7 @@ class FactoringOverviewApiTest {
         // KYB alone proves the buyer. A facility needs separate, still-live bank evidence.
         assertEquals(ico, before.getString("debtor.debtorIco"))
         assertTrue(before.getMap<String, Any?>("$").let { it.containsKey("facility") && it["facility"] == null })
-        dataSource.connection.use { connection ->
-            connection.prepareStatement(
-                "INSERT INTO factoring_party_links (party_id, facility_id, debtor_ico, evidence_id, evidence_version, verified_at, valid_until) " +
-                    "VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + INTERVAL '1 hour')",
-            ).use { statement ->
-                statement.setObject(1, party)
-                statement.setString(2, facility.id)
-                statement.setString(3, ico)
-                statement.setObject(4, attested.evidenceId)
-                statement.setLong(5, attested.version)
-                assertEquals(1, statement.executeUpdate())
-            }
-        }
+        attestFacility(attested)
         given().get("/companies/$party").then().statusCode(200)
             .body("partyId", equalTo(party.toString()))
             .body("facility.id", equalTo(facility.id))
@@ -278,6 +266,23 @@ class FactoringOverviewApiTest {
     fun `a caller without a staff role sees nothing`() {
         listOf("/overview", "/receivables", "/facilities", "/debtor-limits", "/receipts").forEach {
             given().get(it).then().statusCode(403)
+        }
+    }
+
+    private fun attestFacility(attested: VerifiedCompany) {
+        dataSource.connection.use { connection ->
+            connection.prepareStatement(
+                "INSERT INTO factoring_party_links (party_id, facility_id, debtor_ico, evidence_id, " +
+                    "evidence_version, verified_at, valid_until) " +
+                    "VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + INTERVAL '1 hour')",
+            ).use { statement ->
+                statement.setObject(1, attested.partyId)
+                statement.setString(2, facility.id)
+                statement.setString(3, ico)
+                statement.setObject(4, attested.evidenceId)
+                statement.setLong(5, attested.version)
+                assertEquals(1, statement.executeUpdate())
+            }
         }
     }
 

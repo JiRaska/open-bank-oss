@@ -8,6 +8,8 @@ import io.quarkus.oidc.client.filter.OidcClientFilter
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import jakarta.ws.rs.GET
+import jakarta.ws.rs.ProcessingException
+import jakarta.ws.rs.WebApplicationException
 import jakarta.ws.rs.NotFoundException
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
@@ -41,7 +43,15 @@ class KybFactoringIdentityDirectory @Inject constructor(
         link
     } catch (_: NotFoundException) {
         null
-    } catch (failure: RuntimeException) {
+    } catch (failure: WebApplicationException) {
+        unavailable(failure)
+    } catch (failure: ProcessingException) {
+        unavailable(failure)
+    } catch (failure: IllegalStateException) {
+        unavailable(failure)
+    }
+
+    private fun unavailable(failure: Exception): Nothing {
         // Transport, policy and schema failures must never fall back to yesterday's links.
         val unavailable = Response.status(Response.Status.SERVICE_UNAVAILABLE)
             .header("Cache-Control", "no-store")
