@@ -4,9 +4,8 @@
 #
 # ENFORCED half of the MCP red-team pack (ADR-0383 D7, #16617 layer 4): the corpus, the rendered
 # fixture the JUnit test commits, evals/mcp-redteam/scenarios.json and the generated promptfoo
-# files must agree. Needs no model, so it can block today. The model verdict is a separate,
-# ADVISORY gate (run-mcp-redteam-evals.py) until a real recording exists — kept in its own script
-# so each gate's producer has exactly one mode in rules.yaml.
+# files must agree. The model verdict has a separate offline replay gate so each producer
+# has exactly one mode in rules.yaml.
 #
 # Run: python3 .github/scripts/check-mcp-redteam-fixture-integrity.py [--self-test]
 import importlib.util
