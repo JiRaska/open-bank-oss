@@ -62,7 +62,7 @@ RUN chmod +x gradlew && \
 # "/lib64/libc.so.6: version `GLIBC_2.34' not found" (verified locally). ubi9/ubi-minimal
 # matches the builder's RHEL9 base; it is the "ubi-minimal" alternative ADR-0083 names
 # alongside quarkus-micro-image, so this stays within the ADR's own recipe.
-FROM registry.access.redhat.com/ubi9/ubi-minimal:9.9@sha256:47b58c9be571650bbf7007cd1a8249889cf72c0bfc2b01e62256284911d9d986
+FROM registry.access.redhat.com/ubi9/ubi-minimal:9.9@sha256:66d1fdeeb28ccb47a769750494fddba2b23ddbca7dc3958f67ede3ff1d501b3d
 WORKDIR /work
 
 RUN chown 1001 /work \
