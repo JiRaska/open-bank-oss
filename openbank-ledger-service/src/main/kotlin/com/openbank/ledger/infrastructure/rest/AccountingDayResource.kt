@@ -46,7 +46,10 @@ import java.util.UUID
 @Path("/api/v1/ledger/accounting-days")
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
-@Tag(name = "AccountingDay", description = "Accounting-day authority and OPEN/CUTOFF/TIED_OUT/LOCKED state")
+@Tag(
+    name = "AccountingDay",
+    description = "Accounting-day authority and OPEN/CUTOFF/TIED_OUT/LOCKED and sandbox ADJUSTED state",
+)
 class AccountingDayResource(private val accountingDayUseCase: AccountingDayUseCase) {
 
     // SecurityIdentity, not @Context SecurityContext: in a Kotlin `suspend` resource method the

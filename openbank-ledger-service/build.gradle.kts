@@ -374,3 +374,14 @@ tasks.register<Test>("transactionSyntheticProviderPactTest") {
         for (attribute in listOf("failures", "errors", "skipped")) check(suite.getAttribute(attribute) == "0")
     }
 }
+
+// Run the opt-in close verifier on an isolated instance, outside the application's migration set.
+val adjustedCloseTest by tasks.registering(Exec::class) {
+    group = "verification"
+    workingDir(projectDir)
+    commandLine("bash", "sandbox/adjusted-close/test.sh")
+}
+
+tasks.named("check") {
+    dependsOn(adjustedCloseTest)
+}

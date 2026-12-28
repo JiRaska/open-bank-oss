@@ -1329,3 +1329,20 @@ its rego test covers that. Reads are unchanged.
 synthetic and the attributed posting route.
 
 **Rollback.** Revert the code and the setting together. Posted journals stay.
+
+## Synthetic adjusted close
+
+An operator could try to disguise an unrelated break, reuse a forward journal,
+or approve a different evidence set. The optional sandbox verifier requires
+synthetic bank-only postings, complete historical coverage, one dedicated
+two-leg correction per source, matching watermarks and a clean subsequent
+control. Two separate database logins from accounting and risk review the same
+snapshot. A later source report, journal or tie-out invalidates the reviewed
+snapshot before commit. The operator uses the existing authenticated transition
+and emits the ordinary day event. ADJUSTED is terminal and confers no ordinary
+close attestation. The verifier has no payment or posting operation.
+Database administrators and identity provisioning remain trusted. Deploy the
+installer only under the isolated-owner and schema restrictions in the
+[operator guide](../../openbank-ledger-service/sandbox/adjusted-close/README.md).
+Coverage includes AccountingDayTest, AccountingDayParticipationTransitionTest
+and the disposable PostgreSQL suite in sandbox/adjusted-close.

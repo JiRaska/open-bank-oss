@@ -71,6 +71,7 @@ class CloseEvidenceStore(
 
     /** Never reconstructed from later reports; commits or rolls back with the day and its outbox. */
     fun capture(record: AccountingDayRecord, requireTieOut: Boolean): Uni<Unit> {
+        if (record.status == AccountingDayStatus.ADJUSTED) return captureAdjustment(record)
         if (record.status != AccountingDayStatus.TIED_OUT) return Uni.createFrom().item(Unit)
         return Panache.getSession().flatMap { session ->
             // This read holds the parent relation's ACCESS SHARE lock until the surrounding
@@ -115,6 +116,30 @@ class CloseEvidenceStore(
                     }
                 }
             }
+        }
+    }
+
+    /** The isolated sandbox installs this verifier separately. A missing verifier aborts the transaction. */
+    private fun captureAdjustment(record: AccountingDayRecord): Uni<Unit> {
+        checkConflict(book.kind.name == "BANK") { "Adjusted close requires the bank book" }
+        return Panache.getSession().flatMap { session ->
+            JournalReadWatermark.lockCapture(session).flatMap {
+                session.createNativeQuery<Boolean>(
+                    "SELECT sandbox_close.accept_day(:d, CAST(:principals AS jsonb), CAST(:jobs AS jsonb))",
+                ).setParameter("d", record.businessDate)
+                    .setParameter(
+                        "principals",
+                        objectMapper.writeValueAsString(
+                            participantsConfig.participants().mapValues {
+                                it.value.principal()
+                            },
+                        ),
+                    )
+                    .setParameter("jobs", objectMapper.writeValueAsString(readinessConfig.requiredJobs()))
+                    .singleResult
+            }
+        }.map { accepted ->
+            checkConflict(accepted) { "Adjusted close requires current, independently approved evidence" }
         }
     }
 

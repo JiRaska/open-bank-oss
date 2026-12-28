@@ -27,7 +27,7 @@ info:
   # the factoring client while its accounts are not configured.
   # 1.43.0 -> 1.43.1: clarify the opt-in, fixture-scoped Transaction synthetic relay.
   # Additive: dedicated Factoring posting intent route, with the generic journal contract unchanged.
-  version: 1.44.0
+  version: 1.45.0
   description: Double-entry journal ledger — query journal entries and transaction postings.
   license:
     name: Apache-2.0
@@ -141,7 +141,7 @@ paths:
                   required: [businessDate, status]
                   properties:
                     businessDate: {type: string, format: date}
-                    status: {type: string, enum: [OPEN, CUTOFF, TIED_OUT, LOCKED]}
+                    status: {type: string, enum: [OPEN, CUTOFF, TIED_OUT, LOCKED, ADJUSTED]}
         '400': {description: Missing or invalid date range}
         '401': {description: Unauthenticated}
         '403': {description: Missing dedicated book-inspection grant}
@@ -1401,6 +1401,8 @@ paths:
         repeating the current stage, or moving backwards is 409 — there is deliberately no reopen,
         because a day that must be corrected after cutoff is corrected forward (a reversal books
         into the current open day with a link to the original entry), never rewritten in place.
+        In an explicitly enabled synthetic sandbox, CUTOFF can also enter terminal ADJUSTED
+        after independent approval of forward corrections. Historical breaks remain visible.
         Each transition is published on the outbox as AccountingDayTransitioned; consumers react to
         that rather than polling this service per posting. Replay semantics: ADR-0294.
       operationId: transitionAccountingDay
@@ -1409,10 +1411,10 @@ paths:
         - name: to
           in: path
           required: true
-          description: The target status; must be the immediate successor of the current one.
+          description: The target status; must be a permitted successor of the current state.
           schema:
             type: string
-            enum: [CUTOFF, TIED_OUT, LOCKED]
+            enum: [CUTOFF, TIED_OUT, LOCKED, ADJUSTED]
       responses:
         '200':
           description: Accounting day advanced
@@ -2676,7 +2678,7 @@ components:
         status:
           type: string
           nullable: true
-          enum: [OPEN, CUTOFF, TIED_OUT, LOCKED]
+          enum: [OPEN, CUTOFF, TIED_OUT, LOCKED, ADJUSTED]
           description: Null when the day has not been opened.
         opened:
           type: boolean
@@ -2694,7 +2696,7 @@ components:
           format: date
         status:
           type: string
-          enum: [OPEN, CUTOFF, TIED_OUT, LOCKED]
+          enum: [OPEN, CUTOFF, TIED_OUT, LOCKED, ADJUSTED]
         acceptsPostings:
           type: boolean
           description: True only for OPEN — the day lock's input.

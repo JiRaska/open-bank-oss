@@ -106,7 +106,9 @@ class PanacheAccountingDayRepository(
      * tied out, as `late`). Latest = highest `seq`, never a timestamp.
      */
     private fun requireParticipantsComplete(record: AccountingDayRecord, required: Set<String>?): Uni<Unit> {
-        if (record.status != AccountingDayStatus.TIED_OUT) return Uni.createFrom().item(Unit)
+        if (record.status != AccountingDayStatus.TIED_OUT && record.status != AccountingDayStatus.ADJUSTED) {
+            return Uni.createFrom().item(Unit)
+        }
         return Panache.getSession().flatMap { session ->
             CloseParticipationLocks.lockDay(session, record.businessDate).flatMap {
                 session.createNativeQuery<Array<Any>>(LATEST_OUTCOMES_SQL)

@@ -53,6 +53,20 @@ class AccountingDayTest {
         }
 
         @Test
+        fun `adjustment is a terminal cutoff branch and preserves the historical failure`() {
+            val cutoff = openDay().transitionTo(AccountingDayStatus.CUTOFF, "operator", openedAt)
+            val adjusted = cutoff.transitionTo(AccountingDayStatus.ADJUSTED, "checker", openedAt)
+            assertThat(adjusted.cutoffAt).isEqualTo(cutoff.cutoffAt)
+            assertThat(adjusted.tiedOutAt).isNull()
+            assertThat(adjusted.acceptsPostings).isFalse()
+            AccountingDayStatus.entries.forEach { status ->
+                assertThat(status.canTransitionTo(AccountingDayStatus.ADJUSTED))
+                    .isEqualTo(status == AccountingDayStatus.CUTOFF)
+                assertThat(adjusted.status.canTransitionTo(status)).isFalse()
+            }
+        }
+
+        @Test
         fun `only OPEN accepts postings`() {
             assertThat(AccountingDayStatus.OPEN.acceptsPostings).isTrue()
             listOf(
