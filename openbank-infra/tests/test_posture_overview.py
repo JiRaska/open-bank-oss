@@ -7,6 +7,7 @@ import importlib.util
 import io
 import json
 import sys
+import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -150,6 +151,7 @@ class PlatformAndCisEvidence(unittest.TestCase):
             "cnpg.ledger_backup_freshness": "fail",
             "keycloak.live_role_drift": "unknown",
             "kafka.ui_acl_policy": "unknown",
+            "kafka.fleet_acl_policy": "unknown",
             "cnpg.ledger_restore_drill": "unknown",
             "openbao.audit_device_inventory": "unknown",
         })
@@ -182,6 +184,36 @@ class PlatformAndCisEvidence(unittest.TestCase):
         self.assertIs(platform.kafka_ui_acl(document, None), True)
         rule["operations"].append("Write")
         self.assertIs(platform.kafka_ui_acl(document, None), False)
+
+    def test_kafka_fleet_acl_counts_ready_unknown_and_excessive_grants(self):
+        def user(cluster, generation, op):
+            return {"metadata": {"labels": {"strimzi.io/cluster": cluster}, "generation": generation},
+                    "spec": {"authorization": {"type": "simple", "acls": [
+                        {"resource": {"type": "topic", "name": "*"}, "operations": [op]}]}},
+                    "status": {"observedGeneration": 1, "conditions": [{"type": "Ready", "status": "True"}]}}
+        document = {"kind": "KafkaUserList", "items": [
+            user("openbank-cluster", 1, "Describe"), user("openbank-cluster", 2, "Read"),
+            user("openbank-cluster", 1, "Write"), user("another-cluster", 1, "Write"),
+        ]}
+        self.assertEqual({"passed": 1, "failed": 1, "unknown": 1}, platform.kafka_fleet_acl(document, None))
+        document["metadata"] = {"continue": "truncated"}
+        self.assertIsNone(platform.kafka_fleet_acl(document, None))
+
+    def test_cis_catalog_includes_unmeasured_requirements_and_reports_absent_editions(self):
+        catalog = load("posture_cis_catalog")
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            (folder / "aws").mkdir()
+            (folder / "aws/cis_7.0_aws.json").write_text(json.dumps({"Name": "CIS Amazon Web Services Foundations Benchmark v7.1.0", "Requirements": {
+                "3.1.4": {"Checks": ["s3_bucket_level_public_access_block"]},
+                "3.1.5": {"Checks": []},
+                "3.2.1": {"Checks": ["rds_instance_storage_encrypted"]},
+            }}))
+            negative = {("aws-backup-bucket", "s3_bucket_level_public_access_block"): (0, 1)}
+            result = catalog.project_catalogs(negative, [], folder)
+            self.assertEqual({"3.1.4": "fail", "3.1.5": "unknown", "3.2.1": "unknown"},
+                             {row["control"]: row["status"] for row in result["rows"]})
+            self.assertIn("CIS GitHub Benchmark v1.2.0", result["missingCatalogs"])
 
     def test_restore_receipt_requires_verified_balance_cleanup_rto_and_freshness(self):
         now = datetime(2026, 12, 28, tzinfo=timezone.utc)
@@ -367,6 +399,7 @@ class Publication(unittest.TestCase):
                 api = MagicMock(return_value=secret(reviewed=reviewed))
                 with patch.dict(sys.modules, {"boto3": boto3}), patch.object(subject, "secret_api", api), \
                         patch.object(subject, "platform_evidence", return_value={"checks": []}), \
+                        patch.object(subject, "bundled_cis_evidence", return_value={"rows": [], "missingCatalogs": []}), \
                         patch.dict("os.environ", {"REPORT_BUCKET": "bucket"}), contextlib.redirect_stdout(io.StringIO()):
                     self.assertEqual(expected, subject.main())
                 self.assertEqual(2 if runs else 1, api.call_count)  # an old complete scan is still published

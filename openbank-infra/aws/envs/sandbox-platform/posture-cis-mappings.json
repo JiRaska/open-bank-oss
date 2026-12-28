@@ -1,6 +1,6 @@
 [
   {
-    "benchmark": "CIS AWS Foundations v7.0.0",
+    "benchmark": "CIS Amazon Web Services Foundations Benchmark v7.1.0",
     "control": "3.1.4",
     "fullScope": false,
     "targets": [
@@ -19,7 +19,7 @@
     ]
   },
   {
-    "benchmark": "CIS Kubernetes v1.12.0",
+    "benchmark": "CIS Kubernetes Benchmark v1.12.0",
     "control": "5.2.2",
     "fullScope": false,
     "targets": [

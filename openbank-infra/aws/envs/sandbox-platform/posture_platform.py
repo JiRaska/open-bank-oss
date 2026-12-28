@@ -97,6 +97,44 @@ def kafka_ui_acl(document, _now):
     return True
 
 
+def kafka_fleet_acl(document, _now):
+    """Check all discovered Strimzi users for this cluster. No principal or ACL is published."""
+    if document.get("kind") != "KafkaUserList" or document.get("metadata", {}).get("continue"):
+        return None
+    users = document["items"]
+    if not isinstance(users, list) or not users:
+        return None
+    passed = failed = unknown = 0
+    for user in users:
+        metadata = user["metadata"]
+        if metadata.get("labels", {}).get("strimzi.io/cluster") != "openbank-cluster":
+            continue
+        spec = user["spec"]
+        policy = spec.get("authorization") or {}
+        rules = policy.get("acls") or []
+        if policy.get("type") != "simple" or not rules:
+            failed += 1
+            continue
+        if any(isinstance(rule.get("resource"), dict)
+               and rule["resource"].get("name") == "*"
+               and any(operation in {"All", "Write", "Create", "Delete", "Alter", "AlterConfigs"}
+                       for operation in rule["operations"])
+               for rule in rules):
+            failed += 1
+            continue
+        status = user.get("status", {})
+        generation = metadata.get("generation")
+        if type(generation) is not int or status.get("observedGeneration") != generation or not any(
+            item.get("type") == "Ready" and item.get("status") == "True" for item in status.get("conditions", [])
+        ):
+            unknown += 1
+        else:
+            passed += 1
+    if not passed and not failed and not unknown:
+        return None
+    return {"passed": passed, "failed": failed, "unknown": unknown}
+
+
 def cnpg_restore(document, now):
     receipt = json.loads(document["data"]["receipt.json"])
     if not fresh_timestamp(receipt["recorded_at"], now, timedelta(days=100)):
@@ -131,6 +169,7 @@ CHECKS = {
     "keycloak_roles": [("keycloak.live_role_drift", "reconciliation", keycloak_roles)],
     "kafka_acl": [("kafka.ui_acl_policy", "reconciliation", kafka_ui_acl)],
     "openbao_audit": [("openbao.audit_device_inventory", "runtime-audit", openbao_audit)],
+    "kafka_fleet": [("kafka.fleet_acl_policy", "reconciliation", kafka_fleet_acl)],
     "cnpg_restore": [("cnpg.ledger_restore_drill", "restore-drill", cnpg_restore)],
 }
 
@@ -139,7 +178,9 @@ def observe(read, now=None):
     now = now or datetime.now(timezone.utc)
     rows = []
     for target in TARGETS:
-        path = f'{target["prefix"]}/namespaces/{target["namespace"]}/{target["resource"]}/{target["name"]}'
+        path = f'{target["prefix"]}/namespaces/{target["namespace"]}/{target["resource"]}'
+        if target["name"] is not None:
+            path += "/" + target["name"]
         try:
             document = read(path)
         except (URLError, OSError, ValueError):
@@ -149,6 +190,11 @@ def observe(read, now=None):
                 result = evaluate(document, now) if document is not None else None
             except (KeyError, TypeError, ValueError, StopIteration, AttributeError):
                 result = None
-            status = "pass" if result is True else "fail" if result is False else "unknown"
-            rows.append({"check": check, "evidence": evidence, "status": status})
+            row = {"check": check, "evidence": evidence}
+            if isinstance(result, dict):
+                status = "fail" if result["failed"] else "unknown" if result["unknown"] else "pass"
+                row["counts"] = result
+            else:
+                status = "pass" if result is True else "fail" if result is False else "unknown"
+            rows.append(row | {"status": status})
     return {"observedAt": now.isoformat(), "checks": rows}

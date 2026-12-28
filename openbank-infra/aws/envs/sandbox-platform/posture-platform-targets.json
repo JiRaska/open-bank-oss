@@ -6,5 +6,6 @@
   {"id":"keycloak_roles","prefix":"/api/v1","group":"","namespace":"iam","resource":"configmaps","name":"keycloak-realm-drift"},
   {"id":"kafka_acl","prefix":"/apis/kafka.strimzi.io/v1","group":"kafka.strimzi.io","namespace":"messaging","resource":"kafkausers","name":"kafka-ui"},
   {"id":"cnpg_restore","prefix":"/api/v1","group":"","namespace":"sandbox-posture","resource":"configmaps","name":"ledger-restore-evidence"},
-  {"id":"openbao_audit","prefix":"/api/v1","group":"","namespace":"sandbox-posture","resource":"configmaps","name":"openbao-audit-evidence"}
+  {"id":"openbao_audit","prefix":"/api/v1","group":"","namespace":"sandbox-posture","resource":"configmaps","name":"openbao-audit-evidence"},
+  {"id":"kafka_fleet","prefix":"/apis/kafka.strimzi.io/v1","group":"kafka.strimzi.io","namespace":"messaging","resource":"kafkausers","name":null}
 ]

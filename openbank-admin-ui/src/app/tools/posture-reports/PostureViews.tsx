@@ -96,7 +96,10 @@ function PlatformEvidence({ evidence }: { evidence: PostureSnapshot['platformEvi
       <tbody>{evidence.checks.map(row => <tr key={row.check}>
         <th scope="row">{row.check}</th>
         <td>{sources[row.evidence]}</td>
-        <td><EvidenceStatus status={row.status} /></td>
+        <td><EvidenceStatus status={row.status} /> {row.counts && t(
+          `${row.counts.passed} vyhovělo · ${row.counts.failed} nevyhovělo · ${row.counts.unknown} bez důkazu`,
+          `${row.counts.passed} passed · ${row.counts.failed} failed · ${row.counts.unknown} without evidence`,
+        )}</td>
       </tr>)}</tbody>
     </table>
   </section>
@@ -251,13 +254,14 @@ export function PostureMatrix({ matrix, reportSite, snapshot }: { matrix: string
       actions={matrix && <a className="btn btn-secondary btn-sm" href={`${BASE}/matrix/download`}>{t('Stáhnout úplné CIS důkazy (JSON.gz)', 'Download full CIS evidence (JSON.gz)')}</a>} />
     <section className={`card ${styles.panel}`}>
       <h2>{t('CIS důkazy z denního běhu', 'CIS evidence from the daily run')}</h2>
+      {snapshot?.missingCisCatalogs?.length ? <p role="status">{t('Edice nedostupné v obrazu scanneru', 'Editions unavailable in the scanner image')} · {snapshot.missingCisCatalogs.join(', ')}</p> : null}
       {snapshot?.cisEvidence?.length ? <>
         <StaleNotice snapshot={snapshot} />
         <p><When at={snapshot.finished} language={language} /></p>
         <table className="data-table">
-          <thead><tr><th scope="col">CIS</th><th scope="col">{t('Požadavek', 'Control')}</th><th scope="col">{t('Cíle s důkazem', 'Targets with evidence')}</th><th scope="col">{t('Stav', 'Status')}</th></tr></thead>
+          <thead><tr><th scope="col">CIS</th><th scope="col">{t('Požadavek', 'Control')}</th><th scope="col">{t('Rozsah důkazů', 'Evidence coverage')}</th><th scope="col">{t('Stav', 'Status')}</th></tr></thead>
           <tbody>{snapshot.cisEvidence.map(row => <tr key={JSON.stringify([row.benchmark, row.control])}>
-            <td>{row.benchmark}</td><th scope="row">{row.control}</th><td>{row.measured} / {row.expected}</td>
+            <td>{row.benchmark}</td><th scope="row">{row.control}</th><td>{row.expected ? `${row.measured} / ${row.expected} ${row.unit === 'checks' ? t('kontrol', 'checks') : t('cílů', 'targets')}` : t('Bez automatického mapování', 'No automated mapping')}</td>
             <td><EvidenceStatus status={row.status} /></td>
           </tr>)}</tbody>
         </table>

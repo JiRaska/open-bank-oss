@@ -89,17 +89,25 @@ benchmark, control, required scanner checks and target scopes. It may declare `f
 only after review confirms these requirements cover the complete control. Any measured failure
 renders as failed. A clean subset renders as partial. No measured target renders as unknown.
 
-The shipped AWS 7.0.0 control 3.1.4 mapping is deliberately partial. Its Prowler reference is
-[the CIS AWS 7.0 mapping](https://github.com/prowler-cloud/prowler/blob/master/prowler/compliance/aws/cis_7.0_aws.json).
-The daily profile measures the two explicit buckets. The account-level check and fleet-wide bucket
-coverage still need evidence. The 7.0.0 result never changes the reviewed 7.1.0 totals.
+The pinned Prowler image publishes the AWS 7.1.0 benchmark under the filename
+[`cis_7.0_aws.json`](https://github.com/prowler-cloud/prowler/blob/5.55.0/prowler/compliance/aws/cis_7.0_aws.json).
+Control 3.1.4 remains partial. The daily profile measures the two explicit buckets. The
+account-level check and fleet-wide bucket coverage still need evidence.
+
+The daily table reads all requirement IDs and upstream check mappings from the pinned AWS,
+Kubernetes and GitHub catalogs. Missing catalogs are displayed explicitly. Unmeasured and
+unmapped rows remain without evidence. A measured subset can report partial evidence or a
+failure. Passing the entire control requires a reviewed mapping with complete target scope.
+The existing reviewed totals and downloadable evidence still describe the reviewed snapshot.
 
 ## Additional runtime evidence
 
 - Keycloak uses the existing live realm drift result. Both realms must have fresh role and
   assignment evidence. Its original scope excludes human client roles and group membership.
-- Kafka checks the reconciled Kafka UI user against the documented read-only ACL policy. This
-  evidence applies to one Strimzi resource and does not enumerate ACLs directly on brokers.
+- Kafka checks the reconciled Kafka UI user against its read-only ACL policy. A second check
+  lists KafkaUser resources in Messaging for the sandbox cluster, flags wildcard resource writes
+  and reports how many users passed, failed or lack fresh reconciliation. The projector does not
+  read credentials or change ACLs. ACLs created directly on brokers are outside this source.
 - OpenBao checks for enabled audit devices using the dedicated `posture-audit-reader` Kubernetes
   role. Deploy the reviewed `sandbox-openbao` policy and auth role before expecting a result.
   The token expires after 60 seconds and can only read the audit inventory path. The collector

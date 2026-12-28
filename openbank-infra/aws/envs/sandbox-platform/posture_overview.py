@@ -205,7 +205,7 @@ def usable_previous(data):
         return None
 
 
-def refresh(latest, secret, observe_platform=None):
+def refresh(latest, secret, observe_platform=None, project_catalog=None):
     """Return the merge patch for the overview Secret, or None when there is nothing newer."""
     data = secret["data"]
     reviewed = decode(data, REVIEWED_KEY)
@@ -216,6 +216,10 @@ def refresh(latest, secret, observe_platform=None):
     if latest is None or latest[1] <= instant(previous if projected else reviewed):
         return None
     document = project(*latest, reviewed, digest, previous)
+    if project_catalog is not None:
+        catalog = project_catalog(latest[0], document["cisEvidence"])
+        document["cisEvidence"] = catalog["rows"]
+        document["missingCisCatalogs"] = catalog["missingCatalogs"]
     if observe_platform is not None:
         document["platformEvidence"] = observe_platform()
     body = json.dumps(document, ensure_ascii=False).encode()
@@ -251,11 +255,17 @@ def platform_evidence():
     return observe(kubernetes_api)
 
 
+def bundled_cis_evidence(results, scoped):
+    from posture_cis_catalog import installed_catalogs, project_catalogs
+
+    return project_catalogs(results, scoped, installed_catalogs())
+
+
 def main():
     try:
         import boto3
         latest = latest_complete(boto3.client("s3"), os.environ["REPORT_BUCKET"])
-        patch = refresh(latest, secret_api(), platform_evidence)
+        patch = refresh(latest, secret_api(), platform_evidence, bundled_cis_evidence)
         if patch is not None:
             secret_api("PATCH", patch)
     except Exception as error:  # AWS and Kubernetes messages name accounts and resources

@@ -112,12 +112,19 @@ resource "kubectl_manifest" "posture_platform_read_role" {
     apiVersion = "rbac.authorization.k8s.io/v1"
     kind       = "Role"
     metadata   = { name = local.posture_overview_name, namespace = each.key }
-    rules = [for target in each.value : {
-      apiGroups     = [target.group]
-      resources     = [target.resource]
-      resourceNames = [target.name]
-      verbs         = ["get"]
-    }]
+    rules = concat(
+      [for target in each.value : {
+        apiGroups     = [target.group]
+        resources     = [target.resource]
+        resourceNames = [target.name]
+        verbs         = ["get"]
+      } if target.name != null],
+      [for target in each.value : {
+        apiGroups = [target.group]
+        resources = [target.resource]
+        verbs     = ["list"]
+      } if target.name == null],
+    )
   })
   depends_on = [kubectl_manifest.prowler_namespace]
 }
@@ -141,6 +148,7 @@ resource "kubectl_manifest" "posture_overview_script" {
     metadata   = { name = local.posture_overview_name, namespace = local.prowler_namespace }
     data = {
       "posture-cis-mappings.json"     = file("${path.module}/posture-cis-mappings.json")
+      "posture_cis_catalog.py"        = file("${path.module}/posture_cis_catalog.py")
       "posture_platform.py"           = file("${path.module}/posture_platform.py")
       "posture-platform-targets.json" = file("${path.module}/posture-platform-targets.json")
       "posture_overview.py"           = file("${path.module}/posture_overview.py")
