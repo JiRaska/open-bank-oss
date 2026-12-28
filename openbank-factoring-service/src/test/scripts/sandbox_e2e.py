@@ -14,6 +14,8 @@ The settlement scenario requires both accounting APIs and checks all three posti
 FACTORING_VERIFY_ONLY=1 reads only factoring. FACTORING_VERIFY_ONLY=accounting rechecks all
 three services using the saved allocationId and the original synthetic fixture configuration.
 FACTORING_VERIFY_ONLY=funding checks the initial advance against a bank review file before collection.
+Use an independently approved OPENBANK_FACTORING_LEDGER_RESERVE_PAYABLE separate from customer deposits.
+See #20341. A balanced customer control leg without a customer must fail verification.
 All verification modes reject writes. A legacy state file without allocationId supports factoring-only verification.
 The ordinary transaction read API does not expose record-only producer or journal provenance. Those
 columns and duplicates under unrelated identities still require isolated database reconciliation.
@@ -124,6 +126,7 @@ def remote_get(base, path, token_name="MACHINE_TOKEN"):
 def remote_configuration():
     names = ("LEDGER_URL", "TRANSACTION_URL", "MACHINE_TOKEN", "OPENBANK_FACTORING_LEDGER_RECEIVABLE",
              "OPENBANK_FACTORING_LEDGER_FEE_INCOME", "OPENBANK_FACTORING_LEDGER_DEPOSIT_CONTROL",
+             "OPENBANK_FACTORING_LEDGER_RESERVE_PAYABLE",
              "OPENBANK_FACTORING_LEDGER_SELLER_ACCOUNT", "OPENBANK_FACTORING_LEDGER_DEBTOR_ACCOUNT")
     missing = [name for name in names if not os.environ.get(name, "").strip()]
     if missing:
@@ -136,6 +139,8 @@ def remote_configuration():
         config[name] = str(value)
     if config["OPENBANK_FACTORING_LEDGER_SELLER_ACCOUNT"] == config["OPENBANK_FACTORING_LEDGER_DEBTOR_ACCOUNT"]:
         raise ValueError("The seller and debtor fixture accounts must differ")
+    if len({config[name] for name in names[3:7]}) != 4:
+        raise ValueError("Factoring GL accounts must be distinct")
     return config
 
 
@@ -219,7 +224,7 @@ def verify_funding(config, funding, face, advance, fee, release):
         (receivable_gl, "DEBIT", face, None),
         (deposit_gl, "CREDIT", advance, seller),
         (fee_gl, "CREDIT", fee, None),
-        (deposit_gl, "CREDIT", release, None),
+        (config["OPENBANK_FACTORING_LEDGER_RESERVE_PAYABLE"], "CREDIT", release, None),
     ]
     # The posting factory omits zero fee and zero reserve legs.
     verify_posting(config, "funding", funding["id"], funding["fundingJournalId"], funding["fundingRecordOnlyId"],
@@ -238,7 +243,7 @@ def verify_remote_accounting(config, funding, allocation, release):
         (receivable_gl, "CREDIT", Decimal("100000"), None),
     ], "DEBIT", "100000", debtor)
     verify_posting(config, "reserve_release", funding["id"], release["journal"], release["recordOnly"], [
-        (deposit_gl, "DEBIT", Decimal("19000"), None),
+        (config["OPENBANK_FACTORING_LEDGER_RESERVE_PAYABLE"], "DEBIT", Decimal("19000"), None),
         (deposit_gl, "CREDIT", Decimal("19000"), seller),
     ], "CREDIT", "19000", seller)
 

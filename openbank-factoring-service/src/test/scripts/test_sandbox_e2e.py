@@ -24,7 +24,7 @@ CONFIG = {
     "TRANSACTION_URL": "http://127.0.0.1:18102",
     "MACHINE_TOKEN": "local.machine.token",
     **{f"OPENBANK_FACTORING_LEDGER_{name}": str(uuid.UUID(int=index)) for index, name in enumerate(
-        ("RECEIVABLE", "FEE_INCOME", "DEPOSIT_CONTROL", "SELLER_ACCOUNT", "DEBTOR_ACCOUNT"), 1)},
+        ("RECEIVABLE", "FEE_INCOME", "DEPOSIT_CONTROL", "SELLER_ACCOUNT", "DEBTOR_ACCOUNT", "RESERVE_PAYABLE"), 1)},
 }
 RECEIVABLE = str(uuid.UUID(int=10))
 ALLOCATION = str(uuid.UUID(int=11))
@@ -51,14 +51,14 @@ def fixture(kind, aggregate_id, lines, side, amount, pocket):
 
 
 def scenario():
-    receivable, fee, deposit, seller, debtor = (CONFIG[f"OPENBANK_FACTORING_LEDGER_{name}"] for name in
-                                               ("RECEIVABLE", "FEE_INCOME", "DEPOSIT_CONTROL", "SELLER_ACCOUNT", "DEBTOR_ACCOUNT"))
+    receivable, fee, deposit, seller, debtor, payable = (CONFIG[f"OPENBANK_FACTORING_LEDGER_{name}"] for name in
+                                               ("RECEIVABLE", "FEE_INCOME", "DEPOSIT_CONTROL", "SELLER_ACCOUNT", "DEBTOR_ACCOUNT", "RESERVE_PAYABLE"))
     funding = fixture("funding", RECEIVABLE, [(receivable, "DEBIT", "100000.00", None),
         (deposit, "CREDIT", "80000.00", seller), (fee, "CREDIT", "1000.00", None),
-        (deposit, "CREDIT", "19000.00", None)], "CREDIT", "80000.00", seller)
+        (payable, "CREDIT", "19000.00", None)], "CREDIT", "80000.00", seller)
     collection = fixture("collection", ALLOCATION, [(deposit, "DEBIT", "100000.00", debtor),
         (receivable, "CREDIT", "100000.00", None)], "DEBIT", "100000.00", debtor)
-    reserve = fixture("reserve_release", RECEIVABLE, [(deposit, "DEBIT", "19000.00", None),
+    reserve = fixture("reserve_release", RECEIVABLE, [(payable, "DEBIT", "19000.00", None),
         (deposit, "CREDIT", "19000.00", seller)], "CREDIT", "19000.00", seller)
     return funding, collection, reserve
 
@@ -196,6 +196,23 @@ class SandboxEvidenceTest(unittest.TestCase):
     def test_all_three_postings_and_projections_are_read(self):
         self.assertEqual(self.verify().call_count, 9)
 
+    def test_control_without_a_customer_fails_even_when_the_entry_balances(self):
+        for index in (0, 2):
+            with self.subTest(posting=index):
+                journal = self.postings[index][0]
+                line = next(row for row in journal["lines"] if row["glAccountId"] == CONFIG["OPENBANK_FACTORING_LEDGER_RESERVE_PAYABLE"])
+                line["glAccountId"] = CONFIG["OPENBANK_FACTORING_LEDGER_DEPOSIT_CONTROL"]
+                with self.assertRaisesRegex(AssertionError, "journal lines differ"):
+                    self.verify()
+                line["glAccountId"] = CONFIG["OPENBANK_FACTORING_LEDGER_RESERVE_PAYABLE"]
+
+    def test_reserve_must_have_a_distinct_account_before_initial_command(self):
+        env = {**CONFIG, "OPENBANK_FACTORING_LEDGER_RESERVE_PAYABLE": CONFIG["OPENBANK_FACTORING_LEDGER_DEPOSIT_CONTROL"]}
+        with patch.dict(os.environ, env, clear=True), patch.object(e2e.OPENER, "open") as network:
+            with self.assertRaisesRegex(ValueError, "GL accounts"):
+                e2e.main()
+            network.assert_not_called()
+
     def test_duplicate_journal_rejected(self):
         journal, transaction = self.postings[0]
         duplicate = {**journal, "id": str(uuid.uuid4())}
@@ -260,6 +277,22 @@ class SandboxEvidenceTest(unittest.TestCase):
         self.assertEqual([call.args[0] for call in bank.call_args_list], ["GET", "GET", "GET"])
         self.assertEqual(remote.call_count, 3)
         return json.loads(output.getvalue())
+
+    def test_holdback_on_control_cannot_prove_the_advance(self):
+        state, invoice, events = self.advance_case()
+        charge = self.postings[0][0]["lines"][-1]
+        charge["glAccountId"] = CONFIG["OPENBANK_FACTORING_LEDGER_DEPOSIT_CONTROL"]
+        with self.assertRaisesRegex(AssertionError, "funding journal lines differ"):
+            self.read_advance(state, invoice, events)
+
+    def test_approved_read_requires_a_separate_reserve_liability(self):
+        for other in ("RECEIVABLE", "DEPOSIT_CONTROL", "FEE_INCOME"):
+            with self.subTest(other=other):
+                config = {**CONFIG, "OPENBANK_FACTORING_LEDGER_RESERVE_PAYABLE": CONFIG["OPENBANK_FACTORING_LEDGER_" + other]}
+                with patch.dict(os.environ, config, clear=True), patch.object(e2e.OPENER, "open") as network:
+                    with self.assertRaisesRegex(ValueError, "GL accounts"):
+                        e2e.read_configuration()
+                    network.assert_not_called()
 
     def test_synthetic_customer_advance_reconciles_before_collection(self):
         proof = self.read_advance(*self.advance_case())
