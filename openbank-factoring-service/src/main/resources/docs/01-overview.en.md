@@ -30,6 +30,14 @@ capacity. Only submitted, verified or approved invoices awaiting funding qualify
 an illustration. The estimate leaves the shared debtor limit untouched. The seller
 receives the reserve only after the debtor pays in full.
 
+## Reserve posting prerequisites
+
+The retained purchase price is a liability to the seller. Before enabling accounting, verify that
+the reserve payable is a separate, approved CZK liability account. The worker checks for four
+distinct nonzero ledger account identifiers when it builds a journal. That check cannot establish
+the accounting classification. An operation can already be queued when the check fails. Stop
+dispatch and reconcile pending and failed operations before retrying with the original keys.
+
 ## Not included
 
 Payments, bank statements, sanctions and company checks, and reading invoices with AI. The AI endpoint always abstains.

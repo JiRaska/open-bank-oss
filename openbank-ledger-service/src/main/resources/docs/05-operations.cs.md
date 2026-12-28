@@ -165,8 +165,13 @@ endpoint neobsluhuje, takže požadavek workeru selže před zaúčtováním.
 
 Zápisy ověřeného klienta `openbank-factoring` jsou přijaty, jen když jsou označené jako syntetické
 a každý řádek se `subAccountId` odpovídá dvojici v `openbank.ledger.factoring-bindings`
-(`CREDIT:<prodávající>,DEBIT:<dlužník>`). Řádky hlavní knihy, které `subAccountId` nemají, se
-nekontrolují. Ostatních volajících se to netýká. V obou následujících případech se nic nezaúčtuje:
+(`CREDIT:<prodávající>,DEBIT:<dlužník>`). Kontrola vazeb se vztahuje na řádky zákazníků.
+U nového zápisu factoringu musí mít každý řádek na kontrolním účtu vkladů podúčet zákazníka.
+Platí to pro vyhrazený endpoint, rezervované klíče i ověřeného klienta factoringu. Shodné opakování
+vrátí uložený zápis bez dalšího zaúčtování. Při chybě zkontrolujte účet dodavatele nebo odběratele
+a přiřazení závazku z rezervy. Před nasazením vypořádejte nevyřízené požadavky starších verzí.
+
+V obou následujících případech se nic nezaúčtuje:
 
 - **503, lze opakovat:** nastavení chybí, je prázdné nebo chybné. Hledejte při startu podu ERROR
   s názvem `openbank.ledger.factoring-bindings`; vypíše chybné položky a jediná z nich zastaví všechny

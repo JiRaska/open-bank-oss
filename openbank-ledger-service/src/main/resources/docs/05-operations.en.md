@@ -175,8 +175,14 @@ before booking.
 
 Journals of the verified `openbank-factoring` client are accepted only when they are marked synthetic
 and every line with a `subAccountId` matches a pair in `openbank.ledger.factoring-bindings`
-(`CREDIT:<seller>,DEBIT:<debtor>`). General ledger lines, which have no `subAccountId`, are not
-checked. No other caller is affected. Nothing is posted in either of these cases:
+(`CREDIT:<seller>,DEBIT:<debtor>`). The binding check applies to customer lines.
+Before accepting a new factoring journal, the ledger also requires a customer sub-account
+on every deposit-control line. This applies to the dedicated route, reserved keys and the
+authenticated factoring client. A matching replay returns the stored journal without posting
+again. If a new journal fails this check, verify the seller or debtor account and the reserve
+liability mapping before retrying. Reconcile outstanding requests from older workers before rollout.
+
+Nothing is posted in either of these cases:
 
 - **503, retryable:** the setting is missing, blank or malformed. Look for an ERROR naming
   `openbank.ledger.factoring-bindings` at pod start; it lists the malformed entries, and one of them
