@@ -19,7 +19,6 @@ import io.restassured.RestAssured
 import io.restassured.RestAssured.given
 import io.restassured.path.json.JsonPath
 import jakarta.inject.Inject
-import javax.sql.DataSource
 import org.hamcrest.CoreMatchers.equalTo
 import org.hamcrest.CoreMatchers.hasItem
 import org.hamcrest.CoreMatchers.hasItems
@@ -30,11 +29,12 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import java.math.BigDecimal
 import org.mockito.Mockito
+import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
+import javax.sql.DataSource
 import kotlin.math.absoluteValue
 
 /** The database is shared with the other tests, so totals are compared as a difference. */
@@ -55,6 +55,7 @@ class FactoringOverviewApiTest {
     lateinit var dataSource: DataSource
 
     private lateinit var facility: Facility
+
     @InjectMock
     lateinit var companies: VerifiedCompanyDirectory
 
@@ -184,23 +185,7 @@ class FactoringOverviewApiTest {
         val attested = VerifiedCompany(party, UUID.randomUUID(), ico, Instant.now(), 1)
         Mockito.`when`(companies.resolve(party)).thenReturn(attested)
         val funded = funded("360", LocalDate.parse("2027-01-31"))
-        val other = service.createFacility(
-            party.toString(),
-            Money.czk("500000"),
-            BigDecimal("0.8"),
-            BigDecimal("0.01"),
-            "other-$seed",
-            "alice",
-        )
-        val second = service.submitReceivable(
-            other.id,
-            ico,
-            "second-$seed",
-            Money.czk("250"),
-            LocalDate.parse("2027-01-31"),
-            "other-invoice-$seed",
-            "alice",
-        )
+        val second = submitUnderUnverifiedFacility(party)
         // Even a seller label equal to the party UUID provides no attestation.
         val before = given().get("/companies/$party").then().statusCode(200).extract().jsonPath()
         assertEquals(party.toString(), before.getString("partyId"))
@@ -244,7 +229,10 @@ class FactoringOverviewApiTest {
             .body("items.receivable.id", equalTo(listOf(funded.id)))
         given().queryParam("debtorIco", ico).get("/receivables").then().statusCode(200)
             .body("items.receivable.id", hasItems(funded.id, second.id))
-        given().queryParam("debtorIco", ico).queryParam("facilityId", facility.id).get("/receivables").then().statusCode(400)
+        given().queryParam(
+            "debtorIco",
+            ico,
+        ).queryParam("facilityId", facility.id).get("/receivables").then().statusCode(400)
     }
 
     @Test
@@ -256,7 +244,15 @@ class FactoringOverviewApiTest {
 
     @Test
     fun `invalid filters are refused as bad input`() {
-        listOf("status=NOPE", "facilityId=invalid", "debtorIco=123", "limit=0", "limit=101", "offset=-1", "search=${"x".repeat(65)}").forEach {
+        listOf(
+            "status=NOPE",
+            "facilityId=invalid",
+            "debtorIco=123",
+            "limit=0",
+            "limit=101",
+            "offset=-1",
+            "search=${"x".repeat(65)}",
+        ).forEach {
             given().get("/receivables?$it").then().statusCode(400)
         }
     }
@@ -267,6 +263,26 @@ class FactoringOverviewApiTest {
         listOf("/overview", "/receivables", "/facilities", "/debtor-limits", "/receipts").forEach {
             given().get(it).then().statusCode(403)
         }
+    }
+
+    private fun submitUnderUnverifiedFacility(party: UUID): Receivable {
+        val other = service.createFacility(
+            party.toString(),
+            Money.czk("500000"),
+            BigDecimal("0.8"),
+            BigDecimal("0.01"),
+            "other-$seed",
+            "alice",
+        )
+        return service.submitReceivable(
+            other.id,
+            ico,
+            "second-$seed",
+            Money.czk("250"),
+            LocalDate.parse("2027-01-31"),
+            "other-invoice-$seed",
+            "alice",
+        )
     }
 
     private fun attestFacility(attested: VerifiedCompany) {

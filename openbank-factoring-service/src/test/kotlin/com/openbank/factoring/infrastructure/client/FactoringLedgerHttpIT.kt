@@ -59,6 +59,8 @@ class FactoringLedgerHttpIT {
 
     class Profile : QuarkusTestProfile {
         override fun getConfigOverrides() = mapOf(
+            // LedgerStub serves the token and journal endpoints. Keep the real OIDC client and filter active.
+            "quarkus.keycloak.devservices.enabled" to "false",
             "quarkus.oidc-client.enabled" to "true",
             "quarkus.oidc-client.m2m.discovery-enabled" to "false",
             "quarkus.oidc-client.m2m.token-path" to "/token",

@@ -76,7 +76,13 @@ class DebtorLimitReviewResource @Inject constructor(
     ): LimitReviewResponse {
         val checker = staff()
         if (!checker.strongAuth) throw ForbiddenException()
-        return reviews.decide(id.toString(), request.decision, request.reason, requiredKey(key), checker).response(checker)
+        return reviews.decide(
+            id.toString(),
+            request.decision,
+            request.reason,
+            requiredKey(key),
+            checker,
+        ).response(checker)
     }
 
     private fun staff(): StaffIdentity {
@@ -102,8 +108,11 @@ class DebtorLimitReviewResource @Inject constructor(
             proposedAt,
             expiresAt,
             status,
-            permitted && actor.strongAuth && status == DebtorLimitReviewStatus.PENDING &&
-                actor.person != proposal.proposerPersonId && actor.account != proposedBy,
+            permitted &&
+                actor.strongAuth &&
+                status == DebtorLimitReviewStatus.PENDING &&
+                actor.person != proposal.proposerPersonId &&
+                actor.account != proposedBy,
         )
     }
 

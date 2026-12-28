@@ -31,7 +31,9 @@ class KybFactoringIdentityDirectoryTest {
 
     @Test
     fun `wrong entity missing body denied access and outages all block the projection`() {
-        assertThrows<ServiceUnavailableException> { directory { verified.copy(partyId = UUID.randomUUID()) }.resolve(id) }
+        assertThrows<ServiceUnavailableException> {
+            directory { verified.copy(partyId = UUID.randomUUID()) }.resolve(id)
+        }
         assertThrows<ServiceUnavailableException> { directory { null }.resolve(id) }
         assertThrows<ServiceUnavailableException> { directory { throw ForbiddenException() }.resolve(id) }
         assertThrows<ServiceUnavailableException> { directory { error("Offline") }.resolve(id) }

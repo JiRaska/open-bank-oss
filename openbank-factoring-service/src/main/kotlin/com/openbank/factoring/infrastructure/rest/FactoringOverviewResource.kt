@@ -80,7 +80,9 @@ class FactoringOverviewResource @Inject constructor(
         val result = CompanyFactoringResponse(
             partyId.toString(),
             company.facility?.let { CompanyFacility(it.facility.id, it.facility.creditLimit.text(), it.used.text()) },
-            company.debtor?.let { DebtorUsageResponse(it.limit.debtorIco, it.limit.creditLimit.text(), it.used.text()) },
+            company.debtor?.let {
+                DebtorUsageResponse(it.limit.debtorIco, it.limit.creditLimit.text(), it.used.text())
+            },
         )
         return privateView(result)
     }
@@ -174,7 +176,11 @@ data class FacilityUsageResponse(
 data class CompanyFacility(val id: String, val creditLimit: String, val used: String)
 
 @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS)
-data class CompanyFactoringResponse(val partyId: String, val facility: CompanyFacility?, val debtor: DebtorUsageResponse?)
+data class CompanyFactoringResponse(
+    val partyId: String,
+    val facility: CompanyFacility?,
+    val debtor: DebtorUsageResponse?,
+)
 
 data class DebtorUsageResponse(val debtorIco: String, val creditLimit: String, val used: String)
 data class ReceiptUsageResponse(

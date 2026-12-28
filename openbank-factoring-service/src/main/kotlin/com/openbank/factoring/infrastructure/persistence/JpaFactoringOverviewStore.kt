@@ -2,8 +2,8 @@
 package com.openbank.factoring.infrastructure.persistence
 
 import com.openbank.factoring.application.port.out.AccountingWatch
-import com.openbank.factoring.application.port.out.CountedAmount
 import com.openbank.factoring.application.port.out.CompanyUsage
+import com.openbank.factoring.application.port.out.CountedAmount
 import com.openbank.factoring.application.port.out.DebtorUsage
 import com.openbank.factoring.application.port.out.FacilityUsage
 import com.openbank.factoring.application.port.out.FactoringOverviewStore
@@ -150,7 +150,8 @@ class JpaFactoringOverviewStore @Inject constructor(
     }
 
     private fun FactoringPartyLinkEntity.matchesEvidence(company: VerifiedCompany): Boolean =
-        partyId == company.partyId && evidenceId == company.evidenceId &&
+        partyId == company.partyId &&
+            evidenceId == company.evidenceId &&
             (debtorIco == null || debtorIco == company.debtorIco)
 
     override fun facilities(page: PageRequest): List<FacilityUsage> {

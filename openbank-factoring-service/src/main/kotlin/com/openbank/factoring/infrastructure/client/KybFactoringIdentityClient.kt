@@ -8,13 +8,13 @@ import io.quarkus.oidc.client.filter.OidcClientFilter
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import jakarta.ws.rs.GET
-import jakarta.ws.rs.ProcessingException
-import jakarta.ws.rs.WebApplicationException
 import jakarta.ws.rs.NotFoundException
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
+import jakarta.ws.rs.ProcessingException
 import jakarta.ws.rs.Produces
 import jakarta.ws.rs.ServiceUnavailableException
+import jakarta.ws.rs.WebApplicationException
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.rest.client.annotation.RegisterProvider
@@ -34,9 +34,8 @@ interface KybFactoringIdentityClient {
 }
 
 @ApplicationScoped
-class KybFactoringIdentityDirectory @Inject constructor(
-    @RestClient private val client: KybFactoringIdentityClient,
-) : VerifiedCompanyDirectory {
+class KybFactoringIdentityDirectory @Inject constructor(@RestClient private val client: KybFactoringIdentityClient) :
+    VerifiedCompanyDirectory {
     override fun resolve(partyId: UUID): VerifiedCompany? = try {
         val link = checkNotNull(client.current(partyId))
         check(link.partyId == partyId)
