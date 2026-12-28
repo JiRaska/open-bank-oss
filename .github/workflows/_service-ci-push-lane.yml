@@ -17,6 +17,7 @@ jobs:
       contents: read
       actions: read
     env:
+      pact_do_not_track: 'true'
       GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8
       LANG: C.UTF-8
       LC_ALL: C.UTF-8
@@ -226,6 +227,7 @@ jobs:
       contents: read
       id-token: write
     env:
+      pact_do_not_track: 'true'
       EXPECTED_CONSUMER_SOURCE: ${{ inputs.ref || github.sha }}
       PACT_BROKER_URL: ${{ vars.PACT_BROKER_URL }}
       PACT_BROKER_USERNAME: ${{ vars.PACT_BROKER_USERNAME }}
