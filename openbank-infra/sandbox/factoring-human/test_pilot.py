@@ -290,6 +290,95 @@ class IsolatedPilot(unittest.TestCase):
         )
         self.client.request.assert_not_called()
 
+    def test_own_personal_phone_enrollment_uses_authoritative_customer_edge(self):
+        from io import BytesIO
+
+        from edge import PilotEdge
+
+        self.personal_only()
+        self.enroll()
+        settings = self.config | {"deviceOnly": True}
+        identity = Mock(issuer=settings["issuer"], dedicated_installation=True)
+        identity.customer.return_value = SimpleNamespace(
+            issuer=settings["issuer"],
+            client=IOS,
+            audiences={EDGE},
+            subject=self.subject,
+            party=self.person,
+            scopes=set(settings["scopes"]),
+            roles={"ROLE_CUSTOMER"},
+            delegated=False,
+        )
+        bank = Mock(installation=settings["issuer"], dedicated_installation=True)
+        bank.authorize.return_value = True
+        import base64
+
+        principal = identity.customer.return_value
+        gateway = PilotEdge(settings, self.db, identity, bank)
+        route = f"/customer/v1/sca/parties/{self.person}/devices"
+        spki = base64.b64encode(bytes(range(91))).decode("ascii")
+        dto = {"algorithm": "ES256", "credentialId": spki, "publicKey": spki}
+        raw = json.dumps(dto).encode()
+
+        def post(data=raw, **changes):
+            env = {
+                "wsgi.url_scheme": "https",
+                "HTTP_HOST": settings["baseUrl"][8:],
+                "REQUEST_METHOD": "POST",
+                "PATH_INFO": route,
+                "CONTENT_LENGTH": str(len(data)),
+                "CONTENT_TYPE": "application/json",
+                "wsgi.input": BytesIO(data),
+            }
+            sent = Mock()
+            self.assertEqual(gateway(env | changes, sent), [b""])
+            self.assertIn(
+                ("Cache-Control", "private, no-store"), sent.call_args.args[1]
+            )
+            return sent.call_args.args[0][:3]
+
+        self.assertEqual(
+            post(PATH_INFO=route.replace(self.person, self.subject)), "403"
+        )
+        self.assertEqual(post(HTTP_X_ACTING_FOR=self.subject), "400")
+        self.assertEqual(post(QUERY_STRING="x=1"), "400")
+        self.assertEqual(post(CONTENT_LENGTH="1025"), "400")
+        self.assertEqual(post(CONTENT_TYPE="text/plain"), "400")
+        self.assertEqual(post(HTTP_TRANSFER_ENCODING="chunked"), "400")
+        self.assertEqual(post(PATH_INFO=route + "/decisions"), "404")
+        self.assertEqual(post(REQUEST_METHOD="GET"), "405")
+        for bad in (
+            raw[:-1],
+            raw[:-1] + b',"algorithm":"ES256"}',
+            json.dumps(dto | {"partyId": self.person}).encode(),
+            json.dumps(dto | {"publicKey": "other"}).encode(),
+            json.dumps(dto | {"algorithm": "RS256"}).encode(),
+        ):
+            self.assertEqual(post(bad), "400")
+        principal.scopes.remove("sca:enroll-device")
+        self.assertEqual(post(), "403")
+        principal.scopes.add("sca:enroll-device")
+        principal.subject = str(uuid.uuid4())
+        self.assertEqual(post(), "403")
+        principal.subject = self.subject
+        bank.authorize.return_value = False
+        self.assertEqual(post(), "403")
+        bank.enroll.assert_not_called()
+        bank.authorize.return_value = True
+        bank.enroll.side_effect = [201, 200, 409, TimeoutError()]
+        for expected in ["201", "200", "409", "503"]:
+            self.assertEqual(post(), expected)
+            bank.authorize.assert_called_with(
+                principal, "customer.sca.enroll", self.person
+            )
+            bank.enroll.assert_called_with(principal, self.person, dto)
+        self.assertEqual(bank.enroll.call_count, 4)
+        bank.devices.assert_not_called()
+        with self.db:
+            self.db.execute("UPDATE invitations SET state='CANCELLED'")
+        self.assertEqual(post(), "403")
+        self.assertEqual(bank.enroll.call_count, 4)
+
     def test_device_only_gateway_cannot_use_company_representation(self):
         from edge import ROOT, PilotEdge
 

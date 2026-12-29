@@ -75,16 +75,24 @@ clock describes elapsed age in this pilot. It does not impose policy on a shared
    from the login key. Check server registration time and revocation when issuing the challenge.
 4. Bind PilotEdge to the deployment's verified OIDC and bank authorization ports. Fail startup if
    missing. No claim data from HTTP headers is a trusted principal. Reject duplicate headers at
-   ingress. Mount only the two GET paths below and remove any route between environments.
+   ingress. Mount only the approved routes below and remove any route between environments.
    Pin the separate issuer, customer authorization party, iOS client and bank audience. Source
    device binding, company and verified current authority from separate bank services.
    Existing customer routes need separate reviewed connectivity to lab upstreams.
-5. Check GET /customer/v1/pilot/status with X-Pilot-Device-SHA256 over enrolled SPKI DER and
+5. In device-only mode, connect bank.enroll(principal, party, body) only to the
+   isolated customer edge POST /customer/v1/sca/parties/{partyId}/devices. It must
+   retain the verified caller, apply customer.sca.enroll and downstream device.enroll,
+   check ownership, validate the actual public key and audit the result. Return only the
+   upstream integer HTTP status. No redirects, retries, direct device inserts or local
+   age records. Keep list access internal and scoped to the same person. Enrollment
+   requires the confirmed invitation, the enrollment scope and a fresh bank decision.
+   Test the registration followed by status against the dedicated SCA before activation.
+6. Check GET /customer/v1/pilot/status with X-Pilot-Device-SHA256 over enrolled SPKI DER and
    GET /customer/v1/pilot/permissions with X-Acting-For for one company. Check expiry, device
    change, revocation and an unavailable delegation service before handing over a device.
    Status does not grant signing. Issue, submission and recovery require separate fresh bank
    decisions for each case. The profile read and device enrollment scopes do not include SCA decisions.
-6. Independent staff simulation and a training book live exclusively in test_training.py in
+7. Independent staff simulation and a training book live exclusively in test_training.py in
    memory. Exclude test files from images. These tests produce no staff rights, approval
    receipts, bank journals or payment orders. Pending KYB does not permit real operation.
    The user's only role after enrollment is the customer role.
