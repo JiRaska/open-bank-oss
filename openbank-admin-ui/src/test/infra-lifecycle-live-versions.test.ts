@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { ROLES } from '@/lib/auth/roles'
 
 const liveSnapshot = vi.hoisted(() => {
   const observedAt = new Date().toISOString()
@@ -18,11 +19,17 @@ const liveSnapshot = vi.hoisted(() => {
   }
 })
 
+const auth = vi.hoisted(() => vi.fn())
+vi.mock('@/auth', () => ({ auth }))
 vi.mock('@/lib/discovery', () => ({ inCluster: () => true }))
 vi.mock('@/lib/live-platform-versions', () => ({
   IMAGE_SAMPLE_MAX_AGE_MS: 5 * 60_000,
   getLiveSnapshot: vi.fn(async () => liveSnapshot),
 }))
+
+beforeEach(() => {
+  auth.mockResolvedValue({ user: { roles: [ROLES.ADMIN] } })
+})
 
 afterEach(() => {
   liveSnapshot.components.valkey = [

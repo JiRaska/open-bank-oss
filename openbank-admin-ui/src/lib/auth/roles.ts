@@ -557,13 +557,15 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ['security:view', [
     '/security', '/api/security', '/system/inventory', '/api/sbom',
     '/docs/cluster', '/api/cluster/topology', '/docs/zero-trust', '/docs/threat-models',
+    // Control-tower joins authored controls with build-derived security posture.
+    '/docs/control-tower',
   ]],
   ['keys:view', ['/security/keys', '/api/security/keys']],
   ['vulns:detail', ['/security/vulnerabilities', '/api/security/vulns/findings', '/api/security/vulns/notes']],
   ['system:view', [
     '/api/platform-versions', '/api/finops', '/api/test-intelligence',
     '/devops', '/finops', '/iaops', '/infrastructure', '/observability', '/temporal',
-    '/system',
+    '/system', '/api/prometheus', '/api/infra/lifecycle',
   ]],
   ['notifications:view', ['/notifications']],
   ['agent:view', ['/system/agent']],
@@ -595,6 +597,14 @@ export function permissionForPath(pathname: string): Permission | readonly Permi
 
 /** True when the route guard admits at least one of the route's required permissions. */
 export function pathAllowedByRoles(pathname: string, roles: string[]): boolean {
+  // Demo keeps general system telemetry, but PromQL and the observability console
+  // can read security KPI series that /api/security/kpis denies.
+  if (roles.includes(ROLES.DEMO) && (
+    pathname === '/observability' || pathname.startsWith('/observability/')
+    || pathname === '/api/prometheus' || pathname.startsWith('/api/prometheus/')
+  )) {
+    return false
+  }
   const permission = permissionForPath(pathname)
   if (!permission) return true
   const required = Array.isArray(permission) ? permission : [permission]
