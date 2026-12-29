@@ -164,11 +164,7 @@ class PartyErasureIT {
 
     private fun held(partyId: UUID): List<Long> = HELD.map { probe.count(it, partyId) }
 
-    private fun seed(
-        partyId: UUID,
-        account: UUID = UUID.randomUUID(),
-        transaction: UUID = UUID.randomUUID(),
-    ): UUID {
+    private fun seed(partyId: UUID, account: UUID = UUID.randomUUID(), transaction: UUID = UUID.randomUUID()): UUID {
         val dispute = UUID.randomUUID()
         probe.update(
             "INSERT INTO disputes (id, reference, transaction_id, account_id, party_id, dispute_type, amount, " +
