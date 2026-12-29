@@ -13,11 +13,15 @@ enum class PaymentLimitSettlement { CONFIRM, RELEASE }
 
 /** A reservation is keyed by the payment ID across all retries. Only a proven refusal frees the amount. */
 interface PaymentLimitPort {
+    val enabled: Boolean
+
     fun reserve(payment: SepaPayment): Uni<PaymentLimitAnswer>
 
     fun settle(payment: SepaPayment, settlement: PaymentLimitSettlement): Uni<Void>
 
     object Disabled : PaymentLimitPort {
+        override val enabled: Boolean = false
+
         override fun reserve(payment: SepaPayment): Uni<PaymentLimitAnswer> =
             Uni.createFrom().item(PaymentLimitAnswer.BYPASSED)
 

@@ -226,6 +226,9 @@ open class SepaPaymentActivitiesImpl @Inject constructor(
     override fun submitToScheme(paymentId: UUID): SepaPaymentStatus = runOnVertxContext {
         val payment = paymentRepository.findById(paymentId)
             ?: error("Payment $paymentId not found during scheme-submission activity")
+        if (payment.status != SepaPaymentStatus.VALIDATED && paymentLimits.enabled) {
+            retryRecordedLimitSettlement(payment)
+        }
         // #13623 re-drive: an ACCEPTED payment whose booking never proved stays PROCESSING with an open
         // booking clock, and nothing else ever calls settlement for it again. Re-entering here (an
         // operator Temporal reset to just before this activity) settles it under the SAME
@@ -251,6 +254,23 @@ open class SepaPaymentActivitiesImpl @Inject constructor(
         }
         if (!schemeSubmissionEnabled) return@runOnVertxContext payment.status
         submitOnce(payment)
+    }
+
+    /**
+     * A worker may stop after storing the outcome but before the account call.
+     * Replay only a durable scheme answer under the original payment id. A
+     * booking failure after acceptance can also be REJECTED, so status alone
+     * must never release the limit. Neither the dispatch nor its claim changes.
+     */
+    private suspend fun retryRecordedLimitSettlement(payment: SepaPayment) {
+        val dispatch = schemeDispatch.find(payment.id) ?: return
+        if (!dispatch.tracked || dispatch.claimedAt == null) return
+        val settlement = when (dispatch.verdict) {
+            SchemeVerdict.ACCEPTED -> PaymentLimitSettlement.CONFIRM
+            SchemeVerdict.REJECTED -> PaymentLimitSettlement.RELEASE
+            null -> return
+        }
+        paymentLimits.settle(payment, settlement).awaitSuspending()
     }
 
     /**

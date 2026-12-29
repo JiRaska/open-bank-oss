@@ -29,10 +29,12 @@ import com.openbank.sepa.application.port.out.SepaPaymentOutboxMessage
 import com.openbank.sepa.application.port.out.SepaPaymentRepository
 import com.openbank.sepa.application.port.out.SettlementOutcome
 import com.openbank.sepa.application.port.out.SettlementPort
+import com.openbank.sepa.domain.model.SchemeVerdict
 import com.openbank.sepa.domain.model.SepaPayment
 import com.openbank.sepa.domain.model.SepaPaymentStatus
 import com.openbank.sepa.domain.model.SepaPaymentType
 import com.openbank.sepa.domain.model.SepaRejectReason
+import com.openbank.sepa.domain.model.SepaSchemeDispatch
 import io.mockk.CapturingSlot
 import io.mockk.coEvery
 import io.mockk.coJustRun
@@ -64,6 +66,7 @@ class SepaPaymentActivitiesImplTest {
     private lateinit var settlementPort: SettlementPort
     private lateinit var metrics: DomainMetrics
     private val paymentLimits = mockk<PaymentLimitPort>()
+    private lateinit var dispatch: InMemorySchemeDispatch
     private lateinit var activities: SepaPaymentActivitiesImpl
 
     private val clock = Clock.systemUTC()
@@ -100,6 +103,8 @@ class SepaPaymentActivitiesImplTest {
         schemeGatewayPort = mockk()
         settlementPort = mockk()
         metrics = mockk(relaxed = true)
+        dispatch = InMemorySchemeDispatch(paymentRepository)
+        every { paymentLimits.enabled } returns true
         every { paymentLimits.reserve(any()) } returns Uni.createFrom().item(PaymentLimitAnswer.RESERVED)
         every { paymentLimits.settle(any(), any()) } returns Uni.createFrom().voidItem()
         activities = TestableActivities(
@@ -112,6 +117,7 @@ class SepaPaymentActivitiesImplTest {
             clock = clock,
             metrics = metrics,
             schemeSubmissionEnabled = true,
+            schemeDispatch = dispatch,
             paymentLimits = paymentLimits,
         )
         coJustRun { amlCasePort.openCase(any()) }
@@ -304,6 +310,47 @@ class SepaPaymentActivitiesImplTest {
 
         activities.shadowFraudScore(paymentId)
         // no assertion needed — test verifies no exception is thrown for non-ALLOW verdict
+    }
+
+    @Test
+    fun `a re-drive after the status commit retries only the recorded limit decision`() {
+        val rejected = payment.copy(status = SepaPaymentStatus.REJECTED)
+        coEvery { paymentRepository.findById(paymentId) } returns rejected
+        dispatch.current = SepaSchemeDispatch(tracked = true, claimedAt = DUE_AT, verdict = SchemeVerdict.REJECTED)
+
+        assertThat(activities.submitToScheme(paymentId)).isEqualTo(SepaPaymentStatus.REJECTED)
+        verify(exactly = 1) { paymentLimits.settle(rejected, PaymentLimitSettlement.RELEASE) }
+        verify(exactly = 0) { paymentLimits.reserve(any()) }
+        coVerify(exactly = 0) { schemeGatewayPort.submit(any()) }
+        coVerify(exactly = 0) { settlementPort.settle(any(), any()) }
+        coVerify(exactly = 0) { paymentRepository.update(any(), any()) }
+    }
+
+    @Test
+    fun `a booking rejection cannot reverse the stored scheme acceptance on re-drive`() {
+        val rejected = payment.copy(status = SepaPaymentStatus.REJECTED)
+        coEvery { paymentRepository.findById(paymentId) } returns rejected
+        dispatch.current = SepaSchemeDispatch(tracked = true, claimedAt = DUE_AT, verdict = SchemeVerdict.ACCEPTED)
+
+        assertThat(activities.submitToScheme(paymentId)).isEqualTo(SepaPaymentStatus.REJECTED)
+        verify(exactly = 1) { paymentLimits.settle(rejected, PaymentLimitSettlement.CONFIRM) }
+        verify(exactly = 0) { paymentLimits.settle(any(), PaymentLimitSettlement.RELEASE) }
+        coVerify(exactly = 0) { schemeGatewayPort.submit(any()) }
+    }
+
+    @Test
+    fun `status without a recorded scheme verdict cannot settle a reservation`() {
+        coEvery { paymentRepository.findById(paymentId) } returns payment.copy(status = SepaPaymentStatus.REJECTED)
+        listOf(
+            SepaSchemeDispatch(tracked = false),
+            SepaSchemeDispatch(tracked = true, claimedAt = DUE_AT),
+            SepaSchemeDispatch(tracked = true),
+        ).forEach { record ->
+            dispatch.current = record
+            assertThat(activities.submitToScheme(paymentId)).isEqualTo(SepaPaymentStatus.REJECTED)
+        }
+        verify(exactly = 0) { paymentLimits.settle(any(), any()) }
+        coVerify(exactly = 0) { schemeGatewayPort.submit(any()) }
     }
 
     @Test

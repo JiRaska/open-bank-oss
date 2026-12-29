@@ -79,7 +79,7 @@ private val REFUSALS = setOf("PAYMENT_LIMIT_PER_PAYMENT", "PAYMENT_LIMIT_PER_DAY
 class PaymentLimitClient(
     @RestClient private val client: PaymentLimitRestClient,
     @ConfigProperty(name = "openbank.sepa.payment-limits.enabled", defaultValue = "false")
-    private val enabled: Boolean,
+    override val enabled: Boolean,
     @ConfigProperty(name = "openbank.sepa.scheme-submission.enabled", defaultValue = "false")
     schemeSubmissionEnabled: Boolean,
 ) : PaymentLimitPort {
