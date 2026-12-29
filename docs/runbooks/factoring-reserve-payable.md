@@ -39,6 +39,35 @@ collection instead debits the payable and credits the receivable by 500. Full co
 of the reduced invoice then releases 1,400. Under recourse the remaining payable absorbs the
 loss first. Only the remaining amount owed by or due to the seller changes its deposit.
 
+## Read-only ledger preflight
+
+Run the [reserve inspection](../../openbank-factoring-service/src/test/scripts/inspect_reserve_binding.sql)
+with the ledger reader on the target chart, before staging and again before enabling a worker.
+Use a read-only transaction and the ledger's search path. The report returns one aggregate row.
+It contains no customer records. A missing table, a failed query or an unexpected result is a hold.
+
+| Result | Required action |
+| --- | --- |
+| existing_accounts_match is false | Reconcile the reviewed CZK accounts for receivable, fee income and customer deposits before binding anything. |
+| ABSENT | Both candidate identifiers are free in this snapshot. Wait for the chart decision. |
+| IDENTITY_CONFLICT or INVALID_CLASS | Stop. Do not repair a reused identifier or reclassify another balance. |
+| STAGED_DISABLED | Keep the worker off. Check the actual chart, reporting and activation approval separately. |
+| ENABLED_REVIEW_REQUIRED | Match the reviewed account and its activation evidence independently. |
+| existing_class_bindings is nonzero | Reconcile every association with the ledger owner. A count cannot approve a mapping. |
+| intent_table_present is false | Install and verify the compatible ledger writer and its V57 migration before the new client. |
+
+[Candidate client binding](factoring-reserve-payable.proposal.yaml) is a strategic merge
+input outside GitOps. Render only against a copy of the inactive staging Deployment.
+The assembled client must use the same UUID as the ledger-owned proposal. Inspect the
+final manifest and its effective configuration together. Verify that only the candidate
+binding and the dispatch flag differ from the input. Reject another account UUID even
+if it has the same balance. Do not patch the running worker to prepare this review.
+
+The existence of a table cannot prove the dedicated API is reachable. Under enforced bank
+authorization, verify the reviewed dedicated posting path and intent reconciliation on the same
+synthetic case. A customer deposit leg must carry a customer sub-account. The reserve must carry
+none. Keep the candidate SQL outside the application migration directory during review.
+
 ## Approval and deployment gates
 
 1. Confirm a posting CZK liability in the ledger-owned chart and the accounting-class mapping
