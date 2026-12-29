@@ -60,6 +60,9 @@ quarkus:
   rest-client:
     clearing-simulator:
       url: ${CLEARING_SIMULATOR_URL:http://localhost:8139}
+      # Must stay off: a refused connection proves that an MT103 was not sent only when it can
+      # concern no address but the first one. Pinned by SwiftBootSmokeIT.
+      follow-redirects: false
       connect-timeout: 2000
       read-timeout: 5000
       scope: jakarta.inject.Singleton
@@ -158,6 +161,8 @@ quarkus:
       # Off for the same reason; SwiftDebtorStandingRetryIT turns the real scheduler on in its profile.
       debtor-standing-retry:
         enabled: false
+      screening-case-retry:
+        enabled: false
       institution-transfer:
         resolution:
           enabled: false
@@ -168,6 +173,8 @@ quarkus:
     messaging:
       incoming:
         treasury-payments-in:
+          connector: smallrye-in-memory
+        screening-decisions-in:
           connector: smallrye-in-memory
       outgoing:
         swift-institution-transfers-out:
@@ -225,6 +232,15 @@ openbank:
       backoff-max: PT4M
       max-retries: 3
       deadline: PT15M
+      batch-size: 20
+      # A message that goes on after a hold is still sent when its value date is at most this many
+      # business days old, by the calendar of its currency; an older one is rejected unsent.
+      value-date-past-tolerance-business-days: 1
+    # #15724: opens compliance cases that could not be opened when screening stopped a message.
+    screening-case-retry:
+      enabled: ${SWIFT_SCREENING_CASE_RETRY_ENABLED:true}
+      every: 60s
+      delayed: 45s
       batch-size: 20
   rate-limit:
     enabled: true
@@ -290,6 +306,27 @@ mp:
           deserializer: org.apache.kafka.common.serialization.StringDeserializer
         key:
           deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      # #15724: the decision on a screening hold's compliance case. Its own consumer group, so this
+      # channel and the treasury one never rebalance each other. earliest is safe: the group is new and
+      # every case without this rail's key is skipped. Nested keys, because a dotted leaf is inert.
+      screening-decisions-in:
+        enabled: ${SWIFT_SCREENING_DECISIONS_CONSUMER_ENABLED:true}
+        connector: smallrye-kafka
+        topic: openbank.aml.events
+        client:
+          id: swift-service-screening-decisions-${quarkus.uuid}
+        group:
+          id: swift-service-screening-decisions
+        auto:
+          offset:
+            reset: earliest
+        value:
+          deserializer: org.apache.kafka.common.serialization.StringDeserializer
+        failure-strategy: dead-letter-queue
+        dead-letter-queue:
+          topic: openbank.dlq.swift-service.screening-decisions-in
+          value:
+            serializer: org.apache.kafka.common.serialization.StringSerializer
     outgoing:
       # Bank-own transfer status (contract 9.2), written only through the outbox dispatcher.
       swift-institution-transfers-out:

@@ -26,7 +26,7 @@ import jakarta.enterprise.inject.Alternative
 @ApplicationScoped
 class ClearSanctionsScreeningPort : SanctionsScreeningPort {
     override suspend fun screen(name: String, role: ScreeningRole, idempotencyKey: String) =
-        ScreenedName(ScreeningResult(name, role, ScreeningMatchStatus.CLEAR, 0.0, null))
+        ScreenedName(ScreeningResult(name, role, ScreeningMatchStatus.CLEAR, 0.0, null), truncated = false)
 }
 
 @Alternative

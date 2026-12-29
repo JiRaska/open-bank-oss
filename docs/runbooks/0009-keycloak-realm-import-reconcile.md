@@ -343,6 +343,19 @@ in the policy bundles.
 **Rollback.** Before returning either service to an earlier image, disable the client. A full revert
 removes the grant first: disable the client, sync the reverted policy, then return the images.
 
+**Domestic payment initiation (#15016).** The domestic rail accepts instructions for multiple
+debtor accounts from this identity. Before syncing the bundle that adds this grant, disable the
+client and wait for outstanding access tokens to expire, or verify both conditions below first.
+Keep the client disabled until both conditions hold.
+
+- The running domestic-payment image reserves the `psd2-payment:` namespace, verifies the debtor
+  account and confines reads to that namespace.
+- The running psd2-service image either has no initiation route or enforces the consent, SCA,
+  account authority and TPP checks in the domestic-payment threat model.
+
+Before rolling either image back, disable the client, wait for issued tokens to expire and remove
+the domestic grant from the policy bundles. Verify denial of create and read before rollback.
+
 | Keycloak client | Vault KV (`openbank/`) | ExternalSecret (namespace) | Render-script variable |
 |---|---|---|---|
 | `openbank-psd2` | `keycloak/psd2-service` | `psd2-service-m2m-oidc` (psd2) | `PSD2_CLIENT_SECRET` |

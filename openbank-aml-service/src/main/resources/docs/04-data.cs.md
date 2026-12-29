@@ -146,3 +146,7 @@ takže schéma se nemění. Obálka bez této poloviny si zachovává původní 
 Je-li polovina přítomna, čtenář ji ověří důvěryhodným klíčem ML-DSA-87 a selhává uzavřeně:
 duální obálka bez důvěryhodného klíče nebo s neplatnou polovinou je odmítnuta, ne připnuta.
 Zatím žádný vydavatel druhou polovinu nepodepisuje.
+
+## Autor pozdržené platby (migrace V21)
+
+`payment_initiated_by` a `payment_initiator_person_id` na případu říkají, kdo pozdrženou platbu vytvořil, jak to uvedla platební cesta. Zapisuje je jen příjem pozdržených plateb, a to jednou. Tato osoba nesmí rozhodnutí o pozdržení navrhnout ani potvrdit. NULL, když tvůrce není uložený; takový případ lze zamítnout, ne uvolnit.

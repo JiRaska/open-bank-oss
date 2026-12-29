@@ -11,7 +11,7 @@ import com.openbank.libs.domain.identifiers.LoanId
  * through transaction-service, as opposed to the loan book's GL journals.
  *
  * Held in one place because two writers must agree on them byte for byte: the live flow
- * ([LendingService.disburse], [LendingService.recordRepayment]) and the four-eyes reconstruction of
+ * ([LendingService.disburse], [LoanRepaymentService.repayInstallment]) and the four-eyes reconstruction of
  * those legs for loans booked before they existed (#11487). transaction-service collapses a repeated
  * reference onto the transaction already booked, so a shared key is what makes the reconstruction unable
  * to charge or pay a borrower twice for the same economic event.

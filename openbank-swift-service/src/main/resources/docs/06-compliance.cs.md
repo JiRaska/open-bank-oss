@@ -73,6 +73,10 @@ sequenceDiagram
   Swift->>AML: událost (screens) přes Kafka
   Swift-->>GW: dispatch (SENT)
   GW->>Swift: POST /{id}/ack  → ACKNOWLEDGED
+  alt zadrženo screeningem
+    Swift->>AML: PAYMENT_HELD (Kafka), otevře případ
+    AML-->>Swift: rozhodli dva analytici, CLEARED (všechny kontroly znovu) / BLOCKED (REJECTED)
+  end
   alt zamítnuto
     GW->>Swift: POST /{id}/reject {reason} → REJECTED
   end
@@ -91,6 +95,7 @@ Reziduální rizika: autenticita na úrovni zprávy (signing) je dominantní kon
 
 - OPA sidecar PDP produkováno přes `AuthzProducer` (`OpaSidecarPolicyDecisionPoint`).
 - `@Authorize(action = "swift.acknowledge", resource = "#id")` chrání akci ack.
+- `swift.dispatch-resolution.propose` / `.decide` mají `ROLE_OPERATOR` a `ROLE_ADMIN`, nikdy stroj. Kontrolu čtyř očí vynucuje služba i omezení tabulky a služba navíc odmítne rozhodnutí autora zprávy, obojí i když je politika jen advisory.
 - **Výchozí advisory** (`authz.enforce=false` / `AUTHZ_ENFORCE`); přepni na enforce, jakmile je politika ustálená.
 - Keycloak OIDC (klient `openbank-services`) autentizuje volající.
 

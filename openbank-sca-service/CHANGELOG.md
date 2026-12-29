@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.27.0](https://github.com/JiRaska/open-bank-oss/compare/sca-service-v0.26.2...sca-service-v0.27.0) (2026-12-28)
+
+
+### Features
+
+* **psd2:** run the consent lifecycle on consent-service and sca-service ([#20359](https://github.com/JiRaska/open-bank-oss/issues/20359)) ([b9f70b8](https://github.com/JiRaska/open-bank-oss/commit/b9f70b8539868c3b08078e9c0264de98f056ab36))
+* **sca:** sign third-party consents in the request-linked form ([#20693](https://github.com/JiRaska/open-bank-oss/issues/20693)) ([f48dc5a](https://github.com/JiRaska/open-bank-oss/commit/f48dc5a7febc03d37d7c22407f21fbe3321de26a))
+* **sca:** state what a challenge signed ([#20661](https://github.com/JiRaska/open-bank-oss/issues/20661)) ([54c8fc6](https://github.com/JiRaska/open-bank-oss/commit/54c8fc63654859ba34ab9e4162523617e5eae490)), refs [#15759](https://github.com/JiRaska/open-bank-oss/issues/15759)
+
 ## [0.26.2](https://github.com/JiRaska/open-bank-oss/compare/sca-service-v0.26.1...sca-service-v0.26.2) (2026-12-27)
 
 

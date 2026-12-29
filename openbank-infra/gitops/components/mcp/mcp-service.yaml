@@ -47,7 +47,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-mcp-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "c3aea8b33145ec8b"
+        openbank.tech/policy-checksum: "8164c2cb7526d766"
     spec:
       serviceAccountName: mcp-service
       automountServiceAccountToken: false
@@ -75,7 +75,7 @@ spec:
               app.kubernetes.io/name: mcp-service
       containers:
         - name: mcp-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-mcp-service:sandbox-9aa341f2@sha256:152d3a67b0ce20101165ab777899cac9dab8b8c2b5f40ae3a88dbe3271ff9eac
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-mcp-service:sandbox-4622c34e@sha256:0e968564d1a1ab1219e55489c1be769784874553d23431c01c8e555c5b8ae14b
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

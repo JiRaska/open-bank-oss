@@ -44,6 +44,7 @@ class CustomerRejectionNoticeTest {
                 CustomerRejection.ACCOUNT_STANDING to true,
                 CustomerRejection.NO_STANDING_ANSWER to true,
                 CustomerRejection.SCHEME to true,
+                CustomerRejection.MESSAGE_NOT_VALID to true,
                 CustomerRejection.SCREENING to false,
                 CustomerRejection.OPERATOR to false,
             ),

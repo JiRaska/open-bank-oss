@@ -2400,6 +2400,27 @@ test_elevation_read_blocks_writes if {
 	not elev_allowed(elev_input(elev_human, "legal.case.create", "READ", elev_now + 600, ["ROLE_LEGAL_OFFICER"]))
 }
 
+# The account and balance hosts must retain the same READ/WRITE boundary.
+test_elevation_hosted_read_cannot_write if {
+	config := object.union(elev_rules, {
+		"read_actions": ["account.protected.read"],
+		"write_actions": ["account.protected.propose", "balance.legal.release.request"],
+	})
+	hosted_elevation_allowed(elev_input(elev_human, "account.protected.read", "READ", elev_now + 600, ["ROLE_LEGAL_OFFICER"]), config)
+	every action in ["account.protected.propose", "balance.legal.release.request"] {
+		not hosted_elevation_allowed(elev_input(elev_human, action, "READ", elev_now + 600, ["ROLE_LEGAL_OFFICER"]), config)
+		hosted_elevation_allowed(elev_input(elev_human, action, "WRITE", elev_now + 600, ["ROLE_LEGAL_OFFICER"]), config)
+	}
+}
+
+hosted_elevation_allowed(inp, config) if {
+	decision := rest.allow with input as inp
+		with data.rules as rules_real
+		with data.rules.admin_elevation as config
+		with rest.allowed_reasons as {"synthetic-legal-grant"}
+	decision.allow == true
+}
+
 elev_decides(inp) if {
 	decision := rest.allow with input as inp
 		with data.rules as rules_real

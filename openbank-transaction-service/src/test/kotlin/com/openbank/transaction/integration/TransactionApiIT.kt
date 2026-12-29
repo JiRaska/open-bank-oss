@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestMethodOrder
 import java.time.LocalDate
 import java.util.UUID
+import javax.sql.DataSource
 
 @QuarkusTest
 @QuarkusTestResource(com.openbank.transaction.it.PostgresRedpandaTestResource::class)
@@ -34,9 +35,13 @@ class TransactionApiIT {
     @Inject
     lateinit var transactionService: TransactionService
 
+    @Inject
+    lateinit var dataSource: DataSource
+
     companion object {
         private val sourceAccountId = UUID.randomUUID()
         private val targetAccountId = UUID.randomUUID()
+        private const val SAME_INSTANT = 8
         private var createdTransactionId: String? = null
         private val today = LocalDate.now().toString()
     }
@@ -218,6 +223,38 @@ class TransactionApiIT {
         } Then {
             statusCode(400)
         }
+    }
+
+    /** A caller that pages through a search must see every row once, also when the times are equal. */
+    @Test
+    @TestSecurity(user = "00000000-0000-0000-0000-000000000099", roles = ["ROLE_VIEWER"])
+    fun `GET transactions search orders rows of the same instant by id`() {
+        val account = UUID.randomUUID()
+        dataSource.connection.use { c ->
+            c.prepareStatement(
+                "insert into transactions (reference_number, type, source_account_id, amount, currency_code, " +
+                    "base_amount, base_currency_code, status, value_date, booking_date, initiated_at, " +
+                    "idempotency_key) select 'ORD-' || g || ?, 'DEBIT', ?, 1, 'CZK', 1, 'CZK', 'COMPLETED', " +
+                    "current_date, current_date, date_trunc('day', now()), 'ord-' || g || ? " +
+                    "from generate_series(1, 8) g",
+            ).use {
+                it.setString(1, account.toString())
+                it.setObject(2, account)
+                it.setString(3, account.toString())
+                assertThat(it.executeUpdate()).isEqualTo(SAME_INSTANT)
+            }
+        }
+        val paged = (0 until SAME_INSTANT).map { offset ->
+            val page = Given {
+                queryParam("accountId", account.toString())
+                queryParam("limit", 1)
+                queryParam("offset", offset)
+            } When {
+                get("/api/v1/transactions/search")
+            } Then { statusCode(200) }
+            page.extract().body().jsonPath().getString("data[0].id")
+        }
+        assertThat(paged).doesNotHaveDuplicates().isSortedAccordingTo(Comparator.reverseOrder())
     }
 
     @Test

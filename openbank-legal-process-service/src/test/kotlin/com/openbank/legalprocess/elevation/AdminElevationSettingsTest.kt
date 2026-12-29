@@ -19,6 +19,7 @@ class AdminElevationSettingsTest {
         environment: String?,
         isdsEnvironment: String = "PUBLIC_TEST",
         isdsProduction: Boolean = false,
+        authzEnforced: Boolean = true,
     ) = AdminElevationSettings(
         enabled = enabled,
         requireApproval = true,
@@ -26,7 +27,16 @@ class AdminElevationSettingsTest {
         isdsEnvironment = isdsEnvironment,
         isdsProduction = isdsProduction,
         deploymentEnvironment = Optional.ofNullable(environment),
+        authzEnforced = authzEnforced,
     )
+
+    @Test
+    fun `elevation requires enforced authorization`() {
+        assertThrows(IllegalStateException::class.java) {
+            settings(enabled = true, environment = "sandbox", authzEnforced = false)
+        }
+        assertDoesNotThrow { settings(enabled = false, environment = "sandbox", authzEnforced = false) }
+    }
 
     @Test
     fun `enabled in the sandbox boots`() {
