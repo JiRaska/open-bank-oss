@@ -27,7 +27,7 @@ WORKFLOW = Path(".github/workflows/_service-ci-push-lane.yml")
 WORKFLOWS = (
     WORKFLOW,
     Path(".github/workflows/_service-ci-pr.yml"),
-    Path(".github/workflows/_service-ci-block.yml"),
+    Path(".github/workflows/_service-ci-build.yml"),
 )
 BUILD_BLOCK = re.compile(
     r"^  build:\n(?P<body>.*?)(?=^  [A-Za-z][A-Za-z0-9_-]*:|\Z)",

@@ -325,7 +325,7 @@ class GraphTest(unittest.TestCase):
         self.assertNotEqual(old_graph, regenerated)
         self.assertEqual(graph.generated(regenerated, modules), regenerated)
         callers = yaml.safe_load(graph.caller_block(modules))
-        self.assertEqual(len(callers), 4 * len(modules) + len(graph.LANES) * len(set(modules) & graph.BLOCK_SERVICES))
+        self.assertEqual(len(callers), 4 * len(modules) + 2 * len(graph.LANES))
         for lane in graph.LANES:
             self.assertIn(graph.job_id('openbank-products', lane), callers)
         self.assertEqual(results.verify(['openbank-libs'],
@@ -341,7 +341,9 @@ class GraphTest(unittest.TestCase):
         modules = graph.inventory(graph.ROOT)
         jobs = yaml.safe_load(graph.caller_block(modules))
         for key, job in jobs.items():
-            if key.startswith('codecov_'):
+            if key.startswith('coverage_plan_'):
+                self.assertEqual(job['permissions'], {'actions': 'read'})
+            elif key.startswith('codecov_'):
                 self.assertEqual(job['permissions'], {'contents': 'read', 'actions': 'read'})
             elif key.startswith(('publish_', 'contract_')):
                 self.assertEqual(job['permissions'], {'contents': 'read', 'id-token': 'write'})
@@ -469,8 +471,7 @@ class GraphTest(unittest.TestCase):
         import yaml
         modules = graph.inventory(graph.ROOT)
         jobs = yaml.safe_load(graph.caller_block(modules))
-        protected = set(modules) & graph.BLOCK_SERVICES
-        self.assertEqual(len(jobs), 4 * len(modules) + len(graph.LANES) * len(protected))
+        self.assertEqual(len(jobs), 4 * len(modules) + 2 * len(graph.LANES))
         for module in modules:
             build = graph.job_id(module, 'other')
             evidence = jobs['publish_' + build]
@@ -485,7 +486,7 @@ class GraphTest(unittest.TestCase):
                 job = jobs[graph.job_id(module, branch)]
                 self.assertIn('!cancelled()', job['if'])
                 self.assertEqual(job['with']['service'], module)
-                expected_callee = graph.BLOCK_CALLEE if module in graph.BLOCK_SERVICES else graph.CALLEES[branch]
+                expected_callee = graph.CALLEES[branch]
                 self.assertEqual(job['uses'], './' + expected_callee)
                 self.assertEqual(job['needs'][:2], ['changes', 'publication-ready'])
                 self.assertLessEqual(len(job['needs']), 4)
@@ -552,7 +553,7 @@ class ThinCalleeTest(unittest.TestCase):
 
     BODIES['compile-provider-pact-test.sh'] = ('build', 'Compile providerPactTest (:${{ inputs.service }})', 'c4aa4401517837eb90861555057d956e4dad709eed91bab280fd0f665061be27', {'SERVICE': '${{ inputs.service }}'})
     BODIES['render-coverage-report.sh'] = ('build', 'Generate Kover XML report', '4b082884e67f8c0dc025e49383f8edb2f7147f944f3d00798b99b3657635bdbd', {'SERVICE': '${{ inputs.service }}'})
-    BODIES['remote-build-cache.sh'] = ('build', 'Remote build cache', '43cb4b6590ef527c4abce2ec83f6e83d4ef6ee83e627f01341af44f32911b9db', {'W': '${{ secrets.GRADLE_CACHE_WRITE_PASSWORD }}', 'R': '${{ vars.GRADLE_CACHE_READ_PASSWORD }}', 'U': '${{ vars.GRADLE_CACHE_URL }}', 'H': '${{ inputs.ref }}'})
+    BODIES['remote-build-cache.sh'] = ('build', 'Remote build cache', '43cb4b6590ef527c4abce2ec83f6e83d4ef6ee83e627f01341af44f32911b9db', {'W': '${{ secrets.GRADLE_CACHE_WRITE_PASSWORD }}', 'R': '${{ vars.GRADLE_CACHE_READ_PASSWORD }}', 'U': "${{ (runner.environment != 'github-hosted' || vars.GRADLE_CACHE_HOST) && vars.GRADLE_CACHE_URL || '' }}", 'H': '${{ inputs.ref }}'})
     # ADR-0363: moved out of _service-ci.yml to keep the expanded workflow under GitHub's size cap.
     BODIES['normalize-docker-host.sh'] = ('build', 'Normalize DOCKER_HOST for Testcontainers (#873)', 'cf2a15eb444b685022dee8e51ff33ee6e272deff6c0cf3906ef6bed59896d40d', {})
     BODIES['prewarm-public-images.sh'] = (

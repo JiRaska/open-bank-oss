@@ -130,9 +130,17 @@ jobs:
       # so the compiler does not inherit the increase on the 16 GiB runner.
       GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx8g -Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8"
     steps:
-      # ADR-0389: expressions have no max()/arithmetic, so the step < job invariant cannot be
-      # derived in-expression. Validate it FIRST and fail with a clear message instead of letting
-      # a mis-set pair make the job limit land before the step's (a `cancelled`, not a verdict).
+      - name: Block unlisted Gradle traffic
+        if: runner.environment == 'github-hosted'
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c
+        with:
+          egress-policy: block
+          disable-telemetry: 'true'
+          allowed-endpoints: services.gradle.org:443 release-assets.githubusercontent.com:443 maven-central.storage-download.googleapis.com:443
+            repo.maven.apache.org:443 plugins.gradle.org:443 plugins-artifacts.gradle.org:443 auth.docker.io:443 registry-1.docker.io:443
+            production.cloudfront.docker.com:443 docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443 pkg-containers.githubusercontent.com:443
+            quay.io:443 cdn01.quay.io:443 cdn02.quay.io:443 mirror.gcr.io:443 public.ecr.aws:443 d2glxqk2uabbnd.cloudfront.net:443
+            ${{ vars.GRADLE_CACHE_HOST && format('{0}:443', vars.GRADLE_CACHE_HOST) || '' }}
       - name: Validate timeout knobs
         env:
           JOB_TMO: ${{ vars.FLEET_LINT_TIMEOUT_MINUTES || '75' }}
