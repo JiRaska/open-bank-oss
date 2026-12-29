@@ -116,6 +116,8 @@ System.setProperty("pact.rootDir", "${rootProject.projectDir}/pacts")
 val isolatedIntegrationTests = mapOf(
     "factoringPostingIntentIT" to "FactoringPostingIntentIT",
     "clusterLockRollbackIT" to "ClusterLockRollbackIT",
+    "adjustedCloseHttpIT" to "AdjustedCloseHttpIT",
+    "syntheticTransferEvidenceIT" to "SyntheticTransferEvidenceIT",
 ).map { (taskName, testClass) ->
     tasks.named<Test>("test") {
         exclude("**/$testClass.class")
