@@ -279,9 +279,13 @@ confirmed payments count together across all three rails. The day starts at midn
 A release restores capacity for the original reservation day. No currency conversion applies.
 
 The `openbank.account.payment-limits.defaults` setting takes comma-separated
-`CURRENCY:perPayment:perDay` entries. No amount is built into the service. Missing currency configuration
-returns 503. The daily limit must fit in the reservation column (at most 14 digits before the decimal
-point). Invalid entries stop startup. Each payment service requires separate activation.
+`CURRENCY:perPayment:perDay` entries. The service validates these against
+`payment-limits/ceilings-v1.txt` at startup, before accepting reservations. A deployment may set
+lower limits. An unapproved currency or either amount above the approved ceiling prevents startup.
+Changing the bank's ceilings requires independent review and a new policy revision (ADR-0374 D5).
+
+A currency omitted from the deployment still returns 503. The policy supplies no fallback amounts.
+An unset configuration leaves reservations unavailable. Each rail has its own activation switch.
 
 These limits are one value per currency for the whole bank, for now. ADR-0374 plans to take them from the
 product catalogue, per product.

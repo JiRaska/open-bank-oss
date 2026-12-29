@@ -256,10 +256,14 @@ Platba přesně na hranici projde. O haléř nebo cent víc už služba odmítne
 platby se sčítají přes všechny tři platební služby. Den začíná o půlnoci pražského času. Uvolnění vrátí
 částku do limitu původního dne rezervace. Měny se nepřepočítávají.
 
-Nastavení `openbank.account.payment-limits.defaults` obsahuje položky `MĚNA:naPlatbu:naDen` oddělené
-čárkami. Služba nemá zabudované částky. Měna bez konfigurace vrací 503. Denní limit musí mít nejvýše
-14 číslic před desetinnou čárkou, aby se částka vešla do sloupce rezervace. Chybná položka zabrání spuštění.
-Kontroly v jednotlivých platebních službách zůstávají vypnuté až do samostatné aktivace.
+Nastavení `openbank.account.payment-limits.defaults` obsahuje položky `MĚNA:naPlatbu:naDen`
+oddělené čárkami. Služba při spuštění porovná požadované částky s tabulkou
+`payment-limits/ceilings-v1.txt`. Provozní nastavení smí oba limity snížit. Neschválená měna nebo
+překročení kteréhokoli stropu zabrání spuštění. Změna bankovních stropů vyžaduje samostatnou
+revizi a schválení druhou osobou (ADR-0374 D5).
+
+Pro měnu vynechanou v nastavení vrací rezervace 503. Částky se z tabulky automaticky nedoplní.
+Bez nastavení nelze vytvářet rezervace. Každou platební službu je nutné aktivovat samostatně.
 
 Limity jsou zatím jedna hodnota na měnu pro celou banku. ADR-0374 počítá s tím, že se budou brát
 z katalogu produktů podle produktu.
