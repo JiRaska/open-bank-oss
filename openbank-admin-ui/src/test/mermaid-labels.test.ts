@@ -5,6 +5,7 @@
 import { describe, it, expect } from 'vitest'
 import DOMPurify from 'dompurify'
 import mermaid from 'mermaid'
+import { getMermaid } from '@/lib/docs/mermaidClient'
 import { MERMAID_CONFIG } from '@/lib/docs/mermaidConfig'
 
 // Mermaid 13 uses native SVG text. Keep checking the sanitized result because
@@ -47,7 +48,8 @@ const RENDER_TIMEOUT_MS = 30_000
 
 describe('mermaid diagram labels survive DOMPurify', () => {
   it('renders node label text that survives sanitizing, with the shipped config', async () => {
-    const svg = await render('t-shipped', MERMAID_CONFIG)
+    const renderer = await getMermaid()
+    const { svg } = await renderer.render('t-shipped', FLOWCHART)
 
     // Mermaid used native <text>, not <foreignObject>.
     expect(svg).not.toContain('foreignObject')
