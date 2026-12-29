@@ -33,13 +33,15 @@ Have the sandbox DBA inspect and apply [install.sql](install.sql) in one transac
 after the normal Ledger migrations. It expands the sandbox status check and adds
 a deferred evidence guard. The installer must own the day table and have read
 access to the input relations, including the tie-out run lock. Use a dedicated
-non-login owner with trusted schema creation rights. Approval and evidence rows are append-only. The public schema must exclude untrusted writers. Provision three
+non-login owner with trusted schema creation rights. Approval and evidence rows are append-only. The public schema must exclude untrusted writers. Provision four
 non-login group roles before installation.
 
 * `sandbox_close_accounting` and `sandbox_close_risk` have separate, individually
   authenticated logins. Use direct sessions with distinct principals. Keep group
   membership disjoint and map one human to one login. A pooled or impersonated
   review identity is unsuitable.
+* `sandbox_close_billing` is an independent billing controller. The controller
+  has no Ledger posting, operating, accounting or risk-review entitlement.
 * `sandbox_close_ledger` belongs exclusively to the service login. It can submit
   the transition for verification. Give operators the existing Ledger approval
   permission and keep the service login separate from the owner and reviewers.
@@ -57,9 +59,9 @@ non-login group roles before installation.
    and the correction day. Confirm the original single BREAK and forward OK.
    The verifier checks the complete journal population twice. Budget the scan
    for a small sandbox. Every daily participant needs its own timely source receipt.
-   A completed pass can have no work. Only a calendar-based billing skip with
-   no activity qualifies. A disabled worker, refusal, waiver or undeclared job
-   blocks the transition. Verify the billing schedule independently. The monthly
+   A completed pass can have no work. Refusal, waiver, late evidence,
+   undeclared work or an unexplained skip blocks the transition. A billing skip
+   requires the additional controls below. The monthly
    readiness rules still require coverage of the configured jobs and exclude
    adjusted days.
 3. For each day in order, each reviewer queries `SELECT sandbox_close.proof(:day)`
@@ -78,7 +80,7 @@ non-login group roles before installation.
    The versioned day update, evidence and outbox share one
    transaction. Check the resulting day, event, raw verdict and immutable approval
    receipts before proceeding. A failed gate leaves the day at CUTOFF.
-5. Turn off the feature and revoke the three role memberships. Preserve evidence
+5. Turn off the feature and revoke the four role memberships. Preserve evidence
    and the expanded status constraint. Keep a reader-compatible binary after use.
    For a full rehearsal rollback destroy only the disposable copy.
 
@@ -89,3 +91,21 @@ The script creates a network-isolated database and checks a twelve-day sequence
 with two funding cohorts, a later correction date and negative controls. The
 Gradle verification lifecycle includes this script. Only the fixture emulates
 database logins and the service update.
+
+## Independent billing evidence
+
+A disabled scheduler does not establish that nothing was due. Follow ADR-0342
+for an explained skip. Require the exact service receipt for the correct month,
+zero activity, no exercised job and independent evidence of an empty cycle.
+Under the posting freeze the billing controller runs [billing-calendar.sql](billing-calendar.sql)
+on the authoritative Billing database for the monthly cycle. Verify the source
+database, retention coverage and effective schedule against the dated configuration.
+An empty query result, partial history, unpaid obligation, any assessed or scheduled
+work, or an unexplained outage blocks confirmation. Retain the output, calendar
+and authorization in a signed evidence file. The controller submits
+`sandbox_close.confirm_idle_billing(:day, :source_run_id, :sha256_of_signed_file)`
+in a personal session for the exact latest source receipt. The database binds
+the file digest and signer to the decision. It does not authenticate the external
+file. Accounting and Risk must each validate the file and digest before review.
+Keep the freeze through commit, or stop and reconcile the changed population.
+The receipt stays SKIPPED and earns no monthly coverage.

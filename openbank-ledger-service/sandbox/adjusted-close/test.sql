@@ -62,7 +62,9 @@ CREATE FUNCTION pg_temp.try_close(
 BEGIN
     UPDATE ledger_accounting_day SET status='ADJUSTED',last_transition_by='operator',version=version+1
     WHERE business_date=d AND status='CUTOFF';
-    IF NOT FOUND OR NOT sandbox_close.accept_day(d,'{"interest":"worker"}',declared_jobs) THEN
+    IF NOT FOUND OR NOT sandbox_close.accept_day(d,
+            CASE WHEN declared_jobs ? 'billing' THEN '{"interest":"worker","billing":"billing-svc"}' ELSE '{"interest":"worker"}' END::jsonb,
+            declared_jobs) THEN
         RAISE EXCEPTION 'blocked' USING ERRCODE='P0002';
     END IF;
     RETURN true;
@@ -89,8 +91,20 @@ BEGIN;
 UPDATE ledger_close_participation SET participant='billing',outcome='SKIPPED',
     exercised_jobs='{}',reason='billing cycle sweep is switched off';
 SELECT pg_temp.verify(sandbox_close.proof(:'start_day'::date) IS NULL,'disabled worker');
-UPDATE ledger_close_participation SET reason='no billing cycle is scheduled on this day';
+UPDATE ledger_close_participation SET reason='billing cycle sweep is switched off; 0 completed fee posting(s) for cycle '||to_char(business_date,'YYYY-MM');
+SELECT pg_temp.verify(sandbox_close.proof(:'start_day'::date) IS NULL,'unconfirmed disabled cycle');
+SELECT source_run_id AS receipt FROM ledger_close_participation WHERE business_date=:'start_day'::date \gset
+SET SESSION AUTHORIZATION billing_owner;
+SELECT sandbox_close.confirm_idle_billing(:'start_day'::date,:'receipt',repeat('a',64));
+RESET SESSION AUTHORIZATION;
+SELECT pg_temp.verify(sandbox_close.proof(:'start_day'::date)->'billingCalendar'->>'attested_by'='billing_owner','source confirmation');
+UPDATE ledger_close_participation SET reason='no billing cycle is scheduled on this day; 0 completed fee posting(s) for cycle '||to_char(business_date,'YYYY-MM');
 SELECT pg_temp.verify(sandbox_close.proof(:'start_day'::date) IS NOT NULL,'calendar receipt');
+UPDATE ledger_close_participation SET reason='billing cycle sweep is switched off; 0 completed fee posting(s) for cycle 1999-01';
+SELECT pg_temp.verify(sandbox_close.proof(:'start_day'::date) IS NULL,'wrong cycle');
+UPDATE ledger_close_participation SET reason='billing cycle sweep is switched off; 0 completed fee posting(s) for cycle '||to_char(business_date,'YYYY-MM'),
+    source_run_id=repeat('b',64);
+SELECT pg_temp.verify(sandbox_close.proof(:'start_day'::date) IS NULL,'substituted receipt');
 ROLLBACK;
 BEGIN;
 UPDATE journal_entries SET synthetic=false WHERE id=(SELECT fix FROM examples WHERE n=1);
@@ -128,6 +142,30 @@ BEGIN
 EXCEPTION WHEN unique_violation THEN NULL;
 END $$;
 RESET SESSION AUTHORIZATION;
+ROLLBACK;
+
+-- Billing confirmation is additional to both reviews. With a matching
+-- participant receipt, retain the original skip and calendar in the decision.
+BEGIN;
+INSERT INTO ledger_close_participation(id,business_date,participant,outcome,reason,reported_by,reported_at,source_run_id)
+SELECT gen_random_uuid(),business_date,'billing','SKIPPED',
+    'billing cycle sweep is switched off; 0 completed fee posting(s) for cycle '||to_char(business_date,'YYYY-MM'),
+    'billing-svc',now()-interval '2 days',repeat('c',64)
+FROM ledger_accounting_day WHERE business_date=:'start_day'::date;
+SET SESSION AUTHORIZATION billing_owner;
+SELECT sandbox_close.confirm_idle_billing(:'start_day'::date,repeat('c',64),repeat('d',64));
+RESET SESSION AUTHORIZATION;
+SELECT pg_temp.verify(NOT pg_temp.try_close(:'start_day'::date,'{"interest":["daily","monthly"],"billing":["fee"]}'),'billing confirmation alone');
+SET SESSION AUTHORIZATION reviewer_a;
+SELECT sandbox_close.review(:'start_day'::date,'accounting',sandbox_close.proof(:'start_day'::date));
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION reviewer_b;
+SELECT sandbox_close.review(:'start_day'::date,'risk',sandbox_close.proof(:'start_day'::date));
+RESET SESSION AUTHORIZATION;
+SELECT pg_temp.verify(pg_temp.try_close(:'start_day'::date,'{"interest":["daily","monthly"],"billing":["fee"]}'),'verified empty billing cycle');
+SELECT pg_temp.verify(proof->'billingCalendar'->>'export_sha256'=repeat('d',64)
+    AND proof->'reports'->0->>'outcome'='SKIPPED','no fabricated completion')
+    FROM sandbox_close.evidence WHERE business_date=:'start_day'::date;
 ROLLBACK;
 
 SELECT format($cmd$

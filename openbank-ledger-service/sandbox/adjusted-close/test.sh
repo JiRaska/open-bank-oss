@@ -22,6 +22,8 @@ psql_test <<'SQL'
 CREATE ROLE sandbox_close_accounting;
 CREATE ROLE sandbox_close_risk;
 CREATE ROLE sandbox_close_ledger;
+CREATE ROLE sandbox_close_billing;
+CREATE ROLE billing_owner LOGIN IN ROLE sandbox_close_billing;
 CREATE ROLE reviewer_a LOGIN IN ROLE sandbox_close_accounting;
 CREATE ROLE reviewer_b LOGIN IN ROLE sandbox_close_risk;
 SQL

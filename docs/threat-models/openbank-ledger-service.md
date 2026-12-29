@@ -1354,4 +1354,9 @@ The full journal population contributes to both watermarks. Source and correctio
 must each be synthetic. Unassigned control lines from any origin block reconciliation
 unless fully matched. Review and decision records reject updates, deletes and
 truncation. Daily participation retains the job subset for later monthly examination.
-Disabled sweeps and missing source receipts block the adjusted path.
+Missing source receipts block the adjusted path. A billing skip needs an
+independent controller to attest the applicable calendar and empty source cycle
+against a specific dated run. The digest anchors the signed external evidence.
+The verifier alone cannot prove its contents. Accounting and Risk must verify
+them under a write freeze. A disabled worker alone proves nothing about work due.
+The skip retains its original outcome and cannot prove monthly job execution.

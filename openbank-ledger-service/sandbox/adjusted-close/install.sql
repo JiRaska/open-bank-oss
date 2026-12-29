@@ -96,6 +96,18 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
       AND NOT EXISTS (SELECT FROM ledger_close_participation WHERE business_date=d AND reported_at>t.started_at)
 $$;
 
+-- Only Billing can attest that a specific skipped receipt has no work due. Its
+-- dated control export is part of the proof reviewed by Accounting and Risk.
+CREATE TABLE sandbox_close.billing_calendar (
+    business_date date NOT NULL,
+    source_run_id text NOT NULL CHECK (source_run_id ~ '^[0-9a-f]{64}$'),
+    export_sha256 text NOT NULL CHECK (export_sha256 ~ '^[0-9a-f]{64}$'),
+    attested_by name NOT NULL DEFAULT session_user,
+    attested_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (business_date,source_run_id)
+);
+REVOKE ALL ON sandbox_close.billing_calendar FROM PUBLIC;
+
 CREATE FUNCTION sandbox_close.proof(d date) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp SET timezone = 'UTC' SET datestyle = 'ISO, YMD' AS $$
     WITH pairs AS MATERIALIZED (
@@ -112,6 +124,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
     SELECT jsonb_build_object('verdict','RECONCILED_WITH_ADJUSTMENT','day',d,'cutoff',a.cutoff_at,
         'raw',to_jsonb(t),'forward',to_jsonb(ok),'links',c.links,'difference',delta.historical,'residual',delta.historical-c.total,
         'environment',sandbox_close.environment(),
+        'billingCalendar',(SELECT to_jsonb(b) FROM sandbox_close.billing_calendar b
+            JOIN reports r USING (business_date,source_run_id)
+            WHERE r.participant='billing' AND r.outcome='SKIPPED'),
         'reports',(SELECT jsonb_agg(to_jsonb(r) ORDER BY participant) FROM reports r))
     FROM ledger_accounting_day a CROSS JOIN coverage c
     CROSS JOIN LATERAL sandbox_close.qualified(d) t
@@ -132,7 +147,15 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
       AND NOT EXISTS (
           SELECT FROM reports WHERE late OR source_run_id IS NULL OR (
               outcome='RAN' OR (participant='billing' AND outcome='SKIPPED'
-                  AND reason='no billing cycle is scheduled on this day'
+                  AND reason IN (
+                      'no billing cycle is scheduled on this day; 0 completed fee posting(s) for cycle '||to_char(d,'YYYY-MM'),
+                      'billing cycle sweep is switched off; 0 completed fee posting(s) for cycle '||to_char(d,'YYYY-MM')
+                  )
+                  AND EXISTS (
+                      SELECT FROM sandbox_close.billing_calendar b
+                      WHERE b.business_date=d AND b.source_run_id=reports.source_run_id
+                        AND pg_has_role(b.attested_by,'sandbox_close_billing','MEMBER')
+                  )
                   AND journals_posted=0 AND items_processed=0 AND cardinality(exercised_jobs)=0)
           ) IS NOT TRUE
       )
@@ -163,6 +186,28 @@ CREATE TABLE sandbox_close.evidence (
     recorded_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 
+-- Billing reviewer verifies the monthly source export and effective schedule under
+-- a posting freeze. Registration does not insert or replace a participant receipt.
+CREATE FUNCTION sandbox_close.confirm_idle_billing(d date, receipt text, export_hash text) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+    IF sandbox_close.environment() IS NULL OR NOT pg_has_role(session_user,'sandbox_close_billing','MEMBER')
+       OR pg_has_role(session_user,'sandbox_close_accounting','MEMBER')
+       OR pg_has_role(session_user,'sandbox_close_risk','MEMBER')
+       OR pg_has_role(session_user,'sandbox_close_ledger','MEMBER')
+       OR NOT EXISTS (SELECT FROM ledger_accounting_day WHERE business_date=d AND status='CUTOFF')
+       OR NOT EXISTS (
+           SELECT FROM (SELECT * FROM ledger_close_participation WHERE participant='billing' AND business_date=d
+                        ORDER BY seq DESC LIMIT 1) r
+           WHERE r.source_run_id=receipt AND r.outcome='SKIPPED' AND NOT r.late
+             AND r.journals_posted=0 AND r.items_processed=0 AND cardinality(r.exercised_jobs)=0
+       ) THEN
+        RAISE EXCEPTION 'Missing idle billing receipt or conflicting role';
+    END IF;
+    INSERT INTO sandbox_close.billing_calendar(business_date,source_run_id,export_sha256)
+    VALUES (d,receipt,export_hash);
+END $$;
+
 CREATE FUNCTION sandbox_close.review(d date, capacity text, reviewed jsonb) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp SET timezone = 'UTC' SET datestyle = 'ISO, YMD' AS $$
 BEGIN
@@ -192,6 +237,9 @@ BEGIN
     -- Keep the selected verdict current through commit. Contention aborts instead of waiting.
     LOCK TABLE ledger_tieout_runs IN SHARE MODE NOWAIT;
     snapshot := sandbox_close.proof(d);
+    IF snapshot->'billingCalendar'->>'attested_by'=actor THEN
+        RETURN false;
+    END IF;
     IF snapshot IS NULL OR principals IS NULL OR jobs IS NULL
        OR principals='{}' OR jobs='{}' OR NOT principals ?& ARRAY(SELECT jsonb_object_keys(jobs))
        OR (SELECT count(*) FROM jsonb_object_keys(principals)) <> jsonb_array_length(snapshot->'reports')
@@ -207,7 +255,8 @@ BEGIN
     INSERT INTO sandbox_close.evidence(business_date,proof,approvals,operator_id)
     SELECT d,snapshot,jsonb_agg(jsonb_build_object('role',capacity,'by',reviewer,'at',reviewed_at)),actor
     FROM sandbox_close.approval WHERE business_date=d AND proof=snapshot
-      AND reviewer::text<>actor AND pg_has_role(reviewer, ('sandbox_close_' || capacity)::name,'MEMBER')
+      AND reviewer::text<>actor AND reviewer::text IS DISTINCT FROM snapshot->'billingCalendar'->>'attested_by'
+      AND pg_has_role(reviewer, ('sandbox_close_' || capacity)::name,'MEMBER')
     HAVING count(DISTINCT capacity)=2 AND count(DISTINCT reviewer)=2;
     RETURN FOUND;
 END $$;
@@ -230,11 +279,15 @@ CREATE FUNCTION sandbox_close.reject_edit() RETURNS trigger LANGUAGE plpgsql AS 
 BEGIN
     RAISE EXCEPTION 'Adjusted close records are append only';
 END $$;
+CREATE TRIGGER immutable_calendar BEFORE UPDATE OR DELETE OR TRUNCATE ON sandbox_close.billing_calendar
+    FOR EACH STATEMENT EXECUTE FUNCTION sandbox_close.reject_edit();
 CREATE TRIGGER immutable_approval BEFORE UPDATE OR DELETE OR TRUNCATE ON sandbox_close.approval
     FOR EACH STATEMENT EXECUTE FUNCTION sandbox_close.reject_edit();
 CREATE TRIGGER immutable_evidence BEFORE UPDATE OR DELETE OR TRUNCATE ON sandbox_close.evidence
     FOR EACH STATEMENT EXECUTE FUNCTION sandbox_close.reject_edit();
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA sandbox_close FROM PUBLIC;
+GRANT USAGE ON SCHEMA sandbox_close TO sandbox_close_billing;
+GRANT EXECUTE ON FUNCTION sandbox_close.confirm_idle_billing(date,text,text) TO sandbox_close_billing;
 GRANT USAGE ON SCHEMA sandbox_close TO sandbox_close_accounting,sandbox_close_risk,sandbox_close_ledger;
 GRANT EXECUTE ON FUNCTION sandbox_close.proof(date), sandbox_close.review(date,text,jsonb)
     TO sandbox_close_accounting,sandbox_close_risk;
