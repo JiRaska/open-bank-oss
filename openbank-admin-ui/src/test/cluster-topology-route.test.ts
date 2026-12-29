@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+vi.mock('@/auth', () => ({ auth: async () => ({ user: { roles: ['ROLE_ADMIN'] } }) }))
+
 const { resolveContent } = vi.hoisted(() => ({ resolveContent: vi.fn() }))
 
 vi.mock('@/lib/evidence/contentSource', () => ({ resolveAdminUiContent: resolveContent }))

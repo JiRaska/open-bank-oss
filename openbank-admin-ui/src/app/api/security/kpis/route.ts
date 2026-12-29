@@ -2,6 +2,7 @@
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
+import { requireApiPermission } from '@/lib/auth/api-permission'
 import { NextResponse } from 'next/server'
 import { promises as fs } from 'fs'
 import path from 'path'
@@ -41,6 +42,9 @@ function snapshotFile(): string {
 }
 
 export async function GET(): Promise<NextResponse> {
+  const access = await requireApiPermission('security:view')
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
+
   const live = await securityKpiSnapshotReader.read()
   if (live.snapshot && live.provenance) {
     const payload: KpisEnvelope = {

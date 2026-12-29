@@ -56,7 +56,7 @@ describe('GET /api/security/vulns/notes', () => {
     auth.mockResolvedValue({ user: { roles: [ROLES.DEMO], accessToken: 'tok' } })
     expect((await call()).status).toBe(403)
     expect(upstream).not.toHaveBeenCalled()
-    auth.mockResolvedValue({ user: { roles: [ROLES.OPERATOR], accessToken: 'tok' } })
+    auth.mockResolvedValue({ user: { roles: [ROLES.ADMIN], accessToken: 'tok' } })
     expect((await (await call()).json()).state).toBe('disabled')
     expect(upstream.mock.calls[0][1].headers.Authorization).toBe('Bearer tok')
   })
@@ -64,7 +64,7 @@ describe('GET /api/security/vulns/notes', () => {
   it.each([[() => Promise.resolve(new Response('', { status: 401 }))], [() => Promise.reject(new Error('down'))]])(
     'a refused or unreachable agent is unavailable', async upstream => {
       vi.stubGlobal('fetch', vi.fn(upstream))
-      auth.mockResolvedValue({ user: { roles: [ROLES.OPERATOR], accessToken: 'tok' } })
+      auth.mockResolvedValue({ user: { roles: [ROLES.ADMIN], accessToken: 'tok' } })
       expect(await (await call()).json()).toEqual(NOTES_UNAVAILABLE)
     })
 })

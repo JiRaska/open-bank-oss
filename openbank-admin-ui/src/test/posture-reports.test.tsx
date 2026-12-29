@@ -64,11 +64,12 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs())
 
 describe('who may read the private sandbox reports', () => {
-  it('only the dedicated viewer role, never an admin by default', () => {
+  it('requires both admin and the dedicated viewer role', () => {
     expect(PERMISSIONS['posture-reports:view']).toEqual([ROLES.POSTURE_REPORTS_VIEWER])
     for (const path of ['/tools/posture-reports', '/tools/posture-reports/matrix/download']) {
       expect(pathAllowedByRoles(path, [ROLES.ADMIN, ROLES.OPERATOR])).toBe(false)
-      expect(pathAllowedByRoles(path, [ROLES.POSTURE_REPORTS_VIEWER])).toBe(true)
+      expect(pathAllowedByRoles(path, [ROLES.POSTURE_REPORTS_VIEWER])).toBe(false)
+      expect(pathAllowedByRoles(path, [ROLES.ADMIN, ROLES.POSTURE_REPORTS_VIEWER])).toBe(true)
     }
     expect(hasPermission([ROLES.ADMIN], 'posture-reports:view')).toBe(false)
   })
@@ -84,14 +85,14 @@ describe('who may read the private sandbox reports', () => {
 
   it.each(everyPage)('%s: not found when the environment has no report site', async (_name, page) => {
     vi.stubEnv(FLAG, '')
-    as(ROLES.POSTURE_REPORTS_VIEWER)
+    as(ROLES.ADMIN, ROLES.POSTURE_REPORTS_VIEWER)
     await expect(page()).rejects.toThrow('NOT_FOUND')
     expect(overview).not.toHaveBeenCalled()
     expect(artifact).not.toHaveBeenCalled()
   })
 
   it('refuses the public demo account even if it is given the viewer role', async () => {
-    as(ROLES.DEMO, ROLES.POSTURE_REPORTS_VIEWER)
+    as(ROLES.DEMO, ROLES.ADMIN, ROLES.POSTURE_REPORTS_VIEWER)
     await expect(PostureReportsPage()).rejects.toThrow('NOT_FOUND')
     expect((await GET()).status).toBe(403)
   })
@@ -99,7 +100,7 @@ describe('who may read the private sandbox reports', () => {
 
 describe('download', () => {
   it('answers 404, 401, 403, 200 and 503, never cached', async () => {
-    as(ROLES.POSTURE_REPORTS_VIEWER)
+    as(ROLES.ADMIN, ROLES.POSTURE_REPORTS_VIEWER)
     const ok = await GET()
     expect(ok.status).toBe(200)
     expect(Buffer.from(await ok.arrayBuffer()).toString()).toBe('# Matrix')
@@ -117,7 +118,7 @@ describe('download', () => {
 })
 
 describe('what the viewer sees', () => {
-  beforeEach(() => { as(ROLES.POSTURE_REPORTS_VIEWER) })
+  beforeEach(() => { as(ROLES.ADMIN, ROLES.POSTURE_REPORTS_VIEWER) })
 
   it('the latest run, its findings and the CIS gaps', async () => {
     const out = html(await PostureReportsPage())
