@@ -89,7 +89,7 @@ function ScopedEditor({ personaKey, scope }: { personaKey: string; scope: string
   const [publishedLoaded, setPublishedLoaded] = useState(false)
   const [basePublishedVersion, setBasePublishedVersion] = useState<number | null>(null)
   const [loadAttempt, setLoadAttempt] = useState(0)
-  const [unavailable, setUnavailable] = useState<{ kind: UnavailableKind } | null>(null)
+  const [unavailable, setUnavailable] = useState<{ kind: UnavailableKind; uncertain?: 'save' | 'submit' } | null>(null)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -100,7 +100,11 @@ function ScopedEditor({ personaKey, scope }: { personaKey: string; scope: string
     setUiMessages({}); setPreferredTerms({}); setForbiddenTerms([])
     fetch(`${STYLE_WRITE_BASE}/${encodeURIComponent(personaKey)}/editor-state`, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]) })
       .then(async res => {
-        if (!res.ok) throw new Error('Editor state unavailable')
+        if (!res.ok) {
+          const kind = await classifyBffFailure(res)
+          if (!controller.signal.aborted) setUnavailable({ kind })
+          return
+        }
         const state = await res.json()
         if (controller.signal.aborted) return
         if (!Number.isInteger(state.basePublishedVersion) || state.basePublishedVersion < 0) throw new Error('Invalid published style generation')
@@ -191,7 +195,8 @@ function ScopedEditor({ personaKey, scope }: { personaKey: string; scope: string
         return
       }
       if (!res.ok) {
-        setUnavailable({ kind: await classifyBffFailure(res) })
+        const kind = await classifyBffFailure(res)
+        setUnavailable({ kind, uncertain: kind === 'unreachable' || [408, 504].includes(res.status) ? 'save' : undefined })
         return
       }
       const created: StyleVersionDraft = await res.json()
@@ -201,38 +206,46 @@ function ScopedEditor({ personaKey, scope }: { personaKey: string; scope: string
         try { sessionStorage.setItem(storageKey, created.id) } catch { /* Storage may be disabled. */ }
       }
     } catch {
-      setUnavailable({ kind: 'unreachable' })
+      setUnavailable({ kind: 'unreachable', uncertain: 'save' })
     } finally { setSaving(false) }
   }, [personaKey, tone, formality, formOfAddress, signature, maxLength, preferredTerms, forbiddenTerms, uiMessages, basePublishedVersion, storageKey, actor, t])
 
   const submitForReview = useCallback(async () => {
     const id = (draft?.id || recoveryDraftId).trim()
-    if (!actor || !id || (!draft && !DRAFT_ID.test(id))) return
+    if (saving || submitting || loadingPublished || !actor || !id || (!draft && !DRAFT_ID.test(id))) return
     setSubmitting(true); setError(null)
     try {
       const res = await fetch(`${STYLE_WRITE_BASE}/style-versions/${encodeURIComponent(id)}/submit`, {
         method: 'POST',
         headers: { [STYLE_OPERATOR_HEADER]: actor },
       })
+      if (res.status === 409) {
+        setError(t(
+          'Koncept nelze odeslat. Ověřte stav konceptu u podpory podle ID, než budete pokračovat.',
+          'Submission was refused. Check the draft status with support using its ID before continuing.',
+        ))
+        return
+      }
       if (!res.ok) {
-        setUnavailable({ kind: await classifyBffFailure(res) })
+        const kind = await classifyBffFailure(res)
+        setUnavailable({ kind, uncertain: kind === 'unreachable' || [408, 504].includes(res.status) ? 'submit' : undefined })
         return
       }
       const updated: StyleVersionDraft = await res.json()
       if (updated.id?.toLowerCase() !== id.toLowerCase() || updated.status !== 'IN_REVIEW') {
-        if (live.current) setUnavailable({ kind: 'unreachable' })
+        if (live.current) setUnavailable({ kind: 'unreachable', uncertain: 'submit' })
         return
       }
       if (live.current) setDraft(updated)
       if (storageKey) {
         try {
-          if (sessionStorage.getItem(storageKey) === id) sessionStorage.removeItem(storageKey)
+          if (sessionStorage.getItem(storageKey)?.toLowerCase() === id.toLowerCase()) sessionStorage.removeItem(storageKey)
         } catch { /* Storage may be disabled. */ }
       }
     } catch {
-      setUnavailable({ kind: 'unreachable' })
+      setUnavailable({ kind: 'unreachable', uncertain: 'submit' })
     } finally { setSubmitting(false) }
-  }, [draft, recoveryDraftId, storageKey, actor])
+  }, [draft, recoveryDraftId, storageKey, actor, saving, submitting, loadingPublished, t])
 
   const initiatePublish = useCallback(async (approvalId?: string) => {
     const id = (draftId || draft?.id || '').trim()
@@ -346,8 +359,19 @@ function ScopedEditor({ personaKey, scope }: { personaKey: string; scope: string
     }
   }, [loadGoldenSet, t])
 
+  const editorLocked = !!draft || loadingPublished || saving
   if (actor === undefined) return null
   if (unavailable) {
+    const guidance = {
+      save: t(
+        'Uložení nebylo potvrzeno. Před dalším uložením ověřte u podpory, zda koncept vznikl.',
+        'Save was not confirmed. Check with support whether a draft was created before saving again.',
+      ),
+      submit: t(
+        'Odeslání nebylo potvrzeno. Ověřte stav konceptu u podpory podle ID, než jej odešlete znovu.',
+        'Submission was not confirmed. Check the draft status with support using its ID before resubmitting.',
+      ),
+    }
     return (
       <div className="page">
         <PageHeader title={t('Editor stylu', 'Style editor')} />
@@ -357,9 +381,9 @@ function ScopedEditor({ personaKey, scope }: { personaKey: string; scope: string
             {t('Znovu se přihlásit', 'Sign in again')}
           </Link>
         )}
-        <DataUnavailable kind={unavailable.kind} service="Communication" feature={t('editor stylu', 'style editor')}>
+        <DataUnavailable kind={unavailable.kind} service="Communication" feature={t('editor stylu', 'style editor')} detail={unavailable.uncertain && guidance[unavailable.uncertain]}>
           <button type="button" className="btn btn-secondary" onClick={() => { setUnavailable(null); if (!publishedLoaded) setLoadAttempt(v => v + 1) }}>
-            {t('Zkusit znovu', 'Try again')}
+            {unavailable.uncertain ? t('Zpět do editoru', 'Back to editor') : t('Zkusit znovu', 'Try again')}
           </button>
         </DataUnavailable>
       </div>
@@ -390,35 +414,35 @@ function ScopedEditor({ personaKey, scope }: { personaKey: string; scope: string
             <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px', color: 'var(--text-muted)' }}>
               {t('Tón', 'Tone')}
               <input className="input" value={tone} onChange={e => setTone(e.target.value)}
-                placeholder={t('např. vřelý a uklidňující', 'e.g. warm and reassuring')} disabled={!!draft || loadingPublished} />
+                placeholder={t('např. vřelý a uklidňující', 'e.g. warm and reassuring')} disabled={editorLocked} />
             </label>
 
             <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px', color: 'var(--text-muted)' }}>
               {t('Formálnost', 'Formality')}
               <input className="input" value={formality} onChange={e => setFormality(e.target.value)}
-                placeholder={t('např. neformální, tykání', 'e.g. informal, first-name basis')} disabled={!!draft || loadingPublished} />
+                placeholder={t('např. neformální, tykání', 'e.g. informal, first-name basis')} disabled={editorLocked} />
             </label>
 
             <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px', color: 'var(--text-muted)' }}>
               {t('Oslovení', 'Form of address')}
               <input className="input" value={formOfAddress} onChange={e => setFormOfAddress(e.target.value)}
-                placeholder={t('např. tykání', 'e.g. informal "you"')} disabled={!!draft || loadingPublished} />
+                placeholder={t('např. tykání', 'e.g. informal "you"')} disabled={editorLocked} />
             </label>
 
             <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px', color: 'var(--text-muted)' }}>
               {t('Podpis', 'Signature')}
               <input className="input" value={signature} onChange={e => setSignature(e.target.value)}
-                placeholder={t('nepovinné', 'optional')} disabled={!!draft || loadingPublished} />
+                placeholder={t('nepovinné', 'optional')} disabled={editorLocked} />
             </label>
 
             <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px', color: 'var(--text-muted)' }}>
               {t('Maximální délka (znaky)', 'Max length (characters)')}
               <input className="input" type="number" min={1} value={maxLength}
-                onChange={e => setMaxLength(e.target.value)} placeholder={t('nepovinné', 'optional')} disabled={!!draft || loadingPublished} />
+                onChange={e => setMaxLength(e.target.value)} placeholder={t('nepovinné', 'optional')} disabled={editorLocked} />
             </label>
 
             {personaKey === 'customer-copilot' && (
-              <UiMessageEditor value={uiMessages} onChange={setUiMessages} disabled={!!draft || loadingPublished} />
+              <UiMessageEditor value={uiMessages} onChange={setUiMessages} disabled={editorLocked} />
             )}
 
             </>}
@@ -440,7 +464,7 @@ function ScopedEditor({ personaKey, scope }: { personaKey: string; scope: string
                 </button>
               )}
               {((draft && draft.status === 'DRAFT') || (!draft && actor && DRAFT_ID.test(recoveryDraftId.trim()))) && (
-                <button type="button" className="btn btn-primary" onClick={submitForReview} disabled={submitting}>
+                <button type="button" className="btn btn-primary" onClick={submitForReview} disabled={saving || submitting || loadingPublished}>
                   <Send size={14} /> {submitting ? t('Odesílám…', 'Submitting…') : t('Odeslat ke schválení', 'Submit for review')}
                 </button>
               )}
@@ -449,7 +473,7 @@ function ScopedEditor({ personaKey, scope }: { personaKey: string; scope: string
             {!draft && actor && (
               <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px', color: 'var(--text-muted)' }}>
                 {t('ID již uloženého konceptu', 'Existing saved draft ID')}
-                <input className="input" value={recoveryDraftId} onChange={e => setRecoveryDraftId(e.target.value)} disabled={submitting} />
+                <input className="input" value={recoveryDraftId} onChange={e => { setError(null); setRecoveryDraftId(e.target.value) }} disabled={saving || submitting || loadingPublished} />
                 <span>{t('Po obnovení přihlášení můžete odeslat uložený koncept podle ID. Odeslání použije jeho uložený obsah, nikoli hodnoty formuláře výše.', 'After signing in again, submit an existing draft by ID. Submission uses its saved content, not the form values above.')}</span>
               </label>
             )}

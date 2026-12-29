@@ -325,3 +325,123 @@ it('retains the same saved ID across expiry and reauthentication', async () => {
   expect(submitted[0]).toBe(submitted[1])
   expect(sessionStorage.length).toBe(0)
 })
+
+it('keeps recovery and draft edits locked until the save result is known', async () => {
+  let complete!: (response: Response) => void
+  const saving = new Promise<Response>(resolve => { complete = resolve })
+  mockStyleSave(() => saving)
+  render(<Page />)
+  await startSaving()
+  expect(screen.getByLabelText('ID již uloženého konceptu', { exact: false })).toBeDisabled()
+  expect(screen.getByLabelText('Tón')).toBeDisabled()
+  await act(async () => { complete(Response.json({ error: 'upstream_unreachable' }, { status: 502 })) })
+  await screen.findByText(/Uložení nebylo potvrzeno/)
+  fireEvent.click(screen.getByRole('button', { name: 'Zpět do editoru' }))
+  expect(screen.getByLabelText('Tón')).toHaveValue('formal')
+  expect(screen.getByLabelText('ID již uloženého konceptu', { exact: false })).toBeEnabled()
+  expect(sessionStorage.length).toBe(0)
+})
+
+it('removes only the acknowledged UUID regardless of letter case after reload', async () => {
+  const id = 'aabbccdd-0000-7000-8000-000000000001'
+  mockStyleSave(async () => Response.json({ id, version: 1, status: 'DRAFT' }))
+  const first = render(<Page />)
+  await startSaving()
+  await screen.findByRole('button', { name: 'Odeslat ke schválení' })
+  first.unmount()
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/editor-state')) return Response.json({ basePublishedVersion: 0, published: null })
+    if (url.endsWith('/submit')) return Response.json({ id, version: 1, status: 'IN_REVIEW' })
+    return Response.json([])
+  }))
+  const second = render(<Page />)
+  fireEvent.change(await screen.findByDisplayValue(id), { target: { value: id.toUpperCase() } })
+  fireEvent.click(screen.getByRole('button', { name: 'Odeslat ke schválení' }))
+  await screen.findByText('IN_REVIEW')
+  expect(sessionStorage.length).toBe(0)
+  second.unmount()
+  render(<Page />)
+  await waitFor(() => expect(screen.getByLabelText('Tón')).toBeEnabled())
+  expect(screen.queryByRole('button', { name: 'Odeslat ke schválení' })).not.toBeInTheDocument()
+})
+
+it('keeps the ID without claiming success after a lost response and a conflict on replay', async () => {
+  const writes: string[] = []
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/editor-state')) return Response.json({ basePublishedVersion: 0, published: null })
+    if (init?.method === 'POST') writes.push(url)
+    if (url.endsWith('/style-versions')) return Response.json({ id: savedId, version: 1, status: 'DRAFT' })
+    if (url.endsWith('/submit')) {
+      if (writes.length === 2) return Response.json({ error: 'upstream_unreachable' }, { status: 502 })
+      return Response.json({
+        error: 'style version is not a draft',
+        detail: 'style version is not a draft',
+        message: 'style version is not a draft',
+        instance: url,
+        retryable: false,
+        traceId: '0123456789abcdef0123456789abcdef',
+        correlationId: '00000000-0000-7000-8000-000000000003',
+        timestamp: '2026-12-29T10:00:00Z',
+        code: 'COMMUNICATION_STYLE_VERSION_CONFLICT',
+        status: 409,
+        type: 'urn:openbank:error:communication-style-version-conflict',
+        title: 'The style version conflicts with its current state',
+      }, { status: 409 })
+    }
+    return Response.json([])
+  }))
+  const first = render(<Page />)
+  await startSaving()
+  fireEvent.click(await screen.findByRole('button', { name: 'Odeslat ke schválení' }))
+  await screen.findByRole('button', { name: 'Zpět do editoru' })
+  expect(screen.getByText(/Odeslání nebylo potvrzeno/)).toBeInTheDocument()
+  expect(screen.getByText(savedId)).toBeInTheDocument()
+  expect(writes).toHaveLength(2)
+  first.unmount()
+  render(<Page />)
+  await screen.findByDisplayValue(savedId)
+  fireEvent.click(screen.getByRole('button', { name: 'Odeslat ke schválení' }))
+  await screen.findByText(/Ověřte stav konceptu u podpory/)
+  expect(screen.queryByText('IN_REVIEW')).not.toBeInTheDocument()
+  expect(sessionStorage.getItem(sessionStorage.key(0)!)).toBe(savedId)
+  expect(writes).toHaveLength(3)
+  expect(writes[1]).toBe(writes[2])
+  expect(writes[2]).toMatch(/\/submit$/)
+})
+
+it.each([
+  { id: '00000000-0000-7000-8000-000000000002', status: 'IN_REVIEW' },
+  { id: savedId, status: 'DRAFT' },
+])('retains the saved reference when submit returns a mismatched $id or $status', async response => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/editor-state')) return Response.json({ basePublishedVersion: 0, published: null })
+    if (url.endsWith('/style-versions')) return Response.json({ id: savedId, version: 1, status: 'DRAFT' })
+    if (url.endsWith('/submit')) return Response.json({ ...response, version: 1 })
+    return Response.json([])
+  }))
+  render(<Page />)
+  await startSaving()
+  fireEvent.click(await screen.findByRole('button', { name: 'Odeslat ke schválení' }))
+  await screen.findByText(/Odeslání nebylo potvrzeno/)
+  expect(screen.queryByText('IN_REVIEW')).not.toBeInTheDocument()
+  expect(sessionStorage.getItem(sessionStorage.key(0)!)).toBe(savedId)
+})
+
+it('offers sign-in on an expired editor-state read without exposing or deleting a recovered draft', async () => {
+  mockStyleSave()
+  const original = render(<Page />)
+  await startSaving()
+  await screen.findByText(savedId)
+  original.unmount()
+  const retry = vi.fn(async (url: string) => {
+    if (url.endsWith('/editor-state')) return Response.json({ error: 'unauthorized' }, { status: 401 })
+    return Response.json([])
+  })
+  vi.stubGlobal('fetch', retry)
+  render(<Page />)
+  expect(await screen.findByRole('link', { name: 'Znovu se přihlásit' })).toHaveAttribute('href', '/auth/login?callbackUrl=%2Fcommunication%2Fedit%2Fcustomer-copilot')
+  expect(screen.queryByText(savedId)).not.toBeInTheDocument()
+  expect(screen.queryByDisplayValue(savedId)).not.toBeInTheDocument()
+  expect(sessionStorage.getItem(sessionStorage.key(0)!)).toBe(savedId)
+  expect(retry.mock.calls.map(([url]) => url).filter(url => url.endsWith('/editor-state'))).toHaveLength(1)
+})
