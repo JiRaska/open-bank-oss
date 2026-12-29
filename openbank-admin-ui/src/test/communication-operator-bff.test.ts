@@ -81,6 +81,8 @@ it.each([
   { name: 'submit encoded backslash', path: [...submits.slice(0, -1), 'x\\..\\submit'] },
   { name: 'submit backslash append', path: [...submits.slice(0, -2), '00000000-0000-7000-8000-000000000001\\submit'] },
   { name: 'save encoded backslash', path: [...saves.slice(0, -1), 'x\\..\\style-versions'] },
+  { name: 'submit NUL suffix', path: [...submits.slice(0, -1), 'submit\0'] },
+  { name: 'save NUL suffix', path: [...saves.slice(0, -1), 'style-versions\0'] },
 ])('rejects $name without the operator binding', async ({ path }) => {
   expect((await post(path, {})).status).toBe(401)
   expect(upstream).not.toHaveBeenCalled()
