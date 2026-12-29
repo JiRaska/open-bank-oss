@@ -14,8 +14,8 @@ function routes(root: string, file: string) {
     .map(name => ('/' + root + '/' + name.slice(0, -file.length)).replace(/\/$/, ''))
 }
 
-const pages = [...routes('security', 'page.tsx'), '/docs/cluster', '/docs/zero-trust', '/docs/threat-models', '/system/inventory', '/docs/control-tower']
-const apis = [...routes('api/security', 'route.ts'), ...routes('api/sbom', 'route.ts'), '/api/cluster/topology', '/api/services/[name]/sbom']
+const pages = [...routes('security', 'page.tsx'), '/docs/cluster', '/docs/zero-trust', '/docs/threat-models', '/system/inventory', '/docs/control-tower', '/system/readiness']
+const apis = [...routes('api/security', 'route.ts'), ...routes('api/sbom', 'route.ts'), '/api/cluster/topology', '/api/services/[name]/sbom', '/api/prod-readiness']
 const denied = [
   [], [ROLES.DEMO], [ROLES.VIEWER, ROLES.DEMO], [ROLES.OPERATOR], [ROLES.VIEWER],
   [ROLES.ADMIN, ROLES.DEMO],
@@ -39,6 +39,10 @@ describe('security evidence requires an administrator', () => {
   it('keeps individual service inventories under the same policy', () => {
     expect(pathAllowedByRoles('/api/services/example/sbom', [ROLES.DEMO])).toBe(false)
     expect(pathAllowedByRoles('/api/services/example/sbom', [ROLES.ADMIN])).toBe(true)
+    expect(pathAllowedByRoles('/api/svc/ledger-service/q/openbank/sbom', [ROLES.DEMO])).toBe(false)
+    expect(pathAllowedByRoles('/api/svc/ledger-service/q/openbank/sbom', [ROLES.OPERATOR])).toBe(false)
+    expect(pathAllowedByRoles('/api/svc/ledger-service/q/openbank/sbom', [ROLES.ADMIN])).toBe(true)
+    expect(pathAllowedByRoles('/api/svc/ledger-service/api/v1/accounts', [ROLES.OPERATOR])).toBe(true)
   })
 
   it('hides the destinations in navigation and keeps demo system access', () => {
@@ -48,6 +52,8 @@ describe('security evidence requires an administrator', () => {
     expect(pathAllowedByRoles('/system/health', [ROLES.DEMO])).toBe(true)
     expect(pathAllowedByRoles('/observability', [ROLES.DEMO])).toBe(false)
     expect(pathAllowedByRoles('/api/prometheus/api/v1/query', [ROLES.DEMO])).toBe(false)
+    expect(pathAllowedByRoles('/api/pyrra/summary', [ROLES.DEMO])).toBe(false)
+    expect(pathAllowedByRoles('/api/pyrra/summary', [ROLES.OPERATOR])).toBe(true)
     expect(pathAllowedByRoles('/observability', [ROLES.OPERATOR])).toBe(true)
   })
 

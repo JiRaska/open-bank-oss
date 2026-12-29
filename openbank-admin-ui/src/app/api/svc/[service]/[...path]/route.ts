@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { inCluster, resolveInClusterService } from '@/lib/discovery'
 import { auth } from '@/auth'
+import { requireApiPermission } from '@/lib/auth/api-permission'
 import { getProxyAllowlist } from '@/lib/services/fleet'
 import { detectUpstreamStepUp, STEP_UP_ERROR, type StepUpRequiredBody } from '@/lib/auth/stepUp'
 import { DEFAULT_STEP_UP_MAX_AGE_SECONDS } from '@/lib/auth/authContext'
@@ -105,6 +106,11 @@ async function proxy(
   }
 
   const upstreamPath = '/' + pathSegments.join('/')
+  // Dedicated /api/services/*/sbom is admin-only; this relay used to bypass that gate.
+  if (upstreamPath === '/q/openbank/sbom' || upstreamPath.startsWith('/q/openbank/sbom/')) {
+    const access = await requireApiPermission('security:view')
+    if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status })
+  }
   const search = req.nextUrl.search
   const upstreamUrl = `${resolved.url}${upstreamPath}${search}`
 

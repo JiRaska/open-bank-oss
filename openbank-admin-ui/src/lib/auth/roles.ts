@@ -559,13 +559,15 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
     '/docs/cluster', '/api/cluster/topology', '/docs/zero-trust', '/docs/threat-models',
     // Control-tower joins authored controls with build-derived security posture.
     '/docs/control-tower',
+    // C7 pentest scores are security evidence, not general system telemetry.
+    '/system/readiness', '/api/prod-readiness',
   ]],
   ['keys:view', ['/security/keys', '/api/security/keys']],
   ['vulns:detail', ['/security/vulnerabilities', '/api/security/vulns/findings', '/api/security/vulns/notes']],
   ['system:view', [
     '/api/platform-versions', '/api/finops', '/api/test-intelligence',
     '/devops', '/finops', '/iaops', '/infrastructure', '/observability', '/temporal',
-    '/system', '/api/prometheus', '/api/infra/lifecycle',
+    '/system', '/api/prometheus', '/api/infra/lifecycle', '/api/pyrra',
   ]],
   ['notifications:view', ['/notifications']],
   ['agent:view', ['/system/agent']],
@@ -584,6 +586,8 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
 
 export function permissionForPath(pathname: string): Permission | readonly Permission[] | undefined {
   if (/^\/api\/services\/[^/]+\/sbom(?:\/|$)/.test(pathname)) return 'security:view'
+  // The generic BFF would otherwise relay PermitAll CycloneDX documents to any session.
+  if (/^\/api\/svc\/[^/]+\/q\/openbank\/sbom(?:\/|$)/.test(pathname)) return 'security:view'
   let match: { permission: Permission | readonly Permission[]; length: number } | undefined
   for (const [permission, prefixes] of ROUTE_PREFIXES) {
     for (const prefix of prefixes) {
@@ -602,6 +606,7 @@ export function pathAllowedByRoles(pathname: string, roles: string[]): boolean {
   if (roles.includes(ROLES.DEMO) && (
     pathname === '/observability' || pathname.startsWith('/observability/')
     || pathname === '/api/prometheus' || pathname.startsWith('/api/prometheus/')
+    || pathname === '/api/pyrra' || pathname.startsWith('/api/pyrra/')
   )) {
     return false
   }
