@@ -1283,6 +1283,15 @@ The verifier alone cannot prove its contents. Accounting and Risk must verify
 them under a write freeze. A disabled worker alone proves nothing about work due.
 The skip retains its original outcome and cannot prove monthly job execution.
 
+### Refusal scope and transactional retry
+
+A participant refusal is checked under the day lock. Ordinary close still blocks
+on the refusal. Only the dedicated adjusted route can submit the full current
+receipt to the installed verifier. The verifier checks the declared jobs and
+the authenticated reporter again at commit. Without a verifier, a matching
+decision, or a successful outbox insert, the version, status and evidence must
+roll back together. The HTTP regression drives the resource against PostgreSQL.
+
 ### Historical source reconciliation in the optional verifier
 
 A source owner might reuse an old case, miss an exposure or mask an amount

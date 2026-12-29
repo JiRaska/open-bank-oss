@@ -308,8 +308,20 @@ BEGIN
        OR snapshot->'billingCalendar'->>'attested_by'=actor THEN
         RETURN false;
     END IF;
-    IF snapshot IS NULL OR principals IS NULL OR jobs IS NULL
-       OR principals='{}' OR jobs='{}' OR NOT principals ?& ARRAY(SELECT jsonb_object_keys(jobs))
+    -- Fail closed before expanding any JSON. A quoted JSON object is still a scalar.
+    IF snapshot IS NULL OR jsonb_typeof(principals) IS DISTINCT FROM 'object'
+       OR jsonb_typeof(jobs) IS DISTINCT FROM 'object' THEN
+        RETURN false;
+    END IF;
+    IF principals='{}' OR jobs='{}' OR NOT principals ?& ARRAY(SELECT jsonb_object_keys(jobs))
+       -- A verified refusal accounts for one specific obligation, not every possible schedule.
+       OR EXISTS (
+           SELECT FROM jsonb_array_elements(snapshot->'reconciliations') e
+           WHERE (CASE e->'receipt'->>'participant'
+               WHEN 'interest' THEN jobs->'interest' @> '["accrual"]'::jsonb
+               WHEN 'lending' THEN jobs->'lending' @> '["accrual","provisioning"]'::jsonb
+           END) IS NOT TRUE
+       )
        OR (SELECT count(*) FROM jsonb_object_keys(principals)) <> jsonb_array_length(snapshot->'reports')
        OR EXISTS (
            SELECT FROM jsonb_array_elements(snapshot->'reports') r

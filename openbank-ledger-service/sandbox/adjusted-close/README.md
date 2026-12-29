@@ -95,6 +95,23 @@ with two funding cohorts, a later correction date and negative controls. The
 Gradle verification lifecycle includes this script. Only the fixture emulates
 database logins and the service update.
 
+## Rehearsal with one available person
+
+A single developer may run the regression above on the disposable, networkless
+PostgreSQL container. Its logins and signatures are fixtures. The result can
+support a change request only. Never copy those identities, source cases,
+registration or decisions onto a shared database. The HTTP regression also
+uses a dedicated disposable database and the same SQL controls. It preserves
+the historical reports across rollback, parallel submissions and retry.
+
+On the shared test bank, one operator can prepare the complete evidence batch.
+Use read-only exports in signed, versioned storage. Resolve disagreements and
+check the report identities again before review. Source controllers and the
+two reviewers each use their own authenticated identity. A role switch, an
+extra login for the same operator, a model recommendation or the passage of
+time cannot establish independence. If a necessary person is unavailable,
+keep the batch pending. The posting hold and the raw control verdict remain.
+
 ## Independent billing evidence
 
 A disabled scheduler does not establish that nothing was due. Follow ADR-0342

@@ -21,26 +21,16 @@ while IFS= read -r migration; do
     echo "Applying ${migration##*/}"
     psql_test --single-transaction -f - < "$migration"
 done <<< "$migrations"
-psql_test <<'SQL'
-CREATE ROLE sandbox_close_accounting;
-CREATE ROLE sandbox_close_risk;
-CREATE ROLE sandbox_close_ledger;
-CREATE ROLE sandbox_close_billing;
-CREATE ROLE sandbox_close_interest;
-CREATE ROLE sandbox_close_lending;
-CREATE ROLE interest_owner LOGIN IN ROLE sandbox_close_interest;
-CREATE ROLE lending_owner LOGIN IN ROLE sandbox_close_lending;
-CREATE ROLE billing_owner LOGIN IN ROLE sandbox_close_billing;
-CREATE ROLE reviewer_a LOGIN IN ROLE sandbox_close_accounting;
-CREATE ROLE reviewer_b LOGIN IN ROLE sandbox_close_risk;
-SQL
+psql_test < fixture-roles.sql
+docker cp fixture.sql "$container:/tmp/fixture.sql"
+docker cp test.sql "$container:/tmp/test.sql"
 psql_test -c "CREATE DATABASE openbank_ledger TEMPLATE ledger_sandbox"
 run_fixture() {
     psql_test < install.sql
     for scenario in real_data customer_debit customer_credit customer_both short_correction late_unassigned normal; do
         echo "Fixture $target: $scenario"
         psql_test -v scenario="$scenario" -v shared="$shared" -v start_day="${START_DAY:-2026-02-01}" \
-            -v first_amount="${FIRST_RESERVE:-70}" -v later_amount="${LATER_RESERVE:-30}" < test.sql
+            -v first_amount="${FIRST_RESERVE:-70}" -v later_amount="${LATER_RESERVE:-30}" -f /tmp/test.sql
     done
 }
 run_fixture

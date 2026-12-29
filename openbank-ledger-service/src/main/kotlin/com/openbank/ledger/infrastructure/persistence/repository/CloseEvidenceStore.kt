@@ -119,13 +119,23 @@ class CloseEvidenceStore(
         }
     }
 
+    /** Refuse before the UPDATE even when the optional ADJUSTED constraint is absent. */
+    fun requireAdjustmentVerifier(): Uni<Unit> = Panache.getSession().flatMap { session ->
+        session.createNativeQuery<Boolean>(
+            "SELECT to_regprocedure('sandbox_close.accept_day(date,jsonb,jsonb)') IS NOT NULL",
+        ).singleResult
+    }.map { installed ->
+        checkConflict(installed) { "Adjusted close requires the installed sandbox verifier" }
+    }
+
     /** The isolated sandbox installs this verifier separately. A missing verifier aborts the transaction. */
     private fun captureAdjustment(record: AccountingDayRecord): Uni<Unit> {
         checkConflict(book.kind.name == "BANK") { "Adjusted close requires the bank book" }
         return Panache.getSession().flatMap { session ->
             JournalReadWatermark.lockCapture(session).flatMap {
                 session.createNativeQuery<Boolean>(
-                    "SELECT sandbox_close.accept_day(:d, CAST(:principals AS jsonb), CAST(:jobs AS jsonb))",
+                    "SELECT sandbox_close.accept_day(:d, CAST(CAST(:principals AS text) AS jsonb), " +
+                        "CAST(CAST(:jobs AS text) AS jsonb))",
                 ).setParameter("d", record.businessDate)
                     .setParameter(
                         "principals",

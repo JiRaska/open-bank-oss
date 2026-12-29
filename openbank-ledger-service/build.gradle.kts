@@ -376,6 +376,14 @@ tasks.register<Test>("transactionSyntheticProviderPactTest") {
 }
 
 // Run the opt-in close verifier on an isolated instance, outside the application's migration set.
+// The verifier is intentionally outside Flyway. Ship only test copies to the test classpath.
+tasks.named<ProcessResources>("processTestResources") {
+    from("sandbox/adjusted-close") {
+        include("install.sql", "fixture-roles.sql", "fixture.sql")
+        into("adjusted-close")
+    }
+}
+
 val adjustedCloseTest by tasks.registering(Exec::class) {
     group = "verification"
     workingDir(projectDir)

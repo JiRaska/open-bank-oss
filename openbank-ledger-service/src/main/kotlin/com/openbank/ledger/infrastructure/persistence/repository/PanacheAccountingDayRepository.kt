@@ -115,10 +115,19 @@ class PanacheAccountingDayRepository(
                     .setParameter("d", record.businessDate)
                     .resultList
             }
-        }.map { rows ->
+        }.flatMap { rows ->
             val latest = rows.associate { it[0].toString() to it[1].toString() }
-            val pending = required.orEmpty().filterTo(linkedSetOf()) { latest[it] == null || latest[it] == REFUSED }
+            // ADJUSTED still holds the participant lock and requires every receipt. Only the
+            // same-transaction verifier may resolve a refusal against the exact locked report.
+            val pending = required.orEmpty().filterTo(linkedSetOf()) {
+                latest[it] == null || (latest[it] == REFUSED && record.status != AccountingDayStatus.ADJUSTED)
+            }
             if (pending.isNotEmpty()) throw CloseParticipantsPendingException(pending)
+            if (record.status == AccountingDayStatus.ADJUSTED) {
+                closeEvidence.requireAdjustmentVerifier()
+            } else {
+                Uni.createFrom().item(Unit)
+            }
         }
     }
 
