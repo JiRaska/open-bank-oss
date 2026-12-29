@@ -4,7 +4,7 @@
 
 ### Party erasure preparation
 
-The retention assessment is implemented for testing only. No production erasure consumer or outcome transport is enabled. Disputes, evidence, timelines and linked complaints await a retention decision because the documented periods differ. Hash-chained evidence must remain intact. The query links a complaint through a dispute, its account or its transaction. A zero count covers only these links. Standalone complaints, outbox payloads and free text require separate assessment.
+The retention assessment is implemented for testing only. No production erasure consumer or outcome transport is enabled. Disputes, evidence, timelines and linked complaints await a retention decision because the documented periods differ. Hash-chained evidence must remain intact. The query counts a complaint whose dispute belongs to this party. An account or transaction link is used only when the complaint has no dispute id and that account or transaction is not also held by another party's dispute. A zero count covers only these links. Standalone complaints, outbox payloads and free text require separate assessment.
 
 ## Regulatory framework
 

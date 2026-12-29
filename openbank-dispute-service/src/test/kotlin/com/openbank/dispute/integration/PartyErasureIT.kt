@@ -81,6 +81,48 @@ class PartyErasureIT {
     }
 
     @Test
+    fun `a shared account or transaction does not count another party's complaint`() {
+        val party = UUID.randomUUID()
+        val other = UUID.randomUUID()
+        val account = UUID.randomUUID()
+        val transaction = UUID.randomUUID()
+        seed(party, account, transaction)
+        val otherDispute = seed(other, account, transaction)
+        probe.update(
+            "INSERT INTO complaints (reference, category, channel, description, dispute_id, received_date, due_date) " +
+                "VALUES (?, 'FEES', 'APP', 'it', ?, current_date, current_date)",
+            "C-${UUID.randomUUID().toString().take(8)}",
+            otherDispute,
+        )
+        probe.update(
+            "INSERT INTO complaints (reference, category, channel, description, account_id, received_date, due_date) " +
+                "VALUES (?, 'FEES', 'APP', 'it', ?, current_date, current_date)",
+            "C-${UUID.randomUUID().toString().take(8)}",
+            account,
+        )
+        probe.update(
+            "INSERT INTO complaints (reference, category, channel, description, " +
+                "transaction_id, received_date, due_date) VALUES (?, 'FEES', 'APP', 'it', ?, current_date, current_date)",
+            "C-${UUID.randomUUID().toString().take(8)}",
+            transaction,
+        )
+
+        assertThat(probe.erase(party)).isEqualTo(
+            mapOf(
+                "disputes" to "RETAINED_PENDING_DECISION:1",
+                "dispute_timeline" to "RETAINED_PENDING_DECISION:1",
+            ),
+        )
+        assertThat(probe.erase(other)).isEqualTo(
+            mapOf(
+                "disputes" to "RETAINED_PENDING_DECISION:1",
+                "dispute_timeline" to "RETAINED_PENDING_DECISION:1",
+                "complaints" to "RETAINED_PENDING_DECISION:1",
+            ),
+        )
+    }
+
+    @Test
     fun `a complaint linked only through a transaction belongs to its party on replay`() {
         val party = UUID.randomUUID()
         val other = UUID.randomUUID()
@@ -122,15 +164,18 @@ class PartyErasureIT {
 
     private fun held(partyId: UUID): List<Long> = HELD.map { probe.count(it, partyId) }
 
-    private fun seed(partyId: UUID): UUID {
+    private fun seed(
+        partyId: UUID,
+        account: UUID = UUID.randomUUID(),
+        transaction: UUID = UUID.randomUUID(),
+    ): UUID {
         val dispute = UUID.randomUUID()
-        val account = UUID.randomUUID()
         probe.update(
             "INSERT INTO disputes (id, reference, transaction_id, account_id, party_id, dispute_type, amount, " +
                 "transaction_date) VALUES (?, ?, ?, ?, ?, 'DUPLICATE', 10, current_date)",
             dispute,
             "D-${dispute.toString().take(8)}",
-            UUID.randomUUID(),
+            transaction,
             account,
             partyId,
         )
