@@ -82,7 +82,8 @@ BEGIN
     UPDATE ledger_accounting_day SET status='ADJUSTED',last_transition_by='operator',version=version+1
     WHERE business_date=d AND status='CUTOFF';
     IF NOT FOUND OR NOT sandbox_close.accept_day(d,
-            CASE WHEN declared_jobs ? 'billing' THEN '{"interest":"worker","billing":"billing-svc"}' ELSE '{"interest":"worker"}' END::jsonb,
+            CASE WHEN declared_jobs ? 'lending' THEN '{"interest":"worker","lending":"loans-svc"}'
+                 WHEN declared_jobs ? 'billing' THEN '{"interest":"worker","billing":"billing-svc"}' ELSE '{"interest":"worker"}' END::jsonb,
             declared_jobs) THEN
         RAISE EXCEPTION 'blocked' USING ERRCODE='P0002';
     END IF;
@@ -131,6 +132,103 @@ ROLLBACK;
 BEGIN;
 UPDATE ledger_idempotency SET idempotency_key='unrelated' WHERE journal_id=(SELECT fix FROM examples WHERE n=1);
 SELECT pg_temp.verify(sandbox_close.proof(:'start_day'::date) IS NULL,'missing link');
+ROLLBACK;
+
+-- Historical refusal is preserved, including the missing source job.
+BEGIN;
+UPDATE ledger_close_participation SET outcome='REFUSED',items_processed=4,exercised_jobs='{}',
+    reason='accrual: 2 posting(s) refused — ACCRUAL_INCOMPLETE: 0 failed, 2 unavailable, 0 product-IR refused, listingFailed=false'
+WHERE business_date=:'start_day'::date;
+INSERT INTO ledger_close_participation(id,business_date,participant,outcome,reported_by,reported_at,reason,source_run_id)
+VALUES (gen_random_uuid(),:'start_day','lending','REFUSED','loans-svc',now()-interval '2 days',
+        'Lending due job has not completed',repeat('f',64));
+SELECT pg_temp.verify(sandbox_close.proof(:'start_day') IS NULL,'unresolved refusals');
+SELECT id AS ir,source_run_id AS ih FROM ledger_close_participation
+WHERE business_date=:'start_day' AND participant='interest' \gset
+SELECT id AS lr FROM ledger_close_participation WHERE participant='lending' \gset
+
+CREATE FUNCTION pg_temp.attempt(d date, service text, report uuid, receipt text, expected integer DEFAULT 6,
+                                amount numeric DEFAULT 1.25, pending integer DEFAULT 0) RETURNS boolean
+LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM sandbox_close.reconcile(d,service,report,receipt,repeat('a',64),repeat('b',64),expected,6,2,1.25,amount,pending);
+    RETURN true;
+EXCEPTION WHEN raise_exception OR no_data_found OR unique_violation OR insufficient_privilege THEN RETURN false;
+END $$;
+SET SESSION AUTHORIZATION reviewer_a;
+SELECT pg_temp.verify(NOT pg_temp.attempt(:'start_day','interest',:'ir',:'ih'),'reviewer cannot attest');
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION interest_owner;
+SELECT pg_temp.verify(NOT pg_temp.attempt(:'start_day','lending',:'lr',repeat('f',64)),'source isolation');
+SELECT pg_temp.verify(NOT pg_temp.attempt(:'start_day','interest',:'ir',repeat('0',64)),'wrong source');
+SELECT pg_temp.verify(NOT pg_temp.attempt(:'start_day','interest',:'ir',:'ih',5),'partial population');
+SELECT pg_temp.verify(NOT pg_temp.attempt(:'start_day','interest',:'ir',:'ih',6,1.250001),'interest difference');
+SELECT pg_temp.verify(NOT pg_temp.attempt(:'start_day','interest',:'ir',:'ih',6,1.25,1),'pending work');
+SELECT pg_temp.verify(pg_temp.attempt(:'start_day','interest',:'ir',:'ih'),'interest check');
+SELECT pg_temp.verify(NOT pg_temp.attempt(:'start_day','interest',:'ir',:'ih'),'duplicate check');
+RESET SESSION AUTHORIZATION;
+SELECT pg_temp.verify(sandbox_close.proof(:'start_day') IS NULL,'lending unresolved');
+SET SESSION AUTHORIZATION lending_owner;
+SELECT sandbox_close.reconcile(:'start_day','lending',:'lr',repeat('f',64),repeat('c',64),repeat('d',64),5,5,5,90,90,0);
+RESET SESSION AUTHORIZATION;
+SELECT pg_temp.verify(jsonb_array_length(sandbox_close.proof(:'start_day')->'reconciliations')=2,'two independent cases');
+SELECT pg_temp.verify(NOT pg_temp.try_close(:'start_day','{"interest":["accrual"],"lending":["provisioning"]}'),'missing reviews');
+SET SESSION AUTHORIZATION reviewer_a;
+SELECT sandbox_close.review(:'start_day','accounting',sandbox_close.proof(:'start_day'));
+RESET SESSION AUTHORIZATION;
+SET SESSION AUTHORIZATION reviewer_b;
+SELECT sandbox_close.review(:'start_day','risk',sandbox_close.proof(:'start_day'));
+RESET SESSION AUTHORIZATION;
+SAVEPOINT original;
+INSERT INTO ledger_close_participation(id,business_date,participant,outcome,reason,reported_by,reported_at,source_run_id)
+VALUES (gen_random_uuid(),:'start_day','interest','REFUSED','different failure','worker',now(),repeat('9',64));
+SELECT pg_temp.verify(sandbox_close.proof(:'start_day') IS NULL,'superseded failure');
+ROLLBACK TO original;
+REVOKE sandbox_close_interest FROM interest_owner;
+SELECT pg_temp.verify(sandbox_close.proof(:'start_day') IS NULL,'revoked source authority');
+ROLLBACK TO original;
+SELECT pg_temp.verify(pg_temp.try_close(:'start_day','{"interest":["accrual"],"lending":["accrual","provisioning"]}'),'reconciled day');
+SELECT pg_temp.verify(jsonb_array_length(proof->'reconciliations')=2
+    AND proof->'reports'->0->>'outcome'='REFUSED' AND proof->'reports'->1->>'outcome'='REFUSED',
+    'original reports retained') FROM sandbox_close.evidence WHERE business_date=:'start_day';
+SELECT pg_temp.verify(count(*)=2,'no new reports') FROM ledger_close_participation WHERE business_date=:'start_day';
+ROLLBACK;
+
+-- Rehearse twelve independent decisions in order, two with a missed lending cycle.
+BEGIN;
+UPDATE ledger_close_participation SET outcome='REFUSED',items_processed=4,exercised_jobs='{}',
+    reason='accrual: 2 posting(s) refused — ACCRUAL_INCOMPLETE: 0 failed, 2 unavailable, 0 product-IR refused, listingFailed=false'
+WHERE business_date<:'start_day'::date+12;
+INSERT INTO ledger_close_participation(id,business_date,participant,outcome,reported_by,reported_at,reason,source_run_id)
+SELECT gen_random_uuid(),business_date,'lending','REFUSED','loans-svc',now()-interval '2 days',
+       'Lending due job has not completed',encode(digest('loan:'||business_date,'sha256'),'hex')
+FROM ledger_accounting_day WHERE business_date BETWEEN :'start_day'::date+10 AND :'start_day'::date+11;
+SELECT format($cmd$
+    SET SESSION AUTHORIZATION %1$I;
+    SELECT sandbox_close.reconcile(%2$L,%3$L,%4$L,%5$L,%6$L,%7$L,6,6,%8$s,1.25,1.25,0);
+    RESET SESSION AUTHORIZATION;
+$cmd$,participant||'_owner',business_date,participant,id,source_run_id,
+    encode(digest('case:'||id,'sha256'),'hex'),encode(digest('history:'||id,'sha256'),'hex'),
+    CASE WHEN participant='interest' THEN 2 ELSE 6 END)
+FROM ledger_close_participation WHERE outcome='REFUSED' ORDER BY business_date,participant
+\gexec
+SELECT format($cmd$
+    SET SESSION AUTHORIZATION reviewer_a;
+    SELECT sandbox_close.review(%1$L,'accounting',sandbox_close.proof(%1$L));
+    RESET SESSION AUTHORIZATION;
+    SET SESSION AUTHORIZATION reviewer_b;
+    SELECT sandbox_close.review(%1$L,'risk',sandbox_close.proof(%1$L));
+    RESET SESSION AUTHORIZATION;
+    SELECT pg_temp.verify(pg_temp.try_close(%1$L,%2$L),'historical reconciliation sequence');
+$cmd$,business_date,CASE WHEN business_date>=:'start_day'::date+10
+    THEN '{"interest":["accrual"],"lending":["accrual","provisioning"]}' ELSE '{"interest":["accrual"]}' END)
+FROM ledger_accounting_day WHERE business_date<:'start_day'::date+12 ORDER BY business_date
+\gexec
+SELECT pg_temp.verify(count(*)=12 AND sum(jsonb_array_length(proof->'reconciliations'))=14
+                      AND bool_and(jsonb_array_length(approvals)=2),'twelve reconciled snapshots')
+FROM sandbox_close.evidence;
+SELECT pg_temp.verify(count(*)=14,'refusals preserved') FROM ledger_close_participation WHERE outcome='REFUSED';
+SELECT pg_temp.verify(count(*)=21,'population unchanged') FROM journal_entries;
 ROLLBACK;
 
 -- A single login with both entitlements cannot supply two decisions.

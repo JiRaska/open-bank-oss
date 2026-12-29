@@ -33,7 +33,7 @@ Have the sandbox DBA inspect and apply [install.sql](install.sql) in one transac
 after the normal Ledger migrations. It expands the sandbox status check and adds
 a deferred evidence guard. The installer must own the day table and have read
 access to the input relations, including the tie-out run lock. Use a dedicated
-non-login owner with trusted schema creation rights. Approval and evidence rows are append-only. The public schema must exclude untrusted writers. Provision four
+non-login owner with trusted schema creation rights. Approval and evidence rows are append-only. The public schema must exclude untrusted writers. Provision six
 non-login group roles before installation.
 
 * `sandbox_close_accounting` and `sandbox_close_risk` have separate, individually
@@ -42,6 +42,9 @@ non-login group roles before installation.
   review identity is unsuitable.
 * `sandbox_close_billing` is an independent billing controller. The controller
   has no Ledger posting, operating, accounting or risk-review entitlement.
+* `sandbox_close_interest` and `sandbox_close_lending` belong to separate
+  source custodians. Neither can post, operate, attest for another service or
+  approve the decision. Retain direct personal login identities through commit.
 * `sandbox_close_ledger` belongs exclusively to the service login. It can submit
   the transition for verification. Give operators the existing Ledger approval
   permission and keep the service login separate from the owner and reviewers.
@@ -59,7 +62,7 @@ non-login group roles before installation.
    and the correction day. Confirm the original single BREAK and forward OK.
    The verifier checks the complete journal population twice. Budget the scan
    for a small sandbox. Every daily participant needs its own timely source receipt.
-   A completed pass can have no work. Refusal, waiver, late evidence,
+   A completed pass can have no work. Unresolved refusal, waiver, late evidence,
    undeclared work or an unexplained skip blocks the transition. A billing skip
    requires the additional controls below. The monthly
    readiness rules still require coverage of the configured jobs and exclude
@@ -109,3 +112,47 @@ the file digest and signer to the decision. It does not authenticate the externa
 file. Accounting and Risk must each validate the file and digest before review.
 Keep the freeze through commit, or stop and reconcile the changed population.
 The receipt stays SKIPPED and earns no monthly coverage.
+
+## Dated reconciliation of refused work
+
+This opt-in path only admits verified zero differences in the synthetic bank.
+Preserve REFUSED in Ledger and MISSED in the source. Never replay a historical
+posting, claim exercised jobs or supply monthly coverage. Keep the freeze in
+force. Existing installations require a reviewed upgrade before use. Retain
+the earlier schema and its decisions.
+
+1. Obtain the latest report for the date from the authorized evidence export.
+   Bind the signed case to the bank, date, service, report UUID, source run
+   digest, reason and independent history digest. Attach the per-item comparison
+   and all schedule and delivery obligations. Retain signed files privately.
+2. Interest accepts only an isolated balance-read outage on accrual. Verify
+   the complete eligible roster, original errors, original rate assignments,
+   contemporaneous balances and every accrual. Check that no capitalization
+   was due and no interest or posting is missing. Count processed items plus
+   unavailable reads. Compare daily sums at six decimals after comparing
+   each row. Reject offsetting item differences.
+3. For Lending verify the missing due job and MISSED cycle independently.
+   Require retained as-of exposure, collateral including releases, repayment,
+   model and risk evidence, and original allowance, journal and delivery
+   history. Check servicing and provisioning for the entire cohort.
+   Compare expected and verified closing allowances at two decimals. A current
+   register and matching adjacent days alone are insufficient. Any uncertain
+   input, changed amount, missing posting or pending delivery stops review.
+4. Only the corresponding source custodian may submit the dated case in a
+   direct session. Use the same frozen inputs through the decision.
+
+```sql
+SELECT sandbox_close.reconcile(
+    :day, :participant, :report_uuid, :source_run_id, :signed_case_sha256,
+    :independent_history_sha256, :expected_count, :verified_count, :affected_count,
+    :expected_czk, :verified_czk, :pending_count
+);
+```
+
+The function checks the receipt, cause, counts, totals, zero pending work and
+login. A digest identifies an external document. Accounting and Risk must each
+authenticate the source signatures, recompute both digests and validate the
+item-level comparisons against their independent records before step 3 of
+the evidence sequence. Recheck all obligations under the freeze. Stop on any
+uncertainty. A superseding report, lost source authority or conflicting role
+invalidates the evidence. Incorrect attestations require separate review.

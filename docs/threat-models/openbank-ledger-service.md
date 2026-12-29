@@ -1360,3 +1360,17 @@ against a specific dated run. The digest anchors the signed external evidence.
 The verifier alone cannot prove its contents. Accounting and Risk must verify
 them under a write freeze. A disabled worker alone proves nothing about work due.
 The skip retains its original outcome and cannot prove monthly job execution.
+
+### Historical source reconciliation in the optional verifier
+
+A source owner might reuse an old case, miss an exposure or mask an amount
+difference with an offset. Only a narrowly recognized source refusal can match
+the latest full report and source run. The append-only case requires a distinct
+source custodian, complete counts, equal totals and no pending work. Revoked or
+overlapping custody fails closed. Ledger locks the case set through commit.
+Independent accounting and risk signers must authenticate the dated external
+case and retained history and reconcile individual items. SQL cannot verify the
+external signature or detect a false source attestation by itself. Keep roles
+disjoint and stop on incomplete historical coverage. No failed report becomes
+successful or qualifies for normal monthly readiness. The PostgreSQL fixture
+tests both source cases, altered inputs, role separation and chronological retry.

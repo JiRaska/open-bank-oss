@@ -108,6 +108,61 @@ CREATE TABLE sandbox_close.billing_calendar (
 );
 REVOKE ALL ON sandbox_close.billing_calendar FROM PUBLIC;
 
+-- Preserve the actual failed report. An independently retained source case can
+-- establish zero missing work for ADJUSTED only. This never contributes a RAN.
+CREATE TABLE sandbox_close.reconciliation (
+    report_id uuid PRIMARY KEY REFERENCES ledger_close_participation(id),
+    receipt jsonb NOT NULL,
+    case_sha256 text NOT NULL UNIQUE CHECK (case_sha256 ~ '^[0-9a-f]{64}$'),
+    history_sha256 text NOT NULL CHECK (history_sha256 ~ '^[0-9a-f]{64}$' AND history_sha256<>case_sha256),
+    population integer NOT NULL CHECK (population>0),
+    exceptions integer NOT NULL CHECK (exceptions>0 AND exceptions<=population),
+    verified_total numeric(30,6) NOT NULL CHECK (verified_total>=0 AND verified_total<'Infinity'),
+    attested_by name NOT NULL DEFAULT session_user,
+    attested_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+REVOKE ALL ON sandbox_close.reconciliation FROM PUBLIC;
+
+-- Each source custodian signs a dated external case and verifies independent
+-- historical inputs. Require exact agreement on both the work and its value.
+CREATE FUNCTION sandbox_close.reconcile(
+    d date, service text, receipt_id uuid, run_hash text, case_hash text, history_hash text,
+    expected_count integer, checked_count integer, affected integer,
+    expected_czk numeric, checked_czk numeric, pending integer
+) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+SET timezone = 'UTC' SET datestyle = 'ISO, YMD' AS $$
+DECLARE
+    r ledger_close_participation%ROWTYPE;
+BEGIN
+    IF service IS NULL OR service NOT IN ('interest','lending') OR sandbox_close.environment() IS NULL
+       OR NOT pg_has_role(session_user,'sandbox_close_' || service,'MEMBER')
+       OR EXISTS (SELECT FROM unnest(ARRAY['interest','lending','billing','accounting','risk','ledger']) role_name
+                  WHERE role_name<>service AND pg_has_role(session_user,'sandbox_close_' || role_name,'MEMBER'))
+       OR NOT EXISTS (SELECT FROM ledger_accounting_day WHERE business_date=d AND status='CUTOFF')
+    THEN
+        RAISE EXCEPTION 'Invalid reconciliation authority or day';
+    END IF;
+    SELECT * INTO STRICT r FROM ledger_close_participation
+    WHERE business_date=d AND participant=service ORDER BY seq DESC LIMIT 1;
+    IF (r.id=receipt_id AND r.source_run_id=run_hash AND NOT r.late AND r.outcome='REFUSED'
+        AND r.journals_posted=0 AND cardinality(r.exercised_jobs)=0 AND r.reported_at<=clock_timestamp()
+        AND r.reported_by<>session_user AND pending=0 AND expected_count=checked_count
+        AND expected_czk=checked_czk AND checked_czk=round(checked_czk,6)
+        AND CASE service
+            WHEN 'interest' THEN r.items_processed+affected=checked_count
+                AND r.reason='accrual: '||affected||' posting(s) refused — ACCRUAL_INCOMPLETE: 0 failed, '||
+                             affected||' unavailable, 0 product-IR refused, listingFailed=false'
+            WHEN 'lending' THEN r.items_processed=0 AND affected=checked_count
+                AND r.reason='Lending due job has not completed' AND checked_czk=round(checked_czk,2)
+        END) IS NOT TRUE THEN
+        RAISE EXCEPTION 'Unresolved or mismatched participant evidence';
+    END IF;
+    INSERT INTO sandbox_close.reconciliation
+        (report_id,receipt,case_sha256,history_sha256,population,exceptions,verified_total)
+    VALUES (r.id,to_jsonb(r),case_hash,history_hash,checked_count,affected,checked_czk);
+END $$;
+
 CREATE FUNCTION sandbox_close.proof(d date) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp SET timezone = 'UTC' SET datestyle = 'ISO, YMD' AS $$
     WITH pairs AS MATERIALIZED (
@@ -115,6 +170,13 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
     ), reports AS (
         SELECT DISTINCT ON (participant) * FROM ledger_close_participation
         WHERE business_date=d ORDER BY participant,seq DESC
+    ), resolved AS (
+        SELECT e.* FROM sandbox_close.reconciliation e JOIN reports r ON e.report_id=r.id
+        WHERE e.receipt=to_jsonb(r) AND r.outcome='REFUSED'
+          AND r.participant IN ('interest','lending')
+          AND NOT EXISTS (SELECT FROM unnest(ARRAY['interest','lending','billing','accounting','risk','ledger']) role_name
+                          WHERE role_name<>r.participant AND pg_has_role(e.attested_by,'sandbox_close_' || role_name,'MEMBER'))
+          AND pg_has_role(e.attested_by,'sandbox_close_' || r.participant,'MEMBER')
     ), coverage AS (
         SELECT sum(reserve) AS total, max(correction_date) AS corrected,
                jsonb_agg(to_jsonb(p) ORDER BY source_id) AS links
@@ -127,6 +189,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
         'billingCalendar',(SELECT to_jsonb(b) FROM sandbox_close.billing_calendar b
             JOIN reports r USING (business_date,source_run_id)
             WHERE r.participant='billing' AND r.outcome='SKIPPED'),
+        'reconciliations',coalesce((SELECT jsonb_agg(to_jsonb(e) ORDER BY report_id) FROM resolved e),'[]'::jsonb),
         'reports',(SELECT jsonb_agg(to_jsonb(r) ORDER BY participant) FROM reports r))
     FROM ledger_accounting_day a CROSS JOIN coverage c
     CROSS JOIN LATERAL sandbox_close.qualified(d) t
@@ -146,7 +209,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
       AND NOT EXISTS (SELECT FROM ledger_close_evidence WHERE business_date=d)
       AND NOT EXISTS (
           SELECT FROM reports WHERE late OR source_run_id IS NULL OR (
-              outcome='RAN' OR (participant='billing' AND outcome='SKIPPED'
+              outcome='RAN' OR EXISTS (SELECT FROM resolved e WHERE e.report_id=reports.id)
+              OR (participant='billing' AND outcome='SKIPPED'
                   AND reason IN (
                       'no billing cycle is scheduled on this day; 0 completed fee posting(s) for cycle '||to_char(d,'YYYY-MM'),
                       'billing cycle sweep is switched off; 0 completed fee posting(s) for cycle '||to_char(d,'YYYY-MM')
@@ -235,11 +299,13 @@ BEGIN
         RETURN false;
     END IF;
     -- Keep the selected verdict current through commit. Contention aborts instead of waiting.
-    -- Freeze both inputs to the signed decision until the day and outbox commit.
-    LOCK TABLE sandbox_close.approval, sandbox_close.billing_calendar IN SHARE MODE NOWAIT;
+    -- Freeze all inputs to the signed decision until the day and outbox commit.
+    LOCK TABLE sandbox_close.approval, sandbox_close.billing_calendar, sandbox_close.reconciliation IN SHARE MODE NOWAIT;
     LOCK TABLE ledger_tieout_runs IN SHARE MODE NOWAIT;
     snapshot := sandbox_close.proof(d);
-    IF snapshot->'billingCalendar'->>'attested_by'=actor THEN
+    IF EXISTS (SELECT FROM jsonb_array_elements(snapshot->'reconciliations') e
+               WHERE e->>'attested_by'=actor OR e->>'attested_by'=snapshot->'billingCalendar'->>'attested_by')
+       OR snapshot->'billingCalendar'->>'attested_by'=actor THEN
         RETURN false;
     END IF;
     IF snapshot IS NULL OR principals IS NULL OR jobs IS NULL
@@ -258,6 +324,8 @@ BEGIN
     SELECT d,snapshot,jsonb_agg(jsonb_build_object('role',capacity,'by',reviewer,'at',reviewed_at)),actor
     FROM sandbox_close.approval WHERE business_date=d AND proof=snapshot
       AND reviewer::text<>actor AND reviewer::text IS DISTINCT FROM snapshot->'billingCalendar'->>'attested_by'
+      AND NOT EXISTS (SELECT FROM jsonb_array_elements(snapshot->'reconciliations') e
+                      WHERE e->>'attested_by'=reviewer::text)
       AND pg_has_role(reviewer, ('sandbox_close_' || capacity)::name,'MEMBER')
     HAVING count(DISTINCT capacity)=2 AND count(DISTINCT reviewer)=2;
     RETURN FOUND;
@@ -281,6 +349,8 @@ CREATE FUNCTION sandbox_close.reject_edit() RETURNS trigger LANGUAGE plpgsql AS 
 BEGIN
     RAISE EXCEPTION 'Adjusted close records are append only';
 END $$;
+CREATE TRIGGER immutable_reconciliation BEFORE UPDATE OR DELETE OR TRUNCATE ON sandbox_close.reconciliation
+    FOR EACH STATEMENT EXECUTE FUNCTION sandbox_close.reject_edit();
 CREATE TRIGGER immutable_calendar BEFORE UPDATE OR DELETE OR TRUNCATE ON sandbox_close.billing_calendar
     FOR EACH STATEMENT EXECUTE FUNCTION sandbox_close.reject_edit();
 CREATE TRIGGER immutable_approval BEFORE UPDATE OR DELETE OR TRUNCATE ON sandbox_close.approval
@@ -288,6 +358,9 @@ CREATE TRIGGER immutable_approval BEFORE UPDATE OR DELETE OR TRUNCATE ON sandbox
 CREATE TRIGGER immutable_evidence BEFORE UPDATE OR DELETE OR TRUNCATE ON sandbox_close.evidence
     FOR EACH STATEMENT EXECUTE FUNCTION sandbox_close.reject_edit();
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA sandbox_close FROM PUBLIC;
+GRANT USAGE ON SCHEMA sandbox_close TO sandbox_close_interest,sandbox_close_lending;
+GRANT EXECUTE ON FUNCTION sandbox_close.reconcile(date,text,uuid,text,text,text,integer,integer,integer,numeric,numeric,integer)
+    TO sandbox_close_interest,sandbox_close_lending;
 GRANT USAGE ON SCHEMA sandbox_close TO sandbox_close_billing;
 GRANT EXECUTE ON FUNCTION sandbox_close.confirm_idle_billing(date,text,text) TO sandbox_close_billing;
 GRANT USAGE ON SCHEMA sandbox_close TO sandbox_close_accounting,sandbox_close_risk,sandbox_close_ledger;
