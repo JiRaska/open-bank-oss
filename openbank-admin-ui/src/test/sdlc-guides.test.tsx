@@ -19,9 +19,9 @@ describe('SDLC guides', () => {
     render(<CiGuidePage />)
     const guide = screen.getByRole('region', { name: /Harden-Runner/ })
     expect(guide).toHaveTextContent(language === 'cs' ? 'kam se smí build připojit' : 'where can a build connect')
-    expect(guide).toHaveTextContent('domain not allowed')
+    expect(within(guide).getByText('domain not allowed')).toHaveAttribute('lang', 'en')
     expect(guide).toHaveTextContent('GRADLE_CACHE_HOST')
-    expect(guide).toHaveTextContent('Upload queued for processing complete')
+    expect(within(guide).getByText('Upload queued for processing complete')).toHaveAttribute('lang', 'en')
     const paths = ['workflows/_service-ci-push-lane.yml', 'scripts/generate-service-ci-jobs.py', 'workflows/_service-ci-codecov.yml']
     const links = within(guide).getAllByRole('link', { hidden: true })
     expect(links.map(link => link.getAttribute('href'))).toEqual(paths.map(path =>

@@ -11,6 +11,10 @@ import { useLanguage } from '@/lib/i18n/LanguageContext'
 import evidence from '../../../../../sdlc-evidence.json'
 import styles from '@/components/devops/SdlcGuide.module.css'
 
+// Match the exact agent and CLI output in either language.
+const deniedDomain = 'domain not allowed'
+const queuedUpload = 'Upload queued for processing complete'
+
 export default function CiGuidePage() {
   const { language, t } = useLanguage()
   const source = (path: string) => `https://github.com/JiRaska/open-bank-oss/blob/${evidence.revision ?? 'main'}/${path}`
@@ -40,7 +44,7 @@ export default function CiGuidePage() {
       )}</p>
       <details className={styles.details}>
         <summary>{t('Jak najít a opravit zablokované spojení', 'How to diagnose and fix a blocked connection')}</summary>
-        <p>{t('V logu jobu vyhledejte', 'Search the job log for')} <code>domain not allowed</code>. {t(
+        <p>{t('V logu jobu vyhledejte', 'Search the job log for')} <samp lang="en">{deniedDomain}</samp>. {t(
           'Podle času spojte záznam s konkrétním krokem. Zkontrolujte i přesměrování a náhradní zdroje. Třeba stažení obrazu z Docker Hubu může skrýt blokaci původního zrcadla.',
           'Match the timestamp to the step that made the request. Check redirects and fallbacks. For example, a successful Docker Hub pull can hide a blocked mirror.',
         )}</p>
@@ -58,7 +62,7 @@ export default function CiGuidePage() {
       <details className={styles.details}>
         <summary>{t('Jak ověřit doručení coverage do Codecovu', 'How to verify coverage delivery to Codecov')}</summary>
         <p>{t('U úspěšného buildu s reportem Kover otevřete samostatný job', 'For a successful build with a Kover report, open the separate job')} <a href={source('.github/workflows/_service-ci-codecov.yml')}>Codecov</a>.
-          {' '}{t('V logu hledejte', 'Look for')} <code>Upload queued for processing complete</code>.
+          {' '}{t('V logu hledejte', 'Look for')} <samp lang="en">{queuedUpload}</samp>.
           {' '}{t('Pokud job chybí, zkontrolujte, zda artefakt quality-evidence z téhož pokusu obsahuje report.xml. Souhrnný modul bez testů vlastní report nevytvoří.', 'If the job is missing, check the quality-evidence artifact from the same attempt for report.xml. An umbrella module without tests produces no report of its own.')}</p>
       </details>
     </section>
