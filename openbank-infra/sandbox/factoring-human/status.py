@@ -14,8 +14,10 @@ def pilot_status(db, subject, party, fingerprint, now, registrations, decisions)
     if not re.fullmatch("[a-f0-9]{64}", fingerprint):
         raise ValueError("bad device reference")
     row = db.execute(
-        """SELECT i.company,c.state FROM invitations i JOIN model_company c ON c.id=i.company
-        WHERE i.subject=? AND i.person=? AND i.state='ENROLLED' AND c.state!='CLOSED'""",
+        """SELECT i.company,c.state FROM invitations i LEFT JOIN model_company c ON c.id=i.company
+        WHERE i.subject=? AND i.person=? AND i.state='ENROLLED'
+          AND ((i.device_only=1 AND i.company IS NULL)
+            OR (i.device_only=0 AND c.state IN ('PENDING_KYB', 'VERIFIED')))""",
         (canonical_id(subject), canonical_id(party)),
     ).fetchone()
     if not row:

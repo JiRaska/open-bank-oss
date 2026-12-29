@@ -216,6 +216,166 @@ class IsolatedPilot(unittest.TestCase):
         )
         self.assertEqual(self.client.request.call_count, 3)
 
+    def personal_only(self):
+        new = sqlite3.connect(":memory:")
+        self.addCleanup(new.close)
+        personal = self.config | {"deviceOnly": True}
+        self.db = new
+        self.lab = Enrollment(personal, self.iam, self.db)
+        self.person = self.lab.reserve_device_only("tester@example.invalid")
+        self.firm = None
+
+    def test_phone_only_without_company_uses_original_bank_time(self):
+        from permissions import permissions
+
+        self.personal_only()
+        self.enroll()
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM model_company").fetchone(), (0,)
+        )
+        bank = Mock()
+        now = datetime(2026, 1, 1, 12, 30, 1, tzinfo=timezone.utc)
+        record = {
+            "id": str(uuid.uuid4()),
+            "partyId": self.person,
+            "enrolledAt": now,
+            "revokedAt": None,
+            "deviceSha256": "a" * 64,
+        }
+
+        def read(delta, records):
+            return pilot_status(
+                self.db, self.subject, self.person, "a" * 64, now + delta, records, bank
+            )
+
+        first = read(timedelta(), [record])
+        self.assertEqual(first["deviceRegisteredAt"], "2026-01-01T12:30:01Z")
+        self.assertEqual(first["eligibleAt"], "2026-01-04T12:30:01Z")
+        for delta in [timedelta(days=2), timedelta(hours=72), timedelta(hours=73)]:
+            later = read(delta, [record])
+            for key in ["deviceRegisteredAt", "eligibleAt", "deviceSha256"]:
+                self.assertEqual(later[key], first[key])
+            for key in ["companyReady", "mandateReady", "signingReady"]:
+                self.assertIs(later[key], False)
+        for records in [
+            [],
+            [record, record],
+            [dict(record, partyId=self.subject)],
+            [dict(record, revokedAt=now)],
+            [dict(record, deviceSha256="b" * 64)],
+        ]:
+            with self.assertRaises(PermissionError):
+                read(timedelta(hours=73), records)
+        with self.assertRaises(PermissionError):
+            permissions(
+                self.db, self.subject, self.person, str(uuid.uuid4()), now, bank
+            )
+        self.assertEqual(bank.method_calls, [])
+
+    def test_device_only_and_business_installations_cannot_cross(self):
+        with self.assertRaises(PermissionError):
+            self.lab.reserve_device_only("second@example.invalid")
+        with self.assertRaises(ValueError):
+            Enrollment(self.config | {"deviceOnly": True}, self.iam, self.db)
+        self.personal_only()
+        with self.assertRaises(PermissionError):
+            self.lab.reserve("other@example.invalid")
+        with self.assertRaises(PermissionError):
+            self.lab.reconcile_company(str(uuid.uuid4()), Mock())
+        self.lab.cancel(self.person)
+        with self.assertRaises(ValueError):
+            self.lab.send(self.person)
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM model_company").fetchone(), (0,)
+        )
+        self.client.request.assert_not_called()
+
+    def test_device_only_gateway_cannot_use_company_representation(self):
+        from edge import ROOT, PilotEdge
+
+        self.personal_only()
+        self.enroll()
+        settings = self.config | {"deviceOnly": True}
+        identity = Mock(issuer=settings["issuer"], dedicated_installation=True)
+        identity.customer.return_value = SimpleNamespace(
+            issuer=settings["issuer"],
+            client=IOS,
+            audiences={EDGE},
+            subject=self.subject,
+            party=self.person,
+            scopes=set(settings["scopes"]),
+            roles={"ROLE_CUSTOMER"},
+            delegated=False,
+        )
+        bank = Mock(installation=settings["issuer"], dedicated_installation=True)
+        bank.authorize.return_value = True
+        bank.devices.return_value = [
+            {
+                "id": str(uuid.uuid4()),
+                "partyId": self.person,
+                "enrolledAt": datetime.now(timezone.utc) - timedelta(days=4),
+                "revokedAt": None,
+                "deviceSha256": "a" * 64,
+            }
+        ]
+        app = PilotEdge(settings, self.db, identity, bank)
+
+        def get(path, **headers):
+            env = {
+                "wsgi.url_scheme": "https",
+                "HTTP_HOST": settings["baseUrl"][8:],
+                "REQUEST_METHOD": "GET",
+                "PATH_INFO": ROOT + path,
+            }
+            sent = Mock()
+            body = app(env | headers, sent)
+            return sent.call_args.args[0][:3], body[0]
+
+        self.assertEqual(
+            get("permissions", HTTP_X_ACTING_FOR=str(uuid.uuid4()))[0], "403"
+        )
+        bank.snapshot.assert_not_called()
+        device = {"HTTP_X_PILOT_DEVICE_SHA256": "a" * 64}
+        self.assertEqual(
+            get("status", HTTP_X_ACTING_FOR=str(uuid.uuid4()), **device)[0], "400"
+        )
+        code, raw = get("status", **device)
+        self.assertEqual(code, "200")
+        self.assertFalse(json.loads(raw)["signingReady"])
+        bank.company_active.assert_not_called()
+        bank.authorize.return_value = False
+        self.assertEqual(get("status", **device)[0], "403")
+
+    def test_device_package_starts_with_no_identity_or_company(self):
+        import tempfile
+        from pathlib import Path
+
+        from prepare_lab import prepare
+
+        with tempfile.TemporaryDirectory() as parent:
+            dest = Path(parent).resolve() / "device-only"
+            prepare(dest, HOSTS, device_only=True)
+            cfg = json.loads((dest / "client.blocked.json").read_text())
+            realm = json.loads((dest / "realm.json").read_text())
+            self.assertNotIn("sca:decide", json.dumps(realm))
+            self.assertEqual(len(realm["clients"]), 1)
+            self.assertEqual(
+                realm["clients"][0]["optionalClientScopes"],
+                ["profile:read", "sca:enroll-device"],
+            )
+            self.assertTrue(cfg["deviceOnly"])
+            self.assertEqual(cfg["activation"], "BLOCKED")
+            with sqlite3.connect(
+                (dest / "enrollment.sqlite").as_uri() + "?mode=ro", uri=True
+            ) as db:
+                self.addCleanup(db.close)
+                self.assertEqual(
+                    db.execute("SELECT COUNT(*) FROM invitations").fetchone(), (0,)
+                )
+                self.assertEqual(
+                    db.execute("SELECT COUNT(*) FROM model_company").fetchone(), (0,)
+                )
+
     def test_same_person_same_device_and_current_mandate(self):
         self.enroll()
         policy = Mock()

@@ -16,6 +16,28 @@ callback and edge) in this order. The IAM and edge hosts must have the dedicated
 A private parent directory and a fresh destination are mandatory. The resulting company is
 pending verification. The invitation table starts empty. Never commit generated files.
 
+## Personal device registration first
+
+Use a fresh destination and the same reviewed origins file:
+
+    python3 -B prepare_lab.py --device-only "$NEW_PRIVATE_DIRECTORY" "$INSTALLATION_FILE"
+
+This is an isolated, still blocked package. It creates no firm, signer, case, reservation,
+email or account. In this profile the operator uses only Enrollment.reserve_device_only
+with an independently verified private delivery address after the installation gates.
+It is restricted to the enrolled person's own active registration. The decision scope is
+absent from the client. The bank registers a verified natural person first. The external
+gateway must allow only that person's authorized device enrollment and device status in
+this profile, without company headers. Keep invoicing, SCA decisions, funding and posting
+closed. No shared or live bank installations are permitted for this lab.
+
+The start is the original SCA device record's server creation time. No invitation, app
+installation or passkey ceremony starts the timer. The status shows the same UTC start
+and eligibility instant for each fresh read of that same registration. A revoked or
+unmatched registration is rejected. This invitation does not convert to a company
+assignment. Preserve the issuer, person and device registration if an independently
+reviewed future transition is planned. Do not copy timestamps between installations.
+
 ## Installation gates
 
 1. Require a dedicated database, isolated ingress, messaging and test document store. Disable

@@ -31,6 +31,9 @@ class PilotEdge:
             or bank.dedicated_installation is not True
         ):
             raise ValueError("incompatible installation")
+        self.device_only = config.get("deviceOnly", False)
+        if type(self.device_only) is not bool:
+            raise ValueError("invalid pilot mode")
         self.db = db
         self.oidc = oidc
         self.bank = bank
@@ -96,7 +99,9 @@ class PilotEdge:
                 canonical_id(principal.party),
                 canonical_id(principal.subject),
             )
-            if company is not None and canonical_id(company) == person:
+            if company is not None and (
+                self.device_only or canonical_id(company) == person
+            ):
                 raise PermissionError()
             if self.bank.authorize(principal, READS[path], company) is not True:
                 raise PermissionError()

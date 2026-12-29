@@ -180,7 +180,8 @@ def initialize(db):
           state TEXT NOT NULL CHECK(state IN ('PENDING_KYB','VERIFIED','CLOSED'))
         );
         CREATE TABLE IF NOT EXISTS invitations (
-          person TEXT PRIMARY KEY, company TEXT NOT NULL UNIQUE REFERENCES model_company(id),
+          person TEXT PRIMARY KEY, company TEXT UNIQUE REFERENCES model_company(id),
+          device_only INTEGER NOT NULL CHECK(device_only IN (0,1) AND device_only=(company IS NULL)),
           recipient TEXT NOT NULL UNIQUE COLLATE NOCASE, subject TEXT UNIQUE,
           state TEXT NOT NULL CHECK(state IN ('RESERVED','ISSUING','SENT','ENROLLED','CANCELLED')),
           deadline INTEGER NOT NULL
@@ -217,12 +218,29 @@ class Enrollment:
             raise ValueError("wrong provider")
         if getattr(keycloak, "isolated", False) is not True:
             raise ValueError("isolated provider required")
+        self.device_only = config.get("deviceOnly", False)
+        if type(self.device_only) is not bool:
+            raise ValueError("invalid pilot mode")
         self.iam = keycloak
         self.db = db
         initialize(self.db)
+        if (
+            self.device_only
+            and self.db.execute("SELECT 1 FROM model_company LIMIT 1").fetchone()
+        ):
+            raise ValueError("personal installation requires a fresh database")
 
     def reserve(self, verified_recipient, company=None):
         """One human pre-verified by the lab owner. No name, registration number or real company."""
+        return self._reserve(verified_recipient, company, device_only=False)
+
+    def reserve_device_only(self, verified_recipient):
+        """A separate personal invitation cannot carry or acquire a business assignment."""
+        return self._reserve(verified_recipient, None, device_only=True)[0]
+
+    def _reserve(self, verified_recipient, company, *, device_only):
+        if self.device_only != device_only:
+            raise PermissionError("invitation mode mismatch")
         if len(verified_recipient) > 254 or not re.fullmatch(
             r"[a-z0-9._+-]+@[a-z0-9.-]+[.][a-z]{2,63}", verified_recipient
         ):
@@ -230,18 +248,21 @@ class Enrollment:
         person = str(uuid.uuid4())
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
-            if company is None:
+            if not device_only and company is None:
                 company = stage_company(self.db)
-            if not self.db.execute(
-                """SELECT 1 FROM model_company
+            if (
+                not device_only
+                and not self.db.execute(
+                    """SELECT 1 FROM model_company
                     WHERE id=? AND state='PENDING_KYB'""",
-                (canonical_id(company),),
-            ).fetchone():
+                    (canonical_id(company),),
+                ).fetchone()
+            ):
                 raise ValueError("company unavailable")
             self.db.execute(
-                """INSERT INTO invitations VALUES
-                (?,?,?,NULL,'RESERVED',unixepoch()+?)""",
-                (person, company, verified_recipient, TTL_SECONDS),
+                """INSERT INTO invitations(person,company,device_only,recipient,subject,state,deadline) VALUES
+                (?,?,?,?,NULL,'RESERVED',unixepoch()+?)""",
+                (person, company, int(device_only), verified_recipient, TTL_SECONDS),
             )
         return person, company
 
@@ -291,6 +312,8 @@ class Enrollment:
 
     def reconcile_company(self, company, authority):
         """Operator-side sync only. A closed firm must stay closed."""
+        if self.device_only:
+            raise PermissionError("no commercial access in device installation")
         company = canonical_id(company)
         if authority.company_active(company) is not True:
             raise PermissionError("company verification missing")
