@@ -55,9 +55,16 @@ class CardIssuerTokenRecoveryIT {
 
         // Same URL, client, card and key. Only the local token endpoint recovers.
         given().post("$issuer/__recover").then().statusCode(OK)
-        authorize(cardId, key).statusCode(CREATED).body("status", equalTo("APPROVED"))
+        val approved = authorize(cardId, key).statusCode(CREATED).body("status", equalTo("APPROVED"))
+            .extract().path<String>("id")
+        val afterRecovery = Counts(1, before.authorizations + 1, before.events + 1)
         given().get("$issuer/__calls").then().body("cards", equalTo(2))
-        assertThat(counts(key)).isEqualTo(Counts(1, before.authorizations + 1, before.events + 1))
+        assertThat(counts(key)).isEqualTo(afterRecovery)
+
+        // A replay returns the persisted approval before any issuer lookup or second decision.
+        authorize(cardId, key).statusCode(CREATED).body("id", equalTo(approved)).body("status", equalTo("APPROVED"))
+        given().get("$issuer/__calls").then().body("cards", equalTo(2))
+        assertThat(counts(key)).isEqualTo(afterRecovery)
     }
 
     private fun authorize(cardId: UUID, key: String) = given()
