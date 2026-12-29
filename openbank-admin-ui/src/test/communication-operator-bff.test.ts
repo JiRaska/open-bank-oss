@@ -78,6 +78,9 @@ it.each([
   { name: 'submit dot segment', path: ['api', 'v2', 'personas', 'x', '..', 'style-versions', '00000000-0000-7000-8000-000000000001', 'submit'] },
   { name: 'submit encoded slash', path: [...submits.slice(0, -1), 'x/../submit'] },
   { name: 'save encoded slash', path: [...saves.slice(0, -1), 'x/../style-versions'] },
+  { name: 'submit encoded backslash', path: [...submits.slice(0, -1), 'x\\..\\submit'] },
+  { name: 'submit backslash append', path: [...submits.slice(0, -2), '00000000-0000-7000-8000-000000000001\\submit'] },
+  { name: 'save encoded backslash', path: [...saves.slice(0, -1), 'x\\..\\style-versions'] },
 ])('rejects $name without the operator binding', async ({ path }) => {
   expect((await post(path, {})).status).toBe(401)
   expect(upstream).not.toHaveBeenCalled()
