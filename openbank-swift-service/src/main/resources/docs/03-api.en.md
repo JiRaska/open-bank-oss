@@ -13,6 +13,9 @@ Base URL (local dev): `http://localhost:8122`. JSON in/out (`application/json`).
 | `GET` | `/api/v1/swift/status/{status}` | `listSwiftByStatus` | List messages by lifecycle status |
 | `POST` | `/api/v1/swift/{id}/ack` | `acknowledgeSwiftMessage` | Record ACK from receiving bank → `ACKNOWLEDGED` |
 | `POST` | `/api/v1/swift/{id}/reject` | `rejectSwiftMessage` | Record rejection → `REJECTED` |
+| `POST` | `/api/v1/swift/{id}/dispatch-resolutions` | `proposeDispatchResolution` | Record what the scheme answered about a held MT103 |
+| `GET` | `/api/v1/swift/{id}/dispatch-resolutions` | `listDispatchResolutions` | List the recorded answers |
+| `PATCH` | `/api/v1/swift/{id}/dispatch-resolutions/{resolutionId}` | `decideDispatchResolution` | Approve or decline as a second person |
 | `GET` | `/api/v1/swift/messages` | (resource only) | List all messages — **present in `SwiftResource` but not in `openapi.yaml`** (contract drift, see note) |
 
 > **Contract drift to reconcile:** `SwiftResource.listAll()` exposes `GET /api/v1/swift/messages`, which is not described in `openapi.yaml`. The OpenAPI file should be updated to add it (or the endpoint removed) so the contract test stays green. Flagged as TBD.
@@ -97,10 +100,20 @@ Idempotency is **payload-level**, not header-level: the client supplies `idempot
 
 ## Acknowledge / Reject
 
-- `POST /api/v1/swift/{id}/ack` — body `{ "ackRef": "ACKREF…" }`. Transitions the message to `ACKNOWLEDGED` and sets `ackReceivedAt`. Guarded by `@Authorize(action = "swift.acknowledge", resource = "#id")` (OPA, ADR-0034).
+- `POST /api/v1/swift/{id}/ack` — body `{ "ackRef": "ACKREF…" }`. Transitions a `SENT` message to `ACKNOWLEDGED` and sets `ackReceivedAt`; any other status answers 409. Only an MT103 that the scheme accepted becomes `SENT`, so other message types, and every message while scheme submission is off, cannot be acknowledged. Guarded by `@Authorize(action = "swift.acknowledge", resource = "#id")` (OPA, ADR-0034).
 - `POST /api/v1/swift/{id}/reject` — body `{ "reason": "…" }`. Transitions to `REJECTED` and records `rejectionReason`.
 
-Both return the updated `SwiftMessage`; `404` if the id is unknown; `409` if the message changed since it was read, may already have been sent to the scheme (`VALIDATED` with `schemeDispatchedAt` set), or is being re-driven for settlement. Nothing is written then; read the message again.
+Both return the updated `SwiftMessage`; `404` if the id is unknown; `409` if the message already has its result (only `VALIDATED` and `SENT` can be decided), changed since it was read, may already have been sent to the scheme (`VALIDATED` with `schemeDispatchedAt` set), or is being re-driven for settlement. Nothing is written then; read the message again.
+
+### What the scheme answered — `/api/v1/swift/{id}/dispatch-resolutions`
+
+An MT103 that is `VALIDATED` with `schemeDispatchedAt` set may have been sent. After 15 minutes an operator records the scheme's answer with `POST` (`answer` = `SENT`, `NOT_SENT` or `REFUSED`, `evidenceReference`, header `Idempotency-Key`). A different person decides with `PATCH …/{resolutionId}` (`approve`, `note`). The person who proposed gets 403, and so does the person who created the message, also under another account of theirs. Accounts are compared by the token claim `person_id`: an account without it can neither propose nor decide, the decider needs a second factor, and nobody can decide while the person who created the message is unknown (409 each). A machine is refused.
+
+`SENT` and `NOT_SENT` both end in a booking, so both need `noManualBooking` = `true`. The service first searches the ordering account and answers 409 `ALREADY_DEBITED` when a debit since the creation of the message has the same amount or names the payment, and 409 `DEBIT_CHECK_UNAVAILABLE` when it cannot tell. The `ALREADY_DEBITED` answer lists the transactions. When one of them is another payment, the decider names it in `unrelatedDebits` (`transactionId` and `reason`, at most 20) and approves again; both are stored with the decision. A debit that carries the id of the message is never unrelated, and naming a transaction that was not found answers 409. A booking that is proven, waived or handled by hand answers 409 too.
+
+- `SENT`: the message becomes `SENT` and the settlement re-drive books it once.
+- `NOT_SENT`: the message goes through screening and the account check again and is submitted, or is rejected unsent when its value date is more than one business day old, by the calendar of its currency.
+- `REFUSED`: the message is `REJECTED`.
 
 ## Status query — `GET /api/v1/swift/status/{status}`
 

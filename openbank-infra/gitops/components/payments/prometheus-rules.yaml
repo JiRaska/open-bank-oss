@@ -164,7 +164,7 @@ spec:
           # A waiting message is asked about at about 0, 1, 3 and 7 minutes and is then rejected. Two misses
           # are enough, so one waiting message warns before that. The limit is 1.5 because increase()
           # can extrapolate one miss to slightly more than 1.
-          expr: sum(increase(openbank_swift_debtor_standing_total{outcome=~"unavailable|retry-error"}[15m])) > 1.5
+          expr: sum(increase(openbank_swift_debtor_standing_total{outcome=~"unavailable|submission-reopened|retry-error"}[15m])) > 1.5
           for: 1m
           labels:
             severity: warning
@@ -173,8 +173,8 @@ spec:
             subject_period: continuous
             absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-swift-service/src/main/resources/docs/05-operations.en.md#debtor-standing-before-an-mt103-release-15724"
-            summary: "MT103 releases are waiting for an account answer"
-            description: "swift-service repeatedly got no usable answer from account-service about whether an ordering customer's account may be debited. The messages stay VALIDATED and unsent and are checked again; each is rejected unsent when its retries run out. Check account-service, the policy grant of service-account-openbank-swift and the freshness of the account restriction data."
+            summary: "MT103 releases are waiting for an account answer or the scheme"
+            description: "swift-service repeatedly got no usable answer from account-service about whether an ordering customer's account may be debited, or no connection to the scheme (outcome submission-reopened). The messages stay VALIDATED and unsent and are checked again; each is rejected unsent when its retries run out. Check which outcome rose: for the account, account-service, the policy grant of service-account-openbank-swift and the freshness of the account restriction data; for the scheme, the gateway and the network path to it."
         - alert: SwiftDebtorStandingExhausted
           expr: sum(increase(openbank_swift_debtor_standing_total{outcome="exhausted"}[30m])) > 0
           labels:
@@ -187,6 +187,18 @@ spec:
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-swift-service/src/main/resources/docs/05-operations.en.md#debtor-standing-before-an-mt103-release-15724"
             summary: "An MT103 was rejected unsent because its retries ran out"
             description: "swift-service rejected at least one MT103 after its bounded retries got no answer from account-service or no connection to the scheme. Nothing was sent or booked. Restore the failing connection first; the customer may then submit the payment again."
+        - alert: SwiftMessageCheckFailed
+          expr: sum(increase(openbank_swift_debtor_standing_total{outcome="message-check-failed"}[15m])) > 0
+          labels:
+            severity: critical
+            service: swift
+          annotations:
+            subject_period: continuous
+            absence: "not-applicable:event counter registered at 0 on startup; a lost target is ServiceScrapeTargetAbsent"
+            for_zero_reason: "each increase is a fault of the service that blocks every MT103 it meets; a for: would only delay the alert"
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-swift-service/src/main/resources/docs/05-operations.en.md#mt103-held-after-a-possible-scheme-send"
+            summary: "An MT103 could not be checked against the scheme format"
+            description: "swift-service failed while it built or validated a pacs.008. This is a fault of the service, not of the message: the message stays VALIDATED and unsent, is tried again every few minutes and is not rejected for it. Look at the error log of swift-service and at the last deployment. A message whose value date becomes too old meanwhile is rejected unsent."
         # SwiftMtMessageProcessingStalled was REMOVED in #5733, for the same reason as
         # ClearingSettlementWindowMissed above. It watched `openbank_swift_messages_processed_total`,
         # which nothing emits, and swift-service does not ingest messages on a cadence: every entry

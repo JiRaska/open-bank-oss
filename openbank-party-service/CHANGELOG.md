@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.38.0](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.37.0...party-service-v0.38.0) (2026-12-28)
+
+
+### Features
+
+* **gdpr:** erase or report party data in consent and campaign ([#20340](https://github.com/JiRaska/open-bank-oss/issues/20340)) ([54953bb](https://github.com/JiRaska/open-bank-oss/commit/54953bb9c0a0376063c0f49a2368c85e6d4e9b4e))
+
 ## [0.37.0](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.36.1...party-service-v0.37.0) (2026-12-27)
 
 

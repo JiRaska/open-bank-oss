@@ -98,6 +98,9 @@ com.openbank.swift/
 | `SwiftOutboxRepository` | výstupní | `application/port/out` | `SwiftOutboxRepositoryImpl` |
 | `SwiftOutboxEventPublisher` | výstupní | `application/port/out` | `KafkaSwiftOutboxEventPublisher` |
 | `PolicyDecisionPoint` | výstupní | `libs.authz` | `OpaSidecarPolicyDecisionPoint` přes `AuthzProducer` |
+| `SwiftScreeningCasePort` | outbound | `application/port/out` | `SwiftScreeningCaseRepository` |
+| `DispatchResolutionPort` | outbound | `application/port/out` | `DispatchResolutionRepository` |
+| `AccountDebitPort` | outbound | `application/port/out` | `AccountDebitAdapter` (transaction-service search) |
 
 ## Outbox → Kafka tok
 

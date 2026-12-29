@@ -9,6 +9,7 @@ import com.openbank.aml.domain.model.AmlCaseStatus
 import com.openbank.aml.domain.model.AmlRiskLevel
 import com.openbank.aml.domain.model.CaseOrigin
 import com.openbank.aml.domain.model.HoldDisposition
+import com.openbank.aml.domain.model.PaymentInitiator
 import com.openbank.aml.domain.model.ScreeningType
 import com.openbank.libs.governance.StaffIdentity
 import java.util.UUID
@@ -38,6 +39,8 @@ data class CreateAmlCaseCommand(
      * service [transactionId] belongs to. `null` for a staff-created case and every non-HTTP opener.
      */
     val movementService: String? = null,
+    /** Who created the held payment; only the held-payment intake sets it. */
+    val paymentInitiator: PaymentInitiator? = null,
 )
 
 data class ListAmlCasesQuery(

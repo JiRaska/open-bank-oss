@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.0](https://github.com/JiRaska/open-bank-oss/compare/swift-service-v0.16.0...swift-service-v0.17.0) (2026-12-28)
+
+
+### Features
+
+* **swift:** let two people resolve held MT103 messages ([#20678](https://github.com/JiRaska/open-bank-oss/issues/20678)) ([80d7881](https://github.com/JiRaska/open-bank-oss/commit/80d788108eece7715b9aa661fd9fd95d238798d2))
+
 ## [0.16.0](https://github.com/JiRaska/open-bank-oss/compare/swift-service-v0.15.0...swift-service-v0.16.0) (2026-12-27)
 
 

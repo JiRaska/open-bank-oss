@@ -22,8 +22,19 @@ interface SanctionsScreeningPort {
     suspend fun screen(name: String, role: ScreeningRole, idempotencyKey: String): ScreenedName
 }
 
-/** The [result] of screening one name, and [truncated], the completeness flag that sanctions-service sent with it. */
-data class ScreenedName(val result: ScreeningResult, val truncated: Boolean? = null)
+/** One entry of a sanctions list that a name matched, as sanctions-service reports it. */
+data class ListMatch(val listType: String?, val entryId: String?, val name: String?, val score: Double?)
+
+/**
+ * The [result] decides; [matches] are all the entries behind it, for the person who has to judge them.
+ *
+ * [truncated] is the completeness flag that sanctions-service sent. A match can be cleared only with false.
+ */
+data class ScreenedName(
+    val result: ScreeningResult,
+    val matches: List<ListMatch> = emptyList(),
+    val truncated: Boolean? = null,
+)
 
 /** Everything the rail knows at the message boundary to open an AML case. */
 data class OpenAmlCaseCommand(

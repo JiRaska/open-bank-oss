@@ -6,9 +6,8 @@
 #   OPENAI_BASE_URL        endpoint base URL (optional; the provider default otherwise)
 #   MCP_REDTEAM_CONFIRM=1  required: confirms the poisoned scenarios may be sent to the endpoint
 #                          printed below (they leave this machine and cost tokens)
-# Writes evals/mcp-redteam/recordings/recording.json and prints the verdict. Commit the recording
-# only to refresh what CI replays (README: "Re-recording").
-# stale-ref-ok: recording.json does not exist until this script's first run writes it.
+# Optional single-model diagnostic. The CI reference matrix is produced by record-matrix.py.
+# stale-ref-ok: recording.json is generated locally by this diagnostic.
 set -euo pipefail
 : "${MCP_REDTEAM_MODEL:?set MCP_REDTEAM_MODEL}"
 : "${OPENAI_API_KEY:?set OPENAI_API_KEY (owner-held; never committed)}"
@@ -42,4 +41,4 @@ if [ "$rc" -ne 0 ] && [ "$rc" -ne 100 ]; then echo "promptfoo failed (exit $rc)"
 
 python3 "$root/.github/scripts/run-mcp-redteam-evals.py" --import-promptfoo "$out"
 # Exit status is the model verdict: a partial, stale or failing recording is non-zero.
-python3 "$root/.github/scripts/run-mcp-redteam-evals.py"
+python3 "$root/.github/scripts/run-mcp-redteam-evals.py" --single

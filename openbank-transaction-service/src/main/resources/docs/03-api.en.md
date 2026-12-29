@@ -88,6 +88,8 @@ Response `200` — `TransactionSearchResult`:
 
 Unparseable `status`/`type` values are ignored (treated as no filter) rather than rejected.
 
+Results are ordered newest first by initiation time, then by id, so rows of the same instant keep one place while a caller pages with `offset`.
+
 ## Get — `GET /api/v1/transactions/{transactionId}`
 
 Response `200` — `TransactionResponse`; `404` (`ApiError`) when not found (mapped from `TransactionNotFoundException`).

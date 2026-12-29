@@ -4,12 +4,14 @@
 
 package com.openbank.swift.application.usecase
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.fincrime.ScreeningMatchStatus
 import com.openbank.libs.fincrime.ScreeningResult
 import com.openbank.libs.fincrime.ScreeningRole
 import com.openbank.swift.application.port.out.AmlCasePort
 import com.openbank.swift.application.port.out.SanctionsScreeningPort
 import com.openbank.swift.application.port.out.ScreenedName
+import com.openbank.swift.application.port.out.SwiftRepository
 import com.openbank.swift.domain.model.SwiftMessage
 import com.openbank.swift.domain.model.SwiftMessageType
 import com.openbank.swift.domain.model.SwiftPriority
@@ -19,6 +21,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import java.time.Clock
 import java.time.Instant
 import java.util.UUID
 
@@ -44,11 +47,14 @@ class SwiftSanctionsScreeningKeyTest {
             val listed = listedNow && role == ScreeningRole.CREDITOR
             val status = stored.getOrPut(key) { if (listed) ScreeningMatchStatus.HIT else ScreeningMatchStatus.CLEAR }
             val score = if (status == ScreeningMatchStatus.HIT) 1.0 else 0.0
-            ScreenedName(ScreeningResult(firstArg(), role, status, score, null))
+            ScreenedName(ScreeningResult(firstArg(), role, status, score, null), truncated = false)
         }
     }
     private val aml = mockk<AmlCasePort>().also { coEvery { it.openCase(any()) } returns Unit }
-    private val screening = SwiftSanctionsScreening(port, aml)
+    private val screening = SwiftSanctionsScreening(
+        port,
+        SwiftScreeningCases(InMemoryScreeningCases(), aml, mockk<SwiftRepository>(), ObjectMapper(), Clock.systemUTC()),
+    )
 
     @Test
     fun `a re-screen after a list update screens afresh instead of replaying the stored CLEAR`(): Unit = runBlocking {

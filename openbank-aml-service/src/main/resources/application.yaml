@@ -180,10 +180,9 @@ mp:
         key:
           deserializer: org.apache.kafka.common.serialization.StringDeserializer
       # ADR-0374 D13: a payment rail writes PAYMENT_HELD in the transaction that parks a payment;
-      # this channel opens the hold's one case from it. It reads the rails' own event topics (one
-      # rail today; a rail that adopts the admission chain adds its topic here) and ignores every
-      # other event type on them. OFF by default: it is switched on with the chain of the first
-      # rail, in the same change that grants this service Read on that rail's topic.
+      # this channel opens the hold's one case from it. It reads the rails' own event topics and
+      # ignores every other event type on them. A further rail also needs an entry in
+      # PaymentHeldConsumer.RAIL_OF_TOPIC and a Read grant on its topic. OFF by default.
       # `earliest`, NESTED so the connector reads it (#686): a hold raised before this group first
       # joined must still get its case, and everything older on the topic is ignored by type.
       payment-held-in:
@@ -194,7 +193,7 @@ mp:
           value:
             serializer: org.apache.kafka.common.serialization.StringSerializer
         connector: smallrye-kafka
-        topic: openbank.domestic.payment.events
+        topics: openbank.domestic.payment.events,openbank.payments.swift.event
         group:
           id: openbank-aml-service
         auto:
