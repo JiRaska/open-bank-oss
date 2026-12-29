@@ -5,6 +5,7 @@
 package com.openbank.libs.testing.security
 
 import com.openbank.libs.security.BlindIndexTokenizer
+import com.openbank.libs.security.DecryptionRejectedException
 import com.openbank.libs.security.FieldProtectionException
 import com.openbank.libs.security.FieldProtector
 import com.openbank.libs.security.TransitCiphertext
@@ -59,7 +60,7 @@ class LocalAesGcmFieldProtector(keys: Map<Int, ByteArray>, tokenizationPepper: B
                 raw.size - IV_BYTES,
             )
         } catch (e: GeneralSecurityException) {
-            throw FieldProtectionException("decrypt failed (wrong key or associated data)", e)
+            throw DecryptionRejectedException("decrypt failed (wrong key or associated data)", e)
         }
     }
 

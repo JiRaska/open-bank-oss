@@ -1,5 +1,19 @@
 # Changelog
 
+## [6.15.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.15.0...admin-ui-v6.15.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **ci:** handle empty deadline scans and bound test history memory ([#20802](https://github.com/JiRaska/open-bank-oss/issues/20802)) ([25143a3](https://github.com/JiRaska/open-bank-oss/commit/25143a3a6a718b5384f0f3a89efb429ff1185a70)), refs [#20782](https://github.com/JiRaska/open-bank-oss/issues/20782) [#20360](https://github.com/JiRaska/open-bank-oss/issues/20360)
+
+## [6.15.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.14.0...admin-ui-v6.15.0) (2026-12-28)
+
+
+### Features
+
+* **infra:** expand sandbox posture evidence ([#20776](https://github.com/JiRaska/open-bank-oss/issues/20776)) ([cd77029](https://github.com/JiRaska/open-bank-oss/commit/cd770296bc56edb5cbf5afec1709ca210e8c0e1f))
+
 ## [6.14.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.13.0...admin-ui-v6.14.0) (2026-12-28)
 
 

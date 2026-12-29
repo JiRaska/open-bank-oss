@@ -86,6 +86,10 @@ concurrency:
   group: pact-drift-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  SCARF_ANALYTICS: 'false'
+  pact_do_not_track: 'true'
+
 jobs:
   pact-scope:
     name: Classify Pact regeneration scope
@@ -158,6 +162,17 @@ jobs:
     env:
       GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
     steps:
+      - name: Block unlisted Gradle traffic
+        if: runner.environment == 'github-hosted'
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c
+        with:
+          egress-policy: block
+          disable-telemetry: 'true'
+          allowed-endpoints: services.gradle.org:443 release-assets.githubusercontent.com:443 maven-central.storage-download.googleapis.com:443
+            repo.maven.apache.org:443 plugins.gradle.org:443 plugins-artifacts.gradle.org:443 auth.docker.io:443 registry-1.docker.io:443
+            production.cloudfront.docker.com:443 docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443 pkg-containers.githubusercontent.com:443
+            quay.io:443 cdn01.quay.io:443 cdn02.quay.io:443 mirror.gcr.io:443 public.ecr.aws:443 d2glxqk2uabbnd.cloudfront.net:443
+            ${{ vars.GRADLE_CACHE_HOST && format('{0}:443', vars.GRADLE_CACHE_HOST) || '' }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -271,6 +286,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - name: Block unlisted npm traffic
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: block
+          disable-telemetry: 'true'
+          allowed-endpoints: registry.npmjs.org:443
       - name: Require the selected JVM Pact scope to succeed
         env:
           SCOPE_MODE: ${{ needs.pact-scope.outputs.mode }}

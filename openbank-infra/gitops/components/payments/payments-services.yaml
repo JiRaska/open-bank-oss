@@ -1655,7 +1655,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: clearing-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-clearing-service:sandbox-eef874dc@sha256:befa9ef914ead446bb5dcbb5f77e43ef471ba7622b4b34fcdd84c672418752d4
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-clearing-service:sandbox-3f31304b@sha256:3cc96c4d89491c47e7a25ceec8c8efea8a3cdfba6316dc5f7688bb4a8841a85a
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -2311,7 +2311,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: card-issuance-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-card-issuance-service:sandbox-eef874dc@sha256:cd96f39f176e090a540f328b85d682e4819330f39a59ec2318dc9532adee4deb
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-card-issuance-service:sandbox-3f31304b@sha256:0b51ac9f2587fe5da38272c15d2bc65c99d86c81648e5e087f626b6e5568f08a
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -2632,7 +2632,7 @@ spec:
           # is UNVERIFIABLE forever rather than merely stale. No image carries this tag yet; the
           # first auto-deploy run rewrites the line, and until then the Deployment does not admit,
           # which is the honest state for a service whose image has never been built.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-card-processing-service:sandbox-eef874dc@sha256:288875ba13e90de7994e87db803cdb084ef64af8de9b3e9b912d94837458dec6
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-card-processing-service:sandbox-3f31304b@sha256:11a0013803b3c11afb4088fe20db0a40ad307f1f47d247332cf2a4dd5cbc48d1
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
