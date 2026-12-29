@@ -4,6 +4,7 @@
 
 package com.openbank.sepa.application.workflow
 
+import com.openbank.libs.fincrime.ScreeningDecision
 import io.temporal.common.WorkflowExecutionHistory
 import io.temporal.testing.TestWorkflowEnvironment
 import io.temporal.testing.WorkflowReplayer
@@ -45,7 +46,16 @@ class SepaPaymentWorkflowReplayTest {
         val json = SepaPaymentWorkflowHistoryFixtures.HISTORY_DIR.resolve(file).readText()
         val history = WorkflowExecutionHistory.fromJson(json)
         assertThat(history.events).isNotEmpty
-        TestWorkflowEnvironment.newInstance(SepaPaymentWorkflowHistoryFixtures.environmentOptions()).use { env ->
+        val options = SepaPaymentWorkflowHistoryFixtures.environmentOptions()
+        // The first activity returns a ScreeningDecision. Resolve Jackson's Kotlin metadata on the
+        // test thread before Temporal starts timing the activity completion callback (TMPRL1101).
+        val converter = options.workflowClientOptions.dataConverter
+        val decision = ScreeningDecision.CLEAR
+        val payload = converter.toPayload(decision).orElseThrow()
+        val type = ScreeningDecision::class.java
+        assertThat(converter.fromPayload(payload, type, type)).isEqualTo(decision)
+
+        TestWorkflowEnvironment.newInstance(options).use { env ->
             // Throws on any non-determinism; a clean return is the proof.
             WorkflowReplayer.replayWorkflowExecution(history, env, SepaPaymentWorkflowImpl::class.java)
         }
