@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.15.2](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.15.1...admin-ui-v6.15.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **admin-ui:** require administrator access for security evidence ([#20810](https://github.com/JiRaska/open-bank-oss/issues/20810)) ([e46ca04](https://github.com/JiRaska/open-bank-oss/commit/e46ca0479b1e82bc07dc9e4d56fa49c7eafe265f))
+
 ## [6.15.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.15.0...admin-ui-v6.15.1) (2026-12-29)
 
 

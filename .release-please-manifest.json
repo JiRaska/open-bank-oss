@@ -1,6 +1,6 @@
 {
   "openbank-account-service": "0.51.1",
-  "openbank-admin-ui": "6.15.1",
+  "openbank-admin-ui": "6.15.2",
   "openbank-agent-service": "1.39.2",
   "openbank-aml-service": "0.24.0",
   "openbank-anacredit-service": "0.11.3",
@@ -38,7 +38,7 @@
   "openbank-mcp-service": "0.31.5",
   "openbank-notification-service": "0.42.3",
   "openbank-onboarding-service": "0.11.1",
-  "openbank-party-service": "0.38.0",
+  "openbank-party-service": "0.38.1",
   "openbank-pension-service": "3.1.9",
   "openbank-pension-fund-service": "2.1.2",
   "openbank-pid-service": "0.11.2",
