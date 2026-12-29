@@ -23,3 +23,6 @@ lineage:
     - serviceName: ledger-service
       relationType: api
       description: reads GL data for FINREP/COREP templates via LedgerClient
+    - serviceName: lending-service
+      relationType: api
+      description: reads the loan book's recorded credit quality for F 18.00 and F 19.00 via LendingExposureQualityRestClient

@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.26.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.25.0...product-catalog-v1.26.0) (2026-12-28)
+
+
+### Features
+
+* **product-catalog:** simulate loans before publishing a loan revision ([#20398](https://github.com/JiRaska/open-bank-oss/issues/20398)) ([7d9ac17](https://github.com/JiRaska/open-bank-oss/commit/7d9ac178f8e5c58f950345d605bf6c3b75e858a1))
+
+## [1.25.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.24.0...product-catalog-v1.25.0) (2026-12-26)
+
+
+### Features
+
+* **product-catalog:** add a synthetic fee-bearing deposit for the sandbox ([#20351](https://github.com/JiRaska/open-bank-oss/issues/20351)) ([2bb7e30](https://github.com/JiRaska/open-bank-oss/commit/2bb7e30433f6573501c144e3b818e4e9506d1bca)), refs [#19025](https://github.com/JiRaska/open-bank-oss/issues/19025)
+
 ## [1.24.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.23.1...product-catalog-v1.24.0) (2026-12-22)
 
 

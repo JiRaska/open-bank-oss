@@ -552,7 +552,7 @@ class NotificationConsumerIT {
         )
 
         assertThat(countFor(partyId)).isEqualTo(1L)
-        assertThat(bodyFor(partyId)).contains("AML review")
+        assertThat(bodyFor(partyId)).contains("CZ6508000000192000145399").doesNotContain("AML review")
         assertThat(bodyFor(partyId)).doesNotContain("483920")
     }
 

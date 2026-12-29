@@ -32,7 +32,7 @@ Od #3986 záznam nese vedle kotev i **zmrazené vstupy renderu** (`model_snapsho
 Indexy: `ux_statement_period_window` (UNIQUE `account_id, pocket_currency, period_from, period_to` — idempotenční klíč), `ux_statement_period_legal_seq` (UNIQUE `account_id, pocket_currency, legal_sequence_number` — monotónní právní sekvence), `ix_statement_period_account` (`account_id, period_to DESC`).
 
 ### `statement_outbox` (V1) — transakční outbox (ADR-0050)
-`id` PK, `event_id` (UNIQUE), `aggregate_id`, `event_type`, `payload` (TEXT), `status` (`PENDING`/`SENT`/`FAILED`/`DEAD`), `attempt_count`, `sent_at`, `last_error`, `created_at`, `updated_at`. Index `ix_statement_outbox_status` (`status, created_at`).
+`id` PK, `event_id` (UNIQUE), `aggregate_id`, `event_type`, `payload` (TEXT), `status` (`PENDING`/`SENT`/`FAILED`/`DEAD`), `attempt_count`, `sent_at`, `last_error`, `created_at`, `updated_at`. `created_at` je čas, který události přidělil její původce, ne čas vložení řádku; řídí se jím pořadí odbavení i stáří nejstarší události. Index `ix_statement_outbox_status` (`status, created_at`).
 
 ### `account_registry` (V2) — read-only projekce pro enumeraci
 `account_id` PK, `party_id`, `currency` (VARCHAR(3)), `registered_at`. Sestaveno konzumací `AccountCreated` streamu account-service (endpoint "všechny účty" neexistuje; cross-service čtení DB je zakázáno). Používáno plánovanou uzávěrkou k enumeraci účtů; eventuálně konzistentní, dostačující pro měsíční dávku.

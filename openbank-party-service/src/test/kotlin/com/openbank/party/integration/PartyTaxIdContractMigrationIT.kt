@@ -14,6 +14,9 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.sql.Connection
 import java.sql.SQLException
+import java.time.Instant
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import javax.sql.DataSource
 
 /**
@@ -40,7 +43,7 @@ class PartyTaxIdContractMigrationIT {
     @Inject lateinit var dataSource: DataSource
 
     private val script = checkNotNull(
-        javaClass.getResource("/db/migration/V34__party_tax_id_clear_plaintext.sql"),
+        javaClass.getResource("/db/migration/V35__party_tax_id_clear_plaintext.sql"),
     ).readText()
 
     @Test
@@ -48,6 +51,7 @@ class PartyTaxIdContractMigrationIT {
         c.row(1, "'CZ1'", "'vault:v1:a'", "'idx'", "now()")
         c.row(2, "NULL", "'vault:v1:b'", "'idx'", "NULL")
         c.row(3, "''", "NULL", "NULL", "NULL")
+        c.row(4, "E' \\t'", "NULL", "NULL", "now()")
 
         c.createStatement().execute(script)
 
@@ -73,6 +77,33 @@ class PartyTaxIdContractMigrationIT {
             c.row(1, "'CZ1'", "'vault:v1:a'", "NULL", "now()")
             refuses(c, plaintextRows = 1)
         }
+    }
+
+    @Test
+    fun `it waits for a transaction that may still write`(): Unit = dataSource.connection.use { writer ->
+        writer.autoCommit = false
+        writer.createStatement().execute("SELECT id FROM parties WHERE false FOR UPDATE")
+        val step = CompletableFuture.runAsync {
+            dataSource.connection.use { it.createStatement().execute(script) }
+        }
+        val giveUp = Instant.now().plusSeconds(8)
+        var waits = false
+        while (!waits && !step.isDone && Instant.now().isBefore(giveUp)) {
+            Thread.sleep(50)
+            waits = writer.someoneWaitsForTable()
+        }
+
+        assertThat(waits).isTrue()
+        writer.createStatement().executeUpdate("UPDATE parties SET tax_id = NULL WHERE false")
+        writer.commit()
+        step.get(30, TimeUnit.SECONDS)
+    }
+
+    private fun Connection.someoneWaitsForTable() = createStatement().executeQuery(
+        "SELECT count(*) FROM pg_locks WHERE NOT granted AND relation = 'public.parties'::regclass",
+    ).use {
+        it.next()
+        it.getLong(1) > 0
     }
 
     private fun refuses(c: Connection, plaintextRows: Long) {

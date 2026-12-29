@@ -10,13 +10,18 @@ reversible until the last one. Do not start a step before the check of the previ
 | 3 | In one change set `PARTY_TAX_ID_OPENBAO_ADDRESS`, `PARTY_TAX_ID_OPENBAO_CA_FILE`, `PARTY_TAX_ID_INDEX_PEPPER` (from the secret store) and `PARTY_TAX_ID_STORAGE_MODE=dual` | A new party has a ciphertext; `openbank_party_tax_id_seal_failed_total` stays 0 |
 | 4 | Take a database backup and confirm it restores. Set `PARTY_TAX_ID_BACKFILL_ENABLED=true` | `openbank_party_tax_id_unverified_rows` is reported and reaches 0; no `outcome="mismatch"` |
 | 5 | Set `PARTY_TAX_ID_STORAGE_MODE=encrypted` and switch the backfill off | A new party has `tax_id` null; search and the Art. 15 export find it |
-| 6 | Release the contract change, which removes the plaintext | Its migration refuses to run while any plaintext lacks `tax_id_verified_at` |
+| 6 | Merge and release the contract change, which removes the plaintext. Only when every running pod is in mode `encrypted` | Its migration refuses to run while any plaintext lacks `tax_id_verified_at`. Afterwards `SELECT count(*) FROM parties WHERE tax_id IS NOT NULL` returns 0 |
 
 In step 3 the pod refuses to start if the address or the pepper is missing, so the rollout stops at the
 canary and the old pods keep serving. In `plaintext` the pod starts without them.
 
 A missing gauge means that no backfill run has finished; it does not mean 0 rows. Before step 5, confirm the 0 in the
 database: `SELECT count(*) FROM parties WHERE tax_id IS NOT NULL AND tax_id_verified_at IS NULL`.
+
+Do not merge the change of step 6 earlier. An environment that still holds unverified plaintext refuses to start with it, and
+every later release of party-service waits behind it. A pod in mode `plaintext` or `dual` that is still running writes
+plaintext again after the migration, and nothing removes it. If the migration cannot get its lock in 10 seconds, the pod
+does not start and the next start tries again.
 
 ## Rolling back
 

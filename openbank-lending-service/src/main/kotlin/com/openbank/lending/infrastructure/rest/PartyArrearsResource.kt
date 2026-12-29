@@ -29,10 +29,7 @@ import java.util.UUID
 @Produces(MediaType.APPLICATION_JSON)
 @Tag(name = "Lending", description = "Loan origination, servicing, collateral and IFRS 9 provisioning")
 @RolesAllowed("ROLE_API")
-class PartyArrearsResource(
-    private val servicing: ServicingUseCase,
-    private val openCredit: PartyOpenCreditUseCase,
-) {
+class PartyArrearsResource(private val servicing: ServicingUseCase, private val openCredit: PartyOpenCreditUseCase) {
 
     @GET
     @Path("/{partyId}/arrears")

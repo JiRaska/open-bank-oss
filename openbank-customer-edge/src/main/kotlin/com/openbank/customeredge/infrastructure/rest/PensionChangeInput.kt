@@ -138,7 +138,7 @@ internal object PensionChangeInput {
                 "annuityTypes must be drawn from ${ANNUITY_TYPES.joinToString()}"
             }
         }
-        val survivor = node.decimalString("survivorShare")?.let(::BigDecimal)
+        val survivor = node.optionalDecimal("survivorShare")?.let(::BigDecimal)
         require(survivor == null || (survivor >= BigDecimal.ZERO && survivor <= BigDecimal.ONE)) {
             "survivorShare must be between 0 and 1"
         }

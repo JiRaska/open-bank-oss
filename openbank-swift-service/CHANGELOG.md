@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.17.0](https://github.com/JiRaska/open-bank-oss/compare/swift-service-v0.16.0...swift-service-v0.17.0) (2026-12-28)
+
+
+### Features
+
+* **swift:** let two people resolve held MT103 messages ([#20678](https://github.com/JiRaska/open-bank-oss/issues/20678)) ([80d7881](https://github.com/JiRaska/open-bank-oss/commit/80d788108eece7715b9aa661fd9fd95d238798d2))
+
+## [0.16.0](https://github.com/JiRaska/open-bank-oss/compare/swift-service-v0.15.0...swift-service-v0.16.0) (2026-12-27)
+
+
+### Features
+
+* **swift:** tell the customer when an MT103 is rejected ([#20630](https://github.com/JiRaska/open-bank-oss/issues/20630)) ([f2f6308](https://github.com/JiRaska/open-bank-oss/commit/f2f6308fcfcb2787d3e132d072fa7c2079b9bc75))
+
+## [0.15.0](https://github.com/JiRaska/open-bank-oss/compare/swift-service-v0.14.5...swift-service-v0.15.0) (2026-12-26)
+
+
+### Features
+
+* **swift:** confirm the debtor account may be debited before an MT103 is sent ([#20387](https://github.com/JiRaska/open-bank-oss/issues/20387)) ([7bea637](https://github.com/JiRaska/open-bank-oss/commit/7bea637861cf59a63e4a991352957b8fb435ffbc))
+
 ## [0.14.5](https://github.com/JiRaska/open-bank-oss/compare/swift-service-v0.14.4...swift-service-v0.14.5) (2026-12-23)
 
 

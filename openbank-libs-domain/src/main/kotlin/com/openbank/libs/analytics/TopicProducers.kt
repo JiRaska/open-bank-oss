@@ -41,6 +41,7 @@ object TopicProducers {
         "openbank.accounts.account.status-changed" to "account-service",
         "openbank.accounts.savings-withdrawal.approved" to "account-service",
         "openbank.transactions.transaction.initiated" to "transaction-service",
+        "openbank.transactions.dispute-refund.outcome" to "transaction-service",
         "openbank.balance.events" to "balance-service",
         "openbank.party.events" to "party-service",
         "openbank.party.audit" to "party-service",

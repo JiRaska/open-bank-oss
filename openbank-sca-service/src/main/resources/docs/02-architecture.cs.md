@@ -28,7 +28,7 @@
 
 ### Doména (`com.openbank.sca.domain.model`)
 Čistý Kotlin, bez frameworku. Drží invarianty:
-- `ScaChallenge` — pomocníci stavového automatu `isExpired()`, `canAttempt()`, `complete()`, `fail(reason)`. `fail` přepne na `FAILED` (a zapíše `failedAt`/`failureReason`) až když `attemptCount + 1 >= maxAttempts` (výchozí 3); dřívější selhání zůstávají `PENDING`.
+- `ScaChallenge` — pomocníci stavového automatu `isExpired()`, `canAttempt()`, `complete()`, `fail(reason)`, `deny()`. `deny` (zákazník na zařízení odmítl) znamená `FAILED` ihned. `fail` přepne na `FAILED` (a zapíše `failedAt`/`failureReason`) až když `attemptCount + 1 >= maxAttempts` (výchozí 3); dřívější selhání zůstávají `PENDING`.
 - `EnrolledDevice`, `DeviceApprovalDecision`, `SignatureAlgorithm` (ES256 / ED25519), `DeviceDecisionType` (APPROVED / DENIED).
 - `ScaChallenge.dynamicLinkingPayload(decision)` — přesné bajty, které zařízení musí podepsat (RTS čl. 5 dynamické provázání): `id | decision | amount | currency | creditorIban | reference`. Prázdná pole provázání kolabují na prázdné segmenty, aby výzvy typu login/souhlas měly stabilní formát.
 
@@ -86,6 +86,13 @@ Každé spotřebování odvodí z principálu `ConsumerScope`. `service-account-
 kromě tohoto jmenného prostoru. Odmítnutý pokus vrátí 403 ještě před compare-and-consume, takže výzvu
 nespálí. Rozsah deklaruje `rules.yaml: scoped_sca_consumers` a `ConsumerScopesRulesParityTest` drží
 kód v souladu. Flyway V17 rozšiřuje sloupec approval id.
+
+## Souhlasy a platby třetích stran (#15016)
+
+`service-account-openbank-psd2` je `Reserved(PSD2)`. Zakládá a spotřebovává výzvy svého jmenného
+prostoru a na žádnou jinou nedosáhne: `psd2-consent:<id>` je `CONSENT_GRANT`, jehož `reference` id
+opakuje, takže ho podpis zařízení kryje; `psd2-payment:<id>` je `APPROVAL` s částkou. Nesoulad id
+a účelu služba odmítne 403 už při založení a nikdo jiný výzvu `psd2-` nezaloží ani nespotřebuje.
 
 ## Připojení MCP klienta (ADR-0385 D3)
 

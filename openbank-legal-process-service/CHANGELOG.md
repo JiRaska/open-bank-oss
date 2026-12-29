@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.6.7](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.6.6...legal-process-service-v0.6.7) (2026-12-28)
+
+
+### Security
+
+* **account:** accept a legal-process-verified admin elevation in account and balance ([#20558](https://github.com/JiRaska/open-bank-oss/issues/20558)) ([eb37b9d](https://github.com/JiRaska/open-bank-oss/commit/eb37b9d5a4f3e7054005e2625e9b6d117f4a9d00))
+
+## [0.6.6](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.6.5...legal-process-service-v0.6.6) (2026-12-26)
+
+
+### Security
+
+* **legal-process:** reject and list pending admin elevations, verify them for other services ([#20353](https://github.com/JiRaska/open-bank-oss/issues/20353)) ([07145dc](https://github.com/JiRaska/open-bank-oss/commit/07145dcb0e73bbd2450ef4846afd3a9d213f29c3))
+
 ## [0.6.5](https://github.com/JiRaska/open-bank-oss/compare/legal-process-service-v0.6.4...legal-process-service-v0.6.5) (2026-12-19)
 
 

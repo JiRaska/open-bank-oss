@@ -80,6 +80,7 @@ class ApprovalResourceTest {
     @Test
     fun `decide passes the authenticated principal name as checker, never a body field`(): Unit = runBlocking {
         val store = mockk<ApprovalStore> {
+            coEvery { find("approval-1") } returns approval()
             coEvery { decide("approval-1", "checker-1", true) } returns approval()
         }
         val resource = resourceWith(store, "checker-1")
@@ -107,6 +108,7 @@ class ApprovalResourceTest {
     @Test
     fun `an unauthenticated identity resolves to a literal anonymous id, not null or a crash`(): Unit = runBlocking {
         val store = mockk<ApprovalStore> {
+            coEvery { find("approval-1") } returns approval()
             coEvery { decide("approval-1", "anonymous", true) } returns approval(decidedBy = "anonymous")
         }
         val resource = resourceWith(store, principalName = null)
@@ -123,6 +125,7 @@ class ApprovalResourceTest {
         // maker as checker and lets the refusal propagate rather than swallowing it into a 200.
         val maker = "operator-1"
         val guarding = mockk<ApprovalStore> {
+            coEvery { find("approval-1") } returns approval()
             coEvery { decide("approval-1", maker, any()) } throws SelfApprovalNotAllowedException(maker)
         }
         assertThatThrownBy {

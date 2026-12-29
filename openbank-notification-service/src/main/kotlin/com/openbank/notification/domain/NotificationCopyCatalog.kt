@@ -66,9 +66,7 @@ object NotificationCopyCatalog {
                 "<h2>Account Closed</h2><p>Your account <b>${vars.v("accountNumber")}</b> has been closed. " +
                 "Statements and transaction history remain available on request.</p>"
         NotificationTemplate.ACCOUNT_FROZEN ->
-            "Your OpenBank account has been frozen" to
-                "<h2>Account Frozen</h2><p>Access to your account <b>${vars.v("accountNumber")}</b> has been " +
-                "temporarily suspended. Reason: ${vars.v("reason")}. Please contact support.</p>"
+            AccountRestrictionCopy.render(vars.v("accountNumber"), language)
         NotificationTemplate.TRANSACTION_COMPLETED ->
             "Transaction completed" to
                 "<p>Transaction of <b>${vars.v("amount")} ${vars.v("currency")}</b> completed successfully.</p>"

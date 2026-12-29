@@ -19,6 +19,7 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.util.UUID
 import javax.sql.DataSource
 
 /** Default config: the flag is OFF (production shape). */
@@ -69,5 +70,47 @@ class AdminElevationDisabledHttpTest {
             HttpResponse.BodyHandlers.ofString(),
         )
         assertEquals(403, cases.statusCode())
+    }
+
+    @Test
+    @TestSecurity(user = "service-account-openbank-account", roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-account"),
+            Claim(key = "preferred_username", value = "service-account-openbank-account"),
+            Claim(key = "client_id", value = "openbank-account"),
+            Claim(key = "sub", value = "service-account-openbank-account"),
+        ],
+    )
+    fun `flag off - account cannot verify or record a use, even for a live record`() {
+        val id = UUID.randomUUID()
+        dataSource.connection.use { db ->
+            db.prepareStatement(
+                """
+                INSERT INTO legal_admin_elevation (elevation_id, subject, roles, access, reason, ticket_ref, status, granted_at, expires_at)
+                VALUES (?, 'off-remote-sub', ARRAY['ROLE_LEGAL_APPROVER'], 'WRITE', 'Repair a stuck legal case for issue triage', '#1', 'ACTIVE', now(), now() + interval '1 hour')
+                """.trimIndent(),
+            ).use {
+                it.setObject(1, id)
+                it.executeUpdate()
+            }
+        }
+        val live = client.send(
+            HttpRequest.newBuilder(
+                URI.create("$api/internal/admin-elevations/live?subject=off-remote-sub"),
+            ).GET().build(),
+            HttpResponse.BodyHandlers.ofString(),
+        )
+        assertEquals(404, live.statusCode())
+        val use = client.send(
+            HttpRequest.newBuilder(URI.create("$api/internal/admin-elevations/$id/uses"))
+                .header("Content-Type", "application/json")
+                .POST(
+                    HttpRequest.BodyPublishers.ofString("""{"subject":"off-remote-sub","method":"GET","path":"/x"}"""),
+                )
+                .build(),
+            HttpResponse.BodyHandlers.ofString(),
+        )
+        assertEquals(404, use.statusCode())
     }
 }

@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: case-coordinator-agent
     app.kubernetes.io/part-of: platform
   annotations:
-    openbank.tech/policy-checksum: "f1d9dc9bcaaf2eba"
+    openbank.tech/policy-checksum: "6dc3d9995f1503d8"
 data:
   agents.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -613,11 +613,9 @@ data:
         public_web:
           hosts:
           - api.osv.dev
+          - cveawg.mitre.org
       tools:
         allow:
-        - tier: read
-          resources:
-          - prometheus
         - tier: read
           resources:
           - read.public_web

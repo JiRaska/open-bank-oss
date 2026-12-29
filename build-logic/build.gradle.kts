@@ -40,6 +40,15 @@ plugins {
     `kotlin-dsl`
 }
 
+// build-logic parses a POM, and XML parsing goes through the fleet's one hardened helper (gate
+// `xml-factory-hardened`). Its source is compiled here rather than copied. Synced into a directory
+// of its own: a source filter on libs-domain's tree would apply to this project's sources too.
+val sharedSecureXml = tasks.register<Sync>("sharedSecureXml") {
+    from("../openbank-libs-domain/src/main/kotlin") { include("com/openbank/libs/xml/SecureXml.kt") }
+    into(layout.buildDirectory.dir("generated/shared-kotlin"))
+}
+sourceSets.main { kotlin.srcDir(sharedSecureXml) }
+
 dependencies {
     // Declare the plugins that the convention plugin applies, so Gradle can
     // resolve them at build-logic compile time.

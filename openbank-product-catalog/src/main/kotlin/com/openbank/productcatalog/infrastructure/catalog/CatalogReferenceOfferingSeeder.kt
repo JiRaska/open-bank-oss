@@ -14,6 +14,7 @@ import com.openbank.productcatalog.application.GenericCatalogService
 import com.openbank.productcatalog.domain.catalog.LocalizedText
 import com.openbank.productcatalog.domain.catalog.MarketContext
 import com.openbank.productcatalog.domain.catalog.PriceComponent
+import com.openbank.productcatalog.domain.catalog.PriceRole
 import com.openbank.productcatalog.domain.catalog.ProductSpecification
 import com.openbank.productcatalog.domain.catalog.RevisionContent
 import com.openbank.productcatalog.domain.catalog.SchemaRef
@@ -413,6 +414,16 @@ class DeclarativeDepositDefinitions(
             val declaredDayCount = attributes.path("interest").path("dayCount").asText()
             require(ir.interest?.dayCount == IR_DAY_COUNTS[declaredDayCount]) {
                 "behaviour day count ${ir.interest?.dayCount} contradicts interest.dayCount $declaredDayCount"
+            }
+            // Billing charges the FEE price components; the IR decides the same fees. A definition whose two
+            // sides differ would only surface later, as shadow divergence on a live account.
+            val declaredFees = prices.filter { it.role == PriceRole.FEE }
+                .map { Triple(it.code, it.value.stripTrailingZeros(), it.cadence.name) }
+            val behaviourFees = ir.fees.map { Triple(it.feeCode, it.amount.stripTrailingZeros(), it.cadence.name) }
+            require(
+                declaredFees.size == behaviourFees.size && declaredFees.toSet() == behaviourFees.toSet(),
+            ) {
+                "behaviour fees $behaviourFees contradict the FEE price components $declaredFees"
             }
         }
     }

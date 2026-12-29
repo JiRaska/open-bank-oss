@@ -29,7 +29,7 @@
     "com.openbank.libs.benchmarks.PiiMaskBench.pan": 1256.0,
     "com.openbank.libs.benchmarks.ProductBehaviourDiffBench.diffThousandAccountsYear": 5423543997.3,
     "com.openbank.libs.benchmarks.ProductInterpreterBench.evaluateGoldenV1": 15136.5,
-    "com.openbank.libs.benchmarks.ProductInterpreterBench.evaluateGoldenV2": 6000.2,
+    "com.openbank.libs.benchmarks.ProductInterpreterBench.evaluateGoldenV2": 12432.9,
     "com.openbank.libs.benchmarks.LendingBench.aprcAnnualHalfUpTie": 592.0,
     "com.openbank.libs.benchmarks.LendingBench.aprcMixedUniqueInRange": 285772.6,
     "com.openbank.libs.benchmarks.LendingBench.aprcMonthly120": 9555806.6,
@@ -48,6 +48,18 @@
     },
     "com.openbank.libs.benchmarks.ProductInterpreterBench.evaluateGoldenV2": {
       "p99_ms": 2.0
+    }
+  },
+  "measurement_evidence": {
+    "com.openbank.libs.benchmarks.ProductInterpreterBench.evaluateGoldenV2": {
+      "jmhVersion": "1.37",
+      "jdkVersion": "25.0.5.1",
+      "vmName": "OpenJDK 64-Bit Server VM",
+      "vmVersion": "25.0.5.1+2-LTS",
+      "revision": "3d804cb88a7141a10a382528aca7d91f7c8cdf67",
+      "os": "Linux",
+      "arch": "x86_64",
+      "forks": 3
     }
   }
 }

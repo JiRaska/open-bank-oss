@@ -6,6 +6,7 @@
 #   openbank_product_shadow_inputs_total{consumer}                     legacy decisions queued
 #   openbank_product_shadow_compared_total{consumer,product,rule_id}   decisions compared with the IR
 #   openbank_product_shadow_diverged_total{consumer,product,rule_id}   of those, the IR decided differently
+#   openbank_product_shadow_last_diverged_timestamp_seconds{consumer,product,rule_id} latest divergence time
 #   openbank_product_shadow_not_comparable_total{consumer,reason}      could not be compared, by reason
 #
 # ADR-0352 §6 asks for an alert when "the compared counter is flat while the legacy path posts". That
@@ -62,7 +63,12 @@ spec:
               openbank_product_shadow_not_comparable_total by reason. A shadow that compares nothing must
               never read as agreement (ADR-0352 §6).
         - alert: ProductShadowDiverged
-          expr: sum by (consumer, product, rule_id) (increase(openbank_product_shadow_diverged_total[1h])) > 0
+          expr: |
+            sum by (consumer, product, rule_id) (increase(openbank_product_shadow_diverged_total[1h])) > 0
+            or
+            max by (consumer, product, rule_id) (
+              max_over_time(openbank_product_shadow_last_diverged_timestamp_seconds[1h])
+            ) > (time() - 3600)
           labels:
             severity: warning
           annotations:

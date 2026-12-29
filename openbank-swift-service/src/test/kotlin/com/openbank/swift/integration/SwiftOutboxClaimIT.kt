@@ -129,4 +129,21 @@ class SwiftOutboxClaimIT {
             .describedAs("stale DISPATCHING row must be reclaimable, not stranded")
             .containsExactly(seeded.eventId)
     }
+
+    @Test
+    fun `only a DEAD row counts as dead`() {
+        clearOutbox()
+        val (dead, failed) = seedPending(3)
+        assertThat(onEventLoop { repository.countDead() }).isZero()
+
+        listOf(dead to OutboxStatus.DEAD, failed to OutboxStatus.FAILED).forEach { (message, status) ->
+            onEventLoop {
+                Panache.withTransaction {
+                    repository.update("status = ?1 where eventId = ?2", status.name, message.eventId)
+                }.awaitSuspending()
+            }
+        }
+        assertThat(onEventLoop { repository.countDead() }).isEqualTo(1L)
+        assertThat(onEventLoop { repository.countProcessable() }).isEqualTo(2L)
+    }
 }

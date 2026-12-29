@@ -15,9 +15,19 @@ import com.openbank.psd2.domain.model.PaymentInitiationResponse
 import com.openbank.psd2.domain.model.PaymentProduct
 import com.openbank.psd2.domain.model.PaymentStatus
 import java.time.LocalDate
+import java.util.UUID
 
-data class GetAccountsQuery(val consentId: String, val tppId: String)
-data class GetBalancesQuery(val consentId: String, val tppId: String, val accountId: String)
+/**
+ * `psuPresent`: the TPP states that the PSU is asking right now (Berlin Group `PSU-IP-Address`). Such an
+ * access is recorded but does not use up the four a day of RTS (EU) 2018/389 Art. 36(5)(b).
+ */
+data class GetAccountsQuery(val consentId: String, val tppId: String, val psuPresent: Boolean = false)
+data class GetBalancesQuery(
+    val consentId: String,
+    val tppId: String,
+    val accountId: String,
+    val psuPresent: Boolean = false,
+)
 data class GetTransactionsQuery(
     val consentId: String,
     val tppId: String,
@@ -27,6 +37,7 @@ data class GetTransactionsQuery(
     val bookingStatus: BookingStatus,
     val limit: Int = 50,
     val afterCursor: String? = null,
+    val psuPresent: Boolean = false,
 )
 
 data class CreateConsentCommand(
@@ -34,12 +45,18 @@ data class CreateConsentCommand(
     val tppName: String,
     val request: ObConsentRequest,
     val redirectUri: String?,
-    val tppTransactionId: String?,
-    val ipAddress: String?,
+    /** `X-Request-ID`: a retry with the same one creates no second consent. */
+    val requestId: String,
 )
 
 data class GetConsentQuery(val consentId: String, val tppId: String)
 data class DeleteConsentCommand(val consentId: String, val tppId: String)
+data class AuthorisationQuery(val consentId: String, val authorisationId: String, val tppId: String)
+
+/** Berlin Group `scaStatus`, reduced to what a decoupled approval can report. */
+enum class ScaStatusOb(val wire: String) { STARTED("started"), FINALISED("finalised"), FAILED("failed") }
+
+data class ConsentAuthorisation(val authorisationId: UUID, val scaStatus: ScaStatusOb)
 
 data class InitiatePaymentCommand(
     val tppId: String,
@@ -53,17 +70,28 @@ data class GetPaymentStatusQuery(val paymentId: String, val tppId: String, val p
 
 interface AccountInformationUseCase {
     suspend fun getAccounts(query: GetAccountsQuery): List<ObAccount>
-    suspend fun getBalances(query: GetBalancesQuery): List<ObBalance>
+    suspend fun getBalances(query: GetBalancesQuery): AccountBalances
     suspend fun getTransactions(query: GetTransactionsQuery): TransactionPage
 }
 
-data class TransactionPage(val booked: List<ObTransaction>, val pending: List<ObTransaction>, val nextCursor: String?)
+data class AccountBalances(val iban: String, val balances: List<ObBalance>)
+
+data class TransactionPage(
+    val iban: String,
+    val booked: List<ObTransaction>,
+    val pending: List<ObTransaction>,
+    val nextCursor: String?,
+)
 
 interface ConsentManagementUseCase {
     suspend fun createConsent(command: CreateConsentCommand): ObConsentResponse
     suspend fun getConsent(query: GetConsentQuery): ObConsentResponse
     suspend fun deleteConsent(command: DeleteConsentCommand)
     suspend fun getConsentStatus(query: GetConsentQuery): ConsentStatusOb
+
+    /** Asks the PSU again, for a consent whose earlier challenge ran out. */
+    suspend fun startAuthorisation(query: GetConsentQuery): ConsentAuthorisation
+    suspend fun getAuthorisation(query: AuthorisationQuery): ConsentAuthorisation
 }
 
 interface PaymentInitiationUseCase {

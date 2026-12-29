@@ -37,8 +37,10 @@ import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
@@ -248,6 +250,16 @@ class SepaPaymentActivitiesImplTest {
     }
 
     @Test
+    fun `a cancelled AML case fails the screening attempt so that Temporal repeats it`() {
+        coEvery { paymentRepository.findById(paymentId) } returns payment
+        coEvery { screeningPort.screen(any(), any(), any()) } throws
+            ScreeningUnavailableException(RuntimeException("timeout"))
+        coEvery { amlCasePort.openCase(any()) } throws CancellationException("stopping")
+
+        assertThatThrownBy { activities.screenPayment(paymentId) }.isInstanceOf(CancellationException::class.java)
+    }
+
+    @Test
     fun `validatePayment transitions payment to VALIDATED`() {
         coEvery { paymentRepository.findById(paymentId) } returns payment
 
@@ -446,6 +458,7 @@ class SepaPaymentActivitiesImplTest {
             override suspend fun acceptForBooking(
                 payment: SepaPayment,
                 outbox: SepaPaymentOutboxMessage,
+                dueAt: Instant,
             ): SepaPayment {
                 val stored = paymentRepository.update(payment, outbox)
                 acceptedCommitReturned = true
@@ -563,10 +576,10 @@ class SepaPaymentActivitiesImplTest {
         coEvery { schemeGatewayPort.submit(any()) } returns SchemeSubmissionOutcome(accepted = true, reasonCode = null)
         activities.submitToScheme(paymentId)
 
-        // Scheme reject -> REJECTED.
+        // Scheme reject -> REJECTED, for another payment: one payment is submitted once.
         coEvery { schemeGatewayPort.submit(any()) } returns
             SchemeSubmissionOutcome(accepted = false, reasonCode = "AM04")
-        activities.submitToScheme(paymentId)
+        fixedClockActivities().submitToScheme(paymentId)
 
         assertThat(outboxes).hasSize(EXPECTED_TEMPORAL_PAYLOADS)
         assertThat(outboxes.map { objectMapper.readTree(it.payload).get("status").asText() })
@@ -606,13 +619,17 @@ private class TestableActivities(
     schemeSubmissionEnabled: Boolean,
     bookingWrites: com.openbank.sepa.application.port.out.SepaBookingWrites =
         object : com.openbank.sepa.application.port.out.SepaBookingWrites {
-            override suspend fun acceptForBooking(payment: SepaPayment, outbox: SepaPaymentOutboxMessage): SepaPayment =
-                paymentRepository.update(payment, outbox)
+            override suspend fun acceptForBooking(
+                payment: SepaPayment,
+                outbox: SepaPaymentOutboxMessage,
+                dueAt: Instant,
+            ): SepaPayment = paymentRepository.update(payment, outbox)
         },
     bookingQuery: SepaBookingQuery = object : SepaBookingQuery {
         override suspend fun bookingAgeSnapshot() = SepaBookingAgeSnapshot(null, 0)
         override suspend fun pendingBookingDueAt(paymentId: UUID): Instant? = null
     },
+    schemeDispatch: InMemorySchemeDispatch = InMemorySchemeDispatch(paymentRepository),
 ) : SepaPaymentActivitiesImpl(
     paymentRepository,
     bookingWrites,
@@ -621,6 +638,7 @@ private class TestableActivities(
     amlCasePort,
     fraudScoringPort,
     schemeGatewayPort,
+    schemeDispatch,
     settlementPort,
     clock,
     metrics,

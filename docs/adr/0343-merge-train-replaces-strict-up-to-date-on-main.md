@@ -570,6 +570,30 @@ A running strict reservation held every fast-lane PR for its whole CI run, often
 
 Fleet-wide and scoped members never share a train (`MERGE_TRAIN_FLEET_SPLIT`). The split kept the class of the oldest applied member. One libs PR could therefore ride alone for 2 h or more while 6 to 8 green scoped PRs waited; on 2026-12-12 one train carried a single fleet-wide PR and deferred seven scoped ones. The class with more applied members now rides, and a tie goes to the fleet-wide class. A dropped candidate never counts. A fleet-wide member armed longer than `FLEET_SPLIT_STARVATION_S` (90 min) wins regardless, so a stream of scoped PRs cannot defer it forever. Armed time is the auto-merge timeline time the strict-lane aging rule already reads; PR creation time is the fallback when it cannot be read. The other class is still deferred, never dropped, and the decision and its reason are logged. Bisect and culprit logic are unchanged.
 
+### Amendment (2026-12-24) — a fleet-wide carrier gets time to land, and gives way when it cannot (#20446)
+
+On 2026-12-24 no ordinary train carrier landed after 00:57Z. #19064 is fleet-wide and past the starvation cap, so every build picked it and deferred 11 to 15 green scoped PRs. The CI of its carriers #20366 and #20400 ended all-green after 246 and 249 minutes, but main had already moved under both. #20366 lost main to a strict merge as soon as `CARRIER_PRIORITY_S` (120 min) had passed, then kept the train in flight for two more hours until its CI ended. #20400 lost main to #20397, a break-glass merge, and was closed 3 h 40 min before its CI ended. #20414 lost it to a strict merge at 163 minutes.
+
+Three rules change:
+
+- **Longer hold.** A running fleet-wide carrier holds the strict lane for `FLEET_CARRIER_PRIORITY_S` (300 min: the longest measured run plus 20 %). While main is red or an urgent PR is admitted, the 120 min bound applies as before. Publish ends the title of a fleet-wide carrier with ` (fleet-wide)`; settle and build read the class back from there. The class affects scheduling only, never what is built or verified.
+- **An outrun carrier closes at once.** If live main is provably not in the history of an unstacked, still running carrier, the carrier can only end as "main moved since publish". It is closed in that settle tick with no verdict, and the next train is built over live main. If the proof cannot be read, the carrier stays open.
+- **The classes alternate.** When both classes have candidates and the previous published ordinary carrier was fleet-wide, whether it landed or not, the scoped members ride next. If none of them applies, the fleet-wide members ride instead. This precedes the majority rule and the starvation cap of the 2026-12-12 amendment. If the previous carrier cannot be read, those two rules decide alone.
+
+Resulting bounds count published carriers, not hours. After a fleet-wide carrier the next published carrier is scoped if any scoped member applies. A fleet-wide member past its cap rides at the latest after one scoped carrier, unless older scoped members are still being bisected. A carrier that is voided, red or bisected spends its class's turn, so a member can need several turns to land. A strict PR waits at most 300 minutes for a running fleet-wide carrier and, as before, is pre-empted at most once. `BISECT_TTL_S` rises from 4 h to 9 h, so that a fleet-wide turn between two scoped halving steps does not expire the size; a stale size that nothing re-judges can therefore cap a carrier at one member for 9 h instead of 4 h.
+
+Costs. Strict merges can pause for up to five hours per fleet-wide carrier; fleet-wide PRs armed together share one. Any admitted urgent PR, even one still in CI, lowers the hold to 120 min for every strict PR. Closing a carrier did not cancel its CI, so the next carrier shared runners with it until that run ended; the 2026-12-25 amendment below ends that. The owner's expedite, hotfix and break-glass paths can still move main under a fleet-wide carrier, which is then closed and rebuilt after one scoped turn. The carrier still merges only over the exact main it was verified on.
+
+### Amendment (2026-12-25) — closing a carrier cancels its CI (#20517)
+
+Carrier #20400 was closed at 16:49Z on 2026-12-24 and its Services CI ran until 20:29Z. Nothing reads that result, because a closed carrier is never judged again. `close_carrier`, the one function every settle path closes a carrier through, now also cancels the carrier's unfinished runs.
+
+- **Scope.** Only after GitHub's answer says the PR is closed, and only `pull_request` runs that match both its head sha and its own `train/…` branch. A carrier that is still open, `main` and every other PR are out of reach even if they share a sha.
+- **Failure.** A refused cancel, an unreadable run list, an outage or a missing token is a notice. The carrier stays closed, the tick goes on, and the CI runs to its end as before. There is no second attempt.
+- **New permission.** The GitOps App is documented as lacking Actions access (`auto-deploy.yml`) and is not given any. The `settle` job's own `GITHUB_TOKEN` gets `actions: write`, valid for that job only. `CANCEL_RUNS_TOKEN` carries it to the script, which uses it only to list and cancel these runs. GitHub has no narrower scope: the same grant also covers the rest of the Actions write API, such as re-running, dispatching and deleting runs, disabling a workflow, and deleting artifacts, logs and caches. `settle` still executes nothing from a PR. The declaration gate refuses the grant in `build`, in `publish` or workflow-wide.
+
+Cost: a carrier closed as red no longer finishes its remaining jobs, so its page shows cancelled jobs next to the failure that decided it.
+
 ### Amendment (2026-11-05) — the strict carrier: green strict-lane PRs ride one execution-free batch
 
 **Context.** The strict lane serialises on main by construction: one update-branch, one full CI on the

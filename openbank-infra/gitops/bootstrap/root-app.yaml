@@ -1,8 +1,7 @@
-# App-of-apps seed. Applied once to bootstrap ArgoCD's ownership of the
-# sandbox cluster (ADR-0027: tofu seeds ArgoCD, ArgoCD owns everything after).
-# It syncs every Application under gitops/apps/, which in turn own the
-# component manifests under gitops/components/. After this is applied, all
-# further changes flow through git — no direct kubectl.
+# App-of-apps seed. Created once on a new cluster by scripts/bootstrap-argocd-root.sh, which
+# never changes an existing root. Do not apply this file to a cluster that has root: it would
+# undo a deliberate pause. root syncs every Application under gitops/apps/, which in turn own
+# the component manifests under gitops/components/. Everything after this flows through git.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:

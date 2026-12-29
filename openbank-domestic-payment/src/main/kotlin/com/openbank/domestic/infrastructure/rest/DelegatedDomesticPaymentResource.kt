@@ -75,6 +75,7 @@ class DelegatedDomesticPaymentResource(private val delegatedPaymentUseCase: Dele
             actingPartyId = requireNotNull(body.actingPartyId) { "actingPartyId is required" },
         )
         val command = body.toCommand(idempotencyKey, requestContext.getProperty(SYNTHETIC_TAINT_PROPERTY) == true)
+            .copy(initiator = identity.initiator())
         return when (val result = delegatedPaymentUseCase.createDelegatedPayment(reservationId, command, claim)) {
             is DelegatedDomesticPaymentResult.Accepted -> {
                 val response = Response.created(URI.create("/api/v1/domestic-payments/${result.result.payment.id}"))

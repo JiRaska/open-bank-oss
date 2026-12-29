@@ -181,7 +181,7 @@ class AbstractPanacheOutboxRepositoryTest {
     }
 
     @Test
-    fun `count returns actual database count for both retryable statuses`() {
+    fun `count returns actual database count for every in-flight status`() {
         val query = mockk<Mutiny.SelectionQuery<java.lang.Long>>()
         every {
             session.createNativeQuery(OutboxSql.countProcessable(shape), java.lang.Long::class.java)
@@ -193,7 +193,7 @@ class AbstractPanacheOutboxRepositoryTest {
         every { query.singleResult } returns Uni.createFrom().item(java.lang.Long(17))
         assertThat(runBlocking { repository.countProcessable() }).isEqualTo(17L)
         assertThat(parameters).containsExactlyInAnyOrderEntriesOf(
-            mapOf("pending" to "PENDING", "failed" to "FAILED"),
+            mapOf("pending" to "PENDING", "failed" to "FAILED", "dispatching" to "DISPATCHING"),
         )
     }
 
@@ -219,8 +219,6 @@ class AbstractPanacheOutboxRepositoryTest {
                 "pending" to "PENDING",
                 "failed" to "FAILED",
                 "dispatching" to "DISPATCHING",
-                "stale" to now.minus(Duration.ofMinutes(2)),
-                "now" to now,
             ),
         )
     }
@@ -270,15 +268,18 @@ class AbstractPanacheOutboxRepositoryTest {
             parameters["eventId"] = secondArg<UUID>()
             update
         }
+        listOf("pending" to "PENDING", "failed" to "FAILED", "dispatching" to "DISPATCHING").forEach { (name, status) ->
+            every { query.setParameter(name, status) } returns query
+        }
         every { query.singleResultOrNull } returns Uni.createFrom().item(attempts?.let { java.lang.Integer(it) })
         every { session.createNativeQuery<Int>(OutboxSql.markFailed(shape)) } returns update
     }
 
     @Test
-    fun `missing failure row returns failed without an update`() {
+    fun `a failure with no in-flight row returns null without an update`() {
         lock(null)
         val result = runBlocking { repository.markFailed(UUID.randomUUID(), "error", now) }
-        assertThat(result).isEqualTo(OutboxStatus.FAILED)
+        assertThat(result).isNull()
         verify(exactly = 0) { update.executeUpdate() }
     }
 

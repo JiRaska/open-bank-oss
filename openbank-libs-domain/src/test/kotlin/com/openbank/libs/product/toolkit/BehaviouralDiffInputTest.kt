@@ -34,6 +34,18 @@ class BehaviouralDiffInputTest {
     }
 
     @Test
+    fun `the initial state carries the maturity of a rolled-over deposit, and rejects a wrong type`() {
+        val opened = "\"openedOn\": \"2026-01-01\""
+        val parsed = BehaviouralDiffInput.parse(good.replace(opened, "$opened, \"maturesOn\": \"2027-01-01\""))
+        assertThat(parsed.portfolio.accounts.single().initialState.maturesOn).isEqualTo(LocalDate.of(2027, 1, 1))
+        listOf("20270101", "\"2027-13-01\"").forEach { bad ->
+            assertThatThrownBy { BehaviouralDiffInput.parse(good.replace(opened, "$opened, \"maturesOn\": $bad")) }
+                .isInstanceOf(ProductInputException::class.java)
+                .hasMessageContaining("portfolio.accounts[0].initialState.maturesOn")
+        }
+    }
+
+    @Test
     fun `defaults apply only to the optional members`() {
         val parsed = BehaviouralDiffInput.parse(good.replace("\"materialityThreshold\": \"2.50\", \"seed\": 7,", ""))
         assertThat(parsed.options).isEqualTo(DiffOptions())
@@ -91,16 +103,27 @@ class BehaviouralDiffInputTest {
         }
     }
 
+    private fun withState(member: String) =
+        good.replace("\"openedOn\": \"2026-01-01\"}", "\"openedOn\": \"2026-01-01\", $member}")
+
     @Test
     fun `decimals outside monetary bounds are rejected before any arithmetic`() {
         val cases = mapOf(
-            good.replace("\"100.00\"", "1e999999999") to "portfolio.accounts[0].postings[0].amount: scale",
+            good.replace("\"100.00\"", "1e999999999") to "portfolio is not valid JSON: number out of range",
+            good.replace("\"100.00\"", "\"${"0".repeat(100)}1\"") to
+                "portfolio.accounts[0].postings[0].amount: number out of range",
             good.replace("\"100.00\"", "\"1E+5\"") to "portfolio.accounts[0].postings[0].amount: scale",
             good.replace("\"100.00\"", "\"0.0000000000001\"") to "portfolio.accounts[0].postings[0].amount: scale 13",
             good.replace("\"100.00\"", "\"1234567890123456789.00\"") to "integer digits",
             good.replace("\"100.00\"", "\"-5.00\"") to "portfolio.accounts[0].postings[0].amount must not be negative",
             good.replace("\"500.00\"", "\"5e-999999999\"") to "portfolio.accounts[0].initialState.balance: scale",
             good.replace("\"2.50\"", "\"1e400\"") to "portfolio.materialityThreshold: scale",
+            withState("\"events\": [{\"kind\": \"DEPOSIT\", \"at\": \"2026-01-01\", \"amount\": \"1e400\"}]") to
+                "portfolio.accounts[0].initialState.events[0].amount: scale",
+            withState("\"balanceSamples\": [{\"on\": \"2026-01-01\", \"balance\": \"1e400\"}]") to
+                "portfolio.accounts[0].initialState.balanceSamples[0].balance: scale",
+            withState("\"parameters\": {\"interest.rate\": \"1e400\"}") to
+                "portfolio.accounts[0].initialState.parameters.interest.rate: scale",
         )
         cases.forEach { (doc, message) ->
             assertThatThrownBy { BehaviouralDiffInput.parse(doc) }

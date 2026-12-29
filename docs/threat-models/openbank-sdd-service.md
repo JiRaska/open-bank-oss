@@ -100,9 +100,8 @@ instruction, but the irreversible debit lives downstream.
   (server-minted UMR included) is held as an approval request (202) and posted here once, on the
   last co-signature, via the single-use `release-claim` with `Idempotency-Key = approvalId`; the
   UMR is frozen with it, so a replay is refused as a duplicate mandate. No new endpoint, caller or
-  role on this service. Residual: the initiator's PAYMENT_INITIATION challenge for a mandate links
-  the creditor identifier only (there is no amount), so a challenge with no linking data at all
-  would also be accepted at consume — sca-service's rule for an amount-less consume; the payload
+  role on this service. The initiator's PAYMENT_INITIATION challenge for a mandate links the
+  creditor identifier only (there is no amount); sca-service compares it at consume. The payload
   hash co-signers sign binds the whole mandate.
 
 - **2026-09-06** — Replay-safe collection authorisation (#8351, ADR-0289). `SddMandateService.authorise`

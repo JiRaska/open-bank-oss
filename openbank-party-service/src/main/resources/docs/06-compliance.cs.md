@@ -28,7 +28,7 @@ party-service drží identitu zákazníka (PII) a životní cyklus KYC/AML, tak�
 |---|---|
 | Přístup (čl. 15) | `GET /api/v1/parties/{id}` vrací plný záznam subjektu |
 | Oprava (čl. 16) | `PATCH /api/v1/parties/{id}` (auditováno přes event) |
-| Výmaz (čl. 17) | `DELETE /api/v1/parties/{id}` — odmítne se, dokud je otevřený účet, úvěr, žádost o chráněný účet nebo právní blokace. Anonymizuje party, zachová nekorelovatelný tombstone e-mail, nastaví `status=CLOSED`, emituje `PARTY_ERASED`. Údaje, které pro vymazanou party přijdou později, se odmítnou s 409. Každá služba hlásí, co smazala nebo ponechala; `GET /api/v1/parties/{id}/erasure` ukazuje odpovědi a služby, které neodpověděly. Služby bez konzumenta jsou v `erasure-handling.yaml` jako `not-handled` (#15755) |
+| Výmaz (čl. 17) | `DELETE /api/v1/parties/{id}` — odmítne se, dokud je otevřený účet, úvěr, žádost o chráněný účet nebo právní blokace. Smaže přímé identifikátory, údaje KYC a AML ponechá jako `RETAINED_PENDING_DECISION`, zachová nekorelovatelný tombstone e-mail, nastaví `status=CLOSED`, emituje `PARTY_ERASED`. Údaje, které pro vymazanou party přijdou později, se odmítnou s 409. Každá služba hlásí, co smazala nebo ponechala; `GET /api/v1/parties/{id}/erasure` ukazuje odpovědi a služby, které neodpověděly. Služby bez konzumenta jsou v `erasure-handling.yaml` jako `not-handled` (#15755) a odpověď je jmenuje v `notCovered` |
 | Omezení (čl. 18) | `status=SUSPENDED` |
 | Přenositelnost (čl. 20) | strukturované JSON přes `GET /parties/{id}` (export nástroje TBD) |
 | Námitka (čl. 21) | `marketing_consent=false` |

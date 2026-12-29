@@ -103,13 +103,15 @@ class McpNativePasskeyAgeExceptionResource(
     @Authorize(action = "party.mcpNativePasskeyAgeException.manage")
     suspend fun revoke(@PathParam("partyId") partyId: UUID?): Response {
         val actor = staffActor()
+        // An erased party has no exception left to revoke (V29 ends it) and must gain no new row.
         pool.preparedQuery(
             """
             INSERT INTO mcp_native_passkey_age_exception_audit (party_id, actor_subject)
             SELECT party_id, $2 FROM parties
-            WHERE party_id = $1 AND EXISTS (
+            WHERE party_id = $1 AND status <> 'CLOSED' AND EXISTS (
                 SELECT 1 FROM mcp_native_passkey_age_exception_audit WHERE party_id = $1
             )
+            FOR SHARE
             """.trimIndent(),
         ).execute(Tuple.of(requireNotNull(partyId), actor)).awaitSuspending()
         return Response.noContent().header(HttpHeaders.CACHE_CONTROL, "no-store").build()

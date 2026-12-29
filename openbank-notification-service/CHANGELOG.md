@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.42.3](https://github.com/JiRaska/open-bank-oss/compare/notification-service-v0.42.2...notification-service-v0.42.3) (2026-12-28)
+
+
+### Bug Fixes
+
+* **customer-edge:** return customer-safe reject reasons on every rail ([#20403](https://github.com/JiRaska/open-bank-oss/issues/20403)) ([24a41fc](https://github.com/JiRaska/open-bank-oss/commit/24a41fc83218101774609e960678f2fc9a34a887))
+
+## [0.42.2](https://github.com/JiRaska/open-bank-oss/compare/notification-service-v0.42.1...notification-service-v0.42.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **notification:** use the shared customer context for all notification routes ([#20557](https://github.com/JiRaska/open-bank-oss/issues/20557)) ([948d54f](https://github.com/JiRaska/open-bank-oss/commit/948d54f36ed27e23bb6c1fff36e44224d46fb8d3)), refs [#17843](https://github.com/JiRaska/open-bank-oss/issues/17843)
+
+## [0.42.1](https://github.com/JiRaska/open-bank-oss/compare/notification-service-v0.42.0...notification-service-v0.42.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **notification:** use one customer-safe text for account restrictions ([#20415](https://github.com/JiRaska/open-bank-oss/issues/20415)) ([4c9192b](https://github.com/JiRaska/open-bank-oss/commit/4c9192b286c105e62f1604282b696db7f56a4be6))
+
 ## [0.42.0](https://github.com/JiRaska/open-bank-oss/compare/notification-service-v0.41.1...notification-service-v0.42.0) (2026-12-09)
 
 

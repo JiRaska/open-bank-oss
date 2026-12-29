@@ -160,7 +160,10 @@ class PartyRepositoryImpl(
     /** For [PartyErasureRepositoryImpl], whose transaction the outbox row joins (#4007). */
     internal fun appendInTransaction(event: PartyEvent) = outboxRepository.persistInTransaction(event.toOutboxMessage())
 
-    /** Clears a managed row that the caller holds locked, like [modify]. */
+    /**
+     * Clears a managed row that the caller holds locked, like [modify]. What stays, and why, is declared per
+     * column in erasure-handling.yaml; PartyErasureIT compares that list with the table.
+     */
     internal fun anonymize(e: PartyEntity) {
         e.legalName = "ANONYMIZED"
         // GDPR Art. 17 erasure: the tombstone email must stay unique (DB unique
@@ -188,6 +191,11 @@ class PartyRepositoryImpl(
         e.discoverable = false
         e.rcBlindIndex = null
         e.rcIndexKeyVersion = null
+        e.legalForm = null
+        e.registrationCountry = null
+        // keycloakSub stays: it can be the only way to find the sign-in account, which nothing removes yet.
+        e.consentMarketing = false
+        e.consentMarketingUpdatedAt = null
         e.status = "CLOSED"
         e.updatedAt = java.time.Instant.now(clock)
     }
@@ -282,9 +290,16 @@ class PartyRepositoryImpl(
     // affected, no error) if the party row does not exist.
     override suspend fun updateMarketingConsentProjection(partyId: UUID, granted: Boolean, at: Instant) {
         val change = {
-            update("consentMarketing = ?1, consentMarketingUpdatedAt = ?2 where partyId = ?3", granted, at, partyId)
+            update(
+                "consentMarketing = ?1, consentMarketingUpdatedAt = ?2 where partyId = ?3 and status <> ?4",
+                granted,
+                at,
+                partyId,
+                PartyStatus.CLOSED.name,
+            )
         }
-        // Only a grant is refused for an erased party; clearing the flag is always right.
+        // A grant for an erased party is refused, so that the caller revokes it. A revocation has nothing to
+        // clear there any more.
         val done = if (granted) storeForParty(partyId, write = change) else Panache.withTransaction(change)
         done.awaitSuspending()
     }

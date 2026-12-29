@@ -59,6 +59,11 @@ class CustomerEdgeOidcAudienceIT {
         given().auth().oauth2(validToken).get(CAPABILITIES).then().statusCode(403)
         assertThat(CustomerAudienceResource.actions).containsExactly(CAPABILITIES_ACTION, CAPABILITIES_ACTION)
     }
+
+    @Test
+    fun `a token the edge refuses does not close the public version policy`() {
+        given().auth().oauth2(wrongToken).get("/customer/v1/app/version-policy").then().statusCode(200)
+    }
 }
 
 class CustomerAudienceProfile : QuarkusTestProfile {

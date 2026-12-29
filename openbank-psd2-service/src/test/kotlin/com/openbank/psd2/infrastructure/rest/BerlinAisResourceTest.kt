@@ -4,6 +4,7 @@
 
 package com.openbank.psd2.infrastructure.rest
 
+import com.openbank.psd2.application.port.`in`.AccountBalances
 import com.openbank.psd2.application.port.`in`.AccountInformationUseCase
 import com.openbank.psd2.application.port.`in`.GetAccountsQuery
 import com.openbank.psd2.application.port.`in`.GetBalancesQuery
@@ -39,13 +40,13 @@ class BerlinAisResourceTest {
 
     @Test
     fun `getAccounts returns 401 CERTIFICATE_MISSING when tppId absent`(): Unit = runBlocking {
-        val response = resource.getAccounts("consent-1", "req-1", ctxWithTpp(null))
+        val response = resource.getAccounts("consent-1", "req-1", null, ctxWithTpp(null))
         assertThat(response.status).isEqualTo(401)
     }
 
     @Test
     fun `getAccounts returns 401 CONSENT_INVALID when Consent-ID missing`(): Unit = runBlocking {
-        val response = resource.getAccounts(null, "req-1", ctxWithTpp("tpp-1"))
+        val response = resource.getAccounts(null, "req-1", null, ctxWithTpp("tpp-1"))
         assertThat(response.status).isEqualTo(401)
         @Suppress("UNCHECKED_CAST")
         val body = response.entity as Map<String, Any?>
@@ -59,7 +60,7 @@ class BerlinAisResourceTest {
     fun `getAccounts echoes X-Request-ID and maps the Berlin account list`(): Unit = runBlocking {
         coEvery { ais.getAccounts(GetAccountsQuery("consent-1", "tpp-1")) } returns emptyList()
 
-        val response = resource.getAccounts("consent-1", "req-1", ctxWithTpp("tpp-1"))
+        val response = resource.getAccounts("consent-1", "req-1", null, ctxWithTpp("tpp-1"))
 
         assertThat(response.status).isEqualTo(200)
         assertThat(response.headers.getFirst("X-Request-ID")).isEqualTo("req-1")
@@ -70,17 +71,18 @@ class BerlinAisResourceTest {
 
     @Test
     fun `getBalances returns 401 when Consent-ID missing`(): Unit = runBlocking {
-        val response = resource.getBalances("acc-1", null, "req-1", ctxWithTpp("tpp-1"))
+        val response = resource.getBalances("acc-1", null, "req-1", null, ctxWithTpp("tpp-1"))
         assertThat(response.status).isEqualTo(401)
     }
 
     @Test
     fun `getBalances maps to the Berlin balances shape`(): Unit = runBlocking {
-        coEvery { ais.getBalances(GetBalancesQuery("consent-1", "tpp-1", "acc-1")) } returns listOf(
-            ObBalance(ObAmount("CZK", BigDecimal("5.00")), "closingBooked", null, null),
+        coEvery { ais.getBalances(GetBalancesQuery("consent-1", "tpp-1", "acc-1")) } returns AccountBalances(
+            "CZ-IBAN",
+            listOf(ObBalance(ObAmount("CZK", BigDecimal("5.00")), "interimBooked", null, null)),
         )
 
-        val response = resource.getBalances("acc-1", "consent-1", "req-1", ctxWithTpp("tpp-1"))
+        val response = resource.getBalances("acc-1", "consent-1", "req-1", null, ctxWithTpp("tpp-1"))
 
         assertThat(response.status).isEqualTo(200)
         assertThat(response.headers.getFirst("X-Request-ID")).isEqualTo("req-1")
@@ -89,7 +91,7 @@ class BerlinAisResourceTest {
     @Test
     fun `getTransactions returns 401 when Consent-ID missing`(): Unit = runBlocking {
         val response =
-            resource.getTransactions("acc-1", null, "req-1", null, null, null, null, null, ctxWithTpp("tpp-1"))
+            resource.getTransactions("acc-1", null, "req-1", null, null, null, null, null, null, ctxWithTpp("tpp-1"))
         assertThat(response.status).isEqualTo(401)
     }
 
@@ -106,14 +108,16 @@ class BerlinAisResourceTest {
                     bookingStatus = BookingStatus.BOOKED,
                     limit = 50,
                     afterCursor = null,
+                    psuPresent = true,
                 ),
             )
-        } returns TransactionPage(emptyList(), emptyList(), null)
+        } returns TransactionPage("CZ-IBAN", emptyList(), emptyList(), null)
 
         val response = resource.getTransactions(
             "acc-1",
             "consent-1",
             "req-1",
+            "192.0.2.10",
             "2024-02-01",
             "2024-02-28",
             null,
@@ -139,14 +143,16 @@ class BerlinAisResourceTest {
                     bookingStatus = BookingStatus.PENDING,
                     limit = 5,
                     afterCursor = "cur-1",
+                    psuPresent = true,
                 ),
             )
-        } returns TransactionPage(emptyList(), emptyList(), "cur-2")
+        } returns TransactionPage("CZ-IBAN", emptyList(), emptyList(), "cur-2")
 
         val response = resource.getTransactions(
             "acc-1",
             "consent-1",
             "req-1",
+            "192.0.2.10",
             null,
             null,
             "pending",

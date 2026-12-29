@@ -644,4 +644,21 @@ class OutboxDispatchTest {
         assertThat(result.claimed).isEqualTo(2)
         assertThat(repo.sent).hasSize(2)
     }
+
+    @Test
+    fun `a failure the repository did not record is no outcome on either path`() {
+        val row = entry("late.failure", attemptCount = 9)
+        val v1 = object : OutboxRepository by FakeRepo(listOf(row)) {
+            override suspend fun markFailed(eventId: UUID, error: String, failedAt: Instant): OutboxStatus? = null
+        }
+        val v2 = object : OutboxRepositoryV2 by FakeRepoV2(listOf(row)) {
+            override suspend fun markFailed(eventId: UUID, error: String, failedAt: Instant): OutboxStatus? = null
+        }
+
+        for (repo in listOf(v1, v2)) {
+            val result = runBlocking { OutboxDispatch.dispatchOnce(repo) { _ -> error("rejected") } }
+            assertThat(result.outcomes).describedAs("not DEAD, not FAILED: another dispatcher settled it").isEmpty()
+            assertThat(result.claimed).isEqualTo(1)
+        }
+    }
 }

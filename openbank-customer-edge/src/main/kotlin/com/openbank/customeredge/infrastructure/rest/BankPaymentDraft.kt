@@ -57,7 +57,7 @@ internal data class BankPaymentDraft<out D : BankPaymentDraft.Destination>(
         ): BankPaymentDraft<Destination.Sepa>? = runCatching {
             val app = mapper.readTree(body) as? ObjectNode ?: return null
             fun text(field: String) = app.get(field)?.takeIf { it.isTextual && it.asText().isNotBlank() }?.asText()
-            val amount = app.get("amount")?.let { if (it.isTextual) it.asText() else it.toString() } ?: return null
+            val amount = DecimalBounds.MONEY.text(app.get("amount")) ?: return null
             val account = text("creditorIban") ?: return null
             val name = text("creditorName") ?: return null
             BankPaymentDraft(

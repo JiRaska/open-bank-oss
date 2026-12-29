@@ -91,13 +91,15 @@ const INCIDENT = {
   updatedAt: '2026-12-09T22:15:31Z',
 }
 
+// No fixed port: each interaction needs its own origin. fetch pools keep-alive
+// connections per origin, so a mock server reusing the previous one's port can be
+// sent down the closed server's socket and never receive the request.
 function pact(): PactV3 {
   return new PactV3({
     consumer: 'openbank-admin-ui',
     provider: 'openbank-security-scanner',
     dir: path.resolve(process.cwd(), '../pacts'),
     host: '127.0.0.1',
-    port: 8133,
     spec: SpecificationVersion.SPECIFICATION_VERSION_V3,
     logLevel: 'error',
   })
@@ -114,7 +116,6 @@ describe('Admin UI security-scanner consumer contract', () => {
       user: { accessToken: OPERATOR_TOKEN, roles: ['ROLE_OPERATOR'] },
     } as never)
     vi.stubEnv('KUBERNETES_SERVICE_HOST', '')
-    vi.stubEnv('SECURITY_SCANNER_URL', 'http://127.0.0.1:8133')
     vi.stubEnv('OPENBANK_SECURITY_REPORT', path.resolve(process.cwd(), 'no-security-report.json'))
   })
 
@@ -129,7 +130,8 @@ describe('Admin UI security-scanner consumer contract', () => {
       .uponReceiving('fetch the latest platform security report')
       .withRequest({ method: 'GET', path: '/api/v1/security/report', headers: authenticatedHeaders })
       .willRespondWith({ status: 200, headers: { 'Content-Type': 'application/json' }, body: REPORT })
-      .executeTest(async () => {
+      .executeTest(async (server) => {
+        vi.stubEnv('SECURITY_SCANNER_URL', server.url)
         const response = await getSecurityReport()
         const body = await response.json()
         expect(response.status).toBe(200)
@@ -152,9 +154,15 @@ describe('Admin UI security-scanner consumer contract', () => {
         headers: { 'Content-Type': 'application/json' },
         body: { message: 'No scan completed yet. POST /api/v1/security/scan to trigger.' },
       })
-      .executeTest(async () => {
+      .executeTest(async (server) => {
+        vi.stubEnv('SECURITY_SCANNER_URL', server.url)
         const response = await getSecurityReport()
-        await expect(response.json()).resolves.toMatchObject({ available: false, reason: 'unreachable' })
+        // A failed fetch is also 'unreachable'; the detail proves the 404 was received.
+        await expect(response.json()).resolves.toMatchObject({
+          available: false,
+          reason: 'unreachable',
+          detail: expect.stringContaining('No scan completed yet'),
+        })
       })
   })
 
@@ -169,7 +177,8 @@ describe('Admin UI security-scanner consumer contract', () => {
         headers: authenticatedHeaders,
       })
       .willRespondWith({ status: 200, headers: { 'Content-Type': 'application/json' }, body: [INCIDENT] })
-      .executeTest(async () => {
+      .executeTest(async (server) => {
+        vi.stubEnv('SECURITY_SCANNER_URL', server.url)
         const response = await getIncidents(new Request('http://admin.local/api/security/incidents'))
         const body = await response.json()
         expect(response.status).toBe(200)

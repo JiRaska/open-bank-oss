@@ -150,6 +150,18 @@ class PartyServiceMarketingConsentTest {
     }
 
     @Test
+    fun `an opt-out that can revoke nothing for an erased party is not reported as done`(): Unit = runBlocking {
+        val service = newService()
+        coEvery { service.partyRepo.findById(partyId) } returns
+            existingParty(consentMarketing = null).copy(status = PartyStatus.CLOSED)
+        coEvery { service.marketingConsentTracking.findByPartyId(partyId) } returns null
+
+        assertThatThrownBy {
+            runBlocking { service.updateMarketingConsent(UpdateMarketingConsentCommand(partyId, false)) }
+        }.isInstanceOf(ErasedPartyException::class.java)
+    }
+
+    @Test
     fun `updateMarketingConsent false is a no-op forward when nothing is tracked`(): Unit = runBlocking {
         val service = newService()
         coEvery { service.partyRepo.findById(partyId) } returns existingParty(consentMarketing = false)

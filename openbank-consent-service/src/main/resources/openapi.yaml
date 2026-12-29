@@ -7,7 +7,7 @@ info:
   # endpoint only (PATCH /approvals/{id}, ADR-0155 four-eyes) — no breaking change.
   # ADR-0227 D1: additive projection fields (summary, domain, amount, currency, riskClass,
   # payloadRef — all optional) on ApprovalResponse; no breaking change.
-  version: 1.16.0
+  version: 1.17.0
   description: >-
     Data sharing consent lifecycle — create, activate, reject, revoke, validate. GET /approvals
     lists pending four-eyes work for checkers; PATCH /approvals/{id} decides an approval paused by
@@ -204,13 +204,20 @@ paths:
       tags: [Consents]
       summary: Activate a consent
       operationId: activateConsent
+      description: >-
+        A challenge that names a third-party consent (`psd2-consent:<id>`) activates that consent only.
+        psd2-service must present such a challenge; any other answers 422.
       parameters:
         - $ref: '#/components/parameters/consentId'
       responses:
         '200':
-          description: Activated
+          description: Activated. Repeating the activation with the same challenge answers the same.
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          description: The consent no longer awaits approval.
+        '422':
+          description: The SCA challenge is unknown, not completed, or was not signed for this consent.
 
   /api/v1/consents/{id}/reject:
     post:
@@ -224,6 +231,8 @@ paths:
           description: Rejected
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          description: The consent no longer awaits approval. An active consent is revoked, not rejected.
 
   /api/v1/consents/{id}/validate:
     post:

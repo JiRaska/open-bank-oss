@@ -60,15 +60,21 @@ class ApprovalResource(approvalStore: ApprovalStore) {
     @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_PAYMENTS")
     @Authorize(action = "domestic-payment.approval.read", resource = "")
     @Operation(summary = "List pending four-eyes approvals, oldest first (ADR-0227 D2)")
-    suspend fun listPending(@QueryParam("limit") @DefaultValue("50") limit: Int): Response = support.listPending(limit)
+    suspend fun listPending(@QueryParam("limit") @DefaultValue("50") limit: Int): Response {
+        requireNonThirdParty(identity)
+        return support.listPending(limit)
+    }
 
     @PATCH
     @Path("/{id}")
     @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_PAYMENTS")
     @Authorize(action = "domestic-payment.approval.decide", resource = "#id")
     @Operation(summary = "Approve or reject a pending four-eyes approval")
-    suspend fun decide(@PathParam("id") id: String, request: DecideApprovalRequest?): Response =
-        // Null body -> 400, unknown id -> 404, maker == checker -> SelfApprovalNotAllowedException
-        // from ApprovalStore.decide: all in ApprovalEndpointSupport (libs-runtime).
-        support.decide(id, request) { identity }
+    suspend fun decide(@PathParam("id") id: String, request: DecideApprovalRequest?): Response {
+        // The shared endpoint rejects a missing body before obtaining the checker identity.
+        return support.decide(id, request) {
+            requireNonThirdParty(identity)
+            identity
+        }
+    }
 }

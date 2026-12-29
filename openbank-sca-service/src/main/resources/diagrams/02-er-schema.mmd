@@ -43,5 +43,22 @@ erDiagram
         timestamptz created_at
         timestamptz updated_at
     }
+    SCA_OPERATOR_APPROVALS {
+        uuid id PK
+        text action
+        text resource_id
+        text maker_id
+        text maker_person_id
+        varchar maker_actor_kind
+        varchar status
+        timestamptz created_at
+        timestamptz expires_at
+        text decided_by
+        text decided_by_person_id
+        timestamptz decided_at
+        timestamptz claimed_at
+        varchar request_fingerprint
+        varchar summary
+    }
     SCA_CHALLENGES ||--o{ SCA_OUTBOX : "emits via"
     SCA_ENROLLED_DEVICES }o--|| SCA_CHALLENGES : "party_id"

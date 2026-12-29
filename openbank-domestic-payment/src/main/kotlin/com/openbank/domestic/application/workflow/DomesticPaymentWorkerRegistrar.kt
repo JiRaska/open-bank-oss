@@ -21,6 +21,7 @@ class DomesticPaymentWorkerRegistrar(
     private val workflowClient: WorkflowClient,
     private val activities: DomesticPaymentActivitiesImpl,
     private val admissionActivities: PaymentAdmissionActivitiesImpl,
+    private val noticeActivities: PaymentFailedNoticeActivitiesImpl,
     @ConfigProperty(name = "openbank.domestic.admission.enabled", defaultValue = "false")
     private val admissionEnabled: Boolean,
 ) {
@@ -51,6 +52,9 @@ class DomesticPaymentWorkerRegistrar(
             worker.registerWorkflowImplementationTypes(DomesticPaymentWorkflowImpl::class.java)
             worker.registerActivitiesImplementations(activities, admissionActivities)
         }
+        val notices = factory.newWorker(PaymentFailedNoticeRun.queue(taskQueue))
+        notices.registerWorkflowImplementationTypes(PaymentFailedNoticeWorkflowImpl::class.java)
+        notices.registerActivitiesImplementations(noticeActivities)
         factory.start()
         log.infof("Temporal worker started on task queue '%s'", taskQueue)
     }

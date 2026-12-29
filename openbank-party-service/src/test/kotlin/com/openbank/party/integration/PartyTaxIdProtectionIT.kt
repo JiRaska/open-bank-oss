@@ -30,6 +30,7 @@ import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.asCoroutineDispatcher
 import org.assertj.core.api.Assertions.assertThat
+import org.hamcrest.Matchers.empty
 import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -61,12 +62,23 @@ class PartyTaxIdProtectionIT {
         override fun getConfigOverrides() = mapOf(
             "openbank.outbox.dispatch-enabled" to "false",
             "openbank.party.tax-id.storage-mode" to "dual",
+            // This profile also proves that the service starts when one of these lists has become empty.
+            "openbank.party.erasure.act-without-answering" to "",
+            "openbank.party.erasure.kept-by-decision" to "",
+            "openbank.party.erasure.not-handled" to "",
+            "quarkus.oidc-client.enabled" to "true",
+            "quarkus.oidc-client.discovery-enabled" to "false",
+            "quarkus.oidc-client.token-path" to "/token",
+            "quarkus.oidc-client.m2m.discovery-enabled" to "false",
+            "quarkus.oidc-client.m2m.token-path" to "/token",
         )
         override fun testResources() = listOf(
             QuarkusTestProfile.TestResourceEntry(
                 PostgresRedpandaTestResource::class.java,
                 mapOf("db" to "openbank_party_tax_id_it"),
             ),
+            // An erasure asks these services first; they answer that nothing is open.
+            QuarkusTestProfile.TestResourceEntry(PartyErasureIT.Upstreams::class.java),
         )
     }
 
@@ -103,6 +115,7 @@ class PartyTaxIdProtectionIT {
     @BeforeEach
     fun emptyWorkList() {
         vault.down.clear()
+        PartyErasureIT.Upstreams.reset()
         execute("UPDATE parties SET tax_id = NULL WHERE tax_id_verified_at IS NULL")
     }
 
@@ -184,6 +197,17 @@ class PartyTaxIdProtectionIT {
         assertThat(row(id)).isEqualTo(Row(null, null, null, null))
         assertThat(keyVersion(id)).isNull()
         assertThat(searchHits(taxId)).doesNotContain(id)
+    }
+
+    @Test
+    fun `an erasure report with empty lists of modules is served`() {
+        val id = create(newTaxId())
+        given().delete("/api/v1/parties/$id").then().statusCode(204)
+
+        given().get("/api/v1/parties/$id/erasure").then().statusCode(200)
+            .body("notCovered.actWithoutAnswering", empty<String>())
+            .body("notCovered.keptByDecision", empty<String>())
+            .body("notCovered.notHandled", empty<String>())
     }
 
     @Test

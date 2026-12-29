@@ -206,7 +206,18 @@ class ScaDeviceRevocationStepUpIT {
 
         val denied = challenge("DEVICE_REVOCATION", target.id)
         sign(denied, target, "$denied|DENIED|DEVICE_REVOCATION|${target.id}", "DENIED").statusCode(200)
-        revoke(target, denied).statusCode(400)
+        repeat(4) { revoke(target, denied).statusCode(400).body("code", equalTo("VALIDATION_ERROR")) }
+        assertThat(count("sca_challenges", "id = '$denied' AND status = 'FAILED'")).isEqualTo(1)
+
+        // The same over the consume endpoint every other approval goes through.
+        val login = challenge("LOGIN", null)
+        sign(login, target, "$login|DENIED||||", "DENIED").statusCode(200)
+        repeat(4) {
+            given().contentType("application/json").body("""{"partyId":"$customer"}""")
+                .post("/api/v1/sca/challenges/$login/consume").then()
+                .statusCode(400).body("code", equalTo("VALIDATION_ERROR"))
+        }
+        assertUnspent(login)
 
         assertActive(target)
         assertUnspent(undecided)

@@ -116,14 +116,20 @@ account-service/party-service (M2M, ROLE_SERVICE); vop-service → its own Postg
   disclosure, it bounds how many times an attacker can attempt it.
 
 ### Denial of service
+- **Edge-wide limit.** Besides the limit per customer, all calls from the customer edge share one
+  limit per minute, which bounds the load on the downstream lookups. Above it the check answers 429
+  and is unavailable; payments continue with a warning. It is counted as `edge_total_throttled`,
+  apart from one customer over their own limit (`throttled`).
 - **VoP outage stalls the payment path.** Mitigated by design: VoP fails **open**. A lookup failure
   yields `no_data` + a warning, never a hold. `@CircuitBreaker`/`@Retry`/`@Timeout` (3 s) on the
   lookup adapter bound the blast radius; the two-hop lookup is the latency risk.
 - **VoP used to DoS account-service/party-service.** Every verify is two downstream calls, so VoP
   amplifies 1 request into 2 on services that are themselves money-path. Bounded by the same
   per-requester rate limit that stops enumeration (§4.1) — the two threats share one control.
-  **Residual:** the limit is per *principal*, so N compromised or colluding principals still
-  amplify N-fold; there is no global cap. The circuit breaker on the lookup adapter is the
+  **Residual:** the limit is per *principal*, or per customer when customer-edge calls, so N
+  compromised or colluding principals still amplify N-fold. The edge as a whole has a cap
+  (3000 req/min by default); there is no cap across all principals. The circuit
+  breaker on the lookup adapter is the
   backstop that stops VoP hammering a downstream that is already failing.
 
 ### Elevation of privilege
@@ -161,7 +167,7 @@ account-service/party-service (M2M, ROLE_SERVICE); vop-service → its own Postg
 
 | # | Item | Status |
 |---|------|--------|
-| 1 | **Per-requester rate limit** — the single most important control in this document. `VopRateLimitFilter` + `VopRateLimiter`: fixed 60s window keyed on `principal.name`, 60 req/min default, Valkey-backed so the window is shared across replicas (an in-process counter would give an attacker `limit × replicas` and reset on every pod roll). **Fails closed** — if Valkey is unreachable we cannot prove a caller is under the limit, so we 429. That does not contradict VoP failing open: a 429 makes the caller render `no_data`, so the payment still flows with a warning. | **Shipped.** Still no WAF / edge rate limiting at the platform level (audit §4.3), so this is an application-layer control only: it bounds an authenticated caller, not a volumetric attack on the endpoint. |
+| 1 | **Per-requester rate limit** — the single most important control in this document. `VopRateLimitFilter` + `VopRateLimiter`: fixed 60s window keyed on `principal.name`, 60 req/min default. A call with customer-edge's own verified token is keyed on the customer it acts for instead (`X-Customer-Party-Id`), and all customers of the edge share a second window of 3000 req/min; from any other caller the header is ignored. The windows are Valkey-backed so the window is shared across replicas (an in-process counter would give an attacker `limit × replicas` and reset on every pod roll). **Fails closed** — if Valkey is unreachable we cannot prove a caller is under the limit, so we 429. That does not contradict VoP failing open: a 429 makes the caller render `no_data`, so the payment still flows with a warning. | **Shipped.** Still no WAF / edge rate limiting at the platform level (audit §4.3), so this is an application-layer control only: it bounds an authenticated caller, not a volumetric attack on the endpoint. |
 | 2 | Per-requester anomaly detection (a principal whose `no_match` rate spikes is enumerating, not paying) — the `ix_vop_verification_verified_at` index exists to support it; the detector does not. | Open |
 | 3 | Requester side is a seam, not a capability: external IBANs always `no_data`. Not a security gap; a delivery gap (ADR-0171 §4). | Accepted |
 | 4 | Retention enforcement (13 months) has no scheduler yet — follow the ADR-0118 `*RetentionScheduler` pattern. | Open |
@@ -170,6 +176,18 @@ account-service/party-service (M2M, ROLE_SERVICE); vop-service → its own Postg
 | 7 | **Both §2 lookup hops were dialling the wrong port, so no deployed VoP has ever verified a payee.** The two ports were transposed in `application.yaml` from the start — account-service on 8101 (ledger-service's port), party-service on 8100 (account-service's) — and the gitops env inherited the swap while additionally naming namespace `parties`, which has never existed (it is `party`). No layer was correct, so there was no fallback. Ports corrected to 8100 / 8111 and the namespace to `party` (#3966). **This is a fail-open control that was failing open 100% of the time**: per §3 *Denial of service*, a lookup failure yields `no_data` + a warning and never a hold, so every `/verify` answered `no_data` and every payment proceeded with a warning — indistinguishable, from the caller's side, from a genuine unknown IBAN, which §3 *Info disclosure* makes a **200** on purpose. The `no_data` collapse designed to defeat IBAN enumeration is also what hid this. Corroborating evidence that it never worked: NetworkPolicies are derived from those env URLs, so party's ingress allow-list gained `payments` for the first time in the same change — even a corrected hostname would have been dropped by the CNI before it. | **Fixed** (#3966). Not detectable by any test layer: unit tests stub both clients, the IT serves localhost, a consumer pact answers whatever it is asked, and `incluster-hostname-resolution` (#3956) reads `application.yaml` only and exempts localhost — so it sees neither the gitops env nor a wrong port on a right host. What WOULD have caught it: an alert on the `no_data` *rate*, which is the §4 item 2 detector, still open. |
 
 ## 5. Change log
+
+- **2026-12-24** — **The edge-wide limit has its own outcome (#15759).** Above it the
+  check is unavailable and payments continue with a warning. It was counted and worded like the limit
+  per customer; it is now `edge_total_throttled` with its own message. Limits, keys and fail-closed behaviour are unchanged.
+
+- **2026-12-24** — **The rate limit is per customer for calls from the customer edge (#15759).** The edge
+  calls with one service account, so the 60/min window was shared by every customer and one of them, or
+  ordinary load, could turn everyone's verification into a 429. A call whose token is verifiably the
+  edge's own is now counted per `X-Customer-Party-Id`, which the edge takes from the customer's token.
+  From any other caller the header is ignored, so it cannot be used to choose a fresh window. A second
+  window (`edge-total-per-minute`, 3000) bounds the edge as a whole. Accepted trade-off: a compromised
+  edge could now make 3000 guesses a minute instead of 60. Both windows still fail closed.
 
 - **2026-09-26** — **AuthzProducer replaced by the shared libs-runtime OPA PDP producer** (PR
   #10952). The service-local a per-service AuthzProducer (since consolidated into libs-runtime `OpaPolicyDecisionPointProducer`) is deleted;

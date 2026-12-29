@@ -21,9 +21,12 @@ sealed interface AccountStandingLookup {
     /** [reason] is account-service's `StandingReason`, null exactly when the account is in good standing. */
     data class Known(val ownerPartyId: UUID, val mayDebit: Boolean, val reason: String?) : AccountStandingLookup
 
+    /** account-service looked and holds no such account. Accounts are never deleted, so waiting changes nothing. */
+    data object NoSuchAccount : AccountStandingLookup
+
     /**
-     * No usable answer. An unknown account and a response without `standing` are both
-     * [UnavailableCause.MISSING_DATA]: neither says the account may be debited.
+     * No usable answer. A response without `standing`, or about another account, is
+     * [UnavailableCause.MISSING_DATA]: it does not say the account may be debited.
      */
     data class Unavailable(val cause: UnavailableCause) : AccountStandingLookup
 }

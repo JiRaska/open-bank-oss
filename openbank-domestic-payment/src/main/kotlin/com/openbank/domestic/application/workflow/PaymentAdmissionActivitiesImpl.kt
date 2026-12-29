@@ -18,6 +18,7 @@ import com.openbank.domestic.domain.model.DomesticPayment
 import com.openbank.domestic.domain.model.DomesticPaymentStatus
 import com.openbank.domestic.domain.model.DomesticRejectReason
 import com.openbank.domestic.domain.model.HoldDecision
+import com.openbank.domestic.domain.model.PaymentInitiator
 import com.openbank.domestic.domain.model.RecordedFraudScore
 import com.openbank.libs.fincrime.AmlCaseSeverity
 import com.openbank.libs.fincrime.admission.AdmissionDecision
@@ -459,6 +460,7 @@ private fun paymentHeldEvent(held: DomesticPayment, result: AdmissionResult, now
     val debtorPartyId = (standing as? StepOutcome.Decided)
         ?.evidence?.attributes?.get(DomesticAdmissionChain.EVIDENCE_DEBTOR_PARTY)
         ?.let(UUID::fromString)
+    val initiator = held.initiator ?: PaymentInitiator.UNKNOWN
     return PaymentHeldEvent(
         paymentId = held.id,
         rail = PaymentHeldEvent.RAIL,
@@ -467,6 +469,8 @@ private fun paymentHeldEvent(held: DomesticPayment, result: AdmissionResult, now
         debtorAccountId = held.debtorAccountId,
         debtorPartyId = debtorPartyId,
         customerReference = "${held.debtorAccountNumber}/${held.debtorBankCode}",
+        initiatedBy = initiator.account,
+        initiatorPersonId = initiator.personId,
         reasons = result.reasons.map { it.value },
         steps = result.steps.map(::heldStep),
         // Rows held by a build from before held_at existed fall back to the last write of the row.

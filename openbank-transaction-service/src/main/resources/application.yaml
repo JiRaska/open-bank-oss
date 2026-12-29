@@ -127,11 +127,38 @@ mp:
         failure-strategy: dead-letter-queue
         dead-letter-queue:
           topic: openbank.dlq.transaction-service.account-booking-in
+      # Refund requests for unauthorised payments (#15759). Always on: storing one moves no money, and
+      # it is what keeps a payment from being refunded twice while staff still pay refunds by hand.
+      dispute-refund-requests-in:
+        enabled: ${DISPUTE_REFUND_KAFKA_ENABLED:true}
+        connector: smallrye-kafka
+        topic: openbank.dispute.events
+        group:
+          id: transaction-dispute-refund
+        auto:
+          offset:
+            reset: earliest
+        key:
+          deserializer: org.apache.kafka.common.serialization.StringDeserializer
+        value:
+          deserializer: org.apache.kafka.common.serialization.StringDeserializer
+        failure-strategy: dead-letter-queue
+        dead-letter-queue:
+          topic: openbank.dlq.transaction-service.dispute-refund-requests-in
+          value:
+            serializer: org.apache.kafka.common.serialization.StringSerializer
     outgoing:
       transaction-events-out:
         connector: smallrye-kafka
         client.id: transaction-service-${quarkus.uuid}
         topic: openbank.transactions.transaction.initiated
+        value:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
+        key:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
+      dispute-refund-outcome-out:
+        connector: smallrye-kafka
+        topic: openbank.transactions.dispute-refund.outcome
         value:
           serializer: org.apache.kafka.common.serialization.StringSerializer
         key:
@@ -170,6 +197,10 @@ openbank:
     enabled: true
     max-concurrent-requests: 150
   transaction:
+    # Books accepted refunds of unauthorised payments (#15759). Off until rollout: this moves money.
+    # While it is off, an accepted refund is handed to staff as MANUAL_DUE.
+    dispute-refund:
+      enabled: ${DISPUTE_REFUND_BOOKING_ENABLED:false}
     # `transactions` partition roll-forward (TransactionPartitionMaintainer, #17101). V1 only
     # created 2025/2026 + DEFAULT; without this a 2027 row lands in transactions_default and the
     # 2027 partition can no longer be created without a data move under lock. Retention is not

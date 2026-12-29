@@ -11,7 +11,9 @@ import jakarta.ws.rs.container.ContainerResponseFilter
 import jakarta.ws.rs.core.Response
 import jakarta.ws.rs.ext.Provider
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import org.jboss.resteasy.reactive.server.spi.ResteasyReactiveContainerRequestContext
 import java.util.concurrent.Semaphore
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 @Provider
@@ -48,16 +50,35 @@ class RateLimitFilter(
             return
         }
         activeRequests.incrementAndGet()
-        ctx.setProperty("rate-limit-acquired", true)
+        val permit = Permit {
+            semaphore.release()
+            activeRequests.decrementAndGet()
+        }
+        ctx.setProperty(PERMIT_PROPERTY, permit)
+        // An Error no exception mapper takes ends the request without running response filters;
+        // completion callbacks still run.
+        (ctx as? ResteasyReactiveContainerRequestContext)
+            ?.serverRequestContext
+            ?.registerCompletionCallback { permit.release() }
     }
 
     override fun filter(req: ContainerRequestContext, resp: ContainerResponseContext) {
-        if (req.getProperty("rate-limit-acquired") == true) {
-            semaphore.release()
-            val remaining = semaphore.availablePermits()
-            activeRequests.decrementAndGet()
-            resp.headers.putSingle("X-RateLimit-Limit", maxConcurrent)
-            resp.headers.putSingle("X-RateLimit-Remaining", remaining)
+        val permit = req.getProperty(PERMIT_PROPERTY) as? Permit ?: return
+        permit.release()
+        resp.headers.putSingle("X-RateLimit-Limit", maxConcurrent)
+        resp.headers.putSingle("X-RateLimit-Remaining", semaphore.availablePermits())
+    }
+
+    /** Released by whichever of the response filter and the completion callback comes first. */
+    private class Permit(private val onRelease: () -> Unit) {
+        private val released = AtomicBoolean()
+
+        fun release() {
+            if (released.compareAndSet(false, true)) onRelease()
         }
+    }
+
+    private companion object {
+        const val PERMIT_PROPERTY = "rate-limit-acquired"
     }
 }

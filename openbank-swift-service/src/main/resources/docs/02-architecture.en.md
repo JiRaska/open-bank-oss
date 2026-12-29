@@ -98,6 +98,9 @@ com.openbank.swift/
 | `SwiftOutboxRepository` | outbound | `application/port/out` | `SwiftOutboxRepositoryImpl` |
 | `SwiftOutboxEventPublisher` | outbound | `application/port/out` | `KafkaSwiftOutboxEventPublisher` |
 | `PolicyDecisionPoint` | outbound | `libs.authz` | `OpaSidecarPolicyDecisionPoint` via `AuthzProducer` |
+| `SwiftScreeningCasePort` | outbound | `application/port/out` | `SwiftScreeningCaseRepository` |
+| `DispatchResolutionPort` | outbound | `application/port/out` | `DispatchResolutionRepository` |
+| `AccountDebitPort` | outbound | `application/port/out` | `AccountDebitAdapter` (transaction-service search) |
 
 ## Outbox → Kafka flow
 

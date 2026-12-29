@@ -185,11 +185,8 @@ class DisputeCaseLifecycleE2E {
         opened.then().statusCode(201)
         disputeTwoId = opened.jsonPath().getUUID("id")
 
-        // The actor attribution is genuinely required — a bare escalate is a malformed request.
-        given().contentType("application/json").post("/api/v1/disputes/$disputeTwoId/escalate").then()
-            .statusCode(400)
-
-        given().contentType("application/json").queryParam("actor", OPERATOR)
+        // The actor is the signed-in caller, whatever a query parameter claims.
+        given().contentType("application/json").queryParam("actor", "someone-else")
             .post("/api/v1/disputes/$disputeTwoId/escalate").then()
             .statusCode(200)
             .body("status", equalTo("ESCALATED"))
@@ -231,7 +228,7 @@ class DisputeCaseLifecycleE2E {
         opened.then().statusCode(201)
         val id = opened.jsonPath().getUUID("id")
 
-        given().contentType("application/json").queryParam("actor", OPERATOR)
+        given().contentType("application/json")
             .post("/api/v1/disputes/$id/withdraw").then()
             .statusCode(200)
             .body("status", equalTo("WITHDRAWN"))
@@ -283,7 +280,7 @@ class DisputeCaseLifecycleE2E {
             .post("/api/v1/disputes")
             .then()
             .statusCode(403)
-        given().contentType("application/json").queryParam("actor", AUDITOR)
+        given().contentType("application/json")
             .post("/api/v1/disputes/$disputeTwoId/escalate").then()
             .statusCode(403)
 

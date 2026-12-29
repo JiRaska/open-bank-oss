@@ -21,17 +21,23 @@ import java.util.UUID
  */
 internal fun <T> storeForParty(vararg partyIds: UUID, write: () -> Uni<T>): Uni<T> = Panache.withTransaction {
     Panache.getSession().flatMap { session ->
-        // Lowest id first, as PartyMergeGroup.lock does.
-        partyIds.distinct().sorted().fold(Uni.createFrom().voidItem()) { done, id ->
-            done.chain { _ -> refuseErased(session, id) }
-        }
+        refuseErased(session, partyIds.distinct())
     }.chain { _ -> write() }
 }
 
-private fun refuseErased(session: Mutiny.Session, id: UUID): Uni<Void> =
-    session.createNativeQuery(LOCK, String::class.java).setParameter(1, id).resultList
+/**
+ * One statement, so that Postgres takes the locks in its own order of the ids, as PartyMergeGroup.lock does.
+ * Never sort the ids here: java.util.UUID compares signed numbers and orders half of all pairs the other way
+ * round, and two writers that disagree about the order can block each other.
+ *
+ * NO KEY: it waits for the erasure but not for the foreign key check of an unrelated insert.
+ */
+private fun refuseErased(session: Mutiny.Session, ids: List<UUID>): Uni<Void> {
+    val places = ids.indices.joinToString { "?${it + 1}" }
+    val sql = "SELECT status FROM parties WHERE party_id IN ($places) ORDER BY party_id FOR NO KEY UPDATE"
+    val query = session.createNativeQuery(sql, String::class.java)
+    ids.forEachIndexed { i, id -> query.setParameter(i + 1, id) }
+    return query.resultList
         .invoke { status -> if (PartyStatus.CLOSED.name in status) throw ErasedPartyException() }
         .replaceWithVoid()
-
-// NO KEY: it waits for the erasure but not for the foreign key check of an unrelated insert.
-private const val LOCK = "SELECT status FROM parties WHERE party_id = ?1 FOR NO KEY UPDATE"
+}

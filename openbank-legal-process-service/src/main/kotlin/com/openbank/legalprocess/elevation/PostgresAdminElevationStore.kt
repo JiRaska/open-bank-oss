@@ -35,53 +35,48 @@ internal class PostgresAdminElevationStore(
     /** Replaced only by tests that need to move time past an expiry. */
     internal var clock: Clock = Clock.systemUTC()
 
-    fun request(subject: String, request: ElevationRequest, requireApproval: Boolean, ttl: Duration): AdminElevation =
-        transaction { db ->
-            if (open(db, subject) != null) throw ElevationConflictException("an elevation is already open")
-            val now = Instant.now(clock)
-            val id = Ids.newId()
-            val granted = if (requireApproval) null else now
-            db.prepareStatement(
-                """
-                INSERT INTO legal_admin_elevation
-                  (elevation_id, subject, roles, access, reason, ticket_ref, status, requested_at, granted_at, expires_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """.trimIndent(),
-            ).use {
-                it.setObject(1, id)
-                it.setString(2, subject)
-                it.setArray(3, db.createArrayOf("text", request.roles.toTypedArray()))
-                it.setString(4, request.access.name)
-                it.setString(5, request.reason)
-                it.setString(6, request.ticketRef)
-                it.setString(
-                    7,
-                    if (requireApproval) ElevationStatus.PENDING_APPROVAL.name else ElevationStatus.ACTIVE.name,
-                )
-                it.setTimestamp(8, Timestamp.from(now))
-                it.setTimestamp(9, granted?.let(Timestamp::from))
-                it.setTimestamp(10, granted?.plus(ttl)?.let(Timestamp::from))
-                it.executeUpdate()
-            }
-            val created = byId(db, id)!!
-            append(db, created, "REQUESTED", subject)
-            if (!requireApproval) append(db, created, "GRANTED", subject)
-            created
-        }
-
-    fun approve(id: UUID, approver: String, ttl: Duration): AdminElevation = transaction { db ->
-        val pending = byId(db, id, forUpdate = true) ?: throw NoSuchElementException()
-        if (pending.status !=
-            ElevationStatus.PENDING_APPROVAL
-        ) {
-            throw ElevationConflictException("elevation is not pending")
-        }
-        if (pending.subject ==
-            approver
-        ) {
-            throw ElevationConflictException("the requester cannot approve their own elevation")
-        }
+    fun request(
+        subject: String,
+        request: ElevationRequest,
+        requireApproval: Boolean,
+        ttl: Duration,
+        username: String? = null,
+    ): AdminElevation = transaction { db ->
+        if (open(db, subject) != null) throw ElevationConflictException("an elevation is already open")
         val now = Instant.now(clock)
+        val id = Ids.newId()
+        val granted = if (requireApproval) null else now
+        db.prepareStatement(
+            """
+                INSERT INTO legal_admin_elevation
+                  (elevation_id, subject, roles, access, reason, ticket_ref, status, requested_at, granted_at, expires_at,
+                   requester_username)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """.trimIndent(),
+        ).use {
+            it.setObject(1, id)
+            it.setString(2, subject)
+            it.setArray(3, db.createArrayOf("text", request.roles.toTypedArray()))
+            it.setString(4, request.access.name)
+            it.setString(5, request.reason)
+            it.setString(6, request.ticketRef)
+            it.setString(
+                7,
+                if (requireApproval) ElevationStatus.PENDING_APPROVAL.name else ElevationStatus.ACTIVE.name,
+            )
+            it.setTimestamp(8, Timestamp.from(now))
+            it.setTimestamp(9, granted?.let(Timestamp::from))
+            it.setTimestamp(10, granted?.plus(ttl)?.let(Timestamp::from))
+            it.setString(11, username)
+            it.executeUpdate()
+        }
+        val created = byId(db, id)!!
+        append(db, created, "REQUESTED", subject)
+        if (!requireApproval) append(db, created, "GRANTED", subject)
+        created
+    }
+
+    fun approve(id: UUID, approver: String, ttl: Duration): AdminElevation = decide(id, approver) { db, _, now ->
         db.prepareStatement(
             "UPDATE legal_admin_elevation SET status = 'ACTIVE', approved_by = ?, granted_at = ?, expires_at = ? WHERE elevation_id = ?",
         ).use {
@@ -97,7 +92,73 @@ internal class PostgresAdminElevationStore(
         active
     }
 
-    /** The subject's open (pending or active) elevation; an ACTIVE one past expiry is closed first. */
+    /**
+     * A second ADMIN refuses a pending elevation (ADR-0406 D1, slice 2); logged as `REJECTED`, so
+     * it is distinguishable from the requester withdrawing it with [end] and from expiry.
+     */
+    fun reject(id: UUID, rejector: String): AdminElevation = decide(id, rejector) { db, pending, _ ->
+        close(db, pending, rejector, "REJECTED")
+    }
+
+    /**
+     * The rules both decisions share, under the row lock: still pending, not the requester's own
+     * (maker is never checker) and not older than [PENDING_TTL]. An expired request is closed, and
+     * that close must commit, so the refusal is thrown only after the transaction.
+     */
+    private fun decide(
+        id: UUID,
+        decider: String,
+        run: (Connection, AdminElevation, Instant) -> AdminElevation,
+    ): AdminElevation = transaction { db ->
+        val pending = byId(db, id, forUpdate = true) ?: throw NoSuchElementException()
+        if (pending.status != ElevationStatus.PENDING_APPROVAL) {
+            throw ElevationConflictException("elevation is not pending")
+        }
+        if (pending.subject == decider) {
+            throw ElevationConflictException("the requester cannot decide their own elevation")
+        }
+        val now = Instant.now(clock)
+        if (pending.decidableAt(now)) {
+            run(db, pending, now)
+        } else {
+            close(db, pending, EXPIRY)
+            null
+        }
+    } ?: throw ElevationConflictException("the request expired before it was decided")
+
+    /** Every elevation a second admin may still decide, oldest first (the approver inbox). */
+    fun pending(): List<AdminElevation> = dataSource.connection.use { db ->
+        db.prepareStatement(
+            """
+            SELECT * FROM legal_admin_elevation WHERE status = 'PENDING_APPROVAL' AND requested_at > ?
+            ORDER BY requested_at, elevation_id LIMIT ?
+            """.trimIndent(),
+        ).use {
+            it.setTimestamp(1, Timestamp.from(Instant.now(clock).minus(PENDING_TTL)))
+            it.setInt(2, MAX_PENDING)
+            it.executeQuery().use { rs -> generateSequence { if (rs.next()) row(rs) else null }.toList() }
+        }
+    }
+
+    /**
+     * Admission of a request another service (account, balance) is serving under [id] for
+     * [callerSubject]. Same linearised check-and-audit as an in-process use ([recordUse]); the
+     * path is prefixed with the calling service so the chain says where the use happened. Null
+     * means refused: unknown id, another admin's id, ended or expired.
+     */
+    fun recordRemoteUse(
+        id: UUID,
+        callerSubject: String,
+        service: String,
+        method: String,
+        path: String,
+    ): AdminElevation? {
+        val elevation = dataSource.connection.use { db -> byId(db, id) } ?: return null
+        if (elevation.subject != callerSubject) return null
+        return if (recordUse(elevation, callerSubject, method, "$service:$path")) elevation else null
+    }
+
+    /** The subject's open (pending or active) elevation; one past its expiry is closed first. */
     fun current(subject: String): AdminElevation? = transaction { db -> open(db, subject) }
 
     fun end(subject: String): AdminElevation? = transaction { db ->
@@ -133,7 +194,7 @@ internal class PostgresAdminElevationStore(
                     // This is an attempted use discovered expired at admission: retain the audit row,
                     // then close the grant and refuse the request before its handler runs.
                     append(db, current, "REQUEST", callerSubject, method, path.take(MAX_PATH))
-                    close(db, current, "system:expiry")
+                    close(db, current, EXPIRY)
                 }
                 return@transaction false
             }
@@ -141,7 +202,7 @@ internal class PostgresAdminElevationStore(
             // append() may wait for the chain-wide advisory lock. Recheck after it so such a wait
             // cannot admit a grant that expired meanwhile; the request attempt remains audited.
             if (!current.liveAt(Instant.now(clock))) {
-                close(db, current, "system:expiry")
+                close(db, current, EXPIRY)
                 return@transaction false
             }
             true
@@ -225,14 +286,20 @@ internal class PostgresAdminElevationStore(
             it.setString(1, subject)
             it.executeQuery().use { rs -> if (rs.next()) row(rs) else null }
         } ?: return null
-        if (row.status == ElevationStatus.ACTIVE && !row.liveAt(Instant.now(clock))) {
-            close(db, row, "system:expiry")
+        val now = Instant.now(clock)
+        if (!row.liveAt(now) && !row.decidableAt(now)) {
+            close(db, row, EXPIRY)
             return null
         }
         return row
     }
 
-    private fun close(db: Connection, elevation: AdminElevation, actor: String): AdminElevation {
+    private fun close(
+        db: Connection,
+        elevation: AdminElevation,
+        actor: String,
+        event: String = "ENDED",
+    ): AdminElevation {
         db.prepareStatement(
             "UPDATE legal_admin_elevation SET status = 'ENDED', ended_at = ? WHERE elevation_id = ?",
         ).use {
@@ -241,7 +308,7 @@ internal class PostgresAdminElevationStore(
             it.executeUpdate()
         }
         val ended = byId(db, elevation.id)!!
-        append(db, ended, "ENDED", actor)
+        append(db, ended, event, actor)
         return ended
     }
 
@@ -383,6 +450,7 @@ internal class PostgresAdminElevationStore(
         approvedBy = rs.getString("approved_by"),
         grantedAt = rs.getTimestamp("granted_at")?.toInstant(),
         expiresAt = rs.getTimestamp("expires_at")?.toInstant(),
+        username = rs.getString("requester_username"),
     )
 
     @Suppress("TooGenericExceptionCaught")
@@ -398,6 +466,8 @@ internal class PostgresAdminElevationStore(
 
     private companion object {
         const val MAX_PATH = 512
+        const val MAX_PENDING = 200
+        const val EXPIRY = "system:expiry"
         const val PRODUCER = "legal-process-service"
         const val EVENT_TYPE = "ADMIN_ELEVATION_AUDIT_COMMITTED"
         const val VERIFY_RACE_RETRIES = 8

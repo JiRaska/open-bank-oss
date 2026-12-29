@@ -44,3 +44,43 @@ tests:
               summary: "ArgoCD app litellm OutOfSync for over 30m despite auto-sync"
               description: "litellm (namespace ai-platform) has auto-sync with self-heal and has still been OutOfSync for >30m — the sync is running and not converging. Two known causes: a MUTATING admission policy changed after the workload was admitted (desired = server dry-run WITH the mutation, live = without; fix: `kubectl rollout restart` the affected controller), or a manifest value the API server drops on apply (a `null`, a defaulted field) so desired can never equal live. Compare live vs `kubectl apply --dry-run=server` for one OutOfSync resource — see the runbook."
               runbook: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0026-stuck-node-and-argocd-drift.md"
+
+  - interval: 1m
+    name: "root missing fires after 15m, also when every other app is gone"
+    input_series:
+      - series: 'argocd_app_info{name="root",dest_namespace="argocd",sync_status="OutOfSync",health_status="Healthy",autosync_enabled="false"}'
+        values: "1x10 _x60"
+      - series: 'argocd_app_info{name="ledger",dest_namespace="ledger",sync_status="Synced",health_status="Healthy",autosync_enabled="true"}'
+        values: "1x10 _x60"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ArgoCDRootAppMissing
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: ArgoCDRootAppMissing
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: ArgoCDRootAppMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              team: platform
+              namespace: argocd
+              name: root
+            exp_annotations:
+              summary: "ArgoCD root application is missing, or ArgoCD reports no metrics"
+              description: "Prometheus has seen no root Application for >15m. Either it was deleted, or the ArgoCD controller is down or not scraped. Check which before acting, and follow the runbook before recreating it."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0026-stuck-node-and-argocd-drift.md"
+
+  - interval: 1m
+    name: "a paused or degraded root, and a short controller restart, stay silent"
+    input_series:
+      - series: 'argocd_app_info{name="root",dest_namespace="argocd",sync_status="OutOfSync",health_status="Degraded",autosync_enabled="false"}'
+        values: "1x20 _x8 1x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ArgoCDRootAppMissing
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: ArgoCDRootAppMissing
+        exp_alerts: []

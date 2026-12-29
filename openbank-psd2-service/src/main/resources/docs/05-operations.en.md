@@ -20,6 +20,7 @@ The image is assembled by `.github/workflows/Dockerfile.deploy` from a host-side
 | Path | Port | Purpose |
 |---|---|---|
 | `/open-banking/v2/...` | 8107 | Open Banking AIS / PIS / consents (TPP-facing) |
+| `/open-banking/v2/...` | 8443 | the same over TLS 1.3 with a TPP client certificate, when a server certificate is configured |
 | `/open-banking/sandbox/v2/...` | 8107 | sandbox fixtures (no auth) |
 | `/open-banking/docs` | 8107 | Swagger UI |
 | `/api/v1/info` | 8107 | service / build metadata |
@@ -38,15 +39,17 @@ Management interface is enabled on a separate port (`quarkus.management.port=808
 | `quarkus.smallrye-reactive-messaging.kafka.bootstrap-servers` | `localhost:29092` | Kafka brokers |
 | `quarkus.redis.hosts` | `redis://localhost:6379` | idempotency cache |
 | `quarkus.oidc.auth-server-url` | `http://localhost:8080/realms/openbank` | Keycloak realm |
-| `openbank.psd2.sandbox-mode` | `true` | sandbox surface enabled |
 | `openbank.psd2.idempotency-ttl-seconds` | `86400` | idempotency cache TTL |
+| `OPENBANK_PSD2_SANDBOX_TPP_CA_ENABLED` | `false` | lets the service start with the CA of synthetic TPPs in its trust store; **sandbox only** |
 | `openbank.rate-limit.max-concurrent-requests` | `100` | concurrency cap |
 | `openbank.outbox.poll-interval` / `initial-delay` | `5s` / `5s` | outbox dispatcher cadence |
 | `BUILD_TIME` / `GIT_COMMIT` | `unknown` | build provenance surfaced in `/api/v1/info` |
 
+**TPP trust store:** An issuer added to or removed from the trust store takes effect only after a restart; the server certificate is reloaded hourly.
+
 Resilience knobs live under `openbank.resilience.{circuit-breaker,retry,timeout}` and the topic mapping under `mp.messaging.outgoing.psd2-events-out` (topic `openbank.psd2.events`, String serializers).
 
-Security response headers are set globally (`X-Content-Type-Options`, `X-Frame-Options: DENY`, CSP `default-src 'self'`, HSTS, `Referrer-Policy`, `Permissions-Policy`). CORS is restricted to `http://localhost:3000` with the Open Banking header allowlist (`Consent-ID`, `Idempotency-Key`, `TPP-*`, `X-TPP-ID`, `SSL-CLIENT-S-DN`, …).
+Security response headers are set globally (`X-Content-Type-Options`, `X-Frame-Options: DENY`, CSP `default-src 'self'`, HSTS, `Referrer-Policy`, `Permissions-Policy`). CORS is restricted to `http://localhost:3000` with the Open Banking header allowlist (`Consent-ID`, `Idempotency-Key`, `TPP-*`, …).
 
 ## Health checks
 
@@ -81,8 +84,8 @@ Cause: `tpp-registry` circuit breaker open or registry unreachable.
 
 ### TPP getting 401 CONSENT_INVALID unexpectedly
 
-Cause: `consent-service` returned not-valid, **or** the consent-validate fallback fired (fails closed, returns `false`).
-1. Check consent-service health — a downstream outage degrades to deny.
+Cause: `consent-service` returned not-valid, the consent was given to another TPP, or the account is outside it. An outage gives `503`, not `401`.
+1. Compare the consent's grantee with the TPP identity in the request.
 2. Verify the consent scope matches the operation (`ACCOUNTS_READ` / `BALANCES_READ` / `TRANSACTIONS_READ` / `*_INITIATE`).
 3. Confirm the consent is not expired (capped at 90 days at creation).
 

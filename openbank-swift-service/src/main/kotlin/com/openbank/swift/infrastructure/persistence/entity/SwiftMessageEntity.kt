@@ -88,6 +88,10 @@ class SwiftMessageEntity {
     @field:Column(name = "scheme_dispatched_at")
     var schemeDispatchedAt: Instant? = null
 
+    /** Written once, on insert. */
+    @field:Column(name = "customer_party_id", updatable = false)
+    var customerPartyId: UUID? = null
+
     @field:Column(name = "booking_first_due_at")
     var bookingFirstDueAt: Instant? = null
 
@@ -107,6 +111,17 @@ class SwiftMessageEntity {
     /** Native re-drive bookkeeping is never written by a generic aggregate merge. */
     @field:Column(name = "booking_redrive_stopped_at", insertable = false, updatable = false)
     var bookingRedriveStoppedAt: Instant? = null
+
+    /** Written only by the decision that lets a held message go on; read-only here. */
+    @field:Column(name = "release_window_started_at", insertable = false, updatable = false)
+    var releaseWindowStartedAt: Instant? = null
+
+    /** Who created the message. Written once: they may not decide its hold (ADR-0374). */
+    @field:Column(name = "created_by", updatable = false)
+    var createdBy: String? = null
+
+    @field:Column(name = "created_by_person", updatable = false)
+    var createdByPerson: String? = null
 
     @field:Version
     var version: Long = 0

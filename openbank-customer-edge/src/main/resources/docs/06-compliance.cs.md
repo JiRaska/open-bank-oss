@@ -96,11 +96,10 @@ sequenceDiagram
 
 ## Známé mezery / follow-upy
 
-- ⚠️ **`getChallenge` není na edge kontrolován na vlastnictví** — neprůhledné id challenge, odpověď nenese žádná citlivá data kromě status/method/expires; sledováno v threat modelu.
 - ⚠️ **OPA sidecar** — vlastnictví pro čtení účtu/zůstatku se nyní spoléhá na upstream omezení přes `X-Customer-Party-Id` plus edge ochranu; plné vynucení OPA je follow-up fleet sweepu ADR-0034 (ADR-0065 §3).
 - ⚠️ **Hardening proti zneužití onboardingu** — proof-of-work / brána ověření e-mailem na anonymním `POST /onboarding/start` je follow-up Fáze 2 ADR-0069; rate limiting per IP na ingressu je současnou první linií obrany.
 - ⚠️ **Self-creation Keycloak uživatele** — Fáze 1 vytváří KC uživatele operátorským/seed krokem; auto-creation z `POST /onboarding/start` je Fáze 2 ADR-0069.
 
 ## Threat model
 
-Edge **není** money-path, takže brána 2 schválení + povinný threat model (`rules.yaml`) ho nezavazuje. Vzhledem k jeho pozici internet-facing hranice důvěry je threat model pod `docs/threat-models/` přesto doporučen; zdroj už jeden zmiňuje pro follow-upy `getChallenge` a OPA.
+Edge **není** money-path, takže brána 2 schválení + povinný threat model (`rules.yaml`) ho nezavazuje. Vzhledem k jeho pozici internet-facing hranice důvěry je threat model pod `docs/threat-models/` přesto doporučen; zdroj už jeden zmiňuje pro follow-up OPA.

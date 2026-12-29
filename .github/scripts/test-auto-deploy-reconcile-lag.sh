@@ -315,6 +315,88 @@ if [ "$(echo "$GOT_RELEASED" | jq -c .)" != '["openbank-placeholder-svc"]' ]; th
   exit 1
 fi
 
+# EVIDENCE BEFORE THE CAP (#20299). The gate refuses a service with no finished Services CI
+# evidence, but only after its image was built: a tick shortly after a shared-library merge spent
+# all 12 slots on services that could not pass. The verifier has its own suite; here it is
+# replaced by a stub, so this tests the wiring: what is asked, what is kept, what is never lost.
+EV="$WORK/ev-bin"; mkdir -p "$EV"
+for f in "$SCRIPT_DIR"/*; do ln -s "$f" "$EV/$(basename "$f")"; done
+rm "$EV/verify-successful-service-ci.py"
+cat > "$EV/verify-successful-service-ci.py" <<'STUB'
+import json, os, sys
+assert sys.argv[1] == "--select-reconcile-candidates", sys.argv
+asked = json.loads(sys.argv[2])
+open(os.environ["STUB_ASKED"], "w").write(json.dumps([sorted(asked), sys.argv[3]]))
+if os.environ.get("STUB_RC", "0") != "0":
+    sys.exit(int(os.environ["STUB_RC"]))
+proven = [s for s in asked if s in os.environ.get("STUB_PROVEN", "").split()]
+late = [s for s in asked if s in os.environ.get("STUB_NOT_REACHED", "").split()]
+never = [s for s in asked if s in os.environ.get("STUB_NOT_BUILT", "").split()]
+rest = [s for s in asked if s not in proven + late + never]
+if os.environ.get("STUB_DROP"):
+    rest = rest[1:]
+print(json.dumps({"proven": proven, "unproven": rest, "not_reached": late, "not_built": never}))
+STUB
+export STUB_ASKED="$WORK/ev-asked"
+ev_probe() {
+  : > "$WORK/ev-out"
+  RECONCILE_OUTPUT="$WORK/ev-out" RECONCILE_REQUIRE_CI_EVIDENCE=true RECONCILE_SERVICES='' RECONCILE_TICK=0 \
+    bash "$EV/auto-deploy-reconcile-lag.sh" "$WORK/prio" 2>"$WORK/ev-err" | jq -c .
+}
+# prio: stale-svc ranks first, then release-svc, then lib-svc. With one slot stale-svc
+# would take it although only lib-svc can pass the gate.
+GOT_EV="$(STUB_PROVEN=openbank-lib-svc RECONCILE_MAX=1 ev_probe)"
+[ "$GOT_EV" = '["openbank-lib-svc"]' ] \
+  || fail "a service without CI evidence must not take a slot from one that has it" '["openbank-lib-svc"]' "$GOT_EV"
+WANT_ASKED="$(jq -cn --arg h "$(git rev-parse HEAD)" \
+  '[["openbank-lib-svc","openbank-release-svc","openbank-stale-svc"],$h]')"
+[ "$(jq -c . "$STUB_ASKED")" = "$WANT_ASKED" ] \
+  || fail "every lagging service is asked about, uncapped, at HEAD" "$WANT_ASKED" "$(cat "$STUB_ASKED")"
+grep -q 'reconcile skipped openbank-stale-svc: no finished Services CI' "$WORK/ev-err" \
+  || fail "a skipped service is named" "notice for openbank-stale-svc" "$(cat "$WORK/ev-err")"
+GOT_EV="$(STUB_PROVEN='openbank-release-svc openbank-stale-svc' RECONCILE_MAX=1 ev_probe)"
+[ "$GOT_EV" = '["openbank-stale-svc"]' ] \
+  || fail "the ranking is unchanged among services with evidence" '["openbank-stale-svc"]' "$GOT_EV"
+# Nobody has evidence: build nothing, exit 0, and say so (never as "up to date").
+GOT_EV="$(STUB_PROVEN='' ev_probe)"
+[ "$GOT_EV" = '[]' ] && grep -q '::warning::reconcile: 3 service(s) are behind main' "$WORK/ev-err" \
+  || fail "no evidence anywhere builds nothing and warns" '[] plus a warning' "$GOT_EV $(cat "$WORK/ev-err")"
+[ "$(cat "$WORK/ev-out")" = 'evidence_pending=true' ] \
+  || fail "stale services with nothing to offer set evidence_pending" 'evidence_pending=true' "$(cat "$WORK/ev-out")"
+# A module Services CI never builds is not promised evidence that cannot come.
+GOT_EV="$(STUB_PROVEN=openbank-lib-svc STUB_NOT_BUILT=openbank-stale-svc ev_probe)"
+[ "$GOT_EV" = '["openbank-lib-svc"]' ] && [ ! -s "$WORK/ev-out" ] \
+  && grep -q 'reconcile skipped openbank-stale-svc: Services CI does not build it' "$WORK/ev-err" \
+  && ! grep -q 'openbank-stale-svc: no finished' "$WORK/ev-err" \
+  || fail "a module without a CI build gets its own reason" 'Services CI does not build it' "$GOT_EV $(cat "$WORK/ev-err")"
+# Not reached is unknown: offered when nothing is proven, never ahead of a proven service.
+GOT_EV="$(STUB_NOT_REACHED=openbank-stale-svc ev_probe)"
+[ "$GOT_EV" = '["openbank-stale-svc"]' ] \
+  || fail "an unsearched service is still offered" '["openbank-stale-svc"]' "$GOT_EV"
+GOT_EV="$(STUB_PROVEN=openbank-lib-svc STUB_NOT_REACHED=openbank-stale-svc RECONCILE_MAX=1 ev_probe)"
+[ "$GOT_EV" = '["openbank-lib-svc"]' ] \
+  || fail "a proven service goes before an unsearched one" '["openbank-lib-svc"]' "$GOT_EV"
+# ...but it gets the slots the proven ones leave free, so it cannot wait forever.
+GOT_EV="$(STUB_PROVEN=openbank-lib-svc STUB_NOT_REACHED='openbank-stale-svc openbank-release-svc' RECONCILE_MAX=2 ev_probe)"
+[ "$GOT_EV" = '["openbank-lib-svc","openbank-stale-svc"]' ] \
+  || fail "unsearched services fill the free slots, in rank order" '["openbank-lib-svc","openbank-stale-svc"]' "$GOT_EV"
+grep -q 'reconcile deferred .*: openbank-release-svc' "$WORK/ev-err" \
+  || fail "an unsearched service past the cap is deferred, not lost" 'deferred openbank-release-svc' "$(cat "$WORK/ev-err")"
+# Evidence that cannot be read, or an answer that loses a service, changes nothing.
+for broken in STUB_RC=1 STUB_RC=4 STUB_DROP=1; do
+  GOT_EV="$(export "${broken?}"; STUB_PROVEN=openbank-lib-svc RECONCILE_MAX=1 ev_probe)"
+  [ "$GOT_EV" = '["openbank-stale-svc"]' ] && grep -q 'could not read Services CI evidence' "$WORK/ev-err" \
+    || fail "unreadable evidence (${broken}) must keep the old selection" '["openbank-stale-svc"]' "$GOT_EV"
+done
+# A named target is not filtered: the operator gets the gate's own reason.
+GOT_EV="$(STUB_PROVEN='' RECONCILE_REQUIRE_CI_EVIDENCE=true \
+  RECONCILE_SERVICES=openbank-lib-svc RECONCILE_TARGETS=openbank-lib-svc \
+  bash "$EV/auto-deploy-reconcile-lag.sh" "$WORK/gitops" 2>/dev/null | jq -c .)"
+[ "$GOT_EV" = '["openbank-lib-svc"]' ] \
+  || fail "an explicit target is not filtered" '["openbank-lib-svc"]' "$GOT_EV"
+grep -Fq 'RECONCILE_REQUIRE_CI_EVIDENCE=true \' "$WORKFLOW" \
+  || { echo 'FAIL: the workflow does not ask for CI evidence before selecting'; exit 1; }
+
 # With every pin at TIP, nothing lags (loop-stability guarantee).
 cat > gitops/deploy.yaml <<EOF
 image: repo/openbank-current-svc:sandbox-${TIP}-run32826611610
@@ -324,7 +406,9 @@ image: repo/openbank-lib-svc:sandbox-${TIP}
 # never re-drive a service on every schedule tick.
 # formerly openbank-stale-svc:sandbox-${C0}
 EOF
-GOT2="$(bash "$PROBE" "$WORK/gitops")"
+: > "$WORK/ev-out"
+GOT2="$(RECONCILE_OUTPUT="$WORK/ev-out" RECONCILE_REQUIRE_CI_EVIDENCE=true bash "$PROBE" "$WORK/gitops")"
+[ ! -s "$WORK/ev-out" ] || fail "up to date must not report pending evidence" 'no output' "$(cat "$WORK/ev-out")"
 if [ "$(jq -c . <<< "$GOT2")" != "[]" ]; then
   echo "FAIL: current pins, including a manual-refresh tag, must not lag (would loop). got: $GOT2"
   exit 1
@@ -346,6 +430,6 @@ WANT_RUNTIME='["openbank-current-svc"]'
 [ "$(sorted "$GOT_RUNTIME")" = "$(sorted "$WANT_RUNTIME")" ] \
   || fail "golden runtime-only change must lag Gradle but not self-built" "$WANT_RUNTIME" "$GOT_RUNTIME"
 
-echo "PASS: auto-deploy-reconcile-lag.sh — shared-lib known-positive, docs/other-service known-negative, own tests, release marker, non-Gradle, CWD, missing root, cap, fair rotation, allowlist, target-only stale selection/validation, loop-stability"
+echo "PASS: auto-deploy-reconcile-lag.sh — shared-lib known-positive, docs/other-service known-negative, own tests, release marker, non-Gradle, CWD, missing root, cap, fair rotation, allowlist, target-only stale selection/validation, CI evidence before the cap, loop-stability"
 
 python3 "${SCRIPT_DIR}/test-deploy-publication-race.py"

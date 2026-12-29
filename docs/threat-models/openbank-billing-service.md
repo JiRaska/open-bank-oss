@@ -366,7 +366,9 @@ first departure from "every trust boundary here is OIDC+mTLS REST".
 Shadow comparison rejects mismatched IR/input currencies and ambiguous fee-code mappings as
 unknown. When the recorded cycle has no explicit tag, counterfactual dispatch is supported only
 for a unique unconditional ON_OPEN schedule registration of the same cadence, with no potential
-opening Reject or duplicate producer. This does not establish that the IR's own calendar fired.
+opening Reject or duplicate producer. A schedule whose tag charges no fee, such as a monthly interest
+capitalisation, does not compete with the fee schedule (#20316); two fee-charging tags on one cadence
+stay unknown. This does not establish that the IR's own calendar fired.
 Opening predicates are not reconstructed from today's balances; unsupported registrations and
 historical facts stay unknown. These guards cannot change a legacy fee or grant posting authority.
 
@@ -424,7 +426,10 @@ terms read showed to have no IR, confirmed by the catalog's IR read of the same 
 pin naming an IR version and hash is never `NO_IR`: a "no IR" answer for it, or any disagreement
 between the two reads, is `VERIFICATION_FAILED` and retried, so a faulty or tampered catalog answer cannot
 permanently withhold fees. A balance-service outage is `BALANCE_UNAVAILABLE` and retried, never the
-persisted `INPUT_UNKNOWN`; only balance-service's `BALANCE_ROW_ABSENT` 404 is an absent fact, a bare
+persisted `INPUT_UNKNOWN`. A product with a monthly fee and a monthly capitalisation is decided and can
+be charged (#20316; it was refused before), from the balance frozen with the assessment: whether that
+month's interest was already in it depends on job order, as it does for the legacy decision. A fee floor
+with no captured balance is `INPUT_UNKNOWN`, never a charge of zero. For the balance, only balance-service's `BALANCE_ROW_ABSENT` 404 is an absent fact, a bare
 or routing 404 is an outage. Products reading monthly turnover, pocket balance, segment or event and
 balance history, or a posting predicate (no posting in a scheduled run; the evaluator would answer
 false and silently skip or waive) (no billing read port yet) are refused up front as `FACT_UNSUPPORTED`, counted

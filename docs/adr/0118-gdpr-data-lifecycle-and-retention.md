@@ -182,8 +182,11 @@ nothing showed it: an event without a consumer raises no error.
    expects and alerts on a missing one. The ten consumers that existed before this amendment do not report yet.
 3. **Precondition.** An erasure is refused while the party has an open account, open credit, an unfinished
    protected-account request or a legal hold, and when any of these cannot be established.
+   `GET /api/v1/parties/{id}/erasure` also names every module that does not answer.
 4. **No invented periods.** Where no retention period is decided, the service keeps the data and answers
-   `RETAINED_PENDING_DECISION`.
+   `RETAINED_PENDING_DECISION`. This includes the party row: section 2 calls it "UUID + tombstone email only", but
+   it keeps the KYC, AML, risk, sanctions, PEP, FATCA and CRS facts and the proof of the GDPR consent. The registry
+   lists what happens to each of its columns.
 
 Section 4 stands for audit, ledger and transaction: they do not subscribe.
 
@@ -193,7 +196,7 @@ Evidence per service, read from the migrations and service documents on 2026-12-
 |---|---|---|---|
 | consent | party id, IP address, user agent, IBAN, third-party identifiers | 5 years (service documents); analytics uses 3 | restrict; the length for IP address and user agent is open |
 | communication | none | not needed | nothing |
-| campaign | party id in enrolments, send log, recipients, journey intents | ADR-0240: wiped on `PARTY_ERASED`; `governance.yaml` says 5 years | erase and stop running journeys; the conflict is open |
+| campaign | party id in enrolments, send log, recipients, journey intents | ADR-0240: wiped on `PARTY_ERASED`; `governance.yaml` says 5 years | stop contact and remove queued work; the history is kept until the conflict is decided |
 | lending | party id, income, age, residency, decline reviews | 7 years after closure for loans | retain loans; applications that never became a loan are open |
 | dispute | party id, free text, hash-chained evidence, complaints | this ADR says 5 years, the service documents 7 | open |
 | document | party reference, signers, rendered PDFs with name, address, IBAN | 10 years; ADR-0162 keeps signed and AML documents | open: start of the period, and documents that are not contracts |

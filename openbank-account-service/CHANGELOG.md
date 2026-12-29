@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.51.1](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.51.0...account-service-v0.51.1) (2026-12-28)
+
+
+### Security
+
+* **account:** accept a legal-process-verified admin elevation in account and balance ([#20558](https://github.com/JiRaska/open-bank-oss/issues/20558)) ([eb37b9d](https://github.com/JiRaska/open-bank-oss/commit/eb37b9d5a4f3e7054005e2625e9b6d117f4a9d00))
+
+## [0.51.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.50.3...account-service-v0.51.0) (2026-12-27)
+
+
+### Features
+
+* **account:** count the standing that account reads return ([#20631](https://github.com/JiRaska/open-bank-oss/issues/20631)) ([53a7077](https://github.com/JiRaska/open-bank-oss/commit/53a70777d89056594d07b4ad9e8ae41a22febd34))
+
+## [0.50.3](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.50.2...account-service-v0.50.3) (2026-12-26)
+
+
+### Bug Fixes
+
+* **account:** connect the restriction coverage Admin client over mTLS ([#20383](https://github.com/JiRaska/open-bank-oss/issues/20383)) ([e30e267](https://github.com/JiRaska/open-bank-oss/commit/e30e2674c117beffdf835a94e2d8d96062d7321c))
+* **notification:** use one customer-safe text for account restrictions ([#20415](https://github.com/JiRaska/open-bank-oss/issues/20415)) ([4c9192b](https://github.com/JiRaska/open-bank-oss/commit/4c9192b286c105e62f1604282b696db7f56a4be6))
+
 ## [0.50.2](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.50.1...account-service-v0.50.2) (2026-12-23)
 
 

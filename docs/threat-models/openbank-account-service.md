@@ -1633,6 +1633,27 @@ The public API host is now served only through the shared Envoy Gateway HTTPRout
 
 Residual risk: the per-client connection cap that NGINX applied (`limit-connections`) has no Envoy Gateway equivalent, so only the per-client request rate limit remains at the edge. Rollback is a revert of the change, which restores the Ingress and the policy peer; it does not by itself restore DNS.
 
+## 2026-12-18 — Admin JIT elevation verified against legal-process (ADR-0406 slice 2)
+
+An ADMIN may act on protected-account requests only while legal-process holds a live elevation for
+the admin's verified token `sub`. Sandbox only: the switch is off
+by default and the service refuses to start with it on unless the deployment label is exactly
+`sandbox` (`AdminElevationSettings`, `@Startup`); the `admin-elevation-prod-disabled` gate makes any
+change to either setting visible in review. Residual risk: it does not stop someone who deliberately
+labels a production deployment `sandbox`.
+
+| Threat | Control | Evidence |
+| --- | --- | --- |
+| A browser forges an elevation (header, claim or id) | `AdminElevationAugmentor` reads nothing from the request: it asks legal-process `GET /api/v1/internal/admin-elevations/live` over this service's own `m2m` identity, which legal-process pins by name in code and in OPA (`machine_named`), and keeps the record only if its subject equals the token `sub`. | `AdminElevationGuardTest`, `AdminElevationVerificationHttpTest`, legal-process OPA tests |
+| A READ elevation writes because OPA is advisory | Startup refuses an enabled elevation unless the authorization interceptor enforces decisions. | `AdminElevationBootTest`, `AdminElevationSettingsTest`, `rest_test.rego` |
+| An expired, ended or another admin's elevation is used | The augmentor drops an expired record; OPA vetoes an expired, READ-violating or machine-held elevation; every request is re-admitted by legal-process (`POST .../uses`), which re-checks live state and subject under a row lock and refuses (403) otherwise. | `AdminElevationGuardTest`, `account_rest_ext_test.rego` |
+| legal-process is down and the admin is served anyway, or served unaudited | Unreachable at verification: no elevation (an ADMIN holds no legal role, so 403). Unreachable at admission: 503 before the handler. | `AdminElevationGuardTest`, `LegalProcessElevationVerifierTest` |
+| An elevated request refused by `@RolesAllowed` (proposing without the officer role) leaves no trace, since that check precedes the admission filter | `AdminElevationRefusalAudit` records it at legal-process from the authorization-failure event. Best effort: nothing was served, so if legal-process is down the attempt is only in this service's log. | `AdminElevationHttpIT` |
+| legal-process is slow or down and takes ordinary admin work with it | **Accepted cost.** With the flag on, each ADMIN request makes one call to legal-process and an elevated one two, with short timeouts. Without an answer an ADMIN keeps their ordinary access; only a request already verified as elevated gets 503. Non-admin and machine callers never make the call. | `AdminElevationGuardTest` |
+| A READ elevation is used to write, or takes away the admin's ordinary reads | OPA refuses every write under READ. An action named `.read`, `.list` or `.search` that the same person may perform without the elevated role stays allowed; other unlisted actions are refused, even if they only read; legal and protected actions never take that exception. | `account_rest_ext_test.rego`, `rest_test.rego` |
+| An elevation is used to erase a client document, which cannot be undone and needs one person only | Refused twice, independently: `admin_elevation.excluded_actions` in the shared policy and the rule in `account_rest_ext.rego`. Compliance and counsel keep the action in their own role. Status and the content-free document list are READ; handing a document over is WRITE. | `account_rest_ext_test.rego` (`test_client_document_erase_is_on_the_exclusion_list`, `test_client_document_erase_denied_by_the_account_rule_alone`, `test_client_document_elevation_decisions`) |
+| An elevated admin both makes and checks | Unchanged: maker ≠ checker compares the acting principal, which is the same person under any number of roles. | existing protected-account tests |
+
 ## 2026-12-18 — Product-IR signatures: accept the dual-format key and enforce the ML-DSA-87 half (ADR-0403 D5, #18533)
 
 The product-IR verifier now accepts a configured LIST of classical key ids (`openbank.account.product-shadow.verification.accepted-key-ids`, default: the single `key-id` as before) and enforces the ML-DSA-87 half of a dual-signed revision through the shared `ConsumerIrSignatureVerifier` (openbank-libs-runtime, reusing product-catalog's `DualIrSignatureVerifier`). The half is stored with the immutable local copy (V46, two nullable columns covered by the existing immutability trigger, pair-or-neither CHECK). No new endpoint, caller, credential or event; the OpenBao role keeps `verify` only (`product-ir-verify` already grants `transit/verify/product-ir-publish-v2`), and the ML-DSA half is verified locally against public keys from configuration (`ml-dsa-trusted-keys`), never fetched from OpenBao or taken from the signature. **Spoofing/Tampering:** a signature under any key id outside the accepted list is invalid; a present ML-DSA half that does not verify under a trusted key is invalid even when the classical half verifies; a half-present pair from the catalog is refused before it is stored. **Downgrade:** a revision signed under a key listed in `dual-required-key-ids` (the fresh v2 key) and missing its ML-DSA half is invalid; a configuration that lists a dual-required key but no trusted ML-DSA key fails verifier construction rather than silently dropping the requirement. Legacy-key revisions stay valid classical-only. Evidence: `IrDualSignatureConsumerTest` (legacy-only, dual valid, tampered half, missing half, unknown key, half-present pair, misconfiguration) and `ConsumerIrSignatureVerifierTest`. **Residual:** until gitops sets the three keys (owner step: it needs the ML-DSA public key read from OpenBao), the service accepts only the legacy key, so product-catalog must not flip to `dual` before every consumer is configured. Rollback: revert the application first; the V46 columns are additive and ignored by earlier binaries.
@@ -1663,3 +1684,30 @@ Propose, decide and cancel already required the header. No new endpoint, role, o
 ## 2026-12-18 — Product-IR dual signatures: boot refusal and stored cutover (ADR-0403 D5, #18533)
 
 **Downgrade by configuration.** An accepted key id, `key-id` included, that is neither listed in `dual-required-key-ids` (missing, blank or misspelled) nor declared classical-only in `legacy-key-ids` (default `product-ir-publish`) would let a revision signed under it and stripped of its ML-DSA-87 half verify as classical, with no signal. `IrVerificationKeys` is now a `@Startup` bean that builds the verifier's key set at boot, in every verification and decision mode, and the shared `ConsumerIrSignatureVerifier` refuses such a key, a key that is both, and trusted ML-DSA keys without any dual-required key. **Downgrade after cutover.** Before a revision without a half is verified, the lowest revision number of that product stored with a half (`firstDualRevisionNumber`, column added in V46) is read from the database and seeds the cutover, so a restart or another pod's first dual revision is not forgotten. It is sound because only the exact copy that verified is stored (the loader verifies the copy about to be written, also when the revision is already cached from another answer) and product-catalog numbers an offering's revisions in signing order (one open draft per offering, next number allocated under lock, only a draft is signed). **Residual:** (1) a database that holds no dual revision of a product cannot refuse a later legacy-key revision of it, so a forger holding the legacy key keeps that window until the first dual revision is loaded; removing the legacy key from `accepted-key-ids` closes it once no account is pinned to a legacy revision; (2) the check refuses only numbers GREATER than the first dual one, so that forger can also present a revision under a number at or below it; (3) a revision already verified in a running pod stays cached until restart; (4) the signed identity carries the IR's product code, not the offering, and product-catalog does not enforce one offering per IR product code, so two offerings sharing a code could have a genuine legacy revision refused. That fails closed, never open. (5) returning product-catalog from dual to classical makes every later revision of an already-dual product refused here (availability, documented in the operations page). Evidence: `IrDualSignatureConsumerTest`, `ProductShadowServiceTest`, `RevisionIrCopyMlDsaIT`.
+
+## 2026-12-24 — psd2-service reads accounts for AIS (#15016)
+
+A new named reader, `service-account-openbank-psd2` (`ROLE_API` only), gets `account.read`: account by IBAN, account by id and its balance. It gets no list, search or write, and `account_rest_ext_test.rego` checks that every other action is denied to it. The network allow-list admits the `psd2` namespace. **Information disclosure:** this service does not see the PSU's consent, so it cannot limit psd2 to consented accounts; psd2-service does that before it asks (see its threat model). The residual is that a compromised psd2-service could read any account whose id or IBAN it knows, but could neither enumerate the book nor change anything.
+
+## 2026-12-24 — swift-service reads account standing (#15724)
+
+One new caller of `GET /api/v1/accounts/{accountId}`: `service-account-openbank-swift`, over the
+existing mTLS listener. The policy grants it `account.read` only (**E**); every other account action
+stays denied and is tested. The response is the one existing machine readers get (**I**). No new
+endpoint, role, secret or ingress rule: the `payments` namespace was already admitted.
+
+## 2026-12-24 — Customer text for a frozen account
+
+The notification request for a frozen account carries the account number only. The customer learns that
+the account is frozen and whom to contact, in one text for every freeze that notifies. The reason stays on
+`AccountStatusChanged` for staff and audit. No new endpoint, role, data store or network edge. Evidence:
+`KafkaNotificationRequestPublisherTest`, `AccountServiceLifecycleTest`.
+
+## 2026-12-26 — Count of the standing that account reads return (#15724)
+
+Each answered read of one account is counted by account status and by the returned `mayDebit` and
+`mayCredit`. **I:** the labels are closed sets with no identifier and no reason, so a series says no more
+than the answers themselves; standing that could not be established is counted as `unavailable`, never as
+`false`. The counts are operational data for internal dashboards. **D:** a metric that fails is logged and
+the read is still answered; the number of series is fixed. No new endpoint, caller, role, data store or
+network edge, and no change to an answer. Evidence: `AccountStandingAnswerCountTest`.

@@ -27,6 +27,8 @@ spec:
     targetRevision: 3.14.0
     helm:
       valuesObject:
+        image:
+          tag: "v0.9.2@sha256:4d9d1c00911c693b5c17f5306c76955822a9c4b822ae6e8d37ff6829b5eadbd1"
         args:
           - --kubelet-insecure-tls
           - --kubelet-preferred-address-types=InternalIP,Hostname,ExternalIP

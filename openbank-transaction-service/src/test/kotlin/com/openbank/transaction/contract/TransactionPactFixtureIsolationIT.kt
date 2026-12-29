@@ -4,10 +4,13 @@
 
 package com.openbank.transaction.contract
 
+import com.openbank.transaction.integration.LedgerWireMockResource
 import com.openbank.transaction.it.PostgresRedpandaTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
+import io.quarkus.test.security.oidc.Claim
+import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.RestAssured.given
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
@@ -23,6 +26,7 @@ import javax.sql.DataSource
 /** Deployed and main Pact versions reuse the same key in one broker verification JVM. */
 @QuarkusTest
 @QuarkusTestResource(PostgresRedpandaTestResource::class)
+@QuarkusTestResource(LedgerWireMockResource::class)
 @TestSecurity(user = "00000000-0000-0000-0000-000000000123", roles = ["ROLE_OPERATOR"])
 class TransactionPactFixtureIsolationIT {
     @Inject
@@ -31,6 +35,7 @@ class TransactionPactFixtureIsolationIT {
     @BeforeEach
     @AfterEach
     fun resetRegressionData() {
+        PactTransactionSeed.resetBillingRecordOnly(dataSource)
         // Arrange and remove only this regression's fixed keys; never a table-wide truncate.
         dataSource.connection.use { c ->
             check(c.catalog == "openbank_transactions_it")
@@ -115,10 +120,56 @@ class TransactionPactFixtureIsolationIT {
             check(method.name == "getConnection")
             connection
         } as DataSource
-        assertThatThrownBy { PactTransactionSeed.resetInitiationState(guarded) }
-            .isInstanceOf(IllegalStateException::class.java)
-            .hasMessageContaining("isolated transaction Testcontainers database")
+        listOf<(DataSource) -> Unit>(
+            PactTransactionSeed::resetInitiationState,
+            PactTransactionSeed::resetBillingRecordOnly,
+        ).forEach { reset ->
+            assertThatThrownBy { reset(guarded) }
+                .isInstanceOf(IllegalStateException::class.java)
+                .hasMessageContaining("isolated transaction Testcontainers database")
+        }
     }
+
+    /**
+     * The git-pact and the broker class replay the same billing fee against one database. Without a
+     * reset the second replay is a correct 200, not the contract's 201, whichever class runs first.
+     */
+    @Test
+    @TestSecurity(user = "service-account-openbank-billing", roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "pact-billing"),
+            Claim(key = "azp", value = "openbank-billing"),
+            Claim(key = "preferred_username", value = "service-account-openbank-billing"),
+        ],
+    )
+    fun `each provider class records the billing fee anew after the other one replayed it`() {
+        val folder = TransactionPactFolderProviderVerificationTest().also { it.dataSource = dataSource }
+        val broker = TransactionPactProviderVerificationTest().also { it.dataSource = dataSource }
+        BillingRecordOnlyPactFixture.postedJournal()
+        assertThat(recordBillingFee()).isEqualTo(201)
+
+        listOf(broker::statePostedBillingFeeJournal, folder::statePostedBillingFeeJournal).forEach { state ->
+            // The negative control: the row left by the previous replay makes this one a 200.
+            BillingRecordOnlyPactFixture.postedJournal()
+            assertThat(recordBillingFee()).isEqualTo(200)
+            state()
+            assertThat(recordBillingFee()).isEqualTo(201)
+        }
+    }
+
+    private fun recordBillingFee(): Int = given().contentType("application/json").body(
+        mapOf(
+            "transactionId" to PactTransactionSeed.BILLING_TRANSACTION_ID,
+            "accountId" to PactTransactionSeed.BILLING_ACCOUNT_ID,
+            "journalId" to "12300000-0000-0000-0000-000000000002",
+            "type" to "FEE",
+            "side" to "DEBIT",
+            "amount" to 4.2,
+            "currencyCode" to "CZK",
+            "description" to "Synthetic billing fee",
+        ),
+    ).post("/api/v1/transactions/record-only").statusCode
 
     @Test
     fun `retained registry claim without an owned Pact row is never released`() {

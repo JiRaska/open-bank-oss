@@ -69,12 +69,12 @@
     {
       "name": "helm-chart/argo-rollouts",
       "kind": "helm-chart",
-      "version": "2.43.5",
+      "version": "2.44.2",
       "repo": "https://argoproj.github.io/argo-helm",
       "platforms": {
         "any": {
-          "url": "https://github.com/argoproj/argo-helm/releases/download/argo-rollouts-2.43.5/argo-rollouts-2.43.5.tgz",
-          "sha256": "4ba91d08d872887ff50ae86a21312d530cd5a5094663df49f4f394bf43f6a62b"
+          "url": "https://github.com/argoproj/argo-helm/releases/download/argo-rollouts-2.44.2/argo-rollouts-2.44.2.tgz",
+          "sha256": "b18653d5b25ae50e46cf856570d2794a35f81e8affbb843590fd496abf6aff13"
         }
       }
     },
@@ -117,12 +117,12 @@
     {
       "name": "helm-chart/external-secrets",
       "kind": "helm-chart",
-      "version": "2.12.0",
+      "version": "2.15.0",
       "repo": "https://charts.external-secrets.io",
       "platforms": {
         "any": {
-          "url": "https://github.com/external-secrets/external-secrets/releases/download/helm-chart-2.12.0/external-secrets-2.12.0.tgz",
-          "sha256": "4b584136b7311c0af8c8719d377cc5b1a7ef12c2de18f1fdb30614eab75bdeb3"
+          "url": "https://github.com/external-secrets/external-secrets/releases/download/helm-chart-2.15.0/external-secrets-2.15.0.tgz",
+          "sha256": "ed94d41cc67e392ea45e370345eb491b0fdc21387f1aaaefcf8e2e6c85089e1d"
         }
       }
     },
@@ -153,12 +153,12 @@
     {
       "name": "helm-chart/holmes",
       "kind": "helm-chart",
-      "version": "0.48.0",
+      "version": "0.50.0",
       "repo": "https://robusta-charts.storage.googleapis.com",
       "platforms": {
         "any": {
-          "url": "https://robusta-charts.storage.googleapis.com/holmes-0.48.0.tgz",
-          "sha256": "7dddcbc82882b11790fb0a5091fae089e2c99203d5b4a477b4f3fbbfeb3c522e"
+          "url": "https://robusta-charts.storage.googleapis.com/holmes-0.50.0.tgz",
+          "sha256": "287dccfd001a095e49f71f34c77b6fe6540e010122790182bcea76e6d2602c3a"
         }
       }
     },
@@ -189,12 +189,12 @@
     {
       "name": "helm-chart/kyverno",
       "kind": "helm-chart",
-      "version": "3.9.1",
+      "version": "3.9.2",
       "repo": "https://kyverno.github.io/kyverno/",
       "platforms": {
         "any": {
-          "url": "https://kyverno.github.io/kyverno/kyverno-3.9.1.tgz",
-          "sha256": "7b7fe51a431b5b133b0ce7eb9dcb222b6a37fb967c163223cf480054ad14d752"
+          "url": "https://kyverno.github.io/kyverno/kyverno-3.9.2.tgz",
+          "sha256": "f6fe7184544d5e2ee33a77808c09e67aa603ce6560cc197038fde31d727c861e"
         }
       }
     },
@@ -237,12 +237,12 @@
     {
       "name": "helm-chart/opentelemetry-operator",
       "kind": "helm-chart",
-      "version": "0.124.1",
+      "version": "0.132.0",
       "repo": "https://open-telemetry.github.io/opentelemetry-helm-charts",
       "platforms": {
         "any": {
-          "url": "https://github.com/open-telemetry/opentelemetry-helm-charts/releases/download/opentelemetry-operator-0.124.1/opentelemetry-operator-0.124.1.tgz",
-          "sha256": "f11e788f51bb27be957d9d7aa8102818f0a3d95dd9e833ec022bdd99c037c7c9"
+          "url": "https://github.com/open-telemetry/opentelemetry-helm-charts/releases/download/opentelemetry-operator-0.132.0/opentelemetry-operator-0.132.0.tgz",
+          "sha256": "9a468b7f61905bd468fbfa686a70b7500a779ec72f9326018e3185081417f060"
         }
       }
     },
@@ -297,12 +297,12 @@
     {
       "name": "helm-chart/vpa",
       "kind": "helm-chart",
-      "version": "4.12.5",
+      "version": "5.2.2",
       "repo": "https://charts.fairwinds.com/stable",
       "platforms": {
         "any": {
-          "url": "https://charts.fairwinds.com/stable/vpa-4.12.5.tgz",
-          "sha256": "7b6dcadf2d3b989f776634f936db031a8ba7390771a802db2c00316af75fe174"
+          "url": "https://charts.fairwinds.com/stable/vpa-5.2.2.tgz",
+          "sha256": "89678d3bf7a175f96aa90d03abef4a376884229e63858c808b5a426f0c0a5a10"
         }
       }
     }

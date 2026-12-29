@@ -64,6 +64,62 @@ class AdminElevationStoreTest {
     }
 
     @Test
+    fun `a pending request can be decided until just before 60 minutes and never from then on`() {
+        val store = PostgresAdminElevationStore(db.dataSource, TestExternalAnchor(db))
+        val requested = Instant.parse("2026-12-18T10:00:00Z")
+        val tag = UUID.randomUUID()
+        store.clock = fixed(requested)
+        val (inTime, lateApproval, lateRejection) = listOf("in-time", "late-approval", "late-rejection").map {
+            store.request("$it-$tag", request, requireApproval = true, ttl = Duration.ofMinutes(5))
+        }
+        fun inbox() = store.pending().map { it.id }.filter { it in setOf(inTime.id, lateApproval.id, lateRejection.id) }
+
+        store.clock = fixed(requested.plus(PENDING_TTL).minusMillis(1))
+        assertEquals(3, inbox().size)
+        assertEquals(ElevationStatus.ACTIVE, store.approve(inTime.id, "checker", Duration.ofMinutes(5)).status)
+
+        store.clock = fixed(requested.plus(PENDING_TTL))
+        assertEquals(emptyList<UUID>(), inbox(), "an expired request leaves the inbox before anyone closes it")
+        assertThrows(ElevationConflictException::class.java) {
+            store.approve(lateApproval.id, "checker", Duration.ofMinutes(5))
+        }
+        assertThrows(ElevationConflictException::class.java) { store.reject(lateRejection.id, "checker") }
+        listOf(lateApproval, lateRejection).forEach {
+            assertNull(store.live(it.subject))
+            assertEquals(1L, expiredByTheSystem(it.id), "the refusal also closed it, and that committed")
+            assertEquals(0L, eventCount(it.id, "APPROVED") + eventCount(it.id, "REJECTED"))
+        }
+        assertNull(store.verifyChain())
+    }
+
+    @Test
+    fun `an expired pending request does not block a new one, an unexpired one does`() {
+        val store = PostgresAdminElevationStore(db.dataSource, TestExternalAnchor(db))
+        val requested = Instant.parse("2026-12-18T10:00:00Z")
+        val subject = "again-${UUID.randomUUID()}"
+        store.clock = fixed(requested)
+        val first = store.request(subject, request, requireApproval = true, ttl = Duration.ofMinutes(5))
+
+        store.clock = fixed(requested.plus(PENDING_TTL).minusMillis(1))
+        assertThrows(ElevationConflictException::class.java) {
+            store.request(subject, request, requireApproval = true, ttl = Duration.ofMinutes(5))
+        }
+        store.clock = fixed(requested.plus(PENDING_TTL))
+        val second = store.request(subject, request, requireApproval = true, ttl = Duration.ofMinutes(5))
+
+        assertEquals(1L, expiredByTheSystem(first.id))
+        assertEquals(second.id, store.current(subject)?.id)
+        assertNull(store.verifyChain())
+    }
+
+    private fun fixed(at: Instant) = java.time.Clock.fixed(at, java.time.ZoneOffset.UTC)
+
+    private fun expiredByTheSystem(id: UUID): Long = scalar(
+        "SELECT count(*) FROM legal_admin_elevation_log WHERE elevation_id = '$id' " +
+            "AND event = 'ENDED' AND actor_subject = 'system:expiry'",
+    )
+
+    @Test
     fun `final request admission is linearized with revocation and expiry`() {
         val store = PostgresAdminElevationStore(db.dataSource, TestExternalAnchor(db))
         val subject = "admission-${UUID.randomUUID()}"
@@ -89,6 +145,43 @@ class AdminElevationStoreTest {
             store.clock = originalClock
         }
         assertNull(store.verifyChain())
+    }
+
+    @Test
+    fun `a use under a pending or ended elevation is refused and changes nothing`() {
+        val store = PostgresAdminElevationStore(db.dataSource, TestExternalAnchor(db))
+        val subject = "not-live-${UUID.randomUUID()}"
+        val pending = store.request(subject, request, requireApproval = true, ttl = Duration.ofMinutes(5))
+
+        assertNull(store.recordRemoteUse(pending.id, subject, "account-service", "POST", "/x"))
+        assertEquals(0L, requestCount(pending.id))
+        assertEquals(ElevationStatus.PENDING_APPROVAL, store.current(subject)?.status, "still waiting for its approver")
+
+        store.end(subject)
+        assertNull(store.recordRemoteUse(pending.id, subject, "account-service", "POST", "/x"))
+        assertEquals(0L, requestCount(pending.id))
+        assertEquals(1L, eventCount(pending.id, "ENDED"), "the end is recorded once")
+        assertNull(store.verifyChain())
+    }
+
+    @Test
+    fun `a request verified before its grant was narrowed is refused`() {
+        val store = PostgresAdminElevationStore(db.dataSource, TestExternalAnchor(db))
+        val subject = "narrowed-${UUID.randomUUID()}"
+        val writing = request.copy(access = ElevationAccess.WRITE)
+        val granted = store.request(subject, writing, requireApproval = false, ttl = Duration.ofMinutes(5))
+        val verified = store.live(subject)!!
+        db.dataSource.connection.use { connection ->
+            connection.prepareStatement("UPDATE legal_admin_elevation SET access = 'READ' WHERE elevation_id = ?").use {
+                it.setObject(1, granted.id)
+                it.executeUpdate()
+            }
+        }
+
+        assertFalse(store.recordUse(verified, subject, "POST", "/api/v1/legal-cases"))
+        assertEquals(0L, requestCount(granted.id))
+        assertTrue(store.recordUse(store.live(subject)!!, subject, "GET", "/api/v1/legal-cases"), "READ still works")
+        store.end(subject)
     }
 
     @Test

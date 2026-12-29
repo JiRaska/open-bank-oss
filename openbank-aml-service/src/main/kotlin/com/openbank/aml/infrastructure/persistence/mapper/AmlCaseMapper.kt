@@ -10,6 +10,7 @@ import com.openbank.aml.domain.model.AmlRiskLevel
 import com.openbank.aml.domain.model.CaseOrigin
 import com.openbank.aml.domain.model.HoldDecisionProposal
 import com.openbank.aml.domain.model.HoldDisposition
+import com.openbank.aml.domain.model.PaymentInitiator
 import com.openbank.aml.domain.model.ScreeningType
 import com.openbank.aml.infrastructure.persistence.entity.AmlCaseEntity
 
@@ -36,6 +37,8 @@ fun AmlCase.toEntity() = AmlCaseEntity().also {
     it.requestHash = requestHash
     it.origin = origin?.name
     it.movementService = movementService
+    it.paymentInitiatedBy = paymentInitiator?.account
+    it.paymentInitiatorPersonId = paymentInitiator?.personId
     it.writeHoldProposal(holdProposal)
 }
 
@@ -94,4 +97,6 @@ fun AmlCaseEntity.toDomain() = AmlCase(
     origin = origin?.let { name -> CaseOrigin.entries.firstOrNull { it.name == name } },
     holdProposal = readHoldProposal(),
     movementService = movementService,
+    paymentInitiator = PaymentInitiator(paymentInitiatedBy, paymentInitiatorPersonId)
+        .takeIf { it.account != null || it.personId != null },
 )

@@ -181,13 +181,6 @@ class PanacheStatutoryReturnRepository(
         return entity.toDomain(withLines(entity.id))
     }
 
-    override suspend fun listReturns(): List<StatutoryReturn> {
-        val entities = Panache.withSession {
-            find("order by periodEnd desc, returnCode asc, entityId asc, revision desc").list()
-        }.awaitSuspending()
-        return entities.map { it.toDomain(withLines(it.id)) }
-    }
-
     private suspend fun withLines(returnId: UUID): List<ReturnLine> = Panache.withSession {
         lineRepository.find("key.returnId = ?1 order by key.lineIndex", returnId).list()
     }.awaitSuspending().map { line ->

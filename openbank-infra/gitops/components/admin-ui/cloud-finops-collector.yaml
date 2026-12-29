@@ -71,7 +71,7 @@ spec:
             - name: collect
               # Same image as cost-collector (aws-cli + git + python3 + curl + sha256sum), pinned
               # by digest (multi-arch index incl. arm64).
-              image: docker.io/alpine/k8s:1.34.13@sha256:4011c68d73de6803987509ad1ab9520124a27e31484e3f0e45f95a74ecac7a45
+              image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sandbox-alpine-k8s@sha256:fdf6952adb25a88cfd62d5d62858fae2eb4ca9706bd2fffa8c76e395193f4f17
               imagePullPolicy: IfNotPresent
               securityContext:
                 allowPrivilegeEscalation: false

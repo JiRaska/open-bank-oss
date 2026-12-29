@@ -105,6 +105,14 @@ NON_MODULE_IMAGES = {
                                   "not a Quarkus module; it has no src/main and therefore no @Authorize surface",
     "openbank-presidio-anonymizer": "our own rebuild of upstream Presidio anonymizer (openbank-infra/docker/presidio-anonymizer), "
                                     "not a Quarkus module; it has no src/main and therefore no @Authorize surface",
+    "openbank-langfuse": "a rebuild of upstream Langfuse web, not a Quarkus module; "
+                         "it has no src/main and therefore no @Authorize surface",
+    "openbank-pact-broker": "a rebuild of the upstream Pact Broker, not a Quarkus module; "
+                            "it has no src/main and therefore no @Authorize surface",
+    "openbank-sandbox-alpine-k8s": "a shared kubectl and shell tool image that jobs run mounted scripts in; "
+                                   "it has no src/main and therefore no @Authorize surface",
+    "openbank-sandbox-python": "a shared Python runtime that jobs run mounted scripts in; "
+                               "it has no src/main and therefore no @Authorize surface",
     "openbank-pricing-service": "code lives in JiRaska/openbank-pricing (adopted under GitOps "
                                 "2026-09-28, openbank-pricing#1); its @Authorize coverage is a "
                                 "code-review follow-up in docs/threat-models/openbank-pricing-service.md",

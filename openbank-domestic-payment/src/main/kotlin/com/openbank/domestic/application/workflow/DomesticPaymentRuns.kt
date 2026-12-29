@@ -4,8 +4,13 @@
 
 package com.openbank.domestic.application.workflow
 
+import io.grpc.Status
+import io.grpc.StatusRuntimeException
+import io.temporal.api.common.v1.WorkflowExecution
+import io.temporal.api.enums.v1.WorkflowExecutionStatus
 import io.temporal.api.enums.v1.WorkflowIdConflictPolicy
 import io.temporal.api.enums.v1.WorkflowIdReusePolicy
+import io.temporal.api.workflowservice.v1.DescribeWorkflowExecutionRequest
 import io.temporal.client.WorkflowClient
 import io.temporal.client.WorkflowExecutionAlreadyStarted
 import io.temporal.client.WorkflowNotFoundException
@@ -49,6 +54,27 @@ class DomesticPaymentRuns(private val workflowClient: WorkflowClient, private va
         true
     } catch (_: WorkflowNotFoundException) {
         false
+    }
+
+    /**
+     * The step at which the payment's latest run FAILED. Null for an open run, for any other end, and when
+     * Temporal does not know a run. Throws when Temporal cannot be asked.
+     */
+    fun failedStep(paymentId: UUID): FailedStep? {
+        val run = try {
+            workflowClient.workflowServiceStubs.blockingStub().describeWorkflowExecution(
+                DescribeWorkflowExecutionRequest.newBuilder()
+                    .setNamespace(workflowClient.options.namespace)
+                    .setExecution(WorkflowExecution.newBuilder().setWorkflowId(domesticPaymentWorkflowId(paymentId)))
+                    .build(),
+            ).workflowExecutionInfo
+        } catch (ex: StatusRuntimeException) {
+            if (ex.status.code != Status.Code.NOT_FOUND) throw ex
+            return null
+        }
+        if (run.status != WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_FAILED) return null
+        val history = workflowClient.fetchHistory(run.execution.workflowId, run.execution.runId)
+        return FailedStep.of(history.events, workflowClient.options.dataConverter)
     }
 
     private fun startUnlessOpen(paymentId: UUID, chainOn: Boolean): Boolean = try {

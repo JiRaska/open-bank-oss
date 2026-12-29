@@ -36,6 +36,10 @@ dependencies {
     implementation(libs.quarkus.smallrye.fault.tolerance)
     implementation(project(":openbank-libs-domain"))
     implementation(project(":openbank-libs-runtime"))
+    // ADR-0319: clients GENERATED from the providers' own openapi.yaml (AIS account, balance and
+    // transaction reads).
+    implementation(project(":openbank-client-account"))
+    implementation(project(":openbank-client-transaction"))
 
     testImplementation(libs.mockk)
     // Boot smoke-test (Psd2BootSmokeIT): per-job Testcontainers Postgres + Valkey and the

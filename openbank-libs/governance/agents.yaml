@@ -649,25 +649,26 @@ agents:
   # WHY IT EXISTS: a critical advisory published today reaches the triage queue only when the next
   # CI scan of the affected component runs, and third-party images are not scanned by CI at all.
   # trivy-operator (ADR-0408 D1) says what the running pods actually contain; this agent joins that
-  # inventory with newly published advisories and drafts one triage entry per relevant CVE.
+  # inventory with the public record of each critical CVE and drafts one triage note per CVE.
   #
   # WHY IT IS PROPOSAL-ONLY: whether a CVE affects the platform is a VEX verdict (ADR-0030), and a
-  # VEX verdict is a human's. The agent's only output is draft.ticket — ONE comment on the open
-  # `VEX triage: <CVE>` issue vex-triage.py owns, or (once creation is switched on, after 30 days of
-  # measured precision per the ADR's phasing) one new issue. It opens no PR, writes no VEX file and
-  # never bumps a dependency: vex-hotfix.py stays the only automated bump path.
+  # VEX verdict is a human's. The agent's only output is draft.ticket — ONE triage note per CVE in its own
+  # database, which admin-ui shows to staff holding vulns:detail. It never writes to GitHub: which
+  # CVE runs in which image is restricted evidence and the tracker is public. It opens no PR, writes
+  # no VEX file and never bumps a dependency: vex-hotfix.py stays the only automated bump path.
   #
   # RELEVANCE IS NOT THE MODEL'S: a deterministic rule in the runtime (RelevanceRule) decides —
-  # CRITICAL in a running image, OSV record names the CVE, published within 30 days, package name
-  # matches. The model only drafts the note, so advisory text (untrusted, ADR-0387) can neither
-  # suppress nor trigger a filing.
+  # CRITICAL in a running image, and a public record names the CVE. The model only drafts the note, so advisory text (untrusted, ADR-0387) can neither
+  # suppress nor trigger a finding.
   #
-  # BLIND IS NOT CLEAN: an unreachable or empty inventory makes the run blind — no findings and no
+  # BLIND IS NOT CLEAN: a missing, stale or empty inventory makes the run blind — no findings and no
   # liveness (ADR-0237) — so a watcher that cannot see is never mistaken for a quiet one.
   #
-  # PUBLIC WEB HOSTS, ONE, JUSTIFIED: api.osv.dev — `GET /v1/vulns/<id>` returns one OSV record as
+  # PUBLIC WEB HOSTS, TWO, JUSTIFIED: api.osv.dev — `GET /v1/vulns/<id>` returns one OSV record as
   # JSON with no query string, which is the only request shape the broker allows (GET, no query,
-  # per-charter host). Not granted, with the reason: www.cisa.gov (the KEV feed is ~1.5 MB of JSON,
+  # per-charter host). cveawg.mitre.org — `GET /api/cve/<id>`, the same shape, from the CVE Program
+  # that assigns the ids; asked only when OSV has no record, which is common for criticals in Java
+  # libraries and third-party images. Not granted, with the reason: www.cisa.gov (the KEV feed is ~1.5 MB of JSON,
   # over the broker's per-call content cap, and KEV escalation already runs hourly in vex-triage.py);
   # api.github.com advisories (the useful endpoints need query strings, which the broker refuses).
   #
@@ -680,28 +681,24 @@ agents:
     model: deepseek-ai/DeepSeek-V3.2
     charter: ADR-0408
     description: >
-      Matches newly published public vulnerability advisories (OSV, read through the fetch broker)
-      against the vulnerabilities trivy-operator reports in running images, and for each relevant
-      critical CVE comments on its VEX triage issue or files one issue with a triage note. It may
-      only create or comment issues (draft.ticket); it opens no PR, writes no VEX statement and
-      changes nothing else.
+      Reads the public record (OSV, else the CVE Program, through the fetch broker) of every critical
+      vulnerability that trivy-operator reports in running images, and for each CVE stores one
+      triage note for a human (draft.ticket) in its own database. It publishes nothing, opens no PR,
+      writes no VEX statement and changes nothing else.
     enabled: true
     enforcement: block
     schedule:
       daily: "06:00 UTC"
     data_scope:
       read:
-        - prometheus-query-readonly   # trivy_vulnerability_id (trivy-operator, ADR-0408 D1) only
         - read.public_web
       pii: none
       public_web:
         hosts:
           - api.osv.dev
+          - cveawg.mitre.org
     tools:
       allow:
-        - tier: read
-          resources:
-            - prometheus
         - tier: read
           resources:
             - read.public_web
@@ -734,7 +731,7 @@ agents:
         - affected_images
     compliance:
       eu_ai_act: >
-        Art. 13 — transparency: every entry cites the CVE, the advisory URL with its content hash,
+        Art. 13 — transparency: every note cites the CVE, the advisory URL with its content hash,
         the deterministic match basis and the running images, and marks the model-written note as
         such, so a reviewer checks the finding instead of trusting it.
       dora: >

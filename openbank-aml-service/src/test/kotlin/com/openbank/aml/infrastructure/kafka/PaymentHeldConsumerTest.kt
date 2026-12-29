@@ -11,6 +11,7 @@ import com.openbank.aml.application.port.`in`.CreateAmlCaseCommand
 import com.openbank.aml.domain.model.AmlCase
 import com.openbank.aml.domain.model.AmlRiskLevel
 import com.openbank.aml.domain.model.CaseOrigin
+import com.openbank.aml.domain.model.PaymentInitiator
 import com.openbank.aml.domain.model.ScreeningType
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.coEvery
@@ -19,6 +20,7 @@ import io.mockk.mockk
 import io.mockk.slot
 import io.smallrye.config.source.yaml.YamlConfigSource
 import kotlinx.coroutines.runBlocking
+import org.apache.kafka.clients.consumer.ConsumerRecord
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -61,6 +63,12 @@ class PaymentHeldConsumerTest {
         ) + overrides,
     )
 
+    private suspend fun consume(payload: String, topic: String = DOMESTIC_TOPIC) =
+        consumer.consume(ConsumerRecord(topic, 0, 0L, "key", payload))
+
+    private fun swiftHeld(overrides: Map<String, Any?> = emptyMap()) =
+        held(mapOf("rail" to "SWIFT", "caseKey" to "payment-hold:swift:$paymentId") + overrides)
+
     private fun opened() {
         coEvery { cases.createCase(capture(command)) } returns mockk<AmlCase>(relaxed = true)
     }
@@ -71,7 +79,7 @@ class PaymentHeldConsumerTest {
     fun `a held payment opens one case keyed and coded so that only it can decide the hold`(): Unit = runBlocking {
         opened()
 
-        consumer.consume(held())
+        consume(held())
 
         with(command.captured) {
             assertThat(idempotencyKey).isEqualTo("payment-hold:domestic:$paymentId")
@@ -97,9 +105,9 @@ class PaymentHeldConsumerTest {
         opened()
 
         // Both shapes a rail may send for "not known": an explicit null and no field at all.
-        consumer.consume(held(mapOf("debtorPartyId" to null)))
+        consume(held(mapOf("debtorPartyId" to null)))
         assertThat(command.captured.partyId).isNull()
-        consumer.consume(held().replace(""","debtorPartyId":"$party"""", ""))
+        consume(held().replace(""","debtorPartyId":"$party"""", ""))
         assertThat(command.captured.partyId).isNull()
 
         // Not a made-up party and not the account filed as one; the account stays where it belongs.
@@ -119,11 +127,11 @@ class PaymentHeldConsumerTest {
 
     @Test
     fun `every other event on a rail's topic is ignored without a case`(): Unit = runBlocking {
-        consumer.consume(
+        consume(
             """{"eventType":"DOMESTIC_PAYMENT_STATUS_CHANGED","paymentId":"$paymentId","newStatus":"HELD"}""",
         )
-        consumer.consume("""{"eventType":"DOMESTIC_PAYMENT_CREATED","paymentId":"$paymentId"}""")
-        consumer.consume("""{"paymentId":"$paymentId"}""")
+        consume("""{"eventType":"DOMESTIC_PAYMENT_CREATED","paymentId":"$paymentId"}""")
+        consume("""{"paymentId":"$paymentId"}""")
 
         coVerify(exactly = 0) { cases.createCase(any()) }
         assertThat(outcome("ignored")).isEqualTo(3.0)
@@ -137,7 +145,7 @@ class PaymentHeldConsumerTest {
             "payment-hold:sepa:$paymentId",
             "",
         )) {
-            assertThatThrownBy { runBlocking { consumer.consume(held(mapOf("caseKey" to key))) } }
+            assertThatThrownBy { runBlocking { consume(held(mapOf("caseKey" to key))) } }
                 .describedAs("caseKey '%s'", key)
                 .isInstanceOf(IllegalArgumentException::class.java)
         }
@@ -154,7 +162,7 @@ class PaymentHeldConsumerTest {
     fun `a later review of the same hold opens its own case under its own key`(): Unit = runBlocking {
         opened()
 
-        consumer.consume(held(mapOf("review" to 2, "caseKey" to "payment-hold:domestic:$paymentId:2")))
+        consume(held(mapOf("review" to 2, "caseKey" to "payment-hold:domestic:$paymentId:2")))
 
         assertThat(command.captured.idempotencyKey).isEqualTo("payment-hold:domestic:$paymentId:2")
         assertThat(command.captured.transactionId).isEqualTo(paymentId)
@@ -171,11 +179,11 @@ class PaymentHeldConsumerTest {
         opened()
         val first = "payment-hold:domestic:$paymentId"
 
-        consumer.consume(held())
+        consume(held())
         assertThat(command.captured.idempotencyKey).isEqualTo(first)
-        consumer.consume(held(mapOf("review" to 1)))
+        consume(held(mapOf("review" to 1)))
         assertThat(command.captured.idempotencyKey).isEqualTo(first)
-        consumer.consume(held(mapOf("review" to null)))
+        consume(held(mapOf("review" to null)))
         assertThat(command.captured.idempotencyKey).isEqualTo(first)
         assertThat(PaymentHeldConsumer.caseKey("DOMESTIC", paymentId)).isEqualTo(first)
     }
@@ -197,7 +205,7 @@ class PaymentHeldConsumerTest {
             mapOf("review" to 99_999_999_999L, "caseKey" to "$first:99999999999"),
         )
         refused.forEach { overrides ->
-            assertThatThrownBy { runBlocking { consumer.consume(held(overrides)) } }
+            assertThatThrownBy { runBlocking { consume(held(overrides)) } }
                 .describedAs(overrides.toString())
                 .isInstanceOf(IllegalArgumentException::class.java)
         }
@@ -216,7 +224,7 @@ class PaymentHeldConsumerTest {
             held(mapOf("customerReference" to " ")),
         )
         broken.forEach { payload ->
-            assertThatThrownBy { runBlocking { consumer.consume(payload) } }
+            assertThatThrownBy { runBlocking { consume(payload) } }
                 .describedAs(payload.take(60))
                 .isInstanceOf(IllegalArgumentException::class.java)
         }
@@ -227,7 +235,7 @@ class PaymentHeldConsumerTest {
     fun `a case store failure is not acked`() {
         coEvery { cases.createCase(any()) } throws IllegalStateException("aml-db is down")
 
-        assertThatThrownBy { runBlocking { consumer.consume(held()) } }.isInstanceOf(IllegalStateException::class.java)
+        assertThatThrownBy { runBlocking { consume(held()) } }.isInstanceOf(IllegalStateException::class.java)
     }
 
     @Test
@@ -236,6 +244,61 @@ class PaymentHeldConsumerTest {
         val prefix = "mp.messaging.incoming.${PaymentHeldConsumer.CHANNEL}"
         assertThat(config.getValue("$prefix.enabled")).isEqualTo("\${AML_PAYMENT_HELD_CONSUMER_ENABLED:false}")
         assertThat(config.getValue("$prefix.auto.offset.reset")).isEqualTo("earliest")
-        assertThat(config.getValue("$prefix.topic")).isEqualTo("openbank.domestic.payment.events")
+        assertThat(config.getValue("$prefix.topics").split(","))
+            .containsExactlyInAnyOrderElementsOf(PaymentHeldConsumer.RAIL_OF_TOPIC.keys)
+    }
+
+    @Test
+    fun `a rail asks for cases about its own payments only`(): Unit = runBlocking {
+        opened()
+        consume(swiftHeld(), SWIFT_TOPIC)
+        assertThat(command.captured.idempotencyKey).isEqualTo("payment-hold:swift:$paymentId")
+
+        for ((payload, topic) in listOf(
+            swiftHeld() to DOMESTIC_TOPIC,
+            held() to SWIFT_TOPIC,
+            held() to "openbank.unknown.events",
+        )) {
+            assertThatThrownBy { runBlocking { consume(payload, topic) } }
+                .isInstanceOf(IllegalArgumentException::class.java)
+        }
+        coVerify(exactly = 1) { cases.createCase(any()) }
+    }
+
+    @Test
+    fun `the case names the person who created the payment, when the rail says so`(): Unit = runBlocking {
+        opened()
+        consume(swiftHeld(mapOf("initiatedBy" to "alice", "initiatorPersonId" to "staff-a")), SWIFT_TOPIC)
+        assertThat(command.captured.paymentInitiator).isEqualTo(PaymentInitiator("alice", "staff-a"))
+
+        consume(swiftHeld(mapOf("initiatedBy" to "edge", "initiatorPersonId" to null)), SWIFT_TOPIC)
+        assertThat(command.captured.paymentInitiator).isEqualTo(PaymentInitiator("edge", null))
+
+        consume(held())
+        assertThat(command.captured.paymentInitiator).isNull()
+    }
+
+    @Test
+    fun `every finding of a hold reaches the case, and a detail that had to be cut says so`(): Unit = runBlocking {
+        opened()
+        fun steps(names: Int, length: Int) = listOf(
+            mapOf(
+                "step" to "SANCTIONS",
+                "outcome" to "DECIDED",
+                "decision" to "HOLD",
+                "evidence" to (1..names).associate { "creditor_$it" to "Listed $it " + "x".repeat(length) },
+            ),
+        )
+        consume(held(mapOf("steps" to steps(names = 20, length = 500))))
+        assertThat(command.captured.alertDetail).contains((1..20).map { "Listed $it " })
+
+        consume(held(mapOf("steps" to steps(names = 20, length = 2_000))))
+        assertThat(command.captured.alertDetail).hasSize(PaymentHeldConsumer.MAX_DETAIL)
+            .endsWith("[cut: the event lists more]")
+    }
+
+    private companion object {
+        const val DOMESTIC_TOPIC = "openbank.domestic.payment.events"
+        const val SWIFT_TOPIC = "openbank.payments.swift.event"
     }
 }

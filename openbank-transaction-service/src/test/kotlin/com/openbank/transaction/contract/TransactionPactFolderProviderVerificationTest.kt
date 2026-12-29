@@ -49,6 +49,7 @@ import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
+import javax.sql.DataSource
 
 /**
  * Git-pact provider verification for transaction-service — the half that actually runs before a
@@ -121,6 +122,9 @@ class TransactionPactFolderProviderVerificationTest {
     lateinit var transactionRepository: PanacheTransactionRepository
 
     @Inject
+    lateinit var dataSource: DataSource
+
+    @Inject
     lateinit var vertx: Vertx
 
     private val objectMapper = jacksonObjectMapper()
@@ -148,7 +152,10 @@ class TransactionPactFolderProviderVerificationTest {
     }
 
     @State(BILLING_RECORD_ONLY_STATE)
-    fun statePostedBillingFeeJournal() = BillingRecordOnlyPactFixture.postedJournal()
+    fun statePostedBillingFeeJournal() {
+        PactTransactionSeed.resetBillingRecordOnly(dataSource)
+        BillingRecordOnlyPactFixture.postedJournal()
+    }
 
     @State("the transaction service is available")
     fun stateServiceAvailable() {

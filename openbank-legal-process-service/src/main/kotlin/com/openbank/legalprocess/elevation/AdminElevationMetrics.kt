@@ -9,7 +9,8 @@ import io.quarkus.runtime.Startup
 import jakarta.enterprise.context.ApplicationScoped
 
 /**
- * `openbank_legal_admin_elevation_requests_total{access}`: requests admitted by the elevation filter before authorization and handling.
+ * `openbank_legal_admin_elevation_requests_total{access}`: requests admitted under an elevation, by this
+ * service's filter or on behalf of account-service and balance-service, before they are handled.
  * Registered at 0 for both access values at BOOT (`@Startup`), so the alert's increase() sees the
  * very first elevated request instead of losing it to a series that did not exist yet.
  */

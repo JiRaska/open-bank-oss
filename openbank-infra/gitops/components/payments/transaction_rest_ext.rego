@@ -221,6 +221,22 @@ allowed_reasons contains "service-statement-transaction-search" if {
 	input.action == "transaction.search"
 }
 
+# AIS transaction history (#15016): psd2-service searches one account at a time, after the consent
+# check for that account. Search only; it never records, reverses or initiates.
+allowed_reasons contains "service-psd2-transaction-search" if {
+	input.principal.type == "HUMAN"
+	machine_named("service-account-openbank-psd2")
+	input.action == "transaction.search"
+}
+
+# swift-service AccountDebitAdapter GET /transactions/search?accountId= (#15724): before a held MT103 is
+# booked as sent, the service looks for a debit already made by hand.
+allowed_reasons contains "service-swift-transaction-search" if {
+	input.principal.type == "HUMAN"
+	machine_named("service-account-openbank-swift")
+	input.action == "transaction.search"
+}
+
 allowed_reasons contains "service-agent-transaction-read" if {
 	input.principal.type == "HUMAN"
 	machine_named("service-account-openbank-agent")

@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.27.5](https://github.com/JiRaska/open-bank-oss/compare/balance-service-v1.27.4...balance-service-v1.27.5) (2026-12-28)
+
+
+### Security
+
+* **account:** accept a legal-process-verified admin elevation in account and balance ([#20558](https://github.com/JiRaska/open-bank-oss/issues/20558)) ([eb37b9d](https://github.com/JiRaska/open-bank-oss/commit/eb37b9d5a4f3e7054005e2625e9b6d117f4a9d00))
+
+## [1.27.4](https://github.com/JiRaska/open-bank-oss/compare/balance-service-v1.27.3...balance-service-v1.27.4) (2026-12-26)
+
+
+### Bug Fixes
+
+* **libs:** roll back a job that fails under the cluster lock ([#20409](https://github.com/JiRaska/open-bank-oss/issues/20409)) ([12f2b9e](https://github.com/JiRaska/open-bank-oss/commit/12f2b9e178c61eca2f91bc32180667873a54e2b7))
+
 ## [1.27.3](https://github.com/JiRaska/open-bank-oss/compare/balance-service-v1.27.2...balance-service-v1.27.3) (2026-12-23)
 
 

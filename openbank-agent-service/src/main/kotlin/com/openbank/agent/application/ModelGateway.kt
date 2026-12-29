@@ -140,8 +140,8 @@ class ModelGateway {
                     "sensitivity" to descriptor.sensitivity.name,
                     "prompt_hash" to promptHash(request),
                     "stop_reason" to (response?.stopReason?.name ?: "ERROR"),
-                    "input_tokens" to (response?.usage?.inputTokens ?: 0),
-                    "output_tokens" to (response?.usage?.outputTokens ?: 0),
+                    "input_tokens" to response?.usage?.inputTokens,
+                    "output_tokens" to response?.usage?.outputTokens,
                 ),
             ),
         )
