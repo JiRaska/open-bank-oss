@@ -76,6 +76,8 @@ it.each([
   { name: 'submit matrix parameter', path: [...submits.slice(0, -1), 'submit;x=1'] },
   { name: 'save matrix parameter', path: [...saves.slice(0, -1), 'style-versions;x=1'] },
   { name: 'submit dot segment', path: ['api', 'v2', 'personas', 'x', '..', 'style-versions', '00000000-0000-7000-8000-000000000001', 'submit'] },
+  { name: 'submit encoded slash', path: [...submits.slice(0, -1), 'x/../submit'] },
+  { name: 'save encoded slash', path: [...saves.slice(0, -1), 'x/../style-versions'] },
 ])('rejects $name without the operator binding', async ({ path }) => {
   expect((await post(path, {})).status).toBe(401)
   expect(upstream).not.toHaveBeenCalled()

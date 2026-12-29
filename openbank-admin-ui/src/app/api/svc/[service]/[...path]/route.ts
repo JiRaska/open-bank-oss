@@ -86,7 +86,7 @@ const FORWARD_HEADERS = [
 
 export const dynamic = 'force-dynamic'
 
-/** Strip matrix parameters and dot segments so a gated write cannot be renamed past the check. */
+/** Strip matrix parameters, encoded slashes and dot segments so a gated write cannot be renamed past the check. */
 function canonicalProxyPath(pathSegments: string[]): string {
   const stack: string[] = []
   for (const segment of pathSegments) {
@@ -96,13 +96,15 @@ function canonicalProxyPath(pathSegments: string[]): string {
     } catch {
       decoded = segment
     }
-    const bare = decoded.split(';', 1)[0]
-    if (!bare || bare === '.') continue
-    if (bare === '..') {
-      stack.pop()
-      continue
+    for (const part of decoded.split('/')) {
+      const bare = part.split(';', 1)[0]
+      if (!bare || bare === '.') continue
+      if (bare === '..') {
+        stack.pop()
+        continue
+      }
+      stack.push(bare)
     }
-    stack.push(bare)
   }
   return '/' + stack.join('/')
 }
