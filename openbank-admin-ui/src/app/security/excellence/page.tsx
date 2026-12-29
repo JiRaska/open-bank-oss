@@ -587,7 +587,7 @@ export default function SecurityExcellencePage() {
   }[s])
 
   return (
-    <AuthGuard permission="system:view">
+    <AuthGuard permission="security:view">
       <div style={{ padding: '28px 32px', maxWidth: 1400 }}>
         <PageHeader
           icon={<Scale size={20} aria-hidden="true" />}

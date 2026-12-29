@@ -176,7 +176,7 @@ export function Header({ mobileNavOpen, onMenuToggle }: { mobileNavOpen?: boolea
       {/* Actions */}
       <div className={styles.actions}>
         {/* ADR-0408 D3: live vulnerability posture; detail page needs vulns:detail. */}
-        {user && <VulnPostureBadge canOpenDetail={hasPermission(roles, 'vulns:detail')} />}
+        {user && hasPermission(roles, 'security:view') && <VulnPostureBadge canOpenDetail={hasPermission(roles, 'vulns:detail')} />}
         {build && (
           <Link
             href="/docs/release-notes/admin-ui"
