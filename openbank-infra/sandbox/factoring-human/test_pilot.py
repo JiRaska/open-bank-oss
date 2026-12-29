@@ -309,13 +309,20 @@ class IsolatedPilot(unittest.TestCase):
         )
         bank = Mock(installation=settings["issuer"], dedicated_installation=True)
         bank.authorize.return_value = True
+        import base64
+        import hashlib
+
+        sample = bytes(range(91))
+        fingerprint = hashlib.sha256(sample).hexdigest()
         bank.devices.return_value = [
             {
                 "id": str(uuid.uuid4()),
                 "partyId": self.person,
-                "enrolledAt": datetime.now(timezone.utc) - timedelta(days=4),
-                "revokedAt": None,
-                "deviceSha256": "a" * 64,
+                "enrolledAt": (
+                    datetime.now(timezone.utc) - timedelta(days=4)
+                ).isoformat(),
+                "algorithm": "ES256",
+                "credentialId": base64.b64encode(sample).decode("ascii"),
             }
         ]
         app = PilotEdge(settings, self.db, identity, bank)
@@ -335,7 +342,7 @@ class IsolatedPilot(unittest.TestCase):
             get("permissions", HTTP_X_ACTING_FOR=str(uuid.uuid4()))[0], "403"
         )
         bank.snapshot.assert_not_called()
-        device = {"HTTP_X_PILOT_DEVICE_SHA256": "a" * 64}
+        device = {"HTTP_X_PILOT_DEVICE_SHA256": fingerprint}
         self.assertEqual(
             get("status", HTTP_X_ACTING_FOR=str(uuid.uuid4()), **device)[0], "400"
         )
@@ -343,6 +350,20 @@ class IsolatedPilot(unittest.TestCase):
         self.assertEqual(code, "200")
         self.assertFalse(json.loads(raw)["signingReady"])
         bank.company_active.assert_not_called()
+        self.assertEqual(json.loads(raw)["deviceSha256"], fingerprint)
+        self.assertNotIn(b"credentialId", raw)
+        self.assertEqual(get("status", HTTP_X_PILOT_DEVICE_SHA256="f" * 64)[0], "403")
+        original = bank.devices.return_value[0]
+        for patch in (
+            {"partyId": self.firm or str(uuid.uuid4())},
+            {"revokedAt": "2026-03-01T12:00:00Z"},
+            {"credentialId": original["credentialId"].rstrip("=")},
+            {"algorithm": "RS256"},
+            {"enrolledAt": "2026-03-01T12:00:00"},
+        ):
+            bank.devices.return_value = [original | patch]
+            self.assertEqual(get("status", **device)[0], "403")
+        bank.devices.return_value = [original]
         bank.authorize.return_value = False
         self.assertEqual(get("status", **device)[0], "403")
 

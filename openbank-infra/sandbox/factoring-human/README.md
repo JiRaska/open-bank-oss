@@ -38,6 +38,14 @@ unmatched registration is rejected. This invitation does not convert to a compan
 assignment. Preserve the issuer, person and device registration if an independently
 reviewed future transition is planned. Do not copy timestamps between installations.
 
+The bank devices port supplies the SCA list for that verified person, using the existing
+EnrolledDeviceResponse format. The dedicated client uses the padded Base64 SPKI encoding
+as its credential reference. Within this profile the projection compares the digest of
+the decoded bytes, never the Base64 text, and uses the authority's original enrolledAt.
+The response never returns the credential identifier. Never treat a matching fingerprint
+as proof of possession. Reject an unknown, ambiguous or revoked device. The device-only
+clock describes elapsed age in this pilot. It does not impose policy on a shared SCA issuer.
+
 ## Installation gates
 
 1. Require a dedicated database, isolated ingress, messaging and test document store. Disable

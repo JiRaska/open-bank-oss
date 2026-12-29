@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from permissions import permissions
 from pilot import EDGE, IOS, REALM, canonical_id, origin, require_installation_mode
-from status import pilot_status
+from status import bank_devices, pilot_status
 
 ROOT = "/customer/v1/pilot/"
 READS = {ROOT + "status": "DEVICE_STATUS", ROOT + "permissions": "CASE_PERMISSIONS"}
@@ -114,7 +114,7 @@ class PilotEdge:
                     person,
                     device,
                     now,
-                    self.bank.devices(person),
+                    bank_devices(person, self.bank.devices(person)),
                     self.bank,
                 )
             else:

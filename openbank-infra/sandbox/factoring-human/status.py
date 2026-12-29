@@ -1,12 +1,50 @@
 # SPDX-License-Identifier: Apache-2.0
 """Read model for the dedicated edge. All arguments except the hash come from bank authorities."""
 
+import base64
+import hashlib
 import re
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 from pilot import canonical_id
 
 MIN_AGE = timedelta(hours=72)
+
+
+def bank_devices(person, records):
+    """Project bank-owned EnrolledDeviceResponse records. Never accept device data from the phone."""
+    if type(records) is not list:
+        raise PermissionError("missing device list")
+    owned = []
+    for row in records:
+        if canonical_id(row["partyId"]) != person:
+            raise PermissionError("unexpected device owner")
+        if row.get("revokedAt") is not None or row["algorithm"] != "ES256":
+            continue
+        # The dedicated iOS client uses the same canonical padded SPKI DER as both
+        # credential identifier and public key. Other authenticators cannot start this age.
+        reference = row["credentialId"]
+        if not isinstance(reference, str) or len(reference) != 124:
+            continue
+        try:
+            spki = base64.b64decode(reference, validate=True)
+        except ValueError:
+            continue
+        if len(spki) != 91 or base64.b64encode(spki).decode("ascii") != reference:
+            continue
+        stamp = datetime.fromisoformat(row["enrolledAt"])
+        if stamp.utcoffset() is None:
+            raise PermissionError("unavailable device clock")
+        owned.append(
+            {
+                "id": canonical_id(row["id"]),
+                "partyId": person,
+                "revokedAt": None,
+                "enrolledAt": stamp,
+                "deviceSha256": hashlib.sha256(spki).hexdigest(),
+            }
+        )
+    return owned
 
 
 def pilot_status(db, subject, party, fingerprint, now, registrations, decisions):
