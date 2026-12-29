@@ -32,8 +32,15 @@ enforcement. Stay on the standard path in all other deployments.
 Have the sandbox DBA inspect and apply [install.sql](install.sql) in one transaction
 after the normal Ledger migrations. It expands the sandbox status check and adds
 a deferred evidence guard. The installer must own the day table and have read
-access to the input relations, including the tie-out run lock. Use a dedicated
-non-login owner with trusted schema creation rights. Approval and evidence rows are append-only. The public schema must exclude untrusted writers. Provision six
+access to the input relations, including the tie-out run lock. Run the installer as the
+dedicated NOLOGIN day owner. It needs database CREATE, REFERENCES on the
+participation ID, pg_control_system() for
+shared registration, and sufficient rights for the SHARE lock on tie-out runs.
+The installer rejects a login, superuser, role or database administrator,
+replication, BYPASSRLS or close group membership. Keep the owner separate from
+the application and deny application logins membership in the owner role.
+Approval and evidence rows are append-only. The public schema must exclude
+untrusted writers. Provision six
 non-login group roles before installation.
 
 * `sandbox_close_accounting` and `sandbox_close_risk` have separate, individually

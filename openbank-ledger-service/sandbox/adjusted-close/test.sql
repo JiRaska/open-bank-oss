@@ -282,6 +282,14 @@ FROM sandbox_close.unassigned WHERE entry_date<=(:'start_day'::date+12) AND code
 SELECT pg_temp.verify(count(*)=CASE WHEN :'scenario'='short_correction' THEN 6 ELSE 7 END,'eligible links')
 FROM sandbox_close.pairs WHERE source_date<=:'start_day'::date AND correction_date>:'start_day'::date;
 \endif
+SELECT :'scenario'='unkeyed_debit' AS check_payable \gset
+\if :check_payable
+SELECT pg_temp.verify(EXISTS (
+    SELECT FROM journal_lines l JOIN gl_accounts g ON l.gl_account_id=g.id
+    WHERE g.code='2210' AND l.side='D'
+      AND NOT EXISTS (SELECT FROM ledger_idempotency i WHERE i.journal_id=l.journal_id)
+), 'untagged payable debit');
+\endif
 SELECT pg_temp.verify(sandbox_close.proof(:'start_day'::date) IS NULL, :'scenario');
 ROLLBACK;
 \endif

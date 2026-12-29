@@ -47,7 +47,10 @@ FROM (SELECT current_setting('fixture.start_day')::date +
 INSERT INTO journal_lines(journal_id,gl_account_id,side,amount,currency_code,base_amount,base_currency,sequence,sub_account_id)
 SELECT background.id,g.id,v.side,1,'CZK',1,'CZK',v.pos,
        CASE WHEN current_setting('fixture.scenario')='late_unassigned' THEN NULL ELSE v.customer END
-FROM background CROSS JOIN (VALUES ('1200','D',1,NULL::uuid),('2100','C',2,gen_random_uuid())) v(code,side,pos,customer)
+FROM background CROSS JOIN (VALUES
+    (CASE WHEN current_setting('fixture.scenario')='unkeyed_debit' THEN '2210' ELSE '1200' END,'D',1,NULL::uuid),
+    ('2100','C',2,gen_random_uuid())
+) v(code,side,pos,customer)
 JOIN gl_accounts g ON g.code=v.code;
 
 -- Generate the population watermark independently, in limb order.

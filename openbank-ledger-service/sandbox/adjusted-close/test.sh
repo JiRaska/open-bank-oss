@@ -26,17 +26,22 @@ docker cp fixture.sql "$container:/tmp/fixture.sql"
 docker cp test.sql "$container:/tmp/test.sql"
 psql_test -c "CREATE DATABASE openbank_ledger TEMPLATE ledger_sandbox"
 run_fixture() {
-    psql_test < install.sql
-    for scenario in real_data customer_debit customer_credit customer_both short_correction late_unassigned normal; do
+    psql_test -c "SET ROLE fixture_close_owner" -f - < install.sql
+    for scenario in real_data customer_debit customer_credit customer_both short_correction late_unassigned unkeyed_debit normal; do
         echo "Fixture $target: $scenario"
         psql_test -v scenario="$scenario" -v shared="$shared" -v start_day="${START_DAY:-2026-02-01}" \
             -v first_amount="${FIRST_RESERVE:-70}" -v later_amount="${LATER_RESERVE:-30}" -f /tmp/test.sql
     done
 }
+if psql_test < install.sql; then
+    echo "Unexpected acceptance of a login owner" >&2
+    exit 1
+fi
 run_fixture
 shared=true
 target=openbank_ledger
-if psql_test < install.sql; then
+psql_test -c "GRANT CREATE ON DATABASE openbank_ledger TO fixture_close_owner;"
+if psql_test -c "SET ROLE fixture_close_owner" -f - < install.sql; then
     echo "Unexpected registration of shared database" >&2
     exit 1
 fi

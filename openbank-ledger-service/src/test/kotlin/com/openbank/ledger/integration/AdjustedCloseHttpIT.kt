@@ -117,7 +117,18 @@ class AdjustedCloseHttpIT {
 
     private fun script(file: String) = checkNotNull(javaClass.getResource("/adjusted-close/$file")).readText()
 
-    private fun installVerifier() = execute(script("install.sql"))
+    private fun installVerifier() {
+        db.connection.use { connection ->
+            connection.createStatement().use { sql ->
+                sql.execute("SET ROLE fixture_close_owner")
+                try {
+                    sql.execute(script("install.sql"))
+                } finally {
+                    sql.execute("RESET ROLE")
+                }
+            }
+        }
+    }
 
     // Source custodians receive a report and digest, not permission to read the Ledger tables.
     private fun receipt(service: String): String = db.connection.use { c ->

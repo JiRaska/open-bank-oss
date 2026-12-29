@@ -32,6 +32,21 @@ END $$;
 -- The installer must be a dedicated non-login owner. No untrusted CREATE in public.
 DO $$
 BEGIN
+    IF NOT EXISTS (
+        SELECT FROM pg_roles WHERE rolname=current_user AND NOT rolcanlogin AND NOT rolsuper
+          AND NOT rolcreaterole AND NOT rolcreatedb AND NOT rolreplication AND NOT rolbypassrls
+          AND oid=(SELECT relowner FROM pg_class WHERE oid='public.ledger_accounting_day'::regclass)
+    ) THEN
+        RAISE EXCEPTION 'A dedicated unprivileged NOLOGIN day owner must install the verifier';
+    END IF;
+    IF EXISTS (
+        SELECT FROM pg_roles r
+        WHERE r.rolname IN ('sandbox_close_interest','sandbox_close_lending','sandbox_close_billing',
+                            'sandbox_close_accounting','sandbox_close_risk','sandbox_close_ledger')
+          AND (r.rolcanlogin OR pg_has_role(r.oid,current_user,'MEMBER') OR pg_has_role(current_user,r.oid,'MEMBER'))
+    ) THEN
+        RAISE EXCEPTION 'Close groups must be NOLOGIN and separate from the verifier owner';
+    END IF;
     IF EXISTS (SELECT FROM pg_namespace n, LATERAL aclexplode(n.nspacl) a WHERE n.nspname='public' AND a.grantee=0 AND a.privilege_type='CREATE') THEN
         RAISE EXCEPTION 'public schema must be trusted';
     END IF;
