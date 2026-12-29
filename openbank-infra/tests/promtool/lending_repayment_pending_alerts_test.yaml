@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: Apache-2.0
+# LendingRepaymentPendingTooLong (ADR-0264 phase D): fires when a loan repayment stays unfinished, and
+# stays silent for one the background job finishes, for none at all, and per service, not per pod.
+rule_files:
+  - lending-prometheus-rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "no unfinished repayment -> silent"
+    input_series:
+      - series: 'openbank_lending_repayment_pending_oldest_age_seconds{service="lending", pod="lending-service-a"}'
+        values: "0x60"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: LendingRepaymentPendingTooLong
+        exp_alerts: []
+  - interval: 1m
+    name: "finished by the third retry -> silent"
+    input_series:
+      - series: 'openbank_lending_repayment_pending_oldest_age_seconds{service="lending", pod="lending-service-a"}'
+        values: "0+60x16 0x43"
+    alert_rule_test:
+      - eval_time: 17m
+        alertname: LendingRepaymentPendingTooLong
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: LendingRepaymentPendingTooLong
+        exp_alerts: []
+  - interval: 1m
+    name: "still unfinished after 30 minutes -> fires once for two pods"
+    input_series:
+      - series: 'openbank_lending_repayment_pending_oldest_age_seconds{service="lending", pod="lending-service-a"}'
+        values: "0+60x60"
+      - series: 'openbank_lending_repayment_pending_oldest_age_seconds{service="lending", pod="lending-service-b"}'
+        values: "0+60x60"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: LendingRepaymentPendingTooLong
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: LendingRepaymentPendingTooLong
+        exp_alerts:
+          - exp_labels: {service: lending, severity: critical}
+            exp_annotations:
+              absence: "covered-by:LendingGaugeAbsent"
+              summary: "A loan repayment has been unfinished for over 30 minutes"
+              description: "The oldest PENDING loan repayment is older than 30 minutes, so about five background retries did not finish it. The borrower may already be debited, and the loan refuses other repayments, write-off, reschedule and settlement until it is finished. Do not edit the row; follow the runbook."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-lending-service/src/main/resources/docs/05-operations.en.md#unfinished-loan-repayments"

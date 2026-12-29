@@ -1182,6 +1182,23 @@ spec:
     retention.ms: 2592000000
     cleanup.policy: delete
 ---
+# openbank-swift-service :: channel `screening-decisions-in` (#15724)
+# A record here is a decision on a compliance case that was not applied, so its MT103 stays held.
+# Safe to replay: the first decision counts and a repeated one changes nothing.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: openbank.dlq.swift-service.screening-decisions-in
+  namespace: messaging
+  labels:
+    strimzi.io/cluster: openbank-cluster
+spec:
+  partitions: 1
+  replicas: 1
+  config:
+    retention.ms: 2592000000
+    cleanup.policy: delete
+---
 # openbank-swift-service :: channel `treasury-payments-in` (bank-own transfer releases, contract 9.3)
 # A record here is a treasury payment release the rail refused or could not process. A refused one
 # has already been answered with a REJECTED status when its paymentId was readable; a transient

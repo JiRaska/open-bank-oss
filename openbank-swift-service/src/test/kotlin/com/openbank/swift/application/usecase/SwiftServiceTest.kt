@@ -13,10 +13,12 @@ import com.openbank.libs.fincrime.ScreeningRole
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.swift.application.port.`in`.SendSwiftCommand
 import com.openbank.swift.application.port.out.AmlCasePort
+import com.openbank.swift.application.port.out.ListMatch
 import com.openbank.swift.application.port.out.OpenAmlCaseCommand
 import com.openbank.swift.application.port.out.SanctionsScreeningPort
 import com.openbank.swift.application.port.out.SchemeGatewayPort
 import com.openbank.swift.application.port.out.SchemeGatewayUnavailableException
+import com.openbank.swift.application.port.out.SchemeMessageInvalidException
 import com.openbank.swift.application.port.out.SchemeSubmissionOutcome
 import com.openbank.swift.application.port.out.ScreenedName
 import com.openbank.swift.application.port.out.ScreeningUnavailableException
@@ -42,6 +44,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.EnumSource
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -58,12 +61,19 @@ class SwiftServiceTest {
     }
     private val screeningPort = mockk<SanctionsScreeningPort>().also {
         coEvery { it.screen(any(), any(), any()) } answers {
-            ScreenedName(ScreeningResult(firstArg(), secondArg(), ScreeningMatchStatus.CLEAR, 0.0, null))
+            ScreenedName(
+                ScreeningResult(firstArg(), secondArg(), ScreeningMatchStatus.CLEAR, 0.0, null),
+                truncated = false,
+            )
         }
     }
     private val amlCasePort = mockk<AmlCasePort>().also { coEvery { it.openCase(any()) } returns Unit }
-    private val screening = SwiftSanctionsScreening(screeningPort, amlCasePort)
     private val clock = Clock.fixed(Instant.parse("2024-01-15T12:00:00Z"), ZoneOffset.UTC)
+    private val screeningCases = InMemoryScreeningCases()
+    private val screening = SwiftSanctionsScreening(
+        screeningPort,
+        SwiftScreeningCases(screeningCases, amlCasePort, repo, objectMapper, clock),
+    )
     private val standing = mockk<SwiftDebtorStanding>(relaxed = true).also {
         coEvery { it.stop(any()) } returns null
         every { it.leaseUntil(any()) } returns LEASE_END
@@ -294,6 +304,7 @@ class SwiftServiceTest {
             coEvery { screeningPort.screen(any(), ScreeningRole.CREDITOR, any()) } answers {
                 ScreenedName(
                     ScreeningResult(firstArg(), ScreeningRole.CREDITOR, ScreeningMatchStatus.HIT, 0.97, "LISTED PARTY"),
+                    listOf(ListMatch("EU", "7", "LISTED PARTY", 0.97)),
                 )
             }
             val case = slot<OpenAmlCaseCommand>()
@@ -326,6 +337,7 @@ class SwiftServiceTest {
                     0.7,
                     "NEAR MATCH",
                 ),
+                listOf(ListMatch("EU", "8", "NEAR MATCH", 0.7)),
             )
         }
 
@@ -333,7 +345,7 @@ class SwiftServiceTest {
 
         assertThat(result.status).isEqualTo(SwiftStatus.VALIDATED)
         coVerify(exactly = 0) { schemeGatewayPort.submit(any()) }
-        coVerify(exactly = 1) { amlCasePort.openCase(match { it.riskLevel == AmlCaseSeverity.HIGH }) }
+        assertHeld("SANCTIONS_HIT")
     }
 
     @Test
@@ -347,7 +359,7 @@ class SwiftServiceTest {
         assertThat(result.status).isEqualTo(SwiftStatus.VALIDATED)
         coVerify(exactly = 0) { schemeGatewayPort.submit(any()) }
         coVerify(exactly = 0) { screeningPort.screen(any(), any(), any()) }
-        coVerify(exactly = 1) { amlCasePort.openCase(match { it.alertCode == "PARTY_UNSCREENABLE" }) }
+        assertHeld("PARTY_UNSCREENABLE")
     }
 
     @Test
@@ -361,7 +373,14 @@ class SwiftServiceTest {
 
         assertThat(result.status).isEqualTo(SwiftStatus.VALIDATED)
         coVerify(exactly = 0) { schemeGatewayPort.submit(any()) }
-        coVerify(exactly = 1) { amlCasePort.openCase(match { it.alertCode == "SCREENING_UNAVAILABLE" }) }
+        assertHeld("SCREENING_UNAVAILABLE")
+    }
+
+    /** A hold asks for its case with an event. It never opens one that a single person could decide. */
+    private fun assertHeld(alertCode: String) {
+        assertThat(screeningCases.stored.values.single().alertCode).isEqualTo(alertCode)
+        assertThat(screeningCases.heldEvents.single().payload).contains("PAYMENT_HELD", alertCode)
+        coVerify(exactly = 0) { amlCasePort.openCase(any()) }
     }
 
     @Test
@@ -432,7 +451,7 @@ class SwiftServiceTest {
         }
 
     @Test
-    fun `a decision on an unsent message is conditional and a refused one stops no settlement re-drive`(): Unit =
+    fun `an unsent message is never acknowledged, and a refused rejection stops no settlement re-drive`(): Unit =
         runBlocking {
             val id = UUID.randomUUID()
             coEvery { repo.findById(id) } returns message(id, SwiftStatus.VALIDATED)
@@ -442,9 +461,44 @@ class SwiftServiceTest {
                 .isInstanceOf(ResourceConflictException::class.java)
             assertThatThrownBy { runBlocking { service.reject(id, "no") } }
                 .isInstanceOf(ResourceConflictException::class.java)
+            coVerify(exactly = 1) { repo.decideByOperator(match { it.status == SwiftStatus.REJECTED }, any(), any()) }
+            coVerify(exactly = 0) { repo.decideByOperator(match { it.status != SwiftStatus.REJECTED }, any(), any()) }
             coVerify(exactly = 0) { redrive.stop(any(), any(), any()) }
             coVerify(exactly = 0) { repo.saveWithOutbox(any(), any()) }
         }
+
+    @ParameterizedTest
+    @EnumSource(SwiftStatus::class, names = ["VALIDATED", "SENT"], mode = EnumSource.Mode.EXCLUDE)
+    fun `a message that already has its result can be neither acknowledged nor rejected`(status: SwiftStatus): Unit =
+        runBlocking {
+            val id = UUID.randomUUID()
+            coEvery { repo.findById(id) } returns message(id, status)
+            assertThatThrownBy { runBlocking { service.acknowledge(id, "ack") } }
+                .isInstanceOf(ResourceConflictException::class.java)
+            assertThatThrownBy { runBlocking { service.reject(id, "no") } }
+                .isInstanceOf(ResourceConflictException::class.java)
+            coVerify(exactly = 0) { redrive.stop(any(), any(), any()) }
+            coVerify(exactly = 0) { repo.decideByOperator(any(), any(), any()) }
+        }
+
+    @Test
+    fun `a message that cannot be built is rejected at once with its own reason`(): Unit = runBlocking {
+        coEvery { repo.findByIdempotencyKey("idem-1") } returns null
+        coEvery { repo.save(any(), any()) } answers { firstArg() }
+        coEvery { repo.saveWithOutbox(any(), any(), any()) } answers { firstArg() }
+        coEvery { schemeGatewayPort.submit(any()) } answers {
+            throw SchemeMessageInvalidException(firstArg<SwiftMessage>().id, IllegalStateException("not valid"))
+        }
+
+        val result = serviceWithFlag.send(command().copy(customerPartyId = UUID.randomUUID()))
+
+        assertThat(result.status).isEqualTo(SwiftStatus.REJECTED)
+        assertThat(result.rejectionReason).isEqualTo("MESSAGE_NOT_VALID")
+        coVerify(exactly = 1) {
+            repo.saveWithOutbox(any(), any(), match { it.eventType == CUSTOMER_NOTICE_EVENT_TYPE })
+        }
+        coVerify(exactly = 0) { standing.reopen(any()) }
+    }
 
     @Test
     fun `an MT103 is stored with its retry time only when it is going to be released`(): Unit = runBlocking {

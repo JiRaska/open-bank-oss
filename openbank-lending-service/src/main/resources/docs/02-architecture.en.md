@@ -64,14 +64,14 @@ The loan book never mutates balances. Every cash event maps to a balanced two-le
 |---|---|---|
 | `DISBURSEMENT` | Loans Receivable | Funding Clearing |
 | `PRINCIPAL_REPAYMENT` | Funding Clearing | Loans Receivable |
-| `INTEREST` (early/on-time cash) | Funding Clearing | Interest Income |
+| `INTEREST` (cash basis; no longer posted by repayments) | Funding Clearing | Interest Income |
 | `INTEREST_ACCRUAL` (due, no cash yet) | Interest Receivable | Interest Income |
 | `INTEREST_SETTLEMENT` (cash clears receivable) | Funding Clearing | Interest Receivable |
 | `WRITE_OFF` | Loan Loss Expense | Loans Receivable |
 | `PROVISIONING`, ECL delta ≥ 0 (impairment increases) | Loan Loss Expense | Loan Loss Allowance |
 | `PROVISIONING`, ECL delta < 0 (partial release) | Loan Loss Allowance | Loan Loss Expense |
 
-The journal `idempotencyKey` is the economic-event reference (e.g. `loan:<id>:disbursement`), so replays collapse to a single journal. Interest income is recognized exactly once: the accrual pass books it at due date; cash repayment then *settles* the receivable (`INTEREST_SETTLEMENT`) rather than re-recognizing income, except when repaid before accrual (`INTEREST`, cash-basis).
+The journal `idempotencyKey` is the economic-event reference (e.g. `loan:<id>:disbursement`), so replays collapse to a single journal. Interest income is recognized exactly once: the accrual pass books it at due date; cash repayment then *settles* the receivable (`INTEREST_SETTLEMENT`) rather than re-recognizing income. A repayment of interest that is not accrued yet first accrues the whole installment's interest through the same durable intent.
 
 `PROVISIONING` is the one **signed** kind (`LendingJournalFactory.buildProvisioningLines`, mirroring the FX-revaluation delta pattern in `openbank-ledger-service`): the ledger line always carries the delta's absolute value, and its sign only selects which account is debited. It never touches Loans Receivable — provisioning is an impairment overlay, not a change to the recognized asset.
 

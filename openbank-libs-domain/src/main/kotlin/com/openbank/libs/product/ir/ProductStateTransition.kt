@@ -22,6 +22,7 @@ object ProductStateTransition {
         var balance = state.balance
         var accrued = state.accruedInterest
         var loanDue = state.loanDue
+        var maturesOn = state.maturesOn
         val params = LinkedHashMap(state.parameters)
         val events = ArrayList(state.events)
         for (i in instructions) {
@@ -39,13 +40,15 @@ object ProductStateTransition {
                     }
                 }
                 is Instruction.Reprice -> params[i.parameter] = i.value
-                is Instruction.Reject, is Instruction.Schedule, is Instruction.Notify -> Unit
+                is Instruction.Schedule -> if (i.cadence == Cadence.AT_MATURITY) maturesOn = i.at ?: maturesOn
+                is Instruction.Reject, is Instruction.Notify -> Unit
             }
         }
         return state.copy(
             balance = balance,
             accruedInterest = accrued,
             loanDue = loanDue,
+            maturesOn = maturesOn,
             parameters = params,
             events = events,
             balanceSamples = state.balanceSamples + BalanceSample(on, balance),
@@ -70,6 +73,26 @@ object ProductStateTransition {
             AccountingClass.CUSTOMER_DEPOSIT, null,
             -> EventKind.TRANSFER_IN
         }
+    }
+
+    /**
+     * [applyPosting] for a posting accepted with [instructions], after [apply] of those. When they allocated
+     * it as a loan repayment they already moved the due amounts by it, so it is no deposit and leaves
+     * [ProductState.balance]; any other posting moves the balance.
+     */
+    fun applyAccepted(
+        state: ProductState,
+        posting: Posting,
+        instructions: List<Instruction>,
+        on: LocalDate,
+    ): ProductState {
+        val receivables = RepaymentComponent.entries.map { it.accountingClass }
+        val allocated = instructions.any { i ->
+            i is Instruction.Post &&
+                i.lines.any { it.accountingClass in receivables }
+        }
+        if (!allocated) return applyPosting(state, posting, on)
+        return state.copy(events = state.events + AccountEvent(posting.kind, on, posting.amount))
     }
 
     /** Applies a customer posting (the thing a `prePosting` hook was asked about) once it is accepted. */

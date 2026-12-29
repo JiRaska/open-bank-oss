@@ -19,7 +19,8 @@ info:
   # owns. No request shape changes.
   # 1.17.0 -> 1.18.0 (#16000 part 3): additive route POST /api/v1/domestic-payments/delegated, a
   # delegated payment bound to its spend reservation, for the verified customer-edge identity only.
-  version: 1.20.0
+  # 1.20.0 -> 1.21.0 (#15016): add lookup by third-party initiation for the verified PSD2 client.
+  version: 1.21.0
   description: >-
     Czech domestic payment lifecycle (CZ-specific rails, SIPO). On create, debtor and creditor names
     are synchronously screened against the sanctions lists (ADR-0032): a clean payment is returned
@@ -53,7 +54,9 @@ paths:
         The digest binds that release to the same namespace as prior direct payments and is required on exact replay.
         A ROLE_API machine may create only as a scoped initiator declared in rules.yaml
         scoped_payment_initiators (ADR-0335 D5, e.g. pension-service), and only from its one
-        configured debtor account; anything else is 403 before the key is claimed.
+        configured debtor account; anything else is 403 before the key is claimed. psd2-service pays
+        for a PSU from any account, but only under keys `psd2-payment:<uuid>`, which no other caller
+        may use (403).
       operationId: createDomesticPayment
       parameters:
         - name: Idempotency-Key
@@ -285,11 +288,41 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /api/v1/domestic-payments/third-party/{initiationId}:
+    get:
+      tags: [Domestic Payments]
+      summary: Find a third-party payment by its initiation
+      operationId: findThirdPartyPayment
+      description: >-
+        For psd2-service only, after a submission whose answer was lost. UNKNOWN means that no payment
+        exists for the initiation now; a submission still under way may yet create one.
+      security:
+        - bearerAuth: [ROLE_API]
+      parameters:
+        - name: initiationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Whether the initiation became a payment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ThirdPartyPaymentLookup'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /api/v1/domestic-payments/{paymentId}:
     get:
       tags: [Domestic Payments]
       summary: Get domestic payment by ID
       operationId: getDomesticPayment
+      description: >-
+        psd2-service reads only payments created under its own key namespace; any other answers 404. It
+        gets the customer view, in which a held payment reads as RECEIVED.
       parameters:
         - $ref: '#/components/parameters/paymentId'
       responses:
@@ -657,6 +690,17 @@ components:
             $ref: '#/components/schemas/ApiError'
 
   schemas:
+    ThirdPartyPaymentLookup:
+      type: object
+      required: [outcome]
+      properties:
+        outcome:
+          type: string
+          enum: [FOUND, UNKNOWN]
+        paymentId:
+          type: string
+          format: uuid
+          description: Present when the outcome is FOUND.
     BusinessPaymentBatchDraftItem:
       type: object
       additionalProperties: false

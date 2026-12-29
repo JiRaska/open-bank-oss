@@ -14,6 +14,8 @@
 | `V1__create_swift.sql` | Tabulka `swift_messages` + indexy na status / sender_bic / receiver_bic |
 | `V2__create_swift_outbox.sql` | Tabulka `swift_outbox` + indexy na (status, created_at) a aggregate_id |
 | `V3__hibernate_sequences.sql` | `swift_outbox_seq` (INCREMENT BY 50) — nutné, protože Panache alokuje id ze sekvence `<table>_seq`, zatímco DDL použilo `BIGSERIAL`; bez ní každý outbox INSERT za běhu selže |
+| `V17__swift_screening_cases.sql` | `swift_screening_cases` a `swift_messages.release_window_started_at`, `created_by`, `created_by_person` (#15724) |
+| `V18__swift_dispatch_resolutions.sql` | `swift_dispatch_resolutions`; rozhodnutý řádek nelze změnit a žádný nelze smazat (#15724) |
 
 `migrate-at-start: true`, `validate-on-migrate: false`, connect-retries 10 × 2s. **Nikdy nepřepisuj aplikovanou migraci** — neshoda checksumu shodí start (k zotavení použij `QUARKUS_FLYWAY_REPAIR_AT_START=true`, pak odstraň).
 
@@ -66,6 +68,14 @@ Indexy: `idx_swift_status(status)`, `idx_swift_sender(sender_bic)`, `idx_swift_r
 | `created_at` / `updated_at` | `TIMESTAMPTZ` | výchozí `NOW()` |
 
 Indexy: `idx_swift_outbox_status_created_at(status, created_at ASC)` (pořadí drénování), `idx_swift_outbox_aggregate_id(aggregate_id)`.
+
+## Tabulka — `swift_screening_cases`
+
+Jeden řádek na MT103 zastavenou sankčním screeningem: verdikt (`HOLD` / `REJECT`), kód, pořadí zadržení (`review`) a rozhodnutí o něm. Nálezy jsou hashe SHA-256. `HOLD` se ukládá spolu s outbox událostí `PAYMENT_HELD`, která žádá o jeho případ; `held_event` drží její kopii (položky seznamů a účet zaměstnance) do oznámení případu a pak se smaže. U `REJECT` drží `alert_detail` a `matched_entity` údaje pro případ a po jeho otevření se smažou. `swift_messages.created_by` a `created_by_person` říkají, kdo zprávu vytvořil, aby tato osoba nerozhodovala o jejím zadržení ani o odpovědi schématu; když tvůrce není uložený, jsou NULL. `swift_messages.release_window_started_at` znovu spouští lhůtu pro opakování u zprávy, kterou pustil člověk.
+
+## Tabulka — `swift_dispatch_resolutions`
+
+Co schéma odpovědělo o MT103, která mohla být odeslána: odpověď, odkaz na důkaz, odeslání, kterého se týká, kdo ji zapsal a kdo rozhodl. `proposed_by_person` a `decided_by_person` drží id osoby za každým účtem. Omezení nepřipustí stejný účet ani stejnou osobu v obou rolích, u zprávy může čekat jen jeden návrh a triggery odmítnou změnu rozhodnutého řádku i smazání kteréhokoli. `unrelated_debits` uvádí odepsání, která rozhodující označil za jiné platby, každé s důvodem. `proposed_by`, `decided_by` a oba texty jmenují zaměstnance; údaje zákazníka do textů nepatří.
 
 ## PII pole
 

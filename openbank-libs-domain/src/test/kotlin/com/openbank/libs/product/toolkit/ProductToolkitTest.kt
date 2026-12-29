@@ -5,13 +5,20 @@
 package com.openbank.libs.product.toolkit
 
 import com.openbank.libs.audit.CanonicalJson
+import com.openbank.libs.product.WaiveAttribute
+import com.openbank.libs.product.WaiveOperator
+import com.openbank.libs.product.ir.Action
+import com.openbank.libs.product.ir.Hook
+import com.openbank.libs.product.ir.HookRule
 import com.openbank.libs.product.ir.IrFixtures
 import com.openbank.libs.product.ir.IrJson
+import com.openbank.libs.product.ir.Predicate
 import com.openbank.libs.product.ir.ProductIrParser
 import com.openbank.libs.product.ir.ProductIrValidationException
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import java.math.BigDecimal
 import java.time.Instant
 
 /** The facade behind both `obp` and the MCP product tools (ADR-0352 §11-§12). Negative cases first. */
@@ -125,6 +132,41 @@ class ProductToolkitTest {
                 ProductToolkit.simulate(loan, fixture.replace(interest, wrong), IrFixtures.StubArithmetic)
             }.isInstanceOf(ProductInputException::class.java).hasMessageContaining("loanDue needs exactly")
         }
+        assertThatThrownBy {
+            ProductToolkit.simulate(loan, fixture.replace(due, "\"loanDue\":5"), IrFixtures.StubArithmetic)
+        }.isInstanceOf(ProductInputException::class.java).hasMessageContaining("loanDue must be an object")
+        val huge = fixture.replace(interest, "\"interest\":\"1e1000\",")
+        assertThatThrownBy { ProductToolkit.simulate(loan, huge, IrFixtures.StubArithmetic) }
+            .isInstanceOf(ProductInputException::class.java).hasMessageContaining("out of range")
+    }
+
+    @Test
+    fun `a post posting balance rule sees no deposit increase after a loan repayment`() {
+        val loan = ProductIrParser.parse(IrFixtures.resource("loan-v2.json"))
+        val rule = HookRule(
+            "post.balance",
+            null,
+            Predicate.Comparison(WaiveAttribute.BALANCE, WaiveOperator.EQ, BigDecimal.ZERO, currency = "EUR"),
+            Action.Notify("balance.zero", emptyMap()),
+        )
+        val revision = loan.copy(hooks = loan.hooks + (Hook.POST_POSTING to listOf(rule)))
+        val due = """"loanDue":{"fees":"0","penalty":"0","interest":"20","principal":"80"}"""
+        val fixture = postingPortfolio(postingStep("prePosting"), postingStep("postPosting"))
+            .replace("\"500.00\"", "\"0.00\"")
+            .replace("\"balance\"", "$due,\"balance\"")
+        val result = ProductToolkit.simulate(revision, fixture, IrFixtures.StubArithmetic).toString()
+        assertThat(result).contains("LOAN_INTEREST_RECEIVABLE", "balance.zero")
+        val wrongBalance = rule.copy(
+            whenPredicate = Predicate.Comparison(
+                WaiveAttribute.BALANCE,
+                WaiveOperator.EQ,
+                BigDecimal("50"),
+                currency = "EUR",
+            ),
+        )
+        val wrongRevision = loan.copy(hooks = loan.hooks + (Hook.POST_POSTING to listOf(wrongBalance)))
+        assertThat(ProductToolkit.simulate(wrongRevision, fixture, IrFixtures.StubArithmetic).toString())
+            .doesNotContain("balance.zero")
     }
 
     private fun postingPortfolio(vararg steps: String) = """
