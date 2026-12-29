@@ -541,6 +541,8 @@ def self_test():
 # Harden-Runner must run before checkout. A local composite would start too late.
 # Project the canonical build step into standalone jobs, including the metadata
 # job in the PR projection. Tool-specific hosts never enter the Gradle baseline.
+# The pinned prewarm inventory uses ECR Public, whose blobs redirect to one
+# CloudFront distribution. Keep the exact hostname in the canonical policy.
 GRADLE_JOBS = {
     'api-fuzz-authenticated': ['fuzz-authenticated'],
     'dependabot-verification-metadata': ['regenerate'],
