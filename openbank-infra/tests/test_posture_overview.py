@@ -7,6 +7,7 @@ import importlib.util
 import io
 import json
 import sys
+import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -24,6 +25,7 @@ def load(name):
 
 
 subject = load("posture_overview")
+platform = load("posture_platform")
 REVIEW_TIME = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
 MAPPED = "aws.eks.logging"
 WIDE = "cis.kubernetes.core_minimize_privileged_containers"
@@ -44,7 +46,7 @@ def summary(*failing):
     result = {}
     for provider, check in subject.CHECKS:
         entry = result.setdefault(provider, {"complete": True, "checks": {}})
-        entry["checks"][check] = {"PASS": 0, "FAIL": 1} if check in failing else {"PASS": 1, "FAIL": 0}
+        entry["checks"][check] = {"PASS": 0, "FAIL": 1} if check in failing and provider != "aws-evidence-bucket" else {"PASS": 1, "FAIL": 0}
     return result
 
 
@@ -92,19 +94,26 @@ def refresh(bucket, stored):
 class Completeness(unittest.TestCase):
     def test_reads_exactly_the_checks_the_scan_runs(self):
         scan = load("prowler")
-        expected = {("aws", check) for check in scan.AWS_CHECKS} | {("kubernetes", check) for check in scan.KUBERNETES_CHECKS}
+        expected = {(target, check) for target, _, checks, _ in scan.scan_targets("region", "backup", "evidence", "eks") for check in checks}
         self.assertEqual(expected, set(subject.CHECKS))
+
+    def test_same_check_on_two_buckets_preserves_independent_outcomes(self):
+        check = "s3_bucket_default_encryption"
+        results = subject.measured(summary(check))
+        self.assertEqual((0, 1), results["aws-backup-bucket", check])
+        self.assertEqual((1, 0), results["aws-evidence-bucket", check])
 
     def test_any_gap_makes_the_run_incomplete(self):
         self.assertIsNotNone(subject.measured(summary()))
         check = "s3_bucket_default_encryption"
         gaps = {
-            "provider failed": lambda s: s["aws"].update(complete=False),
+            "provider failed": lambda s: s["aws-backup-bucket"].update(complete=False),
             "provider missing": lambda s: s.pop("kubernetes"),
-            "check missing": lambda s: s["aws"]["checks"].pop(check),
-            "check without a result": lambda s: s["aws"]["checks"].update({check: {"PASS": 0, "FAIL": 0}}),
-            "count missing": lambda s: s["aws"]["checks"].update({check: {"PASS": 1}}),
-            "count is not a number": lambda s: s["aws"]["checks"].update({check: {"PASS": "1", "FAIL": 0}}),
+            "platform namespace missing": lambda s: s.pop("kubernetes-iam"),
+            "check missing": lambda s: s["aws-backup-bucket"]["checks"].pop(check),
+            "check without a result": lambda s: s["aws-backup-bucket"]["checks"].update({check: {"PASS": 0, "FAIL": 0}}),
+            "count missing": lambda s: s["aws-backup-bucket"]["checks"].update({check: {"PASS": 1}}),
+            "count is not a number": lambda s: s["aws-backup-bucket"]["checks"].update({check: {"PASS": "1", "FAIL": 0}}),
         }
         for name, damage in gaps.items():
             with self.subTest(name):
@@ -112,6 +121,140 @@ class Completeness(unittest.TestCase):
                 damage(broken)
                 self.assertIsNone(subject.measured(broken))
         self.assertIsNone(subject.measured([]))
+
+
+class PlatformAndCisEvidence(unittest.TestCase):
+    def test_platform_checks_distinguish_config_status_and_missing_evidence(self):
+        now = datetime(2026, 12, 28, tzinfo=timezone.utc)
+        resources = {
+            "keycloak": {"spec": {"template": {"spec": {"containers": [{
+                "name": "keycloak", "env": [
+                    {"name": "KC_HTTPS_CERTIFICATE_FILE", "value": "/tls/cert"},
+                    {"name": "KC_HTTPS_CERTIFICATE_KEY_FILE", "value": "/tls/key"},
+                ],
+            }]}}}},
+            "openbank-cluster": {"spec": {"kafka": {
+                "listeners": [{"tls": True, "authentication": {"type": "scram-sha-512"}}],
+                "authorization": {"type": "simple"},
+                "config": {"allow.everyone.if.no.acl.found": "false"},
+            }}},
+            "openbao": {},
+            "ledger-db": {"status": {"lastSuccessfulBackup": (now - timedelta(hours=31)).isoformat()}},
+        }
+        evidence = platform.observe(lambda path: resources.get(path.rsplit("/", 1)[-1]), now)
+        self.assertEqual(evidence["observedAt"], now.isoformat())
+        self.assertEqual({row["check"]: row["status"] for row in evidence["checks"]}, {
+            "keycloak.https_config": "pass",
+            "kafka.mtls_listeners": "fail",
+            "kafka.acl_default_deny": "pass",
+            "openbao.chart_tls": "unknown",
+            "cnpg.ledger_backup_freshness": "fail",
+            "keycloak.live_role_drift": "unknown",
+            "kafka.ui_acl_policy": "unknown",
+            "kafka.fleet_acl_policy": "unknown",
+            "cnpg.ledger_restore_drill": "unknown",
+            "openbao.audit_device_inventory": "unknown",
+        })
+        self.assertNotIn("/tls/", json.dumps(evidence))
+
+    def test_live_keycloak_role_drift_requires_two_fresh_realm_comparisons(self):
+        now = datetime(2026, 12, 28, tzinfo=timezone.utc)
+        realms = ("openbank", "openbank-customers")
+        report = {"scannedAt": now.isoformat(),
+                  "realms": {realm: {"status": "checked", "inSync": True} for realm in realms},
+                  "userRoleParity": {"realms": {realm: dict.fromkeys((
+                      "overGranted", "underGranted", "privilegedServiceAccountDrift",
+                      "undeclaredServiceAccountGrants", "uncheckedPrincipals",
+                  ), []) | {"status": "checked"} for realm in realms}}}
+        def document():
+            return {"data": {"keycloak-realm-drift.json": json.dumps(report)}}
+        self.assertIs(platform.keycloak_roles(document(), now), True)
+        report["userRoleParity"]["realms"]["openbank"]["overGranted"] = ["unexpected"]
+        self.assertIs(platform.keycloak_roles(document(), now), False)
+        self.assertIsNone(platform.keycloak_roles(document(), now + timedelta(days=3)))
+
+    def test_kafka_ui_acl_requires_a_reconciled_user_and_rejects_writes(self):
+        rule = {"resource": {"type": "topic", "name": "openbank.", "patternType": "prefix"},
+                "operations": ["Read"]}
+        document = {"metadata": {"generation": 2}, "status": {"observedGeneration": 1,
+                    "conditions": [{"type": "Ready", "status": "True"}]},
+                    "spec": {"authorization": {"acls": [rule]}}}
+        self.assertIsNone(platform.kafka_ui_acl(document, None))
+        document["status"]["observedGeneration"] = 2
+        self.assertIs(platform.kafka_ui_acl(document, None), True)
+        rule["operations"].append("Write")
+        self.assertIs(platform.kafka_ui_acl(document, None), False)
+
+    def test_kafka_fleet_acl_counts_ready_unknown_and_excessive_grants(self):
+        def user(cluster, generation, op):
+            return {"metadata": {"labels": {"strimzi.io/cluster": cluster}, "generation": generation},
+                    "spec": {"authorization": {"type": "simple", "acls": [
+                        {"resource": {"type": "topic", "name": "*"}, "operations": [op]}]}},
+                    "status": {"observedGeneration": 1, "conditions": [{"type": "Ready", "status": "True"}]}}
+        document = {"kind": "KafkaUserList", "items": [
+            user("openbank-cluster", 1, "Describe"), user("openbank-cluster", 2, "Read"),
+            user("openbank-cluster", 1, "Write"), user("another-cluster", 1, "Write"),
+        ]}
+        self.assertEqual({"passed": 1, "failed": 1, "unknown": 1}, platform.kafka_fleet_acl(document, None))
+        document["metadata"] = {"continue": "truncated"}
+        self.assertIsNone(platform.kafka_fleet_acl(document, None))
+
+    def test_cis_catalog_includes_unmeasured_requirements_and_reports_absent_editions(self):
+        catalog = load("posture_cis_catalog")
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            (folder / "aws").mkdir()
+            (folder / "aws/cis_7.0_aws.json").write_text(json.dumps({"Name": "CIS Amazon Web Services Foundations Benchmark v7.1.0", "Requirements": {
+                "3.1.4": {"Checks": ["s3_bucket_level_public_access_block"]},
+                "3.1.5": {"Checks": []},
+                "3.2.1": {"Checks": ["rds_instance_storage_encrypted"]},
+            }}))
+            negative = {("aws-backup-bucket", "s3_bucket_level_public_access_block"): (0, 1)}
+            result = catalog.project_catalogs(negative, [], folder)
+            self.assertEqual({"3.1.4": "fail", "3.1.5": "unknown", "3.2.1": "unknown"},
+                             {row["control"]: row["status"] for row in result["rows"]})
+            self.assertIn("CIS GitHub Benchmark v1.2.0", result["missingCatalogs"])
+
+    def test_restore_receipt_requires_verified_balance_cleanup_rto_and_freshness(self):
+        now = datetime(2026, 12, 28, tzinfo=timezone.utc)
+        receipt = {"schema_version": 1, "workflow_path": ".github/workflows/dr-restore-verify.yml",
+                   "recorded_at": now.isoformat(), "result": "verified-ledger-restore",
+                   "restore_verified": True, "namespace_deleted": True, "rto_target_met": True,
+                   "restore_check_seconds": 600, "rto_target_seconds": 1800,
+                   "checks": ["restored_database_ready", "ledger_ready", "trial_balance_verified", "namespace_deleted"]}
+        def document():
+            return {"data": {"receipt.json": json.dumps(receipt)}}
+        self.assertIs(platform.cnpg_restore(document(), now), True)
+        self.assertIsNone(platform.cnpg_restore(document(), now + timedelta(days=101)))
+        receipt["checks"].remove("trial_balance_verified")
+        self.assertIs(platform.cnpg_restore(document(), now), False)
+
+    def test_audit_inventory_status_handles_envelopes_and_rejects_malformed_results(self):
+        audit = load("posture_openbao_audit")
+        with patch.object(audit, "ACCOUNT") as account:
+            account.__truediv__.return_value.read_text.return_value = "jwt"
+            for payload, expected in (({"data": {}}, "fail"), ({"file/": {"type": "file"}}, "pass")):
+                call = MagicMock(side_effect=[{"auth": {"client_token": "short-lived"}}, payload])
+                self.assertEqual(expected, audit.evaluate(call))
+                self.assertEqual("https://openbao-active.vault.svc:8200/v1/sys/audit", call.call_args.args[0])
+            invalid = MagicMock(side_effect=[{"auth": {"client_token": "short-lived"}}, {"data": []}])
+            with self.assertRaises(ValueError):
+                audit.evaluate(invalid)
+
+    def test_permission_failure_stays_unknown(self):
+        def forbidden(_path):
+            raise OSError("permission denied")
+        self.assertTrue(all(row["status"] == "unknown" for row in platform.observe(forbidden)["checks"]))
+
+    def test_cis_projection_keeps_a_clean_subset_partial_and_surfaces_failures(self):
+        review_document = review()
+        positive = daily(review_document)["cisEvidence"][0]
+        self.assertEqual(("partial", 2, 3), (positive["status"], positive["measured"], positive["expected"]))
+        negative = daily(review_document, "s3_bucket_level_public_access_block")["cisEvidence"][0]
+        self.assertEqual("fail", negative["status"])
+        self.assertEqual("unknown", subject.cis_evidence(subject.CIS_MAPPINGS, {})[0]["status"])
+        kube = daily(review_document)["cisEvidence"][1]
+        self.assertEqual(("5.2.2", "partial", 8), (kube["control"], kube["status"], kube["measured"]))
 
 
 class Projection(unittest.TestCase):
@@ -129,13 +272,28 @@ class Projection(unittest.TestCase):
     def test_a_pass_in_one_namespace_does_not_close_the_cluster_wide_finding(self):
         self.assertIn(WIDE, active(daily(review(WIDE))))
 
+    def test_public_endpoint_check_does_not_close_the_reviewed_ipv4_finding(self):
+        item = active(daily(review("aws.eks.public_ipv4")))["aws.eks.public_ipv4"]
+        self.assertTrue(item["carried"])
+
+    def test_coverage_includes_passing_checks_and_their_bounded_scope(self):
+        document = daily(review(), "s3_bucket_default_encryption")
+        self.assertEqual(len(subject.CHECKS), len(document["coverage"]))
+        rows = {(row["check"], row["scope"]): row for row in document["coverage"]}
+        self.assertEqual(
+            {"check": "s3_bucket_default_encryption", "scope": "backup-bucket", "passed": 0, "failed": 1},
+            rows["s3_bucket_default_encryption", "backup-bucket"],
+        )
+        self.assertEqual(1, rows["core_minimize_privileged_containers", "ledger-pods"]["passed"])
+        self.assertEqual("ledger-pods", rows["core_minimize_privileged_containers", "ledger-pods"]["scope"])
+
     def test_triage_follows_only_the_same_key(self):
         document = daily(review(MAPPED), "eks_control_plane_logging_all_types_enabled", "eks_cluster_not_publicly_accessible")
         self.assertEqual("reviewed text", active(document)[MAPPED]["triage"])
-        untriaged = active(document)["aws.eks.public_ipv4"]
+        untriaged = active(document)["daily.aws.eks.public_endpoint"]
         self.assertIsNone(untriaged["triage"])
         self.assertIsNone(untriaged["triagedIn"])
-        self.assertEqual(["aws.eks.public_ipv4"], [item["id"] for item in document["findings"]])
+        self.assertEqual(["daily.aws.eks.public_endpoint"], [item["id"] for item in document["findings"]])
 
     def test_a_reopened_finding_is_new_and_loses_the_old_triage(self):
         check, reviewed = "eks_control_plane_logging_all_types_enabled", review(MAPPED)
@@ -199,7 +357,7 @@ class Publication(unittest.TestCase):
 
     def test_an_incomplete_run_changes_nothing(self):
         broken = summary()
-        broken["aws"]["complete"] = False
+        broken["aws-backup-bucket"]["complete"] = False
         for body in (broken, b"not json"):
             self.assertIsNone(refresh(Bucket((self.day(1), body)), secret(reviewed=review(MAPPED))))
 
@@ -231,7 +389,7 @@ class Publication(unittest.TestCase):
         now = datetime.now(timezone.utc)
         reviewed = review(MAPPED, at=now - timedelta(days=9))
         broken = summary()
-        broken["aws"]["complete"] = False
+        broken["aws-backup-bucket"]["complete"] = False
         cases = (((now - timedelta(hours=47), summary()),), 0), (((now - timedelta(hours=49), summary()),), 1), \
             (((now - timedelta(hours=49), summary()), (now, broken)), 1), ((), 1)
         for runs, expected in cases:
@@ -240,6 +398,8 @@ class Publication(unittest.TestCase):
                 boto3.client.return_value = Bucket(*runs)
                 api = MagicMock(return_value=secret(reviewed=reviewed))
                 with patch.dict(sys.modules, {"boto3": boto3}), patch.object(subject, "secret_api", api), \
+                        patch.object(subject, "platform_evidence", return_value={"checks": []}), \
+                        patch.object(subject, "bundled_cis_evidence", return_value={"rows": [], "missingCatalogs": []}), \
                         patch.dict("os.environ", {"REPORT_BUCKET": "bucket"}), contextlib.redirect_stdout(io.StringIO()):
                     self.assertEqual(expected, subject.main())
                 self.assertEqual(2 if runs else 1, api.call_count)  # an old complete scan is still published

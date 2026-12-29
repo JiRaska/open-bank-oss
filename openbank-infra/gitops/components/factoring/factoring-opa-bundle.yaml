@@ -5,7 +5,7 @@ metadata:
   name: factoring-opa-bundle
   namespace: factoring
   annotations:
-    openbank.tech/policy-checksum: "a9094611ab654d0b"
+    openbank.tech/policy-checksum: "3e5aaaf0ac532292"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1096,6 +1096,10 @@ data:
     	role in input.principal.roles
     	input.action in factoring_checker_writes
     }
+
+    # Temporary sandbox hold (#20341). Veto every grant path, including inherited admin roles.
+    # Keep collection, accounting recovery and existing workflows available.
+    prohibited if input.action == "factoring.fund"
   agents.rego: |
     # SPDX-License-Identifier: Apache-2.0
     # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.

@@ -18,16 +18,16 @@ beforeEach(() => {
   // entry reads `unknown`, and the only fetches left are the agent-service ones under test.
   delete process.env.PROMETHEUS_URL
   delete process.env.SERVICES_HOST
-  mocks.auth.mockResolvedValue({ user: { accessToken: 'test-only-operator-token', roles: ['ROLE_OPERATOR'] } })
+  mocks.auth.mockResolvedValue({ user: { accessToken: 'test-only-admin-token', roles: ['ROLE_ADMIN'] } })
   vi.stubGlobal('fetch', vi.fn())
 })
 
 describe('key custodian explanation BFF', () => {
-  it('refuses anonymous callers and roles that agent-service would refuse, before any call', async () => {
+  it('refuses anonymous callers and non-admin roles, before any call', async () => {
     const { POST } = await import('@/app/api/security/keys/explain/route')
     mocks.auth.mockResolvedValue(null)
     expect((await POST(request())).status).toBe(401)
-    // VIEWER may read the page (keys:view) but not use the agent (agent:view).
+    // A viewer cannot request an explanation of the inventory.
     mocks.auth.mockResolvedValue({ user: { accessToken: 'test-only-token', roles: ['ROLE_VIEWER'] } })
     expect((await POST(request())).status).toBe(403)
     expect(fetch).not.toHaveBeenCalled()
@@ -56,7 +56,7 @@ describe('key custodian explanation BFF', () => {
     expect(await res.json()).toMatchObject({ entryId: 'root-ca', model: 'test-model' })
     const [url, init] = vi.mocked(fetch).mock.calls[1]
     expect(String(url)).toMatch(/\/agent\/chat$/)
-    expect((init!.headers as Record<string, string>).Authorization).toBe('Bearer test-only-operator-token')
+    expect((init!.headers as Record<string, string>).Authorization).toBe('Bearer test-only-admin-token')
     const sent = JSON.parse(String(init!.body))
     expect(sent.allowTools).toBe(false)
     const prompt: string = sent.messages[0].content

@@ -123,10 +123,10 @@ describe('sanctions BFF relays the operator bearer', () => {
   })
 })
 
-describe('security BFF relays the operator bearer', () => {
+describe('security BFF relays the admin bearer', () => {
   beforeEach(() => {
     vi.resetModules()
-    vi.mocked(auth).mockResolvedValue(SESSION as never)
+    vi.mocked(auth).mockResolvedValue({ user: { ...SESSION.user, roles: ['ROLE_ADMIN'] } } as never)
     // Force the live-scanner path: with a bundled report present the route never calls out.
     process.env.OPENBANK_SECURITY_REPORT = '/nonexistent/security-report.json'
   })
