@@ -27,7 +27,7 @@
     "integrity-hash": {
       "compliant": 0,
       "interim-ok": 0,
-      "gap": 54,
+      "gap": 55,
       "unknown-default": 0
     }
   },
@@ -5028,6 +5028,17 @@
       "category": "integrity-hash",
       "kind": "hash-usage",
       "file": "openbank-simulation",
+      "subject": "SHA-256",
+      "algorithm": "SHA-256 in 1 file(s)",
+      "cnsaStatus": "gap",
+      "basis": "CNSA 2.0 hashing is SHA-384/512; listed only, never gated",
+      "acknowledged": null
+    },
+    {
+      "id": "hash-usage:openbank-swift-service:SHA-256",
+      "category": "integrity-hash",
+      "kind": "hash-usage",
+      "file": "openbank-swift-service",
       "subject": "SHA-256",
       "algorithm": "SHA-256 in 1 file(s)",
       "cnsaStatus": "gap",

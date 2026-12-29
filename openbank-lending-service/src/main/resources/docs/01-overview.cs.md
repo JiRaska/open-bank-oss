@@ -46,7 +46,8 @@
 | Podání žádosti o úvěr (maker) | `POST /api/v1/lending/applications` | — |
 | Schválení / zamítnutí (checker ≠ maker) | `POST /api/v1/lending/applications/{id}/decision` | — |
 | Čerpání schváleného úvěru (disburser ≠ checker) | `POST /api/v1/lending/applications/{id}/disburse` | událost `loan.disbursed`, zápis `DISBURSEMENT` |
-| Zaznamenání splátky | `POST /api/v1/lending/loans/{id}/installments/{instId}/repay` | zápisy `PRINCIPAL_REPAYMENT` + `INTEREST`/`INTEREST_SETTLEMENT` |
+| Zaznamenání splátky | `POST /api/v1/lending/loans/{id}/installments/{instId}/repay` | zápisy `PRINCIPAL_REPAYMENT` + `INTEREST_SETTLEMENT`, před nimi `INTEREST_ACCRUAL`, pokud úrok ještě nenaběhl |
+| Úhrada částky ze splatného dluhu | `POST /api/v1/lending/loans/{id}/repayments` | stejné zápisy, rozdělené podle pořadí úhrad připnutého k úvěru |
 | Naběhnutí splatného úroku (naplánované) | — (servicing smyčka) | událost `loan.interest_accrued`, zápis `INTEREST_ACCRUAL` |
 | Odpis nevymahatelného úvěru | `POST /api/v1/lending/loans/{id}/writeoff` | událost `loan.written_off`, zápis `WRITE_OFF` |
 | Evidence zajištění | `POST /api/v1/lending/loans/{id}/collateral` | — |

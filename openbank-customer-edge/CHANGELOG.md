@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.26.0](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.25.0...customer-edge-v1.26.0) (2026-12-28)
+
+
+### Features
+
+* **factoring-service:** add closed customer receivable reads ([#20659](https://github.com/JiRaska/open-bank-oss/issues/20659)) ([9253aa2](https://github.com/JiRaska/open-bank-oss/commit/9253aa2ab6640b79cfc9b293437969bfd5739114))
+* **sca:** state what a challenge signed ([#20661](https://github.com/JiRaska/open-bank-oss/issues/20661)) ([54c8fc6](https://github.com/JiRaska/open-bank-oss/commit/54c8fc63654859ba34ab9e4162523617e5eae490)), refs [#15759](https://github.com/JiRaska/open-bank-oss/issues/15759)
+
+
+### Bug Fixes
+
+* **customer-edge:** return customer-safe reject reasons on every rail ([#20403](https://github.com/JiRaska/open-bank-oss/issues/20403)) ([24a41fc](https://github.com/JiRaska/open-bank-oss/commit/24a41fc83218101774609e960678f2fc9a34a887))
+* **customer-edge:** return customer-safe text for account and card restrictions ([#20416](https://github.com/JiRaska/open-bank-oss/issues/20416)) ([b09da9c](https://github.com/JiRaska/open-bank-oss/commit/b09da9c0d1aed4d9083b12cc6c2d89d3febba038))
+* **customer-edge:** use the currency's own number of decimals for a SWIFT payment ([#20395](https://github.com/JiRaska/open-bank-oss/issues/20395)) ([f514eda](https://github.com/JiRaska/open-bank-oss/commit/f514eda4857194cd2656e9c768e2c6e73f5ee908))
+
 ## [1.25.0](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.24.1...customer-edge-v1.25.0) (2026-12-27)
 
 

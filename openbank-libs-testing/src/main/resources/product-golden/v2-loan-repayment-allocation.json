@@ -1,0 +1,189 @@
+{
+  "name": "v2-loan-repayment-allocation",
+  "description": "IR v2 repayment allocation (#20317): a partial repayment settles fees, penalty and part of the interest; the next settles the rest of the interest and part of the principal; more than is left is rejected and changes nothing; the exact remainder clears the debt, after which any repayment is rejected.",
+  "revision": {
+    "irVersion": 2,
+    "productCode": "LOAN-GOLD-ALLOC",
+    "currency": "EUR",
+    "repayment": {
+      "ruleId": "repayment.order",
+      "allocationOrder": [
+        "FEES",
+        "PENALTY",
+        "INTEREST",
+        "PRINCIPAL"
+      ]
+    },
+    "hooks": {
+      "prePosting": [
+        {
+          "ruleId": "pre.allocate",
+          "action": {
+            "type": "ALLOCATE_REPAYMENT"
+          }
+        }
+      ]
+    }
+  },
+  "clock": {
+    "zone": "UTC"
+  },
+  "state": {
+    "currency": "EUR",
+    "balance": "0.00",
+    "openedOn": "2026-01-01",
+    "loanDue": {
+      "fees": "5.00",
+      "penalty": "3.00",
+      "interest": "20.00",
+      "principal": "80.00"
+    }
+  },
+  "steps": [
+    {
+      "at": "2026-02-01T10:00:00Z",
+      "hook": "prePosting",
+      "posting": {
+        "kind": "TRANSFER_IN",
+        "direction": "CREDIT",
+        "amount": "10.00"
+      },
+      "expected": [
+        {
+          "type": "POST",
+          "ruleId": "pre.allocate",
+          "irVersion": 2,
+          "narrative": "loan repayment",
+          "lines": [
+            {
+              "accountingClass": "SETTLEMENT",
+              "direction": "DEBIT",
+              "amount": "10.00",
+              "currency": "EUR"
+            },
+            {
+              "accountingClass": "LOAN_FEE_RECEIVABLE",
+              "direction": "CREDIT",
+              "amount": "5.00",
+              "currency": "EUR"
+            },
+            {
+              "accountingClass": "LOAN_PENALTY_RECEIVABLE",
+              "direction": "CREDIT",
+              "amount": "3.00",
+              "currency": "EUR"
+            },
+            {
+              "accountingClass": "LOAN_INTEREST_RECEIVABLE",
+              "direction": "CREDIT",
+              "amount": "2.00",
+              "currency": "EUR"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "at": "2026-03-01T10:00:00Z",
+      "hook": "prePosting",
+      "posting": {
+        "kind": "TRANSFER_IN",
+        "direction": "CREDIT",
+        "amount": "50.00"
+      },
+      "expected": [
+        {
+          "type": "POST",
+          "ruleId": "pre.allocate",
+          "irVersion": 2,
+          "narrative": "loan repayment",
+          "lines": [
+            {
+              "accountingClass": "SETTLEMENT",
+              "direction": "DEBIT",
+              "amount": "50.00",
+              "currency": "EUR"
+            },
+            {
+              "accountingClass": "LOAN_INTEREST_RECEIVABLE",
+              "direction": "CREDIT",
+              "amount": "18.00",
+              "currency": "EUR"
+            },
+            {
+              "accountingClass": "LOAN_PRINCIPAL_RECEIVABLE",
+              "direction": "CREDIT",
+              "amount": "32.00",
+              "currency": "EUR"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "at": "2026-04-01T10:00:00Z",
+      "hook": "prePosting",
+      "posting": {
+        "kind": "TRANSFER_IN",
+        "direction": "CREDIT",
+        "amount": "48.01"
+      },
+      "expected": [
+        {
+          "type": "REJECT",
+          "ruleId": "pre.allocate",
+          "irVersion": 2,
+          "reasonCode": "REPAYMENT_EXCEEDS_DUE"
+        }
+      ]
+    },
+    {
+      "at": "2026-04-01T11:00:00Z",
+      "hook": "prePosting",
+      "posting": {
+        "kind": "TRANSFER_IN",
+        "direction": "CREDIT",
+        "amount": "48.00"
+      },
+      "expected": [
+        {
+          "type": "POST",
+          "ruleId": "pre.allocate",
+          "irVersion": 2,
+          "narrative": "loan repayment",
+          "lines": [
+            {
+              "accountingClass": "SETTLEMENT",
+              "direction": "DEBIT",
+              "amount": "48.00",
+              "currency": "EUR"
+            },
+            {
+              "accountingClass": "LOAN_PRINCIPAL_RECEIVABLE",
+              "direction": "CREDIT",
+              "amount": "48.00",
+              "currency": "EUR"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "at": "2026-04-02T10:00:00Z",
+      "hook": "prePosting",
+      "posting": {
+        "kind": "TRANSFER_IN",
+        "direction": "CREDIT",
+        "amount": "0.01"
+      },
+      "expected": [
+        {
+          "type": "REJECT",
+          "ruleId": "pre.allocate",
+          "irVersion": 2,
+          "reasonCode": "REPAYMENT_EXCEEDS_DUE"
+        }
+      ]
+    }
+  ]
+}

@@ -6,6 +6,7 @@ package com.openbank.lending.infrastructure.client
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.libs.lending.AmortizationMethod
 import com.openbank.libs.market.MarketCountry
+import com.openbank.libs.product.ir.RepaymentComponent
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -36,6 +37,26 @@ class CatalogLoanProfileAdapterTest {
     }
 
     @Test
+    fun `the published allocation order is pinned with the revision`() {
+        assertThat(revision().toProfile(offeringId).snapshot.allocationOrder)
+            .containsExactly(RepaymentComponent.INTEREST, RepaymentComponent.PRINCIPAL)
+    }
+
+    @Test
+    fun `a revision without a usable allocation order is not lent on`() {
+        listOf(
+            "",
+            ""","allocationOrder":[]""",
+            ""","allocationOrder":"INTEREST"""",
+            ""","allocationOrder":["INTEREST","INTEREST"]""",
+            ""","allocationOrder":["INTEREST","OTHER"]""",
+        ).forEach { order ->
+            assertThatThrownBy { revision(order = order).toProfile(offeringId) }
+                .describedAs(order).isInstanceOf(IllegalArgumentException::class.java)
+        }
+    }
+
+    @Test
     fun `published catalog countries are validated and carried into lending policy`() {
         val profile = revision().copy(marketCountries = setOf("SK")).toProfile(offeringId)
         val markets = checkNotNull(profile.markets)
@@ -47,9 +68,12 @@ class CatalogLoanProfileAdapterTest {
             .isInstanceOf(IllegalArgumentException::class.java)
     }
 
-    private fun revision(rate: String = "0.0699"): CatalogLoanRevisionResponse {
+    private fun revision(
+        rate: String = "0.0699",
+        order: String = ""","allocationOrder":["INTEREST","PRINCIPAL"]""",
+    ): CatalogLoanRevisionResponse {
         val attributes = jacksonObjectMapper().readTree(
-            """{"currency":"EUR","tenorMonths":60,"amortizationMethod":"ANNUITY","nominalAnnualRate":"$rate","minPrincipalAmount":"1000","maxPrincipalAmount":"50000"}""",
+            """{"currency":"EUR","tenorMonths":60,"amortizationMethod":"ANNUITY","nominalAnnualRate":"$rate","minPrincipalAmount":"1000","maxPrincipalAmount":"50000"$order}""",
         )
         return CatalogLoanRevisionResponse(
             id = UUID.fromString("20000000-0000-0000-0000-000000000011"),

@@ -1,0 +1,11 @@
+[
+  {"id":"keycloak","prefix":"/apis/apps/v1","group":"apps","namespace":"iam","resource":"deployments","name":"keycloak"},
+  {"id":"kafka","prefix":"/apis/kafka.strimzi.io/v1","group":"kafka.strimzi.io","namespace":"messaging","resource":"kafkas","name":"openbank-cluster"},
+  {"id":"openbao","prefix":"/apis/argoproj.io/v1alpha1","group":"argoproj.io","namespace":"argocd","resource":"applications","name":"openbao"},
+  {"id":"cnpg","prefix":"/apis/postgresql.cnpg.io/v1","group":"postgresql.cnpg.io","namespace":"ledger","resource":"clusters","name":"ledger-db"},
+  {"id":"keycloak_roles","prefix":"/api/v1","group":"","namespace":"iam","resource":"configmaps","name":"keycloak-realm-drift"},
+  {"id":"kafka_acl","prefix":"/apis/kafka.strimzi.io/v1","group":"kafka.strimzi.io","namespace":"messaging","resource":"kafkausers","name":"kafka-ui"},
+  {"id":"cnpg_restore","prefix":"/api/v1","group":"","namespace":"sandbox-posture","resource":"configmaps","name":"ledger-restore-evidence"},
+  {"id":"openbao_audit","prefix":"/api/v1","group":"","namespace":"sandbox-posture","resource":"configmaps","name":"openbao-audit-evidence"},
+  {"id":"kafka_fleet","prefix":"/apis/kafka.strimzi.io/v1","group":"kafka.strimzi.io","namespace":"messaging","resource":"kafkausers","name":null}
+]
