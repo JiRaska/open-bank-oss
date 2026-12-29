@@ -33,7 +33,7 @@ SQL
 psql_test -c "CREATE DATABASE openbank_ledger TEMPLATE ledger_sandbox"
 run_fixture() {
     psql_test < install.sql
-    for scenario in real_data customer_debit customer_credit customer_both normal; do
+    for scenario in real_data customer_debit customer_credit customer_both short_correction late_unassigned normal; do
         echo "Fixture $target: $scenario"
         psql_test -v scenario="$scenario" -v shared="$shared" -v start_day="${START_DAY:-2026-02-01}" \
             -v first_amount="${FIRST_RESERVE:-70}" -v later_amount="${LATER_RESERVE:-30}" < test.sql

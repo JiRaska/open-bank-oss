@@ -29,24 +29,31 @@ UNION ALL SELECT 'reserve-adjustment:'||src,fix,(:'start_day'::date+12) FROM exa
 
 INSERT INTO journal_lines(journal_id,gl_account_id,side,amount,currency_code,base_amount,base_currency,sequence,sub_account_id)
 SELECT v.journal,g.id,v.side,v.amount,'CZK',v.amount,'CZK',v.pos,v.customer
-FROM examples CROSS JOIN LATERAL (VALUES
+FROM examples
+CROSS JOIN LATERAL (
+    SELECT reserve - CASE WHEN n=1 AND :'scenario'='short_correction' THEN 0.01 ELSE 0 END AS corrected
+) amounts
+CROSS JOIN LATERAL (VALUES
     (src,'1200','D',reserve+51,1,NULL::uuid),
     (src,'4003','C',1,2,NULL),
     (src,'2100','C',50,3,gen_random_uuid()),
     (src,'2100','C',reserve,4,NULL),
-    (fix,'2100','D',reserve,1,CASE WHEN n=1 AND :'scenario' IN ('customer_debit','customer_both') THEN gen_random_uuid() END),
-    (fix,'2210','C',reserve,2,CASE WHEN n=1 AND :'scenario' IN ('customer_credit','customer_both') THEN gen_random_uuid() END)
+    (fix,'2100','D',corrected,1,CASE WHEN n=1 AND :'scenario' IN ('customer_debit','customer_both') THEN gen_random_uuid() END),
+    (fix,'2210','C',corrected,2,CASE WHEN n=1 AND :'scenario' IN ('customer_credit','customer_both') THEN gen_random_uuid() END)
 ) v(journal,code,side,amount,pos,customer) JOIN gl_accounts g ON g.code=v.code;
 INSERT INTO ledger_close_participation(id,business_date,participant,outcome,reported_by,reported_at,exercised_jobs,source_run_id)
 SELECT gen_random_uuid(),business_date,'interest','RAN','worker',now()-interval '2 days',
        ARRAY['daily'],encode(digest(business_date::text,'sha256'),'hex') FROM ledger_accounting_day;
 
--- A separate assigned posting is part of the watermark even in a mixed test bank.
+-- Move only the independent journal to the correction date for the late residual.
+-- Keep it balanced and in the watermark, without changing either cohort or the journal count.
+SELECT :'start_day'::date + CASE WHEN :'scenario'='late_unassigned' THEN 12 ELSE 0 END AS background_date \gset
 INSERT INTO journal_entries(id,transaction_id,entry_date,value_date,status,created_by,synthetic)
-SELECT gen_random_uuid(),gen_random_uuid(),:'start_day'::date,:'start_day'::date,'POSTED',
+SELECT gen_random_uuid(),gen_random_uuid(),:'background_date'::date,:'background_date'::date,'POSTED',
        gen_random_uuid(),current_database()<>'openbank_ledger' RETURNING id AS background \gset
 INSERT INTO journal_lines(journal_id,gl_account_id,side,amount,currency_code,base_amount,base_currency,sequence,sub_account_id)
-SELECT :'background'::uuid,g.id,v.side,1,'CZK',1,'CZK',v.pos,v.customer
+SELECT :'background'::uuid,g.id,v.side,1,'CZK',1,'CZK',v.pos,
+       CASE WHEN :'scenario'='late_unassigned' THEN NULL ELSE v.customer END
 FROM (VALUES ('1200','D',1,NULL::uuid),('2100','C',2,gen_random_uuid())) v(code,side,pos,customer)
 JOIN gl_accounts g ON g.code=v.code;
 
@@ -212,6 +219,21 @@ BEGIN
     END;
 END $$;
 \else
+-- Distinguish the two residuals from a stale or incomplete tie-out run.
+SELECT :'scenario' IN ('short_correction','late_unassigned') AS check_residual \gset
+\if :check_residual
+SELECT pg_temp.verify((sandbox_close.qualified(:'start_day'::date)).status='BREAK'
+    AND (sandbox_close.qualified(:'start_day'::date+12)).status='OK'
+    AND (sandbox_close.qualified(:'start_day'::date+12)).journal_count=21,'fresh reports');
+SELECT pg_temp.verify(count(*)=7 AND sum(CASE side WHEN 'C' THEN base_amount ELSE -base_amount END)=:first_amount,
+    'unchanged historical difference')
+FROM sandbox_close.unassigned WHERE entry_date<=:'start_day'::date AND code='2100' AND base_currency='CZK';
+SELECT pg_temp.verify(sum(CASE side WHEN 'C' THEN base_amount ELSE -base_amount END)
+    = CASE WHEN :'scenario'='short_correction' THEN 0.01 ELSE 1 END,'nonzero forward residual')
+FROM sandbox_close.unassigned WHERE entry_date<=(:'start_day'::date+12) AND code='2100' AND base_currency='CZK';
+SELECT pg_temp.verify(count(*)=CASE WHEN :'scenario'='short_correction' THEN 6 ELSE 7 END,'eligible links')
+FROM sandbox_close.pairs WHERE source_date<=:'start_day'::date AND correction_date>:'start_day'::date;
+\endif
 SELECT pg_temp.verify(sandbox_close.proof(:'start_day'::date) IS NULL, :'scenario');
 ROLLBACK;
 \endif
