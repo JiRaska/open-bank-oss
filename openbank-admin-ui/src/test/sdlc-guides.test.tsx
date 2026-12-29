@@ -14,6 +14,20 @@ beforeEach(() => { state.language = 'en' })
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks() })
 
 describe('SDLC guides', () => {
+  it.each(['cs', 'en'] as const)('links the runner policy and upload checks to the build revision (%s)', language => {
+    state.language = language
+    render(<CiGuidePage />)
+    const guide = screen.getByRole('region', { name: /Harden-Runner/ })
+    expect(guide).toHaveTextContent(language === 'cs' ? 'kam se smí build připojit' : 'where can a build connect')
+    expect(guide).toHaveTextContent('domain not allowed')
+    expect(guide).toHaveTextContent('GRADLE_CACHE_HOST')
+    expect(guide).toHaveTextContent('Upload queued for processing complete')
+    const paths = ['workflows/_service-ci-push-lane.yml', 'scripts/generate-service-ci-jobs.py', 'workflows/_service-ci-codecov.yml']
+    const links = within(guide).getAllByRole('link', { hidden: true })
+    expect(links.map(link => link.getAttribute('href'))).toEqual(paths.map(path =>
+      expect.stringContaining(`/blob/${evidence.revision ?? 'main'}/.github/${path}`)))
+  })
+
   it('boards lions, changes their emotions and distinguishes merge from deployment', () => {
     render(<CiGuidePage />)
     const scene = screen.getByRole('img', { name: /Lion change train/ })

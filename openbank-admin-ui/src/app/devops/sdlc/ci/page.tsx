@@ -32,6 +32,37 @@ export default function CiGuidePage() {
       <Link href="/devops/sdlc#gate-catalog">{t('Prozkoumat skutečný katalog CI bran →', 'Explore the actual CI gate catalogue →')}</Link>
     </section>
 
+    <section className={styles.section} aria-labelledby="ci-egress">
+      <h2 id="ci-egress">{t('Harden-Runner: kam se smí build připojit?', 'Harden-Runner: where can a build connect?')}</h2>
+      <p>{t(
+        'Na runnerech GitHubu spouští Services CI před checkoutem Harden-Runner v režimu block. Gradle může stahovat závislosti a testovací obrazy jen z povolených cílů. Stejná pravidla používají i vybrané samostatné Gradle joby. Pro npm ci platí vlastní seznam.',
+        'On GitHub-hosted runners, Services CI starts Harden-Runner in block mode before checkout. Gradle can fetch dependencies and test images only from approved destinations. Selected standalone Gradle jobs share this policy. npm ci has its own list.',
+      )}</p>
+      <details className={styles.details}>
+        <summary>{t('Jak najít a opravit zablokované spojení', 'How to diagnose and fix a blocked connection')}</summary>
+        <p>{t('V logu jobu vyhledejte', 'Search the job log for')} <code>domain not allowed</code>. {t(
+          'Podle času spojte záznam s konkrétním krokem. Zkontrolujte i přesměrování a náhradní zdroje. Třeba stažení obrazu z Docker Hubu může skrýt blokaci původního zrcadla.',
+          'Match the timestamp to the step that made the request. Check redirects and fallbacks. For example, a successful Docker Hub pull can hide a blocked mirror.',
+        )}</p>
+        <p>{t('Pro společnou závislost upravte', 'For a shared dependency, edit')} <a href={source('.github/workflows/_service-ci-push-lane.yml')}>{t('pravidla Gradlu', 'the Gradle policy')}</a>.
+          {' '}{t('Cíl potřebný jen pro jeden nástroj přidejte do', 'For a tool-specific destination, update')} <a href={source('.github/scripts/generate-service-ci-jobs.py')}><code>TOOL_ENDPOINTS</code></a>.
+          {' '}{t('Povolte jen ověřený název hostitele a port. Spusťte generátor a zopakujte dotčený job na nové revizi.', 'Allow only the verified hostname and port. Run the generator and repeat the affected job on the new revision.')}</p>
+        <code>python3 .github/scripts/generate-service-ci-jobs.py</code>
+      </details>
+      <details className={styles.details}>
+        <summary>{t('Jak ověřit vzdálenou cache Gradlu', 'How to verify the Gradle remote cache')}</summary>
+        <p>{t('Proměnná', 'The variable')} <code>GRADLE_CACHE_HOST</code> {t('musí obsahovat jen jméno hostitele z', 'must contain just the hostname from')} <code>GRADLE_CACHE_URL</code>.
+          {' '}{t('Bez něj hostovaný build vzdálenou cache vynechá. V kroku Remote build cache ověřte nastavení a v logu Gradlu hledejte', 'Without it, the hosted build skips the remote cache. Check the Remote build cache step and search the Gradle log for')} <code>FROM-CACHE</code>.
+          {' '}{t('Výsledek může pocházet i z lokální cache. Přístup ke vzdálené cache ověřte v síťovém logu runneru.', 'A hit can also come from the local cache. Confirm remote access in the runner network log.')}</p>
+      </details>
+      <details className={styles.details}>
+        <summary>{t('Jak ověřit doručení coverage do Codecovu', 'How to verify coverage delivery to Codecov')}</summary>
+        <p>{t('U úspěšného buildu s reportem Kover otevřete samostatný job', 'For a successful build with a Kover report, open the separate job')} <a href={source('.github/workflows/_service-ci-codecov.yml')}>Codecov</a>.
+          {' '}{t('V logu hledejte', 'Look for')} <code>Upload queued for processing complete</code>.
+          {' '}{t('Pokud job chybí, zkontrolujte, zda artefakt quality-evidence z téhož pokusu obsahuje report.xml. Souhrnný modul bez testů vlastní report nevytvoří.', 'If the job is missing, check the quality-evidence artifact from the same attempt for report.xml. An umbrella module without tests produces no report of its own.')}</p>
+      </details>
+    </section>
+
     <section className={styles.section} aria-labelledby="ci-dispatch"><h2 id="ci-dispatch">{t('Kdo sestavuje a odbavuje vlak?', 'Who builds and settles a train?')}</h2>
       <ol className={styles.deliveryPath}>
         <li><GitPullRequest size={22} aria-hidden="true" /><h3>{t('1. Připravit cestující', '1. Prepare passengers')}</h3><p>{t('Otevřený PR nesmí být koncept, musí mít povolené auto-merge, vlastní zelené kontroly a splňovat pravidla přijetí.', 'An open PR must not be a draft, must have auto-merge enabled, pass its own checks and meet admission rules.')}</p></li>
