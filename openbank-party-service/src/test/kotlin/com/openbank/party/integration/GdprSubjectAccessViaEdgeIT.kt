@@ -104,6 +104,7 @@ class GdprSubjectAccessViaEdgeIT {
             get("/api/v1/parties/$subjectId/gdpr-export")
         } Then {
             statusCode(200)
+            header("Cache-Control", "no-store")
         }
     }
 
@@ -123,6 +124,7 @@ class GdprSubjectAccessViaEdgeIT {
             get("/api/v1/parties/$subjectId/gdpr-portability-export")
         } Then {
             statusCode(200)
+            header("Cache-Control", "no-store")
         }
     }
 

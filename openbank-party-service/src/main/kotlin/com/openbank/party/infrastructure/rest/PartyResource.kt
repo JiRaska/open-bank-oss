@@ -431,7 +431,7 @@ class PartyResource {
             gdprArticle = "15",
             channel = channelOf(isSelf, viaEdge),
         )
-        return Response.ok(export.toResponse()).build()
+        return Response.ok(export.toResponse()).header("Cache-Control", "no-store").build()
     }
 
     // Same @Authenticated three-shape access as exportPartyGdpr (ADR-0204 D5): ROLE_ADMIN,
@@ -463,7 +463,7 @@ class PartyResource {
             gdprArticle = "20",
             channel = channelOf(isSelf, viaEdge),
         )
-        return Response.ok(export.toResponse()).build()
+        return Response.ok(export.toResponse()).header("Cache-Control", "no-store").build()
     }
 
     /**

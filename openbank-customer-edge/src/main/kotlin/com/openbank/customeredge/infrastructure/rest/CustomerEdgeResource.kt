@@ -1435,10 +1435,11 @@ class CustomerEdgeResource(
     @Blocking
     fun gdprExport(): Response {
         val customer = customer()
-        return upstream.get(
+        val response = upstream.get(
             "$partyServiceUrl/api/v1/parties/${customer.partyId}/gdpr-export",
             customer.partyId.toString(),
         )
+        return Response.fromResponse(response).header("Cache-Control", "no-store").build()
     }
 
     /**
@@ -1453,10 +1454,11 @@ class CustomerEdgeResource(
     @Blocking
     fun portabilityExport(): Response {
         val customer = customer()
-        return upstream.get(
+        val response = upstream.get(
             "$partyServiceUrl/api/v1/parties/${customer.partyId}/gdpr-portability-export",
             customer.partyId.toString(),
         )
+        return Response.fromResponse(response).header("Cache-Control", "no-store").build()
     }
 
     /** The third-party / agent data-access consents granted by the caller. */
