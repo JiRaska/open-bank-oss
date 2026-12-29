@@ -221,6 +221,52 @@ def caller_block(modules, lanes=tuple(LANES)):
             else:
                 rows += ['    secrets:',
                          '      PACT_BROKER_PASSWORD: ' + expression("(github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && secrets.PACT_BROKER_PASSWORD || ''"), '']
+        # One dynamic matrix per lane. Static upload callers for every service would
+        # exceed the workflow startup ceiling. Only consume platform verdicts, never
+        # serialize the build outputs or inherit the cache writer environment.
+        builds = [job_id(module, lane) for module in modules]
+        plan = f'coverage_plan_{lane}'
+        rows += [
+            f'  {plan}:',
+            '    needs: [' + ', '.join(builds) + ']',
+            "    if: ${{ !cancelled() && contains(needs.*.result, 'success') }}",
+            '    runs-on: ubuntu-latest',
+            '    permissions:',
+            '      actions: read',
+            '    outputs:',
+            '      services: ${{ steps.select.outputs.services }}',
+            '    steps:',
+            '      - id: select',
+            '        env:',
+            '          GH_TOKEN: ${{ github.token }}',
+        ]
+        rows += ['          RESULT_' + module.replace('-', '_') + ': ' + expression(f'needs.{build}.result')
+                 for module, build in zip(modules, builds, strict=True)]
+        rows += [
+            '        run: |',
+            '          set -euo pipefail',
+            '          # A successful umbrella build can have no test artifacts. Match only this attempt.',
+            '          services=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" |',
+            '''            jq -cs '[.[].artifacts[] | select(.expired == false) | .name] as $names |''',
+            '              env | to_entries | map(',
+            '                select(.key | startswith("RESULT_")) | select(.value == "success") |',
+            '                .key | ltrimstr("RESULT_") | gsub("_"; "-") |',
+            '''                select(. as $s | $names | index("quality-evidence-" + $s + "-a" + env.GITHUB_RUN_ATTEMPT)))')''',
+            '          echo "services=$services" >> "$GITHUB_OUTPUT"',
+            '',
+            f'  codecov_{lane}:',
+            f'    needs: [{plan}]',
+            # An implicit success() propagates skipped lane predecessors to the upload.
+            '    if: ' + expression(f"!cancelled() && needs.{plan}.result == 'success' && needs.{plan}.outputs.services != '[]'"),
+            '    strategy:',
+            '      fail-fast: false',
+            '      max-parallel: 8',
+            '      matrix:',
+            '        service: ' + expression(f'fromJSON(needs.{plan}.outputs.services)'),
+            '    permissions:', '      contents: read', '      actions: read',
+            '    uses: ./.github/workflows/_service-ci-codecov.yml',
+            '    with:', '      service: ${{ matrix.service }}', '',
+        ]
         if lane == 'other':
             for module in modules:
                 source = job_id(module, lane)
@@ -318,7 +364,7 @@ def run_job_count(text, root):
     """Jobs one run expands to at startup: each top-level job, or every job of the reusable it calls."""
     import yaml
     loader = getattr(yaml, 'CSafeLoader', yaml.SafeLoader)
-    # Parse each called reusable workflow ONCE: ~180 callers share two callees, and re-parsing per
+    # Parse each called reusable workflow ONCE: ~180 callers share a few callees, and re-parsing per
     # caller put the gate at 71.9s on a CI runner (#18205 follow-up).
     callee_jobs = {}
     total = 0
@@ -326,7 +372,9 @@ def run_job_count(text, root):
         uses = job.get('uses', '')
         if uses.startswith('./'):
             if uses not in callee_jobs:
-                callee_jobs[uses] = len(yaml.load((root / uses[2:]).read_text(), Loader=loader)['jobs'])
+                # Count the pending projection even in a fresh checkout before writing it.
+                source = (root / uses[2:]).read_text()
+                callee_jobs[uses] = len(yaml.load(source, Loader=loader)['jobs'])
             total += callee_jobs[uses]
         else:
             total += 1
@@ -429,7 +477,41 @@ def self_test():
     assert '\n  pull_request:\n' in pr and '\n  pull_request:' not in other
     import yaml
     # Draft hold: first step of `changes`, opt-in, train carriers exempt, and it must FAIL the job.
+    # The evals can pass on a PR even when their main-only publisher is blocked.
+    publisher = (ROOT / '.github/scripts/ai-eval-evidence.py').read_text()
+    assert f'HTTPSConnection("{EVAL_HOST}"' in publisher
+    for workflow, targets in GRADLE_JOBS.items():
+        jobs = yaml.safe_load((ROOT / WORKFLOW.parent / (workflow + '.yml')).read_text())['jobs']
+        for target in targets:
+            steps = jobs[target]['steps']
+            publish = [step for step in steps if 'ai-eval-evidence.py' in step.get('run', '')
+                       and '--publish' in step['run']]
+            endpoints = steps[0]['with']['allowed-endpoints']
+            assert (EVAL_HOST in endpoints) == bool(publish), (workflow, target)
+            for step in publish:
+                assert EVAL_SCOPE in step['if'] and EVAL_METRICS in endpoints
     assert PR_TRIGGER + '\n' in pr
+    for branch, lane in [('pr', pr), ('other', other)]:
+        jobs = yaml.safe_load(lane)['jobs']
+        builds = [job_id(module, branch) for module in real]
+        assert all(jobs[key]['uses'] == './' + CALLEES[branch] for key in builds)
+        plan = jobs['coverage_plan_' + branch]
+        assert plan['needs'] == builds
+        assert plan['permissions'] == {'actions': 'read'}
+        assert plan['steps'][0]['env'] == {'GH_TOKEN': expression('github.token'), **{
+            'RESULT_' + module.replace('-', '_'): expression(f'needs.{key}.result')
+            for module, key in zip(real, builds, strict=True)}}
+        upload = jobs['codecov_' + branch]
+        assert upload['needs'] == ['coverage_plan_' + branch] and 'secrets' not in upload
+        assert '!cancelled()' in upload['if'] and ".result == 'success'" in upload['if']
+        assert upload['with']['service'] == expression('matrix.service')
+    build = yaml.safe_load(pr_callee_source(ROOT))['jobs']['build']
+    assert build['steps'][0]['with']['egress-policy'] == 'block'
+    cache = next(step for step in build['steps'] if step.get('name') == 'Remote build cache')
+    assert 'vars.GRADLE_CACHE_HOST' in cache['env']['U']
+    evidence = next(step for step in build['steps']
+                    if step.get('uses') == './.github/actions/service-ci-coverage-evidence')
+    assert evidence['with'] == {'defer-codecov': 'true'}
     hold = yaml.safe_load(pr)['jobs']['changes']['steps'][0]
     assert hold['name'] == 'Hold service builds while this PR is a draft', hold['name']
     for part in ("github.event.pull_request.draft", "vars.SERVICE_CI_DRAFT_BUILDS == 'off'",
@@ -469,13 +551,103 @@ def self_test():
     return 0
 
 
+# Harden-Runner must run before checkout. A local composite would start too late.
+# Project the canonical build step into standalone jobs, including the metadata
+# job in the PR projection. Tool-specific hosts never enter the Gradle baseline.
+# The pinned prewarm inventory uses ECR Public, whose blobs redirect to one
+# CloudFront distribution. Keep the exact hostname in the canonical policy.
+GRADLE_JOBS = {
+    'api-fuzz-authenticated': ['fuzz-authenticated'],
+    'dependabot-verification-metadata': ['regenerate'],
+    'dependency-submission': ['submit'],
+    'evals-copilot-proposal': ['copilot-proposal-pack'],
+    'evals-fraud-review': ['fraud-review-pack'],
+    'fleet-lint': ['fleet-lint'],
+    'identifier-differential': ['differential'],
+    'libs-bench': ['jmh'],
+    'libs-quality': ['compatibility'],
+    'mcp-conformance': ['conformance'],
+    'onnx-serving-smoke': ['smoke'],
+    'pact-drift-check': ['gradle-pacts'],
+    'pension-accounting-e2e': ['e2e'],
+    'perf-gate': ['perf', 'security-abuse'],
+    'pitest': ['pitest', 'pitest-authz', 'pitest-libs'],
+    'reproducible-build': ['rebuild-compare'],
+    'security': ['codeql', 'sbom-per-service'],
+    'services-ci': ['verification-metadata'],
+    'swift-boot-it-probe': ['probe'],
+    'transaction-worker-compatibility': ['pact-handoff'],
+    'verification-metadata-drift': ['sweep'],
+}
+PYPI = 'pypi.org:443 files.pythonhosted.org:443'
+# ai-eval-evidence.py --publish runs only on main outside PRs. Keep its
+# HTTPS destination out of PR builds and the fleet-wide Gradle policy.
+EVAL_HOST = 'ci-metrics.open-bank.tech'
+EVAL_SCOPE = "github.ref == 'refs/heads/main' && github.event_name != 'pull_request'"
+EVAL_METRICS = expression(f"{EVAL_SCOPE} && '{EVAL_HOST}:443' || ''")
+TOOL_ENDPOINTS = {
+    'onnx-serving-smoke': 'snapshot.debian.org:443 gcr.io:443',
+    'api-fuzz-authenticated': PYPI,
+    'evals-copilot-proposal': EVAL_METRICS,
+    'evals-fraud-review': EVAL_METRICS,
+    'identifier-differential': PYPI,
+    'mcp-conformance': PYPI + ' registry.npmjs.org:443',
+    'pension-accounting-e2e': 'openpolicyagent.org:443',
+    'perf-gate': 'ghcr.io:443',
+}
+
+
+def gradle_step(policy, workflow):
+    import copy
+
+    step = copy.deepcopy(policy)
+    extra = TOOL_ENDPOINTS.get(workflow, '')
+    if extra:
+        step['with']['allowed-endpoints'] += ' ' + extra
+    return step
+
+
+def gradle_policies(root, check):
+    import textwrap
+
+    import yaml
+
+    policy = yaml.safe_load((root / CANONICAL_CALLEE).read_text())['jobs']['build']['steps'][0]
+    if (not policy.get('uses', '').startswith('step-security/harden-runner@')
+            or policy.get('if') != "runner.environment == 'github-hosted'"
+            or policy['with']['egress-policy'] != 'block'
+            or 'vars.GRADLE_CACHE_HOST' not in policy['with']['allowed-endpoints']):
+        raise ValueError('canonical hosted Gradle block policy missing')
+    for workflow, targets in GRADLE_JOBS.items():
+        path = root / WORKFLOW.parent / (workflow + '.yml')
+        source = path.read_text()
+        jobs = yaml.safe_load(source)['jobs']
+        for key in targets:
+            steps = jobs[key]['steps']
+            if steps[0].get('name') != policy['name']:
+                raise ValueError(f'{path}:{key}: Gradle policy must be first')
+            expected = gradle_step(policy, workflow)
+            if steps[0] == expected:
+                continue
+            if check:
+                raise ValueError(f'{path}:{key}: regenerate Gradle policy')
+            start = source.index('    steps:\n', source.index('\n  ' + key + ':\n')) + len('    steps:\n')
+            end = source.index('\n      - ', start) + 1
+            snippet = textwrap.indent(yaml.safe_dump([expected], sort_keys=False, width=110), '      ')
+            source = source[:start] + snippet + source[end:]
+        if not check and source != path.read_text():
+            path.write_text(source)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true')
     parser.add_argument('--self-test', action='store_true')
     args = parser.parse_args()
     if args.self_test:
+        gradle_policies(ROOT, True)
         return self_test()
+    gradle_policies(ROOT, args.check)
     modules = inventory(ROOT)
     validate_callee(ROOT, check_projection=args.check)
     path = ROOT / WORKFLOW
@@ -491,13 +663,15 @@ def main():
     check_startable({str(WORKFLOWS['other']): expected, str(WORKFLOWS['pr']): expected_lane}, ROOT)
     if args.check:
         current_lane = lane_path.read_text() if lane_path.exists() else ''
-        if expected != source or pr_path.read_text() != expected_pr or current_lane != expected_lane:
+        if (expected != source or pr_path.read_text() != expected_pr
+                or current_lane != expected_lane):
             print('Services CI caller graph drift; run python3 .github/scripts/generate-service-ci-jobs.py')
             return 1
     else:
         path.write_text(expected)
         lane_path.write_text(expected_lane)
         pr_path.write_text(expected_pr)
+        (ROOT / CALLEES['other']).write_text(expected_pr)
     return 0
 
 

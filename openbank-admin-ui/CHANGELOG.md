@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.15.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.14.0...admin-ui-v6.15.0) (2026-12-28)
+
+
+### Features
+
+* **infra:** expand sandbox posture evidence ([#20776](https://github.com/JiRaska/open-bank-oss/issues/20776)) ([cd77029](https://github.com/JiRaska/open-bank-oss/commit/cd770296bc56edb5cbf5afec1709ca210e8c0e1f))
+
 ## [6.14.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v6.13.0...admin-ui-v6.14.0) (2026-12-28)
 
 
