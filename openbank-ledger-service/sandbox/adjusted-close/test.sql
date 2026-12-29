@@ -32,10 +32,19 @@ INSERT INTO ledger_close_participation(id,business_date,participant,outcome,repo
 SELECT gen_random_uuid(),business_date,'interest','RAN','worker',now()-interval '2 days',
        ARRAY['daily'],encode(digest(business_date::text,'sha256'),'hex') FROM ledger_accounting_day;
 
+-- A separate assigned posting is part of the watermark even in a mixed test bank.
+INSERT INTO journal_entries(id,transaction_id,entry_date,value_date,status,created_by,synthetic)
+SELECT gen_random_uuid(),gen_random_uuid(),:'start_day'::date,:'start_day'::date,'POSTED',
+       gen_random_uuid(),current_database()<>'openbank_ledger' RETURNING id AS background \gset
+INSERT INTO journal_lines(journal_id,gl_account_id,side,amount,currency_code,base_amount,base_currency,sequence,sub_account_id)
+SELECT :'background'::uuid,g.id,v.side,1,'CZK',1,'CZK',v.pos,v.customer
+FROM (VALUES ('1200','D',1,NULL::uuid),('2100','C',2,gen_random_uuid())) v(code,side,pos,customer)
+JOIN gl_accounts g ON g.code=v.code;
+
 -- Generate the population watermark independently, in limb order.
 INSERT INTO ledger_tieout_runs(id,as_of,run_at,status,accounts_checked,breaks,errors,started_at,journal_count,journal_fingerprint)
 SELECT gen_random_uuid(),business_date,now()-interval '1 hour',
-       CASE WHEN n=20 THEN 'OK' ELSE 'BREAK' END,4,CASE WHEN n=20 THEN 0 ELSE 1 END,0,
+       CASE WHEN n=21 THEN 'OK' ELSE 'BREAK' END,4,CASE WHEN n=21 THEN 0 ELSE 1 END,0,
        now()-interval '2 hours',n,encode(digest(n::text||':'||limbs,'sha256'),'hex')
 FROM ledger_accounting_day
 CROSS JOIN LATERAL (
@@ -51,7 +60,7 @@ CREATE FUNCTION pg_temp.try_close(d date) RETURNS boolean LANGUAGE plpgsql AS $$
 BEGIN
     UPDATE ledger_accounting_day SET status='ADJUSTED',last_transition_by='operator',version=version+1
     WHERE business_date=d AND status='CUTOFF';
-    IF NOT FOUND OR NOT sandbox_close.accept_day(d,'{"interest":"worker"}','{"interest":["daily"]}') THEN
+    IF NOT FOUND OR NOT sandbox_close.accept_day(d,'{"interest":"worker"}','{"interest":["daily","monthly"]}') THEN
         RAISE EXCEPTION 'blocked' USING ERRCODE='P0002';
     END IF;
     RETURN true;
@@ -64,6 +73,27 @@ END $$;
 
 SELECT pg_temp.verify(NOT pg_temp.try_close(:'start_day'::date),'no review');
 SELECT pg_temp.verify(sandbox_close.proof((:'start_day'::date+1)) IS NULL,'oldest first');
+\if :shared
+BEGIN;
+COMMENT ON ROLE sandbox_close_registration IS NULL;
+SELECT pg_temp.verify(sandbox_close.proof(:'start_day'::date) IS NULL,'registration revoked');
+ROLLBACK;
+\endif
+BEGIN;
+UPDATE ledger_close_participation SET outcome='REFUSED',reason='missing due run';
+SELECT pg_temp.verify(sandbox_close.proof(:'start_day'::date) IS NULL,'refused participant');
+ROLLBACK;
+BEGIN;
+UPDATE ledger_close_participation SET participant='billing',outcome='SKIPPED',
+    exercised_jobs='{}',reason='billing cycle sweep is switched off';
+SELECT pg_temp.verify(sandbox_close.proof(:'start_day'::date) IS NULL,'disabled worker');
+UPDATE ledger_close_participation SET reason='no billing cycle is scheduled on this day';
+SELECT pg_temp.verify(sandbox_close.proof(:'start_day'::date) IS NOT NULL,'calendar receipt');
+ROLLBACK;
+BEGIN;
+UPDATE ledger_close_participation SET exercised_jobs=ARRAY['unknown'];
+SELECT pg_temp.verify(NOT pg_temp.try_close(:'start_day'::date),'undeclared job');
+ROLLBACK;
 BEGIN;
 UPDATE journal_entries SET synthetic=false WHERE id=(SELECT fix FROM examples WHERE n=1);
 SELECT pg_temp.verify(sandbox_close.proof(:'start_day'::date) IS NULL,'real data');
@@ -127,6 +157,20 @@ SELECT pg_temp.verify(count(*)=12 AND bool_and(
     AND jsonb_array_length(approvals)=2
 ),'twelve daily snapshots') FROM sandbox_close.evidence;
 SELECT pg_temp.verify(count(*)=12,'historical breaks preserved') FROM ledger_tieout_runs WHERE status='BREAK';
-SELECT pg_temp.verify(count(*)=20,'no generated journal') FROM journal_entries;
+SELECT pg_temp.verify(count(*)=21,'no generated journal') FROM journal_entries;
 SELECT pg_temp.verify(count(*)=12,'terminal state') FROM ledger_accounting_day WHERE status='ADJUSTED' AND tied_out_at IS NULL;
 SELECT business_date,proof->>'difference' AS historical,proof->>'residual' AS residual FROM sandbox_close.evidence ORDER BY 1;
+
+DO $$
+BEGIN
+    BEGIN
+        UPDATE sandbox_close.evidence SET proof='{}';
+        RAISE EXCEPTION 'Mutable evidence' USING ERRCODE='23514';
+    EXCEPTION WHEN raise_exception THEN NULL;
+    END;
+    BEGIN
+        DELETE FROM sandbox_close.approval;
+        RAISE EXCEPTION 'Removable approval' USING ERRCODE='23514';
+    EXCEPTION WHEN raise_exception THEN NULL;
+    END;
+END $$;

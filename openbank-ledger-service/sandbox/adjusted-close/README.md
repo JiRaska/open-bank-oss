@@ -9,8 +9,23 @@ ADJUSTED before enabling this branch.
 
 ## Installation and trust boundary
 
-Use a disposable, synthetic-only bank database ending in `_sandbox`, with readers
-and writers isolated from every other environment. Stop postings, reserve releases,
+Use either a synthetic-only database ending in `_sandbox` or a separately
+registered shared **test bank**. On a shared instance the cluster administrator
+must independently confirm the test environment against the deployment inventory,
+exclude production data and other tenants, and attest the physical target before
+installation. This opt-in belongs outside the application and fleet migrations.
+The installer needs EXECUTE on pg_catalog.pg_control_system(). The DBA provisions
+a protected NOLOGIN role named `sandbox_close_registration` with no members and
+a comment of the form `sandbox-bank:<system_identifier>:<database_oid>:openbank_ledger`.
+Keep role administration and database ownership outside all service and review
+identities. The signed change record must identify the target and incident dates.
+A physical copy can retain both identifiers. Exclude the registration from any
+restore and keep this feature disabled outside the reviewed environment.
+
+Each proof rechecks registration. Shared test history, including ordinary entries,
+contributes to the raw population, fingerprint and residual. Every source and
+correction still needs its own synthetic flag. Never relabel a journal.
+Remove the registration after use. Stop postings, reserve releases,
 tie-out schedules and other writers for the reviewed batch. Require day-lock
 enforcement. Stay on the standard path in all other deployments.
 
@@ -18,8 +33,7 @@ Have the sandbox DBA inspect and apply [install.sql](install.sql) in one transac
 after the normal Ledger migrations. It expands the sandbox status check and adds
 a deferred evidence guard. The installer must own the day table and have read
 access to the input relations, including the tie-out run lock. Use a dedicated
-non-login owner with trusted schema creation rights. Only that owner can mutate
-evidence. The public schema must exclude untrusted writers. Provision three
+non-login owner with trusted schema creation rights. Approval and evidence rows are append-only. The public schema must exclude untrusted writers. Provision three
 non-login group roles before installation.
 
 * `sandbox_close_accounting` and `sandbox_close_risk` have separate, individually
@@ -42,7 +56,12 @@ non-login group roles before installation.
 2. After cutoff and participant completion rerun the bank tie-out for each day
    and the correction day. Confirm the original single BREAK and forward OK.
    The verifier checks the complete journal population twice. Budget the scan
-   for a small sandbox. Missing job receipts, waivers and skipped work hold the day.
+   for a small sandbox. Every daily participant needs its own timely source receipt.
+   A completed pass can have no work. Only a calendar-based billing skip with
+   no activity qualifies. A disabled worker, refusal, waiver or undeclared job
+   blocks the transition. Verify the billing schedule independently. The monthly
+   readiness rules still require coverage of the configured jobs and exclude
+   adjusted days.
 3. For each day in order, each reviewer queries `SELECT sandbox_close.proof(:day)`
    and retains the returned JSON. Check journal identities, amount, residual,
    participant receipts and the two run records. Submit the exact reviewed JSON

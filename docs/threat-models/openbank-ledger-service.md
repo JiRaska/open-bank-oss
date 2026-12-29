@@ -1346,3 +1346,12 @@ installer only under the isolated-owner and schema restrictions in the
 [operator guide](../../openbank-ledger-service/sandbox/adjusted-close/README.md).
 Coverage includes AccountingDayTest, AccountingDayParticipationTransitionTest
 and the disposable PostgreSQL suite in sandbox/adjusted-close.
+
+On shared test banks, a cluster administrator independently attests the database
+OID, name and cluster system identifier. The registration is checked in each proof.
+Restoring a physical copy requires removal of its inherited registration before use.
+The full journal population contributes to both watermarks. Source and correction
+must each be synthetic. Unassigned control lines from any origin block reconciliation
+unless fully matched. Review and decision records reject updates, deletes and
+truncation. Daily participation retains the job subset for later monthly examination.
+Disabled sweeps and missing source receipts block the adjusted path.

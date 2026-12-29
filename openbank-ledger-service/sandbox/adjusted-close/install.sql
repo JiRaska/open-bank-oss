@@ -1,12 +1,31 @@
 -- SPDX-License-Identifier: Apache-2.0
--- Opt-in, isolated synthetic BANK database only. Never package as a fleet migration.
+-- Opt-in, registered sandbox BANK database only. Never package as a fleet migration.
 BEGIN;
 SET LOCAL search_path = pg_catalog, public, pg_temp;
+CREATE SCHEMA sandbox_close;
+REVOKE ALL ON SCHEMA sandbox_close FROM PUBLIC;
+
+-- A shared test cluster needs a separate cluster administrator's registration.
+-- Read the actual server identity, never a caller-controlled session parameter.
+CREATE FUNCTION sandbox_close.environment() RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+    SELECT CASE
+        WHEN EXISTS (SELECT FROM ledger_book_identity) THEN NULL
+        WHEN current_database() ~ '_sandbox$' AND NOT EXISTS (SELECT FROM journal_entries WHERE NOT synthetic)
+            THEN 'isolated'
+        WHEN current_database()='openbank_ledger' THEN (
+            SELECT shobj_description(r.oid,'pg_authid') FROM pg_roles r
+            WHERE r.rolname='sandbox_close_registration' AND NOT r.rolcanlogin AND NOT r.rolsuper
+              AND shobj_description(r.oid,'pg_authid') =
+                  format('sandbox-bank:%s:%s:%s',(pg_control_system()).system_identifier,
+                         (SELECT oid FROM pg_database WHERE datname=current_database()),current_database())
+        )
+    END
+$$;
 DO $$
 BEGIN
-    IF current_database() !~ '_sandbox$' OR EXISTS (SELECT FROM ledger_book_identity)
-       OR EXISTS (SELECT FROM journal_entries WHERE NOT synthetic) THEN
-        RAISE EXCEPTION 'A dedicated synthetic sandbox bank is required';
+    IF sandbox_close.environment() IS NULL THEN
+        RAISE EXCEPTION 'A registered sandbox bank is required';
     END IF;
 END $$;
 
@@ -17,8 +36,6 @@ BEGIN
         RAISE EXCEPTION 'public schema must be trusted';
     END IF;
 END $$;
-CREATE SCHEMA sandbox_close;
-REVOKE ALL ON SCHEMA sandbox_close FROM PUBLIC;
 ALTER TABLE ledger_accounting_day DROP CONSTRAINT chk_accounting_day_status,
     ADD CONSTRAINT chk_accounting_day_status CHECK (status IN ('OPEN','CUTOFF','TIED_OUT','LOCKED','ADJUSTED'));
 
@@ -94,6 +111,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
     )
     SELECT jsonb_build_object('verdict','RECONCILED_WITH_ADJUSTMENT','day',d,'cutoff',a.cutoff_at,
         'raw',to_jsonb(t),'forward',to_jsonb(ok),'links',c.links,'difference',delta.historical,'residual',delta.historical-c.total,
+        'environment',sandbox_close.environment(),
         'reports',(SELECT jsonb_agg(to_jsonb(r) ORDER BY participant) FROM reports r))
     FROM ledger_accounting_day a CROSS JOIN coverage c
     CROSS JOIN LATERAL sandbox_close.qualified(d) t
@@ -104,14 +122,20 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
     ) delta
     WHERE a.business_date=d AND a.status IN ('CUTOFF','ADJUSTED')
       AND t.status='BREAK' AND t.breaks=1 AND ok.status='OK' AND ok.breaks=0
-      AND NOT EXISTS (SELECT FROM journal_entries WHERE NOT synthetic)
+      AND sandbox_close.environment() IS NOT NULL
       AND NOT EXISTS (SELECT FROM journal_entries j JOIN ledger_idempotency i ON j.id=i.journal_id
                       WHERE i.idempotency_key LIKE 'factoring:reserve_release:%')
       AND NOT EXISTS (SELECT FROM journal_entries j JOIN journal_lines l ON j.id=l.journal_id
                       JOIN gl_accounts g ON l.gl_account_id=g.id WHERE g.code='2210' AND l.side='D')
       AND NOT EXISTS (SELECT FROM ledger_accounting_day WHERE business_date<d AND status IN ('OPEN','CUTOFF'))
       AND NOT EXISTS (SELECT FROM ledger_close_evidence WHERE business_date=d)
-      AND NOT EXISTS (SELECT FROM reports WHERE outcome<>'RAN' OR late OR source_run_id IS NULL)
+      AND NOT EXISTS (
+          SELECT FROM reports WHERE late OR source_run_id IS NULL OR (
+              outcome='RAN' OR (participant='billing' AND outcome='SKIPPED'
+                  AND reason='no billing cycle is scheduled on this day'
+                  AND journals_posted=0 AND items_processed=0 AND cardinality(exercised_jobs)=0)
+          ) IS NOT TRUE
+      )
       AND EXISTS (SELECT FROM reports)
       AND (SELECT count(*) FROM sandbox_close.unassigned WHERE entry_date<=d)=jsonb_array_length(c.links)
       AND delta.historical=c.total
@@ -158,7 +182,7 @@ DECLARE
     actor text;
 BEGIN
     -- The caller holds the participant and journal fences in the versioned day/outbox transaction.
-    IF current_database() !~ '_sandbox$' OR EXISTS (SELECT FROM ledger_book_identity) THEN
+    IF sandbox_close.environment() IS NULL THEN
         RETURN false;
     END IF;
     SELECT last_transition_by INTO actor FROM ledger_accounting_day WHERE business_date=d AND status='ADJUSTED';
@@ -174,7 +198,9 @@ BEGIN
        OR EXISTS (
            SELECT FROM jsonb_array_elements(snapshot->'reports') r
            WHERE (principals->>(r->>'participant') = r->>'reported_by'
-               AND r->'exercised_jobs' @> (jobs->(r->>'participant'))) IS NOT TRUE
+               -- A job is exercised across the month. Daily evidence must be authentic and
+               -- may only claim declared jobs. Empty days cannot earn monthly coverage.
+               AND coalesce(jobs->(r->>'participant'),'[]'::jsonb) @> (r->'exercised_jobs')) IS NOT TRUE
        ) THEN
         RETURN false;
     END IF;
@@ -200,6 +226,14 @@ BEGIN
 END $$;
 CREATE CONSTRAINT TRIGGER sandbox_close_guard AFTER INSERT OR UPDATE ON ledger_accounting_day
     DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION sandbox_close.require_evidence();
+CREATE FUNCTION sandbox_close.reject_edit() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'Adjusted close records are append only';
+END $$;
+CREATE TRIGGER immutable_approval BEFORE UPDATE OR DELETE OR TRUNCATE ON sandbox_close.approval
+    FOR EACH STATEMENT EXECUTE FUNCTION sandbox_close.reject_edit();
+CREATE TRIGGER immutable_evidence BEFORE UPDATE OR DELETE OR TRUNCATE ON sandbox_close.evidence
+    FOR EACH STATEMENT EXECUTE FUNCTION sandbox_close.reject_edit();
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA sandbox_close FROM PUBLIC;
 GRANT USAGE ON SCHEMA sandbox_close TO sandbox_close_accounting,sandbox_close_risk,sandbox_close_ledger;
 GRANT EXECUTE ON FUNCTION sandbox_close.proof(date), sandbox_close.review(date,text,jsonb)
