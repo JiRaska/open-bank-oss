@@ -40,7 +40,7 @@ def prepare(directory, approved_origins, *, device_only=False):
         ledger.touch(mode=0o600, exist_ok=False)
         db = sqlite3.connect(ledger)
         try:
-            initialize(db)
+            initialize(db, device_only=device_only)
             with db:
                 db.execute("BEGIN IMMEDIATE")
                 if not device_only:

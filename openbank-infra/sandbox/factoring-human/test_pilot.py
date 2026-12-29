@@ -346,6 +346,70 @@ class IsolatedPilot(unittest.TestCase):
         bank.authorize.return_value = False
         self.assertEqual(get("status", **device)[0], "403")
 
+    def test_device_database_cannot_be_reopened_for_company_onboarding(self):
+        from pilot import initialize, stage_company
+
+        self.personal_only()
+        with self.assertRaises(ValueError):
+            Enrollment(self.config, self.iam, self.db)
+        with self.assertRaises(ValueError):
+            initialize(self.db, device_only=False)
+        with self.assertRaises(ValueError), self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            stage_company(self.db)
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM model_company").fetchone(), (0,)
+        )
+        original = Enrollment(self.config | {"deviceOnly": True}, self.iam, self.db)
+        self.assertTrue(original.device_only)
+        self.assertEqual(
+            self.db.execute("SELECT COUNT(*) FROM invitations").fetchone(), (1,)
+        )
+        self.client.request.assert_not_called()
+
+    def test_bank_age_measures_72_elapsed_hours_across_both_dst_transitions(self):
+        from zoneinfo import ZoneInfo
+
+        self.personal_only()
+        self.enroll()
+        zone = ZoneInfo("Europe/Prague")
+        for date in (
+            datetime(2026, 3, 28, 12, tzinfo=zone),
+            datetime(2026, 10, 24, 12, tzinfo=zone),
+        ):
+            with self.subTest(month=date.month):
+                registration = {
+                    "partyId": self.person,
+                    "enrolledAt": date,
+                    "revokedAt": None,
+                    "deviceSha256": "a" * 64,
+                }
+                start = date.astimezone(timezone.utc)
+                end = start + timedelta(hours=72)
+                for delta in (-1, 0, 1):
+                    now = (end + timedelta(seconds=delta)).astimezone(zone)
+                    result = pilot_status(
+                        self.db,
+                        self.subject,
+                        self.person,
+                        "a" * 64,
+                        now,
+                        [registration],
+                        Mock(),
+                    )
+                    self.assertEqual(
+                        result["deviceRegisteredAt"],
+                        start.isoformat().replace("+00:00", "Z"),
+                    )
+                    self.assertEqual(
+                        result["eligibleAt"], end.isoformat().replace("+00:00", "Z")
+                    )
+                    self.assertEqual(
+                        result["serverTime"],
+                        now.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+                    )
+                    self.assertFalse(result["signingReady"])
+
     def test_device_package_starts_with_no_identity_or_company(self):
         import tempfile
         from pathlib import Path

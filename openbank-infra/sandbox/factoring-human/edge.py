@@ -5,7 +5,7 @@ import json
 from datetime import datetime, timezone
 
 from permissions import permissions
-from pilot import EDGE, IOS, REALM, canonical_id, origin
+from pilot import EDGE, IOS, REALM, canonical_id, origin, require_installation_mode
 from status import pilot_status
 
 ROOT = "/customer/v1/pilot/"
@@ -34,6 +34,7 @@ class PilotEdge:
         self.device_only = config.get("deviceOnly", False)
         if type(self.device_only) is not bool:
             raise ValueError("invalid pilot mode")
+        require_installation_mode(db, self.device_only)
         self.db = db
         self.oidc = oidc
         self.bank = bank

@@ -2,7 +2,7 @@
 """Read model for the dedicated edge. All arguments except the hash come from bank authorities."""
 
 import re
-from datetime import timedelta
+from datetime import timedelta, timezone
 
 from pilot import canonical_id
 
@@ -30,10 +30,14 @@ def pilot_status(db, subject, party, fingerprint, now, registrations, decisions)
         and d["revokedAt"] is None
         and d["deviceSha256"] == fingerprint
     ]
-    if len(matches) != 1 or not now.tzinfo:
+    if len(matches) != 1 or now.utcoffset() is None:
         raise PermissionError("unavailable")
     registered = matches[0]["enrolledAt"]
-    if not registered.tzinfo or registered > now:
+    if registered.utcoffset() is None:
+        raise PermissionError("missing bank timezone")
+    now = now.astimezone(timezone.utc)
+    registered = registered.astimezone(timezone.utc)
+    if registered > now:
         raise PermissionError("invalid registration")
     eligible = registered + MIN_AGE
     ready = state == "VERIFIED" and decisions.company_active(company) is True

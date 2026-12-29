@@ -170,15 +170,42 @@ def canonical_id(raw):
     return raw
 
 
-def initialize(db):
-    if db.in_transaction or db.isolation_level is None:
+def require_installation_mode(db, device_only):
+    if type(device_only) is not bool or db.execute(
+        "SELECT device_only FROM installation WHERE singleton=1"
+    ).fetchall() != [(int(device_only),)]:
+        raise ValueError("pilot database mode mismatch")
+
+
+def initialize(db, *, device_only=False):
+    if db.in_transaction or db.isolation_level is None or type(device_only) is not bool:
         raise ValueError("dedicated transactional database required")
-    db.executescript("""
-        PRAGMA foreign_keys=ON;
+    db.execute("PRAGMA foreign_keys=ON")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        tables = {
+            r[0]
+            for r in db.execute(
+                "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+            )
+        }
+        if tables:
+            if "installation" not in tables:
+                raise ValueError("fresh pilot database required")
+            require_installation_mode(db, device_only)
+            return
+        db.execute("""CREATE TABLE installation (
+            singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+            device_only INTEGER NOT NULL CHECK(device_only IN (0,1))
+        )""")
+        db.execute("INSERT INTO installation VALUES(1,?)", (int(device_only),))
+        db.execute("""
         CREATE TABLE IF NOT EXISTS model_company (
           id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE,
           state TEXT NOT NULL CHECK(state IN ('PENDING_KYB','VERIFIED','CLOSED'))
         );
+        """)
+        db.execute("""
         CREATE TABLE IF NOT EXISTS invitations (
           person TEXT PRIMARY KEY, company TEXT UNIQUE REFERENCES model_company(id),
           device_only INTEGER NOT NULL CHECK(device_only IN (0,1) AND device_only=(company IS NULL)),
@@ -192,6 +219,7 @@ def initialize(db):
 def stage_company(db):
     if not db.in_transaction:
         raise ValueError("transaction required")
+    require_installation_mode(db, False)
     company = str(uuid.uuid4())
     db.execute(
         "INSERT INTO model_company VALUES (?,?,'PENDING_KYB')",
@@ -223,7 +251,7 @@ class Enrollment:
             raise ValueError("invalid pilot mode")
         self.iam = keycloak
         self.db = db
-        initialize(self.db)
+        initialize(self.db, device_only=self.device_only)
         if (
             self.device_only
             and self.db.execute("SELECT 1 FROM model_company LIMIT 1").fetchone()
