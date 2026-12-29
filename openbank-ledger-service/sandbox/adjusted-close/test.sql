@@ -148,10 +148,11 @@ WHERE business_date=:'start_day' AND participant='interest' \gset
 SELECT id AS lr FROM ledger_close_participation WHERE participant='lending' \gset
 
 CREATE FUNCTION pg_temp.attempt(d date, service text, report uuid, receipt text, expected integer DEFAULT 6,
-                                amount numeric DEFAULT 1.25, pending integer DEFAULT 0) RETURNS boolean
+                                amount numeric DEFAULT 1.25, pending integer DEFAULT 0,
+                                affected integer DEFAULT 2) RETURNS boolean
 LANGUAGE plpgsql AS $$
 BEGIN
-    PERFORM sandbox_close.reconcile(d,service,report,receipt,repeat('a',64),repeat('b',64),expected,6,2,1.25,amount,pending);
+    PERFORM sandbox_close.reconcile(d,service,report,receipt,repeat('a',64),repeat('b',64),expected,6,affected,1.25,amount,pending);
     RETURN true;
 EXCEPTION WHEN raise_exception OR no_data_found OR unique_violation OR insufficient_privilege THEN RETURN false;
 END $$;
@@ -159,7 +160,7 @@ SET SESSION AUTHORIZATION reviewer_a;
 SELECT pg_temp.verify(NOT pg_temp.attempt(:'start_day','interest',:'ir',:'ih'),'reviewer cannot attest');
 RESET SESSION AUTHORIZATION;
 SET SESSION AUTHORIZATION interest_owner;
-SELECT pg_temp.verify(NOT pg_temp.attempt(:'start_day','lending',:'lr',repeat('f',64)),'source isolation');
+SELECT pg_temp.verify(NOT pg_temp.attempt(:'start_day','lending',:'lr',repeat('f',64),affected => 6),'source isolation');
 SELECT pg_temp.verify(NOT pg_temp.attempt(:'start_day','interest',:'ir',repeat('0',64)),'wrong source');
 SELECT pg_temp.verify(NOT pg_temp.attempt(:'start_day','interest',:'ir',:'ih',5),'partial population');
 SELECT pg_temp.verify(NOT pg_temp.attempt(:'start_day','interest',:'ir',:'ih',6,1.250001),'interest difference');
