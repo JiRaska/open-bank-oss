@@ -8,14 +8,24 @@ import com.openbank.libs.gdpr.ErasureItem
 import com.openbank.libs.gdpr.ErasureStep
 import com.openbank.libs.gdpr.PartyDataErasure
 import com.openbank.libs.gdpr.PartyErasureSteps
+import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
+import org.hibernate.reactive.mutiny.Mutiny
 import java.util.UUID
+import java.util.function.Supplier
 
 /** Nothing is deleted: a loan and its application are credit records, and applications without a loan have no period. */
 @ApplicationScoped
-class LendingPartyDataErasure : PartyDataErasure {
+class LendingPartyDataErasure(private val sessions: Mutiny.SessionFactory) : PartyDataErasure {
 
-    override suspend fun erase(partyId: UUID): List<ErasureItem> = STEPS.erase(partyId)
+    // Never change a caller's transaction. Each count must see the same side of a concurrent booking.
+    override suspend fun erase(partyId: UUID): List<ErasureItem> = sessions.openSession().flatMap { session ->
+        // Select Mutiny's asynchronous cleanup overload so close is subscribed on every outcome.
+        session.withTransaction {
+            session.createNativeQuery<Any>("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY").executeUpdate()
+                .flatMap { STEPS.on(session, partyId) }
+        }.eventually(Supplier { session.close() })
+    }.awaitSuspending()
 
     private companion object {
         const val CREDIT =
