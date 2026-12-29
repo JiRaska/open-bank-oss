@@ -76,6 +76,25 @@ class FactoringPostingIntentIT {
     lateinit var journals: JournalRepository
 
     @Test
+    fun `malformed or unsupported operations cannot claim a journal through either route`() {
+        val id = UUID.randomUUID()
+        val invalid = listOf(
+            "factoring:funding",
+            "factoring:funding:",
+            "factoring:funding: ",
+            "factoring:funding:$id:extra",
+            "factoring:other:$id",
+            "factoring:collection:$id", // The funding fixture has both directions reversed for collection.
+        )
+        invalid.forEach { key ->
+            assertEquals(422, post(key).statusCode, key)
+            assertEquals(422, post(key, generic = true).statusCode, key)
+            assertEquals(0, intentCount(key))
+            assertEquals(0, journalCount(key))
+        }
+    }
+
+    @Test
     fun `disabled retained payable rejects before reservation then both directions replay exactly once`() {
         val funding = newKey()
         val creditNote = "factoring:credit_note:${UUID.randomUUID()}"
@@ -91,8 +110,10 @@ class FactoringPostingIntentIT {
                 assertEquals(0, journalCount(funding))
                 assertEquals(1, sql.executeUpdate("UPDATE gl_accounts SET is_enabled=true WHERE id='$PAYABLE'"))
                 try {
-                    assertConcurrentReplay(funding)
-                    assertConcurrentReplay(creditNote)
+                    val fundedId = assertConcurrentReplay(funding)
+                    val correctedId = assertConcurrentReplay(creditNote)
+                    assertCustomerEvents(fundedId, 1)
+                    assertCustomerEvents(correctedId, 0)
                     val query = "SELECT count(*) FROM journal_lines " +
                         "WHERE gl_account_id=?::uuid AND sub_account_id IS NULL"
                     assertEquals(1, count("$query AND side='D'", PAYABLE))
@@ -104,7 +125,7 @@ class FactoringPostingIntentIT {
         }
     }
 
-    private fun assertConcurrentReplay(key: String) {
+    private fun assertConcurrentReplay(key: String): String {
         val gate = CyclicBarrier(2)
         val executor = Executors.newFixedThreadPool(2)
         try {
@@ -118,9 +139,16 @@ class FactoringPostingIntentIT {
             assertEquals(1, replies.map { it.jsonPath().getString("id") }.distinct().size)
             assertEquals(1, journalCount(key))
             assertEquals(1, intentCount(key))
+            return replies.first().jsonPath().getString("id")
         } finally {
             executor.shutdownNow()
         }
+    }
+
+    private fun assertCustomerEvents(id: String, expected: Int) {
+        val sql = "SELECT count(*) FROM ledger_outbox WHERE event_type='AccountBookedChanged' " +
+            "AND payload::jsonb->>'journalEntryId' = ?"
+        assertEquals(expected, count(sql, id))
     }
 
     @Test

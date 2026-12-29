@@ -1351,3 +1351,10 @@ checks each new factoring leg against the CZK bank chart before reserving its in
 Only funding can credit liability 2210. Only recourse, credit notes and release can
 debit it. Fee income 4003 is restricted to funding credits. This check binds the
 account classification and direction, while the originating service owns pricing.
+
+The operation and source reference are parsed once before allocating a number on
+both posting routes. An unknown operation, extra field or empty reference cannot
+select a payable direction. An exact historical replay retains its stored facts.
+The retained leg never emits a customer balance event. The isolated posting
+intent test checks funding and credit-note retries against both the GL and the
+customer outbox, including a disabled chart row and a wrong-direction entry.
