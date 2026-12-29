@@ -46,6 +46,7 @@ class JdbcAssignmentRegisterIT {
 
     private val maker = StaffIdentity("operator", UUID.randomUUID().toString(), true)
     private val checker = StaffIdentity("risk", UUID.randomUUID().toString(), true)
+    private val otherMaker = StaffIdentity("second-operator", UUID.randomUUID().toString(), true)
     private val alias = maker.copy(account = "other-desk")
     private lateinit var policy: OpaAssignmentDeskPolicy
     private lateinit var register: JdbcAssignmentRegister
@@ -58,7 +59,12 @@ class JdbcAssignmentRegisterIT {
     @BeforeAll
     fun openPolicy() {
         policy = OpaAssignmentDeskPolicy(
-            mapOf(maker to "ROLE_OPERATOR", checker to "ROLE_CREDIT_RISK", alias to "ROLE_CREDIT_RISK"),
+            mapOf(
+                maker to "ROLE_OPERATOR",
+                otherMaker to "ROLE_OPERATOR",
+                checker to "ROLE_CREDIT_RISK",
+                alias to "ROLE_CREDIT_RISK",
+            ),
         )
     }
 
@@ -174,6 +180,65 @@ class JdbcAssignmentRegisterIT {
         } finally {
             workers.shutdownNow()
         }
+    }
+
+    @Test
+    fun `one checker can approve another makers case but not their own concurrent case under an alias`() {
+        val otherId = UUID.randomUUID()
+        val other = scope.copy(
+            request = UUID.randomUUID(),
+            offer = UUID.randomUUID(),
+            ceremony = UUID.randomUUID(),
+            document = UUID.randomUUID(),
+            authorityRevision = UUID.randomUUID(),
+            agreementBinding = UUID.randomUUID().toString().replace("-", "").repeat(2),
+        )
+        val sibling = AssignmentEvidence(other, evidence.signers, evidence.delegationRevision, evidence.validUntil)
+        val cases = mapOf(scope.ceremony to evidence, other.ceremony to sibling)
+        val barrier = CyclicBarrier(2)
+
+        // Each ACCEPT has read its own pending row and passed the first OPA check before either can finish.
+        fun desk(representation: AssignmentRepresentation) = AssignmentIssuer(
+            LiveAssignmentCase { cases[it] },
+            representation,
+            register,
+            Clock.fixed(now, ZoneOffset.UTC),
+            policy,
+        )
+        val issuer = desk(AssignmentRepresentation { true })
+        runBlocking {
+            issuer.propose(id, scope.ceremony, maker)
+            issuer.propose(otherId, other.ceremony, otherMaker)
+        }
+        val racing = desk(
+            AssignmentRepresentation {
+                barrier.await(10, TimeUnit.SECONDS)
+                true
+            },
+        )
+        val workers = Executors.newFixedThreadPool(2)
+        try {
+            val own = workers.submit {
+                assertThrows(MakerCheckerViolation::class.java) {
+                    runBlocking { racing.decide(id, AssignmentVote.ACCEPT, alias) }
+                }
+            }
+            val independent = workers.submit<AssignmentDecision> {
+                runBlocking { racing.decide(otherId, AssignmentVote.ACCEPT, alias) }
+            }
+            own.get(30, TimeUnit.SECONDS)
+            assertEquals(otherId.toString(), independent.get(30, TimeUnit.SECONDS).review.id)
+        } finally {
+            workers.shutdownNow()
+        }
+        assertEquals(ProposalState.PROPOSED, register.pending(id)?.review?.state)
+        assertNull(register.executed(scope.ceremony))
+        assertNull(register.pending(otherId))
+        val approved = checkNotNull(register.executed(other.ceremony)).review
+        assertEquals(otherId.toString(), approved.id)
+        assertEquals(otherMaker.personId, approved.proposerPersonId)
+        assertEquals(alias.personId, approved.decidedByPersonId)
+        assertTrue(sibling.sameAs(approved.action))
     }
 
     @Test
