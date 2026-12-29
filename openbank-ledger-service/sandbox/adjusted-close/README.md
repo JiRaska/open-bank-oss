@@ -83,7 +83,7 @@ non-login group roles before installation.
    The versioned day update, evidence and outbox share one
    transaction. Check the resulting day, event, raw verdict and immutable approval
    receipts before proceeding. A failed gate leaves the day at CUTOFF.
-5. Turn off the feature and revoke the four role memberships. Preserve evidence
+5. Turn off the feature and revoke all six group memberships. Preserve evidence
    and the expanded status constraint. Keep a reader-compatible binary after use.
    For a full rehearsal rollback destroy only the disposable copy.
 
