@@ -11,6 +11,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
+import java.time.ZoneOffset
 
 /**
  * IR v2 (#14210): capitalisation rounding mode, final residue write-off, bounded scheduled fee —
@@ -191,6 +192,56 @@ class ProductIrV2Test {
         val out = interpreter.evaluate(rollOver, state, ProductEvent(Hook.SCHEDULED, tag = "MATURITY"), clock)
         assertThat(posts(out).map { it.narrative }).containsExactly("interest capitalisation")
         assertThat(accruedAfter(state, out)).isEqualByComparingTo("-0.004")
+    }
+
+    @Test
+    fun `a withdrawal in the second term is early again after a roll-over`() {
+        val rollOver = termV2.copy(termDeposit = termV2.termDeposit!!.copy(maturityAction = MaturityAction.ROLL_OVER))
+        val opened = IrFixtures.day.minusMonths(rollOver.termDeposit!!.termMonths.toLong())
+        val firstTerm = IrFixtures.state(openedOn = opened)
+        val rolled = ProductStateTransition.apply(
+            firstTerm,
+            interpreter.evaluate(rollOver, firstTerm, ProductEvent(Hook.SCHEDULED, tag = "MATURITY"), clock),
+            IrFixtures.day,
+        )
+        val withdrawal = ProductEvent(
+            Hook.PRE_POSTING,
+            posting = Posting(EventKind.WITHDRAWAL, PostingDirection.DEBIT, BigDecimal("1000.00")),
+        )
+        val nextDay = ProductClock(clock.now.plusSeconds(86_400), clock.zone)
+        val secondMaturity = IrFixtures.day.plusMonths(rollOver.termDeposit!!.termMonths.toLong())
+        val atMaturity = ProductClock(secondMaturity.atTime(10, 0).toInstant(ZoneOffset.UTC), ZoneOffset.UTC)
+
+        assertThat(rolled.maturesOn).isEqualTo(secondMaturity)
+        assertThat(posts(interpreter.evaluate(rollOver, rolled, withdrawal, nextDay)).map { it.narrative })
+            .containsExactly("early-withdrawal penalty")
+        assertThat(posts(interpreter.evaluate(rollOver, rolled, withdrawal, atMaturity))).isEmpty()
+        // v1 semantics are frozen: it knows the first term only.
+        val v1 = rollOver.copy(irVersion = 1)
+        assertThat(posts(interpreter.evaluate(v1, rolled, withdrawal, nextDay))).isEmpty()
+    }
+
+    @Test
+    fun `an AT_MATURITY schedule after a roll-over in one evaluation uses the new term`() {
+        val mature = """{ "ruleId": "scheduled.mature", "trigger": "MATURITY", "action": { "type": "MATURE" } }"""
+        val notice = """{ "ruleId": "scheduled.notice", "trigger": "MATURITY", "action":
+            { "type": "SCHEDULE", "hook": "scheduled", "tag": "NOTICE", "cadence": "AT_MATURITY" } },
+            { "ruleId": "scheduled.notify", "trigger": "NOTICE", "action":
+            { "type": "NOTIFY", "templateId": "maturity.notice" } }"""
+        assertThat(termV2Json).contains(mature)
+        val rollOver = ProductIrParser.parse(
+            termV2Json.replace("\"maturityAction\": \"CAPITALISE\"", "\"maturityAction\": \"ROLL_OVER\"")
+                .replace(mature, "$mature, $notice"),
+        )
+        val termMonths = rollOver.termDeposit!!.termMonths.toLong()
+        val state = IrFixtures.state(openedOn = IrFixtures.day.minusMonths(termMonths))
+
+        val out = interpreter.evaluate(rollOver, state, ProductEvent(Hook.SCHEDULED, tag = "MATURITY"), clock)
+
+        val secondMaturity = IrFixtures.day.plusMonths(termMonths)
+        assertThat(out.filterIsInstance<Instruction.Schedule>().map { it.tag to it.at })
+            .containsExactly("MATURITY" to secondMaturity, "NOTICE" to secondMaturity)
+        assertThat(ProductStateTransition.apply(state, out, IrFixtures.day).maturesOn).isEqualTo(secondMaturity)
     }
 
     @Test

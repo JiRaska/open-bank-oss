@@ -24,6 +24,10 @@ concurrency:
   # are pull_request runs on a fresh train/<run>-<attempt> PR each, so no carrier supersedes another.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  SCARF_ANALYTICS: 'false'
+  pact_do_not_track: 'true'
+
 jobs:
   agent-admission:
     name: Agent PR admission
@@ -197,6 +201,13 @@ jobs:
       run:
         working-directory: openbank-admin-ui
     steps:
+      - &npm-egress
+        name: Block unlisted npm traffic
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: block
+          disable-telemetry: 'true'
+          allowed-endpoints: registry.npmjs.org:443
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -226,9 +237,47 @@ jobs:
           (( ${#tests[@]} > 0 )) || { echo "No cross-package guards selected" >&2; exit 1; }
           npm run test -- "${tests[@]}"
 
+  # Network policy applies to the whole job. Keep Playwright and apt downloads
+  # outside the registry-only install, and preserve executable bits and symlinks.
+  ui-dependencies:
+    name: Admin UI dependencies
+    needs: changes-ui
+    if: needs.changes-ui.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - *npm-egress
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # Matches the runtime image (openbank-admin-ui/Dockerfile: node:26-alpine). Pinned at 20
+          # it was three majors behind what ships, and #3569's jsdom bump made that fatal:
+          # jsdom 30 declares engines ^22.22.2 || ^24.15.0 || >=26 and pulls undici 8, whose
+          # cachestorage calls webidl.util.markAsUncloneable. On 20 every vitest worker died
+          # with "Failed to start forks worker", the run collected ZERO tests, and the job
+          # still reported a plain red — engine-strict is off, so npm ci installed it happily.
+          node-version: "26"
+          cache: "npm"
+          cache-dependency-path: openbank-admin-ui/package-lock.json
+      - name: Install
+        working-directory: openbank-admin-ui
+        run: npm ci --no-audit --no-fund
+      - name: Archive dependencies
+        run: tar -C openbank-admin-ui -cf "$RUNNER_TEMP/ui-deps.tar" node_modules
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-deps-${{ github.run_id }}
+          path: ${{ runner.temp }}/ui-deps.tar
+          compression-level: 1
+          retention-days: 1
+          overwrite: true
+          if-no-files-found: error
+
   ui-build:
     name: Admin UI build
-    needs: changes-ui
+    needs: [changes-ui, ui-dependencies]
     if: needs.changes-ui.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -247,11 +296,8 @@ jobs:
           # with "Failed to start forks worker", the run collected ZERO tests, and the job
           # still reported a plain red — engine-strict is off, so npm ci installed it happily.
           node-version: "26"
-          cache: "npm"
-          cache-dependency-path: openbank-admin-ui/package-lock.json
+          package-manager-cache: false
 
-      # setup-node caches npm downloads, not Next's compiler cache. A hosted
-      # runner starts each build with an empty .next/cache otherwise.
       - name: Cache Next build output
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -260,8 +306,13 @@ jobs:
           restore-keys: |
             next-build-${{ runner.os }}-${{ hashFiles('openbank-admin-ui/package-lock.json', 'openbank-admin-ui/next.config.mjs') }}-
 
-      - name: Install
-        run: npm ci --no-audit --no-fund
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ui-deps-${{ github.run_id }}
+          path: ${{ runner.temp }}
+      - name: Restore dependencies
+        working-directory: openbank-admin-ui
+        run: tar -xf "$RUNNER_TEMP/ui-deps.tar"
 
       - name: Lint
         run: npm run lint
@@ -422,7 +473,7 @@ jobs:
   # cancelled and skipped if the job did not run — and the verdict accepts only `success`.
   ui-e2e:
     name: Admin UI E2E (shard ${{ matrix.shard }}/3)
-    needs: changes-ui
+    needs: [changes-ui, ui-dependencies]
     if: needs.changes-ui.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -438,8 +489,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26"
-          cache: "npm"
-          cache-dependency-path: openbank-admin-ui/package-lock.json
+          package-manager-cache: false
       - name: Cache Next build output
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -447,8 +497,13 @@ jobs:
           key: next-build-${{ runner.os }}-${{ hashFiles('openbank-admin-ui/package-lock.json', 'openbank-admin-ui/next.config.mjs') }}-${{ github.sha }}
           restore-keys: |
             next-build-${{ runner.os }}-${{ hashFiles('openbank-admin-ui/package-lock.json', 'openbank-admin-ui/next.config.mjs') }}-
-      - name: Install
-        run: npm ci --no-audit --no-fund
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ui-deps-${{ github.run_id }}
+          path: ${{ runner.temp }}
+      - name: Restore dependencies
+        working-directory: openbank-admin-ui
+        run: tar -xf "$RUNNER_TEMP/ui-deps.tar"
       # `next build` and the browser suite import the artifacts `pretest` bakes (gitignored).
       - name: Bake generated artifacts (pretest hook)
         run: npm run pretest
@@ -546,7 +601,7 @@ jobs:
   # `Admin UI` verdict requires it.
   ui-coverage:
     name: Admin UI coverage
-    needs: changes-ui
+    needs: [changes-ui, ui-dependencies]
     if: needs.changes-ui.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -558,10 +613,14 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26"
-          cache: "npm"
-          cache-dependency-path: openbank-admin-ui/package-lock.json
-      - name: Install
-        run: npm ci --no-audit --no-fund
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ui-deps-${{ github.run_id }}
+          path: ${{ runner.temp }}
+      - name: Restore dependencies
+        working-directory: openbank-admin-ui
+        run: tar -xf "$RUNNER_TEMP/ui-deps.tar"
       # The ONLY unit + integration pass (ui-build no longer repeats it), so it also writes the
       # junit report the Test Intelligence envelope reads.
       - name: Test with coverage floors
@@ -1164,6 +1223,7 @@ jobs:
     env:
       APP_RO_TOKEN: ${{ secrets.OPENBANK_APP_RO_TOKEN }}
     steps:
+      - *npm-egress
       # GITHUB_TOKEN quota meter (GET /rate_limit is free); never fails the job.
       - name: quota-meter start
         continue-on-error: true
