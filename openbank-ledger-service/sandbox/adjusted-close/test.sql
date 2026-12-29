@@ -1,6 +1,15 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- Disposable fixture. No payment, release, customer or outbox writer.
 SET timezone='UTC';
+CREATE FUNCTION pg_temp.verify(ok boolean, scenario text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+    IF ok IS NOT TRUE THEN RAISE EXCEPTION 'Failed: %',scenario; END IF;
+END $$;
+
+-- V44 requires a balanced journal at commit and immutable postings afterwards.
+-- Construct each invalid correction at insertion time, then roll back the entire population.
+SELECT :'scenario'='normal' AS normal \gset
+BEGIN;
 INSERT INTO gl_accounts(code,name,type,currency_code)
 VALUES ('2210','Retained purchase price','LIABILITY','CZK');
 CREATE TEMP TABLE examples AS
@@ -13,7 +22,7 @@ SELECT gen_random_uuid(),:'start_day'::date+n,'CUTOFF',now()-interval '4 days','
 FROM generate_series(0,12) n;
 INSERT INTO journal_entries(id,transaction_id,entry_date,value_date,status,created_by,synthetic)
 SELECT src,gen_random_uuid(),booked,booked,'POSTED',gen_random_uuid(),true FROM examples
-UNION ALL SELECT fix,gen_random_uuid(),(:'start_day'::date+12),(:'start_day'::date+12),'POSTED',gen_random_uuid(),true FROM examples;
+UNION ALL SELECT fix,gen_random_uuid(),(:'start_day'::date+12),(:'start_day'::date+12),'POSTED',gen_random_uuid(),NOT (n=1 AND :'scenario'='real_data') FROM examples;
 INSERT INTO ledger_idempotency(idempotency_key,journal_id,journal_entry_date)
 SELECT 'factoring:funding:'||n,src,booked FROM examples
 UNION ALL SELECT 'reserve-adjustment:'||src,fix,(:'start_day'::date+12) FROM examples;
@@ -25,8 +34,8 @@ FROM examples CROSS JOIN LATERAL (VALUES
     (src,'4003','C',1,2,NULL),
     (src,'2100','C',50,3,gen_random_uuid()),
     (src,'2100','C',reserve,4,NULL),
-    (fix,'2100','D',reserve,1,NULL),
-    (fix,'2210','C',reserve,2,NULL)
+    (fix,'2100','D',reserve,1,CASE WHEN n=1 AND :'scenario' IN ('customer_debit','customer_both') THEN gen_random_uuid() END),
+    (fix,'2210','C',reserve,2,CASE WHEN n=1 AND :'scenario' IN ('customer_credit','customer_both') THEN gen_random_uuid() END)
 ) v(journal,code,side,amount,pos,customer) JOIN gl_accounts g ON g.code=v.code;
 INSERT INTO ledger_close_participation(id,business_date,participant,outcome,reported_by,reported_at,exercised_jobs,source_run_id)
 SELECT gen_random_uuid(),business_date,'interest','RAN','worker',now()-interval '2 days',
@@ -56,6 +65,9 @@ CROSS JOIN LATERAL (
     ) hashes
 ) watermark;
 
+SET CONSTRAINTS ALL IMMEDIATE;
+\if :normal
+COMMIT;
 CREATE FUNCTION pg_temp.try_close(
     d date, declared_jobs jsonb DEFAULT '{"interest":["daily","monthly"]}'
 ) RETURNS boolean LANGUAGE plpgsql AS $$
@@ -70,11 +82,6 @@ BEGIN
     RETURN true;
 EXCEPTION WHEN no_data_found THEN RETURN false;
 END $$;
-CREATE FUNCTION pg_temp.verify(ok boolean, scenario text) RETURNS void LANGUAGE plpgsql AS $$
-BEGIN
-    IF ok IS NOT TRUE THEN RAISE EXCEPTION 'Failed: %',scenario; END IF;
-END $$;
-
 SELECT pg_temp.verify(NOT pg_temp.try_close(:'start_day'::date),'no review');
 SELECT pg_temp.verify(sandbox_close.proof((:'start_day'::date+1)) IS NULL,'oldest first');
 \if :shared
@@ -105,14 +112,6 @@ SELECT pg_temp.verify(sandbox_close.proof(:'start_day'::date) IS NULL,'wrong cyc
 UPDATE ledger_close_participation SET reason='billing cycle sweep is switched off; 0 completed fee posting(s) for cycle '||to_char(business_date,'YYYY-MM'),
     source_run_id=repeat('b',64);
 SELECT pg_temp.verify(sandbox_close.proof(:'start_day'::date) IS NULL,'substituted receipt');
-ROLLBACK;
-BEGIN;
-UPDATE journal_entries SET synthetic=false WHERE id=(SELECT fix FROM examples WHERE n=1);
-SELECT pg_temp.verify(sandbox_close.proof(:'start_day'::date) IS NULL,'real data');
-ROLLBACK;
-BEGIN;
-UPDATE journal_lines SET sub_account_id=gen_random_uuid() WHERE journal_id=(SELECT fix FROM examples WHERE n=1);
-SELECT pg_temp.verify(sandbox_close.proof(:'start_day'::date) IS NULL,'customer correction');
 ROLLBACK;
 BEGIN;
 UPDATE ledger_tieout_runs SET journal_fingerprint=repeat('0',64) WHERE as_of=:'start_day'::date;
@@ -212,3 +211,7 @@ BEGIN
     EXCEPTION WHEN raise_exception THEN NULL;
     END;
 END $$;
+\else
+SELECT pg_temp.verify(sandbox_close.proof(:'start_day'::date) IS NULL, :'scenario');
+ROLLBACK;
+\endif
