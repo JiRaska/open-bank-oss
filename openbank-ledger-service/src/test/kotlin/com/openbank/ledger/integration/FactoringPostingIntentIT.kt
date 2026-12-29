@@ -76,6 +76,54 @@ class FactoringPostingIntentIT {
     lateinit var journals: JournalRepository
 
     @Test
+    fun `disabled retained payable rejects before reservation then both directions replay exactly once`() {
+        val funding = newKey()
+        val creditNote = "factoring:credit_note:${UUID.randomUUID()}"
+        db.connection.use { connection ->
+            connection.createStatement().use { sql ->
+                // The isolated test chart starts with the proposed disabled liability.
+                sql.executeUpdate(
+                    "INSERT INTO gl_accounts (id,code,name,type,currency_code,is_leaf,is_enabled) " +
+                        "VALUES ('$PAYABLE','2210','Retained purchase price','LIABILITY','CZK',true,false)",
+                )
+                assertEquals(422, post(funding, retained = true).statusCode)
+                assertEquals(0, intentCount(funding))
+                assertEquals(0, journalCount(funding))
+                assertEquals(1, sql.executeUpdate("UPDATE gl_accounts SET is_enabled=true WHERE id='$PAYABLE'"))
+                try {
+                    assertConcurrentReplay(funding)
+                    assertConcurrentReplay(creditNote)
+                    val query = "SELECT count(*) FROM journal_lines " +
+                        "WHERE gl_account_id=?::uuid AND sub_account_id IS NULL"
+                    assertEquals(1, count("$query AND side='D'", PAYABLE))
+                    assertEquals(1, count("$query AND side='C'", PAYABLE))
+                } finally {
+                    sql.executeUpdate("UPDATE gl_accounts SET is_enabled=false WHERE id='$PAYABLE'")
+                }
+            }
+        }
+    }
+
+    private fun assertConcurrentReplay(key: String) {
+        val gate = CyclicBarrier(2)
+        val executor = Executors.newFixedThreadPool(2)
+        try {
+            val replies = List(2) {
+                executor.submit<Response> {
+                    gate.await(10, TimeUnit.SECONDS)
+                    post(key, retained = true)
+                }
+            }.map { it.get(30, TimeUnit.SECONDS) }
+            assertEquals(listOf(201, 201), replies.map { it.statusCode })
+            assertEquals(1, replies.map { it.jsonPath().getString("id") }.distinct().size)
+            assertEquals(1, journalCount(key))
+            assertEquals(1, intentCount(key))
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
     fun `concurrent exact posting claims one intent and one journal`() {
         val key = newKey()
         val gate = CyclicBarrier(2)
@@ -431,6 +479,7 @@ class FactoringPostingIntentIT {
         debitGl: String = RECEIVABLE,
         pairs: Int = 1,
         description: String? = null,
+        retained: Boolean = false,
     ): Response {
         val transaction = UUID.nameUUIDFromBytes(key.toByteArray(Charsets.UTF_8))
         fun line(gl: String, side: String, value: String, account: String? = null) = mapOf(
@@ -452,9 +501,19 @@ class FactoringPostingIntentIT {
                 "createdBy" to ACTOR,
                 "description" to description,
                 "origin" to mapOf("kind" to "OTHER", "sourceRecordId" to transaction),
-                "lines" to List(pairs) {
-                    listOf(line(debitGl, "DEBIT", amount), line(DEPOSIT, "CREDIT", creditAmount, SELLER))
-                }.flatten(),
+                "lines" to when {
+                    !retained -> List(pairs) {
+                        listOf(line(debitGl, "DEBIT", amount), line(DEPOSIT, "CREDIT", creditAmount, SELLER))
+                    }.flatten()
+                    key.startsWith("factoring:credit_note:") ->
+                        listOf(line(PAYABLE, "DEBIT", "1.00"), line(RECEIVABLE, "CREDIT", "1.00"))
+                    else -> listOf(
+                        line(RECEIVABLE, "DEBIT", "4.00"),
+                        line(DEPOSIT, "CREDIT", "2.00", SELLER),
+                        line(FEE, "CREDIT", "1.00"),
+                        line(PAYABLE, "CREDIT", "1.00"),
+                    )
+                },
             ),
         ).post(if (generic) "/api/v1/journals" else "/api/v1/journals/factoring")
     }
@@ -497,6 +556,8 @@ class FactoringPostingIntentIT {
     private fun newKey() = "factoring:funding:${UUID.randomUUID()}"
 
     private companion object {
+        const val PAYABLE = "a0000000-0000-0000-0000-000000002210"
+        const val FEE = "a0000000-0000-0000-0000-000000004003"
         const val SELLER = "77777777-7777-7777-7777-777777777777"
         const val RECEIVABLE = "a0000000-0000-0000-0000-000000001200"
         const val DEPOSIT = "a0000000-0000-0000-0000-000000000002"
