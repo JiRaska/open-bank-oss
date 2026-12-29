@@ -460,6 +460,10 @@ openbao:
 # ExternalSecrets whose value an ESO generator draws in-cluster: no store key to provision, but
 # whoever else must hold the same value is named, so a rotation cannot forget them.
 generated:
+  - secret: admin-ui/admin-ui-kpi-scrape
+    generator: Password admin-ui-kpi-scrape (refreshPolicy CreatedOnce)
+    holders:
+      - "Admin UI deployment and Prometheus via the admin-ui ServiceMonitor. Restart Admin UI after rotation."
   - secret: platform/mcp-customer-store-valkey
     generator: Password mcp-customer-store-valkey-password (refreshPolicy CreatedOnce)
     holders:

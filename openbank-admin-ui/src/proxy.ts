@@ -162,12 +162,8 @@ export const config = {
     // contract. /api/gate is also passed through without the console auth check (ADR-0234): nginx's
     // route and Envoy ext_authz route both perform their own session + role check. This path must
     // reach its route handler with the original slash intact so an upstream 308 is not misread as
-    // an auth denial. /api/security/kpis/metrics is passed through so the in-cluster Prometheus
-    // ServiceMonitor (servicemonitor-admin-ui.yaml) can scrape it: Prometheus cannot hold a console
-    // session, and a 302-to-login would read as a permanently-down target. The series it
-    // exposes are aggregate posture gauges (counts and percentages from the weekly CI
-    // snapshot), not secrets — the same exposure class as every Quarkus /q/metrics pod
-    // scraped cluster-wide. The human-facing JSON sibling /api/security/kpis stays gated.
+    // an auth denial. /api/security/kpis/metrics authenticates the ServiceMonitor bearer
+    // in the handler, independently of browser sessions.
     "/((?!_next/static|_next/image).*)",
   ],
 }

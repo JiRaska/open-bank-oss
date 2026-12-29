@@ -207,7 +207,7 @@ describe('GET /api/security/keys/algorithms', () => {
 
   it('serves declared rows plus measured JWKS, with no key material, for keys:view', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(JWKS))))
-    mocks.auth.mockResolvedValue({ user: { roles: ['ROLE_VIEWER'] } })
+    mocks.auth.mockResolvedValue({ user: { roles: ['ROLE_ADMIN'] } })
     const { GET } = await import('@/app/api/security/keys/algorithms/route')
     const res = await GET()
     expect(res.status).toBe(200)
@@ -226,7 +226,7 @@ describe('GET /api/security/keys/algorithms', () => {
 
   it('stays 200 and marks realms unreachable when Keycloak is down', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('down') }))
-    mocks.auth.mockResolvedValue({ user: { roles: ['ROLE_VIEWER'] } })
+    mocks.auth.mockResolvedValue({ user: { roles: ['ROLE_ADMIN'] } })
     const { GET } = await import('@/app/api/security/keys/algorithms/route')
     const res = await GET()
     expect(res.status).toBe(200)
