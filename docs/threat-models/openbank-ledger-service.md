@@ -1252,6 +1252,51 @@ added: the four eyes happen in legal-process before the call.
 enrolled LEGAL restriction blocks nothing at the ledger until S2b; the projection exercises the
 path and the revision fence only.
 
+## Synthetic adjusted close
+
+An operator could try to disguise an unrelated break, reuse a forward journal,
+or approve a different evidence set. The optional sandbox verifier requires
+synthetic bank-only postings, complete historical coverage, one dedicated
+two-leg correction per source, matching watermarks and a clean subsequent
+control. Two separate database logins from accounting and risk review the same
+snapshot. A later source report, journal or tie-out invalidates the reviewed
+snapshot before commit. The dedicated adjusted-close operation requires the same operator role and ledger.approve policy as the authenticated transition
+and emits the ordinary day event. ADJUSTED is terminal and confers no ordinary
+close attestation. The verifier has no payment or posting operation.
+Database administrators and identity provisioning remain trusted. Deploy the
+installer only under the isolated-owner and schema restrictions in the
+[operator guide](../../openbank-ledger-service/sandbox/adjusted-close/README.md).
+Coverage includes AccountingDayTest, AccountingDayParticipationTransitionTest
+and the disposable PostgreSQL suite in sandbox/adjusted-close.
+
+On shared test banks, a cluster administrator independently attests the database
+OID, name and cluster system identifier. The registration is checked in each proof.
+Restoring a physical copy requires removal of its inherited registration before use.
+The full journal population contributes to both watermarks. Source and correction
+must each be synthetic. Unassigned control lines from any origin block reconciliation
+unless fully matched. Review and decision records reject updates, deletes and
+truncation. Daily participation retains the job subset for later monthly examination.
+Missing source receipts block the adjusted path. A billing skip needs an
+independent controller to attest the applicable calendar and empty source cycle
+against a specific dated run. The digest anchors the signed external evidence.
+The verifier alone cannot prove its contents. Accounting and Risk must verify
+them under a write freeze. A disabled worker alone proves nothing about work due.
+The skip retains its original outcome and cannot prove monthly job execution.
+
+### Historical source reconciliation in the optional verifier
+
+A source owner might reuse an old case, miss an exposure or mask an amount
+difference with an offset. Only a narrowly recognized source refusal can match
+the latest full report and source run. The append-only case requires a distinct
+source custodian, complete counts, equal totals and no pending work. Revoked or
+overlapping custody fails closed. Ledger locks the case set through commit.
+Independent accounting and risk signers must authenticate the dated external
+case and retained history and reconcile individual items. SQL cannot verify the
+external signature or detect a false source attestation by itself. Keep roles
+disjoint and stop on incomplete historical coverage. No failed report becomes
+successful or qualifies for normal monthly readiness. The PostgreSQL fixture
+tests both source cases, altered inputs, role separation and chronological retry.
+
 ## 2026-12-18 — Admit the factoring namespace on the network path
 
 The `ledger-service` ingress policy admits the `factoring` namespace on both application ports: the
@@ -1329,48 +1374,3 @@ its rego test covers that. Reads are unchanged.
 synthetic and the attributed posting route.
 
 **Rollback.** Revert the code and the setting together. Posted journals stay.
-
-## Synthetic adjusted close
-
-An operator could try to disguise an unrelated break, reuse a forward journal,
-or approve a different evidence set. The optional sandbox verifier requires
-synthetic bank-only postings, complete historical coverage, one dedicated
-two-leg correction per source, matching watermarks and a clean subsequent
-control. Two separate database logins from accounting and risk review the same
-snapshot. A later source report, journal or tie-out invalidates the reviewed
-snapshot before commit. The dedicated adjusted-close operation requires the same operator role and ledger.approve policy as the authenticated transition
-and emits the ordinary day event. ADJUSTED is terminal and confers no ordinary
-close attestation. The verifier has no payment or posting operation.
-Database administrators and identity provisioning remain trusted. Deploy the
-installer only under the isolated-owner and schema restrictions in the
-[operator guide](../../openbank-ledger-service/sandbox/adjusted-close/README.md).
-Coverage includes AccountingDayTest, AccountingDayParticipationTransitionTest
-and the disposable PostgreSQL suite in sandbox/adjusted-close.
-
-On shared test banks, a cluster administrator independently attests the database
-OID, name and cluster system identifier. The registration is checked in each proof.
-Restoring a physical copy requires removal of its inherited registration before use.
-The full journal population contributes to both watermarks. Source and correction
-must each be synthetic. Unassigned control lines from any origin block reconciliation
-unless fully matched. Review and decision records reject updates, deletes and
-truncation. Daily participation retains the job subset for later monthly examination.
-Missing source receipts block the adjusted path. A billing skip needs an
-independent controller to attest the applicable calendar and empty source cycle
-against a specific dated run. The digest anchors the signed external evidence.
-The verifier alone cannot prove its contents. Accounting and Risk must verify
-them under a write freeze. A disabled worker alone proves nothing about work due.
-The skip retains its original outcome and cannot prove monthly job execution.
-
-### Historical source reconciliation in the optional verifier
-
-A source owner might reuse an old case, miss an exposure or mask an amount
-difference with an offset. Only a narrowly recognized source refusal can match
-the latest full report and source run. The append-only case requires a distinct
-source custodian, complete counts, equal totals and no pending work. Revoked or
-overlapping custody fails closed. Ledger locks the case set through commit.
-Independent accounting and risk signers must authenticate the dated external
-case and retained history and reconcile individual items. SQL cannot verify the
-external signature or detect a false source attestation by itself. Keep roles
-disjoint and stop on incomplete historical coverage. No failed report becomes
-successful or qualifies for normal monthly readiness. The PostgreSQL fixture
-tests both source cases, altered inputs, role separation and chronological retry.
