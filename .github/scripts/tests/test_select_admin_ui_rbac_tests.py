@@ -42,8 +42,14 @@ class SelectionTest(unittest.TestCase):
 
         workflow = (repo / '.github/workflows/ci.yml').read_text()
         step = workflow.split('      - name: Verify affected cross-package guards\n', 1)[1]
-        step = step.split('\n  ui-build:', 1)[0].split('        run: |\n', 1)[1]
-        command = '\n'.join(line[10:] for line in step.splitlines())
+        # Stop at the end of the run block, regardless of which step or job follows.
+        script = step.split('        run: |\n', 1)[1]
+        lines = []
+        for line in script.splitlines():
+            if line.strip() and not line.startswith('          '):
+                break
+            lines.append(line[10:])
+        command = '\n'.join(lines)
         env = dict(os.environ, RBAC_TESTS=' '.join(selected), REGISTRY_TEST='false')
         result = subprocess.run(
             ['bash', '-c', 'npm() { printf "%s\\n" "$@"; }\n' + command],

@@ -55,3 +55,7 @@ allowed_reasons contains "factoring-company" if {
     role in input.principal.roles
     input.action == "factoring.company"
 }
+
+# Temporary sandbox hold (#20341). Veto every grant path, including inherited admin roles.
+# Keep collection, accounting recovery and existing workflows available.
+prohibited if input.action == "factoring.fund"

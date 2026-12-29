@@ -37,10 +37,34 @@ def utc_now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def crane_error_category(stderr: bytes) -> str:
+    """Return only fixed public labels. Registry responses are untrusted bytes."""
+    message = stderr.lower()
+    for category, markers in (
+        ("authentication required", (b"unauthorized:", b"401 unauthorized")),
+        ("access denied", (b"denied:", b"403 forbidden")),
+        ("repository unavailable", (b"name_unknown:",)),
+        ("manifest unavailable", (b"manifest_unknown:", b"404 not found")),
+        ("rate limited", (b"toomanyrequests:", b"429 too many requests")),
+        ("registry server error", (b"500 internal server error", b"502 bad gateway",
+                                   b"503 service unavailable", b"504 gateway timeout")),
+        ("TLS error", (b"x509:", b"tls:")),
+        ("DNS error", (b"no such host", b"temporary failure in name resolution")),
+        ("request timeout", (b"i/o timeout", b"context deadline exceeded", b"client.timeout exceeded")),
+        ("connection error", (b"connection refused", b"connection reset by peer", b"network is unreachable")),
+    ):
+        if any(marker in message for marker in markers):
+            return category
+    return "unclassified"
+
+
 def run(command, timeout=600):
     result = subprocess.run(command, capture_output=True, timeout=timeout, check=False)
     if result.returncode:
         # Tool stderr may contain credentials, private registry references or findings.
+        if command[:2] == ["crane", "manifest"]:
+            reason = crane_error_category(result.stderr)
+            raise EvidenceError(f"crane manifest failed with status {result.returncode} ({reason})")
         raise EvidenceError(f"{command[0]} failed with status {result.returncode}")
     return result.stdout
 

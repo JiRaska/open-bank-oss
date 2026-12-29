@@ -302,44 +302,50 @@ function mergeSameRunTestCase(previous, next) {
   return merged
 }
 
-function testCaseHistory(currentEnvelopes) {
-  const historical = allFiles(path.join(repo, 'openbank-admin-ui', 'test-run-history'), file => file.endsWith('.json'))
-    .map(readJson)
-  const envelopes = [...historical, ...currentEnvelopes]
-    .filter(item => [1, 2].includes(item?.schemaVersion) && item?.run && item?.component && Array.isArray(item.testCases))
-  const unique = new Map()
-  for (const envelope of envelopes) {
+// Read each immutable run once. Keeping thousands of full envelopes alongside
+// their normalized observations exhausted the deploy runner's heap.
+function collectRunHistory(currentEnvelopes) {
+  const files = allFiles(path.join(repo, 'openbank-admin-ui', 'test-run-history'), file => file.endsWith('.json'))
+  const history = []
+  const uniqueServiceRuns = new Map()
+  const grouped = new Map()
+
+  function consume(envelope, historical) {
+    if (![1, 2].includes(envelope?.schemaVersion) || !envelope.run) return
+    const { component, run, suites, specializedEvidence, testInfrastructure } = envelope
+    if (historical) history.push({ component, run, specializedEvidence })
+    if (!component) return
+    const runKey = `${component}:${run.id}:${run.attempt}`
+    uniqueServiceRuns.set(runKey, { component, run, suites, specializedEvidence, testInfrastructure })
+    if (!Array.isArray(envelope.testCases)) return
     const envelopeRows = new Map()
     for (const item of envelope.testCases) {
-      const key = `${envelope.component}:${envelope.run.id}:${envelope.run.attempt}:${item.fingerprint}:${item.state}`
-      const normalized = { ...item }
-      delete normalized.retryFlaky
-      delete normalized.failedAttemptCount
-      delete normalized.failedAttemptDurationMs
-      const retryMetadata = retryFlakyMetadata(item)
+      const key = `${runKey}:${item.fingerprint}:${item.state}`
+      const { fingerprint, state, durationMs, kind, classname, name, testDefinitionPath } = item
       const observation = {
-        ...normalized,
-        ...(retryMetadata ?? {}),
-        component: envelope.component,
-        run: envelope.run,
+        fingerprint, state, durationMs, kind, classname, name, testDefinitionPath, component, run,
+        ...retryFlakyMetadata(item),
       }
       const previous = envelopeRows.get(key)
       envelopeRows.set(key, previous ? mergeSameRunTestCase(previous, observation) : observation)
     }
     // A retained snapshot can be the same immutable run as the current envelope. Keep one
     // observation per run/state after aggregating distinct parameter/project invocations within it.
-    for (const [key, observation] of envelopeRows) {
-      unique.set(key, observation)
+    for (const observation of envelopeRows.values()) {
+      const rows = grouped.get(observation.fingerprint) ?? new Map()
+      rows.set(`${runKey}:${observation.state}`, observation)
+      grouped.set(observation.fingerprint, rows)
     }
   }
-  const grouped = new Map()
-  for (const item of unique.values()) {
-    const rows = grouped.get(item.fingerprint) ?? []
-    rows.push(item)
-    grouped.set(item.fingerprint, rows)
-  }
+  for (const file of files) consume(readJson(file), true)
+  for (const envelope of currentEnvelopes) consume(envelope, false)
+  return { history, uniqueServiceRuns, grouped }
+}
+
+function testCaseHistory(grouped) {
   const ownership = componentOwners()
-  return [...grouped.entries()].map(([fingerprint, rows]) => {
+  return [...grouped.entries()].map(([fingerprint, observations]) => {
+    const rows = [...observations.values()]
     rows.sort((a, b) => Date.parse(a.run.observedAt) - Date.parse(b.run.observedAt)
       || String(a.run.id).localeCompare(String(b.run.id))
       || Number(a.run.attempt) - Number(b.run.attempt))
@@ -916,7 +922,7 @@ function performance() {
   })
 }
 
-function syntheticJourneys() {
+function syntheticJourneys(history) {
   const file = path.join(repo, 'openbank-libs', 'governance', 'journeys.yaml')
   try {
     const raw = parseYaml(fs.readFileSync(file, 'utf8'))
@@ -925,9 +931,7 @@ function syntheticJourneys() {
     const workflowByJourney = new Map((raw?.journeys ?? [])
       .filter(item => item?.workflow && item?.workflow_name)
       .map(item => [item.id, item.workflow_name]))
-    const history = allFiles(path.join(repo, 'openbank-admin-ui', 'test-run-history'), candidate => candidate.endsWith('.json'))
-      .map(readJson).filter(item => [1, 2].includes(item?.schemaVersion) && item?.run)
-      .sort((a, b) => Date.parse(a.run.observedAt) - Date.parse(b.run.observedAt))
+    history.sort((a, b) => Date.parse(a.run.observedAt) - Date.parse(b.run.observedAt))
     for (const envelope of history) {
       const provenance = safeRun(envelope.run, `synthetic:${envelope.component ?? 'unknown'}`)
       for (const evidence of envelope.specializedEvidence ?? []) {
@@ -1209,7 +1213,8 @@ async function main() {
       ...(item.thresholdResults ? { thresholdResults: item.thresholdResults } : {}),
     })
   }
-  const synthetic = syntheticJourneys()
+  const { history: retainedRuns, uniqueServiceRuns, grouped } = collectRunHistory(currentEnvelopes)
+  const synthetic = syntheticJourneys(retainedRuns)
   const controls = requiredControls(components, contractEvidence, mutationEvidence, performanceEvidence, synthetic, runVersionByComponent)
   const capabilities = platformCapabilities()
   const layerCoverage = layerApplicability(components)
@@ -1220,7 +1225,7 @@ async function main() {
     const domain = declaration ? parseYaml(declaration)?.dataDomain : null
     if (typeof domain === 'string') component.domain = domain
   }
-  const testCases = testCaseHistory(currentEnvelopes)
+  const testCases = testCaseHistory(grouped)
   const impact = testImpact(currentEnvelopes)
   const failingEvidence = components.flatMap(item => item.evidence).filter(item => item.state === 'failed').length
   const staleEvidence = components.flatMap(item => item.evidence).filter(item => item.state === 'stale').length
@@ -1232,7 +1237,12 @@ async function main() {
   const { componentsWithExecutionEvidence, missingEvidence } = executionEvidenceTotals(components)
   const historyDir = path.join(repo, 'openbank-admin-ui', 'test-intelligence-history')
   const historicalSnapshots = allFiles(historyDir, file => file.endsWith('.json'))
-    .map(readJson).filter(item => item?.collectedAt && item?.totals)
+    .flatMap(file => {
+      const item = readJson(file)
+      if (!item?.collectedAt || !item.totals) return []
+      const { collectedAt, totals, components, performance } = item
+      return [{ collectedAt, totals, components, performance }]
+    })
   const historicalEvidenceStates = new Set(['passed', 'failed', 'skipped', 'not-run', 'stale', 'blocked', 'unknown'])
   const historicalReports = historicalSnapshots.map(item => {
     const historicalComponents = Array.isArray(item.components)
@@ -1283,13 +1293,6 @@ async function main() {
   const performanceHistory = [...performanceHistoryByScenario.values()]
     .flatMap(rows => [...rows.values()].sort((a, b) => Date.parse(a.collectedAt) - Date.parse(b.collectedAt)).slice(-30))
     .sort((a, b) => a.id.localeCompare(b.id) || Date.parse(a.collectedAt) - Date.parse(b.collectedAt))
-  const serviceRunEnvelopes = [
-    ...allFiles(path.join(repo, 'openbank-admin-ui', 'test-run-history'), file => file.endsWith('.json')).map(readJson),
-    ...currentEnvelopes,
-  ].filter(item => [1, 2].includes(item?.schemaVersion) && item?.run && item?.component)
-  const uniqueServiceRuns = new Map(serviceRunEnvelopes.map(item => [
-    `${item.component}:${item.run.id}:${item.run.attempt}`, item,
-  ]))
   const serviceRunHistory = [...uniqueServiceRuns.values()]
     .map(item => {
       const run = safeRun(item.run, `history:${item.component}`)

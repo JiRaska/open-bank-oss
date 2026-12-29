@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 class TaxIdProtectionTest {
     private val party = UUID.randomUUID()
@@ -121,6 +122,55 @@ class TaxIdProtectionTest {
             assertThat(rows.stored).isEmpty()
         }
 
+    @Test
+    fun `a key service that cannot be asked is not a proof of the row binding`() {
+        val opened = AtomicInteger()
+        val flaky = object : TaxIdVault by vault {
+            override suspend fun open(partyId: UUID, ciphertext: String): String {
+                if (opened.incrementAndGet() > 1) throw FieldProtectionException("timeout")
+                return vault.open(partyId, ciphertext)
+            }
+        }
+        val rows = Rows()
+        assertThatThrownBy { runBlocking { backfill(flaky, rows).run(10, 10) } }
+            .isInstanceOf(FieldProtectionException::class.java).hasMessage("timeout")
+        assertThat(rows.reads).isZero()
+    }
+
+    @Test
+    fun `rows that keep failing do not hold up the rows behind them`(): Unit = runBlocking {
+        val rows = Rows(*pending(3))
+        val backfill = backfill(FailingFor(vault, rows.parties.take(2)), rows)
+
+        backfill.run(batchSize = 2, maxRows = 2)
+        assertThat(rows.verified).isEmpty()
+        backfill.run(batchSize = 2, maxRows = 2)
+        assertThat(rows.verified).containsExactly(rows.parties[2])
+        // After the last row it comes back to the failed ones.
+        backfill.run(batchSize = 2, maxRows = 2)
+        assertThat(metrics.outcomes.count { it == TaxIdBackfillOutcome.FAILED }).isEqualTo(4)
+    }
+
+    @Test
+    fun `an outage ends the run early and the next run goes on behind it`() {
+        val rows = Rows(*pending(8))
+        val backfill = backfill(FailingFor(vault, rows.parties.take(5)), rows)
+
+        assertThatThrownBy { runBlocking { backfill.run(10, 10) } }
+            .isInstanceOf(IllegalStateException::class.java).hasMessageContaining("5 rows in a row")
+        assertThat(metrics.outcomes).hasSize(5)
+        runBlocking { backfill.run(10, 10) }
+        assertThat(rows.verified).isEqualTo(rows.parties.drop(5))
+    }
+
+    private fun pending(count: Int) =
+        Array(count) { TaxIdBackfillRow(it + 1L, UUID.randomUUID(), StoredTaxId(plaintext = "TST$it")) }
+
+    private class FailingFor(private val real: TaxIdVault, private val parties: List<UUID>) : TaxIdVault by real {
+        override suspend fun seal(partyId: UUID, taxId: String): String =
+            if (partyId in parties) throw FieldProtectionException("down") else real.seal(partyId, taxId)
+    }
+
     private fun backfill(vault: TaxIdVault, rows: Rows) = TaxIdBackfill(
         rows,
         vault,
@@ -132,12 +182,14 @@ class TaxIdProtectionTest {
     private class Rows(private vararg val pending: TaxIdBackfillRow) : TaxIdBackfillRepository {
         var reads = 0
         val stored = mutableListOf<StoredTaxId>()
+        val verified = mutableListOf<UUID>()
+        val parties = pending.map { it.partyId }
         override suspend fun nextUnverified(afterRowId: Long, limit: Int): List<TaxIdBackfillRow> {
             reads++
-            return pending.filter { it.rowId > afterRowId }.take(limit)
+            return pending.filter { it.rowId > afterRowId && it.partyId !in verified }.take(limit)
         }
         override suspend fun storeVerified(row: TaxIdBackfillRow, verified: StoredTaxId, at: Instant) =
-            stored.add(verified)
+            stored.add(verified) && this.verified.add(row.partyId)
         override suspend fun progress() = TaxIdBackfillProgress(0, 0)
     }
 }
