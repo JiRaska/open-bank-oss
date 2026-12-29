@@ -326,7 +326,7 @@ it('retains the same saved ID across expiry and reauthentication', async () => {
   expect(sessionStorage.length).toBe(0)
 })
 
-it('keeps recovery and draft edits locked until the save result is known', async () => {
+it.each([500, 502, 503])('keeps recovery and draft edits locked until the save result is known (%i)', async status => {
   let complete!: (response: Response) => void
   const saving = new Promise<Response>(resolve => { complete = resolve })
   mockStyleSave(() => saving)
@@ -334,7 +334,7 @@ it('keeps recovery and draft edits locked until the save result is known', async
   await startSaving()
   expect(screen.getByLabelText('ID již uloženého konceptu', { exact: false })).toBeDisabled()
   expect(screen.getByLabelText('Tón')).toBeDisabled()
-  await act(async () => { complete(Response.json({ error: 'upstream_unreachable' }, { status: 502 })) })
+  await act(async () => { complete(Response.json({ error: 'upstream_unreachable' }, { status })) })
   await screen.findByText(/Uložení nebylo potvrzeno/)
   fireEvent.click(screen.getByRole('button', { name: 'Zpět do editoru' }))
   expect(screen.getByLabelText('Tón')).toHaveValue('formal')
@@ -365,14 +365,14 @@ it('removes only the acknowledged UUID regardless of letter case after reload', 
   expect(screen.queryByRole('button', { name: 'Odeslat ke schválení' })).not.toBeInTheDocument()
 })
 
-it('keeps the ID without claiming success after a lost response and a conflict on replay', async () => {
+it.each([500, 502, 503])('keeps the ID without claiming success after an uncertain response (%i) and a conflict on replay', async status => {
   const writes: string[] = []
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     if (url.endsWith('/editor-state')) return Response.json({ basePublishedVersion: 0, published: null })
     if (init?.method === 'POST') writes.push(url)
     if (url.endsWith('/style-versions')) return Response.json({ id: savedId, version: 1, status: 'DRAFT' })
     if (url.endsWith('/submit')) {
-      if (writes.length === 2) return Response.json({ error: 'upstream_unreachable' }, { status: 502 })
+      if (writes.length === 2) return Response.json({ error: 'upstream_unreachable' }, { status })
       return Response.json({
         error: 'style version is not a draft',
         detail: 'style version is not a draft',

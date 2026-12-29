@@ -24,7 +24,9 @@ with a direct database update or impersonate another approver.
 
 ## Lost confirmation or conflicting submission
 
-A timeout can occur after the service commits. **Back to editor** restores the
+A timeout or server error can occur after the service commits. Treat every 5xx
+response to a save or submit as an unconfirmed outcome, even when the response
+contains an error body. **Back to editor** restores the
 current view without repeating the request. Before another save, ask authorized
 support to check whether the first draft was created. A reload loses unsaved
 edits and cannot recover an ID that the browser never received.

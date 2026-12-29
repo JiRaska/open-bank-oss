@@ -196,7 +196,7 @@ function ScopedEditor({ personaKey, scope }: { personaKey: string; scope: string
       }
       if (!res.ok) {
         const kind = await classifyBffFailure(res)
-        setUnavailable({ kind, uncertain: kind === 'unreachable' || [408, 504].includes(res.status) ? 'save' : undefined })
+        setUnavailable({ kind, uncertain: kind === 'unreachable' || res.status === 408 || res.status >= 500 ? 'save' : undefined })
         return
       }
       const created: StyleVersionDraft = await res.json()
@@ -228,7 +228,7 @@ function ScopedEditor({ personaKey, scope }: { personaKey: string; scope: string
       }
       if (!res.ok) {
         const kind = await classifyBffFailure(res)
-        setUnavailable({ kind, uncertain: kind === 'unreachable' || [408, 504].includes(res.status) ? 'submit' : undefined })
+        setUnavailable({ kind, uncertain: kind === 'unreachable' || res.status === 408 || res.status >= 500 ? 'submit' : undefined })
         return
       }
       const updated: StyleVersionDraft = await res.json()
