@@ -1,0 +1,52 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+# Factoring human lab
+
+Private installation package. Nothing here is loaded by the current customer gateway or GitOps.
+No network listeners, invites, staff roles, signatures or payments are started by rendering.
+
+## Reproduce
+
+From this directory use Python 3.11+ with SQLite 3.38+.
+
+    python3 -B -m unittest -v test_pilot.py test_training.py
+    python3 -B prepare_lab.py "$NEW_PRIVATE_DIRECTORY" "$INSTALLATION_FILE"
+
+The second command requires a private JSON array of three reviewed HTTPS origins (IAM, iOS
+callback and edge) in this order. The IAM and edge hosts must have the dedicated lab prefix.
+A private parent directory and a fresh destination are mandatory. The resulting company is
+pending verification. The invitation table starts empty. Never commit generated files.
+
+## Installation gates
+
+1. Require a dedicated database, isolated ingress, messaging and test document store. Disable
+   settlement and deny production egress. Import the generated realm only on a fresh isolated
+   Keycloak installation. Require TLS, an independent issuer, client and audience, the exact
+   verified iOS callback and matching WebAuthn RP ID. Do not copy users from the shared realm.
+   Verify discovery, app association, token rejection across environments and passkey login
+   before enabling a private build. The generated client description starts BLOCKED.
+2. Connect RealmAdmin to a reviewed, dedicated TLS admin client scoped to this realm. Its base
+   URL is the exact realm admin URL. Require server-side operator approval and a verified private
+   delivery address. Connect the isolated mail provider before invoking Enrollment.reserve and
+   send. Confirm from bank-side account data after email verification and personal passkey setup.
+   Test delivery failure, expiry, cancellation and repeated use against a real provider before
+   inviting a human. Reconcile ambiguous provider errors before any further action. Disable
+   incomplete expired registrations and remove residual personal data under the retention policy.
+3. Connect the dedicated party registry to the reserved person and company IDs. Login requires
+   the enrolled subject and immutable customer UUID. Verify model-company evidence, represented
+   party and time-limited mandate independently. The registration of the person's phone is separate
+   from the login key. Check server registration time and revocation when issuing the challenge.
+4. Bind PilotEdge to the deployment's verified OIDC and bank authorization ports. Fail startup if
+   missing. No claim data from HTTP headers is a trusted principal. Reject duplicate headers at
+   ingress. Mount only the two GET paths below and remove any route between environments.
+   Pin the separate issuer, customer authorization party, iOS client and bank audience. Source
+   device binding, company and verified current authority from separate bank services.
+   Existing customer routes need separate reviewed connectivity to lab upstreams.
+5. Check GET /customer/v1/pilot/status with X-Pilot-Device-SHA256 over enrolled SPKI DER and
+   GET /customer/v1/pilot/permissions with X-Acting-For for one company. Check expiry, device
+   change, revocation and an unavailable delegation service before handing over a device.
+   Status does not grant signing. Issue, submission and recovery require separate fresh bank
+   decisions for each case. The profile read and device enrollment scopes do not include SCA decisions.
+6. Independent staff simulation and a training book live exclusively in test_training.py in
+   memory. Exclude test files from images. These tests produce no staff rights, approval
+   receipts, bank journals or payment orders. Pending KYB does not permit real operation.
+   The user's only role after enrollment is the customer role.
