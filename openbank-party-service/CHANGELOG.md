@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.38.1](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.38.0...party-service-v0.38.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **party:** make the tax id backfill safe against an unreliable key service ([#20371](https://github.com/JiRaska/open-bank-oss/issues/20371)) ([d210a39](https://github.com/JiRaska/open-bank-oss/commit/d210a39f9951c310a0031883791da46c8f2456a1))
+
 ## [0.38.0](https://github.com/JiRaska/open-bank-oss/compare/party-service-v0.37.0...party-service-v0.38.0) (2026-12-28)
 
 
