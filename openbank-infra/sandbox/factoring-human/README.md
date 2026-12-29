@@ -31,7 +31,15 @@ pending verification. The invitation table starts empty. Never commit generated 
    Test delivery failure, expiry, cancellation and repeated use against a real provider before
    inviting a human. Reconcile ambiguous provider errors before any further action. Disable
    incomplete expired registrations and remove residual personal data under the retention policy.
-3. Connect the dedicated party registry to the reserved person and company IDs. Login requires
+   If cancellation or expiry races with identity creation, keep the resulting subject
+   for reconciliation. Retry cancellation after a failed provider disable. Never re-send
+   a reservation with an ambiguous provider result.
+3. Use a fresh staging database. Existing pre-review schemas cannot mark a company verified.
+   Keep previously prepared companies pending until fresh verification. Operator-side
+   Enrollment.reconcile_company requires an enrolled invitation and an active company from
+   an independent bank source. Never feed it a phone decision. Both read models also check
+   the current company decision. The case snapshot must supply company_active explicitly.
+   Connect the dedicated party registry to the reserved person and company IDs. Login requires
    the enrolled subject and immutable customer UUID. Verify model-company evidence, represented
    party and time-limited mandate independently. The registration of the person's phone is separate
    from the login key. Check server registration time and revocation when issuing the challenge.

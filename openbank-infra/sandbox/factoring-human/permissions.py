@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Only a private read model. No customer, staff, journal or signer mutation ports."""
 
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 from pilot import canonical_id
 
@@ -9,11 +9,20 @@ READ_TTL = timedelta(seconds=30)
 ACTIONS = {"canIssue": "ISSUE", "canSubmit": "SUBMIT", "canRecover": "RECOVER"}
 
 
-def permissions(db, subject, party, acting_for, now, source):
+def permissions(
+    db,
+    subject,
+    party,
+    acting_for,
+    now,
+    source,
+    *,
+    clock=lambda: datetime.now(timezone.utc),
+):
     """Use only the authenticated subject and party from the verified edge. No client case IDs."""
     row = db.execute(
         """SELECT 1 FROM invitations i JOIN model_company c ON c.id=i.company
-        WHERE i.subject=? AND i.person=? AND i.company=? AND i.state='ENROLLED' AND c.state!='CLOSED'""",
+        WHERE i.subject=? AND i.person=? AND i.company=? AND i.state='ENROLLED' AND c.state='VERIFIED'""",
         (canonical_id(subject), canonical_id(party), canonical_id(acting_for)),
     ).fetchone()
     if not row or not now.tzinfo:
@@ -21,7 +30,7 @@ def permissions(db, subject, party, acting_for, now, source):
     expires = now + READ_TTL
     # Snapshot includes current bank authorizations, revocation and Delegation revisions.
     with source.snapshot(party, acting_for) as snapshot:
-        if snapshot.authorized is not True:
+        if snapshot.authorized is not True or snapshot.company_active is not True:
             raise PermissionError("representation unavailable")
         expires = min(expires, snapshot.valid_until)
         items = []
@@ -47,8 +56,12 @@ def permissions(db, subject, party, acting_for, now, source):
                     expires = min(expires, decision.valid_until)
             if any(flags.values()):
                 items.append(dict(requestId=key[0], quoteId=key[1], **flags))
-        if expires <= now or snapshot.current() is not True:
+        if snapshot.current() is not True:
             raise PermissionError("outdated decision")
+
+    finished = clock()
+    if not finished.tzinfo or not now <= finished < expires:
+        raise PermissionError("decision expired during read")
 
     def utc(dt):
         return dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -56,7 +69,7 @@ def permissions(db, subject, party, acting_for, now, source):
     return {
         "partyId": party,
         "companyId": acting_for,
-        "serverTime": utc(now),
+        "serverTime": utc(finished),
         "validUntil": utc(expires),
         "items": items,
     }

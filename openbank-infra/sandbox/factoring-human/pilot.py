@@ -177,7 +177,7 @@ def initialize(db):
         PRAGMA foreign_keys=ON;
         CREATE TABLE IF NOT EXISTS model_company (
           id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE,
-          state TEXT NOT NULL CHECK(state IN ('PENDING_KYB','CLOSED'))
+          state TEXT NOT NULL CHECK(state IN ('PENDING_KYB','VERIFIED','CLOSED'))
         );
         CREATE TABLE IF NOT EXISTS invitations (
           person TEXT PRIMARY KEY, company TEXT NOT NULL UNIQUE REFERENCES model_company(id),
@@ -264,28 +264,48 @@ class Enrollment:
             "requiredActions": ["VERIFY_EMAIL", PASSKEY],
         }
         subject = canonical_id(self.iam.create_user(profile))
+        # Persist a late provider result even if cancellation won. That keeps
+        # disablement retryable without resending the invitation.
         with self.db:
             left = self.db.execute(
                 """UPDATE invitations SET subject=?
-                WHERE person=? AND state='ISSUING' AND deadline>unixepoch()
-                RETURNING deadline-unixepoch()""",
+                WHERE person=? AND state IN ('ISSUING','CANCELLED') AND subject IS NULL
+                RETURNING CASE WHEN state='ISSUING' THEN deadline-unixepoch() ELSE 0 END""",
                 (subject, person),
             ).fetchone()
-            if not left:
-                raise ValueError("reservation closed")
+        if not left or left[0] <= 0:
+            self.iam.disable_user(subject)
+            raise ValueError("reservation closed")
         self.iam.execute_actions_email(
             subject, ["VERIFY_EMAIL", PASSKEY], lifespan=left[0]
         )
         with self.db:
+            delivered = self.db.execute(
+                """UPDATE invitations SET state='SENT'
+                WHERE person=? AND state='ISSUING' AND deadline>unixepoch()""",
+                (person,),
+            ).rowcount
+        if delivered != 1:
+            self.iam.disable_user(subject)
+            raise ValueError("delivery uncertain")
+
+    def reconcile_company(self, company, authority):
+        """Operator-side sync only. A closed firm must stay closed."""
+        company = canonical_id(company)
+        if authority.company_active(company) is not True:
+            raise PermissionError("company verification missing")
+        with self.db:
             if (
                 self.db.execute(
-                    """UPDATE invitations SET state='SENT'
-                    WHERE person=? AND state='ISSUING' AND deadline>unixepoch()""",
-                    (person,),
+                    """UPDATE model_company SET state='VERIFIED'
+                WHERE id=? AND state='PENDING_KYB' AND EXISTS (
+                    SELECT 1 FROM invitations WHERE company=? AND state='ENROLLED'
+                )""",
+                    (company, company),
                 ).rowcount
                 != 1
             ):
-                raise ValueError("delivery uncertain")
+                raise PermissionError("unassigned company")
 
     def confirm(self, subject):
         """Confirm using the provider's authoritative record, never the invitation URL."""

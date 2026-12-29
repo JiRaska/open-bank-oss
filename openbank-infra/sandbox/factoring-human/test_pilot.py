@@ -175,6 +175,47 @@ class IsolatedPilot(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.lab.confirm(self.subject)
 
+    def activate_model(self):
+        independent = Mock()
+        independent.company_active.return_value = True
+        self.lab.reconcile_company(self.firm, independent)
+        independent.company_active.assert_called_once_with(self.firm)
+
+    def test_creation_race_never_leaves_a_late_identity_enabled(self):
+        def cancel_during_creation(*args, **kwargs):
+            self.lab.cancel(self.person)
+            self.client.request.side_effect = [self.response(204)]
+            return self.response(201)
+
+        self.client.request.side_effect = cancel_during_creation
+        with self.assertRaisesRegex(ValueError, "reservation closed"):
+            self.lab.send(self.person)
+        self.assertEqual(self.client.request.call_count, 2)
+        last = self.client.request.call_args
+        self.assertEqual(last.args, ("PUT", "/users/" + self.subject))
+        self.assertEqual(last.kwargs["json"], {"enabled": False})
+        self.assertEqual(
+            self.db.execute("SELECT state,subject FROM invitations").fetchone(),
+            ("CANCELLED", self.subject),
+        )
+
+    def test_expiry_during_creation_closes_provider_even_if_first_cleanup_fails(self):
+        def expire(*args, **kwargs):
+            self.db.execute("UPDATE invitations SET deadline=unixepoch()")
+            self.db.commit()
+            self.client.request.side_effect = [TimeoutError()]
+            return self.response(201)
+
+        self.client.request.side_effect = expire
+        with self.assertRaises(TimeoutError):
+            self.lab.send(self.person)
+        self.client.request.side_effect = [self.response(204)]
+        self.lab.cancel(self.person)
+        self.assertEqual(
+            self.client.request.call_args.kwargs["json"], {"enabled": False}
+        )
+        self.assertEqual(self.client.request.call_count, 3)
+
     def test_same_person_same_device_and_current_mandate(self):
         self.enroll()
         policy = Mock()
@@ -201,6 +242,9 @@ class IsolatedPilot(unittest.TestCase):
                 policy,
             )
 
+        self.assertFalse(read(73, [d])["signingReady"])
+        policy.current_signer.assert_not_called()
+        self.activate_model()
         self.assertFalse(read(71, [d])["signingReady"])
         self.assertTrue(read(72, [d])["signingReady"])
         policy.current_signer.assert_called_once_with(self.person, self.firm, d["id"])
@@ -233,13 +277,24 @@ class IsolatedPilot(unittest.TestCase):
         )
         source = Mock()
         snapshot = Mock(
-            authorized=True, valid_until=now + timedelta(seconds=18), cases=[case]
+            authorized=True,
+            company_active=True,
+            valid_until=now + timedelta(seconds=18),
+            cases=[case],
         )
         source.snapshot.return_value = nullcontext(snapshot)
         snapshot.current.return_value = True
 
         def ask(company=self.firm):
-            return permissions(self.db, self.subject, self.person, company, now, source)
+            return permissions(
+                self.db,
+                self.subject,
+                self.person,
+                company,
+                now,
+                source,
+                clock=lambda: now,
+            )
 
         def right(item, purpose):
             self.assertIs(item, case)
@@ -248,6 +303,14 @@ class IsolatedPilot(unittest.TestCase):
             )
 
         snapshot.check.side_effect = right
+        with self.assertRaises(PermissionError):
+            ask()
+        source.snapshot.assert_not_called()
+        self.activate_model()
+        snapshot.company_active = False
+        with self.assertRaises(PermissionError):
+            ask()
+        snapshot.company_active = True
         result = ask()
         self.assertEqual(
             result["items"],
@@ -268,6 +331,16 @@ class IsolatedPilot(unittest.TestCase):
         )
         with self.assertRaises(PermissionError):
             ask(str(uuid.uuid4()))
+        with self.assertRaises(PermissionError):
+            permissions(
+                self.db,
+                self.subject,
+                self.person,
+                self.firm,
+                now,
+                source,
+                clock=lambda: now + timedelta(seconds=6),
+            )
         snapshot.current.return_value = False
         with self.assertRaises(PermissionError):
             ask()
@@ -333,7 +406,9 @@ class IsolatedPilot(unittest.TestCase):
         auth.customer.return_value = principal
         bank = Mock(installation=self.config["issuer"], dedicated_installation=True)
         bank.authorize.return_value = True
+        self.activate_model()
         snap = Mock(
+            company_active=True,
             authorized=True,
             valid_until=datetime.now(timezone.utc) + timedelta(seconds=30),
             cases=[],

@@ -14,13 +14,13 @@ def pilot_status(db, subject, party, fingerprint, now, registrations, decisions)
     if not re.fullmatch("[a-f0-9]{64}", fingerprint):
         raise ValueError("bad device reference")
     row = db.execute(
-        """SELECT i.company FROM invitations i JOIN model_company c ON c.id=i.company
+        """SELECT i.company,c.state FROM invitations i JOIN model_company c ON c.id=i.company
         WHERE i.subject=? AND i.person=? AND i.state='ENROLLED' AND c.state!='CLOSED'""",
         (canonical_id(subject), canonical_id(party)),
     ).fetchone()
     if not row:
         raise PermissionError("unassigned")
-    (company,) = row
+    company, state = row
     matches = [
         d
         for d in registrations
@@ -34,7 +34,7 @@ def pilot_status(db, subject, party, fingerprint, now, registrations, decisions)
     if not registered.tzinfo or registered > now:
         raise PermissionError("invalid registration")
     eligible = registered + MIN_AGE
-    ready = decisions.company_active(company) is True
+    ready = state == "VERIFIED" and decisions.company_active(company) is True
     mandate = ready and decisions.current_representation(party, company) is True
     signing = (
         mandate
